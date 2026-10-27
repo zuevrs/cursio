@@ -7,7 +7,7 @@ use crate::chat_offer::{Away, Builtin, Pick, Said, Talk, Tier3Action};
 
 impl ChatView {
     /// The parts of the thread that the commands read, where there is a thread that a command could be run in.
-    fn talk(&self, cx: &App) -> Option<Talk> {
+    pub(super) fn talk(&self, cx: &App) -> Option<Talk> {
         self.terminal.read(cx).chat().filter(|log| !log.over && log.asked().is_none()).map(|log| Talk::of(log, self.local))
     }
 
@@ -206,6 +206,12 @@ impl ChatView {
         let found = chat_offer::picks(talk, which, words);
         if let Some(pick) = chat_offer::pick_one(&found, words).cloned() {
             self.choose(&pick, text, window, cx);
+            return;
+        }
+        // omp has a window for its models, with what its catalog says of each: where the words name no one model, it opens, with them in its search.
+        if which == Builtin::Model && self.is_omp_thread(cx) && (!found.is_empty() || words.trim_start().starts_with('@')) {
+            self.spent(text, window, cx);
+            self.open_model_sheet(words, window, cx);
             return;
         }
         if found.is_empty() {

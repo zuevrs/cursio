@@ -118,6 +118,8 @@ pub(super) struct Action {
     pub primary: bool,
     /// At the left of the foot, apart from the rest.
     pub left: bool,
+    /// The button is drawn and is off, and this is why (its tip): a window that omp has and this Thread cannot do all of.
+    pub off: Option<&'static str>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

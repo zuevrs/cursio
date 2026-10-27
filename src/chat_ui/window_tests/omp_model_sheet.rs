@@ -1,0 +1,236 @@
+//! The window of omp's models over the Thread (`chat_ui::omp_sheets::models`, `build66_omp_overlays` o5): how it opens (typed `/model`, the words after
+//! it), what it lists (the models that the menu has, each with what the catalog says of it, and the roles after `@`), and what a choice asks of the
+//! window. No agent runs and no folder of the person's own is read: the roles are in a folder of this run's, and the Thread says it is omp.
+
+use super::menus_and_slash::models_of;
+use super::omp_sheet_kit::a_profile;
+use super::*;
+use crate::acp::omp_rpc::with_test_omp_agent_dir;
+use crate::chat::ModelFact;
+
+const OPUS: &str = "anthropic/claude-opus-4-5";
+const GLM: &str = "nvidia/glm-5.2";
+const GPT: &str = "openai/gpt-5.2";
+
+fn fact(value: &str, name: &str, int: f64, tps: f64, window: u64, price: (f64, f64)) -> ModelFact {
+    let (provider, id) = value.split_once('/').unwrap();
+    ModelFact {
+        value: value.into(),
+        provider: provider.into(),
+        id: id.into(),
+        name: name.into(),
+        intelligence: Some(int),
+        speed: Some(tps),
+        window: Some(window),
+        price_in: Some(price.0),
+        price_out: Some(price.1),
+        reasoning: true,
+        ..ModelFact::default()
+    }
+}
+
+/// What the catalog says of the three models: one is recommended, one is free, one is new.
+fn facts() -> Vec<ModelFact> {
+    vec![
+        ModelFact { recommended: true, ..fact(OPUS, "Claude Opus 4.5", 92.0, 31.0, 200_000, (5.0, 25.0)) },
+        ModelFact { pricing: "free".into(), ..fact(GLM, "GLM 5.2", 74.0, 85.0, 131_072, (0.0, 0.0)) },
+        ModelFact { new: true, ..fact(GPT, "GPT-5.2", 88.0, 55.0, 400_000, (1.25, 10.0)) },
+    ]
+}
+
+/// The Thread of omp in the folder `/w`, with one turn, three models (the first is in use) and what the catalog says of them.
+fn models_thread(cx: &mut TestAppContext) -> (WindowGuard, AnyWindowHandle, Entity<Terminal>, Entity<ChatView>) {
+    let mut events = vec![Event::Hello { who: "omp".into(), cwd: "/w".into(), ready: true, session: Some("live-0001".into()) }];
+    events.extend(one_turn());
+    events.push(Event::Settings {
+        items: vec![models_of(&[("anthropic", OPUS, "Claude Opus 4.5", ""), ("nvidia", GLM, "GLM 5.2", ""), ("openai", GPT, "GPT-5.2", "")], OPUS)],
+    });
+    events.push(Event::ModelFacts { models: facts(), append: false });
+    let (guard, handle, terminal, view) = slash_window(cx, events);
+    cx.update(|cx| terminal.update(cx, |terminal, _| terminal.cwd = Some(PathBuf::from("/w"))));
+    cx.update(crate::app::bind_keys);
+    (guard, handle, terminal, view)
+}
+
+/// A folder of this run's own with the roles of an omp profile: `default` is the model in use, `smol` is the free one.
+fn roles_home(name: &str) -> PathBuf {
+    a_profile(name, &format!("modelRoles:\n  default: {OPUS}\n  smol: {GLM}\n"))
+}
+
+fn report(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<ChatView>) -> String {
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        view.read(cx).picker_sheet_report(cx).expect("the window is open")
+    })
+    .unwrap()
+}
+
+fn is_shut(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<ChatView>) -> bool {
+    cx.update_window(handle, |_, _, cx| view.read(cx).picker_sheet_report(cx).is_none()).unwrap()
+}
+
+fn typed(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<ChatView>, home: &Path, text: &str) {
+    cx.update_window(handle, |_, window, cx| with_test_omp_agent_dir(home, || write_and_send(view, text, window, cx))).unwrap();
+}
+
+fn press(cx: &mut TestAppContext, handle: AnyWindowHandle, keys: &str) {
+    cx.update_window(handle, |_, window, cx| {
+        window.press(keys, cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+}
+
+fn type_in_search(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<ChatView>, text: &str) {
+    cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.type_text(text, window, cx))).unwrap();
+}
+
+#[gpui_kit::test]
+fn typed_model_opens_the_window_with_the_models_of_the_menu_and_is_not_said_to_the_model(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view) = models_thread(cx);
+    let home = roles_home("typed");
+    forget_told();
+    typed(cx, handle, &view, &home, "/model");
+    let said = report(cx, handle, &view);
+    assert!(said.starts_with("picker omp-models: Switch model | ready"), "{said}");
+    assert!(said.contains("| 3 models |"), "{said}");
+    assert!(said.contains(&format!("rows [*{OPUS} | {GLM} | {GPT}]")), "the menu's order, the one in use marked: {said}");
+    assert!(said.contains(&format!("lit {OPUS}")) && said.contains("glance Claude Opus 4.5"), "the window opens on the model in use: {said}");
+    assert!(said.contains("buttons [Task model, Close, Use for session]"), "{said}");
+    assert!(said_so().is_empty(), "nothing is said to the agent: {:?}", said_so());
+    cx.update_window(handle, |_, _, cx| {
+        assert_eq!(view.read(cx).draft(cx), "", "the field is emptied, as for any command that was run");
+        assert!(quiet_notes(&terminal, cx).is_empty(), "no note: the window is the answer");
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn the_arrows_light_the_other_models_and_the_window_says_what_each_is(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, view) = models_thread(cx);
+    let home = roles_home("arrows");
+    typed(cx, handle, &view, &home, "/model");
+    report(cx, handle, &view);
+    press(cx, handle, "down");
+    let second = report(cx, handle, &view);
+    assert!(second.contains(&format!("lit {GLM}")) && second.contains("glance GLM 5.2"), "{second}");
+    press(cx, handle, "down");
+    assert!(report(cx, handle, &view).contains(&format!("lit {GPT}")));
+    press(cx, handle, "up");
+    press(cx, handle, "up");
+    assert!(report(cx, handle, &view).contains(&format!("lit {OPUS}")), "back to the first");
+}
+
+#[gpui_kit::test]
+fn typing_narrows_the_list_by_the_name_the_id_and_the_word_free(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, view) = models_thread(cx);
+    let home = roles_home("search");
+    typed(cx, handle, &view, &home, "/model");
+    report(cx, handle, &view);
+    type_in_search(cx, handle, &view, "glm");
+    let found = report(cx, handle, &view);
+    assert!(found.contains("| 1 models |") && found.contains(&format!("rows [{GLM}]")), "{found}");
+    press(cx, handle, "escape");
+    assert!(report(cx, handle, &view).contains("| 3 models |"), "the first Escape clears the words");
+    type_in_search(cx, handle, &view, "free");
+    let free = report(cx, handle, &view);
+    assert!(free.contains(&format!("rows [{GLM}]")), "a model that costs nothing is found by the word `free`: {free}");
+    press(cx, handle, "escape");
+    type_in_search(cx, handle, &view, "nothing like it");
+    let none = report(cx, handle, &view);
+    assert!(none.contains("No models match \"nothing like it\""), "{none}");
+    press(cx, handle, "escape");
+    press(cx, handle, "escape");
+    assert!(is_shut(cx, handle, &view), "the second Escape after the words are cleared shuts the window");
+}
+
+#[gpui_kit::test]
+fn at_lists_the_roles_of_the_config_and_a_role_has_the_model_that_it_is_set_for(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, view) = models_thread(cx);
+    let home = roles_home("roles");
+    typed(cx, handle, &view, &home, "/model");
+    report(cx, handle, &view);
+    type_in_search(cx, handle, &view, "@");
+    let roles = report(cx, handle, &view);
+    assert!(roles.contains("| 2 models |") && roles.contains("rows [*@default | @smol]"), "the roles that the profile sets, the one of the model in use marked: {roles}");
+    press(cx, handle, "down");
+    assert!(report(cx, handle, &view).contains("lit @smol"));
+}
+
+#[gpui_kit::test]
+fn use_for_session_sets_the_model_as_the_thread_always_did_and_says_so(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view) = models_thread(cx);
+    let home = roles_home("use");
+    typed(cx, handle, &view, &home, "/model");
+    report(cx, handle, &view);
+    press(cx, handle, "down");
+    forget_told();
+    press(cx, handle, "enter");
+    assert_eq!(said_so(), [chat::Input::Set { id: "model".into(), value: GLM.into() }], "the model is asked of the agent in the same way as the menu does");
+    assert!(is_shut(cx, handle, &view), "the window is put away");
+    cx.update_window(handle, |_, _, cx| {
+        assert!(quiet_notes(&terminal, cx).iter().any(|note| note.contains("GLM 5.2") && note.contains("this session")), "{:?}", quiet_notes(&terminal, cx));
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn a_role_that_is_chosen_sets_its_model_and_the_model_in_use_asks_nothing(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, view) = models_thread(cx);
+    let home = roles_home("role-pick");
+    typed(cx, handle, &view, &home, "/model @smol");
+    let said = report(cx, handle, &view);
+    assert!(said.contains("search \"@smol\"") && said.contains("rows [@smol]"), "the words after the command are what the window is searched for: {said}");
+    forget_told();
+    press(cx, handle, "enter");
+    assert_eq!(said_so(), [chat::Input::Set { id: "model".into(), value: GLM.into() }], "the role gives the model it is set for");
+
+    typed(cx, handle, &view, &home, "/model");
+    report(cx, handle, &view);
+    forget_told();
+    press(cx, handle, "enter");
+    assert!(said_so().is_empty(), "Return on the model that is in use asks the agent for nothing: {:?}", said_so());
+    assert!(is_shut(cx, handle, &view), "and puts the window away");
+}
+
+#[gpui_kit::test]
+fn words_that_name_one_model_choose_it_and_words_of_many_open_the_window(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, view) = models_thread(cx);
+    let home = roles_home("words");
+    forget_told();
+    typed(cx, handle, &view, &home, "/model glm");
+    assert_eq!(said_so(), [chat::Input::Set { id: "model".into(), value: GLM.into() }], "one model is chosen at once, as it always was");
+    assert!(is_shut(cx, handle, &view), "and no window is opened for it");
+
+    forget_told();
+    typed(cx, handle, &view, &home, "/model 5");
+    let many = report(cx, handle, &view);
+    assert!(many.contains("search \"5\"") && many.contains("| 3 models |"), "{many}");
+    assert!(said_so().is_empty());
+}
+
+#[gpui_kit::test]
+fn a_model_that_the_catalog_says_nothing_of_is_a_row_with_no_figures(cx: &mut TestAppContext) {
+    let mut events = vec![Event::Hello { who: "omp".into(), cwd: "/w".into(), ready: true, session: Some("live-0002".into()) }];
+    events.extend(one_turn());
+    events.push(Event::Settings { items: vec![models_of(&[("lab", "lab/unlisted-1", "Unlisted 1", ""), ("lab", "lab/unlisted-2", "Unlisted 2", "")], "lab/unlisted-1")] });
+    let (_guard, handle, _terminal, view) = slash_window(cx, events);
+    cx.update(crate::app::bind_keys);
+    typed(cx, handle, &view, &PathBuf::from("/nowhere"), "/model");
+    let said = report(cx, handle, &view);
+    assert!(said.contains("| 2 models |") && said.contains("rows [*lab/unlisted-1 | lab/unlisted-2]"), "{said}");
+    assert!(said.contains("glance Unlisted 1"), "{said}");
+}
+
+#[gpui_kit::test]
+fn a_thread_of_another_agent_keeps_its_own_model_command(cx: &mut TestAppContext) {
+    let mut events = vec![Event::Hello { who: "Claude Code".into(), cwd: "/w".into(), ready: true, session: Some("c-1".into()) }];
+    events.extend(one_turn());
+    events.push(Event::Settings { items: vec![models_of(&[("", OPUS, "Opus", ""), ("", "sonnet", "Sonnet", "")], OPUS)] });
+    let (_guard, handle, _terminal, view) = slash_window(cx, events);
+    forget_told();
+    typed(cx, handle, &view, &PathBuf::from("/nowhere"), "/model");
+    assert!(is_shut(cx, handle, &view), "the window is omp's: another agent's /model is its own menu");
+}

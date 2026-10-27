@@ -159,10 +159,10 @@ pub(super) fn id_of(past: &Past) -> String {
 pub(super) fn actions(scope: Scope) -> Vec<Action> {
     let _ = scope;
     vec![
-        Action { what: Do::Scope, label: "Scope".to_string(), key: "Tab", primary: false, left: true },
-        Action { what: Do::Close, label: "Close".to_string(), key: "Esc", primary: false, left: false },
-        Action { what: Do::PickOther, label: "New tab".to_string(), key: "\u{2318}\u{21b5}", primary: false, left: false },
-        Action { what: Do::Pick, label: "Resume".to_string(), key: "\u{21b5}", primary: true, left: false },
+        Action { what: Do::Scope, label: "Scope".to_string(), key: "Tab", primary: false, left: true, off: None },
+        Action { what: Do::Close, label: "Close".to_string(), key: "Esc", primary: false, left: false, off: None },
+        Action { what: Do::PickOther, label: "New tab".to_string(), key: "\u{2318}\u{21b5}", primary: false, left: false, off: None },
+        Action { what: Do::Pick, label: "Resume".to_string(), key: "\u{21b5}", primary: true, left: false, off: None },
     ]
 }
 
