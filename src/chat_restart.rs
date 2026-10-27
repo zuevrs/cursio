@@ -32,10 +32,22 @@ impl Seed {
     }
 }
 
+/// The seed of a Thread that goes on with another agent in its own pane (`Workspace::continue_in_place`): the whole conversation, and with it the
+/// line under each turn that changed files (`1 file changed`, with its `Undo`), which is the Thread's one way back. What stands behind that line is
+/// the old session's own checkpoint, kept in the repository under the session's scope, so it is as good after the switch as before and a new
+/// session's turns count on their own. A Thread taken back to before a message is not seeded so (`seed`): its agent is started as a new session.
+pub fn seed_for_switch(items: &[Item]) -> Seed {
+    seeded(items, items.len(), true)
+}
+
 /// Builds the seed for a conversation cut at `keep` (`items[..keep]`). The notes of the window are not kept (they belong to the pane they were said
 /// in), except the divider of a switch of agent: the first message after it reads as a card only with it above, and a Thread that goes on a second
 /// time must not lose the line between the first two agents.
 pub fn seed(items: &[Item], keep: usize) -> Seed {
+    seeded(items, keep, false)
+}
+
+fn seeded(items: &[Item], keep: usize, ways_back: bool) -> Seed {
     let slice = &items[..keep.min(items.len())];
     let (from, kept) = slice
         .iter()
@@ -43,6 +55,7 @@ pub fn seed(items: &[Item], keep: usize) -> Seed {
         .filter(|(_, item)| match item {
             Item::User { queued: false, .. } | Item::Said(_) | Item::Footer { .. } => true,
             Item::Note { text, bad: false } => text.starts_with(crate::handoff::CONTINUED),
+            Item::Checkpoint { files, .. } => ways_back && *files > 0,
             _ => false,
         })
         .map(|(at, item)| (at, item.clone()))
@@ -195,3 +208,5 @@ mod tests {
 
 #[cfg(test)]
 mod continued_tests;
+#[cfg(test)]
+mod checkpoint_tests;
