@@ -50,6 +50,7 @@ mod tools_marks;
 mod released;
 mod about;
 mod agents_update;
+mod one_size_rows;
 /// Where a control was drawn, in points: its left and top edge, and its width and height.
 #[derive(Clone, Copy, Debug, Default)]
 pub(super) struct Spot {

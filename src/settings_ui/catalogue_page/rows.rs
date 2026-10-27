@@ -166,9 +166,13 @@ impl SettingsView {
         // A newer version of the agent is out (the check found it): one quiet line after the name and how it stands, which goes to a second
         // line where there is no room for it beside them, and never takes the room of the name.
         let newer = self.agent_newer(entry, stand).cloned();
+        // The line is ONE size (b42, way A): a name at 13.5 and the words after it at 12 and 11.5 on `items_baseline()` stood half a point off
+        // each other, because a text has no baseline for a flex row to align. The weight and the quiet inks tell the pieces apart, and the
+        // boxes of one height are centred on one line.
         let name = div()
             .flex()
-            .items_baseline()
+            .items_center()
+            .text_size(px(13.5))
             .gap(px(controls::SM))
             .min_w_0()
             .when(newer.is_some(), |line| line.flex_wrap().gap_y(px(2.0)))
@@ -178,7 +182,6 @@ impl SettingsView {
                     .overflow_hidden()
                     .whitespace_nowrap()
                     .text_ellipsis()
-                    .text_size(px(13.5))
                     .font_weight(gpui_kit::FontWeight::MEDIUM)
                     .text_color(if stand == Stand::NotInstalled { theme.text_dim } else { theme.text })
                     .child(SharedString::from(entry.name.clone())),
@@ -187,14 +190,14 @@ impl SettingsView {
                     move || format!("catalogue-name-{id}")
                 },
             ))
-            .child(named(div().flex_none().text_size(px(12.0)).text_color(tone_of(stand, working.is_some(), &theme)).child(word_of(stand, working)), {
+            .child(named(div().flex_none().text_color(tone_of(stand, working.is_some(), &theme)).child(word_of(stand, working)), {
                 let id = id.clone();
                 move || format!("catalogue-state-{id}")
             }))
-            .when(default, |line| line.child(div().flex_none().text_size(px(11.5)).text_color(theme.text_dim).child("default")))
-            .when(entry.own, |line| line.child(div().flex_none().text_size(px(11.5)).text_color(theme.text_faint).child("yours")))
+            .when(default, |line| line.child(div().flex_none().text_color(theme.text_dim).child("default")))
+            .when(entry.own, |line| line.child(div().flex_none().text_color(theme.text_faint).child("yours")))
             .when_some(newer.as_ref(), |line, newer| {
-                line.child(named(div().min_w_0().text_size(px(12.0)).text_color(theme.text_dim).child(SharedString::from(newer.drawn())), {
+                line.child(named(div().min_w_0().text_color(theme.text_dim).child(SharedString::from(newer.drawn())), {
                     let id = id.clone();
                     move || format!("catalogue-newer-{id}")
                 }))

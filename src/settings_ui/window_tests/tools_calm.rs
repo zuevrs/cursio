@@ -91,9 +91,20 @@ fn kind_of(name: &str) -> String {
     name.to_string()
 }
 
-/// What the page names, wherever it is drawn.
+/// The words of a row that `name_and_rest` names for the tests since g5 (`tools-agent-name-3` and `tools-agent-rest-3`, `tools-threads-name-0`
+/// and `-rest-0`): a name and where it stands, drawn in ONE size. They are text and not controls, and the row round them takes the press
+/// (`tools-row-*`), as `catalogue-name-*` is for the Agents page; so they are not counted among the controls of the page (the pins that count
+/// the controls, their kinds and their hit sizes keep their numbers: this was mended to the new fact and nothing was loosened).
+const WORDS: [&str; 2] = ["tools-agent-", "tools-threads-"];
+
+/// What the page names, wherever it is drawn: the controls, and the other boxes the tests read (not the words of the rows, `WORDS`).
 pub(super) fn page_names(boxes: &Drawn) -> Vec<String> {
-    boxes.0.keys().filter(|name| OURS.iter().any(|start| name.starts_with(start))).cloned().collect()
+    boxes
+        .0
+        .keys()
+        .filter(|name| OURS.iter().any(|start| name.starts_with(start)) && !WORDS.iter().any(|start| name.starts_with(start)))
+        .cloned()
+        .collect()
 }
 
 /// What the search lists for `typed`: page, title and the group of advanced settings the row is in.

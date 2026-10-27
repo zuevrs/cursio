@@ -71,6 +71,8 @@ pub(super) const NOT_PRESSED: &[(&str, &str)] = &[
     ("settings-row-*", "the title of a row, named for the scripts that read a page's type: words, and the row's own control or the row takes the press"),
     ("settings-header-*", "the name of a section, named for the scripts: words, not a control"),
     ("tools-restart-note", "the note under the card of the agents (when an agent finds the tools), named for the page's tests: words, not a control"),
+    ("tools-agent-*", "the name and the word of where it stands, inside the row of an agent on the Tools page (tools-row-*), which takes the press"),
+    ("tools-threads-*", "the name and the word of where it stands, inside the row of the Threads on the Tools page (tools-row-threads), which takes the press"),
     ("state-roots-empty-*", "the title and the hint of the empty block of the folders to look in: words, not a control"),
 ];
 
