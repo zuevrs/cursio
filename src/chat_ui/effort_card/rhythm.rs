@@ -8,8 +8,8 @@
 //!
 //! A frame is asked for as the window's own animations ask (`Window::request_animation_frame`): a callback for the next frame that notifies the
 //! card, whose paint asks again (`Pace`). There is ONE such callback at a time, so a frame that is drawn for another reason never makes a
-//! second chain, and it lets no more than 66 frames a second through: a display of 60 Hz gives a frame at each refresh, one of 120 Hz gives
-//! every second refresh (the eye takes no more from a strip of cells, and a frame of the whole window is not free). A card that is dropped is
+//! second chain, and it lets no more than 83 frames a second through (one each `GAP`): a display of 60 Hz gives a frame at each refresh, one of
+//! 120 Hz gives every second refresh (the eye takes no more from a strip of cells, and a frame of the whole window is not free). A card that is dropped is
 //! not notified by the one callback that is left. The card's clock is the executor's (`BackgroundExecutor::now`); in a scripted run that steps
 //! motion by hand (`CURSIO_MOTION=step`) it is the motion clock that `tick` steps (`widgets::now`) and no callback is made: each `tick`
 //! draws a frame.
@@ -39,10 +39,11 @@ pub fn clock(cx: &App) -> Instant {
     if widgets::step_mode() { widgets::now() } else { cx.background_executor().now() }
 }
 
-/// The least time between two frames that the card asks for: 15 ms is a little less than a refresh of a display of 60 Hz (16.7 ms), so that a
-/// refresh that comes a hair early is not skipped and the frames drop to 30 a second, and more than the 8.3 ms of one of 120 Hz, which then gets
-/// every second refresh.
-pub const GAP: Duration = Duration::from_millis(15);
+/// The least time between two frames that the card asks for: 12 ms is a good deal less than a refresh of a display of 60 Hz (16.7 ms), so that a
+/// refresh that comes early, or the one before it late, by up to four milliseconds is not skipped (a skipped one is a frame of 33 ms in the middle of a
+/// burst; at 15 ms a lateness of 1.7 ms was enough), and more than the 8.3 ms of one of 120 Hz, which then gets every second refresh.
+/// (`build73_effort_signatures`, t4: it was 15 ms; the wait is for the display's refresh and never for a timer, so nothing else needed mending.)
+pub const GAP: Duration = Duration::from_millis(12);
 /// How long the handle takes to glide from one stop to another.
 pub const GLIDE: Duration = Duration::from_millis(140);
 /// The glide's curve: fast at first and slowing into the stop, 0 to 1.
@@ -138,6 +139,15 @@ mod tests {
             assert_eq!(now.t, ms(since).as_secs_f32(), "{since} ms after the handle came");
             assert!(now.frames, "a show that moves asks for the next frame");
         }
+    }
+
+    #[test]
+    fn a_display_of_sixty_hertz_is_given_every_refresh_even_when_one_is_four_milliseconds_off_and_one_of_a_hundred_and_twenty_every_second() {
+        let refresh_60 = 1_000.0 / 60.0;
+        let refresh_120 = 1_000.0 / 120.0;
+        let gap = GAP.as_secs_f32() * 1_000.0;
+        assert!(gap <= refresh_60 - 4.0, "a gap of {gap} ms leaves less than 4 ms of room under a refresh of {refresh_60:.1} ms");
+        assert!(gap > refresh_120 + 3.0, "a gap of {gap} ms leaves less than 3 ms of room over a refresh of {refresh_120:.1} ms, so a late one would be let through");
     }
 
     #[test]

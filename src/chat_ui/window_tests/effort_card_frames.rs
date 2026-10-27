@@ -1,5 +1,5 @@
 //! When the effort card asks for a frame (`chat_ui::effort_card::rhythm`, `design16_effort_slider`, `build41_effort_show_polish`): the show of the top
-//! stop is a frame at each refresh of the display, and no more than 66 a second, while the card is open, the handle is at the top stop, the window is
+//! stop is a frame at each refresh of the display, and no more than 83 a second, while the card is open, the handle is at the top stop, the window is
 //! in front and motion is wanted; the short moves of a choice (the handle's glide and the name's blur) ask the same for a third of a
 //! second at most, and for half a second more after the handle's last move (`drag::AFTER_MOVE`, build64 s4); and anywhere else NO frame is asked for. A frame is asked for by a callback for the next frame that the card makes (`Pace`),
 //! and these tests deliver the next frame as a display does, at the pace of the refresh they are given, while time goes by on the executor's clock,
@@ -13,7 +13,7 @@ use std::time::Duration;
 /// Claude's five levels, the first the agent's own default.
 const FIVE: [(&str, &str, &str); 5] = [("default", "Default", ""), ("low", "Low", ""), ("medium", "Medium", ""), ("high", "High", ""), ("max", "Max", "")];
 
-/// The steps that time goes by in: a refresh of a display of 120 Hz (8 ms), so that the cap of the card (66 frames a second) is what is counted. A
+/// The steps that time goes by in: a refresh of a display of 120 Hz (8 ms), so that the card takes every second one (62 frames a second). A
 /// display of 60 Hz is `REFRESH_60`.
 pub(super) const STEP: Duration = Duration::from_millis(8);
 const REFRESH_60: Duration = Duration::from_millis(17);
@@ -129,7 +129,7 @@ fn the_short_moves_of_a_choice_ask_for_a_frame_at_the_pace_of_the_display_for_a_
     pass(cx, handle, Duration::from_millis(500));
     // One stop up: the handle glides (140 ms) and the name of the new level comes out of its blur (a quarter of a second at most).
     // MENDED for build64 s4: the card asks for frames for half a second after the handle's last move too (`drag::AFTER_MOVE`: the trail thins out and
-    // the press settles), so 500 ms after the key are still asked at the pace of the display (at most 34 frames of 15 ms) and the nothing after it
+    // the press settles), so 500 ms after the key are still asked at the pace of the display (at most 36 frames) and the nothing after it
     // begins at 0.8 s.
     key(cx, handle, "right");
     confirm(cx, &terminal, "medium");
@@ -225,7 +225,7 @@ fn a_script_that_says_the_window_is_in_front_gets_the_show_and_one_that_says_it_
 }
 
 #[gpui_kit::test]
-fn a_display_of_sixty_hertz_gets_a_frame_at_each_refresh_and_one_of_a_hundred_and_forty_four_gets_no_more_than_sixty_six_a_second(cx: &mut TestAppContext) {
+fn a_display_of_sixty_hertz_gets_a_frame_at_each_refresh_and_one_of_two_hundred_and_fifty_gets_no_more_than_eighty_three_a_second(cx: &mut TestAppContext) {
     let (_guard, handle, terminal, view) = chat_window(cx, true, vec![]);
     bring_to_front(cx, handle);
     card_open(cx, handle, &terminal, &view, "max");
@@ -235,11 +235,12 @@ fn a_display_of_sixty_hertz_gets_a_frame_at_each_refresh_and_one_of_a_hundred_an
     pass_at(cx, handle, Duration::from_secs(1), REFRESH_60);
     let at_sixty = frames_asked() - before;
     assert!((57..=60).contains(&at_sixty), "a refresh of 17 ms gets a frame each: {at_sixty}");
-    // A refresh every 4 ms (250 Hz, finer than any display) is held to a frame each 15 ms: 66 a second at the most.
+    // A refresh every 4 ms (250 Hz, finer than any display) is held to a frame each 12 ms: 83 a second at the most. MENDED for `build73_effort_signatures`
+    // (t4): the gap was 15 ms (66 a second, 125 to 134 in two seconds) and a display of 60 Hz whose refresh came 2 ms early lost a frame to it.
     let before = frames_asked();
     pass_at(cx, handle, Duration::from_secs(2), Duration::from_millis(4));
     let at_fast = frames_asked() - before;
-    assert!((125..=134).contains(&at_fast), "a refresh of 4 ms is held to a frame each 15 ms, 66 a second: {at_fast} in two seconds");
+    assert!((160..=170).contains(&at_fast), "a refresh of 4 ms is held to a frame each 12 ms, 83 a second: {at_fast} in two seconds");
     key(cx, handle, "escape");
     cx.run_until_parked();
 }
