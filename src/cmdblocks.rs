@@ -378,8 +378,8 @@ impl Found {
         blocks
     }
 
-    /// The state that the grid is in, for a test that says which writes move it.
-    #[cfg(test)]
+    /// The state that the grid is in: a test says which writes move it, and a pane that a fold took to the foot keeps it to know that nothing was
+    /// written when the fold goes (`Terminal::set_folded`).
     pub(crate) fn version(&self) -> u64 {
         self.version.load(std::sync::atomic::Ordering::Acquire)
     }
