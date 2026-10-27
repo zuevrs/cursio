@@ -131,6 +131,8 @@ mod remote_doors_tests;
 mod term_doors_tests;
 #[cfg(test)]
 mod page_doors_tests;
+#[cfg(test)]
+mod program_doors_tests;
 
 // The window.
 #[cfg(feature = "gui")]

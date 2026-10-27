@@ -875,10 +875,10 @@ pub fn build_plugin_env(
     }
 
     let base_path = lookup("PATH").unwrap_or_else(|| "/usr/bin:/bin:/usr/sbin:/sbin".to_string());
-    let mut path_parts: Vec<&str> = base_path.split(':').filter(|s| !s.is_empty()).collect();
+    let mut path_parts: Vec<String> = crate::agents::path_dirs(std::ffi::OsStr::new(&base_path)).iter().map(|dir| dir.to_string_lossy().into_owned()).collect();
     for extra in ["/opt/homebrew/bin", "/usr/local/bin"] {
-        if !path_parts.contains(&extra) {
-            path_parts.push(extra);
+        if !path_parts.iter().any(|part| part == extra) {
+            path_parts.push(extra.to_string());
         }
     }
     env.insert("PATH".to_string(), path_parts.join(":"));

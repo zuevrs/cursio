@@ -20,20 +20,27 @@ pub(crate) fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
-/// A file's text without the `mod tests { ... }` that it may hold: the module ends at the first line that is only a closing brace at the
-/// left edge (what stands inside it is indented), and the code that comes after it stays (`controls.rs` has some).
+/// A file's text without the modules of tests that it holds in its own text (`#[cfg(test)]` or `#[cfg(all(test, ...))]` over `mod NAME {`):
+/// a module ends at the first line that is only a closing brace at the left edge (what stands inside it is indented), and the code that
+/// comes after it stays (`controls.rs` has some). A module of tests that is a file of its own (`mod NAME;`) is left out by its path.
 fn without_tests(text: &str) -> String {
-    const START: &str = "\n#[cfg(test)]\nmod tests {";
-    let (mut kept, mut rest) = (String::new(), text);
-    while let Some(at) = rest.find(START) {
-        kept.push_str(&rest[..at]);
-        let inside = &rest[at + START.len()..];
-        match inside.find("\n}\n") {
-            Some(end) => rest = &inside[end + 2..],
-            None => return kept,
+    let (mut kept, mut inside) = (String::new(), false);
+    let lines: Vec<&str> = text.lines().collect();
+    for (at, line) in lines.iter().enumerate() {
+        if inside {
+            inside = *line != "}";
+            continue;
         }
+        let gate = line.starts_with("#[cfg(") && line.contains("test");
+        let block = lines.get(at + 1).is_some_and(|next| next.starts_with("mod ") && next.ends_with('{'));
+        if gate && block {
+            inside = true;
+            // The gate's line goes with its module, and so does the `mod` line that is next.
+            continue;
+        }
+        kept.push_str(line);
+        kept.push('\n');
     }
-    kept.push_str(rest);
     kept
 }
 
@@ -46,7 +53,8 @@ pub(crate) fn code() -> Vec<(String, Vec<String>)> {
         .into_iter()
         .filter_map(|path| {
             let rel = path.strip_prefix(root).unwrap().to_string_lossy().into_owned();
-            if rel.contains("tests.rs") || rel.contains("/tests/") || rel.contains("/window_tests/") || rel.contains("/testkit/") {
+            // (A `..._fixture.rs` is a module that only the tests build: `#[cfg(test)] mod codex_fixture;`.)
+            if rel.contains("tests.rs") || rel.contains("/tests/") || rel.contains("/window_tests/") || rel.contains("/testkit/") || rel.ends_with("_fixture.rs") {
                 return None;
             }
             let text = fs::read_to_string(&path).unwrap();

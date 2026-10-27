@@ -342,7 +342,7 @@ impl Workspace {
         if self.machine.is_some() {
             return;
         }
-        self.update_check_with(update_check::release_repo(), OsString::from("curl"), Record::path(), crate::agents::search_dirs(), cx);
+        self.update_check_with(update_check::release_repo(), crate::agents::on_path("curl").into_os_string(), Record::path(), crate::agents::search_dirs(), cx);
     }
 
     /// `start_update_check` with the repository, the program, the file and the places that agents are searched in given: a test's stand-in

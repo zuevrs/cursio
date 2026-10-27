@@ -486,7 +486,7 @@ fn read_threads(file: &Path) -> Option<HashMap<String, Thread>> {
 /// and only that: Codex may have it open (in WAL mode, which a reader does not disturb). The program is run with the file as an
 /// argument of its own and no shell.
 fn ask_database(file: &Path) -> Option<Vec<u8>> {
-    let mut command = Command::new("sqlite3");
+    let mut command = Command::new(crate::agents::on_path("sqlite3"));
     command.args(["-readonly", "-json"]).arg(file).arg(QUERY);
     run_within(command, ANSWER_WITHIN)
 }

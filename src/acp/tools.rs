@@ -344,7 +344,7 @@ pub fn command_can_start(command: &str, path_var: Option<&str>) -> Result<(), St
         return is_exec(Path::new(cmd));
     }
     let search = path_var.unwrap_or("/usr/bin:/bin");
-    for dir in std::env::split_paths(std::ffi::OsStr::new(search)) {
+    for dir in crate::agents::path_dirs(std::ffi::OsStr::new(search)) {
         if is_exec(&dir.join(cmd)).is_ok() {
             return Ok(());
         }

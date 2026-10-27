@@ -33,13 +33,14 @@ const BANNER: usize = 256 * 1024;
 /// A stop flag that is never set: for what nobody gives up on.
 static NEVER: AtomicBool = AtomicBool::new(false);
 
-/// The program that speaks ssh: `ssh`, or what `CURSIO_SSH` says (tests use a
-/// stand-in for it).
+/// The program that speaks ssh: the `ssh` that the first folder of the PATH named from the root has (`agents::on_path`: a relative entry
+/// is no place, and `Command::new("ssh")` would look there, in the folder of a project), or what `CURSIO_SSH` says (tests use a stand-in
+/// for it).
 pub fn program() -> String {
     std::env::var("CURSIO_SSH")
         .ok()
         .filter(|program| !program.trim().is_empty())
-        .unwrap_or_else(|| "ssh".to_string())
+        .unwrap_or_else(|| crate::agents::on_path("ssh").to_string_lossy().into_owned())
 }
 
 /// Text made safe to be one word of a POSIX shell.

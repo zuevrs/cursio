@@ -318,3 +318,5 @@ mod tests;
 mod agents_tests;
 #[cfg(test)]
 mod page_tests;
+#[cfg(test)]
+mod feed_doors_tests;

@@ -83,7 +83,7 @@ impl Roots {
     /// Where this computer keeps them. A scripted run (the offscreen build) looks only at its own `PATH`: what it finds is
     /// what the script put there, and an editor of the Mac that runs it is never started by it.
     pub fn system() -> Roots {
-        let path = std::env::var_os("PATH").map(|path| std::env::split_paths(&path).collect()).unwrap_or_default();
+        let path = std::env::var_os("PATH").map(|path| crate::agents::path_dirs(&path)).unwrap_or_default();
         #[cfg(feature = "offscreen")]
         let apps = Vec::new();
         #[cfg(not(feature = "offscreen"))]
@@ -825,7 +825,8 @@ mod tests {
     #[test]
     fn the_system_roots_have_the_path_and_a_scripted_run_has_nothing_else() {
         let roots = Roots::system();
-        let on_path = std::env::var_os("PATH").map(|path| std::env::split_paths(&path).collect::<Vec<_>>()).unwrap_or_default();
+        // Only the folders named from the root are on the roots' path (`agents::path_dirs`, s7): the rest is no place to look for a program.
+        let on_path = std::env::var_os("PATH").map(|path| crate::agents::path_dirs(&path)).unwrap_or_default();
         assert_eq!(roots.path, on_path);
         if cfg!(feature = "offscreen") {
             // The offscreen build is the one that scripts run on.

@@ -900,7 +900,7 @@ fn fetch(url: &str) -> Result<Vec<u8>, String> {
     if !crate::chat_offer::looks_like_url(url) {
         return Err("that is not an address that can be fetched".to_string());
     }
-    let mut child = Command::new("curl")
+    let mut child = Command::new(crate::agents::on_path("curl"))
         .args(["--silent", "--show-error", "--location", "--max-redirs", "5", "--max-time", "15", "--proto", "=http,https", "--proto-redir", "=http,https", "--user-agent", "Cursio", "--"])
         .arg(url)
         .stdin(Stdio::null())

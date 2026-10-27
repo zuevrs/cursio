@@ -58,6 +58,8 @@ mod places_tests;
 pub mod wait;
 #[cfg(test)]
 mod wait_tests;
+#[cfg(test)]
+mod program_doors_tests;
 pub use cli::command;
 pub use graph::{Graph, Lane, graph};
 pub use probe::{Probe, probe};

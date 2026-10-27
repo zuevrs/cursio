@@ -349,7 +349,7 @@ fn fish() -> Option<PathBuf> {
     let theirs = std::env::var_os("SHELL").map(PathBuf::from).filter(|shell| shell.file_name().is_some_and(|name| name == "fish"));
     theirs
         .into_iter()
-        .chain(path().split(':').map(|dir| Path::new(dir).join("fish")))
+        .chain(crate::agents::path_dirs(std::ffi::OsStr::new(&path())).into_iter().map(|dir| dir.join("fish")))
         .find(|path| path.is_file())
 }
 
@@ -368,7 +368,7 @@ pub fn available_for(kind: Kind) -> bool {
 /// the pane runs adds what the user keeps theirs in.
 fn path() -> String {
     let home = std::env::var("HOME").unwrap_or_default();
-    let mut dirs: Vec<String> = std::env::var("PATH").unwrap_or_default().split(':').filter(|dir| !dir.is_empty()).map(String::from).collect();
+    let mut dirs: Vec<String> = crate::agents::path_dirs(&std::env::var_os("PATH").unwrap_or_default()).iter().map(|dir| dir.to_string_lossy().into_owned()).collect();
     for extra in [
         "/opt/homebrew/bin".to_string(),
         "/opt/homebrew/sbin".to_string(),
@@ -384,6 +384,8 @@ fn path() -> String {
             dirs.push(extra);
         }
     }
+    // (A home that is empty or relative makes the folders that are made of it relative, and those are no place: `agents::path_dirs`.)
+    dirs.retain(|dir| Path::new(dir).is_absolute());
     dirs.join(":")
 }
 
@@ -1049,8 +1051,8 @@ fn complete_commands(
     }
     // 4. Executables in `PATH`.
     let path_str = path_override.map(str::to_string).unwrap_or_else(path);
-    for dir_str in path_str.split(':').filter(|s| !s.is_empty()) {
-        let Ok(entries) = std::fs::read_dir(dir_str) else {
+    for dir in crate::agents::path_dirs(std::ffi::OsStr::new(&path_str)) {
+        let Ok(entries) = std::fs::read_dir(&dir) else {
             continue;
         };
         for entry in entries.flatten() {

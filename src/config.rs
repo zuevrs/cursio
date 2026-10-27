@@ -2679,7 +2679,7 @@ fn ensure_config_file_at(path: &std::path::Path) -> std::io::Result<bool> {
 /// Opens the config file in the user's text editor.
 pub fn open_settings() -> std::io::Result<()> {
     let path = ensure_config_file()?;
-    let opener = if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
+    let opener = if cfg!(target_os = "macos") { std::path::PathBuf::from("/usr/bin/open") } else { crate::agents::on_path("xdg-open") };
     let mut command = std::process::Command::new(opener);
     if cfg!(target_os = "macos") {
         // The editor that text files open in, not whatever claims `.toml`.
