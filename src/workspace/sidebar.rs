@@ -51,7 +51,7 @@ fn second_line_ink(status: Option<mark::Status>, theme: Theme) -> gpui_kit::Hsla
 /// behind it, which shows over it as the edge of a pile does. Nothing else of the row changes: the pile is drawn in the room the tile has.
 /// The edge is the colour of a quiet tile taken a step towards the text, so that it stands out of the row's own ground, picked or not.
 fn side_mark(row: &Row, status: Option<mark::Status>, theme: Theme) -> gpui_kit::AnyElement {
-    let tile = mark::tile(tabs::DISC, row.tint, row.face.clone(), status, theme, ("side-mark", row.tab));
+    let tile = tab_pulse::tile(tabs::DISC, row.tint, row.face.clone(), status, theme, ("side-mark", row.tab), row.place);
     if !model::is_stacked(row) {
         return tile.into_any_element();
     }

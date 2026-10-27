@@ -333,7 +333,7 @@ impl Workspace {
                                 .children(badges.into_iter().take(3).enumerate().rev().map(|(n, badge)| {
                                     let pane = badge.pane;
                                     let said = badge.said.clone();
-                                    let tile = mark::tile(DISC, badge.tint, badge.face, status.filter(|_| n == 0), theme, ("tab-mark", tab.id))
+                                    let tile = tab_pulse::tile(DISC, badge.tint, badge.face, status.filter(|_| n == 0), theme, ("tab-mark", tab.id), ix)
                                         .when(n + 1 < shown, |tile| tile.shadow(deck_shadow(theme)));
                                     let menu_open = self.sidebar.menu.is_some() || self.mark_menu.is_some();
                                     probe::named(
