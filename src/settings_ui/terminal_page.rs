@@ -162,6 +162,8 @@ impl SettingsView {
             Pick::OptionAsMeta,
             cx,
         );
+        let secure = self.switch("secure-keyboard-entry", config.secure_keyboard_entry, Pick::SecureKeyboardEntry, cx);
+        let secure_auto = self.switch("auto-secure-input", config.auto_secure_input, Pick::AutoSecureInput, cx);
         let bell = self.switch("visual-bell", config.terminal.visual_bell, Pick::VisualBell, cx);
         let suggest = self.switch("suggest", config.terminal.suggest, Pick::Suggest, cx);
         let tab_menu = self.switch("tab-menu", config.terminal.tab_menu, Pick::TabMenu, cx);
@@ -213,6 +215,18 @@ impl SettingsView {
                 programs_copy,
             ),
             self.row("Option as Meta", "Option sends Escape before the key, as shells expect", "alt escape keyboard shells expect", meta),
+            self.row(
+                "Secure Keyboard Entry",
+                "Other programs on this Mac cannot read what you type in Cursio",
+                "secure keyboard entry input password privacy keylogger event tap protect typing always lock",
+                secure,
+            ),
+            self.row(
+                "Protect password prompts",
+                "Secure Keyboard Entry comes on by itself while a pane asks for a password",
+                "password prompt sudo ssh passphrase automatic secure keyboard entry protect echo off",
+                secure_auto,
+            ),
             self.row("Visual bell", "", "flash beep sound the pane flashes when a program rings the bell", bell),
             self.row(
                 "Scrollback lines",

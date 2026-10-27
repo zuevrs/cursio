@@ -541,12 +541,26 @@ fn field_keys() -> Vec<KeyBinding> {
     ]
 }
 
+thread_local! {
+    /// Whether the Cursio menu's `Secure Keyboard Entry` shows its check: the key `secure_keyboard_entry` as the window last read it. A menu's
+    /// checks are fixed when `set_menus` runs, so the menu is built again when this changes (`show_secure_keyboard_entry_checked`).
+    static SECURE_MENU_CHECK: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// The check of the Cursio menu's `Secure Keyboard Entry` follows the key: the menus are built again only when it is another than it was.
+pub(crate) fn show_secure_keyboard_entry_checked(on: bool, cx: &mut gpui_kit::App) {
+    if SECURE_MENU_CHECK.replace(on) != on {
+        set_menus(cx);
+    }
+}
+
 pub(crate) fn set_menus(cx: &mut gpui_kit::App) {
     cx.set_menus(vec![
         Menu::new("Cursio").items([
             MenuItem::action("About Cursio", About),
             MenuItem::separator(),
             MenuItem::action("Settings…", OpenSettings),
+            MenuItem::action("Secure Keyboard Entry", ToggleSecureKeyboardEntry).checked(SECURE_MENU_CHECK.get()),
             MenuItem::separator(),
             MenuItem::os_submenu("Services", SystemMenuType::Services),
             MenuItem::separator(),
@@ -1083,6 +1097,7 @@ mod tests {
                 "About Cursio",
                 "---",
                 "Settings…",
+                "Secure Keyboard Entry",
                 "---",
                 "system:Services",
                 "---",
@@ -1099,6 +1114,50 @@ mod tests {
         assert!(menu_action(cx, "Cursio", "Show All").partial_eq(&ShowAll));
         assert!(menu_action(cx, "Help", "Welcome and Setup…").partial_eq(&OpenWelcome));
         assert!(menu_action(cx, "Help", "Open Config File").partial_eq(&OpenConfigFile));
+    }
+
+    /// The check beside `Secure Keyboard Entry` in the Cursio menu, as the installed menus say it.
+    fn secure_item_checked(cx: &TestAppContext) -> bool {
+        let menus = cx.read(|cx| cx.get_menus()).expect("menus installed");
+        let cursio = menus.iter().find(|menu| menu.name.as_ref() == "Cursio").expect("Cursio menu");
+        cursio
+            .items
+            .iter()
+            .find_map(|item| match item {
+                OwnedMenuItem::Action { name, checked, .. } if name.as_str() == "Secure Keyboard Entry" => Some(*checked),
+                _ => None,
+            })
+            .expect("the item is in the Cursio menu")
+    }
+
+    #[gpui_kit::test]
+    fn the_cursio_menu_has_secure_keyboard_entry_after_settings_and_its_check_follows_the_key(cx: &mut TestAppContext) {
+        let _guard = lock_window();
+        cx.update(|cx| {
+            gpui_kit::init(cx);
+            bind_keys(cx);
+            set_menus(cx);
+        });
+        let menus = cx.read(|cx| cx.get_menus()).expect("menus installed");
+        let cursio = menus.iter().find(|menu| menu.name.as_ref() == "Cursio").expect("Cursio menu");
+        let names: Vec<&str> = cursio
+            .items
+            .iter()
+            .filter_map(|item| match item {
+                OwnedMenuItem::Action { name, .. } => Some(name.as_str()),
+                _ => None,
+            })
+            .collect();
+        let settings = names.iter().position(|name| *name == "Settings…").expect("Settings…");
+        assert_eq!(names.get(settings + 1), Some(&"Secure Keyboard Entry"), "right after Settings…: {names:?}");
+        assert!(menu_action(cx, "Cursio", "Secure Keyboard Entry").partial_eq(&ToggleSecureKeyboardEntry));
+        assert!(!secure_item_checked(cx), "the key is off unless the file says it is on: no check");
+        cx.update(|cx| show_secure_keyboard_entry_checked(true, cx));
+        assert!(secure_item_checked(cx), "the key is on: the item is checked");
+        cx.update(|cx| show_secure_keyboard_entry_checked(true, cx));
+        assert!(secure_item_checked(cx), "the same word again changes nothing");
+        cx.update(|cx| show_secure_keyboard_entry_checked(false, cx));
+        assert!(!secure_item_checked(cx), "and off again");
     }
 
     #[test]

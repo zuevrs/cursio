@@ -272,6 +272,9 @@ pub enum Command {
     /// The tab in front is moved one place left along the strip, or right.
     MoveTabLeft,
     MoveTabRight,
+    /// Secure Keyboard Entry on or off (the key `secure_keyboard_entry`), as the item of the Cursio menu does: while it is on, other programs
+    /// on this Mac cannot read what is typed into Cursio.
+    ToggleSecureKeyboardEntry,
 }
 
 impl Command {
@@ -395,6 +398,7 @@ impl Command {
         Command::ParkedPanes,
         Command::MoveTabLeft,
         Command::MoveTabRight,
+        Command::ToggleSecureKeyboardEntry,
     ];
 
     pub fn title(self) -> &'static str {
@@ -518,6 +522,7 @@ impl Command {
             Command::ParkedPanes => "Parked panes",
             Command::MoveTabLeft => "Move tab left",
             Command::MoveTabRight => "Move tab right",
+            Command::ToggleSecureKeyboardEntry => "Toggle Secure Keyboard Entry",
         }
     }
 
@@ -641,6 +646,7 @@ impl Command {
             | Command::OpenFolder
             | Command::OpenScrollbackInEditor
             | Command::OpenGuide
+            | Command::ToggleSecureKeyboardEntry
             | Command::PointAtScreen => return None,
             Command::ZoomPane | Command::UnzoomPane => "⇧⌘↩",
             Command::Quit => "⌘Q",
@@ -803,6 +809,7 @@ impl Command {
             Command::ParkedPanes => "parked pile cards hand fan deal back bring unpark restore stash shelf",
             Command::MoveTabLeft => "move tab left earlier before reorder shift order strip",
             Command::MoveTabRight => "move tab right later after reorder shift order strip",
+            Command::ToggleSecureKeyboardEntry => "secure keyboard entry input event tap password privacy keylogger protect typing keys lock",
         }
     }
 }

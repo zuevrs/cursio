@@ -63,3 +63,24 @@ fn the_reference_has_a_row_for_each_key_at_its_default() {
         assert!(row.contains(default), "{key}: the row says its default, {default}: {row}");
     }
 }
+
+#[test]
+fn the_switches_of_settings_write_their_keys_once_and_they_are_read_back() {
+    use crate::config_edit::{Pick, apply};
+    for start in [TEMPLATE, "font_size = 14\n", ""] {
+        let on = apply(start, &Pick::SecureKeyboardEntry(true).changes()).unwrap();
+        assert!(Config::parse(&on).unwrap().secure_keyboard_entry, "{on}");
+        assert_eq!(on.lines().filter(|line| line.starts_with("secure_keyboard_entry = ")).count(), 1, "{on}");
+        let off = apply(&on, &Pick::SecureKeyboardEntry(false).changes()).unwrap();
+        assert!(!Config::parse(&off).unwrap().secure_keyboard_entry, "{off}");
+        assert_eq!(off.lines().filter(|line| line.starts_with("secure_keyboard_entry = ")).count(), 1, "{off}");
+        let by_hand = apply(start, &Pick::AutoSecureInput(false).changes()).unwrap();
+        assert!(!Config::parse(&by_hand).unwrap().auto_secure_input, "{by_hand}");
+        assert_eq!(by_hand.lines().filter(|line| line.starts_with("auto_secure_input = ")).count(), 1, "{by_hand}");
+        let back = apply(&by_hand, &Pick::AutoSecureInput(true).changes()).unwrap();
+        assert!(Config::parse(&back).unwrap().auto_secure_input, "{back}");
+        // The other keys are left as they were: the key that was not picked is not written.
+        assert!(!by_hand.lines().any(|line| line.starts_with("secure_keyboard_entry = ")), "{by_hand}");
+        assert!(!on.lines().any(|line| line.starts_with("auto_secure_input = ")), "{on}");
+    }
+}

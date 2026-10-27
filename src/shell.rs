@@ -447,6 +447,7 @@ impl Shell {
         }));
         shell.set_up_summoning(window, cx);
         shell.watch_config(window, cx);
+        crate::app::show_secure_keyboard_entry_checked(shell.config.secure_keyboard_entry, cx);
         // The first time, the welcome comes by itself.
         if !scripted {
             shell.show_welcome_once(window, cx);
@@ -1279,6 +1280,8 @@ impl Shell {
         let mut new = new;
         new.font.settle_for(crate::termfont::installed(cx));
         let old = std::mem::replace(&mut self.config, new.clone());
+        // The check beside Secure Keyboard Entry in the Cursio menu is the key's own.
+        crate::app::show_secure_keyboard_entry_checked(new.secure_keyboard_entry, cx);
         // Every mark that is drawn from now on, in any window, follows it.
         widgets::set_agent_icons(new.agent_icons);
         // So does the size of the interface, and how roomy its lists are: every length is drawn again as it asks `scale::px`.
@@ -2067,6 +2070,13 @@ impl Shell {
     /// Lets go of the ask, whatever the window does next: the app is ending, and the system's count is not left behind.
     pub fn leave_secure_input(&mut self) {
         self.secure.follow(false);
+    }
+
+    /// The Cursio menu's `Secure Keyboard Entry`: the key is written as a switch of Settings writes it, and taken up at once (`apply_config`
+    /// asks the system, draws the lock and moves the check of the menu).
+    pub fn toggle_secure_keyboard_entry(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let on = !self.config.secure_keyboard_entry;
+        self.pick(&Pick::SecureKeyboardEntry(on), window, cx);
     }
 
     // ---- being told things ----------------------------------------------------
@@ -3797,6 +3807,7 @@ impl Shell {
             .on_action(|_: &Minimize, window, _| window.minimize_window())
             .on_action(|_: &Zoom, window, _| window.zoom_window())
             .on_action(cx.listener(|this, _: &OpenSettings, window, cx| this.open_settings(window, cx)))
+            .on_action(cx.listener(|this, _: &ToggleSecureKeyboardEntry, window, cx| this.toggle_secure_keyboard_entry(window, cx)))
             .on_action(cx.listener(|this, _: &OpenWelcome, window, cx| this.open_welcome(window, cx)))
             .child(bar)
             .child(
@@ -3862,6 +3873,7 @@ impl Render for Shell {
             // in front, and from any machine's page: the pane that would
             // answer is not where the keyboard is then.
             .on_action(cx.listener(|this, _: &OpenSettings, window, cx| this.open_settings(window, cx)))
+            .on_action(cx.listener(|this, _: &ToggleSecureKeyboardEntry, window, cx| this.toggle_secure_keyboard_entry(window, cx)))
             .on_action(cx.listener(|this, _: &OpenWelcome, window, cx| this.open_welcome(window, cx)))
             .child(body)
             // Over everything else, with the keyboard.

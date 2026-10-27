@@ -167,6 +167,8 @@ mod focus_cue_window_tests;
 mod bell_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod secure_lock_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod secure_command_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};

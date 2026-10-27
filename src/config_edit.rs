@@ -302,6 +302,10 @@ pub enum Pick {
     CursorBlink(config::CursorBlink),
     /// Whether a blinking cursor fades and does not switch (`terminal.cursor_fade`).
     CursorFade(bool),
+    /// Whether Secure Keyboard Entry is on all the time while Cursio has the keyboard (`secure_keyboard_entry`: off unless the file says it is on).
+    SecureKeyboardEntry(bool),
+    /// Whether Secure Keyboard Entry comes on by itself while a pane waits for a password (`auto_secure_input`: on unless the file says not).
+    AutoSecureInput(bool),
 }
 
 /// A number as it is written in the file: what was clicked to, and not the
@@ -536,6 +540,8 @@ impl Pick {
             Pick::CursorShape(shape) => one("terminal", "cursor_shape", Setting::Text(shape.word().to_string())),
             Pick::CursorBlink(blink) => one("terminal", "cursor_blink", Setting::Text(blink.word().to_string())),
             Pick::CursorFade(on) => one("terminal", "cursor_fade", Setting::Bool(*on)),
+            Pick::SecureKeyboardEntry(on) => one("", "secure_keyboard_entry", Setting::Bool(*on)),
+            Pick::AutoSecureInput(on) => one("", "auto_secure_input", Setting::Bool(*on)),
         }
     }
 }
