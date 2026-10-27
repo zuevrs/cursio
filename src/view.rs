@@ -25,6 +25,7 @@ use crate::suggest::{self, Effect, Suggestion, Typing};
 use crate::terminal::Terminal;
 use crate::theme::{Theme, contrast, mix, over};
 use crate::typeahead;
+use crate::wheel;
 use crate::widgets;
 use alacritty_terminal::grid::{Dimensions as _, Scroll};
 use alacritty_terminal::index::{Column, Line, Point as GridPoint, Side};
@@ -38,7 +39,7 @@ use gpui_kit::{
     AppContext as _, App, Bounds, BoxShadow, ClipboardItem, Context, DismissEvent, Entity, EventEmitter, ExternalPaths,
     FocusHandle, Focusable as _, FontWeight, Hsla, InteractiveElement, IntoElement, KeyDownEvent, KeyUpEvent,
     ModifiersChangedEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, Pixels, Point,
-    Render, ScrollDelta, ScrollWheelEvent, SharedString, Size, StatefulInteractiveElement as _, Styled, Subscription, Task,
+    Render, ScrollWheelEvent, SharedString, Size, StatefulInteractiveElement as _, Styled, Subscription, Task,
     UTF16Selection, Window, div, point, px, size,
 };
 use std::cell::Cell;
@@ -318,6 +319,13 @@ pub struct TerminalView {
     reported_button: Option<Button>,
     last_reported_cell: Option<(usize, usize)>,
     scroll_remainder: f32,
+    /// `[terminal] scroll_speed`: the factor of what one event of the wheel scrolls (1 is as it has always been).
+    pub wheel_speed: f32,
+    /// `[terminal] smooth_scroll`: whether the steps of a wheel with notches are spread over a few frames.
+    pub smooth_scroll: bool,
+    /// Lines of eased steps that have not moved yet (positive is up into the history) and the timer that moves them.
+    eased: i32,
+    easing: Option<Task<()>>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -395,6 +403,10 @@ impl TerminalView {
             reported_button: None,
             last_reported_cell: None,
             scroll_remainder: 0.0,
+            wheel_speed: 1.0,
+            smooth_scroll: false,
+            eased: 0,
+            easing: None,
             _subscriptions: subscriptions,
         }
     }
@@ -1710,10 +1722,11 @@ impl TerminalView {
 
     fn scroll_wheel(&mut self, event: &ScrollWheelEvent, _window: &mut Window, cx: &mut Context<Self>) {
         let cell_h = f32::from(self.geometry.cell.height).max(1.0);
-        let lines = match event.delta {
-            ScrollDelta::Lines(delta) => delta.y,
-            ScrollDelta::Pixels(delta) => f32::from(delta.y) / cell_h,
-        };
+        let mode = self.mode(cx);
+        // A program that asked for the mouse is told of the wheel and decides for itself what it does: Option goes to it as the
+        // modifier it is. Where the pane scrolls (its history, or the arrows of a program like less) Option makes it faster.
+        let reported = mode.intersects(TermMode::MOUSE_MODE) && !event.modifiers.shift;
+        let lines = wheel::lines(event.delta, cell_h, self.wheel_speed, event.modifiers.alt && !reported);
         self.scroll_remainder += lines;
         let whole = self.scroll_remainder.trunc();
         self.scroll_remainder -= whole;
@@ -1722,9 +1735,8 @@ impl TerminalView {
             return;
         }
 
-        let mode = self.mode(cx);
         let up = count > 0;
-        if mode.intersects(TermMode::MOUSE_MODE) && !event.modifiers.shift {
+        if reported {
             let action = if up {
                 MouseAction::WheelUp
             } else {
@@ -1746,11 +1758,58 @@ impl TerminalView {
             for _ in 0..count.unsigned_abs() {
                 terminal.write(arrow);
             }
+        } else if wheel::eases(event.delta, self.smooth_scroll) && widgets::moves() {
+            // The first frame of the step moves at once, the rest follow on a timer (`keep_easing`); a window that is asked
+            // for less motion, and a scripted run, take the step whole below.
+            self.eased = self.eased.saturating_add(count);
+            if self.easing.is_none() && self.step_ease(cx) {
+                self.keep_easing(cx);
+            }
         } else {
             self.terminal.read(cx).scroll(Scroll::Delta(count));
             cx.notify();
         }
         cx.stop_propagation();
+    }
+
+    /// Moves the next part of the eased steps of the wheel (`wheel::ease_step` of what is still to move) and says whether
+    /// there is more.
+    fn step_ease(&mut self, cx: &mut Context<Self>) -> bool {
+        let step = wheel::ease_step(self.eased);
+        if step == 0 {
+            return false;
+        }
+        self.eased -= step;
+        self.terminal.read(cx).scroll(Scroll::Delta(step));
+        cx.notify();
+        self.eased != 0
+    }
+
+    /// Moves what is left of the eased steps frame by frame until nothing is. Only called where `widgets::moves()`, so a
+    /// scripted run has no background timer.
+    fn keep_easing(&mut self, cx: &mut Context<Self>) {
+        if self.easing.is_some() {
+            return;
+        }
+        self.easing = Some(cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(wheel::EASE_FRAME).await;
+                // Whether there is more and letting go of the timer are decided in one turn, so that a step that comes in
+                // between is never left standing with no timer to move it.
+                let more = this
+                    .update(cx, |this, cx| {
+                        let more = this.step_ease(cx);
+                        if !more {
+                            this.easing = None;
+                        }
+                        more
+                    })
+                    .unwrap_or(false);
+                if !more {
+                    break;
+                }
+            }
+        }));
     }
 
     /// Files dropped on the terminal arrive as their paths, quoted for the
@@ -3266,3 +3325,5 @@ mod tests {
 mod hint_window_tests;
 #[cfg(test)]
 mod hostile_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod wheel_window_tests;

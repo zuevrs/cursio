@@ -426,6 +426,20 @@ pub struct TerminalConfig {
     /// Optional `[terminal] resume_agents` alias for top-level `resume_agents`.
     #[serde(default)]
     pub resume_agents: Option<bool>,
+    /// How far one turn of the mouse wheel scrolls a pane, as a factor of what it has always done: 1 is that, 2 is twice as far, 0.5
+    /// half as far. It is held to `SCROLL_SPEED_RANGE`. Option held on the wheel scrolls five times as far again (`wheel`).
+    pub scroll_speed: f32,
+    /// Whether the steps of a mouse wheel that has notches are spread over a few frames and not taken at once. A trackpad is always
+    /// direct, and a window that is asked for less motion (`widgets::moves`) takes whole steps.
+    pub smooth_scroll: bool,
+}
+
+/// The least and the most that `scroll_speed` may be: a quarter of what the wheel scrolls, to five times as much (Tern's 25 to 500 per cent).
+pub const SCROLL_SPEED_RANGE: (f32, f32) = (0.25, 5.0);
+
+/// `scroll_speed` as the wheel can use it: held to `SCROLL_SPEED_RANGE`, and the usual 1 for what is not a number (`inf` and `nan` are numbers in TOML).
+pub fn scroll_speed_of(asked: f32) -> f32 {
+    if asked.is_finite() { asked.clamp(SCROLL_SPEED_RANGE.0, SCROLL_SPEED_RANGE.1) } else { 1.0 }
 }
 
 impl Default for TerminalConfig {
@@ -447,6 +461,8 @@ impl Default for TerminalConfig {
             notify_commands: false,
             scrollback_saved: crate::scrollsave::DEFAULT_LINES,
             resume_agents: None,
+            scroll_speed: 1.0,
+            smooth_scroll: false,
         }
     }
 }
@@ -1765,6 +1781,7 @@ impl Config {
         config.ui_scale = UiScale::snapped(i64::from(config.ui_scale.0));
         config.terminal.scrollback = config.terminal.scrollback.min(100_000);
         config.terminal.scrollback_saved = config.terminal.scrollback_saved.min(crate::scrollsave::MOST_LINES);
+        config.terminal.scroll_speed = scroll_speed_of(config.terminal.scroll_speed);
         config.rail.undo = if config.rail.undo.is_finite() { config.rail.undo.clamp(0.0, 10.0) } else { RailConfig::default().undo };
         // The floor is the smallest the window works at (`max` puts a NaN there), and the ceiling is the biggest real screen: `inf` and `1e30`
         // passed the floor, and reached the system's window.
@@ -2028,6 +2045,13 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # seconds, and when the server ends; a pane you close leaves nothing. What was
 # printed is in it as it was, so 0 keeps nothing and takes away what was kept.
 # scrollback_saved = 5000
+# How far one turn of the mouse wheel scrolls a pane, as a factor: 1 is as it
+# always was, 2 is twice as far, 0.5 half as far (from 0.25 to 5). Option held
+# on the wheel scrolls five times as far again.
+# scroll_speed = 1.0
+# Whether the steps of a mouse wheel that has notches are eased over a few
+# frames and not taken at once. A trackpad is always direct.
+# smooth_scroll = false
 
 # [window]
 # width = 1180
@@ -4665,3 +4689,6 @@ mod data_dir_tests;
 
 #[cfg(test)]
 mod check_updates_tests;
+
+#[cfg(test)]
+mod wheel_tests;
