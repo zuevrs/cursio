@@ -51,6 +51,79 @@ pub fn tail(text: &str, most: usize) -> &str {
     &text[start..]
 }
 
+/// What stands where the middle of a name was taken out: the ellipsis.
+const MIDDLE_MARK: &str = "\u{2026}";
+
+/// A file's `name` in at most `most` chars with its middle taken out: the start of the name, an ellipsis, and the end of it with the extension
+/// whole, so that `report-final-version-2.pdf` is told from `report-final-draft.pdf` and neither is taken for a `.md` (a cut at the end, which is
+/// what `head` makes, loses the type first). A name that is not longer than `most` is kept whole, and a `most` of nothing leaves nothing.
+/// Both ends are whole clusters (`head`, `tail`): a family of emoji, a flag or a letter with its accents is never torn, and where an end cannot
+/// have even one whole cluster it has none and the ellipsis stands there.
+pub fn middle(name: &str, most: usize) -> String {
+    if most == 0 {
+        return String::new();
+    }
+    match kept(name, most) {
+        Some((start, end)) => format!("{start}{MIDDLE_MARK}{end}"),
+        None => name.to_string(),
+    }
+}
+
+/// The longest `middle` of `name` that `fits`, which the caller decides by measuring the text as it is drawn (a wide letter takes two cells and
+/// a narrow one less than one, so a count of chars is not a width). The name itself when it fits; the ellipsis alone when no cut does. The count
+/// is found by halving, so a name of a thousand chars is measured about ten times.
+pub fn middle_to_fit(name: &str, fits: impl Fn(&str) -> bool) -> String {
+    if fits(name) {
+        return name.to_string();
+    }
+    let mut best = MIDDLE_MARK.to_string();
+    let (mut low, mut high) = (1, name.chars().count().saturating_sub(1));
+    while low <= high {
+        let mid = low + (high - low) / 2;
+        let cut = middle(name, mid);
+        if fits(&cut) {
+            best = cut;
+            low = mid + 1;
+        } else {
+            high = mid - 1;
+        }
+    }
+    best
+}
+
+/// What stays of `name` when it is cut to `most` chars (the ellipsis is one of them): its start, and its end with the extension. None when the
+/// name needs no cut.
+fn kept(name: &str, most: usize) -> Option<(&str, &str)> {
+    if name.len() <= most || name.chars().count() <= most {
+        return None;
+    }
+    let room = most.saturating_sub(1);
+    let ext = extension(name);
+    // The extension is kept apart, whole, only when a char of the start and one of the end stay with it: a type with none of the name says too little.
+    let apart = if !ext.is_empty() && ext.chars().count() + 2 <= room { ext } else { "" };
+    let stem = &name[..name.len() - apart.len()];
+    let room = room - apart.chars().count();
+    // The end of the name is asked for first, its smaller half; the start takes the most that is left, and what the start could not use (a cluster
+    // that is too long for it) goes to the end.
+    let first = tail(stem, room / 2);
+    let start = head(stem, room - first.chars().count());
+    let last = tail(stem, room - start.chars().count());
+    Some((start, &name[name.len() - last.len() - apart.len()..]))
+}
+
+/// The extension of `name` with its dot (`.pdf`), nothing when there is none. The dot of a hidden file (`.gitignore`) is the first letter of its
+/// name and not the start of an extension, a dot that ends the name has nothing after it, and the dot must be where a cluster begins.
+fn extension(name: &str) -> &str {
+    let Some(dot) = name.rfind('.') else { return "" };
+    if dot == 0 || dot + 1 >= name.len() || !name.grapheme_indices(true).any(|(at, _)| at == dot) {
+        return "";
+    }
+    &name[dot..]
+}
+
+#[cfg(test)]
+mod middle_tests;
+
 #[cfg(test)]
 mod tests {
     use super::*;
