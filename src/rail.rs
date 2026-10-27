@@ -382,6 +382,9 @@ struct SlotControls {
     /// A number that is another when what an agent does, or whether that is still known (`activity::Doing::lapse`), changed: the rail
     /// is drawn again for it, since it is in no `Agent`.
     doings: u64,
+    /// How far the program in each pane says it has got, in whole percent, where it says a number (`progress.rs`): a number that is
+    /// another counts in `doings` as well.
+    progress: std::collections::HashMap<Key, u8>,
     /// How the slots are put in order: the person's to choose, in the head of a card.
     sort: SortMode,
     /// The pane that began each pane, where one did: the window says so whenever it looks at its panes.
@@ -527,9 +530,26 @@ pub fn set_doing(key: &Key, doing: Option<(crate::activity::Doing, u64)>) {
     });
 }
 
-/// A number that is another when what any agent does changed (see `set_doing`).
+/// A number that is another when what any agent does changed (see `set_doing`), or how far its program says it has got (`set_progress`).
 pub fn doings_version() -> u64 {
     SLOTS.with(|slots| slots.borrow().doings)
+}
+
+/// How far the program of the pane at `key` says it has got (`OSC 9;4`), in whole percent: none for a program that says no number.
+pub fn progress_of(key: &Key) -> Option<u8> {
+    SLOTS.with(|slots| slots.borrow().progress.get(key).copied())
+}
+
+/// Sets how far the program of the pane at `key` says it has got; none forgets it. A number that is another is news: the rail is drawn again.
+pub fn set_progress(key: &Key, percent: Option<u8>) {
+    SLOTS.with(|slots| {
+        let mut slots = slots.borrow_mut();
+        let before = match percent {
+            Some(percent) => slots.progress.insert(key.clone(), percent),
+            None => slots.progress.remove(key),
+        };
+        slots.doings += u64::from(before != percent);
+    });
 }
 
 /// Extracts up to 2 clean, non-empty lines from the end of an agent's latest reply or output tail.
@@ -570,6 +590,7 @@ pub fn reset_slot(key: &Key) {
         slots.cost_usd.remove(key);
         slots.last_reply.remove(key);
         slots.doing.remove(key);
+        slots.progress.remove(key);
         slots.parents.remove(key);
         slots.open.remove(key);
     });
@@ -585,6 +606,7 @@ pub fn retain_machine_slots(machine: Option<&str>, live: &std::collections::Hash
         slots.cost_usd.retain(|key, _| keep(key));
         slots.last_reply.retain(|key, _| keep(key));
         slots.doing.retain(|key, _| keep(key));
+        slots.progress.retain(|key, _| keep(key));
         // A pane that began another and is closed leaves the other without a parent: it is a slot of its own again.
         slots.parents.retain(|child, parent| keep(child) && keep(parent));
         slots.open.retain(keep);

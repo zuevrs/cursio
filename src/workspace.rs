@@ -96,6 +96,8 @@ mod switch_back_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod copy_note_tests;
 #[cfg(all(test, feature = "offscreen"))]
+mod progress_tests;
+#[cfg(all(test, feature = "offscreen"))]
 mod tab_drop_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod panel_keys_tests;

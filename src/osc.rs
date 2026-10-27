@@ -12,6 +12,9 @@
 //! speak to any terminal that says it can hear it, with
 //! `WARP_CLI_AGENT_PROTOCOL_VERSION` in the environment of what runs in it.
 //!
+//! One of the `9` ones is not for the user either: ConEmu's `ESC ] 9 ; 4 ; state ; percent` says how far a program has got, and is heard
+//! as a progress (`progress.rs`), never as a notification.
+//!
 //! All of them are picked out of the bytes on the way in. The bytes arrive in
 //! pieces cut anywhere, so the scanner remembers where it was.
 
@@ -683,6 +686,8 @@ pub enum Heard {
     /// What `cursio acp` says of the conversation, for a window that shows it
     /// in its own way: the JSON it was said in (see `chat`).
     Chat(String),
+    /// How far a program says it has got (`ESC ] 9 ; 4 ; state ; percent`): a bar for its pane and a percent in the rows, and no message.
+    Progress(crate::progress::Progress),
 }
 
 #[derive(Clone, Copy, Default)]
@@ -733,7 +738,7 @@ impl Scanner {
             .into_iter()
             .filter_map(|heard| match heard {
                 Heard::Notice(notice) => Some(notice),
-                Heard::Report(_) | Heard::Chat(_) => None,
+                Heard::Report(_) | Heard::Chat(_) | Heard::Progress(_) => None,
             })
             .collect()
     }
@@ -874,7 +879,8 @@ impl Scanner {
     fn parse(&mut self, command: &str) -> Option<Heard> {
         let (code, rest) = command.split_once(';')?;
         match code {
-            "9" => iterm(rest).map(Heard::Notice),
+            // A progress is asked first: what it is not is a message (`iterm` hands none for what is numbers and semicolons).
+            "9" => crate::progress::parse(rest).map(Heard::Progress).or_else(|| iterm(rest).map(Heard::Notice)),
             "777" => match report(rest) {
                 Some(Some(body)) => Some(Heard::Report(body.to_string())),
                 // It says it is a report and has none: not to be shown either.
@@ -931,8 +937,8 @@ impl Scanner {
     }
 }
 
-/// `9;text`. The same number is also what ConEmu uses for its own commands
-/// (a progress bar, a working directory), which are not messages.
+/// `9;text`. The same number is also what ConEmu uses for its own commands (a progress bar, which `progress::parse` has heard before this
+/// is asked, and a working directory), which are not messages.
 fn iterm(rest: &str) -> Option<Notice> {
     let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
     if digits > 0 && (digits == rest.len() || rest.as_bytes()[digits] == b';') {
@@ -1058,11 +1064,88 @@ mod tests {
 
     #[test]
     fn conemu_commands_that_share_the_number_are_not_messages() {
+        // The progress bar is no message for the user, and it is no longer dropped: it is heard apart, as a progress (`progress.rs`).
         assert_eq!(scan(b"\x1b]9;4;1;50\x07"), vec![]);
+        assert_eq!(hear(b"\x1b]9;4;1;50\x07"), vec![Heard::Progress(Progress { state: ProgState::Normal, percent: Some(50) })]);
         assert_eq!(scan(b"\x1b]9;9;/Users/me\x07"), vec![]);
+        assert_eq!(hear(b"\x1b]9;9;/Users/me\x07"), vec![]);
+        // One that says no state says nothing at all.
         assert_eq!(scan(b"\x1b]9;4\x07"), vec![]);
+        assert_eq!(hear(b"\x1b]9;4\x07"), vec![]);
         // Text that merely starts with a number is.
         assert_eq!(scan(b"\x1b]9;3 tests failed\x07"), vec![body("3 tests failed")]);
+    }
+
+    use crate::progress::{Progress, State as ProgState};
+
+    fn progress(state: ProgState, percent: Option<u8>) -> Heard {
+        Heard::Progress(Progress { state, percent })
+    }
+
+    #[test]
+    fn a_programs_progress_is_heard_in_each_of_its_states_apart_from_what_is_for_the_user() {
+        let table: [(&[u8], ProgState, Option<u8>); 11] = [
+            (b"\x1b]9;4;0\x07", ProgState::Remove, None),
+            (b"\x1b]9;4;0;0\x07", ProgState::Remove, None),
+            (b"\x1b]9;4;1;0\x07", ProgState::Normal, Some(0)),
+            (b"\x1b]9;4;1;50\x07", ProgState::Normal, Some(50)),
+            (b"\x1b]9;4;1;100\x07", ProgState::Normal, Some(100)),
+            (b"\x1b]9;4;2;70\x07", ProgState::Error, Some(70)),
+            (b"\x1b]9;4;2\x07", ProgState::Error, None),
+            (b"\x1b]9;4;3\x07", ProgState::Indeterminate, None),
+            (b"\x1b]9;4;4;10\x07", ProgState::Paused, Some(10)),
+            // The other end of a command, and a number past its ends.
+            (b"\x1b]9;4;1;7\x1b\\", ProgState::Normal, Some(7)),
+            (b"\x1b]9;4;1;250\x07", ProgState::Normal, Some(100)),
+        ];
+        for (bytes, state, percent) in table {
+            let said = String::from_utf8_lossy(bytes).into_owned();
+            assert_eq!(hear(bytes), vec![progress(state, percent)], "{said:?}");
+            assert_eq!(scan(bytes), vec![], "{said:?} is no message for the user");
+        }
+        // Next to a notification and a title each is heard, in order, and the notification is still one.
+        assert_eq!(
+            hear(b"\x1b]9;4;1;10\x07\x1b]0;t\x07\x1b]9;built\x07\x1b]9;4;1;20\x07"),
+            vec![progress(ProgState::Normal, Some(10)), Heard::Notice(body("built")), progress(ProgState::Normal, Some(20))]
+        );
+    }
+
+    #[test]
+    fn a_bad_state_or_a_bad_number_in_a_progress_says_nothing_and_is_no_message() {
+        for bytes in [
+            &b"\x1b]9;4;9;50\x07"[..],
+            b"\x1b]9;4;x;50\x07",
+            b"\x1b]9;4;1;abc\x07",
+            b"\x1b]9;4;1\x07",
+            b"\x1b]9;4;1;\x07",
+            b"\x1b]9;4;-1;5\x07",
+            b"\x1b]9;4;;\x07",
+            b"\x1b]9;4;\x07",
+        ] {
+            let said = String::from_utf8_lossy(bytes).into_owned();
+            assert_eq!(hear(bytes), vec![], "{said:?}");
+            assert_eq!(scan(bytes), vec![], "{said:?}");
+        }
+        // Text that merely starts with a four is still a message, as it was.
+        assert_eq!(scan(b"\x1b]9;4 tests failed\x07"), vec![body("4 tests failed")]);
+    }
+
+    #[test]
+    fn a_progress_cut_across_two_reads_is_heard_once_wherever_it_is_cut() {
+        let whole: &[u8] = b"\x1b]9;4;1;42\x07";
+        for at in 0..=whole.len() {
+            let mut scanner = Scanner::with_limit(REPORT_LIMIT);
+            let mut heard = scanner.hear(&whole[..at]);
+            heard.extend(scanner.hear(&whole[at..]));
+            assert_eq!(heard, vec![progress(ProgState::Normal, Some(42))], "cut at {at}");
+        }
+        let ended: &[u8] = b"\x1b]9;4;3\x1b\\";
+        for at in 0..=ended.len() {
+            let mut scanner = Scanner::with_limit(REPORT_LIMIT);
+            let mut heard = scanner.hear(&ended[..at]);
+            heard.extend(scanner.hear(&ended[at..]));
+            assert_eq!(heard, vec![progress(ProgState::Indeterminate, None)], "cut at {at}");
+        }
     }
 
     #[test]

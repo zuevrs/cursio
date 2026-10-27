@@ -28,8 +28,10 @@ use std::path::{Path, PathBuf};
 /// word and its rule are the accent, for the one moment that something new is out of sight, `fix7_thread_look`; and 75 to 74 when the
 /// Usage block became a foot with a card, whose chart of the days has today in the ink of the text, `build6_usage_block`; and 74 to 75 when
 /// the owner chose way B of the branch card, 2026-10-24: his lane in the graph of the Branch view is the accent, his own commits blue and the
-/// base's grey as in his picture, the one `.accent` line of `branch_block.rs`, `build17_branch_view`).
-const ACCENT_CAP: usize = 75;
+/// base's grey as in his picture, the one `.accent` line of `branch_block.rs`, `build17_branch_view`; and 75 to 76 when the bar of a program's
+/// progress (`OSC 9;4`) was asked for in the accent for a program that goes on, `build69_terminal_feedback` f3, the one `.accent` line of
+/// `progress_bar.rs`).
+const ACCENT_CAP: usize = 76;
 const ACCENT_MARKER: &str = "// accent:";
 const ROLES: &[&str] = &["press", "transient", "own-colour", "owed"];
 

@@ -897,6 +897,8 @@ impl Workspace {
         // The tile that the tab has for this pane (an agent's own, as the tab draws it, and a program's picture for a pane that has no
         // agent). It is made for the pane alone, so an agent has its logo here whatever the tab shows when it has more panes.
         let tile = mark::head_tile(self.badges(&[id], &self.agents(cx)).first(), process.as_deref());
+        // How far the program in the pane says it has got (`OSC 9;4`): a bar of two points on the foot of the head, for a program that says it.
+        let progress = pane.terminal.read(cx).progress();
         // An agent that does not say how it is, and why.
         let silence = self
             .silence_of(process.as_deref(), status.is_some(), pane.seen.is_some())
@@ -1008,6 +1010,9 @@ impl Workspace {
         if suggestion.is_none() || matches!(fit.suggestion, ChipFit::Hidden | ChipFit::Icon) {
             probe::forget_exact(&format!("pane-not-agent-{id}"));
         }
+        if progress.is_none() {
+            probe::forget_exact(&crate::progress_bar::name(id));
+        }
         let buttons_full = fit.buttons == Buttons::Full;
         if !buttons_full {
             // Buttons that are not drawn are not where they were: a script that looks for them by their names finds nothing. Their
@@ -1104,6 +1109,8 @@ impl Workspace {
         let header = div()
             .h(px(HEADER_HEIGHT))
             .flex_none()
+            // The bar of a program's progress lies on its foot.
+            .relative()
             .overflow_hidden()
             .pl(px(14.0))
             .pr(px(8.0))
@@ -1441,7 +1448,8 @@ impl Workspace {
                     move || format!("{}-{id}", switch.probe),
                 ))
             })
-            .child(controls);
+            .child(controls)
+            .when_some(progress, |head, (shown, since)| head.child(crate::progress_bar::bar(shown, since, id, &theme)));
         let head_focus = self.card_stop_handle(&format!("pane-head-{id}"), cx);
         let header = probe::named(
             controls::key_stop(header.id(("pane-head", id)), &head_focus, SharedString::from(format!("pane-head-{id}")), &theme),

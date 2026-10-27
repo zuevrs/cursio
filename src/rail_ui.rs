@@ -177,6 +177,15 @@ pub fn word_tone(look: Look, theme: &Theme) -> Hsla {
     }
 }
 
+/// How a row words how an agent stands: the word, and after it, where the program in its pane says how far it has got (`OSC 9;4`), the
+/// percent. It is one line of words in the ink of the word, and no colour of its own.
+fn worded(agent: &Agent) -> SharedString {
+    match rail::progress_of(&agent.key) {
+        Some(percent) => SharedString::from(format!("{} {percent}%", agent.word())),
+        None => SharedString::from(agent.word()),
+    }
+}
+
 // ---- the pill ------------------------------------------------------------
 
 pub struct Pill {
@@ -1621,7 +1630,7 @@ fn kids_view(head: &Key, pill: &Entity<RailState>, theme: Theme) -> gpui_kit::Di
                         .text_color(theme.text)
                         .child(SharedString::from(kid.title().to_string())),
                 )
-                .child(div().flex_none().text_size(px(11.5)).text_color(tone).child(kid.word())),
+                .child(div().flex_none().text_size(px(11.5)).text_color(tone).child(worded(kid))),
             move || format!("rail-kid-{}", ix + 1),
         )
     });
@@ -1723,7 +1732,7 @@ impl CardView {
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(word_tone(agent.look, &theme))
                     .child(div().size(px(6.0)).flex_none().rounded_full().bg(tone))
-                    .child(agent.word()),
+                    .child(worded(agent)),
             );
 
         let (pinned_now, muted_now) = (agent.is_pinned(), agent.is_muted());

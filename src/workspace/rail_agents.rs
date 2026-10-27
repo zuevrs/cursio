@@ -117,6 +117,8 @@ impl Workspace {
                 #[cfg(not(feature = "offscreen"))]
                 let quiet = terminal.status_quiet().as_secs();
                 rail::set_doing(&key, doing.map(|doing| (doing, quiet)));
+                // How far the program in the pane says it has got, where it says a number: the row says it after how the agent stands.
+                rail::set_progress(&key, terminal.progress().and_then(|(shown, _)| shown.number()));
                 agents.push(rail::Agent {
                     key,
                     name,
