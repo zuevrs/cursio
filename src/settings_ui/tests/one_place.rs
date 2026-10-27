@@ -60,6 +60,7 @@ fn the_switches() -> Vec<Switch> {
         boolean("command_blocks", Pick::CommandBlocks, |config| config.terminal.command_blocks),
         boolean("transient_prompts", Pick::TransientPrompts, |config| config.terminal.transient_prompts),
         boolean("notify_commands", Pick::NotifyCommands, |config| config.terminal.notify_commands),
+        boolean("cursor_fade", Pick::CursorFade, |config| config.terminal.cursor_fade),
         Switch {
             table: "",
             key: "clipboard_osc52",
