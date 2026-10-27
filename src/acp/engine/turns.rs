@@ -312,6 +312,13 @@ impl Engine {
         if self.asks.front().is_some_and(|pending| matches!(pending.what, What::SignIn { .. })) {
             return self.settle(Picked::Dismissed, out);
         }
+        // The agent is being begun again for the account in use, and the turn that waits for it is the first of what waits: a Stop gives it up
+        // with the rest, and the agent comes up on the new account with nothing to do.
+        if drop_waiting && self.held.take().is_some() {
+            let dropped = self.drop_queue_to_composer(out);
+            self.dropped_note(dropped, out);
+            return;
+        }
         let Phase::Turn(_) = self.phase else {
             return;
         };

@@ -382,6 +382,57 @@ fn the_ring_of_the_context_is_of_nothing_used_when_the_session_is_a_new_one() {
     assert!(told.contains(&chat::Event::Usage { used: 0, size: 200_000, cost: None }), "the old session's context is not the new one's: {told:?}");
 }
 
+#[test]
+fn a_stop_while_the_agent_is_begun_again_gives_back_the_words_that_wait_and_the_new_session_has_nothing_to_do() {
+    let profiles = Profiles::new("acct-stop");
+    let mut talk = thread_on(&profiles, "alpha");
+    say(&mut talk, "one");
+    prompt_ends(&mut talk);
+    profiles.switch_to("work");
+    say(&mut talk, "two");
+    say(&mut talk, "three");
+    assert_eq!(talk.restarts, 1);
+    talk.heard();
+    // The turn that waits for the new account is the first of what waits: a Stop gives it up with the rest, as a Stop does, and says so.
+    talk.says(chat::Input::Cancel);
+    let told = talk.heard();
+    let gave = |event: &chat::Event| matches!(event, chat::Event::QueueDropped { texts, .. } if texts == &["two".to_string(), "three".to_string()]);
+    assert!(told.iter().any(gave), "both come back to the field, in the order they were said: {told:?}");
+    assert_eq!(told.iter().filter(|event| matches!(event, chat::Event::Unqueued { at: 0 })).count(), 2, "and neither waits in the Thread: {told:?}");
+    // The agent comes up on the new account all the same, and the words that are said after that are the first of it.
+    talk.ev(Ev::Restarted(Ok(Some(profiles.dir("work")))));
+    comes_up(&mut talk, "s2");
+    assert_eq!(prompts(&talk), [pair("s1", "one")], "no turn began for what was given up");
+    say(&mut talk, "four");
+    assert_eq!((talk.restarts, prompts(&talk)), (1, vec![pair("s1", "one"), pair("s2", "four")]), "once, and on the new session");
+    let told = talk.heard();
+    assert_eq!(told.iter().filter(|event| matches!(event, chat::Event::Note { text, .. } if text == SWITCHED_TO_WORK)).count(), 1, "the note stays: {told:?}");
+}
+
+#[test]
+fn the_turn_that_waits_for_the_restart_waits_in_the_queue_in_its_place_and_can_be_taken_back_like_any() {
+    let profiles = Profiles::new("acct-remove");
+    let mut talk = thread_on(&profiles, "alpha");
+    say(&mut talk, "one");
+    prompt_ends(&mut talk);
+    profiles.switch_to("work");
+    say(&mut talk, "two");
+    say(&mut talk, "three");
+    assert_eq!((talk.restarts, talk.engine.waiting()), (1, vec!["two".to_string(), "three".to_string()]), "what the window shows waiting is what the queue has");
+    talk.heard();
+    // The cross of the second row, then of the first: the places are the ones the window counts.
+    talk.says(chat::Input::Unqueue { at: 1, text: "three".into() });
+    assert_eq!(talk.heard(), [chat::Event::Unqueued { at: 1 }]);
+    talk.says(chat::Input::Unqueue { at: 0, text: "two".into() });
+    assert_eq!(talk.heard(), [chat::Event::Unqueued { at: 0 }]);
+    // The agent comes up on the new account with nothing to do, and the next words are the first of it.
+    talk.ev(Ev::Restarted(Ok(Some(profiles.dir("work")))));
+    comes_up(&mut talk, "s2");
+    assert_eq!(prompts(&talk), [pair("s1", "one")], "what was taken back does not begin");
+    say(&mut talk, "four");
+    assert_eq!((talk.restarts, prompts(&talk)), (1, vec![pair("s1", "one"), pair("s2", "four")]));
+}
+
 // ---- the engine with a program that runs
 
 /// A program that stands in for Claude's adapter: it answers `initialize`, opens a session of its own for each `session/new` (named by its own
