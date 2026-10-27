@@ -368,6 +368,8 @@ fn lower(text: &str) -> String {
 
 /// The first line of a text, its blanks made single and the whole cut to `most` characters.
 fn one_line(text: &str, most: usize) -> String {
+    // What turns the text round is left out (`wire::is_turning`): this is what a command or a path of a call is said to be.
+    let text: String = text.chars().filter(|c| !crate::wire::is_turning(*c)).collect();
     let line = text.lines().map(str::trim).find(|line| !line.is_empty()).unwrap_or("");
     let line = line.split_whitespace().collect::<Vec<_>>().join(" ");
     cut_chars(&line, most)

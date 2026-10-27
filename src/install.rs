@@ -1016,6 +1016,9 @@ mod hold_tests;
 mod first_copy_tests;
 #[cfg(test)]
 mod usage_link_tests;
+/// The settings files of the agents, read with a hostile eye (fix102 s3).
+#[cfg(test)]
+mod doors_tests;
 
 #[cfg(test)]
 mod tests {

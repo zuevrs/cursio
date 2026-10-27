@@ -181,10 +181,19 @@ pub const MAX_AGENT: usize = 40;
 /// The longest task kept: it is shown on a card, and may wrap.
 pub const MAX_TASK: usize = 240;
 
-/// Text as it is kept: one line, without control characters, short.
+/// A character that sets a stretch of text to run the other way round, or apart from its line: the nine of "Trojan Source"
+/// (CVE-2021-42574: the embeddings, the overrides, the isolates and their ends). The eye reads another line than the one that is
+/// there, so text that somebody else wrote is shown without them: what an agent says of itself, a title, a notification
+/// (`tabs::tidy` has always left them out of a tab's name). They are not control characters, so `char::is_control` misses them.
+pub fn is_turning(c: char) -> bool {
+    matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+}
+
+/// Text as it is kept: one line, without control characters or characters that turn it round, short.
 pub fn tidy(text: &str, most: usize) -> Option<String> {
     let flat: String = text
         .chars()
+        .filter(|c| !is_turning(*c))
         .map(|c| if c.is_control() { ' ' } else { c })
         .collect();
     let flat = flat.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -210,6 +219,7 @@ pub fn tidy_name(name: &str) -> Option<String> {
     let name: String = name
         .trim()
         .chars()
+        .filter(|c| !is_turning(*c))
         .map(|c| if c.is_control() { ' ' } else { c })
         .collect();
     let name = name.split_whitespace().collect::<Vec<_>>().join("-");

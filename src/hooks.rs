@@ -1099,6 +1099,9 @@ pub fn hooks_command(args: &[String]) -> i32 {
 
 #[cfg(test)]
 mod hostile_tests;
+/// What an agent's hook can make the rail say, read with a hostile eye (fix102 s3).
+#[cfg(test)]
+mod doors_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

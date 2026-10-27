@@ -24,6 +24,9 @@ fn the_first_line_of_a_text_is_one_line_in_so_many_letters_cut_between_clusters_
     hostile::each_cut(12, |text, most| {
         let out = one_line(text, most);
         assert!(!out.contains('\n'), "{out:?}");
+        // The characters that turn a text round are left out of a line (`wire::is_turning`, fix102 s3), so the start of the text that
+        // is owed is the start of the text without them.
+        let text: String = text.chars().filter(|ch| !crate::wire::is_turning(*ch)).collect();
         hostile::assert_cut_whole(text.lines().map(str::trim).find(|line| !line.is_empty()).unwrap_or(""), most, &out);
     });
 }
