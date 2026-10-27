@@ -5,10 +5,12 @@ use crate::session::Session;
 use crate::terminal::Terminal;
 use crate::theme::{Appearance, Theme, to_hsla};
 use crate::view::TerminalView;
+use crate::widgets;
 use crate::wire::pane_info_for_test;
 use alacritty_terminal::vte::ansi::{Processor, StdSyncHandler};
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, AppContext as _, Entity, TestAppContext, px};
+use std::time::Duration;
 
 /// One quad that the window was given inside the cell of the cursor, in points.
 #[derive(Clone, Debug, PartialEq)]
@@ -134,6 +136,33 @@ impl Pane {
         .expect("the window is open")
     }
 
+    /// The window is in front, as a script's `active yes` pretends it is (a window of the test platform is not in front by itself), or away. The
+    /// pretence is the thread's and is taken back when the pane is dropped.
+    fn window_in_front(&self, on: bool) {
+        crate::notify::pretend_active(Some(on));
+    }
+
+    /// A key of the keyboard, as the window dispatches it: the frames before and after it are drawn.
+    fn press(&self, cx: &mut TestAppContext, key: &str) {
+        cx.update_window(self.handle, |_, window, cx| window.press(key, cx)).expect("the window is open");
+    }
+
+    /// What a menu or a drop gives the pane to paste.
+    fn paste(&self, cx: &mut TestAppContext, text: &str) {
+        cx.update(|cx| self.view.update(cx, |view, cx| view.paste_string(text, cx)));
+    }
+
+    /// Whether a task is asleep for the cursor: the proof that a cursor that must not blink has made no timer.
+    fn asleep(&self, cx: &mut TestAppContext) -> bool {
+        cx.update(|cx| self.view.read(cx).cursor.is_asleep())
+    }
+
+    /// How many frames the blink has asked for. (The pane is told to draw for other reasons too: a scrollbar that fades, the terminal's own
+    /// events. A test that says what the blink asks for counts the blink's own.)
+    fn wakes(&self, cx: &mut TestAppContext) -> u32 {
+        cx.update(|cx| self.view.read(cx).cursor.wakes())
+    }
+
     fn accent(&self) -> Hsla {
         to_hsla(self.theme.term.cursor)
     }
@@ -143,11 +172,19 @@ impl Pane {
     }
 }
 
+impl Drop for Pane {
+    fn drop(&mut self) {
+        crate::notify::pretend_active(None);
+    }
+}
+
 /// Steady block, underline and bar, as a program asks for them (DECSCUSR), and the cursor hidden.
 const ASKS_BLOCK: &str = "\x1b[2 q";
 const ASKS_UNDERLINE: &str = "\x1b[4 q";
 const ASKS_BAR: &str = "\x1b[6 q";
 const HIDES: &str = "\x1b[?25l";
+/// A blinking block, and a steady one again.
+const ASKS_BLINKING_BLOCK: &str = "\x1b[1 q";
 
 /// The one quad that a cursor of that form is, the cell being at `cell`: the fill, whole or in part.
 fn filled(seen: &[Seen], what: &str) -> Seen {
@@ -177,20 +214,20 @@ fn a_shape_that_is_set_wins_over_what_the_program_asks(cx: &mut TestAppContext) 
     let (_, y, cw, ch) = pane.cell(cx);
     // The program asks for a bar, and the block is what is drawn.
     pane.feed(cx, ASKS_BAR);
-    pane.keys(cx, Keys { shape: CursorShapeSetting::Block });
+    pane.keys(cx, Keys { shape: CursorShapeSetting::Block, ..Keys::default() });
     let block = filled(&pane.cursor_quads(cx), "block over a bar");
     assert!(near(block.w, cw) && near(block.h, ch) && block.fill == Some(pane.accent()) && near(block.radius, 0.0), "{block:?}");
     // The soft block is the cell with soft corners.
-    pane.keys(cx, Keys { shape: CursorShapeSetting::Rounded });
+    pane.keys(cx, Keys { shape: CursorShapeSetting::Rounded, ..Keys::default() });
     let soft = filled(&pane.cursor_quads(cx), "rounded over a bar");
     assert!(near(soft.w, cw) && near(soft.h, ch) && soft.fill == Some(pane.accent()), "{soft:?}");
     assert!(near(soft.radius, soft_radius(cw, ch)) && soft.radius > 1.0, "the corner is {}, the cell {cw} by {ch}: {soft:?}", soft_radius(cw, ch));
     // The program asks for a block, and the bar and the underline are what is drawn.
     pane.feed(cx, ASKS_BLOCK);
-    pane.keys(cx, Keys { shape: CursorShapeSetting::Bar });
+    pane.keys(cx, Keys { shape: CursorShapeSetting::Bar, ..Keys::default() });
     let bar = filled(&pane.cursor_quads(cx), "bar over a block");
     assert!(near(bar.w, 2.0) && near(bar.h, ch) && bar.fill == Some(pane.accent()), "{bar:?}");
-    pane.keys(cx, Keys { shape: CursorShapeSetting::Underline });
+    pane.keys(cx, Keys { shape: CursorShapeSetting::Underline, ..Keys::default() });
     let line = filled(&pane.cursor_quads(cx), "underline over a block");
     assert!(near(line.w, cw) && near(line.h, 2.0) && near(line.y, y + ch - 2.0) && line.fill == Some(pane.accent()), "{line:?}");
     // And back to what the program asks.
@@ -220,7 +257,7 @@ fn a_pane_without_the_keyboard_keeps_an_outline_of_the_shape(cx: &mut TestAppCon
         (CursorShapeSetting::Underline, cw, 2.0, 0.0),
     ];
     for (shape, w, h, radius) in expected {
-        pane.keys(cx, Keys { shape });
+        pane.keys(cx, Keys { shape, ..Keys::default() });
         let outline = filled(&pane.cursor_quads(cx), &format!("{shape:?}, no keyboard"));
         assert!(near(outline.w, w) && near(outline.h, h), "{shape:?}: {w} by {h} wanted: {outline:?}");
         assert!(near(outline.border, 1.0) && outline.border_color == pane.quiet(), "{shape:?}: one point in the quiet colour: {outline:?}");
@@ -232,7 +269,7 @@ fn a_pane_without_the_keyboard_keeps_an_outline_of_the_shape(cx: &mut TestAppCon
     }
     // The keyboard comes back, and the fill with it.
     pane.give_the_keyboard(cx, true);
-    pane.keys(cx, Keys { shape: CursorShapeSetting::Rounded });
+    pane.keys(cx, Keys { shape: CursorShapeSetting::Rounded, ..Keys::default() });
     let soft = filled(&pane.cursor_quads(cx), "rounded, the keyboard is back");
     assert!(soft.fill == Some(pane.accent()) && near(soft.radius, soft_radius(cw, ch)), "{soft:?}");
 }
@@ -242,8 +279,191 @@ fn a_program_that_hides_the_cursor_is_believed_whatever_shape_is_set(cx: &mut Te
     let pane = Pane::open(cx);
     pane.feed(cx, HIDES);
     for shape in [CursorShapeSetting::Auto, CursorShapeSetting::Block, CursorShapeSetting::Rounded, CursorShapeSetting::Bar, CursorShapeSetting::Underline] {
-        pane.keys(cx, Keys { shape });
+        pane.keys(cx, Keys { shape, ..Keys::default() });
         let seen = pane.cursor_quads(cx);
         assert!(seen.is_empty(), "{shape:?}: the program hid the cursor: {seen:?}");
     }
+}
+
+fn ms(n: u64) -> Duration {
+    Duration::from_millis(n)
+}
+
+/// Time goes by: the executor's clock (the blink's own) and the motion clock, and what was due is run.
+fn pass(cx: &mut TestAppContext, by: Duration) {
+    cx.executor().advance_clock(by);
+    widgets::advance_clock(by);
+    cx.run_until_parked();
+}
+
+/// Motion is off for `body` (the system asked for less) and on again after it, also when it fails. The flag is the process's, so a test takes its
+/// window first (the lock that the window tests share) and only then turns motion off: another test that is running would lose its motion.
+fn without_motion(cx: &mut TestAppContext, body: impl FnOnce(&mut TestAppContext)) {
+    cx.update(|cx| {
+        cx.set_reduce_motion(true);
+        widgets::follow_the_system(cx);
+    });
+    let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| body(cx)));
+    cx.update(|cx| {
+        cx.set_reduce_motion(false);
+        widgets::follow_the_system(cx);
+    });
+    if let Err(panic) = outcome {
+        std::panic::resume_unwind(panic);
+    }
+}
+
+fn blinking(blink: CursorBlink) -> Keys {
+    Keys { blink, ..Keys::default() }
+}
+
+/// A pane whose cursor blinks: the blink is on, the window is in front and the pane has the keyboard.
+fn blinking_pane(cx: &mut TestAppContext) -> Pane {
+    let pane = Pane::open(cx);
+    pane.window_in_front(true);
+    pane.keys(cx, blinking(CursorBlink::On));
+    pane
+}
+
+/// Time goes by in steps of 10 ms for `span`, from `at` (the time since the blink began, which moves on). Each step in which the blink asked for a
+/// frame draws one, as a window does for a view that was told to, and no other step draws: what comes back is, for each, the time and whether the
+/// cursor was drawn in it.
+fn walk(cx: &mut TestAppContext, pane: &Pane, at: &mut Duration, span: Duration) -> Vec<(Duration, bool)> {
+    let end = *at + span;
+    let mut frames = Vec::new();
+    while *at < end {
+        let before = pane.wakes(cx);
+        pass(cx, ms(10));
+        *at += ms(10);
+        if pane.wakes(cx) != before {
+            frames.push((*at, !pane.cursor_quads(cx).is_empty()));
+        }
+    }
+    frames
+}
+
+#[gpui_kit::test]
+fn a_blinking_cursor_is_lit_for_a_period_and_then_goes_dark_and_lit_by_halves_with_one_frame_asked_for_each_change(cx: &mut TestAppContext) {
+    let _guard = crate::probe::lock_window();
+    let pane = blinking_pane(cx);
+    assert_eq!(pane.cursor_quads(cx).len(), 1, "the cursor is solid when the blink begins");
+    let before = pane.wakes(cx);
+    let mut at = Duration::ZERO;
+    let told = walk(cx, &pane, &mut at, ms(4_000));
+    let edges = [(1060, false), (1590, true), (2120, false), (2650, true), (3180, false), (3710, true)];
+    assert_eq!(told, edges.map(|(at, lit)| (ms(at), lit)).to_vec(), "a frame at each edge, and what it draws");
+    assert_eq!(pane.wakes(cx) - before, 6, "and the blink asked for no other frame in four seconds");
+    assert!(pane.asleep(cx), "the task that asks for the next edge is asleep");
+}
+
+#[gpui_kit::test]
+fn a_key_a_paste_or_a_move_of_the_cursor_makes_a_dark_cursor_solid_for_another_period(cx: &mut TestAppContext) {
+    let _guard = crate::probe::lock_window();
+    let things: [(&str, &dyn Fn(&Pane, &mut TestAppContext)); 3] = [
+        ("a key", &|pane, cx| pane.press(cx, "a")),
+        ("a paste", &|pane, cx| pane.paste(cx, "pasted")),
+        ("a move of the cursor", &|pane, cx| pane.feed(cx, "d")),
+    ];
+    for (what, make) in things {
+        let pane = blinking_pane(cx);
+            pane.cursor_quads(cx);
+        let mut at = Duration::ZERO;
+        walk(cx, &pane, &mut at, ms(1_200));
+        assert!(pane.cursor_quads(cx).is_empty(), "{what}: the cursor is dark at 1.2 s");
+
+        make(&pane, cx);
+        assert_eq!(pane.cursor_quads(cx).len(), 1, "{what}: and is solid in the frame that follows it");
+        let marked = at;
+        let told = walk(cx, &pane, &mut at, ms(1_100));
+        let dark: Vec<Duration> = told.iter().filter(|(_, lit)| !lit).map(|(when, _)| *when - marked).collect();
+        assert_eq!(dark, vec![ms(1_060)], "{what}: it stays lit for a whole period after it, and goes dark then and not before: {told:?}");
+    }
+}
+
+#[gpui_kit::test]
+fn a_cursor_that_may_not_blink_stays_whole_and_asks_for_nothing_and_no_task_sleeps(cx: &mut TestAppContext) {
+    let _guard = crate::probe::lock_window();
+    // What is different from a pane that blinks: the keys, what the program printed, whether the pane has the keyboard, whether the window is in front.
+    let cases = [
+        ("the setting is off and the program asks for a blinking cursor", Keys::default(), ASKS_BLINKING_BLOCK, true, true),
+        ("the pane has not the keyboard, and shows an outline", blinking(CursorBlink::On), "", false, true),
+        ("the window is not in front", blinking(CursorBlink::On), "", true, false),
+        ("auto, and the program asks for a steady cursor", blinking(CursorBlink::Auto), ASKS_BLOCK, true, true),
+        ("the program hid the cursor", blinking(CursorBlink::On), HIDES, true, true),
+    ];
+    for (what, keys, printed, keyboard, front) in cases {
+        let pane = Pane::open(cx);
+        pane.feed(cx, printed);
+        pane.give_the_keyboard(cx, keyboard);
+        pane.window_in_front(front);
+        pane.keys(cx, keys);
+            let whole = pane.cursor_quads(cx);
+        let before = pane.wakes(cx);
+        for _ in 0..300 {
+            pass(cx, ms(10));
+        }
+        assert_eq!(pane.wakes(cx), before, "{what}: the blink asked for no frame in three seconds");
+        assert!(!pane.asleep(cx), "{what}: no task sleeps");
+        assert_eq!(pane.cursor_quads(cx), whole, "{what}: and the cursor is as whole as it was");
+    }
+}
+
+#[gpui_kit::test]
+fn with_the_system_asked_for_less_motion_the_cursor_is_solid_and_nothing_asks_for_a_frame(cx: &mut TestAppContext) {
+    let _guard = crate::probe::lock_window();
+    without_motion(cx, |cx| {
+        let pane = blinking_pane(cx);
+            let whole = pane.cursor_quads(cx);
+        assert_eq!(whole.len(), 1, "the cursor is drawn");
+        let before = pane.wakes(cx);
+        for _ in 0..600 {
+            pass(cx, ms(10));
+        }
+        assert_eq!(pane.wakes(cx), before, "the blink asked for no frame in six seconds");
+        assert!(!pane.asleep(cx), "no task sleeps");
+        assert_eq!(pane.cursor_quads(cx), whole, "and the cursor is as solid as it was");
+    });
+}
+
+#[gpui_kit::test]
+fn auto_blinks_while_the_program_asks_for_a_blinking_cursor_and_stops_when_it_asks_for_a_steady_one(cx: &mut TestAppContext) {
+    let _guard = crate::probe::lock_window();
+    let pane = Pane::open(cx);
+    pane.window_in_front(true);
+    pane.keys(cx, blinking(CursorBlink::Auto));
+    pane.feed(cx, ASKS_BLINKING_BLOCK);
+    assert_eq!(pane.cursor_quads(cx).len(), 1);
+    assert!(pane.asleep(cx), "a blinking cursor was asked for: a task is asleep");
+    let mut at = Duration::ZERO;
+    let told = walk(cx, &pane, &mut at, ms(1_100));
+    assert_eq!(told, vec![(ms(1_060), false)], "it goes dark at the end of the first period");
+
+    pane.feed(cx, ASKS_BLOCK);
+    assert_eq!(pane.cursor_quads(cx).len(), 1, "a steady cursor is whole at once");
+    assert!(!pane.asleep(cx), "and no task sleeps for it");
+    let before = pane.wakes(cx);
+    for _ in 0..300 {
+        pass(cx, ms(10));
+    }
+    assert_eq!(pane.wakes(cx), before, "the blink asks for no frame in three seconds");
+}
+
+#[gpui_kit::test]
+fn a_blink_that_is_turned_off_leaves_nothing_asking_and_a_solid_cursor(cx: &mut TestAppContext) {
+    let _guard = crate::probe::lock_window();
+    let pane = blinking_pane(cx);
+    pane.cursor_quads(cx);
+    let mut at = Duration::ZERO;
+    walk(cx, &pane, &mut at, ms(1_200));
+    assert!(pane.cursor_quads(cx).is_empty(), "dark at 1.2 s");
+    assert!(pane.asleep(cx));
+
+    pane.keys(cx, blinking(CursorBlink::Off));
+    assert_eq!(pane.cursor_quads(cx).len(), 1, "the cursor is solid in the first frame after the setting changed");
+    assert!(!pane.asleep(cx), "the task was called off");
+    let before = pane.wakes(cx);
+    for _ in 0..300 {
+        pass(cx, ms(10));
+    }
+    assert_eq!(pane.wakes(cx), before, "the blink asks for no frame in three seconds");
 }

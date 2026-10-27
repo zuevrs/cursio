@@ -294,6 +294,53 @@ impl<'de> Deserialize<'de> for CursorShapeSetting {
     }
 }
 
+/// Whether a pane's cursor blinks, as `[terminal] cursor_blink` says it. `off` (the usual) never does, as the panes have always been; `on` always
+/// does; `auto` does when the program asks for a blinking cursor (`printf '\e[1 q'`, which a shell's own setting may also say).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum CursorBlink {
+    #[default]
+    Off,
+    On,
+    Auto,
+}
+
+impl CursorBlink {
+    /// The setting a word names, in any case; what is not one is none.
+    pub fn from_word(word: &str) -> Option<CursorBlink> {
+        match word.trim().to_ascii_lowercase().as_str() {
+            "off" => Some(CursorBlink::Off),
+            "on" => Some(CursorBlink::On),
+            "auto" => Some(CursorBlink::Auto),
+            _ => None,
+        }
+    }
+
+    /// How the file says it.
+    pub fn word(self) -> &'static str {
+        match self {
+            CursorBlink::Off => "off",
+            CursorBlink::On => "on",
+            CursorBlink::Auto => "auto",
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for CursorBlink {
+    /// `true` and `false` are `on` and `off`, as a person may well write them; what else is no setting is `off` with a note, and does not stop
+    /// the file.
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let value = toml::Value::deserialize(deserializer)?;
+        let said = match &value {
+            toml::Value::Boolean(on) => Some(if *on { CursorBlink::On } else { CursorBlink::Off }),
+            other => other.as_str().and_then(CursorBlink::from_word),
+        };
+        Ok(said.unwrap_or_else(|| {
+            note!("config: terminal.cursor_blink {value} is not off, on or auto; off is used");
+            CursorBlink::Off
+        }))
+    }
+}
+
 /// The least and the most `font.line_height` may be.
 pub const LINE_HEIGHTS: (f32, f32) = (0.9, 1.6);
 /// The most families `font.fallback` may name.
@@ -487,6 +534,8 @@ pub struct TerminalConfig {
     pub swap_ctrl_cmd: bool,
     /// The shape of the cursor of a pane: what the program asks for (`auto`), or a shape that stays whatever it asks for.
     pub cursor_shape: CursorShapeSetting,
+    /// Whether the cursor of a pane blinks: never (`off`), always (`on`), or when the program asks for it (`auto`).
+    pub cursor_blink: CursorBlink,
 }
 
 /// The least and the most that `scroll_speed` may be: a quarter of what the wheel scrolls, to five times as much (Tern's 25 to 500 per cent).
@@ -520,6 +569,7 @@ impl Default for TerminalConfig {
             smooth_scroll: false,
             swap_ctrl_cmd: false,
             cursor_shape: CursorShapeSetting::Auto,
+            cursor_blink: CursorBlink::Off,
         }
     }
 }
@@ -2145,6 +2195,10 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # editor for a block). "block", "rounded" (a block with soft corners), "bar" and "underline" stay, whatever the program asks.
 # A program that hides the cursor still hides it, and a pane that has not the keyboard shows an outline of the shape.
 # cursor_shape = "auto"
+# Whether the cursor blinks: "off", "on", or "auto" (it blinks when the program asks for a blinking cursor, as `printf '\e[1 q'`
+# does). It blinks only in the pane that has the keyboard while the window is in front, is solid for a moment after a key, a
+# paste or a move of the cursor, and does not blink at all where the system is asked for less motion.
+# cursor_blink = "off"
 
 # [window]
 # width = 1180
