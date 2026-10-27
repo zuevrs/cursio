@@ -1760,7 +1760,7 @@ impl TspView {
                 let node = id.clone();
                 let hears = cx.subscribe_in(&state, window, move |this, state, event: &InputEvent, window, cx| match event {
                     InputEvent::Change => this.field_changed(&node, state, cx),
-                    InputEvent::PressEnter { shift: false, .. } => this.field_entered(window, cx),
+                    InputEvent::PressEnter { shift: false, .. } => this.field_entered(&node, window, cx),
                     InputEvent::Blur => cx.notify(),
                     _ => {}
                 });
@@ -1806,9 +1806,37 @@ impl TspView {
         doc.live().map(|surface| (surface.id.clone(), hears))
     }
 
+    /// How the program of this view is told what a person does: as keys where there is no surface to speak of.
+    fn hears(&self, cx: &App) -> Hears {
+        self.speaking(cx).map_or(Hears::Keys, |(_, hears)| hears)
+    }
+
     /// Whether the program hears this build's own messages (`NATIVE`) for a pointer, a key and an edit, which a plugin's panel always does.
     fn hears_native(&self, cx: &App) -> bool {
-        matches!(self.speaking(cx), Some((_, Hears::Native)))
+        self.hears(cx) == Hears::Native
+    }
+
+    /// Whether the program of this pane is told what is done as the protocol's own events and listed `feature` (`edit`, `send`): it is
+    /// told that kind of event and no other. A plugin's panel has no program in a pane, and is told as `NATIVE`.
+    fn applies(&self, feature: &str, cx: &App) -> bool {
+        matches!(self.source, Source::Terminal { .. }) && self.hears(cx) == Hears::Protocol && self.doc(cx).applies(feature)
+    }
+
+    /// Writes a message of `tsp::events` to the program of the pane. Whether it was written; a plugin's panel has no program to tell.
+    fn tell(&self, bytes: Vec<u8>, cx: &App) -> bool {
+        match &self.source {
+            Source::Terminal { terminal, .. } => terminal.read(cx).write(bytes),
+            Source::Plugin { .. } => false,
+        }
+    }
+
+    /// Tells a program that is told the protocol's own events what `make` writes of its document: a row chosen, a tab chosen. Whether it
+    /// was told; a program that is told otherwise gets nothing here and has its keys.
+    fn tell_events(&self, make: impl FnOnce(&tsp::Surface) -> Option<Vec<u8>>, cx: &App) -> bool {
+        if !matches!(self.source, Source::Terminal { .. }) || self.hears(cx) != Hears::Protocol {
+            return false;
+        }
+        self.doc(cx).live().and_then(make).is_some_and(|bytes| self.tell(bytes, cx))
     }
 
     /// Says what the person did: to the program as the message it reads, or to the window, for a plugin. Whether anyone heard. A program
@@ -1822,13 +1850,10 @@ impl TspView {
                 true
             }
             (Source::Terminal { terminal, .. }, Hears::Native) => terminal.read(cx).write(tsp::input_wire(&sf, input)),
-            (Source::Terminal { terminal, .. }, Hears::Protocol) => {
-                let told = match input {
-                    Input::Pointer { id, act: Some(act), .. } => self.doc(cx).live().and_then(|surface| tsp::events::pointer(surface, id, act)),
-                    _ => None,
-                };
-                told.is_some_and(|bytes| terminal.read(cx).write(bytes))
-            }
+            (Source::Terminal { .. }, Hears::Protocol) => match input {
+                Input::Pointer { id, act: Some(act), .. } => self.tell_events(|surface| tsp::events::pointer(surface, id, act), cx),
+                _ => false,
+            },
             (Source::Terminal { .. }, Hears::Keys) => false,
         }
     }
@@ -1847,7 +1872,8 @@ impl TspView {
 
     /// A row of a list was clicked.
     pub fn item_clicked(&mut self, list: &str, item: &str, at: (f32, f32), cx: &mut Context<Self>) {
-        if self.pointer(item, at, cx) {
+        // A program that applies the protocol's own events is told the row, which is what a click on a row of a list is in them.
+        if self.tell_events(|surface| tsp::events::row_clicked(surface, list, item), cx) || self.pointer(item, at, cx) {
             return;
         }
         let keys = self.doc(cx).live().map(|surface| item_keys(surface, list, item)).unwrap_or_default();
@@ -1936,7 +1962,10 @@ impl TspView {
 
     /// A tab was clicked.
     pub fn tab_clicked(&mut self, tabs: &str, item: &str, at: (f32, f32), cx: &mut Context<Self>) {
-        if self.pointer(&format!("{tabs}/{item}"), at, cx) || self.pointer(tabs, at, cx) {
+        if self.tell_events(|surface| tsp::events::tab_clicked(surface, tabs, item), cx)
+            || self.pointer(&format!("{tabs}/{item}"), at, cx)
+            || self.pointer(tabs, at, cx)
+        {
             return;
         }
         let keys = self.doc(cx).live().map(|surface| tab_keys(surface, tabs, item)).unwrap_or_default();
@@ -1946,12 +1975,16 @@ impl TspView {
     /// The text of a field was clicked: the field takes the keyboard, with the text the program has.
     pub fn field_clicked(&mut self, node: &str, window: &mut Window, cx: &mut Context<Self>) {
         let Some(state) = self.fields.borrow().get(node).map(|editing| editing.state.clone()) else { return };
+        // A program that applies the protocol's own events may take its own keyboard focus there; the field has ours either way.
+        if let Some((sf, Hears::Protocol)) = self.speaking(cx) {
+            self.tell(tsp::events::focus(&sf, node), cx);
+        }
         state.update(cx, |input, cx| input.focus(window, cx));
         cx.notify();
     }
 
-    /// What the engine of a field holds changed: the program is told, as a native edit when it hears those, and else as the
-    /// keys that make its text this one.
+    /// What the engine of a field holds changed: the program is told, as a native edit when it hears those, as the protocol's own `edit`
+    /// when it applies those, and else as the keys that make its text this one.
     fn field_changed(&mut self, node: &str, state: &Entity<TextareaState>, cx: &mut Context<Self>) {
         let (text, caret) = {
             let input = state.read(cx);
@@ -1968,6 +2001,14 @@ impl TspView {
         if structured {
             let (at, removed, inserted) = difference(&held.0, &text);
             self.say(&Input::Edit { id: node.to_string(), at, removed, inserted, text: text.clone(), cursor: caret, anchor: caret }, cx);
+        } else if self.applies("edit", cx) {
+            let (at, removed, inserted) = difference(&held.0, &text);
+            let edit = Input::Edit { id: node.to_string(), at, removed, inserted, text: text.clone(), cursor: caret, anchor: caret };
+            if let Some((sf, _)) = self.speaking(cx)
+                && let Some(bytes) = tsp::events::edit(&sf, &edit, held.0.encode_utf16().count())
+            {
+                self.tell(bytes, cx);
+            }
         } else {
             let mut bytes = Vec::new();
             for key in tsp::edit_keys(&held.0, held.1, &text) {
@@ -1984,14 +2025,27 @@ impl TspView {
         }
     }
 
-    /// Return in a field: the program is told, and the keyboard goes back to the pane.
-    fn field_entered(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// Return in a field: the program is told, and the keyboard goes back to the pane. A composer that a program applying `send` says is
+    /// ready is sent what is in the field as a prompt, with no key made up; every other program is told Return.
+    fn field_entered(&mut self, node: &str, window: &mut Window, cx: &mut Context<Self>) {
         if self.hears_native(cx) {
             self.say(&Input::Key { key: "enter".into(), mods: Vec::new(), text: None }, cx);
-        } else {
+        } else if !self.sent(node, cx) {
             self.press(vec![Press::Enter], cx);
         }
         self.give_back(window, cx);
+    }
+
+    /// Sends what is in the composer `node` as one prompt, to a program that listed `send` and says the composer is ready for one
+    /// (`sendable`, which is not what the keyboard or the text being writable say). Blank text is no prompt. Whether it was sent.
+    fn sent(&self, node: &str, cx: &App) -> bool {
+        if !self.applies("send", cx) {
+            return false;
+        }
+        let ready = self.doc(cx).live().and_then(|surface| surface.nodes.get(node)).is_some_and(|node| node.props.get("sendable").and_then(Value::as_bool) == Some(true));
+        let text = self.fields.borrow().get(node).map(|editing| editing.state.read(cx).value().to_string()).unwrap_or_default();
+        let Some((sf, _)) = self.speaking(cx) else { return false };
+        ready && !text.trim().is_empty() && self.tell(tsp::events::send(&sf, node, &text), cx)
     }
 
     /// A key that the field does not keep for itself is the program's: it is told as it would be in the pane.
@@ -2036,7 +2090,7 @@ impl TspView {
             self.field_changed(&id, &state, cx);
         }
         let Some(after) = after else { return Some(String::new()) };
-        self.field_entered(window, cx);
+        self.field_entered(&id, window, cx);
         Some(after.to_string())
     }
 

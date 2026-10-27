@@ -811,6 +811,11 @@ impl Doc {
             Hears::Keys
         }
     }
+
+    /// Whether the program of the surface that is shown listed `feature` (`edit`, `undo` or `send`) and reads what is said to it.
+    pub fn applies(&self, feature: &str) -> bool {
+        self.live().is_some_and(|surface| surface.applies_to(feature))
+    }
 }
 
 /// What a window that draws the document says back to a program that said it hears it (`structured`): the shapes are this
