@@ -110,6 +110,17 @@ const GLANCE_ROWS: usize = 40;
 /// looked for in the history on every frame that has one.
 const MOST_FOLDS: usize = 32;
 
+/// What a pane keeps of where it was when a fold made everything fit (`Terminal::set_folded`): the pane is then at the foot, offset 0, which
+/// does not say that it was at the head of the block a moment ago, so the grid line its first row showed is kept with the block and the state of
+/// the grid, and the unfold of the same block gives the pane that first row back while nothing was written to the grid in between (fix104 g3,
+/// mended by the orchestrator at r112: the only long block of a pane, folded and shown again, took the pane to the end of its 3,000 lines).
+#[derive(Clone, Copy, Debug)]
+struct FoldReturn {
+    key: u64,
+    top: i32,
+    version: u64,
+}
+
 /// How many rows the selection takes up, or nothing when none is selected or it holds only blanks. The window asks it with every
 /// frame to put the buttons over a selection, and the text of a selection that is the whole history is megabytes, built while
 /// the terminal is held against its own output: so the text is read only for a few rows, where a selection of blanks is told
@@ -234,6 +245,8 @@ pub struct Terminal {
     /// outlasts a scroll, a reflow and the history being let go of. Only what the person asked to fold is in it, and the oldest goes
     /// when there are more than `MOST_FOLDS`. The grid keeps every row of a folded block: a fold changes which rows the pane shows.
     folds: Vec<u64>,
+    /// Where the pane was when the last fold took it to the foot (`FoldReturn`), for the unfold that gives it back.
+    fold_return: Option<FoldReturn>,
     /// Whether the program is started as a terminal that speaks the Tern Surface Protocol (see `tsp`), which the server
     /// answers for it.
     pub tsp: bool,
@@ -471,6 +484,7 @@ impl Terminal {
             told_after: Some(COMMAND_TOLD_AFTER),
             commands_heard: false,
             folds: Vec::new(),
+            fold_return: None,
             tsp: false,
             tsp_cards: true,
             tsp_session: crate::tsp::Session::default(),
@@ -1914,6 +1928,14 @@ impl Terminal {
     /// the rows that the fold took out.
     pub fn set_folded(&mut self, key: u64, folded: bool) {
         let top = self.top_line_when_scrolled_back();
+        // A pane that is at the foot because a fold of this very block made everything fit gives its first row back when the block is shown whole
+        // again, if no byte was written to the grid since (the pane is then in the same state as the fold left it, and the person has not scrolled
+        // to anywhere that the foot does not hold). Any other change of a fold forgets it.
+        let version = self.sink.found.version();
+        let back = match (folded, top, self.fold_return.take()) {
+            (false, None, Some(back)) if back.key == key && back.version == version => Some(back.top),
+            _ => None,
+        };
         self.folds.retain(|&at| at != key);
         if folded {
             self.folds.push(key);
@@ -1921,8 +1943,11 @@ impl Terminal {
                 self.folds.remove(0);
             }
         }
-        if let Some(top) = top {
+        if let Some(top) = top.or(back) {
             self.keep_top(top);
+        }
+        if folded && let Some(top) = top && self.term.lock().grid().display_offset() == 0 {
+            self.fold_return = Some(FoldReturn { key, top, version });
         }
     }
 

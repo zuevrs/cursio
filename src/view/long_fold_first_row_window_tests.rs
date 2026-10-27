@@ -126,3 +126,78 @@ fn a_pane_at_the_foot_of_the_history_keeps_its_last_row_when_a_block_folds_as_it
     pane.draw(cx);
     assert_eq!((offset(&pane, cx), last_row(&pane, cx)), (0, last));
 }
+
+#[gpui_kit::test]
+fn the_only_long_block_of_a_pane_that_is_folded_and_shown_again_leaves_the_pane_at_the_line_it_began_on(cx: &mut TestAppContext) {
+    let _guard = crate::probe::lock_window();
+    let mut pane = Pane::open(cx);
+    // One long output and nothing under it but the prompt: the fold leaves less than a pane of rows, so the pane is at the foot while the block is
+    // folded, and the foot does not say where it was. The way back has to (the scene `golden_long_fold`: the whole output with the pane at its first
+    // row, folded, then shown whole again with the pane where it was, and not at the end of the 3,000 lines).
+    pane.count(cx, 3_000, 9_630_001);
+    pane.draw(cx);
+    scroll_to_the_head_of_the_first_block(&pane, cx, 3);
+    pane.draw(cx);
+    let first = first_line(&pane, cx);
+    assert!(offset(&pane, cx) > 2_500, "the pane is up at the head of the block: {}", offset(&pane, cx));
+
+    pane.fold(cx, 9_630_001, true);
+    pane.draw(cx);
+    assert_eq!(offset(&pane, cx), 0, "the folded block fits the pane, so the pane is at the foot");
+
+    pane.fold(cx, 9_630_001, false);
+    pane.draw(cx);
+    assert!(pane.drawn(cx).is_none());
+    assert_eq!(first_line(&pane, cx), first, "shown whole again, the pane begins on the line it began on");
+    assert_eq!(offset(&pane, cx) as i32, -first);
+
+    // The way back is for one unfold: a second fold and unfold of the pane at its head do it again, and an unfold of a block that was not folded
+    // from the head leaves the pane alone.
+    pane.fold(cx, 9_630_001, true);
+    pane.draw(cx);
+    pane.fold(cx, 9_630_001, false);
+    pane.draw(cx);
+    assert_eq!(first_line(&pane, cx), first, "and again");
+}
+
+#[gpui_kit::test]
+fn what_is_written_into_the_pane_while_its_block_is_folded_ends_the_way_back_and_the_pane_stays_at_the_foot(cx: &mut TestAppContext) {
+    let _guard = crate::probe::lock_window();
+    let mut pane = Pane::open(cx);
+    pane.count(cx, 3_000, 9_640_001);
+    pane.draw(cx);
+    scroll_to_the_head_of_the_first_block(&pane, cx, 3);
+    pane.draw(cx);
+
+    pane.fold(cx, 9_640_001, true);
+    pane.draw(cx);
+    assert_eq!(offset(&pane, cx), 0);
+    // The shell goes on: the next command is what the person is looking at now, and a fold that goes must not take the pane away from it.
+    pane.count(cx, 3, 9_640_101);
+    pane.draw(cx);
+    assert_eq!(offset(&pane, cx), 0, "the pane follows the shell");
+
+    pane.fold(cx, 9_640_001, false);
+    pane.draw(cx);
+    assert_eq!(offset(&pane, cx), 0, "the pane that follows the shell goes on following it when the old block is shown whole again");
+}
+
+#[gpui_kit::test]
+fn the_way_back_is_the_way_of_one_block_only(cx: &mut TestAppContext) {
+    let _guard = crate::probe::lock_window();
+    let mut pane = Pane::open(cx);
+    pane.count(cx, 3_000, 9_650_001);
+    pane.draw(cx);
+    scroll_to_the_head_of_the_first_block(&pane, cx, 3);
+    pane.draw(cx);
+    pane.fold(cx, 9_650_001, true);
+    pane.draw(cx);
+    assert_eq!(offset(&pane, cx), 0);
+    // Another block is shown whole (it was never folded) while the first is folded: the pane is at the foot and stays there.
+    pane.fold(cx, 9_650_999, false);
+    pane.draw(cx);
+    assert_eq!(offset(&pane, cx), 0, "a block that was not folded gives nothing back");
+    pane.fold(cx, 9_650_001, false);
+    pane.draw(cx);
+    assert_eq!(offset(&pane, cx), 0, "and it has used up the way back that the first fold left");
+}
