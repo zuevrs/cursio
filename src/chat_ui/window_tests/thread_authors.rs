@@ -107,3 +107,39 @@ fn a_thread_that_went_on_in_its_own_pane_has_the_old_answers_under_the_old_name_
     })
     .unwrap();
 }
+
+#[gpui_kit::test]
+fn a_thread_that_went_back_to_its_first_agent_has_three_voices_each_under_its_own_name(cx: &mut TestAppContext) {
+    // Alpha, then Beta, then Alpha again, as the window seeds the pane of the third: the Thread is with Alpha, and what it is given is Alpha's first turn
+    // and Beta's, then the note and the pointer to the brief; Alpha answers it.
+    let (_guard, handle, terminal, view) = seeded_window(cx, |terminal, cx| {
+        terminal.seed_chat_meta("Alpha".into(), "/w".into(), cx);
+        let rows = [
+            (Item::User { text: "Refactor the parser".into(), queued: false, files: Vec::new() }, "Alpha"),
+            (Item::Said("Alpha did the refactor.".into()), "Alpha"),
+            (Item::Footer { how: How::Fine, words: "done".into(), secs: 3 }, "Alpha"),
+            (Item::User { text: "You are continuing work that was started in Alpha.".into(), queued: false, files: Vec::new() }, "Beta"),
+            (Item::Said("Beta added the tests.".into()), "Beta"),
+            (Item::Footer { how: How::Fine, words: "done".into(), secs: 3 }, "Beta"),
+        ];
+        for (item, by) in rows {
+            terminal.chat_put_by(item, by, cx);
+        }
+        terminal.chat_put(Item::Note { text: "Continued with Alpha \u{b7} Summary".into(), bad: false }, cx);
+    });
+    cx.update_window(handle, |_, window, cx| {
+        draw(window, cx);
+        assert_eq!(heads(window, cx), ["1-alpha", "4-beta"], "Alpha's first turn and Beta's are under their names at once, with nothing from the third voice yet");
+    })
+    .unwrap();
+    cx.update_window(handle, |_, window, cx| {
+        let starting = Event::Hello { who: "Alpha".into(), cwd: "/w".into(), ready: false, session: None };
+        let mut said = vec![starting, hello("Alpha")];
+        said.extend(turn("You are continuing work that was started in Beta.", "Alpha goes on."));
+        terminal.update(cx, |terminal, cx| terminal.hears(&said, cx));
+        view.update(cx, |view, cx| view.sync(cx));
+        draw(window, cx);
+        assert_eq!(heads(window, cx), ["1-alpha", "4-beta", "8-alpha"], "the answer of the agent that came back is under its name, and Beta's stays Beta's");
+    })
+    .unwrap();
+}
