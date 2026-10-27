@@ -326,6 +326,9 @@ pub struct Terminal {
     /// Whether a program in this pane has told a conversation at all: a pane that was started to run one and never heard of it has none
     /// to keep, and one that dropped its conversation on purpose (a session that is gone) is not given a new one.
     heard_chat: bool,
+    /// Whether the program in the pane waits for a password: the server says the line is read with the echo off (`Reply::Info`'s
+    /// `password`), which is what `sudo`, `ssh` and `read -s` do. It is what Secure Keyboard Entry follows (`secure_input.rs`).
+    pub waits_for_password: bool,
 }
 
 impl Terminal {
@@ -503,6 +506,7 @@ impl Terminal {
             _pump: pump,
             ended: None,
             heard_chat: false,
+            waits_for_password: false,
         }
     }
 

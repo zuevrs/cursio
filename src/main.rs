@@ -239,6 +239,8 @@ mod scale;
 #[cfg(feature = "gui")]
 mod search;
 #[cfg(feature = "gui")]
+mod secure_input;
+#[cfg(feature = "gui")]
 mod session;
 #[cfg(feature = "gui")]
 mod settings_search;

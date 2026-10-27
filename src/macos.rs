@@ -773,6 +773,52 @@ pub fn open_login_items_settings() {
 #[cfg(feature = "offscreen")]
 pub fn open_login_items_settings() {}
 
+// Carbon's three calls for secure event input (`CarbonEventsCore.h`, in HIToolbox): the ones that Terminal's "Secure Keyboard Entry" uses.
+// They are linked, and named, in no test and no scripted build: a test never has the real ones to call (`secure_input::system` gives the
+// recording input there).
+#[cfg(not(any(test, feature = "offscreen")))]
+#[link(name = "Carbon", kind = "framework")]
+unsafe extern "C" {
+    fn EnableSecureEventInput() -> i32;
+    fn DisableSecureEventInput() -> i32;
+    fn IsSecureEventInputEnabled() -> u8;
+}
+
+/// The system's secure event input: while an ask is out, no other program can read the keys typed into the app in front. The system
+/// counts the asks, which is why `secure_input::Keeper` is the one that makes them, and only on a change.
+///
+/// A scripted run (`CURSIO_SCRIPT`) never asks, even in a binary that has the calls: the keys of a machine that runs a test are not ours.
+#[cfg(not(any(test, feature = "offscreen")))]
+pub struct SecureEventInput;
+
+#[cfg(not(any(test, feature = "offscreen")))]
+impl crate::secure_input::SecureInput for SecureEventInput {
+    fn enable(&mut self) {
+        if std::env::var_os("CURSIO_SCRIPT").is_some() {
+            return;
+        }
+        // SAFETY: `EnableSecureEventInput` takes no arguments and returns an `OSStatus`; it adds one to the process's count of asks.
+        let _ = unsafe { EnableSecureEventInput() };
+    }
+
+    fn disable(&mut self) {
+        if std::env::var_os("CURSIO_SCRIPT").is_some() {
+            return;
+        }
+        // SAFETY: `DisableSecureEventInput` takes no arguments and returns an `OSStatus`; it takes one off the count, which is only called
+        // for an ask that `secure_input::Keeper` made.
+        let _ = unsafe { DisableSecureEventInput() };
+    }
+
+    fn is_enabled(&self) -> bool {
+        if std::env::var_os("CURSIO_SCRIPT").is_some() {
+            return false;
+        }
+        // SAFETY: `IsSecureEventInputEnabled` takes no arguments and returns a `Boolean` (an unsigned byte).
+        unsafe { IsSecureEventInputEnabled() != 0 }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

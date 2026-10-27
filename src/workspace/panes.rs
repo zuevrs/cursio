@@ -759,6 +759,12 @@ impl Workspace {
         self.panes.get(&tab.focused)
     }
 
+    /// Whether the program in the pane the keyboard is in waits for a password (its echo is off): what Secure Keyboard Entry follows
+    /// when the person left the automatic part on (`secure_input::wanted`).
+    pub fn focused_pane_waits_for_a_password(&self, cx: &gpui_kit::App) -> bool {
+        self.focused_pane().is_some_and(|pane| pane.terminal.read(cx).waits_for_password)
+    }
+
     /// Moves the keyboard to the focused pane of the current tab.
     pub(super) fn focus_current(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(pane) = self.focused_pane() {

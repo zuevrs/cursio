@@ -224,6 +224,15 @@ pub fn run() {
         if !scripted {
             cx.activate(true);
         }
+        // Secure Keyboard Entry is the system's and it counts the asks: whatever ends the app, the ask of this window is let go first.
+        cx.on_app_quit({
+            let shell = shell.downgrade();
+            move |cx| {
+                let _ = shell.update(cx, |shell, _| shell.leave_secure_input());
+                async {}
+            }
+        })
+        .detach();
 
         cx.spawn({
             let shell = shell.clone();

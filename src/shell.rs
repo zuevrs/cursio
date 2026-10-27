@@ -45,6 +45,8 @@ mod point_words;
 mod sign_in_back;
 #[cfg(all(test, feature = "offscreen"))]
 mod update_cover_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod secure_input_tests;
 use point_words::{picture_added_to, picture_on_the_line};
 use watching::{FarJob, Watching};
 
@@ -258,6 +260,8 @@ pub struct Shell {
     /// or the settings that asked for it).
     import: Option<Entity<ImportView>>,
     _import_events: Option<Subscription>,
+    /// The one ask of Cursio for Secure Keyboard Entry that the system may hold (`secure_input.rs`); the window is a process's only shell.
+    secure: crate::secure_input::Keeper,
 }
 
 impl Shell {
@@ -325,7 +329,10 @@ impl Shell {
         let subscriptions = vec![
             cx.subscribe_in(&rail.state, window, Self::on_rail),
             // Whatever the agents do shows in the rail.
-            cx.observe_in(&local, window, |this, _, window, cx| this.refresh_rail(window, cx)),
+            cx.observe_in(&local, window, |this, _, window, cx| {
+                this.refresh_rail(window, cx);
+                this.follow_secure_input(window, cx);
+            }),
             cx.subscribe_in(&machines, window, Self::on_machines),
             cx.observe_in(&machines, window, |this, _, window, cx| {
                 this.refresh_attention(window, cx);
@@ -425,6 +432,7 @@ impl Shell {
             _subscriptions: subscriptions,
             import: None,
             _import_events: None,
+            secure: crate::secure_input::Keeper::new(crate::secure_input::system()),
         };
         shell.style = state.style.unwrap_or(shell.config.hotkey.style);
         // What the microphone and the recognizer say comes here, from any thread.
@@ -564,7 +572,10 @@ impl Shell {
                 // back for a computer that is gone.
                 let events = vec![
                     cx.subscribe_in(&workspace, window, Self::on_workspace),
-                    cx.observe_in(&workspace, window, |this, _, window, cx| this.refresh_rail(window, cx)),
+                    cx.observe_in(&workspace, window, |this, _, window, cx| {
+                        this.refresh_rail(window, cx);
+                        this.follow_secure_input(window, cx);
+                    }),
                 ];
                 let in_front = self.active == ix;
                 workspace.update(cx, |workspace, cx| workspace.set_in_front(in_front, cx));
@@ -1355,6 +1366,7 @@ impl Shell {
             import.update(cx, |import, cx| import.set_theme(theme, cx));
         }
         self.refresh_rail(window, cx);
+        self.follow_secure_input(window, cx);
         cx.notify();
     }
 
@@ -1853,6 +1865,7 @@ impl Shell {
             None => window.focus(&self.focus, cx),
         }
         self.refresh_rail(window, cx);
+        self.follow_secure_input(window, cx);
         cx.notify();
     }
 
@@ -1860,6 +1873,7 @@ impl Shell {
     pub fn hide(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.visible = false;
         self.refresh_rail(window, cx);
+        self.follow_secure_input(window, cx);
         if self.scripted {
             cx.notify();
             return;
@@ -2013,6 +2027,7 @@ impl Shell {
         }
         self.refresh_attention(window, cx);
         self.refresh_rail(window, cx);
+        self.follow_secure_input(window, cx);
         // The frame over the screen has the keyboard: that is not turning away.
         if self.scripted || !self.visible || window.is_window_active() || self.region.is_some() {
             return;
@@ -2024,6 +2039,25 @@ impl Shell {
         {
             self.hide(window, cx);
         }
+    }
+
+    // ---- Secure Keyboard Entry ------------------------------------------------
+
+    /// Asks `secure_input::wanted` again and makes the system's ask what it says. It runs wherever one of the four things it reads may
+    /// have changed: the window got or lost the keyboard, was shown or hidden, the file changed a key, or the pane in front, or what it
+    /// waits for, is another (the machine's workspace tells it by a notice). The system is called only when the answer changes.
+    fn follow_secure_input(&mut self, window: &Window, cx: &mut Context<Self>) {
+        let key = self.visible && notify::window_active(window);
+        let waits = key && self.workspace().is_some_and(|workspace| workspace.read(cx).focused_pane_waits_for_a_password(cx));
+        let want = crate::secure_input::wanted(self.config.secure_keyboard_entry, self.config.auto_secure_input, waits, key);
+        if self.secure.follow(want) {
+            cx.notify();
+        }
+    }
+
+    /// Lets go of the ask, whatever the window does next: the app is ending, and the system's count is not left behind.
+    pub fn leave_secure_input(&mut self) {
+        self.secure.follow(false);
     }
 
     // ---- being told things ----------------------------------------------------
@@ -3572,6 +3606,9 @@ impl Shell {
         }
         if let Some(says) = self.voice.describe() {
             out.push_str(&format!("voice: {says}\n"));
+        }
+        if let Some(line) = self.secure.describe() {
+            out.push_str(&line);
         }
         out.push_str(&self.describe_shortcuts());
         if let Some(welcome) = &self.welcome {
