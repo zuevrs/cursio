@@ -76,6 +76,7 @@ const CAPSULES: &[(&str, &str, &str)] = &[
     ("src/workspace/overview.rs", "state 1, icon 1", "the chip that says a card's state, and the round close face with an icon only"),
     ("src/workspace/overview/timeline.rs", "dot 3, state 1", "the lane chip says a state; the rest are dots and the live edge, under 8 points"),
     ("src/workspace/overview/trays.rs", "count 1, dot 1", "the count of the cards of a tray, and a dot"),
+    ("src/workspace/park/pile.rs", "disc 1", "the pocket under the pile that a carried pane is dropped on is a disc, half of it below the foot of the panes"),
     ("src/workspace/pane_view.rs", "state 6, count 1", "the chips of a pane's head say a state or how many are running"),
     ("src/workspace/peek.rs", "dot 1, icon 2", "the marker track along a change, 4 points; the keyboard rings of the round close and step buttons, icon only"),
     ("src/workspace/peek/kit.rs", "icon 1", "the round remove cross of a diff comment, icon only"),

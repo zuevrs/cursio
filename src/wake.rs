@@ -488,6 +488,7 @@ mod tests {
             plugins: false,
             manager: false,
             wake: None,
+            park: false,
         };
         let bytes_without = wire::control(&without);
         assert!(
@@ -510,6 +511,7 @@ mod tests {
             plugins: true,
             manager: false,
             wake: Some(info.clone()),
+            park: false,
         };
         let bytes_with = wire::control(&with);
         assert!(String::from_utf8_lossy(&bytes_with).contains("\"aa:bb:cc:dd:ee:ff\""));

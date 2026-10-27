@@ -615,6 +615,10 @@ pub enum Request {
     /// Ends one pane in place without ending the panes it started (`replace_pane`), moving its children, its parent link, its
     /// manager mark and its feed to `into` when given.
     ReplacePane { pane: u32, into: Option<u32> },
+    /// Marks the pane `pane` as parked (`on`), or takes the mark away: its program runs on and the pane is in no tab of any window, a card in
+    /// the pile. The server keeps the word so that a window that comes up later, or a second window, does not give the pane a tab of its own
+    /// (`PaneInfo::parked`). Answered with `Ok`. Only a server that said `Welcome::park` can read it.
+    Park { pane: u32, on: bool },
 }
 
 /// A request from the command line or a tool to start several programs at once as one tab.
@@ -666,6 +670,12 @@ impl Request {
     /// to no other server.
     pub fn needs_manager(&self) -> bool {
         matches!(self, Request::Manager { .. } | Request::Feed { .. } | Request::Adopt { .. })
+    }
+
+    /// Whether only a server that said `Welcome::park` can read this request: one from before parking hangs up on it, and the window would
+    /// send it again once it had mended the link, so no other server is sent it.
+    pub fn needs_park(&self) -> bool {
+        matches!(self, Request::Park { .. })
     }
 }
 
@@ -811,6 +821,9 @@ pub struct PaneInfo {
     /// Which tab group (`OpenTab`) this pane belongs to, while that group is alive on the server.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tab: Option<u32>,
+    /// The pane is parked (`Request::Park`): it is in no tab of any window. A server from before parking says none.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub parked: bool,
 }
 
 /// What a test says of a pane when it is not what the test is about: a shell with the process id 1, 80 by 24 with a scrollback of 100,
@@ -836,6 +849,7 @@ pub(crate) fn pane_info_for_test(id: u32) -> PaneInfo {
         children: Vec::new(),
         manager: false,
         tab: None,
+        parked: false,
     }
 }
 
@@ -914,6 +928,11 @@ pub enum Reply {
         /// The hardware and IPv4 broadcast address of the server's main network interface, for Wake-on-LAN.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         wake: Option<crate::wake::WakeInfo>,
+        /// The server reads `Request::Park`. One from before parking cannot read it and hangs up on the connection that sent it, which a
+        /// window then mends and sends it again; so a server that does not say this one is never sent it (the pane is parked in the window
+        /// only, and saved in its layout).
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        park: bool,
     },
     Panes(Vec<PaneInfo>),
     Info {
@@ -1487,6 +1506,7 @@ mod tests {
                 plugins,
                 manager: false,
                 wake: None,
+                park: false,
             })
         };
         assert!(String::from_utf8_lossy(&hosting(true)).contains(r#""plugins":true"#));
@@ -1830,6 +1850,7 @@ mod tests {
             plugins: false,
             manager,
             wake: None,
+            park: false,
         };
         // The greeting of the server of the build before the managers, as it was on the wire (the keys and the parents were there, the
         // word was not): a window of this build reads it, and takes it for a server that cannot be sent a manager request.

@@ -41,7 +41,7 @@ fn break_out_at(from: usize, pinned: usize) -> usize {
 }
 
 /// The pane that has the keyboard in a tab after `gone` left it: the one that was after it, else the one before it.
-fn focus_after(order: &[PaneId], gone: PaneId, remaining: &[PaneId]) -> Option<PaneId> {
+pub(super) fn focus_after(order: &[PaneId], gone: PaneId, remaining: &[PaneId]) -> Option<PaneId> {
     let position = order.iter().position(|pane| *pane == gone)?;
     order.iter().skip(position + 1).chain(order.iter().take(position).rev()).copied().find(|pane| remaining.contains(pane))
 }
@@ -143,13 +143,17 @@ impl Workspace {
 
     /// Whether letting the pane that is carried go on the tab at `ix` would do something: it is another tab than the pane's own.
     pub(super) fn pane_would_join(&self, ix: usize) -> bool {
-        self.carrying.and_then(|id| self.tab_of_pane(id)).is_some_and(|home| home != ix)
+        self.carrying.is_some_and(|id| self.tab_of_pane(id) != Some(ix))
     }
 
     /// Whether letting the pane that is carried go on the plus or on the free end of the strip would do something: it has company in its
     /// tab (a pane that is alone in its tab has a tab of its own already).
     pub(super) fn pane_would_break_out(&self) -> bool {
-        self.carrying.and_then(|id| self.tab_of_pane(id)).and_then(|home| self.tabs.get(home)).is_some_and(|tab| tab.root.leaves().len() > 1)
+        self.carrying.is_some_and(|id| match self.tab_of_pane(id).and_then(|home| self.tabs.get(home)) {
+            Some(tab) => tab.root.leaves().len() > 1,
+            // A card of the pile has no tab: dropped on the plus it makes one.
+            None => self.is_parked(id),
+        })
     }
 
     /// A pane carried against a side of another pane (of the tab in front): it stands there.
@@ -177,6 +181,8 @@ impl Workspace {
     /// The whole of a move. `to` is the tab it goes into (the place of it in the row), or none for a tab of its own.
     pub(super) fn move_pane_to(&mut self, id: PaneId, to: Option<usize>, place: Place, ends_tab: bool, window: &mut Window, cx: &mut Context<Self>) {
         let Some(from) = self.tab_of_pane(id) else {
+            // A pane that is parked has no tab: a card that is dropped is dealt where the drop says.
+            self.deal_parked(id, to, place, window, cx);
             return;
         };
         if let Place::Swap(target) = place {

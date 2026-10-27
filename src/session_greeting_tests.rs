@@ -28,6 +28,7 @@ fn greets_after(late: Duration) -> UnixStream {
                 plugins: false,
                 manager: true,
                 wake: None,
+                park: true,
             };
             let _ = write.write_all(&wire::control(&welcome));
             while wire::read_raw(&mut read).is_ok() {}

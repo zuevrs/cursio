@@ -583,6 +583,9 @@ struct Shared {
     /// Whether the server reads the requests of managers (`Reply::Welcome::manager`): not one from an older Cursio, which hangs up on a
     /// connection that sends one it cannot read. None of them is sent to a server that did not say it does.
     manager: AtomicBool,
+    /// Whether the server reads `Request::Park` (`Reply::Welcome::park`): not one from an older Cursio, which hangs up on a connection that
+    /// sends one it cannot read. It is sent to no server that did not say it does.
+    park: AtomicBool,
     /// Maps a child pane to its `parent_pane` when spawned as a subagent.
     parent_panes: Mutex<HashMap<u32, u32>>,
     /// The whole minutes that a helper at work has shown nothing, from the limit of 15, as the server says (`Reply::Info::quiet`): the cards
@@ -636,6 +639,8 @@ struct Open {
     plugins: bool,
     /// What the server said of reading the requests of managers (`Reply::Welcome::manager`).
     manager: bool,
+    /// What the server said of reading `Request::Park` (`Reply::Welcome::park`).
+    park: bool,
     /// The server's main network interface MAC and broadcast address (`Reply::Welcome::wake`).
     wake: Option<crate::wake::WakeInfo>,
 }
@@ -658,10 +663,10 @@ fn greet(stream: UnixStream, wait: Duration) -> std::io::Result<Open> {
         native: cfg!(feature = "gui") && crate::config::Config::load().0.tsp_native,
         tabs: true,
     }))?;
-    let (server_id, panes, chat_tokens, parent_panes, plugins, manager, wake) = match wire::read_raw(&mut reader)?.into_outgoing()? {
+    let (server_id, panes, chat_tokens, parent_panes, plugins, manager, park, wake) = match wire::read_raw(&mut reader)?.into_outgoing()? {
         Outgoing::Reply(Reply::Welcome {
-            server_id, panes, chat_tokens, parent_panes, plugins, manager, wake, ..
-        }) => (server_id, panes, chat_tokens, parent_panes, plugins, manager, wake),
+            server_id, panes, chat_tokens, parent_panes, plugins, manager, park, wake, ..
+        }) => (server_id, panes, chat_tokens, parent_panes, plugins, manager, park, wake),
         Outgoing::Reply(Reply::Error { message, .. }) => {
             return Err(std::io::Error::other(message));
         }
@@ -689,6 +694,7 @@ fn greet(stream: UnixStream, wait: Duration) -> std::io::Result<Open> {
         parent_panes,
         plugins,
         manager,
+        park,
         wake,
     })
 }
@@ -800,6 +806,7 @@ impl Session {
             lists_wanted: AtomicU32::new(0),
             chat_tokens: AtomicBool::new(open.chat_tokens),
             manager: AtomicBool::new(open.manager),
+            park: AtomicBool::new(open.park),
             parent_panes: Mutex::new(parent_panes),
             quiet_panes: Mutex::new(HashMap::new()),
             same_file_panes: Mutex::new(HashMap::new()),
@@ -942,6 +949,10 @@ impl Session {
         if request.needs_manager() && !self.serves_managers() {
             return;
         }
+        // Nor does one from before parking read `Park`: it would hang up in the same way.
+        if request.needs_park() && !self.serves_park() {
+            return;
+        }
         let fate = match request {
             Request::Spawn(spawn) => Fate::Start(spawn.pane),
             Request::Close { .. }
@@ -1014,6 +1025,7 @@ impl Session {
                 lists_wanted: AtomicU32::new(0),
                 chat_tokens: AtomicBool::new(true),
                 manager: AtomicBool::new(true),
+                park: AtomicBool::new(true),
                 parent_panes: Mutex::new(parent_panes),
                 quiet_panes: Mutex::new(HashMap::new()),
                 same_file_panes: Mutex::new(HashMap::new()),
@@ -1128,6 +1140,19 @@ impl Session {
     /// while it is not so, and `request` sends none of them.
     pub fn serves_managers(&self) -> bool {
         self.shared.manager.load(Ordering::Acquire)
+    }
+
+    /// Whether the server reads `Request::Park`, as it said when this window met it (not one that an older Cursio started).
+    pub fn serves_park(&self) -> bool {
+        self.shared.park.load(Ordering::Acquire)
+    }
+
+    /// Tells the server that the pane is parked, or no more: the word it keeps for a window that comes up later. Not sent to a server that
+    /// cannot read it, and not kept for a link that is being mended (the window's own layout holds what the server did not hear).
+    pub fn set_parked(&self, pane: u32, on: bool) {
+        if self.serves_park() && !self.link_down() {
+            self.request(&Request::Park { pane, on });
+        }
     }
 
     /// What the panes that the manager in `pane` started did lately, newest first, as the server told it (the last 50, from the moment
@@ -1313,6 +1338,7 @@ impl Session {
         self.shared.chat_tokens.store(open.chat_tokens, Ordering::Release);
         self.shared.plugins.store(open.plugins, Ordering::Release);
         self.shared.manager.store(open.manager, Ordering::Release);
+        self.shared.park.store(open.park, Ordering::Release);
         *lock(&self.shared.stream) = Some(open.stream);
         if let Some(colors) = lock(&self.shared.palette).clone() {
             let _ = open.writer.send(wire::control(&Request::Palette { colors }));
@@ -1608,6 +1634,7 @@ fn resume(shared: &Arc<Shared>, open: Open) -> BufReader<UnixStream> {
         parent_panes,
         plugins,
         manager,
+        park,
         wake,
     } = open;
     if let Some(name) = lock(&shared.machine).clone() {
@@ -1622,6 +1649,7 @@ fn resume(shared: &Arc<Shared>, open: Open) -> BufReader<UnixStream> {
     shared.chat_tokens.store(chat_tokens, Ordering::Release);
     shared.plugins.store(plugins, Ordering::Release);
     shared.manager.store(manager, Ordering::Release);
+    shared.park.store(park, Ordering::Release);
     // What a server that hosts no plugins (an older one came up in the place of the one that went) has to show of them is nothing.
     if !plugins && !std::mem::take(&mut *lock(&shared.plugin_list)).is_empty() {
         bring_news(shared, News::Plugins(Vec::new()));
@@ -2049,6 +2077,9 @@ mod tests {
         /// It says in its welcome that it reads the requests of managers, as a server of this build does; a test that clears it has the
         /// welcome of an older one, which hangs up on a request it cannot read.
         manager: Arc<AtomicBool>,
+        /// It says in its welcome that it reads `Request::Park`, as a server of this build does; a test that clears it has the welcome of an
+        /// older one, which hangs up on a request it cannot read.
+        park: Arc<AtomicBool>,
     }
 
     fn fake(id: u64) -> Fake {
@@ -2062,10 +2093,11 @@ mod tests {
         // A fake says nothing of plugins until a test says it hosts them: the requests that the older tests count stay as they were.
         let plugins = Arc::new(AtomicBool::new(false));
         let manager = Arc::new(AtomicBool::new(true));
+        let park = Arc::new(AtomicBool::new(true));
         let count = Arc::new(AtomicUsize::new(0));
         let connect: Connector = {
             let (id, up, ends, panes, silent) = (id.clone(), up.clone(), ends.clone(), panes.clone(), silent.clone());
-            let (tokens, plugins, manager) = (tokens.clone(), plugins.clone(), manager.clone());
+            let (tokens, plugins, manager, park) = (tokens.clone(), plugins.clone(), manager.clone(), park.clone());
             Arc::new(move || {
                 if !up.load(Ordering::SeqCst) {
                     return Err(std::io::ErrorKind::ConnectionRefused.into());
@@ -2075,7 +2107,7 @@ mod tests {
                 lock(&ends).push(server.try_clone()?);
                 let heard = heard_tx.clone();
                 let id = id.load(Ordering::SeqCst);
-                let (panes, silent, tokens, plugins, manager) = (panes.clone(), silent.clone(), tokens.clone(), plugins.clone(), manager.clone());
+                let (panes, silent, tokens, plugins, manager, park) = (panes.clone(), silent.clone(), tokens.clone(), plugins.clone(), manager.clone(), park.clone());
                 std::thread::spawn(move || {
                     let mut write = server.try_clone().unwrap();
                     let mut read = BufReader::new(server);
@@ -2093,6 +2125,7 @@ mod tests {
                         plugins: plugins.load(Ordering::SeqCst),
                         manager: manager.load(Ordering::SeqCst),
                         wake: None,
+                        park: park.load(Ordering::SeqCst),
                     };
                     let _ = write.write_all(&wire::control(&welcome));
                     while let Ok(raw) = wire::read_raw(&mut read) {
@@ -2114,7 +2147,7 @@ mod tests {
                 Ok(window)
             })
         };
-        Fake { connect, heard, id, up, ends, panes, silent, tokens, plugins, manager }
+        Fake { connect, heard, id, up, ends, panes, silent, tokens, plugins, manager, park }
     }
 
     fn info(id: u32, name: Option<&str>) -> PaneInfo {
@@ -3473,6 +3506,40 @@ sleep 30
         assert!(heard.contains(&Heard::Request(1, Request::Manager { pane: 181, on: true })), "{heard:?}");
         assert!(heard.contains(&Heard::Request(1, Request::Adopt { pane: 181, parent: 180 })), "{heard:?}");
         assert!(session.is_manager(181));
+    }
+
+    #[test]
+    fn a_server_that_does_not_say_it_parks_is_sent_no_park_request_until_it_is_one_that_does() {
+        // The welcome of a server from before parking has no word of it: it hangs up on a request it cannot read, and a window that mends the
+        // link and sends it again would be in a loop. So none is sent: the pile is the window's own, and is saved in its layout.
+        let server = fake(52);
+        server.park.store(false, Ordering::SeqCst);
+        lock(&server.panes).extend([info(210, None)]);
+        let session = server.session(Duration::from_secs(2));
+        let mut pane = sink(&session, 210);
+        assert!(!session.serves_park());
+        session.set_parked(210, true);
+        session.request(&Request::Park { pane: 210, on: true });
+        // The proof that it was left unsent, and is not only late: what goes after it is heard, and it is not there before it.
+        session.request(&Request::List);
+        let heard = server.heard_within(Duration::from_millis(500));
+        assert!(heard.contains(&Heard::Request(0, Request::List)), "{heard:?}");
+        let sent: Vec<_> = heard.iter().filter(|heard| matches!(heard, Heard::Request(_, request) if request.needs_park())).collect();
+        assert!(sent.is_empty(), "{sent:?}");
+        assert!(!heard.contains(&Heard::Hello(1)), "the server was not hung up on and called back: {heard:?}");
+
+        // The same server is replaced by one that says it, while the window is still there: the link is mended, the word is read again, and
+        // the request goes as it should.
+        server.park.store(true, Ordering::SeqCst);
+        server.up.store(false, Ordering::SeqCst);
+        session.sever();
+        server.up.store(true, Ordering::SeqCst);
+        assert_eq!(next(&mut pane), Some("reconnecting"));
+        assert_eq!(next(&mut pane), Some("reconnected"));
+        assert!(session.serves_park());
+        session.set_parked(210, true);
+        let heard = server.heard_within(Duration::from_millis(500));
+        assert!(heard.contains(&Heard::Request(1, Request::Park { pane: 210, on: true })), "{heard:?}");
     }
 
     #[test]

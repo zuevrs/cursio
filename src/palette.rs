@@ -265,6 +265,10 @@ pub enum Command {
     OpenScrollbackInEditor,
     /// The guide (`docs/GUIDE.md`): the file where the app carries its docs, else its page on the web, opened as a link is (`guide::open`).
     OpenGuide,
+    /// The pane with the keyboard leaves its tab and its program runs on, as a card in the pile at the foot of the panes (`workspace/park`).
+    ParkPane,
+    /// The parked panes' cards fanned over the panes, to pick one and deal it back.
+    ParkedPanes,
 }
 
 impl Command {
@@ -384,6 +388,8 @@ impl Command {
         Command::OpenFolder,
         Command::OpenScrollbackInEditor,
         Command::OpenGuide,
+        Command::ParkPane,
+        Command::ParkedPanes,
     ];
 
     pub fn title(self) -> &'static str {
@@ -503,6 +509,8 @@ impl Command {
             Command::OpenFolder => "Open folder...",
             Command::OpenScrollbackInEditor => "Open scrollback in editor",
             Command::OpenGuide => "Open the guide",
+            Command::ParkPane => "Park pane",
+            Command::ParkedPanes => "Parked panes",
         }
     }
 
@@ -551,6 +559,8 @@ impl Command {
             Command::SelectLastOutput => "⇧⌘↑",
             Command::CopyLastOutput => "⇧⌘C",
             Command::SelectBlockOutput => "⇧⌘↓",
+            Command::ParkPane => "⌃⇧↓",
+            Command::ParkedPanes => "⌃⇧↑",
             Command::Sessions => "⌥⌘S",
             Command::Changes => "⌥⌘C",
             Command::RenameTab
@@ -780,6 +790,8 @@ impl Command {
             Command::OpenFolder => "folder directory project add choose browse pick dialog finder new tab plain notes dir",
             Command::OpenScrollbackInEditor => "scrollback history output log terminal pane screen text file read search editor save export open",
             Command::OpenGuide => "guide help docs documentation manual readme how to learn tutorial open",
+            Command::ParkPane => "put away hide stash shelve pile card keep running background tuck minimise minimize",
+            Command::ParkedPanes => "parked pile cards hand fan deal back bring unpark restore stash shelf",
         }
     }
 }

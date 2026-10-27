@@ -218,6 +218,8 @@ impl Workspace {
             Command::OpenFolder => self.open_folder(window, cx),
             Command::OpenScrollbackInEditor => self.open_scrollback_door(cx),
             Command::OpenGuide => crate::guide::open(cx),
+            Command::ParkPane => self.park_focused(window, cx),
+            Command::ParkedPanes => self.toggle_hand(window, cx),
         }
     }
 

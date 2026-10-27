@@ -226,6 +226,7 @@ impl Workspace {
     pub(super) fn put_down_pane(&mut self) -> bool {
         let was = self.carrying.take().is_some();
         let looked = self.drop_look.put_down(widgets::now());
+        self.park.pocket = None;
         was || looked
     }
 
@@ -234,11 +235,15 @@ impl Workspace {
     pub(super) fn carry_over(&mut self, position: gpui_kit::Point<gpui_kit::Pixels>, cx: &mut Context<Self>) {
         let Some(carried) = self.carrying else { return };
         let (x, y) = (crate::scale::design(f32::from(position.x)), crate::scale::design(f32::from(position.y)));
+        // Over the pocket under the pile the pane lands on no pane (so no box is shown) and the pocket swells: a drop there parks it.
+        let now = widgets::now();
+        let in_pocket = area_of(&self.layout).is_some_and(|area| super::park::plan::over_pocket(area, self.park.pocket_grown(now, widgets::moves()), x, y));
+        let pocket_moved = self.park.over_pocket(in_pocket, now);
         let over = self
             .layout
             .panes
             .iter()
-            .find(|(id, rect)| *id != carried && x >= rect.x && x <= rect.right() && y >= rect.y && y <= rect.bottom())
+            .find(|(id, rect)| !in_pocket && *id != carried && x >= rect.x && x <= rect.right() && y >= rect.y && y <= rect.bottom())
             .and_then(|(id, rect)| zone_in(rect.w, rect.h, x - rect.x, y - rect.y).map(|zone| (*id, zone, *rect)));
         let at = over.map(|(id, zone, _)| (id, zone));
         let area = area_of(&self.layout);
@@ -249,7 +254,8 @@ impl Workspace {
             }
             Zone::Swap => Some(swap_box(rect)),
         });
-        if self.drop_look.over(at, shown, widgets::now(), widgets::moves()) {
+        let moved = self.drop_look.over(at, shown, now, widgets::moves());
+        if moved || pocket_moved {
             cx.notify();
         }
     }
