@@ -249,12 +249,12 @@ fn a_window_that_is_made_too_narrow_does_not_leave_the_button_in_the_scripts_lis
 }
 
 #[gpui_kit::test]
-fn the_bar_keeps_the_project_from_578_points_with_the_strip_and_not_under(cx: &mut TestAppContext) {
-    // The strip has 32 points less for the button, and the two split buttons took 56 more (`t1`), so the right side keeps the project's chip
-    // from 578 (it kept it from 522 with the layout button and from 490 without it; the least window, 560, no longer has it):
-    // `bar_narrow_tests` writes the arithmetic out and this is the bar that lays it.
+fn the_bar_keeps_the_project_from_522_points_with_the_strip_and_not_under(cx: &mut TestAppContext) {
+    // The strip has 32 points less for the button, so the right side keeps the project's chip from 522 (it kept it from 490 without the
+    // button): `bar_narrow_tests` writes the arithmetic out and this is the bar that lays it. The two buttons to split that stood before the
+    // search from `t1` (it was 578 then) are out of the bar (`fix99_bar_split_buttons_out`), and the 56 points are the strip's again.
     let (_guard, handle, _workspace) = open(cx, 700.0, TabsLayout::Horizontal, 3);
-    for (width, project) in [(700.0, true), (600.0, true), (579.0, true), (578.0, true), (577.0, false), (560.0, false), (522.0, false), (520.0, false), (490.0, false), (480.0, false), (479.0, false)] {
+    for (width, project) in [(700.0, true), (560.0, true), (523.0, true), (522.0, true), (521.0, false), (520.0, false), (490.0, false), (480.0, false), (479.0, false)] {
         resize_to(cx, handle, width);
         let all = boxes(cx, handle);
         assert_eq!(all.contains_key("projects-chip"), project, "{width}: {:?}", all.keys().collect::<Vec<_>>());
@@ -263,8 +263,7 @@ fn the_bar_keeps_the_project_from_578_points_with_the_strip_and_not_under(cx: &m
         // The right side ends 12 points from the edge, and the strip's tabs do not run into it.
         let (more, strip) = (all["bar-more"], all["tab-strip"]);
         assert!(more[0] + more[2] <= width - 12.0 + 0.5, "{width}: {more:?}");
-        let begins = all.get("projects-chip").or_else(|| all.get("bar-split-right")).map_or(all["palette"][0], |first| first[0]);
-        assert!(strip[0] + strip[2] <= begins + 0.5, "{width}: the strip stops where the right side begins");
+        assert!(strip[0] + strip[2] <= all.get("projects-chip").map_or(all["palette"][0], |chip| chip[0]) + 0.5, "{width}: the strip stops where the right side begins");
     }
 }
 
