@@ -185,6 +185,21 @@ fn a_fold_leaves_the_first_and_last_eight_rows_and_one_row_between() {
 }
 
 #[test]
+fn a_short_block_that_began_in_the_same_millisecond_does_not_stand_in_the_place_of_the_long_one() {
+    let mut pane = Pane::new(40, 24);
+    // A paste of two lines is heard in one read, so a clock of whole milliseconds can give the two commands one start (the stamp of the
+    // terminal makes them differ now: `osc` pins that; this is for a name that two blocks have all the same, as an old session's may).
+    pane.run("ls", "Cargo.toml\r\nsrc\r\n", 9_500_001, 0);
+    pane.count(500, 9_500_001, 0);
+    pane.prompt("");
+    let started = pane.started(0);
+    assert_eq!(pane.started(1), started, "the two blocks have one name");
+    let screen = long_fold::screen_of(&pane.term, &[started]).expect("the long one is folded, whichever of the two is met first");
+    assert_eq!(screen.hidden.len(), 1);
+    assert_eq!(screen.hidden[0].count(), 500 - 16);
+}
+
+#[test]
 fn a_fold_has_nothing_to_leave_out_of_a_block_that_is_gone_or_a_program_with_its_own_screen() {
     let mut pane = Pane::new(40, 24);
     pane.count(500, 7_000_001, 0);

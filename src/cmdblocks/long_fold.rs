@@ -181,13 +181,6 @@ impl Screen {
         }
     }
 
-    /// The row of the fold that leaves this grid line out, with the stretch itself.
-    pub fn more_row_of(&self, line: i32) -> Option<(usize, &Hidden)> {
-        let index = self.hidden.iter().position(|stretch| stretch.holds(line))?;
-        let row = self.rows.iter().position(|shown| *shown == Shown::More(index))?;
-        Some((row, &self.hidden[index]))
-    }
-
     /// The grid line a pointer on this row is on: the line of a row that shows one, and the first of the lines that a fold's row
     /// stands for (a selection that goes on across the row goes through all of them).
     pub fn line_at(&self, row: usize) -> Option<i32> {
@@ -257,9 +250,12 @@ pub fn screen_of<T: EventListener>(term: &Term<T>, keys: &[u64]) -> Option<Scree
     let hidden: Vec<Hidden> = keys
         .iter()
         .filter_map(|&key| {
-            let block = blocks.list.iter().find(|block| block.started == Some(key) && !block.running)?;
-            let (first, last) = block.output_range?;
-            stretch(key, first.0, last.0)
+            // Two commands that were said within one millisecond have one key (a paste of several lines does that): the fold is of the one
+            // of them that has enough output to fold, so a short block never stands in the place of a long one.
+            blocks.list.iter().filter(|block| block.started == Some(key) && !block.running).find_map(|block| {
+                let (first, last) = block.output_range?;
+                stretch(key, first.0, last.0)
+            })
         })
         .collect();
     if hidden.is_empty() {
@@ -279,7 +275,7 @@ pub fn screen_of<T: EventListener>(term: &Term<T>, keys: &[u64]) -> Option<Scree
 pub fn pick(ticks: &[Tick], pointer: Option<Line>) -> Option<u64> {
     let long = || ticks.iter().filter(|tick| tick.lens == Some(OutputLens::Long));
     let under = pointer.and_then(|line| long().find(|tick| (tick.rows().0..=tick.rows().1).contains(&line)));
-    under.or_else(|| long().last()).and_then(|tick| tick.started)
+    under.or_else(|| long().next_back()).and_then(|tick| tick.started)
 }
 
 /// A block, as far as a verdict given to it has to outlast a resize of the pane: what a shell said of it, which no reflow changes.
@@ -420,8 +416,9 @@ mod tests {
         assert_eq!(screen.row_of(15), Some(15));
         assert_eq!(screen.row_of(4), Some(13));
         assert_eq!(screen.row_of(9), None, "a line that is left out has no row of its own");
-        assert_eq!(screen.more_row_of(9).map(|(row, stretch)| (row, stretch.count())), Some((14, 10)));
-        assert_eq!(screen.more_row_of(4).map(|(row, _)| row), None);
+        let folds: Vec<(usize, &Hidden)> = screen.more_rows().collect();
+        assert_eq!(folds.iter().map(|(row, stretch)| (*row, stretch.count())).collect::<Vec<_>>(), vec![(14, 10)]);
+        assert!(folds[0].1.holds(9) && !folds[0].1.holds(4), "the fold's row stands for line 9 and not for line 4");
         assert_eq!(screen.line_at(14), Some(5), "a pointer on the fold's row is at the first line it leaves out");
         assert_eq!(screen.line_at(13), Some(4));
         assert_eq!(screen.line_at(24), None);
