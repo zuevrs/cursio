@@ -128,9 +128,10 @@ impl Workspace {
     }
 }
 
-/// What is said when the file of a pane that has a program's own screen is opened (b323): the file is that screen and no more.
-pub(super) const OWN_SCREEN_NOTE: &str =
-    "A program has the whole screen of this pane, so the file holds what it shows now; the Terminal's own scrollback is behind it";
+/// What is said when the file of a pane that has a program's own screen is opened (b323): the file is that screen and no more. It is
+/// told on the window's line, which is one line cut at its end (about 100 characters at 1000 points: a first wording of 124 lost its last
+/// words), so it stays short: `scrollback_alt_tests` pins its length.
+pub(super) const OWN_SCREEN_NOTE: &str = "A program has the whole screen: the file holds what it shows, not the scrollback";
 
 /// The folder that the files of scrollback are in: one of Cursio's own in the temporary folder of this person (which the system clears
 /// by itself; nothing here keeps what it wrote).

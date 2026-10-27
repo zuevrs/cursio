@@ -96,3 +96,11 @@ fn the_note_is_not_said_where_the_editor_itself_could_not_be_asked(cx: &mut Test
     assert_eq!(told.len(), 1, "one line is said: {told:?}");
     assert_ne!(told[0], OWN_SCREEN_NOTE, "and it is the editor's: {told:?}");
 }
+
+#[test]
+fn the_note_is_short_enough_for_the_one_line_of_the_window() {
+    // The window's line is one line cut at its end (640 points of 12-point words at most), and a first wording of 124 characters lost its
+    // last words in a picture at 1000 points: a note that is told there is read whole only when it is short.
+    let length = OWN_SCREEN_NOTE.chars().count();
+    assert!(length <= 90, "{length} characters: {OWN_SCREEN_NOTE:?}");
+}
