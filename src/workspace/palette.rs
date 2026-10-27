@@ -490,6 +490,9 @@ impl Workspace {
                         front.is_some_and(|tab| tab.kept_with.is_none() && self.tab_group(tab).is_some())
                     }
                     Command::LetGoOfProject => front.is_some_and(|tab| tab.kept_with.is_some()),
+                    // The lock is of the project the tab in front is grouped under: offered to lock one that is not locked, to unlock one that is.
+                    Command::LockProjectTabs => front.and_then(|tab| self.tab_group(tab)).is_some_and(|root| !self.is_project_locked(root)),
+                    Command::UnlockProjectTabs => front.and_then(|tab| self.tab_group(tab)).is_some_and(|root| self.is_project_locked(root)),
                     Command::CloseOtherTabs | Command::CloseTabsToTheRight => self.tabs.len() > 1,
                     Command::ReopenClosedTab | Command::ReopenClosedTabs => !self.closed.is_empty(),
                     Command::ForwardPort | Command::UpdateThere | Command::SendFile | Command::FetchFile => self.machine.is_some(),

@@ -3438,6 +3438,7 @@ mod tests {
                     drag: None,
                     tab_scroll: ScrollHandle::new(),
                     folded: HashSet::new(),
+                    locked: HashSet::new(),
                     strip_seen: (0.0, 0, false),
                     strip_settling: false,
                     strip_expanded: false,

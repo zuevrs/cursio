@@ -88,6 +88,9 @@ pub const FILE_TEXT: &str = "cursio/file-text.svg";
 pub const FILE_IMAGE: &str = "cursio/file-image.svg";
 pub const FILE_CONFIG: &str = "cursio/file-config.svg";
 pub const FILE_LOCK: &str = "cursio/file-lock.svg";
+/// A padlock, on its own: what says that a project is locked (`workspace/project_lock.rs`), beside its name in the chip and in the sidebar's
+/// group, and before the row that locks it. It is the shape that `FILE_LOCK` is (Lucide's lock): the file's name is only where it came from.
+pub const LOCK: &str = FILE_LOCK;
 pub const CHEVRONS_UP: &str = "cursio/chevrons-up.svg";
 pub const CHEVRONS_DOWN: &str = "cursio/chevrons-down.svg";
 /// The Control sign of a key chip (`controls::chord`): the Mac's own sign, U+2303, is a small caret in every font there is, San Francisco's too,

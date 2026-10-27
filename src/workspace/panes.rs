@@ -91,6 +91,7 @@ impl Workspace {
         };
         let history = history::Cache::new(history_place(&config, machine.as_deref()));
         let far = far_of(&config, machine.as_deref());
+        let this_mac = machine.is_none();
         let mut workspace = Workspace {
             theme,
             tabs: Vec::new(),
@@ -112,6 +113,9 @@ impl Workspace {
             drag: None,
             tab_scroll: ScrollHandle::new(),
             folded: state.folded.iter().cloned().collect(),
+            // A lock of a folder that is not there any more (the project was removed or renamed) is not kept; a Computer's folders cannot
+            // be looked at from here.
+            locked: project_lock::kept(&state.locked, |root| !this_mac || root.is_dir()),
             strip_seen: (0.0, 0, false),
             strip_settling: false,
             strip_expanded: false,

@@ -45,6 +45,8 @@ impl Workspace {
             Command::ReopenClosedTab => self.reopen_closed_tab(0, window, cx),
             Command::ReopenClosedTabs => self.open_closed_tabs(window, cx),
             Command::CloseProjectTabs => self.close_project_tabs(window, cx),
+            Command::LockProjectTabs => self.lock_front_project(true, cx),
+            Command::UnlockProjectTabs => self.lock_front_project(false, cx),
             Command::GoToTab => self.open_tabs(window, cx),
             Command::GoToSession => self.open_narrowed(crate::palette::goto::Narrow::Agents, window, cx),
             Command::AskAgent => self.ask_agent(window, cx),

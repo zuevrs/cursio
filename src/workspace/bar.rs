@@ -1209,6 +1209,8 @@ impl Workspace {
         let theme = self.theme;
         let found = self.bar_project();
         let known = found.is_some();
+        let root = found.as_ref().map(|found| found.root.clone());
+        let locked = root.as_deref().is_some_and(|root| self.is_project_locked(root));
         let (name, branch) = match found {
             Some(found) => (projects::name_of(&found.root), found.branch),
             None => ("Projects".to_string(), None),
@@ -1218,6 +1220,13 @@ impl Workspace {
                 .icon(assets::FOLDER)
                 .bright(known)
                 .max_w(px(240.0))
+                // A locked project has a small padlock beside its name (`project_lock.rs`), before the branch.
+                .when(locked, |chip| {
+                    chip.child(probe::named(
+                        div().flex_none().child(glyph(assets::LOCK, controls::ICON_SMALL, theme.text_faint)),
+                        || "projects-chip-lock".to_string(),
+                    ))
+                })
                 .when_some(branch, |chip, branch| {
                     chip.child(
                         div()
@@ -1235,7 +1244,17 @@ impl Workspace {
                     Some("\u{2318}O".to_string()),
                     theme,
                 ))
-                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_projects(window, cx))),
+                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_projects(window, cx)))
+                // A right click opens the menu of the project the chip names: the one row that locks or unlocks its tabs.
+                .when_some(root, |chip, root| {
+                    chip.on_mouse_down(
+                        MouseButton::Right,
+                        cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                            cx.stop_propagation();
+                            this.open_project_menu(root.clone(), event.position, window, cx);
+                        }),
+                    )
+                }),
             || "projects-chip".to_string(),
         )
     }

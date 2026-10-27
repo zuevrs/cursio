@@ -176,6 +176,9 @@ mod whats_new_tests;
 mod empty_window_keys_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod fold_long_output_tests;
+mod project_lock;
+#[cfg(all(test, feature = "offscreen"))]
+mod project_lock_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
@@ -959,6 +962,8 @@ pub struct Workspace {
     tab_scroll: ScrollHandle,
     /// The projects whose tabs are folded into one chip in the strip (their root folders).
     folded: HashSet<PathBuf>,
+    /// The projects the person locked (their root folders): a tab of one asks before it closes, as a pinned tab does (`project_lock.rs`).
+    locked: HashSet<PathBuf>,
     /// What the strip of tabs was last seen to be (its room, how many tabs,
     /// whether it is moved): its room depends on what is laid out in it, so a
     /// change is looked at once more, until what is laid out and the room agree.

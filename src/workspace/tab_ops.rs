@@ -26,21 +26,41 @@ pub(super) enum Busy {
     Waiting,
 }
 
+/// What makes closing a tab ask once although no agent in it is busy: the tab is pinned, or it is a tab of a project that the person locked
+/// (`project_lock.rs`). A pin is said first when both hold.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Held {
+    Free,
+    Pinned,
+    Locked,
+}
+
+impl Held {
+    /// What the ask says of it: the same line for both, with the word that tells why.
+    fn asks(self) -> Option<&'static str> {
+        match self {
+            Held::Free => None,
+            Held::Pinned => Some("Close pinned tab? Close it again to confirm"),
+            Held::Locked => Some("Close locked tab? Close it again to confirm"),
+        }
+    }
+}
+
 /// What closing a tab or a pane asks first, when it would close the last pane of a pinned tab or any pane where an
 /// agent is working or waiting for an answer.
 fn closing_asks(pinned: bool, panes: usize, busy: &[(Busy, &str)]) -> Option<String> {
-    closing_asks_with_children(pinned, panes, busy, &[])
+    closing_asks_with_children(if pinned { Held::Pinned } else { Held::Free }, panes, busy, &[])
 }
 
-fn closing_asks_with_children(
-    pinned: bool,
+pub(super) fn closing_asks_with_children(
+    held: Held,
     panes: usize,
     busy: &[(Busy, &str)],
     started_busy: &[Busy],
 ) -> Option<String> {
     match busy {
         [] => match started_busy {
-            [] if pinned && panes == 1 => Some("Close pinned tab? Close it again to confirm".to_string()),
+            [] if panes == 1 && held != Held::Free => held.asks().map(str::to_string),
             [] => None,
             [Busy::Waiting] => {
                 Some("1 agent it started is waiting for your answer. Close it again to confirm".to_string())
@@ -203,18 +223,19 @@ impl Workspace {
     }
 
     /// A pane is asked to be closed, by the button in its header or by the key (not because its program ended: that is
-    /// `close_pane_by_id`). The last pane of a pinned tab is the tab, and a pane where an agent works or waits asks first.
+    /// `close_pane_by_id`). The last pane of a pinned tab, or of a tab of a locked project, is the tab, and a pane where an agent works
+    /// or waits asks first.
     pub(super) fn request_close_pane(&mut self, id: PaneId, repeated: bool, window: &mut Window, cx: &mut Context<Self>) {
         let Some(ix) = self.tabs.iter().position(|tab| tab.root.contains(id)) else {
             return;
         };
         let panes = self.tabs[ix].root.leaves().len();
         let tab_id = self.tabs[ix].id;
-        let pinned = self.tabs[ix].pinned;
+        let held = self.held_of(&self.tabs[ix]);
         let busy = self.busy_in(&[id], cx);
         let started_busy = self.busy_children_of(&[id], cx);
         let borrowed: Vec<(Busy, &str)> = busy.iter().map(|(state, who)| (*state, who.as_str())).collect();
-        if let Some(words) = closing_asks_with_children(pinned, panes, &borrowed, &started_busy) {
+        if let Some(words) = closing_asks_with_children(held, panes, &borrowed, &started_busy) {
             let key = if panes == 1 { tab_id } else { pane_confirm_key(id) };
             if !self.closing_pinned.press(key, Instant::now(), repeated) {
                 self.say_here(words, false, cx);
@@ -579,8 +600,8 @@ impl Workspace {
 
     // ---- closing tabs, and bringing one back ------------------------------
 
-    /// A tab is asked to be closed (by a key, the menu or the wheel; not because its program ended). A pinned tab is
-    /// asked about once: the same ask again, once the question could be read and in a few seconds, closes it.
+    /// A tab is asked to be closed (by a key, the menu or the wheel; not because its program ended). A pinned tab, or a tab of a locked
+    /// project, is asked about once: the same ask again, once the question could be read and in a few seconds, closes it.
     pub(super) fn request_close_tab(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
         self.request_close_tab_with(ix, false, window, cx);
     }
@@ -591,12 +612,12 @@ impl Workspace {
             return;
         };
         let id = tab.id;
-        let pinned = tab.pinned;
+        let held = self.held_of(tab);
         let leaves = tab.root.leaves();
         let busy = self.busy_in(&leaves, cx);
         let started_busy = self.busy_children_of(&leaves, cx);
         let borrowed: Vec<(Busy, &str)> = busy.iter().map(|(state, who)| (*state, who.as_str())).collect();
-        if let Some(words) = closing_asks_with_children(pinned, 1, &borrowed, &started_busy)
+        if let Some(words) = closing_asks_with_children(held, 1, &borrowed, &started_busy)
             && !self.closing_pinned.press(id, Instant::now(), repeated)
         {
             self.say_here(words, false, cx);
@@ -627,7 +648,9 @@ impl Workspace {
             .collect();
         let busy = self.busy_in(&panes, cx);
         let borrowed: Vec<(Busy, &str)> = busy.iter().map(|(state, who)| (*state, who.as_str())).collect();
-        if let Some(words) = closing_asks(false, 1, &borrowed) {
+        // The tabs of a locked project that are among the doomed ask as a pinned tab does; an agent that is busy is said first.
+        let locked = doomed.iter().filter(|id| self.tabs.iter().any(|tab| tab.id == **id && self.is_locked(tab))).count();
+        if let Some(words) = closing_asks(false, 1, &borrowed).or_else(|| project_lock::bulk_asks(locked, doomed.len())) {
             let key = bulk_confirm_key(keep, after_only);
             if !self.closing_pinned.press(key, Instant::now(), false) {
                 self.say_here(words, false, cx);
@@ -666,8 +689,9 @@ impl Workspace {
             self.say_here(format!("All the tabs are of {name}: closing them would leave none"), true, cx);
             return;
         }
-        if !self.closing_project.press(root, Instant::now(), false) {
-            self.say_here(format!("Close the {} tabs of {name}? Do it again to confirm", doomed.len()), false, cx);
+        if !self.closing_project.press(root.clone(), Instant::now(), false) {
+            let words = project_lock::project_asks(doomed.len(), &name, self.is_project_locked(&root));
+            self.say_here(words, false, cx);
             return;
         }
         for id in doomed {
@@ -894,20 +918,22 @@ mod tests {
         for (pinned, panes, busy, expected) in cases {
             assert_eq!(closing_asks(*pinned, *panes, busy).as_deref(), *expected, "case ({pinned}, {panes}, {busy:?})");
         }
+        // Mended to a new signature, not to a new fact: the first argument is now what holds the tab (`Held`, the lock of a project is a
+        // second thing that does), and `Held::Free` is the `false` these four lines had. The words are the same.
         assert_eq!(
-            closing_asks_with_children(false, 1, &[], &[Busy::Working]).as_deref(),
+            closing_asks_with_children(Held::Free, 1, &[], &[Busy::Working]).as_deref(),
             Some("1 agent it started is still working. Close it again to confirm")
         );
         assert_eq!(
-            closing_asks_with_children(false, 1, &[], &[Busy::Working, Busy::Working]).as_deref(),
+            closing_asks_with_children(Held::Free, 1, &[], &[Busy::Working, Busy::Working]).as_deref(),
             Some("2 agents it started are still working. Close it again to confirm")
         );
         assert_eq!(
-            closing_asks_with_children(false, 1, &[], &[Busy::Waiting]).as_deref(),
+            closing_asks_with_children(Held::Free, 1, &[], &[Busy::Waiting]).as_deref(),
             Some("1 agent it started is waiting for your answer. Close it again to confirm")
         );
         assert_eq!(
-            closing_asks_with_children(false, 1, &[], &[Busy::Working, Busy::Waiting]).as_deref(),
+            closing_asks_with_children(Held::Free, 1, &[], &[Busy::Working, Busy::Waiting]).as_deref(),
             Some("2 agents it started are waiting for your answer. Close it again to confirm")
         );
     }

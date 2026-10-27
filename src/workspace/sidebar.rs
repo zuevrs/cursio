@@ -1027,8 +1027,13 @@ impl Workspace {
         .into_any_element()
     }
 
-    /// The name of a project over its tabs, small and quiet.
-    fn side_heading(name: &str, theme: Theme, at: usize) -> gpui_kit::AnyElement {
+    /// The name of a project over its tabs, small and quiet. A locked project has a small padlock after its name (`project_lock.rs`), and a
+    /// right click on the name of a project opens its menu, the one row that locks or unlocks its tabs; the heading of the pinned tabs, and of
+    /// the tabs that are in no project, has none.
+    fn side_heading(&self, group: &model::Group, at: usize, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        let theme = self.theme;
+        let root = group.project.clone();
+        let locked = root.as_deref().is_some_and(|root| self.is_project_locked(root));
         probe::named(
             div()
                 .mx(px(SIDE))
@@ -1039,10 +1044,26 @@ impl Workspace {
                 .flex_none()
                 .flex()
                 .items_center()
+                .gap(px(design::XS))
                 .text_size(px(11.0))
                 .font_weight(gpui_kit::FontWeight::MEDIUM)
                 .text_color(theme.text_faint)
-                .child(div().truncate().child(SharedString::from(name.to_string()))),
+                .child(div().min_w_0().truncate().child(SharedString::from(group.name.clone())))
+                .when(locked, |heading| {
+                    heading.child(probe::named(
+                        div().flex_none().child(glyph(assets::LOCK, controls::ICON_SMALL, theme.text_faint)),
+                        move || format!("side-lock-{at}"),
+                    ))
+                })
+                .when_some(root, |heading, root| {
+                    heading.on_mouse_down(
+                        MouseButton::Right,
+                        cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                            cx.stop_propagation();
+                            this.open_project_menu(root.clone(), event.position, window, cx);
+                        }),
+                    )
+                }),
             move || format!("side-heading-{at}"),
         )
         .into_any_element()
@@ -1327,7 +1348,7 @@ impl Workspace {
                             let h = HEADING;
                             if row_in_view(y, h, view_top, view_height) {
                                 flush_spacer(&mut list, &mut spacer);
-                                list.push(Self::side_heading(&group.name, theme, heading));
+                                list.push(self.side_heading(group, heading, cx));
                             } else {
                                 spacer += h;
                             }
@@ -1888,7 +1909,8 @@ impl Workspace {
             for section in model::sections(&rows, self.sidebar.activity, &[]) {
                 for group in &section.groups {
                     if group.headed {
-                        out.push_str(&format!("    heading {}\n", group.name));
+                        let locked = group.project.as_deref().is_some_and(|root| self.is_project_locked(root));
+                        out.push_str(&format!("    heading {}{}\n", group.name, if locked { " [locked]" } else { "" }));
                     }
                     for at in &group.rows {
                         let row = &rows[*at];
