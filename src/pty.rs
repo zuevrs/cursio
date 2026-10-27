@@ -541,8 +541,13 @@ mod tests {
             std::thread::sleep(Duration::from_millis(20));
         }
         assert!(!seen_as_prompt, "a raw terminal with no echo is a screen program, not a password prompt");
+        // The masters are closed BEFORE the shell is waited for: nothing here reads them, and a program that ends with unread output on
+        // its terminal is not let go of (not reaped) until that output is read or the master is closed, so `wait` stood here for ever
+        // on the mini (macOS 15) while every assertion above had passed.
         let mut child = spawned.child;
         let _ = child.kill();
+        drop(keyboard);
+        drop(spawned.master);
         let _ = child.wait();
     }
 }
