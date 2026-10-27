@@ -40,6 +40,7 @@ mod hostile_bounds;
 mod goal_dropped;
 mod held_wakes_dropped;
 mod omp_windows;
+mod roster_thousands;
 
 pub(super) fn options(interactive: bool) -> Options {
     Options {
