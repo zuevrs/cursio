@@ -110,7 +110,7 @@ fn the_bytes_of_a_program_reach_its_pane_as_progress_cut_anywhere_and_a_program_
 fn the_end_of_the_program_takes_what_it_said_with_it(cx: &mut TestAppContext) {
     let _clock = crate::widgets::step_clock_in_test();
     let (_session, terminal, told) = pane(63, cx);
-    let info = |process: &str| Incoming::Info { process: process.to_string(), cwd: None, status: None, ports: Vec::new() };
+    let info = |process: &str| Incoming::Info { process: process.to_string(), cwd: None, status: None, ports: Vec::new(), password: false };
     let tell = |cx: &mut TestAppContext, incoming: Incoming| {
         cx.update(|cx| terminal.update(cx, |terminal, cx| terminal.handle_events(vec![incoming], cx)));
         cx.run_until_parked();
