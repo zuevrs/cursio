@@ -124,7 +124,7 @@ fn the_two_boxes_of_a_split_are_never_over_each_other_and_pull_apart_to_the_gap(
         memory.look(TAB, None, &drawn(&next), after(begun, millis));
         let (old, new) = (slide_of(&memory, 1).expect("in a box"), slide_of(&memory, 2).expect("in a box"));
         let between = new.at.x - old.at.right();
-        assert!(between >= -0.01 && between <= GAP + 0.01, "after {millis} ms the boxes are {between} apart, and never over each other");
+        assert!((-0.01..=GAP + 0.01).contains(&between), "after {millis} ms the boxes are {between} apart, and never over each other");
         assert!((new.at.right() - drawn(&one)[0].1.right()).abs() < 0.01, "the new box keeps the old pane's far edge for its own");
     }
 }
