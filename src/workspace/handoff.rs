@@ -116,11 +116,11 @@ impl Workspace {
     pub(super) fn fork_pane(&mut self, id: PaneId, window: &mut Window, cx: &mut Context<Self>) {
         let Some(source) = self.source_of_pane(id, cx) else { return };
         if self.panes.get(&id).and_then(|pane| pane.terminal.read(cx).chat()).is_some_and(chat_is_working) {
-            self.say(id, working_notice(source.product), true, cx);
+            self.say_why(id, working_notice(source.product), true, cx);
             return;
         }
         let Some(route) = self.pane_fork_route(id, &source, cx) else {
-            self.say(id, format!("{} cannot fork this session", source.product.name()), true, cx);
+            self.say_why(id, format!("{} cannot fork this session", source.product.name()), true, cx);
             return;
         };
         self.fork_from(source, route, window, cx);
@@ -131,7 +131,7 @@ impl Workspace {
     pub(super) fn fork_pane_from(&mut self, id: PaneId, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
         let Some(source) = self.source_of_pane(id, cx) else { return };
         if self.panes.get(&id).and_then(|pane| pane.terminal.read(cx).chat()).is_some_and(chat_is_working) {
-            self.say(id, working_notice(source.product), true, cx);
+            self.say_why(id, working_notice(source.product), true, cx);
             return;
         }
         let (mode, extras) = self.handoff_choice(id, cx);
@@ -216,7 +216,7 @@ impl Workspace {
                 .source_of_pane(id, cx)
                 .map(|s| working_notice(s.product))
                 .unwrap_or_else(|| "This agent is still at work — wait for the turn to end or stop it first".to_string());
-            self.say(id, notice, true, cx);
+            self.say_why(id, notice, true, cx);
             return;
         }
         if let Some(pane) = self.panes.get(&id) {
@@ -261,7 +261,7 @@ impl Workspace {
                     let _ = term.send_chat(&chat::Input::Say { text, files });
                 }
             }
-            self.say(id, format!("{who_name} cannot be started again here"), true, cx);
+            self.say_why(id, format!("{who_name} cannot be started again here"), true, cx);
             return;
         };
         let cwd = source
@@ -387,11 +387,11 @@ impl Workspace {
     pub(super) fn hand_off_pane(&mut self, id: PaneId, to: Product, window: &mut Window, cx: &mut Context<Self>) {
         let Some(source) = self.source_of_pane(id, cx) else { return };
         if self.panes.get(&id).and_then(|pane| pane.terminal.read(cx).chat()).is_some_and(chat_is_working) {
-            self.say(id, working_notice(source.product), true, cx);
+            self.say_why(id, working_notice(source.product), true, cx);
             return;
         }
         let Some(target) = self.hand_off_targets(Some(source.product)).into_iter().find(|target| target.product == to) else {
-            self.say(id, format!("{} cannot be started here", to.name()), true, cx);
+            self.say_why(id, format!("{} cannot be started here", to.name()), true, cx);
             return;
         };
         let carry = self.handoff_choice(id, cx);
@@ -409,12 +409,12 @@ impl Workspace {
         });
         match from_chat {
             Some(brief) if brief.asks == 0 && brief.last.is_empty() => {
-                self.say(id, "Nothing was said in this session yet: there is nothing to hand off".to_string(), true, cx);
+                self.say_why(id, "Nothing was said in this session yet: there is nothing to hand off".to_string(), true, cx);
             }
             Some(brief) => self.hand_off_now(source, brief, true, carry, target, window, cx),
             None => match source.session.clone().and_then(|session| self.listed_session(source.product, &session)) {
                 Some(past) => self.hand_off_file(source, past, target, window, cx),
-                None => self.say(id, "This session is not in the list of sessions yet, so there is nothing to read: say something to it first".to_string(), true, cx),
+                None => self.say_why(id, "This session is not in the list of sessions yet, so there is nothing to read: say something to it first".to_string(), true, cx),
             },
         }
     }

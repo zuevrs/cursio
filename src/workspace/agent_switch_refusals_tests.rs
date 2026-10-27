@@ -82,3 +82,45 @@ fn the_alt_key_does_not_get_a_thread_at_work_or_a_manager_past_the_line_that_ref
     }
     assert_eq!(shape(cx, &ws), before, "a Manager was not switched, replaced or opened in a new tab");
 }
+
+/// The line that says why a choice did not go on stays as long as any trouble of the window does: a sentence of a dozen words is no
+/// quick note (`NOTED`, a second, which is for "Copied"), it has to be read before it goes.
+#[gpui_kit::test]
+fn the_line_that_refuses_a_choice_stays_long_enough_to_be_read(cx: &mut TestAppContext) {
+    let home = TestHome::new("switch-refusal-lasts");
+    let (_guard, handle, ws) = window_of(cx, &home, &[(THREAD, "claude")], false);
+    cx.update(|cx| ws.update(cx, |ws, _| own_catalogue(ws)));
+    begins_a_thread(&ws, THREAD, "Alpha", &home, cx);
+    let wait = |cx: &mut TestAppContext, secs: u64| {
+        cx.executor().advance_clock(std::time::Duration::from_secs(secs));
+        cx.run_until_parked();
+    };
+
+    // An agent that is not here and has no line that installs it.
+    pick(cx, handle, &ws, "delta", false);
+    let (text, bad) = note_of(cx, &ws).expect("an agent that is not here says so");
+    assert!(text.starts_with("Delta is not installed") && bad, "{text}");
+    wait(cx, 3);
+    assert_eq!(note_of(cx, &ws).map(|(said, _)| said), Some(text), "three seconds later it is still there, for a person who has read half of it");
+    wait(cx, 5);
+    assert_eq!(note_of(cx, &ws), None, "and it does go, as a trouble goes");
+
+    // A Thread at work.
+    cx.update(|cx| {
+        let terminal = ws.read(cx).panes[&THREAD].terminal.clone();
+        terminal.update(cx, |terminal, cx| {
+            terminal.hears(
+                &[Said::User { text: "Refactor the parser".to_string(), queued: false, files: Vec::new() }, Said::Started, Said::Working { doing: Some("Writing".to_string()), secs: 2 }],
+                cx,
+            );
+        });
+    });
+    cx.run_until_parked();
+    pick(cx, handle, &ws, "beta", false);
+    let at_work = "Alpha is at work: wait for the turn to end, or stop it first";
+    assert_eq!(note_of(cx, &ws), Some((at_work.to_string(), true)));
+    wait(cx, 3);
+    assert_eq!(note_of(cx, &ws), Some((at_work.to_string(), true)), "the line that says a Thread is at work is there three seconds later");
+    wait(cx, 5);
+    assert_eq!(note_of(cx, &ws), None, "and goes");
+}
