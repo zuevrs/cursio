@@ -90,7 +90,9 @@ impl Gap {
         }
     }
 
-    /// How much of the way the tabs have gone at `now`: 0 as the gap passes them and 1 at the end of `STRIP_GAP`.
+    /// How much of the way the tabs have gone at `now`: 0 as the gap passes them and 1 at the end of `STRIP_GAP`. The strip's slide itself is
+    /// eased by the element that draws it; a test reads the same number here.
+    #[cfg(test)]
     pub(super) fn along(&self, now: Instant) -> f32 {
         super::glide::along(STRIP_GAP, now.saturating_duration_since(self.since))
     }
