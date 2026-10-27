@@ -48,23 +48,20 @@ impl Render for Idle {
 struct Asked(u32);
 
 /// A window with the view of `show` in it and the count of what asks for it to be drawn.
-fn open(cx: &mut TestAppContext, show: Show) -> (crate::probe::WindowGuard, AnyWindowHandle, Entity<Asked>) {
-    let guard = crate::probe::lock_window();
-    let (handle, asked) = cx.update(|cx| {
-        gpui_kit::init(cx);
+fn open(cx: &mut TestAppContext, show: Show) -> (AnyWindowHandle, Entity<Asked>) {
+    cx.update(|cx| {
         let (handle, view) = gpui_kit::open_window(WindowOptions::default(), cx, |_, cx| cx.new(|_| Idle(show))).expect("a window");
         let asked = cx.new(|_| Asked(0));
         asked.update(cx, |_, cx| cx.observe(&view, |asked, _, _| asked.0 += 1).detach());
         (handle, asked)
-    });
-    (guard, handle, asked)
+    })
 }
 
 /// A display that refreshes `hz` times a second, for `seconds` of the executor's clock, taken as the platform's frame loop takes one: at each
 /// refresh the callbacks that asked for the next frame run, the timers that are due have run, and the window is drawn if one of them asked for
 /// it. Returns how many refreshes drew a frame, in a second.
 fn frames_a_second(cx: &mut TestAppContext, show: Show, hz: u32, seconds: u32) -> f32 {
-    let (_guard, handle, asked) = open(cx, show);
+    let (handle, asked) = open(cx, show);
     cx.update_window(handle, |_, window, cx| window.render_frame(cx)).expect("the window is open");
     let step = Duration::from_secs_f64(1.0 / f64::from(hz));
     let mut seen = cx.update(|cx| asked.read(cx).0);
@@ -86,16 +83,17 @@ fn frames_a_second(cx: &mut TestAppContext, show: Show, hz: u32, seconds: u32) -
     drawn as f32 / seconds as f32
 }
 
-/// Whether this run shows motion at all, which it does not in a scripted run or one that asked for less (then nothing animates, and there is
-/// nothing to count).
-fn motion_is_shown() -> bool {
-    moves() && !step_mode()
-}
-
 #[gpui_kit::test]
 fn what_pulses_or_turns_or_steps_asks_for_a_few_frames_a_second_and_not_for_one_at_every_refresh(cx: &mut TestAppContext) {
-    if !motion_is_shown() {
-        eprintln!("idle_frames: this run does not show motion; nothing is counted");
+    // The window's lock first and the system's word for motion after it, as the other tests of the window do (the flag is the process's).
+    let _guard = crate::probe::lock_window();
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        cx.set_reduce_motion(false);
+        follow_the_system(cx);
+    });
+    if !moves() || step_mode() {
+        eprintln!("idle_frames: this run does not show motion (a scripted run, or one that steps it by hand); nothing is counted");
         return;
     }
     eprintln!("idle_frames (frames asked a second; display, breathing dot, spinner, grid of dots, library shimmer, every refresh):");
@@ -128,5 +126,5 @@ fn the_pulse_is_one_breath_that_repeats_and_is_asked_for_by_a_timer() {
 fn the_grid_is_asked_for_at_least_twice_in_each_of_its_steps_and_far_less_than_a_display() {
     let steps_a_second = 1.0 / Dur::DOT_STEP.as_secs_f32();
     assert!(Motion::DOT_FPS >= 2.0 * steps_a_second, "{} frames a second for {steps_a_second} steps a second", Motion::DOT_FPS);
-    assert!(Motion::DOT_FPS <= 15.0 && Motion::PULSE_FPS <= 30.0, "both are far under a display's 60");
+    const { assert!(Motion::DOT_FPS <= 15.0 && Motion::PULSE_FPS <= 30.0, "both are far under a display's 60") };
 }
