@@ -618,6 +618,9 @@ fn env_pair(name: &str) -> Option<(f32, f32)> {
 mod env_tests;
 
 #[cfg(all(test, feature = "offscreen"))]
+mod layout_keys_tests;
+
+#[cfg(all(test, feature = "offscreen"))]
 mod tests {
     use super::*;
     use crate::chat::Event;
