@@ -372,7 +372,7 @@ impl ChatView {
         let label = if let Some(notice) = retry {
             retry_line(notice, theme)
         } else if widgets::moves() && verb.is_none() {
-            ShimmerText::new("Working").id("chat-working").duration(widgets::Dur::SHIMMER).spread(widgets::SHIMMER_SPREAD).font_weight(FontWeight::MEDIUM).into_any_element()
+            widgets::Shimmer::new("Working").id("chat-working").font_weight(FontWeight::MEDIUM).into_any_element()
         } else {
             div().font_weight(FontWeight::MEDIUM).text_color(theme.text).child("Working").into_any_element()
         };
@@ -381,7 +381,7 @@ impl ChatView {
                 .child(label)
                 .when_some(verb, |this, (verb, rest)| {
                     let verb: AnyElement = if widgets::moves() {
-                        ShimmerText::new(verb.to_string()).id("chat-doing").duration(widgets::Dur::SHIMMER).spread(widgets::SHIMMER_SPREAD).into_any_element()
+                        widgets::Shimmer::new(verb.to_string()).id("chat-doing").into_any_element()
                     } else {
                         SharedString::from(verb.to_string()).into_any_element()
                     };

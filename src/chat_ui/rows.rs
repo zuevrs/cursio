@@ -1203,7 +1203,7 @@ pub(super) fn thought_row(text: &str, ix: usize, theme: Theme, view: &WeakEntity
     let toggle = view.clone();
     let words = thought_words(thinking, took, turn::thought_title(text).as_deref());
     let label: AnyElement = if thinking && widgets::moves() {
-        ShimmerText::new(words).id(("thought-shimmer", ix)).duration(widgets::Dur::SHIMMER).spread(widgets::SHIMMER_SPREAD).into_any_element()
+        widgets::Shimmer::new(words).id(("thought-shimmer", ix)).into_any_element()
     } else {
         SharedString::from(words).into_any_element()
     };
