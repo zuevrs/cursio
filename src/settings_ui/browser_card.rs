@@ -69,7 +69,7 @@ fn installed() -> Vec<Found> {
     } else {
         Vec::new()
     };
-    let programs: Vec<PathBuf> = std::env::var_os("PATH").map(|path| std::env::split_paths(&path).collect()).unwrap_or_default();
+    let programs: Vec<PathBuf> = std::env::var_os("PATH").map(|path| crate::agents::path_dirs(&path)).unwrap_or_default();
     installed_in(&apps, &programs)
 }
 

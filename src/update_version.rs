@@ -72,8 +72,16 @@ fn read(text: &str) -> Option<Version> {
         return None;
     }
     let text = text.strip_prefix(['v', 'V']).unwrap_or(text);
-    // A build label (`1.0.0+abc`) is not part of the order.
-    let text = text.split('+').next().unwrap_or("");
+    // A build label (`1.0.0+abc`) is not part of the order. It is part of the text that a card shows and that the page of a release is made
+    // of, so it has to be a label as semver has it (pieces of letters, digits and hyphens between dots), and not up to sixty letters of
+    // anything that a feed chose: a line turned round, a `/../` to another repository.
+    let (text, label) = match text.split_once('+') {
+        Some((core, label)) => (core, Some(label)),
+        None => (text, None),
+    };
+    if label.is_some_and(|label| !label.split('.').all(|piece| !piece.is_empty() && piece.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-'))) {
+        return None;
+    }
     let (core, pre) = match text.split_once('-') {
         Some((core, pre)) => (core, Some(pre)),
         None => (text, None),

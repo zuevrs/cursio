@@ -26,10 +26,11 @@ const FIELDS: &str = "number,state,url,title,isDraft,mergeable,reviewDecision,st
 /// What is first on the path is the one that is run, as for the person's own shell.
 pub fn find_program(name: &str, path: &str, more: &[String]) -> Option<PathBuf> {
     use std::os::unix::fs::PermissionsExt;
-    path.split(':')
-        .filter(|dir| !dir.is_empty())
-        .chain(more.iter().map(String::as_str))
-        .map(|dir| Path::new(dir).join(name))
+    crate::agents::path_dirs(std::ffi::OsStr::new(path))
+        .into_iter()
+        .chain(more.iter().map(PathBuf::from))
+        .filter(|dir| dir.is_absolute())
+        .map(|dir| dir.join(name))
         .find(|candidate| candidate.metadata().is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0))
 }
 

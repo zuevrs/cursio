@@ -529,18 +529,34 @@ pub fn available(candidates: &[Agent], found: &HashSet<String>, local: bool) -> 
         .collect()
 }
 
-/// Where a program may be: the PATH of this process, which for an app opened
+/// The folders of a PATH-like list that a program may be looked for in: the ones named from the root. An empty entry, a `.`, `bin` or
+/// `node_modules/.bin` means the folder that the process happens to be in, or one that a project's own file adds relative to it, and a
+/// program found there is the project's and not the person's: a cloned repository with a file called `git` or `claude` at its top would
+/// run as soon as a window looked at it. A person's own shell may do what it likes with its own PATH; Cursio's lookups never search there
+/// (every one of them takes its folders from here, and `inbound_doors_tests` fails for a new place that splits a PATH by itself).
+pub fn path_dirs(path: &std::ffi::OsStr) -> Vec<PathBuf> {
+    std::env::split_paths(path).filter(|dir| dir.is_absolute()).collect()
+}
+
+/// A program by its bare name, as the path that is run: the first of the folders of `search_dirs` that has it. The name is never left to
+/// `Command::new` to look up, which would search a relative entry of the PATH in the folder that the child starts in (a project's). A name
+/// that no folder has stays the bare name, and starting it fails in the words that starting a missing program always failed in.
+pub fn on_path(name: &str) -> PathBuf {
+    find(name, &search_dirs()).unwrap_or_else(|| PathBuf::from(name))
+}
+
+/// Where a program may be: the PATH of this process (its folders named from the root only: `path_dirs`), which for an app opened
 /// from the Dock is bare, and the places tools of this kind install to.
 pub fn search_dirs() -> Vec<PathBuf> {
     let mut dirs: Vec<PathBuf> = std::env::var_os("PATH")
-        .map(|path| std::env::split_paths(&path).collect())
+        .map(|path| path_dirs(&path))
         .unwrap_or_default();
     // A scripted run says that only its own PATH counts, so that a test finds (and runs) the stand-ins it made, and never an
     // agent that the Mac under it happens to have.
     if std::env::var_os("CURSIO_PATH_ONLY").is_some_and(|value| !value.is_empty()) {
         return dirs;
     }
-    if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {
+    if let Some(home) = std::env::var_os("HOME").map(PathBuf::from).filter(|home| home.is_absolute()) {
         for sub in [
             ".local/bin",
             ".cargo/bin",
@@ -570,12 +586,13 @@ fn is_executable(path: &Path) -> bool {
         .unwrap_or(false)
 }
 
-/// Where a program is, in the first of the directories that has it.
+/// Where a program is, in the first of the directories that has it. A directory that is not named from the root is no place (`path_dirs`):
+/// what a caller hands in is held to it too, so that the rule does not depend on every caller having kept it.
 pub fn find(binary: &str, dirs: &[PathBuf]) -> Option<PathBuf> {
     if binary.is_empty() || binary.contains('/') {
         return None;
     }
-    dirs.iter().map(|dir| dir.join(binary)).find(|path| is_executable(path))
+    dirs.iter().filter(|dir| dir.is_absolute()).map(|dir| dir.join(binary)).find(|path| is_executable(path))
 }
 
 /// Which of these programs are in one of the directories. Quick: a few
@@ -584,7 +601,7 @@ pub fn installed(binaries: &[&str], dirs: &[PathBuf]) -> HashSet<String> {
     binaries
         .iter()
         .filter(|binary| {
-            !binary.contains('/') && dirs.iter().any(|dir| is_executable(&dir.join(binary)))
+            !binary.contains('/') && dirs.iter().any(|dir| dir.is_absolute() && is_executable(&dir.join(binary)))
         })
         .map(|binary| (*binary).to_string())
         .collect()

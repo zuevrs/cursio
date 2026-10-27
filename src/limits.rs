@@ -400,7 +400,7 @@ pub fn is_ours(command: &str) -> bool {
 /// it was.
 fn run_original(command: &str, input: &[u8]) -> Option<Vec<u8>> {
     // (It is told that it is inside Cursio's: see `statusline_command`.)
-    let mut child = Command::new("sh")
+    let mut child = Command::new("/bin/sh")
         .arg("-c")
         .arg(command)
         .env(INSIDE, "1")

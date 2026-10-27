@@ -625,14 +625,21 @@ const PATIENCE: Duration = Duration::from_secs(8);
 /// not run then.
 pub fn git() -> Option<PathBuf> {
     let home = std::env::var("HOME").unwrap_or_default();
-    let mut dirs: Vec<String> = std::env::var("PATH").unwrap_or_default().split(':').filter(|dir| !dir.is_empty()).map(String::from).collect();
+    git_in(&std::env::var("PATH").unwrap_or_default(), &home)
+}
+
+/// `git` for a PATH and a home that are given, so that a test does not depend on the environment of its process. Only a folder named
+/// from the root is searched (`agents::path_dirs`): a `.` or an empty entry is the folder of whatever project the process is in, and a
+/// file called `git` at the top of a cloned repository would be the one that ran.
+fn git_in(path: &str, home: &str) -> Option<PathBuf> {
+    let mut dirs: Vec<String> = crate::agents::path_dirs(std::ffi::OsStr::new(path)).iter().map(|dir| dir.to_string_lossy().into_owned()).collect();
     for extra in ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"] {
         if !dirs.iter().any(|dir| dir == extra) {
             dirs.push(extra.to_string());
         }
     }
     dirs.push(format!("{home}/.nix-profile/bin"));
-    dirs.into_iter().map(|dir| Path::new(&dir).join("git")).find(|path| {
+    dirs.into_iter().map(|dir| Path::new(&dir).join("git")).filter(|path| path.is_absolute()).find(|path| {
         path.is_file()
             && (!cfg!(target_os = "macos")
                 || path != Path::new("/usr/bin/git")
@@ -1504,4 +1511,8 @@ mod disk_index_tests;
 #[cfg(test)]
 #[path = "disk_cut_tests.rs"]
 mod disk_cut_tests;
+
+#[cfg(test)]
+#[path = "disk_program_doors_tests.rs"]
+mod disk_program_doors_tests;
 

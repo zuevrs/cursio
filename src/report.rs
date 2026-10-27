@@ -486,7 +486,7 @@ pub fn subsystems_in(
 fn about(unix: u64) -> String {
     let system = {
         let version = say("/usr/bin/sw_vers", &["-productVersion"]);
-        let kernel = say("uname", &["-srm"]);
+        let kernel = say(&crate::agents::on_path("uname").to_string_lossy(), &["-srm"]);
         if version.is_empty() { kernel } else { format!("macOS {version} ({kernel})") }
     };
     format!(
@@ -596,7 +596,7 @@ pub fn write(out: &Path, stem: &str, parts: &Parts, use_zip: bool) -> Result<Rep
     }
     let archive = out.join(format!("{stem}.zip"));
     let zipped = use_zip
-        && Command::new("zip")
+        && Command::new(crate::agents::on_path("zip"))
             .current_dir(out)
             .args(["-q", "-r", "-X"])
             .arg(&archive)

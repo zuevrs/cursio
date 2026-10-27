@@ -122,7 +122,7 @@ fn query_status(name: &str, host: &str) -> Option<String> {
 
 fn find_tailscale_binary() -> Option<PathBuf> {
     if let Some(path_os) = std::env::var_os("PATH") {
-        for dir in std::env::split_paths(&path_os) {
+        for dir in crate::agents::path_dirs(&path_os) {
             let candidate = dir.join("tailscale");
             if is_executable(&candidate) {
                 return Some(candidate);

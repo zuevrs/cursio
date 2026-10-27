@@ -415,7 +415,7 @@ pub(super) struct Start<'a> {
 
 pub(super) fn start_agent_in(start: &Start, tx: &mpsc::Sender<Ev>, backlog: &Arc<Backlog>) -> std::io::Result<Agent> {
     let Start { command, cwd, omp_rpc, accounts, own } = *start;
-    let mut cmd = Command::new(&command[0]);
+    let mut cmd = Command::new(crate::agents::on_path(&command[0]));
     cmd.args(&command[1..])
         .envs(agent_env(&command[0], |name| std::env::var_os(name).is_some()))
         // The key of this pane is for this program alone: the agent, and what it runs, have no use for it.
@@ -690,7 +690,7 @@ fn run_login_within(
     let Some(program) = command.first() else {
         return Err("there is no program to run".to_string());
     };
-    let mut run = Command::new(program);
+    let mut run = Command::new(crate::agents::on_path(program));
     run.args(&command[1..]).args(args).current_dir(cwd).stdin(Stdio::inherit()).stdout(Stdio::inherit()).stderr(Stdio::inherit());
     // It writes on the pane's own screen: it has no key to say a conversation by.
     run.env_remove(chat::PANE_VARIABLE);

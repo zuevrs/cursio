@@ -354,7 +354,7 @@ fn candidates_in(named: Option<std::ffi::OsString>, home: Option<&Path>, path: O
         "brave-browser",
     ] {
         if let Some(path) = path {
-            for dir in std::env::split_paths(path) {
+            for dir in crate::agents::path_dirs(path) {
                 paths.push(dir.join(name));
             }
         }
