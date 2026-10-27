@@ -346,7 +346,7 @@ mod tests {
     #[test]
     fn a_block_folds_only_above_two_screens_and_only_with_a_middle() {
         // (total rows, screen rows, what it folds to)
-        let table: [(usize, usize, Option<(usize, usize, usize)>); 14] = [
+        let table = [
             (48, 24, None),                // exactly two screens is not long
             (49, 24, Some((8, 8, 33))),    // two screens and a row is
             (3000, 24, Some((8, 8, 2984))),
