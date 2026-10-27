@@ -129,7 +129,7 @@ fn a_ripple_goes_out_from_the_ring_fades_as_it_goes_and_the_second_is_half_a_cyc
 /// them, in a window where nothing else happens (fix104 g2): they are asked for by a timer, at the pace of the pulse, as every other loop is.
 #[gpui_kit::test]
 fn a_window_with_no_tab_asks_for_the_frames_of_its_ripples_by_a_timer_and_not_at_every_refresh(cx: &mut TestAppContext) {
-    let (_guard, handle, view) = window(cx, |window, cx| quiet_workspace(window, cx));
+    let (_guard, handle, view) = window(cx, quiet_workspace);
     cx.update(|cx| {
         cx.set_reduce_motion(false);
         crate::widgets::follow_the_system(cx);
