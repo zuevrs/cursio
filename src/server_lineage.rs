@@ -209,7 +209,7 @@ impl Server {
         };
         // A helper that is back in the session of one that was over takes its row away.
         if back > 0 {
-            self.tell_closed(parent);
+            self.tell_closed(None);
         }
     }
 
@@ -284,6 +284,15 @@ impl Server {
             if changed {
                 back = lineage.supersede(pane.id);
             }
+            // An agent in a pane with no entry (a tab that a window resumed on a new server, a line typed by hand) that works in the session
+            // of helpers that are over is one of them back, all the same.
+            if !lineage.knows(pane.id)
+                && let (Some(agent), Some(session)) = (agent, session)
+            {
+                let gone = lineage.supersede_session(agent, session);
+                back += gone;
+                changed |= gone > 0;
+            }
             changed |= lineage.learn_lead(pane.id, agent, session, folder);
             if let Some(session) = session {
                 if manager {
@@ -304,11 +313,10 @@ impl Server {
             None if !inner.closed.is_empty() => inner.closed.clear(),
             _ => {}
         }
-        // A helper that is heard of in the session of one that was over takes its row away from the windows of its Manager.
-        if back > 0
-            && let Some(parent) = pane.parent()
-        {
-            self.tell_closed(parent);
+        // A helper that is heard of in the session of one that was over takes its row away from the windows of its Manager. This pane is
+        // locked by the caller and has its own list above.
+        if back > 0 {
+            self.tell_closed(Some(pane.id));
         }
     }
 
@@ -325,28 +333,30 @@ impl Server {
             kept.dirty = true;
             lead
         };
-        if let Some(lead) = lead {
-            self.tell_closed(lead);
+        if lead.is_some() {
+            self.tell_closed(None);
         }
     }
 
-    /// The windows of the Manager at `lead` are told the helpers that are over, when the list is not the one they were told.
-    fn tell_closed(&self, lead: u32) {
-        let Some(pane) = self.pane(lead) else { return };
-        let mut guard = lock(&pane.inner);
-        let inner = &mut *guard;
-        if !pane.is_manager() {
-            return;
-        }
+    /// The windows of every Manager are told the helpers that are over, where the list is not the one they were told. A change comes by one
+    /// Manager, but an agent that is resumed in a second pane is the Manager in both and has the same helpers in both (they are found by
+    /// its session), so the pane that the change came by is not the only one that is told. `held` is a pane that the caller has locked: it
+    /// keeps its own list.
+    fn tell_closed(&self, held: Option<u32>) {
+        let panes: Vec<Arc<Pane>> = lock(&self.panes).values().cloned().collect();
         let now = scrollsave::now();
-        let session = inner.status.as_ref().and_then(|status| status.session.clone());
-        let rows = closed_rows(&lock(&self.memory.kept).lineage, lead, session.as_deref(), now);
-        if same_rows(&rows, &inner.closed) {
-            return;
+        for pane in panes.iter().filter(|pane| pane.is_manager() && Some(pane.id) != held) {
+            let mut guard = lock(&pane.inner);
+            let inner = &mut *guard;
+            let session = inner.status.as_ref().and_then(|status| status.session.clone());
+            let rows = closed_rows(&lock(&self.memory.kept).lineage, pane.id, session.as_deref(), now);
+            if same_rows(&rows, &inner.closed) {
+                continue;
+            }
+            inner.closed = rows;
+            let reply = pane.info_reply(inner);
+            inner.broadcast_reply(&reply);
         }
-        inner.closed = rows;
-        let reply = pane.info_reply(inner);
-        inner.broadcast_reply(&reply);
     }
 
     /// The person marked the agent in `pane` as a Manager, or took the mark away: it is kept by the agent's session when that is known (when it
@@ -404,7 +414,7 @@ impl Server {
             kept.lineage.supersede(pane.id)
         };
         if back > 0 {
-            self.tell_closed(parent);
+            self.tell_closed(None);
         }
     }
 
@@ -420,7 +430,7 @@ impl Server {
             taken
         };
         if taken {
-            self.tell_closed(parent);
+            self.tell_closed(None);
         }
     }
 
