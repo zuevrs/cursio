@@ -5,6 +5,7 @@ use crate::actions::{
     ClearScreen, CopyLastOutput, CopySelection, NextPrompt, PasteClipboard, PreviousPrompt, SelectAllText, SelectBlockOutput,
     SelectLastOutput,
 };
+use crate::cmdblocks::long_fold::{self, Screen, Shown};
 use crate::cmdblocks::{self, Action, Part, Status, Tick};
 use crate::complete::{self, Candidate, Choices};
 use crate::compose;
@@ -311,6 +312,9 @@ pub struct TerminalView {
     pub(crate) had_tsp_cards: bool,
     /// Toggled smart output lenses on command blocks, keyed by stable block key.
     active_lenses: std::collections::HashMap<i64, (crate::blocks::OutputLens, String)>,
+    /// What the last frame drew when some blocks are folded: which line of the grid is on each row of the pane. None when none is
+    /// (the rows are the lines, less how far the pane is scrolled back). Set by the element that draws it.
+    pub(crate) fold: Option<Screen>,
 
     selecting: bool,
     /// Where the pointer last was while a selection was being dragged, which may be outside the pane.
@@ -417,6 +421,7 @@ impl TerminalView {
             block_menu: None,
             had_tsp_cards: false,
             active_lenses: std::collections::HashMap::new(),
+            fold: None,
             selecting: false,
             drag_to: None,
             scrolled_for_drag: None,
@@ -469,11 +474,37 @@ impl TerminalView {
             window,
             |this, _, event: &FindEvent, window, cx| match event {
                 FindEvent::Close => this.close_find(window, cx),
-                FindEvent::Changed => cx.notify(),
+                FindEvent::Changed => {
+                    this.unfold_found(cx);
+                    cx.notify()
+                }
             },
         ));
         self.find = Some(bar);
         cx.notify();
+    }
+
+    /// The match that the find bar is on may be in rows that a fold leaves out: the person asked to look there, so that block is shown
+    /// whole (the bar has already scrolled to the match, which is a line of the grid).
+    fn unfold_found(&mut self, cx: &mut Context<Self>) {
+        let Some(bar) = &self.find else {
+            return;
+        };
+        let line = {
+            let bar = bar.read(cx);
+            bar.current().and_then(|at| bar.matches().get(at)).map(|hit| hit.start.line.0)
+        };
+        let Some(line) = line else {
+            return;
+        };
+        let key = self
+            .terminal
+            .read(cx)
+            .fold_screen()
+            .and_then(|screen| screen.hidden.iter().find(|stretch| stretch.holds(line)).map(|stretch| stretch.key));
+        if let Some(key) = key {
+            self.set_fold(key, Some(false), cx);
+        }
     }
 
     pub fn close_find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -601,10 +632,20 @@ impl TerminalView {
 
     fn link_under(&self, position: Point<Pixels>, cx: &App) -> Option<Link> {
         let (column, row) = self.cell_at(position, cx);
+        // The row that stands for a fold has no text of its own, and what it leaves out is not under the pointer.
+        if self.fold.as_ref().is_some_and(|screen| matches!(screen.rows.get(row), Some(Shown::More(_)))) {
+            return None;
+        }
         let terminal = self.terminal.read(cx);
         let term = terminal.term.lock();
         let offset = term.grid().display_offset() as i32;
-        links::link_at(&term, GridPoint::new(Line(row as i32 - offset), Column(column)))
+        links::link_at(&term, GridPoint::new(Line(self.line_on_row(row, offset)), Column(column)))
+    }
+
+    /// The line of the grid that is drawn on this row of the pane: the row less how far the pane is scrolled back, or, when blocks are
+    /// folded, what the last frame drew there (for the row that stands for a fold, the first line it leaves out).
+    fn line_on_row(&self, row: usize, offset: i32) -> i32 {
+        self.fold.as_ref().and_then(|screen| screen.line_at(row)).unwrap_or(row as i32 - offset)
     }
 
     /// Looks under the pointer for a link, which is only offered while ⌘ is
@@ -668,7 +709,7 @@ impl TerminalView {
             Side::Left
         };
         (
-            GridPoint::new(Line(row as i32 - offset), Column(col)),
+            GridPoint::new(Line(self.line_on_row(row, offset)), Column(col)),
             side,
         )
     }
@@ -682,7 +723,11 @@ impl TerminalView {
         let (line, column, wrap) = {
             let term = terminal.term.lock();
             let grid = term.grid();
-            (grid.cursor.point.line.0 + grid.display_offset() as i32, grid.cursor.point.column.0, grid.cursor.input_needs_wrap)
+            let row = match &self.fold {
+                Some(screen) => screen.row_of(grid.cursor.point.line.0).map_or(0, |row| row as i32),
+                None => grid.cursor.point.line.0 + grid.display_offset() as i32,
+            };
+            (row, grid.cursor.point.column.0, grid.cursor.input_needs_wrap)
         };
         let at = compose::begins_at((line.max(0) as usize, column), wrap);
         match &self.marked_text {
@@ -704,7 +749,7 @@ impl TerminalView {
         };
         let lines = autoscroll_lines(beyond, f32::from(self.geometry.cell.height));
         if lines != 0 && self.scrolled_for_drag.is_none_or(|at| at.elapsed() >= DRAG_SCROLL) {
-            self.terminal.read(cx).scroll(Scroll::Delta(lines));
+            self.terminal.read(cx).scroll_rows(lines);
             self.scrolled_for_drag = Some(Instant::now());
         }
         // After the scroll: the line under the pointer is another one.
@@ -725,7 +770,7 @@ impl TerminalView {
             return false;
         };
         if lines != 0 {
-            self.terminal.read(cx).scroll(Scroll::Delta(lines));
+            self.terminal.read(cx).scroll_rows(lines);
             self.scrolled_for_drag = Some(Instant::now());
         }
         let (point, side) = self.grid_point(position, cx);
@@ -1827,7 +1872,7 @@ impl TerminalView {
                 self.keep_easing(cx);
             }
         } else {
-            self.terminal.read(cx).scroll(Scroll::Delta(count));
+            self.terminal.read(cx).scroll_rows(count);
             cx.notify();
         }
         cx.stop_propagation();
@@ -2233,12 +2278,16 @@ struct BlockMenu {
 impl TerminalView {
     /// Which of the blocks that begin in view are there, as ticks, and how far the view is scrolled back: a scan of the
     /// rows in view, and not of what is above them.
-    fn visible_ticks(&self, cx: &App) -> (Vec<Tick>, i32) {
+    fn visible_ticks(&self, cx: &App) -> (Vec<Tick>, i32, Option<Screen>) {
         let terminal = self.terminal.read(cx);
+        let keys = terminal.shown_folds().to_vec();
         let term = terminal.term.lock();
         let offset = term.grid().display_offset() as i32;
         let rows = term.screen_lines() as i32;
-        (cmdblocks::ticks(&term, Line(-offset), Line(rows - 1 - offset)), offset)
+        // With blocks folded the pane covers more of the grid than it has rows, and the blocks that begin there are in view.
+        let screen = long_fold::screen_of(&term, &keys);
+        let (top, bottom) = screen.as_ref().and_then(Screen::lines).unwrap_or((-offset, rows - 1 - offset));
+        (cmdblocks::ticks(&term, Line(top), Line(bottom)), offset, screen)
     }
 
     /// The pointer came to another block, or left them: the controls of the block it is on show, and those of the one it left
@@ -2280,12 +2329,14 @@ impl TerminalView {
         if !self.terminal.read(cx).command_blocks || cell_h < 1.0 {
             return Vec::new();
         }
-        let (ticks, offset) = self.visible_ticks(cx);
+        let (ticks, offset, screen) = self.visible_ticks(cx);
+        // The row of the pane that a line of the grid is on: the scroll alone, or what the folds leave of the pane.
+        let row_of = |line: i32| -> i32 { screen.as_ref().map_or(line + offset, |screen| screen.row_near(line)) };
         self.block_spans = ticks
             .iter()
             .map(|tick| {
                 let (first, last) = tick.rows();
-                (first.0 + offset, last.0 + offset)
+                (row_of(first.0), row_of(last.0))
             })
             .collect();
         self.block_keys = ticks.iter().map(Self::block_key).collect();
@@ -2294,7 +2345,7 @@ impl TerminalView {
         let agent = agent_around();
         let mut laid = Vec::new();
         for (at, tick) in ticks.iter().enumerate() {
-            let first_row = tick.line.0 + offset;
+            let first_row = row_of(tick.line.0);
             let top = first_row as f32 * cell_h;
             let block = BlockAt { at, line: tick.line, key: Self::block_key(tick), lens: tick.lens };
             let hovered = self.hover_block == Some(first_row) || self.block_menu.as_ref().is_some_and(|menu| menu.key == block.key);
@@ -2344,7 +2395,7 @@ impl TerminalView {
             if let Some((_, formatted)) = self.active_lenses.get(&block.key)
                 && let Some((first_out, last_out)) = tick.output_range
             {
-                let out_top = (first_out.0 + offset).max(0) as f32 * cell_h;
+                let out_top = row_of(first_out.0).max(0) as f32 * cell_h;
                 let out_rows = (last_out.0 - first_out.0 + 1).max(2) as f32;
                 let out_h = (out_rows * cell_h).max(cell_h * 2.0);
                 let mono = self.font_family.clone();
@@ -2372,6 +2423,52 @@ impl TerminalView {
 
     fn block_key(tick: &Tick) -> i64 {
         tick.started.map(|s| s as i64).unwrap_or(tick.line.0 as i64 - 1_000_000)
+    }
+
+    /// The row that stands for what a fold leaves out, for each fold in view: how many rows that is, in quiet ink, over the full width of
+    /// the pane, and a press on it shows them. It is laid over a row that has no cells of its own, so it moves nothing in the grid.
+    fn fold_rows_view(&mut self, cx: &mut Context<Self>) -> Vec<gpui_kit::AnyElement> {
+        probe::forget_named("block-long-");
+        let cell_h = f32::from(self.geometry.cell.height);
+        let Some(screen) = self.terminal.read(cx).fold_screen() else {
+            return Vec::new();
+        };
+        if cell_h < 1.0 {
+            return Vec::new();
+        }
+        let theme = self.theme;
+        screen
+            .more_rows()
+            .enumerate()
+            .map(|(at, (row, hidden))| {
+                let key = hidden.key;
+                let words = SharedString::from(long_fold::more_text(hidden.count()));
+                let line = div()
+                    .id(("block-long-more", row))
+                    .absolute()
+                    .left(px(0.0))
+                    .right(px(0.0))
+                    .top(px(row as f32 * cell_h))
+                    .h(px(cell_h))
+                    .flex()
+                    .items_center()
+                    .cursor_pointer()
+                    .hover(|style| style.bg(design::hover(&theme, Tone::Raised)))
+                    .font_family(self.font_family.clone())
+                    .text_size(self.font_size)
+                    .text_color(theme.text_dim)
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, _: &MouseDownEvent, _, cx| {
+                            cx.stop_propagation();
+                            this.set_fold(key, Some(false), cx);
+                        }),
+                    )
+                    .child(words);
+                let named = probe::named(line, move || format!("block-long-more-{at}"));
+                probe::named(named, || "block-long-more".to_string()).into_any_element()
+            })
+            .collect()
     }
 
     /// The block's strip in the gutter: the mark, and the place it is clicked (its output is selected) and rested on (what it
@@ -2541,7 +2638,10 @@ impl TerminalView {
             return;
         }
         let (theme, this) = (self.theme, cx.entity().downgrade());
-        let lens_on = self.active_lenses.contains_key(&block.key);
+        let lens_on = match block.lens {
+            Some(crate::blocks::OutputLens::Long) => self.terminal.read(cx).is_folded(block.key as u64),
+            _ => self.active_lenses.contains_key(&block.key),
+        };
         let popup = PopupMenu::build(window, cx, move |mut menu, _, _| {
             menu = menu.min_w(px(MENU_WIDTH));
             for action in rows {
@@ -2657,11 +2757,26 @@ impl TerminalView {
         lens: crate::blocks::OutputLens,
         cx: &mut Context<Self>,
     ) {
+        // The long output's lens is no text laid over the block: the terminal folds the block's rows, named by when it began.
+        if lens == crate::blocks::OutputLens::Long {
+            self.set_fold(block_key as u64, None, cx);
+            return;
+        }
         if self.active_lenses.remove(&block_key).is_none()
             && let Some(formatted) = self.terminal.read(cx).block_lens_text(line, lens)
         {
             self.active_lenses.insert(block_key, (lens, formatted));
         }
+        cx.notify();
+    }
+
+    /// Folds the block that began at `key` to its first and last rows, or shows it whole again: as `folded` says, or the other of what
+    /// it is now when it says nothing. The grid keeps every row of it either way.
+    fn set_fold(&mut self, key: u64, folded: Option<bool>, cx: &mut Context<Self>) {
+        self.terminal.update(cx, |terminal, _| {
+            let folded = folded.unwrap_or(!terminal.is_folded(key));
+            terminal.set_folded(key, folded);
+        });
         cx.notify();
     }
 
@@ -2795,6 +2910,7 @@ impl Render for TerminalView {
         let theme = self.theme;
         let images = self.images_view(cx);
         let blocks = self.blocks_view(cx);
+        let folds = self.fold_rows_view(cx);
         // The list of a block goes with the block (it scrolled out of view, or the screen was cleared).
         if self.block_menu.as_ref().is_some_and(|menu| !self.block_keys.contains(&menu.key)) {
             self.block_menu = None;
@@ -2840,6 +2956,8 @@ impl Render for TerminalView {
             .children(images)
             // The strip of ticks at the left edge, and the chips of a block, for a shell that says where its commands are.
             .children(blocks)
+            // The row that stands for the rows of a folded block that are left out.
+            .children(folds)
             // Collapsible native header strips/cards for active TSP nodes anchored to terminal rows.
             .children(tsp_cards)
             // The history, when there is one to scroll: it shows while it is
@@ -2864,7 +2982,10 @@ impl Render for TerminalView {
                     let terminal = self.terminal.read(cx);
                     let term = terminal.term.lock();
                     let offset = term.grid().display_offset() as i32;
-                    let row = (link.span.end.line.0 + offset).max(0) as usize;
+                    let row = match &self.fold {
+                        Some(screen) => screen.row_of(link.span.end.line.0).unwrap_or(0),
+                        None => (link.span.end.line.0 + offset).max(0) as usize,
+                    };
                     (row, term.screen_lines().max(1))
                 };
                 let place = link_hint_place(link_row, screen_rows);
@@ -3404,4 +3525,8 @@ mod jump_button_window_tests;
 #[cfg(test)]
 mod hostile_tests;
 #[cfg(all(test, feature = "offscreen"))]
+<<<<<<< HEAD
 mod wheel_window_tests;
+=======
+mod long_fold_window_tests;
+>>>>>>> e25dcf82 (l1: Fold Long Output, a lens for a finished block of more than two screens that shows its first and last eight rows and one row that says how many are left out)
