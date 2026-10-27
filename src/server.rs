@@ -1255,6 +1255,7 @@ impl Pane {
             manager: self.is_manager(),
             tab: None,
             parked: self.parked.load(Ordering::Acquire),
+            mode: inner.mode.clone(),
         }
     }
 
