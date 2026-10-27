@@ -10,7 +10,7 @@ use crate::design::motion::{self, Curve, Move};
 use crate::theme::{Theme, mix};
 use crate::{probe, widgets};
 use gpui_kit::{
-    AnyElement, App, InteractiveElement, IntoElement, MouseButton, MouseDownEvent, ParentElement, StatefulInteractiveElement as _, Styled, Window, black,
+    AnyElement, App, InteractiveElement, MouseButton, MouseDownEvent, ParentElement, StatefulInteractiveElement as _, Styled, Window, black,
     div, px, svg, white,
 };
 
