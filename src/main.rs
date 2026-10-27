@@ -184,6 +184,8 @@ mod hud;
 #[cfg(feature = "gui")]
 mod import_ui;
 #[cfg(feature = "gui")]
+mod jump_button;
+#[cfg(feature = "gui")]
 mod keys;
 mod layout;
 #[cfg(feature = "gui")]

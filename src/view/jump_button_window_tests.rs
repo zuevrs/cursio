@@ -1,0 +1,173 @@
+//! The button that brings a pane that was scrolled up back to its live screen, drawn in a window of GPUI's test platform: it stands at the
+//! lower right of the text, clear of the scroll lane, while the pane looks into its history; it is gone at the bottom and on the alternate
+//! screen; it comes in over its time and not at once; and a press on it brings the live screen and begins no selection under it. Where it
+//! stands and when it is there is data and is pinned in `jump_button::tests`; this is what the view does with it.
+use super::*;
+use crate::jump_button::{self, NAME};
+use crate::session::Session;
+use crate::theme::Appearance;
+use crate::wire::pane_info_for_test;
+use alacritty_terminal::vte::ansi::{Processor, StdSyncHandler};
+use gpui_kit::test::TestWindowExt as _;
+use gpui_kit::{AnyWindowHandle, Entity, InputEvent as _, TestAppContext, point, px};
+
+/// A window of one pane, the view being all of it.
+struct Pane {
+    handle: AnyWindowHandle,
+    terminal: Entity<Terminal>,
+    view: Entity<TerminalView>,
+}
+
+impl Pane {
+    fn open(cx: &mut TestAppContext, id: u32) -> Pane {
+        let session = Session::connect(false).expect("a server inside the test");
+        session.close();
+        let theme = Theme::new(Appearance::Dark);
+        let terminal = cx.update(|cx| cx.new(|cx| Terminal::attach(&session, &pane_info_for_test(id), theme.term, cx)));
+        session.unregister(id);
+        let (handle, view) = cx.update(|cx| {
+            gpui_kit::init(cx);
+            gpui_kit::open_window(gpui_kit::WindowOptions::default(), cx, |window, cx| {
+                cx.new(|cx| TerminalView::new(terminal.clone(), theme, px(13.0), window, cx))
+            })
+            .expect("a window")
+        });
+        Pane { handle, terminal, view }
+    }
+
+    /// What a program prints, as the screen takes it.
+    fn feed(&self, cx: &mut TestAppContext, bytes: &[u8]) {
+        cx.update(|cx| {
+            self.terminal.update(cx, |terminal, _| Processor::<StdSyncHandler>::new().advance(&mut *terminal.term.lock(), bytes));
+        });
+    }
+
+    /// Two frames are drawn, so that what the first one laid out is where the second finds it (the view reads the width of the pane
+    /// from the frame before).
+    fn draw(&self, cx: &mut TestAppContext) {
+        cx.update_window(self.handle, |_, window, cx| {
+            window.render_frame(cx);
+            window.render_frame(cx);
+        })
+        .expect("the window is open");
+    }
+
+    /// The pane looks `rows` into its history, and the view is told, as it is by a wheel.
+    fn scroll_up(&self, cx: &mut TestAppContext, rows: i32) {
+        cx.update(|cx| {
+            self.terminal.read(cx).scroll(Scroll::Delta(rows));
+            self.view.update(cx, |_, cx| cx.notify());
+        });
+        self.draw(cx);
+    }
+
+    /// How many rows above its live screen the pane looks.
+    fn offset(&self, cx: &mut TestAppContext) -> usize {
+        cx.update(|cx| self.terminal.read(cx).term.lock().grid().display_offset())
+    }
+
+    /// The box the text is drawn in, in the window's points: left, top, width, height.
+    fn text(&self, cx: &mut TestAppContext) -> [f32; 4] {
+        cx.update(|cx| {
+            let bounds = self.view.read(cx).geometry.bounds;
+            [f32::from(bounds.origin.x), f32::from(bounds.origin.y), f32::from(bounds.size.width), f32::from(bounds.size.height)]
+        })
+    }
+
+    /// Where the last frame drew the button, and how clear it was: left, top, width, height and opacity; nothing if it was not drawn.
+    fn button(&self) -> Option<[f32; 5]> {
+        crate::probe::drawn_of(NAME).map(|(x, y, w, h, opacity, ..)| [x, y, w, h, opacity])
+    }
+
+    /// A press and its release at this point of the window, as a mouse makes them.
+    fn press_at(&self, cx: &mut TestAppContext, (x, y): (f32, f32)) {
+        let position = point(px(x), px(y));
+        cx.update_window(self.handle, |_, window, cx| {
+            window.dispatch_event(
+                gpui_kit::MouseDownEvent { button: gpui_kit::MouseButton::Left, position, modifiers: Default::default(), click_count: 1, first_mouse: false }
+                    .to_platform_input(),
+                cx,
+            );
+            window.dispatch_event(
+                gpui_kit::MouseUpEvent { button: gpui_kit::MouseButton::Left, position, modifiers: Default::default(), click_count: 1 }.to_platform_input(),
+                cx,
+            );
+        })
+        .expect("the window is open");
+        self.draw(cx);
+    }
+}
+
+/// What a program that counts prints: more rows than a screen holds, so that there is a history to look into.
+fn counting(to: usize) -> Vec<u8> {
+    (1..=to).map(|n| format!("row {n}\r\n")).collect::<String>().into_bytes()
+}
+
+#[gpui_kit::test]
+fn a_pane_that_looks_into_its_history_has_the_button_at_its_corner_clear_of_the_lane_and_a_press_brings_the_live_screen(cx: &mut TestAppContext) {
+    let _window = crate::probe::lock_window();
+    let _clock = crate::widgets::step_clock_in_test();
+    let pane = Pane::open(cx, 88);
+    pane.feed(cx, &counting(300));
+    pane.draw(cx);
+    assert_eq!(pane.offset(cx), 0, "a pane that has been printed to is at its live screen");
+    assert!(pane.button().is_none(), "and has no button: there is nowhere to jump to");
+    let text = pane.text(cx);
+    assert!(text[2] >= jump_button::NARROWEST && text[3] > 100.0, "the test pane is a pane: {text:?}");
+
+    // Scrolled up, it has one, and it begins to come in: not whole yet.
+    pane.scroll_up(cx, 40);
+    assert!(pane.offset(cx) > 0);
+    let coming = pane.button().expect("a pane that looks into its history has the button");
+    assert!(coming[4] < 1.0, "it comes in and does not appear: opacity {}", coming[4]);
+
+    // Over its time it is whole and where it stands: the size of the Thread's pill, `BOTTOM` over the foot of the text, and `RIGHT` in from its
+    // edge, which is the width of the scroll lane and the room kept clear of it.
+    crate::widgets::advance_clock(jump_button::ARRIVE.time);
+    pane.draw(cx);
+    let [x, y, w, h, clear] = pane.button().expect("the button is still there");
+    assert_eq!((w, h, clear), (jump_button::SIZE, jump_button::SIZE, 1.0), "whole, in its size, at the end of its time");
+    let (right, foot) = (text[0] + text[2], text[1] + text[3]);
+    assert!((foot - jump_button::BOTTOM - (y + h)).abs() < 0.5, "{} points over the foot: top {y}, foot {foot}", jump_button::BOTTOM);
+    assert!((right - jump_button::RIGHT - (x + w)).abs() < 0.5, "in from the right edge: left {x}, edge {right}");
+    assert!(x + w <= right - jump_button::LANE, "clear of the lane that the scroll thumb is in: {x} {w} {right}");
+
+    // A press on it is the way back, and the pane under it is not pressed: nothing is selected, and no drag has begun.
+    pane.press_at(cx, (x + w / 2.0, y + h / 2.0));
+    assert_eq!(pane.offset(cx), 0, "the live screen");
+    cx.update(|cx| {
+        assert!(pane.terminal.read(cx).term.lock().selection.is_none(), "the press did not reach the pane");
+        assert!(!pane.view.read(cx).selecting);
+    });
+    assert!(pane.button().is_none(), "and there is no button at the bottom");
+
+    // The same pane scrolled again has one again, and it comes in again from the start.
+    pane.scroll_up(cx, 10);
+    let again = pane.button().expect("it is there again");
+    assert!(again[4] < 1.0, "it comes in each time: opacity {}", again[4]);
+}
+
+#[gpui_kit::test]
+fn on_the_alternate_screen_there_is_no_button_and_it_is_back_with_the_screen_that_has_the_history(cx: &mut TestAppContext) {
+    let _window = crate::probe::lock_window();
+    let _clock = crate::widgets::step_clock_in_test();
+    let pane = Pane::open(cx, 89);
+    pane.feed(cx, &counting(300));
+    pane.scroll_up(cx, 30);
+    crate::widgets::advance_clock(jump_button::ARRIVE.time);
+    pane.draw(cx);
+    assert!(pane.button().is_some(), "scrolled up: the button");
+
+    // A full-screen program takes the screen: it has no history to come back from.
+    pane.feed(cx, b"\x1b[?1049h");
+    pane.draw(cx);
+    let in_view = cx.update(|cx| pane.view.read(cx).mode(cx).contains(TermMode::ALT_SCREEN));
+    assert!(in_view, "the program is on the alternate screen");
+    assert!(pane.button().is_none(), "no button there");
+
+    // It ends, and the history that was looked into is as it was left.
+    pane.feed(cx, b"\x1b[?1049l");
+    pane.draw(cx);
+    assert!(pane.offset(cx) > 0, "the main screen is where it was scrolled to");
+    assert!(pane.button().is_some(), "and has its button");
+}

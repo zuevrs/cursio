@@ -1753,6 +1753,34 @@ impl TerminalView {
         }
     }
 
+    /// The button that brings the pane back to its live screen while it looks into its history (`jump_button`): none at the bottom, on the
+    /// alternate screen (a program there has no history of its own to come back from) and in a pane that is too narrow for it.
+    fn jump_button(&mut self, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
+        let (offset, alternate) = {
+            let term = self.terminal.read(cx).term.lock();
+            (term.grid().display_offset(), term.mode().contains(TermMode::ALT_SCREEN))
+        };
+        // The width is the one of the frame before: the view lays itself out as it paints.
+        if !crate::jump_button::shows(offset, alternate, f32::from(self.geometry.bounds.size.width)) {
+            crate::probe::forget_exact(crate::jump_button::NAME);
+            return None;
+        }
+        Some(crate::jump_button::button(&self.theme, cx.listener(|this, _: &MouseDownEvent, window, cx| {
+            // The press is the button's: the pane under it is not pressed and begins no selection.
+            cx.stop_propagation();
+            this.back_to_live(window, cx);
+        })))
+    }
+
+    /// The live screen, as typing brings it, and the pane has the keys again; a selection that was being dragged out of the pane no longer
+    /// scrolls the history.
+    fn back_to_live(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.autoscroll = None;
+        self.terminal.read(cx).show_live_screen();
+        window.focus(&self.focus, cx);
+        cx.notify();
+    }
+
     fn scroll_wheel(&mut self, event: &ScrollWheelEvent, _window: &mut Window, cx: &mut Context<Self>) {
         let cell_h = f32::from(self.geometry.cell.height).max(1.0);
         let mode = self.mode(cx);
@@ -2817,6 +2845,8 @@ impl Render for TerminalView {
             // The history, when there is one to scroll: it shows while it is
             // scrolled, and it is taken hold of where it is shown.
             .vertical_scrollbar(&self.bar)
+            // The way back to the live screen, over the text at its lower right corner, clear of the lane of the scroll thumb.
+            .when_some(self.jump_button(cx), |this, button| this.child(button))
             // What Tab offers, below the word that is typed.
             .when_some(self.offer_view(cx), |this, list| this.child(list))
             // The grey rest of a command, for the pointer to rest on and be told where it came from.
@@ -3369,6 +3399,8 @@ mod tests {
 mod hint_window_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod copy_flash_window_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod jump_button_window_tests;
 #[cfg(test)]
 mod hostile_tests;
 #[cfg(all(test, feature = "offscreen"))]
