@@ -7,11 +7,11 @@
 //! (`Terminal::show_live_screen`). It has no key of its own, and it takes no room from the text: it lies over it.
 
 use crate::design::motion::{self, Curve, Move};
-use crate::theme::{Theme, mix};
+use crate::theme::Theme;
 use crate::{probe, widgets};
 use gpui_kit::{
-    AnyElement, App, InteractiveElement, MouseButton, MouseDownEvent, ParentElement, StatefulInteractiveElement as _, Styled, Window, black,
-    div, px, svg, white,
+    AnyElement, App, InteractiveElement, MouseButton, MouseDownEvent, ParentElement, StatefulInteractiveElement as _, Styled, Window, div, px,
+    svg,
 };
 
 /// What the button is called to a script (`ctl pane-jump-bottom`) and to the tests.
@@ -26,6 +26,10 @@ const ARROW: &str = "icons/arrow-down.svg";
 /// Its size, as the Thread's way back copies it: a round of the height of that pill (`PILL` 24 and 2, `chat_ui::render`), with the arrow of a
 /// button in it (`controls::ICON`).
 pub const SIZE: f32 = 26.0;
+
+/// The edge of the round, as the Thread's pill has it (`border_color` the fill's own): the box that a script and the tests read is the one
+/// inside it, `SIZE` less this on each side.
+pub const BORDER: f32 = 1.0;
 
 /// How far from the foot of the text it stands, and how far from the scroll lane at the right. The lane that the kit lays over the text is
 /// 16 points wide (`gpui_base::Scrollbar::width`) and its thumb, at its widest, is 8 wide and 4 from the edge: the button stands `EDGE`
@@ -72,7 +76,8 @@ pub fn arrival(done: f32) -> Arrival {
 pub fn button(theme: &Theme, on_press: impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static) -> AnyElement {
     // accent: press — the fill of the round button that jumps to the bottom of the history, as the Thread's own pill is filled
     let accent = theme.accent;
-    let (hover, pressed) = (mix(accent, white(), 0.14), mix(accent, black(), 0.14));
+    // The one recipe of the window's hover and press for a fill that is given; the border does not change when it is pointed at.
+    let (hover, pressed) = (crate::design::hover_over(theme, accent), crate::design::pressed_over(theme, accent));
     let face = div()
         .id(NAME)
         .absolute()
@@ -87,8 +92,8 @@ pub fn button(theme: &Theme, on_press: impl Fn(&MouseDownEvent, &mut Window, &mu
         .border_color(accent)
         .bg(accent)
         .cursor_pointer()
-        .hover(move |style| style.bg(hover).border_color(hover))
-        .active(move |style| style.bg(pressed).border_color(pressed))
+        .hover(move |style| style.bg(hover))
+        .active(move |style| style.bg(pressed))
         .on_mouse_down(MouseButton::Left, on_press)
         .tooltip(widgets::tip_for_icon(WORDS, None, *theme))
         .child(svg().path(ARROW).size(px(crate::controls::ICON)).flex_none().text_color(theme.on_fill));
@@ -131,9 +136,9 @@ mod tests {
         assert_eq!(BOTTOM, 12.0);
         assert_eq!(RIGHT - LANE, 12.0);
         // The thumb is 8 wide and 4 from the edge at its widest: the button's right edge is further from the edge than the thumb's left one.
-        assert!(RIGHT > 4.0 + 8.0, "clear of the thumb: {RIGHT}");
+        const { assert!(RIGHT > 4.0 + 8.0) }
         // The smallest pane that has it still has the text to its left: the button and its margins are less than the width.
-        assert!(RIGHT + SIZE + EDGE < NARROWEST, "{}", RIGHT + SIZE + EDGE);
+        const { assert!(RIGHT + SIZE + EDGE < NARROWEST) }
     }
 
     #[test]

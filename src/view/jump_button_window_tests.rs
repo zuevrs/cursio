@@ -122,15 +122,16 @@ fn a_pane_that_looks_into_its_history_has_the_button_at_its_corner_clear_of_the_
     assert!(coming[4] < 1.0, "it comes in and does not appear: opacity {}", coming[4]);
 
     // Over its time it is whole and where it stands: the size of the Thread's pill, `BOTTOM` over the foot of the text, and `RIGHT` in from its
-    // edge, which is the width of the scroll lane and the room kept clear of it.
+    // edge, which is the width of the scroll lane and the room kept clear of it. The probe's box is the one inside the edge of the round.
     crate::widgets::advance_clock(jump_button::ARRIVE.time);
     pane.draw(cx);
     let [x, y, w, h, clear] = pane.button().expect("the button is still there");
-    assert_eq!((w, h, clear), (jump_button::SIZE, jump_button::SIZE, 1.0), "whole, in its size, at the end of its time");
+    let (edge, inside) = (jump_button::BORDER, jump_button::SIZE - 2.0 * jump_button::BORDER);
+    assert_eq!((w, h, clear), (inside, inside, 1.0), "whole, in its size, at the end of its time");
     let (right, foot) = (text[0] + text[2], text[1] + text[3]);
-    assert!((foot - jump_button::BOTTOM - (y + h)).abs() < 0.5, "{} points over the foot: top {y}, foot {foot}", jump_button::BOTTOM);
-    assert!((right - jump_button::RIGHT - (x + w)).abs() < 0.5, "in from the right edge: left {x}, edge {right}");
-    assert!(x + w <= right - jump_button::LANE, "clear of the lane that the scroll thumb is in: {x} {w} {right}");
+    assert!((foot - jump_button::BOTTOM - (y + h + edge)).abs() < 0.5, "{} points over the foot: top {y}, foot {foot}", jump_button::BOTTOM);
+    assert!((right - jump_button::RIGHT - (x + w + edge)).abs() < 0.5, "in from the right edge: left {x}, edge {right}");
+    assert!(x + w + edge <= right - jump_button::LANE, "clear of the lane that the scroll thumb is in: {x} {w} {right}");
 
     // A press on it is the way back, and the pane under it is not pressed: nothing is selected, and no drag has begun.
     pane.press_at(cx, (x + w / 2.0, y + h / 2.0));
