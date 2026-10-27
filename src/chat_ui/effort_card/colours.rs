@@ -19,8 +19,10 @@ const SEEN: f32 = 3.0;
 const SEEN_SLACK: f32 = 0.05;
 /// The least that words read on the card's ground.
 pub const WORDS: f32 = 4.5;
-/// The place of the last stop that has a fill: six stops are the most, and their last but one is at four fifths of the track.
-const LAST_BELOW_TOP: f32 = 0.8;
+/// How much of its colour the fill has at the left end of the track (alpha, 0 to 1): the video's fill is nearly the well's own there and takes the
+/// look's colour towards the handle (`build64_effort_show_details`, s4). The dot of a stop takes the ink that reads on the fill where it stands
+/// (`Colours::dot_over`).
+pub const FILL_LEFT: f32 = 0.14;
 /// The ink of a dot on a fill that white does not read on: nearly black, the same on every ground.
 const DEEP_INK: Hsla = Hsla { h: 0.0, s: 0.0, l: 0.06, a: 1.0 };
 
@@ -37,9 +39,11 @@ pub struct Colours {
     /// What the fill is at the first stop and under the handle (it goes from the one to the other, the higher the handle the more of the glow).
     pub fill_from: Hsla,
     pub fill_to: Hsla,
-    /// The dot of a stop on the fill and on the well.
-    pub dot_on_fill: Hsla,
+    /// The dot of a stop on the well (on the fill it takes the ink `dot_over` gives for the fill where it stands).
     pub dot_on_well: Hsla,
+    /// The two inks a dot of the fill may take (`dot_over` picks the one that reads where the dot stands): white and a deep one.
+    pub dot_pale: Hsla,
+    pub dot_deep: Hsla,
     /// The ground of the track at the top stop, where the cells are, and the four colours of a cell as its light rises: off, middle, lit and hot
     /// (`cell_at` says at which light a cell is each of them, `cell` walks through them).
     pub show_ground: Hsla,
@@ -141,20 +145,17 @@ pub fn colours(theme: &Theme, look: &EffortLook, place: f32) -> Colours {
     let mark_on_ground = theme::readable(if dark { theme::mix(glow, white, 0.30) } else { theme::mix(base, black, 0.35) }, show_ground, SEEN + SEEN_SLACK + 0.5);
 
     let name = theme::readable(theme::mix(base, glow, 0.35 + 0.55 * lift), card, WORDS);
-    // A stop's dot on the fill is the handle's white where white reads 3 : 1 on the palest the fill gets (the last stop below the top, where
-    // the cells take over), and a deep ink where it does not (a pale look such as lime or cyan). It is one choice for the look and not for the
-    // place, so that the dots never flip from light to dark while the handle glides.
-    let palest = theme::mix(fill_from, glow, 0.15 + 0.55 * ease(LAST_BELOW_TOP));
-    let ink = if theme::contrast(handle, palest) >= SEEN + SEEN_SLACK { handle } else { DEEP_INK };
-    let dot_on_fill = firmed(ink, 0.70, fill_to);
+    // A stop's dot on the well is the theme's own text, as firm as it takes to read 3 : 1 there; on the fill it is white or a deep ink, whichever reads
+    // on the fill where the dot stands (`dot_over`).
     let dot_on_well = firmed(theme.text, 0.35, well);
 
     Colours {
         well,
         fill_from,
         fill_to,
-        dot_on_fill,
         dot_on_well,
+        dot_pale: handle,
+        dot_deep: DEEP_INK,
         show_ground,
         cell_off,
         cell_mid,
@@ -172,6 +173,13 @@ pub fn colours(theme: &Theme, look: &EffortLook, place: f32) -> Colours {
 }
 
 impl Colours {
+    /// The ink of a stop's dot over `ground`, whatever lies under it: the fill is nearly clear at its left end and bright near the handle, so no one
+    /// ink reads all along it. The paler or the deeper of the two, whichever reads better there, made as firm as it takes to read 3 : 1.
+    pub fn dot_over(&self, ground: Hsla) -> Hsla {
+        let ink = if theme::contrast(self.dot_pale, ground) >= theme::contrast(self.dot_deep, ground) { self.dot_pale } else { self.dot_deep };
+        firmed(ink, 0.70, ground)
+    }
+
     /// The colour of a cell lit to `light` (0 off, 1 hot): an even mix between the two of its four colours that the light stands between, the
     /// first stretch a little slow, so that a cell that is barely lit stays near the ground.
     pub fn cell(&self, light: f32) -> Hsla {
@@ -232,8 +240,8 @@ mod tests {
                 let palette = colours(&theme, &look, 0.5);
                 let on_well = theme::contrast(theme::over(palette.dot_on_well, palette.well), palette.well);
                 assert!(on_well >= SEEN, "{who} on {scheme}: a stop's dot on the well reads {on_well:.2} : 1");
-                let on_fill = theme::contrast(theme::over(palette.dot_on_fill, palette.fill_to), palette.fill_to);
-                assert!(on_fill >= SEEN, "{who} on {scheme}: a stop's dot on the fill reads {on_fill:.2} : 1");
+                // MENDED for build64 s4: a dot on the fill is not one ink for the look any more (the fill is nearly clear at its left end and the
+                // ink is the one that reads where the dot stands: `a_stop_dot_reads_three_to_one_all_along_a_fill...` is its test).
                 // MENDED for build64 s1: the mark is the handle, with no plate and no line round it, so the mark is what must read: on the fill under
                 // it (or on its plate, where the look has one) at a stop below the top, and on the ground of the show at the top stop.
                 let under = palette.plate.unwrap_or(palette.fill_to);
@@ -241,6 +249,23 @@ mod tests {
                 assert!(on_fill >= SEEN, "{who} on {scheme}: the agent's mark reads {on_fill:.2} : 1 on what it stands on below the top");
                 let on_ground = theme::contrast(palette.mark_on_ground, palette.show_ground);
                 assert!(on_ground >= SEEN, "{who} on {scheme}: the agent's mark reads {on_ground:.2} : 1 on the ground of the show");
+            }
+        }
+    }
+
+    #[test]
+    fn a_stop_dot_reads_three_to_one_all_along_a_fill_that_is_nearly_clear_at_its_left_end_on_every_scheme() {
+        for (scheme, theme) in themes() {
+            for (who, look) in looks() {
+                for place in [0.25_f32, 0.5, 1.0] {
+                    let palette = colours(&theme, &look, place);
+                    for k in 0..=8 {
+                        let along = k as f32 / 8.0;
+                        let ground = theme::over(Hsla { a: FILL_LEFT + (1.0 - FILL_LEFT) * along, ..theme::mix(palette.fill_from, palette.fill_to, along) }, palette.well);
+                        let seen = theme::contrast(theme::over(palette.dot_over(ground), ground), ground);
+                        assert!(seen >= SEEN, "{who} on {scheme} at {place}: a dot reads {seen:.2} : 1 at {along} of the way along the fill");
+                    }
+                }
             }
         }
     }

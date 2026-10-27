@@ -21,6 +21,7 @@
 
 use super::arrival;
 use super::colours::{self, Colours};
+use super::drag;
 use super::engine;
 use super::name::{self, Ink};
 use super::paint::{self, CARD_PAD, CARD_W, GAP, PAD, ShowFrame, TRACK_H, Track};
@@ -160,6 +161,16 @@ pub struct EffortCard {
     arrived: bool,
     /// The moment of the show that was drawn last while it ran, at which the grid that is being taken out stands still.
     frozen: f32,
+    /// The handle's place and the time at the last frame, and the speed that the trail is drawn from (places a second: `drag::remembered` keeps a fast
+    /// move and lets it thin out after a stop).
+    last: Option<(Instant, f32)>,
+    speed: f32,
+    /// When the handle last moved or was held: the card asks for frames for `drag::AFTER_MOVE` after it, so that the trail thins out and the press settles.
+    moved_at: Option<Instant>,
+    /// Whether the hand held the handle at the last frame, and when it took it and when it let it go: the handle is smaller while it is held.
+    was_held: bool,
+    held_at: Option<Instant>,
+    let_go_at: Option<Instant>,
     pace: Pace,
     _events: Subscription,
     _watch: Subscription,
@@ -206,6 +217,12 @@ impl EffortCard {
             sweep: None,
             arrived: false,
             frozen: engine::STILL_T,
+            last: None,
+            speed: 0.0,
+            moved_at: None,
+            was_held: false,
+            held_at: None,
+            let_go_at: None,
             pace: Pace::default(),
             _events,
             _watch,
@@ -414,6 +431,25 @@ impl Render for EffortCard {
         let held = self.hand.is_some();
         let target = if held { self.slider.read(cx).percentage().end.clamp(0.0, 1.0) } else { stops.place(shown) };
         let place = self.placed(target, held, motion, now);
+        // How the handle moves: its speed (the trail and the lines of a fast move are drawn from it), whether it moved lately, and how long the hand has
+        // held it or has let go of it (the press makes it smaller and the letting go brings it back).
+        let dt = self.last.map_or(0.0, |(then, _)| now.saturating_duration_since(then).as_secs_f32());
+        let instant = match self.last {
+            Some((_, was)) if dt > 0.0 => ((place - was) / dt).clamp(-30.0, 30.0),
+            _ => 0.0,
+        };
+        self.speed = drag::remembered(self.speed, instant, dt);
+        self.last = Some((now, place));
+        if held != self.was_held {
+            (self.held_at, self.let_go_at) = if held { (Some(now), None) } else { (None, Some(now)) };
+            self.was_held = held;
+        }
+        if held || instant.abs() > 0.01 {
+            self.moved_at = Some(now);
+        }
+        let lately = self.moved_at.is_some_and(|at| now.saturating_duration_since(at) < drag::AFTER_MOVE);
+        let since_of = |at: Option<Instant>| at.map(|at| now.saturating_duration_since(at).as_secs_f32());
+        let (held_for, let_go_ago) = (since_of(self.held_at), since_of(self.let_go_at));
         let top = place >= paint::TOP_FROM;
         let stop = &stops.stops[shown];
         let said = match (shown == stops.top(), look.word) {
@@ -449,7 +485,7 @@ impl Render for EffortCard {
         // A sweep is a motion too: a window that is not in front has its grid there or gone at once, as one that wants no motion does, and a sweep
         // that is under way when the window is left is carried to its end at once.
         let cover = self.covered(top, motion && in_front, now);
-        let moving = motion && (self.glide.is_some() || name_for.is_some() || self.sweep.is_some());
+        let moving = motion && (self.glide.is_some() || name_for.is_some() || self.sweep.is_some() || lately);
         let beat = rhythm::beat(running, since, moving);
         self.pace.ask(beat.frames, window, cx);
         if running {
@@ -541,7 +577,9 @@ impl Render for EffortCard {
             show: (top || cover > 0.0).then_some(ShowFrame { kind: look.show, seed: seed_of(&who), t: if top { beat.t } else { self.frozen }, cover, arrival, ground, alive: running }),
             shape: look.handle,
             logo: logo_of(&who),
-            held,
+            speed: if motion { self.speed } else { 0.0 },
+            press: if motion { drag::press_scale(held_for, let_go_ago) } else { 1.0 },
+            halo: if motion { drag::halo(held_for, let_go_ago) } else { f32::from(u8::from(held)) },
         };
         let body = Behaviour::new(&self.slider).w_full().h(px(TRACK_H)).child(named(
             SliderTrack::new(&self.slider).relative().w_full().h(px(TRACK_H)).cursor_pointer().child(paint::track(drawn)).child(way),

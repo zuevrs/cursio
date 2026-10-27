@@ -10,6 +10,7 @@
 
 use super::arrival::{self, Glint, Sparkle};
 use super::colours::{self, Colours};
+use super::drag;
 use super::engine::{self, ROWS};
 use super::rays::{self, Ray};
 use crate::design;
@@ -88,8 +89,11 @@ pub struct Track {
     pub shape: Handle,
     /// The asset path of the agent's mark, which is the handle.
     pub logo: Option<&'static str>,
-    /// Whether a hand is on the handle: a thin ring of light stands round it.
-    pub held: bool,
+    /// How fast the handle moves, in places of the track a second (either way): a fast one leaves a trail and lines of speed (`drag`).
+    pub speed: f32,
+    /// How big the handle is next to its size at rest (smaller while a hand holds it), and how strong the halo of a held handle is, 0 to 1.
+    pub press: f32,
+    pub halo: f32,
 }
 
 /// The canvas that paints `track`: as big as the box it is put in and `ROOM` more on every side (the track is the middle of it).
@@ -272,9 +276,12 @@ fn paint(track: &Track, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut Ap
         if track.place > 0.001 {
             let reach = (handle_x + HANDLE / 2.0 + GAP / 2.0).min(width);
             let span = boxed(origin, 0.0, 0.0, reach, height);
-            let from = faded(c.fill_from, fill_left);
+            let from = faded(c.fill_from, colours::FILL_LEFT * fill_left);
             let to = faded(c.fill_to, fill_left);
-            window.paint_quad(fill(span, linear_gradient(90.0, linear_color_stop(from, 0.0), linear_color_stop(to, 1.0))).corner_radii(radius));
+            // The end at the handle is a full round cap, the video's: the fill grows as a bar with a round head.
+            let cap = px(height / 2.0);
+            let round_head = Corners { top_left: radius, top_right: cap, bottom_right: cap, bottom_left: radius };
+            window.paint_quad(fill(span, linear_gradient(90.0, linear_color_stop(from, 0.0), linear_color_stop(to, 1.0))).corner_radii(round_head));
         }
         // The stops: a dot for each, a tick for the agent's own default. The one under the handle is not drawn, nor one that the grid has reached.
         for index in 0..track.stops {
@@ -283,7 +290,18 @@ fn paint(track: &Track, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut Ap
             if (x - handle_x).abs() < HANDLE / 2.0 + 2.0 || gone >= 1.0 {
                 continue;
             }
-            let ink = if x < handle_x { c.dot_on_fill } else { c.dot_on_well };
+            // A dot on the fill takes the ink that reads on the fill where it stands (nearly clear at the left end, bright near the handle: one ink does
+            // not read all along it), and brightens as the fill reaches it: as firm as it takes to read before the handle is a little past it and full
+            // after (a stop AHEAD is never dimmed: it reads 3 : 1 on the well, always).
+            let ink = if x < handle_x {
+                let along = (x / (handle_x + HANDLE / 2.0 + GAP / 2.0).min(width)).clamp(0.0, 1.0);
+                let ground = theme::over(Hsla { a: colours::FILL_LEFT + (1.0 - colours::FILL_LEFT) * along, ..theme::mix(c.fill_from, c.fill_to, along) }, c.well);
+                c.dot_over(ground)
+            } else {
+                c.dot_on_well
+            };
+            let reached = if x < handle_x { ((handle_x - x) / 14.0).clamp(0.0, 1.0) } else { 0.0 };
+            let ink = Hsla { a: ink.a + (1.0 - ink.a) * reached * reached * (3.0 - 2.0 * reached), ..ink };
             let (w, h) = if track.default == Some(index) { (2.0, 10.0) } else { (3.0, 3.0) };
             window.paint_quad(fill(boxed(origin, x - w / 2.0, middle - h / 2.0, w, h), faded(ink, fill_left * (1.0 - gone))).corner_radii(px(1.0)));
         }
@@ -305,7 +323,10 @@ fn paint(track: &Track, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut Ap
         Handle::Disc => px(across / 2.0),
         Handle::Square => px(design::R_SMALL + (across - HANDLE) / 2.0),
     };
-    let body = boxed(origin, handle_x - HANDLE / 2.0, middle - HANDLE / 2.0, HANDLE, HANDLE);
+    // The handle's size: smaller under a hand and back with a little overshoot, and at the top stop it breathes with the glow.
+    let breath = if at_top && track.show.is_some_and(|show| show.alive) { drag::breath_scale(t) } else { 1.0 };
+    let grown = track.press * breath;
+    let body = boxed(origin, handle_x - HANDLE * grown / 2.0, middle - HANDLE * grown / 2.0, HANDLE * grown, HANDLE * grown);
     let heat = landing.map_or(0.0, arrival::heat);
     let swell = landing.map_or(0.0, arrival::swell);
     let gain = if at_top { 0.85 * arrival::breathe(t) * (1.0 + 1.4 * swell) } else { 0.35 };
@@ -331,7 +352,28 @@ fn paint(track: &Track, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut Ap
         window.paint_quad(fill(body, plate).corner_radii(round(HANDLE)));
     }
     let ink = theme::mix(theme::mix(c.mark_on_fill, c.mark_on_ground, ground), c.mark_hot, heat);
-    let mark = |scale: f32| boxed(origin, handle_x - MARK * scale / 2.0, middle - MARK * scale / 2.0, MARK * scale, MARK * scale);
+    let mark_at = |x: f32, scale: f32| boxed(origin, x - MARK * scale * grown / 2.0, middle - MARK * scale * grown / 2.0, MARK * scale * grown, MARK * scale * grown);
+    let mark = |scale: f32| mark_at(handle_x, scale);
+    // A handle carried fast leaves a trail (fading copies of the mark behind it) and thin lines of speed on the side it comes from.
+    let carried = track.speed * (width - 2.0 * PAD).max(0.0);
+    if drag::trail_strength(carried) > 0.0 {
+        let way = carried.signum();
+        for copy in drag::trail(carried) {
+            match track.logo {
+                Some(path) => {
+                    let _ = window.paint_svg(mark_at(handle_x - way * copy.back, 1.0), SharedString::from(path), None, TransformationMatrix::unit(), faded(ink, copy.alpha), cx);
+                }
+                None => window.paint_quad(fill(mark_at(handle_x - way * copy.back, 0.5), faded(ink, copy.alpha)).corner_radii(px(MARK / 4.0))),
+            }
+        }
+        for line in drag::streaks(carried) {
+            let (near, far) = (handle_x - way * line.from, handle_x - way * (line.from + line.length));
+            let (left, right) = (near.min(far), near.max(far));
+            let (from, to) = if way > 0.0 { (0.0, line.alpha) } else { (line.alpha, 0.0) };
+            let fade = linear_gradient(90.0, linear_color_stop(faded(c.glow, from), 0.0), linear_color_stop(faded(c.glow, to), 1.0));
+            window.paint_quad(fill(boxed(origin, left, middle + line.dy - 0.5, right - left, 1.0), fade));
+        }
+    }
     match track.logo {
         Some(path) => {
             // A soft halo of the mark itself: the mark again, bigger and faint, so that its own outline glows and not only the box it stands in.
@@ -361,12 +403,13 @@ fn paint(track: &Track, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut Ap
             sparkle(window, centre, &spark, ink);
         }
     }
-    if track.held {
-        // A hand is on the handle: a ring of the look's light stands round it, with a soft light inside the ring, so that it is seen to be held.
+    if track.halo > 0.0 {
+        // A hand is on the handle (or has just let go): a ring of the look's light stands round it, with a soft light inside the ring, so that it is
+        // seen to be held; it comes in with the press and goes with the letting go.
         let across = HANDLE + 10.0;
         let halo = boxed(origin, handle_x - across / 2.0, middle - across / 2.0, across, across);
-        window.paint_drop_shadows(body, Corners::all(round(HANDLE)), &[cast(faded(c.glow, 0.55), 0.0, 12.0, 3.0)]);
-        window.paint_quad(quad(halo, round(across), Hsla { a: 0.0, ..c.glow }, 2.0_f32, faded(c.glow, 0.85), BorderStyle::Solid));
+        window.paint_drop_shadows(body, Corners::all(round(HANDLE)), &[cast(faded(c.glow, 0.55 * track.halo), 0.0, 12.0, 3.0)]);
+        window.paint_quad(quad(halo, round(across), Hsla { a: 0.0, ..c.glow }, 2.0_f32, faded(c.glow, 0.85 * track.halo), BorderStyle::Solid));
     }
 }
 

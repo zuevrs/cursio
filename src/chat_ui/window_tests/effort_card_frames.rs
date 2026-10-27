@@ -1,7 +1,7 @@
 //! When the effort card asks for a frame (`chat_ui::effort_card::rhythm`, `design16_effort_slider`, `build41_effort_show_polish`): the show of the top
 //! stop is a frame at each refresh of the display, and no more than 66 a second, while the card is open, the handle is at the top stop, the window is
-//! in front and motion is wanted; the short moves of a choice (the handle's glide and the letters of the name) ask the same for a third of a
-//! second at most; and anywhere else NO frame is asked for. A frame is asked for by a callback for the next frame that the card makes (`Pace`),
+//! in front and motion is wanted; the short moves of a choice (the handle's glide and the name's blur) ask the same for a third of a
+//! second at most, and for half a second more after the handle's last move (`drag::AFTER_MOVE`, build64 s4); and anywhere else NO frame is asked for. A frame is asked for by a callback for the next frame that the card makes (`Pace`),
 //! and these tests deliver the next frame as a display does, at the pace of the refresh they are given, while time goes by on the executor's clock,
 //! which is the clock that the card lives by, and count the frames that the card asked for.
 
@@ -111,9 +111,11 @@ fn a_card_at_a_lower_stop_asks_for_no_frame_and_the_show_asks_at_the_pace_of_the
     assert!((118..=132).contains(&shown), "sixty frames a second for two seconds at the top stop on a display of 120 Hz: {shown}");
 
     // Home: the handle leaves the top stop, the show is called off and so is every frame that it asked for.
+    // MENDED for build64 s4: the trail and the press of the handle settle for half a second after its last move (`drag::AFTER_MOVE`), and the move
+    // itself, the glide and the sweep out, takes some 0.3 s, so the count of "no frame at all" begins after 0.9 s and not after 0.6 s.
     key(cx, handle, "home");
     confirm(cx, &terminal, "default");
-    pass(cx, handle, Duration::from_millis(600));
+    pass(cx, handle, Duration::from_millis(900));
     assert_eq!(frames_in(cx, handle, Duration::from_secs(2)), 0, "off the top stop, after the short moves, no frame is asked for");
     key(cx, handle, "escape");
     cx.run_until_parked();
@@ -125,11 +127,15 @@ fn the_short_moves_of_a_choice_ask_for_a_frame_at_the_pace_of_the_display_for_a_
     bring_to_front(cx, handle);
     card_open(cx, handle, &terminal, &view, "low");
     pass(cx, handle, Duration::from_millis(500));
-    // One stop up: the handle glides (140 ms) and the name of the new level comes in (a third of a second at most).
+    // One stop up: the handle glides (140 ms) and the name of the new level comes out of its blur (a quarter of a second at most).
+    // MENDED for build64 s4: the card asks for frames for half a second after the handle's last move too (`drag::AFTER_MOVE`: the trail thins out and
+    // the press settles), so 500 ms after the key are still asked at the pace of the display (at most 34 frames of 15 ms) and the nothing after it
+    // begins at 0.8 s.
     key(cx, handle, "right");
     confirm(cx, &terminal, "medium");
     let moving = frames_in(cx, handle, Duration::from_millis(500));
-    assert!((1..=32).contains(&moving), "a glide and a name coming in are some frames and not a stream of them: {moving}");
+    assert!((1..=36).contains(&moving), "a glide and a name coming out of its blur are some frames and not a stream of them: {moving}");
+    pass(cx, handle, Duration::from_millis(300));
     assert_eq!(frames_in(cx, handle, Duration::from_secs(1)), 0, "and then nothing");
     key(cx, handle, "escape");
     cx.run_until_parked();

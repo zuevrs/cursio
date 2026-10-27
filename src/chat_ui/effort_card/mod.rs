@@ -15,6 +15,7 @@
 mod arrival;
 mod card;
 mod colours;
+mod drag;
 mod engine;
 mod life;
 mod name;
