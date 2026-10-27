@@ -2298,7 +2298,7 @@ impl TerminalView {
         let offset = term.grid().display_offset() as i32;
         let rows = term.screen_lines() as i32;
         // With blocks folded the pane covers more of the grid than it has rows, and the blocks that begin there are in view.
-        let screen = long_fold::screen_of(&term, &keys);
+        let screen = terminal.screen_in(&term, &keys);
         let (top, bottom) = screen.as_ref().and_then(Screen::lines).unwrap_or((-offset, rows - 1 - offset));
         (cmdblocks::ticks(&term, Line(top), Line(bottom)), offset, screen)
     }
@@ -3562,3 +3562,7 @@ mod long_fold_look_tests;
 mod wheel_window_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod long_fold_window_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod long_fold_scan_window_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod long_fold_first_row_window_tests;

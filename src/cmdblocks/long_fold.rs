@@ -16,6 +16,7 @@ use alacritty_terminal::grid::Dimensions as _;
 use alacritty_terminal::index::Line;
 use alacritty_terminal::term::{Term, TermMode};
 use std::collections::{HashMap, VecDeque};
+use std::sync::Arc;
 
 /// How many rows of the output stay at each end of a fold. A third of a small pane and a fifth of a tall one: enough of the
 /// head to see which command's output it is and enough of the tail to see how it ended (a build's last lines are its verdict),
@@ -243,12 +244,29 @@ pub fn lines_for(hidden: &[Hidden], topmost: i32, bottommost: i32, anchor: i32, 
 /// when nothing is folded or can be: no folded block is in the history any more, or the program has a screen of its own (an editor,
 /// a pager) or takes the mouse, whose rows are reported to it as the pane shows them.
 pub fn screen_of<T: EventListener>(term: &Term<T>, keys: &[u64]) -> Option<Screen> {
-    if keys.is_empty() || term.mode().intersects(TermMode::ALT_SCREEN | TermMode::MOUSE_MODE) {
+    screen_with(term, keys, || Arc::new(Blocks::of(term)))
+}
+
+/// The same, with the blocks of the terminal given by whoever keeps them for the state its rows are in (`Found`): a frame that asks three times
+/// reads the rows once. `blocks` is not called when nothing can be folded.
+pub fn screen_with<T: EventListener>(term: &Term<T>, keys: &[u64], blocks: impl FnOnce() -> Arc<Blocks>) -> Option<Screen> {
+    let hidden = hidden_with(term, keys, blocks);
+    if hidden.is_empty() {
         return None;
     }
-    let blocks = Blocks::of(term);
-    let hidden: Vec<Hidden> = keys
-        .iter()
+    let grid = term.grid();
+    let rows = term.screen_lines();
+    let anchor = rows as i32 - 1 - grid.display_offset() as i32;
+    Some(Screen::new(hidden, grid.topmost_line().0, grid.bottommost_line().0, anchor, rows))
+}
+
+/// The stretches that the folds of these `keys` leave out of the grid as it is now, none when nothing is folded or can be (`screen_of`).
+pub fn hidden_with<T: EventListener>(term: &Term<T>, keys: &[u64], blocks: impl FnOnce() -> Arc<Blocks>) -> Vec<Hidden> {
+    if keys.is_empty() || term.mode().intersects(TermMode::ALT_SCREEN | TermMode::MOUSE_MODE) {
+        return Vec::new();
+    }
+    let blocks = blocks();
+    keys.iter()
         .filter_map(|&key| {
             // Two commands that were said within one millisecond have one key (a paste of several lines does that): the fold is of the one
             // of them that has enough output to fold, so a short block never stands in the place of a long one.
@@ -257,14 +275,31 @@ pub fn screen_of<T: EventListener>(term: &Term<T>, keys: &[u64]) -> Option<Scree
                 stretch(key, first.0, last.0)
             })
         })
-        .collect();
-    if hidden.is_empty() {
-        return None;
+        .collect()
+}
+
+/// The `display_offset` of a pane that has these folds and begins on the grid line `first` (the row of a fold when `first` is one of the lines
+/// it leaves out): what keeps the first row of the pane where it is when a fold comes or goes in a pane that is scrolled back. The pane is
+/// counted down from that row (a fold is one row, however many lines it leaves out), and its last row is where the offset is taken from, as
+/// `screen_of` takes it. A pane that has not `rows` rows below `first` is the pane at the foot of the grid: offset 0.
+pub fn offset_keeping_top(hidden: &[Hidden], topmost: i32, bottommost: i32, rows: usize, first: i32) -> usize {
+    if rows == 0 || topmost > bottommost {
+        return 0;
     }
-    let grid = term.grid();
-    let rows = term.screen_lines();
-    let anchor = rows as i32 - 1 - grid.display_offset() as i32;
-    Some(Screen::new(hidden, grid.topmost_line().0, grid.bottommost_line().0, anchor, rows))
+    // The stretches as the screen keeps them (in order, none touching another), and the rows counted down from the row that holds `first`.
+    let screen = Screen::new(hidden.to_vec(), topmost, bottommost, bottommost, 0);
+    let mut at = screen.first_of(screen.shown_at(first.clamp(topmost, bottommost)));
+    let mut last = at;
+    for row in 0..rows {
+        last = screen.last_of(screen.shown_at(at));
+        if row + 1 < rows {
+            if last >= bottommost {
+                return 0;
+            }
+            at = last + 1;
+        }
+    }
+    usize::try_from(rows as i32 - 1 - last).unwrap_or(0)
 }
 
 /// The block that the palette's `Fold or unfold long output` acts on, among the blocks of a pane (`ticks`, the oldest first): the one

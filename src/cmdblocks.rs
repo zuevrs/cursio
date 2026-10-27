@@ -221,9 +221,21 @@ impl Block {
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    /// How many times the rows of a terminal were read for their blocks on this thread (`Blocks::of`): what a test counts a frame by.
+    static SCANS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// How many scans of all the rows for the blocks this thread has made so far.
+#[cfg(test)]
+pub(crate) fn scans() -> usize {
+    SCANS.with(|scans| scans.get())
+}
+
 /// The blocks of a terminal, oldest first, and the places a prompt began, which are more of them: a prompt answered
 /// with Return alone is not a block and is a stop all the same.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, PartialEq, Eq)]
 pub struct Blocks {
     list: Vec<Block>,
     prompts: Vec<Line>,
@@ -236,6 +248,8 @@ impl Blocks {
         if term.mode().contains(TermMode::ALT_SCREEN) {
             return Blocks::default();
         }
+        #[cfg(test)]
+        SCANS.with(|scans| scans.set(scans.get() + 1));
         Blocks::build(term.grid(), &marks::marks(term))
     }
 
@@ -316,6 +330,58 @@ impl Blocks {
     #[cfg(test)]
     pub fn transient_prompts<T: EventListener>(&self, term: &Term<T>, fallback_cwd: Option<&str>) -> Vec<TransientPrompt> {
         self.list.iter().map(|block| block.transient_prompt(term, fallback_cwd)).collect()
+    }
+}
+
+/// The blocks of one terminal, found once for each state of its grid and handed to everyone who asks until the grid moves. A frame with a fold
+/// standing asked for them three times (the pane's rows, the strip's ticks, the row that says how many lines are left out) and each ask is a
+/// read of every row of the history, with the grid the same for all three (fix104 g3, b335).
+///
+/// The state is a number, `changed` moves it: whoever writes into the terminal says so, with the terminal's lock held (the sink that parses
+/// what a program printed, a resize, the history let go of or taken back, a clear), so that a reader that holds the lock never has a number that
+/// belongs to other rows than the ones it sees. A scrolled view, a selection and the focus are no change of the rows and do not say it.
+#[derive(Default)]
+pub struct Found {
+    version: std::sync::atomic::AtomicU64,
+    last: std::sync::Mutex<Option<(u64, std::sync::Arc<Blocks>)>>,
+}
+
+impl Found {
+    /// The rows of the terminal are not what they were: the blocks that were found are not to be given again.
+    pub fn changed(&self) {
+        self.version.fetch_add(1, std::sync::atomic::Ordering::Release);
+    }
+
+    /// The blocks of `term`, which is the terminal this belongs to, locked by the caller: the ones found for the state it is in, or those of a
+    /// new read of its rows when it is in another state than the last time. A test run checks every one it gives again against a read, so a
+    /// write into the terminal that did not say `changed` is a panic where it is made and not a fold in the wrong place.
+    pub fn of<T: EventListener>(&self, term: &Term<T>) -> std::sync::Arc<Blocks> {
+        let now = self.version.load(std::sync::atomic::Ordering::Acquire);
+        let mut last = self.last.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some((version, blocks)) = last.as_ref()
+            && *version == now
+        {
+            #[cfg(test)]
+            {
+                let counted = scans();
+                let fresh = Blocks::of(term);
+                SCANS.with(|scans| scans.set(counted));
+                assert!(
+                    fresh == **blocks,
+                    "the rows of a terminal were written into and the writer did not say `Found::changed`: the blocks that were given again are not the blocks of the rows"
+                );
+            }
+            return blocks.clone();
+        }
+        let blocks = std::sync::Arc::new(Blocks::of(term));
+        *last = Some((now, blocks.clone()));
+        blocks
+    }
+
+    /// The state that the grid is in, for a test that says which writes move it.
+    #[cfg(test)]
+    pub(crate) fn version(&self) -> u64 {
+        self.version.load(std::sync::atomic::Ordering::Acquire)
     }
 }
 
@@ -1321,7 +1387,11 @@ fn is_plausible_branch_token(s: &str) -> bool {
 }
 
 #[cfg(test)]
+mod found_tests;
+#[cfg(test)]
 mod hostile_tests;
+#[cfg(test)]
+mod keep_top_tests;
 #[cfg(test)]
 mod long_tests;
 #[cfg(test)]

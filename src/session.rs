@@ -241,6 +241,8 @@ impl EventListener for Proxy {
 /// Where a pane's output goes: the terminal that shows it.
 pub struct Sink {
     pub term: Arc<FairMutex<Term<Proxy>>>,
+    /// The blocks of `term`, kept for the state its rows are in: whoever writes into the rows says so (`Found::changed`).
+    pub found: crate::cmdblocks::Found,
     proxy: Proxy,
     parser: Mutex<Processor<StdSyncHandler>>,
     /// Picks the requests for notifications out of the output.
@@ -274,6 +276,7 @@ impl Sink {
     pub fn new(term: Arc<FairMutex<Term<Proxy>>>, proxy: Proxy) -> Arc<Sink> {
         Arc::new(Sink {
             term,
+            found: crate::cmdblocks::Found::default(),
             proxy,
             parser: Mutex::new(Processor::new()),
             scanner: Mutex::new(Scanner::with_limit(osc::REPORT_LIMIT)),
@@ -334,6 +337,7 @@ impl Sink {
                 &mut lock(&self.images),
                 bytes,
             );
+            self.found.changed();
             for done in std::mem::take(&mut lock(&self.taps).finished) {
                 self.proxy.send(Incoming::CommandDone(done));
             }
@@ -371,6 +375,7 @@ impl Sink {
                 term.resize(GridSize { cols, rows });
             }
             parser.advance(&mut *term, bytes);
+            self.found.changed();
         }
         self.proxy.wake();
     }
@@ -385,6 +390,7 @@ impl Sink {
         if due {
             let mut term = self.term.lock();
             parser.stop_sync(&mut *term);
+            self.found.changed();
             drop(term);
             self.proxy.wake();
         }
@@ -2041,6 +2047,11 @@ mod ends_tests;
 #[cfg(test)]
 #[path = "session_greeting_tests.rs"]
 mod greeting_tests;
+
+/// What the sink says of the blocks of the terminal it feeds (`Sink::found`).
+#[cfg(test)]
+#[path = "session_found_tests.rs"]
+mod found_tests;
 
 #[cfg(test)]
 mod tests {

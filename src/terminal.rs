@@ -1456,6 +1456,7 @@ impl Terminal {
                 cols: cols as usize,
                 rows: rows as usize,
             });
+            self.sink.found.changed();
             resized = true;
             self.sent = None;
         } else {
@@ -1465,6 +1466,7 @@ impl Terminal {
                     cols: cols as usize,
                     rows: rows as usize,
                 });
+                self.sink.found.changed();
                 resized = true;
             }
         }
@@ -1702,7 +1704,9 @@ impl Terminal {
 
     pub fn clear_scrollback(&self) {
         take_light_offset(self.id);
-        self.term.lock().grid_mut().clear_history();
+        let mut term = self.term.lock();
+        term.grid_mut().clear_history();
+        self.sink.found.changed();
     }
 
     /// Lets go of all but the last few lines of the history, for a terminal
@@ -1715,7 +1719,12 @@ impl Terminal {
             return false;
         }
         self.light = true;
-        let offset = lighten_term(&mut self.term.lock());
+        let offset = {
+            let mut term = self.term.lock();
+            let offset = lighten_term(&mut term);
+            self.sink.found.changed();
+            offset
+        };
         remember_light_offset(self.id, offset);
         true
     }
@@ -1729,7 +1738,12 @@ impl Terminal {
         self.light = false;
         // Nothing is behind what is held while it is less than all that was kept: only a history that
         // came up to it may have lost lines (and the server has them).
-        let cut = prepare_restore_term(&mut self.term.lock(), self.scrollback);
+        let cut = {
+            let mut term = self.term.lock();
+            let cut = prepare_restore_term(&mut term, self.scrollback);
+            self.sink.found.changed();
+            cut
+        };
         let ask_server = cut && matches!(self.link, Link::Live) && !self.lost && !self.reconnecting;
         if !ask_server {
             take_light_offset(self.id);
@@ -1894,8 +1908,12 @@ impl Terminal {
         self.folds.contains(&key)
     }
 
-    /// Folds the block that began at `key`, or shows it whole again. The grid is not touched: the pane shows other rows.
+    /// Folds the block that began at `key`, or shows it whole again. The grid is not touched: the pane shows other rows. A pane that is
+    /// scrolled back keeps its first row where it is (`keep_top`): the pane is counted up from its last row, which is the live prompt's
+    /// at the foot, and a pane that is up in the history would otherwise see the rows above the block, its first row among them, jump down by
+    /// the rows that the fold took out.
     pub fn set_folded(&mut self, key: u64, folded: bool) {
+        let top = self.top_line_when_scrolled_back();
         self.folds.retain(|&at| at != key);
         if folded {
             self.folds.push(key);
@@ -1903,6 +1921,59 @@ impl Terminal {
                 self.folds.remove(0);
             }
         }
+        if let Some(top) = top {
+            self.keep_top(top);
+        }
+    }
+
+    /// The grid line that the first row of the pane shows (the first line a fold's row stands for, when that is what the first row is), when
+    /// the pane is scrolled back; none at the foot, where the pane is held by its last row.
+    fn top_line_when_scrolled_back(&self) -> Option<i32> {
+        let term = self.term.lock();
+        let offset = term.grid().display_offset();
+        if offset == 0 {
+            return None;
+        }
+        let shown = self.screen_in(&term, self.shown_folds());
+        Some(shown.and_then(|screen| screen.lines()).map_or(-(offset as i32), |(first, _)| first))
+    }
+
+    /// Scrolls the pane, as the folds are now, so that its first row is the one that shows the grid line `top` (`long_fold::offset_keeping_top`).
+    fn keep_top(&self, top: i32) {
+        let keys = self.shown_folds();
+        let mut term = self.term.lock();
+        let hidden = long_fold::hidden_with(&term, keys, || self.blocks(&term));
+        let grid = term.grid();
+        let (first, last, rows) = (grid.topmost_line().0, grid.bottommost_line().0, term.screen_lines());
+        let wanted = if hidden.is_empty() { usize::try_from(-top).unwrap_or(0) } else { long_fold::offset_keeping_top(&hidden, first, last, rows, top) };
+        let now = term.grid().display_offset();
+        if wanted != now {
+            term.scroll_display(Scroll::Delta(wanted as i32 - now as i32));
+        }
+    }
+
+    /// The blocks of the grid as it is now, which `term` (this terminal's own, locked by the caller) is: read from its rows again only when the
+    /// rows have been written into since they were last asked for (`cmdblocks::Found`).
+    pub fn blocks(&self, term: &Term<Proxy>) -> Arc<Blocks> {
+        self.sink.found.of(term)
+    }
+
+    /// What the pane shows of `term` when the blocks of these `keys` are folded (`long_fold::screen_with`), with the blocks that are kept.
+    pub fn screen_in(&self, term: &Term<Proxy>, keys: &[u64]) -> Option<long_fold::Screen> {
+        long_fold::screen_with(term, keys, || self.blocks(term))
+    }
+
+    /// The rows of the terminal were written into by someone who is not the sink or this terminal's own resize: a test that prints into
+    /// `term` itself says so, as the sink does.
+    #[cfg(test)]
+    pub(crate) fn grid_changed(&self) {
+        self.sink.found.changed();
+    }
+
+    /// The state the grid is in, for a test that says which writes move it.
+    #[cfg(test)]
+    pub(crate) fn grid_version(&self) -> u64 {
+        self.sink.found.version()
     }
 
     /// The folds that the pane draws: none while a picture stands in it, whose place is told in lines of the grid and which a fold would
@@ -1921,7 +1992,7 @@ impl Terminal {
         if keys.is_empty() {
             return None;
         }
-        long_fold::screen_of(&self.term.lock(), keys)
+        self.screen_in(&self.term.lock(), keys)
     }
 
     /// Scrolls the pane by `rows` of what it shows (up into the history when positive): a row that stands for a fold is one row, however
@@ -1931,7 +2002,7 @@ impl Terminal {
     pub fn scroll_rows(&self, rows: i32) {
         let keys = self.shown_folds();
         let mut term = self.term.lock();
-        let lines = match long_fold::screen_of(&term, keys) {
+        let lines = match self.screen_in(&term, keys) {
             Some(screen) => {
                 let grid = term.grid();
                 let (top, bottom, pane) = (grid.topmost_line().0, grid.bottommost_line().0, term.screen_lines());
@@ -1978,7 +2049,7 @@ impl Terminal {
         let term = self.term.lock();
         let grid = term.grid();
         let offset = grid.display_offset() as i32;
-        let folded = (!self.folds.is_empty()).then(|| long_fold::screen_of(&term, &self.folds)).flatten();
+        let folded = (!self.folds.is_empty()).then(|| self.screen_in(&term, &self.folds)).flatten();
         // What each row of the pane is: a line of the grid, or the words of the row that stands for a fold (a row past the end of
         // what a fold leaves is blank).
         let shown: Vec<Option<Shown>> = match &folded {
@@ -2191,6 +2262,10 @@ mod term_hostile_title_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "terminal_progress_tests.rs"]
 mod progress_tests;
+
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "terminal_found_tests.rs"]
+mod found_tests;
 
 #[cfg(test)]
 mod tests {
