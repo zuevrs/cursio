@@ -70,6 +70,8 @@ pub enum Incoming {
         status: Option<PaneStatus>,
         /// The ports its programs listen on.
         ports: Vec<u16>,
+        /// Whether the program waits for a password: its echo is off while the line is read (`Reply::Info::password`).
+        password: bool,
     },
     /// The Ask dialog the program has open over the Tern Surface Protocol, or that it has none now.
     Ask(Option<crate::tsp::Ask>),
@@ -1791,7 +1793,7 @@ fn listen_until_broken(shared: &Shared, reader: &mut BufReader<UnixStream>) {
                     sink.restore(cols, rows, &data);
                 }
             }
-            Outgoing::Reply(Reply::Info { pane, process, cwd, status, ports, chat, pid, parent, quiet, same_file, closed }) => {
+            Outgoing::Reply(Reply::Info { pane, process, cwd, status, ports, chat, pid, parent, quiet, same_file, closed, password }) => {
                 match same_file {
                     Some(same) => lock(&shared.same_file_panes).insert(pane, same),
                     None => lock(&shared.same_file_panes).remove(&pane),
@@ -1828,7 +1830,7 @@ fn listen_until_broken(shared: &Shared, reader: &mut BufReader<UnixStream>) {
                     if let Some(key) = chat {
                         sink.hold_key(key);
                     }
-                    sink.proxy.send(Incoming::Info { process, cwd, status, ports });
+                    sink.proxy.send(Incoming::Info { process, cwd, status, ports, password });
                 }
             }
             Outgoing::Reply(Reply::Ask { pane, ask }) => {
@@ -2795,6 +2797,7 @@ mod tests {
             quiet: None,
             same_file: None,
             closed: Vec::new(),
+            password: false,
         }
     }
 
@@ -2889,6 +2892,7 @@ mod tests {
             quiet: None,
             same_file: None,
             closed: Vec::new(),
+            password: false,
         });
         until_told(&mut third_rx);
         third.feed(&printed(&format!("1;{HELLO}")));
@@ -3151,6 +3155,7 @@ sleep 30
             quiet: None,
             same_file: None,
             closed: Vec::new(),
+            password: false,
         };
         let (_first, mut first_rx) = looked_at(&session, 21);
         let (_second, mut second_rx) = looked_at(&session, 22);
@@ -3202,6 +3207,7 @@ sleep 30
             quiet: None,
             same_file: None,
             closed,
+            password: false,
         };
         let (_manager, mut manager_rx) = looked_at(&session, 31);
         assert!(session.closed_helpers(31).is_empty(), "nothing is known of a pane before it is looked at");
@@ -3244,7 +3250,7 @@ sleep 30
 
     /// The word of a Manager's pane, with the helpers of it that are over.
     fn manager_says(pane: u32, closed: Vec<crate::wire::Closed>) -> Reply {
-        Reply::Info { pane, process: "claude".into(), cwd: None, status: None, ports: Vec::new(), chat: None, pid: None, parent: None, quiet: None, same_file: None, closed }
+        Reply::Info { pane, process: "claude".into(), cwd: None, status: None, ports: Vec::new(), chat: None, pid: None, parent: None, quiet: None, same_file: None, closed, password: false }
     }
 
     #[test]

@@ -345,6 +345,23 @@ pub fn wait_for_prompt(master: &File, limit: std::time::Duration) {
     }
 }
 
+/// Whether the program in the foreground of the pty waits for a password: it has switched the echo off and still reads a line, which is what
+/// `sudo`, `ssh`, `gpg` and `read -s` do (`getpass` and `readpassphrase` clear `ECHO` and leave `ICANON`). A shell's own line editor and a screen
+/// program (vim, htop, less) switch the echo off too, and the line mode with it: they are not password prompts and are not told as one. The
+/// settings are read from the master, which has the slave's; nothing is written to them here, ever.
+pub fn waits_for_a_password(master: &File) -> bool {
+    // SAFETY: reads the settings of a descriptor we keep open into a value we own; a failure is no.
+    unsafe {
+        let mut settings: libc::termios = std::mem::zeroed();
+        libc::tcgetattr(master.as_raw_fd(), &mut settings) == 0 && echo_off_in_a_line(settings.c_lflag)
+    }
+}
+
+/// The rule of `waits_for_a_password`, on the local flags of a terminal: the echo is off and the input is read a line at a time.
+fn echo_off_in_a_line(local_flags: libc::tcflag_t) -> bool {
+    local_flags & libc::ECHO == 0 && local_flags & libc::ICANON != 0
+}
+
 pub fn read_timeout(file: &File, buffer: &mut [u8], timeout_ms: i32) -> io::Result<Option<usize>> {
     use std::io::Read as _;
     let mut poll = libc::pollfd {
@@ -470,5 +487,62 @@ mod tests {
         let (signal, said) = ask_to_end(true);
         assert_eq!(signal, Some(libc::SIGTERM));
         assert_eq!(said.trim(), "");
+    }
+
+    #[test]
+    fn it_is_a_password_prompt_only_when_the_echo_is_off_and_the_input_is_still_read_by_the_line() {
+        // (echo, line mode) -> a password prompt: a cooked terminal is not, a raw one is not, only the line with no echo is.
+        for (echo, line, password) in [(true, true, false), (true, false, false), (false, false, false), (false, true, true)] {
+            let mut flags: libc::tcflag_t = libc::ISIG | libc::IEXTEN;
+            if echo {
+                flags |= libc::ECHO | libc::ECHOE | libc::ECHOK;
+            }
+            if line {
+                flags |= libc::ICANON;
+            }
+            assert_eq!(echo_off_in_a_line(flags), password, "echo {echo}, line mode {line}");
+        }
+        // `ECHONL` (the new line is still echoed) is the echo of a program that asks for a password and still shows the Return: the rule
+        // reads `ECHO`, which is what such a program clears.
+        assert!(echo_off_in_a_line(libc::ICANON | libc::ECHONL));
+    }
+
+    /// A shell on a pty of its own, and what the server would read of it: `master`. It is the one test that reads the settings of a real pty,
+    /// so it is in `.par/pty-tests.txt` (a Mac of macOS 26 does not start programs on a pty).
+    #[test]
+    fn a_pty_whose_program_reads_a_line_with_the_echo_off_is_a_password_prompt_and_a_raw_or_an_echoing_one_is_not() {
+        use std::io::Write as _;
+        use std::time::{Duration, Instant};
+        let size = Size { cols: 80, rows: 24, cell_w: 8, cell_h: 16 };
+        let plan = crate::shellint::prepare("/bin/sh", false);
+        let spawned = spawn_shell("/bin/sh", None, size, &[], false, &plan).expect("a shell on a pty");
+        let mut keyboard = spawned.master.try_clone().expect("the master, once more");
+        // The state of the pty is asked every 20 ms until it is what is wanted, or `limit` is up.
+        let becomes = |wanted: bool, limit: Duration| {
+            let began = Instant::now();
+            while began.elapsed() < limit {
+                if waits_for_a_password(&spawned.master) == wanted {
+                    return true;
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            false
+        };
+        // A program that reads a password: echo off, line mode, for two seconds.
+        keyboard.write_all(b"stty -echo; sleep 2; stty echo\n").unwrap();
+        assert!(becomes(true, Duration::from_secs(8)), "the echo is off and the line is a line: a password prompt");
+        assert!(becomes(false, Duration::from_secs(8)), "the echo is back: it is not any more");
+        // A screen program: echo off and no line mode (raw). It never reads as a password prompt, for the whole second that it runs.
+        keyboard.write_all(b"stty raw -echo; sleep 1; stty sane\n").unwrap();
+        let began = Instant::now();
+        let mut seen_as_prompt = false;
+        while began.elapsed() < Duration::from_millis(1500) {
+            seen_as_prompt |= waits_for_a_password(&spawned.master);
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(!seen_as_prompt, "a raw terminal with no echo is a screen program, not a password prompt");
+        let mut child = spawned.child;
+        let _ = child.kill();
+        let _ = child.wait();
     }
 }

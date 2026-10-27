@@ -165,6 +165,8 @@ mod move_tab_key_tests;
 mod focus_cue_window_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod bell_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod secure_lock_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
@@ -1096,6 +1098,9 @@ pub struct Workspace {
     last_window_title: String,
     /// What the window knows of a newer Cursio being out, and the card, the mark and the list that say so (`update_notice.rs`).
     update: update_notice::Notice,
+    /// Whether Secure Keyboard Entry is on now (`secure_input.rs`), as the shell, which holds the ask of the system, last said: the pane that has
+    /// the keyboard draws a lock while it is (`Workspace::secure_lock`).
+    secure_on: bool,
 }
 
 /// Where the commands that were run are: in the files of this Mac, or on the

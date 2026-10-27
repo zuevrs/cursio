@@ -3504,6 +3504,7 @@ mod tests {
                     notices: super::notice::Notices::default(),
                     last_window_title: String::new(),
                     update: super::update_notice::Notice::default(),
+                    secure_on: false,
                 }
             })
         }

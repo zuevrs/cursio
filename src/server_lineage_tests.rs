@@ -631,6 +631,7 @@ fn the_list_travels_in_the_reply_and_a_reply_without_it_reads_as_none_and_says_n
         quiet: None,
         same_file: None,
         closed,
+        password: false,
     };
     let said = wire::control(&info(vec![row.clone()]));
     let text = String::from_utf8_lossy(&said).into_owned();

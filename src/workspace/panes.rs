@@ -2,6 +2,13 @@ use super::*;
 use crate::design::card as anatomy;
 use crate::design::{self, Surface as _, Tone};
 
+/// The name of the lock that says Secure Keyboard Entry is on (`Workspace::secure_lock`).
+const SECURE_LOCK: &str = "pane-secure-lock";
+/// A pane narrower than this has no room for the lock beside what it shows.
+const SECURE_LOCK_LEAST: f32 = 200.0;
+/// How far under the pane's head the lock stands.
+const SECURE_LOCK_TOP: f32 = 8.0;
+
 impl Workspace {
     #[allow(clippy::too_many_arguments)]
     pub fn new(
@@ -193,6 +200,7 @@ impl Workspace {
             notices: notice::Notices::default(),
             last_window_title: String::new(),
             update: update_notice::Notice::default(),
+            secure_on: false,
         };
         workspace.restore(&state, window, cx);
         workspace.start_listening(window, cx);
@@ -569,6 +577,8 @@ impl Workspace {
                     TerminalEvent::Surface => cx.notify(),
                     // How far the program says it has got is another: the bar of the head and the rows that say it are drawn again.
                     TerminalEvent::Progress => cx.notify(),
+                    // The shell watches this window: it asks for Secure Keyboard Entry again when the pane in front is the one.
+                    TerminalEvent::Password => cx.notify(),
                 }
             }),
             cx.subscribe_in(&view, window, move |this, _, event: &TerminalViewEvent, window, cx| {
@@ -893,6 +903,12 @@ impl Workspace {
         cx: &Context<Self>,
     ) -> Vec<gpui_kit::AnyElement> {
         let mut overlays: Vec<gpui_kit::AnyElement> = Vec::new();
+        // The lock is known to a script only while it is drawn. Only the pane that has the keyboard says it is gone: the others are no news
+        // (a name is one for the window, not for a pane).
+        let lock = if dead { None } else { self.secure_lock(rect, focused, shows_chat) };
+        if lock.is_none() && focused {
+            probe::forget_exact(SECURE_LOCK);
+        }
         // The views of the panes are drawn after this: a failed block says "Ask agent" at rest only when there is an agent.
         crate::view::set_agent_around(self.agent_around(cx));
         // A list that is not open is not where it was (see `render_pane_header_hud`): the names of its controls go with it.
@@ -944,7 +960,45 @@ impl Workspace {
             overlays.push(self.render_selection_action_pill(id, rect, rows, cx));
         }
 
+        overlays.extend(lock);
         overlays
+    }
+
+    /// The shell says whether Secure Keyboard Entry is on now (it is the one that holds the ask of the system). The window is drawn again
+    /// only when the word is another than it was.
+    pub fn set_secure_input(&mut self, on: bool, cx: &mut Context<Self>) {
+        if self.secure_on != on {
+            self.secure_on = on;
+            cx.notify();
+        }
+    }
+
+    /// The lock that says Secure Keyboard Entry is on (`pane-secure-lock`), in the pane that has the keyboard. It is 12 points square and stands
+    /// in the pane's right padding (the body keeps 12 points at each side of the program's screen), 8 points under the head: there it can never
+    /// cover a letter of the first row. A Thread has none (its field is not a terminal's), a pane under 200 points has none (no room), and
+    /// the file can leave it out (`secure_input_indication = false`) with secure input as it was.
+    fn secure_lock(&self, rect: Rect, focused: bool, shows_chat: bool) -> Option<gpui_kit::AnyElement> {
+        if !(self.secure_on && self.config.secure_input_indication && focused) || shows_chat || rect.w < SECURE_LOCK_LEAST {
+            return None;
+        }
+        let theme = self.theme;
+        Some(
+            probe::named(
+                div()
+                    .id(SECURE_LOCK)
+                    .absolute()
+                    .top(px(SECURE_LOCK_TOP))
+                    .right_0()
+                    .size(px(controls::ICON_SMALL))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .tooltip(widgets::tip("Secure Keyboard Entry is on", None, None, theme))
+                    .child(glyph(assets::FILE_LOCK, controls::ICON_SMALL, theme.text_dim)),
+                || SECURE_LOCK.to_string(),
+            )
+            .into_any_element(),
+        )
     }
 
     /// Whether there is an agent in this window that the error of a failed command could be taken to: a pane that is one's (it
