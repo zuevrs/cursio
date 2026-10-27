@@ -6,7 +6,7 @@ use crate::progress::{self, Shown, State};
 use crate::theme::Theme;
 use crate::{probe, widgets};
 use crate::scale::px;
-use gpui_kit::{Div, Hsla, ParentElement as _, Styled as _, div, relative};
+use gpui_kit::{Div, Hsla, Styled as _, div, relative};
 use std::time::Duration;
 
 /// What the bar is called to a script and to the tests: one for each pane.
