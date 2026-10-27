@@ -8,7 +8,7 @@
 //! The slices: `stops` (which agents' levels get the slider, in the agent's own order, and which stop is its own default), `engine` (the show as
 //! arithmetic: a seed and a time in, the lights of the cells out), `colours` (every colour of the card from the theme and the look), `paint`
 //! (the one canvas of the track), `rhythm` (when a frame is asked for), `arrival` (what the track does as the handle comes to the top stop and
-//! leaves it: the sweep that brings the grid in and takes it out, the burst, the ring and the sparks) and `card` (the view that holds them and the
+//! leaves it: the sweep that brings the grid in and takes it out, the heat and the ring), `sparkles` (the little icons and the dotted rays that a landing throws and the trickle that goes on), `signatures` (the small things that each kind of show throws of its own) and `card` (the view that holds them and the
 //! keys, the hand and the choice). The slider replaces the row and its list only where the agent's levels have an order (`takes_a_card`); every
 //! other list keeps its rows.
 
@@ -22,6 +22,8 @@ mod name;
 mod paint;
 mod rays;
 mod rhythm;
+mod signatures;
+mod sparkles;
 mod stops;
 
 pub(super) use card::{CardEvent, EffortCard};
