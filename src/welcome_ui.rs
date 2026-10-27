@@ -312,6 +312,30 @@ pub(crate) fn stand_in_agents(rows: Vec<Row>) {
     STAND_INS.with(|stand_ins| *stand_ins.borrow_mut() = Some(rows));
 }
 
+/// Starts the look at the programs: threads that tell what they found as they find it (`firstrun::probe_in_background`). A card of a test
+/// that said what it shows (`stand_in_agents`) looks at nothing, runs no program (not even a stand-in) and starts no thread: a thread that
+/// tells the card while the test's window has parked wakes its task from a thread that is not the test's, which GPUI's test scheduler
+/// refuses ("Detected activity on thread None ... Your test is not deterministic": once in a group of 512 tests, and in 8 of 72 runs of
+/// the test of `shell::sign_in_back` when six of them ran at once; b336). The look is over at once and is told from the thread that asked.
+fn look(rows: &[Row], tell: impl Fn(Found) + Send + Sync + 'static) {
+    if stood_in() {
+        tell(Found::Done);
+        return;
+    }
+    firstrun::probe_in_background(rows, tell);
+}
+
+/// Whether the cards of this thread are the ones of a test that gave the agents they show.
+#[cfg(all(test, feature = "offscreen"))]
+fn stood_in() -> bool {
+    STAND_INS.with(|stand_ins| stand_ins.borrow().is_some())
+}
+
+#[cfg(not(all(test, feature = "offscreen")))]
+fn stood_in() -> bool {
+    false
+}
+
 impl WelcomeView {
     pub fn new(theme: Theme, window: &mut Window, cx: &mut Context<Self>) -> Self {
         #[cfg(all(test, feature = "offscreen"))]
@@ -362,7 +386,7 @@ impl WelcomeView {
     /// Asks the programs what they say of themselves, in the background: what comes is taken in as it comes.
     fn ask(&mut self, cx: &mut Context<Self>) {
         let (tell, mut told) = futures::channel::mpsc::unbounded();
-        firstrun::probe_in_background(&self.rows, move |found| {
+        look(&self.rows, move |found| {
             let _ = tell.unbounded_send(found);
         });
         self.asking = true;
