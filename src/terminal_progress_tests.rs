@@ -8,9 +8,17 @@ use super::*;
 use crate::progress::{Progress, State};
 use crate::theme::{Appearance, Theme};
 use crate::wire::pane_info_for_test;
-use gpui_kit::{Entity, TestAppContext};
+use gpui_kit::{AppContext as _, Entity, TestAppContext};
 use std::cell::Cell;
 use std::rc::Rc;
+
+impl Terminal {
+    /// What a test of the window says to a pane's terminal as if its program had said it: `handle_events` is private to `terminal`, and this
+    /// file is a part of it.
+    pub(crate) fn hear_progress_in_test(&mut self, said: Progress, cx: &mut Context<Self>) {
+        self.handle_events(vec![Incoming::Progress(said)], cx);
+    }
+}
 
 /// A terminal that is attached to nothing, and how many times it has told its window that its progress is another.
 fn pane(id: u32, cx: &mut TestAppContext) -> (Session, Entity<Terminal>, Rc<Cell<u32>>) {
@@ -33,8 +41,7 @@ fn pane(id: u32, cx: &mut TestAppContext) -> (Session, Entity<Terminal>, Rc<Cell
 }
 
 fn say(cx: &mut TestAppContext, terminal: &Entity<Terminal>, state: State, percent: Option<u8>) {
-    let said = Incoming::Progress(Progress { state, percent });
-    cx.update(|cx| terminal.update(cx, |terminal, cx| terminal.handle_events(vec![said], cx)));
+    cx.update(|cx| terminal.update(cx, |terminal, cx| terminal.hear_progress_in_test(Progress { state, percent }, cx)));
     cx.run_until_parked();
 }
 

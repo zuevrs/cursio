@@ -7,7 +7,6 @@ use super::door_tests::{quiet_workspace, tab_of};
 use super::popover_kit::{spots, window};
 use super::*;
 use crate::progress::{self, Progress, State};
-use crate::session::Incoming;
 use crate::wire::{AgentState, PaneStatus};
 use gpui_kit::{AnyWindowHandle, TestAppContext};
 use std::time::Duration;
@@ -41,7 +40,7 @@ fn one_pane(cx: &mut TestAppContext) -> (crate::probe::WindowGuard, AnyWindowHan
 fn say(cx: &mut TestAppContext, workspace: &Entity<Workspace>, state: State, percent: Option<u8>) {
     cx.update(|cx| {
         let terminal = workspace.read(cx).panes[&PANE].terminal.clone();
-        terminal.update(cx, |terminal, cx| terminal.handle_events(vec![Incoming::Progress(Progress { state, percent })], cx));
+        terminal.update(cx, |terminal, cx| terminal.hear_progress_in_test(Progress { state, percent }, cx));
     });
 }
 
