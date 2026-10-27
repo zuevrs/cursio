@@ -354,7 +354,7 @@ fn paint(track: &Track, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut Ap
     let body = boxed(origin, handle_x - HANDLE * grown / 2.0, middle - HANDLE * grown / 2.0, HANDLE * grown, HANDLE * grown);
     let heat = landing.map_or(0.0, arrival::heat);
     let swell = landing.map_or(0.0, arrival::swell);
-    let gain = if at_top { 0.80 * arrival::breathe(t) * (1.0 + 1.4 * swell) } else { 0.35 };
+    let gain = if at_top { 0.80 * arrival::breathe(t) * (1.0 + 1.4 * swell) } else { 0.18 };
     let grow = 1.0 + 0.45 * swell;
     let lights = [
         cast(faded(c.bloom, 0.66 * gain), 0.0, 3.5 * grow, 0.0),
@@ -433,8 +433,8 @@ fn paint(track: &Track, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut Ap
         // seen to be held; it comes in with the press and goes with the letting go.
         let across = HANDLE + 10.0;
         let halo = boxed(origin, handle_x - across / 2.0, middle - across / 2.0, across, across);
-        window.paint_drop_shadows(body, Corners::all(round(HANDLE)), &[cast(faded(c.glow, 0.55 * track.halo), 0.0, 12.0, 3.0)]);
-        window.paint_quad(quad(halo, round(across), Hsla { a: 0.0, ..c.glow }, 2.0_f32, faded(c.glow, 0.85 * track.halo), BorderStyle::Solid));
+        window.paint_drop_shadows(body, Corners::all(round(HANDLE)), &[cast(faded(c.glow, 0.30 * track.halo), 0.0, 12.0, 3.0)]);
+        window.paint_quad(quad(halo, round(across), Hsla { a: 0.0, ..c.glow }, 1.5_f32, faded(c.glow, 0.35 * track.halo), BorderStyle::Solid));
     }
 }
 

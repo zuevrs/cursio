@@ -147,9 +147,10 @@ pub fn colours(theme: &Theme, look: &EffortLook, place: f32) -> Colours {
     // The settled mark is the agent's own colour, the video's (Claude's creature stays its orange): the look's base on a dark scheme, its deep
     // colour on a light one, and moved only as far as it takes to read.
     let mark_on_ground = theme::readable(if dark { base } else { theme::mix(base, black, 0.35) }, show_ground, SEEN + SEEN_SLACK + 0.5);
-    // The light round the mark and the hot cells is the look's glow taken toward its colour: a pale one reads as a haze, the video's halo is a
-    // deeper light of the look's own hue (on a light scheme it is a coloured shadow, not a white one).
-    let bloom = if dark { theme::mix(glow, base, 0.55) } else { theme::mix(glow, base, 0.40) };
+    // The light round the mark and the hot cells is DARKER than the mark on a dark scheme (the video's halo is a dark orange round a bright
+    // creature, so the creature stands out of it: a halo as bright as the mark made its thin strokes disappear) and, on a light scheme, a
+    // coloured shadow, not a white one.
+    let bloom = if dark { theme::mix(base, show_ground, 0.35) } else { theme::mix(glow, base, 0.40) };
 
     let name = theme::readable(theme::mix(base, glow, 0.35 + 0.55 * lift), card, WORDS);
     // A stop's dot on the well is the theme's own text, as firm as it takes to read 3 : 1 there; on the fill it is white or a deep ink, whichever reads
@@ -219,9 +220,6 @@ mod tests {
     use super::*;
     use crate::theme::schemes;
     use crate::vendors;
-
-    /// How many (look, scheme, place) triples may have a plate: set to what the test found when it was written (`measure.md`, s5, says which).
-    const PLATED_MOST: usize = 0;
 
     fn looks() -> Vec<(String, EffortLook)> {
         let mut rows: Vec<(String, EffortLook)> = vendors::all().iter().map(|&vendor| (format!("{vendor:?}"), vendor.spec().effort_look)).collect();
@@ -301,8 +299,9 @@ mod tests {
                 }
             }
         }
-        // The list is the fact, and it only shrinks: a look that gains a plate is a look whose mark no longer reads on its own fill.
-        assert!(plated.len() <= PLATED_MOST, "{} places have a plate: {plated:?}", plated.len());
+        // s5, the finding: none of the nine marks needs a plate on any of the sixteen schemes, at the first, the middle and the last stop. A look
+        // that gains one is a look whose mark no longer reads 3 : 1 on its own fill, and this is where it is found.
+        assert!(plated.is_empty(), "{} places have a plate: {plated:?}", plated.len());
     }
 
     #[test]
