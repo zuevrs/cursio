@@ -297,7 +297,7 @@ fn starfall_stands_a_hairline_cross_through_the_handle_and_a_line_falls_above_th
         assert!(hairs.len() == 2 && hairs[0].turn == 0.0 && hairs[1].turn != 0.0, "{hairs:?}");
     }
     // The falling line (the video's, at 25.3 to 25.6 s: from the label's row to the grid's top in 0.3 s, down and to the left along its own axis):
-    // 15 points long, leaning up to the right, above the grid (the grid's top is 11 points above the middle of the track), every 3.4 s.
+    // 15 points long, leaning up to the right, above the grid (the grid's top is 11 points above the middle of the track), the first at 0.95 s of a landing (the video's is at 1.0 to 1.5 s) and then every 3 s.
     let mut seen = Vec::new();
     for k in 0..1200 {
         for one in pieces(&of(Show::Starfall, 7, 0.5 + k as f32 * 0.01, true), Piece::Stroke) {
