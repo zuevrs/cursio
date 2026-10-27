@@ -474,6 +474,10 @@ impl Workspace {
         if let Some(line) = self.describe_update(cx) {
             out.push_str(&line);
         }
+        // And the card that says Cursio was updated, in the same way.
+        if let Some(line) = self.describe_whats_new(cx) {
+            out.push_str(&line);
+        }
         // What the panels beside the panes are on, and what is wrong when they cannot be.
         if self.card_shown() {
             match &self.files.tree {

@@ -99,6 +99,14 @@ impl Workspace {
         (!self.board_alerts(&agents, cx).urgent()).then_some(card)
     }
 
+    /// What a script is told of the card (`describe`): no line while none is due, else one line, `card up` or `card waits` (a sheet, the
+    /// overview or a question keeps it back); a script waits for it and not for a guess of how long a start takes.
+    pub(super) fn describe_whats_new(&self, cx: &gpui_kit::App) -> Option<String> {
+        let card = self.update.whats_new.as_ref()?;
+        let shown = if self.whats_new_now(cx).is_some() { "card up" } else { "card waits" };
+        Some(format!("whats new: {} ({shown})\n", card.headline()))
+    }
+
     /// The card is over: put away, the file told (when the frame that drew it has not told it), and the page opened when it was `What's new`.
     pub(super) fn whats_new_done(&mut self, open: bool, cx: &mut Context<Self>) {
         let Some(card) = self.update.whats_new.take() else { return };
