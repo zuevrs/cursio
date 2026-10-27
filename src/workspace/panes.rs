@@ -780,6 +780,10 @@ impl Workspace {
         if let Some(pane) = self.focused_pane() {
             let focus = pane.focus_handle(cx);
             window.focus(&focus, cx);
+        } else if self.is_empty_window() {
+            // The window with no tab has no pane to give the keyboard to; it keeps it itself (`rest_empty`), or its keys go dead when
+            // the palette or a sheet that was over it goes.
+            window.focus(&self.empty_focus, cx);
         }
         if let Some(tab) = self.tabs.get(self.active) {
             self.goto.visit(tab.id);

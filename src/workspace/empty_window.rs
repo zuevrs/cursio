@@ -22,6 +22,64 @@ pub(super) fn ripple(at: f32, late: f32) -> (f32, f32) {
     (way, (1.0 - way).powi(2) * 0.5)
 }
 
+/// The actions of the keys and the menus that the window with no tab does NOT hear, by the action's name, and why. Every other one that a key or
+/// a menu line can send is heard: by `render_empty` (the handlers of the window with tabs, the same functions), or by the shell's own root
+/// (`Shell::render`: Settings, Welcome, Minimize, Zoom, Close Pane for a sheet, Quit, the other computer), or is the application's
+/// (`app::run`: Hide, About ...). `empty_window_keys_tests` asks the real window for each action that the key map and the menus offer, so an
+/// action that is added later and is heard by neither shows up there as a choice: heard here, or named here with its reason. Only that test
+/// reads the list, so it is not in the program that runs.
+#[cfg(all(test, feature = "offscreen"))]
+pub(super) const NOT_HEARD: &[(&str, &str)] = &[
+    ("CloseTab", "there is no tab to close"),
+    ("RenameTab", "there is no tab to rename"),
+    ("PinTab", "there is no tab to pin"),
+    ("SplitRight", "there is no pane to split"),
+    ("SplitDown", "there is no pane to split"),
+    ("NextTab", "there is no tab to go to"),
+    ("PreviousTab", "there is no tab to go to"),
+    ("SelectTab", "there is no tab to go to"),
+    ("ShowAllTabs", "there is no tab to show as a picture"),
+    ("MoveTabLeft", "there is no tab to move"),
+    ("MoveTabRight", "there is no tab to move"),
+    ("ToggleTabLayout", "no strip and no list of tabs is drawn in this window"),
+    ("OpenTabs", "its list is the open tabs, and none is open: an empty box that could not say so without a new word"),
+    ("FocusNextPane", "there is no pane to go to"),
+    ("FocusPreviousPane", "there is no pane to go to"),
+    ("EqualizePanes", "there is no pane to even out"),
+    ("ParkPane", "there is no pane to put away"),
+    ("ParkedPanes", "there is no pane, and no hand of parked panes is drawn in this window"),
+    ("ZoomPane", "there is no pane to fill the tab"),
+    ("NextAttention", "there is no pane here that asks for anything"),
+    ("IncreaseFontSize", "the text of the terminals: there is no terminal to show it"),
+    ("DecreaseFontSize", "the text of the terminals: there is no terminal to show it"),
+    ("ResetFontSize", "the text of the terminals: there is no terminal to show it"),
+    ("OpenFind", "there is no pane to search"),
+    ("FindNext", "there is no pane to search"),
+    ("FindPrevious", "there is no pane to search"),
+    ("ClearScreen", "a terminal's own action: there is no terminal"),
+    ("OpenHistory", "the row that is picked is typed into the pane in front: there is none"),
+    ("AskAgent", "it asks about what is selected in a pane: there is none"),
+    ("ToggleFiles", "the panel of the files and the changes of a pane's folder is not drawn in this window"),
+    ("FindFile", "it puts the keyboard in a search field of that panel, which is not drawn: Cmd-T would not be heard after it"),
+    ("FocusFiles", "the panel of the files and the changes is not drawn in this window"),
+    ("FocusChanges", "the panel of the files and the changes is not drawn in this window"),
+    ("FocusSessions", "the Sessions panel is not drawn in this window"),
+    ("ToggleSessions", "the Sessions panel is not drawn in this window"),
+    ("ContextMenu", "nothing in this window has a menu of its own"),
+    ("MovePaneLeft", "there is no pane to move"),
+    ("MovePaneRight", "there is no pane to move"),
+    ("MovePaneUp", "there is no pane to move"),
+    ("MovePaneDown", "there is no pane to move"),
+    ("ResizePaneLeft", "there is no divider to move"),
+    ("ResizePaneRight", "there is no divider to move"),
+    ("ResizePaneUp", "there is no divider to move"),
+    ("ResizePaneDown", "there is no divider to move"),
+    ("FocusPaneLeft", "there is no pane to go to"),
+    ("FocusPaneRight", "there is no pane to go to"),
+    ("FocusPaneUp", "there is no pane to go to"),
+    ("FocusPaneDown", "there is no pane to go to"),
+];
+
 impl Workspace {
     /// Whether no tab is open: the window shows `render_empty` and nothing else.
     pub fn is_empty_window(&self) -> bool {
@@ -112,6 +170,16 @@ impl Workspace {
             .track_focus(&self.empty_focus)
             .on_action(cx.listener(Self::on_new_tab))
             .on_action(cx.listener(Self::on_toggle_palette))
+            // What else a key or a menu line can ask of a window with no tab, by the handlers of the window with tabs (`NOT_HEARD` has the
+            // rest, with its reasons; Settings, Welcome, Minimize and Zoom are the shell's own and heard above this).
+            .on_action(cx.listener(Self::on_toggle_appearance))
+            .on_action(cx.listener(Self::on_reopen_closed_tab))
+            .on_action(cx.listener(Self::on_zoom_interface_in))
+            .on_action(cx.listener(Self::on_zoom_interface_out))
+            .on_action(cx.listener(Self::on_zoom_interface_reset))
+            .on_action(cx.listener(Self::on_open_projects))
+            .on_action(cx.listener(Self::on_open_sessions))
+            .on_action(cx.listener(Self::on_new_thread))
             // The bar is only a place to take the window by.
             .child(div().absolute().top_0().left_0().w_full().h(px(bar_h)).on_mouse_down(MouseButton::Left, drag_window))
             .child(
