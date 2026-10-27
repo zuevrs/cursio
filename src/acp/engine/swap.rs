@@ -64,6 +64,7 @@ impl Engine {
         self.chat.steerable = old.steerable.clone();
         self.chat.takes = old.takes.clone();
         self.chat.quiet = old.quiet.clone();
+        self.chat.models = old.models.clone();
         self.swap = Some(Swap {
             session: self.session.take(),
             resume: self.opts.resume.take(),

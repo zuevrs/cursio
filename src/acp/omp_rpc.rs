@@ -3811,6 +3811,12 @@ impl OmpRpcBridge {
             "get_available_models" => {
                 if let Some(models) = resp.data.as_ref().and_then(|d| d.get("models")).and_then(Value::as_array) {
                     self.models = models.clone();
+                    // What the catalog says of each model is not in the option list (`config_options` names a model by its value and its name):
+                    // it goes in a word of its own.
+                    let facts = super::omp_facts::facts_of(models);
+                    if !facts.is_empty() {
+                        to_engine.push(session_update_notice(&self.session_id, json!({"sessionUpdate": "omp_model_facts", "models": facts})));
+                    }
                     if self.pending_session_open.is_none() {
                         to_engine.push(session_update_notice(
                             &self.session_id,

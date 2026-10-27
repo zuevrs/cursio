@@ -440,6 +440,14 @@ impl Engine {
                 }
                 return;
             }
+            Some("omp_model_facts") => {
+                // What omp's catalog says of each model (`omp_facts`), told to a window in groups that each fit in one event.
+                let facts: Vec<chat::ModelFact> = update.get("models").and_then(|models| serde_json::from_value(models.clone()).ok()).unwrap_or_default();
+                for (n, group) in super::omp_facts::chunks(facts).into_iter().enumerate() {
+                    self.window(out, chat::Event::ModelFacts { models: group, append: n > 0 });
+                }
+                return;
+            }
             Some("open_url") => {
                 if let Some(url) = text(update, "url").map(str::trim).filter(|s| !s.is_empty()) {
                     self.agent_note(format!("Open URL: {url}"), false, out);

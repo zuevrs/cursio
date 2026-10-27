@@ -98,6 +98,8 @@ pub(super) struct Telling {
     /// What the Thread has off, as it is now, one `Event::Quiet` for each key (no part of the conversation either: a window that comes
     /// later is told them again, and the footer says them once).
     pub(super) quiet: Vec<(chat::QuietKey, chat::Event)>,
+    /// What the agent says of its models, in the groups that were told (`Event::ModelFacts`): told again as they are.
+    pub(super) models: Vec<chat::Event>,
 }
 
 /// How often a window is told that the program is there, which is how a window that comes later knows that it
@@ -995,6 +997,12 @@ impl Engine {
             }
             // What it says is kept as the roster (`Telling::roster`), and is no part of the conversation.
             chat::Event::Subagents { .. } => {}
+            chat::Event::ModelFacts { append, .. } => {
+                if !*append {
+                    self.chat.models.clear();
+                }
+                self.chat.models.push(event.clone());
+            }
             // A link is opened once, by the windows that are there when the user says yes: not by one that catches up later.
             chat::Event::Reset | chat::Event::Login { .. } | chat::Event::OpenUrl { .. } => {}
             chat::Event::Done { .. } | chat::Event::Over => {
@@ -1111,6 +1119,9 @@ impl Engine {
         }
         if let Some(settings) = self.chat.settings.clone() {
             out.push(Out::Chat(settings));
+        }
+        for facts in self.chat.models.clone() {
+            out.push(Out::Chat(facts));
         }
         if let Some(commands) = self.chat.commands.clone() {
             out.push(Out::Chat(commands));
