@@ -670,6 +670,7 @@ impl Workspace {
             manager: false,
             tab: None,
             parked: false,
+            mode: None,
         };
         let Some((into, target, axis)) = self.beside_its_parent(&told, window) else { return };
         let Some(from) = self.tab_of_pane(pane) else { return };

@@ -1386,7 +1386,9 @@ pub(crate) fn power_verdict_among(
         }
     }
     let name = info.and_then(|info| info.name.clone()).unwrap_or_else(|| format!("pane {parent}"));
-    power::verdict(asked, &name, words.as_deref())
+    // What the Manager may do NOW is the mode that the server heard its Thread say, which the list of panes carries (build76, `PaneInfo.mode`): the
+    // same `verdict_in` that the server's own door asks. A server from before says none, and then the words decide, as they did.
+    power::verdict_in(asked, &name, words.as_deref(), info.and_then(|info| info.mode.as_deref()))
 }
 
 /// Whether a `PaneInfo` is an agent pane (and not a plain shell) for counting subagent depth: `server::is_agent_pane` with the facts that the

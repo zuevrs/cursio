@@ -308,23 +308,132 @@ fn a_thread_that_is_over_has_no_mode_and_hears_none_after() {
 }
 
 #[test]
-fn the_command_line_reads_the_words_only_so_it_differs_from_the_door_in_one_direction_each() {
-    // `control::power_verdict_among` judges `worktree new --agent` and `--machine` starts from the list of panes that the server gives it, and
-    // `PaneInfo` (`wire.rs`) carries no mode. The server's door is the look that every start passes, so the difference is a worktree that is made
-    // before the door refuses (a Manager switched DOWN), and a start that the command line refuses and the door would have let through (a Manager
-    // switched UP). It is not mended here: the one way is a field of `PaneInfo` that says the mode, which `power_verdict_among` would pass to
-    // `verdict_in`. When that comes, this test is the one to change, to `(true, true)` and `(false, false)`.
+fn the_command_line_reads_the_mode_the_server_tells_of_the_manager_as_the_door_does() {
+    // `control::power_verdict_among` judges `worktree new --agent` and `--machine` starts from the list of panes that the server gives it. Mended to the NEW
+    // fact (build76, `PaneInfo.mode`): this test said that the list carries no mode, so that the command line read the words only and the two differed in one
+    // direction each (a Manager switched DOWN to plan was let through by the command line and refused by the door, one switched UP the other way about, as
+    // `(true, false)` and `(false, true)`). The list says the mode that the server heard now, and both ask the one `verdict_in` with it: the same answer
+    // and the same words.
     let config = config::Config::load().0;
     let asks = |server: &Server, words: &[&str]| {
         let words: Vec<String> = words.iter().map(|word| word.to_string()).collect();
-        let door = server.check_power(&launch(FULL_LINE, Some(MANAGER))).is_err();
-        let line = crate::control::power_verdict_among(&server.infos(), &config, MANAGER, Level::Full, |_| Some(words.clone())).is_err();
+        let door = server.check_power(&launch(FULL_LINE, Some(MANAGER))).err();
+        let line = crate::control::power_verdict_among(&server.infos(), &config, MANAGER, Level::Full, |_| Some(words.clone())).err();
         (door, line)
     };
     let (server, _kept) = seat(Some(FULL));
     say(&server, MANAGER, &settings(Some("plan")));
-    assert_eq!(asks(&server, FULL), (true, false));
+    let (door, line) = asks(&server, FULL);
+    assert_eq!(door, line, "the command line and the door say the same of a Manager switched down");
+    assert!(door.as_deref().is_some_and(|said| said.contains("is in plan mode, which has less")), "{door:?}");
     let (server, _kept) = seat(Some(SAFE));
     say(&server, MANAGER, &settings(Some("bypassPermissions")));
-    assert_eq!(asks(&server, SAFE), (false, true));
+    assert_eq!(asks(&server, SAFE), (None, None), "and of a Manager switched up");
+}
+
+// ---- the list of panes that the command line is given (build76, `PaneInfo.mode`) ----------------------------------------------------------
+//
+// `worktree new --agent` and a start with `--machine` both end in `control::check_helper_power`, which asks the local server for its panes and judges
+// the start by `power_verdict_among`. The server itself cannot be asked from a test (the command connects to the computer's own socket), so each door
+// is tried with what it types and the list of panes that the server would give it.
+
+const MANAGER_NAME: &str = "lead";
+
+/// The panes of a local server as the command line is told of them: the Manager (an agent: its foreground is a known agent's, so that it is one even where
+/// its words cannot be read; it said it is in `mode`), and a person's shell.
+fn listed(mode: Option<&str>) -> Vec<PaneInfo> {
+    vec![
+        PaneInfo { process: "claude".into(), name: Some(MANAGER_NAME.into()), mode: mode.map(str::to_string), ..crate::wire::pane_info_for_test(MANAGER) },
+        crate::wire::pane_info_for_test(SHELL),
+    ]
+}
+
+/// What the command line says of the start that types `lines`, from `panes`, when the Manager was started with `words`.
+fn line_says(panes: &[PaneInfo], lines: &[&str], words: &[&str]) -> Result<(), String> {
+    let words: Vec<String> = words.iter().map(|word| word.to_string()).collect();
+    let asked = crate::vendors::power::asked_by_all(lines.iter().copied());
+    crate::control::power_verdict_among(panes, &config::Config::default(), MANAGER, asked, |info| (info.id == MANAGER).then(|| words.clone()))
+}
+
+fn refusal_in(mode: &str) -> String {
+    format!("refused: a helper does not get more power than its Manager: it asked for full access and {MANAGER_NAME} is in {mode} mode, which has less; ask the user to start it")
+}
+
+#[test]
+fn worktree_new_agent_is_judged_by_the_mode_that_the_list_of_panes_gives_its_manager() {
+    // The line of an `[[agents]]` entry as `worktree new --agent` has it (`worktree/power_tests.rs` has the same line), asked before the folder is made.
+    let line = "sh -c 'claude --dangerously-skip-permissions'";
+    // Started wide and put in plan: refused, and the words say which mode held the helper back.
+    assert_eq!(line_says(&listed(Some("plan")), &[line], FULL), Err(refusal_in("plan")));
+    // Before the Thread said any mode, and in a mode as wide as the words: let through, as it was.
+    assert_eq!(line_says(&listed(None), &[line], FULL), Ok(()));
+    assert_eq!(line_says(&listed(Some("bypassPermissions")), &[line], FULL), Ok(()));
+    // Started plain and put in a wider mode: up to that mode, and not past it.
+    assert_eq!(line_says(&listed(Some("bypassPermissions")), &[line], SAFE), Ok(()));
+    assert_eq!(line_says(&listed(Some("default")), &[line], SAFE), Err(refusal_in("default")));
+    // A mode that no row of the card names is read by the words.
+    assert_eq!(line_says(&listed(Some("auto")), &[line], FULL), Ok(()));
+    assert!(line_says(&listed(Some("auto")), &[line], SAFE).is_err());
+}
+
+#[test]
+fn a_start_with_machine_is_judged_by_the_mode_that_the_list_of_panes_gives_its_manager() {
+    // What `spawn --run`, `tab new` and `agent start` type for another computer's server: every line is read, the highest is asked, and the Manager is
+    // the pane of THIS computer that the command runs in.
+    let tab = ["claude", FULL_LINE];
+    assert_eq!(line_says(&listed(Some("plan")), &tab, FULL), Err(refusal_in("plan")));
+    assert_eq!(line_says(&listed(Some("plan")), &["claude", "htop"], FULL), Ok(()), "a start that asks for nothing goes, in any mode");
+    assert_eq!(line_says(&listed(None), &tab, FULL), Ok(()));
+    assert_eq!(line_says(&listed(Some("bypassPermissions")), &tab, SAFE), Ok(()));
+    // A Manager of a card that says nothing is not refused, and its read-only mode is the one thing that its card knows.
+    assert_eq!(line_says(&listed(Some("agent")), &tab, DSH), Ok(()));
+    assert_eq!(line_says(&listed(Some("plan")), &tab, DSH), Err(refusal_in("plan")));
+    // The words that cannot be read count Safe, whatever mode the list gives.
+    let panes = listed(Some("bypassPermissions"));
+    let asked = crate::vendors::power::asked_by_all(tab);
+    let unread = crate::control::power_verdict_among(&panes, &config::Config::default(), MANAGER, asked, |_| None);
+    assert!(unread.is_err(), "a Manager whose words are not read counts Safe, and a mode that it said cannot make it more");
+}
+
+#[test]
+fn a_server_from_before_tells_no_mode_and_the_words_decide_as_they_did() {
+    // The list of an older server has no `mode` key at all: it reads as none, and the command line judges by the words alone.
+    let old = r#"{"id":3030,"pid":1,"cols":80,"rows":24,"scrollback":100,"process":"cursio","cwd":null,"title":null,"exited":null,"name":"lead"}"#;
+    let info: PaneInfo = serde_json::from_str(old).expect("a pane as an older server tells it");
+    assert_eq!(info.mode, None);
+    let panes = vec![info];
+    let asked = crate::vendors::power::asked_by_all([FULL_LINE]);
+    let said = |words: &'static [&'static str]| {
+        let words: Vec<String> = words.iter().map(|word| word.to_string()).collect();
+        crate::control::power_verdict_among(&panes, &config::Config::default(), MANAGER, asked, |_| Some(words.clone()))
+    };
+    assert_eq!(said(FULL), Ok(()));
+    assert_eq!(
+        said(SAFE),
+        Err("refused: a helper does not get more power than its Manager: it asked for full access and lead has less; ask the user to start it".to_string())
+    );
+}
+
+#[test]
+fn the_list_of_panes_carries_the_mode_and_an_old_wire_still_reads() {
+    let (server, _kept) = seat(Some(SAFE));
+    let mode_in_list = |server: &Server, id: u32| server.infos().into_iter().find(|info| info.id == id).expect("the pane is listed").mode;
+    assert_eq!(mode_in_list(&server, MANAGER), None, "nothing is said until the Thread says it");
+    say(&server, MANAGER, &settings(Some("acceptEdits")));
+    assert_eq!(mode_in_list(&server, MANAGER).as_deref(), Some("acceptEdits"));
+    assert_eq!(mode_in_list(&server, HELPER), None, "each pane says its own");
+    assert_eq!(mode_in_list(&server, SHELL), None);
+    // On the wire it is a key when there is a mode and no key when there is none, so a reader from before sees the bytes that it always saw.
+    let with = server.infos().into_iter().find(|info| info.id == MANAGER).expect("the Manager is listed");
+    let json = serde_json::to_string(&with).expect("a pane is JSON");
+    assert!(json.contains(r#""mode":"acceptEdits""#), "{json}");
+    assert_eq!(serde_json::from_str::<PaneInfo>(&json).expect("it reads back"), with);
+    let without = PaneInfo { mode: None, ..with.clone() };
+    assert!(!serde_json::to_string(&without).expect("a pane is JSON").contains(r#""mode":"#));
+    // A reader from before ignores a key that it does not know, and this reader does the same for one that a later build adds: no `deny_unknown_fields`.
+    let later = json.replacen('{', r#"{"a_key_of_a_later_build":[1,2],"#, 1);
+    assert_eq!(serde_json::from_str::<PaneInfo>(&later).expect("an unknown key is ignored"), with);
+    // And the Thread's end takes the mode out of the list as it takes it out of the door.
+    say(&server, MANAGER, &Event::Over);
+    assert_eq!(mode_in_list(&server, MANAGER), None);
 }

@@ -824,6 +824,12 @@ pub struct PaneInfo {
     /// The pane is parked (`Request::Park`): it is in no tab of any window. A server from before parking says none.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub parked: bool,
+    /// The id of the mode that the Thread in this pane says it is in now, as the server heard it in the Thread's `settings` frame (`plan`,
+    /// `acceptEdits`): none until the Thread says one, where its agent has no mode, and once the Thread is over. A server from before says none, and
+    /// a reader from before ignores the key (`PaneInfo` has no `deny_unknown_fields`). The command line judges a helper's power against it where the
+    /// server cannot (`worktree new --agent` and `--machine`: `control::power_verdict_among`, build76).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mode: Option<String>,
 }
 
 /// What a test says of a pane when it is not what the test is about: a shell with the process id 1, 80 by 24 with a scrollback of 100,
@@ -850,6 +856,7 @@ pub(crate) fn pane_info_for_test(id: u32) -> PaneInfo {
         manager: false,
         tab: None,
         parked: false,
+        mode: None,
     }
 }
 

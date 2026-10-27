@@ -449,16 +449,18 @@ pub fn agent_words_below(shell_pid: u32, except: Option<u32>) -> Option<Vec<Stri
         .find(|words| level_of(words).is_some())
 }
 
-/// The refusal of a start that asks for `asked`, when the Manager, called `name`, has less; none when the start may go on. A Manager whose
-/// words could not be read, or name no agent of a card, counts as `Safe`; one whose card says nothing is `Unknown` and is not refused anything;
-/// a start that asks for nothing known is never refused. The words are the owner's, and start with `refused:` so that the command line
-/// ends with the code of a refusal (exit 5).
+/// `verdict_in` for a Manager of whom no mode is known: the words alone decide. No code of the program asks it since the command line was given the
+/// mode too (build76, `PaneInfo.mode`); the tests that were written before the mode ask it, and it is what says that they still hold.
+#[cfg(test)]
 pub fn verdict(asked: Level, name: &str, manager_argv: Option<&[String]>) -> Result<(), String> {
     verdict_in(asked, name, manager_argv, None)
 }
 
-/// `verdict`, for a Manager that is in the mode `mode` now (`reading_of`): the one the server asks, which has heard it. The command line asks `verdict`:
-/// it has no mode to give.
+/// The refusal of a start that asks for `asked`, when the Manager, called `name`, has less; none when the start may go on. A Manager whose
+/// words could not be read, or name no agent of a card, counts as `Safe`; one whose card says nothing is `Unknown` and is not refused anything;
+/// a start that asks for nothing known is never refused. The words are the owner's, and start with `refused:` so that the command line
+/// ends with the code of a refusal (exit 5). `mode` is the id of the mode that the Manager's Thread says it is in now, none where none was heard
+/// (`reading_of`): the server and the command line both ask this one (build76), and a refusal that the mode decided names the mode.
 pub fn verdict_in(asked: Level, name: &str, manager_argv: Option<&[String]>, mode: Option<&str>) -> Result<(), String> {
     if !asked.above(Level::Safe) {
         return Ok(());
