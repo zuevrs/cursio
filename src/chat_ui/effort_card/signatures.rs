@@ -311,14 +311,23 @@ fn starfall(seed: u64, t: f32, landed: bool, out: &mut Vec<Thing>) {
             }
         }
     }
-    if let Some((n, age)) = cycle(seed, 274, 0, 3.4, t, landed, 0.85) {
-        let turn = -FALL_ANGLE;
-        if age < FALL_LIFE {
+    // The first line of a landing falls at about a second, where the video's window has its own (1.0 to 1.5 s); then one each three seconds or so.
+    let mut line = |n: u64, age: f32| {
+        if age > 0.0 && age < FALL_LIFE {
             let (x0, y0) = (between((-4.0, 20.0), unit(seed, 275, 0, n)), between((-31.0, -27.0), unit(seed, 276, 0, n)));
-            out.push(thing(Piece::Stroke, x0 - FALL_SPEED * age * FALL_ANGLE.cos(), y0 + FALL_SPEED * age * FALL_ANGLE.sin(), FALL_LENGTH, 0.8 * env(age, FALL_LIFE, 0.1, 0.4), turn, Tone::White));
+            out.push(thing(Piece::Stroke, x0 - FALL_SPEED * age * FALL_ANGLE.cos(), y0 + FALL_SPEED * age * FALL_ANGLE.sin(), FALL_LENGTH, 0.8 * env(age, FALL_LIFE, 0.1, 0.4), -FALL_ANGLE, Tone::White));
         }
+    };
+    if landed {
+        line(u64::MAX, t - FIRST_FALL);
+    }
+    if let Some((n, age)) = cycle(seed, 274, 0, 3.0, t, landed, FIRST_FALL + 1.2) {
+        line(n, age);
     }
 }
+
+/// When the first line of Starfall falls after a landing, in seconds.
+pub const FIRST_FALL: f32 = 0.95;
 
 /// The falling line of Starfall: how far below the horizontal it leans, how fast it falls along its axis, how long it lives and how long it is.
 const FALL_ANGLE: f32 = 0.45;
