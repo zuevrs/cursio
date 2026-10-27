@@ -208,3 +208,4 @@ mod recall_files;
 mod queue_files;
 mod recall_late_history;
 mod ask_command_whole;
+mod omp_screen_names;

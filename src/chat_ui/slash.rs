@@ -51,6 +51,37 @@ impl ChatView {
                 self.spent(text, window, cx);
                 true
             }
+            Said::Held(name) => {
+                self.say_where_it_is(name, &talk, cx);
+                true
+            }
+        }
+    }
+
+    /// A command of the agent's own screen that is typed with files in the message: the files are no reason for the model to be told it in
+    /// words. The Thread says where it is, and the field keeps the words and the files, which nothing was done with. Whether it was one.
+    pub(super) fn hold_screen_command(&mut self, text: &str, cx: &mut Context<Self>) -> bool {
+        if !text.starts_with('/') {
+            return false;
+        }
+        let Some(talk) = self.talk(cx) else { return false };
+        let skills = self.mentions.skills.clone().unwrap_or_default();
+        match chat_offer::said(&talk, &skills, text) {
+            Said::Away(name) | Said::Held(name) => {
+                self.say_where_it_is(name, &talk, cx);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// The words that say where a command of the agent's screen is, as a quiet note; not twice in a row for the same command, so that
+    /// Return pressed again over the words that stayed in the field does not fill the Thread with the same line.
+    fn say_where_it_is(&mut self, name: &str, talk: &Talk, cx: &mut Context<Self>) {
+        let words = chat_offer::away_words(&talk.who, name, talk.screen);
+        let again = self.terminal.read(cx).chat().and_then(|log| log.items.last()).is_some_and(|last| matches!(last, Item::Note { text, bad: false } if *text == words));
+        if !again {
+            self.quiet(&words, cx);
         }
     }
 
