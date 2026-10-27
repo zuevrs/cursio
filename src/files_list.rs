@@ -286,6 +286,19 @@ fn shown_name(window: &Window, name: &str, room: f32) -> String {
     crate::graphemes::middle_to_fit(name, |text| name_width(window, text) <= room + 0.5)
 }
 
+/// The words that a row shows for `name` in a panel that is `width` design points wide (0 where the width is not known, and then nothing is cut).
+/// A row of the tree has what `name_room` leaves of the panel, after the letter of its mark or the dot of the changes below it (`marked`,
+/// `below`) and the `depth` folders it is in; a row of the list of the changes has the name's own `LISTED_NAME_MOST`, because the folders
+/// follow the name on that row.
+fn row_name(window: &Window, name: String, width: f32, listed: bool, depth: usize, marked: bool, below: usize) -> String {
+    if width <= 0.0 {
+        return name;
+    }
+    let after = if marked { design::XS + 14.0 } else if below > 0 { 2.0 * design::XS + 6.0 } else { 0.0 };
+    let room = if listed { LISTED_NAME_MOST } else { name_room(width, depth, after) };
+    shown_name(window, &name, room)
+}
+
 /// The tree to put in the files' panel: the library's rows (its list of what is in sight, with its scrollbar), drawn as the
 /// files are. The library's own wrapper of the tree is not used, because it has a menu of its own on the right
 /// button, which would take the keyboard from the menu of a file as soon as it is opened.
@@ -368,13 +381,7 @@ fn row(ix: usize, entry: &TreeEntry, picked: bool, pressed: bool, shown: &Shown,
         (String::new(), label.clone())
     };
     // A name that is wider than its row has its middle taken out, so that its extension is seen and the end of it is not clipped.
-    let name = if shown.width > 0.0 {
-        let after = if mark.is_some() { design::XS + 14.0 } else if below > 0 { 2.0 * design::XS + 6.0 } else { 0.0 };
-        let room = if listed { LISTED_NAME_MOST } else { name_room(shown.width, entry.depth(), after) };
-        shown_name(window, &name, room)
-    } else {
-        name
-    };
+    let name = row_name(window, name, shown.width, listed, entry.depth(), mark.is_some(), below);
     let content = div()
         .relative()
         .w_full()
