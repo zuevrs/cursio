@@ -9,6 +9,7 @@ use crate::wire::{PaneInfo, pane_info_for_test};
 use alacritty_terminal::vte::ansi::{Processor, StdSyncHandler};
 use gpui_kit::{AnyWindowHandle, Entity, Modifiers, PlatformInput, TestAppContext, point, px};
 use gpui_kit::test::TestWindowExt as _;
+use std::{cell::Cell, rc::Rc, time::Duration};
 
 /// A window of one pane, with a shell that says where its commands are.
 struct Pane {
@@ -229,4 +230,41 @@ fn the_palette_command_folds_the_block_under_the_pointer_and_else_the_last_long_
     assert!(pane.is_folded(cx, 9_200_001) && !pane.is_folded(cx, 9_200_201), "the block under the pointer, and not the last");
     assert!(pane.ask_to_fold(cx));
     assert!(!pane.is_folded(cx, 9_200_001), "and the same block is shown whole by the same command");
+}
+
+#[gpui_kit::test]
+fn a_fold_that_stands_asks_for_no_frame_of_its_own_while_the_pane_is_at_rest(cx: &mut TestAppContext) {
+    let _guard = crate::probe::lock_window();
+    let mut pane = Pane::open(cx);
+    pane.count(cx, 3_000, 9_300_001);
+    pane.draw(cx);
+    // Each change that the pane or its terminal announces is a frame that is asked for.
+    let frames = Rc::new(Cell::new(0u32));
+    cx.update(|cx| {
+        let counted = frames.clone();
+        cx.observe(&pane.view, move |_, _| counted.set(counted.get() + 1)).detach();
+        let counted = frames.clone();
+        cx.observe(&pane.terminal, move |_, _| counted.set(counted.get() + 1)).detach();
+    });
+    // Two seconds of a window at rest, a step of the clock for each frame of a sixty to the second.
+    let two_seconds = |cx: &mut TestAppContext| {
+        frames.set(0);
+        for _ in 0..120 {
+            cx.executor().advance_clock(Duration::from_millis(16));
+            cx.run_until_parked();
+        }
+        frames.get()
+    };
+    // A change of what the pane shows may be followed by a frame of its own, once; the two seconds after that are the pane at rest.
+    let at_rest = |cx: &mut TestAppContext| (two_seconds(cx), two_seconds(cx));
+    let without = at_rest(cx);
+    pane.fold(cx, 9_300_001, true);
+    pane.draw(cx);
+    assert!(pane.drawn(cx).is_some(), "the fold stands");
+    let folded = at_rest(cx);
+    pane.fold(cx, 9_300_001, false);
+    pane.draw(cx);
+    let unfolded = at_rest(cx);
+    let settled = (without.1, folded.1, unfolded.1);
+    assert_eq!(settled, (0, 0, 0), "frames asked for in two seconds at rest, after the first two (with no fold, with one, after it): {without:?}, {folded:?}, {unfolded:?}");
 }
