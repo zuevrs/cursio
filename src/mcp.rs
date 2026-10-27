@@ -1934,14 +1934,15 @@ pub fn publish_tools() -> Vec<Tool> {
             "checks",
             "Pull request checks",
             "What the checks of the branch's pull request say: each one passed, failed or pending, and how they stand \
-             together. With `wait` it returns as soon as the checks end, or the pull request is closed or merged or has \
-             none, or `timeout` is out (ask for less than your host lets a call last), and its first line says which, \
-             so that it need not be asked again and again. Changes nothing.",
+             together. With `wait` it returns as soon as the checks end, or one of them fails (the others may still be \
+             running), or the pull request is closed or merged or has none, or `timeout` is out (ask for less than your \
+             host lets a call last), and its first line says which, and after a failure which failed first and which \
+             were still running, so that it need not be asked again and again. Changes nothing.",
             Group::Publish,
             Effect::Reads,
             vec![
                 project(),
-                yes("wait", "Wait until no check is pending, asking again every few seconds, and not only look."),
+                yes("wait", "Wait until the checks end or one fails, asking again every few seconds, and not only look."),
                 number("timeout", "Seconds to wait at most, with wait (120 when left out)."),
                 machine(),
             ],

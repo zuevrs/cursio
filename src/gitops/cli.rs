@@ -7,7 +7,7 @@
 //! answer that is a success and has another status is a wait for the checks (`checks --wait`): it is `ok` however it
 //! ended, and its status says how (see `wait::Ended::code`).
 
-use super::wait::{self, Ended, Waited};
+use super::wait::{self, Early, Ended, Waited};
 use super::*;
 use serde_json::{Map, Value};
 use std::path::PathBuf;
@@ -41,10 +41,13 @@ usage: cursio git [--root DIR | --pane PANE] [--json] [--machine NAME] VERB ...
   checks [--wait [--timeout SECONDS]]
                               what the checks of the pull request say. With --wait it waits first, asking again every
                               15 s while a check is pending (SECONDS at most: 120 if not said, from 1 to 1800), and ends
-                              with a status that says how: 0 all passed, 3 one failed, 4 there is nothing to wait for
-                              (the pull request is closed or merged, or there is none, or it has no checks), 124 still
-                              pending when the time was out; a failure of gh ends it at once, as it does without --wait.
-                              --json adds `waited` (seconds) and `ended` (passed, failed, closed, none or timeout)
+                              with a status that says how: 0 all passed, 3 one failed (at once, the checks that still run
+                              are not waited for: its words say which failed first and which were still running), 4 there
+                              is nothing to wait for (the pull request is closed or merged, or there is none, or it has no
+                              checks), 124 still pending when the time was out; a failure of gh ends it at once, as it does
+                              without --wait. --json adds `waited` (seconds) and `ended` (passed, failed, closed, none or
+                              timeout), and after a failure that left checks running `stopped_early` (`failed_first` and
+                              `still_running`)
   check-log --name CHECK [--link URL]
                               the end of what a failed check said (the log of its GitHub Actions run when --link is one,
                               else what `gh pr checks` says of it): at most 120 lines and 16 KB
@@ -229,7 +232,9 @@ fn check_line(check: &Check) -> String {
         CheckState::Cancelled => "cancelled",
         CheckState::Unknown => "unknown",
     };
-    format!("  {state:<9} {}\n", check.name)
+    // A check's name is somebody else's word: it is made safe here as it is in the line that says how a wait ended, so that the list under
+    // that line cannot hand a terminal what the line took out (a test of the wait found the escape that came through here).
+    format!("  {state:<9} {}\n", one_line(&check.name))
 }
 
 fn checks_text(checks: &Checks) -> String {
@@ -244,8 +249,32 @@ fn checks_text(checks: &Checks) -> String {
     text
 }
 
-/// How many names of failed checks the line that says how a wait ended gives, before it says how many more there are.
+/// How many names of checks the line that says how a wait ended gives of each kind, before it says how many more there are.
 const NAMES_TOLD: usize = 3;
+
+/// Names for the line that says how a wait ended: the first `NAMES_TOLD` of them, then how many more there are. Each is made
+/// safe to print, for a check's name is somebody else's word.
+fn names_told(names: &[String]) -> String {
+    let mut told: Vec<String> = names.iter().take(NAMES_TOLD).map(|name| one_line(name)).collect();
+    if names.len() > NAMES_TOLD {
+        told.push(format!("and {} more", names.len() - NAMES_TOLD));
+    }
+    told.join(", ")
+}
+
+/// What a wait says that stopped at a failure while other checks were still running: which failed first, which failed with
+/// it, and that the checks that ran on were not waited for, so that what they say later is not taken for what they said.
+fn early_words(early: &Early, after: &str) -> String {
+    let with = match early.failed_with.len() {
+        0 => String::new(),
+        more => format!(", and {more} more with it ({})", names_told(&early.failed_with)),
+    };
+    let running = match early.still_running.len() {
+        1 => "1 check was still running and was not waited for".to_string(),
+        more => format!("{more} checks were still running and were not waited for"),
+    };
+    format!("{} failed first{after}{with}; {running} ({})", one_line(&early.failed_first), names_told(&early.still_running))
+}
 
 /// How a wait for the checks ended, as lines for a person: one that says it, and under it what the checks say (a branch
 /// that has no pull request has none to say).
@@ -255,19 +284,18 @@ fn waited_text(waited: &Waited) -> String {
     let lead = match (waited.ended, &waited.pr) {
         (Ended::Timeout, _) => format!("still pending after {} s", waited.seconds),
         (Ended::Passed, _) => format!("the checks have ended{after}: all passed"),
-        (Ended::Failed, _) => {
-            let failed: Vec<String> = checks
-                .items
-                .iter()
-                .filter(|check| matches!(check.state, CheckState::Failed | CheckState::Cancelled))
-                .map(|check| one_line(&check.name))
-                .collect();
-            let mut names: Vec<String> = failed.iter().take(NAMES_TOLD).cloned().collect();
-            if failed.len() > NAMES_TOLD {
-                names.push(format!("and {} more", failed.len() - NAMES_TOLD));
+        (Ended::Failed, _) => match waited.early() {
+            Some(early) => early_words(&early, &after),
+            None => {
+                let failed: Vec<String> = checks
+                    .items
+                    .iter()
+                    .filter(|check| matches!(check.state, CheckState::Failed | CheckState::Cancelled))
+                    .map(|check| check.name.clone())
+                    .collect();
+                format!("the checks have ended{after}: {} failed ({})", failed.len(), names_told(&failed))
             }
-            format!("the checks have ended{after}: {} failed ({})", failed.len(), names.join(", "))
-        }
+        },
         (Ended::Closed, Some(pr)) if pr.state == PrState::Merged => format!("pull request #{} is merged", pr.number),
         (Ended::Closed, Some(pr)) => format!("pull request #{} was closed, not merged", pr.number),
         (Ended::Nothing, Some(pr)) if pr.checks.summary == Summary::None => {
@@ -289,6 +317,10 @@ fn waited_said(waited: &Waited) -> Said {
     if let Value::Object(json) = &mut said.json {
         json.insert("waited".into(), waited.seconds.into());
         json.insert("ended".into(), serde_json::to_value(waited.ended).unwrap_or(Value::Null));
+        // The new fact goes last, so that every script that reads the fields above reads what it always read.
+        if let Some(early) = waited.early() {
+            json.insert("stopped_early".into(), serde_json::to_value(early).unwrap_or(Value::Null));
+        }
     }
     said.code = waited.ended.code();
     said

@@ -1,16 +1,18 @@
 //! Waiting for the checks of a pull request to end: `cursio git checks --wait`, and the tool `checks` of an agent that is
 //! told to `wait`. A Manager that wants to know when the checks have ended otherwise asks again and again, and every ask
-//! costs it a turn; here it asks once, and is answered when they have ended, or when the pull request is closed or merged
-//! or there is none, or when the time it gave is out.
+//! costs it a turn; here it asks once, and is answered when they have ended, or when one has failed (the ones that still
+//! run are not waited for, b286: a Manager that is told of a failure reads it and mends it, and the others end the way they
+//! end whether or not it waits), or when the pull request is closed or merged or there is none, or when the time it gave
+//! is out.
 //!
-//! It asks `gh` as `pr_for_branch` does, and asks again while any check is pending, at the pace that the Board keeps for
-//! a pull request whose checks run (`watcher::interval`: one pace for both, none of its own). `watcher::Watcher` itself is
-//! not used whole, for three reasons: it waits out a failure longer each time, where a wait ends at the first one and
-//! never asks again; it takes a pull request with a failing check for one that is not busy (the card is done with it),
-//! where a wait goes on until no check is pending; and it is about a window that may be hidden. The time comes in as a
+//! It asks `gh` as `pr_for_branch` does, and asks again while any check is pending and none has failed, at the pace that
+//! the Board keeps for a pull request whose checks run (`watcher::interval`: one pace for both, none of its own).
+//! `watcher::Watcher` itself is not used whole, for two reasons: it waits out a failure of an ask longer each time, where a
+//! wait ends at the first one and never asks again; and it is about a window that may be hidden. (A pull request with a
+//! failing check is not busy for either of them: the card is done with it, and so is the wait.) The time comes in as a
 //! parameter (`Clock`), so that every rule here is tested without sleeping.
 
-use super::{CheckState, Checks, Error, Pr, PrState, Summary, pr_for_branch, watcher};
+use super::{Check, CheckState, Checks, Error, Pr, PrState, Summary, pr_for_branch, watcher};
 use serde::Serialize;
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -40,7 +42,8 @@ pub fn timeout_of(said: Option<&str>) -> Result<Duration, String> {
 pub enum Ended {
     /// No check is pending, and none failed.
     Passed,
-    /// No check is pending, and one failed or was cancelled.
+    /// One failed or was cancelled. The wait ends at the first ask that sees one, and does not wait for the checks that are
+    /// still pending (`Waited::early` says which they were); when none was pending it is the end of all of them, as it was.
     Failed,
     /// The pull request was closed, or merged.
     Closed,
@@ -82,6 +85,38 @@ impl Waited {
     pub fn checks(&self) -> Checks {
         self.pr.as_ref().map_or_else(Checks::unknown, |pr| pr.checks.clone())
     }
+
+    /// What a wait that stopped at a failure left unwaited for: the check that failed first, the others that had failed by
+    /// then, and the checks that were still running. None for every other end, and for a failure that was seen when the
+    /// last of the checks had ended too, which is no early end and has the words it always had.
+    pub fn early(&self) -> Option<Early> {
+        if self.ended != Ended::Failed {
+            return None;
+        }
+        let items = &self.pr.as_ref()?.checks.items;
+        let mut failed = items.iter().filter(|check| is_bad(check)).map(|check| check.name.clone());
+        let failed_first = failed.next()?;
+        let still_running: Vec<String> = items.iter().filter(|check| check.state == CheckState::Pending).map(|check| check.name.clone()).collect();
+        (!still_running.is_empty()).then(|| Early { failed_first, failed_with: failed.collect(), still_running })
+    }
+}
+
+/// What a wait that ended on a failure did not wait for. The names are in the order that GitHub lists the checks: two that
+/// failed between two asks are told in that order, which is not a clock; the wait ended at the first ask that saw either.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Early {
+    /// The check that failed (or was cancelled) first among those the last ask lists: the one that ended the wait.
+    pub failed_first: String,
+    /// The others that had failed by the same ask. Only the words tell it: `checks` says every state in the JSON.
+    #[serde(skip)]
+    pub failed_with: Vec<String>,
+    /// The checks that had not ended, and were not waited for.
+    pub still_running: Vec<String>,
+}
+
+/// Whether a check failed or was cancelled: what ends a wait before the others have.
+fn is_bad(check: &Check) -> bool {
+    matches!(check.state, CheckState::Failed | CheckState::Cancelled)
 }
 
 /// The time of a wait. The computer's own is `Real`; a test tells the time itself.
@@ -106,17 +141,25 @@ impl Clock for Real {
     }
 }
 
-/// Whether what an ask found says the wait is over, and how: none while the pull request is open and a check is pending.
+/// Whether what an ask found says the wait is over, and how: none while the pull request is open, no check has failed and
+/// a check is pending.
 fn settled(pr: &Pr) -> Option<Ended> {
     if pr.state != PrState::Open {
         return Some(Ended::Closed);
     }
-    // The summary lets a failure outrank a check that is not done; a wait is over only when no check is.
+    // A check that failed or was cancelled ends the wait at once, whatever else is still running (b286): what the Manager
+    // does next is read the failure, and the others end the way they end whether or not it waits for them. The words and
+    // `Waited::early` say that they were still running, so that nobody takes the end for theirs.
+    if matches!(pr.checks.summary, Summary::Failing(_)) || pr.checks.items.iter().any(is_bad) {
+        return Some(Ended::Failed);
+    }
+    // Nothing failed: the wait is over only when no check is pending.
     if pr.checks.is_pending() || pr.checks.items.iter().any(|check| check.state == CheckState::Pending) {
         return None;
     }
     Some(match pr.checks.summary {
         Summary::Passing => Ended::Passed,
+        // Answered above; it is here so that the match is whole.
         Summary::Failing(_) => Ended::Failed,
         // A check that GitHub did not word is no pass. A pull request that GitHub lists no checks for yet (a push a moment
         // ago) has none to wait for: the words of the answer say so, and the Manager asks again if it expects some.
@@ -125,8 +168,8 @@ fn settled(pr: &Pr) -> Option<Ended> {
     })
 }
 
-/// Asks, and asks again while any check is pending, until they have ended, or the pull request is closed or merged or
-/// there is none, or `timeout` is out. An ask that fails ends the wait at once with its error: a failure is never waited
+/// Asks, and asks again while any check is pending, until they have ended or one has failed, or the pull request is closed
+/// or merged or there is none, or `timeout` is out. An ask that fails ends the wait at once with its error: a failure is never waited
 /// out, so a `gh` that is not signed in is told in the first second and not after two minutes. The last ask is made where
 /// the time ends, so that what is told is as new as the time asked for allows.
 pub fn wait(
