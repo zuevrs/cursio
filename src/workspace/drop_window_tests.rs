@@ -1,6 +1,6 @@
 //! Carrying in a window (`t2`): a pane taken by its handle and a tab taken by its chip, with the real mouse. What the box says over the middle
 //! and over a side of a pane, that a drop in the middle swaps the two panes, that the only pane of a tab dropped on another tab's chip joins
-//! that tab, and that the strip opens a gap while a tab is carried. The look (colours, the glide) is `drop_preview_tests.rs` and
+//! that tab, and that the strip opens a gap while a tab is carried, as wide as that tab. The look (colours, the glide) is `drop_preview_tests.rs` and
 //! `glide_tests.rs`; the pictures and Escape are `tab_drag_gui.sh`.
 
 use super::door_tests::{quiet_workspace, tab_of};
@@ -176,4 +176,53 @@ fn a_tab_carried_over_the_strip_opens_a_gap_where_a_drop_puts_it(cx: &mut TestAp
     let order: Vec<PaneId> = cx.update(|cx| view.read(cx).tabs.iter().flat_map(|tab| tab.root.leaves()).collect());
     assert_eq!(order, vec![2, 3, 1, 4], "the tab went to the third place");
     assert!(drawn(cx, handle, "tab-gap").is_empty(), "and the gap is gone");
+}
+
+/// The scale of this test's thread goes back to 100 whatever happens in the test (`scale.rs` keeps it for each thread in a test).
+struct WholeScale;
+
+impl Drop for WholeScale {
+    fn drop(&mut self) {
+        crate::scale::set(crate::config::UiScale(100), crate::config::Density::Comfortable);
+    }
+}
+
+/// The first of four tabs is carried over the strip at `percent` per cent: how wide its chip was before it was lifted, how wide the gap that
+/// stands in the row is, and how wide the chip beside it is. The first tab has a much longer name than the others, so that the gap can be told
+/// from the width of a neighbour.
+fn carried_chip_and_gap(cx: &mut TestAppContext, percent: u32) -> (f32, f32, f32) {
+    let _back = WholeScale;
+    crate::scale::set(crate::config::UiScale(percent), crate::config::Density::Comfortable);
+    let (_guard, handle, view) = open(cx, &[&[1], &[2], &[3], &[4]]);
+    cx.update(|cx| {
+        view.update(cx, |ws, cx| {
+            ws.tabs[0].name = Some("a first tab with a rather long name".to_string());
+            cx.notify();
+        })
+    });
+    settle(cx, handle);
+    let chips = spots(cx, handle, "tab-");
+    let (carried, beside) = (chips["tab-0"][2], chips["tab-1"][2]);
+    let start = middle(cx, handle, "tab-", "tab-0");
+    press(cx, handle, start);
+    glide(cx, handle, (start.0 + 6.0, start.1));
+    glide(cx, handle, (start.0 + 10.0, start.1));
+    let over = middle(cx, handle, "tab-", "tab-2");
+    glide(cx, handle, over);
+    settle(cx, handle);
+    glide(cx, handle, over);
+    let gap = spots(cx, handle, "tab-gap")["tab-gap"][2];
+    release(cx, handle, over);
+    (carried, gap, beside)
+}
+
+/// fix106 (`tab_drag_gui.sh`): the gap is the room the drop will take, so it is the width of the chip that is carried and not that of the chips
+/// beside it. In the script's own strip it is 92 points and 92 before and after b42 (`name_and_rest`), and 129 and 129 at 140 per cent.
+#[gpui_kit::test]
+fn the_gap_a_carried_tab_leaves_is_the_width_of_that_tab_at_both_ends_of_the_interface_scale(cx: &mut TestAppContext) {
+    for percent in [100, 140] {
+        let (carried, gap, beside) = carried_chip_and_gap(cx, percent);
+        assert!(carried > beside + 10.0, "at {percent} per cent the carried chip ({carried}) is not wider than the chip beside it ({beside}): this tells nothing");
+        assert!((gap - carried).abs() <= 1.0, "at {percent} per cent the gap is {gap} points wide, and the chip that is carried was {carried}");
+    }
 }
