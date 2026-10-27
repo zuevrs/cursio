@@ -231,6 +231,9 @@ struct PaneInner {
     /// When `watch_panes` last found the shell in front of the pane with nothing else running in it, and `None` when its last look found a
     /// program there instead.
     shell_in_front_at: Option<Instant>,
+    /// Whether the program in the foreground waits for a password (`pty::waits_for_a_password`), as `watch_panes` last found it and told the
+    /// windows (`Reply::Info::password`).
+    password: bool,
     #[cfg(test)]
     stop_clock: Option<Arc<Mutex<Instant>>>,
 }
@@ -1212,6 +1215,7 @@ impl Pane {
             quiet: inner.quiet.shown,
         same_file: inner.quiet.same_file.clone(),
             closed: inner.closed.clone(),
+            password: inner.password,
         }
     }
 
@@ -2123,6 +2127,7 @@ impl Server {
                 closed: Vec::new(),
                 start_typed_at: None,
                 shell_in_front_at: None,
+                password: false,
                 stop_clock: None,
             }),
             master: File::open("/dev/null").unwrap(),
@@ -2437,6 +2442,7 @@ impl Server {
                 closed: Vec::new(),
                 start_typed_at: None,
                 shell_in_front_at: None,
+                password: false,
                 #[cfg(test)]
                 stop_clock: None,
             }),
@@ -5346,6 +5352,8 @@ fn watch_panes(watching: std::sync::Weak<Server>) {
             // The shell is in front again: whatever agent said how it was,
             // it is gone.
             let at_the_prompt = procinfo::foreground_group(fd) == Some(pane.pid as i32);
+            // Whether the program waits for a password: its echo is off while the line is read. One read of the pty's settings, with no lock.
+            let password = pty::waits_for_a_password(&pane.master);
             let mut inner = lock(&pane.inner);
             // When the shell was last found in front, for an agent that ended without a word (`PaneInner::agent_state`).
             inner.shell_in_front_at = at_the_prompt.then_some(now);
@@ -5362,9 +5370,10 @@ fn watch_panes(watching: std::sync::Weak<Server>) {
             // A shell that says where it is (`read_pane` told the plugins) is not asked again: only one that is silent is looked at here.
             let cwd_changed_to =
                 if inner.taps.cwd.is_none() { plugins_told_of_cwd(&mut inner.plugin_cwd, cwd.as_deref()) } else { None };
-            if inner.process != process || inner.cwd != cwd || forgotten || ports_changed {
+            if inner.process != process || inner.cwd != cwd || forgotten || ports_changed || inner.password != password {
                 inner.process = process;
                 inner.cwd = cwd;
+                inner.password = password;
                 if let Some(ports) = found {
                     inner.ports = ports;
                 }
@@ -5751,6 +5760,11 @@ mod server_lineage;
 #[cfg(test)]
 #[path = "server_lineage_tests.rs"]
 mod server_lineage_tests;
+
+/// The word that a pane waits for a password (`Reply::Info::password`): said only while it does, and read by a window or a server of the build before.
+#[cfg(test)]
+#[path = "server_password_tests.rs"]
+mod password_tests;
 
 fn start_daemon() -> std::io::Result<()> {
     use std::os::unix::process::CommandExt as _;
@@ -7504,6 +7518,7 @@ sleep 6
                 closed: Vec::new(),
                 start_typed_at: None,
                 shell_in_front_at: None,
+                password: false,
                 stop_clock: None,
             }),
             master: File::open("/dev/null").unwrap(),

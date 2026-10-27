@@ -64,7 +64,6 @@ impl Keeper {
     }
 
     /// Whether Cursio's ask is on now.
-    #[cfg(test)]
     pub fn is_on(&self) -> bool {
         self.on
     }

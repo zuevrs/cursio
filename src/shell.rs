@@ -2050,7 +2050,16 @@ impl Shell {
         let key = self.visible && notify::window_active(window);
         let waits = key && self.workspace().is_some_and(|workspace| workspace.read(cx).focused_pane_waits_for_a_password(cx));
         let want = crate::secure_input::wanted(self.config.secure_keyboard_entry, self.config.auto_secure_input, waits, key);
-        if self.secure.follow(want) {
+        let changed = self.secure.follow(want);
+        // The windows of the machines draw the lock from what the system really has. A workspace that opened after the last change is told too:
+        // one that already knows the word is not drawn again (`set_secure_input`).
+        let on = self.secure.is_on();
+        for machine in &self.list {
+            if let Slot::Ready { workspace, .. } = &machine.slot {
+                workspace.update(cx, |workspace, cx| workspace.set_secure_input(on, cx));
+            }
+        }
+        if changed {
             cx.notify();
         }
     }

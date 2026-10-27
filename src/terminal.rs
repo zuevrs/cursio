@@ -63,6 +63,9 @@ pub enum TerminalEvent {
     /// How far the program says it has got (`OSC 9;4`, `progress.rs`) is another, or is no more: the bar of the pane's head and the rows that
     /// say how a tab stands are drawn again.
     Progress,
+    /// The program began to wait for a password (its echo is off while the line is read), or does not any more
+    /// (`Terminal::waits_for_password`): Secure Keyboard Entry is asked again.
+    Password,
 }
 
 /// How long a command has to run to be news when it is over, until the window says otherwise (it gives the number of the
@@ -558,7 +561,7 @@ impl Terminal {
                 // the clipboard) is answered by the server, which is always
                 // there; answering here too would answer twice.
                 Incoming::Pty(_) => {}
-                Incoming::Info { process, cwd, status, ports } => self.apply_info(process, cwd, status, ports, cx),
+                Incoming::Info { process, cwd, status, ports, password } => self.apply_info(process, cwd, status, ports, password, cx),
                 Incoming::Ask(ask) => {
                     self.ask = ask;
                     cx.emit(TerminalEvent::Asked);
@@ -1057,6 +1060,16 @@ impl Terminal {
         }));
     }
 
+    /// The server's word on whether the program waits for a password (its echo is off while the line is read): what Secure Keyboard
+    /// Entry follows. The window is told (`TerminalEvent::Password`) only when the word is another than it was.
+    pub(crate) fn hears_password(&mut self, waits: bool, cx: &mut Context<Self>) {
+        if self.waits_for_password != waits {
+            self.waits_for_password = waits;
+            cx.emit(TerminalEvent::Password);
+            cx.notify();
+        }
+    }
+
     /// The server's word on what is in the foreground, and where.
     fn apply_info(
         &mut self,
@@ -1064,6 +1077,7 @@ impl Terminal {
         cwd: Option<String>,
         status: Option<PaneStatus>,
         ports: Vec<u16>,
+        password: bool,
         cx: &mut Context<Self>,
     ) {
         self.apply_process(process, cwd, cx);
@@ -1071,6 +1085,7 @@ impl Terminal {
             self.ports = ports;
             cx.notify();
         }
+        self.hears_password(password, cx);
         // What the agent says of the session it is in is so, whatever the user has moved on from.
         let prev_session = self.agent_session.clone();
         let prev_agent = self.agent_name.clone();
