@@ -83,6 +83,15 @@ fn mode_of(server: &Server, id: u32) -> Option<String> {
     lock(&server.pane(id).expect("the pane").inner).mode.clone()
 }
 
+/// What stands of the panes: how many there are, and the helper's parent and name. Each lock is let go before the next is taken: `Server::pane` takes the
+/// lock of the panes itself, so a guard of it that is kept in the same expression waits for itself (the first run of this file hung on exactly that).
+fn stands(server: &Server) -> (usize, Option<u32>, Option<String>) {
+    let count = lock(&server.panes).len();
+    let helper = server.pane(HELPER).expect("the helper is there");
+    let name = lock(&helper.inner).name.clone();
+    (count, helper.parent(), name)
+}
+
 fn refused(server: &Server, line: &str) -> bool {
     match server.check_power(&launch(line, Some(MANAGER))) {
         Err(said) => {
@@ -152,14 +161,13 @@ fn the_last_frame_is_the_mode_and_a_frame_with_no_mode_takes_it_away() {
 fn a_helper_that_is_running_is_never_changed_by_a_switch_of_its_managers_mode() {
     let (server, mut kept) = seat(Some(FULL));
     let helper_input = kept.remove(1);
-    let before = (lock(&server.panes).len(), server.pane(HELPER).expect("the helper").parent(), lock(&server.pane(HELPER).expect("the helper").inner).name.clone());
+    let before = stands(&server);
     for mode in ["plan", "default", "bypassPermissions", "plan"] {
         say(&server, MANAGER, &settings(Some(mode)));
     }
     // The rule is about a START. The helper is there as it was: no pane closed or parked, nothing typed into it, its own mode and name its own.
     let helper = server.pane(HELPER).expect("the helper is still there");
-    let after = (lock(&server.panes).len(), helper.parent(), lock(&helper.inner).name.clone());
-    assert_eq!(before, after);
+    assert_eq!(before, stands(&server));
     assert!(lock(&helper.inner).exited.is_none());
     assert!(helper_input.try_recv().is_err(), "nothing was typed into the helper");
     assert_eq!(mode_of(&server, HELPER), None);
@@ -194,7 +202,7 @@ fn a_start_that_asks_for_nothing_reads_nothing_even_when_a_mode_is_heard() {
 }
 
 #[test]
-fn unknown_is_never_refused_and_a_manager_that_cannot_be_read_counts_safe_whatever_mode_it_says() {
+fn unknown_is_never_refused_whatever_mode_it_says_except_the_one_mode_that_its_card_knows() {
     // dsh says nothing of its start words, so it is never refused; its read-only mode is the one thing the card knows.
     let (server, _kept) = seat(Some(DSH));
     assert!(!refused(&server, FULL_LINE));
@@ -208,10 +216,16 @@ fn unknown_is_never_refused_and_a_manager_that_cannot_be_read_counts_safe_whatev
         say(&server, MANAGER, &settings(Some(mode)));
         assert!(!refused(&server, FULL_LINE), "{mode}");
     }
-    // A Manager whose words cannot be read counts Safe, and a mode that it says cannot make it more.
+}
+
+#[test]
+fn a_manager_that_cannot_be_read_counts_safe_whatever_mode_it_says() {
+    // Its own test: what a test says of a pane's words is kept for the thread (`set_test_words`), so a pane that must have none cannot come after a pane
+    // of the same number that was given some (it was a part of the test above, and read as grok: the first run of this file failed on that).
     let (server, _kept) = seat(None);
-    say(&server, MANAGER, &settings(Some("bypassPermissions")));
     assert!(refused(&server, FULL_LINE));
+    say(&server, MANAGER, &settings(Some("bypassPermissions")));
+    assert!(refused(&server, FULL_LINE), "a mode that it says cannot make it more than Safe");
     // And a start that asks for nothing known is never refused, in any mode.
     assert!(!refused(&server, "htop"));
 }

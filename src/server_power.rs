@@ -11,7 +11,7 @@
 //! do), before anything is made: a tab refused for its last pane has made none. It never changes what a helper is given and never lowers
 //! it. What a start line asks for, and what a Manager is, is read by `vendors::power` from the cards; this file only finds the caller's
 //! pane and reads its words.
-
+//!
 //! What a Manager may do is read as of NOW (build76, backlog b198; the owner's answer "Да: по текущему режиму, а где он неизвестен, по словам запуска"):
 //! the server keeps the id of the mode that a Thread last said it is in (`PaneInner::hear_mode`, from the `settings` frame that `hear_output` hears where
 //! it hears `hello` and `over`: no second listener), and `vendors::power::reading_of` takes the row of that mode in the agent's card where the card says
