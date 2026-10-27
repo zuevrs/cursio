@@ -5194,12 +5194,17 @@ fn read_pane(server: Arc<Server>, pane: Arc<Pane>, file: File) {
     pane.drained.store(true, Ordering::Release);
 }
 
+/// The longest title of a pane that the server keeps. One escape sequence sets a title of any size, and the server holds it for as long as
+/// the pane lives and gives it to every window and to `cursio ps`: it is cut at the length that the window cuts it at (`tabs::MAX_TITLE`,
+/// which is the window's and not the server's) and kept as one line without the characters that turn it round (`wire::tidy`).
+const MAX_PANE_TITLE: usize = 200;
+
 /// Deals with what the server's terminal collected while parsing.
 fn answer(server: &Server, pane: &Pane, inner: &mut PaneInner) {
     let events = std::mem::take(&mut *lock(&inner.events.0));
     for event in events {
         match event {
-            PtyEvent::Title(title) => inner.title = Some(title),
+            PtyEvent::Title(title) => inner.title = wire::tidy(&title, MAX_PANE_TITLE),
             PtyEvent::ResetTitle => inner.title = None,
             PtyEvent::PtyWrite(text) => pane.write(text.into_bytes()),
             PtyEvent::ColorRequest(index, format) => {

@@ -986,10 +986,12 @@ fn rxvt(rest: &str) -> Option<Notice> {
     }
 }
 
-/// One line of printable text of a sensible length.
+/// One line of printable text of a sensible length. The characters that turn a line round (`wire::is_turning`) are left out: a
+/// program that only prints must not be able to make a notification read as another one (`open invoice.pdf` that ends in `.exe`).
 fn clean(text: &str, limit: usize) -> String {
     let flat: String = text
         .chars()
+        .filter(|c| !crate::wire::is_turning(*c))
         .map(|c| if c.is_control() { ' ' } else { c })
         .collect();
     let flat = flat.split_whitespace().collect::<Vec<_>>().join(" ");
