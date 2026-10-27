@@ -70,7 +70,7 @@ fn a_block_that_folds_in_a_pane_that_is_scrolled_back_leaves_the_first_row_of_th
     assert!(matches!(screen.rows[0], Shown::Line(line) if line == first), "the first row is a line and not the row of the fold: {:?}", screen.rows[0]);
     let (row, hidden) = screen.more_rows().next().map(|(row, hidden)| (row, *hidden)).expect("the fold's row is in view");
     assert_eq!(hidden.count(), 2_984);
-    assert!(row >= 4 && row <= 16, "the fold stands below the head of the block, in row {row}");
+    assert!((4..=16).contains(&row), "the fold stands below the head of the block, in row {row}");
     // What was below the fold is now in view: the pane is still scrolled back, by less rows than before, and shows the tail that follows the fold.
     let after = offset(&pane, cx);
     assert!(after > 0 && after < before, "the pane is still scrolled back, by {after} lines where it was {before}");
