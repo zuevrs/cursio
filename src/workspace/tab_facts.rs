@@ -136,11 +136,12 @@ fn last_act(terminal: &Terminal) -> Option<String> {
 /// The first sentence of what a pane's agent said last, and who said it.
 fn last_text(terminal: &Terminal) -> Option<(String, String)> {
     if let Some(log) = terminal.chat() {
-        let said = log.items.iter().rev().find_map(|item| match item {
-            crate::chat::Item::Said(text) => Some(text.as_str()),
+        // Said by the agent of that row: a Thread that went on with another agent may have said nothing yet with the new one.
+        let (ix, said) = log.items.iter().enumerate().rev().find_map(|(ix, item)| match item {
+            crate::chat::Item::Said(text) => Some((ix, text.as_str())),
             _ => None,
         })?;
-        return Some((facts::first_sentence(said)?, log.who.clone()));
+        return Some((facts::first_sentence(said)?, log.author_of(ix).to_string()));
     }
     let status = terminal.status.as_ref()?;
     Some((facts::first_sentence(status.message.as_deref()?)?, status.agent.clone().unwrap_or_default()))
@@ -1082,3 +1083,7 @@ mod card_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "tab_facts/said_tests.rs"]
 mod said_tests;
+
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "tab_facts/author_tests.rs"]
+mod author_tests;

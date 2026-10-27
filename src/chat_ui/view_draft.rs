@@ -510,7 +510,10 @@ impl ChatView {
             self.who = log.who.clone();
         }
         if self.sigs.is_empty() && !log.items.is_empty() && !self.spoke && self.heads.first() != Some(&0) {
-            self.heads.insert(0, 0);
+            // The first turn has the head, and so has the first turn of each agent that spoke before the one the Thread is with.
+            self.heads.extend(log.voice_starts());
+            self.heads.sort_unstable();
+            self.heads.dedup();
         }
         let initial_long = self.sigs.is_empty() && self.from == 0 && log.items.len() > chat_msgs::FIRST;
         let initial_target = initial_long.then(|| chat_msgs::first_from(&log.items));

@@ -863,6 +863,17 @@ impl Terminal {
         cx.notify();
     }
 
+    /// `chat_put`, for a row that `author` said before the conversation went on with the agent it is with now (`ChatLog::put_by`).
+    pub fn chat_put_by(&mut self, item: chat::Item, author: &str, cx: &mut Context<Self>) {
+        let begins = self.chat.is_none();
+        self.chat.get_or_insert_with(ChatLog::default).put_by(item, author);
+        if begins {
+            self.launch();
+            cx.emit(TerminalEvent::Chat);
+        }
+        cx.notify();
+    }
+
     /// The way back that the row at `at` of what an undo did had is taken: it has none now.
     pub fn chat_spent(&mut self, at: usize, cx: &mut Context<Self>) {
         if let Some(log) = self.chat.as_mut() {

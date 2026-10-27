@@ -975,7 +975,7 @@ fn subagent(look: &Look, depth: usize, cx: &App) -> AnyElement {
     let calls = (family.calls > 0).then(|| tools::calls_words(family.calls));
     // What the row says: what was delegated, and the kind of agent as a chip where it tells something. The quiet line under it does not say the
     // kind again, and a child that failed says why there, in the words that it printed.
-    let own = look.view.read_with(cx, |this, cx| this.terminal.read(cx).chat().map(|log| log.who.clone())).ok().flatten().unwrap_or_default();
+    let own = look.view.read_with(cx, |this, cx| this.terminal.read(cx).chat().map(|log| log.author_of(ix).to_string())).ok().flatten().unwrap_or_default();
     let words = delegation_words(&tool.title, tool.agent.as_deref(), look.state, &own);
     let why = failed.then(|| why_of(&tool.details)).flatten();
     let told = [tool.args.clone(), why].into_iter().flatten().collect::<Vec<_>>().join(" \u{b7} ");

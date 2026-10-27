@@ -1007,7 +1007,7 @@ pub(super) fn said_part_row(
                 .find
                 .hit(ix)
                 .filter(|_| first_matching_part(&cached.blocks, this.find.query()) == part);
-            let who = (part == 0 && slot.head).then(|| log.who.clone());
+            let who = (part == 0 && slot.head).then(|| log.author_of(ix).to_string());
             Some((slot, block, open_block, writing, arrival, hit, who))
         })
         .ok()
@@ -1036,7 +1036,7 @@ pub(super) fn said_part_row(
     } else {
         one.into_any_element()
     };
-    let head = who.map(|who| head_row(&who, theme));
+    let head = who.map(|who| head_row(ix, &who, theme));
     let group: SharedString = format!("msg-{ix}").into();
     let strip = (part + 1 == parts_len)
         .then(|| message_strip(ix, &Item::Said(String::new()), theme, view, group.clone(), cx))

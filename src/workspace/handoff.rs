@@ -229,17 +229,13 @@ impl Workspace {
             }
         }
         let source = self.source_of_pane(id, cx);
-        let Some((term_cmd, term_cwd, log_who, log_cwd, log_session, mut seed)) = self.panes.get(&id).and_then(|pane| {
+        let Some((term_cmd, term_cwd, log_who, log_cwd, log_session, mut seed, rows)) = self.panes.get(&id).and_then(|pane| {
             let term = pane.terminal.read(cx);
             let log = term.chat()?;
-            Some((
-                term.chat_command().map(str::to_string),
-                term.cwd.clone(),
-                log.who.clone(),
-                log.cwd.clone(),
-                log.session.clone(),
-                crate::chat_restart::seed(&log.items, keep),
-            ))
+            let seed = crate::chat_restart::seed(&log.items, keep);
+            // The rows that stay, each with the agent that said it (a Thread that went on with another agent has more than one).
+            let rows = seed.by_authors(log);
+            Some((term.chat_command().map(str::to_string), term.cwd.clone(), log.who.clone(), log.cwd.clone(), log.session.clone(), seed, rows))
         }) else {
             return;
         };
@@ -301,7 +297,7 @@ impl Workspace {
             &command,
             cwd,
             if log_who.is_empty() { who_name } else { log_who },
-            &seed.items,
+            &rows,
             crate::chat_restart::RESTART_NOTE.to_string(),
             prelude,
             first_prompt,
@@ -320,7 +316,7 @@ impl Workspace {
         command: &str,
         cwd: Option<PathBuf>,
         who: String,
-        items: &[chat::Item],
+        items: &[(chat::Item, String)],
         note: String,
         prelude: Option<String>,
         first_prompt: Option<(String, Vec<String>, String)>,
@@ -338,8 +334,9 @@ impl Workspace {
         if let Some(pane) = self.panes.get(&new_pane) {
             pane.terminal.update(cx, |terminal, cx| {
                 terminal.seed_chat_meta(who, log_cwd, cx);
-                for item in items {
-                    terminal.chat_put(item.clone(), cx);
+                // Each row is put with the agent that said it: the Thread is with `who` now, and the rows before it may be another's.
+                for (item, by) in items {
+                    terminal.chat_put_by(item.clone(), by, cx);
                 }
                 // A switch of the agent in a Thread that has said nothing has no line to leave: there is nothing above it.
                 if !note.is_empty() {

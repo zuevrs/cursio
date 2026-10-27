@@ -19,18 +19,30 @@ const PRELUDE_JOIN: &str = "\n\n---\n\n";
 pub struct Seed {
     pub items: Vec<Item>,
     pub brief: Brief,
+    /// Where each kept item stood in the conversation that was cut: `items[at]` was `from[at]`.
+    pub from: Vec<usize>,
+}
+
+impl Seed {
+    /// The kept items, each with the agent that said it in `log`, the conversation that the seed was made from: a pane that goes on with the
+    /// rows gives them to its log with their authors (`ChatLog::put_by`), so that a Thread that has gone on more than once still says who
+    /// said what.
+    pub fn by_authors(&self, log: &crate::chat::ChatLog) -> Vec<(Item, String)> {
+        self.items.iter().zip(&self.from).map(|(item, &at)| (item.clone(), log.author_of(at).to_string())).collect()
+    }
 }
 
 /// Builds the seed for a conversation cut at `keep` (`items[..keep]`).
 pub fn seed(items: &[Item], keep: usize) -> Seed {
     let slice = &items[..keep.min(items.len())];
-    let kept = slice
+    let (from, kept) = slice
         .iter()
-        .filter(|item| matches!(item, Item::User { queued: false, .. } | Item::Said(_) | Item::Footer { .. }))
-        .cloned()
-        .collect();
+        .enumerate()
+        .filter(|(_, item)| matches!(item, Item::User { queued: false, .. } | Item::Said(_) | Item::Footer { .. }))
+        .map(|(at, item)| (at, item.clone()))
+        .unzip();
     let brief = Brief::from(&View { origin: Origin::default(), items: slice, changed: &[] });
-    Seed { items: kept, brief }
+    Seed { items: kept, brief, from }
 }
 
 /// Whether `brief_markdown` carries any prior turn to tell the restarted agent about.

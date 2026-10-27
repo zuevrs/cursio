@@ -1114,6 +1114,12 @@ impl Working {
 #[derive(Default)]
 pub struct ChatLog {
     pub who: String,
+    /// Whose words the first items are, when they are not those of the agent the Thread is with now (`who`): a Thread that went on in its
+    /// own pane with another agent keeps what the first one said (`workspace::agent_switch`), and an agent that came up under another name
+    /// in a log that had things in it (`Event::Hello`) left them under its own. One entry for each run of items of one voice, from the first
+    /// item on: `(end, name)` says that the items from the end of the run before to `end` were said by `name`. What comes after the last run
+    /// is `who`'s, so a Thread with one agent has none; see `author_of`.
+    pub voices: Vec<(usize, String)>,
     /// The Thread has no agent yet: it was opened (the plus, New Tab) where no agent was found, or none was chosen, and the room says so
     /// and offers the list of agents (`workspace::agent_switch`). The window made this log; no program tells it, and a pick of an agent
     /// replaces the pane's program in place and gives the pane a log of its own.
@@ -1413,6 +1419,12 @@ impl ChatLog {
                 if ready && !self.ready {
                     let put_notes = &self.put_notes;
                     let before = self.items.len();
+                    // Where the notes stand that go: a run of an earlier voice that was over them is that much shorter.
+                    let gone: Vec<usize> = if self.voices.is_empty() {
+                        Vec::new()
+                    } else {
+                        self.items.iter().enumerate().filter(|(_, item)| matches!(item, Item::Note { text, bad: false } if !put_notes.contains(text))).map(|(at, _)| at).collect()
+                    };
                     self.items.retain(|item| match item {
                         Item::Note { text, bad: false } => put_notes.contains(text),
                         _ => true,
@@ -1420,6 +1432,14 @@ impl ChatLog {
                     if self.items.len() != before {
                         self.touch(0);
                     }
+                    for (end, _) in &mut self.voices {
+                        *end -= gone.iter().filter(|at| **at < *end).count();
+                    }
+                    self.clip_voices();
+                }
+                // An agent that comes up under another name over what the one before said leaves that under the name of the one before.
+                if !who.is_empty() && !self.who.is_empty() && self.who != who && !self.items.is_empty() {
+                    self.close_voice();
                 }
                 self.who = who;
                 self.cwd = cwd;
@@ -1679,6 +1699,7 @@ impl ChatLog {
                 let keep = keep.min(self.items.len());
                 self.touch(keep);
                 self.items.truncate(keep);
+                self.clip_voices();
                 self.history = self.history.min(keep);
             }
             Event::QueueMoved { from, to } => {
@@ -1783,6 +1804,58 @@ impl ChatLog {
             self.put_notes.push(text.clone());
         }
         self.add(item);
+    }
+
+    /// `put`, for a row that `author` said before this Thread went on with the agent it is with (`who`): the log keeps whose it was. The table
+    /// of earlier voices (`voices`) is a prefix of the items, so a row has a place in it only where it stands right after the last run (or
+    /// first of all); the agent the Thread is with, by name or by none, is no earlier voice.
+    pub fn put_by(&mut self, item: Item, author: &str) {
+        let at = self.tail();
+        self.put(item);
+        let author = author.trim();
+        if author.is_empty() || author == self.who.trim() || at != self.voices.last().map_or(0, |(end, _)| *end) {
+            return;
+        }
+        match self.voices.last_mut() {
+            Some((end, last)) if last == author => *end = at + 1,
+            _ => self.voices.push((at + 1, author.to_string())),
+        }
+    }
+
+    /// The agent that said the item at `ix`: the one of its run in `voices`, or the agent the Thread is with, whose is everything after them.
+    pub fn author_of(&self, ix: usize) -> &str {
+        self.voices.iter().find(|(end, _)| ix < *end).map_or(self.who.as_str(), |(_, who)| who.as_str())
+    }
+
+    /// The places from which the head of an agent's turn is wanted: the first item, and each place from which another agent speaks (the end of
+    /// each run of `voices`). None for a log with nothing in it.
+    pub fn voice_starts(&self) -> Vec<usize> {
+        if self.items.is_empty() {
+            return Vec::new();
+        }
+        std::iter::once(0).chain(self.voices.iter().map(|(end, _)| *end)).collect()
+    }
+
+    /// The Thread's own agent is another one now: what is in the log so far, but for the messages that wait at its end, was said by the one that
+    /// was here. Called before `who` is given the new name.
+    fn close_voice(&mut self) {
+        let end = self.tail();
+        if end > self.voices.last().map_or(0, |(end, _)| *end) {
+            self.voices.push((end, self.who.clone()));
+        }
+    }
+
+    /// The runs of `voices` fit the items again after some were cut away or taken out: no run is over more than there is, and a run that is
+    /// all gone is gone.
+    fn clip_voices(&mut self) {
+        let len = self.items.len();
+        let mut start = 0;
+        self.voices.retain_mut(|(end, _)| {
+            *end = (*end).min(len);
+            let there = *end > start;
+            start = *end;
+            there
+        });
     }
 
     /// The way back that the row at `at` of what an undo did had is gone: it was taken.
@@ -2147,6 +2220,9 @@ mod settle_tests;
 
 #[cfg(test)]
 mod queue_dropped_tests;
+
+#[cfg(test)]
+mod voices_tests;
 
 #[cfg(test)]
 mod tests {
