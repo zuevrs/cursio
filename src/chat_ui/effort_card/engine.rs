@@ -13,6 +13,7 @@
 //! (a soft round point of light), `sprite` (a little picture of cells that may stand between the cells) and a formula that is run for every
 //! cell. Lights add the way light does (`Cells::add`: two halves make three quarters, a sum never passes the full).
 
+use super::life;
 use crate::vendors::effort_look::Show;
 use std::f32::consts::{PI, TAU};
 
@@ -47,13 +48,13 @@ impl Cells {
         self.light[col * ROWS + row]
     }
 
-    fn new(cols: usize) -> Cells {
+    pub(super) fn new(cols: usize) -> Cells {
         Cells { cols, light: vec![0.0; cols * ROWS], head: 0.0 }
     }
 
     /// Adds `v` (0 to 1) of light to a cell as light adds: the cell takes that share of what it still lacks of the full, so that two halves make
     /// three quarters and no sum passes 1. A cell off the grid is nobody's.
-    fn add(&mut self, col: i32, row: i32, v: f32) {
+    pub(super) fn add(&mut self, col: i32, row: i32, v: f32) {
         if col >= 0 && (col as usize) < self.cols && row >= 0 && (row as usize) < ROWS && v > 0.0 {
             let cell = &mut self.light[col as usize * ROWS + row as usize];
             *cell += v.min(1.0) * (1.0 - *cell);
@@ -119,7 +120,7 @@ fn ramp(col: usize, cols: usize) -> f32 {
 }
 
 /// A bell: 1 at `d` = 0, falling to 0.6 at `sigma` and to 0.01 at three of them.
-fn gauss(d: f32, sigma: f32) -> f32 {
+pub(super) fn gauss(d: f32, sigma: f32) -> f32 {
     (-(d * d) / (2.0 * sigma * sigma)).exp()
 }
 
@@ -181,6 +182,7 @@ pub fn frame(show: Show, seed: u64, t: f32, cols: usize) -> Cells {
         Show::Scan => scan(&mut cells, t),
         Show::Bars => bars(&mut cells, seed, t),
     }
+    life::add(&mut cells, show, seed, t);
     for light in &mut cells.light {
         *light = light.clamp(0.0, 1.0);
     }
