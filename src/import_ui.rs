@@ -389,11 +389,12 @@ impl ImportView {
                 if comes.is_empty() {
                     column = column.child(self.note("Nothing in it comes along: the file has none of what Cursio can take.", theme.text_dim));
                 }
-                for (label, value) in comes {
+                let strip_after = swatches_after(&comes);
+                for (at, (label, value)) in comes.into_iter().enumerate() {
                     column = column.child(self.line(label, value));
-                }
-                if let Some(palette) = &imported.colours {
-                    column = column.child(self.swatches(palette));
+                    if let (Some(palette), true) = (&imported.colours, strip_after == Some(at)) {
+                        column = column.child(self.swatches(palette));
+                    }
                 }
                 for warning in &imported.warnings {
                     column = column.child(self.note(format!("Look first: {warning}"), theme.warn));
@@ -590,7 +591,15 @@ impl Render for ImportView {
     }
 }
 
+/// Which of the lines of what comes the strip of the colours hangs under: the one named `Colours`, so it reads as that line's own. It hung under the
+/// LAST line, which was `Colours` itself until the cursor's rows (b330) and the older ones (Scrollback, Option key, Copy on select) came after it.
+fn swatches_after(comes: &[(&'static str, String)]) -> Option<usize> {
+    comes.iter().position(|(label, _)| *label == "Colours")
+}
+
 #[cfg(all(test, feature = "offscreen"))]
 mod keys_tests;
 #[cfg(test)]
 mod hostile_tests;
+#[cfg(test)]
+mod swatches_tests;
