@@ -1,0 +1,45 @@
+//! The list of agents fits the window (`build80_thread_first_seams`, u2). The window's catalogue is thirty agents and more, and the rows of the ones that
+//! are not installed say the whole line that installs them: the list is as tall as the window lets it be and scrolls inside that, and a row ends in its
+//! card (the second line is cut with an ellipsis) instead of standing out of it. No agent runs: the Thread is a stand-in whose session is closed, and
+//! what is asked of the machine is where the programs of the catalogue are (nothing is started).
+
+use super::agent_door_tests::{begins_a_thread, window_of};
+use super::popover_kit::spots;
+use super::*;
+use crate::agent_sheet::test_home::TestHome;
+use gpui_kit::TestAppContext;
+
+const THREAD: PaneId = 82;
+
+#[gpui_kit::test]
+fn the_list_of_agents_is_no_taller_than_the_window_and_no_row_stands_out_of_its_card(cx: &mut TestAppContext) {
+    let home = TestHome::new("agent-list-fit");
+    let (_guard, handle, ws) = window_of(cx, &home, &[(THREAD, "claude")], false);
+    // The catalogue of the window as it is when a person has not turned anything off, with a name of its own whose second line is long.
+    cx.update(|cx| {
+        ws.update(cx, |ws, _| {
+            ws.config.builtin_agents = Some(true);
+            ws.config.own_acp = vec![crate::config::AcpAgentConfig {
+                name: "Alpha".to_string(),
+                command: "sh".to_string(),
+                ..Default::default()
+            }];
+        })
+    });
+    begins_a_thread(&ws, THREAD, "Alpha", &home, cx);
+    let rows = cx.update(|cx| ws.read(cx).agent_list_for(THREAD, cx).map(|list| list.rows.len())).expect("the Thread has the list");
+    assert!(rows >= 20, "the catalogue is long enough to be taller than the window ({rows} rows)");
+    let at = gpui_kit::point(gpui_kit::px(300.0), gpui_kit::px(200.0));
+    cx.update_window(handle, |_, window, cx| ws.update(cx, |ws, cx| ws.open_head_door(THREAD, at, window, cx))).unwrap();
+    cx.run_until_parked();
+    let seen = spots(cx, handle, "pane-menu");
+    let window_height = cx.update_window(handle, |_, window, _| f32::from(window.viewport_size().height)).unwrap();
+    let card = seen.get("pane-menu").copied().expect("the list is drawn in the layer of the pane's menu");
+    assert!(card[1] + card[3] <= window_height, "the list ends inside the window: its box is {card:?} in a window {window_height} tall");
+    assert!(card[3] <= 460.0, "the list is as tall as the other lists of the window are at most: {card:?}");
+    let rows = spots(cx, handle, "agent-list-");
+    assert!(rows.len() >= 20, "the rows of the agents are drawn, all of them, also the ones that the scroll keeps out of sight: {:?}", rows.keys().collect::<Vec<_>>());
+    for (name, row) in &rows {
+        assert!(row[0] + row[2] <= card[0] + card[2] + 0.5, "{name} ends at {} and its card at {}: the row stands out of the card", row[0] + row[2], card[0] + card[2]);
+    }
+}
