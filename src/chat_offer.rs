@@ -214,7 +214,7 @@ impl Offer {
             Offer::Skill(skill) => Some(skill.badge.as_str()),
             Offer::Builtin(own) => own.now.as_deref(),
             Offer::Pick(pick) => pick.current.then_some("Current"),
-            Offer::TerminalOnly(away) => away.terminal.then_some("Open in Terminal"),
+            Offer::TerminalOnly(away) => away.terminal.then_some(away.door),
             _ => None,
         }
     }
@@ -300,7 +300,7 @@ fn settings_about(who: &str) -> String {
 /// The row of an agent's settings (`who`: its name) among the rows of a `/` that begins a message in a Thread of an agent that has a
 /// sheet. It stands where the word goes with `settings` as the commands do (before the first row that goes with the word no better,
 /// and before the commands of the agent's own screen, which are the last tier), and a command of the agent that is also called
-/// `settings`, and the row of the same name that says "Open in Terminal", are not offered beside it: the window's is the one that
+/// `settings`, and the row of the same name that opens the agent's Terminal, are not offered beside it: the window's is the one that
 /// opens, and it is the one that is not said to the agent.
 pub fn with_settings(mut rows: Vec<Offer>, typed: &str, most: usize, who: &'static str) -> Vec<Offer> {
     let typed = typed.to_lowercase();
@@ -451,6 +451,21 @@ pub struct Away {
     pub name: &'static str,
     /// The agent has a screen of its own to go to from this Thread (`Talk::screen`); the others have nowhere.
     pub terminal: bool,
+    /// What the row says that choosing it does, where there is a screen to go to (`door_of`).
+    pub door: &'static str,
+}
+
+/// What the row of a command of the agent's screen says that choosing it does: the pane goes to the agent's Terminal, and nothing is typed
+/// into it, so the command is still to be typed there.
+const OPEN_IN_TERMINAL: &str = "Open in Terminal";
+
+/// The same for omp, whose row names the Terminal that it leaves the Thread for: "in Terminal" read as a command that is run there and
+/// answered here, which it is not (b298). Until a command of omp's screen has a window of its own over the Thread (`Sheet`), its row is this.
+const OPEN_OMP_TERMINAL: &str = "Open omp's Terminal";
+
+/// The words of the row of a command of the agent's screen in this Thread (`Away::door`).
+fn door_of(talk: &Talk) -> &'static str {
+    if talk.terminal() == Some(Product::Omp) { OPEN_OMP_TERMINAL } else { OPEN_IN_TERMINAL }
 }
 
 /// A window of the agent's own screen that this Thread draws itself (`chat_ui::omp_sheets`): where omp opens a window for a command in its
@@ -718,11 +733,11 @@ pub fn offers(talk: &Talk, skills: &[Skill], typed: &str, most: usize) -> Vec<Of
     }
     rows.extend(slash(&theirs, &kept, &typed, usize::MAX));
     if !typed.is_empty() {
-        let terminal = talk.screen;
+        let (terminal, door) = (talk.screen, door_of(talk));
         rows.extend(
             screen_only(talk)
                 .filter(|name| name.starts_with(typed.as_str()) && !taken(name) && !talk.has(skills, name) && Sheet::listed(talk, name).is_none())
-                .map(|name| Offer::TerminalOnly(Away { name, terminal })),
+                .map(|name| Offer::TerminalOnly(Away { name, terminal, door })),
         );
     }
     rows.truncate(most);
@@ -1131,6 +1146,8 @@ mod hostile_tests;
 mod omp_screen_tests;
 #[cfg(test)]
 mod omp_window_tests;
+#[cfg(test)]
+mod omp_door_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1612,12 +1629,13 @@ mod tests {
         assert!(offers(&omp(), &[], "", 80).iter().all(|row| !matches!(row, Offer::TerminalOnly(_))), "none until something is typed");
         let rows = offers(&omp(), &[], "set", 40);
         assert_eq!(titles(&rows), ["/settings", "/setup"]);
-        assert_eq!(rows[0].badge(), Some("Open in Terminal"));
+        // The row of omp names the Terminal that it opens (b298: it was "Open in Terminal", as the others still are).
+        assert_eq!(rows[0].badge(), Some("Open omp's Terminal"));
         assert_eq!(rows[0].section(), Some(Section::Terminal));
         assert_eq!(rows[0].text(), "/settings ");
         for who in ["omp", "Claude", "Codex", "pi", "OpenCode", "Cursor Agent", "Gemini CLI", "dsh"] {
             let rows = offers(&talk(who, vec![], vec![]), &[], "settings", 8);
-            assert_eq!(rows[0].badge(), Some("Open in Terminal"), "{who}");
+            assert_eq!(rows[0].badge(), Some(if who == "omp" { "Open omp's Terminal" } else { "Open in Terminal" }), "{who}");
         }
         // An agent with no screen of its own has nowhere to send it: the row says so, with no tag (Thread has its capital: fix6_thread_capital).
         let rows = offers(&helper(), &[], "set", 40);
