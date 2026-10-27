@@ -269,6 +269,9 @@ pub enum Command {
     ParkPane,
     /// The parked panes' cards fanned over the panes, to pick one and deal it back.
     ParkedPanes,
+    /// The tab in front is moved one place left along the strip, or right.
+    MoveTabLeft,
+    MoveTabRight,
 }
 
 impl Command {
@@ -390,6 +393,8 @@ impl Command {
         Command::OpenGuide,
         Command::ParkPane,
         Command::ParkedPanes,
+        Command::MoveTabLeft,
+        Command::MoveTabRight,
     ];
 
     pub fn title(self) -> &'static str {
@@ -511,6 +516,8 @@ impl Command {
             Command::OpenGuide => "Open the guide",
             Command::ParkPane => "Park pane",
             Command::ParkedPanes => "Parked panes",
+            Command::MoveTabLeft => "Move tab left",
+            Command::MoveTabRight => "Move tab right",
         }
     }
 
@@ -561,6 +568,8 @@ impl Command {
             Command::SelectBlockOutput => "⇧⌘↓",
             Command::ParkPane => "⌃⇧↓",
             Command::ParkedPanes => "⌃⇧↑",
+            Command::MoveTabLeft => "⌃⇧,",
+            Command::MoveTabRight => "⌃⇧.",
             Command::Sessions => "⌥⌘S",
             Command::Changes => "⌥⌘C",
             Command::RenameTab
@@ -792,6 +801,8 @@ impl Command {
             Command::OpenGuide => "guide help docs documentation manual readme how to learn tutorial open",
             Command::ParkPane => "put away hide stash shelve pile card keep running background tuck minimise minimize",
             Command::ParkedPanes => "parked pile cards hand fan deal back bring unpark restore stash shelf",
+            Command::MoveTabLeft => "move tab left earlier before reorder shift order strip",
+            Command::MoveTabRight => "move tab right later after reorder shift order strip",
         }
     }
 }

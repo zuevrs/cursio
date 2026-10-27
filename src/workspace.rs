@@ -154,6 +154,8 @@ mod empty_window_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod tab_color_tests;
 #[cfg(all(test, feature = "offscreen"))]
+mod move_tab_key_tests;
+#[cfg(all(test, feature = "offscreen"))]
 mod bell_tests;
 
 use crate::actions::*;
@@ -1514,6 +1516,8 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::on_equalize))
             .on_action(cx.listener(|this, _: &ParkPane, window, cx| this.park_focused(window, cx)))
             .on_action(cx.listener(|this, _: &ParkedPanes, window, cx| this.toggle_hand(window, cx)))
+            .on_action(cx.listener(|this, _: &MoveTabLeft, _, cx| this.move_front_tab(-1, cx)))
+            .on_action(cx.listener(|this, _: &MoveTabRight, _, cx| this.move_front_tab(1, cx)))
             .on_action(cx.listener(|this, _: &ResizePaneLeft, _, cx| this.resize_by_key(Direction::Left, cx)))
             .on_action(cx.listener(|this, _: &ResizePaneRight, _, cx| this.resize_by_key(Direction::Right, cx)))
             .on_action(cx.listener(|this, _: &ResizePaneUp, _, cx| this.resize_by_key(Direction::Up, cx)))

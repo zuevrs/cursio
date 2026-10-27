@@ -466,6 +466,9 @@ impl Workspace {
                     // A pane to put away is the one with the keyboard; the cards are fanned when there are some.
                     Command::ParkPane => front.is_some(),
                     Command::ParkedPanes => !self.parked_panes.is_empty(),
+                    // A tab moves where there is a place to move it to.
+                    Command::MoveTabLeft => self.active > 0,
+                    Command::MoveTabRight => self.active + 1 < self.tabs.len(),
                     Command::ArchiveTask => in_task,
                     // What is done with the changes of the project that is shown.
                     Command::Commit | Command::Push | Command::CreatePullRequest | Command::StageAll => self.files.tree.is_some(),

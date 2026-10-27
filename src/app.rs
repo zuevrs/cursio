@@ -374,6 +374,9 @@ pub(crate) fn bind_keys(cx: &mut gpui_kit::App) {
         KeyBinding::new("cmd-shift-r", RenameTab, Some("Workspace")),
         KeyBinding::new("ctrl-shift-down", ParkPane, Some("Workspace")),
         KeyBinding::new("ctrl-shift-up", ParkedPanes, Some("Workspace")),
+        // Tern's keys for moving a tab: the same two, which are free here.
+        KeyBinding::new("ctrl-shift-,", MoveTabLeft, Some("Workspace")),
+        KeyBinding::new("ctrl-shift-.", MoveTabRight, Some("Workspace")),
         // The divider of the pane with the keyboard a step the way of the arrow, and the pane itself against its neighbour (`pane_keys.rs`).
         KeyBinding::new("cmd-ctrl-left", ResizePaneLeft, Some("Workspace")),
         KeyBinding::new("cmd-ctrl-right", ResizePaneRight, Some("Workspace")),
@@ -445,7 +448,7 @@ pub(crate) fn bind_keys(cx: &mut gpui_kit::App) {
         "cmd-6", "cmd-7", "cmd-8", "cmd-9", "cmd-f", "cmd-g", "cmd-shift-g", "cmd-b", "cmd-shift-b",
         "cmd-shift-a", "cmd-shift-\\", "cmd-shift-t", "cmd-alt-p", "cmd-shift-enter",
         "cmd-alt-s", "cmd-alt-f", "cmd-alt-c", "shift-f10", "menu",
-        "cmd-ctrl-left", "cmd-ctrl-right", "cmd-ctrl-up", "cmd-ctrl-down", "ctrl-shift-down", "ctrl-shift-up", "cmd-shift-r",
+        "cmd-ctrl-left", "cmd-ctrl-right", "cmd-ctrl-up", "cmd-ctrl-down", "ctrl-shift-down", "ctrl-shift-up", "cmd-shift-r", "ctrl-shift-,", "ctrl-shift-.",
         "cmd-alt-shift-left", "cmd-alt-shift-right", "cmd-alt-shift-up", "cmd-alt-shift-down",
     ] {
         bindings.push(KeyBinding::new(keys, gpui_kit::NoAction, Some("Palette")));
@@ -558,6 +561,8 @@ pub(crate) fn set_menus(cx: &mut gpui_kit::App) {
             MenuItem::separator(),
             MenuItem::action("Rename Tab…", RenameTab),
             MenuItem::action("Pin Tab", PinTab),
+            MenuItem::action("Move Tab Left", MoveTabLeft),
+            MenuItem::action("Move Tab Right", MoveTabRight),
         ]),
         Menu::new("Edit").items([
             MenuItem::os_action("Undo", gpui_kit::component::input::Undo, OsAction::Undo),
