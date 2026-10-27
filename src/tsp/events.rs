@@ -79,6 +79,19 @@ pub fn edit(sf: &str, input: &Input, len: usize) -> Option<Vec<u8>> {
     Some(wire('e', &json!({ "ev": "edit", "sf": sf, "id": id, "from": at, "to": at + removed, "text": inserted, "cursor": cursor, "len": len })))
 }
 
+/// Whether the window moves what it draws: `reduce` is true for someone who asked the system, or the file, for less motion. It is about
+/// the window and not about a surface, so it carries none.
+pub fn motion(reduce: bool) -> Vec<u8> {
+    wire('e', &json!({ "ev": "motion", "reduce": reduce }))
+}
+
+/// What a window is to say of motion now, if anything: it has said `told` (how many surfaces had been opened, and whether it reduced)
+/// and now `opened` have been (`Doc::opened`) and it `reduce`s or not. It says it for each surface that is new, since a program that
+/// began again has not heard, and again when the answer changed. Nothing is said while no surface is open.
+pub fn motion_due(told: Option<(u64, bool)>, opened: u64, reduce: bool) -> Option<bool> {
+    (opened > 0 && told != Some((opened, reduce))).then_some(reduce)
+}
+
 /// What `node` says that a click on it does (`actions.click`), when it says.
 fn click(node: &SurfaceNode) -> Option<&str> {
     node.props.get("actions")?.get("click")?.as_str().filter(|act| !act.is_empty())

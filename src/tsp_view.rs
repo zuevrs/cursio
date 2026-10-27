@@ -164,6 +164,8 @@ pub struct TspView {
     synced: Option<u64>,
     /// The menu of a `select` that is open: which one, where it opens, and the menu.
     menu: Option<OpenMenu>,
+    /// What the program was last told of motion: how many surfaces had been opened (`Doc::opened`) and whether the window reduces it.
+    motion: Option<(u64, bool)>,
     _watch: Subscription,
 }
 
@@ -1675,6 +1677,7 @@ impl TspView {
             lists: Rc::new(RefCell::new(HashMap::new())),
             synced: None,
             menu: None,
+            motion: None,
             _watch: watch,
         }
     }
@@ -1827,6 +1830,21 @@ impl TspView {
         match &self.source {
             Source::Terminal { terminal, .. } => terminal.read(cx).write(bytes),
             Source::Plugin { .. } => false,
+        }
+    }
+
+    /// Tells a program that applies the protocol's own events whether the window moves, as it is for someone who asked the system, or the
+    /// file, for less motion (`events::motion_due`): for each surface that is new, and again when that changes. The hello says none of it,
+    /// for it is answered in the server, which has no window.
+    fn tell_motion(&mut self, cx: &mut Context<Self>) {
+        if self.hears(cx) != Hears::Protocol {
+            return;
+        }
+        let opened = self.doc(cx).opened();
+        if let Some(reduce) = tsp::events::motion_due(self.motion, opened, cx.reduce_motion())
+            && self.tell(tsp::events::motion(reduce), cx)
+        {
+            self.motion = Some((opened, reduce));
         }
     }
 
@@ -2312,6 +2330,7 @@ impl Render for TspView {
             self.synced = None;
             return div().into_any_element();
         };
+        self.tell_motion(cx);
         // What needs a state of its own, read from the document when it is not what it was: the rows of the list and the fields.
         if self.synced != Some(rev) {
             let (now, wanted) = {
