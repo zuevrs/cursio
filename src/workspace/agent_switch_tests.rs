@@ -1,0 +1,196 @@
+//! The list of agents of a Thread as the window makes it (`build77_thread_first`): which rows, in which order, who is ticked, what the name in the head of a
+//! Thread opens (and what it leaves to an agent's own screen), and what a choice that cannot go on says. No agent runs and nothing is spawned: the panes
+//! are stand-ins whose session is closed, and the agents of the catalogue are the config's own, whose programs are `sh` (it is there on every machine)
+//! and a name that is nowhere.
+
+use super::agent_door_tests::{begins_a_thread, window_of};
+use super::agent_switch::{agent_rows, same_agent};
+use super::handoff_door::Door;
+use super::*;
+use crate::agent_sheet::test_home::TestHome;
+use crate::catalogue::{Entry, InstallHint, Kind as EntryKind, State};
+use crate::chat::Event as Said;
+use crate::config::AcpAgentConfig;
+use crate::testkit::hostile;
+use gpui_kit::TestAppContext;
+
+const THREAD: PaneId = 61;
+const SHELL: PaneId = 62;
+
+fn entry(id: &str, name: &str, kind: EntryKind, install: Option<&str>) -> Entry {
+    Entry {
+        id: id.to_string(),
+        name: name.to_string(),
+        kind,
+        command: vec![id.to_string()],
+        how_to_install: install.map(|line| vec![InstallHint { label: "npm".to_string(), command: line.to_string() }]).unwrap_or_default(),
+        homepage: String::new(),
+        auth: Vec::new(),
+        notes: String::new(),
+        cwd: None,
+        needs: id.to_string(),
+        own: false,
+    }
+}
+
+/// How each agent stands, by its id; one that is not in the table is not found.
+fn states(table: &'static [(&'static str, State)]) -> impl Fn(&Entry) -> State {
+    move |entry| table.iter().find(|(id, _)| *id == entry.id).map(|(_, state)| state.clone()).unwrap_or(State::NotFound)
+}
+
+#[test]
+fn the_list_has_the_default_first_where_it_can_start_then_ready_then_sign_in_then_found_and_the_ones_that_are_not_here_last() {
+    let entries = vec![
+        entry("delta", "Delta", EntryKind::Acp, Some("npm install -g delta")),
+        entry("gamma", "Gamma", EntryKind::Acp, None),
+        entry("screen", "Screen", EntryKind::TerminalOnly, None),
+        entry("alpha", "Alpha", EntryKind::Acp, None),
+        entry("beta", "Beta", EntryKind::Acp, None),
+        entry("echo", "Echo", EntryKind::Acp, None),
+    ];
+    let config = Config { default_chat_agent: Some("Beta".to_string()), ..Config::default() };
+    let state = states(&[("alpha", State::Ready), ("beta", State::Ready), ("gamma", State::NeedsSignIn), ("echo", State::Found)]);
+    let list = agent_rows(&entries, &config, "Alpha", &state, &|_| None);
+    let ids: Vec<&str> = list.rows.iter().map(|row| row.id.as_str()).collect();
+    assert_eq!(ids, ["beta", "alpha", "gamma", "echo", "delta"], "the default, the ready ones, the sign-in, the found one, the one that is not here; an agent with only its own screen is not in it");
+    assert_eq!(list.current, "Alpha");
+    assert_eq!(list.rows.iter().filter(|row| row.in_use).map(|row| row.id.as_str()).collect::<Vec<_>>(), ["alpha"], "the agent in use is ticked and no other is");
+    assert!(list.rows[0].detail.starts_with("ready, the default"), "the default says so: {}", list.rows[0].detail);
+    assert!(list.rows[1].detail.starts_with("ready"), "{}", list.rows[1].detail);
+    assert!(list.rows[2].detail.starts_with("needs sign-in"), "{}", list.rows[2].detail);
+    assert!(list.rows[3].detail.starts_with("found"), "{}", list.rows[3].detail);
+    assert_eq!(list.rows[4].detail, "not installed \u{b7} npm install -g delta", "an agent that is not here says so and what installs it");
+    assert_eq!(list.rows[4].install.as_deref(), Some("npm install -g delta"), "the line is there to be copied, and only to be copied");
+    assert!(list.rows[..4].iter().all(|row| row.install.is_none()), "an agent that is here has no install line");
+}
+
+#[test]
+fn a_default_that_is_not_here_has_no_place_at_the_head_of_what_can_be_chosen() {
+    let entries = vec![entry("alpha", "Alpha", EntryKind::Acp, None), entry("delta", "Delta", EntryKind::Acp, Some("npm install -g delta"))];
+    let config = Config { default_chat_agent: Some("Delta".to_string()), ..Config::default() };
+    let state = states(&[("alpha", State::Found)]);
+    let list = agent_rows(&entries, &config, "Alpha", &state, &|_| None);
+    let ids: Vec<&str> = list.rows.iter().map(|row| row.id.as_str()).collect();
+    assert_eq!(ids, ["alpha", "delta"]);
+    assert!(list.rows[1].detail.starts_with("not installed"), "the default that is not here is one of the ones that are not: {}", list.rows[1].detail);
+}
+
+#[test]
+fn what_an_agent_has_told_of_its_plan_stands_in_its_second_line() {
+    let entries = vec![entry("alpha", "Alpha", EntryKind::Acp, None)];
+    let state = states(&[("alpha", State::Ready)]);
+    let list = agent_rows(&entries, &Config::default(), "Alpha", &state, &|_| Some("55% left".to_string()));
+    assert!(list.rows[0].detail.contains("55% left"), "{}", list.rows[0].detail);
+}
+
+#[test]
+fn a_thread_with_an_agent_that_is_not_in_the_catalogue_has_it_first_and_ticked() {
+    let entries = vec![entry("alpha", "Alpha", EntryKind::Acp, None)];
+    let state = states(&[("alpha", State::Ready)]);
+    let list = agent_rows(&entries, &Config::default(), "My Own Thing", &state, &|_| None);
+    assert_eq!(list.rows[0].name, "My Own Thing");
+    assert!(list.rows[0].in_use && list.rows[0].id.is_empty(), "it stands first, ticked, and no choice of it is an agent of the catalogue");
+    assert_eq!(list.current, "My Own Thing");
+    assert!(!list.rows[1].in_use);
+}
+
+#[test]
+fn an_agent_is_the_one_a_conversation_names_by_its_name_its_id_or_as_the_same_program() {
+    let claude = entry("claude-code", "Claude Code", EntryKind::Acp, None);
+    for who in ["Claude Code", "claude code", "  Claude Code ", "claude-code", "Claude", "claude"] {
+        assert!(same_agent(&claude, who), "{who:?} is Claude Code");
+    }
+    for who in ["", "  ", "Codex", "Claude Code 2", "claude-co"] {
+        assert!(!same_agent(&claude, who), "{who:?} is not Claude Code");
+    }
+    for (name, text) in hostile::texts() {
+        assert!(!same_agent(&claude, &text), "{name}: a hostile name is no agent of the catalogue");
+        let list = agent_rows(std::slice::from_ref(&claude), &Config::default(), &text, &states(&[("claude-code", State::Ready)]), &|_| None);
+        assert!(list.rows.iter().filter(|row| row.in_use).count() <= 1, "{name}: at most one row is in use");
+    }
+}
+
+/// A config whose catalogue is three agents of its own: two whose program is `sh` and one whose program is nowhere. Nothing real is looked for.
+fn own_catalogue(ws: &mut Workspace) {
+    ws.config.builtin_agents = Some(false);
+    ws.config.default_chat_agent = Some("Alpha".to_string());
+    let own = |name: &str, command: &str| AcpAgentConfig { name: name.to_string(), command: command.to_string(), ..Default::default() };
+    ws.config.own_acp = vec![own("Alpha", "sh"), own("Beta", "sh"), own("Delta", "no-such-agent-anywhere-1f3a")];
+}
+
+fn ask(cx: &mut TestAppContext, handle: gpui_kit::AnyWindowHandle, ws: &Entity<Workspace>, agent: &'static str, alt: bool) {
+    cx.update_window(handle, |_, window, cx| ws.update(cx, |ws, cx| ws.pick_agent(THREAD, agent, alt, window, cx))).unwrap();
+    cx.run_until_parked();
+}
+
+fn note_of(cx: &mut TestAppContext, ws: &Entity<Workspace>) -> Option<(String, bool)> {
+    cx.update(|cx| ws.read(cx).panes[&THREAD].note.as_ref().map(|note| (note.text.clone(), note.bad)))
+}
+
+#[gpui_kit::test]
+fn the_name_in_the_head_of_a_thread_is_the_door_of_the_list_of_agents_and_a_shell_has_none(cx: &mut TestAppContext) {
+    let home = TestHome::new("switch-door");
+    let (_guard, handle, ws) = window_of(cx, &home, &[(THREAD, "claude"), (SHELL, "zsh")], false);
+    cx.update(|cx| ws.update(cx, |ws, _| own_catalogue(ws)));
+    begins_a_thread(&ws, THREAD, "Alpha", &home, cx);
+    cx.update(|cx| {
+        let ws = ws.read(cx);
+        assert!(ws.is_switchable_thread(THREAD, cx), "a Thread on this computer can be switched to another agent");
+        assert!(ws.has_head_door(THREAD, cx), "its name is a door, whether or not another agent could be handed the session");
+        assert!(!ws.is_switchable_thread(SHELL, cx), "a shell is no Thread");
+        assert!(!ws.has_head_door(SHELL, cx), "...and its head has no door");
+    });
+    let at = gpui_kit::point(gpui_kit::px(300.0), gpui_kit::px(200.0));
+    cx.update_window(handle, |_, window, cx| ws.update(cx, |ws, cx| ws.open_head_door(THREAD, at, window, cx))).unwrap();
+    cx.run_until_parked();
+    cx.update(|cx| {
+        let ws = ws.read(cx);
+        let menu = ws.pane_menu.as_ref().expect("the list is open");
+        assert!(matches!(menu.door, Some(Door::Agents(THREAD))), "it is the list of agents of the Thread");
+        let said = ws.door_describe(menu.door.as_ref().expect("a door"), cx);
+        assert!(said.starts_with("agent list: open (pane 61): Alpha (in use) ["), "the agent in use is first and ticked: {said}");
+        let (alpha, beta, delta) = (said.find("Alpha"), said.find("Beta ["), said.find("Delta ["));
+        assert!(alpha < beta && beta < delta, "the agents are in the order of the list: {said}");
+        assert!(said.contains("Delta [not installed"), "the one that is not here says so: {said}");
+        assert!(!said.contains("goes along"), "a Thread that has said nothing has no switch of what goes along: {said}");
+    });
+}
+
+#[gpui_kit::test]
+fn a_choice_that_cannot_go_on_says_so_in_a_plain_line_and_changes_nothing(cx: &mut TestAppContext) {
+    let home = TestHome::new("switch-refuse");
+    let (_guard, handle, ws) = window_of(cx, &home, &[(THREAD, "claude")], false);
+    cx.update(|cx| ws.update(cx, |ws, _| own_catalogue(ws)));
+    begins_a_thread(&ws, THREAD, "Alpha", &home, cx);
+    let before = cx.update(|cx| ws.read(cx).panes.keys().copied().collect::<Vec<_>>());
+
+    ask(cx, handle, &ws, "alpha", false);
+    assert_eq!(note_of(cx, &ws), None, "the agent the Thread is with is no choice: nothing is said");
+
+    ask(cx, handle, &ws, "no-such-agent", false);
+    assert_eq!(note_of(cx, &ws), None, "a name that is not in the catalogue is no row: nothing is said");
+
+    ask(cx, handle, &ws, "delta", false);
+    let (text, bad) = note_of(cx, &ws).expect("an agent that is not here says so");
+    assert!(text.starts_with("Delta is not installed"), "{text}");
+    assert!(bad, "an agent with no install line known says it as a trouble: {text}");
+
+    cx.update(|cx| {
+        let terminal = ws.read(cx).panes[&THREAD].terminal.clone();
+        terminal.update(cx, |terminal, cx| {
+            terminal.hears(
+                &[Said::User { text: "Refactor the parser".to_string(), queued: false, files: Vec::new() }, Said::Started, Said::Working { doing: Some("Writing".to_string()), secs: 2 }],
+                cx,
+            );
+        });
+        ws.update(cx, |ws, _| ws.panes.get_mut(&THREAD).expect("the pane").note = None);
+    });
+    cx.run_until_parked();
+    ask(cx, handle, &ws, "beta", false);
+    let (text, bad) = note_of(cx, &ws).expect("a Thread at work is not cut");
+    assert_eq!(text, "Alpha is at work: wait for the turn to end, or stop it first");
+    assert!(bad);
+
+    let after = cx.update(|cx| ws.read(cx).panes.keys().copied().collect::<Vec<_>>());
+    assert_eq!(before, after, "no pane was made, replaced or closed by any of these");
+}

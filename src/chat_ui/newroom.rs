@@ -144,6 +144,8 @@ pub(super) struct Facts {
 pub(super) struct Placing {
     /// Whether the pane's head has a door for the agent (see `DoorSource`); none until the window has said how to ask.
     door: Option<DoorSource>,
+    /// Where the list of agents comes from, where the window can switch the agent of this Thread (`agent_list`); none until the window has said.
+    agents: Option<super::agent_list::AgentsSource>,
     marks: Rc<Marks>,
     /// A list of offers or a menu of the footer has brought the field down to the foot, and is still open (see `stand`).
     dropped: bool,
@@ -204,6 +206,17 @@ impl ChatView {
     /// The window tells how to ask whether the head of this pane has a door for the agent. Without it the agent in the row is plain words.
     pub fn set_door_source(&mut self, source: DoorSource) {
         self.placing.door = Some(source);
+    }
+
+    /// The window tells where the list of agents of this Thread comes from: with it the first menu of the model's chip has the row `Agent`, and
+    /// the agent in the row over the field of the empty Thread is the door to the same list.
+    pub fn set_agents_source(&mut self, source: super::agent_list::AgentsSource) {
+        self.placing.agents = Some(source);
+    }
+
+    /// The same, for the menu of the model to be given.
+    pub(super) fn agents_source(&self) -> Option<super::agent_list::AgentsSource> {
+        self.placing.agents.clone()
     }
 
     /// The list of offers is `list_height` tall for the rows it shows (the same ones `offers_list` draws), when one is open.
@@ -350,7 +363,7 @@ impl ChatView {
                 me.update(cx, |_, cx| cx.emit(ChatEvent::HandOff(at))).ok();
             });
         let element = crate::controls::key_stop(element, &handle, "chat-new-agent", &theme)
-            .tooltip(widgets::tip_with("Hand off to\u{2026}".to_string(), who.to_string(), theme));
+            .tooltip(widgets::tip_with("Switch agent\u{2026}".to_string(), who.to_string(), theme));
         named(element, || "chat-new-agent".to_string()).into_any_element()
     }
 

@@ -142,7 +142,12 @@ impl ChatView {
             parts.push(named(level, || "chat-model-level".to_string()).into_any_element());
         }
         let rows = model_menu::rows(control);
-        let chip = match model_menu::opens_with(&rows, extras.len()) {
+        // Where the window can switch the agent of the Thread, a first menu has the row `Agent` at its head. What the chip opens is not changed by it:
+        // an agent that has only one list to show keeps the chip that opens that list at once (the way a model is chosen in two presses), and the
+        // door of its agent is then the name in the head and the row over the field of an empty Thread.
+        let opens = model_menu::opens_with(&rows, extras.len());
+        let agents = self.agents_source().filter(|_| matches!(opens, model_menu::Opens::Menu));
+        let chip = match opens {
             // Nothing to choose from and nothing else that the agent is set to: the name of the agent is a label, with no caret and no menu
             // (to go on with another agent is the door at its name in the head).
             model_menu::Opens::Nothing => self.badge_chip(cx, at, id, parts),
@@ -152,11 +157,11 @@ impl ChatView {
             model_menu::Opens::Menu => {
                 let button = self.chip_button(cx, at, id, parts, bare, theme.pill_hover);
                 let told = view.clone();
-                let menu = model_menu::ModelMenuButton::new(("model-menu", at), button, Anchor::BottomLeft, control, extras.clone(), live.clone(), view).on_open_change(
-                    move |open, _, cx| {
+                let menu = model_menu::ModelMenuButton::new(("model-menu", at), button, Anchor::BottomLeft, control, extras.clone(), live.clone(), view)
+                    .agents(agents)
+                    .on_open_change(move |open, _, cx| {
                         told.update(cx, |this, cx| this.menu_changed(*open, cx)).ok();
-                    },
-                );
+                    });
                 self.chip_frame(id, menu)
             }
         };
