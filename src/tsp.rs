@@ -663,6 +663,8 @@ pub struct Doc {
     rev: u64,
     /// Whether the program said, in its query, that it hears what a window that draws the document says back (`NATIVE`).
     structured: bool,
+    /// How many surfaces have been opened in it, so that what is told of a window once for each surface is told again for a new one.
+    opened: u64,
 }
 
 impl Doc {
@@ -686,6 +688,7 @@ impl Doc {
         let mut surface = Surface::new(id, mode, listen);
         surface.applies = applies;
         self.surfaces.push(surface);
+        self.opened += 1;
     }
 
     fn close(&mut self, id: &str) {
@@ -807,6 +810,11 @@ impl Doc {
     /// How many pieces of news have been applied.
     pub fn rev(&self) -> u64 {
         self.rev
+    }
+
+    /// How many surfaces have been opened in this document, a window's snapshot of one included: it says that a surface is new.
+    pub fn opened(&self) -> u64 {
+        self.opened
     }
 
     /// Whether the program hears `NATIVE`'s messages; the window asks `hears`, which says the rest, so only a test reads this.
@@ -1221,8 +1229,10 @@ fn hello(size: Size, dark: bool, structured: bool) -> Value {
         "cols": size.cols,
         "cell": { "w": size.cell_w, "h": size.cell_h },
         "dark": dark,
-        "reduceMotion": false,
-        "hour12": false,
+        // `reduceMotion` and `hour12` are left out: this answers in the server, which has no window and no system to ask, and a false
+        // that was said was taken as a fact. A window says whether it moves with the event `motion` when it draws a surface
+        // (`events::motion`), and nothing in this build reads the system's clock, so `hour12` is not said (it is optional, as it
+        // is for the older terminals of omp's own doc).
     })
 }
 
@@ -2266,6 +2276,8 @@ mod omp_events_tests;
 mod omp_kinds_tests;
 #[cfg(test)]
 mod omp_verbs_tests;
+#[cfg(test)]
+mod omp_motion_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
