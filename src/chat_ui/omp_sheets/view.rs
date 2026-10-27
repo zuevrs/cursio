@@ -94,6 +94,16 @@ pub(in crate::chat_ui) struct Open {
     pub(in crate::chat_ui) pasts: Vec<crate::sessions::Past>,
     /// Where omp keeps its sessions, as it was when the sheet opened: the list is read from it again for the other scope.
     pub(in crate::chat_ui) home: Option<std::path::PathBuf>,
+    /// The roles of omp's config that the window of models shows as chips, once they are read: the rows are made again with them when the
+    /// models change under an open window.
+    pub(in crate::chat_ui) roles: Vec<super::models::Role>,
+}
+
+impl Open {
+    /// A sheet that has just been opened: nothing is read for it yet.
+    pub(in crate::chat_ui) fn new(sheet: Entity<PickerSheet>, events: Subscription, home: Option<std::path::PathBuf>) -> Self {
+        Open { sheet, _events: events, reading: None, glancing: None, pasts: Vec::new(), home, roles: Vec::new() }
+    }
 }
 
 impl PickerSheet {
@@ -133,6 +143,11 @@ impl PickerSheet {
     /// What this sheet is of (`omp-resume`, `omp-models`).
     pub(super) fn name(&self) -> &'static str {
         self.name
+    }
+
+    /// What the sheet lists now.
+    pub(super) fn props(&self) -> &Props {
+        &self.props
     }
 
     pub(in crate::chat_ui) fn set_theme(&mut self, theme: Theme, cx: &mut Context<Self>) {
@@ -893,23 +908,40 @@ fn label_of(item: &Item, places: &[usize], theme: &Theme) -> Div {
     flush(label, &mut run, bold, dim)
 }
 
-/// A small word in a box: a badge of a row (`new`, `free`, `ctx>200k`).
-fn tag(badge: &Badge, theme: &Theme) -> AnyElement {
-    let ink = match badge.mood {
+/// How a badge is drawn: the ink of its word, the line round it and the fill inside it (only the new one has a fill).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct BadgeLook {
+    pub ink: Hsla,
+    pub edge: Hsla,
+    pub fill: Option<Hsla>,
+}
+
+/// The look of a badge by its tone. The new one was the text's own colour in an outline, which is the recommended one but for being brighter, so
+/// it has a quiet fill of its own (the text's colour at a tenth): the accent is not for a state, and the status colours are taken.
+pub(super) fn badge_look(mood: Mood, theme: &Theme) -> BadgeLook {
+    let ink = match mood {
         Mood::Plain => theme.text_dim,
         Mood::New => theme.text,
         Mood::Warn => theme.warn,
         Mood::Good => theme.ok,
     };
+    let fill = (mood == Mood::New).then_some(Hsla { a: 0.10, ..theme.text });
+    BadgeLook { ink, edge: Hsla { a: 0.45, ..ink }, fill }
+}
+
+/// A small word in a box: a badge of a row (`new`, `free`, `ctx>200k`).
+fn tag(badge: &Badge, theme: &Theme) -> AnyElement {
+    let look = badge_look(badge.mood, theme);
     div()
         .flex_none()
         .px(px(5.0))
         .py(px(1.0))
         .rounded(px(design::R_SMALL))
         .border_1()
-        .border_color(Hsla { a: 0.45, ..ink })
+        .border_color(look.edge)
+        .when_some(look.fill, |tag, fill| tag.bg(fill))
         .text_size(px(10.5))
-        .text_color(ink)
+        .text_color(look.ink)
         .child(SharedString::from(badge.text.clone()))
         .into_any_element()
 }
@@ -950,4 +982,31 @@ fn mark_view(mark: &picker::Mark, theme: &Theme) -> AnyElement {
         .text_color(Hsla { h: 0.0, s: 0.0, l: 1.0, a: 1.0 })
         .child(SharedString::from(mark.text.clone()))
         .into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::theme::Appearance;
+
+    #[test]
+    fn the_new_badge_has_a_look_of_its_own_and_the_others_keep_theirs() {
+        for appearance in [Appearance::Dark, Appearance::Light] {
+            let theme = Theme::new(appearance);
+            let plain = badge_look(Mood::Plain, &theme);
+            let new = badge_look(Mood::New, &theme);
+            assert_eq!((plain.ink, plain.fill), (theme.text_dim, None), "quiet words: dim, no fill");
+            assert_eq!((badge_look(Mood::Warn, &theme).ink, badge_look(Mood::Good, &theme).ink), (theme.warn, theme.ok));
+            assert!(badge_look(Mood::Warn, &theme).fill.is_none() && badge_look(Mood::Good, &theme).fill.is_none());
+            assert_eq!(new.ink, theme.text, "the new one reads as the text does");
+            let fill = new.fill.expect("the new one is filled: that is what tells it from the recommended one");
+            assert!(fill.a > 0.0 && fill.a < 0.2, "a quiet fill, not a block: {fill:?}");
+            assert_eq!((fill.h, fill.s, fill.l), (theme.text.h, theme.text.s, theme.text.l), "of the text's own colour, no accent");
+            assert_ne!(new.ink, plain.ink, "{appearance:?}: not the same ink as the quiet badge");
+            for look in [plain, new, badge_look(Mood::Warn, &theme), badge_look(Mood::Good, &theme)] {
+                assert_eq!((look.edge.h, look.edge.s, look.edge.l), (look.ink.h, look.ink.s, look.ink.l), "the line is the ink's own, lighter");
+                assert!(look.edge.a < look.ink.a);
+            }
+        }
+    }
 }

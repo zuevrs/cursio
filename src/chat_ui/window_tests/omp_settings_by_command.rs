@@ -57,3 +57,23 @@ fn a_thread_of_another_agent_keeps_the_way_that_typed_settings_had(cx: &mut Test
     .unwrap();
     assert!(said_so().is_empty(), "and is not said to the model: {:?}", said_so());
 }
+
+#[gpui_kit::test]
+fn the_exact_word_and_the_typed_one_reach_one_function_and_open_one_sheet(cx: &mut TestAppContext) {
+    // `send` took the exact `/settings` before anything else and opened the sheet by a way of its own, while the same word with others after it went
+    // through `Said::Sheet`: two doors to one sheet (found by `build66_omp_overlays`, mended in q1 of `build72_omp_windows_2`). Both end in
+    // `open_settings_by_command` now, and each way goes through it once and only once.
+    let (_guard, handle, _terminal, view) = omp_thread(cx);
+    let stand_in = StandInOmp::new();
+    let _in_place = crate::chat_ui::stand_in_for_omp(stand_in.runner());
+    for text in ["/settings", "/Settings", "/settings theme", "/settings  "] {
+        let before = crate::chat_ui::omp_sheets::settings_door_calls();
+        forget_told();
+        cx.update_window(handle, |_, window, cx| write_and_send(&view, text, window, cx)).unwrap();
+        assert!(is_open(cx, handle, &view), "{text}: the sheet is open");
+        assert_eq!(crate::chat_ui::omp_sheets::settings_door_calls(), before + 1, "{text}: through the one function, once");
+        assert!(said_so().is_empty(), "{text}: nothing is said to the agent");
+        cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.close_omp_settings(window, cx))).unwrap();
+        assert!(!is_open(cx, handle, &view), "{text}: put away");
+    }
+}

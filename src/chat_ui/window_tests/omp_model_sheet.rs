@@ -98,8 +98,10 @@ fn typed_model_opens_the_window_with_the_models_of_the_menu_and_is_not_said_to_t
     assert!(said.contains("| 3 models |"), "{said}");
     assert!(said.contains(&format!("rows [*{OPUS} | {GLM} | {GPT}]")), "the menu's order, the one in use marked: {said}");
     assert!(said.contains(&format!("lit {OPUS}")) && said.contains("glance Claude Opus 4.5"), "the window opens on the model in use: {said}");
-    assert!(said.contains("buttons [Task model, Close, Use for session]"), "{said}");
-    assert!(said_so().is_empty(), "nothing is said to the agent: {:?}", said_so());
+    // Mended to the new fact (q1 of `build72_omp_windows_2`): `Task model` was drawn and did nothing, and is not drawn now.
+    assert!(said.contains("buttons [Close, Use for session]"), "{said}");
+    // Mended to the new fact (q1): nothing is said to the MODEL, but the window asks the agent for its list of models again as it opens.
+    assert_eq!(said_so(), [chat::Input::ReadModels], "nothing is said to the model; only the list of models is asked for again: {:?}", said_so());
     cx.update_window(handle, |_, _, cx| {
         assert_eq!(view.read(cx).draft(cx), "", "the field is emptied, as for any command that was run");
         assert!(quiet_notes(&terminal, cx).is_empty(), "no note: the window is the answer");
@@ -208,7 +210,7 @@ fn words_that_name_one_model_choose_it_and_words_of_many_open_the_window(cx: &mu
     typed(cx, handle, &view, &home, "/model 5");
     let many = report(cx, handle, &view);
     assert!(many.contains("search \"5\"") && many.contains("| 3 models |"), "{many}");
-    assert!(said_so().is_empty());
+    assert_eq!(said_so(), [chat::Input::ReadModels], "only the list is asked for again (mended to q1)");
 }
 
 #[gpui_kit::test]
@@ -262,4 +264,108 @@ fn the_window_that_the_menu_row_opens_has_the_keyboard_so_the_words_and_escape_a
     assert!(report(cx, handle, &view).contains("| 3 models |"), "Escape is the window's, and clears the words first");
     press(cx, handle, "escape");
     assert!(is_shut(cx, handle, &view), "and the second one puts the window away");
+}
+
+/// The Thread of omp that has levels of thinking as well as models, so that its chip opens the first menu and not the list at once.
+fn models_and_levels_thread(cx: &mut TestAppContext) -> (WindowGuard, AnyWindowHandle, Entity<Terminal>, Entity<ChatView>) {
+    let mut events = vec![Event::Hello { who: "omp".into(), cwd: "/w".into(), ready: true, session: Some("live-0003".into()) }];
+    events.extend(one_turn());
+    events.push(Event::Settings {
+        items: vec![
+            models_of(&[("anthropic", OPUS, "Claude Opus 4.5", ""), ("nvidia", GLM, "GLM 5.2", ""), ("openai", GPT, "GPT-5.2", "")], OPUS),
+            super::menus_and_slash::levels_of("medium"),
+        ],
+    });
+    events.push(Event::ModelFacts { models: facts(), append: false });
+    let (guard, handle, terminal, view) = slash_window(cx, events);
+    cx.update(|cx| terminal.update(cx, |terminal, _| terminal.cwd = Some(PathBuf::from("/w"))));
+    cx.update(crate::app::bind_keys);
+    (guard, handle, terminal, view)
+}
+
+#[gpui_kit::test]
+fn the_model_row_of_the_menu_of_an_omp_thread_opens_the_window_and_the_menu_keeps_its_other_rows(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, view) = models_and_levels_thread(cx);
+    cx.update_window(handle, |_, window, cx| {
+        drawn_again(window, cx);
+        click_on(window, cx, "chat-model-picker");
+    })
+    .unwrap();
+    cx.update_window(handle, |_, window, cx| {
+        let boxes = drawn_again(window, cx);
+        assert!(boxes.contains_key("chat-model-menu"), "the chip opens the first menu: {:?}", names_with(&boxes, "chat-"));
+        assert!(boxes.contains_key("chat-model-row-model") && boxes.contains_key("chat-effort-card"), "the menu keeps its levels: {:?}", names_with(&boxes, "chat-"));
+        click_on(window, cx, "chat-model-row-model");
+    })
+    .unwrap();
+    cx.run_until_parked();
+    let said = report(cx, handle, &view);
+    assert!(said.starts_with("picker omp-models: Switch model | ready"), "the row opens the window of models: {said}");
+    cx.update_window(handle, |_, window, cx| {
+        assert!(view.read(cx).picker_sheet_has_keyboard(window, cx), "the window took the keyboard after the menu let go of it");
+        let boxes = drawn_again(window, cx);
+        assert!(!boxes.contains_key("chat-model-menu") && !boxes.contains_key("chat-model-side"), "the menu is done and has no list: {:?}", names_with(&boxes, "chat-model-"));
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn the_pointer_resting_on_the_model_row_of_an_omp_thread_opens_no_list_beside_it(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, _view) = models_and_levels_thread(cx);
+    cx.update_window(handle, |_, window, cx| {
+        drawn_again(window, cx);
+        click_on(window, cx, "chat-model-picker");
+    })
+    .unwrap();
+    cx.update_window(handle, |_, window, cx| {
+        drawn_again(window, cx);
+        let (x, y) = crate::probe::centre("chat-model-row-model").expect("the row is drawn");
+        window.dispatch_event(
+            gpui_kit::PlatformInput::MouseMove(gpui_kit::MouseMoveEvent { position: gpui_kit::point(px(x), px(y)), pressed_button: None, modifiers: gpui_kit::Modifiers::none() }),
+            cx,
+        );
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        let boxes = drawn_again(window, cx);
+        assert!(boxes.contains_key("chat-model-menu") && !boxes.contains_key("chat-model-side"), "the row is lit and has no list: {:?}", names_with(&boxes, "chat-model-"));
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn the_window_asks_omp_for_its_models_again_and_follows_the_models_that_come_back(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view) = models_thread(cx);
+    let home = roles_home("again");
+    forget_told();
+    typed(cx, handle, &view, &home, "/model");
+    assert_eq!(said_so(), [chat::Input::ReadModels], "the list is asked for again as the window opens");
+    assert!(report(cx, handle, &view).contains("| 3 models |"));
+    // omp answers: a sign-in that was made in its own screen has added a model, which comes as the settings and the facts do.
+    let added = "openai/gpt-5.3-codex";
+    cx.update(|cx| {
+        terminal.update(cx, |terminal, cx| {
+            let mut models = facts();
+            models.push(fact(added, "GPT-5.3 Codex", 90.0, 60.0, 400_000, (1.5, 12.0)));
+            terminal.hears(
+                &[
+                    Event::ModelFacts { models, append: false },
+                    Event::Settings {
+                        items: vec![models_of(
+                            &[("anthropic", OPUS, "Claude Opus 4.5", ""), ("nvidia", GLM, "GLM 5.2", ""), ("openai", GPT, "GPT-5.2", ""), ("openai", added, "GPT-5.3 Codex", "")],
+                            OPUS,
+                        )],
+                    },
+                ],
+                cx,
+            );
+            // The pane says so when output has come in, as `Room::hears` does.
+            cx.notify();
+        })
+    });
+    cx.run_until_parked();
+    let after = report(cx, handle, &view);
+    assert!(after.contains("| 4 models |") && after.contains(added), "the window that is open lists the model that came: {after}");
+    assert!(after.contains(&format!("lit {OPUS}")), "the light stays on the model in use: {after}");
 }

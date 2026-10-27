@@ -14,6 +14,18 @@ use crate::sessions::{self, Past};
 use gpui_kit::{App, AppContext as _, Context, Window};
 use std::path::PathBuf;
 
+#[cfg(test)]
+thread_local! {
+    /// How many times the one door of `/settings` was gone through, for a test that says every way to the sheet reaches it.
+    static SETTINGS_DOOR: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// How many times `open_settings_by_command` was called on this thread, for a test.
+#[cfg(test)]
+pub(in crate::chat_ui) fn settings_door_calls() -> usize {
+    SETTINGS_DOOR.with(std::cell::Cell::get)
+}
+
 /// What a sheet is of: the names of its controls begin with it.
 pub(in crate::chat_ui) const RESUME: &str = "omp-resume";
 pub(in crate::chat_ui) const MODELS: &str = "omp-models";
@@ -59,8 +71,11 @@ impl ChatView {
     }
 
     /// `/settings` typed in the Thread of omp: the sheet of its settings, which the gear of the footer and the row of the `/` menu open too. A Thread
-    /// that has no such sheet says where the command is, as it did before the sheet.
-    fn open_settings_by_command(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// that has no such sheet says where the command is, as it did before the sheet. The exact word, which `send` takes before anything else, and
+    /// the word with others after it or with files (`Said::Sheet`) are the same door: both end here (`build72_omp_windows_2` q1).
+    pub(in crate::chat_ui) fn open_settings_by_command(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        #[cfg(test)]
+        SETTINGS_DOOR.with(|calls| calls.set(calls.get() + 1));
         if self.settings_door(cx).is_some() {
             self.toggle_settings(window, cx);
         } else if let Some(talk) = self.talk(cx) {
@@ -94,7 +109,7 @@ impl ChatView {
         let events = cx.subscribe_in(&sheet, window, |this, _, event: &SheetEvent, window, cx| this.picker_event(event, window, cx));
         let focus = sheet.read(cx).search_focus(cx);
         window.focus(&focus, cx);
-        self.picker_sheet = Some(Open { sheet, _events: events, reading: None, glancing: None, pasts: Vec::new(), home: self.omp_home() });
+        self.picker_sheet = Some(Open::new(sheet, events, self.omp_home()));
         self.read_sessions(Scope::Folder, cx);
         cx.notify();
     }
@@ -121,9 +136,32 @@ impl ChatView {
         let events = cx.subscribe_in(&sheet, window, |this, _, event: &SheetEvent, window, cx| this.picker_event(event, window, cx));
         let focus = sheet.read(cx).search_focus(cx);
         window.focus(&focus, cx);
-        self.picker_sheet = Some(Open { sheet, _events: events, reading: None, glancing: None, pasts: Vec::new(), home: self.omp_home() });
+        self.picker_sheet = Some(Open::new(sheet, events, self.omp_home()));
         self.read_roles(cx);
+        // What omp has may have changed since the Thread began (a sign-in made in omp's own screen adds models): it is asked again, and the
+        // window follows the answer (`model_sheet_follows`). A Thread that cannot be asked keeps what it has.
+        self.tell_quietly(&chat::Input::ReadModels, cx);
         cx.notify();
+    }
+
+    /// Asks the program for something that the window wants for itself and the person did not press a key for: where the link is down it is not asked
+    /// and nothing is said (`tell` would say that it is reconnecting, to a person who asked for nothing).
+    pub(in crate::chat_ui) fn tell_quietly(&self, input: &chat::Input, cx: &App) {
+        #[cfg(all(test, feature = "offscreen"))]
+        crate::chat_ui::window_tests::told(input);
+        let _ = self.terminal.read(cx).send_chat(input);
+    }
+
+    /// The Thread's models changed under the window that lists them (omp answered the question that was asked when it opened, or the agent's
+    /// own options moved): the rows are made again from what the Thread has now, with the roles that were read. A window that says what it said
+    /// is left alone, so that the light and the search stay where they are.
+    pub(in crate::chat_ui) fn model_sheet_follows(&mut self, cx: &mut Context<Self>) {
+        let Some(open) = self.picker_sheet.as_ref().filter(|open| open.sheet.read(cx).name() == MODELS) else { return };
+        let (sheet, roles) = (open.sheet.clone(), open.roles.clone());
+        let Some(props) = self.model_props(&roles, cx) else { return };
+        if sheet.read(cx).props() != &props {
+            sheet.update(cx, |sheet, cx| sheet.set_props(props, Scope::Folder, cx));
+        }
     }
 
     /// The rows of the window of models: the models of the Thread's model setting, in the order of its menu, each with the facts omp told of it.
@@ -153,7 +191,8 @@ impl ChatView {
 
     /// The roles came: the rows have their chips, and the light stays where it was.
     fn roles_read(&mut self, roles: Vec<models::Role>, cx: &mut Context<Self>) {
-        let Some(open) = self.picker_sheet.as_ref().filter(|open| open.sheet.read(cx).name() == MODELS) else { return };
+        let Some(open) = self.picker_sheet.as_mut().filter(|open| open.sheet.read(cx).name() == MODELS) else { return };
+        open.roles = roles.clone();
         let sheet = open.sheet.clone();
         if let Some(props) = self.model_props(&roles, cx) {
             sheet.update(cx, |sheet, cx| sheet.set_props(props, Scope::Folder, cx));

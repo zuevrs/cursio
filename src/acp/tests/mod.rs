@@ -39,6 +39,7 @@ mod still_starting;
 mod hostile_bounds;
 mod goal_dropped;
 mod held_wakes_dropped;
+mod omp_windows;
 
 pub(super) fn options(interactive: bool) -> Options {
     Options {

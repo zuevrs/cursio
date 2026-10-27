@@ -3366,6 +3366,10 @@ impl OmpRpcBridge {
                             }
                         }
                     }
+                    // The model window opened: the models are read again, so that it lists what omp has now.
+                    "omp/models" => {
+                        self.send_cmd(RpcCommand::GetAvailableModels, &mut to_rpc);
+                    }
                     "omp/branch" | "omp/truncate" => {
                         if let Some(idx) = params
                             .get("userTurnIndex")
@@ -3824,6 +3828,11 @@ impl OmpRpcBridge {
                         ));
                     }
                 }
+            }
+            // A sign-in or a sign-out that omp has done changes which providers have models to offer: the list that the window was told
+            // at the start is read again (`omp_model_facts` replaces the facts, `config_option_update` the options).
+            "login" | "logout" if resp.success => {
+                self.send_cmd(RpcCommand::GetAvailableModels, to_rpc);
             }
             "get_available_thinking_levels" => {
                 if let Some(levels) = resp.data.as_ref().and_then(|d| d.get("levels")).and_then(Value::as_array) {

@@ -363,6 +363,12 @@ impl ModelMenu {
         self.rows.get(at).map(|row| row.part)
     }
 
+    /// Whether row `at` is the row of the model in the Thread of omp, where it opens omp's model window and no list (`build72_omp_windows_2` q1):
+    /// the window has the models, what omp says of each and the roles, and the menu keeps the other rows (the levels, the window, the mode).
+    fn opens_the_model_window(&self, at: usize, cx: &App) -> bool {
+        self.part_at(at) == Some(Part::Model) && self.view.upgrade().is_some_and(|view| view.read(cx).is_omp_thread(cx))
+    }
+
     /// How wide the list of row `at` is at least.
     fn list_width(&self, at: usize) -> f32 {
         match (self.part_at(at), self.extra_at(at)) {
@@ -377,6 +383,12 @@ impl ModelMenu {
     fn open_side(&mut self, at: usize, keys: bool, window: &mut Window, cx: &mut Context<Self>) {
         self._rest = None;
         self.lit = Some(at);
+        // The row of the model in the Thread of omp has no list: a press opens the window of models.
+        if self.opens_the_model_window(at, cx) {
+            self.close_side(window, cx);
+            cx.notify();
+            return;
+        }
         let build: SideList = match (self.part_at(at), self.extra_at(at)) {
             (Some(part), _) => Rc::new(list_menu(part, &self.control, self.live.clone(), &self.view)),
             (None, Some(Extra { how: How::List(menu, _), .. })) => menu.clone(),
@@ -483,6 +495,16 @@ impl ModelMenu {
             let act = act.clone();
             act(window, cx);
             cx.emit(DismissEvent);
+            return;
+        }
+        // omp's window of models stands in the place of the list: the menu is done, and the window opens after the menu has let go of the
+        // keyboard (a window opened in the same breath would have it taken back by the menu's end).
+        if self.opens_the_model_window(at, cx) {
+            cx.emit(DismissEvent);
+            let view = self.view.clone();
+            window.defer(cx, move |window, cx| {
+                view.update(cx, |this, cx| this.open_model_sheet("", window, cx)).ok();
+            });
             return;
         }
         self.open_side(at, keys, window, cx);

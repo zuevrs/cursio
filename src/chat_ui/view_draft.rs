@@ -781,10 +781,11 @@ impl ChatView {
             return;
         }
         let text = self.composer.read(cx).value().trim().to_string();
-        // `/settings` in a Thread of an agent that has a sheet is that agent's settings, in this window: it is not said to the agent.
+        // `/settings` in a Thread of an agent that has a sheet is that agent's settings, in this window: it is not said to the agent. The
+        // exact word and the typed one (words after it, files with it, any case: `Said::Sheet`) are ONE door, `open_settings_by_command`.
         if text == "/settings" && self.files.is_empty() && self.settings_door(cx).is_some() {
             self.leave_the_command(window, cx);
-            self.toggle_settings(window, cx);
+            self.open_settings_by_command(window, cx);
             return;
         }
         // What a mention names is still being read: the message waits for it, as it is not to go without what it names.

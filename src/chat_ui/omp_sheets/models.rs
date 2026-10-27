@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 
 /// A role of omp's own (`smol`, `slow`, `plan` ...) and the model that the person's config gives it.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) struct Role {
+pub(in crate::chat_ui) struct Role {
     pub name: String,
     /// The model as the config writes it: `provider/id`.
     pub model: String,
@@ -287,12 +287,11 @@ pub(super) fn props(facts: &[ModelFact], current: &str, roles: &[Role], used: Op
     }
 }
 
-/// The buttons of the foot, as in omp's own window: Task model, Close, and Use for session, the main one. Task model is drawn and is off: omp
-/// has no call over RPC that sets the model of its tasks (a role is a line of its config), and a button that did nothing would be worse than one
-/// that says where the setting is.
+/// The buttons of the foot: Close, and Use for session, the main one. omp's own window has a third, `Task model`, at the left; it is not drawn
+/// here: omp has no call over RPC that sets the model of its tasks (a role is a line of its config, set in Settings), and a button that is drawn
+/// and does nothing is worse than none (`build72_omp_windows_2` q1).
 pub(super) fn actions() -> Vec<Action> {
     vec![
-        Action { what: Do::PickOther, label: "Task model".to_string(), key: "", primary: false, left: true, off: Some("omp has no call for this: set the Task role in Settings") },
         Action { what: Do::Close, label: "Close".to_string(), key: "Esc", primary: false, left: false, off: None },
         Action { what: Do::Pick, label: "Use for session".to_string(), key: "\u{21b5}", primary: true, left: false, off: None },
     ]
@@ -472,13 +471,15 @@ mod tests {
     }
 
     #[test]
-    fn the_foot_has_the_three_buttons_of_his_picture_and_the_main_one_is_last() {
+    fn the_foot_has_two_buttons_and_the_main_one_is_last_and_task_model_is_not_drawn() {
+        // Mended to the NEW fact (q1 of `build72_omp_windows_2`): the foot had three buttons, and the first, `Task model`, was drawn off because omp
+        // has no call for it; a button that does nothing is gone, and the line says so here rather than loosening the pin.
         let foot = actions();
         let labels: Vec<&str> = foot.iter().map(|action| action.label.as_str()).collect();
-        assert_eq!(labels, ["Task model", "Close", "Use for session"]);
+        assert_eq!(labels, ["Close", "Use for session"]);
         assert!(actions().last().is_some_and(|action| action.primary && action.what == Do::Pick));
-        assert!(foot[0].off.is_some_and(|why| why.contains("Settings")), "the button that omp has no call for is off, and says where the setting is");
-        assert!(foot[1..].iter().all(|action| action.off.is_none()));
+        assert!(foot.iter().all(|action| action.off.is_none() && !action.left), "no button of the foot is drawn off, and none stands apart at the left");
+        assert!(foot.iter().all(|action| action.what != Do::PickOther), "the window has no other way of picking");
     }
 
     #[test]

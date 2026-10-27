@@ -10,3 +10,5 @@ mod resume;
 mod view;
 
 pub(super) use view::Open;
+#[cfg(test)]
+pub(super) use host::settings_door_calls;
