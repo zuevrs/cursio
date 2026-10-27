@@ -101,6 +101,22 @@ fn a_block_keeps_the_newest_six_in_the_order_given_and_counts_the_rest_and_there
 }
 
 #[test]
+fn an_agent_that_is_the_manager_in_two_panes_of_a_tab_gives_each_helper_one_row_and_the_newest_end_comes_first() {
+    // The same session in two panes is told the same helpers twice (the second a second apart: the clocks of two lists are not one).
+    let twice = vec![
+        (1, vec![gone(7, "writer", End::Done, 300), gone(6, "tester", End::Failed, 4_000)]),
+        (2, vec![gone(6, "tester", End::Failed, 4_001), gone(7, "writer", End::Done, 299)]),
+    ];
+    let rows = newest_first(twice);
+    assert_eq!(rows.iter().map(|(pane, closed)| (*pane, closed.id)).collect::<Vec<_>>(), [(1, 7), (1, 6)], "one row for each, by the pane that came first");
+    // Two Managers of the tab with helpers of their own: all of them, the one that ended the least time ago first.
+    let own = vec![(1, vec![gone(7, "writer", End::Done, 300)]), (2, vec![gone(9, "other", End::Done, 100)])];
+    assert_eq!(newest_first(own).iter().map(|(pane, closed)| (*pane, closed.id)).collect::<Vec<_>>(), [(2, 9), (1, 7)]);
+    assert!(newest_first(Vec::new()).is_empty());
+    assert!(newest_first(vec![(1, Vec::new())]).is_empty());
+}
+
+#[test]
 fn what_a_block_says_for_a_script_is_a_line_for_each_part() {
     let mut rows: Vec<Row> = (0..8).map(|n| plain(&gone(n, &format!("h{n}"), End::Done, 60 * (n + 1)))).collect();
     rows[1] = plain(&lost(1, "h1", End::Lost, 120, NoWay::Session));
