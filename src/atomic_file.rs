@@ -33,7 +33,10 @@ mod piece_tests;
 #[cfg(test)]
 mod copy_tests;
 mod private;
-pub use private::{append_private, fresh_private_folder, make_private_folders, private_folder};
+pub use private::{append_private, fresh_private_folder, make_private_folders};
+// Only the window's editor door and the tests ask it: the headless server makes its folders through `peer::private_folder`.
+#[cfg(any(feature = "gui", test))]
+pub use private::private_folder;
 
 /// Who may use a file that is made.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

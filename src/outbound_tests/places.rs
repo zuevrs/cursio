@@ -6,7 +6,7 @@
 //! folder, which is anyone's where `TMPDIR` names `/tmp`, is used in the places that were looked at and in no other.
 
 use std::io::{BufRead as _, BufReader, Write as _};
-use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _};
+use std::os::unix::fs::PermissionsExt as _;
 use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -45,11 +45,6 @@ impl Drop for Short {
 
 fn mode_of(path: &Path) -> u32 {
     std::fs::symlink_metadata(path).unwrap().permissions().mode() & 0o7777
-}
-
-fn uid() -> u32 {
-    // SAFETY: getuid cannot fail.
-    unsafe { libc::getuid() }
 }
 
 /// A listener at `socket` that answers one line with `reply` and gives the line it was told (None when nobody came within a moment).
@@ -137,12 +132,13 @@ fn a_program_with_no_home_in_its_environment_has_the_home_of_the_password_file_a
 /// takes a row, with the way that it keeps a folder or a file that someone else made from being the one that it writes in.
 const TEMP_PLACES: &[(&str, usize, &str)] = &[
     ("acp/transcript.rs", 1, "the pictures of a Thread: the folder is looked at for its owner and its mode before a file is made in it"),
+    ("acp/write.rs", 1, "the folder that an agent is asked in to write a commit or a pull request text: atomic_file::fresh_private_folder, new by mkdir 0700, taken away at the end"),
     ("browser.rs", 1, "a picture of a page: a folder for the user's uid, looked at for its owner and its mode, and files made with create_new and 0600"),
     ("browser/viewer.rs", 1, "the diagnostic log that CURSIO_LOG=1 asks for: made 0600 through atomic_file::append_private"),
     ("chat.rs", 1, "what an @ mention read: written through chat_ui's keep_file, which refuses a folder that is not the user's alone"),
     ("chat_ui.rs", 2, "pasted pictures and what an @ mention read: keep_file refuses a folder that is not the user's alone, and writes by create_new 0600"),
     ("checkpoint.rs", 1, "the folder that the ignore files of a checkpoint are put in: atomic_file::fresh_private_folder, new by mkdir 0700"),
-    ("codex_bridge.rs", 2, "the folder of the side-channel sockets of the relays (atomic_file::private_folder, then the owner of the socket is looked at), and Codex's own daemon folder, whose socket is looked at by check_socket"),
+    ("codex_bridge.rs", 2, "the folder of the side-channel sockets of the relays (peer::private_folder, then the owner of the socket is looked at by peer::own_socket), and Codex's own daemon folder, whose socket is looked at by check_socket"),
     ("gitops/probe.rs", 2, "the quarantine of a probe is made by mkdir 0700 and a taken name is skipped; the sweep takes away only what it made"),
     ("mcp.rs", 1, "the picture that a tool takes: create_new 0600 (browser::save_shot_to), a link under the name is not followed"),
     ("screen.rs", 1, "the default file of `cursio screen shot`, which runs only on a Mac, where the temporary folder is the person's own"),

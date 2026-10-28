@@ -471,10 +471,6 @@ pub fn is_codex_adapter(command: &[String]) -> bool {
 /// one that anyone can work out and make first, so that what a person typed to steer a Thread would be taken to their socket.
 pub fn steer_socket_for_child() -> PathBuf {
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
-    // SAFETY: getuid cannot fail.
-    let uid = unsafe { libc::getuid() };
-    let folder = base.join(format!("cursio-steer-{uid}"));
-    crate::atomic_file::private_folder(&folder).ok()?;
     let n = NEXT.fetch_add(1, Ordering::Relaxed);
     // SAFETY: geteuid cannot fail.
     let uid = unsafe { libc::geteuid() };
