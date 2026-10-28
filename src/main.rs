@@ -94,6 +94,7 @@ mod screen;
 mod scrollsave;
 mod server;
 mod sessions;
+mod session_index;
 mod sha256;
 mod shellint;
 mod snapshot;
