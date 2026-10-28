@@ -70,6 +70,8 @@ const CAPSULES: &[(&str, &str, &str)] = &[
     ("src/workspace/browser_view.rs", "disc 1", "the ring of a click ripple over the page"),
     ("src/workspace/card/branch_block.rs", "disc 1", "the disc or the ring of the verdict's mark and the three points of its dotted line, round by nature"),
     ("src/workspace/card/session_rows.rs", "dot 1", "the dot of a pile of rows"),
+    // build51_turn_diff_and_files: the keyboard ring of the turn picker's previous and next buttons, which are round with an icon only (`peek.rs`'s step buttons are the same).
+    ("src/workspace/card/turn_group.rs", "icon 1", "the keyboard ring of the turn picker's round previous and next buttons, icon only"),
     ("src/workspace/card/usage_card.rs", "dot 2", "the 5 point dots of the usage card"),
     ("src/workspace/card/usage_foot.rs", "bar 2", "the usage bar and its fill"),
     ("src/workspace/empty_window.rs", "disc 2", "the ring about the terminal mark of the window with no tab, and the ripple that goes out of it"),

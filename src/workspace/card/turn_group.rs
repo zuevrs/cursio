@@ -7,8 +7,11 @@
 //! them over there (the same reason that undo is local only), and a Thread that has none, or whose last turn changed nothing, has
 //! none: for all of these the list has no group and no empty heading.
 
+use super::session_rows::SessionMenu;
+use super::ship_view::visible_group_rows;
 use super::*;
 use crate::chat_checkpoint::{self, Turn};
+use crate::checkpoint;
 use crate::workspace::ship::{Group, Row};
 use std::collections::HashSet;
 
@@ -73,6 +76,64 @@ pub(in crate::workspace) struct TurnGroup {
     last: Option<(PaneId, Turn)>,
     /// The last turn that each Thread was seen to have, so that a Thread that goes on saying words is not the one that ended last.
     seen: HashMap<PaneId, Turn>,
+    /// The turns that the picker offers for the Thread in front.
+    listing: Option<Listing>,
+    /// The older turn that each Thread was left on, so that a Thread that is gone from and come back to is found as it was. It lives as long
+    /// as the window does and is not in `State`: a turn is a thing of one run of a Thread.
+    picked: HashMap<PaneId, u32>,
+    /// The older turn that is shown in place of the groups of git.
+    past: Option<Past>,
+}
+
+/// The turns of one Thread that the picker offers, and what they were read for.
+struct Listing {
+    pane: PaneId,
+    /// The newest turn the Thread had when it was asked (its scope and number): a Thread that ends another turn is asked again.
+    newest: (String, u32),
+    /// The turns, newest first, as git has said which of them are still there. The last answer stays while a new one is read, so that the
+    /// picker does not go and come back at each turn.
+    kept: Vec<turn_pick::Kept>,
+    _reading: Task<()>,
+}
+
+/// An older turn that the person is looking at, and what was read of it.
+struct Past {
+    turn: Turn,
+    state: PastState,
+}
+
+enum PastState {
+    /// The read goes on; the task is held so that it is not stopped, and nothing reads it.
+    Reading { _task: Task<()> },
+    Read(turn_pick::Read),
+    Said(String),
+}
+
+/// How tall the line of the picker is.
+pub(in crate::workspace) const PICKER_H: f32 = 30.0;
+/// How tall the note under it is, when an older turn is shown.
+const NOTE_H: f32 = 24.0;
+
+/// What the list of changes draws of the turns of the Thread in front (`Workspace::turn_list`).
+pub(in crate::workspace) struct Turns {
+    /// The picker and, under an older turn, its note and its rows.
+    pub(in crate::workspace) parts: Vec<gpui_kit::AnyElement>,
+    /// How tall `parts` are, so that the rows of git that follow are placed by it.
+    pub(in crate::workspace) height: f32,
+    /// An older turn is shown: the groups of git are not drawn under it.
+    pub(in crate::workspace) past: bool,
+    /// How many rows of the older turn were built (the rows that are not in view are not).
+    pub(in crate::workspace) built: usize,
+}
+
+/// What a turn did to a file, as the mark of a row and of the head of the change.
+pub(in crate::workspace) fn mark_of(kind: checkpoint::ChangeKind) -> files::Mark {
+    match kind {
+        checkpoint::ChangeKind::Added => files::Mark::Added,
+        checkpoint::ChangeKind::Deleted => files::Mark::Deleted,
+        checkpoint::ChangeKind::Renamed => files::Mark::Renamed,
+        checkpoint::ChangeKind::Modified | checkpoint::ChangeKind::TypeChanged => files::Mark::Modified,
+    }
 }
 
 /// Whether a turn is in the project that is shown: the Thread may have been begun in a folder inside it, or in the folder that it is in.
@@ -114,6 +175,7 @@ impl Workspace {
     /// Thread is in front), out of the way of the window, and let go of when there is no turn. Called with every frame of the panel; it
     /// does something only when something is different.
     pub(in crate::workspace) fn turn_follow(&mut self, root: &Path, cx: &mut Context<Self>) {
+        self.turn_pick_follow(root, cx);
         let wanted = self.turn_wanted(root, cx);
         let group = &mut self.files.card.turn;
         let Some(turn) = wanted else {
@@ -156,6 +218,417 @@ impl Workspace {
             _ => &[],
         }
     }
+}
+
+impl Workspace {
+    // ---- the picker: the turns of the Thread in front, and an older one looked at --------------------------------------------
+
+    /// The Thread in front and its newest turn, when it has one that was kept in the project that is shown. Nothing for a window that is on
+    /// another computer: its checkpoints are over there.
+    fn turn_front(&self, root: &Path, cx: &gpui_kit::App) -> Option<(PaneId, (String, u32))> {
+        if self.machine.is_some() {
+            return None;
+        }
+        let pane = self.tabs.get(self.active)?.focused;
+        let log = self.panes.get(&pane)?.terminal.read(cx).chat()?;
+        let (_, newest) = turn_pick::latest(&log.items)?;
+        in_project(&newest, root).then_some((pane, (newest.scope, newest.n)))
+    }
+
+    /// Keeps the picker on the Thread in front: which of its turns were kept, and the files of the older turn that was picked. Called with
+    /// every frame of the panel, ahead of `turn_follow`; it does something only when something is different.
+    fn turn_pick_follow(&mut self, root: &Path, cx: &mut Context<Self>) {
+        let front = self.turn_front(root, cx);
+        let live: HashSet<PaneId> = self.panes.keys().copied().collect();
+        self.files.card.turn.picked.retain(|id, _| live.contains(id));
+        let Some((pane, newest)) = front else {
+            let group = &mut self.files.card.turn;
+            let listed = group.listing.take().is_some();
+            let past = group.past.take().is_some();
+            if listed || past {
+                cx.notify();
+            }
+            return;
+        };
+        if self.files.card.turn.listing.as_ref().is_none_or(|listing| listing.pane != pane || listing.newest != newest) {
+            let told = self.panes.get(&pane).and_then(|held| held.terminal.read(cx).chat().map(|log| turn_pick::told(&log.items))).unwrap_or_default();
+            let group = &mut self.files.card.turn;
+            let before = group.listing.take().filter(|listing| listing.pane == pane).map(|listing| listing.kept).unwrap_or_default();
+            let asked = newest.clone();
+            let task = cx.spawn(async move |this, cx| {
+                let dated = cx.background_executor().spawn(async move { turn_pick::dated(told) }).await;
+                let _ = this.update(cx, |this, cx| {
+                    if let Some(listing) = this.files.card.turn.listing.as_mut().filter(|listing| listing.pane == pane && listing.newest == asked) {
+                        listing.kept = dated;
+                        cx.notify();
+                    }
+                });
+            });
+            group.listing = Some(Listing { pane, newest, kept: before, _reading: task });
+        }
+        let group = &mut self.files.card.turn;
+        let wanted = group.listing.as_ref().and_then(|listing| turn_pick::looking(&listing.kept, group.picked.get(&pane).copied())).map(|one| one.turn.clone());
+        let Some(turn) = wanted else {
+            if group.past.take().is_some() {
+                cx.notify();
+            }
+            return;
+        };
+        if group.past.as_ref().is_some_and(|past| past.turn == turn) {
+            return;
+        }
+        let asked = turn.clone();
+        let task = cx.spawn(async move |this, cx| {
+            let to_read = asked.clone();
+            let read = cx.background_executor().spawn(async move { turn_pick::read(&to_read) }).await;
+            let _ = this.update(cx, |this, cx| {
+                let group = &mut this.files.card.turn;
+                // Another turn was asked for while this one was read: its answer is the one that counts.
+                if group.past.as_ref().is_none_or(|past| past.turn != asked) {
+                    return;
+                }
+                let state = match read {
+                    Ok(read) => PastState::Read(read),
+                    Err(why) => PastState::Said(why),
+                };
+                group.past = Some(Past { turn: asked, state });
+                cx.notify();
+            });
+        });
+        group.past = Some(Past { turn, state: PastState::Reading { _task: task } });
+        cx.notify();
+    }
+
+    /// The person picked turn `n` of the Thread in front, with an arrow or in the menu. The newest turn is no pick: the list is of the last
+    /// turn as it always was. A change that is looked at is put away, for it is of the turn that was left.
+    pub(in crate::workspace) fn turn_pick(&mut self, n: u32, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(pane) = self.tabs.get(self.active).map(|tab| tab.focused) else { return };
+        let group = &mut self.files.card.turn;
+        let newest = group.listing.as_ref().filter(|listing| listing.pane == pane).and_then(|listing| listing.kept.first()).map(|one| one.turn.n);
+        let Some(newest) = newest else { return };
+        if n == newest {
+            group.picked.remove(&pane);
+        } else {
+            group.picked.insert(pane, n);
+        }
+        if self.files.card.peek.is_some() {
+            self.close_peek(window, cx);
+        }
+        cx.notify();
+    }
+
+    /// Whether the list shows an older turn in place of the groups of git.
+    pub(in crate::workspace) fn turn_past_shown(&self) -> bool {
+        self.machine.is_none() && self.files.card.turn.past.is_some()
+    }
+
+    /// What the picker says of itself, in words, for the scripted runs: the turn that the list is of, the turns that were kept (newest
+    /// first), and under an older turn what it read, a letter for each file as `ship turn:` has them. No line where there is no picker.
+    pub(in crate::workspace) fn turn_describe(&self, out: &mut String) {
+        let Some(pane) = self.tabs.get(self.active).map(|tab| tab.focused).filter(|_| self.machine.is_none()) else { return };
+        let group = &self.files.card.turn;
+        let Some(listing) = group.listing.as_ref().filter(|listing| listing.pane == pane && turn_pick::shown(&listing.kept)) else { return };
+        let newest = listing.kept.first().map_or(0, |one| one.turn.n);
+        let looked = turn_pick::looking(&listing.kept, group.picked.get(&pane).copied());
+        let order: Vec<String> = listing.kept.iter().map(|one| one.turn.n.to_string()).collect();
+        let mut line = format!("ship turns: {}, kept {}", turn_pick::label(looked.map_or(newest, |one| one.turn.n), newest), order.join(" "));
+        if let Some(one) = looked {
+            match group.past.as_ref().filter(|past| past.turn == one.turn).map(|past| &past.state) {
+                Some(PastState::Read(read)) if read.files.is_empty() => line.push_str(", read only: no file"),
+                Some(PastState::Read(read)) => {
+                    let told: Vec<String> = read.files.iter().map(|file| format!("{} {}", file.change.path, mark_of(file.change.kind).letter())).collect();
+                    line.push_str(&format!(", read only: {}", told.join(", ")));
+                }
+                Some(PastState::Said(why)) => line.push_str(&format!(", read only: {why}")),
+                _ => line.push_str(", read only: reading"),
+            }
+        }
+        line.push('\n');
+        out.push_str(&line);
+    }
+
+    /// The job that reads the diff of one file of the older turn `number`, for the change that is looked at over the panes.
+    pub(in crate::workspace) fn turn_patcher(&self, number: u32, file: &turn_pick::TurnFile) -> Option<impl FnOnce() -> Result<String, String> + std::marker::Send + 'static> {
+        match self.files.card.turn.past.as_ref()? {
+            Past { turn, state: PastState::Read(read) } if turn.n == number => Some(read.patcher(file)),
+            _ => None,
+        }
+    }
+
+    /// What the list of changes draws of the turns of the Thread in front: the picker, and under an older turn its note and its files.
+    /// Those are not rows of git: they take no tick and no Discard, for a turn that is over is read only. `begins` is how far down the
+    /// list this stands, for the rows that are not in view are not built.
+    pub(in crate::workspace) fn turn_list(&self, begins: f32, width: f32, window: &Window, cx: &mut Context<Self>) -> Option<Turns> {
+        // The checkpoints of a window on another computer are over there (`turn_front`): what was read before it was is not shown.
+        if self.machine.is_some() {
+            return None;
+        }
+        let pane = self.tabs.get(self.active)?.focused;
+        let group = &self.files.card.turn;
+        let listing = group.listing.as_ref().filter(|listing| listing.pane == pane && turn_pick::shown(&listing.kept))?;
+        let kept = &listing.kept;
+        let newest = kept.first()?.turn.n;
+        let looked = turn_pick::looking(kept, group.picked.get(&pane).copied());
+        let mut parts = vec![self.turn_picker_line(kept, looked.map(|one| one.turn.n), window, cx)];
+        let mut height = PICKER_H;
+        let Some(one) = looked else { return Some(Turns { parts, height, past: false, built: 0 }) };
+        let theme = self.theme;
+        parts.push(
+            probe::named(
+                div()
+                    .flex_none()
+                    .h(px(NOTE_H))
+                    .px(px(design::SM))
+                    .flex()
+                    .items_center()
+                    .text_size(px(11.5))
+                    .text_color(theme.text_dim)
+                    .child(SharedString::from(format!("{}: read only", turn_pick::label(one.turn.n, newest)))),
+                || "turn-note".to_string(),
+            )
+            .into_any_element(),
+        );
+        height += NOTE_H;
+        let mut built = 0;
+        match group.past.as_ref().filter(|past| past.turn == one.turn).map(|past| &past.state) {
+            Some(PastState::Read(read)) if read.files.is_empty() => parts.push(said("This turn changed no file.", theme).into_any_element()),
+            Some(PastState::Read(read)) => {
+                let row_h = calm::change_row_height();
+                let shown = read.files.len().min(MOST_LISTED);
+                // The rows that are in view, and a little more, are built; the others are the room that they take.
+                let scroll_top = (-f32::from(self.files.card.scroll_changes.offset().y)).max(0.0);
+                let bound_h = f32::from(self.files.card.scroll_changes.bounds().size.height);
+                let viewport_h = if bound_h > 0.0 { bound_h } else { f32::from(window.viewport_size().height).max(400.0) };
+                let (top, bottom) = ((scroll_top - 2.0 * row_h).max(0.0), scroll_top + viewport_h + 2.0 * row_h);
+                let rows_begin = begins + height;
+                let (first, last) = visible_group_rows(top - rows_begin, bottom - rows_begin, row_h, shown);
+                if first > 0 {
+                    parts.push(div().h(px(first as f32 * row_h)).flex_none().into_any_element());
+                }
+                let picked = self.files.card.peek.as_ref().filter(|peek| peek.turn == Some(one.turn.n)).map(|peek| peek.path.as_str());
+                for (at, file) in read.files[first..last].iter().enumerate() {
+                    built += 1;
+                    parts.push(self.turn_file_row(first + at, file, one.turn.n, picked == Some(file.change.path.as_str()), width, cx));
+                }
+                if last < shown {
+                    parts.push(div().h(px((shown - last) as f32 * row_h)).flex_none().into_any_element());
+                }
+                if read.files.len() > MOST_LISTED {
+                    parts.push(said(format!("and {} more: the list is cut here", diff::thousands(read.files.len() - MOST_LISTED)), theme).into_any_element());
+                }
+            }
+            Some(PastState::Said(why)) => parts.push(said(why.clone(), theme).into_any_element()),
+            _ => parts.push(said("Reading\u{2026}", theme).into_any_element()),
+        }
+        Some(Turns { parts, height, past: true, built })
+    }
+
+    /// The line of the picker: `Turn 3 of 7` that opens the menu of the turns, and the two arrows that go to the turn before and after it.
+    /// `picked` is the older turn that the list is of, none for the newest.
+    fn turn_picker_line(&self, kept: &[turn_pick::Kept], picked: Option<u32>, window: &Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        let theme = self.theme;
+        let newest = kept.first().map_or(0, |one| one.turn.n);
+        let label = turn_pick::label(picked.unwrap_or(newest), newest);
+        let arrow = |id: &'static str, icon: &'static str, tip: &'static str, to: Option<u32>, cx: &mut Context<Self>| -> gpui_kit::AnyElement {
+            let button = probe::named(
+                widgets::round_button(id, icon, theme, 22.0)
+                    .tooltip(widgets::tip(tip, None, None, theme))
+                    .when(to.is_none(), |button| button.opacity(controls::DISABLED).cursor_default())
+                    .when(to.is_some(), |button| {
+                        button.on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                            if let Some(n) = to {
+                                this.turn_pick(n, window, cx);
+                            }
+                        }))
+                    }),
+                move || id.to_string(),
+            );
+            match to {
+                None => button.into_any_element(),
+                Some(n) => self.card_stop(id, button, 999.0, window, cx, move |this, window, cx| this.turn_pick(n, window, cx)).flex_none().into_any_element(),
+            }
+        };
+        let older = arrow("turn-picker-older", assets::ARROW_LEFT, "The turn before", turn_pick::step(kept, picked, true), cx);
+        let newer = arrow("turn-picker-newer", assets::ARROW_RIGHT, "The turn after", turn_pick::step(kept, picked, false), cx);
+        let menu = self.card_stop(
+            "turn-picker",
+            probe::named(
+                div()
+                    .id("turn-picker")
+                    .h(px(24.0))
+                    .px(px(design::SM))
+                    .flex()
+                    .items_center()
+                    .gap(px(design::XS))
+                    .rounded(px(design::R_SMALL))
+                    .cursor_pointer()
+                    .hover_tone(&theme, Tone::Raised)
+                    .pressed_tone(&theme, Tone::Raised)
+                    .text_size(px(12.0))
+                    .font_weight(gpui_kit::FontWeight::MEDIUM)
+                    .text_color(theme.text_dim)
+                    .tooltip(widgets::tip("The turns of this Thread", Some("Each is what the agent did for one message"), None, theme))
+                    .child(SharedString::from(label))
+                    .child(glyph(assets::CHEVRON_DOWN, controls::ICON_SMALL, theme.text_faint))
+                    .on_click(cx.listener(|this, event: &ClickEvent, window, cx| this.open_turn_menu(event.position(), window, cx))),
+                || "turn-picker".to_string(),
+            ),
+            design::R_SMALL,
+            window,
+            cx,
+            |this, window, cx| this.open_turn_menu(window.mouse_position(), window, cx),
+        );
+        probe::named(
+            div().flex_none().h(px(PICKER_H)).px(px(design::XS)).flex().items_center().gap(px(design::XS)).child(menu.flex_none()).child(div().flex_1()).child(older).child(newer),
+            || "turn-picker-line".to_string(),
+        )
+        .into_any_element()
+    }
+
+    /// One file of an older turn: how the turn changed it (a quiet coloured letter), its name, and what it came to, as the rows of git draw
+    /// them, with nothing to tick and nothing to throw away. A click looks at what the turn did to the file.
+    fn turn_file_row(&self, ix: usize, file: &turn_pick::TurnFile, number: u32, picked: bool, width: f32, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        let theme = self.theme;
+        let kind = file.change.kind;
+        let tint = match kind {
+            checkpoint::ChangeKind::Deleted => theme.danger,
+            checkpoint::ChangeKind::Added => theme.ok,
+            checkpoint::ChangeKind::Renamed => theme.text_dim,
+            checkpoint::ChangeKind::Modified | checkpoint::ChangeKind::TypeChanged => theme.warn,
+        };
+        let (folders, name) = match file.change.path.rsplit_once('/') {
+            Some((folders, name)) => (format!("{folders}/"), name.to_string()),
+            None => (String::new(), file.change.path.clone()),
+        };
+        let spent = 100.0 + name.chars().count() as f32 * 6.6 + if file.count.is_some() { 44.0 } else { 0.0 };
+        let room = ((width - spent) / 5.6).max(8.0) as usize;
+        // A file that was moved says where it was, in the place of the folders.
+        let aside = match &file.change.from {
+            Some(from) => middle(&format!("from {from}"), room),
+            None => middle(&folders, room),
+        };
+        let line = calm::list_row(("turn-file", ix), calm::change_row_height(), theme).gap(px(design::SM));
+        let line = if picked { picked_row(line, theme) } else { line };
+        let clicked = file.clone();
+        probe::named(
+            line.child(
+                div()
+                    .id(("turn-letter", ix))
+                    .w(px(12.0))
+                    .flex_none()
+                    .flex()
+                    .justify_center()
+                    .text_size(px(11.0))
+                    .font_weight(gpui_kit::FontWeight::MEDIUM)
+                    .text_color(tint)
+                    .tooltip(widgets::tip_of(kind.word().to_string(), None, theme))
+                    .child(mark_of(kind).letter().to_string()),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .items_baseline()
+                    .gap(px(design::XS))
+                    .child(
+                        div()
+                            .flex_none()
+                            .max_w_full()
+                            .truncate()
+                            .text_size(px(13.0))
+                            .text_color(theme.text)
+                            .when(kind == checkpoint::ChangeKind::Deleted, |name| name.line_through())
+                            .child(SharedString::from(name)),
+                    )
+                    .when(!aside.is_empty(), |line| {
+                        line.child(div().min_w_0().truncate().text_size(px(11.0)).text_color(theme.text_faint).child(SharedString::from(aside)))
+                    }),
+            )
+            .children(counts_text(file.count.as_ref(), theme))
+            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.card_peek_past(number, clicked.clone(), window, cx))),
+            move || format!("turn-file-{ix}"),
+        )
+        .into_any_element()
+    }
+
+    /// Opens the menu of the turns where it was asked for: every turn that was kept, newest first, with the one the list is of marked. It is
+    /// the panel's one popup again, closed by a click beside it or by Esc.
+    fn open_turn_menu(&mut self, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(pane) = self.tabs.get(self.active).map(|tab| tab.focused) else { return };
+        let group = &self.files.card.turn;
+        let Some(listing) = group.listing.as_ref().filter(|listing| listing.pane == pane) else { return };
+        let here = turn_pick::looking(&listing.kept, group.picked.get(&pane).copied()).or(listing.kept.first()).map(|one| one.turn.n);
+        let kept = listing.kept.clone();
+        let (theme, this) = (self.theme, cx.entity().downgrade());
+        let now = sessions::wall_now();
+        let popup = PopupMenu::build(window, cx, move |mut menu, _, _| {
+            menu = menu.min_w(px(MENU_W + 24.0));
+            for one in kept {
+                let this = this.clone();
+                let n = one.turn.n;
+                let ago = crate::elapsed::ago_at(now, SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(one.at.max(0) as u64));
+                let is_here = here == Some(n);
+                menu = menu.item(
+                    PopupMenuItem::element(move |_, _| probe::named(turn_menu_line(&one, is_here, &ago, theme), move || format!("turn-menu-{n}"))).on_click(
+                        move |_, window, cx| {
+                            this.update(cx, |this, cx| {
+                                this.files.card.menu = None;
+                                this.focus_current(window, cx);
+                                this.turn_pick(n, window, cx);
+                            })
+                            .ok();
+                        },
+                    ),
+                );
+            }
+            menu
+        });
+        let let_go = cx.subscribe_in(&popup, window, |this, _, _: &DismissEvent, window, cx| this.close_session_menu(window, cx));
+        let focus = popup.focus_handle(cx);
+        window.defer(cx, {
+            let focus = focus.clone();
+            move |window, cx| window.focus(&focus, cx)
+        });
+        let card = &mut self.files.card;
+        card.menu_focus = Some(focus);
+        card.menu = Some(SessionMenu { at: (f32::from(at.x), f32::from(at.y)), popup, _let_go: let_go });
+        self.files_menu = None;
+        cx.notify();
+    }
+}
+
+/// How wide a row of the menu of the turns is.
+const MENU_W: f32 = 296.0;
+
+/// One row of the menu of the turns: the turn and when it ended, the first words of the message that began it, and how many files it
+/// changed. The turn that the list is of has the check.
+fn turn_menu_line(one: &turn_pick::Kept, here: bool, ago: &str, theme: Theme) -> gpui_kit::Div {
+    let words = if one.words.is_empty() { "No message".to_string() } else { one.words.clone() };
+    div()
+        .w(px(MENU_W))
+        .flex()
+        .items_start()
+        .gap(px(design::SM))
+        .child(div().w(px(controls::ICON_SMALL)).flex_none().pt(px(3.0)).when(here, |slot| slot.child(glyph(assets::CHECK, controls::ICON_SMALL, theme.text))))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .child(
+                    div()
+                        .flex()
+                        .items_baseline()
+                        .gap(px(design::SM))
+                        .child(div().flex_none().text_size(px(12.5)).font_weight(gpui_kit::FontWeight::MEDIUM).text_color(theme.text).child(format!("Turn {}", one.turn.n)))
+                        .child(div().min_w_0().truncate().text_size(px(11.0)).text_color(theme.text_faint).child(ago.to_string()))
+                        .child(div().flex_1())
+                        .child(div().flex_none().text_size(px(11.0)).text_color(theme.text_faint).child(turn_pick::files_words(one.files))),
+                )
+                .child(div().min_w_0().truncate().text_size(px(11.5)).text_color(theme.text_dim).child(words)),
+        )
 }
 
 #[cfg(test)]
@@ -290,7 +763,7 @@ mod tests {
     }
 
     /// The window shows the changes of `root`: the files `a.rs`, `b.rs` and `c.rs` changed and `n.rs` new, as git would say.
-    fn changes_shown(ws: &mut Workspace, root: &Path) {
+    pub(super) fn changes_shown(ws: &mut Workspace, root: &Path) {
         let mut tree = crate::files::Tree::far(root.to_path_buf());
         let changed = ["a.rs", "b.rs", "c.rs"];
         let list: Vec<Change> = changed.iter().chain(&["n.rs"]).map(|path| Change { path: path.to_string(), mark: crate::files::Mark::Modified }).collect();
@@ -314,7 +787,7 @@ mod tests {
         ws.files.card.ship.trouble = None;
     }
 
-    fn order(ws: &Workspace) -> Vec<String> {
+    pub(super) fn order(ws: &Workspace) -> Vec<String> {
         ws.ship_visual_rows().into_iter().map(|row| row.file.path).collect()
     }
 
@@ -534,3 +1007,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
+
+#[cfg(test)]
+#[path = "turn_picker_tests.rs"]
+mod picker_tests;

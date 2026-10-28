@@ -210,6 +210,10 @@ pub(super) struct Peek {
     pub(super) scope: Option<gitops::Scope>,
     /// The kit's viewer, when `diff_kit` is on: it draws the change in place of Cursio's own rows.
     kit: Option<Kit>,
+    /// The number of the older turn of a Thread that this change is of (`card_peek_past`), none for a change of the working tree. It is
+    /// read once and only read: no comment goes on its lines, no piece of it goes to the index, and it is not read again, for a turn does
+    /// not change.
+    pub(super) turn: Option<u32>,
 }
 
 #[derive(PartialEq)]
@@ -305,6 +309,23 @@ fn looked_of(seen: crate::disk::Seen) -> Looked {
             }
         }
         Seen::Said { text } => Looked::Said(text),
+    }
+}
+
+/// What was read of one file of an older turn, as it is shown: the lines that the turn put in and took out of it.
+fn looked_of_past(kind: crate::checkpoint::ChangeKind, said: Result<String, String>) -> Looked {
+    match said {
+        Err(why) => Looked::Said(why),
+        Ok(text) => {
+            let parsed = diff::parse(&text);
+            if parsed.binary {
+                Looked::Said("It is not text: git says only that it differs.".to_string())
+            } else if parsed.is_empty() {
+                Looked::Said(super::card::turn_pick::nothing_to_show(kind).to_string())
+            } else {
+                Looked::Shown(parsed)
+            }
+        }
     }
 }
 
@@ -437,9 +458,51 @@ impl Workspace {
             writing: None,
             scope,
             kit: None,
+            turn: None,
         });
         self.files_menu = None;
         self.kit_open(cx);
+        window.focus(&self.peek_focus, cx);
+        cx.notify();
+    }
+
+    /// Opens one file of an older turn over the panes, from the rows of the picker: what that turn did to it, read from the turn's two
+    /// trees out of the way of the window. It is only looked at (see `Peek::turn`).
+    pub(super) fn card_peek_past(&mut self, number: u32, file: super::card::turn_pick::TurnFile, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(tree) = self.files.tree.as_ref() else { return };
+        let root = tree.root().to_path_buf();
+        let Some(job) = self.turn_patcher(number, &file) else { return };
+        let (path, kind) = (file.change.path.clone(), file.change.kind);
+        let (kept_root, kept_path) = (root.clone(), path.clone());
+        let task = cx.spawn(async move |this, cx| {
+            let said = cx.background_executor().spawn(async move { job() }).await;
+            let looked = looked_of_past(kind, said);
+            let _ = this.update(cx, |this, cx| {
+                if let Some(peek) = this.files.card.peek.as_mut().filter(|peek| peek.turn == Some(number) && peek.root == kept_root && peek.path == kept_path) {
+                    peek.state = looked;
+                    cx.notify();
+                }
+            });
+        });
+        self.files.card.close_preview();
+        self.files.card.peek = Some(Peek {
+            root,
+            path,
+            mark: super::card::turn_group::mark_of(kind),
+            state: Looked::Reading,
+            scroll: ScrollHandle::new(),
+            _reading: Some(task),
+            read_at: Instant::now(),
+            again: None,
+            stale: false,
+            updated: None,
+            _flash: None,
+            writing: None,
+            scope: None,
+            kit: None,
+            turn: Some(number),
+        });
+        self.files_menu = None;
         window.focus(&self.peek_focus, cx);
         cx.notify();
     }
@@ -464,6 +527,9 @@ impl Workspace {
         let place = self.ship_target().ok().map(|(place, _)| place);
         let every = self.safety_net(PEEK_EVERY);
         let Some(peek) = self.files.card.peek.as_mut() else { return };
+        if peek.turn.is_some() {
+            return;
+        }
         if peek.again.is_some() || matches!(peek.state, Looked::Reading) {
             // What it is being read from may be from before the change: it is read once more when it has been.
             peek.stale |= seen;
@@ -561,6 +627,10 @@ impl Workspace {
     /// under the line, with what was written about the line before in it.
     fn comment_on(&mut self, hunk: usize, line: usize, window: &mut Window, cx: &mut Context<Self>) {
         let Some(peek) = self.files.card.peek.as_ref() else { return };
+        // The comments are about the lines of the working tree: a turn that is over has none to take.
+        if peek.turn.is_some() {
+            return;
+        }
         let Looked::Shown(shown) = &peek.state else { return };
         let Some(piece) = shown.hunks.get(hunk) else { return };
         let Some(on) = piece.lines.get(line) else { return };
@@ -813,7 +883,7 @@ impl Workspace {
         };
         let target = self.hunk_target(cx);
         let label = target.label();
-        let (here, review_total) = match self.files.card.review.as_ref().filter(|review| review.root == peek.root) {
+        let (here, review_total) = match self.files.card.review.as_ref().filter(|review| review.root == peek.root && peek.turn.is_none()) {
             Some(review) => (
                 review.comments.iter().enumerate().filter(|(_, comment)| comment.path == peek.path).collect::<Vec<_>>(),
                 review.comments.len(),
@@ -824,8 +894,10 @@ impl Workspace {
         let words = send_words(target, label, room);
         let updated = peek.updated.is_some_and(|at| at.elapsed() < UPDATED_FOR);
         let kit = peek.kit.as_ref().filter(|_| matches!(peek.state, Looked::Shown(_)));
-        let hint = kit.is_none() && matches!(peek.state, Looked::Shown(_)) && review_total == 0 && room.hint;
+        let hint = kit.is_none() && matches!(peek.state, Looked::Shown(_)) && review_total == 0 && room.hint && peek.turn.is_none();
         let parts = Parts::of(area.w, matches!(peek.state, Looked::Shown(_)), updated, hint);
+        // The arrows go to the next change of the working tree; a turn that is over has its own files, which they do not walk.
+        let parts = Parts { steps: parts.steps && peek.turn.is_none(), ..parts };
         let header = self.peek_head(peek, (area.w, counts, parts), &mono, window, cx);
         let bar = (review_total > 0).then(|| self.review_bar(review_total, target, &words, cx));
         let picked = if kit.is_some() { self.kit_selection() } else { Vec::new() };
@@ -1037,7 +1109,7 @@ impl Workspace {
 
     /// Whether there is a changed file before this one and after it, as `[` and `]` count them.
     fn peek_neighbours(&self, peek: &Peek) -> (bool, bool) {
-        let Some(tree) = self.files.tree.as_ref() else { return (false, false) };
+        let Some(tree) = self.files.tree.as_ref().filter(|_| peek.turn.is_none()) else { return (false, false) };
         let paths: Vec<&str> = tree.changes().iter().map(|change| change.path.as_str()).collect();
         (kit::neighbour(&paths, &peek.path, false).is_some(), kit::neighbour(&paths, &peek.path, true).is_some())
     }
@@ -1131,6 +1203,8 @@ impl Workspace {
     ) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let (added, removed) = hunk.counts();
+        // A turn that is over is only looked at: its piece is not handed to the agent as if it were what the folder holds now.
+        let past = self.files.card.peek.as_ref().is_some_and(|peek| peek.turn.is_some());
         let button = self
             .send_pill(("peek-send", ix), words, target, self.hunk_help(target, cx))
             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.send_hunk(ix, window, cx)));
@@ -1158,7 +1232,7 @@ impl Workspace {
             .children(counts_text(Some(&diff::Count { added, removed, binary: false }), theme).map(|counts| counts.font_family(mono.clone()).text_size(px(SECOND))))
             .children(self.ship_hunk_buttons(ix, window, cx))
             // The button has a fill, so the ring of the key is laid over it (`card_stop_over`).
-            .child(
+            .children((!past).then(|| {
                 self.card_stop_over(
                     &format!("peek-send-{ix}"),
                     probe::named(button, move || format!("peek-send-{ix}")),
@@ -1167,8 +1241,8 @@ impl Workspace {
                     cx,
                     move |this, window, cx| this.send_hunk(ix, window, cx),
                 )
-                .flex_none(),
-            )
+                .flex_none()
+            }))
             .into_any_element()
     }
 
@@ -1447,6 +1521,18 @@ impl Workspace {
             out.push_str(&match &peek.state {
                 Looked::Reading => format!("peek: {} reading\n", peek.path),
                 Looked::Said(text) => format!("peek: {}: {text}\n", peek.path),
+                // A turn that is over has no button, no tip and no part of the index: only what it did to the file.
+                Looked::Shown(shown) if peek.turn.is_some() => {
+                    let (added, removed) = shown.counts();
+                    format!(
+                        "peek: {} {} +{added} -{removed}, {} hunk{}, turn {}, read only\n",
+                        peek.path,
+                        peek.mark.letter(),
+                        shown.hunks.len(),
+                        if shown.hunks.len() == 1 { "" } else { "s" },
+                        peek.turn.unwrap_or_default(),
+                    )
+                }
                 Looked::Shown(shown) => {
                     let (added, removed) = shown.counts();
                     let target = self.hunk_target(cx);

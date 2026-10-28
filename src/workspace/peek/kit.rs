@@ -464,7 +464,7 @@ impl Workspace {
     /// `]` and `[`: the next file of the changes, or the one before.
     pub(super) fn peek_file(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
         let Some(tree) = self.files.tree.as_ref() else { return };
-        let Some(peek) = self.files.card.peek.as_ref() else { return };
+        let Some(peek) = self.files.card.peek.as_ref().filter(|peek| peek.turn.is_none()) else { return };
         let paths: Vec<&str> = tree.changes().iter().map(|change| change.path.as_str()).collect();
         let Some(to) = neighbour(&paths, &peek.path, forward) else { return };
         let Some(change) = tree.changes().get(to).cloned() else { return };

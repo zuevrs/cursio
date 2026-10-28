@@ -122,11 +122,6 @@ fn ends_of(turn: &Turn) -> HashMap<u32, i64> {
     }
 }
 
-/// The turns of a Thread as `told` says them and `dated` confirms them, newest first.
-pub(in crate::workspace) fn kept(items: &[Item]) -> Vec<Kept> {
-    dated(told(items))
-}
-
 /// Whether the picker is drawn for these turns: a Thread with one turn that was kept has nothing to pick between, and one with none (the
 /// key `checkpoints` is off, or an agent in a Terminal) keeps the group of the last turn as it was.
 pub(in crate::workspace) fn shown(listed: &[Kept]) -> bool {
@@ -181,10 +176,58 @@ pub(in crate::workspace) fn read(turn: &Turn) -> Result<Read, String> {
 }
 
 impl Read {
-    /// The diff of one of the files, as git writes it between the two trees of the turn. A file that was only moved has a header and no
-    /// lines. This asks git, and is not for the thread of a window.
-    pub(in crate::workspace) fn patch(&self, file: &TurnFile) -> Result<String, String> {
-        checkpoint::patch(&self.turn.root, &self.trees.0, &self.trees.1, &file.change).map_err(|error| error.to_string())
+    /// The diff of one of the files, as git writes it between the two trees of the turn (a file that was only moved has a header and no
+    /// lines), as a job that owns what it needs, to be run out of the way of the window: it asks git, and is not for the thread of a window.
+    pub(in crate::workspace) fn patcher(&self, file: &TurnFile) -> impl FnOnce() -> Result<String, String> + Send + 'static {
+        let (root, trees, change) = (self.turn.root.clone(), self.trees.clone(), file.change.clone());
+        move || checkpoint::patch(&root, &trees.0, &trees.1, &change).map_err(|error| error.to_string())
+    }
+}
+
+/// The newest turn of a Thread that has a checkpoint, whether or not it changed a file, and where its mark is among the items. It looks from
+/// the end, so a frame that asks costs the items since the last turn and not the whole Thread.
+pub(in crate::workspace) fn latest(items: &[Item]) -> Option<(usize, Turn)> {
+    let at = items.iter().rposition(|item| matches!(item, Item::Checkpoint { .. }))?;
+    let Item::Checkpoint { turn, scope, root, .. } = &items[at] else { return None };
+    Some((at, Turn { root: PathBuf::from(root), scope: scope.clone(), n: *turn }))
+}
+
+/// The older turn that the picker is on, when it is on one: `picked` names a turn that is listed and is not the newest. A turn that was
+/// picked and is gone (its checkpoints were cleared away) is no pick: the list is of the newest turn again.
+pub(in crate::workspace) fn looking(listed: &[Kept], picked: Option<u32>) -> Option<&Kept> {
+    let picked = picked?;
+    if listed.first()?.turn.n == picked {
+        return None;
+    }
+    listed.iter().find(|one| one.turn.n == picked)
+}
+
+/// Where an arrow of the picker goes from the turn `from` (the newest when none is picked): the turn before it, or the one after it, in
+/// `listed`, which is newest first. None at the ends, and for a turn that is not listed.
+pub(in crate::workspace) fn step(listed: &[Kept], from: Option<u32>, older: bool) -> Option<u32> {
+    let at = match from {
+        Some(n) => listed.iter().position(|one| one.turn.n == n)?,
+        None => 0,
+    };
+    let to = if older { at + 1 } else { at.checked_sub(1)? };
+    listed.get(to).map(|one| one.turn.n)
+}
+
+/// What is said of a file of a turn that has no line to show: one that was only moved, and any other whose change is not in its lines
+/// (a mode, say).
+pub(in crate::workspace) fn nothing_to_show(kind: checkpoint::ChangeKind) -> &'static str {
+    match kind {
+        checkpoint::ChangeKind::Renamed => "The file was only moved: its lines are the same.",
+        _ => "The turn changed this file, but not in a line that can be shown.",
+    }
+}
+
+/// How many files a turn changed, as the menu of the picker says it.
+pub(in crate::workspace) fn files_words(files: usize) -> String {
+    match files {
+        0 => "no files".to_string(),
+        1 => "1 file".to_string(),
+        many => format!("{many} files"),
     }
 }
 

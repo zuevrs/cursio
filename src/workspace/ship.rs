@@ -2204,6 +2204,7 @@ impl Workspace {
             let told: Vec<String> = places.iter().map(|&place| format!("{} {}", rows[place].file.path, rows[place].letter())).collect();
             out.push_str(&format!("ship turn: {}: {}\n", told.len(), told.join(", ")));
         }
+        self.turn_describe(out);
         let text = self.ship_text(cx);
         out.push_str(&format!(
             "ship commit: {}, message {} chars, amend {}, {}\n",
