@@ -28,6 +28,8 @@ mod session_tail;
 // The Branch view: what it says as data (`branch_view`) and the block that draws it in the panel and in a popover (`branch_block`).
 mod branch_block;
 pub(in crate::workspace) mod branch_view;
+/// The sheet `Clean up branches`, as data: its rows, ticks, words and second question (the sheet itself is `tasks/sheet/cleanup.rs`).
+pub(in crate::workspace) mod branch_cleanup;
 mod ship_view;
 pub(super) mod turn_group;
 mod review_ask;

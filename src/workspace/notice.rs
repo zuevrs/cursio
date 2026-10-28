@@ -35,6 +35,9 @@ pub(super) enum Action {
     /// Puts the session that a press of Archive took out of the list back as it was (`Workspace::undo_session_archive`): `before` is how it
     /// stood when that press came. The line that has it is the one of that press, so each press has its own.
     UndoArchive { key: String, before: card::Archiving },
+    /// Brings back the branches that one clean-up deleted together (`Workspace::undo_branch_cleanup`): `batch` is the name that git gave them
+    /// when it deleted them, and `machine` the Computer whose folder it was (none: this Mac).
+    UndoBranches { machine: Option<String>, root: PathBuf, batch: String },
 }
 
 impl Action {
@@ -42,7 +45,7 @@ impl Action {
     pub fn label(&self) -> &'static str {
         match self {
             Action::RemoveWorktree(_) => "Remove worktree",
-            Action::UndoArchive { .. } => "Undo",
+            Action::UndoArchive { .. } | Action::UndoBranches { .. } => "Undo",
         }
     }
 
@@ -51,11 +54,12 @@ impl Action {
         match self {
             Action::RemoveWorktree(_) => "window-notice-action",
             Action::UndoArchive { .. } => "session-archive-undo",
+            Action::UndoBranches { .. } => "branch-cleanup-undo",
         }
     }
 
     /// Every name that `probe` gives, so that the registry forgets the ones that the line that is up has not got.
-    pub const PROBES: [&'static str; 2] = ["window-notice-action", "session-archive-undo"];
+    pub const PROBES: [&'static str; 3] = ["window-notice-action", "session-archive-undo", "branch-cleanup-undo"];
 }
 
 /// What the pointer has done to a line that is held while it is on it (`Notice::holds`). A new line starts with neither: a pointer that
@@ -149,6 +153,13 @@ impl Notices {
     pub fn offer(&mut self, text: &str, action: Action) -> Option<Timer> {
         let id = self.put(text, false, Some(action), Some(SETTLED))?;
         Some(Timer { serial: id, wait: SETTLED })
+    }
+
+    /// `offer` for a line that is more than a word or two and has a button that matters (the Undo of a clean-up of branches): it stays for
+    /// `READ`, as a sentence does, and not for `SETTLED`. It is held under the pointer and takes no Esc, as `offer`'s are.
+    pub fn offer_to_read(&mut self, text: &str, action: Action) -> Option<Timer> {
+        let id = self.put(text, false, Some(action), Some(READ))?;
+        Some(Timer { serial: id, wait: READ })
     }
 
     /// The pointer came onto the line `id` or left it (`on` says which): a line that is held (`Notice::holds`) stays while it is on. The
@@ -269,6 +280,14 @@ impl Workspace {
         cx.notify();
     }
 
+    /// `notice_offering` for words that are read: they stay for `READ`.
+    pub(super) fn notice_offering_to_read(&mut self, text: impl AsRef<str>, action: Action, cx: &mut Context<Self>) {
+        if let Some(timer) = self.notices.offer_to_read(text.as_ref(), action) {
+            self.notice_timer(timer, cx);
+        }
+        cx.notify();
+    }
+
     fn notice_timer(&mut self, timer: Timer, cx: &mut Context<Self>) {
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(timer.wait).await;
@@ -333,6 +352,7 @@ impl Workspace {
         match self.notices.press() {
             Some(Action::RemoveWorktree(path)) => self.remove_kept_worktree(path, cx),
             Some(Action::UndoArchive { key, before }) => self.undo_session_archive(&key, before, cx),
+            Some(Action::UndoBranches { machine, root, batch }) => self.undo_branch_cleanup(machine, root, batch, cx),
             None => {}
         }
         cx.notify();
@@ -695,12 +715,14 @@ mod tests {
 
     #[test]
     fn every_button_has_a_name_for_scripts_and_the_registry_forgets_the_names_of_the_buttons_that_are_not_up() {
-        let all = [remove("/p/w"), undo("claude:a")];
+        let branches = Action::UndoBranches { machine: None, root: PathBuf::from("/p"), batch: "1".to_string() };
+        let all = [remove("/p/w"), undo("claude:a"), branches];
         for action in &all {
             assert!(Action::PROBES.contains(&action.probe()), "{} is not in PROBES, and a stale box of it would stay in the registry", action.probe());
         }
         assert_eq!(Action::PROBES.len(), all.len(), "one name for each kind of button");
         assert_ne!(all[0].probe(), all[1].probe());
+        assert_eq!((all[2].probe(), all[2].label()), ("branch-cleanup-undo", "Undo"), "the Undo of a clean-up of branches has a name of its own");
         assert_eq!(undo("claude:a").probe(), "session-archive-undo", "the name that scripts press: `ctl session-archive-undo`");
         assert_eq!(undo("claude:a").label(), "Undo");
         assert_eq!(remove("/p/w").probe(), "window-notice-action", "the name that the scripts of the cancelled task know");

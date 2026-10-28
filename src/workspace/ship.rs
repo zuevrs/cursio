@@ -87,6 +87,15 @@ pub(super) enum Do {
     /// One file's change with the whole file in one piece (`cursio git diff --context N` with an N as big as a file may be), for the unchanged
     /// lines that lie between the pieces of the usual diff (`gitops::context`). `scope` is the part of the change the pieces were read of.
     DiffWide { path: String, scope: gitops::Scope },
+    /// What can be cleaned up: the branches merged into the default branch or whose upstream is gone, and those that are left alone
+    /// (`cursio git branches --gone --merged`).
+    Cleanup,
+    /// Deletes branches by name, only among those that `Cleanup` offers (`cursio git branches delete --yes`): never the default branch,
+    /// the one the folder is on, or one that a Worktree has. `force` is the yes of the second question, for a branch whose upstream is gone
+    /// and that git does not see as merged.
+    CleanupDelete { names: Vec<String>, force: bool },
+    /// Brings back the branches that a clean-up deleted together (`cursio git branches restore`), by the batch it named.
+    CleanupRestore { batch: String },
 }
 
 impl Do {
@@ -225,6 +234,18 @@ impl Do {
                 all.push(crate::remote::safe_git_path(path));
                 all
             }
+            Do::Cleanup => said(&["branches", "--gone", "--merged"]),
+            Do::CleanupDelete { names, force } => {
+                let mut all = said(&["branches", "delete", "--yes"]);
+                if *force {
+                    all.push("--force".to_string());
+                }
+                // After the two dashes they are names and nothing else, whatever they begin with.
+                all.push("--".to_string());
+                all.extend(names.iter().cloned());
+                all
+            }
+            Do::CleanupRestore { batch } => vec!["branches".to_string(), "restore".to_string(), "--".to_string(), batch.clone()],
         }
     }
 
@@ -242,6 +263,8 @@ impl Do {
             Do::Undo => "Taking the commit back\u{2026}",
             Do::CiReport | Do::PrComments => "Reading the pull request\u{2026}",
             Do::IssueView(_) | Do::PullView(_) => "Reading it from GitHub\u{2026}",
+            Do::CleanupDelete { .. } => "Deleting\u{2026}",
+            Do::CleanupRestore { .. } => "Bringing them back\u{2026}",
             _ => "Working\u{2026}",
         }
     }

@@ -484,7 +484,7 @@ impl Workspace {
                     Command::ClearViewed => self.viewed_can_clear(),
                     Command::ArchiveTask => in_task,
                     // What is done with the changes of the project that is shown.
-                    Command::Commit | Command::Push | Command::CreatePullRequest | Command::StageAll => self.files.tree.is_some(),
+                    Command::Commit | Command::Push | Command::CreatePullRequest | Command::StageAll | Command::CleanUpBranches => self.files.tree.is_some(),
                     // The asks of the agent about git are offered while they fit the project as the Changes view knows it; handing an
                     // issue over needs a folder to ask GitHub in, and a task is made on this Mac.
                     Command::AskCommit

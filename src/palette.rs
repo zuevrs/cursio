@@ -316,6 +316,9 @@ pub enum Command {
     /// Starts a new session of the agent of the Thread in front, in the same pane, with a summary of the Thread in its field, not sent: listed
     /// only where the Thread has a finished turn and nothing at work (`Workspace::carry_on_here`, `chat_ui::carry_summary`).
     ContinueFromSummary,
+    /// The sheet that lists the local branches of the project that are merged into its default branch or whose upstream is gone, to delete the
+    /// ticked ones in one go (`workspace/tasks/sheet/cleanup.rs`). Listed where a project is shown.
+    CleanUpBranches,
 }
 
 impl Command {
@@ -454,6 +457,7 @@ impl Command {
         Command::MarkAllViewed,
         Command::ClearViewed,
         Command::ContinueFromSummary,
+        Command::CleanUpBranches,
     ];
 
     pub fn title(self) -> &'static str {
@@ -592,6 +596,7 @@ impl Command {
             Command::MarkAllViewed => "Mark all viewed",
             Command::ClearViewed => "Clear viewed",
             Command::ContinueFromSummary => "Continue from a summary",
+            Command::CleanUpBranches => "Clean up branches",
         }
     }
 
@@ -600,6 +605,7 @@ impl Command {
         match self {
             Command::RailOverFullScreen => Some("Takes away Cursio's Dock icon: it lives in the menu bar. Again to bring it back"),
             Command::ArchiveTask => Some("Removes the task's Worktree"),
+            Command::CleanUpBranches => Some("Lists merged branches and those whose upstream is gone, to delete the ticked ones"),
             _ => None,
         }
     }
@@ -660,6 +666,7 @@ impl Command {
             | Command::CloseProjectTabs
             | Command::LockProjectTabs
             | Command::UnlockProjectTabs
+            | Command::CleanUpBranches
             | Command::MarkAgent
             | Command::ChangeTheme
             | Command::ToggleGlass
@@ -906,6 +913,9 @@ impl Command {
             Command::MarkAllViewed => "review viewed mark all read seen tick done changes files diff",
             Command::ClearViewed => "review viewed clear reset unmark unread untick forget changes files diff",
             Command::ContinueFromSummary => "carry on new session start over again fresh summary earlier thread agent go on resume restart context",
+            Command::CleanUpBranches => {
+                "git branch branches delete remove prune tidy merged gone upstream stale old local worktree remote deleted pull request squash"
+            }
         }
     }
 }

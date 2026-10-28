@@ -1,0 +1,241 @@
+//! The sheet `Clean up branches` as data (`gitops::branches` is what it asks and what it does): what it says, the rows it lists and which of
+//! them are ticked, what its buttons say and whether the one that deletes works, and the second question that comes before a branch is
+//! deleted that git does not see as merged. It asks nothing and draws only the box of a tick: `tasks/sheet/cleanup.rs` draws the rest and asks git, so that
+//! the words, the ticks and the second question are tests of plain functions.
+//!
+//! The ticks are the owner's: a branch whose upstream is gone is ticked at the start (what a merged pull request leaves behind), and a branch
+//! that is only merged is not (it may be a branch that was just cut from main and has not been worked on yet). A branch that git does not
+//! see as merged is never deleted by one press: the sheet asks a second, plain question first (`Stage::Sure`), and `gitops::branches::delete`
+//! only uses `-D` for it when that was said yes to.
+
+use crate::gitops::branches::{Because, Candidate, Cleaned, Cleanup, Restored, left_alone_line};
+use std::collections::BTreeSet;
+
+/// How many names the second question gives before it says how many more.
+const NAMES_SHOWN: usize = 3;
+
+/// The box that a branch is ticked in: the one of the list of changed files (`ship_view::tick_box`), so that the two are one thing. The
+/// only part of the sheet that this file draws.
+pub(in crate::workspace) fn tick_box(id: impl Into<gpui_kit::ElementId>, on: bool, theme: crate::theme::Theme) -> gpui_kit::Stateful<gpui_kit::Div> {
+    super::ship_view::tick_box(id, on, false, theme)
+}
+
+/// What the sheet is at.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::workspace) enum Stage {
+    /// The list, with its ticks.
+    Pick,
+    /// The second question, for what git does not see as merged.
+    Sure,
+    /// Git is deleting.
+    Working,
+}
+
+/// One branch of the list.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(in crate::workspace) struct Row {
+    pub name: String,
+    pub ticked: bool,
+    /// The last commit's words, and how long ago it was made: none where git did not say when.
+    pub subject: String,
+    pub age: Option<String>,
+}
+
+/// A kind of branch and the rows of it: the gone ones first.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(in crate::workspace) struct Section {
+    pub title: String,
+    pub why: String,
+    pub rows: Vec<Row>,
+}
+
+/// Everything the sheet shows.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(in crate::workspace) struct View {
+    pub title: String,
+    /// Dim lines under the title.
+    pub lines: Vec<String>,
+    pub sections: Vec<Section>,
+    /// `left alone: main (the default branch), ...`, where something is.
+    pub left_alone: Option<String>,
+    /// What the button that deletes says, and whether it works.
+    pub button: String,
+    pub ready: bool,
+    /// The second question's button is the one that says `anyway`.
+    pub anyway: bool,
+    /// What the other button says: Cancel, or Back from the second question.
+    pub back: &'static str,
+    /// How many are ticked.
+    pub ticked: usize,
+}
+
+/// `1 branch`, `3 branches`.
+fn branches_of(count: usize) -> String {
+    if count == 1 { "1 branch".to_string() } else { format!("{count} branches") }
+}
+
+/// The ticks that the sheet starts with: every branch whose upstream is gone.
+pub(in crate::workspace) fn start_ticks(found: &Cleanup) -> BTreeSet<String> {
+    found.candidates.iter().filter(|branch| branch.gone).map(|branch| branch.name.clone()).collect()
+}
+
+/// The ticked branches that are on the list, in the order of the list.
+pub(in crate::workspace) fn ticked_names(found: &Cleanup, ticked: &BTreeSet<String>) -> Vec<String> {
+    found.candidates.iter().filter(|branch| ticked.contains(&branch.name)).map(|branch| branch.name.clone()).collect()
+}
+
+/// The ticked branches that git does not see as merged: what the second question is about. A branch that is gone and not merged into the
+/// default branch is what a squash merge leaves, and it is the only kind that can need `-D`.
+pub(in crate::workspace) fn unmerged_ticks<'a>(found: &'a Cleanup, ticked: &BTreeSet<String>) -> Vec<&'a Candidate> {
+    found.candidates.iter().filter(|branch| ticked.contains(&branch.name) && !branch.merged).collect()
+}
+
+/// The names of a list, the first few and how many more.
+fn some_names(names: &[&str]) -> String {
+    let shown = names.iter().take(NAMES_SHOWN).copied().collect::<Vec<_>>().join(", ");
+    match names.len().saturating_sub(NAMES_SHOWN) {
+        0 => shown,
+        1 => format!("{shown} and 1 more"),
+        more => format!("{shown} and {more} more"),
+    }
+}
+
+fn row_of(branch: &Candidate, ticked: &BTreeSet<String>, now: i64) -> Row {
+    Row {
+        name: branch.name.clone(),
+        ticked: ticked.contains(&branch.name),
+        subject: branch.subject.clone(),
+        age: (branch.time > 0).then(|| crate::elapsed::span(now.saturating_sub(branch.time))),
+    }
+}
+
+/// What the sheet says. `found` is none while git is asked and holds why when it could not say; `now` is the moment the ages are told from.
+pub(in crate::workspace) fn view(found: Option<&Result<Cleanup, String>>, ticked: &BTreeSet<String>, stage: Stage, project: &str, now: i64) -> View {
+    let held = |lines: Vec<String>, left_alone: Option<String>| View {
+        title: "Clean up branches".to_string(),
+        lines,
+        sections: Vec::new(),
+        left_alone,
+        button: "Delete".to_string(),
+        ready: false,
+        anyway: false,
+        back: "Cancel",
+        ticked: 0,
+    };
+    let found = match found {
+        None => return held(vec!["Looking at the branches\u{2026}".to_string()], None),
+        Some(Err(problem)) => return held(vec![format!("The branches could not be read: {problem}")], None),
+        Some(Ok(found)) => found,
+    };
+    let left_alone = left_alone_line(&found.left_alone);
+    let default = found.default.as_deref();
+    if found.candidates.is_empty() {
+        let words = match default {
+            Some(default) => format!("Nothing to clean up: no branch of {project} is merged into {default} or has lost its upstream."),
+            None => format!("Nothing to clean up: no branch of {project} has lost its upstream, and there is no main or master to be merged into."),
+        };
+        return held(vec![words], left_alone);
+    }
+    let count = ticked_names(found, ticked).len();
+    let working = stage == Stage::Working;
+    if stage == Stage::Sure {
+        let unmerged = unmerged_ticks(found, ticked);
+        let names: Vec<&str> = unmerged.iter().map(|branch| branch.name.as_str()).collect();
+        let (is, of) = (if names.len() == 1 { "is" } else { "are" }, branches_of(count));
+        let into = default.map_or("any branch".to_string(), str::to_string);
+        let lines = vec![
+            format!("{} of the {of} you ticked {is} not in {into} as git sees it: {}.", names.len(), some_names(&names)),
+            "Their upstream is gone. A pull request that was squash-merged on GitHub looks like this, and so does work that was never merged.".to_string(),
+            "Each tip is kept for 7 days: Undo brings the branches back.".to_string(),
+        ];
+        return View {
+            title: "Delete branches that are not merged?".to_string(),
+            lines,
+            sections: Vec::new(),
+            left_alone: None,
+            button: format!("Delete {} anyway", branches_of(count)),
+            ready: count > 0,
+            anyway: true,
+            back: "Back",
+            ticked: count,
+        };
+    }
+    let lead = match default {
+        Some(default) => format!("Branches of {project} that are merged into {default}, or that lost their upstream on the remote. Nothing on the remote is touched."),
+        None => format!("Branches of {project} that lost their upstream on the remote. There is no main or master, so none is checked against one."),
+    };
+    let mut sections = Vec::new();
+    let of_kind = |gone: bool| -> Vec<Row> {
+        found.candidates.iter().filter(|branch| branch.gone == gone).map(|branch| row_of(branch, ticked, now)).collect()
+    };
+    let (gone, merged) = (of_kind(true), of_kind(false));
+    if !gone.is_empty() {
+        sections.push(Section { title: "Upstream gone".to_string(), why: "deleted on the remote, as a merged pull request leaves it".to_string(), rows: gone });
+    }
+    if !merged.is_empty() {
+        let (title, why) = match default {
+            Some(default) => (format!("Merged into {default}"), format!("every commit of them is in {default}")),
+            None => ("Merged".to_string(), "every commit of them is in the default branch".to_string()),
+        };
+        sections.push(Section { title, why, rows: merged });
+    }
+    View {
+        title: "Clean up branches".to_string(),
+        lines: vec![lead],
+        sections,
+        left_alone,
+        button: if working {
+            "Deleting\u{2026}".to_string()
+        } else if count == 0 {
+            "Delete".to_string()
+        } else {
+            format!("Delete {}", branches_of(count))
+        },
+        ready: count > 0 && !working,
+        anyway: false,
+        back: "Cancel",
+        ticked: count,
+    }
+}
+
+// ---- what is said when it is done ----------------------------------------------------
+
+/// Why branches stayed, in a line: how many, and the first one's reason.
+fn stayed(kept: &[crate::gitops::branches::Kept]) -> Option<String> {
+    let first = kept.first()?;
+    let said = match first.because {
+        Because::NotMerged => "git does not see it as merged".to_string(),
+        _ => first.said.clone(),
+    };
+    Some(if kept.len() == 1 { format!("{} stayed: {said}", first.name) } else { format!("{} stayed, {} first: {said}", kept.len(), first.name) })
+}
+
+/// The line at the foot of the window for a clean-up that deleted something: what went, and what stayed and why.
+pub(in crate::workspace) fn deleted_words(done: &Cleaned) -> String {
+    let mut words = format!("Deleted {}", branches_of(done.deleted.len()));
+    if let Some(stayed) = stayed(&done.kept) {
+        words.push_str(&format!(". {stayed}"));
+    }
+    words
+}
+
+/// What the sheet says when nothing was deleted: the reason of the first branch that stayed.
+pub(in crate::workspace) fn nothing_deleted_words(done: &Cleaned) -> String {
+    match stayed(&done.kept) {
+        Some(stayed) => format!("Nothing was deleted. {stayed}."),
+        None => "Nothing was deleted.".to_string(),
+    }
+}
+
+/// The line for Undo: what came back, and what stayed as it is.
+pub(in crate::workspace) fn restored_words(back: &Restored) -> String {
+    let mut words = format!("Brought back {}", branches_of(back.restored.len()));
+    if !back.taken.is_empty() {
+        words.push_str(&format!(". {} stayed as {}: the name is in use again", some_names(&back.taken.iter().map(String::as_str).collect::<Vec<_>>()), if back.taken.len() == 1 { "it is" } else { "they are" }));
+    }
+    words
+}
+
+#[cfg(test)]
+#[path = "branch_cleanup_tests.rs"]
+mod tests;
