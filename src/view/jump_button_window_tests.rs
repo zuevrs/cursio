@@ -215,8 +215,19 @@ fn clear_of_the_lane(button: [f32; 5], lane: [f32; 4]) -> Result<(), String> {
 /// A window of one pane at this scale (1 is a screen of the Mac mini, 2 a Retina one), scrolled up into its history and let come in: the
 /// button's box and the lane's, as the frame drew them. Both are in points, so the scale must not move either.
 fn boxes_at(cx: &mut TestAppContext, id: u32, scale: f32) -> ([f32; 5], [f32; 4]) {
+    boxes_in(cx, id, scale, None)
+}
+
+/// How tall the window is when a test says how wide it is.
+const HEIGHT: f32 = 600.0;
+
+/// `boxes_at` in a window that is `width` points wide (and `HEIGHT` tall), or in the one the test platform opens when no width is said.
+fn boxes_in(cx: &mut TestAppContext, id: u32, scale: f32, width: Option<f32>) -> ([f32; 5], [f32; 4]) {
     let pane = Pane::open(cx, id);
     cx.simulate_window_scale_factor_change(pane.handle, scale);
+    if let Some(width) = width {
+        cx.simulate_window_resize(pane.handle, gpui_kit::size(px(width), px(HEIGHT)));
+    }
     pane.feed(cx, &counting(300));
     pane.draw(cx);
     pane.scroll_up(cx, 40);
@@ -262,5 +273,44 @@ fn a_button_that_sits_on_the_lane_or_against_it_is_found_by_the_same_check(cx: &
     for (scale, id) in [(1.0, 94), (2.0, 95)] {
         let (button, lane) = boxes_at(cx, id, scale);
         assert_eq!(clear_of_the_lane(button, lane), Ok(()), "scale {scale}: its own place passes the check that the others fail");
+    }
+}
+
+/// The three widths of a pane that a window has in the work of a day: a narrow one beside a panel (410), the middle one, and a wide one (1200).
+const WIDTHS: [f32; 3] = [410.0, 700.0, 1200.0];
+
+#[gpui_kit::test]
+fn the_button_stands_clear_of_the_scroll_lane_in_a_pane_that_is_410_700_and_1200_points_wide_at_both_scales(cx: &mut TestAppContext) {
+    let _window = crate::probe::lock_window();
+    let _clock = crate::widgets::step_clock_in_test();
+    let mut id = 100;
+    for width in WIDTHS {
+        for scale in [1.0, 2.0] {
+            id += 1;
+            let (button, lane) = boxes_in(cx, id, scale, Some(width));
+            let said = format!("{width} points wide at scale {scale}: button {button:?}, lane {lane:?}");
+            // The lane is the kit's strip at the pane's right edge, whatever the width, and the button is the room `jump_button` keeps from that edge.
+            assert_eq!(lane[0] + lane[2], width, "the lane ends at the window's right edge, {said}");
+            assert_eq!(lane[2], jump_button::LANE, "the lane is as wide as the room the button keeps for it, {said}");
+            assert_eq!(lane[3], HEIGHT, "the lane has the height of the pane, {said}");
+            assert_eq!(clear_of_the_lane(button, lane), Ok(()), "{said}");
+            let from_edge = width - (button[0] + button[2] + BORDER);
+            assert!((from_edge - jump_button::RIGHT).abs() < 0.5, "the button stands RIGHT from the pane's edge, {from_edge} instead of {}: {said}", jump_button::RIGHT);
+            assert!(button[0] > 0.0 && button[1] > 0.0, "and it is inside the pane, {said}");
+        }
+    }
+}
+
+#[gpui_kit::test]
+fn a_button_over_the_lane_in_a_pane_410_points_wide_is_found_by_the_same_check(cx: &mut TestAppContext) {
+    let _window = crate::probe::lock_window();
+    let _clock = crate::widgets::step_clock_in_test();
+    // The same three wrong places as in the window of the platform's own size, in the narrowest pane that is looked at: the check does not let them through there either.
+    let wrong = [("over the thumb", jump_button::LANE / 2.0), ("against the lane", jump_button::LANE), ("a point short of its room", jump_button::RIGHT - 1.0)];
+    for (at, (what, right)) in wrong.iter().enumerate() {
+        let moved = jump_button::stand_at_in_test(*right);
+        let (button, lane) = boxes_in(cx, 120 + at as u32, 1.0, Some(WIDTHS[0]));
+        drop(moved);
+        assert!(clear_of_the_lane(button, lane).is_err(), "a button {what} ({right} points from the edge) was let through at {} points: {button:?}, lane {lane:?}", WIDTHS[0]);
     }
 }
