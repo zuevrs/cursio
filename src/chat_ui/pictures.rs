@@ -158,7 +158,7 @@ fn tile(id: u64, at: usize, picture: &chat::AskPicture, height: f32, theme: Them
     let dim = dim(theme);
     let (name, words) = (format!("chat-ask-{id}-pic-{at}"), format!("chat-ask-{id}-pic-{at}-unavailable"));
     let drawn = match source_of(picture) {
-        Source::File(path) => Some(ImageSource::from(path)),
+        Source::File(path) => Some(crate::picture_cache::source(path)),
         Source::Data(uri) => data_parts(uri).and_then(|(format, base64)| data_image(format, base64)).map(ImageSource::Image),
         Source::Nothing => None,
     };
@@ -418,7 +418,7 @@ pub(super) fn block(node: &MarkdownNode, theme: Theme) -> AnyElement {
         Held::File(url) => match prose_of(url) {
             Prose::File(path) => {
                 let pixels = file_pixels(&path);
-                Some((ImageSource::from(path), pixels))
+                Some((crate::picture_cache::source(path), pixels))
             }
             _ => None,
         },
@@ -534,7 +534,7 @@ fn tool_thumb(uri: &str, ix: usize, at: usize, theme: Theme) -> AnyElement {
         .cursor_pointer()
         .tooltip(widgets::tip("Open the picture", None, None, theme))
         .on_click(move |_: &ClickEvent, _, cx| crate::links::open(&uri, cx))
-        .child(laid_over(ImageSource::from(path), move || tool_unavailable(gone.clone(), theme)));
+        .child(laid_over(crate::picture_cache::source(path), move || tool_unavailable(gone.clone(), theme)));
     named(frame, move || name.clone()).into_any_element()
 }
 
