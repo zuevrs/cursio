@@ -145,6 +145,8 @@ fn the_options_that_cursio_mcp_parses_are_all_in_its_usage_text_and_only_the_two
     assert!(missing.is_empty(), "`cursio mcp` takes {missing:?} and its usage does not name them");
 }
 
+// `gitops::answer` is the window build's (the headless server has no window to ask it), so the test that reads the usage through it is too.
+#[cfg(feature = "gui")]
 #[test]
 fn the_flags_that_cursio_git_reads_are_all_in_its_usage_text() {
     // The parser reads each flag by asking for it (`line.flag("--yes")`, `line.value("-F")`, `line.values("-m")`), so the asks are the list.
