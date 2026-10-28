@@ -757,6 +757,14 @@ fn a_client_that_closes_only_its_sending_side_is_answered_when_the_call_is_quick
     let mut stream = half_closed(&door, &keyed(&door, "POST /mcp HTTP/1.1", &[], PING.as_bytes()));
     let said = answer_after_half_close(&mut stream);
     assert_eq!((said.status, said.json()["result"].clone()), (200, json!({})), "{said:?}");
+    // A body that is shorter than its length and a client that is done: nobody can say what was meant, and the connection ends with no answer.
+    let mut short = keyed(&door, "POST /mcp HTTP/1.1", &[], PING.as_bytes());
+    short.truncate(short.len() - 10);
+    let mut stream = half_closed(&door, &short);
+    let said = answer_after_half_close(&mut stream);
+    assert_eq!(said.status, 0, "a body short of its length: {said:?}");
+    wait_for("nothing to be left of the short body", || door.serving() == (0, 0, 0));
+    assert_eq!(runner.calls().len(), 0);
     runner.waits();
     let tool = json!({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "pane_list", "arguments": {}}}).to_string();
     let mut stream = half_closed(&door, &keyed(&door, "POST /mcp HTTP/1.1", &[], tool.as_bytes()));
@@ -836,6 +844,22 @@ fn a_full_door_turns_each_extra_client_away_at_once_and_does_not_wait_for_the_on
     assert_eq!(said.status, 503, "{said:?}");
     assert!(began.elapsed() < Duration::from_secs(1), "the fifth client was told that the door is full after {:?}", began.elapsed());
     drop((holder, idle));
+}
+
+/// Cells `connection/a flood closed at once`: eighty connections made together, twenty of them with the start of a request, and all closed
+/// together (more than the door has places) leave no place taken and no thread running, and the door answers the next client at once.
+#[test]
+fn a_flood_of_connections_that_are_closed_at_once_leaves_no_place_taken_and_no_thread_running() {
+    let Some((door, runner)) = door(wish()) else { return };
+    let flood: Vec<TcpStream> = (0..60).map(|_| connect(&door)).collect();
+    let mut started: Vec<TcpStream> = (0..20).map(|_| connect(&door)).collect();
+    for stream in &mut started {
+        let _ = stream.write_all(b"POST /mcp HT");
+    }
+    drop(flood);
+    drop(started);
+    wait_for("every place to be given back", || door.serving() == (0, 0, 0));
+    settled(&door, &runner, 0);
 }
 
 /// Cells `connection/churn`: three hundred connections one after another, each of a kind that ends another way (answered, refused for a key, a
@@ -1091,6 +1115,7 @@ fn shapes() -> Vec<(&'static str, String)> {
         ("a call with a NUL in the name", call(r#"{"name":"pane\u0000_list","arguments":{}}"#)),
         ("a call of a plugin tool where plugins are off", call(r#"{"name":"plugin_x_y","arguments":{}}"#)),
         ("a call of the ask tool where nobody is asked", call(ask)),
+        ("a call of a tool of a group the door was not given", call(r#"{"name":"browser_open","arguments":{"url":"http://example.com"}}"#)),
         ("a call of a tool with arguments that are a number", call(r#"{"name":"pane_list","arguments":5}"#)),
         ("a call of a tool with arguments that are a list", call(r#"{"name":"pane_list","arguments":[]}"#)),
         ("a call of a tool with arguments that are null", call(r#"{"name":"pane_list","arguments":null}"#)),
@@ -1159,17 +1184,17 @@ fn a_batch_is_answered_message_by_message_in_order_and_the_empty_and_the_silent_
     let not_a_request = json!({"jsonrpc": "2.0", "id": null, "error": {"code": -32600, "message": "not a request"}});
     let notice = json!({"jsonrpc": "2.0", "method": "ping"});
     let began = Instant::now();
-    let said = post(&door, &Value::Array((0..5000).map(|n| ping(json!(n))).collect()));
+    let said = post(&door, &Value::Array((0..10_000).map(|n| ping(json!(n))).collect()));
     assert_eq!(said.status, 200, "{:?}", said.status);
     let answers = said.json();
     let answers = answers.as_array().expect("a batch of answers");
-    assert_eq!(answers.len(), 5000);
+    assert_eq!(answers.len(), 10_000);
     assert!(answers.iter().enumerate().all(|(n, one)| one["id"] == n && one["result"] == json!({})), "in order");
-    assert!(began.elapsed() < Duration::from_secs(30), "5,000 messages took {:?}", began.elapsed());
-    let said = post(&door, &Value::Array(vec![notice.clone(); 5000]));
-    assert_eq!((said.status, said.body.as_str()), (202, ""), "5,000 notices");
-    let said = post(&door, &Value::Array(vec![json!({}); 5000]));
-    assert_eq!(said.json(), Value::Array(vec![not_a_request.clone(); 5000]), "5,000 empty objects");
+    assert!(began.elapsed() < Duration::from_secs(30), "10,000 messages took {:?}", began.elapsed());
+    let said = post(&door, &Value::Array(vec![notice.clone(); 10_000]));
+    assert_eq!((said.status, said.body.as_str()), (202, ""), "10,000 notices");
+    let said = post(&door, &Value::Array(vec![json!({}); 10_000]));
+    assert_eq!(said.json(), Value::Array(vec![not_a_request.clone(); 10_000]), "10,000 empty objects");
     let said = post(&door, &json!([]));
     assert_eq!((said.status, said.json()), (200, not_a_request.clone()), "an empty batch");
     let said = post(&door, &json!([ping(json!(1)), notice, {}, ping(json!(2))]));
