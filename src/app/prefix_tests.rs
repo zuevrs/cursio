@@ -95,7 +95,7 @@ pub(super) fn open(cx: &mut TestAppContext, keys: &config::KeysConfig, context: 
         let _ = window.draw(cx);
     })
     .expect("the window is open");
-    Opened { handle: handle.into(), ran, program }
+    Opened { handle, ran, program }
 }
 
 fn tmux() -> config::KeysConfig {

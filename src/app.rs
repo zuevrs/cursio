@@ -346,6 +346,7 @@ fn saved_bounds(state: &State, persistent: bool, cx: &gpui_kit::App) -> Option<B
 }
 
 /// The window's keys as Cursio gives them, with none of a person's changes: what a test that wants the keys binds.
+#[cfg(test)]
 pub(crate) fn bind_keys(cx: &mut gpui_kit::App) {
     bind_keys_with(cx, &config::KeysConfig::default());
 }

@@ -255,15 +255,13 @@ fn tmux_is_told_in_words_with_the_prefix_first() {
 
 #[test]
 fn another_prefix_is_replaced_by_tmux_s_and_the_keys_after_it_are_still_added_once() {
-    let mut now = KeysConfig::default();
-    now.prefix = Some("ctrl-a".to_string());
+    let now = KeysConfig { prefix: Some("ctrl-a".to_string()), ..KeysConfig::default() };
     let plan = presets::plan(&TMUX, &now);
     assert_eq!(plan.prefix, PrefixMove::Set("ctrl-b"));
     assert!(plan.moves.is_empty(), "the keys after a prefix are the same whatever the prefix is: {:?}", plan.moves.iter().map(|one| one.row.id).collect::<Vec<_>>());
     assert_eq!(after(&plan, &now).prefix.as_deref(), Some("ctrl-b"));
     // The same prefix: nothing at all changes.
-    let mut same = KeysConfig::default();
-    same.prefix = Some("ctrl-b".to_string());
+    let same = KeysConfig { prefix: Some("ctrl-b".to_string()), ..KeysConfig::default() };
     let plan = presets::plan(&TMUX, &same);
     assert!(plan.prefix == PrefixMove::Keep && plan.moves.is_empty() && plan.rows.is_empty());
     assert_eq!(plan.same, TMUX.rows.len());
@@ -290,8 +288,7 @@ fn cursio_takes_the_prefix_away_with_the_keys_after_it() {
     assert_eq!(plan.summary(), format!("{} commands go back to the keys Cursio gives; the prefix is taken away", TMUX.rows.len()));
     assert_eq!(after(&plan, &tmux), KeysConfig::default());
     // A prefix that is set and nothing else changed is a plan too, with no command that moves.
-    let mut only = KeysConfig::default();
-    only.prefix = Some("ctrl-a".to_string());
+    let only = KeysConfig { prefix: Some("ctrl-a".to_string()), ..KeysConfig::default() };
     let plan = presets::plan(&CURSIO, &only);
     assert_eq!(plan.prefix, PrefixMove::Off);
     assert!(!plan.moves.is_empty(), "the keys after the prefix go with it");
@@ -301,8 +298,7 @@ fn cursio_takes_the_prefix_away_with_the_keys_after_it() {
 fn the_page_says_the_keys_are_tmux_s_when_the_prefix_is_ctrl_b_and_nothing_else_changed() {
     let tmux = after(&presets::plan(&TMUX, &KeysConfig::default()), &KeysConfig::default());
     assert_eq!(presets::current(&tmux).map(|preset| preset.id), Some("tmux"));
-    let mut by_hand = KeysConfig::default();
-    by_hand.prefix = Some("ctrl-b".to_string());
+    let mut by_hand = KeysConfig { prefix: Some("ctrl-b".to_string()), ..KeysConfig::default() };
     assert_eq!(presets::current(&by_hand).map(|preset| preset.id), Some("tmux"), "a prefix set by hand gives the very same keys");
     by_hand.prefix = Some("ctrl-a".to_string());
     assert_eq!(presets::current(&by_hand).map(|preset| preset.id), None, "another prefix is a person's own");

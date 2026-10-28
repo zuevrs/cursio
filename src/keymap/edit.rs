@@ -75,6 +75,7 @@ impl Token {
     }
 
     /// Whether it is a modifier tapped twice.
+    #[cfg(test)]
     pub fn is_double(&self) -> bool {
         matches!(self, Token::Double(_))
     }
@@ -191,7 +192,7 @@ pub fn hear(press: &Keystroke, layout: Option<&Layout>) -> Heard {
         _ => {}
     }
     // Only a press that holds Command, Control or Option is a shortcut of the window: a plain key, and Shift with it, belongs to the program in the pane.
-    if !(mods.cmd || mods.ctrl || mods.alt) && !is_function_key(key) {
+    if !mods.cmd && !mods.ctrl && !mods.alt && !is_function_key(key) {
         return Heard::Refused("Hold \u{2318}, \u{2303} or \u{2325} with the key: a plain key goes to the program in the pane");
     }
     let chord = Chord::new(mods, key);
@@ -207,7 +208,7 @@ pub fn hear(press: &Keystroke, layout: Option<&Layout>) -> Heard {
 pub fn care(token: &Token) -> Option<String> {
     // The key after the prefix is a plain key and goes to no program: the prefix before it is what costs a key, and that is said once, under the prefix.
     let Token::Chord(chord) = token else { return None };
-    let costly = (chord.mods.ctrl && !chord.mods.cmd && chord.is_char_key()) || (chord.mods.alt && !chord.mods.cmd && !chord.mods.ctrl);
+    let costly = !chord.mods.cmd && ((chord.mods.ctrl && chord.is_char_key()) || (chord.mods.alt && !chord.mods.ctrl));
     costly.then(|| {
         format!(
             "{} is a key that a shell or an editor in a pane uses too. The window takes it, so the program does not get it",

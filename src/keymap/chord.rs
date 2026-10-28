@@ -20,6 +20,7 @@ impl Mods {
     }
 
     /// How many are held.
+    #[cfg(test)]
     pub fn count(self) -> usize {
         [self.ctrl, self.alt, self.shift, self.cmd].into_iter().filter(|held| *held).count()
     }
@@ -32,8 +33,11 @@ pub struct Chord {
     pub key: String,
 }
 
+/// What a word of a modifier does to the held ones.
+type Hold = fn(&mut Mods);
+
 /// The words of modifiers that GPUI's parser takes, with the modifier each one is.
-const MODIFIER_WORDS: [(&str, fn(&mut Mods)); 9] = [
+const MODIFIER_WORDS: [(&str, Hold); 9] = [
     ("ctrl", |mods| mods.ctrl = true),
     ("control", |mods| mods.ctrl = true),
     ("alt", |mods| mods.alt = true),

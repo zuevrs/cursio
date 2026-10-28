@@ -189,7 +189,8 @@ fn hint_now() -> Option<Hint> {
     Some(Hint { prefix: armed.prefix.clone()?, choices: armed.choices() })
 }
 
-/// The wait is over without a key (the keys were bound again, or a test ends one).
+/// The wait is over without a key: a test ends one.
+#[cfg(test)]
 pub fn reset() {
     WAIT.with(|wait| *wait.borrow_mut() = Wait::default());
 }
