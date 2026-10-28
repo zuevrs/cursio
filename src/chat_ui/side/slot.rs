@@ -70,6 +70,13 @@ impl ChatView {
         self.side.open.is_some()
     }
 
+    /// Types, as the input method would, into the field of the card when the keyboard is there: what a script's `type` step has for the card,
+    /// which is no field of the window's own list. Whether the card took the words (the Thread's field is then not touched).
+    pub(crate) fn side_type_text(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(card) = self.side.open.as_ref().map(|open| open.card.clone()) else { return false };
+        card.update(cx, |card, cx| card.type_text(text, window, cx))
+    }
+
     /// `Ask on the side`: a side is started in a fork of this Thread's session, which only reads, and its card is over the right of the pane
     /// with the keyboard in its field. A side that is open already has the keyboard brought to it, for there is one side for each Thread.
     /// Whether anything was done: not where the Thread may not have a side (`side_offer`) or the window could not start the pane.

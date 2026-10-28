@@ -115,6 +115,16 @@ impl SideCard {
         window.focus(&self.field_focus, cx);
     }
 
+    /// Types into the field, when the keyboard is in it (a card that failed draws no field and has none). Whether the words were taken.
+    pub(super) fn type_text(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if !self.field_focus.is_focused(window) {
+            return false;
+        }
+        let text = text.to_string();
+        self.field.update(cx, |field, cx| field.replace(text, window, cx));
+        true
+    }
+
     /// What the side's program told: the phase after it, and the answer no to each question of its agent, once.
     fn heard(&mut self, cx: &mut Context<Self>) {
         self.hear_after(self.began.elapsed(), cx);
@@ -223,7 +233,12 @@ impl Render for SideCard {
             let stop = self.close_focus.clone();
             window.defer(cx, move |window, cx| window.focus(&stop, cx));
         }
-        let has_rows = self.terminal.read(cx).chat().is_some_and(|log| !log.items.is_empty());
+        // A side that failed before it was asked anything says why in its own line: the note that its program left is the same words, and is no
+        // row of a card that has nothing to show (it would be said twice, in a card as tall as one with an answer).
+        let failed = matches!(self.phase, Phase::Failed(_));
+        let has_rows = self.terminal.read(cx).chat().is_some_and(|log| {
+            log.items.iter().any(|item| !failed || matches!(item, crate::chat::Item::User { .. }))
+        });
         let place = layout::place(self.room.get(), has_rows);
         let measure = {
             let room = self.room.clone();
