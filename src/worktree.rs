@@ -24,6 +24,8 @@ mod ended_tests;
 mod submodule_tests;
 #[cfg(test)]
 mod hidden_untracked_tests;
+#[cfg(test)]
+mod complaint_tests;
 /// The name of a task from what it was asked to do: the window asks for it, and so does a start that gives a helper a Worktree of its own
 /// (`helper_worktree.rs`, which is in the build without a window too).
 mod name;
@@ -117,9 +119,12 @@ struct Said {
 }
 
 impl Said {
-    /// Its complaint, in a line: what a person is told.
+    /// Its complaint, in a line: what a person is told. Git says what it is doing before it says what went wrong (`Preparing worktree (new
+    /// branch 'x')`, and after it `fatal: ...`), so the line it calls fatal or an error comes first, and the first line it wrote else.
     fn complaint(&self) -> String {
-        let line = self.err.lines().map(str::trim).find(|line| !line.is_empty()).unwrap_or("git failed without saying why");
+        let mut lines = self.err.lines().map(str::trim).filter(|line| !line.is_empty());
+        let said = lines.clone().find(|line| line.starts_with("fatal: ") || line.starts_with("error: "));
+        let line = said.or_else(|| lines.next()).unwrap_or("git failed without saying why");
         line.strip_prefix("fatal: ").or_else(|| line.strip_prefix("error: ")).unwrap_or(line).to_string()
     }
 }

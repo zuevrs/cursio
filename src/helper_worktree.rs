@@ -13,9 +13,12 @@
 //! The Worktree starts from the commit that is checked out (`HEAD`): what is not committed in the Folder is not in it, and the answer says
 //! how many files that is. The names are a Task's (`worktree::name`) and its branch is `cursio/<name>`.
 
+use crate::config::Config;
 use crate::vendors::power::{self, Level};
 use crate::worktree::{self, Project};
-use std::path::Path;
+use serde_json::{Value, json};
+use std::cell::OnceCell;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 /// Who started the helper.
@@ -110,17 +113,28 @@ pub enum Why {
 }
 
 impl Why {
-    /// The one plain line that tells whoever started the helper that it shares the Folder, and why, for the reasons that are news to them: a
-    /// helper that may write, started by a Manager, that could not be given a Worktree. None for the others, which are what was asked
-    /// (`--same-folder`, a person's own start) or change nothing (a helper that only reads). It is a note on the error stream, where the
-    /// pane's number stays alone on the output.
-    pub fn line(&self) -> Option<String> {
-        const SHARES: &str = "note: this helper shares the Folder, as no Worktree can be made";
+    /// What to tell whoever started the helper, in a few plain words, when it shares the Folder, and the reason is news to them: a helper that
+    /// may write, started by a Manager, that could not be given a Worktree. None for the others, which are what was asked (`--same-folder`, a
+    /// person's own start) or change nothing (a helper that only reads).
+    pub fn words(&self) -> Option<String> {
+        const SHARES: &str = "this helper shares the Folder, as no Worktree can be made";
         match self {
             Why::Person | Why::ReadsOnly | Why::Asked => None,
-            Why::OtherComputer => Some("note: this helper shares the Folder: a Worktree is not made for a helper on another Computer".to_string()),
+            Why::OtherComputer => Some("this helper shares the Folder: a Worktree is not made for a helper on another Computer".to_string()),
             Why::NoRepository(why) => Some(format!("{SHARES}: {}", one_line(why))),
             Why::NoCommit => Some(format!("{SHARES}: no commit is checked out in it yet")),
+        }
+    }
+
+    /// The reason as a word for a program to read (`--json`).
+    pub fn key(&self) -> &'static str {
+        match self {
+            Why::Person => "person",
+            Why::ReadsOnly => "reads_only",
+            Why::Asked => "same_folder",
+            Why::OtherComputer => "other_computer",
+            Why::NoRepository(_) => "no_repository",
+            Why::NoCommit => "no_commit",
         }
     }
 }
@@ -228,24 +242,6 @@ pub fn look_repo(folder: &Path) -> Looked {
     Looked { repo: Repo::Ready(ready), project: Some(project) }
 }
 
-/// What a start comes to, and the project it is made from when it is a Worktree.
-#[derive(Clone, Debug)]
-pub struct Judged {
-    pub verdict: Verdict,
-    pub project: Option<Project>,
-}
-
-/// `decide` for the Folder a helper would start in: the Folder is looked at only when the other cells leave it open.
-pub fn judge(ask: &Ask, folder: &Path) -> Judged {
-    let mut project = None;
-    let verdict = decide(ask, || {
-        let looked = look_repo(folder);
-        project = looked.project;
-        looked.repo
-    });
-    Judged { verdict, project }
-}
-
 /// What a helper is called when its Worktree is made. The first of these that has a letter or a digit in it makes the name, as a Task is
 /// named from its prompt (`worktree::name_from_prompt`: the first words, lower case, joined by dashes, cut at a whole character).
 #[derive(Clone, Copy, Debug, Default)]
@@ -292,6 +288,295 @@ pub fn name_in(project: &Project, dir: Option<&Path>, called: &Called) -> String
     worktree::unique_name(&called.base(), |candidate| is_taken(project, dir, candidate))
 }
 
+// ---- making it ---------------------------------------------------------------------------------------------------------------------------
+
+/// A Worktree that was made for a helper.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Made {
+    /// Its name: the folder's, the Task's on the Board, and the branch's after `cursio/`.
+    pub name: String,
+    pub branch: String,
+    /// The Worktree's own folder (its top).
+    pub path: PathBuf,
+    /// Where the helper starts: the folder of the Worktree that the Folder it was started in is of the project (a subfolder of the project is
+    /// a subfolder of the Worktree), or the Worktree's top where that folder is not in it.
+    pub cwd: PathBuf,
+    /// What it was made from, as the answer says it: `main at abc123456`, or the checked-out commit where `HEAD` is detached.
+    pub from: String,
+    /// The commit it began at.
+    pub commit: String,
+    /// How many files with changes that are not committed the Folder has, which the Worktree does not: none said where git did not say.
+    pub left_behind: Option<usize>,
+    /// The files that were carried over from the project for it to run (`.env`).
+    pub copied: Vec<String>,
+    /// What is not as it should be, though it is made.
+    pub notes: Vec<String>,
+}
+
+impl Made {
+    /// What the answer says of it, for the pane it is in: where it is, what it came from, and what it does not have.
+    pub fn words(&self, pane: u32) -> Vec<String> {
+        let mut said = vec![format!(
+            "pane {pane} works in a Worktree of its own, {} (branch {}, from {}): {}",
+            self.name,
+            self.branch,
+            self.from,
+            self.path.display()
+        )];
+        if let Some(files) = self.left_behind.filter(|files| *files > 0) {
+            let (noun, verb) = if files == 1 { ("file", "stays") } else { ("files", "stay") };
+            said.push(format!("{files} {noun} with changes that {} committed {verb} in this Folder: a Worktree starts from the last commit", if files == 1 { "is not" } else { "are not" }));
+        }
+        said.extend(self.notes.iter().cloned());
+        said
+    }
+}
+
+/// How many times a start looks for a name when the one it chose is found taken at the last moment: two helpers that are started at once
+/// (an agent's tool calls run side by side) choose one name and both find it free.
+const TRIES: usize = 4;
+
+/// Whether the backend refused for a reason that another try mends: a name found taken at the last moment, or a lock that another start made at
+/// the same moment still holds (git keeps its refs, its config and its list of worktrees one writer at a time).
+fn mends_by_trying_again(error: &str) -> bool {
+    error.contains("is there already") || error.contains("already exists") || error.contains("lock") || error.contains("File exists")
+}
+
+/// How long the start waits before it goes round again: a few starts that began together do not meet at the same moment once more.
+fn pause(round: usize) -> Duration {
+    Duration::from_millis(30 * (round as u64 + 1) + u64::from(std::process::id() % 7) * 9)
+}
+
+/// The folder that holds the Worktree, made before git is asked for it: a folder that cannot be made (the config's `worktree_dir` is a file or
+/// is not writable, the disk is full) is said in the words of the disk, as a first line of git's does not, and nothing of git's is begun, which
+/// would leave a branch of the new name behind.
+fn make_room(path: &Path) -> Result<(), String> {
+    let Some(parent) = path.parent() else {
+        return Ok(());
+    };
+    std::fs::create_dir_all(parent).map_err(|error| format!("the folder for Worktrees ({}) cannot be made: {}", parent.display(), crate::io_words::why(&error)))
+}
+
+/// The folder of the Worktree where a helper starts: the same place in it as the Folder is in the project.
+fn start_in(top: &Path, folder: &Path, new: &Path) -> (PathBuf, Option<String>) {
+    let folder = folder.canonicalize().unwrap_or_else(|_| folder.to_path_buf());
+    match folder.strip_prefix(top) {
+        Ok(inside) if !inside.as_os_str().is_empty() => {
+            let there = new.join(inside);
+            if there.is_dir() {
+                (there, None)
+            } else {
+                (new.to_path_buf(), Some(format!("{} is not in the Worktree (git does not have it), so the helper starts at its top", inside.display())))
+            }
+        }
+        _ => (new.to_path_buf(), None),
+    }
+}
+
+/// Makes the Worktree: the backend of a Task (`worktree::plan` and `make_files`), named from the helper, beside the project or where the config's
+/// `worktree_dir` says, with the files that a Task is given (`.env`, the caches). The project's setup command is NOT run: it is the repository's
+/// own, and a person sees it before it runs (the window shows it; the command line runs it only with `--setup`), and a helper's start asks nobody.
+/// Nothing is made twice: a failed start is an error and no Worktree, and a name found taken at the last moment gets another.
+pub fn make(project: &Project, ready: &Ready, folder: &Path, called: &Called, config: &Config) -> Result<Made, String> {
+    let home = crate::procinfo::home();
+    let dir = config.worktree_dir.as_deref().map(|setting| worktree::resolve_dir(setting, home.as_deref())).transpose()?;
+    let cow = if config.worktree_cow { project.cow.or(Some(true)) } else { Some(false) };
+    let options = worktree::Options { branch: None, dir: dir.clone(), cow };
+    let mut why = String::from("no name was free");
+    for round in 0..TRIES {
+        let name = name_in(project, dir.as_deref(), called);
+        let made = worktree::plan(project, &name, None, &options).and_then(|plan| {
+            make_room(&plan.path)?;
+            worktree::make_files(&plan).map(|made| (plan, made))
+        });
+        let (plan, made) = match made {
+            Ok(both) => both,
+            Err(error) => {
+                let again = mends_by_trying_again(&error);
+                why = error;
+                if again {
+                    std::thread::sleep(pause(round));
+                    continue;
+                }
+                break;
+            }
+        };
+        let mut notes = made.notes.clone();
+        if let Some(trouble) = &project.trouble {
+            notes.push(trouble.clone());
+        }
+        if project.setup.is_some() {
+            notes.push("the project's setup command was not run in it".to_string());
+        }
+        for (copy, reason) in &made.carried.skipped {
+            notes.push(format!("{copy} was not copied: {reason}"));
+        }
+        let (cwd, off) = start_in(&project.top, folder, &made.path);
+        notes.extend(off);
+        let commit: String = plan.base_commit.chars().take(9).collect();
+        let from = match &ready.branch {
+            Some(branch) => format!("{branch} at {commit}"),
+            None => format!("the checked-out commit {commit}"),
+        };
+        return Ok(Made { name: plan.name, branch: made.branch, path: made.path, cwd, from, commit, left_behind: ready.changed, copied: made.carried.copied, notes });
+    }
+    Err(why)
+}
+
+/// Takes away a Worktree that was made for a helper that did not start (the server refused it, a key was used before, the server went away): a
+/// helper that is refused leaves nothing behind. It is the one thing this code ever takes away, it is what this command made a moment ago, and
+/// the backend's own look comes first (`Mode::Remove`: a Worktree with anything in it stays). None when it is gone; else a note that says where it stays.
+pub fn put_away(made: &Made) -> Option<String> {
+    let stays = |why: String| Some(format!("the Worktree {} that was made for it is still there ({}): {}", made.name, made.path.display(), one_line(&why)));
+    match worktree::archive(&made.path, &made.path, worktree::Mode::Remove) {
+        Ok(done) if done.removed => None,
+        Ok(done) => stays(done.kept.unwrap_or_else(|| "it was not taken away".to_string())),
+        Err(why) => stays(why),
+    }
+}
+
+/// Where a helper works, as the start says it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Placed {
+    /// A Worktree of its own.
+    Own(Made),
+    /// The Folder it was started in.
+    Shares(Why),
+}
+
+impl Placed {
+    /// The folder the helper is started in instead of the one it was given: its Worktree's, none where it works in the Folder.
+    pub fn start_in(&self) -> Option<&Path> {
+        match self {
+            Placed::Own(made) => Some(&made.cwd),
+            Placed::Shares(_) => None,
+        }
+    }
+
+    /// What a helper that was given no name of its own is called in the window, the Manager's bar and the Board: its Worktree's name (a Task is
+    /// named by its Worktree as well). None for a helper that shares the Folder, which keeps what it is called today.
+    pub fn name(&self) -> Option<&str> {
+        match self {
+            Placed::Own(made) => Some(&made.name),
+            Placed::Shares(_) => None,
+        }
+    }
+
+    /// What the answer says of the helper in pane `pane`, as notes: where its Worktree is, or why it shares the Folder when that is news.
+    pub fn words(&self, pane: u32) -> Vec<String> {
+        match self {
+            Placed::Own(made) => made.words(pane),
+            Placed::Shares(why) => why.words().into_iter().collect(),
+        }
+    }
+
+    /// `words` as notes on the error stream.
+    pub fn lines(&self, pane: u32) -> Vec<String> {
+        self.words(pane).into_iter().map(|words| format!("note: {words}")).collect()
+    }
+
+    /// The same for a program to read (`--json`): the pane, the folder it works in, its Worktree (name, branch, path, what it came from, how many
+    /// files were left behind) or none, whether it shares the Folder and why, and the notes.
+    pub fn json(&self, pane: u32, folder: &str) -> Value {
+        match self {
+            Placed::Own(made) => json!({
+                "pane": pane,
+                "folder": made.cwd,
+                "worktree": {
+                    "name": made.name,
+                    "branch": made.branch,
+                    "path": made.path,
+                    "from": made.from,
+                    "commit": made.commit,
+                    "left_behind": made.left_behind,
+                    "copied": made.copied,
+                },
+                "shares_folder": false,
+                "why": Value::Null,
+                "notes": self.words(pane).into_iter().skip(1).collect::<Vec<_>>(),
+            }),
+            Placed::Shares(why) => json!({
+                "pane": pane,
+                "folder": folder,
+                "worktree": Value::Null,
+                "shares_folder": true,
+                "why": why.key(),
+                "notes": self.words(pane),
+            }),
+        }
+    }
+}
+
+/// What a command that starts helpers knows when it asks where they go: who started them, `--same-folder`, whether they are for another
+/// Computer, the Folder they are started in, and what to look at before anything is made (`before`: the caps and the power of the Manager,
+/// which a command line asks of the server's own rules, so that a refused helper leaves no Worktree). The Folder is looked at once, however many
+/// helpers there are.
+pub struct Placer<'a> {
+    pub caller: Caller,
+    pub same_folder: bool,
+    pub other_computer: bool,
+    folder: PathBuf,
+    looked: OnceCell<Looked>,
+    config: &'a Config,
+    before: Box<dyn Fn(&str) -> Result<(), String> + 'a>,
+}
+
+impl<'a> Placer<'a> {
+    /// `folder` is the Folder as the start gives it (`~` stands for the home folder, as the server takes it; a relative one is the command's own).
+    pub fn new(
+        config: &'a Config,
+        caller: Caller,
+        same_folder: bool,
+        other_computer: bool,
+        folder: &str,
+        before: impl Fn(&str) -> Result<(), String> + 'a,
+    ) -> Self {
+        let expanded = PathBuf::from(worktree::expand(folder, crate::procinfo::home().as_deref()));
+        let folder = if expanded.is_relative() { std::env::current_dir().map(|here| here.join(&expanded)).unwrap_or(expanded) } else { expanded };
+        Placer { caller, same_folder, other_computer, folder, looked: OnceCell::new(), config, before: Box::new(before) }
+    }
+
+    /// Where the helper started by this line goes, judged and not yet made (nothing is touched): a refusal is a start that does not happen, with
+    /// its words (`refused:`, exit 5), and the caps and the power of its Manager (`before`) are looked at before a Worktree is wanted. A command
+    /// that starts several helpers judges every one first and makes them after, so that one refused leaves none of the others behind.
+    pub fn judge(&self, line: &str) -> Result<Decided, String> {
+        let ask = Ask::of_line(line, self.caller, self.same_folder, self.other_computer);
+        let verdict = decide(&ask, || self.looked.get_or_init(|| look_repo(&self.folder)).repo.clone());
+        match verdict {
+            Verdict::Shares(why) => Ok(Decided::Shares(why)),
+            Verdict::Refused(words) => Err(words),
+            Verdict::Worktree(ready) => {
+                (self.before)(line)?;
+                Ok(Decided::Worktree(ready))
+            }
+        }
+    }
+
+    /// What `judge` said, made: a Worktree for the helper (a failure to make one is a refusal too, and never a start in the Folder), or the Folder.
+    pub fn make(&self, decided: Decided, called: &Called) -> Result<Placed, String> {
+        match decided {
+            Decided::Shares(why) => Ok(Placed::Shares(why)),
+            Decided::Worktree(ready) => {
+                let project = self.looked.get().and_then(|looked| looked.project.as_ref()).ok_or_else(|| refusal("the project was not looked at"))?;
+                make(project, &ready, &self.folder, called, self.config).map(Placed::Own).map_err(|why| refusal(&why))
+            }
+        }
+    }
+
+    /// `judge` and `make` for one helper.
+    pub fn place(&self, line: &str, called: &Called) -> Result<Placed, String> {
+        let decided = self.judge(line)?;
+        self.make(decided, called)
+    }
+}
+
+/// What `Placer::judge` came to for one helper: it shares the Folder (and why), or it is to have a Worktree of its own made from the Folder.
+#[derive(Clone, Debug)]
+pub enum Decided {
+    Shares(Why),
+    Worktree(Ready),
+}
+
 /// The agent a start line names, as the word its card calls it (`claude` for `npx -y @agentclientprotocol/claude-agent-acp`), else the program
 /// the line begins with; none for a line that has no word in it.
 pub fn agent_word(line: &str) -> Option<String> {
@@ -306,3 +591,6 @@ pub fn agent_word(line: &str) -> Option<String> {
 #[cfg(test)]
 #[path = "helper_worktree_tests.rs"]
 mod tests;
+#[cfg(test)]
+#[path = "helper_worktree_make_tests.rs"]
+mod make_tests;

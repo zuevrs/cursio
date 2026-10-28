@@ -8,6 +8,7 @@
 //! same, and a window that is open shows what happens.
 
 use crate::config::{Config, Focus, MachineConfig, focus_for};
+use crate::helper_worktree::{self, Called, Caller, Placed, Placer};
 use crate::menu;
 use crate::procinfo;
 use crate::remote;
@@ -1385,16 +1386,69 @@ pub(crate) fn power_verdict_among(
 ) -> Result<(), String> {
     let info = panes.iter().find(|pane| pane.id == parent);
     let words = info.and_then(words_of);
-    if let Some(info) = info {
-        let facts = AgentFacts { said: info.status.is_some(), found: words.is_some(), ..AgentFacts::default() };
-        if !is_agent_pane(facts, &info.process, config) {
-            return Ok(());
-        }
+    if !is_agent_among(info, words.as_deref(), config) {
+        return Ok(());
     }
     let name = info.and_then(|info| info.name.clone()).unwrap_or_else(|| format!("pane {parent}"));
     // What the Manager may do NOW is the mode that the server heard its Thread say, which the list of panes carries (build76, `PaneInfo.mode`): the
     // same `verdict_in` that the server's own door asks. A server from before says none, and then the words decide, as they did.
     power::verdict_in(asked, &name, words.as_deref(), info.and_then(|info| info.mode.as_deref()))
+}
+
+/// Whether the pane that a command runs in is an agent's, by the one reading that the power look and the choice of a helper's Folder share
+/// (see `power_verdict_among`): `info` is the pane as the server lists it (none: it does not show it, which is an agent whose words cannot be
+/// read) and `words` those of the agent found under its shell.
+fn is_agent_among(info: Option<&PaneInfo>, words: Option<&[String]>, config: &Config) -> bool {
+    match info {
+        Some(info) => is_agent_pane(AgentFacts { said: info.status.is_some(), found: words.is_some(), ..AgentFacts::default() }, &info.process, config),
+        None => true,
+    }
+}
+
+/// Who starts the helpers of this command: a Manager when the environment says that Cursio's tools run for an agent (`CURSIO_CALLER`), or the
+/// pane the command runs in holds an agent (asked of the local server, and of the pane's own process tree with this command left out, as
+/// `check_helper_power` does, and never of another computer's panes); anyone else is a person, whose own start is never moved
+/// (`helper_worktree.rs`). The reading is the power look's, so it takes a plain shell pane for an agent's when something that an agent said
+/// stands in its status, as that look does.
+fn caller_kind(config: &Config, pane: Option<u32>) -> Caller {
+    let marked = std::env::var(CALLER_VARIABLE).is_ok_and(|value| value == CALLER_IS_AGENT);
+    helper_worktree::caller_of(marked, pane, |pane| {
+        let panes = connect_to(None, false).and_then(|mut line| panes_of(&mut line)).unwrap_or_default();
+        let info = panes.iter().find(|candidate| candidate.id == pane);
+        let words = info.and_then(|info| power::agent_words_below(info.pid, Some(std::process::id())));
+        is_agent_among(info, words.as_deref(), config)
+    })
+}
+
+/// Where the helpers that a command starts go (`helper_worktree.rs`): the Placer of a command run in `caller`'s pane about `folder`, which looks at
+/// what the server's own rules look at, the caps and the power of the Manager, before a Worktree is made, so that a refused helper leaves none.
+fn placer_for<'a>(config: &'a Config, caller: Option<u32>, same_folder: bool, folder: &str) -> Placer<'a> {
+    let before = move |line: &str| -> Result<(), String> {
+        if machine().is_none() {
+            check_local_parent_caps(config, caller)?;
+        }
+        check_helper_power(caller, &[line])
+    };
+    Placer::new(config, caller_kind(config, caller), same_folder, machine().is_some(), folder, before)
+}
+
+/// Says what a start of helpers came to, as notes on the error stream: where a helper's Worktree is, or why it shares the Folder.
+fn say_placed(placed: &Placed, pane: u32) {
+    for line in placed.lines(pane) {
+        eprintln!("{line}");
+    }
+}
+
+/// What the doors that start a helper do when the start fails after a Worktree was made for it (or when it replays a start that was made
+/// before): the Worktree goes, and a line says so when it cannot.
+fn put_away_placed(placed: &[Placed]) {
+    for placed in placed {
+        if let Placed::Own(made) = placed
+            && let Some(stays) = helper_worktree::put_away(made)
+        {
+            eprintln!("note: {stays}");
+        }
+    }
 }
 
 /// Whether a `PaneInfo` is an agent pane (and not a plain shell) for counting subagent depth: `server::is_agent_pane` with the facts that the
@@ -1652,7 +1706,7 @@ fn whoami(rest: &[String]) -> Done {
 }
 
 fn spawn(rest: &[String]) -> Done {
-    let args = Args::read(rest, &[], &["--name", "--cwd", "--run", "--idem"])?;
+    let args = Args::read(rest, &["--same-folder", "--json"], &["--name", "--cwd", "--run", "--idem"])?;
     if let Some(extra) = args.words.first() {
         return Err(format!("{extra}: spawn takes options only (--run COMMAND starts something in it)"));
     }
@@ -1660,9 +1714,43 @@ fn spawn(rest: &[String]) -> Done {
     check_machine_parent_caps(caller)?;
     check_machine_power(caller, args.option(&["--run"]).as_slice())?;
     let mut line = connect(true)?;
-    let launched = launch(&mut line, spawn_launch(&args, caller, machine()))?;
+    let mut request = spawn_launch(&args, caller, machine());
+    // A `--run` that starts a helper that may write is placed as `agent start` places it; a pane with nothing to run is a shell and stays where it is.
+    let folder = request.cwd.clone().unwrap_or_default();
+    let placed = match args.option(&["--run"]) {
+        Some(command) => {
+            let config = Config::load().0;
+            let agent = helper_worktree::agent_word(command);
+            let called = Called { name: args.option(&["--name"]), agent: agent.as_deref(), ..Called::default() };
+            placer_for(&config, caller, args.flag(&["--same-folder"]), &folder).place(command, &called)?
+        }
+        None => Placed::Shares(helper_worktree::Why::Person),
+    };
+    if let Some(inside) = placed.start_in() {
+        request.cwd = Some(inside.to_string_lossy().into_owned());
+        request.name = request.name.take().or_else(|| placed.name().map(str::to_string));
+    }
+    let existing = panes_before(&mut line, request.idem.is_some());
+    let json = args.flag(&["--json"]);
+    let launched = match launch(&mut line, request) {
+        Ok(pane) => pane,
+        Err(error) => {
+            put_away_placed(std::slice::from_ref(&placed));
+            return Err(error);
+        }
+    };
     say_unlinked(caller, &[launched]);
-    println!("{launched}");
+    if existing.contains(&launched) {
+        put_away_placed(std::slice::from_ref(&placed));
+        println!("{}", if json { json!({"pane": launched, "replayed": true}).to_string() } else { launched.to_string() });
+        return Ok(0);
+    }
+    if json {
+        println!("{}", placed.json(launched, &folder));
+    } else {
+        println!("{launched}");
+        say_placed(&placed, launched);
+    }
     Ok(0)
 }
 
@@ -2423,7 +2511,7 @@ fn tab_new(rest: &[String]) -> Done {
     };
     let args = Args::read(
         opt_part,
-        &["--json", "--focus"],
+        &["--json", "--focus", "--same-folder"],
         &["--name", "--cwd", "--layout", "--ratio", "--idem"],
     )?;
     let groups = if dash.is_some() {
@@ -2447,9 +2535,41 @@ fn tab_new(rest: &[String]) -> Done {
     let caller = env_pane();
     check_machine_parent_caps(caller)?;
     let idem = remote_safe_idem(args.option(&["--idem"]).map(str::to_string), caller, machine());
-    let panes = tab_launches(groups, cwd, caller, machine());
+    let folder = cwd.clone().unwrap_or_default();
+    let mut panes = tab_launches(groups, cwd, caller, machine());
     check_machine_power(caller, &panes.iter().filter_map(|pane| pane.input.as_deref()).collect::<Vec<_>>())?;
     let mut line = connect(true)?;
+    // A pane that starts a helper that may write gets a Worktree of its own, as `agent start` gives one; the tab is refused whole when any of
+    // them is refused or cannot be made (what was made for the others goes again), and a pane with nothing to run is a shell that stays.
+    let config = Config::load().0;
+    let placer = placer_for(&config, caller, args.flag(&["--same-folder"]), &folder);
+    let commands: Vec<Option<String>> = panes.iter().map(|pane| pane.input.as_deref().map(|input| input.trim_end_matches('\r').to_string())).collect();
+    // Every pane is judged before any Worktree is made: the first that is refused (the caps, the power of the Manager) ends the call with nothing made.
+    let mut decided = Vec::new();
+    for command in &commands {
+        decided.push(match command {
+            Some(command) => placer.judge(command)?,
+            None => helper_worktree::Decided::Shares(helper_worktree::Why::Person),
+        });
+    }
+    let mut placed: Vec<Placed> = Vec::new();
+    for ((pane, command), decided) in panes.iter_mut().zip(&commands).zip(decided) {
+        let agent = command.as_deref().and_then(helper_worktree::agent_word);
+        let called = Called { tab: name.as_deref(), agent: agent.as_deref(), ..Called::default() };
+        match placer.make(decided, &called) {
+            Ok(one) => {
+                if let Some(inside) = one.start_in() {
+                    pane.cwd = Some(inside.to_string_lossy().into_owned());
+                }
+                placed.push(one);
+            }
+            Err(error) => {
+                put_away_placed(&placed);
+                return Err(error);
+            }
+        }
+    }
+    let existing = panes_before(&mut line, idem.is_some());
     // What the one who opens the tab asks for is the same rule as for `tab go`: the window goes to the tab when its person allowed
     // that (`agents_may_focus`), and else leaves it behind with a note.
     let asked = args.flag(&["--focus"]);
@@ -2461,10 +2581,21 @@ fn tab_new(rest: &[String]) -> Done {
         idem,
         ratio,
     };
-    let (tab_id, tab_name, opened) = open_tab(&mut line, spec)?;
+    let (tab_id, tab_name, opened) = match open_tab(&mut line, spec) {
+        Ok(opened) => opened,
+        Err(error) => {
+            put_away_placed(&placed);
+            return Err(error);
+        }
+    };
     let pane_ids: Vec<u32> = opened.iter().map(|info| info.id).collect();
     say_unlinked(caller, &pane_ids);
-    let focus = asked.then(|| focus_for(Config::load().0.agents_may_focus, true));
+    // A key that made this tab before gives its tab again: its helpers are the ones that work, and what was made for this call goes.
+    if !pane_ids.is_empty() && pane_ids.iter().all(|id| existing.contains(id)) {
+        put_away_placed(&placed);
+        placed.clear();
+    }
+    let focus = asked.then(|| focus_for(config.agents_may_focus, true));
     if args.flag(&["--json"]) {
         let mut obj = serde_json::Map::new();
         obj.insert("tab".into(), json!(tab_id));
@@ -2474,6 +2605,18 @@ fn tab_new(rest: &[String]) -> Done {
             obj.insert("name".into(), Value::Null);
         }
         obj.insert("panes".into(), json!(pane_ids));
+        // The helpers that have a Worktree of their own, and every note about where the others work.
+        let worktrees: Vec<Value> = opened
+            .iter()
+            .zip(&placed)
+            .filter_map(|(info, placed)| match placed {
+                Placed::Own(made) => Some(json!({"pane": info.id, "name": made.name, "branch": made.branch, "path": made.path, "folder": made.cwd})),
+                Placed::Shares(_) => None,
+            })
+            .collect();
+        let notes: Vec<String> = opened.iter().zip(&placed).flat_map(|(info, placed)| placed.words(info.id)).collect();
+        obj.insert("worktrees".into(), json!(worktrees));
+        obj.insert("notes".into(), json!(notes));
         if let Some(Value::Object(said)) = focus.map(|focus| front_json(tab_id, focus)) {
             obj.extend(said);
         }
@@ -2486,6 +2629,9 @@ fn tab_new(rest: &[String]) -> Done {
         }
         if let Some(focus) = focus {
             println!("{}", front_words(tab_id, focus));
+        }
+        for (info, placed) in opened.iter().zip(&placed) {
+            say_placed(placed, info.id);
         }
     }
     Ok(0)
@@ -3060,6 +3206,20 @@ pub(crate) fn agent_start_prompt_from(
     wait: bool,
     timeout: Option<Duration>,
 ) -> Done {
+    agent_start_prompt_saying(line, caller, pane, prompt, wait, timeout, &pane.to_string())
+}
+
+/// `agent_start_prompt_from` with what it says first, once the helper is up, given: the pane's number alone, or an object that a program
+/// reads (`agent start --json`, which says where the helper's Worktree is).
+fn agent_start_prompt_saying(
+    line: &mut Line,
+    caller: Option<u32>,
+    pane: u32,
+    prompt: &str,
+    wait: bool,
+    timeout: Option<Duration>,
+    first: &str,
+) -> Done {
     let waiting_from = wait.then_some(caller).flatten();
     if let Err(err) = wait_until_up_from(line, waiting_from, pane) {
         if let Some(from) = waiting_from {
@@ -3071,7 +3231,7 @@ pub(crate) fn agent_start_prompt_from(
         }
         return Err(err);
     }
-    println!("{pane}");
+    println!("{first}");
     prompt_agent_from(line, caller, pane, prompt, wait, timeout)
 }
 
@@ -3239,7 +3399,7 @@ fn say_shared_folder_note(note: Option<String>) {
 fn agent_start(rest: &[String]) -> Done {
     let args = Args::read(
         rest,
-        &["--wait", "--terminal"],
+        &["--wait", "--terminal", "--same-folder", "--json"],
         &["--name", "--cwd", "--prompt", "--timeout", "--idem", "--model"],
     )?;
     if args.words.is_empty() {
@@ -3265,32 +3425,60 @@ fn agent_start(rest: &[String]) -> Done {
     check_machine_parent_caps(caller)?;
     check_machine_power(caller, &[command.as_str()])?;
     let mut line = connect(true)?;
-    let request = agent_start_launch(&args, &command, caller, machine());
-    let existing: Vec<u32> = if request.idem.is_some() {
-        panes_of(&mut line).map(|ps| ps.into_iter().map(|p| p.id).collect()).unwrap_or_default()
-    } else {
-        Vec::new()
+    let mut request = agent_start_launch(&args, &command, caller, machine());
+    // Where it works: a helper that may write, started by a Manager in a git repository, gets a Worktree of its own (`helper_worktree.rs`), made
+    // after the caps and the power of the Manager have looked and before anything is started, so that a refused helper leaves none.
+    let folder = request.cwd.clone().unwrap_or_default();
+    let agent = helper_worktree::agent_word(&command);
+    let called = Called { name: args.option(&["--name"]), task: args.option(&["--prompt"]), agent: agent.as_deref(), ..Called::default() };
+    let placed = placer_for(&config, caller, args.flag(&["--same-folder"]), &folder).place(&command, &called)?;
+    if let Some(inside) = placed.start_in() {
+        request.cwd = Some(inside.to_string_lossy().into_owned());
+        request.name = request.name.take().or_else(|| placed.name().map(str::to_string));
+    }
+    let existing = panes_before(&mut line, request.idem.is_some());
+    let json = args.flag(&["--json"]);
+    let pane = match launch(&mut line, request) {
+        Ok(pane) => pane,
+        Err(error) => {
+            put_away_placed(std::slice::from_ref(&placed));
+            return Err(error);
+        }
     };
-    let pane = launch(&mut line, request)?;
     say_unlinked(caller, &[pane]);
     if existing.contains(&pane) {
-        println!("{pane}");
+        // The key made this helper before: it is the one that works, and the Worktree made for this call is not wanted.
+        put_away_placed(std::slice::from_ref(&placed));
+        println!("{}", if json { json!({"pane": pane, "replayed": true}).to_string() } else { pane.to_string() });
         return Ok(0);
     }
     let shared = shared_folder_note_now(&mut line, caller, pane, &config);
+    let first = if json { placed.json(pane, &folder).to_string() } else { pane.to_string() };
+    if !json {
+        say_placed(&placed, pane);
+    }
     let Some(prompt) = args.option(&["--prompt"]) else {
         if is_thread && model.is_some() {
             wait_until_up_from(&mut line, None, pane)?;
         }
-        println!("{pane}");
+        println!("{first}");
         say_shared_folder_note(shared);
         return Ok(0);
     };
-    let done = agent_start_prompt_from(&mut line, caller, pane, prompt, args.flag(&["--wait"]), timeout);
+    let done = agent_start_prompt_saying(&mut line, caller, pane, prompt, args.flag(&["--wait"]), timeout, &first);
     if done.is_ok() {
         say_shared_folder_note(shared);
     }
     done
+}
+
+/// The panes the server has before a start that carries a key (`--idem`), so that a start that the key made before can be told from a fresh one
+/// by its pane being among them; none when there is no key.
+fn panes_before(line: &mut Line, keyed: bool) -> Vec<u32> {
+    if !keyed {
+        return Vec::new();
+    }
+    panes_of(line).map(|panes| panes.into_iter().map(|pane| pane.id).collect()).unwrap_or_default()
 }
 
 /// What `agent start` asks the server to start for `command`, for a command run in the pane `caller` (none: outside a pane) about
