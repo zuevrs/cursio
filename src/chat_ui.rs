@@ -167,6 +167,9 @@ mod ask_files;
 mod thread_refs;
 // A question asked beside a Thread, in a fork of its session that only reads (`build48_side_thread`).
 pub(crate) mod side;
+// The summary that carries a Thread on into a new session when a session cannot be gone back to or the account has to change
+// (`build55_carry_on_summary`): made from the rows with no model, and put in the field of the new session, not sent.
+pub(crate) mod carry_summary;
 
 // The scale that the conversation is set on. Every room between rows, every padding and every gap is one of these five steps, so
 // that the rhythm is the same wherever it is looked at: a tight list (S1), the gap inside a row (S2), the gap between the rows of a
