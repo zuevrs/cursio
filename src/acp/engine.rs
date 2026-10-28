@@ -757,6 +757,8 @@ pub struct Engine {
     events: Option<std::sync::mpsc::Sender<Ev>>,
     /// The questions of the tool that wait for the person, by the id they were shown under, with the way back to the call that waits.
     tool_asks: std::collections::HashMap<String, tool_ask::Waiting>,
+    /// What was said of each tool that the agent answered `unknown tool` for (`unknown_tool`), so that a model that tries one again and again is told once.
+    missing_told: Vec<String>,
 }
 
 /// A sign-in that is run at the terminal: what it is called, and what the engine was at when it began (which is what it is
@@ -869,6 +871,7 @@ impl Engine {
             doorway: door::Doorway::default(),
             events: None,
             tool_asks: std::collections::HashMap::new(),
+            missing_told: Vec::new(),
         }
     }
 
@@ -1170,23 +1173,29 @@ impl Engine {
                 agent: agent.clone(),
                 args: args.clone(),
             },
-            Draw::Ended { id, title, ok, details } => {
-                // A call of a tool that the agent has not got says only `unknown tool`: the Thread adds one line that says which tool it was,
-                // and that the agent does not have it now. What is replayed from before is left as it was: it was true then, and may not be now.
-                let said = if self.is_replaying() { None } else { unknown_tool::not_a_tool_now(details, title) };
-                chat::Event::ToolEnded {
-                    id: id.clone(),
-                    title: title.clone(),
-                    ok: *ok,
-                    details: details.iter().cloned().chain(said.map(Detail::Output)).collect(),
-                    stopped: stopped || (!*ok && (self.cancelling.is_some() || dialect::is_aborted_details(details))),
-                }
-            }
+            Draw::Ended { id, title, ok, details } => chat::Event::ToolEnded {
+                id: id.clone(),
+                title: title.clone(),
+                ok: *ok,
+                details: details.clone(),
+                stopped: stopped || (!*ok && (self.cancelling.is_some() || dialect::is_aborted_details(details))),
+            },
             Draw::Plan(steps) => chat::Event::Plan { steps: steps.clone() },
             Draw::Asked(text) => chat::Event::User { text: text.clone(), queued: false, files: Vec::new() },
             Draw::Output { id, lines } => chat::Event::Output { id: id.clone(), lines: lines.clone() },
         };
         self.window(out, event);
+        // A call of a tool that the agent has not got says only `unknown tool`, in a row that is folded: one quiet line under it says which tool it was
+        // and that the agent does not have it now, once for each tool. What is replayed from before is left as it was: it ended so then.
+        if let Draw::Ended { title, details, .. } = draw
+            && !self.is_replaying()
+            && let Some(words) = unknown_tool::not_a_tool_now(details, title)
+            && self.missing_told.len() < unknown_tool::MOST_TOLD
+            && !self.missing_told.contains(&words)
+        {
+            self.missing_told.push(words.clone());
+            self.window(out, chat::Event::Note { text: words, bad: false });
+        }
         // What it began is what it is doing: unless that was long ago, and is only told again.
         if let Draw::Began { title, .. } = draw
             && !self.is_replaying()

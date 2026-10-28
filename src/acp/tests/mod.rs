@@ -52,7 +52,7 @@ mod checkpoints_by_folder;
 mod tools_door;
 mod tool_ask;
 mod tool_lists;
-mod unknown_tool_rows;
+mod unknown_tool_notes;
 mod unread_asks;
 
 pub(super) fn options(interactive: bool) -> Options {
