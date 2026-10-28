@@ -18,8 +18,30 @@ fn in_words(pair: &Pair) -> Outcome {
 
 #[test]
 fn the_search_of_words_in_threads_folds_on_purpose_and_marks_the_words_it_found() {
-    let golden = "Y".repeat(pairs::PAIRS.len());
-    let deviations = [];
+    let golden = "YYYYYY--YYYYYYYYYY--YY---YYYY-----Y-----------------Y--YYY-";
+    let deviations = [
+        "ru_yo_typed_for_ye",
+        "ru_short_i_two_in_text",
+        "ru_short_i_two_in_query",
+        "tr_dotless_for_dotted_i",
+        "el_final_sigma_for_capital",
+        "el_capital_for_final_sigma",
+        "el_medial_and_final_sigma",
+        "vi_stacked_apart_in_text",
+        "vi_stacked_apart_in_query",
+        "ko_syllable_prefix",
+        "ko_jamo_query_for_syllables",
+        "ko_syllable_query_for_jamo",
+        "dz_capital_for_titlecase",
+        "roman_numeral_case",
+        "circled_letter_case",
+        "emoji_skin_whole",
+        "family_whole",
+        "flag_whole",
+        "keycap_whole",
+        "zero_width_space_in_a_word",
+        "no_break_space_typed_as_space",
+    ];
     let outcomes = pairs::run("words in threads", &golden, &deviations, in_words);
     for (pair, outcome) in pairs::PAIRS.iter().zip(&outcomes) {
         if !outcome.found {

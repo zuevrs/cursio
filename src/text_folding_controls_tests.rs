@@ -112,3 +112,22 @@ fn the_title_of_a_session_leaves_the_zero_width_marks_that_it_does_not_name_but_
 fn a_line_of_what_a_plugin_says_leaves_only_what_is_for_the_eye_but_for_the_tags_and_the_soft_hyphen() {
     hold("plugin line", &["soft hyphen", "tag"], |text| Some(crate::plugin_proto::shown(text, 300)));
 }
+
+/// File names that act or deceive, which a disk keeps whole.
+const HOSTILE_FILE_NAMES: &[&str] =
+    &["evil\u{202e}gpj.exe", "tab\there", "zero\u{200b}width", "line\u{2028}break", "esc\u{1b}[31mred", "isolate\u{2066}x\u{2069}", "bom\u{feff}name"];
+
+#[test]
+fn the_name_of_a_file_with_a_control_or_an_override_in_it_reaches_the_tree_as_the_disk_gave_it() {
+    // Pinned as it is today: the Files tree is given `entry.name` and draws it (`files_list.rs`, `TreeItem::new`), so a name that turns the text round
+    // or has an escape in it is drawn as it is. What the entries above do (clean the name) is not done here; the report asks.
+    let scratch = crate::testkit::scratch::Scratch::new("text-folding-raw-names");
+    let dir = scratch.create().to_path_buf();
+    let made: Vec<&str> = HOSTILE_FILE_NAMES.iter().copied().filter(|name| std::fs::write(dir.join(name), b"x").is_ok()).collect();
+    assert!(made.len() >= 3, "the disk takes most of the names: {made:?}");
+    let listed: Vec<String> = crate::disk::list(&dir).entries.into_iter().map(|entry| entry.name).collect();
+    println!("FOLDING controls | files tree | {listed:?}");
+    for name in &made {
+        assert!(listed.iter().any(|one| one == name), "{name:?} is given to the tree as the disk has it: {listed:?}");
+    }
+}

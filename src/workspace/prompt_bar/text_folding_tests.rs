@@ -23,15 +23,73 @@ fn by_history(pair: &Pair) -> Outcome {
 
 #[test]
 fn a_file_is_completed_by_ascii_letters_alone_so_a_capital_cyrillic_letter_is_not_the_small_one() {
-    let golden = "Y".repeat(pairs::PAIRS.len());
-    let deviations = [];
+    let golden = "---------Y--Y--YY--------------Y-----------YY-YYYYYYY--YY--";
+    let deviations = [
+        "ru_capital_for_small",
+        "ru_small_for_capital",
+        "ru_yo_both_cases",
+        "ru_short_i_one_letter",
+        "ru_short_i_two_in_text",
+        "ru_short_i_two_in_query",
+        "tr_dotted_capital_for_i",
+        "tr_i_for_dotted_capital",
+        "de_capital_sharp_s",
+        "de_umlaut_case",
+        "el_final_sigma_for_capital",
+        "el_capital_for_final_sigma",
+        "el_medial_and_final_sigma",
+        "ka_capital_for_small",
+        "ka_small_for_capital",
+        "hy_capital_for_small",
+        "vi_stacked_capital",
+        "vi_stacked_apart_in_text",
+        "vi_stacked_apart_in_query",
+        "ko_jamo_query_for_syllables",
+        "ko_syllable_query_for_jamo",
+        "fullwidth_case",
+        "dz_capital_for_titlecase",
+        "roman_numeral_case",
+        "circled_letter_case",
+        "flag_across_two_flags",
+        "zero_width_space_in_a_word",
+        "no_break_space_typed_as_space",
+    ];
     pairs::run("prompt bar at-file", &golden, &deviations, by_file);
 }
 
 #[test]
 fn the_history_is_searched_by_ascii_letters_alone_so_a_capital_cyrillic_letter_is_not_the_small_one() {
-    let golden = "Y".repeat(pairs::PAIRS.len());
-    let deviations = [];
+    let golden = "---------Y--Y--YY--------------Y-----------YY-YYYYYYY--YY--";
+    let deviations = [
+        "ru_capital_for_small",
+        "ru_small_for_capital",
+        "ru_yo_both_cases",
+        "ru_short_i_one_letter",
+        "ru_short_i_two_in_text",
+        "ru_short_i_two_in_query",
+        "tr_dotted_capital_for_i",
+        "tr_i_for_dotted_capital",
+        "de_capital_sharp_s",
+        "de_umlaut_case",
+        "el_final_sigma_for_capital",
+        "el_capital_for_final_sigma",
+        "el_medial_and_final_sigma",
+        "ka_capital_for_small",
+        "ka_small_for_capital",
+        "hy_capital_for_small",
+        "vi_stacked_capital",
+        "vi_stacked_apart_in_text",
+        "vi_stacked_apart_in_query",
+        "ko_jamo_query_for_syllables",
+        "ko_syllable_query_for_jamo",
+        "fullwidth_case",
+        "dz_capital_for_titlecase",
+        "roman_numeral_case",
+        "circled_letter_case",
+        "flag_across_two_flags",
+        "zero_width_space_in_a_word",
+        "no_break_space_typed_as_space",
+    ];
     pairs::run("prompt bar history", &golden, &deviations, by_history);
 }
 

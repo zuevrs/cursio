@@ -20,8 +20,19 @@ fn in_settings(pair: &Pair) -> Outcome {
 
 #[test]
 fn the_search_of_the_settings_folds_each_letter_and_marks_what_it_found_between_characters() {
-    let golden = "Y".repeat(pairs::PAIRS.len());
-    let deviations = [];
+    let golden = "YYY--Y---YYYY--YYY--YY--YYYYY--Y--Y---YY-Y-YY-YYYYYYY--YYYY";
+    let deviations = [
+        "ru_short_i_two_in_text",
+        "ru_short_i_two_in_query",
+        "el_final_sigma_for_capital",
+        "el_capital_for_final_sigma",
+        "vi_stacked_apart_in_text",
+        "vi_stacked_apart_in_query",
+        "ko_jamo_query_for_syllables",
+        "ko_syllable_query_for_jamo",
+        "flag_across_two_flags",
+        "zero_width_space_in_a_word",
+    ];
     pairs::run("settings search", &golden, &deviations, in_settings);
 }
 

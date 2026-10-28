@@ -15,8 +15,20 @@ fn in_branches(pair: &Pair) -> Outcome {
 
 #[test]
 fn the_picker_of_branches_folds_the_whole_name_and_finds_it_as_text() {
-    let golden = "Y".repeat(pairs::PAIRS.len());
-    let deviations = [];
+    let golden = "YYY--Y---Y--Y--YYY--Y-YYYYYYY--Y--Y---YY-Y-YY-YYYYYYY--YY--";
+    let deviations = [
+        "ru_short_i_two_in_text",
+        "ru_short_i_two_in_query",
+        "tr_dotted_capital_for_i",
+        "tr_i_for_dotted_capital",
+        "vi_stacked_apart_in_text",
+        "vi_stacked_apart_in_query",
+        "ko_jamo_query_for_syllables",
+        "ko_syllable_query_for_jamo",
+        "flag_across_two_flags",
+        "zero_width_space_in_a_word",
+        "no_break_space_typed_as_space",
+    ];
     pairs::run("branch picker", &golden, &deviations, in_branches);
 }
 

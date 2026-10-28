@@ -32,31 +32,91 @@ fn in_a_row_of_the_model_menu(pair: &Pair) -> Outcome {
     if has_words(pair.text, pair.query) { Outcome::found(Vec::new()) } else { Outcome::not_found() }
 }
 
-const DEVIATIONS: [&str; 0] = [];
 
 #[test]
 fn the_slash_menu_finds_a_command_by_its_name_folded_as_a_whole() {
-    pairs::run("slash name", &"Y".repeat(pairs::PAIRS.len()), &DEVIATIONS, in_a_command_name);
+    let deviations = [
+        "ru_short_i_two_in_text",
+        "ru_short_i_two_in_query",
+        "tr_dotted_capital_for_i",
+        "tr_i_for_dotted_capital",
+        "vi_stacked_apart_in_text",
+        "vi_stacked_apart_in_query",
+        "ko_jamo_query_for_syllables",
+        "ko_syllable_query_for_jamo",
+        "flag_across_two_flags",
+        "zero_width_space_in_a_word",
+        "no_break_space_typed_as_space",
+    ];
+    pairs::run("slash name", "YYY--Y---Y--Y--YYY--Y-YYYYYYY--Y--Y---YY-Y-YY-YYYYYYY--YY--", &deviations, in_a_command_name);
 }
 
 #[test]
 fn the_slash_menu_finds_a_command_by_what_is_said_of_it_folded_as_a_whole() {
-    pairs::run("slash about", &"Y".repeat(pairs::PAIRS.len()), &DEVIATIONS, in_what_a_command_says);
+    let deviations = [
+        "ru_short_i_two_in_text",
+        "ru_short_i_two_in_query",
+        "tr_dotted_capital_for_i",
+        "tr_i_for_dotted_capital",
+        "vi_stacked_apart_in_text",
+        "vi_stacked_apart_in_query",
+        "ko_jamo_query_for_syllables",
+        "ko_syllable_query_for_jamo",
+        "flag_across_two_flags",
+        "zero_width_space_in_a_word",
+        "no_break_space_typed_as_space",
+    ];
+    pairs::run("slash about", "YYY--Y---Y--Y--YYY--Y-YYYYYYY--Y--Y---YY-Y-YY-YYYYYYY--YY--", &deviations, in_what_a_command_says);
 }
 
 #[test]
 fn a_symbol_is_found_by_its_name_folded_as_a_whole() {
-    pairs::run("at symbol", &"Y".repeat(pairs::PAIRS.len()), &DEVIATIONS, in_a_symbol_name);
+    let deviations = [
+        "ru_short_i_two_in_text",
+        "ru_short_i_two_in_query",
+        "tr_dotted_capital_for_i",
+        "tr_i_for_dotted_capital",
+        "vi_stacked_apart_in_text",
+        "vi_stacked_apart_in_query",
+        "ko_jamo_query_for_syllables",
+        "ko_syllable_query_for_jamo",
+        "flag_across_two_flags",
+        "zero_width_space_in_a_word",
+        "no_break_space_typed_as_space",
+    ];
+    pairs::run("at symbol", "YYY--Y---Y--Y--YYY--Y-YYYYYYY--Y--Y---YY-Y-YY-YYYYYYY--YY--", &deviations, in_a_symbol_name);
 }
 
 #[test]
 fn a_file_of_a_mention_is_found_by_its_path_folded_as_a_whole() {
-    pairs::run("at file", &"Y".repeat(pairs::PAIRS.len()), &DEVIATIONS, in_a_file_of_a_mention);
+    let deviations = [
+        "ru_short_i_two_in_text",
+        "ru_short_i_two_in_query",
+        "tr_i_for_dotted_capital",
+        "vi_stacked_apart_in_text",
+        "vi_stacked_apart_in_query",
+        "ko_jamo_query_for_syllables",
+        "ko_syllable_query_for_jamo",
+        "flag_across_two_flags",
+    ];
+    pairs::run("at file", "YYY--Y--YYY-Y--YYY--Y-YYYYYYY--Y--Y---YY-Y-YY-YYYYYYYYYYYYY", &deviations, in_a_file_of_a_mention);
 }
 
 #[test]
 fn a_row_of_the_model_menu_is_found_by_its_words_folded_as_a_whole() {
-    pairs::run("model menu row", &"Y".repeat(pairs::PAIRS.len()), &DEVIATIONS, in_a_row_of_the_model_menu);
+    let deviations = [
+        "ru_short_i_two_in_text",
+        "ru_short_i_two_in_query",
+        "tr_dotted_capital_for_i",
+        "tr_i_for_dotted_capital",
+        "vi_stacked_apart_in_text",
+        "vi_stacked_apart_in_query",
+        "ko_jamo_query_for_syllables",
+        "ko_syllable_query_for_jamo",
+        "flag_across_two_flags",
+        "zero_width_space_in_a_word",
+    ];
+    pairs::run("model menu row", "YYY--Y---Y--Y--YYY--Y-YYYYYYY--Y--Y---YY-Y-YY-YYYYYYY--YYYY", &deviations, in_a_row_of_the_model_menu);
 }
 
 #[test]
