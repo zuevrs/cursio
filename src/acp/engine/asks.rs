@@ -742,9 +742,10 @@ impl Engine {
             return;
         };
         let query = &queries[at];
-        // The files that were attached to this question go in its answer, once, whatever the answer is.
+        // The files that were attached to this question go in its answer, once, whatever the answer is: what the window said last is what
+        // this question has (a question that is come back to is said its files again, and says them again).
         let files = self.take_answer_files(chat_id);
-        let Some(mut given) = query.given(chosen, free_text) else {
+        let Some(given) = query.given(chosen, free_text) else {
             self.window(out, chat::Event::Answered { id: chat_id, label: None, ok: false });
             out.push(Out::Agent(reply(&id, json!({"outcome": {"outcome": "skipped", "reason": "the user did not answer"}}))));
             let shown = format!("  {}", self.look.dim("\u{b7} not answered"));
@@ -752,12 +753,9 @@ impl Engine {
             self.on_to_the_next_ask(out);
             return;
         };
-        let mut joined = query.said(&given);
-        if !files.is_empty() {
-            // The label says how many and not where (the paths are for the agent), and the words that the agent gets end with them.
-            joined = files_said(&joined, files.len());
-            given.text = answer_files::fold(given.text.as_deref(), &files);
-        }
+        // The label says how many files and not where (the paths are for the agent), and the words that the agent gets end with them.
+        let given = Kept { files, ..given };
+        let joined = query.said(&given);
         let shown = format!(
             "  {} {}",
             self.look.green("\u{2713}"),
@@ -766,7 +764,8 @@ impl Engine {
         kept[at] = Some(given);
         // The next question is asked, and the agent waits for all of them. At the last, a question that was never given anything (the
         // person went by it) is asked first.
-        let next = if at + 1 < queries.len() { Some(at + 1) } else { kept.iter().position(Option::is_none) };
+        // Files that were left on a question with no answer do not answer it.
+        let next = if at + 1 < queries.len() { Some(at + 1) } else { kept.iter().position(|given| !given.as_ref().is_some_and(Kept::is_answer)) };
         if let Some(next) = next {
             self.line(out, Block::Tool, &shown);
             let next_pending = self.question_pending(id, &ask.call, queries, next, kept, chat_id);
@@ -775,6 +774,7 @@ impl Engine {
             return;
         }
         // The window is told once for the whole set: what a question was answered with, or all of them, one after the other.
+        // Every question of the set has an answer by now (`next` above is the first that has none), each with its own files.
         let said = if queries.len() > 1 {
             queries.iter().zip(&kept).filter_map(|(query, given)| given.as_ref().map(|given| query.said(given))).collect::<Vec<_>>().join(" \u{b7} ")
         } else {
@@ -788,14 +788,16 @@ impl Engine {
     }
 
     /// Keeps the files that the person attached to the answer of the question that waits (`Input::Attach`), all of them each time: what was
-    /// kept before is replaced. Only the question at the front that is asked ALONE takes any (the questions of a set are paged through and have
-    /// no place for them): a window that says them for another is told why, once. Each file is looked at again here (it may be gone, or may
-    /// have grown since it was picked) and one that is not taken is said in a note, as the window says it next to its field.
+    /// kept before is replaced. Only the question at the front takes any, one that is asked alone and each of a set that is paged through
+    /// (fix120, d3: the window says them just before the answer or the step that leaves the question, and `step_questions` and
+    /// `settle_questions_pick` take them into what the question keeps); a window that says them for another ask is told why, once. Each file
+    /// is looked at again here (it may be gone, or may have grown since it was picked) and one that is not taken is said in a note, as the
+    /// window says it next to its field.
     pub(super) fn keep_answer_files(&mut self, ask: u64, files: &[String], out: &mut Vec<Out>) {
-        let alone = self.asks.front().is_some_and(|front| front.chat_id == ask && matches!(&front.what, What::Questions { queries, .. } if queries.len() == 1));
-        if !alone {
+        let a_question = self.asks.front().is_some_and(|front| front.chat_id == ask && matches!(&front.what, What::Questions { .. }));
+        if !a_question {
             if self.asks.iter().any(|waiting| waiting.chat_id == ask) {
-                self.window(out, chat::Event::Note { text: "files go only with the answer to a question that is asked alone".to_string(), bad: true });
+                self.window(out, chat::Event::Note { text: "files go only with the answer to a question".to_string(), bad: true });
             }
             return;
         }
@@ -824,6 +826,9 @@ impl Engine {
     /// kept as it is now (nothing picked puts back to nothing what was kept), and the set is asked again at `to`, with what was kept of it.
     /// Nothing goes to the agent. A step to where the set is, to a place it does not have, or for what is not asked now, keeps nothing.
     pub(super) fn step_questions(&mut self, ask: u64, to: usize, chosen: &[usize], text: Option<&str>, out: &mut Vec<Out>) {
+        // What the window said of files just before is for this step alone: it is taken here, so that a way out below never leaves it to be
+        // given to another question.
+        let files = self.take_answer_files(ask);
         let Some(front) = self.asks.front() else {
             return;
         };
@@ -848,10 +853,12 @@ impl Engine {
         let What::Questions { queries, at, mut kept } = what else {
             return;
         };
-        kept[at] = queries[at].given(chosen, text);
+        // The files that were attached to the question that is left stay with it, as its rows and words do: what the window said last is
+        // what it has, and the window is told them again when the question is come back to (`Shape::files`).
+        kept[at] = queries[at].held(chosen, text, files);
         // Going on with an answer is answering, and the screen says so as it does for an answer; going back says nothing.
         if to > at
-            && let Some(given) = &kept[at]
+            && let Some(given) = kept[at].as_ref().filter(|given| given.is_answer())
         {
             let shown = format!(
                 "  {} {}",
@@ -1090,10 +1097,4 @@ impl Engine {
             }
         }
     }
-}
-
-/// What the label of an answer says of its files: how many, after the words that were already there.
-fn files_said(words: &str, count: usize) -> String {
-    let files = format!("{count} file{}", if count == 1 { "" } else { "s" });
-    if words.is_empty() { files } else { format!("{words} \u{b7} {files}") }
 }

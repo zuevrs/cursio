@@ -119,6 +119,16 @@ pub fn fold(words: Option<&str>, files: &[String]) -> Option<String> {
     Some(text)
 }
 
+/// What the label of an answer says of its files: how many, after the words that were already there, and never where (the paths are for the
+/// agent). Nothing is added when there are none.
+pub fn said(words: &str, count: usize) -> String {
+    if count == 0 {
+        return words.to_string();
+    }
+    let files = format!("{count} file{}", if count == 1 { "" } else { "s" });
+    if words.is_empty() { files } else { format!("{words} \u{b7} {files}") }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -208,5 +218,14 @@ mod tests {
         let folded = fold(Some(&words), &["/p/a.txt".to_string()]).unwrap();
         assert!(folded.starts_with("word word") && folded.ends_with("\n\nAttached file: /p/a.txt"), "{}", folded.len());
         assert_eq!(folded.len(), words.trim().len() + "\n\nAttached file: /p/a.txt".len());
+    }
+
+    #[test]
+    fn the_label_says_how_many_files_after_the_words_and_nothing_when_there_are_none() {
+        assert_eq!(said("Left, the left one", 2), "Left, the left one \u{b7} 2 files");
+        assert_eq!(said("Right", 1), "Right \u{b7} 1 file");
+        assert_eq!(said("", 3), "3 files", "an answer that is the files alone says only them");
+        assert_eq!(said("Right", 0), "Right");
+        assert_eq!(said("", 0), "");
     }
 }

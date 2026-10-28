@@ -2,6 +2,10 @@
 //! words, takes a picture that is pasted in it and files that are dropped on it, and shows each as the card of the composer does. What is
 //! attached is the window's until the answer is given: it goes to the program just before the answer (`Input::Attach`), which puts the paths
 //! in the words that the agent gets ONCE (`answer_files`), and it is let go of with the ask.
+//!
+//! A question of a set that is paged through takes files as one asked alone does, and they belong to THAT question (fix120, d3): they are said
+//! just before the step that leaves it (`ask_page`), the program keeps them with what was picked and written, and says them back with the
+//! question when it is come back to (`Shape::files`, `AskFiles::seeded`), so that going back and on loses none.
 
 use super::*;
 use crate::answer_files::{self, Offer};
@@ -25,6 +29,19 @@ struct Held {
 }
 
 impl AskFiles {
+    /// The files of a question of a set that is come back to: the ones that the program kept for it (`Shape::files`), each as it is on the
+    /// disk now. The program looks at them again when it is said them (`Input::Attach`), and refuses in a note one that has gone since.
+    pub(super) fn seeded(paths: &[String]) -> AskFiles {
+        let held = paths
+            .iter()
+            .map(|path| {
+                let size = std::fs::metadata(path).map_or(0, |meta| meta.len());
+                Held { path: path.clone(), size, lines: count_lines(Path::new(path), size) }
+            })
+            .collect();
+        AskFiles { held, said: None }
+    }
+
     /// Where the files are, in the order they were attached.
     pub(super) fn paths(&self) -> Vec<String> {
         self.held.iter().map(|file| file.path.clone()).collect()

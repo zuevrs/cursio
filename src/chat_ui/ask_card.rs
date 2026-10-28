@@ -155,6 +155,8 @@ pub(crate) struct Spec {
     /// What was chosen of this question when it was answered before (a question that was gone back to), and the words that went with it.
     pub picked: Vec<usize>,
     pub typed: Option<String>,
+    /// The files that were attached to this question when it was left (`Shape::files`): the card shows them again (`AskFiles::seeded`).
+    pub files: Vec<String>,
     /// How many more wait behind this one.
     pub behind: usize,
     pub foot: Foot,
@@ -202,11 +204,12 @@ impl Spec {
         self.step.filter(|_| self.kept)
     }
 
-    /// Whether the card takes files with its answer: a question that keeps its answer (the card of `cursor/ask_question`), asked alone, with
-    /// its row for words for them to go with. A permission, a plan, a set that is paged and the field of a form have no place for them, and
-    /// a question of rows alone has no words for them to go with.
+    /// Whether the card takes files with its answer: a question that keeps its answer (the card of `cursor/ask_question`), asked alone or one
+    /// of a set that is paged through (each question has the files of its own, kept for it: fix120, d3), with its row for words for them to go
+    /// with. A permission, a plan and the field of a form (which is not kept) have no place for them, and a question of rows alone has no
+    /// words for them to go with.
     pub fn takes_files(&self) -> bool {
-        self.kept && self.other.is_some() && self.pager().is_none() && !self.permits() && !self.permission_list && self.step.is_none()
+        self.kept && self.other.is_some() && !self.permits() && !self.permission_list
     }
 
     /// Whether a press on a row IS the answer: the question is asked ALONE (`step` is only given to the questions of a set of more than one
@@ -674,6 +677,7 @@ pub(crate) fn spec_of(ask: &Ask, kind: &str, badge: Option<String>, always: Opti
         kept: shape.kept,
         picked: shape.picked.clone(),
         typed: shape.typed.clone(),
+        files: shape.files.clone(),
         behind: shape.behind,
         foot: Foot::Pick,
         permission_list: false,
@@ -1587,6 +1591,7 @@ mod tests {
             kept: false,
             picked: Vec::new(),
             typed: None,
+            files: Vec::new(),
             behind: 0,
             foot: Foot::Pick,
             permission_list: false,
@@ -2406,5 +2411,23 @@ mod tests {
         let one = chat::Shape { step: Some((0, 1)), kept: true, ..chat::Shape::default() };
         let spec = spec_of(&question(one), "", None, None);
         assert_eq!((spec.kept, spec.pager()), (true, None));
+    }
+
+    #[test]
+    fn a_question_that_is_kept_takes_files_alone_or_in_a_set_and_what_it_kept_of_them_comes_back_with_it() {
+        // Fix120, d3: the questions of a set that is paged through take files as a question asked alone does. What does not: the field of a
+        // form (it is not kept), a card with no row for words (nothing for the files to go with), a permission and the agent's own list.
+        assert!(paged_spec(0).takes_files() && paged_spec(1).takes_files() && paged_spec(2).takes_files());
+        assert!(Spec { step: None, ..paged_spec(0) }.takes_files(), "asked alone, as before");
+        assert!(!Spec { kept: false, ..paged_spec(1) }.takes_files());
+        assert!(!Spec { other: None, ..paged_spec(1) }.takes_files());
+        assert!(!Spec { permission_list: true, ..paged_spec(1) }.takes_files());
+        let permit = Foot::Permit { allow: Verb { label: "Allow".to_string(), offer: 0 }, reject: None, always: None };
+        assert!(!Spec { foot: permit, ..paged_spec(1) }.takes_files());
+        // The paths that the program kept for a question are on its card again, and a question that kept none has none.
+        let question = |shape: chat::Shape| Ask { id: 10, what: AskKind::Question, title: "Which parser?".into(), details: vec![], offers: strings(&["a", "b"]), shape, answer: None };
+        let kept = chat::Shape { step: Some((0, 2)), kept: true, free: Some("Other".into()), files: strings(&["/w/a.png", "/w/b.log"]), ..chat::Shape::default() };
+        assert_eq!(spec_of(&question(kept), "", None, None).files, strings(&["/w/a.png", "/w/b.log"]));
+        assert!(spec_of(&question(chat::Shape::default()), "", None, None).files.is_empty());
     }
 }
