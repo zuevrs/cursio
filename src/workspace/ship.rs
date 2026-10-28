@@ -18,7 +18,8 @@ use gpui_kit::Focusable as _;
 use serde_json::Value;
 
 // What GitHub and git say of the branch of each folder that a Thread is shown in, kept up to date while it is shown.
-mod branch;
+// (`pub(in crate::workspace)`: the window tests of the loop, `pr_loop/run_window_tests.rs`, make a `Folder` to be told what GitHub said.)
+pub(in crate::workspace) mod branch;
 
 /// How many branches the pull request sheet offers to go into.
 const MOST_BASES: usize = 6;

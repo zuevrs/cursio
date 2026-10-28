@@ -639,8 +639,10 @@ impl Record {
         }
     }
 
-    /// The first stop that is there, for the line: the fixing's, then the merging's.
-    pub(super) fn stopped(&self) -> Option<&Reason> {
-        self.fix_stop.as_ref().or(self.merge_stop.as_ref())
+    /// The stop that the line under the switches says: the fixing's first, then the merging's, of the sides that are still switched on. A
+    /// side that the person turned off after it stopped has nothing to say (its stop stays in the record, and turning it on again takes it
+    /// away), so that two switches that are off leave no line.
+    pub(super) fn shown_stop(&self) -> Option<&Reason> {
+        self.fix_stop.as_ref().filter(|_| self.switches.fix).or(self.merge_stop.as_ref().filter(|_| self.switches.merge))
     }
 }
