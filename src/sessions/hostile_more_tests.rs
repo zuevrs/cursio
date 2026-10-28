@@ -667,7 +667,7 @@ fn fs_matrix(product: Product) {
         let mut lab = Lab::new("hostile-fs");
         lab.put_good(product);
         let bad = lab.put_bad(product, &good);
-        std::fs::set_permissions(&bad, std::fs::Permissions::from_mode(0)).unwrap();
+        std::fs::set_permissions(&bad, std::fs::Permissions::from_mode(0o0)).unwrap();
         if unsafe { libc::geteuid() } == 0 {
             // A person who is root reads it all the same: the cell cannot be made.
             return Ok(());
@@ -970,7 +970,7 @@ fn a_home_that_cannot_be_listed_says_why_in_words_and_does_not_pass_for_having_n
             if unsafe { libc::geteuid() } == 0 {
                 return Ok(());
             }
-            std::fs::set_permissions(&home, std::fs::Permissions::from_mode(0)).unwrap();
+            std::fs::set_permissions(&home, std::fs::Permissions::from_mode(0o0)).unwrap();
             UNLISTED.with(|said| said.borrow_mut().clear());
             let listed = lab.list(product, Reach::ALL);
             std::fs::set_permissions(&home, std::fs::Permissions::from_mode(0o755)).unwrap();
@@ -1000,7 +1000,7 @@ fn a_home_that_cannot_be_listed_says_why_in_words_and_does_not_pass_for_having_n
             if unsafe { libc::geteuid() } == 0 {
                 return Ok(());
             }
-            std::fs::set_permissions(&shut, std::fs::Permissions::from_mode(0)).unwrap();
+            std::fs::set_permissions(&shut, std::fs::Permissions::from_mode(0o0)).unwrap();
             UNLISTED.with(|said| said.borrow_mut().clear());
             let listed = lab.list(product, Reach::ALL);
             std::fs::set_permissions(&shut, std::fs::Permissions::from_mode(0o755)).unwrap();

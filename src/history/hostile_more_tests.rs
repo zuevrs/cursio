@@ -157,7 +157,7 @@ fn what_is_not_a_file_where_the_history_is_said_to_be_is_told_in_words_and_never
         let scratch = Scratch::new("hostile-history");
         let path = scratch.create().join("history");
         std::fs::write(&path, good(Kind::Zsh)).unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0)).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o0)).unwrap();
         if unsafe { libc::geteuid() } == 0 {
             return Ok(());
         }

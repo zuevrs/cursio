@@ -51,7 +51,7 @@ fn continue_says_the_one_word_to_the_thread_that_stands_at_its_limit_as_the_pers
     assert_eq!(press(cx, &o, "s1"), Ok(()));
     assert_eq!(said_words(), ["continue"], "one message, the word and nothing else");
     // It is on the way up in the field's history as any message of the person's is.
-    let recalled = cx.update_window(o.1, |_, _, cx| o.3.read(cx).recall.said.last().cloned()).unwrap();
+    let recalled = cx.update_window(o.1, |_, _, cx| o.3.read(cx).recall.said.last().map(|said| said.text.clone())).unwrap();
     assert_eq!(recalled.as_deref(), Some("continue"));
     // Nothing took the keyboard.
     let (card, _, field) = cx.update_window(o.1, |_, window, cx| o.3.read(cx).keyboard_place(window)).unwrap();
