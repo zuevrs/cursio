@@ -1,0 +1,232 @@
+//! A chord as the keymap writes it (`cmd-shift-p`), held as data so that the rest of the keymap can reason about it without the window: which of
+//! the four modifiers, and which key. The words follow GPUI's own (`cmd`, `ctrl`, `alt`, `shift`; a key is the character it types, or its name:
+//! `enter`, `tab`, `up`, `f10`), and `unparse` writes the order GPUI writes them in, so that a chord from here and the keymap's own compare equal
+//! as text.
+
+/// Which modifiers a chord holds. Fn is not one of them: no shortcut of the window asks for it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Mods {
+    pub ctrl: bool,
+    pub alt: bool,
+    pub shift: bool,
+    pub cmd: bool,
+}
+
+impl Mods {
+    pub const NONE: Mods = Mods { ctrl: false, alt: false, shift: false, cmd: false };
+
+    pub fn with_shift(self, on: bool) -> Mods {
+        Mods { shift: on, ..self }
+    }
+
+    /// How many are held.
+    pub fn count(self) -> usize {
+        [self.ctrl, self.alt, self.shift, self.cmd].into_iter().filter(|held| *held).count()
+    }
+}
+
+/// One keystroke of a shortcut: the modifiers and the key.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct Chord {
+    pub mods: Mods,
+    pub key: String,
+}
+
+/// The words of modifiers that GPUI's parser takes, with the modifier each one is.
+const MODIFIER_WORDS: [(&str, fn(&mut Mods)); 9] = [
+    ("ctrl", |mods| mods.ctrl = true),
+    ("control", |mods| mods.ctrl = true),
+    ("alt", |mods| mods.alt = true),
+    ("option", |mods| mods.alt = true),
+    ("shift", |mods| mods.shift = true),
+    ("cmd", |mods| mods.cmd = true),
+    ("command", |mods| mods.cmd = true),
+    ("super", |mods| mods.cmd = true),
+    ("win", |mods| mods.cmd = true),
+];
+
+/// The keys that have a name and not a character: where they are on the keyboard does not change with the layout.
+const NAMED_KEYS: [&str; 16] = [
+    "up", "down", "left", "right", "tab", "enter", "escape", "space", "backspace", "delete", "pageup", "pagedown", "home", "end", "insert", "menu",
+];
+
+impl Chord {
+    pub fn new(mods: Mods, key: &str) -> Chord {
+        Chord { mods, key: key.to_string() }
+    }
+
+    /// Reads `cmd-shift-p`, `cmd--` (the minus key), `ctrl-shift-,` and `shift-f10`. Nothing for a chord that is not one: no key, a modifier
+    /// word that is not GPUI's, or more than one key. A sequence of strokes (`ctrl-b %`) is not one chord: the words around it split it first.
+    pub fn parse(text: &str) -> Option<Chord> {
+        let mut rest = text.trim();
+        if rest.is_empty() || rest.contains(char::is_whitespace) {
+            return None;
+        }
+        let mut mods = Mods::NONE;
+        // A modifier word is taken only when a dash and more follow it: `cmd--` is the minus key, `cmd-` has no key at all, and a lone `-` is
+        // the minus key with nothing before it.
+        'words: while rest.len() > 1
+            && let Some((word, after)) = rest.split_once('-')
+        {
+            if after.is_empty() {
+                return None;
+            }
+            for (name, set) in MODIFIER_WORDS {
+                if word.eq_ignore_ascii_case(name) {
+                    set(&mut mods);
+                    rest = after;
+                    continue 'words;
+                }
+            }
+            break;
+        }
+        // What is left is the key: one character, or a name.
+        let one = rest.chars().count() == 1;
+        let named = NAMED_KEYS.contains(&rest)
+            || (rest.starts_with('f') && rest[1..].parse::<u8>().is_ok_and(|number| (1..=35).contains(&number)));
+        if !one && !named {
+            return None;
+        }
+        // GPUI's key for a capital letter is the small letter with Shift held.
+        let key = if one && rest.chars().all(|c| c.is_ascii_uppercase()) {
+            mods.shift = true;
+            rest.to_ascii_lowercase()
+        } else {
+            rest.to_string()
+        };
+        Some(Chord { mods, key })
+    }
+
+    /// The chord as GPUI writes it: Control, Option, Command, then Shift, then the key.
+    pub fn unparse(&self) -> String {
+        let mut out = String::new();
+        for (held, word) in [(self.mods.ctrl, "ctrl"), (self.mods.alt, "alt"), (self.mods.cmd, "cmd"), (self.mods.shift, "shift")] {
+            if held {
+                out.push_str(word);
+                out.push('-');
+            }
+        }
+        out.push_str(&self.key);
+        out
+    }
+
+    /// Whether the key is a character that a layout may put somewhere else, and not one with a name.
+    pub fn is_char_key(&self) -> bool {
+        self.key.chars().count() == 1
+    }
+
+    /// Whether the chord holds Command or Control: the shortcuts of the window, as against a letter that a terminal or a field is given.
+    pub fn is_command_chord(&self) -> bool {
+        self.mods.cmd || self.mods.ctrl
+    }
+
+    /// The chord as a person reads it on a Mac's keys: `⇧⌘P`. Control, Option, Shift, Command in the system's order, then the key; the minus is
+    /// the true minus sign, as the palette has always drawn it.
+    pub fn glyphs(&self) -> String {
+        let mut out = String::new();
+        for (held, glyph) in [(self.mods.ctrl, '⌃'), (self.mods.alt, '⌥'), (self.mods.shift, '⇧'), (self.mods.cmd, '⌘')] {
+            if held {
+                out.push(glyph);
+            }
+        }
+        out.push_str(&key_glyph(&self.key));
+        out
+    }
+}
+
+/// How a key is drawn in a shortcut: a letter in capitals, an arrow as its arrow, and the others by their words.
+pub fn key_glyph(key: &str) -> String {
+    match key {
+        "up" => "↑".into(),
+        "down" => "↓".into(),
+        "left" => "←".into(),
+        "right" => "→".into(),
+        "enter" => "↩".into(),
+        "tab" => "⇥".into(),
+        "escape" => "⎋".into(),
+        "backspace" => "⌫".into(),
+        "delete" => "⌦".into(),
+        "pageup" => "⇞".into(),
+        "pagedown" => "⇟".into(),
+        "home" => "↖".into(),
+        "end" => "↘".into(),
+        "space" => "Space".into(),
+        "insert" => "Ins".into(),
+        "menu" => "Menu".into(),
+        "-" => "−".into(),
+        other => other.to_uppercase(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn chord(text: &str) -> Chord {
+        Chord::parse(text).unwrap_or_else(|| panic!("{text} is a chord"))
+    }
+
+    #[test]
+    fn a_chord_is_read_with_its_modifiers_and_its_key() {
+        let shifted = chord("cmd-shift-p");
+        assert_eq!(shifted.mods, Mods { cmd: true, shift: true, ..Mods::NONE });
+        assert_eq!(shifted.key, "p");
+        assert_eq!(chord("ctrl-alt-cmd-j").mods.count(), 3);
+        assert_eq!(chord("tab"), Chord::new(Mods::NONE, "tab"));
+        assert_eq!(chord("shift-f10"), Chord::new(Mods::NONE.with_shift(true), "f10"));
+        assert_eq!(chord("Command-Shift-P"), shifted, "the words are not case-sensitive, and a capital is Shift and the small letter");
+    }
+
+    #[test]
+    fn the_keys_that_are_dashes_or_signs_are_keys_and_not_words() {
+        assert_eq!(chord("cmd--"), Chord::new(Mods { cmd: true, ..Mods::NONE }, "-"));
+        assert_eq!(chord("cmd-alt--"), Chord::new(Mods { cmd: true, alt: true, ..Mods::NONE }, "-"));
+        assert_eq!(chord("cmd-+").key, "+");
+        assert_eq!(chord("ctrl-shift-,").key, ",");
+        assert_eq!(chord("cmd-shift-\\").key, "\\");
+        assert_eq!(chord("-").key, "-");
+    }
+
+    #[test]
+    fn what_is_not_a_chord_is_not_read() {
+        for text in ["", "cmd-", "cmd-shift", "ctrl-b %", "hyper-x", "cmd-xx", "f99", "cmd-f0", "  "] {
+            assert_eq!(Chord::parse(text), None, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn unparse_writes_the_order_that_gpui_writes_and_read_it_back() {
+        use gpui_kit::Keystroke;
+        for text in [
+            "cmd-shift-p", "alt-cmd-n", "ctrl-cmd-=", "alt-cmd-shift-left", "ctrl-shift-down", "cmd--", "cmd-alt-+", "shift-f10", "menu", "ctrl-tab",
+            "cmd-shift-\\", "cmd-,", "cmd-1", "ctrl-cmd-space", "tab",
+        ] {
+            let mine = chord(text).unparse();
+            let theirs = Keystroke::parse(text).unwrap().unparse();
+            assert_eq!(mine, theirs, "{text}");
+            assert_eq!(chord(&mine), chord(text));
+        }
+    }
+
+    #[test]
+    fn a_chord_is_drawn_as_a_mac_draws_it() {
+        assert_eq!(chord("cmd-shift-p").glyphs(), "⇧⌘P");
+        assert_eq!(chord("ctrl-cmd-=").glyphs(), "⌃⌘=");
+        assert_eq!(chord("alt-cmd-s").glyphs(), "⌥⌘S");
+        assert_eq!(chord("cmd--").glyphs(), "⌘−");
+        assert_eq!(chord("cmd-alt--").glyphs(), "⌥⌘−");
+        assert_eq!(chord("cmd-shift-enter").glyphs(), "⇧⌘↩");
+        assert_eq!(chord("ctrl-shift-down").glyphs(), "⌃⇧↓");
+        assert_eq!(chord("cmd-shift-\\").glyphs(), "⇧⌘\\");
+        assert_eq!(chord("ctrl-shift-,").glyphs(), "⌃⇧,");
+        assert_eq!(chord("shift-f10").glyphs(), "⇧F10");
+    }
+
+    #[test]
+    fn a_key_with_a_name_is_told_from_a_character() {
+        assert!(chord("cmd-]").is_char_key() && chord("cmd-1").is_char_key());
+        assert!(!chord("cmd-up").is_char_key() && !chord("ctrl-tab").is_char_key() && !chord("shift-f10").is_char_key());
+        assert!(chord("cmd-t").is_command_chord() && chord("ctrl-b").is_command_chord());
+        assert!(!chord("alt-b").is_command_chord() && !chord("shift-f10").is_command_chord());
+    }
+}

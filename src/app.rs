@@ -140,9 +140,9 @@ pub fn run() {
         if swap_keys::on() {
             swap_keys::swap_bindings(cx, library_keys);
         }
-        // The keys that a layout moves the digits to (the French `&` for `1`), after the swap: they are written for it, and bound again
-        // each time the keyboard layout changes (`app/layout_keys.rs`).
-        layout_keys::follow(cx);
+        // The twins of the chords that the layout in use cannot type as written (the French `&` for `cmd-1`, the `}` that Shift and `]` make), after the
+        // swap: they are written for it, and bound again each time the keyboard layout changes (`app/layout_keys.rs`).
+        layout_keys::follow(cx, library_keys);
         set_menus(cx);
         cx.on_window_closed(|cx, _| {
             // The rail's windows are not what keeps Cursio going.
@@ -718,9 +718,6 @@ mod env_tests;
 
 #[cfg(all(test, feature = "offscreen"))]
 mod layout_keys_tests;
-
-#[cfg(all(test, feature = "offscreen"))]
-mod layout_digits_tests;
 
 #[cfg(all(test, feature = "offscreen"))]
 mod tests {
