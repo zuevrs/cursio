@@ -133,6 +133,7 @@ mod new_page;
 mod thread_look;
 mod page_small_scroll;
 mod strip_press;
+mod carried_narrow;
 mod not_open;
 mod footer_card_theme;
 mod reading_place;

@@ -147,3 +147,21 @@ fn the_find_does_not_look_at_the_card_but_looks_at_the_note_and_at_what_the_pers
     // And a find over several lines skips it as well.
     assert_eq!(find::matches(&items, "Summary\nYou are continuing"), Vec::<usize>::new());
 }
+
+#[test]
+fn the_level_is_one_word_to_a_line_so_that_a_short_room_drops_it_whole_and_never_cuts_it() {
+    // The card draws `shown`: the card's own words, with the dot and the level held together by a space that a line does not break at. A line that
+    // has not the room for `Everything` leaves it for the next line (where the card hides it) and never ends in `Everythi...`.
+    let one = Facts { from: "Alpha".into(), turns: 1, level: Some("Everything".into()), brief: None };
+    let shown = carried::shown(&one);
+    assert_eq!(shown, "Carried over from Alpha: 1 turn \u{b7}\u{a0}Everything");
+    assert_eq!(shown.replace('\u{a0}', " "), carried::words(&one), "the words are the card's words; only where a line may break is told");
+    // Nothing after the first plain space of the level's group may be a plain space: `\u{b7}` and the level are one word.
+    let after_dot = shown.split_once('\u{b7}').map(|(_, rest)| rest).unwrap();
+    assert!(!after_dot.contains(' '), "no place to break between the dot and the level: {after_dot:?}");
+    // A level of two words stays whole too, and a card with no level or no turns has nothing to hold.
+    let spaced = Facts { level: Some("Plan only".into()), ..one.clone() };
+    assert_eq!(carried::shown(&spaced), "Carried over from Alpha: 1 turn \u{b7}\u{a0}Plan\u{a0}only");
+    let none = Facts { level: None, turns: 0, ..one };
+    assert_eq!(carried::shown(&none), "Carried over from Alpha");
+}

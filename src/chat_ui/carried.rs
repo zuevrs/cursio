@@ -66,12 +66,29 @@ pub(super) fn is_card(items: &[Item], ix: usize) -> bool {
 
 /// The card's line: `Carried over from Claude Code: 14 turns · Summary`; what is not known is left out.
 pub(super) fn words(facts: &Facts) -> String {
+    let mut out = lead(facts);
+    if let Some(level) = &facts.level {
+        out.push_str(&format!(" \u{b7} {level}"));
+    }
+    out
+}
+
+/// What the card says before the level: where the work came from and how many turns of it there were.
+fn lead(facts: &Facts) -> String {
     let mut out = format!("Carried over from {}", facts.from);
     if facts.turns > 0 {
         out.push_str(&format!(": {} {}", facts.turns, if facts.turns == 1 { "turn" } else { "turns" }));
     }
+    out
+}
+
+/// The card's line as it is drawn: the words of `words`, with the dot and the level held together by spaces that a line does not break at. The card is
+/// one line and a line that has not the room for the level leaves it whole for the next line, which the card does not show (the note over the card
+/// says the level too); the one-line `truncate` of build77 ended the line in the middle of it (`Everythi...`).
+pub(super) fn shown(facts: &Facts) -> String {
+    let mut out = lead(facts);
     if let Some(level) = &facts.level {
-        out.push_str(&format!(" \u{b7} {level}"));
+        out.push_str(&format!(" \u{b7}\u{a0}{}", level.replace(' ', "\u{a0}")));
     }
     out
 }
@@ -89,13 +106,19 @@ pub(super) fn card(facts: &Facts, text: &str, ix: usize, theme: Theme, view: &We
     let open = view.read_with(cx, |this, _| this.is_open(&key(ix), false)).unwrap_or(false);
     let name = format!("chat-carried-{ix}");
     let handle = view.read_with(cx, |this, cx| this.stop_handle(&name, cx)).unwrap_or_else(|_| cx.focus_handle());
+    let words_name = format!("chat-carried-words-{ix}");
+    let said = named(
+        // One line, cut at a word where the room is short: a line of `shown` ends where its last whole word ends, and the box is as wide as that.
+        div().min_w_0().line_clamp(1).text_size(px(THREAD_META)).text_color(dim(theme)).child(SharedString::from(shown(facts))),
+        move || words_name.clone(),
+    );
     let line = div()
         .w_full()
         .flex()
         .items_center()
         .gap(px(S2))
         .child(glyph(if open { assets::CHEVRON_DOWN } else { assets::CHEVRON_RIGHT }, crate::controls::ICON_SMALL, theme.text_faint))
-        .child(div().flex_1().min_w_0().truncate().text_size(px(THREAD_META)).text_color(dim(theme)).child(SharedString::from(words(facts))));
+        .child(said);
     let body = open.then(|| {
         let told = text.split("\n\n").next().unwrap_or(text).to_string();
         let button = brief_link(facts, &crate::config::data_dir().join("handoffs")).map(|path| open_brief(path, ix, theme, view, cx));
