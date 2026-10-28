@@ -423,12 +423,53 @@ fn a_pane_that_went_with_an_old_server_is_not_typed_into_sized_or_ended_at_the_n
     flushed(&session, &heard, 1, "mark");
     let said: Vec<String> = said_by(&heard).into_iter().filter(|(number, _)| *number == 1).map(|(_, line)| line).collect();
     let about_three = |line: &str| line.starts_with("input 3 ") || line.contains("pane: 3");
-    let legitimate = |line: &str| line == "input 3 after
-" || (line.contains("Resize") && line.contains("cols: 90"));
+    let legitimate = |line: &str| line == "input 3 after\n" || (line.contains("Resize") && line.contains("cols: 90"));
     let wrong: Vec<&String> = said.iter().filter(|line| about_three(line) && !legitimate(line)).collect();
     assert!(wrong.is_empty(), "words for a pane that went with the old server reached the new one: {wrong:?}");
-    assert!(said.iter().any(|line| line == "input 3 after
-") && said.iter().any(|line| line.contains("cols: 90")), "{said:?}");
+    assert!(said.iter().any(|line| line == "input 3 after\n") && said.iter().any(|line| line.contains("cols: 90")), "{said:?}");
+}
+
+#[test]
+fn what_a_person_does_to_a_pane_that_went_with_an_old_server_is_not_done_to_the_pane_that_has_its_number_at_the_new_one() {
+    // The head menu of a veiled pane still has Restart shell, and a tab that is lost can still be parked, floated, renamed, marked as a manager
+    // (and then briefed: the brief is typed into the pane). At the server that came in the place of the old one the number is another pane's:
+    // Restart ends ITS shell, the brief is typed into ITS program, and the rest is done to it too. A pane that registered under the number is
+    // the new server's own, and what is said of it is heard.
+    let (far, heard) = listening_far(|number| if number == 0 { 7 } else { 8 }, Duration::ZERO);
+    let session = far.session(Duration::from_secs(60), Duration::from_secs(60));
+    let (_sink, mut pane) = pane_of(&session, 3);
+    session.sever();
+    assert!(within(Duration::from_secs(8), || far.connects.load(Ordering::SeqCst) == 2 && session.condition() == Condition::Up), "{:?}", session.condition());
+    assert_eq!(told(&mut pane), vec!["reconnecting", "lost"]);
+    let doings = [
+        Request::Restart { pane: 3 },
+        Request::Park { pane: 3, on: true },
+        Request::Float { pane: 3, on: true },
+        Request::Rename { pane: 3, name: Some("renamed".into()) },
+        Request::Manager { pane: 3, on: true },
+        Request::Adopt { pane: 3, parent: 4 },
+        Request::ReplacePane { pane: 3, into: Some(5) },
+        Request::Say { pane: 3, text: "the brief".into(), enter: false, from: None, when_idle: true, force: false },
+        Request::Keys { pane: 3, keys: vec!["enter".into()], from: None, when_idle: false, force: false },
+    ];
+    for doing in &doings {
+        session.request(doing);
+    }
+    let (_sink_again, _pane_again) = pane_of(&session, 3);
+    for doing in &doings {
+        session.request(doing);
+    }
+    flushed(&session, &heard, 1, "mark");
+    let said: Vec<String> = said_by(&heard).into_iter().filter(|(number, _)| *number == 1).map(|(_, line)| line).collect();
+    // Once is for the pane that is there, none for the one that is gone: the lines that were heard another number of times are all said at once.
+    let wrong: Vec<(String, usize)> = doings
+        .iter()
+        .map(|doing| format!("{doing:?}"))
+        .map(|line| (said.iter().filter(|said| **said == line).count(), line))
+        .filter(|(times, _)| *times != 1)
+        .map(|(times, line)| (line, times))
+        .collect();
+    assert!(wrong.is_empty(), "heard another number of times than once: {wrong:?}");
 }
 
 #[test]

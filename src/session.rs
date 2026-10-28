@@ -694,7 +694,7 @@ struct Shared {
     /// The window let go of this server: it is not to be looked for.
     closed: AtomicBool,
     /// The panes that went with a server that is gone (`resume`): the window may still show one, and what it says by its number (what is
-    /// typed, its size, that it is ended) is not for whatever pane has that number at the server that came in the place of the old one.
+    /// typed, its size, that it is ended or started anew, and the rest that `about_pane` lists) is not for whatever pane has that number at the server that came in the place of the old one.
     /// A pane that registers under the number is a pane of this server, and takes it out.
     gone: Mutex<HashSet<u32>>,
     /// Where the news that is about no pane in particular is sent, once
@@ -1184,7 +1184,7 @@ impl Session {
             Request::ReadRuns { .. } => Fate::Keep,
             _ => Fate::Drop,
         };
-        match terminal_pane(request) {
+        match about_pane(request) {
             Some(pane) => send_about(&self.shared, pane, wire::control(request), fate),
             None => self.send(wire::control(request), fate),
         };
@@ -1865,11 +1865,25 @@ fn send_about(shared: &Shared, pane: u32, frame: Vec<u8>, fate: Fate) -> bool {
     send_through(&mut link, frame, fate)
 }
 
-/// The pane that a request is about, for what a pane's own terminal says for itself (its size, that it is let go of or ended): the words that
-/// are not to reach a server that has no such pane.
-fn terminal_pane(request: &Request) -> Option<u32> {
+/// The pane that a request of the window is about, for what it says of one pane by its number: what is typed into it, its size, that it is let
+/// go of, ended or started anew, parked, floated, renamed, made a manager, put under one, or put in another's place. These are the words that
+/// are not to reach a server that has no such pane (`send_about`): `Restart` ends the shell of whatever pane has the number there, and `Say`
+/// types into its program.
+fn about_pane(request: &Request) -> Option<u32> {
     match request {
-        Request::Resize { pane, .. } | Request::Close { pane } | Request::Detach { pane } | Request::CloseSubtree { pane } => Some(*pane),
+        Request::Resize { pane, .. }
+        | Request::Close { pane }
+        | Request::Detach { pane }
+        | Request::CloseSubtree { pane }
+        | Request::Restart { pane }
+        | Request::Park { pane, .. }
+        | Request::Float { pane, .. }
+        | Request::Rename { pane, .. }
+        | Request::Manager { pane, .. }
+        | Request::Adopt { pane, .. }
+        | Request::ReplacePane { pane, .. }
+        | Request::Say { pane, .. }
+        | Request::Keys { pane, .. } => Some(*pane),
         _ => None,
     }
 }
