@@ -342,3 +342,42 @@ fn the_swap_of_a_session_of_twenty_thousand_updates_costs_the_window_a_few_milli
     assert!(swap < std::time::Duration::from_millis(150), "the swap took {swap:?} of the window's own time");
     assert!(frames < std::time::Duration::from_millis(150), "the four frames after it took {frames:?}");
 }
+
+/// A Thread that was opened at a message that a search found (`show_hit`, find anything) waits for the whole conversation: the rows of a preview
+/// are only the last of it, and the count of the messages before the one meant is of all of them. So the message is looked for among the rows of
+/// the replay and is lit when they have taken the preview's place. (The first build of the preview looked at once, found nothing among the
+/// rows, gave the wish up, and `search_threads_gui.sh` saw the message loaded and not lit: the wait was for the card of the load, and the card is
+/// not there while the rows stand.)
+#[gpui_kit::test]
+fn a_thread_opened_at_a_message_waits_for_the_replay_and_lights_the_message_after_the_swap(cx: &mut TestAppContext) {
+    use crate::session_index::Words;
+    let _clock = widgets::step_clock_in_test();
+    let (_guard, handle, terminal, view) = omp_window(cx, Begins::Asked("s-1"), vec![Event::Reset, hello(false, Some("s-1")), preview_of(8..12)]);
+    size_to(cx, handle, 1000.0, 700.0);
+    let seek = |cx: &mut TestAppContext| cx.update(|cx| view.update(cx, |view, cx| view.hit_seek(cx)));
+    let lit_somewhere = |cx: &mut TestAppContext| {
+        cx.update(|cx| {
+            let count = terminal.read(cx).chat().unwrap().items.len();
+            (0..count).any(|ix| view.read(cx).hit_light(ix).is_some())
+        })
+    };
+    // The message that was meant is far back, among what only the replay has.
+    cx.update(|cx| view.update(cx, |view, cx| view.show_hit(Words::parse("zebrafish").unwrap(), 0, cx)));
+    let mut replay = replay_of(0..12);
+    replay[5] = Event::Said { text: "The zebrafish layer is dropped, in a few words, so that the row is a line or two tall.".into(), fresh: true };
+    hear(cx, &terminal, &view, vec![Event::Loading { total: 24 }]);
+    hear(cx, &terminal, &view, replay);
+    seek(cx);
+    settle(cx, handle);
+    assert!(!lit_somewhere(cx), "while the rows stand nothing is lit: the message meant is not among them, and the wish is not given up");
+    hear(cx, &terminal, &view, up());
+    seek(cx);
+    settle(cx, handle);
+    let at = cx
+        .update(|cx| terminal.read(cx).chat().unwrap().items.iter().position(|item| matches!(item, Item::Said(text) if text.contains("zebrafish"))))
+        .expect("the replay has the message");
+    assert!(cx.update(|cx| matches!(view.read(cx).hit_light(at), Some(crate::chat_ui::find::Hit::Current))), "the message of the replay is lit");
+    let drawn = boxes(cx, handle);
+    let (hit, transcript) = (drawn.get(&format!("chat-find-hit-{at}")).copied().expect("the lit message is drawn"), drawn["chat-transcript"]);
+    assert!(hit.1 >= transcript.1 - 1.0 && hit.1 + hit.3 <= transcript.1 + transcript.3 + 1.0, "and it is in view: {hit:?} in {transcript:?}");
+}

@@ -1,6 +1,7 @@
 //! A Thread opened at a message that the one search found by the words said in it (find anything). The window opens the Thread as it opens
 //! any session and tells it what was looked for (`show_hit`); the Thread waits until its messages are all there (the list is not drawn
-//! while a session is asked for: `hides_the_list`, and the room shows `Loading`), finds the message that the search meant, takes the list
+//! while a session is asked for: `hides_the_list`, and the room shows `Loading`; the rows of a preview are only the last of them, so it
+//! waits for the replay to take their place too), finds the message that the search meant, takes the list
 //! to it and lights it as the find lights what it is on, and puts the light out after a moment.
 
 use super::*;
@@ -57,6 +58,11 @@ impl ChatView {
     /// messages are there the list goes to the message and the message is lit.
     pub(super) fn hit_seek(&mut self, cx: &mut Context<Self>) {
         if self.seek.wanted.is_none() || self.states.read(cx).hides_the_list(cx) {
+            return;
+        }
+        // The rows of a preview (`ChatLog::preview`) are the last of the conversation, not all of it, and the count of the messages that come
+        // before the one meant is of the whole: the Thread waits for the replay to take their place, as it waits for the card of the load to go.
+        if self.terminal.read(cx).chat().is_some_and(|log| log.previewing()) {
             return;
         }
         let Some((words, nth)) = self.seek.wanted.take() else { return };
