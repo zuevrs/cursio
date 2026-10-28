@@ -286,3 +286,48 @@ fn backspace_at_the_start_of_the_field_takes_back_the_chip_of_a_thread_and_only_
     key(cx);
     assert_eq!(cx.update(|cx| view.read(cx).files.len()), 1, "a file stays");
 }
+
+/// How wide the parts of the three rows of the Threads are when the pane is `width` points wide: for each row its name, the agent's word, when,
+/// and the row.
+fn thread_rows_at(cx: &mut TestAppContext, handle: AnyWindowHandle, width: f32) -> Vec<[f32; 4]> {
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(px(width), px(900.0)));
+        window.bounds_changed(cx);
+        let boxes = frames_of(window, cx);
+        (0..3)
+            .map(|at| {
+                let wide = |part: &str| {
+                    let name = format!("offer-{at}{part}");
+                    boxes.get(&name).map(|one| one.2).unwrap_or_else(|| panic!("{name} is drawn at {width}: {:?}", boxes.keys().filter(|key| key.starts_with("offer")).collect::<Vec<_>>()))
+                };
+                [wide("-name"), wide("-agent"), wide("-ago"), wide("")]
+            })
+            .collect()
+    })
+    .unwrap()
+}
+
+#[gpui_kit::test]
+fn at_a_narrow_pane_the_agents_word_of_a_thread_row_gives_way_before_the_threads_name_does(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, view) = at_window(cx, "at-thread-narrow");
+    type_all(cx, handle, &view, "see @thread:");
+    assert_eq!(offered(cx, &view), ["Fix the login bug", "What Cursor Agent said it has", "Add tests for login"]);
+    let (wide, middle, narrow) = (thread_rows_at(cx, handle, 410.0), thread_rows_at(cx, handle, 360.0), thread_rows_at(cx, handle, 300.0));
+    let (name, agent, ago, row) = (0, 1, 2, 3);
+    for at in 0..3 {
+        assert!(wide[at][agent] > 20.0, "at 410 points the word of the agent stands whole in row {at}: {wide:?}");
+        for (width, rows) in [(360.0, &middle), (300.0, &narrow)] {
+            assert!((rows[at][ago] - wide[at][ago]).abs() <= 0.5, "when is the point of the row: it keeps its width at {width} (row {at}): {rows:?} against {wide:?}");
+            assert!(rows[at][row] < wide[at][row] - 1.0, "the pane is narrower at {width}, and so is the row: {rows:?} against {wide:?}");
+            // The name is as wide as it was at 410, up to where it is cut; and it is cut only when the word of the agent is gone.
+            let cut = rows[at][name] < wide[at][name] - 0.5;
+            assert!(rows[at][name] <= wide[at][name] + 0.5, "the name is never wider than its words: row {at} at {width}: {rows:?} against {wide:?}");
+            assert!(!cut || rows[at][agent] <= 0.5, "the name of row {at} is cut at {width} while the word of the agent is still there: {rows:?} against {wide:?}");
+        }
+    }
+    // A short name has all of its width at every width; the one that is long is the one that gives the word its reason to go.
+    for rows in [&middle, &narrow] {
+        assert!((rows[0][name] - wide[0][name]).abs() <= 0.5, "a short name keeps its box: {rows:?} against {wide:?}");
+    }
+    assert!(narrow[1][agent] < wide[1][agent] - 20.0, "at 300 points the word of the agent of the long name is cut or gone: {narrow:?} against {wide:?}");
+}

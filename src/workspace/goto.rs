@@ -4,7 +4,7 @@
 
 use super::*;
 use crate::palette::goto::Recent;
-use crate::{asked, config, session_index, sessions};
+use crate::{config, session_index, sessions};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// How long what was read of the sessions is believed, and the files that this search read for itself.
@@ -484,25 +484,6 @@ fn word_sources(homes: &sessions::Homes, now: SystemTime) -> Vec<session_index::
     sessions::earlier_everywhere(homes, session_index::MOST_THREADS, now).iter().filter_map(session_index::Source::of).collect()
 }
 
-/// Reads the earlier sessions of `root` from both file-backed stores (`homes`) and the `asked` cache in `dir`,
-/// ranked together by time and capped at `limit`.
-fn project_sessions(
-    root: &Path,
-    homes: &sessions::Homes,
-    dir: &Path,
-    limit: usize,
-    now: SystemTime,
-) -> Vec<sessions::Past> {
-    let mut list = sessions::earlier(root, homes, limit, now);
-    let known: HashSet<String> = list.iter().map(|past| past.id.clone()).collect();
-    let known_refs: HashSet<&str> = known.iter().map(String::as_str).collect();
-    list.extend(asked::earlier(dir, root, &known_refs, limit));
-    list.sort_by_key(|past| std::cmp::Reverse(past.at));
-    list.dedup_by(|a, b| a.product == b.product && a.id == b.id);
-    list.truncate(limit);
-    list
-}
-
 /// Reads the sessions of `roots` (the project in front and the recent ones), up to `each` per project and `all` in all.
 fn read_goto_sessions(
     roots: &[PathBuf],
@@ -515,7 +496,9 @@ fn read_goto_sessions(
     let mut heard: Vec<Heard> = Vec::new();
     for root in roots {
         let project = projects::name_of(root);
-        for past in project_sessions(root, homes, dir, each, now) {
+        // The Threads of a project are listed by ONE function, the one that the `@` list and the tool that reads a Thread use (f7 of `fix110`): this
+        // search had a combiner of its own, which listed a dsh session twice (once as its log, once as what dsh says it has).
+        for past in crate::project::threads::listed(root, homes, dir, each, now) {
             if !heard.iter().any(|known| known.past.product == past.product && known.past.id == past.id) {
                 heard.push(Heard { past, project: project.clone() });
             }
