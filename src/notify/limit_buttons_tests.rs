@@ -120,7 +120,7 @@ fn the_person_coming_back_takes_the_banner_away_and_what_a_late_press_could_have
     notifier.limit_reset(reset(3), "session-9", &mut recorder);
     let name = name_of(&recorder);
     notifier.retract(&mut recorder);
-    assert_eq!(recorder.dismissed, [name.clone()]);
+    assert_eq!(recorder.dismissed, std::slice::from_ref(&name));
     assert_eq!(notifier.respond(&name, Some("continue")), None);
     assert_eq!(notifier.respond(&name, None).map(|response| response.action), Some(Action::Open), "the click still brings the pane up");
 }
@@ -152,7 +152,7 @@ fn a_second_reset_of_a_pane_takes_the_place_of_the_first_and_the_first_one_s_con
     assert!(notifier.limit_reset(reset(3), "session-10", &mut recorder));
     let second = name_of(&recorder);
     assert_ne!(first, second);
-    assert_eq!(recorder.dismissed, [first.clone()], "the first banner was taken away");
+    assert_eq!(recorder.dismissed, std::slice::from_ref(&first), "the first banner was taken away");
     assert_eq!(notifier.respond(&first, Some("continue")), None);
     assert_eq!(notifier.respond(&second, Some("continue")).and_then(|response| response.thread), Some("session-10".to_string()));
 }

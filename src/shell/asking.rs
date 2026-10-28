@@ -101,7 +101,8 @@ impl Shell {
             Some(Command::Answer { ask_id, said, allow }) => self.answer_from_banner(&ask_id, &said, allow, window, cx),
             Some(Command::Continue { machine, pane, thread }) => {
                 // Said once: the system takes the banner away with the press, and a late press (a script's) must not say it again.
-                if self.continue_from_banner(&machine, pane, &thread, cx) {
+                let said = self.continue_from_banner(&machine, pane, &thread, cx);
+                if said {
                     self.notifier.spend(name);
                 }
             }

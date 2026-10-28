@@ -145,16 +145,6 @@ pub(crate) fn failure_of(log: &ChatLog) -> Option<(usize, &str)> {
     }
 }
 
-/// Whether the Thread has nothing to do: the agent is up and idle, nothing is asked of the person, and no message waits its turn. What
-/// `Continue` needs before it says anything.
-pub(crate) fn idle(log: &ChatLog) -> bool {
-    log.ready
-        && !log.over
-        && log.working.is_none()
-        && log.asked().is_none()
-        && !log.items.iter().any(|item| matches!(item, Item::User { queued: true, .. }))
-}
-
 /// Whether a Thread that was waited for is still where its limit left it: with a row, the footer of that very stop is still the end of its
 /// last turn (nothing was said after it); with none (the wait was kept by a window that has been closed since, and has no row of this run to
 /// compare), the end of the last turn is still a failure worded as a limit. A Thread that was loaded again from the agent's own history has
@@ -267,17 +257,20 @@ impl Waits {
     }
 
     /// When the soonest reset is, if any is waited for.
+    #[cfg(test)]
     pub(crate) fn next(&self) -> Option<i64> {
         self.table.iter().map(|wait| wait.resets_at).min()
     }
 
     /// A Thread that is no longer waited for (it was closed, or it went on by itself).
+    #[cfg(test)]
     pub(crate) fn forget(&mut self, thread: &str) -> bool {
         let before = self.table.len();
         self.table.retain(|held| held.thread != thread);
         self.table.len() != before
     }
 
+    #[cfg(test)]
     pub(crate) fn len(&self) -> usize {
         self.table.len()
     }
@@ -546,15 +539,14 @@ mod tests {
     fn a_thread_that_has_gone_on_since_its_stop_does_not_stand_there_any_more() {
         let mut thread = log(How::Failed, "it failed: usage limit reached. Try again in 2h");
         let (row, _) = failure_of(&thread).unwrap();
-        assert!(stands_at(&thread, Some(row)) && stands_at(&thread, None) && idle(&thread));
+        assert!(stands_at(&thread, Some(row)) && stands_at(&thread, None));
         // The person said something, and the agent is at work: the stop is not what the Thread is at.
         thread.apply(Event::User { text: "never mind".into(), queued: false, files: Vec::new() });
         thread.apply(Event::Working { doing: Some("thinking".into()), secs: 0 });
-        assert!(!stands_at(&thread, Some(row)) && !stands_at(&thread, None) && !idle(&thread));
+        assert!(!stands_at(&thread, Some(row)) && !stands_at(&thread, None));
         // It ended well after that: the old stop is not the end of the last turn any more, whether the stop's row is known or not.
         thread.apply(Event::Done { how: How::Fine, words: "done".into(), secs: 2 });
-        assert!(!stands_at(&thread, Some(row)) && !stands_at(&thread, None));
-        assert!(idle(&thread), "it has nothing to do, but that does not say it stands at a limit");
+        assert!(!stands_at(&thread, Some(row)) && !stands_at(&thread, None), "it has nothing to do, but that does not say it stands at a limit");
     }
 
     #[test]
@@ -570,20 +562,18 @@ mod tests {
         ] {
             loaded.apply(event);
         }
-        assert!(idle(&loaded) && !stands_at(&loaded, None) && !stands_at(&loaded, Some(0)));
+        assert!(!stands_at(&loaded, None) && !stands_at(&loaded, Some(0)));
     }
 
     #[test]
-    fn a_thread_that_is_not_up_or_has_something_waiting_is_not_idle() {
+    fn a_thread_that_is_over_or_has_something_waiting_does_not_stand_at_its_stop() {
         let mut thread = log(How::Failed, "it failed: usage limit reached");
+        assert!(stands_at(&thread, None), "nothing waits: it stands there");
         thread.apply(Event::User { text: "and this".into(), queued: true, files: Vec::new() });
-        assert!(!idle(&thread), "a message waits its turn");
+        assert!(!stands_at(&thread, None), "a message waits its turn");
         let mut over = log(How::Failed, "it failed: usage limit reached");
         over.apply(Event::Over);
-        assert!(!idle(&over));
-        let mut down = ChatLog::default();
-        down.apply(Event::Hello { who: "A".into(), cwd: "/w".into(), ready: false, session: Some("s-2".into()) });
-        assert!(!idle(&down));
+        assert!(!stands_at(&over, None), "its agent is gone");
     }
 
     // ---- the table
