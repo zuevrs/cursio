@@ -56,7 +56,7 @@ fn note_ahead(above: &[Item]) -> Option<&str> {
 /// agent's session holds only the pointer and the note was the window's own (`SavedAgent.seam`). A note of a switch with no card after it (one that
 /// did not go on) is no seam, and neither is anything in a Thread that was never switched: nothing is made up.
 pub(crate) fn seam_of(items: &[Item]) -> Option<String> {
-    (0..items.len()).filter(|ix| facts_of(items, *ix).is_some()).filter_map(|ix| note_ahead(&items[..ix])).last().map(str::to_string)
+    (0..items.len()).filter(|ix| facts_of(items, *ix).is_some()).filter_map(|ix| note_ahead(&items[..ix])).next_back().map(str::to_string)
 }
 
 /// Whether item `ix` is the card (what the find and the selection ask).
