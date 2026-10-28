@@ -131,7 +131,8 @@ fn note(text: &str, bad: bool) -> Event {
 /// Every kind of note that a Thread has (the list is `notes_list.md` of the worker `fix3_thread_calm`), as the window is told it, with
 /// the place where it is read and the words that it shows there.
 fn the_kinds_of_notes() -> Vec<(&'static str, Event, Place)> {
-    let fork = "Claude does not support native session fork; replaying the transcript into a new session";
+    // fix125: the note says it in plain words now (it said `native session fork` and `replaying the transcript`), as the engine says it.
+    let fork = "Claude cannot fork a session. Cursio starts a new one and hands it what was said before\u{2026}";
     vec![
         ("undo is off here", Event::Quiet { key: QuietKey::Undo, quiet: Some(undo_off()) }, Place::Footer(QuietKey::Undo, "Undo off")),
         ("the agent takes no tools", Event::Quiet { key: QuietKey::Tools, quiet: Some(no_tools()) }, Place::Footer(QuietKey::Tools, "No tools")),
@@ -145,7 +146,11 @@ fn the_kinds_of_notes() -> Vec<(&'static str, Event, Place)> {
         ("the agent opened a link", note("Open URL: https://example.dev/docs", false), Place::Row("Open URL: https://example.dev/docs", None, false)),
         ("a child agent finished", note("codex finished: \"Done 1\"", false), Place::Row("codex finished: \"Done 1\"", None, false)),
         ("a warning of the agent", note("Rate limit approaching", false), Place::Row("Rate limit approaching", None, false)),
-        ("a fork was replayed", note(fork, false), Place::Row("Claude does not support native\u{2026}", Some(fork), false)),
+        (
+            "a fork was replayed",
+            note(fork, false),
+            Place::Row("Claude cannot fork a session.", Some("Cursio starts a new one and hands it what was said before\u{2026}"), false),
+        ),
         (
             "a stop that did not stop",
             note("Codex has not stopped. Your message stays in the queue and goes when the turn ends.", true),

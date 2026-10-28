@@ -103,7 +103,8 @@ fn a_launcher_that_said_nothing_is_told_by_what_usually_holds_it_up_and_a_progra
         ("uvx".to_string(), held_up("uvx", "PyPI")),
         ("pipx".to_string(), held_up("pipx", "PyPI")),
         (by_path("npx"), held_up("npx", "the npm registry")),
-        ("cursiox".to_string(), "it did not answer `initialize` in 15s".to_string()),
+        // fix125: the word is `answer` now (the check said `initialize`, the protocol's own word for the first message).
+        ("cursiox".to_string(), "it did not answer in 15s".to_string()),
     ] {
         let checked = check(&entry_of(&command), &dirs, &HashSet::new(), false, &silent);
         assert_eq!(checked.state, State::Failed(line), "{command}");

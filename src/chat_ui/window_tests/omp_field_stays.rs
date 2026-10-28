@@ -305,7 +305,7 @@ fn a_thread_that_began_anew_and_has_a_quiet_note_from_its_start_keeps_its_field_
     let _clock = widgets::step_clock_in_test();
     let (_guard, handle, terminal, view) = omp_window(cx, Begins::Anew, vec![Event::Reset, hello(false, None)]);
     let mut script = start(Some("omp-1"));
-    also(&mut script, 1000, vec![note("omp --mode rpc ended before answering; running omp acp for this Thread.", false)]);
+    also(&mut script, 1000, vec![note("omp ended before it answered. This Thread starts it again with omp acp.", false)]);
     let frames = play(cx, handle, &terminal, &view, script);
     at_the_foot(&frames, "a Thread that began anew, with a quiet note of its start");
 }
@@ -329,10 +329,11 @@ fn the_quiet_notes_that_a_start_of_omp_puts_there_by_itself_do_not_move_the_fiel
     let _clock = widgets::step_clock_in_test();
     let (_guard, handle, terminal, view) = omp_window(cx, Begins::New, vec![Event::Reset, hello(false, None)]);
     let mut script = start(Some("omp-1"));
-    also(&mut script, 1000, vec![note("omp --mode rpc ended before answering; running omp acp for this Thread.", false), note("MCP server cursio could not start and was left out.", false)]);
+    also(&mut script, 1000, vec![note("omp ended before it answered. This Thread starts it again with omp acp.", false), note("MCP server cursio could not start and was left out.", false)]);
     let frames = play(cx, handle, &terminal, &view, script);
     in_the_middle(&frames, "a start of omp with the notes of its start");
-    assert!(frames.last().unwrap().line.contains("Note(omp --mode rpc ended"), "the notes are in the log, told and not hidden:\n{}", timeline(&frames));
+    // fix125: the omp note is in plain words now, so the log's line of it begins `omp ended` (it began `omp --mode rpc ended`).
+    assert!(frames.last().unwrap().line.contains("Note(omp ended before it answ"), "the notes are in the log, told and not hidden:\n{}", timeline(&frames));
 }
 
 #[gpui_kit::test]

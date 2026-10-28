@@ -891,9 +891,9 @@ impl Engine {
                 // What it printed first says why better than a question does: that it died on a stack trace, say. A launcher that printed
                 // nothing is told by what it is: the agent has not been run yet, so there is nothing to ask whether it speaks the protocol.
                 let words = match (self.first_printed.first(), self.launcher()) {
-                    (Some(first), _) => format!("the agent did not answer `initialize`; the first it printed was: {}", cut(first.trim(), 200)),
+                    (Some(first), _) => format!("the agent did not answer when Cursio started it; the first it printed was: {}", cut(first.trim(), 200)),
                     (None, Some(program)) => self.launcher_words(program),
-                    (None, None) => "the agent did not answer `initialize`: does it speak the Agent Client Protocol?".to_string(),
+                    (None, None) => "the agent did not answer when Cursio started it: does it speak the Agent Client Protocol?".to_string(),
                 };
                 self.fatal(words, out);
             }

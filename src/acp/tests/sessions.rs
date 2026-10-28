@@ -879,8 +879,9 @@ fn omp_unstable_fork_session_is_invoked_when_advertised_and_falls_back_to_handof
     for event in fallback.heard() {
         log.apply(event);
     }
+    // fix125: the note is in plain words now (it said `falling back to transcript-replay handoff`, a thing that a person has never heard of).
     assert!(
-        log.items.iter().any(|item| matches!(item, chat::Item::Note { text, bad: false } if text.contains("falling back to transcript-replay handoff"))),
+        log.items.iter().any(|item| matches!(item, chat::Item::Note { text, bad: false } if text.contains("hands it what was said before"))),
         "fork fallback note must survive Hello(ready=true) in ChatLog: {:?}",
         log.items
     );
