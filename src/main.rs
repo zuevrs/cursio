@@ -310,6 +310,7 @@ mod lineage;
 #[cfg(feature = "gui")]
 mod cursor_kit;
 mod table_file;
+mod pdf_pages;
 
 use wire::Request;
 

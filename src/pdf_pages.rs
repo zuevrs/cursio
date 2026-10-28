@@ -1,0 +1,719 @@
+//! The pages of a PDF for the file viewer (`build57_viewer_pdf_csv`): which pages are laid out, how big each one is on the screen, which of them
+//! are drawn now and which are let go of, and, on a Mac, the drawing itself by the system's own CoreGraphics (`CGPDFDocument`, which is what Preview
+//! and Quick Look draw with, so no parser of a file that anyone may have written is added to the tree).
+//!
+//! A PDF is untrusted input and it is only RENDERED here. `CGContextDrawPDFPage` draws the page's own content: no link is followed, no form is
+//! filled, no script runs, no annotation is drawn, and the file is read from bytes that the viewer held (`MOST_BYTES`), never by a path that this
+//! module opens.
+//!
+//! What is decided has no window and no system library in it, so it builds in every shape and is tested everywhere: `pages_shown` (the page
+//! count that is bounded), `fit` and `Layout` (the size of each page for the width of the viewer and the scale of the screen, and where each
+//! stands in the column), `Layout::wanted` and `Layout::current` (which pages are near the view and which one the foot names), `to_drop`
+//! (the small cache) and `Bitmap::to_bmp` (the pixels as a file that GPUI can decode, because the one crate that could hold raw pixels,
+//! `image`, is in the tree only for the scripted build). The drawing (`Pdf`) is under `cfg(all(feature = "gui", target_os = "macos"))`.
+//!
+//! `core-graphics` 0.25 has the bitmap context, the data provider, the colour space and the geometry types, and none of the PDF calls. These are
+//! declared by hand in `system` and each is named with its header (all of them are in the CoreGraphics framework, `CoreGraphics.framework/Headers/`):
+//! - `CGPDFDocument.h`: `CGPDFDocumentCreateWithProvider`, `CGPDFDocumentRelease`, `CGPDFDocumentGetNumberOfPages`, `CGPDFDocumentGetPage`,
+//!   `CGPDFDocumentIsEncrypted`, `CGPDFDocumentIsUnlocked`, `CGPDFDocumentUnlockWithPassword` (only with the empty password: a file that wants a
+//!   password is told so, and none is ever asked for).
+//! - `CGPDFPage.h`: `CGPDFPageGetBoxRect`, `CGPDFPageGetRotationAngle`, `CGPDFPageGetDrawingTransform`.
+//! - `CGContext.h`: `CGContextDrawPDFPage`.
+
+use std::ops::Range;
+
+/// The most pages of a file that are laid out; a file with more has the rest told in one line.
+pub const MOST_PAGES: usize = 50;
+/// The most bytes of a PDF that are read (the file is held in memory for as long as the viewer shows it).
+pub const MOST_BYTES: u64 = 128 << 20;
+/// The most pages kept drawn at once (a page of a wide viewer is a few MB of pixels).
+pub const MOST_KEPT: usize = 6;
+/// The room round each page and between two pages, in points.
+pub const GAP: f32 = 16.0;
+/// The widest a page is drawn, in points: a viewer wider than this keeps the page at this width, in its middle.
+pub const MAX_WIDTH: f32 = 1200.0;
+/// The tallest a page is drawn, in points: a page that would be taller (a strip, or a drawing of a whole street) is drawn narrower.
+pub const MAX_HEIGHT: f32 = 12_000.0;
+/// The longest side of a bitmap, in pixels, and the most pixels in one (four bytes each while it is drawn).
+pub const MAX_EDGE: u32 = 8192;
+pub const MAX_PIXELS: u64 = 16 << 20;
+/// The size that a page gets when the file does not say one that is possible: a US Letter, in points.
+const LETTER: PageSize = PageSize { width: 612.0, height: 792.0 };
+
+/// How many pages of a file with `total` pages are shown, and how many are left out.
+pub fn pages_shown(total: usize) -> (usize, usize) {
+    let shown = total.min(MOST_PAGES);
+    (shown, total - shown)
+}
+
+/// A page's size in points, as the file says it (the crop box, turned by the page's own rotation).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PageSize {
+    pub width: f32,
+    pub height: f32,
+}
+
+impl PageSize {
+    /// The size of a page that can be drawn: the one it has when both sides are numbers of at least one point, else a Letter.
+    pub fn sane(self) -> PageSize {
+        let fine = |side: f32| side.is_finite() && (1.0..=1.0e7).contains(&side);
+        if fine(self.width) && fine(self.height) { self } else { LETTER }
+    }
+}
+
+/// A page as it is laid out: its size on the screen, in points, and the size of the bitmap that is drawn for it, in pixels.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Fit {
+    pub width: f32,
+    pub height: f32,
+    pub px_w: u32,
+    pub px_h: u32,
+}
+
+/// The size of a page that is drawn `room` points wide (no wider than `MAX_WIDTH`) on a screen of `scale` pixels to the point: the height follows the
+/// page's own shape, a page that would be taller than `MAX_HEIGHT` is drawn narrower, and the bitmap is held to `MAX_EDGE` and `MAX_PIXELS` (a
+/// page that asks for more is drawn with fewer pixels than the screen has, which is a softer page and never a crash).
+pub fn fit(page: PageSize, room: f32, scale: f32) -> Fit {
+    let page = page.sane();
+    let scale = if scale.is_finite() { scale.clamp(1.0, 4.0) } else { 1.0 };
+    let mut width = if room.is_finite() { room.clamp(1.0, MAX_WIDTH) } else { 1.0 };
+    let mut height = width * page.height / page.width;
+    if height > MAX_HEIGHT {
+        width = (width * MAX_HEIGHT / height).max(1.0);
+        height = MAX_HEIGHT;
+    }
+    let (width, height) = (width.round().max(1.0), height.round().max(1.0));
+    let (mut px_w, mut px_h) = ((width * scale).round().max(1.0), (height * scale).round().max(1.0));
+    let squeeze = (MAX_EDGE as f32 / px_w).min(MAX_EDGE as f32 / px_h).min((MAX_PIXELS as f32 / (px_w * px_h)).sqrt()).min(1.0);
+    if squeeze < 1.0 {
+        px_w = (px_w * squeeze).floor().max(1.0);
+        px_h = (px_h * squeeze).floor().max(1.0);
+    }
+    Fit { width, height, px_w: px_w as u32, px_h: px_h as u32 }
+}
+
+/// The pages of a file in a column: each page's size on the screen and where it stands, from the top of the column.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Layout {
+    pub fits: Vec<Fit>,
+    pub tops: Vec<f32>,
+    /// The height of the whole column, with the room at its top and its foot.
+    pub height: f32,
+}
+
+impl Layout {
+    /// The column of `sizes` for a viewer that has `room` points for a page, on a screen of `scale` pixels to the point.
+    pub fn of(sizes: &[PageSize], room: f32, scale: f32) -> Layout {
+        let mut fits = Vec::with_capacity(sizes.len());
+        let mut tops = Vec::with_capacity(sizes.len());
+        let mut at = GAP;
+        for size in sizes {
+            let one = fit(*size, room, scale);
+            tops.push(at);
+            at += one.height + GAP;
+            fits.push(one);
+        }
+        Layout { fits, tops, height: at }
+    }
+
+    /// The pages that are drawn now: those that meet the view (`top` points down the column, `view` points tall) and a quarter of a view
+    /// above and below it, so that a page is ready a little before the scroll reaches it. The pages stand one under the other, so these are one run.
+    pub fn wanted(&self, top: f32, view: f32) -> Range<usize> {
+        let (from, to) = (top - view * 0.25, top + view * 1.25);
+        let first = (0..self.fits.len()).find(|ix| self.tops[*ix] + self.fits[*ix].height >= from);
+        match first {
+            None => 0..0,
+            Some(first) => {
+                let end = (first..self.fits.len()).find(|ix| self.tops[*ix] > to).unwrap_or(self.fits.len());
+                first..end
+            }
+        }
+    }
+
+    /// The page that the foot names (`Page 3 of 12`): the one that holds the middle of the view, or the last one above it when the middle is between two.
+    pub fn current(&self, top: f32, view: f32) -> usize {
+        let middle = top + view / 2.0;
+        (0..self.fits.len()).rev().find(|ix| self.tops[*ix] <= middle).unwrap_or(0)
+    }
+}
+
+/// The drawn pages to let go of: those out of `wanted`, the one drawn longest ago first (`order` is the pages that are kept, oldest first), until
+/// no more than `MOST_KEPT` are kept. A page that is wanted is never let go of, and a few pages out of sight stay for the scroll that goes back.
+pub fn to_drop(order: &[usize], wanted: &Range<usize>) -> Vec<usize> {
+    let mut over = order.len().saturating_sub(MOST_KEPT);
+    let mut drop = Vec::new();
+    for page in order {
+        if over == 0 {
+            break;
+        }
+        if !wanted.contains(page) {
+            drop.push(*page);
+            over -= 1;
+        }
+    }
+    drop
+}
+
+/// The pixels of a page: `width` by `height`, four bytes each (blue, green, red and one that is not used), the top row first, and no row padded.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Bitmap {
+    pub width: u32,
+    pub height: u32,
+    pub bgrx: Vec<u8>,
+}
+
+impl Bitmap {
+    /// The pixels as a BMP file of 24 bits, rows from the top: what GPUI decodes into a picture (`gpui_kit::Image`). None for a bitmap that is
+    /// empty or whose bytes are not `width` x `height` x 4.
+    pub fn to_bmp(&self) -> Option<Vec<u8>> {
+        let (width, height) = (self.width as usize, self.height as usize);
+        if width == 0 || height == 0 || self.bgrx.len() != width * height * 4 {
+            return None;
+        }
+        let row = (width * 3 + 3) & !3;
+        let size = 54 + row * height;
+        let mut out = Vec::with_capacity(size);
+        out.extend_from_slice(b"BM");
+        out.extend_from_slice(&u32::try_from(size).ok()?.to_le_bytes());
+        out.extend_from_slice(&[0; 4]);
+        out.extend_from_slice(&54u32.to_le_bytes());
+        out.extend_from_slice(&40u32.to_le_bytes());
+        out.extend_from_slice(&i32::try_from(width).ok()?.to_le_bytes());
+        // A negative height says that the rows run from the top, as the bitmap's do.
+        out.extend_from_slice(&(-i32::try_from(height).ok()?).to_le_bytes());
+        out.extend_from_slice(&1u16.to_le_bytes());
+        out.extend_from_slice(&24u16.to_le_bytes());
+        out.extend_from_slice(&[0; 4]);
+        out.extend_from_slice(&u32::try_from(row * height).ok()?.to_le_bytes());
+        out.extend_from_slice(&[0; 16]);
+        let pad = row - width * 3;
+        for line in self.bgrx.chunks_exact(width * 4) {
+            for pixel in line.chunks_exact(4) {
+                out.extend_from_slice(&pixel[..3]);
+            }
+            out.resize(out.len() + pad, 0);
+        }
+        Some(out)
+    }
+}
+
+/// Whether the bytes begin as a PDF does: `%PDF-` within the first 1,024 bytes (a reader of PDFs allows a little in front of it, and so does this one).
+pub fn has_header(bytes: &[u8]) -> bool {
+    bytes[..bytes.len().min(1024)].windows(5).any(|window| window == b"%PDF-")
+}
+
+/// Whether a file is named as a PDF: its name ends in `.pdf`, in any capitals (`REPORT.PDF` is one, `pdf` and `a.pdf.txt` are not).
+pub fn is_pdf_name(path: &std::path::Path) -> bool {
+    path.extension().and_then(|ext| ext.to_str()).is_some_and(|ext| ext.eq_ignore_ascii_case("pdf"))
+}
+
+/// Why a file that is named as a PDF is not shown as pages.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Trouble {
+    /// It wants a password (the file is encrypted and the empty password does not open it).
+    Locked,
+    /// It is not a PDF that the system can read, or it has no page.
+    Damaged,
+}
+
+/// Whether this build can draw a PDF at all: on a Mac with a window, yes; anywhere else the viewer does not offer pages and a `.pdf` is read as any file.
+pub const CAN_DRAW: bool = cfg!(all(feature = "gui", target_os = "macos"));
+
+#[cfg(all(feature = "gui", target_os = "macos"))]
+pub use system::Pdf;
+#[cfg(not(all(feature = "gui", target_os = "macos")))]
+pub use stand_in::Pdf;
+
+/// What stands where there is no CoreGraphics: a `Pdf` that nothing makes (`CAN_DRAW` is false, so the viewer never asks), so that the code that holds one
+/// is the same on every system.
+#[cfg(not(all(feature = "gui", target_os = "macos")))]
+mod stand_in {
+    use super::{Bitmap, PageSize, Trouble};
+    use std::sync::Arc;
+
+    #[derive(Debug)]
+    pub struct Pdf;
+
+    impl Pdf {
+        pub fn open(_bytes: Arc<Vec<u8>>) -> Result<Pdf, Trouble> {
+            Err(Trouble::Damaged)
+        }
+
+        pub fn total(&self) -> usize {
+            0
+        }
+
+        pub fn sizes(&self) -> &[PageSize] {
+            &[]
+        }
+
+        pub fn draw(&self, _index: usize, _px_w: u32, _px_h: u32) -> Option<Bitmap> {
+            None
+        }
+    }
+}
+
+#[cfg(all(feature = "gui", target_os = "macos"))]
+mod system {
+    use super::{has_header, Bitmap, PageSize, Trouble, LETTER, MAX_EDGE, MAX_PIXELS, MOST_PAGES};
+    use core_graphics::base::{kCGBitmapByteOrder32Little, kCGImageAlphaNoneSkipFirst};
+    use core_graphics::color_space::{kCGColorSpaceSRGB, CGColorSpace};
+    use core_graphics::context::{CGContext, CGContextRef, CGInterpolationQuality};
+    use core_graphics::data_provider::{CGDataProvider, CGDataProviderRef};
+    use core_graphics::geometry::{CGAffineTransform, CGPoint, CGRect, CGSize};
+    use std::ffi::{c_char, c_void};
+    use std::sync::{Arc, Mutex};
+
+    /// `CGPDFDocumentRef` and `CGPDFPageRef` (CGPDFDocument.h, CGPDFPage.h): opaque, so a pointer is all that is held.
+    type DocumentRef = *mut c_void;
+    type PageRef = *mut c_void;
+    /// `kCGPDFCropBox` of `CGPDFBox` (CGPDFPage.h): the box that a reader shows, the media box where the page has no other.
+    const CROP_BOX: i32 = 1;
+
+    #[link(name = "CoreGraphics", kind = "framework")]
+    unsafe extern "C" {
+        // CGPDFDocument.h
+        fn CGPDFDocumentCreateWithProvider(provider: core_graphics::sys::CGDataProviderRef) -> DocumentRef;
+        fn CGPDFDocumentRelease(document: DocumentRef);
+        fn CGPDFDocumentGetNumberOfPages(document: DocumentRef) -> usize;
+        fn CGPDFDocumentGetPage(document: DocumentRef, page_number: usize) -> PageRef;
+        fn CGPDFDocumentIsEncrypted(document: DocumentRef) -> bool;
+        fn CGPDFDocumentIsUnlocked(document: DocumentRef) -> bool;
+        fn CGPDFDocumentUnlockWithPassword(document: DocumentRef, password: *const c_char) -> bool;
+        // CGPDFPage.h
+        fn CGPDFPageGetBoxRect(page: PageRef, box_kind: i32) -> CGRect;
+        fn CGPDFPageGetRotationAngle(page: PageRef) -> i32;
+        fn CGPDFPageGetDrawingTransform(page: PageRef, box_kind: i32, rect: CGRect, rotate: i32, preserve_aspect_ratio: bool) -> CGAffineTransform;
+        // CGContext.h
+        fn CGContextDrawPDFPage(context: core_graphics::sys::CGContextRef, page: PageRef);
+    }
+
+    /// The document that CoreGraphics holds, released with it. A page that this gives out is owned by it and is used only while `Pdf::raw` is locked.
+    struct Raw(DocumentRef);
+
+    // A CGPDFDocument is used from one thread at a time (every use holds the Mutex of `Pdf`), which is what Quartz asks for.
+    unsafe impl Send for Raw {}
+
+    impl Drop for Raw {
+        fn drop(&mut self) {
+            unsafe { CGPDFDocumentRelease(self.0) }
+        }
+    }
+
+    /// An open PDF: how many pages it has, how big the first `MOST_PAGES` of them are, and the way to draw one of them.
+    pub struct Pdf {
+        raw: Mutex<Raw>,
+        total: usize,
+        sizes: Vec<PageSize>,
+    }
+
+    impl std::fmt::Debug for Pdf {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.debug_struct("Pdf").field("total", &self.total).field("sizes", &self.sizes.len()).finish()
+        }
+    }
+
+    /// The raw pointer of a data provider, without the trait that `core-graphics` keeps to itself (the cast `foreign-types` makes: `src/screen.rs` does the
+    /// same for an event).
+    fn raw_provider(provider: &CGDataProvider) -> core_graphics::sys::CGDataProviderRef {
+        (&**provider as *const CGDataProviderRef) as core_graphics::sys::CGDataProviderRef
+    }
+
+    fn raw_context(context: &CGContext) -> core_graphics::sys::CGContextRef {
+        (&**context as *const CGContextRef) as core_graphics::sys::CGContextRef
+    }
+
+    impl Pdf {
+        /// Opens a PDF held in `bytes`, with no password. A file that is not one, that has no page or that CoreGraphics cannot read is `Damaged`; one that
+        /// is encrypted and is not opened by the empty password is `Locked`.
+        pub fn open(bytes: Arc<Vec<u8>>) -> Result<Pdf, Trouble> {
+            if !has_header(&bytes) {
+                return Err(Trouble::Damaged);
+            }
+            let provider = CGDataProvider::from_buffer(bytes);
+            let document = unsafe { CGPDFDocumentCreateWithProvider(raw_provider(&provider)) };
+            if document.is_null() {
+                return Err(Trouble::Damaged);
+            }
+            let raw = Raw(document);
+            unsafe {
+                if CGPDFDocumentIsEncrypted(raw.0) && !CGPDFDocumentIsUnlocked(raw.0) && !CGPDFDocumentUnlockWithPassword(raw.0, c"".as_ptr()) {
+                    return Err(Trouble::Locked);
+                }
+            }
+            let total = unsafe { CGPDFDocumentGetNumberOfPages(raw.0) };
+            if total == 0 {
+                return Err(Trouble::Damaged);
+            }
+            let sizes = (0..total.min(MOST_PAGES)).map(|index| unsafe { page_size(raw.0, index) }).collect();
+            Ok(Pdf { raw: Mutex::new(raw), total, sizes })
+        }
+
+        /// How many pages the file has (all of them, not only those that are shown).
+        pub fn total(&self) -> usize {
+            self.total
+        }
+
+        /// The sizes of the first `MOST_PAGES` pages.
+        pub fn sizes(&self) -> &[PageSize] {
+            &self.sizes
+        }
+
+        /// Draws page `index` (from 0) on white paper into `px_w` x `px_h` pixels, fitted to them. None for a page that is not there, for a size that is
+        /// not within `MAX_EDGE` and `MAX_PIXELS`, and for a page that CoreGraphics does not give.
+        pub fn draw(&self, index: usize, px_w: u32, px_h: u32) -> Option<Bitmap> {
+            if index >= self.sizes.len() || px_w == 0 || px_h == 0 || px_w > MAX_EDGE || px_h > MAX_EDGE || u64::from(px_w) * u64::from(px_h) > MAX_PIXELS {
+                return None;
+            }
+            let guard = self.raw.lock().ok()?;
+            let page = unsafe { CGPDFDocumentGetPage(guard.0, index + 1) };
+            if page.is_null() {
+                return None;
+            }
+            let (width, height) = (px_w as usize, px_h as usize);
+            // White all through: the paper, and the byte that is not used.
+            let mut bgrx = vec![0xFF_u8; width * height * 4];
+            let space = unsafe { CGColorSpace::create_with_name(kCGColorSpaceSRGB) }.unwrap_or_else(CGColorSpace::create_device_rgb);
+            let context = CGContext::create_bitmap_context(
+                Some(bgrx.as_mut_ptr() as *mut c_void),
+                width,
+                height,
+                8,
+                width * 4,
+                &space,
+                kCGImageAlphaNoneSkipFirst | kCGBitmapByteOrder32Little,
+            );
+            context.set_interpolation_quality(CGInterpolationQuality::CGInterpolationQualityHigh);
+            // CGPDFPageGetDrawingTransform turns and moves a page into a rectangle but never makes it larger (a page asked into a rectangle bigger
+            // than itself keeps its own size in the corner), so the page is asked into a rectangle of its own size, as it is shown, and the whole
+            // is then scaled to the pixels, one scale for each side so that no sliver of the bitmap is left unpainted by a rounding.
+            unsafe {
+                let (natural_w, natural_h) = natural_size(page);
+                if !(natural_w.is_finite() && natural_h.is_finite() && natural_w >= 1.0 && natural_h >= 1.0) {
+                    return None;
+                }
+                let own = CGRect::new(&CGPoint::new(0.0, 0.0), &CGSize::new(natural_w, natural_h));
+                context.scale(f64::from(px_w) / natural_w, f64::from(px_h) / natural_h);
+                context.concat_ctm(CGPDFPageGetDrawingTransform(page, CROP_BOX, own, 0, true));
+                CGContextDrawPDFPage(raw_context(&context), page);
+            }
+            // The context points into the buffer: it is let go of before the buffer is given away.
+            drop(context);
+            Some(Bitmap { width: px_w, height: px_h, bgrx })
+        }
+    }
+
+    /// The size of a page as it is shown, in points: its crop box turned by the page's own rotation.
+    unsafe fn natural_size(page: PageRef) -> (f64, f64) {
+        let (rect, angle) = unsafe { (CGPDFPageGetBoxRect(page, CROP_BOX), CGPDFPageGetRotationAngle(page)) };
+        let (width, height) = (rect.size.width.abs(), rect.size.height.abs());
+        if angle.rem_euclid(360) % 180 == 90 { (height, width) } else { (width, height) }
+    }
+
+    /// The size of page `index` (from 0) in points, or a Letter where the file gives no page or no size.
+    unsafe fn page_size(document: DocumentRef, index: usize) -> PageSize {
+        let page = unsafe { CGPDFDocumentGetPage(document, index + 1) };
+        if page.is_null() {
+            return LETTER;
+        }
+        let (width, height) = unsafe { natural_size(page) };
+        PageSize { width: width as f32, height: height as f32 }.sane()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sizes(of: &[(f32, f32)]) -> Vec<PageSize> {
+        of.iter().map(|(width, height)| PageSize { width: *width, height: *height }).collect()
+    }
+
+    #[test]
+    fn at_most_fifty_pages_are_shown_and_the_rest_is_counted() {
+        assert_eq!(pages_shown(0), (0, 0));
+        assert_eq!(pages_shown(12), (12, 0));
+        assert_eq!(pages_shown(50), (50, 0));
+        assert_eq!(pages_shown(51), (50, 1));
+        assert_eq!(pages_shown(192), (50, 142));
+        assert_eq!(pages_shown(usize::MAX), (50, usize::MAX - 50));
+    }
+
+    #[test]
+    fn a_page_is_drawn_at_the_width_of_the_viewer_and_at_the_scale_of_the_screen() {
+        let letter = PageSize { width: 612.0, height: 792.0 };
+        assert_eq!(fit(letter, 612.0, 1.0), Fit { width: 612.0, height: 792.0, px_w: 612, px_h: 792 });
+        assert_eq!(fit(letter, 600.0, 2.0), Fit { width: 600.0, height: 776.0, px_w: 1200, px_h: 1552 });
+        assert_eq!(fit(PageSize { width: 842.0, height: 595.0 }, 500.0, 1.0), Fit { width: 500.0, height: 353.0, px_w: 500, px_h: 353 });
+        // A viewer that is wider than a page can be drawn keeps it at the widest.
+        assert_eq!(fit(letter, 5000.0, 1.0).width, MAX_WIDTH);
+    }
+
+    #[test]
+    fn a_page_that_is_too_tall_is_drawn_narrower_and_one_with_too_many_pixels_is_drawn_with_fewer() {
+        let strip = fit(PageSize { width: 100.0, height: 50_000.0 }, 600.0, 2.0);
+        assert!(strip.height <= MAX_HEIGHT && strip.width < 100.0, "{strip:?}");
+        assert!(strip.px_h <= MAX_EDGE && strip.px_w >= 1, "{strip:?}");
+        let poster = fit(PageSize { width: 14_400.0, height: 14_400.0 }, 1200.0, 4.0);
+        assert!(u64::from(poster.px_w) * u64::from(poster.px_h) <= MAX_PIXELS && poster.px_w <= MAX_EDGE && poster.px_h <= MAX_EDGE, "{poster:?}");
+        assert_eq!((poster.width, poster.height), (1200.0, 1200.0), "its size on the screen does not change, only how sharp it is");
+    }
+
+    #[test]
+    fn a_size_that_a_file_gives_wrongly_is_a_letter_and_a_number_that_is_not_a_number_is_no_crash() {
+        for (width, height) in [(0.0, 0.0), (-5.0, 100.0), (f32::NAN, 10.0), (f32::INFINITY, 3.0), (0.5, 500.0), (1.0e9, 5.0)] {
+            assert_eq!(PageSize { width, height }.sane(), PageSize { width: 612.0, height: 792.0 }, "{width} x {height}");
+            let drawn = fit(PageSize { width, height }, 600.0, 2.0);
+            assert!(drawn.px_w >= 1 && drawn.px_h >= 1 && drawn.width >= 1.0 && drawn.height >= 1.0, "{drawn:?}");
+        }
+        for (room, scale) in [(f32::NAN, 2.0), (-3.0, 2.0), (0.0, 0.0), (600.0, f32::NAN), (600.0, 1.0e9), (f32::INFINITY, f32::INFINITY)] {
+            let drawn = fit(PageSize { width: 612.0, height: 792.0 }, room, scale);
+            assert!(drawn.px_w >= 1 && drawn.px_w <= MAX_EDGE && drawn.px_h >= 1 && drawn.px_h <= MAX_EDGE, "{room} {scale}: {drawn:?}");
+        }
+    }
+
+    #[test]
+    fn the_pages_stand_one_under_the_other_with_room_between() {
+        let column = Layout::of(&sizes(&[(612.0, 792.0), (612.0, 792.0), (792.0, 612.0)]), 612.0, 1.0);
+        assert_eq!(column.tops, vec![16.0, 16.0 + 792.0 + 16.0, 16.0 + 2.0 * (792.0 + 16.0)]);
+        assert_eq!(column.fits[2].height, 473.0, "792 x 612 at 612 wide: 612 x 612 / 792, rounded");
+        assert_eq!(column.height, column.tops[2] + 473.0 + 16.0);
+        assert_eq!(Layout::of(&[], 612.0, 1.0).height, 16.0);
+    }
+
+    #[test]
+    fn the_pages_that_are_wanted_are_those_near_the_view() {
+        let column = Layout::of(&sizes(&vec![(612.0, 792.0); 10]), 612.0, 1.0);
+        // The first screen: page 0 is in view and page 1 begins inside a quarter of the view below it.
+        assert_eq!(column.wanted(0.0, 700.0), 0..2);
+        // 300 points into page 3, a view of 700: page 3, and page 4 that begins inside the view. Page 2 ended more than a quarter of a view above it.
+        let top = column.tops[3] + 300.0;
+        assert_eq!(column.wanted(top, 700.0), 3..5);
+        // The end of the column.
+        assert_eq!(column.wanted(column.height, 700.0), 9..10);
+        assert_eq!(column.wanted(1.0e9, 700.0), 0..0, "a scroll that is past the end wants none");
+        assert_eq!(Layout::of(&[], 612.0, 1.0).wanted(0.0, 700.0), 0..0);
+    }
+
+    #[test]
+    fn the_foot_names_the_page_that_holds_the_middle_of_the_view() {
+        let column = Layout::of(&sizes(&vec![(612.0, 792.0); 4]), 612.0, 1.0);
+        assert_eq!(column.current(0.0, 700.0), 0);
+        assert_eq!(column.current(column.tops[1] - 300.0, 700.0), 1, "the middle of the view is in the second page");
+        assert_eq!(column.current(column.tops[1] - 400.0, 700.0), 0, "the middle is still in the first");
+        assert_eq!(column.current(column.height * 2.0, 700.0), 3);
+        assert_eq!(Layout::of(&[], 612.0, 1.0).current(0.0, 700.0), 0);
+    }
+
+    #[test]
+    fn the_cache_lets_go_of_the_page_that_was_drawn_longest_ago_and_is_out_of_sight() {
+        let seen = 2..4;
+        assert_eq!(to_drop(&[0, 1, 2], &seen), Vec::<usize>::new(), "a few pages stay for the scroll that goes back");
+        assert_eq!(to_drop(&[0, 1, 2, 3, 4, 5], &seen), Vec::<usize>::new());
+        assert_eq!(to_drop(&[0, 1, 2, 3, 4, 5, 6], &seen), vec![0]);
+        assert_eq!(to_drop(&[2, 0, 1, 3, 4, 5, 6, 7], &seen), vec![0, 1], "the wanted page 2 is the oldest and stays");
+        assert_eq!(to_drop(&[2, 3, 2, 3, 2, 3, 2, 3], &seen), Vec::<usize>::new(), "none is dropped that is wanted, however many there are");
+    }
+
+    #[test]
+    fn the_pixels_are_a_bmp_that_runs_from_the_top_and_whose_rows_are_padded_to_four_bytes() {
+        // 3 x 2 pixels: a row of 9 bytes is padded to 12.
+        let bitmap = Bitmap { width: 3, height: 2, bgrx: vec![1, 2, 3, 255, 4, 5, 6, 255, 7, 8, 9, 255, 10, 11, 12, 255, 13, 14, 15, 255, 16, 17, 18, 255] };
+        let bmp = bitmap.to_bmp().unwrap();
+        assert_eq!(&bmp[..2], b"BM");
+        assert_eq!(u32::from_le_bytes(bmp[2..6].try_into().unwrap()) as usize, bmp.len());
+        assert_eq!(bmp.len(), 54 + 12 * 2);
+        assert_eq!(i32::from_le_bytes(bmp[18..22].try_into().unwrap()), 3);
+        assert_eq!(i32::from_le_bytes(bmp[22..26].try_into().unwrap()), -2, "negative: the top row first");
+        assert_eq!(u16::from_le_bytes(bmp[28..30].try_into().unwrap()), 24);
+        assert_eq!(&bmp[54..66], &[1, 2, 3, 4, 5, 6, 7, 8, 9, 0, 0, 0]);
+        assert_eq!(&bmp[66..78], &[10, 11, 12, 13, 14, 15, 16, 17, 18, 0, 0, 0]);
+        assert_eq!(Bitmap { width: 0, height: 2, bgrx: vec![] }.to_bmp(), None);
+        assert_eq!(Bitmap { width: 2, height: 2, bgrx: vec![0; 15] }.to_bmp(), None, "bytes that are not the size say none");
+    }
+
+    #[test]
+    fn a_file_is_named_as_a_pdf_by_its_extension_in_any_capitals() {
+        use std::path::Path;
+        for name in ["a.pdf", "A.PDF", "report.Pdf", "/p/dir.d/x.pDf", "two.dots.pdf"] {
+            assert!(is_pdf_name(Path::new(name)), "{name}");
+        }
+        for name in ["pdf", "a.pdf.txt", "a.pdfx", "a.", "a", ".pdf", "dir.pdf/file", "a.p df"] {
+            assert!(!is_pdf_name(Path::new(name)), "{name}");
+        }
+    }
+
+    #[test]
+    fn a_pdf_begins_with_its_header_within_the_first_kilobyte() {
+        assert!(has_header(b"%PDF-1.7\n"));
+        assert!(has_header(b"junk in front\n%PDF-1.4\n"));
+        assert!(!has_header(b"not a pdf"));
+        assert!(!has_header(b""));
+        assert!(!has_header(b"%PDF"));
+        let mut late = vec![b' '; 2000];
+        late.extend_from_slice(b"%PDF-1.4");
+        assert!(!has_header(&late), "a header that begins after the first kilobyte is not one");
+    }
+}
+
+/// PDF files that tests write: bytes, never a person's own file. The viewer's window tests use them too.
+#[cfg(test)]
+pub(crate) mod samples {
+    /// A PDF written by the test: each page is `(page entries, content)`, the entries going into the page dictionary (`/MediaBox [0 0 200 100]`, and
+    /// `/Rotate 90` where wanted) and the content stream being what is drawn. The cross reference table is exact, so nothing has to be repaired to
+    /// read it. `extra` is added to the trailer.
+    pub fn pdf(pages: &[(&str, &str)], extra: &str, objects_after: &[String]) -> Vec<u8> {
+        let mut bodies: Vec<String> = Vec::new();
+        let kids: Vec<String> = (0..pages.len()).map(|ix| format!("{} 0 R", 3 + 2 * ix)).collect();
+        bodies.push("<< /Type /Catalog /Pages 2 0 R >>".to_string());
+        bodies.push(format!("<< /Type /Pages /Kids [{}] /Count {} >>", kids.join(" "), pages.len()));
+        for (ix, (entries, content)) in pages.iter().enumerate() {
+            bodies.push(format!("<< /Type /Page /Parent 2 0 R {entries} /Contents {} 0 R /Resources << >> >>", 4 + 2 * ix));
+            bodies.push(format!("<< /Length {} >>\nstream\n{content}\nendstream", content.len()));
+        }
+        bodies.extend(objects_after.iter().cloned());
+        let mut out = b"%PDF-1.4\n".to_vec();
+        let mut at = Vec::new();
+        for (ix, body) in bodies.iter().enumerate() {
+            at.push(out.len());
+            out.extend_from_slice(format!("{} 0 obj\n{body}\nendobj\n", ix + 1).as_bytes());
+        }
+        let start = out.len();
+        out.extend_from_slice(format!("xref\n0 {}\n0000000000 65535 f \n", bodies.len() + 1).as_bytes());
+        for offset in at {
+            out.extend_from_slice(format!("{offset:010} 00000 n \n").as_bytes());
+        }
+        out.extend_from_slice(format!("trailer\n<< /Size {} /Root 1 0 R {extra} >>\nstartxref\n{start}\n%%EOF\n", bodies.len() + 1).as_bytes());
+        out
+    }
+
+    /// One page of 200 x 100 points whose left half (a square of 100 points) is red.
+    pub fn red_left() -> Vec<u8> {
+        pdf(&[("/MediaBox [0 0 200 100]", "1 0 0 rg 0 0 100 100 re f")], "", &[])
+    }
+
+    /// The stand-in for a file with a password. The file is real in its dictionary and not in its content: `/Encrypt` names the standard handler
+    /// (RC4, 40 bits, revision 2), and `/O` and `/U` are the two entries that a reader checks a password with, worked out by a script (Python's
+    /// `hashlib.md5` and a few lines of RC4, after algorithms 3.2 to 3.4 of the PDF 1.7 specification) for the user password `secret` and the owner
+    /// password `owner`, with the identifier of 16 bytes of 0x11 and `/P -4`. The empty password, which is all that the viewer ever tries, does not
+    /// open it, so CoreGraphics says the file is locked, as it does for a file that Acrobat wrote. The page's content is not encrypted: nobody reads it.
+    pub fn locked() -> Vec<u8> {
+        let owner = "92fe0f4454ad4c9644693f33c07cb54f587dce1e2682fe9ecea6107a1ef630dd";
+        let user = "fc2fe2dee9c946193517878449d869e9e797a1e1fc4c6b300460de286c03b489";
+        let encrypt = format!("<< /Filter /Standard /V 1 /R 2 /O <{owner}> /U <{user}> /P -4 >>");
+        let id = "11111111111111111111111111111111";
+        pdf(&[("/MediaBox [0 0 200 100]", "1 0 0 rg 0 0 100 100 re f")], &format!("/Encrypt 5 0 R /ID [<{id}> <{id}>]"), &[encrypt])
+    }
+}
+
+#[cfg(all(test, feature = "gui", target_os = "macos"))]
+mod system_tests {
+    use super::samples::{locked, pdf, red_left};
+    use super::*;
+    use std::sync::Arc;
+
+    /// The pixel at (`x`, `y`) of a bitmap, as (red, green, blue).
+    fn at(bitmap: &Bitmap, x: u32, y: u32) -> (u8, u8, u8) {
+        let ix = ((y * bitmap.width + x) * 4) as usize;
+        (bitmap.bgrx[ix + 2], bitmap.bgrx[ix + 1], bitmap.bgrx[ix])
+    }
+
+    fn open(bytes: Vec<u8>) -> Result<Pdf, Trouble> {
+        Pdf::open(Arc::new(bytes))
+    }
+
+    #[test]
+    fn a_page_of_a_pdf_that_the_test_wrote_is_drawn_on_white_paper() {
+        let pdf = open(red_left()).expect("a file of one page opens");
+        assert_eq!(pdf.total(), 1);
+        assert_eq!(pdf.sizes(), &[PageSize { width: 200.0, height: 100.0 }]);
+        let page = pdf.draw(0, 200, 100).expect("the page is drawn");
+        assert_eq!((page.width, page.height, page.bgrx.len()), (200, 100, 200 * 100 * 4));
+        let red = at(&page, 20, 50);
+        assert!(red.0 > 240 && red.1 < 15 && red.2 < 15, "the left half is red: {red:?}");
+        assert_eq!(at(&page, 150, 50), (255, 255, 255), "the right half is paper");
+        assert_eq!(at(&page, 150, 5), (255, 255, 255));
+        // Twice as many pixels: the same page, sharper.
+        let sharp = pdf.draw(0, 400, 200).unwrap();
+        let red = at(&sharp, 40, 100);
+        assert!(red.0 > 240 && red.1 < 15 && red.2 < 15, "{red:?}");
+        assert_eq!(at(&sharp, 300, 100), (255, 255, 255));
+        assert!(page.to_bmp().is_some());
+        // Fewer pixels: the same page, smaller, and filling its bitmap as well.
+        let small = pdf.draw(0, 100, 50).unwrap();
+        let red = at(&small, 10, 25);
+        assert!(red.0 > 240 && red.1 < 15 && red.2 < 15, "{red:?}");
+        assert_eq!(at(&small, 75, 25), (255, 255, 255));
+        // A bitmap that is a pixel off the page's shape is filled all the same: the paper reaches the last column and the last row.
+        let off = pdf.draw(0, 399, 200).unwrap();
+        assert_eq!(at(&off, 398, 199), (255, 255, 255));
+        let red = at(&off, 198, 199);
+        assert!(red.0 > 200, "the red square stands up to the bottom row: {red:?}");
+    }
+
+    #[test]
+    fn a_page_that_is_turned_has_its_sides_turned_and_is_drawn_turned() {
+        let pdf = open(pdf(&[("/MediaBox [0 0 200 100] /Rotate 90", "1 0 0 rg 0 0 100 100 re f")], "", &[])).unwrap();
+        assert_eq!(pdf.sizes(), &[PageSize { width: 100.0, height: 200.0 }]);
+        let page = pdf.draw(0, 100, 200).unwrap();
+        // Turned a quarter clockwise, the left half is the upper half.
+        let upper = at(&page, 50, 30);
+        assert!(upper.0 > 240 && upper.1 < 15 && upper.2 < 15, "the upper half is red: {upper:?}");
+        assert_eq!(at(&page, 50, 170), (255, 255, 255));
+    }
+
+    #[test]
+    fn a_file_of_sixty_pages_has_sizes_for_fifty() {
+        let pages: Vec<(&str, &str)> = (0..60).map(|_| ("/MediaBox [0 0 100 100]", "0 g 10 10 20 20 re f")).collect();
+        let pdf = open(pdf(&pages, "", &[])).unwrap();
+        assert_eq!(pdf.total(), 60);
+        assert_eq!(pdf.sizes().len(), MOST_PAGES);
+        assert!(pdf.draw(49, 100, 100).is_some());
+        assert!(pdf.draw(50, 100, 100).is_none(), "a page past the fifty is not drawn");
+    }
+
+    #[test]
+    fn a_page_is_not_drawn_past_the_bounds() {
+        let pdf = open(red_left()).unwrap();
+        assert!(pdf.draw(1, 200, 100).is_none(), "no second page");
+        assert!(pdf.draw(0, 0, 100).is_none() && pdf.draw(0, 100, 0).is_none());
+        assert!(pdf.draw(0, MAX_EDGE + 1, 10).is_none());
+        assert!(pdf.draw(0, 6000, 6000).is_none(), "more pixels than MAX_PIXELS");
+        // The largest page that a file may have (200 inches), drawn with what `fit` allows.
+        let big = open(pdf_big()).unwrap();
+        let fitted = fit(big.sizes()[0], 1200.0, 2.0);
+        let drawn = big.draw(0, fitted.px_w, fitted.px_h).expect("a huge page is drawn within the bounds");
+        assert!(u64::from(drawn.width) * u64::from(drawn.height) <= MAX_PIXELS);
+    }
+
+    fn pdf_big() -> Vec<u8> {
+        pdf(&[("/MediaBox [0 0 14400 14400]", "0 0 1 rg 0 0 7200 7200 re f")], "", &[])
+    }
+
+    #[test]
+    fn a_file_that_is_not_a_pdf_or_is_broken_is_damaged() {
+        assert_eq!(open(b"not a pdf at all".to_vec()).unwrap_err(), Trouble::Damaged);
+        assert_eq!(open(Vec::new()).unwrap_err(), Trouble::Damaged);
+        assert_eq!(open(b"%PDF-1.4\nthe rest of this file is not a PDF\n".to_vec()).unwrap_err(), Trouble::Damaged);
+        let mut cut = red_left();
+        cut.truncate(40);
+        assert_eq!(open(cut).unwrap_err(), Trouble::Damaged, "a file that ends in its first object has no page");
+        let mut noise: Vec<u8> = b"%PDF-1.7\n".to_vec();
+        noise.extend((0..4096u32).map(|n| (n.wrapping_mul(2_654_435_761) >> 24) as u8));
+        assert_eq!(open(noise).unwrap_err(), Trouble::Damaged);
+    }
+
+    #[test]
+    fn a_file_that_wants_a_password_is_locked_and_none_is_asked_for() {
+        assert_eq!(open(locked()).unwrap_err(), Trouble::Locked);
+    }
+
+    #[test]
+    fn a_page_may_be_drawn_from_another_thread_while_the_file_is_held_by_this_one() {
+        let pdf = Arc::new(open(red_left()).unwrap());
+        let other = pdf.clone();
+        let handle = std::thread::spawn(move || other.draw(0, 200, 100).map(|page| page.bgrx.len()));
+        assert!(pdf.draw(0, 100, 50).is_some());
+        assert_eq!(handle.join().unwrap(), Some(200 * 100 * 4));
+    }
+}

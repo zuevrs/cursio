@@ -8,20 +8,20 @@ use crate::workspace::popover_kit::{spots, window};
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, TestAppContext};
 
-type Opened = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>);
+pub(super) type Opened = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>);
 
 /// A folder of the test's own, taken away with it.
-struct Folder(PathBuf);
+pub(super) struct Folder(pub(super) PathBuf);
 
 impl Folder {
-    fn new(name: &str) -> Folder {
+    pub(super) fn new(name: &str) -> Folder {
         let dir = std::env::temp_dir().join(format!("cursio-table-window-{}-{name}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         Folder(dir)
     }
 
-    fn write(&self, name: &str, text: impl AsRef<[u8]>) -> PathBuf {
+    pub(super) fn write(&self, name: &str, text: impl AsRef<[u8]>) -> PathBuf {
         let path = self.0.join(name);
         std::fs::write(&path, text).unwrap();
         path
@@ -35,7 +35,7 @@ impl Drop for Folder {
 }
 
 /// A window of `size` points with one tab of one pane, and a stand-in tree of `root` for the files.
-fn open(cx: &mut TestAppContext, size: (f32, f32), root: &Path) -> Opened {
+pub(super) fn open(cx: &mut TestAppContext, size: (f32, f32), root: &Path) -> Opened {
     let root = root.to_path_buf();
     let (guard, handle, view) = window(cx, move |window, cx| {
         let mut ws = quiet_workspace(window, cx);
@@ -70,12 +70,12 @@ fn act(cx: &mut TestAppContext, opened: &Opened, what: impl FnOnce(&mut Workspac
 }
 
 /// The file asked for, read, and drawn.
-fn ask(cx: &mut TestAppContext, opened: &Opened, path: PathBuf) {
+pub(super) fn ask(cx: &mut TestAppContext, opened: &Opened, path: PathBuf) {
     act(cx, opened, move |ws, window, cx| ws.preview_open(&path, window, cx));
 }
 
 /// What the harness says of the file that is looked at.
-fn said(cx: &mut TestAppContext, opened: &Opened) -> String {
+pub(super) fn said(cx: &mut TestAppContext, opened: &Opened) -> String {
     opened.2.read_with(cx, |ws, _| {
         let mut said = String::new();
         ws.preview_describe(&mut said);
@@ -83,19 +83,19 @@ fn said(cx: &mut TestAppContext, opened: &Opened) -> String {
     })
 }
 
-fn key(cx: &mut TestAppContext, opened: &Opened, name: &str) {
+pub(super) fn key(cx: &mut TestAppContext, opened: &Opened, name: &str) {
     let event = KeyDownEvent { keystroke: gpui_kit::Keystroke::parse(name).expect("a key"), is_held: false, prefer_character_input: false };
     act(cx, opened, move |ws, window, cx| ws.preview_key(&event, window, cx));
 }
 
-type Boxes = std::collections::BTreeMap<String, [f32; 4]>;
+pub(super) type Boxes = std::collections::BTreeMap<String, [f32; 4]>;
 
-fn boxes(cx: &mut TestAppContext, opened: &Opened, prefix: &str) -> Boxes {
+pub(super) fn boxes(cx: &mut TestAppContext, opened: &Opened, prefix: &str) -> Boxes {
     spots(cx, opened.1, prefix)
 }
 
 /// Where the control of this name stands; the names there are, when it is not there.
-fn at(boxes: &Boxes, name: &str) -> [f32; 4] {
+pub(super) fn at(boxes: &Boxes, name: &str) -> [f32; 4] {
     boxes.get(name).copied().unwrap_or_else(|| panic!("`{name}` is not drawn; what is: {:?}", boxes.keys().collect::<Vec<_>>()))
 }
 

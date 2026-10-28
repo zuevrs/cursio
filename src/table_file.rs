@@ -428,9 +428,18 @@ pub fn table_of(text: &str, whole: bool, by_name: Delimiter) -> Table {
 }
 
 /// The first `most` bytes of a file, and how big it is: none of the bytes for a file that is not text (a zero byte in its first 8,000).
+pub fn read_head(root: &Path, rel: &str, most: u64) -> Result<(u64, Option<Vec<u8>>), String> {
+    let (size, bytes) = read_bytes(root, rel, most)?;
+    if bytes.iter().take(8000).any(|byte| *byte == 0) {
+        return Ok((size, None));
+    }
+    Ok((size, Some(bytes)))
+}
+
+/// The first `most` bytes of a file, whatever they are, and how big the file is (the PDF viewer reads a file by this too).
 /// The file is opened so that a pipe that nobody writes to does not hold the reader for ever, and what is not a plain file is not read.
 /// `rel` is a path down from `root`, as `disk::glance` has it; nothing that goes up or out of the folder is read.
-pub fn read_head(root: &Path, rel: &str, most: u64) -> Result<(u64, Option<Vec<u8>>), String> {
+pub fn read_bytes(root: &Path, rel: &str, most: u64) -> Result<(u64, Vec<u8>), String> {
     use std::os::unix::fs::OpenOptionsExt;
     let path: PathBuf = {
         use std::path::Component;
@@ -448,10 +457,7 @@ pub fn read_head(root: &Path, rel: &str, most: u64) -> Result<(u64, Option<Vec<u
     }
     let mut bytes = Vec::new();
     file.take(most).read_to_end(&mut bytes).map_err(|why| said(&why))?;
-    if bytes.iter().take(8000).any(|byte| *byte == 0) {
-        return Ok((meta.len(), None));
-    }
-    Ok((meta.len(), Some(bytes)))
+    Ok((meta.len(), bytes))
 }
 
 /// A table out of the bytes of a file that was read with `read_head`: bytes that are not UTF-8 are shown as the replacement character, and a
@@ -738,6 +744,22 @@ mod tests {
         assert!(read_head(&dir, "/etc/hosts", READ_MOST).is_err());
         assert!(read_head(&dir, "", READ_MOST).is_err());
         assert!(read_head(&dir, "missing.csv", READ_MOST).unwrap_err().starts_with("It cannot be read: "));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_bytes_of_a_file_are_read_whatever_they_are_and_by_the_same_rules() {
+        let dir = std::env::temp_dir().join(format!("cursio-table-bytes-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("sub")).unwrap();
+        std::fs::write(dir.join("a.pdf"), b"%PDF-1.4\n\0\0\x01\xff").unwrap();
+        let (size, bytes) = read_bytes(&dir, "a.pdf", 1 << 20).unwrap();
+        assert_eq!((size, bytes), (13, b"%PDF-1.4\n\0\0\x01\xff".to_vec()), "zero bytes and bytes that are not UTF-8 are kept");
+        let (size, bytes) = read_bytes(&dir, "a.pdf", 5).unwrap();
+        assert_eq!((size, bytes), (13, b"%PDF-".to_vec()), "no more than asked is read, and the size is the file's");
+        assert_eq!(read_bytes(&dir, "sub", 10).unwrap_err(), "It is not a file.");
+        assert_eq!(read_bytes(&dir, "../a.pdf", 10).unwrap_err(), "That is not a file of the project.");
+        assert!(read_bytes(&dir, "missing.pdf", 10).unwrap_err().starts_with("It cannot be read: "));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
