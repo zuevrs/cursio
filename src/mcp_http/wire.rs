@@ -106,15 +106,20 @@ impl Reader<'_> {
         &self.buffer[self.used..]
     }
 
-    /// The next line, without its CRLF, no longer than `most` bytes.
+    /// The next line, without its CRLF, no longer than `most` bytes, whatever the pieces it comes in: a line whose end has already been read is
+    /// measured as it is (it came whole in one piece and was taken at any length before), and one whose end has not is allowed `most` bytes and
+    /// the CR that may be waiting for its LF.
     fn line(&mut self, most: usize, too_long: Refused) -> Result<Vec<u8>, Refused> {
         loop {
             if let Some(at) = find(self.waiting(), b"\r\n") {
+                if at > most {
+                    return Err(too_long);
+                }
                 let line = self.waiting()[..at].to_vec();
                 self.used += at + 2;
                 return Ok(line);
             }
-            if self.waiting().len() > most {
+            if self.waiting().len() > most + 1 {
                 return Err(too_long);
             }
             self.more()?;
