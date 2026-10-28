@@ -111,6 +111,18 @@ fn complete(dir: &Path) -> bool {
     FILES.iter().all(|(path, text)| std::fs::metadata(dir.join(path)).is_ok_and(|meta| meta.len() == text.len() as u64))
 }
 
+/// What a crash leaves: the scratch folder of a program that is gone (the one that wrote it was cut off before it moved it into place).
+/// Nothing reads it and no later write has its name, so it would stay for good; one of a program that still runs, and this one's own, stay.
+fn left_by_crashes(root: &Path) {
+    for entry in std::fs::read_dir(root).into_iter().flatten().flatten().take(500) {
+        let name = entry.file_name();
+        let process = name.to_str().and_then(|name| name.strip_prefix(".writing-")).and_then(|rest| rest.split('-').next()).and_then(|digits| digits.parse::<u32>().ok());
+        if process.is_some_and(|process| process != std::process::id() && !crate::atomic_file::is_running(process)) {
+            let _ = std::fs::remove_dir_all(entry.path());
+        }
+    }
+}
+
 /// Writes the scripts under `base`, in a folder of their own, all at once: they are written to a folder that nobody looks in
 /// and that is moved to its place, so that a shell that starts at the same moment finds all of them or none. Where they are.
 pub fn install_in(base: &Path) -> io::Result<PathBuf> {
@@ -120,6 +132,7 @@ pub fn install_in(base: &Path) -> io::Result<PathBuf> {
         return Ok(dir);
     }
     std::fs::create_dir_all(&root)?;
+    left_by_crashes(&root);
     let unique = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |since| since.subsec_nanos());
     let scratch = root.join(format!(".writing-{}-{unique}", std::process::id()));
     let written = FILES.iter().try_for_each(|(path, text)| {
@@ -421,3 +434,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&home);
     }
 }
+
+#[cfg(test)]
+mod disk_failure_tests;

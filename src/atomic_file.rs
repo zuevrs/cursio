@@ -237,7 +237,7 @@ pub(crate) fn clean_after_crashes(target: &Path) {
 }
 
 /// Whether a process of that number is there (it may be another account's: that is there too). A number that no process has is one.
-fn is_running(process: u32) -> bool {
+pub(crate) fn is_running(process: u32) -> bool {
     let Ok(process) = i32::try_from(process) else { return true };
     // SAFETY: signal 0 is not sent, it only asks whether the process could be.
     unsafe { libc::kill(process, 0) == 0 || Error::last_os_error().raw_os_error() != Some(libc::ESRCH) }
