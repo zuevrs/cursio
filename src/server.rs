@@ -5568,15 +5568,22 @@ fn install_shutdown_signals(server: &Arc<Server>) {
     }
 }
 
+/// The folder where the server keeps its sockets, its sessions and its log, for the user alone: made so, and tightened when a command
+/// that came first (a plugin, a worktree: they make the folders they need with the usual mode) left it wider. Much of what is kept in it has
+/// no mode of its own (the log, the scripts of the shell integration, the folders of the plugins), and is private because this folder is.
+pub(crate) fn make_data_dir(dir: &std::path::Path) -> std::io::Result<()> {
+    std::fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(dir)?;
+    std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))
+}
+
 /// The standalone server: listens on the socket until there is nothing left
 /// to keep.
 pub fn run_daemon() -> std::io::Result<()> {
     let dir = config::data_dir();
-    std::fs::DirBuilder::new()
-        .recursive(true)
-        .mode(0o700)
-        .create(&dir)?;
-    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700))?;
+    make_data_dir(&dir)?;
     let path = config::socket_path();
 
     // Only one server at a time: if another has the socket, this one has nothing to do (`server_claim`). The turn is held until this one ends.
@@ -5862,10 +5869,7 @@ fn start_daemon() -> std::io::Result<()> {
     use std::os::unix::process::CommandExt as _;
     use std::process::{Command, Stdio};
     let dir = config::data_dir();
-    std::fs::DirBuilder::new()
-        .recursive(true)
-        .mode(0o700)
-        .create(&dir)?;
+    make_data_dir(&dir)?;
     let log = std::fs::OpenOptions::new()
         .create(true)
         .append(true)

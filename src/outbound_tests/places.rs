@@ -216,3 +216,20 @@ fn the_shadow_store_of_a_folder_that_is_no_repository_is_the_persons_alone_whate
     assert!(store.join("objects").is_dir(), "the store is there");
     assert_eq!(mode_of(&store), 0o700, "and its own folder is shut to the other accounts");
 }
+
+#[test]
+fn the_folder_of_the_server_is_made_for_the_user_alone_and_a_wider_one_is_tightened() {
+    let root = Scratch::new("server-folder");
+    root.create();
+    // Not there: made, with the folders above it that were not there either.
+    let fresh = root.join("above").join("state");
+    crate::server::make_data_dir(&fresh).expect("made");
+    assert_eq!(mode_of(&fresh), 0o700);
+    assert_eq!(mode_of(&root.join("above")), 0o700, "the folders made on the way are the person's alone as well");
+    // There already, wider: a command that came first (a plugin, a worktree) made it with the usual mode.
+    let wide = root.join("wide");
+    std::fs::create_dir(&wide).expect("made wide");
+    std::fs::set_permissions(&wide, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+    crate::server::make_data_dir(&wide).expect("tightened");
+    assert_eq!(mode_of(&wide), 0o700, "what a command that came first left open is closed when the server starts");
+}
