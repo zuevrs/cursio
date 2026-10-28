@@ -27,6 +27,13 @@ const BASELINES: &[(&str, usize, &str)] = &[
          are already cut from the middle, and at one size they would take a fifth more room in a list that is cut already, so the row keeps its two sizes",
     ),
     (
+        "src/workspace/card/turn_group.rs",
+        2,
+        "CHOICE (b42, way B, as `ship_view.rs`; build51): the list of what ONE turn changed is the Changes list's row for a past turn, a file's name (13) and \
+         its folders (11), so it keeps that row's two sizes until he says A for the Changes list; and the line of the menu of the turns (`Turn 3` 12.5, when it \
+         ended 11, how many files 11) was drawn so and is looked at with it; each goes when he says A for its row",
+    ),
+    (
         "src/chat_ui/omp_settings/sheet.rs",
         1,
         "CHOICE (b42): the name of omp's setting (13.5) and the tab that holds it (11.5) in the sheet's rows: the tab is a label that says where the setting \

@@ -138,7 +138,7 @@ const TEMP_PLACES: &[(&str, usize, &str)] = &[
     ("chat.rs", 1, "what an @ mention read: written through chat_ui's keep_file, which refuses a folder that is not the user's alone"),
     ("chat_ui.rs", 2, "pasted pictures and what an @ mention read: keep_file refuses a folder that is not the user's alone, and writes by create_new 0600"),
     ("checkpoint.rs", 1, "the folder that the ignore files of a checkpoint are put in: atomic_file::fresh_private_folder, new by mkdir 0700"),
-    ("codex_bridge.rs", 2, "the folder of the side-channel sockets of the relays (peer::private_folder, then the owner of the socket is looked at by peer::own_socket), and Codex's own daemon folder, whose socket is looked at by check_socket"),
+    ("codex_bridge.rs", 3, "the folder of the side-channel sockets of the relays (peer::private_folder, then the owner of the socket is looked at by peer::own_socket), the same folder name under /tmp when a long TMPDIR leaves no room in a socket's address (steer_socket_in, fix107 s3: made and looked at in the same way), and Codex's own daemon folder, whose socket is looked at by check_socket"),
     ("gitops/probe.rs", 2, "the quarantine of a probe is made by mkdir 0700 and a taken name is skipped; the sweep takes away only what it made"),
     ("mcp.rs", 1, "the picture that a tool takes: create_new 0600 (browser::save_shot_to), a link under the name is not followed"),
     ("screen.rs", 1, "the default file of `cursio screen shot`, which runs only on a Mac, where the temporary folder is the person's own"),
