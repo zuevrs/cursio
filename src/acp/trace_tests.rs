@@ -336,6 +336,8 @@ fn format_chat_event(event: &chat::Event) -> String {
         }
         chat::Event::Forkable { can } => format!("Forkable can={can}"),
         chat::Event::Takes { image } => format!("Takes image={image}"),
+        chat::Event::Wakeable { can } => format!("Wakeable can={can}"),
+        chat::Event::Asleep { on } => format!("Asleep on={on}"),
         chat::Event::User { text, queued, files } => {
             if files.is_empty() {
                 format!("User queued={queued} text={text:?}")

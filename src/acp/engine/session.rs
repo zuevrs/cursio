@@ -136,7 +136,7 @@ impl Engine {
         }
         // A window shows what went wrong, and the two ways out (the other form of the same session, a chat that is new): the
         // program stays for that, and ends when the window lets go of it (the pane is switched, or closed) or at Ctrl-C there.
-        self.stays = self.chat.on && (self.opts.resume.is_some() || self.opts.fork.is_some()) && self.before_session();
+        self.stays = self.chat.on && (self.opts.resume.is_some() || self.opts.fork.is_some() || self.waking) && self.before_session();
         let shown = format!("{} {}", self.look.red("\u{2717}"), words);
         self.note(out, &shown);
         self.window(out, chat::Event::Note { text: words.clone(), bad: true });
@@ -184,6 +184,8 @@ impl Engine {
         self.window(out, chat::Event::Forkable { can: self.can_fork });
         // And whether it takes pictures, so that one that it would not take is not offered to it.
         self.window(out, chat::Event::Takes { image: self.can_image });
+        // And whether it can be let go of while the Thread is quiet and be brought back from its session (`asleep.rs`).
+        self.tell_wakeable(out);
         self.ways = auth_methods_of(&result);
         self.methods = self.ways.iter().map(|way| (way.id.clone(), way.name.clone())).collect();
         match self.opts.auth.clone() {
@@ -446,7 +448,8 @@ impl Engine {
         let cwd = self.opts.cwd.to_string_lossy().into_owned();
         let servers = self.mcp_servers();
         // A session that was made by `session/fork` is gone back to as one that was asked for: that is how what was said in it is told.
-        let Some(earlier) = self.opts.resume.clone().or_else(|| self.forked.clone()) else {
+        // A Thread that wakes goes back to the session it has now, which is the one it began with unless the agent made another since.
+        let Some(earlier) = self.session.clone().filter(|_| self.waking).or_else(|| self.opts.resume.clone()).or_else(|| self.forked.clone()) else {
             if let Some(source) = self.opts.fork.clone() {
                 if !self.can_fork {
                     if self.opts.prompt.is_some() {
@@ -520,6 +523,10 @@ impl Engine {
     }
 
     pub(super) fn session_ready(&mut self, result: Value, out: &mut Vec<Out>) {
+        // The agent that was let go of loaded the session of the Thread: the window has the rows, and is only told that it is up.
+        if self.waking {
+            return self.woke(result, out);
+        }
         // The answer to `session/fork` is the new session itself, which is not up yet.
         if self.opts.fork.is_some() && self.forked.is_none() {
             return self.fork_made(result, out);
@@ -673,7 +680,7 @@ impl Engine {
         // A session that another program holds is let go of in a moment when that program is on its way out: it was in
         // this pane a moment ago (the agent was switched to its other form), or it is being quit. It is asked for
         // again a few times before it is said that there is none.
-        if (self.opts.resume.is_some() || self.opts.fork.is_some()) && held_by_another(&failure) && self.retries < HELD_RETRIES {
+        if (self.opts.resume.is_some() || self.opts.fork.is_some() || self.waking) && held_by_another(&failure) && self.retries < HELD_RETRIES {
             self.retries += 1;
             self.retry_at = Some(self.now + HELD_RETRY_AFTER);
             if self.retries == 1 {
@@ -989,6 +996,11 @@ impl Engine {
             return;
         };
         if setting.current == value || !setting.choices.iter().any(|choice| choice.value == value) {
+            return;
+        }
+        // The agent is let go of or not up yet (`asleep.rs`): the chip shows what was chosen, and the agent is asked when it has loaded the session.
+        if self.phase == Phase::Asleep || self.waking {
+            self.set_current(id, value, out);
             return;
         }
         let before = setting.current.clone();

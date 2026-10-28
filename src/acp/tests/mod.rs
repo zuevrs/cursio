@@ -47,6 +47,7 @@ mod folder_tools;
 mod bidi_words;
 mod side;
 mod retry_turns;
+mod asleep;
 
 pub(super) fn options(interactive: bool) -> Options {
     Options {
@@ -88,8 +89,14 @@ pub(super) struct Talk {
     pub(super) exit: Option<i32>,
     /// The sign-ins it asked to have run at the terminal, with what each adds.
     pub(super) logins: Vec<Added>,
+<<<<<<< HEAD
     /// How many times it asked for the agent to be begun again (`Out::Restart`): the test answers it, or not, with `Ev::Restarted`.
     pub(super) restarts: usize,
+=======
+    /// How many times the agent's program was asked to be let go of (the Thread slept), and the sessions it was run again for (the wakes).
+    pub(super) sleeps: usize,
+    pub(super) wakes: Vec<String>,
+>>>>>>> 750dfef7 (p2: the engine lets its agent go and wakes it, the window asks, the head shows the Asleep chip)
 }
 
 impl Talk {
@@ -103,7 +110,12 @@ impl Talk {
             chat: Vec::new(),
             exit: None,
             logins: Vec::new(),
+<<<<<<< HEAD
             restarts: 0,
+=======
+            sleeps: 0,
+            wakes: Vec::new(),
+>>>>>>> 750dfef7 (p2: the engine lets its agent go and wakes it, the window asks, the head shows the Asleep chip)
         }
     }
 
@@ -117,7 +129,12 @@ impl Talk {
                 Out::Chat(event) => self.chat.push(event),
                 Out::Exit(code) => self.exit = Some(code),
                 Out::Login { args, env } => self.logins.push((args, env)),
+<<<<<<< HEAD
                 Out::Restart => self.restarts += 1,
+=======
+                Out::Sleep => self.sleeps += 1,
+                Out::Wake { session } => self.wakes.push(session),
+>>>>>>> 750dfef7 (p2: the engine lets its agent go and wakes it, the window asks, the head shows the Asleep chip)
             }
         }
     }

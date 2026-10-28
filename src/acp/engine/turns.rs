@@ -649,6 +649,10 @@ impl Engine {
             // announcing a user bubble (`announce = false`): only the one-line Note appears in the transcript.
             self.queue.push_back(Saying::wake(report));
             self.save_queue();
+            // A Thread that sleeps is brought back by what a child of it reports: the report is what it was waiting for.
+            if self.phase == Phase::Asleep {
+                self.wake(out);
+            }
         }
     }
 
@@ -686,6 +690,16 @@ impl Engine {
         }
         match self.phase {
             Phase::Idle => self.key_in_idle(key, out),
+            // A line typed at the screen of a Thread that sleeps is a message that wakes it; Ctrl-D leaves, as it does at rest.
+            Phase::Asleep => match self.line.apply(&key) {
+                Edit::Submit(prompt) => {
+                    self.put(out, "\n");
+                    self.said(prompt, Vec::new(), out);
+                }
+                Edit::Changed => self.draw_prompt(out),
+                Edit::End => self.leave(0, out),
+                Edit::Interrupt | Edit::Same => {}
+            },
             Phase::Turn(_) => match key {
                 Key::Ctrl('c') | Key::Esc => self.cancel(out),
                 Key::Paste(_) => {
@@ -762,6 +776,7 @@ impl Engine {
             return;
         }
         if files.is_empty()
+            && self.phase != Phase::Asleep
             && let Some(outcome) = self.vendor().and_then(|v| v.acp_quirks.try_slash_command(&line))
         {
             self.apply_vendor_slash_outcome(outcome, out);
@@ -789,6 +804,10 @@ impl Engine {
             if self.phase == Phase::Idle && (self.queue_paused || moved) {
                 self.queue_paused = false;
                 self.next(out);
+            }
+            // The agent was let go of: a message brings it back, and goes to it when it is up (`woke`).
+            if self.phase == Phase::Asleep {
+                self.wake(out);
             }
         }
     }

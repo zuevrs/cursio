@@ -684,6 +684,7 @@ impl Terminal {
             .flatten();
         let old_ready = self.chat.as_ref().is_some_and(|chat| chat.ready);
         let old_over = self.chat.as_ref().is_some_and(|chat| chat.over);
+        let old_asleep = self.chat.as_ref().is_some_and(|chat| chat.asleep);
         self.chat.get_or_insert_with(ChatLog::default).apply(event);
         let new_session = changes_identity
             .then(|| self.chat.as_ref().and_then(|chat| chat.session.clone()))
@@ -693,6 +694,7 @@ impl Terminal {
             .flatten();
         let new_ready = self.chat.as_ref().is_some_and(|chat| chat.ready);
         let new_over = self.chat.as_ref().is_some_and(|chat| chat.over);
+        let new_asleep = self.chat.as_ref().is_some_and(|chat| chat.asleep);
         if new_over
             && !new_ready
             && let Some((agent_label, session)) = self.carry_on_pending.take()
@@ -723,6 +725,7 @@ impl Terminal {
             || old_who != new_who
             || old_ready != new_ready
             || old_over != new_over
+            || old_asleep != new_asleep
         {
             cx.emit(TerminalEvent::Chat);
         }

@@ -134,6 +134,10 @@ impl Engine {
         let Some(update) = params.get("update") else {
             return;
         };
+        // The conversation that a woken agent tells again is not told again: the window has every row (`asleep.rs`).
+        if self.swallows(update) {
+            return;
+        }
         if matches!(self.phase, Phase::Turn(_))
             && let Some(turn_id) = text(params, "turnId")
                 .or_else(|| text(update, "turnId"))

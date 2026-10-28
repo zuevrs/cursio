@@ -1,0 +1,139 @@
+//! The engine's half of letting an idle Thread's agent go (`g_asleep`). `workspace/asleep.rs` is the window's half and says WHEN a Thread may
+//! sleep; this says whether the agent can come back, lets its program go, and brings it back.
+//!
+//! The window asks (`Input::Sleep`) and the engine, which alone knows what the agent is doing, has the last word: it lets the program go
+//! only when nothing is at work, nothing waits and the agent has said at its start that it can go back to a session. What the Thread is
+//! stays: its rows, the id of its session, what the person chose for it and what is queued. A message, a report of a child that ended, or
+//! a press on the chip (`Input::Wake`) begins the program again and asks it for that session by the way it went back to sessions
+//! before (`session/load`, or `session/resume`), so a Thread that wakes is a Thread that was loaded, down to the card that says it is
+//! loading and the card that says it did not open.
+//!
+//! What the agent tells of the session it loads is not shown: the window has every row, and what the agent tells again lacks the
+//! footers, the notes and the checkpoints that only this window made (`updated`, `swallows`).
+
+use super::*;
+
+impl Engine {
+    /// Whether this agent can be let go of and brought back with certainty: it said that it goes back to a session, and its card says
+    /// that it does (`vendors::wake`). omp's own `--mode rpc` has no session to go back to by words of ours, and an agent with no card is
+    /// not known to come back: neither is ever let go of.
+    pub(super) fn can_wake(&self) -> bool {
+        !self.opts.omp_rpc && (self.can_load || self.can_resume) && self.vendor().is_some_and(|card| card.wake.comes_back())
+    }
+
+    /// Tells a window whether the agent can come back, once for each connection and again to a window that comes later: it is what the
+    /// window asks before it asks the agent to sleep.
+    pub(super) fn tell_wakeable(&mut self, out: &mut Vec<Out>) {
+        let can = self.can_wake();
+        self.window(out, chat::Event::Wakeable { can });
+    }
+
+    /// Whether anything runs for the agent that its end would cut short. The window looks at the rows and at the programs of the pane before
+    /// it asks; this is the engine's own look at what it knows, so that a request that came late, or from a window that saw less, is refused.
+    fn busy(&self) -> bool {
+        self.phase != Phase::Idle
+            || self.waking
+            || self.stays
+            || self.input_ended
+            || !self.queue.is_empty()
+            || self.queue_paused
+            || !self.asks.is_empty()
+            || !self.held_wakes.is_empty()
+            || self.opts.prompt.is_some()
+            || !self.changes.is_empty()
+            || !self.pending_steers.is_empty()
+            || self.cancelling.is_some()
+            || self.signing.is_some()
+            || self.retry_at.is_some()
+            || self.at_work()
+            || self.transcript.command_runs()
+            || self
+                .chat
+                .roster
+                .agents()
+                .iter()
+                .any(|agent| matches!(agent.status, plan::AgentStatus::Running | plan::AgentStatus::Pending))
+    }
+
+    /// The window asks the agent to be let go of. A request that cannot be met is dropped without a word: the window asks again when it has
+    /// its reasons (`workspace/asleep.rs`), and the Thread says nothing of what did not happen.
+    pub(super) fn sleep(&mut self, out: &mut Vec<Out>) {
+        if !self.chat.on || self.busy() || self.session.is_none() || !self.can_wake() {
+            return;
+        }
+        let shown = self.look.dim("\u{b7} the agent was let go to save memory: a message brings it back");
+        self.note(out, &shown);
+        out.push(Out::Sleep);
+        self.enter(Phase::Asleep);
+        self.window(out, chat::Event::Asleep { on: true });
+    }
+
+    /// The agent is brought back: its program is begun again, the window is told that the Thread is loading (the card of a Thread that
+    /// is loaded, with its rows kept under it), and the session is asked for as soon as the agent has said who it is (`initialized`,
+    /// `new_session`). What was typed while it slept waits in the queue and goes when the agent is up (`woke`).
+    pub(super) fn wake(&mut self, out: &mut Vec<Out>) {
+        if self.phase != Phase::Asleep {
+            return;
+        }
+        let Some(session) = self.session.clone() else {
+            return;
+        };
+        self.waking = true;
+        // What was asked of the session that is left is not answered by the one that comes: nothing of it is taken back later.
+        self.changes.clear();
+        self.replaying = false;
+        self.replayed = 0;
+        self.first_printed.clear();
+        self.log.clear();
+        self.retry_at = None;
+        self.retries = 0;
+        self.fetching_said = false;
+        self.window(out, chat::Event::Asleep { on: false });
+        let hello = chat::Event::Hello { who: self.who.clone(), cwd: tidy_home(&self.opts.cwd), ready: false, session: Some(session.clone()) };
+        self.window(out, hello);
+        let note = self.look.dim(&format!("waking {}\u{2026}", self.who));
+        self.note(out, &note);
+        out.push(Out::Wake { session });
+        self.initialize(out);
+    }
+
+    /// The agent loaded the session it was woken for: what the person chose for the Thread (while it slept or woke, or before) is asked of
+    /// the agent again where the agent says something else, for a session that loads comes up as the agent keeps it, and a Thread that
+    /// wakes is to be what it was. The window is told that the Thread is ready, and the message that waited begins its turn.
+    pub(super) fn woke(&mut self, result: Value, out: &mut Vec<Out>) {
+        let wanted: Vec<(String, String)> = self.settings.iter().map(|setting| (setting.id.clone(), setting.current.clone())).collect();
+        self.waking = false;
+        self.replaying = false;
+        self.learn_settings(&result, out);
+        let folder = tidy_home(&self.opts.cwd);
+        let known = self.session.clone();
+        self.window(out, chat::Event::Hello { who: self.who.clone(), cwd: folder, ready: true, session: known });
+        if self.told.as_ref().is_some_and(|told| told.state.is_some()) {
+            self.tell(Told::default(), out);
+        }
+        let back = self.look.dim(&format!("{} is back", self.who));
+        self.note(out, &back);
+        self.enter(Phase::Idle);
+        for (id, value) in wanted {
+            self.change(&id, &value, out);
+        }
+        self.next(out);
+    }
+
+    /// Whether the agent's own words are not to be heard: the Thread is asleep, so what comes from the program that was let go of (a line
+    /// that was on its way, its end) is nothing of the Thread.
+    pub(super) fn deaf(&self, ev: &Ev) -> bool {
+        self.phase == Phase::Asleep && matches!(ev, Ev::Agent(_) | Ev::Noise(_) | Ev::Log(_) | Ev::Gone(_))
+    }
+
+    /// Whether an update of the session that is being loaded for a wake is dropped: all of what it tells again of the conversation is, and
+    /// what describes the session as it is now (its settings, its commands, its usage, its title) is not, for the window has no other
+    /// way to learn it.
+    pub(super) fn swallows(&self, update: &Value) -> bool {
+        self.waking
+            && !matches!(
+                text(update, "sessionUpdate"),
+                Some("config_option_update" | "current_mode_update" | "available_commands_update" | "usage_update" | "session_info_update")
+            )
+    }
+}

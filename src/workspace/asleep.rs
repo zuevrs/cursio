@@ -16,9 +16,6 @@
 //! Where the facts come from, and what ends the quiet time, is the window's (`asleep_watch.rs`); the other half of the feature, what the
 //! engine does at `Sleep` and at the wake, is `acp/engine/asleep.rs`.
 
-// The window's side of this (`asleep_watch.rs`) comes with the next commit of the pack; until then nothing but the tests calls the rule.
-#![allow(dead_code)]
-
 use crate::vendors::wake::{self, Wake};
 use std::time::Duration;
 

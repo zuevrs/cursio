@@ -899,7 +899,7 @@ fn run(mut options: Options) -> i32 {
         }
     });
     let (mut direct, mut said) = (prepared.in_use, prepared.say);
-    let mut agent = match start_agent_mode(&command, &cwd, &tx, &backlog, omp_rpc) {
+    let first = match start_agent_mode(&command, &cwd, &tx, &backlog, omp_rpc) {
         Ok(agent) => agent,
         Err(error) => {
             if omp_rpc
@@ -921,10 +921,12 @@ fn run(mut options: Options) -> i32 {
             }
         }
     };
-    AGENT.store(agent.pid, Ordering::Relaxed);
+    // None while the Thread sleeps: its agent was let go of (`Out::Sleep`) and is begun again at the wake (`Out::Wake`).    AGENT.store(first.pid, Ordering::Relaxed);
     if let Some(stages) = stages.as_mut() {
         stages.spawned(begun.elapsed());
     }
+
+    let mut agent: Option<Agent> = Some(first);
     for signal in [libc::SIGTERM, libc::SIGHUP, libc::SIGINT] {
         // SAFETY: the handler only calls what is safe in one.
         unsafe {
@@ -1000,7 +1002,45 @@ fn run(mut options: Options) -> i32 {
                     if let Some(stages) = stages.as_mut() {
                         stages.sent(&line, begun.elapsed());
                     }
-                    say(&agent.to, line, &tx);
+                    // What is said to an agent that was let go of is said to nobody: the engine says nothing of the kind while it sleeps.
+                    if let Some(agent) = &agent {
+                        say(&agent.to, line, &tx);
+                    }
+                }
+                // The Thread sleeps: its agent is let go of, as one that is replaced is, and what it said and the ticks that went by are not for the
+                // Thread that wakes; the keys, the size of the terminal and the end of the keys are.
+                Out::Sleep => {
+                    AGENT.store(0, Ordering::Relaxed);
+                    if let Some(old) = agent.take() {
+                        old.retire();
+                    }
+                    let mut kept = Vec::new();
+                    while let Ok(ev) = rx.try_recv() {
+                        backlog.taken(&ev);
+                        if matches!(ev, Ev::Key(_) | Ev::Said(_) | Ev::Resize(_) | Ev::InputEnd) {
+                            kept.push(ev);
+                        }
+                    }
+                    for ev in kept {
+                        let _ = tx.send(ev);
+                    }
+                }
+                // The Thread wakes: the agent's program is run again, for the session the Thread has (the adapter of Codex through its bridge,
+                // as for a session that was asked for). What the engine says to the agent after this, in the same list, is said to it.
+                Out::Wake { session } => {
+                    let woken = crate::codex_bridge::wrap(&configured, Some(&session));
+                    match start_agent_mode(&woken, &cwd, &tx, &backlog, omp_rpc) {
+                        Ok(fresh) => {
+                            AGENT.store(fresh.pid, Ordering::Relaxed);
+                            agent = Some(fresh);
+                        }
+                        // It cannot be run now (it was moved or taken away while the Thread slept): the engine is told as for an agent that ended
+                        // at its start, with the reason first, and the Thread says so in the card of a Thread that did not open.
+                        Err(error) => {
+                            let _ = tx.send(Ev::Noise(format!("cannot run {}: {}", woken[0], crate::io_words::why(&error))));
+                            let _ = tx.send(Ev::Gone(None));
+                        }
+                    }
                 }
                 Out::Told(told) => {
                     let _ = told_tx.send(told);
@@ -1063,10 +1103,11 @@ fn run(mut options: Options) -> i32 {
                 match start_agent_mode(&command, &cwd, &tx, &backlog, omp_rpc) {
                     Ok(fresh) => {
                         // The new one is what ends with this program before the old one is let go of.
-                        let old = std::mem::replace(&mut agent, fresh);
-                        AGENT.store(agent.pid, Ordering::Relaxed);
-                        engine.began_with(agent.account.clone());
-                        old.retire();
+                        AGENT.store(fresh.pid, Ordering::Relaxed);
+                        engine.began_with(fresh.account.clone());
+                        if let Some(old) = agent.replace(fresh) {
+                            old.retire();
+                        }
                         // What the old one said, and the ticks that went by, are not for what begins now; the size of the
                         // terminal and the end of the keys are, and are said again.
                         let mut kept = Vec::new();
@@ -1105,10 +1146,11 @@ fn run(mut options: Options) -> i32 {
             omp_rpc = false;
             command = acp_cmd.clone();
             configured = acp_cmd.clone();
-            let old = std::mem::replace(&mut agent, fresh);
-            AGENT.store(agent.pid, Ordering::Relaxed);
-            engine.began_with(agent.account.clone());
-            old.retire();
+            AGENT.store(fresh.pid, Ordering::Relaxed);
+            engine.began_with(fresh.account.clone());
+            if let Some(old) = agent.replace(fresh) {
+                old.retire();
+            }
             let mut kept = Vec::new();
             while let Ok(pending_ev) = rx.try_recv() {
                 backlog.taken(&pending_ev);
@@ -1162,9 +1204,11 @@ fn run(mut options: Options) -> i32 {
         let _ = stdout.flush();
     }
     drop(raw);
-    let Agent { pid, to, .. } = agent;
-    drop(to);
-    end_group(pid, &rx);
+    // A Thread that sleeps has no agent to end.
+    if let Some(Agent { pid, to, .. }) = agent {
+        drop(to);
+        end_group(pid, &rx);
+    }
     drop(told_tx);
     let _ = teller.join();
     code

@@ -1,6 +1,7 @@
 Hello who="codex" cwd="/work/project" ready=false session=-
 Forkable can=false
 Takes image=true
+Wakeable can=false
 Hello who="Codex 0.121.0" cwd="/work/project" ready=true session="cdx-sess-1"
 User queued=false text="trace"
 Started

@@ -54,6 +54,8 @@ pub(super) struct HeaderChips {
     /// The pane shows a Thread that draws its list, so the head has the sign that opens its Find (the strip over the Thread that held only
     /// that button is gone). A Terminal's pane has none: its find is Command-F and the palette's, as it always was.
     pub find: bool,
+    /// The Thread's agent was let go of while it was quiet (`asleep.rs`): the head has the quiet chip that says so and wakes it.
+    pub asleep: bool,
 }
 
 /// What the buttons of a pane's head do when the head is narrow: all of them are in it, or only the `...` and the close button. The close
@@ -93,6 +95,9 @@ pub(super) struct HeaderFit {
     pub plugins: ChipFit,
     /// The sign that opens the Find of a Thread: `Full` or `Hidden` (the pane's menu has its line then, and Command-F is the key).
     pub find: ChipFit,
+    /// The chip of a Thread whose agent was let go of: `Full` or `Hidden` (the tile's tooltip says it then, and the pane's menu has the line
+    /// that wakes it).
+    pub asleep: ChipFit,
 }
 
 /// What a line of the pane's menu does: the chips of the pane's header that had no room and went behind the menu, and what the
@@ -120,6 +125,8 @@ pub(super) enum HeaderMenuDo {
     OmpSettings,
     /// Opens the Find of the Thread in the pane, as Command-F does: the line for the sign of Find that the head had no room for.
     FindInThread,
+    /// Brings the agent of a Thread that sleeps back, as the chip does: the line for the chip that the head had no room for.
+    Wake,
 }
 
 /// The name of the head menu's line for an agent's settings: omp's keeps the name that its scripts click, and the sheets that read the
@@ -301,6 +308,8 @@ enum Piece {
     Buttons,
     /// Where the pane is. The last of the quiet line to go, and what a pane that ended says in its place.
     Folder,
+    /// The chip of a Thread whose agent was let go of: a state of the Thread, so it outlasts where the pane is.
+    Asleep,
     /// The word that says how many programs run in the pane: it outlasts the folder, which the top bar and the Sessions panel say as well.
     Running,
     /// The words that say a pane needs a person, or failed: the tile says it by its colour and its tooltip when they go.
@@ -333,7 +342,7 @@ enum Piece {
 /// not there. The sign of Find is before them (design19_find_strip): it came last into the head, from a strip over the Thread that took a
 /// row of its own, and it is one icon of 24 points that the pane's menu and Command-F say as well, so what the head had before it is
 /// never given up for it.
-const GIVEN_UP: [Piece; 13] = [
+const GIVEN_UP: [Piece; 14] = [
     Piece::Find,
     Piece::Plugins,
     Piece::Sentence,
@@ -343,6 +352,7 @@ const GIVEN_UP: [Piece; 13] = [
     Piece::Zoomed,
     Piece::Buttons,
     Piece::Folder,
+    Piece::Asleep,
     Piece::Running,
     Piece::Manager,
     Piece::State,
@@ -380,6 +390,7 @@ impl Piece {
             // A chip of words has no shorter form: it is there, or the tile says it by its colour and its tooltip.
             Piece::State => drop_whole(&mut fit.state),
             Piece::Running => drop_whole(&mut fit.running),
+            Piece::Asleep => drop_whole(&mut fit.asleep),
             Piece::Buttons => std::mem::replace(&mut fit.buttons, Buttons::Folded) != Buttons::Folded,
             Piece::Form => drop_whole(&mut fit.form),
             Piece::Plugins => drop_whole(&mut fit.plugins),
@@ -414,13 +425,14 @@ pub(super) fn header_fit_with(width: f32, chips: HeaderChips, plugin_buttons: us
         heading_max: 340.0,
         plugins: present(plugin_buttons > 0),
         find: present(chips.find),
+        asleep: present(chips.asleep),
     };
     let heading_w = (chips.heading_chars as f32 * 7.4 + 5.0).clamp(30.0, 96.0);
     // What stands round the pieces: the padding, the tile, and the gap that is before every piece but the first. The line that
     // holds the folder, the branch and the sentence is always a piece (it is what is left over), like the name and the buttons.
     let others = |fit: &HeaderFit| -> f32 {
         let chips_here =
-            [fit.state, fit.running, fit.silence, fit.suggestion, fit.zoomed, fit.form, fit.manager, fit.find].iter().filter(|chip| **chip != ChipFit::Hidden).count();
+            [fit.state, fit.running, fit.silence, fit.suggestion, fit.zoomed, fit.form, fit.manager, fit.find, fit.asleep].iter().filter(|chip| **chip != ChipFit::Hidden).count();
         PAD + TILE + (3 + chips_here) as f32 * GAP
     };
     // 24 points for each button and 2 between them: the `...` and the close button, or all six (four when the pane is alone in its tab: no zoom
@@ -469,7 +481,8 @@ pub(super) fn header_fit_with(width: f32, chips: HeaderChips, plugin_buttons: us
             ChipFit::Hidden => 0.0,
         };
         let find_w = if fit.find == ChipFit::Hidden { 0.0 } else { FIND_BUTTON };
-        state_w + running_w + silence_w + suggestion_w + zoomed_w + form_w + manager_w + find_w
+        let asleep_w = if fit.asleep == ChipFit::Hidden { 0.0 } else { ASLEEP_WORD };
+        state_w + running_w + silence_w + suggestion_w + zoomed_w + form_w + manager_w + find_w + asleep_w
     };
     // Each plugin button is an icon button of the head's own size, with the gap that the buttons have between them.
     let plugins_w = |fit: &HeaderFit| if fit.plugins == ChipFit::Hidden { 0.0 } else { plugin_buttons as f32 * PLUGIN_BUTTON };
@@ -515,6 +528,11 @@ const FIND_WORDS: &str = "Find in this Thread";
 const NAME_CARET: f32 = 16.0;
 /// The word that says how many programs run in the pane (`12 running`: a pill of 20, 8 of room each side of the words).
 const RUNNING_WORD: f32 = 72.0;
+/// The chip of a Thread whose agent was let go of (`Asleep`: a pill of 20, 8 of room each side of the word).
+const ASLEEP_WORD: f32 = 62.0;
+/// What the chip says when it is rested on: what happened, and what wakes it (the pane's menu has the same line, `Wake this Thread`).
+const ASLEEP_TIP: &str = "Its agent was let go to save memory.";
+const ASLEEP_TIP_MORE: &str = "Your next message wakes it.";
 /// The badge of a manager: the crown and its word, and the crown alone.
 const MANAGER_FULL: f32 = 78.0;
 const MANAGER_ICON: f32 = 26.0;
@@ -607,6 +625,7 @@ impl Workspace {
                 sentence_chars: letters(&quiet.sentence),
                 manager: self.session.is_manager(id),
                 find: self.head_has_find(id, cx),
+                asleep: self.is_asleep(id, cx),
             },
             plugin_buttons.len(),
         );
@@ -630,6 +649,10 @@ impl Workspace {
         // The sign of Find of a Thread, which the head had no room for: its words, and Command-F beside them (`menus::pane_facts`).
         if self.head_has_find(id, cx) && fit.find == ChipFit::Hidden {
             rows.push((FIND_WORDS.to_string(), "find-in-thread".to_string(), HeaderMenuDo::FindInThread, true));
+        }
+        // The chip of a Thread that sleeps, which the head had no room for: the line that wakes it.
+        if self.is_asleep(id, cx) && fit.asleep == ChipFit::Hidden {
+            rows.push(("Wake this Thread".to_string(), "wake-thread".to_string(), HeaderMenuDo::Wake, true));
         }
         if fit.silence == ChipFit::Hidden
             && let Some(silence) = silence
@@ -753,6 +776,7 @@ impl Workspace {
                 self.focus_pane(id, window, cx);
                 self.run_command(Command::Find, window, cx);
             }
+            HeaderMenuDo::Wake => self.wake_thread(id, cx),
         }
         cx.notify();
     }
@@ -830,6 +854,40 @@ impl Workspace {
                 )
                 .child(SharedString::from(running.words())),
             move || format!("pane-proc-{id}"),
+        )
+        .into_any_element()
+    }
+
+    /// The chip of a Thread whose agent was let go of while the Thread was quiet (`asleep.rs`): the word `Asleep`, quietly, in the colour of
+    /// the pane's other quiet words (a state is said in words, and this is no dot). A press brings the agent back, as the line `Wake this
+    /// Thread` of the pane's menu does, with no message (a message does it by itself). It is `pane-asleep-N`.
+    fn asleep_chip(&self, id: PaneId, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        let theme = self.theme;
+        let quiet = design::quiet(&theme);
+        let menu_open = self.pane_menu.as_ref().is_some_and(|menu| menu.pane == id);
+        probe::named(
+            div()
+                .id(("pane-asleep", id))
+                .flex_none()
+                .h(px(20.0))
+                .px(px(8.0))
+                .flex()
+                .items_center()
+                .rounded_full()
+                .cursor_pointer()
+                .bg(quiet.fill)
+                .hover(move |style| style.bg(quiet.hover))
+                .active(move |style| style.bg(quiet.pressed))
+                .text_size(px(11.0))
+                .font_weight(gpui_kit::FontWeight::MEDIUM)
+                .text_color(theme.text_dim)
+                .when(!menu_open, |chip| chip.tooltip(widgets::tip(ASLEEP_TIP, Some(ASLEEP_TIP_MORE), None, theme)))
+                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                    cx.stop_propagation();
+                    this.wake_thread(id, cx);
+                }))
+                .child("Asleep"),
+            move || format!("pane-asleep-{id}"),
         )
         .into_any_element()
     }
@@ -967,6 +1025,8 @@ impl Workspace {
         let quiet = design::quiet(&theme);
         // What runs in the pane besides its shell: the word that says how many programs, after the state chip.
         let running = self.pane_running(id, rect.w, dead, cx);
+        // The agent of a Thread was let go of while it was quiet: a quiet chip, and a press on it brings the agent back.
+        let asleep = self.is_asleep(id, cx);
         let (chip, line) = self.pane_says(id, active_said.map(|(word, _)| state_of_word(word)), cx, |view| (view.chip(), view.line()));
         let state = state_chip(active_said.map(|(word, _)| word), &chip, dead);
         let letters = |words: &Option<String>| words.as_deref().map_or(0, |words| words.chars().count());
@@ -988,10 +1048,14 @@ impl Workspace {
                 sentence_chars: letters(&words.sentence),
                 manager: self.session.is_manager(id),
                 find: self.head_has_find(id, cx),
+                asleep: asleep && !dead,
             },
             plugin_buttons.len(),
         );
         // The switch is one button that is called by the place it goes to, so the name of the other is not drawn.
+        if !asleep || fit.asleep == ChipFit::Hidden {
+            probe::forget_exact(&format!("pane-asleep-{id}"));
+        }
         let switch = forms::switch_button(form_shown_is_chat);
         // The word that is not drawn is not where it was: a script that looks for it by its name finds nothing.
         if running.is_none() || fit.running == ChipFit::Hidden {
@@ -1117,6 +1181,7 @@ impl Workspace {
         };
         let state_view = state.filter(|_| fit.state != ChipFit::Hidden).map(|chip| self.state_chip_view(id, &chip, fit.state));
         let running_view = running.as_ref().filter(|_| fit.running != ChipFit::Hidden).map(|running| self.running_word(id, running, cx));
+        let asleep_view = (asleep && !dead && fit.asleep != ChipFit::Hidden).then(|| self.asleep_chip(id, cx));
         // The pane's dot is the tile's: what the tab says of it, and that it ended when it did. What the head had no room for is the
         // tile's tooltip, with what the chip used to fold away.
         let tile_status = if dead { Some(mark::Status::Failed) } else { tile.status };
@@ -1130,6 +1195,12 @@ impl Workspace {
             running.as_ref().filter(|_| fit.running == ChipFit::Hidden).map(Running::words).as_deref(),
             shown(fit.sentence, &words.sentence).as_deref(),
         );
+        // What the head had no room to say of the Thread that sleeps is the tile's tooltip as well.
+        let tile_words = if asleep && !dead && fit.asleep == ChipFit::Hidden {
+            [tile_words.as_str(), "asleep"].iter().filter(|part| !part.is_empty()).copied().collect::<Vec<_>>().join(" \u{b7} ")
+        } else {
+            tile_words
+        };
         let header = div()
             .h(px(HEADER_HEIGHT))
             .flex_none()
@@ -1267,6 +1338,7 @@ impl Workspace {
             })
             .children(state_view)
             .children(running_view)
+            .children(asleep_view)
             .when_some(silence.filter(|_| fit.silence != ChipFit::Hidden), |this, silence| {
                 let which = silence.agent();
                 let is_setup = matches!(silence, rail::Silence::SetUp(_));
@@ -1842,6 +1914,7 @@ mod tests {
             sentence_chars: 40,
             manager: false,
             find: false,
+            asleep: false,
         };
         // The widest at which a piece is no longer whole, or None when it stays whole to the narrowest head.
         let mut gone: std::collections::BTreeMap<&str, f32> = std::collections::BTreeMap::new();
@@ -2204,6 +2277,7 @@ mod tests {
                 sentence_chars: 40,
                 manager: true,
                 find: false,
+                asleep: false,
             },
         ];
         for head in heads {
@@ -2254,6 +2328,7 @@ mod tests {
             sentence_chars: 40,
             manager: true,
             find: false,
+            asleep: false,
         }
     }
 
@@ -2478,3 +2553,7 @@ mod tips_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "pane_view_find_tests.rs"]
 mod find_tests;
+
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "pane_view_asleep_tests.rs"]
+mod asleep_tests;
