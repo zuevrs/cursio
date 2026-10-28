@@ -105,7 +105,7 @@ impl Workspace {
         // The note begins where the title does: the row's own edge, the picture, and the gap after it.
         let lead = design::SM + calm::TILE + design::SM;
         if let Some(field) = self.naming_field(&NameFor::Note(item.key.clone()), cx) {
-            let held = div().w_full().flex_none().h(px(NOTE_FIELD_ROOM)).pl(px(lead - 6.0)).pr(px(design::SM)).pb(px(4.0)).flex().items_center().child(field);
+            let held = div().w_full().flex_none().h(px(NOTE_FIELD_ROOM)).pl(px(lead)).pr(px(design::SM)).pb(px(4.0)).flex().items_center().child(field);
             return Some(held.into_any_element());
         }
         let text = self.session_note(&item.key)?.to_string();
