@@ -225,20 +225,45 @@ pub(super) fn pane_menu_lines(kind: PaneMenuKind, facts: PaneFacts) -> PaneMenuL
         let shown: Vec<String> = groups.iter().flatten().map(|line| line.key.clone()).collect();
         let mut pane_group: Vec<MenuLine> = break_out.into_iter().collect();
         let mut session_group: Vec<MenuLine> = Vec::new();
-        for line in head.into_iter().filter(|line| !shown.contains(&line.key)) {
+        for line in head.into_iter().filter(|line| !shown.contains(&line.key)).map(pictured) {
             if matches!(line.what, LineDo::Head(HeaderMenuDo::CopySessionId(_) | HeaderMenuDo::OmpSettings)) {
                 session_group.push(line);
             } else {
                 pane_group.push(line);
             }
         }
-        session_group.extend(carry);
-        session_group.extend(managers);
+        session_group.extend(carry.into_iter().map(pictured));
+        session_group.extend(managers.into_iter().map(pictured));
         groups.push(pane_group);
         groups.push(session_group);
     }
     groups.push(close.into_iter().collect());
     PaneMenuLines { groups: groups.into_iter().filter(|group| !group.is_empty()).collect() }
+}
+
+/// The picture of a line that only the head has. `pane_view`, `managers` and the carry lines make these rows and know no pictures; the menu gives
+/// the ones that are an act a picture of the window's own set, so that a line that is not of the screen's menu is not the one without it. What is a
+/// fact (a branch, a status, a count of subagents) and what has no settled picture has none, and the menu keeps its place free.
+fn head_line_icon(key: &str) -> Option<&'static str> {
+    Some(match key {
+        "find-in-thread" => assets::SEARCH,
+        "copy-session-id" => assets::COPY,
+        "services" => assets::PLUG,
+        "agent-settings" | "omp-settings" => assets::SETTINGS,
+        "processes" => assets::LIST,
+        "form-screen" => assets::TERMINAL,
+        "form-chat" => assets::CHAT,
+        "manager-make" => assets::CROWN,
+        _ => return None,
+    })
+}
+
+/// The line with the picture that `head_line_icon` has for it, unless it has one already.
+fn pictured(line: MenuLine) -> MenuLine {
+    match (line.icon, head_line_icon(&line.key)) {
+        (None, Some(icon)) => line.with_icon(icon),
+        _ => line,
+    }
 }
 
 /// A line of a menu of a pane, as the library draws it: a picture, the words, the keys that do the same, and for the line that opens a list
@@ -1178,6 +1203,23 @@ mod tests {
         let split = menu.groups.iter().flatten().find(|line| line.key == "split-right").expect("the line");
         assert_eq!((split.shortcut, split.icon), ("\u{2318}D", Some(assets::SPLIT_RIGHT)));
         assert!(matches!(split.what, LineDo::Head(HeaderMenuDo::SplitRight)), "and the act is the head's own");
+    }
+
+    #[test]
+    fn the_lines_that_only_the_head_has_have_a_picture_when_they_are_an_act() {
+        let menu = pane_menu_lines(PaneMenuKind::Head, thread_pane());
+        let icon_of = |key: &str| menu.groups.iter().flatten().find(|line| line.key == key).unwrap_or_else(|| panic!("{key} is a line")).icon;
+        assert_eq!(icon_of("form-screen"), Some(assets::TERMINAL));
+        assert_eq!(icon_of("copy-session-id"), Some(assets::COPY));
+        assert_eq!(icon_of("processes"), Some(assets::LIST));
+        assert_eq!(icon_of("manager-make"), Some(assets::CROWN));
+        // What has no settled picture stays without one, and the menu keeps its place free.
+        assert_eq!(icon_of("fork"), None);
+        assert_eq!(icon_of("manager-adopt"), None);
+        // What is a fact and not an act has none, and a line that came with a picture of its own keeps it.
+        assert_eq!((head_line_icon("branch"), head_line_icon("status"), head_line_icon("subagents")), (None, None, None));
+        let own = MenuLine::new("x", "copy-session-id", "", LineDo::Tabs).with_icon(assets::BLANK);
+        assert_eq!(pictured(own).icon, Some(assets::BLANK));
     }
 
     #[test]
