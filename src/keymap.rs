@@ -2,16 +2,18 @@
 //!
 //! `table` is the one table of commands and the chords they have by default; `bindings` makes the keymap's bindings from it and from what a person
 //! changed (`config::KeysConfig`); `live` remembers what the keymap was made from, and says the keys of a command to the menus and the palette.
-//! `chord` is a chord as data (modifiers and key, read and written as GPUI writes them, drawn as a Mac draws them). `layout` is what a keyboard layout
-//! types and the rule for the key that stands for a chord on it (`system` reads the layout in use from the system). The window binds the result
-//! beside the chords themselves (`app/layout_keys.rs`), so a shortcut works on a French, German, Turkish, Russian, Dvorak or Colemak keyboard as it
-//! does on a US one. What the terminal receives is `keys.rs` and is not here.
+//! `edit` is what an edit of a command's keys is (hearing a press, a clash, a warning); `presets` are the keys of other terminals as data, and what
+//! applying one would change. `chord` is a chord as data (modifiers and key, read and written as GPUI writes them, drawn as a Mac draws them).
+//! `layout` is what a keyboard layout types and the rule for the key that stands for a chord on it (`system` reads the layout in use from the
+//! system). The window binds the result beside the chords themselves (`app/layout_keys.rs`), so a shortcut works on a French, German, Turkish,
+//! Russian, Dvorak or Colemak keyboard as it does on a US one. What the terminal receives is `keys.rs` and is not here.
 
 pub mod bindings;
 pub mod chord;
 pub mod edit;
 pub mod layout;
 pub mod live;
+pub mod presets;
 pub mod system;
 pub mod table;
 
@@ -27,3 +29,5 @@ mod hints_tests;
 mod table_tests;
 #[cfg(test)]
 mod edit_tests;
+#[cfg(test)]
+mod presets_tests;

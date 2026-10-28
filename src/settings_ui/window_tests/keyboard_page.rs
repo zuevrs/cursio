@@ -11,7 +11,7 @@ use crate::keymap::table::{ROWS, row_of};
 use std::cell::Cell;
 
 /// A key as a person presses it, through the window's own dispatch: the interceptors first, then the bindings, then the listeners.
-fn hit(cx: &mut TestAppContext, handle: AnyWindowHandle, keys: &str) {
+pub(super) fn hit(cx: &mut TestAppContext, handle: AnyWindowHandle, keys: &str) {
     cx.update_window(handle, |_, window, cx| {
         window.dispatch_keystroke(gpui_kit::Keystroke::parse(keys).expect("a keystroke"), cx);
     })
@@ -21,7 +21,7 @@ fn hit(cx: &mut TestAppContext, handle: AnyWindowHandle, keys: &str) {
 
 /// A press and a let-go on a control by its name, after the page is scrolled to show it: a press on the middle of a box that the body clips lands on
 /// what is on top of it.
-fn touch(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, name: &str) {
+pub(super) fn touch(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, name: &str) {
     for _ in 0..4 {
         let boxes = drawn(cx, handle);
         let (Some(spot), Some(body)) = (boxes.0.get(name).copied(), boxes.0.get("settings-body").copied()) else { panic!("{name} is not drawn") };
@@ -41,7 +41,7 @@ fn touch(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Setting
 }
 
 /// The window with the Keyboard page open, the keys of the app bound (a conflict is found by asking them) and the page given the keyboard.
-fn open(cx: &mut TestAppContext, config: &Config) -> (WindowGuard, AnyWindowHandle, Entity<SettingsView>) {
+pub(super) fn open(cx: &mut TestAppContext, config: &Config) -> (WindowGuard, AnyWindowHandle, Entity<SettingsView>) {
     let (guard, handle, view) = settings_window(cx, Page::Shortcuts, config);
     cx.update(|cx| crate::app::bind_keys(cx));
     cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| window.focus(&view.focus, cx))).expect("the window is open");
@@ -50,11 +50,11 @@ fn open(cx: &mut TestAppContext, config: &Config) -> (WindowGuard, AnyWindowHand
 }
 
 /// What a file that gives these commands these keys says.
-fn given(text: &str) -> Config {
+pub(super) fn given(text: &str) -> Config {
     Config::parse(text).unwrap_or_else(|error| panic!("{text}: {error}"))
 }
 
-fn words(list: &[&str]) -> Vec<String> {
+pub(super) fn words(list: &[&str]) -> Vec<String> {
     list.iter().map(|word| word.to_string()).collect()
 }
 
