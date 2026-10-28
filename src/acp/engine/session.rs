@@ -86,6 +86,21 @@ impl Engine {
     pub(crate) fn fallback_to_omp_acp(&mut self, acp_cmd: Vec<String>) -> Vec<Out> {
         self.opts.command = acp_cmd;
         self.opts.omp_rpc = false;
+        self.fork_fallback_note = Some(
+            "omp --mode rpc ended before answering; running omp acp for this Thread.".to_string(),
+        );
+        self.restart_start()
+    }
+
+    /// Whether `initialize` was sent and has not been answered yet.
+    pub(crate) fn initializing(&self) -> bool {
+        matches!(self.phase, Phase::Init(_))
+    }
+
+    /// Begins the connection again on a new child process of the same agent: what the Thread has been told so far stays, and the handshake
+    /// is sent anew. A direct start of an adapter that ended before it answered is made again this way, with the line that was given
+    /// (`adapters`, fix105), and so is the fallback of `omp --mode rpc`.
+    pub(crate) fn restart_start(&mut self) -> Vec<Out> {
         self.phase = Phase::Idle;
         self.session = None;
         // What was asked of the session that is left is not answered by the one that comes: nothing of it is taken back later.
@@ -100,9 +115,6 @@ impl Engine {
         self.retries = 0;
         self.not_read_said = false;
         self.forked = None;
-        self.fork_fallback_note = Some(
-            "omp --mode rpc ended before answering; running omp acp for this Thread.".to_string(),
-        );
         let mut out = Vec::new();
         if self.chat.on {
             self.window(&mut out, chat::Event::Rewindable { can: false });

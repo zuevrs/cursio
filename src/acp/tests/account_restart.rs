@@ -493,7 +493,7 @@ impl Live {
         let (tx, rx) = mpsc::channel::<Ev>();
         let backlog = Arc::new(cli::Backlog::new(cli::MOST_QUEUED));
         let own = |_: &str| false;
-        let start = cli::Start { command: &command, cwd: &cwd, omp_rpc: false, accounts: &profiles.base, own: &own };
+        let start = cli::Start { command: &command, cwd: &cwd, omp_rpc: false, accounts: &profiles.base, own: &own, direct: false };
         let agent = cli::start_agent_in(&start, &tx, &backlog).expect("the stand-in runs");
         let mut engine = Engine::new(Options { command: command.clone(), cwd: cwd.clone(), ..chatty() });
         let product = cli::account_product(&command, &own).expect("the stand-in is named for Claude");
@@ -535,7 +535,7 @@ impl Live {
                 return;
             }
             let own = |_: &str| false;
-            let start = cli::Start { command: &self.command, cwd: &self.cwd, omp_rpc: false, accounts: &self.accounts, own: &own };
+            let start = cli::Start { command: &self.command, cwd: &self.cwd, omp_rpc: false, accounts: &self.accounts, own: &own, direct: false };
             let asked = Instant::now();
             let told = cli::restart_agent(&mut self.agent, &start, &self.tx, &self.rx, &self.backlog);
             self.restarts.push(asked.elapsed());

@@ -133,6 +133,7 @@ mod term_doors_tests;
 mod page_doors_tests;
 #[cfg(test)]
 mod program_doors_tests;
+mod adapters;
 mod switch_timeline;
 
 // The window.
@@ -516,6 +517,7 @@ fn main() {
         Some("doctor") => {
             std::process::exit(on_machine("doctor", &rest()).unwrap_or_else(|| doctor::command(&rest())))
         }
+        Some("adapters") => std::process::exit(adapters::command(&rest())),
         Some("browser") => std::process::exit(browser::command(&rest())),
         Some("mcp") => std::process::exit(mcp::command(&rest())),
         Some("screen") => std::process::exit(screen::command(&rest())),

@@ -116,6 +116,7 @@ impl Render for ChatView {
                 )
             })
             .unwrap_or_default();
+        let preparing = terminal.read(cx).chat().and_then(|log| log.preparing.as_ref().map(|(_, secs)| *secs));
         // The field stands in the middle of the pane while the Thread has nothing said in it or its agent is starting (see `newroom`).
         let plain_fresh = self.states.read(cx).plain_fresh(cx);
         let wants_middle = self.wants_middle(cx);
@@ -633,7 +634,7 @@ impl Render for ChatView {
         } else if agentless {
             (starting && !covered && middle).then(|| cards::agentless_view(self.machine.as_deref(), theme))
         } else {
-            (starting && !covered && middle).then(|| starting_view(&who, self.terminal.read(cx).chat_command(), self.local, theme))
+            (starting && !covered && middle).then(|| starting_view(&who, self.terminal.read(cx).chat_command(), self.local, theme, preparing))
         };
         // The creature of the corner: only in a plain empty Thread with its field in the middle, its agent up and no sheet over it.
         let (composer, hang, creature) = mascot::paint::room(self, plain_fresh && middle && !starting && self.omp_sheet.is_none() && self.agent_sheet.is_none() && self.picker_sheet.is_none(), composer, hang, window, cx);

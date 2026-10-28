@@ -37,6 +37,8 @@ pub struct Verb {
 pub const HOOK_AGENTS: &[&str] = &["claude", "codex", "gemini", "cursor", "grok", "pi", "opencode"];
 /// The agents `cursio mcp install` knows by name.
 pub const MCP_AGENTS: &[&str] = &["claude", "codex", "omp", "pi", "opencode", "all"];
+/// The agents that speak ACP through an npm package, which `cursio adapters` keeps (`adapters::known`, pinned by a test there).
+pub const ADAPTER_NAMES: &[&str] = &["claude", "codex", "pi"];
 
 const fn verb(
     name: &'static str,
@@ -80,6 +82,13 @@ pub const VERBS: &[Verb] = &[
         More::Paths,
     ),
     verb("doctor", "what is set up for Cursio and what is not", &[], &["--machines", "--machine"], More::Nothing),
+    verb(
+        "adapters",
+        "the adapters that Claude Code, Codex and pi speak through, kept on this computer",
+        &["list", "install", "update", "path"],
+        &["--json", "--help"],
+        More::Words(ADAPTER_NAMES),
+    ),
     verb("report", "a file of what is needed to look into a problem, with the secrets out", &[], &["--out", "--help"], More::Paths),
     verb(
         "import",

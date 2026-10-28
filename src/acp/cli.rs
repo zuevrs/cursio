@@ -396,8 +396,21 @@ pub(super) fn start_agent_mode(
     backlog: &Arc<Backlog>,
     omp_rpc: bool,
 ) -> std::io::Result<Agent> {
+    start_agent_with(command, cwd, tx, backlog, omp_rpc, true)
+}
+
+/// `start_agent_mode`, where `direct` says whether an adapter that is installed on this computer may be started from its folder as `node FILE`
+/// (`adapters`, fix105). A start that fell back from it asks for no.
+pub(super) fn start_agent_with(
+    command: &[String],
+    cwd: &Path,
+    tx: &mpsc::Sender<Ev>,
+    backlog: &Arc<Backlog>,
+    omp_rpc: bool,
+    direct: bool,
+) -> std::io::Result<Agent> {
     let accounts = crate::accounts::accounts_dir();
-    let start = Start { command, cwd, omp_rpc, accounts: &accounts, own: &|name| std::env::var_os(name).is_some() };
+    let start = Start { command, cwd, omp_rpc, accounts: &accounts, own: &|name| std::env::var_os(name).is_some(), direct };
     start_agent_in(&start, tx, backlog)
 }
 
@@ -411,12 +424,23 @@ pub(super) struct Start<'a> {
     pub(super) accounts: &'a Path,
     /// Whether the person set a variable in the environment of their own (a test says none is set).
     pub(super) own: &'a dyn Fn(&str) -> bool,
+    /// Whether an adapter that is installed on this computer may be started from its folder as `node FILE` (`adapters`, fix105): the line that
+    /// was given asks the registry at every start. A start that fell back from it asks for no.
+    pub(super) direct: bool,
 }
 
 pub(super) fn start_agent_in(start: &Start, tx: &mpsc::Sender<Ev>, backlog: &Arc<Backlog>) -> std::io::Result<Agent> {
-    let Start { command, cwd, omp_rpc, accounts, own } = *start;
-    let mut cmd = Command::new(crate::agents::on_path(&command[0]));
-    cmd.args(&command[1..])
+    let Start { command, cwd, omp_rpc, accounts, own, direct } = *start;
+    // What runs. The agent is still known by the line that was given (the account it takes, what the bridge is told of it), not by the
+    // `node` that stands in its place.
+    let (argv, bin_dir) = match direct.then(|| crate::adapters::start_of(command)) {
+        Some(crate::adapters::Start::Direct { argv, bin_dir, .. }) => (argv, Some(bin_dir)),
+        _ => (command.to_vec(), None),
+    };
+    // A bare name is looked for in the folders named from the root only (`agents::on_path`, fix102 s7); a direct start names `node` by the
+    // path that `adapters` found.
+    let mut cmd = Command::new(if bin_dir.is_some() { PathBuf::from(&argv[0]) } else { crate::agents::on_path(&argv[0]) });
+    cmd.args(&argv[1..])
         .envs(agent_env(&command[0], |name| std::env::var_os(name).is_some()))
         // The key of this pane is for this program alone: the agent, and what it runs, have no use for it.
         .env_remove(chat::PANE_VARIABLE)
@@ -460,7 +484,16 @@ pub(super) fn start_agent_in(start: &Start, tx: &mpsc::Sender<Ev>, backlog: &Arc
     // A fork in another thread while a stand-in script was being written can hold the script's write count open for a moment, and
     // `execve` then says ETXTBSY (only in the multi-threaded test binary, in practice). The crate's one bounded retry of such
     // errors waits it out; it is far under what a person notices, and the same in a test and in a window.
-    let mut child = crate::catalogue::spawn_until(&mut cmd, std::time::Instant::now() + std::time::Duration::from_millis(500))?;
+    if let Some(joined) = bin_dir.as_deref().and_then(crate::adapters::path_with) {
+        // What the adapter's own programs are looked for in, as `npx` makes it for the package it runs.
+        cmd.env("PATH", joined);
+    }
+    let mut child = match crate::catalogue::spawn_until(&mut cmd, std::time::Instant::now() + std::time::Duration::from_millis(500)) {
+        Ok(child) => child,
+        // `node` or the file went away since the look: the line that was given runs, as it did before.
+        Err(_) if bin_dir.is_some() => return start_agent_in(&Start { direct: false, ..*start }, tx, backlog),
+        Err(error) => return Err(error),
+    };
     let pid = child.id() as i32;
     let stdin = child.stdin.take().expect("piped");
     let from_agent = child.stdout.take().expect("piped");
@@ -853,6 +886,16 @@ fn run(mut options: Options) -> i32 {
     let (mut configured, cwd) = (options.command.clone(), options.cwd.clone());
     let (tx, rx) = mpsc::channel::<Ev>();
     let backlog = Arc::new(Backlog::new(MOST_QUEUED));
+    // The adapter of an agent that goes through a package is made ready before the agent starts: put on this computer the first time (the
+    // Thread says so while it waits) and started from its folder after (`adapters`, fix105).
+    let prepared = super::direct::prepare(&options.command, |event| {
+        if let Some(frame) = chat_on_screen(key.as_ref(), &event) {
+            let mut stdout = std::io::stdout();
+            let _ = stdout.write_all(frame.as_bytes());
+            let _ = stdout.flush();
+        }
+    });
+    let (mut direct, mut said) = (prepared.in_use, prepared.say);
     let mut agent = match start_agent_mode(&command, &cwd, &tx, &backlog, omp_rpc) {
         Ok(agent) => agent,
         Err(error) => {
@@ -960,6 +1003,13 @@ fn run(mut options: Options) -> i32 {
                     if let Some(frame) = chat_on_screen(key.as_ref(), &event) {
                         out_buf.extend_from_slice(frame.as_bytes());
                     }
+                    // Why the adapter was not started directly stays as a quiet note once the agent is up (the notes told before are dropped then).
+                    if matches!(event, chat::Event::Hello { ready: true, .. })
+                        && let Some(text) = said.take()
+                        && let Some(frame) = chat_on_screen(key.as_ref(), &chat::Event::Note { text, bad: false })
+                    {
+                        out_buf.extend_from_slice(frame.as_bytes());
+                    }
                 }
                 Out::Exit(code) => {
                     if !out_buf.is_empty() {
@@ -982,7 +1032,7 @@ fn run(mut options: Options) -> i32 {
         if restart {
             // A new session, so the agent as it was configured, not the one that goes back to a session (`wrap`): the account in use is read
             // anew by the start itself.
-            let start = Start { command: &configured, cwd: &cwd, omp_rpc, accounts: &accounts, own: &own_env };
+            let start = Start { command: &configured, cwd: &cwd, omp_rpc, accounts: &accounts, own: &own_env, direct: true };
             let told = restart_agent(&mut agent, &start, &tx, &rx, &backlog);
             AGENT.store(agent.pid, Ordering::Relaxed);
             outs = engine.on(told, started.elapsed());
@@ -1066,11 +1116,39 @@ fn run(mut options: Options) -> i32 {
             outs = engine.fallback_to_omp_acp(acp_cmd);
             continue;
         }
+        // An adapter that was started from its folder and ended before it answered `initialize` is not trusted again: the line that was
+        // given runs for this Thread, and the next start does not begin with the folder either (`adapters`, fix105).
+        if let Some(in_use) = direct.take_if(|_| matches!(ev, Ev::Gone(_)) && engine.initializing()) {
+            super::direct::distrust(&in_use);
+            if let Ok(fresh) = start_agent_with(&command, &cwd, &tx, &backlog, omp_rpc, false) {
+                let old = std::mem::replace(&mut agent, fresh);
+                AGENT.store(agent.pid, Ordering::Relaxed);
+                old.retire();
+                let mut kept = Vec::new();
+                while let Ok(pending_ev) = rx.try_recv() {
+                    backlog.taken(&pending_ev);
+                    if matches!(pending_ev, Ev::Key(_) | Ev::Said(_) | Ev::Resize(_) | Ev::InputEnd) {
+                        kept.push(pending_ev);
+                    }
+                }
+                for pending_ev in kept {
+                    let _ = tx.send(pending_ev);
+                }
+                outs = engine.restart_start();
+                continue;
+            }
+        }
         if let Some(stages) = stages.as_mut() {
             stages.heard(&ev, begun.elapsed());
         }
         let now = started.elapsed();
         outs = engine.on(ev, now);
+        // The adapter answered `initialize` from its folder: a newer one that was on trial now is the one that starts.
+        if !engine.initializing()
+            && let Some(in_use) = direct.take()
+        {
+            super::direct::proved(&in_use);
+        }
     };
 
     if interactive {

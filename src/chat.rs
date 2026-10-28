@@ -489,6 +489,13 @@ pub enum Event {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         error: Option<String>,
     },
+    /// The agent's adapter is being put on this computer, once (`adapters`, fix105): who, and the seconds that have gone by. The line of the start
+    /// says it (`Getting Codex ready (first time only)`) and the first `Hello` takes it away. No part of the conversation, and not kept for a
+    /// window that comes later.
+    Preparing {
+        who: String,
+        secs: u32,
+    },
 }
 
 /// One thing that the person asked, in the tree of a session (`Event::Tree`).
@@ -1198,6 +1205,8 @@ pub struct ChatLog {
     /// The provider made a request fail and omp waits to ask again (`omp_rpc::RetryNotice`): the working line says so while this is some.
     /// The notice itself comes as a thought (or as a note) and is never kept as one; the next thing the agent says or does clears it.
     pub retry: Option<crate::acp::omp_rpc::RetryNotice>,
+    /// The agent's adapter is being put on this computer for the first time (`Event::Preparing`): who, and the seconds so far. The first `Hello` ends it.
+    pub preparing: Option<(String, u32)>,
     /// What `tool_mut` has looked through (see `Scans`).
     pub(crate) scans: Scans,
 }
@@ -1393,6 +1402,7 @@ impl ChatLog {
             Event::Forkable { can } => self.set_can_fork(can),
             Event::Rewindable { can } => self.set_can_rewind(can),
             Event::Steerable { can } => self.can_steer_subagents = can,
+            Event::Preparing { who, secs } => self.preparing = Some((who, secs)),
             Event::Quiet { key, quiet } => {
                 self.quiet.retain(|(held, _)| *held != key);
                 if let Some(quiet) = quiet {
@@ -1445,6 +1455,7 @@ impl ChatLog {
                 self.who = who;
                 self.cwd = cwd;
                 self.ready = ready;
+                self.preparing = None;
                 if ready {
                     self.loading_total = None;
                 }

@@ -348,7 +348,7 @@ impl ChatView {
             }
             return Some(
                 pill.child(widgets::spinner(12.0, theme.working(), "chat-start"))
-                    .child(SharedString::from(starting_words(&log.who)))
+                    .child(SharedString::from(starting_words_for(&log.who, log.preparing.as_ref().map(|(_, secs)| *secs))))
                     .into_any_element(),
             );
         }
