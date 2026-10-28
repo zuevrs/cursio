@@ -479,7 +479,9 @@ fn the_listing_says_what_is_there_in_a_table_and_as_data() {
     assert!(codex_line.contains("0.9.1") && codex_line.contains("1.0.0") && codex_line.contains("less than an hour ago"), "{text}");
     assert!(text.lines().find(|line| line.starts_with("pi")).unwrap().contains("never"), "{text}");
     let json = serde_json::to_value(&rows).unwrap();
-    let keys: Vec<&String> = json[0].as_object().unwrap().keys().collect();
+    // The words of the listing are what a script reads by name; their order is the struct's and is not promised.
+    let mut keys: Vec<&String> = json[0].as_object().unwrap().keys().collect();
+    keys.sort();
     assert_eq!(keys, ["checked", "current", "name", "next", "package", "program", "skipped"]);
 }
 

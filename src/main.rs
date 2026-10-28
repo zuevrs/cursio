@@ -358,6 +358,11 @@ usage: cursio                 open the window
        cursio doctor [--machines]
                               what is set up for Cursio and what is not, and what to
                               run for the rest (changes nothing)
+       cursio adapters list|install|update|path [NAME] [--json]
+                              the adapters that Claude Code, Codex and pi speak
+                              through, kept on this computer and started without
+                              npx (cursio adapters help; CURSIO_ADAPTERS=npx keeps
+                              the npx line)
        cursio browser open|snapshot|click|type|shot|... 
                               a browser of its own for agents (cursio browser --help)
        cursio mcp [install|status|tools|config] [--read-only] [--all]

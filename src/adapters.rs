@@ -761,6 +761,10 @@ fn chosen_adapters(name: Option<&String>) -> Result<Vec<Adapter>, String> {
 
 /// `cursio adapters ...`; the exit code.
 pub fn command(args: &[String]) -> i32 {
+    if args.iter().any(|arg| arg == "--help" || arg == "-h") {
+        print!("{USAGE}");
+        return 0;
+    }
     let w = Where::here();
     let json = args.iter().any(|arg| arg == "--json");
     let words: Vec<&String> = args.iter().filter(|arg| !arg.starts_with("--")).collect();

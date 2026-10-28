@@ -106,7 +106,7 @@ const COUNT_FROM: u32 = 3;
 pub(super) fn starting_words_for(who: &str, preparing: Option<u32>) -> String {
     let who = if who.is_empty() { "the agent" } else { who };
     match preparing {
-        Some(secs) if secs >= COUNT_FROM => format!("Getting {who} ready (first time only)\u{2026} {secs}s"),
+        Some(secs) if secs >= COUNT_FROM => format!("Getting {who} ready (first time only)\u{2026} {}", crate::elapsed::span(secs)),
         Some(_) => format!("Getting {who} ready (first time only)\u{2026}"),
         None => format!("Starting {who}\u{2026}"),
     }
