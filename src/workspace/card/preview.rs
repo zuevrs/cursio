@@ -8,7 +8,9 @@
 //! file is read there, and the text comes over the connection. A CSV or a TSV (and a `.txt` whose first rows are certain to be a table
 //! of tabs) is shown as a table (`table`, which is made by `crate::table_file`): its head stays at the top, the numbers are at the right
 //! edge of their column, the first 2,000 rows and 50 columns are kept and the rest is told in one line, and a file of more than 20 MB is
-//! read by its head. `Show as text` is always at its foot, and the text of such a file has `Show as table`.
+//! read by its head. `Show as text` is always at its foot, and the text of such a file has `Show as table`. A PDF of this computer is shown as its
+//! pages, drawn by the system (`pages`, which is made with `crate::pdf_pages`): one column that scrolls, each page at the width of the card, a
+//! quiet `Page 3 of 12` at the foot, the first 50 pages with the rest told in one line, and a file that has a password or is damaged says so by its name.
 //!
 //! The text is coloured as the language of the file says (`crate::highlight`), and the numbers of its lines can be clicked: a click
 //! picks the line, a click with Shift the lines up to it, and "Add to prompt" puts the name of the file with those lines, and the
@@ -32,6 +34,7 @@ mod lines;
 use lines::{LineRange, Page, Picked, Row};
 mod table;
 use table::Form;
+mod pages;
 #[cfg(test)]
 mod page_table_tests;
 #[cfg(all(test, feature = "offscreen"))]
@@ -42,6 +45,8 @@ mod strip_beside_tests;
 mod follow_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod table_tests;
+#[cfg(all(test, feature = "offscreen", target_os = "macos"))]
+mod pages_tests;
 
 /// What is known of the file that is looked at.
 pub(super) enum Shown {
@@ -55,6 +60,8 @@ pub(super) enum Shown {
     Image,
     /// A file of rows and columns (`crate::table_file`): what was made of it, and how many bytes of the file that was made of.
     Table { table: Arc<crate::table_file::Table>, read: u64 },
+    /// A PDF of this computer, opened (`crate::pdf_pages`): its pages are drawn by `pages` and kept in `Preview::pages`.
+    Pdf(Arc<crate::pdf_pages::Pdf>),
     /// Not text.
     Binary,
     /// A plugin was asked to draw the file: what it drew, and the file as it is shown without a plugin (`Preview::file`).
@@ -153,8 +160,14 @@ pub(super) struct Preview {
     scroll: UniformListScrollHandle,
     /// The file is one that can be shown as a table: its text then has the way back to it (`Show as table`).
     tabular: bool,
-    /// How far a table is scrolled sideways.
+    /// How far a table is scrolled sideways, and a PDF's column of pages down.
     across: gpui_kit::ScrollHandle,
+    /// The pictures of the pages of a PDF that is shown, which are let go of with the file.
+    pages: Option<Entity<pages::PageImages>>,
+    /// What the harness reads of the pages of a PDF: it is worked out when the column is drawn.
+    pdf_said: std::cell::RefCell<String>,
+    /// A quiet line under the head, for a file that is not what its name says (`pages::NOT_PDF`).
+    note: Option<&'static str>,
     /// The file is on another computer.
     far: bool,
     /// The lines that were picked by clicking their numbers: none is the whole file.
@@ -240,16 +253,29 @@ fn shown_of(glance: Glance, path: &Path) -> (u64, Shown) {
     }
 }
 
-/// What the viewer reads of one file, in the place where it is read, out of the way of the window: a file that may be a table is read as one
-/// unless its text was asked for (`Form::Text`): a `.csv` or a `.tsv` of this computer by its head and with no line cut (`table::read_table`),
-/// any other, and a file of another computer (`far`), by what the glance reads of it. The first reading of a file and the look that follows
-/// it (`preview_follow`) read it the same way, so a table that is looked at again is still a table.
-fn read_as(far: Option<Arc<Far>>, root: &Path, rel: String, path: &Path, form: Form) -> Result<(u64, Shown), String> {
-    if form == Form::Natural
-        && far.is_none()
-        && let Some(read) = table::read_table(root, &rel, path)
-    {
-        return read;
+/// What the viewer reads of one file, in the place where it is read, out of the way of the window, and the quiet line that goes with it, if
+/// any: a file that may be a table is read as one unless its text was asked for (`Form::Text`): a `.csv` or a `.tsv` of this computer by its
+/// head and with no line cut (`table::read_table`), a `.pdf` of this computer whose first bytes are a PDF's as its pages (`pages::read_pdf`; one
+/// whose bytes are not is read as any file, with the line `pages::NOT_PDF`), any other, and a file of another computer (`far`), by what the
+/// glance reads of it. The first reading of a file and the look that follows it (`preview_follow`) read it the same way, so a table or a PDF
+/// that is looked at again is still one.
+fn read_as(
+    far: Option<Arc<Far>>,
+    root: &Path,
+    rel: String,
+    path: &Path,
+    form: Form,
+) -> (Result<(u64, Shown), String>, Option<&'static str>) {
+    let mut note = None;
+    if form == Form::Natural && far.is_none() {
+        if let Some(read) = table::read_table(root, &rel, path) {
+            return (read, None);
+        }
+        match pages::read_pdf(root, &rel, path) {
+            pages::Read::Done(done) => return (done, None),
+            pages::Read::NotPdf => note = Some(pages::NOT_PDF),
+            pages::Read::No => {}
+        }
     }
     let glance = match far {
         Some(far) => far
@@ -258,14 +284,35 @@ fn read_as(far: Option<Arc<Far>>, root: &Path, rel: String, path: &Path, form: F
             .and_then(|told| told.glance.ok_or_else(|| "The other computer did not say what is in it.".to_string())),
         None => disk::glance(root, &rel, disk::GLANCE_BYTES, disk::GLANCE_LINES),
     };
-    glance.map(|glance| {
+    let read = glance.map(|glance| {
         if form == Form::Natural
             && let Some(shown) = table::table_of_glance(&glance, path)
         {
             return (glance.size, shown);
         }
         shown_of(glance, path)
-    })
+    });
+    (read, note)
+}
+
+/// Puts what was read where the file's own state is kept: the pictures of the pages of a PDF are made here and let go of with the file.
+fn put_read(preview: &mut Preview, read: Result<(u64, Shown), String>, note: Option<&'static str>, cx: &mut Context<Workspace>) {
+    let owner = cx.weak_entity();
+    preview.pages = None;
+    preview.note = None;
+    match read {
+        Ok((size, shown)) => {
+            preview.size = size;
+            preview.tabular |= matches!(shown, Shown::Table { .. });
+            if let Shown::Pdf(pdf) = &shown {
+                preview.pages = Some(cx.new(|cx| pages::PageImages::new(pdf.clone(), owner, cx)));
+            }
+            // The line is for the text of a file that is no PDF; a file that is not text has the card that says so.
+            preview.note = note.filter(|_| matches!(shown, Shown::Text { .. }));
+            preview.set_file(shown);
+        }
+        Err(why) => preview.set_file(Shown::Said(why)),
+    }
 }
 
 /// How the file is opened to be worked on: in an app of the Mac, in the editor of a terminal in a tab of its own, or as the
@@ -460,6 +507,9 @@ impl Workspace {
             shown,
             scroll: UniformListScrollHandle::new(),
             across: gpui_kit::ScrollHandle::new(),
+            pages: None,
+            pdf_said: std::cell::RefCell::new(String::new()),
+            note: None,
             far: remote,
             picked: None,
             page: Page::default(),
@@ -485,7 +535,7 @@ impl Workspace {
         let now = crate::widgets::now();
         let Some(preview) = self.files.card.preview.as_mut() else { return };
         let settled = !matches!(preview.shown, Shown::Reading) && preview.opened().is_none();
-        let form = if matches!(preview.shown, Shown::Table { .. }) { Form::Natural } else { Form::Text };
+        let form = if matches!(preview.shown, Shown::Table { .. } | Shown::Pdf(_)) { Form::Natural } else { Form::Text };
         let (root, path) = (preview.root.clone(), preview.path.clone());
         let Some(follow) = preview.follow.as_mut().filter(|_| settled) else { return };
         if follow.looking.is_some() {
@@ -503,7 +553,10 @@ impl Workspace {
                 .background_executor()
                 .spawn(async move {
                     let stamp = stamp_of(&path);
-                    (stamp != had).then(|| (stamp, read_as(None, &root, rel, &path, form)))
+                    (stamp != had).then(|| {
+                        let (read, note) = read_as(None, &root, rel, &path, form);
+                        (stamp, read, note)
+                    })
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {
@@ -512,30 +565,27 @@ impl Workspace {
                     follow.looking = None;
                     std::mem::take(&mut follow.stale)
                 });
-                if let Some((stamp, read)) = found {
+                if let Some((stamp, read, note)) = found {
                     if let Some(follow) = preview.follow.as_mut() {
                         follow.stamp = stamp;
                     }
-                    match read {
-                        Ok((size, shown)) => {
-                            preview.size = size;
-                            preview.tabular |= matches!(shown, Shown::Table { .. });
+                    match &read {
+                        Ok((_, shown)) => {
                             // What was picked stays while the file still has those lines, and goes when it has not.
-                            let lines = if let Shown::Text { rows, .. } = &shown { rows.len() } else { 0 };
+                            let lines = if let Shown::Text { rows, .. } = shown { rows.len() } else { 0 };
                             preview.picked = preview.picked.filter(|picked| picked.range().last <= lines);
-                            if !matches!(&shown, Shown::Text { page: Some(_), .. }) {
+                            if !matches!(shown, Shown::Text { page: Some(_), .. }) {
                                 preview.page = Page::Raw;
                             }
-                            preview.set_file(shown);
                         }
                         // A file that is gone says so in the words of a file that cannot be read.
-                        Err(why) => {
+                        Err(_) => {
                             preview.size = 0;
                             preview.picked = None;
                             preview.page = Page::Raw;
-                            preview.set_file(Shown::Said(why));
                         }
                     }
+                    put_read(preview, read, note, cx);
                     cx.notify();
                 }
                 if stale {
@@ -550,17 +600,20 @@ impl Workspace {
 
     /// Reads the file that is looked at, out of the way of the window, and puts what was read where the file's own state is kept. A file that
     /// may be a table is read as one unless its text was asked for (`Form::Text`): a `.csv` or a `.tsv` of this computer by its head and with no
-    /// line cut (`table::read_table`), any other, and a file of another computer, by what the glance reads of it. The stamp that
-    /// `preview_follow` compares is taken before the read, so that a write that comes in the middle of it is seen by the next look and not lost.
+    /// line cut (`table::read_table`), any other, and a file of another computer, by what the glance reads of it. A `.pdf` of this computer whose
+    /// first bytes are a PDF's is read and opened as one (`pages::read_pdf`); one whose bytes are not is read as any file, and a quiet line says so.
+    /// The stamp that `preview_follow` compares is taken before the read, so that a write that comes in the middle of it is seen by the next look
+    /// and not lost.
     fn preview_read(&mut self, root: &Path, rel: &str, path: &Path, form: Form, cx: &mut Context<Self>) -> Task<()> {
         let far = self.far.clone();
         let (asked_root, asked_rel, kept, named) = (root.to_path_buf(), rel.to_string(), path.to_path_buf(), path.to_path_buf());
         cx.spawn(async move |this, cx| {
-            let (stamp, read) = cx
+            let (stamp, read, note) = cx
                 .background_executor()
                 .spawn(async move {
                     let stamp = if far.is_some() { None } else { stamp_of(&named) };
-                    (stamp, read_as(far, &asked_root, asked_rel, &named, form))
+                    let (read, note) = read_as(far, &asked_root, asked_rel, &named, form);
+                    (stamp, read, note)
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {
@@ -568,14 +621,7 @@ impl Workspace {
                     if let Some(follow) = preview.follow.as_mut() {
                         follow.stamp = stamp;
                     }
-                    match read {
-                        Ok((size, shown)) => {
-                            preview.size = size;
-                            preview.tabular |= matches!(shown, Shown::Table { .. });
-                            preview.set_file(shown);
-                        }
-                        Err(why) => preview.set_file(Shown::Said(why)),
-                    }
+                    put_read(preview, read, note, cx);
                     cx.notify();
                 }
             });
@@ -592,6 +638,8 @@ impl Workspace {
             preview.picked = None;
             preview.scroll = UniformListScrollHandle::new();
             preview.across = gpui_kit::ScrollHandle::new();
+            preview.pages = None;
+            preview.note = None;
             // A look that was going on was made for the other form: it is let go of, and the file is read again for this one.
             if let Some(follow) = preview.follow.as_mut() {
                 follow.looking = None;
@@ -695,6 +743,12 @@ impl Workspace {
             Page(isize),
             End(bool),
         }
+        // A PDF is a column of pages that goes by points and not by rows of a list.
+        if matches!(preview.file(), Shown::Pdf(_)) && preview.on_file() && pages::scroll_by_key(&preview.across, event.keystroke.key.as_str()) {
+            cx.stop_propagation();
+            cx.notify();
+            return;
+        }
         let step = match event.keystroke.key.as_str() {
             "escape" => {
                 cx.stop_propagation();
@@ -751,6 +805,7 @@ impl Workspace {
                 format!("text, {count} lines, {} drawn{}", rows.len(), if *cut { ", cut" } else { "" })
             }
             Shown::Table { table, .. } => format!("table, {} columns, {} rows", table.columns, table.rows_total()),
+            Shown::Pdf(pdf) => format!("pdf, {} page{}", pdf.total(), if pdf.total() == 1 { "" } else { "s" }),
             Shown::Image => "image".to_string(),
             Shown::Binary => "binary".to_string(),
         };
@@ -763,6 +818,12 @@ impl Workspace {
         self.describe_viewer(out);
         if let Shown::Table { table, read } = preview.file() {
             table::describe(table, *read, out);
+        }
+        if matches!(preview.file(), Shown::Pdf(_)) {
+            out.push_str(&preview.pdf_said.borrow());
+        }
+        if let Some(note) = preview.note {
+            out.push_str(&format!("preview note: {note}\n"));
         }
         if matches!(preview.file(), Shown::Text { .. }) && preview.tabular {
             out.push_str("preview table: shown as text\n");
@@ -1107,6 +1168,7 @@ impl Workspace {
                 if *count == 1 { "" } else { "s" }
             )),
             Shown::Table { table, .. } => Some(table::details(table, preview.size)),
+            Shown::Pdf(pdf) => Some(pages::details(pdf, preview.size)),
             Shown::Image | Shown::Binary => Some(size_said(preview.size)),
             Shown::Reading | Shown::Said(_) | Shown::Plugin(_) => None,
         };
@@ -1132,6 +1194,13 @@ impl Workspace {
             probe::named(
                 div().flex_none().px(px(14.0)).py(px(7.0)).text_size(px(11.5)).text_color(theme.text_faint).child(SharedString::from(words)),
                 || "file-preview-plugin-note".to_string(),
+            )
+        });
+        // A file that is not what its name says, in the same quiet line.
+        let not_pdf = preview.note.map(|words| {
+            probe::named(
+                div().flex_none().px(px(14.0)).py(px(7.0)).text_size(px(11.5)).text_color(theme.text_faint).child(SharedString::from(words)),
+                || "file-preview-note".to_string(),
             )
         });
         let plugin_body = drawn.and_then(|open| match (open.side, &open.asking) {
@@ -1223,6 +1292,7 @@ impl Workspace {
                 .into_any_element(),
             Shown::Image => card(assets::FILE_IMAGE, name.clone(), format!("A picture \u{b7} {}", size_said(preview.size))),
             Shown::Table { table, read } => self.preview_table(preview, table, *read, area.w, size, window, cx),
+            Shown::Pdf(pdf) => self.preview_pdf(preview, pdf, area, window, cx),
             Shown::Text { rows, count, cut, page, .. } => {
                 if rows.is_empty() {
                     div().p(px(8.0)).child(said("The file is empty.", theme)).into_any_element()
@@ -1348,7 +1418,7 @@ impl Workspace {
             .track_focus(&self.peek_focus)
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| this.preview_key(event, window, cx)))
             .child(widgets::arrive(
-                widgets::card(theme).size_full().flex().flex_col().child(header).children(note).child(body),
+                widgets::card(theme).size_full().flex().flex_col().child(header).children(note).children(not_pdf).child(body),
                 "preview-card",
             ))
             .into_any_element()
@@ -1540,6 +1610,9 @@ mod tests {
             scroll: UniformListScrollHandle::new(),
             tabular: false,
             across: gpui_kit::ScrollHandle::new(),
+            pages: None,
+            pdf_said: std::cell::RefCell::new(String::new()),
+            note: None,
             far: false,
             picked: None,
             page: Page::default(),
