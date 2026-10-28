@@ -95,13 +95,39 @@ impl SettingsView {
         }
     }
 
-    /// The choice, if it is not the one that is made.
+    /// The choice, if it is not the one that is made. `This project` opens the folds that hold a row that the project says otherwise than
+    /// the general settings do, as a page opened in it does (`open_what_is_set`): what the choice brings into view is not behind a line.
     pub(super) fn choose_scope(&mut self, scope: Scope, cx: &mut Context<Self>) {
         if self.scope != scope && (scope == Scope::All || self.front.is_some()) {
             self.scope = scope;
             self.problem = None;
+            self.expanded_advanced.extend(self.project_groups(self.page));
             cx.notify();
         }
+    }
+
+    /// The groups of advanced settings of `page` that hold a row which the front project says otherwise than the general settings do, where
+    /// `This project` is on show: none anywhere else. The fold of a page is open when it holds something that was set (`advanced_set`, the
+    /// general settings' reason); this is the project's reason, so that a row that `This project` changed is never behind a shut fold.
+    pub(super) fn project_groups(&self, page: Page) -> Vec<&'static str> {
+        let Some(front) = self.front.as_ref().filter(|_| self.in_project()) else { return Vec::new() };
+        let (here, general) = (self.config.for_folder(&front.root), self.config.general_view());
+        match page {
+            Page::Agents if catalogue_page::more::more_differs_here(&here, &general) => vec![ADVANCED_AGENTS],
+            _ => Vec::new(),
+        }
+    }
+
+    /// Every group of `page` that is open when the page is shown as it stands: the general settings' (`advanced_set`) and the front
+    /// project's where `This project` is on show.
+    pub(super) fn groups_set(&self, page: Page) -> Vec<&'static str> {
+        let mut groups = advanced_set(page, &self.config, self.claude_limits);
+        for group in self.project_groups(page) {
+            if !groups.contains(&group) {
+                groups.push(group);
+            }
+        }
+        groups
     }
 
     /// The folder that the front project's table is written under: the table that speaks for it already, as the file spells that, else its root.

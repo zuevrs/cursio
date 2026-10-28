@@ -8,18 +8,18 @@ use crate::config::project::Key;
 use std::path::PathBuf;
 
 /// The project that the front tab is in: a folder that is no folder of this Mac, for a table speaks for it by its name alone.
-const FOLDER: &str = "/projects/alpha";
+pub(super) const FOLDER: &str = "/projects/alpha";
 
 /// What the window asked of the shell: a general setting, one of the project of `FOLDER` (or of the folder that the table is under), or the
 /// way back of one.
 #[derive(Debug, PartialEq)]
-enum Heard {
+pub(super) enum Heard {
     General(Pick),
     Project(String, Pick),
     Reset(String, Key),
 }
 
-fn hear(cx: &mut TestAppContext, view: &Entity<SettingsView>) -> (Rc<RefCell<Vec<Heard>>>, gpui_kit::Subscription) {
+pub(super) fn hear(cx: &mut TestAppContext, view: &Entity<SettingsView>) -> (Rc<RefCell<Vec<Heard>>>, gpui_kit::Subscription) {
     let heard = Rc::new(RefCell::new(Vec::<Heard>::new()));
     let said = heard.clone();
     let listening = cx.update(|cx| {
@@ -34,18 +34,18 @@ fn hear(cx: &mut TestAppContext, view: &Entity<SettingsView>) -> (Rc<RefCell<Vec
 }
 
 /// The front tab is in the project of `FOLDER`, or in none.
-fn front(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, project: bool) {
+pub(super) fn front(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, project: bool) {
     cx.update_window(handle, |_, _, cx| {
         view.update(cx, |view, cx| view.set_project(project.then(|| (PathBuf::from(FOLDER), "alpha".to_string())), cx))
     })
     .expect("the window is open");
 }
 
-fn show(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, config: &Config) {
+pub(super) fn show(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, config: &Config) {
     cx.update_window(handle, |_, _, cx| view.update(cx, |view, cx| view.show(config, ThemeChoice::Auto, cx))).expect("the window is open");
 }
 
-fn go(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, page: Page) {
+pub(super) fn go(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, page: Page) {
     cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.go(page, window, cx))).expect("the window is open");
 }
 
@@ -55,7 +55,7 @@ fn notified(general: &str, project: &str) -> Config {
 }
 
 /// The general settings `general` and the project of `FOLDER` that says `project` at the top of its table.
-fn project_says(general: &str, project: &str) -> Config {
+pub(super) fn project_says(general: &str, project: &str) -> Config {
     Config::parse(&format!("{general}\n[projects.\"{FOLDER}\"]\n{project}\n")).expect("a config")
 }
 
