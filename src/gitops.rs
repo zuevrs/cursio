@@ -197,7 +197,7 @@ impl Error {
 
 /// The line of a program's words that says what went wrong: the first that git or `gh` marks as an error, and else the
 /// first there is. Not more than a line of a window.
-fn gist(output: &str) -> String {
+pub(crate) fn gist(output: &str) -> String {
     let lines = || output.lines().map(str::trim).filter(|line| !line.is_empty());
     // Git ends every push that failed with a line that says no more than that it did (`error: failed to push some refs to 'URL'`): what a hook or a remote said
     // is above it, and is what a person has to read.

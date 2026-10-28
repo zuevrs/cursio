@@ -150,7 +150,8 @@ impl std::fmt::Display for Error {
             }
             Error::BadName(name) => write!(f, "`{name}` is not a plain word (letters, digits, - _ . and at most 64)"),
             Error::Missing(what) => write!(f, "{what}"),
-            Error::Git(said) => write!(f, "git: {said}"),
+            // What git said is the line that says what went wrong (not the hints, the name of a hook that said more, the 64 KiB of one that said a lot).
+            Error::Git(said) => write!(f, "git: {}", crate::gitops::gist(said)),
         }
     }
 }
