@@ -180,7 +180,13 @@ fn what_is_typed_while_the_rows_stand_is_kept_and_not_sent_and_the_way_back_come
     widgets::advance_clock(Duration::from_millis(200));
     cx.update(|cx| view.update(cx, |_, cx| cx.notify()));
     settle(cx, handle);
-    assert!(boxes(cx, handle).contains_key("chat-back-to-terminal"), "after three seconds the way back is a word in the line of the field");
+    let seen = boxes(cx, handle);
+    assert!(seen.contains_key("chat-back-to-terminal"), "after three seconds the way back is a word on the top edge of the field");
+    // It stands in the pill of the start, whose middle is on the top edge of the card and which has the card's own tone, so that the edge does not
+    // run through the word.
+    let (card, pill, word) = (seen["chat-field"], seen["chat-edge"], seen["chat-back-to-terminal"]);
+    assert!((pill.1 + pill.3 / 2.0 - card.1).abs() < 0.75, "the pill's middle is on the card's top edge: {pill:?} over {card:?}");
+    assert!(word.0 >= pill.0 - 0.5 && word.1 >= pill.1 - 0.5 && word.0 + word.2 <= pill.0 + pill.2 + 0.5 && word.1 + word.3 <= pill.1 + pill.3 + 0.5, "the word is inside the pill: {word:?} in {pill:?}");
     cx.update_window(handle, |_, window, cx| {
         click_named(window, cx, "chat-back-to-terminal");
         assert_eq!(view.read(cx).draft(cx), "keep me", "what was typed is still there");

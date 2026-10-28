@@ -10,12 +10,13 @@
 //! agent's own screen is (`reading_place::come_back`).
 //!
 //! While the preview stands the field says who it connects to, and a quiet way back to the Terminal is offered after a while, as the card of
-//! a start offers it (`workspace::switch_cover::OFFERS_BACK_AFTER`): the card is not up, so its button is not there.
+//! a start offers it (`workspace::switch_cover::OFFERS_BACK_AFTER`): the card is not up, so its button is not there. The way back stands in the
+//! pill on the field's top edge, where the words of a start stand when there is no preview (`view_strips::edge`).
 
 use super::*;
 use std::ops::Range;
 
-/// How long a preview may stand before the way back to the Terminal is offered in the line of the field, as the card of a start offers it.
+/// How long a preview may stand before the way back to the Terminal is offered on the field's top edge, as the card of a start offers it.
 pub(super) const OFFERS_BACK_AFTER: Duration = Duration::from_secs(3);
 
 /// The list of rows is made the new one by replacing only what lies between the rows that both lists have: `pairs` are those rows, in the old list
@@ -149,18 +150,21 @@ impl ChatView {
         }
     }
 
-    /// The way back to the Terminal, in the line of the field: a quiet word that is a button, offered once the preview has stood for
-    /// `OFFERS_BACK_AFTER` and the agent is still not up. Nothing before that, so that a start that is quick never shows it.
+    /// The way back to the Terminal, a quiet word that is a button, which `edge` puts into the pill on the field's top edge once the preview has
+    /// stood for `OFFERS_BACK_AFTER` and the agent is still not up. Nothing before that, so that a start that is quick never shows it.
     pub(super) fn way_back(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         if widgets::now().saturating_duration_since(self.previewed?) < OFFERS_BACK_AFTER {
             return None;
         }
         let view = cx.weak_entity();
-        let button = widgets::button("chat-back-to-terminal", "Back to Terminal", widgets::Kind::Quiet, self.theme).on_click(
-            move |_: &ClickEvent, _, cx| {
+        // The size of the pill that it stands in, and of the words in it (`edge`).
+        let button = widgets::button("chat-back-to-terminal", "Back to Terminal", widgets::Kind::Quiet, self.theme)
+            .h(px(CHIP))
+            .px(px(S2))
+            .text_size(px(META))
+            .on_click(move |_: &ClickEvent, _, cx| {
                 view.update(cx, |_, cx| cx.emit(ChatEvent::OpenTerminal)).ok();
-            },
-        );
+            });
         Some(named(button, || "chat-back-to-terminal".to_string()).into_any_element())
     }
 }
