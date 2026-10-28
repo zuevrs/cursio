@@ -3337,6 +3337,9 @@ mod ask_tests;
 /// The tool that asks the person at the hold of the door, and what a tool says when the hold ends it (build90 q1).
 #[cfg(test)]
 mod ask_hold_tests;
+/// What the tools do when a pane or a tab is named in other alphabets (the audit of text folding).
+#[cfg(test)]
+mod text_folding_tests;
 
 #[cfg(test)]
 mod tests {

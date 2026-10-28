@@ -125,13 +125,14 @@ fn the_mention_of_a_file_with_nothing_typed_offers_the_nearest_by_the_bytes_of_t
 }
 
 #[test]
-fn two_names_that_differ_only_in_case_keep_the_order_they_came_in() {
-    // The key is the small name, so `Йод` and `йод` are equal to it and the order between them is the order of the input: a disk that hands them
-    // over in another order on another day (a case-sensitive volume does) gives another order of rows. Pinned; the report asks for the raw name as
-    // the last tie-break.
+fn two_names_that_differ_only_in_case_are_listed_capital_first_in_the_folders_of_a_project_whatever_the_order_they_came_in() {
+    // The key is the small name, so `Йод` and `йод` are equal to it. `entries_in` gathers the names in a map first, which is in the order of
+    // the raw names (U+0419 before U+0439), and the sort after it is stable: the pair comes out the same from either order of the files. The
+    // Files tree (`disk::list`) sorts what `read_dir` gave it with the same stable sort and no map, so there a tie keeps the disk's order; a
+    // volume that holds both names is needed to show that, and this one (APFS) holds one, so it is said in the report and not tested.
     for pair in [["\u{419}\u{43e}\u{434}", "\u{439}\u{43e}\u{434}"], ["\u{439}\u{43e}\u{434}", "\u{419}\u{43e}\u{434}"]] {
         let files: Vec<String> = pair.iter().map(|name| name.to_string()).collect();
         let listed: Vec<String> = crate::project::entries_in(&files, "").into_iter().map(|entry| entry.name).collect();
-        assert_eq!(listed, pair, "ties keep the order of the input");
+        assert_eq!(listed, ["\u{419}\u{43e}\u{434}", "\u{439}\u{43e}\u{434}"], "the capital first, from {pair:?}");
     }
 }
