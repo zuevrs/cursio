@@ -50,6 +50,7 @@ mod update_cover_tests;
 mod door_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod secure_input_tests;
+#[cfg(all(test, feature = "offscreen"))]
 mod banner_buttons_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod limit_reset_tests;

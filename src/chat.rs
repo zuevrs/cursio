@@ -2393,6 +2393,7 @@ mod queue_dropped_tests;
 
 #[cfg(test)]
 mod voices_tests;
+#[cfg(test)]
 mod retrying_tests;
 
 #[cfg(test)]
