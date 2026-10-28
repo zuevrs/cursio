@@ -11,11 +11,11 @@
 //!
 //! `model.rs` is the arithmetic (corners, sizes, where a float goes back to) and pinned in its own tests; this file is what the window holds.
 
-mod model;
+pub(super) mod model;
 mod state;
 
 use super::*;
-use crate::layout::Place;
+use crate::layout::{Place, Side};
 pub(super) use model::{Corner, Float, Grip, Home, MAX_FLOATS, Size};
 pub(super) use state::{from_state, to_state};
 
@@ -198,8 +198,20 @@ impl Workspace {
         }
     }
 
+    /// Whether the pane that is carried may be let go on a corner of another pane and pop out there: it is a pane of a tab (a card of the pile
+    /// is dealt into the split, never as a float) and its tab can take one more float, or it is a float already and goes to that corner.
+    pub(super) fn carried_may_float(&self) -> bool {
+        self.carrying.is_some_and(|id| self.float_hand(id).why_not().is_none())
+    }
+
     /// The pane `id` pops out of its tab's split into the first free corner, and keeps the keyboard if it had it. Whether it did.
     pub(super) fn pop_out(&mut self, id: PaneId, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        self.pop_out_at(id, None, window, cx)
+    }
+
+    /// The same into `corner` when one is asked for (a pane let go over the corner of another): a float that stood there takes the first
+    /// corner that is free, so that two floats never lie over each other.
+    pub(super) fn pop_out_at(&mut self, id: PaneId, corner: Option<Corner>, window: &mut Window, cx: &mut Context<Self>) -> bool {
         match self.float_hand(id) {
             Hand::PopOut => {}
             Hand::Cannot(why) => {
@@ -211,8 +223,20 @@ impl Workspace {
         let Some(ix) = self.tab_of_pane(id) else { return false };
         let tab = &self.tabs[ix];
         let tab_id = tab.id;
-        let taken: Vec<Corner> = self.float.of(tab_id).iter().map(|float| float.corner).collect();
-        let corner = model::free_corner(&taken);
+        let mut taken: Vec<Corner> = self.float.of(tab_id).iter().map(|float| float.corner).collect();
+        let corner = match corner {
+            Some(asked) => {
+                if let Some(there) = self.float.of(tab_id).iter().find(|float| float.corner == asked).map(|float| float.pane) {
+                    taken.push(asked);
+                    let moved = model::free_corner(&taken);
+                    if let Some(float) = self.float.get_mut(tab_id, there) {
+                        float.corner = moved;
+                    }
+                }
+                asked
+            }
+            None => model::free_corner(&taken),
+        };
         let home = model::home_of(&tab.root, id).map(|(beside, side)| Home { beside, side, corner });
         let order = tab.root.leaves();
         let root = std::mem::replace(&mut self.tabs[ix].root, Node::Leaf(id));
@@ -248,6 +272,46 @@ impl Workspace {
         self.tabs[ix].focused = id;
         self.after_float(window, cx);
         true
+    }
+
+    /// The pane `id` was let go over `corner` of the tab in front (a drop on a corner zone of a pane): a float glides there, and changes
+    /// places with the float that stood in it; a tiled pane pops out into it; a pane of another tab of the window joins this tab first. Whether
+    /// the pane is a float of this tab afterwards.
+    pub(super) fn float_to(&mut self, id: PaneId, corner: Corner, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(from) = self.tab_of_pane(id) else { return false };
+        if from != self.active {
+            let Some(target) = self.tabs.get(self.active).map(|tab| self.float.lead(tab)) else { return false };
+            self.move_pane_to(id, Some(self.active), Place::Beside(target, Side::Right), false, window, cx);
+            if self.tab_of_pane(id) != Some(self.active) {
+                return false;
+            }
+        }
+        match self.float_hand(id) {
+            Hand::Return => {
+                let tab = self.tabs[self.active].id;
+                self.snap_float(tab, id, corner, cx);
+                true
+            }
+            _ => self.pop_out_at(id, Some(corner), window, cx),
+        }
+    }
+
+    /// The float `id` of the tab `tab` goes to `corner`, and the float that stood there takes the corner this one leaves. The drawing glides
+    /// between the two places (`frame.rs` keeps where each float was drawn).
+    fn snap_float(&mut self, tab: u64, id: PaneId, corner: Corner, cx: &mut Context<Self>) {
+        let Some(was) = self.float.get(tab, id).map(|float| float.corner) else { return };
+        if was == corner {
+            return;
+        }
+        let there = self.float.of(tab).iter().find(|float| float.pane != id && float.corner == corner).map(|float| float.pane);
+        if let Some(float) = there.and_then(|there| self.float.get_mut(tab, there)) {
+            float.corner = was;
+        }
+        if let Some(float) = self.float.get_mut(tab, id) {
+            float.corner = corner;
+        }
+        self.touch(cx);
+        cx.notify();
     }
 
     /// The one hand for every door (the key, the head's button, the line of the menu, the palette): the pane pops out when it is tiled and

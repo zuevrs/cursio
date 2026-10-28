@@ -85,6 +85,7 @@ pub(super) const NOT_HEARD: &[(&str, &str)] = &[
     ("FocusPaneRight", "there is no pane to go to"),
     ("FocusPaneUp", "there is no pane to go to"),
     ("FocusPaneDown", "there is no pane to go to"),
+    ("PopOutPane", "there is no pane to pop out"),
 ];
 
 impl Workspace {

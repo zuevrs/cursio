@@ -11,10 +11,10 @@ use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, TestAppContext};
 use std::time::Duration;
 
-type Scene = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>);
+pub(super) type Scene = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>);
 
 /// A window with the tabs of `tabs` (each a row of its panes, the first pane with the keyboard), the first one in front, drawn once.
-fn open(cx: &mut TestAppContext, tabs: &[&[PaneId]]) -> Scene {
+pub(super) fn open(cx: &mut TestAppContext, tabs: &[&[PaneId]]) -> Scene {
     let tabs: Vec<Vec<PaneId>> = tabs.iter().map(|ids| ids.to_vec()).collect();
     let (guard, handle, view) = window(cx, move |window, cx| {
         crate::app::bind_keys(cx);
@@ -29,7 +29,7 @@ fn open(cx: &mut TestAppContext, tabs: &[&[PaneId]]) -> Scene {
     (guard, handle, view)
 }
 
-fn settle(cx: &mut TestAppContext, handle: AnyWindowHandle) {
+pub(super) fn settle(cx: &mut TestAppContext, handle: AnyWindowHandle) {
     let time = Duration::from_millis(600);
     cx.executor().advance_clock(time);
     crate::widgets::advance_clock(time);
@@ -38,7 +38,7 @@ fn settle(cx: &mut TestAppContext, handle: AnyWindowHandle) {
 }
 
 /// Runs `f` on the workspace with its window, as a command of the window does.
-fn run<R>(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Workspace>, f: impl FnOnce(&mut Workspace, &mut Window, &mut Context<Workspace>) -> R) -> R {
+pub(super) fn run<R>(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Workspace>, f: impl FnOnce(&mut Workspace, &mut Window, &mut Context<Workspace>) -> R) -> R {
     let out = cx.update_window(handle, |_, window, cx| view.update(cx, |ws, cx| f(ws, window, cx))).expect("the window is open");
     settle(cx, handle);
     out
@@ -59,7 +59,7 @@ fn working() -> PaneStatus {
 }
 
 /// Pane 2 of the tab `[1, 2, 3]` popped out, with the keyboard in it.
-fn with_a_float(cx: &mut TestAppContext) -> Scene {
+pub(super) fn with_a_float(cx: &mut TestAppContext) -> Scene {
     let scene = open(cx, &[&[1, 2, 3], &[4]]);
     run(cx, scene.1, &scene.2, |ws, window, cx| {
         ws.tabs[0].focused = 2;

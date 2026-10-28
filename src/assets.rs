@@ -145,6 +145,16 @@ pub const UNARCHIVE: &str = "cursio/unarchive.svg";
 /// The pin of `PIN` with its head filled in: the outline says "can be pinned" and this one says "is pinned", and one file cannot say
 /// both, because the outline's frame says `fill="none"` for everything in it.
 pub const PINNED: &str = "cursio/pinned.svg";
+/// A pane with a small one in its lower right corner (Lucide's picture-in-picture-2): the pane pops out of the split as a float.
+pub const PIP: &str = "cursio/pip.svg";
+/// The same with an arrow that goes back into the split (Lucide's picture-in-picture): the float goes back where it came from.
+pub const PIP_BACK: &str = "cursio/pip-back.svg";
+/// A clipboard with an arrow into it (Lucide's clipboard-paste): the line that pastes.
+pub const PASTE: &str = "cursio/paste.svg";
+/// Two stacked sheets (Lucide's copy): the line that copies a selection.
+pub const COPY: &str = "cursio/copy.svg";
+/// An eraser (Lucide's eraser): the line that clears the screen and the scrollback.
+pub const ERASER: &str = "cursio/eraser.svg";
 
 const ICONS: &[(&str, &str)] = &[
     icon!(
@@ -414,6 +424,25 @@ const ICONS: &[(&str, &str)] = &[
         "pinned",
         r#"<path d="M12 17v5"/><path fill="currentColor" d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/>"#
     ),
+    // Lucide's picture-in-picture-2: the pane's own frame with the float's small one in its corner.
+    icon!("pip", r#"<path d="M21 9V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v10c0 1.1.9 2 2 2h4"/><rect width="10" height="7" x="12" y="13" rx="2"/>"#),
+    // Lucide's picture-in-picture: the frame with an arrow back into it.
+    icon!(
+        "pip-back",
+        r#"<path d="M2 10h6V4"/><path d="m2 4 6 6"/><path d="M21 10V7a2 2 0 0 0-2-2h-7"/><path d="M3 14v2a2 2 0 0 0 2 2h3"/><rect x="12" y="14" width="10" height="7" rx="1"/>"#
+    ),
+    // Lucide's clipboard-paste.
+    icon!(
+        "paste",
+        r#"<path d="M11 14h10"/><path d="M16 4h2a2 2 0 0 1 2 2v1.344"/><path d="m17 18 4-4-4-4"/><path d="M8 4H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 1.793-1.113"/><rect x="8" y="2" width="8" height="4" rx="1"/>"#
+    ),
+    // Lucide's copy.
+    icon!("copy", r#"<rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>"#),
+    // Lucide's eraser.
+    icon!(
+        "eraser",
+        r#"<path d="M21 21H8a2 2 0 0 1-1.42-.587l-3.994-3.999a2 2 0 0 1 0-2.828l10-10a2 2 0 0 1 2.829 0l5.999 6a2 2 0 0 1 0 2.828L12.834 21"/><path d="m5.082 11.09 8.828 8.828"/>"#
+    ),
 ];
 
 /// What the programs that agents are look like, to tell them apart by.
@@ -548,6 +577,16 @@ mod tests {
         for path in [MAXIMIZE, MINIMIZE] {
             let svg = Assets.load(path).unwrap().unwrap_or_else(|| panic!("{path} is not drawn"));
             assert!(std::str::from_utf8(&svg).unwrap().contains("stroke=\"currentColor\""), "{path}");
+        }
+    }
+
+    #[test]
+    fn the_icons_of_the_float_and_of_the_pane_menu_are_drawn_here_on_the_grid_of_the_rest() {
+        for path in [PIP, PIP_BACK, PASTE, COPY, ERASER] {
+            assert!(path.starts_with("cursio/"), "{path} is drawn here, not the kit's");
+            let svg = Assets.load(path).unwrap().unwrap_or_else(|| panic!("{path} is not drawn"));
+            let svg = std::str::from_utf8(&svg).unwrap();
+            assert!(svg.contains("stroke=\"currentColor\"") && svg.contains("viewBox=\"0 0 24 24\"") && svg.contains("stroke-width=\"2\""), "{path}: {svg}");
         }
     }
 

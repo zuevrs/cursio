@@ -423,10 +423,11 @@ pub(super) fn header_fit_with(width: f32, chips: HeaderChips, plugin_buttons: us
             [fit.state, fit.running, fit.silence, fit.suggestion, fit.zoomed, fit.form, fit.manager, fit.find].iter().filter(|chip| **chip != ChipFit::Hidden).count();
         PAD + TILE + (3 + chips_here) as f32 * GAP
     };
-    // 24 points for each button and 2 between them: the `...` and the close button, or all five (four when the pane is alone in its tab).
+    // 24 points for each button and 2 between them: the `...` and the close button, or all six (four when the pane is alone in its tab: no zoom
+    // and no picture in picture).
     let buttons_w = |fit: &HeaderFit| match (fit.buttons, chips.zoomable) {
         (Buttons::Folded, _) => 50.0,
-        (Buttons::Full, true) => 128.0,
+        (Buttons::Full, true) => 154.0,
         (Buttons::Full, false) => 102.0,
     };
     let line_w = |fit: &HeaderFit| -> f32 {
@@ -954,6 +955,8 @@ impl Workspace {
         let multiple = self.layout.panes.len() > 1;
         // Zoom: nothing for a pane that is alone in its tab, else whether this is the zoomed one.
         let zoom = self.zoom_state(id);
+        // Picture in picture: the button stands where zoom's does (a pane with company), and is greyed with its reason where the pane cannot pop out.
+        let float_why = self.float_hand(id).why_not();
         let banner = self.link_banner(id, cx);
         let waits_for_a_person = matches!(self.session.condition(), crate::session::Condition::Stuck { .. });
         // What the quiet line says: where the pane is and its branch, then what the agent said last; or what became of the pane.
@@ -1016,10 +1019,14 @@ impl Workspace {
             probe::forget_exact(&crate::progress_bar::name(id));
         }
         let buttons_full = fit.buttons == Buttons::Full;
+        // A pane that has no company has no button to pop out, and the name of one it had is not where it was.
+        if zoom.is_none() {
+            probe::forget_exact(&format!("pane-float-{id}"));
+        }
         if !buttons_full {
             // Buttons that are not drawn are not where they were: a script that looks for them by their names finds nothing. Their
             // lines are in the pane's menu (`header_menu_rows`). The close button is drawn at every width, so it is not one of them.
-            for button in ["zoom", "split-right", "split-down"] {
+            for button in ["zoom", "split-right", "split-down", "float"] {
                 probe::forget_exact(&format!("pane-{button}-{id}"));
             }
         }
@@ -1072,6 +1079,23 @@ impl Workspace {
                         })),
                     move || format!("pane-split-down-{id}"),
                 ))
+                .when(zoom.is_some(), |this| {
+                    this.child(probe::named(
+                        controls::icon_button(("pane-float", id), assets::PIP, theme)
+                            .shown_with(group.clone())
+                            .disabled(float_why.is_some())
+                            .when(!menu_open, |btn| match float_why {
+                                Some(why) => btn.tooltip(widgets::tip(why, None, None, theme)),
+                                None => btn.tooltip(widgets::tip("Picture in picture", None, Some("\u{2303}\u{2318}P".to_string()), theme)),
+                            })
+                            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                                cx.stop_propagation();
+                                this.focus_pane(id, window, cx);
+                                this.toggle_float(id, window, cx);
+                            })),
+                        move || format!("pane-float-{id}"),
+                    ))
+                })
             })
             // The last of the head, and in it at every width: a pane is not closed by two clicks and a search through a menu.
             .child(probe::named(
@@ -2366,9 +2390,11 @@ mod tests {
         let widest_without = |head: HeaderChips, count: usize| (100..1700).rev().find(|width| header_fit_with(*width as f32, head, count).find == ChipFit::Hidden).unwrap();
         let wanted = [
             // (head, the widest pane with no sign, the same with three buttons of plugins)
-            ("every chip a head has", 1420, 1498),
+            // A head of a pane that has company has one button more since `build81` (the picture in picture, 24 and its gap of 2), so the
+            // two that say `zoomable` need 26 points more than they did (1420 and 440); the three of a pane alone in its tab do not.
+            ("every chip a head has", 1446, 1524),
             ("omp in a repository", 579, 657),
-            ("a thread that waits for a person", 440, 518),
+            ("a thread that waits for a person", 466, 544),
             ("claude code in a repository", 635, 713),
             ("a name and nothing else", 245, 323),
         ];

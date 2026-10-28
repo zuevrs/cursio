@@ -7,6 +7,7 @@
 //! are read from the same fractions, so what is shown is what a drop does. The geometry is pure (`zone_in`, `box_of`) and pinned by
 //! `drop_preview_tests.rs`; the window's part is `Look`, which holds the zone and the time it began.
 
+use super::float::{Corner, model as float_model};
 use super::glide::{self, DROP_BOX, DROP_IN, LIFT_DIM, LIFT_OPACITY};
 use super::*;
 use crate::design;
@@ -19,6 +20,8 @@ pub(super) enum Zone {
     Beside(Side),
     /// In its place: the two change places.
     Swap,
+    /// In a corner of the pane: the carried pane pops out as a float, in the corner of the tab that is nearest to it (`float`).
+    Float(Corner),
 }
 
 impl Zone {
@@ -30,6 +33,7 @@ impl Zone {
             Zone::Beside(Side::Up) => "Top",
             Zone::Beside(Side::Down) => "Bottom",
             Zone::Swap => "Swap",
+            Zone::Float(_) => "Pop out",
         }
     }
 
@@ -41,6 +45,10 @@ impl Zone {
             Zone::Beside(Side::Up) => "top",
             Zone::Beside(Side::Down) => "bottom",
             Zone::Swap => "swap",
+            Zone::Float(Corner::TopLeft) => "float-top-left",
+            Zone::Float(Corner::TopRight) => "float-top-right",
+            Zone::Float(Corner::BottomLeft) => "float-bottom-left",
+            Zone::Float(Corner::BottomRight) => "float-bottom-right",
         }
     }
 }
@@ -57,10 +65,24 @@ const SWAP_RADIUS: f32 = design::R_PANEL;
 pub(super) const WORD_HEIGHT: f32 = 24.0;
 
 /// The zone of a pane `w` by `h` that the point `(x, y)` is in, the point in the pane's own coordinates; none outside the pane. The four
-/// bands are those that take a drop (`layout::edge_zones`), and what is left in the middle is the swap.
+/// corners come first and pop the carried pane out (`float_model::corner_zones`, in front of the bands), then the four bands that take a
+/// drop (`layout::edge_zones`), and what is left in the middle is the swap.
 pub(super) fn zone_in(w: f32, h: f32, x: f32, y: f32) -> Option<Zone> {
+    zone_in_with(true, w, h, x, y)
+}
+
+/// The same where `corners` says whether a pane let go in a corner pops out (`Workspace::carried_may_float`): a pane that may not (a card of
+/// the pile, or a tab that holds its three floats) finds the bands and the middle only, as every drop did before the corners.
+pub(super) fn zone_in_with(corners: bool, w: f32, h: f32, x: f32, y: f32) -> Option<Zone> {
     if x < 0.0 || y < 0.0 || x > w || y > h {
         return None;
+    }
+    if corners {
+        for (corner, zone) in float_model::corner_zones(w, h) {
+            if x >= zone.x && x <= zone.right() && y >= zone.y && y <= zone.bottom() {
+                return Some(Zone::Float(corner));
+            }
+        }
     }
     for (side, band) in edge_zones(w, h) {
         if x >= band.x && x <= band.right() && y >= band.y && y <= band.bottom() {
@@ -239,12 +261,13 @@ impl Workspace {
         let now = widgets::now();
         let in_pocket = area_of(&self.layout).is_some_and(|area| super::park::plan::over_pocket(area, self.park.pocket_grown(now, widgets::moves()), x, y));
         let pocket_moved = self.park.over_pocket(in_pocket, now);
+        let corners = self.carried_may_float();
         let over = self
             .layout
             .panes
             .iter()
             .find(|(id, rect)| !in_pocket && *id != carried && x >= rect.x && x <= rect.right() && y >= rect.y && y <= rect.bottom())
-            .and_then(|(id, rect)| zone_in(rect.w, rect.h, x - rect.x, y - rect.y).map(|zone| (*id, zone, *rect)));
+            .and_then(|(id, rect)| zone_in_with(corners, rect.w, rect.h, x - rect.x, y - rect.y).map(|zone| (*id, zone, *rect)));
         let at = over.map(|(id, zone, _)| (id, zone));
         let area = area_of(&self.layout);
         let shown = over.and_then(|(target, zone, rect)| match zone {
@@ -253,6 +276,14 @@ impl Workspace {
                 landing(root, area?, carried, target, side).map(half_box)
             }
             Zone::Swap => Some(swap_box(rect)),
+            Zone::Float(corner) => {
+                // The box is the float where it would stand: the corner of the TAB nearest to the corner of this pane, at the size the carried
+                // pane has when it is a float already.
+                let area = area?;
+                let tab = self.tabs.get(self.active)?;
+                let size = self.float.get(tab.id, carried).and_then(|float| float.size);
+                Some((float_model::float_rect(area, float_model::tab_corner_for(area, rect, corner), size), design::R_PANEL))
+            }
         });
         let moved = self.drop_look.over(at, shown, now, widgets::moves());
         if moved || pocket_moved {
@@ -286,6 +317,9 @@ impl Workspace {
             .font_weight(gpui_kit::FontWeight::SEMIBOLD)
             .child(zone.word());
         let slug = zone.slug();
+        // The box of a float is the float where it would stand: a ring that says its edge and no wash (Tern's `.tn-drop.float`), so that the
+        // pane under it is read through it.
+        let floats = matches!(zone, Zone::Float(_));
         Some(
             probe::named(
                 div()
@@ -299,9 +333,9 @@ impl Workspace {
                     .items_center()
                     .justify_center()
                     // The corner is the ladder's rung that `half_box` or `swap_box` gave the box (`radius`), written where the corner lint reads it.
-                    .rounded(px(if matches!(zone, Zone::Swap) { design::R_PANEL } else { design::R_CONTROL }))
-                    .bg(design::drop_wash(&theme, design::DROP_BOX_WASH))
-                    .shadow(vec![design::drop_ring(&theme, 1.0)])
+                    .rounded(px(if matches!(zone, Zone::Swap | Zone::Float(_)) { design::R_PANEL } else { design::R_CONTROL }))
+                    .when(!floats, |box_| box_.bg(design::drop_wash(&theme, design::DROP_BOX_WASH)))
+                    .shadow(vec![design::drop_ring(&theme, if floats { 1.5 } else { 1.0 })])
                     .opacity(clear)
                     .child(word),
                 move || format!("drop-box-{slug}"),

@@ -1,7 +1,8 @@
 //! What the box over the panes says while a pane is carried (`drop_preview.rs`, `t2`): which zone the pointer is in, where the carried pane
 //! would land, how the box glides and fades, how the carried pane dims. The geometry is pure; the clock is told to `Look` and never read.
 
-use super::drop_preview::{Look, Zone, area_of, half_box, landing, swap_box, zone_in};
+use super::drop_preview::{Look, Zone, area_of, half_box, landing, swap_box, zone_in, zone_in_with};
+use super::float::Corner;
 use super::glide::{DROP_BOX, DROP_IN, LIFT_DIM, LIFT_OPACITY};
 use crate::design;
 use crate::layout::{self, Axis, Node, PaneId, Rect, Side};
@@ -22,9 +23,13 @@ fn the_four_bands_and_the_middle_cover_a_pane_and_nothing_outside_it() {
     assert_eq!(zone_in(w, h, 200.0, 10.0), Some(Zone::Beside(Side::Up)));
     assert_eq!(zone_in(w, h, 200.0, 190.0), Some(Zone::Beside(Side::Down)));
     assert_eq!(zone_in(w, h, 200.0, 100.0), Some(Zone::Swap));
-    // A corner belongs to the strip that takes the whole height, as the bands do.
-    assert_eq!(zone_in(w, h, 5.0, 5.0), Some(Zone::Beside(Side::Left)));
-    assert_eq!(zone_in(w, h, 395.0, 195.0), Some(Zone::Beside(Side::Right)));
+    // Since build81 the four corners of a pane lie in front of the bands and pop the carried pane out (`float::model::corner_zones`); a
+    // carried pane that may not pop out (a card of the pile) is told the bands as before: a corner belongs to the strip that takes the whole
+    // height, as the bands do.
+    assert_eq!(zone_in(w, h, 5.0, 5.0), Some(Zone::Float(Corner::TopLeft)));
+    assert_eq!(zone_in(w, h, 395.0, 195.0), Some(Zone::Float(Corner::BottomRight)));
+    assert_eq!(zone_in_with(false, w, h, 5.0, 5.0), Some(Zone::Beside(Side::Left)));
+    assert_eq!(zone_in_with(false, w, h, 395.0, 195.0), Some(Zone::Beside(Side::Right)));
     // Outside the pane there is no zone.
     for (x, y) in [(-1.0, 100.0), (401.0, 100.0), (200.0, -1.0), (200.0, 201.0)] {
         assert_eq!(zone_in(w, h, x, y), None, "({x}, {y})");
@@ -51,15 +56,50 @@ fn the_middle_is_the_swap_and_is_what_the_bands_leave() {
 
 #[test]
 fn every_zone_has_its_own_word_and_its_own_name_for_a_script() {
-    let zones = [Zone::Beside(Side::Left), Zone::Beside(Side::Right), Zone::Beside(Side::Up), Zone::Beside(Side::Down), Zone::Swap];
+    let zones = [
+        Zone::Beside(Side::Left),
+        Zone::Beside(Side::Right),
+        Zone::Beside(Side::Up),
+        Zone::Beside(Side::Down),
+        Zone::Swap,
+        Zone::Float(Corner::TopLeft),
+        Zone::Float(Corner::TopRight),
+        Zone::Float(Corner::BottomLeft),
+        Zone::Float(Corner::BottomRight),
+    ];
     let words: Vec<&str> = zones.iter().map(|zone| zone.word()).collect();
-    assert_eq!(words, ["Left", "Right", "Top", "Bottom", "Swap"]);
+    assert_eq!(words, ["Left", "Right", "Top", "Bottom", "Swap", "Pop out", "Pop out", "Pop out", "Pop out"]);
     let slugs: Vec<&str> = zones.iter().map(|zone| zone.slug()).collect();
-    assert_eq!(slugs, ["left", "right", "top", "bottom", "swap"]);
+    assert_eq!(slugs, ["left", "right", "top", "bottom", "swap", "float-top-left", "float-top-right", "float-bottom-left", "float-bottom-right"]);
     // The names that the bands that take the drop have (`move_pane::side_word`) are the same.
     for zone in &zones[..4] {
         let Zone::Beside(side) = zone else { unreachable!() };
         assert_eq!(zone.slug(), super::move_pane::side_word(*side));
+    }
+}
+
+#[test]
+fn the_four_corners_pop_a_pane_out_and_what_they_leave_is_the_bands_and_the_swap_as_before() {
+    let (w, h) = (500.0_f32, 300.0_f32);
+    // Each corner of the pane is its own zone, named by the corner it lies in.
+    for (x, y, corner) in [
+        (4.0, 4.0, Corner::TopLeft),
+        (w - 4.0, 4.0, Corner::TopRight),
+        (4.0, h - 4.0, Corner::BottomLeft),
+        (w - 4.0, h - 4.0, Corner::BottomRight),
+    ] {
+        assert_eq!(zone_in(w, h, x, y), Some(Zone::Float(corner)), "({x}, {y})");
+    }
+    // Over the whole pane the answer with the corners differs from the one without only where a corner is: every other point is the same.
+    for step_x in 0..=50 {
+        for step_y in 0..=30 {
+            let (x, y) = (step_x as f32 * 10.0, step_y as f32 * 10.0);
+            let (with, without) = (zone_in(w, h, x, y), zone_in_with(false, w, h, x, y));
+            if !matches!(with, Some(Zone::Float(_))) {
+                assert_eq!(with, without, "({x}, {y})");
+            }
+            assert!(!matches!(without, Some(Zone::Float(_))), "({x}, {y}) without the corners");
+        }
     }
 }
 

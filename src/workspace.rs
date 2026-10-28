@@ -215,6 +215,8 @@ mod agent_switch_refusals_tests;
 mod float;
 #[cfg(all(test, feature = "offscreen"))]
 mod float_window_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod float_hand_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
@@ -849,6 +851,8 @@ enum PaneDo {
     MoveTo(u64),
     /// The pane taken out to a tab of its own.
     BreakOut,
+    /// The pane popped out of the split as a float, or a float put back (`float`): one hand for every door.
+    Float,
 }
 
 /// An agent that something can be put on the line of: where it is, and how it looks.
@@ -1587,6 +1591,7 @@ impl Render for Workspace {
             }))
             .on_action(cx.listener(Self::on_equalize))
             .on_action(cx.listener(|this, _: &ParkPane, window, cx| this.park_focused(window, cx)))
+            .on_action(cx.listener(|this, _: &PopOutPane, window, cx| this.toggle_float_focused(window, cx)))
             .on_action(cx.listener(|this, _: &ParkedPanes, window, cx| this.toggle_hand(window, cx)))
             .on_action(cx.listener(|this, _: &MoveTabLeft, _, cx| this.move_front_tab(-1, cx)))
             .on_action(cx.listener(|this, _: &MoveTabRight, _, cx| this.move_front_tab(1, cx)))

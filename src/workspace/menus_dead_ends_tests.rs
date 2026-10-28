@@ -21,17 +21,17 @@ fn lines(keys: &[&str]) -> Vec<MenuLine> {
 fn the_menu_of_a_thread_has_no_select_all() {
     let cases = [
         // (shows_chat, selected, kind, expected_screen_keys)
-        (true, false, PaneMenuKind::Screen, vec![vec!["paste"], vec!["move"]]),
-        (true, true, PaneMenuKind::Screen, vec![vec!["copy", "ask"], vec!["paste"], vec!["move"]]),
-        (false, false, PaneMenuKind::Screen, vec![vec!["paste", "select-all", "clear"], vec!["move"]]),
-        (false, true, PaneMenuKind::Screen, vec![vec!["copy", "ask"], vec!["paste", "select-all", "clear"], vec!["move"]]),
+        (true, false, PaneMenuKind::Screen, vec![vec!["paste"], vec!["float", "move"]]),
+        (true, true, PaneMenuKind::Screen, vec![vec!["copy", "ask"], vec!["paste"], vec!["float", "move"]]),
+        (false, false, PaneMenuKind::Screen, vec![vec!["paste", "select-all", "clear"], vec!["float", "move"]]),
+        (false, true, PaneMenuKind::Screen, vec![vec!["copy", "ask"], vec!["paste", "select-all", "clear"], vec!["float", "move"]]),
         (
             true,
             false,
             PaneMenuKind::Head,
             vec![
                 vec!["paste"],
-                vec!["zoom", "move", "break-out", "form-screen", "processes"],
+                vec!["zoom", "float", "move", "break-out", "form-screen", "processes"],
                 vec!["copy-session-id", "fork", "manager-make"],
             ],
         ),
@@ -41,7 +41,7 @@ fn the_menu_of_a_thread_has_no_select_all() {
             PaneMenuKind::Head,
             vec![
                 vec!["paste", "select-all", "clear"],
-                vec!["zoom", "move", "break-out", "services", "processes"],
+                vec!["zoom", "float", "move", "break-out", "services", "processes"],
                 vec!["manager-make"],
             ],
         ),
@@ -62,6 +62,7 @@ fn the_menu_of_a_thread_has_no_select_all() {
             selected,
             taker: selected.then_some(Taker::Pane(7)),
             zoom: Some(line("zoom")),
+            float: Some(line("float")),
             tabs: lines(&["move-1"]),
             break_out: Some(line("break-out")),
             head,
@@ -369,10 +370,14 @@ fn the_agents_name_in_the_head_draws_its_chevron_at_rest_and_still_drags(cx: &mu
         let door_91 = spots.get("pane-head-door-91").copied().expect("pane 91 chevron is drawn at rest without hover");
         let close_91 = spots.get("pane-close-91").copied().expect("pane 91 close button is drawn");
 
-        // The chevron is inside the name control and does not overflow past it or push buttons out.
+        // The chevron is inside the name control and does not overflow past it or push buttons out. The probe prints whole points: since
+        // `build81` (the head of a pane with company has one button more, and the name's room moved with it) the name of pane 91 at 860 is
+        // 76.5 wide, so the box's edge reads 145 (90.5 from 55) and the chevron's 146 (134 and 12). The one point is the rounding, and the
+        // pin is held to a point and a half there, where at 360 it stays at half a point.
+        let slack = if width > 500.0 { 1.5 } else { 0.5 };
         assert!(door_91[0] >= name_91[0] - 0.5, "width {width}: chevron left ({}) >= name left ({})", door_91[0], name_91[0]);
         assert!(
-            door_91[0] + door_91[2] <= name_91[0] + name_91[2] + 0.5,
+            door_91[0] + door_91[2] <= name_91[0] + name_91[2] + slack,
             "width {width}: chevron right ({}) <= name right ({})",
             door_91[0] + door_91[2],
             name_91[0] + name_91[2]

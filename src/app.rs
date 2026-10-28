@@ -444,6 +444,8 @@ pub(crate) fn bind_keys(cx: &mut gpui_kit::App) {
         KeyBinding::new("cmd-alt-c", FocusChanges, Some("Workspace")),
         KeyBinding::new("shift-f10", ContextMenu, Some("Workspace")),
         KeyBinding::new("menu", ContextMenu, Some("Workspace")),
+        // Picture in picture (Tern's key): the pane pops out of the split as a float, and the same key puts a float back.
+        KeyBinding::new("cmd-ctrl-p", PopOutPane, Some("Workspace")),
     ];
     for number in 1..=9 {
         bindings.push(KeyBinding::new(
@@ -464,7 +466,7 @@ pub(crate) fn bind_keys(cx: &mut gpui_kit::App) {
         "cmd-shift-a", "cmd-shift-\\", "cmd-shift-t", "cmd-alt-t", "cmd-alt-p", "cmd-shift-enter",
         "cmd-alt-s", "cmd-alt-f", "cmd-alt-c", "shift-f10", "menu",
         "cmd-ctrl-left", "cmd-ctrl-right", "cmd-ctrl-up", "cmd-ctrl-down", "ctrl-shift-down", "ctrl-shift-up", "cmd-shift-r", "ctrl-shift-,", "ctrl-shift-.",
-        "cmd-alt-shift-left", "cmd-alt-shift-right", "cmd-alt-shift-up", "cmd-alt-shift-down",
+        "cmd-alt-shift-left", "cmd-alt-shift-right", "cmd-alt-shift-up", "cmd-alt-shift-down", "cmd-ctrl-p",
     ] {
         bindings.push(KeyBinding::new(keys, gpui_kit::NoAction, Some("Palette")));
     }

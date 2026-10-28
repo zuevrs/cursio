@@ -62,6 +62,8 @@ pub(super) struct Moves {
     /// One line for each other tab the pane can go to, in the order of the row.
     pub tabs: Vec<MenuLine>,
     pub break_out: Option<MenuLine>,
+    /// `Picture in picture` for a tiled pane, `Return to split` for a float (`float::Hand`).
+    pub float: Option<MenuLine>,
 }
 
 /// The names of the tabs of the list as the list says them: a name that more than one tab has is numbered, "api", "api 2", "api 3", in
@@ -96,6 +98,12 @@ impl Workspace {
         moves.zoom = self.zoom_state(id).map(|zoomed| {
             let (label, key) = if zoomed { ("Unzoom pane", "unzoom") } else { ("Zoom pane", "zoom") };
             MenuLine::new(label, key, "⇧⌘↩", menus::LineDo::Pane(PaneDo::Zoom))
+        });
+        let hand = self.float_hand(id);
+        moves.float = Some(MenuLine {
+            enabled: hand.why_not().is_none(),
+            why_not: hand.why_not(),
+            ..MenuLine::new(hand.words(), if hand == float::Hand::Return { "float-return" } else { "float" }, "\u{2303}\u{2318}P", menus::LineDo::Pane(PaneDo::Float))
         });
         let others: Vec<(usize, u64)> = self
             .tabs
@@ -163,6 +171,15 @@ impl Workspace {
             return;
         };
         self.move_pane_to(id, Some(to), Place::Beside(target, side), false, window, cx);
+    }
+
+    /// A pane carried over a corner of another pane (of the tab in front): it pops out as a float, in the corner of the TAB that is nearest to
+    /// that corner of that pane (`float_model::tab_corner_for`); a float that is carried goes to that corner.
+    pub(super) fn drop_pane_on_corner(&mut self, id: PaneId, target: PaneId, corner: float::Corner, window: &mut Window, cx: &mut Context<Self>) {
+        let (Some(area), Some(rect)) = (drop_preview::area_of(&self.layout), self.layout.rect_of(target)) else {
+            return;
+        };
+        self.float_to(id, float::model::tab_corner_for(area, rect, corner), window, cx);
     }
 
     /// A pane carried over the middle of another pane: the two change places.
@@ -320,7 +337,7 @@ impl Workspace {
         let mut zones: Vec<(&'static str, Rect, Option<Side>)> =
             layout::edge_zones(rect.w, rect.h).into_iter().map(|(side, zone)| (side_word(side), zone, Some(side))).collect();
         zones.push(("swap", layout::swap_zone(rect.w, rect.h), None));
-        zones
+        let mut elements: Vec<gpui_kit::AnyElement> = zones
             .into_iter()
             .enumerate()
             .map(|(n, (word, zone, side))| {
@@ -343,7 +360,30 @@ impl Workspace {
                 )
                 .into_any_element()
             })
-            .collect()
+            .collect();
+        // The four corners come after the bands, so they are in front of them and take the drop first: a pane let go in a corner pops out.
+        // They are there for a pane that can (not for a card of the pile, which is dealt into the split, nor for a tab that holds three).
+        let corners = if self.carried_may_float() { float::model::corner_zones(rect.w, rect.h).to_vec() } else { Vec::new() };
+        for (n, (corner, zone)) in corners.into_iter().enumerate() {
+            elements.push(
+                probe::named(
+                    div()
+                        .id(("drop-corner", id as usize * 4 + n))
+                        .absolute()
+                        .left(px(zone.x))
+                        .top(px(zone.y))
+                        .w(px(zone.w))
+                        .h(px(zone.h))
+                        .on_drop(cx.listener(move |this, carried: &DraggedPane, window, cx| {
+                            cx.stop_propagation();
+                            this.drop_pane_on_corner(carried.id, id, corner, window, cx);
+                        })),
+                    move || format!("drop-corner-{id}-{}", corner.word()),
+                )
+                .into_any_element(),
+            );
+        }
+        elements
     }
 }
 
@@ -485,7 +525,10 @@ mod tests {
                 assert!(ws.drop_zones(1, rect, cx).is_empty());
                 ws.carrying = Some(1);
                 assert!(ws.drop_zones(1, rect, cx).is_empty());
-                // The four bands and the middle.
+                // The four bands and the middle, and the four corners where the carried pane can pop out (a tab of two panes can).
+                assert_eq!(ws.drop_zones(2, rect, cx).len(), 9);
+                // The only pane of another tab cannot pop out of its tab's split: no corners, the five zones it always had.
+                ws.carrying = Some(3);
                 assert_eq!(ws.drop_zones(2, rect, cx).len(), 5);
                 ws.carrying = None;
 

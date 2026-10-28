@@ -233,6 +233,8 @@ impl Workspace {
             // The shell writes the key, as it does for a switch of Settings, and takes it up at once.
             Command::ToggleSecureKeyboardEntry => cx.emit(WorkspaceEvent::Setting(Pick::SecureKeyboardEntry(!self.config.secure_keyboard_entry))),
             Command::ReleaseNotes => self.open_release_notes(cx),
+            // The key, the head's button, the line of the menu and the palette are one hand (`float`): the pane pops out or goes back.
+            Command::PopOutPane | Command::ReturnPaneToSplit => self.toggle_float_focused(window, cx),
         }
     }
 
