@@ -28,6 +28,16 @@ usage: cursio git [--root DIR | --pane PANE] [--json] [--machine NAME] VERB ...
   pull                        bring in what the upstream has, only if that is a fast-forward
   branches | switch [--create] BRANCH | log [-n N]
                               with --create, a new branch where HEAD is, gone to (what is changed goes along)
+  branches --gone --merged    the local branches that can be cleaned up: merged into the default branch (--merged), or whose
+                              upstream is gone (--gone), or either when both are said; and the branches that are left alone
+                              and why (the default branch, the one this folder is on, one that a worktree has)
+  branches delete [--gone] [--merged] [NAME...] [--yes] [--force]
+                              the ones that are named or of a kind, only those that the line above offers. It says what it would
+                              delete and does nothing until --yes. Each tip is kept for 7 days, and the line it ends with brings
+                              the whole batch back. A branch whose upstream is gone and that git does not see as merged (a squash
+                              merge looks so) is kept unless --force is said. Nothing of a remote is touched
+  branches restore [BATCH]    bring back what one `branches delete --yes` deleted, at the tips it had (the newest batch if none
+                              is named); a branch whose name is in use again stays as it is
   undo-commit                 take the last commit off the branch, what it changed staged again (not a merge, not the first)
   pr [view]                   the pull request of the branch, with its checks
   pr view TARGET | issue view TARGET
@@ -498,7 +508,40 @@ fn execute(args: &[String]) -> Result<Said, Told> {
             Ok(said(text, "pulled", pulled))
         }
         "branches" => {
+            let (gone, merged) = (line.flag("--gone"), line.flag("--merged"));
+            match line.words.first().map(String::as_str) {
+                Some("delete") => {
+                    line.words.remove(0);
+                    let (yes, force) = (line.flag("--yes"), line.flag("--force"));
+                    let selection = branches::Selection { gone, merged, names: line.rest()? };
+                    if selection.is_empty() {
+                        return Err(Told::Usage("branches delete: say which, with --gone, --merged, or the names of branches".to_string()));
+                    }
+                    // Without --yes nothing is done: it says what would be.
+                    let done = if yes {
+                        branches::delete(root, &selection, force, branches::unix_now())?
+                    } else {
+                        branches::plan(root, &selection)?
+                    };
+                    return Ok(said(branches::cleaned_text(&done), "cleaned", done));
+                }
+                Some("restore") => {
+                    line.words.remove(0);
+                    let named = line.rest()?;
+                    if named.len() > 1 {
+                        return Err(Told::Usage("branches restore: name one batch, or none for the newest".to_string()));
+                    }
+                    let back = branches::restore(root, named.first().map(String::as_str), branches::unix_now())?;
+                    return Ok(said(branches::restored_text(&back), "restored", back));
+                }
+                _ => {}
+            }
             line.rest()?;
+            if gone || merged {
+                let mut found = branches::cleanup(root)?;
+                found.candidates.retain(|branch| (gone && branch.gone) || (merged && branch.merged));
+                return Ok(said(branches::cleanup_text(&found), "cleanup", found));
+            }
             let all = branches(root)?;
             let text: String = all
                 .iter()
