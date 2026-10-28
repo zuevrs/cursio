@@ -132,6 +132,26 @@ impl Layout {
         }
     }
 
+    /// The chord that a person means by a press, written as the table writes its own. A press with no Shift that arrives as a sign (`cmd-}`) is
+    /// the key of another sign with Shift held (`cmd-shift-]` on a US keyboard) where the layout has a key whose shifted state types exactly
+    /// this one and whose plain state types the other: that is how Shift and `]` are said in the table, in the menus and by a Mac's own
+    /// shortcuts, and it is the same chord whatever keyboard it was recorded on. Any other press is itself.
+    pub fn spelled(&self, press: &Chord) -> Chord {
+        if press.mods.shift || !press.is_char_key() {
+            return press.clone();
+        }
+        for position in 0..POSITIONS.len() {
+            if self.delivered(position, press.mods.with_shift(true)) != *press {
+                continue;
+            }
+            let plain = self.delivered(position, press.mods);
+            if plain != *press && plain.is_char_key() && plain.mods == press.mods && !plain.key.chars().any(char::is_alphabetic) {
+                return Chord { mods: press.mods.with_shift(true), key: plain.key };
+            }
+        }
+        press.clone()
+    }
+
     /// The key that types `character` on the row a chord with `command` held is read from; a key of the ISO board only when no other types it.
     fn typing(&self, command: bool, character: &str) -> Option<usize> {
         let state = if command || self.commands_read_latin() { CMD } else { PLAIN };

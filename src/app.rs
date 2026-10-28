@@ -136,7 +136,7 @@ pub fn run() {
         // `gpui_kit::init` is its own text fields' and is left as the system sends it, and Cursio's own are turned over.
         swap_keys::set(config.terminal.swap_ctrl_cmd);
         let library_keys = cx.key_bindings().borrow().bindings().len();
-        bind_keys(cx);
+        bind_keys_with(cx, &config.keys);
         if swap_keys::on() {
             swap_keys::swap_bindings(cx, library_keys);
         }
@@ -359,6 +359,27 @@ pub(crate) fn bind_keys_with(cx: &mut gpui_kit::App, keys: &config::KeysConfig) 
     cx.bind_keys(bindings);
 }
 
+/// The window's keys bound again after the file changed them, while the app runs: the component library's keys stay, everything of Cursio's is taken
+/// out and bound as the table and `keys` say, swapped and twinned as at the start, and the menu bar reads the new keys. The palette and the menus read
+/// them through `keymap::live`, which `bind_keys_with` sets.
+pub(crate) fn rebind_keys(cx: &mut gpui_kit::App, keys: &config::KeysConfig) {
+    let library = layout_keys::library();
+    let kept: Vec<gpui_kit::KeyBinding> = cx.key_bindings().borrow().bindings().take(library).cloned().collect();
+    cx.clear_key_bindings();
+    cx.bind_keys(kept);
+    bind_keys_with(cx, keys);
+    if swap_keys::on() {
+        swap_keys::swap_bindings(cx, library);
+    }
+    layout_keys::rebind(cx);
+    set_menus(cx);
+}
+
+/// The keyboard layout in use, for the page that records a key; none where the system cannot be asked (every test).
+pub(crate) fn keyboard_layout(cx: &gpui_kit::App) -> Option<crate::keymap::layout::Layout> {
+    layout_keys::in_use(cx)
+}
+
 /// The keys of a text field. The editor in it is the library's, and it binds
 /// some keys that a single line has no use for: they are taken away from it,
 /// so that they go to whoever holds the field (the arrows up and down are
@@ -558,6 +579,9 @@ mod env_tests;
 
 #[cfg(all(test, feature = "offscreen"))]
 mod layout_keys_tests;
+
+#[cfg(all(test, feature = "offscreen"))]
+mod keys_edit_tests;
 
 #[cfg(all(test, feature = "offscreen"))]
 mod bind_keys_tests;

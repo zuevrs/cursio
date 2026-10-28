@@ -129,6 +129,11 @@ pub enum Change {
     /// Takes a key out of the project's table, so that the project follows the general one again; a table that is left with nothing in it goes
     /// with it, and so does `[projects]` when it is the last.
     ResetForProject { folder: String, table: &'static str, key: &'static str },
+    /// Takes `key` out of `[table]` (the top of the file when the table is empty), with the comment that stands over it; a table that has
+    /// nothing left goes with it. A key that is not there is left as it is.
+    Unset { table: &'static str, key: &'static str },
+    /// Takes the whole table `[table]` out, whatever is in it.
+    Clear(&'static str),
 }
 
 /// The shortcuts that work from anywhere.
@@ -338,6 +343,13 @@ pub enum Pick {
     /// Whether a pane on another computer shows what is typed at once, dim and underlined, while the link is slow
     /// (`terminal.remote_echo`: on unless the file says not).
     RemoteEcho(bool),
+    /// The chords of these commands, each by the command's id: the list it has now (an empty list is no key at all), or none for a
+    /// command that goes back to the chords Cursio gives it, whose line is taken out of `[keys]`.
+    Keys(Vec<(&'static str, Option<Vec<String>>)>),
+    /// Every command back to the keys Cursio gives it: `[keys]` is taken out of the file.
+    KeysRestore,
+    /// The key that opens a chain of two (`keymap_prefix`), or none to turn chains off.
+    KeymapPrefix(Option<String>),
 }
 
 /// A number as it is written in the file: what was clicked to, and not the
@@ -584,6 +596,16 @@ impl Pick {
             Pick::Overscroll(on) => one("terminal", "overscroll", Setting::Bool(*on)),
             Pick::ScrollSpeed(speed) => one("terminal", "scroll_speed", Setting::Float(tidy(*speed))),
             Pick::RemoteEcho(on) => one("terminal", "remote_echo", Setting::Bool(*on)),
+            Pick::Keys(rows) => rows
+                .iter()
+                .map(|(id, chords)| match chords {
+                    Some(chords) => Change::Set { table: "keys", key: id, value: Setting::List(chords.clone()) },
+                    None => Change::Unset { table: "keys", key: id },
+                })
+                .collect(),
+            Pick::KeysRestore => vec![Change::Clear("keys")],
+            Pick::KeymapPrefix(Some(key)) => one("", "keymap_prefix", Setting::Text(key.clone())),
+            Pick::KeymapPrefix(None) => vec![Change::Unset { table: "", key: "keymap_prefix" }],
         }
     }
 
@@ -1168,6 +1190,26 @@ fn names_in(doc: &mut DocumentMut, key: &str, name: &str) -> Result<Vec<String>,
     })
 }
 
+/// Takes `key` out of `[table]`, or of the top of the file when `table` is empty: what is not there is left alone, and a table that is
+/// left with nothing in it is taken out too, as if it had never been written.
+fn unset(doc: &mut DocumentMut, table: &str, key: &str) {
+    let root = doc.as_table_mut();
+    if table.is_empty() {
+        root.remove(key);
+        return;
+    }
+    let emptied = match root.get_mut(table).and_then(Item::as_table_like_mut) {
+        Some(inner) => {
+            inner.remove(key);
+            inner.is_empty()
+        }
+        None => false,
+    };
+    if emptied {
+        root.remove(table);
+    }
+}
+
 /// Takes a word out of the list under `key`. A list with none left is taken
 /// out too, as if none had ever been.
 fn remove_word(doc: &mut DocumentMut, key: &str, what: &str, word: &str) -> Result<(), String> {
@@ -1276,6 +1318,10 @@ pub fn apply(text: &str, changes: &[Change]) -> Result<String, String> {
             Change::SetPluginSetting { id, key, value } => set_plugin_setting_in_doc(&mut doc, id, key, value.value())?,
             Change::SetForProject { folder, table, key, value } => set_for_project(&mut doc, folder, table, key, value.value())?,
             Change::ResetForProject { folder, table, key } => reset_for_project(&mut doc, folder, table, key)?,
+            Change::Unset { table, key } => unset(&mut doc, table, key),
+            Change::Clear(table) => {
+                doc.as_table_mut().remove(table);
+            }
         }
     }
     let mut after = doc.to_string();

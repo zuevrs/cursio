@@ -106,6 +106,11 @@ fn search_queries_give_the_same_rows_in_order_including_library_and_automations(
     assert_eq!(
         prompt_hits,
         vec![
+            // k3 of build83_keys_layer, mended to the new fact: the Keyboard page lists every command, so the two commands that go to a prompt
+            // have the word in their names, the page of the best hit comes first (`best_page_first`), and the best first within it.
+            (Page::Shortcuts, "Go to the next prompt", None),
+            (Page::Shortcuts, "Go to the previous prompt", None),
+            (Page::Shortcuts, "Quick Entry", None),
             (Page::Library, "Prompts", None),
             (Page::Library, "Add to the library", None),
             (Page::Terminal, "Fold old prompts", None),
@@ -113,7 +118,6 @@ fn search_queries_give_the_same_rows_in_order_including_library_and_automations(
             (Page::Terminal, "Protect password prompts", None),
             (Page::Terminal, "Let shells say where commands are", None),
             (Page::Terminal, "Tab menu", None),
-            (Page::Shortcuts, "Quick Entry", None),
         ]
     );
 

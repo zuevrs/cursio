@@ -1,0 +1,342 @@
+//! Editing the keys as data and arithmetic: the keys a command has now, what a press would run, what it costs the programs in a pane to lose a
+//! key, and what goes in the file after an edit. The Keyboard page (`settings_ui/keyboard_page.rs`) draws these and holds no rule of its own, so
+//! each rule is a test here and not a click in a window.
+//!
+//! A command's keys are `Token`s. The file writes them as words (`cmd-shift-p`), the page shows them as a Mac draws them (`⇧⌘P`), and a token that is
+//! not a single chord (a second key after the prefix, a double tap of a modifier) joins the list with the work that gives it a meaning.
+
+use super::chord::{Chord, Mods};
+use super::layout::Layout;
+use super::table::{ROWS, Row, row_of};
+use crate::config::KeysConfig;
+use gpui_kit::{App, KeyContext, Keystroke};
+
+/// One of the keys of a command, as the file has it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Token {
+    /// One key with its modifiers: `cmd-shift-p`.
+    Chord(Chord),
+}
+
+impl Token {
+    /// Reads a word of the file; nothing for a word that is no key.
+    pub fn parse(word: &str) -> Option<Token> {
+        Chord::parse(word).map(Token::Chord)
+    }
+
+    /// The word the file has for it, in GPUI's order of modifiers.
+    pub fn unparse(&self) -> String {
+        match self {
+            Token::Chord(chord) => chord.unparse(),
+        }
+    }
+
+    /// How the page draws it: `⇧⌘P`.
+    pub fn glyphs(&self) -> String {
+        match self {
+            Token::Chord(chord) => chord.glyphs(),
+        }
+    }
+}
+
+/// The keys a command has before a person says otherwise.
+pub fn default_tokens(row: &Row) -> Vec<Token> {
+    row.default_chords().iter().filter_map(|word| Token::parse(word)).collect()
+}
+
+/// The keys a command has now, in the order the page lists them: what the file gave it, or what the table does. A word of the file that is no
+/// key is left out, and a key that is there twice is there once.
+pub fn tokens_of(row: &Row, keys: &KeysConfig) -> Vec<Token> {
+    let mut out: Vec<Token> = Vec::new();
+    match keys.rows.get(row.id).filter(|_| row.rebindable) {
+        Some(list) => {
+            for token in list.iter().filter_map(|word| Token::parse(word)) {
+                if !out.contains(&token) {
+                    out.push(token);
+                }
+            }
+        }
+        None => out = default_tokens(row),
+    }
+    out
+}
+
+/// Whether the keys of the command are other than the table's: a file that spells the table's keys another way has not changed it.
+pub fn is_changed(row: &Row, keys: &KeysConfig) -> bool {
+    row.rebindable && tokens_of(row, keys) != default_tokens(row)
+}
+
+/// What the file keeps for a list of keys: nothing when it is the table's own (the line is taken out), the words otherwise (an empty list is a
+/// command with no key).
+pub fn stored(row: &Row, tokens: &[Token]) -> Option<Vec<String>> {
+    (tokens != default_tokens(row).as_slice()).then(|| tokens.iter().map(Token::unparse).collect())
+}
+
+/// The list after `token` is given to the command: in the place of the one at `at`, or at the end. A key that the list has already is not put twice.
+pub fn with(list: &[Token], at: Option<usize>, token: Token) -> Vec<Token> {
+    let mut out: Vec<Token> = list.to_vec();
+    match at.filter(|at| *at < out.len()) {
+        Some(at) => out[at] = token.clone(),
+        None => out.push(token.clone()),
+    }
+    // The same key twice is one: the first of them stays where it is.
+    let mut seen: Vec<Token> = Vec::new();
+    out.retain(|one| {
+        let fresh = !seen.contains(one);
+        if fresh {
+            seen.push(one.clone());
+        }
+        fresh
+    });
+    out
+}
+
+/// The list without the key at `at`.
+pub fn without(list: &[Token], at: usize) -> Vec<Token> {
+    let mut out = list.to_vec();
+    if at < out.len() {
+        out.remove(at);
+    }
+    out
+}
+
+// ---- what a press can be --------------------------------------------------------------------------------------------------------------------
+
+/// What the page hears when a key is pressed while it records one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Heard {
+    /// Esc alone: leave the keys as they are.
+    Cancel,
+    /// Backspace or Delete alone: this key is no longer one of the command's.
+    Remove,
+    /// A modifier alone, or a press that is the start of a longer one: nothing to say yet.
+    Waiting,
+    /// A press that cannot be a shortcut, and why, in a sentence.
+    Refused(&'static str),
+    /// A shortcut.
+    Chord(Chord),
+}
+
+/// The modifiers of a press, as the keymap names them.
+pub fn mods_of(press: &Keystroke) -> Mods {
+    let held = press.modifiers;
+    Mods { ctrl: held.control, alt: held.alt, shift: held.shift, cmd: held.platform }
+}
+
+/// Whether a key is one of the function keys, which a person may use with no modifier (programs in a pane use them too, which `care` says).
+fn is_function_key(key: &str) -> bool {
+    key.strip_prefix('f').is_some_and(|number| number.parse::<u8>().is_ok_and(|number| (1..=35).contains(&number)))
+}
+
+/// What a press is when it is recorded as a shortcut of the window. `layout` is the keyboard in use, where it can be asked: a sign that Shift made
+/// (`}` on a US keyboard) is written as the table writes its own (`shift-]`), so that the chord is the same one the table has.
+pub fn hear(press: &Keystroke, layout: Option<&Layout>) -> Heard {
+    let mods = mods_of(press);
+    let key = press.key.as_str();
+    match key {
+        "escape" if mods == Mods::NONE => return Heard::Cancel,
+        "backspace" | "delete" if mods == Mods::NONE => return Heard::Remove,
+        // A modifier by itself is what a double tap is made of: it is not a key.
+        "shift" | "control" | "alt" | "platform" | "function" | "fn" => return Heard::Waiting,
+        _ => {}
+    }
+    // Only a press that holds Command, Control or Option is a shortcut of the window: a plain key, and Shift with it, belongs to the program in the pane.
+    if !(mods.cmd || mods.ctrl || mods.alt) && !is_function_key(key) {
+        return Heard::Refused("Hold \u{2318}, \u{2303} or \u{2325} with the key: a plain key goes to the program in the pane");
+    }
+    let chord = Chord::new(mods, key);
+    let chord = layout.map_or_else(|| chord.clone(), |layout| layout.spelled(&chord));
+    if Chord::parse(&chord.unparse()).as_ref() != Some(&chord) {
+        return Heard::Refused("That key cannot be used for a shortcut");
+    }
+    Heard::Chord(chord)
+}
+
+/// What a chord costs the programs in a pane, in a sentence, when it is one that they use: Control with a letter is what a shell and an editor are
+/// given, and Option alone is how a shell moves by a word. The window takes the key, so the program no longer gets it.
+pub fn care(token: &Token) -> Option<String> {
+    let Token::Chord(chord) = token;
+    let costly = (chord.mods.ctrl && !chord.mods.cmd && chord.is_char_key()) || (chord.mods.alt && !chord.mods.cmd && !chord.mods.ctrl);
+    costly.then(|| {
+        format!(
+            "{} is a key that a shell or an editor in a pane uses too. The window takes it, so the program does not get it",
+            chord.glyphs()
+        )
+    })
+}
+
+// ---- who has a key ---------------------------------------------------------------------------------------------------------------------------
+
+/// The contexts that a context is inside of, nearest first: where a key bound in `Workspace` is also heard.
+fn parents(context: &str) -> Vec<&'static str> {
+    match context {
+        "Terminal" | "Chat" | "Palette" => vec!["Workspace"],
+        other if other == crate::chat_ui::BAR_CONTEXT => vec!["Chat", "Workspace"],
+        _ => Vec::new(),
+    }
+}
+
+/// Whether two contexts can both hold the keyboard at once: they are the same, one is inside the other, or one is the whole window.
+pub fn overlap(a: &str, b: &str) -> bool {
+    a.is_empty() || b.is_empty() || a == b || parents(a).contains(&b) || parents(b).contains(&a)
+}
+
+/// The names of the contexts from the window's root to the one that has the keyboard.
+fn stack_names(context: &str) -> Vec<&str> {
+    match context {
+        "" | "Workspace" => vec!["Workspace"],
+        "Terminal" | "Chat" | "Palette" => vec!["Workspace", context],
+        other if other == crate::chat_ui::BAR_CONTEXT => vec!["Workspace", "Chat", other],
+        other => other.split(" > ").collect(),
+    }
+}
+
+fn stack_of(context: &str) -> Vec<KeyContext> {
+    stack_names(context)
+        .into_iter()
+        .map(|name| {
+            let mut one = KeyContext::default();
+            one.add(name.to_string());
+            one
+        })
+        .collect()
+}
+
+/// Every place the keyboard can be that some command has keys in: one stack of contexts for each, without a stack twice.
+fn places() -> Vec<&'static str> {
+    let mut all: Vec<&'static str> = Vec::new();
+    for row in ROWS {
+        for context in row.contexts() {
+            let context = if context.is_empty() { "Workspace" } else { context };
+            if !all.contains(&context) {
+                all.push(context);
+            }
+        }
+    }
+    all
+}
+
+/// The other command that this press runs, where `row` has keys: in any place the keyboard can be that `row`'s own keys work in or that is inside
+/// one of them (a key given to a command of the window is shadowed by the terminal's own use of it). What the keymap runs is asked, so that a
+/// press that arrives as another key than the table writes it (a twin on a French keyboard) is met as well.
+pub fn taken_by(cx: &App, row: &Row, press: &Keystroke) -> Option<&'static Row> {
+    let keymap = cx.key_bindings();
+    let keymap = keymap.borrow();
+    for place in places() {
+        // A place matters to the command when it is one of its own contexts, inside one of them, or the command works anywhere.
+        let matters = row.contexts().any(|own| overlap(own, place));
+        if !matters {
+            continue;
+        }
+        let (found, _) = keymap.bindings_for_input(std::slice::from_ref(press), &stack_of(place));
+        let Some(action) = found.first().map(|binding| binding.action().boxed_clone()) else { continue };
+        if let Some(other) = ROWS.iter().find(|other| other.id != row.id && (other.make)().partial_eq(&*action)) {
+            return Some(other);
+        }
+    }
+    None
+}
+
+/// A chord as it is compared between commands: Shift and a sign (`cmd-shift-]`) are the one key that makes the shifted sign (`cmd-}`), which is what
+/// the keymap hears of the press. Letters keep their Shift.
+fn same_key(chord: &Chord) -> Chord {
+    const SHIFTED: [(char, char); 21] = [
+        ('`', '~'), ('1', '!'), ('2', '@'), ('3', '#'), ('4', '$'), ('5', '%'), ('6', '^'), ('7', '&'), ('8', '*'), ('9', '('), ('0', ')'),
+        ('-', '_'), ('=', '+'), ('[', '{'), (']', '}'), ('\\', '|'), (';', ':'), ('\'', '"'), (',', '<'), ('.', '>'), ('/', '?'),
+    ];
+    let mut chars = chord.key.chars();
+    if let (true, Some(only), None) = (chord.mods.shift, chars.next(), chars.next())
+        && let Some((_, shifted)) = SHIFTED.iter().find(|(plain, _)| *plain == only)
+    {
+        return Chord { mods: chord.mods.with_shift(false), key: shifted.to_string() };
+    }
+    chord.clone()
+}
+
+/// Whether a key of a command is the one that a press runs: the same key as the one that was recorded or as the press itself, or the key that
+/// stands for it on the layout in use (its twin, which is what arrives when the key is pressed on a keyboard that cannot type it as written).
+pub fn runs_on(held: &Token, recorded: &Token, press: &Chord, layout: Option<&Layout>) -> bool {
+    let (Token::Chord(held), Token::Chord(recorded)) = (held, recorded);
+    let held_key = same_key(held);
+    held_key == same_key(recorded)
+        || held_key == same_key(press)
+        || layout.and_then(|layout| layout.twin_of(held)).is_some_and(|twin| same_key(&twin) == same_key(press))
+}
+
+/// Two commands that have the same key where the keyboard can be in both, as the file says them: the pair and the key. A key that is bound twice on
+/// purpose in places that cannot both hold the keyboard (`cmd-k` clears a terminal and opens the palette in a Thread) is no pair.
+pub fn clashes(keys: &KeysConfig) -> Vec<(&'static Row, &'static Row, Chord)> {
+    let keys_of = |row: &Row| -> Vec<Chord> { tokens_of(row, keys).iter().map(|Token::Chord(chord)| same_key(chord)).collect() };
+    let mut found: Vec<(&'static Row, &'static Row, Chord)> = Vec::new();
+    for (at, first) in ROWS.iter().enumerate() {
+        let mine = keys_of(first);
+        for second in &ROWS[at + 1..] {
+            if !first.contexts().any(|a| second.contexts().any(|b| overlap(a, b))) {
+                continue;
+            }
+            let theirs = keys_of(second);
+            for chord in mine.iter().filter(|chord| theirs.contains(chord)) {
+                if !found.iter().any(|(a, b, key)| a.id == first.id && b.id == second.id && key == chord) {
+                    found.push((first, second, chord.clone()));
+                }
+            }
+        }
+    }
+    found
+}
+
+// ---- what is wrong with the file -----------------------------------------------------------------------------------------------------------
+
+/// How far apart two words are, counting a letter put in, taken out or changed as one step (for "did you mean").
+fn distance(a: &str, b: &str) -> usize {
+    let (a, b): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
+    let mut row: Vec<usize> = (0..=b.len()).collect();
+    for (i, x) in a.iter().enumerate() {
+        let mut last = row[0];
+        row[0] = i + 1;
+        for (j, y) in b.iter().enumerate() {
+            let above = row[j + 1];
+            row[j + 1] = if x == y { last } else { 1 + last.min(above).min(row[j]) };
+            last = above;
+        }
+    }
+    row[b.len()]
+}
+
+/// The command whose id is nearest to `id`, when it is near enough to be a slip of the hand.
+fn nearest(id: &str) -> Option<&'static str> {
+    ROWS.iter().map(|row| (distance(id, row.id), row.id)).filter(|(apart, _)| *apart <= 2).min().map(|(_, id)| id)
+}
+
+/// What is wrong with `[keys]` and `keymap_prefix`, a line each, in plain words: a command that is not one, a key that is no key, a command that
+/// cannot be changed, and two commands that now have the same key. The commands and keys that are right still work.
+pub fn problems(keys: &KeysConfig) -> Vec<String> {
+    let mut out = keys.problems.clone();
+    for (id, words) in &keys.rows {
+        let Some(row) = row_of(id) else {
+            out.push(match nearest(id) {
+                Some(near) => format!("keys.{id} is not a command (did you mean {near}?)"),
+                None => format!("keys.{id} is not a command: it is left out"),
+            });
+            continue;
+        };
+        if !row.rebindable {
+            out.push(format!("keys.{id} is the system's own and keeps its key"));
+            continue;
+        }
+        for word in words {
+            if Token::parse(word).is_none() {
+                out.push(format!("keys.{id}: \"{word}\" is not a key (they are written like cmd-shift-p): it is left out"));
+            }
+        }
+    }
+    if let Some(prefix) = &keys.prefix
+        && Chord::parse(prefix).is_none()
+    {
+        out.push(format!("keymap_prefix: \"{prefix}\" is not a key (it is written like ctrl-b): chains are off"));
+    }
+    for (first, second, chord) in clashes(keys) {
+        out.push(format!("{} and {} both have {}: only one of them runs", first.words, second.words, chord.glyphs()));
+    }
+    out
+}

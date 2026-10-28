@@ -123,3 +123,43 @@ fn a_word_in_the_file_that_is_not_a_chord_binds_nothing() {
     assert_eq!(finds.len(), 1, "{finds:?}");
     assert!(finds[0].starts_with("cmd-shift-f\t"), "{finds:?}");
 }
+
+/// The ids that `docs/REFERENCE.md` lists for `[keys]`, as the words between backticks in its list of them (`tab-1` to `tab-9` is a range).
+fn ids_in_the_reference() -> Vec<String> {
+    let reference = include_str!("../../docs/REFERENCE.md");
+    let start = reference.find("**The ids of the commands**").expect("the reference lists the ids");
+    let end = start + reference[start..].find("A key is written as GPUI writes it").expect("and says how a key is written after them");
+    let mut ids: Vec<String> = Vec::new();
+    for (at, part) in reference[start..end].split('`').enumerate() {
+        // The odd parts are what stood between backticks; the first line of the list has some of its own in its brackets, which are no ids.
+        if at % 2 == 1 && !part.contains(' ') && !part.starts_with('[') && part != "tab-1" && part != "tab-9" {
+            ids.push(part.to_string());
+        }
+    }
+    ids.extend((1..=9).map(|number| format!("tab-{number}")));
+    ids
+}
+
+#[test]
+fn the_reference_lists_every_command_the_keys_table_takes_and_nothing_that_is_not_one() {
+    let mut listed = ids_in_the_reference();
+    let reference = include_str!("../../docs/REFERENCE.md");
+    assert!(reference.contains("`tab-1` to `tab-9`"), "the range of the numbered tabs");
+    listed.sort();
+    // Words of the first line of the list (the ones in brackets there are not ids) are dropped above; what is left is the ids and nothing else.
+    let mut table: Vec<String> = ROWS.iter().map(|row| row.id.to_string()).collect();
+    table.sort();
+    let missing: Vec<&String> = table.iter().filter(|id| !listed.contains(id)).collect();
+    let extra: Vec<&String> = listed.iter().filter(|id| !table.contains(id)).collect();
+    assert!(missing.is_empty(), "commands that the reference does not list: {missing:?}");
+    assert!(extra.is_empty(), "words in the reference's list that are no command: {extra:?}");
+}
+
+#[test]
+fn the_reference_says_which_three_commands_the_page_shows_and_does_not_change() {
+    let reference = include_str!("../../docs/REFERENCE.md");
+    for row in ROWS.iter().filter(|row| !row.rebindable) {
+        let line = reference.lines().find(|line| line.contains("are shown on the page and are not changed there")).expect("the sentence");
+        assert!(line.contains(&format!("`{}`", row.id)), "{} is a command that is not changed, and the reference says so", row.id);
+    }
+}

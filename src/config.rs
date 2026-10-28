@@ -1572,6 +1572,44 @@ pub struct KeysConfig {
     pub problems: Vec<String>,
 }
 
+impl<'de> Deserialize<'de> for KeysConfig {
+    /// `[keys]` is read as text and kept as it is, so that the headless build, which cannot name a chord, still keeps and writes it: a chord that
+    /// is no key, and a command that does not exist, are told by the window (`keymap::edit::problems`). A command given one chord as a bare
+    /// string has that one chord; a list of none is a command with no key.
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let mut keys = KeysConfig::default();
+        let toml::Value::Table(table) = toml::Value::deserialize(deserializer)? else {
+            keys.problems.push("`keys` is not a [keys] table".to_string());
+            return Ok(keys);
+        };
+        for (id, value) in table {
+            let words: Vec<toml::Value> = match value {
+                toml::Value::Array(items) => items,
+                one @ toml::Value::String(_) => vec![one],
+                _ => {
+                    keys.problems.push(format!("keys.{id} is not a chord or a list of chords: it keeps the keys Cursio gives it"));
+                    continue;
+                }
+            };
+            let mut chords = Vec::new();
+            let mut whole = true;
+            for word in words {
+                match word {
+                    toml::Value::String(text) if !text.trim().is_empty() => chords.push(text.trim().to_string()),
+                    toml::Value::String(_) => {}
+                    _ => whole = false,
+                }
+            }
+            if !whole {
+                keys.problems.push(format!("keys.{id} has an entry that is not text: it keeps the keys Cursio gives it"));
+                continue;
+            }
+            keys.rows.insert(id, chords);
+        }
+        Ok(keys)
+    }
+}
+
 /// How the change over the panes (the diff) puts the two versions of a file: one under the other, or side by side. Only the
 /// kit's viewer (`diff_kit`) draws it side by side.
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
@@ -1855,6 +1893,12 @@ pub struct Config {
     /// the rest of the file down as a wrong word in a typed key does.
     #[serde(skip)]
     pub projects: project::Projects,
+    /// What a person changed about the keys (`[keys]`): the chords of each command that the file names. A command it does not name keeps the
+    /// chords Cursio gives it, so a file with no `[keys]` is today's keys exactly.
+    pub keys: KeysConfig,
+    /// The key that opens a chain of two, as tmux's `Ctrl+B` does (`keymap_prefix = "ctrl-b"`): after it, the next key within a second and a
+    /// half runs a command (`keymap/prefix.rs`). Not said, chains are off and no key changes. `Config::parse` copies it to `keys.prefix`.
+    pub keymap_prefix: Option<String>,
 }
 
 /// What `reduce_motion` says: the system's own switch (`auto`), or Cursio's word over it.
@@ -1983,6 +2027,8 @@ impl Default for Config {
             search_threads_mb: None,
             keep_awake: KeepAwake::Off,
             projects: project::Projects::default(),
+            keys: KeysConfig::default(),
+            keymap_prefix: None,
         }
     }
 }
@@ -2128,6 +2174,9 @@ impl Config {
 
     pub fn parse(text: &str) -> Result<Config, toml::de::Error> {
         let mut config: Config = toml::from_str(text)?;
+        // The prefix is a key of the file's top and a part of the keys for whoever reads them: a prefix of spaces is none.
+        config.keymap_prefix = config.keymap_prefix.take().map(|prefix| prefix.trim().to_string()).filter(|prefix| !prefix.is_empty());
+        config.keys.prefix = config.keymap_prefix.clone();
         config.font.settle();
         config.font.family_named = names_a_family(text);
         config.ui_scale = UiScale::snapped(i64::from(config.ui_scale.0));
@@ -5440,3 +5489,6 @@ pub mod project;
 
 #[cfg(test)]
 mod project_tests;
+
+#[cfg(test)]
+mod keys_tests;

@@ -1381,6 +1381,11 @@ impl Shell {
             self.sync_watches(window, cx);
         }
         self.reset_shortcuts(&old, cx);
+        // The window's own keys are bound again as the file now says them (the Keyboard page, or a hand in the file), and the menu bar and the
+        // palette read them anew. Nothing else about the window waits for a restart.
+        if new.keys != old.keys {
+            crate::app::rebind_keys(cx, &new.keys);
+        }
         // What a click on the icon opens is not a shortcut: it is told to the icon whatever else changed.
         self.refresh_status();
         self.publish_extras(cx);

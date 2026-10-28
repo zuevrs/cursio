@@ -494,8 +494,9 @@ fn cmd_k_clears_screen_in_terminal_and_toggles_palette_in_thread_while_cmd_p_tog
     let (_guard, handle, _view) = settings_window(cx, Page::Shortcuts, &Config::default());
     let boxes = drawn(cx, handle);
     assert!(
-        boxes.has("settings-row-command-palette") && boxes.has("settings-row-clear-terminal-screen"),
-        "the Shortcuts page lists both Command palette and Clear terminal screen"
+        boxes.has("settings-row-command-palette") && boxes.has("settings-row-clear-screen"),
+        // Mended to the new fact (k3 of build83_keys_layer): the page lists each command of the table by the table's name, "Clear screen".
+        "the Shortcuts page lists both Command palette and Clear screen"
     );
 
     cx.update(crate::app::bind_keys);

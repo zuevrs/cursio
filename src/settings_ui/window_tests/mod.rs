@@ -25,6 +25,7 @@ mod computers_form;
 mod computers_idle;
 mod folds_open;
 mod keyboard;
+mod keyboard_page;
 mod narrow_rows;
 mod one_place;
 mod page_fits;
