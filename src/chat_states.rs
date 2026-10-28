@@ -339,7 +339,7 @@ pub const NOT_SENT_NOT_OPEN: &str = "The Thread is not open: use Try again above
 
 /// Whether a note is what the window said of a press that it could not carry out (`Terminal::resume_refusal`, `NOT_SENT_NOT_OPEN`), and not
 /// what the program said.
-fn is_refusal(text: &str) -> bool {
+pub(crate) fn is_refusal(text: &str) -> bool {
     [NOT_RESUMED_BUSY, NOT_RESUMED_RECONNECTING, NOT_RESUMED_UNKNOWN, NOT_SENT_NOT_OPEN].contains(&text)
 }
 
