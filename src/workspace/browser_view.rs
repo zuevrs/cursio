@@ -3516,6 +3516,7 @@ mod tests {
                     park: Default::default(),
                     float: Default::default(),
                     empty_focus: cx.focus_handle(),
+                    keys: Default::default(),
                     _subscriptions: Vec::new(),
                     plugins: Vec::new(),
                     plugin_state: super::plugins::State::default(),
