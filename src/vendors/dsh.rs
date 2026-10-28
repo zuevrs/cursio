@@ -72,6 +72,8 @@ pub const SPEC: VendorSpec = VendorSpec {
         light: Hue { base: 0x2144D0, glow: 0x5B7CF8 },
     },
     // `unknown`: it stops for an approval (its `waiting` event) and its `agent` mode is worded "Default coding agent" and no more
+    // (its own `--help`, read on 2026-10-28 for fix120 d2, `.par/ref/agent_help/dsh.help.txt`, names no flag of power: `--profile` and `--patch`
+    // choose WHAT is booted, and the app's own flags are in `dsh --profile <name> --help`, which was not read)
     // (`chat_options.rs` fixture `dsh`); our code names no start word of dsh that changes what it may do without asking. No floor and no word,
     // as `NO_POWER` says; the one thing it knows (build76) is its read-only `plan` mode, so a dsh Manager that the person put in plan mode is `Safe`
     // and refuses a wider helper, and in any other mode it is `unknown` as before.

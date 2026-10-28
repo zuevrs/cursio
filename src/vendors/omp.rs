@@ -103,7 +103,9 @@ pub const SPEC: VendorSpec = VendorSpec {
 /// for nothing, and as a Manager counts as `Safe`, as every agent with such a value does (`vendors/power.rs`). The words are from `omp --help` as
 /// the orchestrator read it on 2026-10-25 (b191); before that this card said nothing and every start of it was unknown. `--plan-yolo-into` is
 /// named only inside the help line of `--plan-yolo`, with no line of its own, so it is not a word here. A row at `Safe` is a flag that is NAMED
-/// and raises nothing, with its reason in `why`.
+/// and raises nothing, with its reason in `why`. Read again on 2026-10-28 (fix120, d2, `.par/ref/agent_help/omp.help.txt`): `--approval-mode` now
+/// lists a fourth value, `always-ask-cached`, and the help names `--allow-home` and `--add-dir`; all three are named and raise nothing. `--goal`
+/// ("Start fresh in goal mode") and `--mode` (an OUTPUT mode: text, json, rpc) say nothing of power and are not words.
 const POWER: super::power::PowerTable = super::power::PowerTable {
     floor: super::power::Level::Safe,
     words: &[
@@ -142,6 +144,24 @@ const POWER: super::power::PowerTable = super::power::PowerTable {
             value: None,
             level: super::power::Level::Safe,
             why: "not raised: `--plan=<value>` names a MODEL for planning (`omp --help`, read on 2026-10-25), not a read-only mode, whatever value it is given",
+        },
+        super::power::PowerWord {
+            flags: &["--approval-mode"],
+            value: Some("always-ask-cached"),
+            level: super::power::Level::Safe,
+            why: "not raised: `omp --help` (read on 2026-10-28) lists it beside always-ask among the values of --approval-mode (always-ask, always-ask-cached, write, yolo) and does not say what it caches; it is read as asking, as always-ask is, because a person's yes is asked before anything is kept, and that is for the owner to confirm",
+        },
+        super::power::PowerWord {
+            flags: &["--allow-home"],
+            value: None,
+            level: super::power::Level::Safe,
+            why: "not raised: `omp --help` (read on 2026-10-28): \"Allow starting in ~ without auto-switching to a temp dir\"; it decides where omp may start and not whether it asks",
+        },
+        super::power::PowerWord {
+            flags: &["--add-dir"],
+            value: None,
+            level: super::power::Level::Safe,
+            why: "not raised: `omp --help` (read on 2026-10-28): \"Add a workspace directory beyond the working directory (repeatable)\"; it widens where omp works and not whether it asks",
         },
     ],
     // What each mode of an omp Thread means (build76): the two that omp's own ACP says (`acp-agent.ts` `#getAvailableModes`, and the same words in

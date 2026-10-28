@@ -28,6 +28,8 @@ mod power_tests;
 #[cfg(test)]
 mod power_words_tests;
 #[cfg(test)]
+mod power_new_flags_tests;
+#[cfg(test)]
 mod update_feed_tests;
 #[cfg(test)]
 mod power_mode_tests;

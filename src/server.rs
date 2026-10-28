@@ -5844,6 +5844,11 @@ mod power_cap;
 #[path = "server_power_tests.rs"]
 mod power_cap_tests;
 
+/// The same rule card by card: the widest start word of each agent, and the words that fix120 added (`server_power_flags_tests.rs`).
+#[cfg(test)]
+#[path = "server_power_flags_tests.rs"]
+mod power_cap_flags_tests;
+
 /// A shell that is started anew in the place of the pane that held it (`build81`, f6, `Request::Restart`): the folder, the name, the parent and the
 /// helpers of the old pane go to the new one, and what the old one showed stays above a quiet mark.
 #[path = "server_restart.rs"]

@@ -103,7 +103,8 @@ pub const SPEC: VendorSpec = VendorSpec {
 /// ("Read-only mode for planning and designing before implementation", "Q&A mode - no edits or command execution", `chat_options.rs` fixture
 /// `cursor_select`), however wide its Agent mode is ("Full agent capabilities with tool access"). The words are from `cursor-agent --help`
 /// as the orchestrator read it on 2026-10-25 (b191); before that this card said nothing and every start of it was unknown. A row at `Safe`
-/// is a flag that is NAMED and raises nothing, with its reason in `why`.
+/// is a flag that is NAMED and raises nothing, with its reason in `why`. Read again on 2026-10-28 (fix120, d2, `.par/ref/agent_help/`): the
+/// help had grown `--auto-review` (Edits, below), and names `-p` and `--add-dir`, which are named and raise nothing.
 const POWER: super::power::PowerTable = super::power::PowerTable {
     floor: super::power::Level::Safe,
     words: &[
@@ -160,6 +161,24 @@ const POWER: super::power::PowerTable = super::power::PowerTable {
             value: None,
             level: super::power::Level::Safe,
             why: "not raised: it trusts the workspace and raises nothing for what the tools may do without asking (`cursor-agent --help`, read on 2026-10-25)",
+        },
+        super::power::PowerWord {
+            flags: &["--auto-review"],
+            value: None,
+            level: super::power::Level::Edits,
+            why: "`cursor-agent --help` (read on 2026-10-28): \"Use Auto-review (Smart Auto): a server classifier auto-runs safe tool calls and prompts for the rest\"; it asks less than the default and still asks for the rest, so it is the middle step, as `--approve-mcps` is, and not Full; the help does not say which calls the classifier calls safe",
+        },
+        super::power::PowerWord {
+            flags: &["-p", "--print"],
+            value: None,
+            level: super::power::Level::Safe,
+            why: "not raised: `cursor-agent --help` (read on 2026-10-28) says it \"Has access to all tools, including write and shell\", which says what it can use and not that nothing asks; the flag that the help words as allowing commands is `--force`, the word above",
+        },
+        super::power::PowerWord {
+            flags: &["--add-dir"],
+            value: None,
+            level: super::power::Level::Safe,
+            why: "not raised: `cursor-agent --help` (read on 2026-10-28): \"Add an additional workspace root directory\"; it widens where the agent works and not whether it asks",
         },
     ],
     // What each mode of a Cursor Agent Thread means (build76): the three modes of its ACP, in its own words (`chat_options.rs` fixture
