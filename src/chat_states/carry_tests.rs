@@ -1,5 +1,5 @@
 //! `Continue from a summary` on the card of a Thread whose session did not load (`build55_carry_on_summary`, p2): the card offers it where the
-//! agent's own file says what was done in the session, in the row of the other buttons, and a press says `Way::Carry` with that text. Where the
+//! agent's own file says what was done in the session, after the other buttons, and a press says `Way::Carry` with that text. Where the
 //! file says nothing (an agent that keeps none, a session with nothing asked in it) the card is as it was. The files of the agents are never
 //! the person's who runs the test: a lookup says what it found (`summary_in_test`), and the one test that reads a file reads one it wrote.
 
@@ -31,12 +31,16 @@ fn the_card_of_a_thread_that_did_not_open_offers_to_continue_from_a_summary_wher
     for name in ["chat-state-card", "chat-state-retry", "chat-state-terminal", "chat-state-carry"] {
         assert!(seen.contains_key(name), "{name} is not drawn: {seen:?}");
     }
-    // In the card, in the row of the other two buttons, after them: the way that was there stays where it was.
+    // In the card and after the other two buttons: the two that were there stay in their row and in their order, and the new one comes
+    // after them, in the same row or (the card is 460 pt, the three do not all fit) on a row of its own under them.
     let card = seen["chat-state-card"];
     let [x, y, w, h] = seen["chat-state-carry"];
     assert!(x >= card[0] - 0.5 && y >= card[1] - 0.5 && x + w <= card[0] + card[2] + 0.5 && y + h <= card[1] + card[3] + 0.5, "{:?} in {card:?}", seen["chat-state-carry"]);
-    assert!((seen["chat-state-retry"][1] - y).abs() < 1.0 && (seen["chat-state-terminal"][1] - y).abs() < 1.0, "one row: {seen:?}");
-    assert!(seen["chat-state-retry"][0] < seen["chat-state-terminal"][0] && seen["chat-state-terminal"][0] < x, "Try again, Open in Terminal, then the new one: {seen:?}");
+    let (retry, terminal) = (seen["chat-state-retry"], seen["chat-state-terminal"]);
+    assert!((retry[1] - terminal[1]).abs() < 1.0 && retry[0] < terminal[0], "Try again, then Open in Terminal, in one row: {seen:?}");
+    let below = y >= terminal[1] + terminal[3] - 0.5;
+    let beside = (y - terminal[1]).abs() < 1.0 && x >= terminal[0] + terminal[2] - 0.5;
+    assert!(below || beside, "the new one comes after the other two: {seen:?}");
 }
 
 #[gpui_kit::test]
