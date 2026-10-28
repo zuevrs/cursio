@@ -29,12 +29,20 @@ const HOLD: Duration = Duration::from_millis(300);
 const VERB_MOST: usize = 24;
 const REST_MOST: usize = 200;
 
-/// What the line says: the verb (which shimmers), what it is done to, and how long the turn has gone on once it is long.
+/// What the line says: the verb (which shimmers), what it is done to, and how long the turn has gone on once it is long. Where a turn that failed
+/// is sent again by itself (`build53_retry_after_failure`) it also says which try of how many, and while it waits how long is left and a Stop that
+/// ends the wait.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct LiveLine {
     pub verb: String,
     pub rest: String,
     pub time: Option<String>,
+    /// How long is left of the wait (`in 8s`). It changes every second, so it is told as it is and never held for `HOLD` as the words are.
+    pub count: Option<String>,
+    /// Which try of how many it is (`Retry 1 of 3`), for the wait and for the try that went after it, until the agent goes on.
+    pub tries: Option<String>,
+    /// The line has the Stop of the wait.
+    pub stop: bool,
 }
 
 /// The line for an agent that is at work (`working`) and does `doing` (the words of `activity`, `Reading src/main.rs`; none where it says
@@ -48,7 +56,27 @@ pub(super) fn words(working: bool, doing: Option<&str>, secs: u64) -> Option<Liv
         verb: crate::graphemes::head(verb, VERB_MOST).to_string(),
         rest: crate::graphemes::head(rest, REST_MOST).to_string(),
         time: (secs >= TIME_FROM).then(|| crate::elapsed::took_secs(secs)),
+        count: None,
+        tries: None,
+        stop: false,
     })
+}
+
+/// The line for an agent that is at work, where its turn is sent again by itself (`tries`): while it waits the line says `Retrying in 8s`,
+/// which try it is of how many, and has the Stop of the wait; the try that goes after the wait says what the agent does as always, and
+/// which try it is, until the agent goes on. No time of the turn is said in the wait: the pill says it, and what the agent did is nothing.
+pub(super) fn words_with(working: bool, doing: Option<&str>, secs: u64, tries: Option<crate::chat::Retrying>) -> Option<LiveLine> {
+    let mut line = words(working, doing, secs)?;
+    let Some(tries) = tries else { return Some(line) };
+    line.tries = Some(format!("Retry {} of {}", tries.attempt, tries.of));
+    if let Some(left) = tries.left {
+        line.verb = "Retrying".to_string();
+        line.rest.clear();
+        line.time = None;
+        line.count = Some(format!("in {}", crate::elapsed::span_fine(left.max(1))));
+        line.stop = true;
+    }
+    Some(line)
 }
 
 /// What a Thread says about itself that decides whether the line may stand.
@@ -184,7 +212,15 @@ impl Live {
     /// The line in the frame of `now`, from the facts of the Thread (none where the line may not stand). It comes `COME_AFTER` after the
     /// first frame of a stretch of work and fades in; after that it takes new words only when they have stood for `HOLD`; and it goes in
     /// the frame in which the Thread says that it may not stand. `moves` is whether motion is wanted.
+    #[cfg(test)]
     pub(super) fn lay(&mut self, facts: Option<&Facts>, now: Instant, moves: bool) -> Laid {
+        self.lay_with(facts, None, now, moves)
+    }
+
+    /// The same where a turn that failed is sent again by itself (`tries`): the words of that are a change that a person asked for with a
+    /// Stop in reach and not one of what a call is doing, so they come and change in the frame that they are told in, and what is counted down
+    /// is the line's own current value, as the time is.
+    pub(super) fn lay_with(&mut self, facts: Option<&Facts>, tries: Option<crate::chat::Retrying>, now: Instant, moves: bool) -> Laid {
         let mut frames = false;
         let line = match facts {
             None => {
@@ -192,18 +228,19 @@ impl Live {
                 None
             }
             Some(facts) => {
-                let line = words(true, facts.doing.as_deref(), facts.secs).expect("the agent is at work");
+                let line = words_with(true, facts.doing.as_deref(), facts.secs, tries).expect("the agent is at work");
                 let said = Said { verb: line.verb.clone(), rest: line.rest.clone() };
+                let at_once = facts.steady || tries.is_some();
                 let since = *self.since.get_or_insert(now);
                 if self.said.as_ref().is_none_or(|(held, _)| *held != said) {
                     self.said = Some((said.clone(), now));
                 }
                 let said_at = self.said.as_ref().map_or(now, |(_, at)| *at);
                 match self.up.as_mut() {
-                    None if facts.steady || now.saturating_duration_since(since) >= COME_AFTER => self.up = Some((said, now)),
+                    None if at_once || now.saturating_duration_since(since) >= COME_AFTER => self.up = Some((said, now)),
                     None => frames = true,
                     Some((up, _)) if *up != said => {
-                        if facts.steady || now.saturating_duration_since(said_at) >= HOLD {
+                        if at_once || now.saturating_duration_since(said_at) >= HOLD {
                             *up = said;
                         } else {
                             frames = true;
@@ -213,7 +250,8 @@ impl Live {
                 }
                 self.up.as_ref().map(|(up, came)| {
                     let alpha = if moves { (now.saturating_duration_since(*came).as_secs_f32() / widgets::Dur::NORMAL.as_secs_f32()).min(1.0) } else { 1.0 };
-                    Shown { line: LiveLine { verb: up.verb.clone(), rest: up.rest.clone(), time: line.time.clone() }, alpha }
+                    let (time, count, tried, stop) = (line.time.clone(), line.count.clone(), line.tries.clone(), line.stop);
+                    Shown { line: LiveLine { verb: up.verb.clone(), rest: up.rest.clone(), time, count, tries: tried, stop }, alpha }
                 })
             }
         };
@@ -245,7 +283,22 @@ fn rest_el(verb: &str, rest: &str) -> Div {
     }
 }
 
-fn line_el(shown: &Shown, theme: Theme) -> AnyElement {
+/// The Stop of a wait that is for a failed turn to be sent again: it ends the wait, and the turn ends as it would have without it, with its card
+/// and `Try again`. It is the button that Stop is (`press_stop`), in the line where the wait is said.
+fn stop_button(theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
+    let view = view.clone();
+    named(
+        super::cards::error_button(Button::new("chat-live-stop").label("Stop"), theme, cx)
+            .key_context(crate::controls::stop_context("chat-live-stop"))
+            .on_click(move |_: &ClickEvent, _, cx| {
+                view.update(cx, |this, cx| this.press_stop(cx)).ok();
+            }),
+        || "chat-live-stop".to_string(),
+    )
+    .into_any_element()
+}
+
+fn line_el(shown: &Shown, theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
     let line = &shown.line;
     let verb: AnyElement = if widgets::moves() {
         widgets::Shimmer::new(line.verb.clone()).id("chat-live-shimmer").into_any_element()
@@ -264,7 +317,12 @@ fn line_el(shown: &Shown, theme: Theme) -> AnyElement {
         .text_color(dim(theme))
         .child(verb)
         .when(!line.rest.is_empty(), |this| this.child(rest_el(&line.verb, &line.rest)))
-        .when_some(line.time.clone(), |this, time| this.child(div().flex_none().child(SharedString::from(format!("\u{b7} {time}")))));
+        .when_some(line.count.clone(), |this, count| this.child(named(div().flex_none().child(SharedString::from(count)), || "chat-live-count".to_string())))
+        .when_some(line.tries.clone(), |this, tries| {
+            this.child(named(div().flex_none().child(SharedString::from(format!("\u{b7} {tries}"))), || "chat-live-tries".to_string()))
+        })
+        .when_some(line.time.clone(), |this, time| this.child(div().flex_none().child(SharedString::from(format!("\u{b7} {time}")))))
+        .when(line.stop, |this| this.child(div().flex_none().ml(px(S1)).child(stop_button(theme, view, cx))));
     let line = named(in_column(inner), || "chat-live-line".to_string()).when(shown.alpha < 1.0, |this| this.opacity(shown.alpha));
     // The opacity is also told to the probe, as the other fades of the Thread tell theirs, so that a script's `track` reads the fade from the boxes.
     crate::probe::with_opacity(shown.alpha, (0.0, 0.0), line)
@@ -276,12 +334,12 @@ fn line_el(shown: &Shown, theme: Theme) -> AnyElement {
 /// drawn at once, below the bottom of the box. A line hung under the BOX stood still while the row's text was drawn over it, about 20 points
 /// for four frames, when a row came (`fix83_live_line_overlap`), and while an answer grew its last words came within 3 points of the line
 /// (28 at rest) and went back; hung under the row's own bottom the line goes with the row, a whole line, at the same distance all the way.
-pub(super) fn hang(row: AnyElement, last: bool, shown: Option<&Shown>, theme: Theme) -> AnyElement {
+pub(super) fn hang(row: AnyElement, last: bool, shown: Option<&Shown>, theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
     let Some(shown) = shown.filter(|_| last) else { return row };
     div()
         .relative()
         .w_full()
         .child(row)
-        .child(div().absolute().top(relative(1.0)).left_0().right_0().pt(px(AIR)).child(line_el(shown, theme)))
+        .child(div().absolute().top(relative(1.0)).left_0().right_0().pt(px(AIR)).child(line_el(shown, theme, view, cx)))
         .into_any_element()
 }

@@ -46,6 +46,7 @@ mod start_stages;
 mod folder_tools;
 mod bidi_words;
 mod side;
+mod retry_turns;
 
 pub(super) fn options(interactive: bool) -> Options {
     Options {

@@ -135,7 +135,9 @@ impl Render for ChatView {
         let laid = {
             let term = terminal.read(cx);
             let facts = term.chat().and_then(|log| live_line::facts(log, term.reconnecting || term.lost));
-            self.live.lay(facts.as_ref(), live_line::clock(), widgets::moves())
+            // A turn that failed and is sent again by itself says so in the line (`build53_retry_after_failure`).
+            let tries = term.chat().and_then(|log| log.retrying);
+            self.live.lay_with(facts.as_ref(), tries, live_line::clock(), widgets::moves())
         };
         if laid.frames && !widgets::step_mode() {
             window.request_animation_frame();
@@ -190,13 +192,13 @@ impl Render for ChatView {
                         &view,
                     );
                     // The line hangs under the row INSIDE the box of the glide, so that it goes up with the row (see `live_line::hang`).
-                    return glide::tail(live_line::hang(part, at + 1 == list_count, live_rows.as_ref(), theme), entry, at, &view, cx);
+                    return glide::tail(live_line::hang(part, at + 1 == list_count, live_rows.as_ref(), theme, &view, cx), entry, at, &view, cx);
                 }
                 let item = terminal.read(cx).chat().and_then(|log| log.items.get(entry.ix)).cloned();
                 match item {
                     Some(item) => {
                         let row = cursor::recorded(row(&item, entry.ix, theme, &mono, &view, window, cx), entry.ix, &seen, &view);
-                        glide::tail(live_line::hang(row, at + 1 == list_count, live_rows.as_ref(), theme), entry, at, &view, cx)
+                        glide::tail(live_line::hang(row, at + 1 == list_count, live_rows.as_ref(), theme, &view, cx), entry, at, &view, cx)
                     }
                     None => div().into_any_element(),
                 }

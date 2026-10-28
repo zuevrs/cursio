@@ -496,6 +496,17 @@ pub enum Event {
         who: String,
         secs: u32,
     },
+    /// The turn that is at work failed in a way that may pass (the service was overloaded, the connection dropped) before the agent
+    /// said or did anything, and it is sent again by itself (`acp::engine::retry`): which try of how many this is, and how many whole
+    /// seconds are left before it goes, or `None` once it has gone and is at work. It is no row of the conversation: the working line
+    /// says it (`chat_ui::live_line`), the next thing the agent says or does and the end of the turn take it away, and a window that
+    /// comes late is told it again.
+    Retrying {
+        attempt: u32,
+        of: u32,
+        #[serde(default)]
+        left: Option<u64>,
+    },
 }
 
 /// One thing that the person asked, in the tree of a session (`Event::Tree`).
@@ -575,6 +586,17 @@ pub struct ModelFact {
     /// The provider's line about it, as one line.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub blurb: String,
+}
+
+/// What a Thread says of a turn that is sent again by itself (`Event::Retrying`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Retrying {
+    /// Which try this is, from 1.
+    pub attempt: u32,
+    /// How many tries a message gets.
+    pub of: u32,
+    /// Whole seconds before the try goes; `None` once it has gone.
+    pub left: Option<u64>,
 }
 
 /// What a Thread can have off that is a state and no event: each has one word in the footer (see `Event::Quiet`).
@@ -1217,6 +1239,9 @@ pub struct ChatLog {
     pub retry: Option<crate::acp::omp_rpc::RetryNotice>,
     /// The agent's adapter is being put on this computer for the first time (`Event::Preparing`): who, and the seconds so far. The first `Hello` ends it.
     pub preparing: Option<(String, u32)>,
+    /// The turn that is at work failed in a way that may pass and is sent again by itself (`Event::Retrying`): the working line says which
+    /// try of how many and how long is left. The next thing the agent says or does clears it, as it does omp's notice above.
+    pub retrying: Option<Retrying>,
     /// What `tool_mut` has looked through (see `Scans`).
     pub(crate) scans: Scans,
 }
@@ -1397,7 +1422,30 @@ impl ChatLog {
         {
             self.retry = None;
         }
+        // The tries of a turn that is sent again are over when the agent goes on, by a word, a tool, a question or the end of the turn. A note
+        // is no sign that it went on, and what only says how things are is none either.
+        if self.retrying.is_some()
+            && matches!(
+                event,
+                Event::User { queued: false, .. }
+                    | Event::Said { .. }
+                    | Event::Thought { .. }
+                    | Event::ToolBegan { .. }
+                    | Event::ToolEnded { .. }
+                    | Event::Plan { .. }
+                    | Event::Ask { .. }
+                    | Event::Started
+                    | Event::Done { .. }
+                    | Event::Over
+                    | Event::Output { .. }
+                    | Event::Checkpoint { .. }
+                    | Event::Truncated { .. }
+            )
+        {
+            self.retrying = None;
+        }
         match event {
+            Event::Retrying { attempt, of, left } => self.retrying = Some(Retrying { attempt, of, left }),
             Event::Reset => {
                 // What the agent can do is not part of what was said, and is not told again with it.
                 *self = ChatLog {
@@ -2230,6 +2278,10 @@ impl ChatLog {
         if let Some(notice) = &self.retry {
             lines.push(format!("retry: {}", notice.line()));
         }
+        if let Some(tries) = &self.retrying {
+            let when = tries.left.map_or("sent".to_string(), |left| format!("in {left} s"));
+            lines.push(format!("retrying: {} of {} {when}", tries.attempt, tries.of));
+        }
         if self.login {
             lines.push("signing in at the terminal".to_string());
         }
@@ -2267,6 +2319,7 @@ mod queue_dropped_tests;
 
 #[cfg(test)]
 mod voices_tests;
+mod retrying_tests;
 
 #[cfg(test)]
 mod tests {

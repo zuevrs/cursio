@@ -97,6 +97,8 @@ impl Engine {
         let id = self.next_id();
         self.enter(Phase::Turn(id));
         self.turn_began = self.now;
+        // What is sent is kept as it is, for a turn that fails in a way that may pass to be sent again as it was (`retry`).
+        self.again.begin(&prompt);
         if announce {
             self.window(out, chat::Event::User { text: prompt.text.clone(), queued: false, files: prompt.files.clone() });
         }
@@ -134,6 +136,15 @@ impl Engine {
     }
 
     pub(super) fn turn_over(&mut self, result: Result<Value, Failure>, out: &mut Vec<Out>) {
+        // A turn that failed in a way that may pass is not over: it waits, and is sent again (`retry`).
+        let Some(result) = self.try_again(result, out) else {
+            return;
+        };
+        self.turn_ended(result, out);
+    }
+
+    /// The end of a turn, as it was said by the agent or as the last try failed: its footer, what is told of it, and the next in line.
+    pub(super) fn turn_ended(&mut self, result: Result<Value, Failure>, out: &mut Vec<Out>) {
         // A question that was still asked is asked no more.
         if let Some(pending) = self.asks.front() {
             let erase = pending.choice.erase();
@@ -326,6 +337,10 @@ impl Engine {
         let Phase::Turn(_) = self.phase else {
             return;
         };
+        // A turn that waits to be sent again has nothing at the agent to stop: the wait ends, with the card that it would have ended with.
+        if self.again.waiting.is_some() {
+            return self.stop_waiting(drop_waiting, out);
+        }
         if self.cancelling.is_some() {
             if drop_waiting {
                 // A turn that is being stopped for a message sent now is not yet one that the person stopped: this Stop is their first,
@@ -385,7 +400,7 @@ impl Engine {
 
     /// Drops the waiting queue on Stop and tells the window the texts that waited, and the files that went along with each, so it can return
     /// them to the composer.
-    fn drop_queue_to_composer(&mut self, out: &mut Vec<Out>) -> usize {
+    pub(super) fn drop_queue_to_composer(&mut self, out: &mut Vec<Out>) -> usize {
         let (texts, files): (Vec<String>, Vec<Vec<String>>) = self
             .queue
             .iter()
@@ -402,7 +417,7 @@ impl Engine {
     }
 
     /// What the screen says of the messages that waited and were dropped by a Stop.
-    fn dropped_note(&mut self, dropped: usize, out: &mut Vec<Out>) {
+    pub(super) fn dropped_note(&mut self, dropped: usize, out: &mut Vec<Out>) {
         if dropped > 0 {
             let words = if dropped == 1 { "1 message that waited was dropped".to_string() } else { format!("{dropped} messages that waited were dropped") };
             let shown = self.look.dim(&format!("  {words}"));
@@ -419,7 +434,7 @@ impl Engine {
         let Some(place) = self.queued_at(at, text) else { return };
         // The person pressed it: a queue that was brought back from the disk and waits for them goes on.
         self.queue_paused = false;
-        if matches!(self.phase, Phase::Turn(_)) && self.steer_in_agent(place, out) {
+        if matches!(self.phase, Phase::Turn(_)) && self.again.waiting.is_none() && self.steer_in_agent(place, out) {
             return;
         }
         let Pressed::Moved { to, stop } = self.hurry.press(place, self.queue.len(), self.now) else { return };
@@ -752,6 +767,8 @@ impl Engine {
             self.apply_vendor_slash_outcome(outcome, out);
             return;
         }
+        // A message that comes while a failed turn waits to be sent again ends the wait, and goes before the try (`retry`).
+        self.stop_waiting_for_message(out);
         // A window is told of it as it is said: what has to wait is shown waiting (and so does what is said to a side before it reads only). So are words that find the agent on another account than the
         // one in use: it is begun again first (`begin_turn`), and the note of the change is put above the words that wait for it (`ChatLog::tail`).
         let free = self.phase == Phase::Idle && self.queue.is_empty();
@@ -785,7 +802,7 @@ impl Engine {
     /// which way). A picture goes in itself where the agent takes pictures; what an `@` mention read goes in the message as text where the
     /// agent takes that; any other file, and a picture that is too large, goes as a link to it, which every agent takes, and the agent
     /// opens as it opens any file; to an agent whose link loses its address (omp) the path goes in words.
-    fn prompt_of(&self, message: &Saying) -> Value {
+    pub(super) fn prompt_of(&self, message: &Saying) -> Value {
         let mut blocks = Vec::new();
         if !message.text.trim().is_empty() {
             blocks.push(json!({"type": "text", "text": message.text}));
@@ -838,6 +855,8 @@ impl Engine {
             self.retry_at = None;
             self.new_session(out);
         }
+        // A failed turn that waits is sent again when its time comes, and is told how long is left (`retry`).
+        self.again_tick(out);
         // Nothing is written while the terminal is somebody else's: not even what a window does not show.
         if self.chat.on && self.phase != Phase::Login && self.now.saturating_sub(self.chat.beat) >= BEAT {
             self.chat.beat = self.now;

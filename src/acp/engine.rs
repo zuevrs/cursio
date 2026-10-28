@@ -11,6 +11,8 @@ mod retry;
 pub(crate) use self::session::learned_settings;
 #[cfg(test)]
 pub(super) use self::asks::MOST_WAITING_ASKS;
+#[cfg(test)]
+pub(super) use self::retry::Pace;
 
 use super::*;
 
@@ -100,6 +102,9 @@ pub(super) struct Telling {
     pub(super) size: usize,
     /// What it is doing now, if it is at work.
     working: Option<chat::Event>,
+    /// That the turn that is at work is sent again by itself, as it is now (`Event::Retrying`): told again to a window that comes late, until
+    /// the agent does something or the turn ends.
+    pub(super) retrying: Option<chat::Event>,
     /// When a beat was last told.
     beat: Duration,
     /// Whether the agent takes the window's steering and cancelling of a subagent (`omp --mode rpc`).
@@ -721,6 +726,8 @@ pub struct Engine {
     switching: Option<String>,
     /// A side (`Options::side`) is waiting for the agent to take its read-only setting: nothing that is said is sent before it has (see `hold_for_side`).
     side_wait: bool,
+    /// A turn that failed in a way that may pass is sent again by itself, with a wait before each try (see `retry`).
+    again: retry::Again,
 }
 
 /// A sign-in that is run at the terminal: what it is called, and what the engine was at when it began (which is what it is
@@ -828,6 +835,7 @@ impl Engine {
             held: None,
             switching: None,
             side_wait: false,
+            again: retry::Again::default(),
         }
     }
 
@@ -902,6 +910,8 @@ impl Engine {
             self.page.fresh = true;
         }
         self.window(out, chat::Event::Over);
+        // Nothing is sent again once the program ends.
+        self.again.waiting = None;
         // Not for the one that stays (see `fatal`): it is let go of by the window, or by the keys.
         if !self.stays {
             out.push(Out::Exit(code));
@@ -1002,6 +1012,7 @@ impl Engine {
             && matches!(&event, chat::Event::Hello { .. } | chat::Event::Forkable { .. });
         match &event {
             chat::Event::Working { .. } => self.chat.working = Some(event.clone()),
+            chat::Event::Retrying { .. } => self.chat.retrying = Some(event.clone()),
             chat::Event::Hello { ready, .. } => {
                 if *ready {
                     self.chat.loading = None;
@@ -1040,6 +1051,7 @@ impl Engine {
             chat::Event::Reset | chat::Event::Login { .. } | chat::Event::OpenUrl { .. } => {}
             chat::Event::Done { .. } | chat::Event::Over => {
                 self.chat.working = None;
+                self.chat.retrying = None;
                 self.chat.keep(&event);
             }
             _ => self.chat.keep(&event),
@@ -1195,6 +1207,10 @@ impl Engine {
         if let (Phase::Turn(_), Some(chat::Event::Working { doing, .. })) = (self.phase, self.chat.working.clone()) {
             let secs = self.now.saturating_sub(self.turn_began).as_secs();
             out.push(Out::Chat(chat::Event::Working { doing, secs }));
+        }
+        // After the work, which a window that has none of it takes for the turn that is at work: it says that the turn is sent again.
+        if let (Phase::Turn(_), Some(retrying)) = (self.phase, self.chat.retrying.clone()) {
+            out.push(Out::Chat(retrying));
         }
     }
 
