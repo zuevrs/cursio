@@ -531,3 +531,39 @@ fn every_state_against_every_event_leaves_a_thread_that_can_go_on_and_says_nothi
     }
     assert!(problems.is_empty(), "{} findings:\n{}", problems.len(), problems.join("\n"));
 }
+
+/// What the report of a helper does in each state, once with the person going on as they would (answering what waits for them, a while
+/// passing) and once with a Stop: whether the agent is told of it. `REPORT` lines are the audit's list; only the first way is asserted, for what
+/// a Stop gives up is the person's word (`Stop`: what waited for its turn is not wanted after it).
+#[test]
+fn the_report_of_a_helper_reaches_the_agent_from_every_state_when_the_thread_goes_on_by_itself() {
+    let mut lost = Vec::new();
+    for (state, build) in STATES {
+        let mut results = Vec::new();
+        for stops in [false, true] {
+            let mut rig = build();
+            a_helper_reports(&mut rig.talk);
+            let (mut answered, mut restarted) = (HashSet::new(), 0);
+            if stops && !ended(&mut rig) && !stop_is_on_its_way(&rig.talk) {
+                stop(&mut rig.talk);
+            }
+            let goes: &[fn(&mut Talk)] = if stops { &[time_passes, time_passes] } else { &[answer, answer, time_passes, time_passes] };
+            for step in goes {
+                serve(&mut rig, &mut answered, &mut restarted);
+                if ended(&mut rig) {
+                    break;
+                }
+                step(&mut rig.talk);
+            }
+            serve(&mut rig, &mut answered, &mut restarted);
+            let ended = ended(&mut rig);
+            let reached = rig.talk.sent.iter().any(|value| value["method"] == "session/prompt" && value.to_string().contains("pane 5"));
+            results.push(if reached { "told" } else if ended { "ended" } else { "NOT TOLD" });
+        }
+        println!("REPORT | {state} | goes on: {} | after Stop: {}", results[0], results[1]);
+        if results[0] == "NOT TOLD" {
+            lost.push(*state);
+        }
+    }
+    assert!(lost.is_empty(), "a report of a helper that nothing delivers, from: {lost:?}");
+}
