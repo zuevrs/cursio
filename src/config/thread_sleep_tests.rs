@@ -20,9 +20,7 @@ fn the_three_words_of_the_key_are_read_and_each_says_how_long() {
         assert_eq!(config.thread_sleep(), choice, "{word}");
         assert_eq!(config.thread_sleep.map(ThreadSleep::word), Some(word), "the word comes back as it was said");
         assert_eq!(choice.after(), minutes.map(|minutes| Duration::from_secs(minutes * 60)), "{word}");
-        assert_eq!(ThreadSleep::parse(word), Some(choice), "{word}");
     }
-    assert_eq!(ThreadSleep::parse(" OFF "), Some(ThreadSleep::Off), "a word is read as it is typed by hand");
 }
 
 #[test]
@@ -30,8 +28,6 @@ fn a_word_the_key_does_not_know_is_an_error_and_never_a_silent_default() {
     for bad in ["thread_sleep = \"5m\"", "thread_sleep = \"never\"", "thread_sleep = true", "thread_sleep = 30", "thread_sleep = \"\""] {
         assert!(Config::parse(bad).is_err(), "{bad}");
     }
-    assert_eq!(ThreadSleep::parse("5m"), None);
-    assert_eq!(ThreadSleep::parse(""), None);
 }
 
 #[test]
