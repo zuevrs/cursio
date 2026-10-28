@@ -109,6 +109,12 @@ pub(super) fn level_of(serve: &[String]) -> Option<config::ToolsSet> {
     LEVELS.iter().map(|level| level.set).find(|set| set.options().words() == serve)
 }
 
+/// The level of the card that goes with what the Threads of a folder are given (`ChatTools::of` the other way round); none for a folder
+/// whose Threads have no tools, which is no level of the card.
+pub(super) fn level_of_chat(level: config::ChatTools) -> Option<config::ToolsSet> {
+    LEVELS.iter().map(|card| card.set).find(|set| config::ChatTools::of(*set) == level)
+}
+
 /// How one agent stands with the tools: what a row says of it and what can be done.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum Stands {
@@ -360,13 +366,13 @@ impl SettingsView {
     /// The three levels: three rows, each a choice, each saying what an agent can do and when you would want that. The one that is
     /// chosen is raised. The three are one stop of the Tab key and the arrows choose inside it, as they did in the row of words.
     fn tools_levels(&self, cx: &mut Context<Self>) -> Div {
-        let chosen = self.config.tools.set;
+        let chosen = self.card_level();
         #[cfg(all(test, feature = "offscreen"))]
         LEVELS.iter().for_each(|level| built(Pick::Tools(level.set)));
         let mut rows: Vec<Div> = LEVELS.iter().map(|level| div().flex_none().child(self.level_row(level, chosen, cx))).collect();
         // Under the last row, which is `Also the screen`: what macOS has not let Cursio do yet, while that is the level.
         rows.extend(self.screen_access_row(cx));
-        let at = LEVELS.iter().position(|level| level.set == chosen).unwrap_or(0);
+        let at = LEVELS.iter().position(|level| Some(level.set) == chosen).unwrap_or(0);
         let sets: Vec<config::ToolsSet> = LEVELS.iter().map(|level| level.set).collect();
         div().flex_none().child(self.stop_of(
             "tools-set",
@@ -383,10 +389,17 @@ impl SettingsView {
         ))
     }
 
+    /// The level that the card stands on: the page's own (`tools.set`), and where `This project` is on show and the project says a level of
+    /// its own for its Threads, that one (none where the project gives its Threads no tools: no row is the chosen one then).
+    pub(super) fn card_level(&self) -> Option<config::ToolsSet> {
+        let view = self.shown();
+        if view.is_set(crate::config::project::Key::ChatTools) { level_of_chat(view.chat_tools) } else { Some(self.config.tools.set) }
+    }
+
     /// One level: a ring to choose it by, its name, what an agent can do at it and when you would want that.
-    fn level_row(&self, level: &'static Level, chosen: config::ToolsSet, cx: &mut Context<Self>) -> impl IntoElement {
+    fn level_row(&self, level: &'static Level, chosen: Option<config::ToolsSet>, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme;
-        let on = level.set == chosen;
+        let on = Some(level.set) == chosen;
         let set = level.set;
         let ring = div()
             .flex_none()
@@ -447,7 +460,7 @@ impl SettingsView {
 
     /// The sentence under the row `Also the screen`: there only while that is the level and macOS has not let Cursio do both things.
     fn screen_access_said(&self) -> Option<&'static str> {
-        if self.config.tools.set != config::ToolsSet::Screen {
+        if self.card_level() != Some(config::ToolsSet::Screen) {
             return None;
         }
         self.screen_access.sentence()
@@ -736,7 +749,7 @@ impl SettingsView {
         let agents: Vec<String> = self.tools.iter().map(|entry| format!("{} {}", entry.agent.title(), self.tool_stands(entry).word())).collect();
         let mut line = format!(
             "  tools: level {}; {} {threads}; {}; panel {}; more {}\n",
-            level_name(self.config.tools.set),
+            self.card_level().map_or("none", level_name),
             mcp_setup::TOOLS_FOR_THREADS,
             if agents.is_empty() { "no agents".to_string() } else { agents.join(", ") },
             self.tools_open.map_or("none", |agent| agent.title()),
