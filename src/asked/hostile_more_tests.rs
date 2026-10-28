@@ -222,7 +222,7 @@ fn what_an_agent_said_it_has_is_none_where_the_place_of_the_file_is_not_a_file()
         let (dir, file) = remembered(&scratch);
         std::fs::create_dir_all(file.parent().unwrap()).unwrap();
         std::fs::write(&file, serde_json::to_vec(&cache_of("/w/app")).unwrap()).unwrap();
-        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0)).unwrap();
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o0)).unwrap();
         if unsafe { libc::geteuid() } == 0 {
             return Ok(());
         }
