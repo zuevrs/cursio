@@ -134,6 +134,21 @@ fn unescape(word: &str) -> Option<Vec<u8>> {
     Some(out)
 }
 
+/// The folder or file that a `file:` address names, as Finder and the Dock give it (`file:///Users/me/My%20App/`): the host must be none
+/// or `localhost`, a trailing `/` is dropped, and anything that is not a `file:` address of this Mac gives none.
+#[cfg(any(feature = "gui", test))]
+pub fn path_of_url(url: &str) -> Option<PathBuf> {
+    let rest = url.trim().strip_prefix("file://")?;
+    let path = rest.strip_prefix("localhost").unwrap_or(rest);
+    if !path.starts_with('/') {
+        return None;
+    }
+    let decoded = decode(path)?;
+    let text = decoded.as_os_str().as_bytes();
+    let trimmed = if text.len() > 1 { text.strip_suffix(b"/").unwrap_or(text) } else { text };
+    Some(PathBuf::from(OsString::from_vec(trimmed.to_vec())))
+}
+
 /// What the window says back.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Said {
@@ -177,3 +192,7 @@ impl Said {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod url_tests;
+#[cfg(test)]
+mod plist_tests;

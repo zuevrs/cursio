@@ -245,6 +245,8 @@ mod railplan;
 #[cfg(feature = "gui")]
 mod railstatus;
 #[cfg(feature = "gui")]
+mod open_paths;
+#[cfg(feature = "gui")]
 mod region;
 #[cfg(feature = "gui")]
 mod region_ui;
@@ -302,6 +304,8 @@ mod widgets;
 mod workspace;
 #[cfg(all(feature = "gui", target_os = "macos"))]
 mod dock_icon;
+#[cfg(all(feature = "gui", target_os = "macos"))]
+mod services;
 #[cfg(all(feature = "gui", target_os = "macos"))]
 mod macos;
 #[cfg(all(feature = "gui", target_os = "macos"))]

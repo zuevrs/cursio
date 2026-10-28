@@ -93,6 +93,9 @@ pub fn run() {
     let application = harness::application(scripted).with_assets(assets::Assets);
     // The Dock icon was clicked while the window was away.
     application.on_reopen(|_| summon::send(summon::Command::Show));
+    // A folder was dropped on the Dock icon, or given to the app by Finder or by `open -a Cursio FOLDER`: it is queued for the window,
+    // which opens it as `cursio PATH` does (`open_paths.rs`).
+    application.on_open_urls(|urls| crate::open_paths::hand_over_urls(&urls));
     application.run(move |cx| {
         gpui_kit::init(cx);
         // What the system says of contrast and transparency is read now, once; the file's word for motion is taken (`access.rs`).
@@ -281,6 +284,20 @@ pub fn run() {
                 Err(error) => eprintln!("cursio: `cursio rail status` cannot be answered: {error}"),
             }
         }
+        // The folders that the system handed over, before the window was there to take them and after, are opened one by one.
+        let (to_open, mut asked_to_open) = futures::channel::mpsc::unbounded::<std::path::PathBuf>();
+        crate::open_paths::listen(to_open);
+        cx.spawn({
+            let shell = shell.clone();
+            async move |cx| {
+                while let Some(path) = asked_to_open.next().await {
+                    let _ = window.update(cx, |_, window, cx| {
+                        shell.update(cx, |shell, cx| shell.open_path_handed_over(&path, window, cx))
+                    });
+                }
+            }
+        })
+        .detach();
         // A notification was clicked: the pane it was about comes to the front.
         cx.on_system_notification_response({
             let shell = shell.clone();

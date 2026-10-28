@@ -1,0 +1,98 @@
+//! What `bundle.sh` writes into Info.plist so that Finder and the Dock can hand a folder to the app (build84, c4). Finder's own menu cannot
+//! be driven by a script, so what is pinned here is the text that the system reads and the method that answers it.
+
+// ---- what bundle.sh writes ---------------------------------------------------------------------------------------------------------------
+
+const BUNDLE: &str = include_str!("../../bundle.sh");
+const SERVICES: &str = include_str!("../services.rs");
+
+/// What `bundle.sh` writes as `Info.plist`: the lines between `<<PLIST` and the line `PLIST`.
+fn plist() -> String {
+    let start = BUNDLE.find("<<PLIST\n").expect("bundle.sh writes an Info.plist") + "<<PLIST\n".len();
+    let end = start + BUNDLE[start..].find("\nPLIST\n").expect("the plist ends with a line PLIST");
+    BUNDLE[start..end].to_string()
+}
+
+/// A text with each run of white space made one space and none left between two tags, so that a test says an entry on one line.
+fn flat(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ").replace("> <", "><")
+}
+
+/// Whether every tag of `xml` is closed by its own end, in order. A tag like `<true/>`, the `<?xml ...?>` line and the `<!DOCTYPE ...>` line
+/// have none.
+fn balanced(xml: &str) -> Result<(), String> {
+    let mut open: Vec<String> = Vec::new();
+    let mut rest = xml;
+    while let Some(start) = rest.find('<') {
+        let end = rest[start..].find('>').map(|at| start + at).ok_or("a tag that never ends")?;
+        let tag = &rest[start + 1..end];
+        rest = &rest[end + 1..];
+        if tag.starts_with('?') || tag.starts_with('!') || tag.ends_with('/') {
+            continue;
+        }
+        match tag.strip_prefix('/') {
+            Some(name) => {
+                if open.pop().as_deref() != Some(name) {
+                    return Err(format!("</{name}> ends what is not open"));
+                }
+            }
+            None => open.push(tag.split_whitespace().next().unwrap_or("").to_string()),
+        }
+    }
+    if open.is_empty() { Ok(()) } else { Err(format!("never ended: {open:?}")) }
+}
+
+#[test]
+fn the_check_of_the_plist_sees_a_tag_that_is_not_closed() {
+    assert_eq!(balanced("<dict><key>a</key><true/></dict>"), Ok(()));
+    assert!(balanced("<dict><array></dict>").is_err());
+    assert!(balanced("<dict><key>a</key>").is_err());
+    assert!(balanced("</dict>").is_err());
+}
+
+#[test]
+fn the_plist_offers_open_in_cursio_for_folders_to_finders_services() {
+    let plist = flat(&plist());
+    let service = "<key>NSServices</key><array><dict>\
+                   <key>NSMenuItem</key><dict><key>default</key><string>Open in Cursio</string></dict>\
+                   <key>NSMessage</key><string>openInCursio</string>\
+                   <key>NSPortName</key><string>Cursio</string>\
+                   <key>NSSendFileTypes</key><array><string>public.folder</string></array>\
+                   </dict></array>";
+    assert!(plist.contains(service), "the entry of the service is not in the plist as it is pinned: {plist}");
+}
+
+#[test]
+fn the_service_is_answered_under_the_name_that_the_plist_gives() {
+    // The port of a service is the name of the app, and the message is the method of the object that the app gives as its services provider.
+    let plist = flat(&plist());
+    assert!(plist.contains("<key>CFBundleName</key><string>Cursio</string>"), "{plist}");
+    assert!(plist.contains("<key>NSPortName</key><string>Cursio</string>"), "{plist}");
+    assert!(SERVICES.contains("method(openInCursio:userData:error:)"), "services.rs does not answer the message that the plist names");
+}
+
+#[test]
+fn a_folder_dropped_on_the_dock_icon_is_a_document_that_the_app_may_view() {
+    let plist = flat(&plist());
+    let types = "<key>CFBundleDocumentTypes</key><array><dict>\
+                 <key>CFBundleTypeName</key><string>Folder</string>\
+                 <key>CFBundleTypeRole</key><string>Viewer</string>\
+                 <key>LSHandlerRank</key><string>Alternate</string>\
+                 <key>LSItemContentTypes</key><array><string>public.folder</string></array>\
+                 </dict></array>";
+    assert!(plist.contains(types), "the document type of a folder is not in the plist as it is pinned: {plist}");
+}
+
+#[test]
+fn the_plist_is_well_formed_and_the_shell_fills_in_only_what_it_should() {
+    let text = plist();
+    // The heredoc is not quoted: a dollar sign, a backquote or a backslash in it belongs to the shell. Only the two names that bundle.sh
+    // sets are meant.
+    for (at, _) in text.match_indices('$') {
+        let after = &text[at + 1..];
+        assert!(after.starts_with("icon_name") || after.starts_with("version"), "the shell would fill in: {}", &text[at..text.len().min(at + 24)]);
+    }
+    assert!(!text.contains('`') && !text.contains('\\'), "a backquote or a backslash in the plist is the shell's");
+    let filled = text.replace("$icon_name", "<key>CFBundleIconName</key><string>AppIcon</string>").replace("$version", "0.1.0");
+    assert_eq!(balanced(&filled), Ok(()));
+}
