@@ -1,7 +1,7 @@
 //! The wheel over a pane, in a window of GPUI's test platform: what `[terminal] scroll_speed`, Option and `smooth_scroll` do to
 //! the pane's history. The arithmetic itself is pinned in `wheel::tests`; this is that the view uses it, and that a pane that was
-//! never told anything scrolls as it always did. A script cannot hold Option on the wheel (the harness's `scroll` has no modifier),
-//! so these events, made here, are the proof of that key.
+//! never told anything scrolls as it always did. A script holds Option on the wheel (`scroll X Y N alt`), and these events, made
+//! here, are the proof of what that key does in each place.
 use super::*;
 use crate::session::Session;
 use crate::theme::Appearance;
