@@ -32,14 +32,9 @@ impl Matrix {
         self.cell_costing(damage, size, 1, 3, work);
     }
 
-    /// A cell that asks the reader `rounds` times (a file cut at every byte, a wrong value at every place): each round after the
-    /// first is given a fifth of a second of CPU on top of the floor.
-    pub fn cell_of(&mut self, damage: &str, size: u64, rounds: u64, work: impl FnOnce() -> Result<(), String>) {
-        self.cell_costing(damage, size, rounds, 3, work);
-    }
-
-    /// A cell whose reader is KNOWN to hold more than three times the damage (the cost was measured and is told in the report, not
-    /// hidden): `times` is what it may hold, in times `size`, and the test that passes it says why.
+    /// A cell whose reader is KNOWN to cost more than the plain bound (the cost was measured and is told in the report, not hidden):
+    /// it may hold `times` the `size` instead of three, and each of `rounds` after the first is given a fifth of a second of CPU on
+    /// top of the floor (a file read twenty million times, once for each of its lines). The test that passes them says why.
     pub fn cell_costing(&mut self, damage: &str, size: u64, rounds: u64, times: u64, work: impl FnOnce() -> Result<(), String>) {
         self.ran += 1;
         let began = thread_cpu_time();
