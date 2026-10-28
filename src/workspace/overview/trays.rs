@@ -582,7 +582,7 @@ impl Workspace {
         if laid.under[ix].is_some() {
             return Kin::Kid;
         }
-        let panes = self.tabs[ix].root.leaves();
+        let panes = self.float.panes(&self.tabs[ix]);
         if laid.kids[ix].is_empty() && !panes.iter().any(|&pane| self.session.is_manager(pane)) {
             return Kin::Alone;
         }
@@ -593,7 +593,7 @@ impl Workspace {
     /// foot. A card that is alone or under another says none.
     fn card_cost(&self, ix: usize, kin: &Kin, agents: &[rail::Agent], cx: &gpui_kit::App) -> crate::family::Cost {
         match kin {
-            Kin::Head(_) => self.family_cost(&self.tabs[ix].root.leaves(), agents, cx),
+            Kin::Head(_) => self.family_cost(&self.float.panes(&self.tabs[ix]), agents, cx),
             Kin::Alone | Kin::Kid => crate::family::Cost::default(),
         }
     }
@@ -678,7 +678,7 @@ impl Workspace {
             Kin::Head(count) => *count,
             Kin::Alone | Kin::Kid => Count::default(),
         };
-        let manager = tab.root.leaves().into_iter().any(|pane| self.session.is_manager(pane));
+        let manager = self.float.panes(tab).into_iter().any(|pane| self.session.is_manager(pane));
         let said = self.card_steps(ix, cx);
         let pane = stand.pane.or(Some(tab.focused));
         let strip = titles.get(ix).cloned().unwrap_or_else(|| self.tab_label(ix, cx).0);
@@ -749,7 +749,7 @@ impl Workspace {
     /// agent says how it ended until it runs again, and the cards, the rows and the lanes say it as long.
     pub(super) fn failed_pane(&self, ix: usize, agents: &[rail::Agent]) -> Option<PaneId> {
         let tab = self.tabs.get(ix)?;
-        let leaves = tab.root.leaves();
+        let leaves = self.float.panes(tab);
         std::iter::once(tab.focused).chain(leaves.into_iter().filter(|pane| *pane != tab.focused)).find(|pane| {
             self.card_agent(*pane, agents)
                 .is_some_and(|agent| rail::look_by_queue(agent.look, self.queue_view.get(pane)) == rail::Look::Error)
@@ -760,7 +760,7 @@ impl Workspace {
     /// question>`, `Failed: <what failed>`, what it does, what it said last), made the way the card makes them: a lane of the Timeline
     /// says this where the row of the List says `Face::told`, for the one agent. None when it has said nothing that is its own.
     pub(super) fn pane_told(&self, pane: PaneId, agents: &[rail::Agent], overview: &Overview, cx: &gpui_kit::App) -> Option<String> {
-        let ix = self.tabs.iter().position(|tab| tab.root.contains(pane))?;
+        let ix = self.tabs.iter().position(|tab| self.float.holds(tab, pane))?;
         let look = rail::look_by_queue(self.card_agent(pane, agents)?.look, self.queue_view.get(&pane));
         // The tray its look puts a card in (what asks or failed, what works, the rest): it only decides which of the words come first.
         let column = match look {

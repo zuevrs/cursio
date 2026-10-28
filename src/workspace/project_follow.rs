@@ -242,7 +242,7 @@ impl Workspace {
         order
             .clone()
             .find(|&ix| inside(&self.tabs[ix].focused))
-            .or_else(|| order.into_iter().find(|&ix| self.tabs[ix].root.leaves().iter().any(inside)))
+            .or_else(|| order.into_iter().find(|&ix| self.float.panes(&self.tabs[ix]).iter().any(inside)))
     }
 
     /// Opens the list of the projects; the key that opens it closes it again.
@@ -368,7 +368,7 @@ impl Workspace {
     /// folder, no command run in it (the shell says so when it can, `marks`), and neither a Thread nor an agent's own screen.
     fn is_untouched_first_tab(&self, cx: &gpui_kit::App) -> bool {
         let [tab] = self.tabs.as_slice() else { return false };
-        let leaves = tab.root.leaves();
+        let leaves = self.float.panes(tab);
         let [leaf] = leaves.as_slice() else { return false };
         let Some(pane) = self.panes.get(leaf) else { return false };
         let terminal = pane.terminal.read(cx);

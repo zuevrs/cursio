@@ -148,7 +148,7 @@ impl Workspace {
     /// What `@terminal` in the chat of pane `from` reads: the name and the last `lines` lines of the terminal that is nearest to it in its
     /// tab (the one before it first, when two are as near). A pane that is a conversation is not a terminal.
     pub(super) fn nearest_terminal(&self, from: PaneId, lines: usize, cx: &gpui_kit::App) -> Option<(String, String)> {
-        let leaves = self.tabs.iter().map(|tab| tab.root.leaves()).find(|leaves| leaves.contains(&from))?;
+        let leaves = self.tabs.iter().map(|tab| self.float.panes(tab)).find(|leaves| leaves.contains(&from))?;
         let candidates: Vec<PaneId> = leaves
             .iter()
             .copied()
@@ -451,7 +451,7 @@ impl Workspace {
         }
         let titles = self.tab_titles(&self.agents(cx), cx);
         for (ix, tab) in self.tabs.iter().enumerate() {
-            for leaf in tab.root.leaves() {
+            for leaf in self.float.panes(tab) {
                 if leaf == for_pane {
                     continue;
                 }
@@ -503,7 +503,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<PaneId> {
-        let ix = self.tabs.iter().position(|tab| tab.root.contains(id))?;
+        let ix = self.tabs.iter().position(|tab| self.float.holds(tab, id))?;
         let (mark, project, dims, chat_command) = match self.panes.get(&id) {
             Some(pane) => {
                 let terminal = pane.terminal.read(cx);
@@ -575,6 +575,7 @@ impl Workspace {
         rail::set_parent(&(self.machine.clone(), id), None);
         let tab = &mut self.tabs[ix];
         tab.root.replace(id, new);
+        self.float.replace(tab.id, id, new);
         if tab.focused == id {
             tab.focused = new;
         }

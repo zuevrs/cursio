@@ -6,7 +6,7 @@ impl Workspace {
         let in_view = self
             .tabs
             .get(self.active)
-            .is_some_and(|tab| tab.root.contains(id));
+            .is_some_and(|tab| self.float.holds(tab, id));
         if in_view && self.config.terminal.visual_bell {
             self.flash(id, cx);
         }
@@ -117,7 +117,7 @@ impl Workspace {
         if let Some(name) = self
             .tabs
             .iter()
-            .find(|tab| tab.root.contains(id))
+            .find(|tab| self.float.holds(tab, id))
             .and_then(|tab| tab.name.clone())
         {
             return name;
@@ -533,7 +533,7 @@ impl Workspace {
         // Starting after this tab, round to this one, which comes last.
         for step in 1..=count {
             let ix = (self.active + step) % count;
-            for id in self.tabs[ix].root.leaves() {
+            for id in self.float.panes(&self.tabs[ix]) {
                 // The pane in front, which the user is looking at, is not
                 // what is wanted; another pane of its tab may be.
                 if ix == self.active && id == self.tabs[ix].focused {
@@ -560,7 +560,7 @@ impl Workspace {
     /// Brings a pane in front of the user, as when its notification is
     /// clicked.
     pub fn reveal(&mut self, id: PaneId, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        let Some(ix) = self.tabs.iter().position(|tab| tab.root.contains(id)) else {
+        let Some(ix) = self.tabs.iter().position(|tab| self.float.holds(tab, id)) else {
             // A parked pane that is asked for is dealt into the tab in front: that is how it is brought in front of the user.
             return self.is_parked(id) && self.deal_back(id, window, cx);
         };

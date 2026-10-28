@@ -74,6 +74,8 @@ impl Workspace {
     /// Zooms the pane `id`, or puts the zoomed one back: the key, the button on the pane, the chip and the palette all come
     /// here. A pane that is alone in its tab has all of it already, and says so.
     pub(super) fn toggle_zoom(&mut self, id: PaneId, window: &mut Window, cx: &mut Context<Self>) {
+        // A float is in no tree and has no room to fill: the zoom of a float is the zoom of the pane it floats over, and the float stays over it.
+        let id = self.tabs.get(self.active).and_then(|tab| self.float.get(tab.id, id).map(|float| self.float.owner(tab, float))).unwrap_or(id);
         let Some(tab) = self.tabs.get_mut(self.active) else {
             return;
         };

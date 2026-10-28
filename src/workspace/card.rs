@@ -1904,7 +1904,7 @@ impl Workspace {
     /// parent has no tab of its own: `own_name`), and the title of its row, which that name is the first of.
     pub(super) fn running_names(&self, agent: &rail::Agent) -> (Option<String>, String) {
         let pane = agent.key.1;
-        let tab = self.tabs.iter().find(|tab| tab.root.leaves().contains(&pane));
+        let tab = self.tabs.iter().find(|tab| self.float.holds(tab, pane));
         let named = self.own_name(pane).map(str::to_string).or_else(|| tab.and_then(|tab| tabs::non_empty(tab.name.as_deref()).map(str::to_string)));
         let title = running_title(named.as_deref(), agent);
         (named, title)
@@ -1941,7 +1941,7 @@ impl Workspace {
         let state_ink = if agent.look == rail::Look::Waiting { theme.warn } else { color };
         // The tab it is in, when the user named it: that name is what the session is called. Otherwise it is called by what it is
         // doing, and by the agent's own name when it is doing nothing that it says.
-        let tab = self.tabs.iter().find(|tab| tab.root.leaves().contains(&pane));
+        let tab = self.tabs.iter().find(|tab| self.float.holds(tab, pane));
         let tab_id = tab.map(|tab| tab.id);
         let (named, title) = self.running_names(agent);
         let drag_label = SharedString::from(title.clone());

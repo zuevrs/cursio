@@ -276,7 +276,7 @@ impl Workspace {
     pub fn history_report(&self, cx: &gpui_kit::App) -> String {
         let mut out = String::new();
         for (ix, tab) in self.tabs.iter().enumerate() {
-            for id in tab.root.leaves() {
+            for id in self.float.panes(tab) {
                 if let Some(pane) = self.panes.get(&id) {
                     let terminal = pane.terminal.read(cx);
                     out.push_str(&format!(
@@ -330,7 +330,7 @@ impl Workspace {
                 // A pane fills it: its chip has a small dot.
                 if layout::keep_zoom(tab.zoomed, &tab.root).is_some() { " [zoom dot]" } else { "" },
             ));
-            for id in tab.root.leaves() {
+            for id in self.float.panes(tab) {
                 let (heading, link) = self
                     .panes
                     .get(&id)
@@ -456,8 +456,8 @@ impl Workspace {
                     .iter()
                     .filter_map(|ix| self.tabs.get(*ix))
                     .map(|tab| {
-                        tab.root
-                            .leaves()
+                        self.float
+                            .panes(tab)
                             .iter()
                             .filter(|pane| {
                                 self.panes.get(pane).is_some_and(|pane| pane.attention || pane.seen == Some(Seen::Asking))

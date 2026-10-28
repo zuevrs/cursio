@@ -1336,7 +1336,7 @@ impl Workspace {
             .filter(|(_, pane)| pane.terminal.read(cx).cwd.as_deref().is_some_and(|cwd| cwd.starts_with(root)))
             .map(|(id, _)| *id)
             .collect();
-        let tabs: Vec<(u64, bool, Vec<PaneId>)> = self.tabs.iter().map(|tab| (tab.id, tab.pinned, tab.root.leaves())).collect();
+        let tabs: Vec<(u64, bool, Vec<PaneId>)> = self.tabs.iter().map(|tab| (tab.id, tab.pinned, self.float.panes(tab))).collect();
         let closing = closing_in(&tabs, &inside);
         if closing.tabs_gone >= self.tabs.len() {
             let project = main.filter(|folder| folder.is_dir()).or_else(|| root.parent().map(Path::to_path_buf));

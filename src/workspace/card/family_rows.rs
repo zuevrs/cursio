@@ -101,7 +101,7 @@ impl Workspace {
         if let Some(name) = self.own_name(pane) {
             return name.to_string();
         }
-        let named = self.tabs.iter().find(|tab| tab.root.leaves().contains(&pane)).and_then(|tab| tabs::non_empty(tab.name.as_deref()));
+        let named = self.tabs.iter().find(|tab| self.float.holds(tab, pane)).and_then(|tab| tabs::non_empty(tab.name.as_deref()));
         named.unwrap_or(instead).to_string()
     }
 
@@ -164,7 +164,7 @@ impl Workspace {
     /// dialog is typed by the shell after its hold, and an offer that cannot be pressed from here opens the tab). A pane that is in no tab is
     /// gone, and nothing is pressed.
     pub(in crate::workspace) fn family_choose(&mut self, pane: PaneId, press: &family::Press, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(ix) = self.tabs.iter().position(|tab| tab.root.contains(pane)) else {
+        let Some(ix) = self.tabs.iter().position(|tab| self.float.holds(tab, pane)) else {
             return;
         };
         let pressed = crate::workspace::overview::OfferPressed { option: press.option, risk: press.risk, label: press.label.clone(), thread: press.thread };

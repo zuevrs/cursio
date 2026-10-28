@@ -165,7 +165,7 @@ impl Workspace {
         // Each project once: whether a tab in front is in it, the branch its panes found it on, and what its agents said.
         let mut roots: Vec<(PathBuf, bool, Option<String>, u64)> = Vec::new();
         for (ix, tab) in self.tabs.iter().enumerate() {
-            for id in tab.root.leaves() {
+            for id in self.float.panes(tab) {
                 let Some(pane) = self.panes.get(&id) else {
                     continue;
                 };
@@ -290,7 +290,7 @@ impl Workspace {
             return Vec::new();
         };
         let mut ids = vec![tab.focused];
-        ids.extend(tab.root.leaves().into_iter().filter(|id| *id != tab.focused));
+        ids.extend(self.float.panes(tab).into_iter().filter(|id| *id != tab.focused));
         ids.iter()
             .filter_map(|id| self.facts.steps.get(id))
             .find(|steps| !steps.is_empty())
@@ -305,8 +305,8 @@ impl Workspace {
     pub(super) fn tab_started_by(&self, ix: usize, cx: &gpui_kit::App) -> Option<String> {
         let tab = self.tabs.get(ix)?;
         let mut ids = vec![tab.focused];
-        ids.extend(tab.root.leaves().into_iter().filter(|id| *id != tab.focused));
-        let parent = ids.into_iter().find_map(|id| self.session.parent_pane(id).filter(|parent| *parent != id && !tab.root.contains(*parent)))?;
+        ids.extend(self.float.panes(tab).into_iter().filter(|id| *id != tab.focused));
+        let parent = ids.into_iter().find_map(|id| self.session.parent_pane(id).filter(|parent| *parent != id && !self.float.holds(tab, *parent)))?;
         self.panes.contains_key(&parent).then(|| self.pane_name(parent, cx))
     }
 
@@ -318,7 +318,7 @@ impl Workspace {
         let Some(tab) = self.tabs.get(ix) else {
             return 0;
         };
-        let own = tab.root.leaves();
+        let own = self.float.panes(tab);
         if own.len() < 2 {
             return 0;
         }
@@ -333,7 +333,7 @@ impl Workspace {
         let Some(tab) = self.tabs.get(ix) else {
             return Vec::new();
         };
-        let own = tab.root.leaves();
+        let own = self.float.panes(tab);
         let mut ids = own.clone();
         for head in &own {
             // The session lists what a pane began by who began what, which is not the order they were begun in: a list that a person
@@ -362,9 +362,9 @@ impl Workspace {
         // A program that ended has the name it had; where none was ever heard, the pane says what it is called.
         let program = terminal.process.as_deref().map(|process| self.program_name(process)).or_else(|| terminal.exited.map(|_| terminal.heading()));
         let called = (!here)
-            .then(|| self.tabs.iter().find(|tab| tab.root.contains(id)))
+            .then(|| self.tabs.iter().find(|tab| self.float.holds(tab, id)))
             .flatten()
-            .filter(|tab| tab.root.leaves().len() == 1)
+            .filter(|tab| self.float.panes(tab).len() == 1)
             .and_then(|tab| tabs::non_empty(tab.name.as_deref()))
             .map(str::to_string)
             // A pane that stands beside its parent shares its tab, so it keeps the name it was started with (`own_name`).
@@ -391,7 +391,7 @@ impl Workspace {
             return Facts::default();
         };
         let mut ids = vec![tab.focused];
-        ids.extend(tab.root.leaves().into_iter().filter(|id| *id != tab.focused));
+        ids.extend(self.float.panes(tab).into_iter().filter(|id| *id != tab.focused));
         let mut found = Facts::default();
         let mut ports = Vec::new();
         for id in ids {
@@ -837,7 +837,7 @@ impl Workspace {
     fn card_state(&self, id: u64, cx: &gpui_kit::App) -> Option<CardState> {
         let (ix, tab) = self.tabs.iter().enumerate().find(|(_, tab)| tab.id == id)?;
         let agents = self.agents(cx);
-        let own = tab.root.leaves();
+        let own = self.float.panes(tab);
         let badges = self.badges(&own, &agents);
         let agent_of = |pane: PaneId| agents.iter().find(|agent| agent.key == (self.machine.clone(), pane));
         // The pane that speaks for the tab is the one the sidebar picks: what asks, then what failed, then what is done, then what works.

@@ -82,7 +82,7 @@ pub(super) fn numbered(names: &[String]) -> Vec<String> {
 impl Workspace {
     /// The tab a pane is in, by its place in the row.
     pub(super) fn tab_of_pane(&self, id: PaneId) -> Option<usize> {
-        self.tabs.iter().position(|tab| tab.root.contains(id))
+        self.tabs.iter().position(|tab| self.float.holds(tab, id))
     }
 
     /// What the menu of a pane has besides what is done to its screen: zoom, a move to each other tab (the list that "Move to…" opens), a
@@ -92,7 +92,7 @@ impl Workspace {
         let Some(from) = self.tab_of_pane(id) else {
             return moves;
         };
-        let alone = self.tabs[from].root.leaves().len() == 1;
+        let alone = self.float.panes(&self.tabs[from]).len() == 1;
         moves.zoom = self.zoom_state(id).map(|zoomed| {
             let (label, key) = if zoomed { ("Unzoom pane", "unzoom") } else { ("Zoom pane", "zoom") };
             MenuLine::new(label, key, "⇧⌘↩", menus::LineDo::Pane(PaneDo::Zoom))
@@ -124,7 +124,8 @@ impl Workspace {
         let Some(to) = self.tabs.iter().position(|other| other.id == tab) else {
             return;
         };
-        let target = self.tabs[to].focused;
+        // A float is in no tree, so it is no pane to stand beside: the one it floats over is.
+        let target = self.float.lead(&self.tabs[to]);
         self.move_pane_to(id, Some(to), Place::Beside(target, Side::Right), ends_tab, window, cx);
     }
 
@@ -150,7 +151,7 @@ impl Workspace {
     /// tab (a pane that is alone in its tab has a tab of its own already).
     pub(super) fn pane_would_break_out(&self) -> bool {
         self.carrying.is_some_and(|id| match self.tab_of_pane(id).and_then(|home| self.tabs.get(home)) {
-            Some(tab) => tab.root.leaves().len() > 1,
+            Some(tab) => self.float.panes(tab).len() > 1,
             // A card of the pile has no tab: dropped on the plus it makes one.
             None => self.is_parked(id),
         })
@@ -185,6 +186,11 @@ impl Workspace {
             self.deal_parked(id, to, place, window, cx);
             return;
         };
+        // A float is in no tree: it joins the tree of its own tab first (beside the pane it floats over) and the move goes on from there as
+        // the move of a tiled pane; the last tiled pane of a tab that has floats docks the first float first, so that the tab keeps a tree.
+        if !self.dock_float(from, id) {
+            self.dock_beside_last(from, id);
+        }
         if let Place::Swap(target) = place {
             self.swap_panes(id, target, window, cx);
             return;
@@ -231,7 +237,8 @@ impl Workspace {
             }
             // It was all that tab had: the tab ends, with nothing in it to lose (so it is not "closed").
             None => {
-                self.tabs.remove(from);
+                let ended = self.tabs.remove(from);
+                self.float.forget_tab(ended.id);
             }
         }
         match into {

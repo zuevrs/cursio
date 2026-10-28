@@ -609,7 +609,7 @@ impl Workspace {
             .iter()
             .enumerate()
             .map(|(ix, tab)| {
-                let leaves = tab.root.leaves();
+                let leaves = self.float.panes(tab);
                 let badges = self.badges(&leaves, &agents);
                 let agent_of = |id: PaneId| agents.iter().find(|agent| agent.key == (self.machine.clone(), id));
                 let wants = |id: &PaneId| {
@@ -1387,7 +1387,7 @@ impl Workspace {
                 .enumerate()
                 .filter(|(ix, tab)| {
                     *ix != self.active
-                        && tab.root.leaves().iter().any(|id| {
+                        && self.float.panes(tab).iter().any(|id| {
                             self.panes.get(id).is_some_and(|pane| pane.attention || pane.seen == Some(Seen::Asking))
                         })
                 })
@@ -1768,7 +1768,7 @@ impl Workspace {
     pub(super) fn set_tab_color(&mut self, tab: u64, tint: Option<usize>, window: &mut Window, cx: &mut Context<Self>) {
         self.sidebar.menu = None;
         self.focus_current(window, cx);
-        let Some(pane) = self.tabs.iter().find(|candidate| candidate.id == tab).map(|tab| tab.focused) else {
+        let Some(pane) = self.tabs.iter().find(|candidate| candidate.id == tab).map(|tab| self.float.lead(tab)) else {
             return;
         };
         let now = self.panes.get(&pane).map(|pane| pane.mark).unwrap_or_default();

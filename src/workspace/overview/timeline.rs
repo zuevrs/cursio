@@ -807,7 +807,7 @@ impl Workspace {
         if terminal.exited.is_some() || terminal.lost {
             return None;
         }
-        self.tabs.iter().any(|tab| tab.root.contains(id)).then_some(id)
+        self.tabs.iter().any(|tab| self.float.holds(tab, id)).then_some(id)
     }
 
     /// What a lane says under its name (`data::lane_second_line`): for a lane whose tab no person named, the line that the Board's card
@@ -828,7 +828,7 @@ impl Workspace {
         let told = pane.and_then(|pane| self.pane_told(pane, agents, overview, cx)).map(|line| under_its_chip(line, lane_chip(lane.state)));
         let unnamed = lane.key.0 == self.machine
             && self.own_name(lane.key.1).is_none()
-            && self.tabs.iter().find(|tab| tab.root.contains(lane.key.1)).is_some_and(|tab| tabs::non_empty(tab.name.as_deref()).is_none());
+            && self.tabs.iter().find(|tab| self.float.holds(tab, lane.key.1)).is_some_and(|tab| tabs::non_empty(tab.name.as_deref()).is_none());
         let name = if unnamed { product.as_str() } else { lane.name.as_str() };
         data::lane_second_line(name, &product, told.as_deref(), lane.place.as_deref())
     }
@@ -843,9 +843,9 @@ impl Workspace {
         if let Some(own) = (agent.key.0 == self.machine).then(|| self.own_name(pane)).flatten() {
             return own.to_string();
         }
-        let at = if agent.key.0 == self.machine { self.tabs.iter().position(|tab| tab.root.contains(pane)) } else { None };
+        let at = if agent.key.0 == self.machine { self.tabs.iter().position(|tab| self.float.holds(tab, pane)) } else { None };
         if let Some(ix) = at {
-            let alone = agents.iter().filter(|other| other.key.0 == self.machine && self.tabs[ix].root.contains(other.key.1)).count() == 1;
+            let alone = agents.iter().filter(|other| other.key.0 == self.machine && self.float.holds(&self.tabs[ix], other.key.1)).count() == 1;
             if let Some(title) = titles.get(ix).filter(|_| alone) {
                 return title.clone();
             }
@@ -1573,7 +1573,7 @@ impl Workspace {
         if lane.key.0 != self.machine {
             return Vec::new();
         }
-        match self.tabs.iter().position(|tab| tab.root.contains(lane.key.1)) {
+        match self.tabs.iter().position(|tab| self.float.holds(tab, lane.key.1)) {
             Some(ix) => self.tab_steps(ix).into_iter().map(|(_, text)| text).collect(),
             None => Vec::new(),
         }
@@ -1616,7 +1616,7 @@ impl Workspace {
     /// A pill is taken: the tab of its pane comes to the front with that pane in it, as the Open of a card of the Board does, and the
     /// overview is over. A pane that is not in this window is gone to by nothing.
     pub(super) fn timeline_open(&mut self, pane: PaneId, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(ix) = self.tabs.iter().position(|tab| tab.root.contains(pane)) else {
+        let Some(ix) = self.tabs.iter().position(|tab| self.float.holds(tab, pane)) else {
             return;
         };
         self.tabs[ix].focused = pane;

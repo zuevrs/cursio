@@ -936,7 +936,7 @@ impl Workspace {
         let top = -f32::from(overview.scroll.offset().y) - GRID_TOP;
         let (first, last) = visible_rows(top, overview.room, row_h, rows);
         (first * cols..(last * cols).min(self.tabs.len())).any(|ix| {
-            self.tabs[ix].root.leaves().into_iter().any(|id| {
+            self.float.panes(&self.tabs[ix]).into_iter().any(|id| {
                 self.panes.get(&id).is_some_and(|pane| {
                     let terminal = pane.terminal.read(cx);
                     terminal.silent_for() <= since || terminal.status_quiet() <= since
@@ -1244,7 +1244,7 @@ impl Workspace {
     /// screen shows a question): what the one order of agents (`stand_of`) is made of.
     fn tab_looks(&self, ix: usize, agents: &[rail::Agent]) -> Option<(Vec<rail::Look>, bool)> {
         let tab = self.tabs.get(ix)?;
-        let leaves = tab.root.leaves();
+        let leaves = self.float.panes(tab);
         let looks: Vec<rail::Look> = self.badges(&leaves, agents).iter().map(|b| b.look).collect();
         let attention = leaves.iter().any(|id| {
             self.panes.get(id).is_some_and(|pane| pane.attention || pane.seen == Some(Seen::Asking))
@@ -1293,7 +1293,7 @@ impl Workspace {
     /// How the cards lie: into the four Kanban board columns (`NeedsInput`, `Working`, `ReviewReady`, `IdleDone`), with the family of an
     /// agent that began other tabs together under its head (`lay_out`).
     fn board_layout(&self, agents: &[rail::Agent], cx: &gpui_kit::App) -> Laid {
-        let panes: Vec<Vec<PaneId>> = self.tabs.iter().map(|tab| tab.root.leaves()).collect();
+        let panes: Vec<Vec<PaneId>> = self.tabs.iter().map(|tab| self.float.panes(tab)).collect();
         let heads = heads_of(&panes, |pane| self.session.parent_pane(pane));
         let placed: Vec<Placed> = (0..self.tabs.len())
             .map(|ix| match self.tab_looks(ix, agents) {
@@ -1329,7 +1329,7 @@ impl Workspace {
         let Some(tab) = self.tabs.get(ix) else {
             return false;
         };
-        tab.root.leaves().into_iter().any(|id| {
+        self.float.panes(tab).into_iter().any(|id| {
             let key = (self.machine.clone(), id);
             agents.iter().any(|agent| agent.key == key) || self.pane_unlisted_agent(id, cx)
         })
@@ -1557,7 +1557,7 @@ impl Workspace {
     fn card_stand(&self, ix: usize, agents: &[rail::Agent]) -> Stand {
         let theme = self.theme;
         let tab = &self.tabs[ix];
-        let mut badges = self.badges(&tab.root.leaves(), agents);
+        let mut badges = self.badges(&self.float.panes(tab), agents);
         badges.sort_by_key(|badge| badge.pane != tab.focused);
         // What it asks, then what failed, then what is at work, as every list of agents puts them (`activity::rank`); of two alike the
         // pane in front, which the badges begin with. A failure that was seen is still what the card says (`trays::card_looks`).

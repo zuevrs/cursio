@@ -199,6 +199,7 @@ impl Workspace {
             tab_gap: None,
             parked_panes: Vec::new(),
             park: Default::default(),
+            float: Default::default(),
             empty_focus: cx.focus_handle(),
             _subscriptions: subscriptions,
             plugins: Vec::new(),
@@ -304,6 +305,13 @@ impl Workspace {
             let Some(root) = Node::from_state(&tab.root, &mut resolve) else {
                 continue;
             };
+            // The floats of the tab are panes like its leaves, made or attached the same way, and then put over it.
+            let floating: Vec<(PaneId, &crate::config::FloatState)> = tab
+                .floats
+                .iter()
+                .filter(|_| !parked)
+                .filter_map(|float| Some((resolve(float.pane, float.cwd.as_deref())?, float)))
+                .collect();
             for (id, mark) in marked {
                 if let Some(pane) = self.panes.get_mut(&id) {
                     pane.mark = mark;
@@ -314,17 +322,25 @@ impl Workspace {
         } else {
             mapped.iter().find(|(old, _)| *old == tab.focused).map(|(_, now)| *now).unwrap_or(0)
         };
-        let focused = if root.contains(focused) {
+            let floats: Vec<float::Float> = floating
+                .iter()
+                .map(|(made, saved)| float::from_state(saved, *made, &|old| mapped.iter().find(|(was, _)| *was == old).map(|(_, now)| *now)))
+                .collect();
+            let floated = floats.iter().any(|float| float.pane == focused);
+        let focused = if root.contains(focused) || floated {
                 focused
             } else {
                 root.leaves()[0]
             };
-            // The pane that filled the tab fills it again, as the pane it is now; the keyboard is in it, as it was.
+            // The pane that filled the tab fills it again, as the pane it is now; the keyboard is in it, as it was (or in a float over it).
             let zoomed = tab.zoomed.and_then(|saved| mapped.iter().find(|(old, _)| *old == saved).map(|(_, now)| *now));
             let zoomed = layout::keep_zoom(zoomed, &root);
-            let focused = zoomed.unwrap_or(focused);
+            let focused = if floated { focused } else { zoomed.unwrap_or(focused) };
             let id = self.next_tab;
             self.next_tab += 1;
+            for float in floats {
+                self.float.add(id, float);
+            }
             self.tabs.push(Tab {
                 id,
                 root,
@@ -812,7 +828,7 @@ impl Workspace {
     /// tens of megabytes, and the server holds them as well), and gives it
     /// back to the ones that are in front.
     pub(super) fn tune_history(&mut self, cx: &mut Context<Self>) {
-        let shown = self.tabs.get(self.active).map(|tab| tab.root.leaves()).unwrap_or_default();
+        let shown = self.tabs.get(self.active).map(|tab| self.float.panes(tab)).unwrap_or_default();
         let after = light_after();
         let now = Instant::now();
         let mut let_go = false;
@@ -843,7 +859,7 @@ impl Workspace {
             && let Some(pane) = self.panes.get_mut(&tab.focused) {
                 pane.attention = false;
             }
-        let focused = tab.root.leaves().into_iter().find(|id| {
+        let focused = self.float.panes(tab).into_iter().find(|id| {
             self.panes
                 .get(id)
                 .is_some_and(|pane| pane.focus_handle(cx).is_focused(window))
@@ -858,7 +874,7 @@ impl Workspace {
     }
 
     pub(super) fn note_focus(&mut self, id: PaneId, cx: &mut Context<Self>) {
-        if let Some(tab) = self.tabs.iter_mut().find(|tab| tab.root.contains(id))
+        if let Some(tab) = self.tabs.iter_mut().find(|tab| self.float.holds(tab, id))
             && tab.focused != id {
                 tab.focused = id;
                 self.touch(cx);
@@ -868,10 +884,11 @@ impl Workspace {
 
     pub fn focus_pane(&mut self, id: PaneId, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(tab) = self.tabs.get_mut(self.active)
-            && tab.root.contains(id) {
+            && self.float.holds(tab, id) {
                 tab.focused = id;
-                // A pane that is asked for (from the rail, a disc, a bell) is shown: the zoom on another one is let go of.
-                if tab.zoomed.is_some_and(|zoomed| zoomed != id) {
+                // A pane that is asked for (from the rail, a disc, a bell) is shown: the zoom on another one is let go of. A float is
+                // over the zoomed pane already, so asking for it lets nothing go.
+                if tab.zoomed.is_some_and(|zoomed| zoomed != id) && self.float.get(tab.id, id).is_none() {
                     tab.zoomed = None;
                 }
             }
@@ -1049,7 +1066,7 @@ impl Workspace {
         if has_selection(&tab.focused) {
             return false;
         }
-        tab.root.leaves().into_iter().find(has_selection) == Some(id)
+        self.float.panes(tab).into_iter().find(has_selection) == Some(id)
     }
 
     /// What a project runs, as a list (`pane-services-popover-{id}`): a floating card of rows of one menu pitch (32 points). A click on a row runs it

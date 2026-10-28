@@ -224,7 +224,7 @@ impl Workspace {
     fn tab_parent(&self, ix: usize) -> Option<PaneId> {
         let tab = self.tabs.get(ix)?;
         let mut ids = vec![tab.focused];
-        ids.extend(tab.root.leaves().into_iter().filter(|id| *id != tab.focused));
+        ids.extend(self.float.panes(tab).into_iter().filter(|id| *id != tab.focused));
         ids.into_iter()
             .find_map(|id| self.session.parent_pane(id).filter(|parent| *parent != id))
             .filter(|parent| self.panes.contains_key(parent))

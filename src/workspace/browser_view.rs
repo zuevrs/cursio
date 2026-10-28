@@ -883,7 +883,7 @@ impl Workspace {
         let (leaves, focused) = self
             .tabs
             .get(self.active)
-            .map(|tab| (tab.root.leaves(), tab.focused))
+            .map(|tab| (self.float.panes(tab), tab.focused))
             .unwrap_or_else(|| (Vec::new(), 1));
         let agents: Vec<(PaneId, String, bool)> = self
             .agents(cx)
@@ -3514,6 +3514,7 @@ mod tests {
                     tab_gap: None,
                     parked_panes: Vec::new(),
                     park: Default::default(),
+                    float: Default::default(),
                     empty_focus: cx.focus_handle(),
                     _subscriptions: Vec::new(),
                     plugins: Vec::new(),

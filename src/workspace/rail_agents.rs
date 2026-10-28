@@ -15,7 +15,7 @@ impl Workspace {
         let walk: Vec<(PaneId, Option<&Tab>)> = self
             .tabs
             .iter()
-            .flat_map(|tab| tab.root.leaves().into_iter().map(move |id| (id, Some(tab))))
+            .flat_map(|tab| self.float.panes(tab).into_iter().map(move |id| (id, Some(tab))))
             .chain(self.parked_panes.iter().map(|id| (*id, None)))
             .collect();
         for (id, tab) in walk {
@@ -204,7 +204,7 @@ impl Workspace {
     /// The panes of the tab in front, as the rail names them: where the person is looking, and so where the jump key does not go.
     pub fn front_panes(&self) -> Vec<rail::Key> {
         match self.tabs.get(self.active) {
-            Some(tab) => tab.root.leaves().into_iter().map(|id| (self.machine.clone(), id)).collect(),
+            Some(tab) => self.float.panes(tab).into_iter().map(|id| (self.machine.clone(), id)).collect(),
             None => Vec::new(),
         }
     }
@@ -235,7 +235,7 @@ impl Workspace {
         }
         // A name that is being typed in the strip is kept first: one at a time.
         self.finish_rename(true, false, window, cx);
-        let Some((tab_id, given)) = self.tabs.iter().find(|tab| tab.root.contains(pane)).map(|tab| (tab.id, tab.name.clone().unwrap_or_default()))
+        let Some((tab_id, given)) = self.tabs.iter().find(|tab| self.float.holds(tab, pane)).map(|tab| (tab.id, tab.name.clone().unwrap_or_default()))
         else {
             return;
         };

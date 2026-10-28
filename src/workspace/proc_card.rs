@@ -208,8 +208,8 @@ impl Workspace {
     /// than one) is not said twice.
     pub(super) fn tab_proc_rows(&self, ix: usize, listed: &[PaneId], cx: &gpui_kit::App) -> Vec<(PaneId, ProcRow)> {
         let Some(tab) = self.tabs.get(ix) else { return Vec::new() };
-        tab.root
-            .leaves()
+        self.float
+            .panes(tab)
             .into_iter()
             .flat_map(|pane| self.settled_rows(pane, false, cx).into_iter().map(move |row| (pane, row)))
             .filter(|(pane, row)| !(row.is_agent() && listed.contains(pane)))
