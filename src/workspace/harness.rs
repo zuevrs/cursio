@@ -375,6 +375,10 @@ impl Workspace {
                         if let Some(text) = self.panes.get(&id).and_then(|pane| pane.view.read(cx).composing().map(str::to_owned)) {
                             link.push_str(&format!(" [composing: {text:?}]"));
                         }
+                        // What stands ahead of the host on a pane of another computer, and what is only kept in mind (`echo_ahead`).
+                        if let Some(words) = terminal.ahead().describe(std::time::Instant::now()) {
+                            link.push_str(&format!(" [echo: {words}]"));
+                        }
                         if let Some((hint, why)) = self.panes.get(&id).and_then(|pane| pane.view.read(cx).hint_now(cx)) {
                             link.push_str(&format!(" [hint: {hint:?}] [hint from: {}]", crate::typeahead::words::origin(&why)));
                         }

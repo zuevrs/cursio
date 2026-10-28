@@ -32,6 +32,11 @@ pub(super) const SCROLL_SPEED: (&str, &str) = (
     "Multiplies wheel and trackpad; Option on a wheel is five times faster",
     "scroll speed faster slower fast slow slowest fastest wheel trackpad mouse multiplier option five times terminal pane",
 );
+/// What the row of the echo at once says under its title, and the words a search for it goes by (the page and its search read the same).
+pub(super) const REMOTE_ECHO: (&str, &str) = (
+    "Shows what you type at once when a computer is slow to answer",
+    "echo at once remote computer ssh slow link latency lag typing dim underlined predictive local echo mosh pane letters prompt password",
+);
 /// The overscroll's line while smooth scrolling is off: a pane that moves by whole rows has nothing to pull.
 const OVERSCROLL_IDLE: &str = "Does nothing while Smooth scrolling is off";
 
@@ -213,6 +218,7 @@ impl SettingsView {
         let smooth = self.switch("smooth-scroll", config.terminal.smooth_scroll, Pick::SmoothScroll, cx);
         let pulled = self.switch("overscroll", config.terminal.overscroll, Pick::Overscroll, cx);
         let pulled = if self.overscroll_matters() { pulled } else { Switched { el: pulled.el.opacity(controls::DISABLED), flip: pulled.flip } };
+        let echo = self.switch("remote-echo", config.terminal.remote_echo, Pick::RemoteEcho, cx);
         let speed = self.segments(
             "scroll-speed",
             &SCROLL_SPEED_CHOICES,
@@ -277,6 +283,8 @@ impl SettingsView {
             self.row("Smooth scrolling", SMOOTH_SCROLL.0, SMOOTH_SCROLL.1, smooth),
             self.row("Overscroll", self.overscroll_words(), OVERSCROLL.1, pulled),
             self.row("Scroll speed", SCROLL_SPEED.0, SCROLL_SPEED.1, speed),
+            Item::Heading("Computers"),
+            self.row("Echo at once on remote panes", REMOTE_ECHO.0, REMOTE_ECHO.1, echo),
             Item::Heading("Commands"),
             // The `cursio` command on the PATH, which a terminal outside Cursio and the panes inside it run (`command_row`).
             self.command_line_item(cx),
@@ -426,6 +434,11 @@ impl SettingsView {
     /// Whether the overscroll can show: a pane that moves by whole rows is never pulled.
     fn overscroll_matters(&self) -> bool {
         self.config.terminal.smooth_scroll
+    }
+
+    /// What the row of the echo at once says, for tests and scripts.
+    pub(super) fn describe_remote_echo(&self) -> String {
+        format!("  echo at once on remote panes: {}\n", if self.config.terminal.remote_echo { "on" } else { "off" })
     }
 
     /// What the scrolling rows say, for tests and scripts: what is chosen, and whether the overscroll row has the look of what does nothing.

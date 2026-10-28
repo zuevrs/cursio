@@ -9,8 +9,10 @@ use crate::blocks;
 use crate::cmdblocks::long_fold::{Screen, Shown};
 use crate::compose;
 use crate::cursor_kit;
+use crate::echo_ahead;
 use crate::theme::to_hsla;
 use crate::view::{Geometry, TerminalView};
+use std::time::Instant;
 use alacritty_terminal::grid::{Dimensions, Grid, Indexed};
 use alacritty_terminal::index::{Column, Line, Point as GridPoint};
 use alacritty_terminal::term::TermMode;
@@ -117,6 +119,10 @@ pub struct Layout {
     hint_cap: Option<(Bounds<Pixels>, Hsla)>,
     /// The text an input method is composing, a piece for each row it runs over (see `compose`).
     marked: Vec<(Bounds<Pixels>, ShapedLine)>,
+    /// The letters that were typed and that the host has not printed yet, dim and underlined (`echo_ahead`), and whether the pane has to
+    /// be drawn again to take them back when their time is over even if the host says nothing.
+    ahead: Vec<(Bounds<Pixels>, ShapedLine)>,
+    ahead_frame: bool,
 }
 
 #[derive(PartialEq, Eq, Clone, Copy, Debug)]
@@ -545,6 +551,7 @@ impl Element for TerminalElement {
         // Whether the program asked for a blinking cursor (DECSCUSR 1, 3 or 5, or the mode that a program sets for it).
         let mut cursor_asked_blinking = false;
         let mut marked_from = None;
+        let ahead_letters: Option<(echo_ahead::Spot, String)>;
         let suggestion;
         let mode;
         let shown_offset;
@@ -746,20 +753,45 @@ impl Element for TerminalElement {
                 push_custom_underline(&mut underlines_out, kind, span_bounds, color);
             }
 
+            // What was typed on a pane of another computer and its host has not printed yet (`echo_ahead`): the host's row is read once
+            // more, so that what it printed since the last frame is taken off the guess before this frame is drawn. A pane that is
+            // scrolled back, or whose program hides the cursor, compares nothing and draws nothing of it.
+            ahead_letters = {
+                let terminal = terminal.read(cx);
+                let mut ahead = terminal.ahead();
+                if ahead.is_tracking() {
+                    echo_ahead::Snapshot::of(&term).and_then(|snapshot| {
+                        ahead.settle(&snapshot.screen(), Instant::now());
+                        ahead.letters()
+                    })
+                } else {
+                    None
+                }
+            };
+
             if mode.contains(TermMode::SHOW_CURSOR) && cursor.shape != CursorShape::Hidden {
                 let row = row_on_pane(fold.as_ref(), display_offset, cursor.point.line.0).unwrap_or(-1);
                 if row >= 0 && (row as usize) < rows && cursor.point.column.0 < cols {
                     let cell = &term.grid()[cursor.point];
                     let wide = cell.flags.contains(Flags::WIDE_CHAR);
                     cursor_asked_blinking = term.cursor_style().blinking;
-                    cursor_info = Some((
-                        row as usize,
-                        cursor.point.column.0,
-                        cursor.shape,
-                        cursor_cluster_text(cell.c, cell.zerowidth()),
-                        wide,
-                        cell.flags.contains(Flags::BOLD),
-                    ));
+                    // The cursor stands after the letters that are shown ahead of the host, on the blank cell where the next one goes.
+                    let ahead_by = ahead_letters
+                        .as_ref()
+                        .filter(|(spot, _)| spot.line == cursor.point.line.0 && spot.column == cursor.point.column.0)
+                        .map_or(0, |(_, text)| text.chars().count().min(cols - 1 - cursor.point.column.0));
+                    cursor_info = Some(if ahead_by > 0 {
+                        (row as usize, cursor.point.column.0 + ahead_by, cursor.shape, None, false, false)
+                    } else {
+                        (
+                            row as usize,
+                            cursor.point.column.0,
+                            cursor.shape,
+                            cursor_cluster_text(cell.c, cell.zerowidth()),
+                            wide,
+                            cell.flags.contains(Flags::BOLD),
+                        )
+                    });
                 }
             }
 
@@ -1065,6 +1097,33 @@ impl Element for TerminalElement {
             _ => Vec::new(),
         };
 
+        // Letters shown ahead of the host (`echo_ahead`): dim and underlined, each held to its cell, on the blank cells where the host is
+        // about to print them. The host's own text takes their place on the frame after it comes.
+        let ahead_frame = ahead_letters.is_some();
+        let ahead: Vec<(Bounds<Pixels>, ShapedLine)> = ahead_letters
+            .iter()
+            .filter_map(|(spot, text)| {
+                let row = row_on_pane(fold.as_ref(), shown_offset, spot.line).filter(|row| *row >= 0 && (*row as usize) < rows)? as usize;
+                // Not past the row: the pane may have been made narrower than it was when the letters were typed.
+                let text: String = text.chars().take(cols.saturating_sub(spot.column)).collect();
+                let cells = text.chars().count();
+                if cells == 0 {
+                    return None;
+                }
+                let dim = to_hsla(palette.fg).opacity(0.55);
+                let run = TextRun {
+                    len: text.len(),
+                    font: regular.clone(),
+                    color: dim,
+                    background_color: None,
+                    underline: Some(UnderlineStyle { thickness: px(1.0), color: Some(dim), wavy: false }),
+                    strikethrough: None,
+                };
+                let line = text_system.shape_line(SharedString::from(text), font_size, &[run], Some(px(cell_w)));
+                Some((Bounds::new(cell_at(row, spot.column), size(px(cell_w * cells as f32), px(cell_h))), line))
+            })
+            .collect();
+
         let hitbox = window.insert_hitbox(bounds, HitboxBehavior::Normal);
 
         // The cells of a copy flash while they are selected: `copy_flash` says how much is left, and has nothing for a pane that was
@@ -1096,6 +1155,8 @@ impl Element for TerminalElement {
             hint,
             hint_cap,
             marked,
+            ahead,
+            ahead_frame,
         }
     }
 
@@ -1218,6 +1279,14 @@ impl Element for TerminalElement {
             for (area, line) in &layout.marked {
                 window.paint_quad(fill(*area, layout.selection_color));
                 let _ = line.paint(area.origin, layout.cell_h, TextAlign::Left, None, window, cx);
+            }
+
+            // What stands ahead of the host. Where the clock is stepped by hand the next frame is the script's, and nothing asks for one.
+            for (area, line) in &layout.ahead {
+                let _ = line.paint(area.origin, layout.cell_h, TextAlign::Left, None, window, cx);
+            }
+            if layout.ahead_frame && !crate::widgets::step_mode() {
+                window.request_animation_frame();
             }
         });
     }

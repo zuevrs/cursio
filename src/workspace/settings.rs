@@ -264,6 +264,7 @@ impl Workspace {
             || new.terminal.scroll_speed != old.terminal.scroll_speed
             || new.terminal.smooth_scroll != old.terminal.smooth_scroll
             || new.terminal.overscroll != old.terminal.overscroll
+            || new.terminal.remote_echo != old.terminal.remote_echo
         {
             let (option_as_meta, copy_on_select, min_contrast, paste_confirm) = (
                 new.terminal.option_as_meta,
@@ -272,6 +273,7 @@ impl Workspace {
                 new.terminal.paste_confirm,
             );
             let (wheel_speed, smooth_scroll, overscroll) = (new.terminal.scroll_speed, new.terminal.smooth_scroll, new.terminal.overscroll);
+            let remote_echo = new.terminal.remote_echo;
             for pane in self.panes.values() {
                 pane.view.update(cx, |view, cx| {
                     view.option_as_meta = option_as_meta;
@@ -279,6 +281,7 @@ impl Workspace {
                     view.min_contrast = min_contrast;
                     view.paste_confirm = paste_confirm;
                     view.set_scrolling(wheel_speed, smooth_scroll, overscroll);
+                    view.set_remote_echo(remote_echo, cx);
                     cx.notify();
                 });
             }
