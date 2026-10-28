@@ -11,6 +11,8 @@ use crate::{diff, gitops};
 use gpui_kit::Focusable as _;
 
 mod kit;
+mod more;
+use more::More;
 use kit::{Kit, composer_row, note_row};
 
 /// How often a change that is looked at is read again, while it is.
@@ -217,6 +219,8 @@ pub(super) struct Peek {
     /// What the change that is shown comes to as one number (`Looked::print`), kept with it so that a viewed file's change is folded without
     /// its lines being read again at each frame.
     pub(super) print: Option<super::card::viewed::Print>,
+    /// The unchanged lines that were opened around the pieces (`Show 20 more lines`), and the file they are drawn from (see `more`).
+    more: More,
 }
 
 impl Peek {
@@ -487,6 +491,7 @@ impl Workspace {
             kit: None,
             turn: None,
             print: None,
+            more: More::default(),
         });
         self.files_menu = None;
         self.kit_open(cx);
@@ -619,6 +624,8 @@ impl Workspace {
         // The comments, and the one that is being written, go with their lines when the lines moved.
         self.files.card.follow_comments();
         self.kit_sync(cx);
+        // What was opened around the pieces stays where the pieces are the same, and is read again where the file is not.
+        self.peek_more_follow(cx);
         let Some(peek) = self.files.card.peek.as_mut() else { return };
         // A comment that is being written about a line that is not there any more is not about anything.
         let still_there = match (&peek.writing, &peek.state) {
@@ -889,6 +896,8 @@ impl Workspace {
             "p" if kit => self.kit_hop(false, cx),
             "c" if kit => self.kit_comment_here(window, cx),
             "s" if kit => self.kit_send_selection(window, cx),
+            // More lines around the piece that is being read: `z` twenty on each side of it, `shift-z` every stretch whole.
+            "z" if !kit => self.peek_more_key(modifiers.shift, cx),
             "]" => self.peek_file(true, window, cx),
             "[" => self.peek_file(false, window, cx),
             // The file is viewed, or is not any more (`card::viewed`): the same press as on its box in the list.
@@ -939,33 +948,49 @@ impl Workspace {
         let picked = if kit.is_some() { self.kit_selection() } else { Vec::new() };
         let picking = (!picked.is_empty()).then(|| self.selection_bar(picked.len(), target, &words, cx));
         let mut marks: Option<gpui_kit::Div> = None;
-        let body: gpui_kit::AnyElement = match (&peek.state, kit) {
-            (Looked::Reading, _) => div().p(px(8.0)).child(said("Reading\u{2026}", theme)).into_any_element(),
-            (Looked::Said(text), _) => div().p(px(8.0)).child(said(text.clone(), theme)).into_any_element(),
-            (Looked::Shown(shown), Some(kit)) => self.render_kit(peek, kit, shown, &here, cx),
+        // The body is a list of blocks that the scroll holds: one for each piece of the change, with the stretch before it (see `more`).
+        let body: Vec<gpui_kit::AnyElement> = match (&peek.state, kit) {
+            (Looked::Reading, _) => vec![div().p(px(8.0)).child(said("Reading\u{2026}", theme)).into_any_element()],
+            (Looked::Said(text), _) => vec![div().p(px(8.0)).child(said(text.clone(), theme)).into_any_element()],
+            (Looked::Shown(shown), Some(kit)) => vec![self.render_kit(peek, kit, shown, &here, cx)],
             (Looked::Shown(_), None) if folded.is_some() => {
-                self.viewed_fold_line(folded.unwrap_or_default(), &peek.path, peek.print.unwrap_or_default(), cx)
+                vec![self.viewed_fold_line(folded.unwrap_or_default(), &peek.path, peek.print.unwrap_or_default(), cx)]
             }
             (Looked::Shown(shown), None) => {
                 let split = self.config.diff_view == crate::config::DiffView::Split;
+                let opened = peek.more.plan(shown);
+                let extra: Vec<usize> = opened.as_ref().map(more::Plan::rows).unwrap_or_default();
                 // Where along the change the lines that were put in and taken out are: a track at its edge shows it at a glance.
-                marks = Some(ticks(&row_marks(&shown.hunks, split, MOST_DRAWN))).filter(|along| !along.is_empty()).map(|along| {
+                marks = Some(ticks(&row_marks_around(&shown.hunks, split, MOST_DRAWN, &extra))).filter(|along| !along.is_empty()).map(|along| {
                     probe::named(marker_track(&along, theme), || "peek-diff-markers".to_string())
                 });
                 let mut left = MOST_DRAWN;
                 let mut flat = 0;
                 let mut put = vec![false; here.len()];
-                let mut column = div().flex_none().w_full().flex().flex_col().pb(px(12.0));
+                let mut blocks: Vec<gpui_kit::AnyElement> = Vec::new();
+                let block = || div().flex_none().w_full().flex().flex_col();
+                let mut column = block();
+                let mut cut = false;
                 for (hunk_ix, hunk) in shown.hunks.iter().enumerate() {
                     if left == 0 {
                         column = column.child(said("The rest of the change is not drawn.", theme));
+                        cut = true;
                         break;
+                    }
+                    if let Some(plan) = opened.as_ref() {
+                        let drawn = self.peek_stretch(plan, hunk_ix, split, (&mono, size), cx);
+                        if hunk_ix == 0 && !drawn.is_empty() {
+                            // The first piece has nothing over it to be set apart from but what was opened over it.
+                            column = column.child(block().pb(px(10.0)).children(drawn));
+                        } else {
+                            column = column.children(drawn);
+                        }
                     }
                     column = column.child(self.hunk_head(hunk_ix, hunk, &mono, (target, &words), window, cx));
                     if split {
                         let pairs = split_pairs(&hunk.lines);
                         for (left_side, right_side) in pairs.into_iter().take(left) {
-                            column = column.child(self.split_diff_line(hunk_ix, flat, left_side, right_side, &mono, size, cx));
+                            column = column.child(self.split_diff_line((hunk_ix, false), flat, left_side, right_side, &mono, size, cx));
                             flat += 1;
                             for (_, line) in [left_side, right_side].into_iter().flatten() {
                                 if peek.writing.as_ref().is_some_and(|anchor| anchor.is_on(&peek.path, line)) {
@@ -995,6 +1020,14 @@ impl Workspace {
                         }
                     }
                     left = left.saturating_sub(hunk.lines.len());
+                    blocks.push(std::mem::replace(&mut column, block()).into_any_element());
+                }
+                // Under the last piece: what was opened there, the row that opens more, and why no row is there when none can be.
+                if !cut && let Some(plan) = opened.as_ref() {
+                    column = column.children(self.peek_stretch(plan, shown.hunks.len(), split, (&mono, size), cx));
+                }
+                if let Some(reason) = opened.as_ref().and_then(|opened| opened.said.clone()) {
+                    column = column.child(said(reason, theme));
                 }
                 // What was written about lines that the change has not got now.
                 if put.contains(&false) {
@@ -1005,7 +1038,8 @@ impl Workspace {
                         }
                     }
                 }
-                column.into_any_element()
+                blocks.push(column.pb(px(12.0)).into_any_element());
+                blocks
             }
         };
         div()
@@ -1025,7 +1059,7 @@ impl Workspace {
                     .children(bar)
                     .children(picking)
                     .child(if kit.is_some() {
-                        body
+                        body.into_iter().next().unwrap_or_else(|| div().into_any_element())
                     } else {
                         // The track of marks lies under the scrollbar, which is added after what it holds.
                         widgets::scrolling(
@@ -1044,7 +1078,7 @@ impl Workspace {
                                         .flex_col()
                                         .overflow_y_scroll()
                                         .track_scroll(&peek.scroll)
-                                        .child(body),
+                                        .children(body),
                                     || "peek-body".to_string(),
                                 ))
                                 .children(marks),
@@ -1285,11 +1319,13 @@ impl Workspace {
             .into_any_element()
     }
 
-    /// Side-by-side split row for a hunk when `diff_view == DiffView::Split` and `diff_kit` is off.
+    /// Side-by-side split row for a hunk when `diff_view == DiffView::Split` and `diff_kit` is off. `opened`: it is a line that was opened
+    /// around the pieces (see `more`), which is no line of a piece: it takes no click, `hunk_ix` is not a piece, and the number that stands
+    /// for its place in the piece is its line in the file.
     #[allow(clippy::too_many_arguments)]
     fn split_diff_line(
         &self,
-        hunk_ix: usize,
+        (hunk_ix, opened): (usize, bool),
         flat: usize,
         left_side: Option<(usize, &diff::Line)>,
         right_side: Option<(usize, &diff::Line)>,
@@ -1298,6 +1334,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> gpui_kit::AnyElement {
         let theme = self.theme;
+        let ids = if opened { ("peek-ctx-l", "peek-ctx-r", "peek-ctx-row") } else { ("peek-split-l", "peek-split-r", "peek-split-row") };
         let cell = |side: Option<(usize, &diff::Line)>, is_right: bool| {
             let Some((line_ix, line)) = side else {
                 return div()
@@ -1319,7 +1356,7 @@ impl Workspace {
             };
             let num = if is_right { line.new } else { line.old };
             let half = div()
-                .id((if is_right { "peek-split-r" } else { "peek-split-l" }, flat))
+                .id((if is_right { ids.1 } else { ids.0 }, flat))
                 .flex_1()
                 .min_w_0()
                 .h(px(size * 1.5))
@@ -1329,7 +1366,7 @@ impl Workspace {
                 .text_size(px(size))
                 .when(is_right, |d| d.border_l_1().border_color(theme.overlay_border))
                 .when_some(ground, |d, g| d.bg(g))
-                .when(line.side != diff::Side::Note, |d| {
+                .when(line.side != diff::Side::Note && !opened, |d| {
                     d.cursor_pointer().hover(|s| s.bg(hovered)).on_click(cx.listener(
                         move |this, _: &ClickEvent, window, cx| this.comment_on(hunk_ix, line_ix, window, cx),
                     ))
@@ -1356,13 +1393,14 @@ impl Workspace {
                         .child(SharedString::from(line.text.replace('\t', "    "))),
                 );
             if !is_right || left_side.is_none() {
-                probe::named(half, move || format!("peek-line-{hunk_ix}-{line_ix}")).into_any_element()
+                probe::named(half, move || if opened { format!("peek-context-{line_ix}") } else { format!("peek-line-{hunk_ix}-{line_ix}") })
+                    .into_any_element()
             } else {
                 half.into_any_element()
             }
         };
         div()
-            .id(("peek-split-row", flat))
+            .id((ids.2, flat))
             .flex_none()
             .w_full()
             .h(px(size * 1.5))
@@ -1383,6 +1421,21 @@ impl Workspace {
         size: f32,
         cx: &mut Context<Self>,
     ) -> gpui_kit::AnyElement {
+        let row = self.line_row(("peek-line", flat), Some((hunk_ix, line_ix)), line, mono, size, cx);
+        probe::named(row, move || format!("peek-line-{hunk_ix}-{line_ix}")).into_any_element()
+    }
+
+    /// The row of one line of a change. `click` is the piece and the line that a click on it writes a comment about: a line that was opened
+    /// around the pieces (see `more`) is no line of a piece and has none, and takes no click.
+    pub(super) fn line_row(
+        &self,
+        id: (&'static str, usize),
+        click: Option<(usize, usize)>,
+        line: &diff::Line,
+        mono: &SharedString,
+        size: f32,
+        cx: &mut Context<Self>,
+    ) -> gpui_kit::Stateful<gpui_kit::Div> {
         let theme = self.theme;
         let (sign, tint, ground) = match line.side {
             diff::Side::Added => ("+", Some(theme.ok), Some(theme.ok.opacity(0.13))),
@@ -1404,8 +1457,8 @@ impl Workspace {
                 .text_color(theme.text_faint)
                 .child(at.map(|at| at.to_string()).unwrap_or_default())
         };
-        let row = div()
-            .id(("peek-line", flat))
+        div()
+            .id(id)
             .flex_none()
             .w_full()
             .h(px(size * 1.5))
@@ -1414,7 +1467,7 @@ impl Workspace {
             .font_family(mono.clone())
             .text_size(px(size))
             .when_some(ground, |row, ground| row.bg(ground))
-            .when(line.side != diff::Side::Note, |row| {
+            .when_some(click.filter(|_| line.side != diff::Side::Note), |row, (hunk_ix, line_ix)| {
                 row.cursor_pointer().hover(|style| style.bg(hovered)).on_click(cx.listener(
                     move |this, _: &ClickEvent, window, cx| this.comment_on(hunk_ix, line_ix, window, cx),
                 ))
@@ -1431,8 +1484,7 @@ impl Workspace {
                     .pr(px(12.0))
                     .text_color(if tint.is_some() { theme.text } else { theme.text_dim })
                     .child(SharedString::from(line.text.replace('\t', "    "))),
-            );
-        probe::named(row, move || format!("peek-line-{hunk_ix}-{line_ix}")).into_any_element()
+            )
     }
 
     /// The place for a comment, under the line it is about.
@@ -1589,6 +1641,10 @@ impl Workspace {
                     )
                 }
             });
+            // What was opened around the pieces, and what each stretch offers.
+            if let (Looked::Shown(shown), None) = (&peek.state, &peek.kit) {
+                out.push_str(&peek.more.describe(shown));
+            }
             // The marks along the edge of the change: how many runs of lines put in and taken out they stand for.
             if let (Looked::Shown(shown), None) = (&peek.state, &peek.kit) {
                 let along = ticks(&row_marks(&shown.hunks, self.config.diff_view == crate::config::DiffView::Split, MOST_DRAWN));
@@ -1681,12 +1737,23 @@ struct RowMark {
 /// that says the rest is not drawn. The track is by these rows, so that a mark is where the lines it stands for are along the
 /// length of what scrolls.
 fn row_marks(hunks: &[diff::Hunk], split: bool, most: usize) -> Vec<RowMark> {
+    row_marks_around(hunks, split, most, &[])
+}
+
+/// `row_marks` for a change with rows drawn around its pieces (see `more`): `extra[n]` is how many rows are drawn before the head of the
+/// piece `n`, and `extra[hunks.len()]` how many after the last piece. They hold neither a line put in nor one taken out.
+fn row_marks_around(hunks: &[diff::Hunk], split: bool, most: usize, extra: &[usize]) -> Vec<RowMark> {
     let mut rows = Vec::new();
     let mut left = most;
-    for hunk in hunks {
+    let around = |rows: &mut Vec<RowMark>, at: usize| rows.extend(std::iter::repeat_n(RowMark::default(), extra.get(at).copied().unwrap_or(0)));
+    for (ix, hunk) in hunks.iter().enumerate() {
+        // Where the drawing stops, the one line that says so stands in the place of the piece and of what is around it.
+        if left > 0 {
+            around(&mut rows, ix);
+        }
         rows.push(RowMark::default());
         if left == 0 {
-            break;
+            return rows;
         }
         if split {
             for (old, new) in split_pairs(&hunk.lines).into_iter().take(left) {
@@ -1705,6 +1772,7 @@ fn row_marks(hunks: &[diff::Hunk], split: bool, most: usize) -> Vec<RowMark> {
         }
         left = left.saturating_sub(hunk.lines.len());
     }
+    around(&mut rows, hunks.len());
     rows
 }
 
@@ -1805,6 +1873,8 @@ fn marker_track(ticks: &[Tick], theme: Theme) -> gpui_kit::Div {
 
 #[cfg(test)]
 mod hostile_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod more_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

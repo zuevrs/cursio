@@ -2,7 +2,7 @@
 //! opened and what that comes to as rows. The lines are checked against git itself, on throwaway repositories, so that a number that is one off
 //! is a red here and not a line in the wrong place in a window.
 
-use super::context::{self, ALL_UP_TO, Expansion, Gap, MOST_LINES, Row, STEP, Shown, Wide, Why};
+use super::context::{self, ALL_UP_TO, Expansion, Gap, MOST_LINES, MOST_OPEN, Row, STEP, Shown, Wide, Why};
 use super::tests::Place;
 use super::*;
 use crate::diff::{self, Side};
@@ -319,6 +319,46 @@ fn a_key_opens_twenty_around_one_piece_and_the_other_key_opens_everything() {
 }
 
 #[test]
+fn no_more_than_six_hundred_lines_are_opened_and_then_no_row_offers_more() {
+    let Some(place) = Place::new("ctx_cap") else { return };
+    let repo = repo_with(&place, "p", 3000);
+    fs::write(repo.join("f.txt"), changed(3000, &[1000, 2000])).unwrap();
+    let (shown, file) = (small(&repo, Scope::Unstaged), wide(&repo, Scope::Unstaged));
+    let gaps = context::gaps(&shown, Some(file.total())).unwrap();
+    assert_eq!(hidden(&gaps), [Some(996), Some(993), Some(997)]);
+    // Press after press on the middle stretch, 20 a time: thirty presses are all that there is room for.
+    let mut open = Expansion::default();
+    for _ in 0..45 {
+        open.more(&gaps, 1);
+    }
+    assert_eq!(open.total(), MOST_OPEN);
+    assert!(open.is_full());
+    let plan = context::plan(&gaps, &open, Some(&file));
+    assert_eq!(plan[1].top.len() + plan[1].bottom.len(), MOST_OPEN);
+    assert!(plan.iter().all(|stretch| stretch.row.is_none()), "a row that gives nothing is not drawn");
+    // The other keys give nothing either, and what was opened stays.
+    let before = open.clone();
+    open.more(&gaps, 0);
+    open.all_of(&gaps, 2);
+    open.around(&gaps, 0);
+    open.everything(&gaps);
+    assert_eq!(open, before);
+    // Every stretch whole takes the room from the top of the file down: the first stretch gets the 600, the others none.
+    let mut all = Expansion::default();
+    all.everything(&gaps);
+    assert_eq!((all.total(), all.is_full()), (MOST_OPEN, true));
+    let plan = context::plan(&gaps, &all, Some(&file));
+    assert_eq!((plan[0].bottom.len(), plan[1].top.len() + plan[1].bottom.len(), plan[2].top.len()), (MOST_OPEN, 0, 0));
+    // A stretch that is asked whole when there is room for only part of it is given that part.
+    let mut part = Expansion::default();
+    part.all_of(&gaps, 0);
+    assert_eq!(part.total(), MOST_OPEN, "996 lines were asked, 600 are room");
+    // Without the file nothing is open, so nothing is full, and the rows are there to be pressed.
+    let plan = context::plan(&gaps, &open, None);
+    assert!(plan.iter().all(|stretch| stretch.row.is_some()));
+}
+
+#[test]
 fn the_words_of_a_row_say_twenty_more_and_all_of_them_only_where_that_is_two_hundred_or_fewer() {
     let row = |rest: Option<usize>| Row { at: 1, rest };
     let words = |rest: Option<usize>| (row(rest).step_words(), row(rest).all_words());
@@ -534,4 +574,32 @@ fn the_command_line_says_how_many_lines_of_context_with_context_and_refuses_what
     let (code, help, _) = cli::answer(&["--help".to_string()]);
     assert_eq!(code, 0);
     assert!(help.contains("--context N"), "{help}");
+}
+
+#[test]
+fn head_asks_for_all_that_differs_from_the_last_commit_and_goes_with_neither_staged_nor_base() {
+    let Some(place) = Place::new("ctx_head") else { return };
+    let repo = repo_with(&place, "p", 100);
+    // One change is staged and another is not: the change over the panes is both, and `--head` is how it is read.
+    fs::write(repo.join("f.txt"), changed(100, &[20])).unwrap();
+    place.git(&repo, &["add", "f.txt"]);
+    fs::write(repo.join("f.txt"), changed(100, &[20, 80])).unwrap();
+    let run = |words: &[&str]| -> (i32, Value) {
+        let mut all = vec!["--root".to_string(), repo.display().to_string(), "--json".to_string()];
+        all.extend(words.iter().map(|word| word.to_string()));
+        let (code, out, _) = cli::answer(&all);
+        (code, serde_json::from_str::<Value>(&out).unwrap())
+    };
+    let pieces = |said: &Value| said["diff"].as_str().unwrap().lines().filter(|line| line.starts_with("@@")).count();
+    assert_eq!(pieces(&run(&["diff", "--staged", "f.txt"]).1), 1);
+    assert_eq!(pieces(&run(&["diff", "f.txt"]).1), 1, "what is not staged is the other one");
+    let (code, head) = run(&["diff", "--head", "f.txt"]);
+    assert_eq!((code, pieces(&head)), (0, 2), "both, as one change");
+    let (_, wide) = run(&["diff", "--head", "--context", "100000", "f.txt"]);
+    assert_eq!(pieces(&wide), 1, "and the whole file between them is one piece");
+    for other in ["--staged", "--base"] {
+        let (code, said) = run(&["diff", "--head", other, "f.txt"]);
+        assert_eq!(code, 2, "{other}: {said}");
+        assert!(said["message"].as_str().unwrap().contains("not two of them"), "{said}");
+    }
 }

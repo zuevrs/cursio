@@ -84,6 +84,9 @@ pub(super) enum Do {
     Graph { base: Option<String> },
     /// Whether the branch would merge into `base`, asked of a copy of the objects and never of the folder (`cursio git probe`).
     Probe { base: String },
+    /// One file's change with the whole file in one piece (`cursio git diff --context N` with an N as big as a file may be), for the unchanged
+    /// lines that lie between the pieces of the usual diff (`gitops::context`). `scope` is the part of the change the pieces were read of.
+    DiffWide { path: String, scope: gitops::Scope },
 }
 
 impl Do {
@@ -206,6 +209,20 @@ impl Do {
             Do::Probe { base } => {
                 let mut all = said(&["probe"]);
                 opt(&mut all, "--base", base);
+                all
+            }
+            Do::DiffWide { path, scope } => {
+                let mut all = said(&["diff"]);
+                match scope {
+                    gitops::Scope::Staged => all.push("--staged".to_string()),
+                    gitops::Scope::BranchBase => all.push("--base".to_string()),
+                    gitops::Scope::Head => all.push("--head".to_string()),
+                    gitops::Scope::Unstaged => {}
+                }
+                all.push("--context".to_string());
+                all.push(gitops::context::WIDE.to_string());
+                all.push("--".to_string());
+                all.push(crate::remote::safe_git_path(path));
                 all
             }
         }
