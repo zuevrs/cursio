@@ -253,3 +253,4 @@ mod notify_buttons;
 mod retry_turns_switch;
 mod thread_sleep_row;
 mod keep_awake_row;
+mod plugin_turn_on;

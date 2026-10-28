@@ -232,6 +232,21 @@ pub struct BuildOutcome {
     pub log_path: PathBuf,
 }
 
+/// What a plugin that declares no `build` line is built with when it has a `Cargo.toml` (`build_plugin_dir` runs it, `build_words` says it).
+const DEFAULT_BUILD: [&str; 3] = ["cargo", "build", "--release"];
+
+/// How turning a plugin on builds it (`o5`, L5 of fix103), in the words it runs with: its `build` line, or `cargo build --release` when it
+/// has none and has a `Cargo.toml` (and a `build.rs` is a program, as a `build` line is). None where nothing is built. The words are the
+/// plugin author's, so they are made fit to be shown (`plugin_proto::shown`): no control character of them reaches a terminal or a card.
+pub fn build_words(build: Option<&[String]>, plugin_dir: &Path) -> Option<String> {
+    let words = match build {
+        Some(argv) if !argv.is_empty() => argv.join(" "),
+        _ if plugin_dir.join("Cargo.toml").is_file() => DEFAULT_BUILD.join(" "),
+        _ => return None,
+    };
+    Some(crate::plugin_proto::shown(&words, crate::plugin_proto::SHOWN_AT_MOST))
+}
+
 /// Runs the plugin's `build` command in `plugin_dir` using the scrubbed build environment,
 /// enforces `budgets.build_timeout` (killing the process group on timeout), and writes
 /// `<data_dir>/plugins/<id>/build.log` and `build.json`.
@@ -243,11 +258,7 @@ pub fn build_plugin_dir(
     run_argv: Option<&[String]>,
     budgets: &Budgets,
 ) -> Result<BuildOutcome, String> {
-    let default_argv = vec![
-        "cargo".to_string(),
-        "build".to_string(),
-        "--release".to_string(),
-    ];
+    let default_argv: Vec<String> = DEFAULT_BUILD.iter().map(|word| word.to_string()).collect();
     let argv: &[String] = match build_argv {
         Some(a) if !a.is_empty() => a,
         _ => &default_argv,

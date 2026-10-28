@@ -1386,6 +1386,14 @@ pub struct PluginSummary {
     pub composer_actions: Vec<PluginComposerActionSpec>,
     #[serde(default)]
     pub openers: Vec<PluginOpenerSpec>,
+    /// What turning the plugin on builds it with (`o5`, L5 of fix103): the words of its `build` line, or `cargo build --release` when it
+    /// has none and has a `Cargo.toml`. None for a plugin that has no build, and for a server that does not say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub build_words: Option<String>,
+    /// Where `source.json` says the plugin came from, as `URL at REV` (`PluginSource::from_line`). None for a plugin that was not
+    /// installed from a source, and for a server that does not say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub came_from: Option<String>,
 }
 
 /// Provenance written to `<data_dir>/plugins/<id>/source.json` by `install`, `update`, and `rollback`.
@@ -1409,6 +1417,48 @@ pub struct PluginSource {
     pub rolled_back: Option<String>,
 }
 
+/// The most chars of one line of what a plugin's folder says (a build line, the place it came from) that a card or a terminal is given.
+pub const SHOWN_AT_MOST: usize = 300;
+
+/// A line of what a plugin's folder says, made fit to be shown on a card and in a terminal: a control character, a character that takes
+/// no room or turns the text round (`graphemes::is_unseen`) and any white space is a space, a run of spaces is one, and a line of more than
+/// `most` chars is cut at the edge of a whole cluster with an ellipsis after it. What a plugin's author wrote is not trusted with a terminal.
+pub fn shown(text: &str, most: usize) -> String {
+    let mut out = String::with_capacity(text.len().min(most.saturating_mul(4)));
+    let mut spaced = true;
+    for ch in text.chars() {
+        if ch.is_control() || ch.is_whitespace() || crate::graphemes::is_unseen(ch) {
+            if !spaced {
+                out.push(' ');
+                spaced = true;
+            }
+        } else {
+            out.push(ch);
+            spaced = false;
+        }
+        // One char past the cut is all the cut needs to see: a line of 20 MB costs what a line of 300 does.
+        if out.len() > most.saturating_mul(4) {
+            break;
+        }
+    }
+    let out = out.trim_end();
+    let head = crate::graphemes::head(out, most);
+    if head.len() < out.len() { format!("{head}\u{2026}") } else { out.to_string() }
+}
+
+/// A URL without what a person may have typed into it that is a secret: the `user:password@` of its address, and a query or a fragment
+/// (`?token=...`). A folder (no `://` in it) is left as it is: a `?` or a `#` in a folder's name belongs to the name. An scp address
+/// (`git@host:owner/repo`) has none of the three: its `git@` is a user name that every such address carries.
+fn without_secrets(url: &str) -> String {
+    let url = url.trim();
+    let Some((scheme, rest)) = url.split_once("://") else {
+        return url.to_string();
+    };
+    let rest = rest.split(['?', '#']).next().unwrap_or(rest);
+    let (authority, path) = rest.split_at(rest.find('/').unwrap_or(rest.len()));
+    format!("{scheme}://{}{path}", authority.rsplit('@').next().unwrap_or(authority))
+}
+
 /// The first seven letters of a revision, as git writes one short. A revision that git made is hex, but `source.json` is a file and
 /// says what it says: it is cut at a letter and never in the middle of one.
 pub fn short_rev(rev: &str) -> &str {
@@ -1416,6 +1466,23 @@ pub fn short_rev(rev: &str) -> &str {
 }
 
 impl PluginSource {
+    /// The line of the turn-on text that says where the plugin came from (`o5`, L5 of fix103): `URL at REV` (the revision cut as git cuts
+    /// one), or `PATH (a folder on this Mac)` when it was copied from a folder. A password or a token that a person typed into the URL is
+    /// never shown (`without_secrets`), and the words are made fit to be shown (`shown`): the record is a file, and the line is printed in a
+    /// terminal and drawn on a card. None where the record names no place.
+    pub fn from_line(&self) -> Option<String> {
+        let place = shown(&without_secrets(&self.url), SHOWN_AT_MOST);
+        if place.is_empty() {
+            return None;
+        }
+        let rev = shown(&self.rev, 40);
+        Some(match rev.as_str() {
+            "" => place,
+            "folder" => format!("{place} (a folder on this Mac)"),
+            rev => format!("{place} at {}", short_rev(rev)),
+        })
+    }
+
     /// Short human-readable provenance (`"owner/repo @ abc1234"`) shown on a plugin card.
     pub fn summary_label(&self) -> String {
         let origin = short_source_url(&self.url, self.label.as_deref());

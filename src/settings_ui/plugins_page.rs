@@ -236,6 +236,15 @@ impl SettingsView {
         }
         if let Some(asking) = &self.plugins.asking {
             out.push_str(&format!("  plugins asking: turn on {asking}\n"));
+            // The two dim lines of the card, where the plugin has the data for them (`plugin_confirmation`).
+            if let Some(plugin) = self.plugins.list.iter().find(|plugin| &plugin.id == asking) {
+                if let Some(words) = &plugin.build_words {
+                    out.push_str(&format!("  plugins asking build: {words}\n"));
+                }
+                if let Some(words) = &plugin.came_from {
+                    out.push_str(&format!("  plugins asking from: {words}\n"));
+                }
+            }
         }
         out.push_str(&self.plugins_get_describe(cx));
         out
@@ -365,6 +374,23 @@ impl SettingsView {
                     .text_color(theme.text)
                     .child("This plugin runs its own code on this Mac, with your user account\u{2019}s access, whenever Cursio is open. Turn on only plugins that you wrote or that you trust."),
             )
+            // How turning it on builds it, and where it came from: two dim lines, each only where its data is (`o5`, L5 of fix103).
+            .when(plugin.build_words.is_some() || plugin.came_from.is_some(), |card| {
+                let line = |id: &'static str, label: &str, words: &str| {
+                    named(div().child(SharedString::from(format!("{label}: {words}"))), move || id.to_string())
+                };
+                card.child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(2.0))
+                        .text_size(px(12.0))
+                        .line_height(px(17.0))
+                        .text_color(theme.text_dim)
+                        .when_some(plugin.build_words.as_deref(), |lines, words| lines.child(line("plugin-confirm-build", "Build", words)))
+                        .when_some(plugin.came_from.as_deref(), |lines, words| lines.child(line("plugin-confirm-from", "From", words))),
+                )
+            })
             .child(
                 div()
                     .text_size(px(12.0))
