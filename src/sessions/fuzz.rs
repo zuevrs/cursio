@@ -2,7 +2,7 @@
 //! `testkit::mutate`): lines that are cut, long, deep or not text, numbers that are too big, and files that end in the middle.
 
 use super::*;
-use crate::testkit::mutate::{self, INPUTS, Rng, within};
+use crate::testkit::mutate::{self, INPUTS, Rng, within, within_cpu};
 use std::io::{BufReader, Cursor};
 
 fn corpus() -> Vec<Vec<u8>> {
@@ -133,6 +133,8 @@ fn an_agent_that_says_it_used_something_in_every_line_of_a_big_file_costs_what_t
     for n in 0..400_000 {
         text.push_str(&format!("{{\"type\":\"assistant\",\"message\":{{\"id\":\"m{n}\",\"usage\":{{\"input_tokens\":1,\"output_tokens\":1}}}}}}\n"));
     }
-    let (digest, _) = within("400,000 messages", 2, || digest_lines(Product::Claude, Cursor::new(text.as_bytes()), MOST_LINE).unwrap());
+    // All of it is work on bytes in memory, so what is bounded is its CPU time: its wall time, at a load of 100, is the scheduler's (5 s of CPU come to
+    // most of the minute of `WALL_LIMIT` then).
+    let (digest, _) = within_cpu("400,000 messages", 2, || digest_lines(Product::Claude, Cursor::new(text.as_bytes()), MOST_LINE).unwrap());
     assert_eq!(digest.usage.map(|usage| (usage.fresh, usage.out)), Some((400_000, 400_000)));
 }
