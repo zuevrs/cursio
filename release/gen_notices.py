@@ -16,6 +16,8 @@ A crate whose package has no licence file, and whose licence has a fixed text (M
 Zlib, Unlicense, CC0-1.0, BSL-1.0; the texts are in release/licence_texts), gets that standard text under a heading that says so,
 with the authors its Cargo.toml names as the copyright line (an e-mail address is left out; with no authors the line says "The
 authors of the crate NAME"; no name and no year is ever made up). An `OR` expression takes the first of those in the order above.
+The line `authors named in the package`, which every crate's section has, gives the names only for the same reason: no e-mail address of
+an author is anywhere in the file.
 
 It is not a legal check: `cargo deny check licenses` is that. A crate that has no licence file and whose licence is another one
 (MPL-2.0 and the like, or an `AND` / `WITH` expression) keeps a line that says so and is listed at the end, for a person to look at.
@@ -49,13 +51,20 @@ def standard_licence(expr):
     return next((s for s in STANDARD if s.lower() in names), None)
 
 
-def copyright_line(pkg):
-    """`Copyright (c) NAMES` from the `authors` of the package, an e-mail in angle brackets dropped; no name is made up."""
+def author_names(pkg):
+    """The names in the `authors` of the package. An e-mail address is a person's own, not part of a notice, so `Name <address>` gives
+    `Name` and an address with no angle brackets round it goes too; an author that is only an address gives no name, and none is made up."""
     names = []
     for a in pkg.get("authors") or []:
-        n = re.sub(r"\s+", " ", re.sub(r"<[^>]*>", "", a)).strip()
+        n = re.sub(r"\s+", " ", re.sub(r"\S+@\S+", "", re.sub(r"<[^>]*>", "", a))).strip()
         if n:
             names.append(n)
+    return names
+
+
+def copyright_line(pkg):
+    """`Copyright (c) NAMES` from the `authors` of the package, an e-mail dropped (`author_names`); no name is made up."""
+    names = author_names(pkg)
     if not names:
         return f"Copyright (c) The authors of the crate {pkg['name']}"
     # A name with a comma in it ("Doe, Jane") would be read as two names if the names were joined by commas.
@@ -133,8 +142,9 @@ def main():
         out.append(f"{p['name']} {p['version']}  --  {p.get('license') or 'see the file'}")
         if p.get("repository"):
             out.append(p["repository"])
-        if p.get("authors"):
-            out.append("authors named in the package: " + "; ".join(p["authors"]))
+        # The names only, as the copyright line has them: an address that a person put in a Cargo.toml is not copied into every download.
+        if author_names(p):
+            out.append("authors named in the package: " + "; ".join(author_names(p)))
         out.append("")
         if not files:
             licence = standard_licence(p.get("license"))

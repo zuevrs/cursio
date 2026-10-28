@@ -24,6 +24,7 @@ CRATES = {
     "mit-comma": ("MIT", ["Doe, Jane <jane@example.org>", "Rae Smith <rae@example.org>"], None),
     "mit-one": ("MIT", ["Ada Lovelace <ada@example.org>"], None),
     "mit-email-only": ("MIT", ["<nobody@example.org>"], None),
+    "mit-bare-address": ("MIT", ["bare@example.org", "Cy Dee cy@example.org"], None),
     "apache-none": ("Apache-2.0", [], None),
     "order-zlib-apache-mit": ("Zlib OR Apache-2.0 OR MIT", ["A B"], None),
     "order-isc-zlib": ("ISC OR Zlib", ["A B"], None),
@@ -94,8 +95,23 @@ class Notices(unittest.TestCase):
     def test_the_authors_are_the_copyright_line_and_the_address_is_dropped(self):
         s = self.sections["mit-one"]
         self.assertIn("\nCopyright (c) Ada Lovelace\n", s)
-        # The line of the package header still names the address as the package wrote it; the copyright line does not.
+        # CHANGED by fix108 `o7` (L8 of fix103): this test kept the address on purpose ("the line of the package header still names the
+        # address as the package wrote it; the copyright line does not"). The header line drops it too now, as the copyright line does.
+        self.assertIn("\nauthors named in the package: Ada Lovelace\n", s)
         self.assertNotIn("Copyright (c) Ada Lovelace <", s)
+        self.assertNotIn("ada@example.org", s)
+
+    def test_no_address_of_an_author_is_anywhere_in_the_text(self):
+        # An address that a person put in a Cargo.toml is theirs: it is not copied into the file that every download carries.
+        self.assertNotIn("example.org", self.text)
+        self.assertNotIn("@", "".join(line for line in self.text.splitlines(keepends=True) if "authors named in the package" in line))
+        self.assertIn("\nauthors named in the package: Doe, Jane; Rae Smith\n", self.sections["mit-comma"])
+        # A package whose authors are only addresses has no names to give, and says nothing of authors.
+        self.assertNotIn("authors named in the package", self.sections["mit-email-only"])
+        # An address with no angle brackets round it is an address all the same.
+        s = self.sections["mit-bare-address"]
+        self.assertIn("\nauthors named in the package: Cy Dee\n", s)
+        self.assertIn("\nCopyright (c) Cy Dee\n", s)
 
     def test_a_name_with_a_comma_stays_whole(self):
         s = self.sections["mit-comma"]
