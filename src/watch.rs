@@ -583,54 +583,107 @@ mod tests {
         let _ = fs::remove_dir_all(&home);
     }
 
+    /// The system listened to without the sorting of `start`: what it tells of a folder, kept in the order it told it. What was not news is
+    /// then asked of what was really told, and not of a quiet that was waited out: a wake that is not there after a second is no more than
+    /// a system that has not yet said it, when the machine is busy.
+    struct Overheard {
+        root: PathBuf,
+        said: mpsc::Receiver<Event>,
+        _watcher: RecommendedWatcher,
+    }
+
+    impl Overheard {
+        /// A listening that has just begun is not yet one (`notify` on macOS starts its FSEvents run-loop on a spawned thread, and tells
+        /// of the creation of the folder a moment late): it is `settle`d before it is used.
+        fn begin(root: &Path) -> Overheard {
+            let (told, said) = mpsc::channel();
+            let mut watcher = ::notify::recommended_watcher(move |event: ::notify::Result<Event>| {
+                if let Ok(event) = event {
+                    let _ = told.send(event);
+                }
+            })
+            .expect("the system can be asked to listen");
+            watcher.watch(root, RecursiveMode::Recursive).expect("a folder can be listened to");
+            let overheard = Overheard { root: root.to_path_buf(), said, _watcher: watcher };
+            overheard.settle();
+            overheard
+        }
+
+        /// Lets go of all that is on its way: a file is written until the system tells of it, and what was told before that (the system
+        /// tells in the order that it saw things in) is of earlier writes.
+        fn settle(&self) {
+            let until = Instant::now() + Duration::from_secs(60);
+            let mut round = 0;
+            loop {
+                round += 1;
+                fs::write(self.root.join("zz-live"), round.to_string()).unwrap();
+                let asked = Instant::now() + Duration::from_millis(500);
+                while let Ok(event) = self.said.recv_timeout(asked.saturating_duration_since(Instant::now())) {
+                    if of(&event, "zz-live") {
+                        return;
+                    }
+                }
+                assert!(Instant::now() < until, "a file was written in the folder for a minute and the system told of nothing");
+            }
+        }
+
+        /// Writes the files, and then a file of its own, and returns what the system told up to the word of that file, in the order that it
+        /// told it: the system tells in the order of the writes, so all that it tells of the files is before the end's. What it could not
+        /// keep up with it tells as one thing, "look again" (a rescan), in the place of what it dropped, and that is in the list too. The end
+        /// is written again while its word is not heard (it is the word that may have been the one dropped), so that the wait is for the thing
+        /// and for as long as the machine needs.
+        fn burst(&self, files: &[PathBuf], end: &str) -> Vec<Event> {
+            for file in files {
+                fs::write(file, "x").unwrap();
+            }
+            let until = Instant::now() + Duration::from_secs(60);
+            let mut told = Vec::new();
+            let mut round = 0;
+            loop {
+                round += 1;
+                fs::write(self.root.join(end), round.to_string()).unwrap();
+                let asked = Instant::now() + Duration::from_millis(500);
+                while let Ok(event) = self.said.recv_timeout(asked.saturating_duration_since(Instant::now())) {
+                    if of(&event, end) {
+                        return told;
+                    }
+                    // What the beginning wrote may still be told of, and it is not a build's.
+                    if !of(&event, "zz-live") {
+                        told.push(event);
+                    }
+                }
+                assert!(Instant::now() < until, "the system did not tell of {end} in a minute: it told of {} things", told.len());
+            }
+        }
+    }
+
+    fn of(event: &Event, name: &str) -> bool {
+        event.paths.iter().any(|path| path.ends_with(name))
+    }
+
     #[test]
     fn the_system_tells_when_a_file_is_written_and_a_build_is_not_told_of() {
         let root = project("system");
+        let _cleanup = crate::testkit::scratch::Scratch::at(root.clone());
+        // A file written, and a command of git (it changes the index, and not a file), are told of: a wake comes. The write is made again
+        // until it is heard, for a listening that has just begun is not yet one. (That the wake waits for the quiet, and is one for a burst,
+        // is the `Debounce` tests' above, with the times given: it is not a thing to read off a clock that a busy machine does not keep.)
         let (watch, mut woken) = start(&root).expect("a folder can be listened to");
-        // A file written: the wake comes after the quiet, not before it, and once.
-        // (`notify` on macOS starts its FSEvents run-loop on a spawned thread, and the creation of `root`
-        // just before `start` can also deliver an initial event.)
-        let mut elapsed = None;
-        for attempt in 0..5 {
-            while woken.try_recv().is_ok() {}
-            let began = Instant::now();
-            fs::write(root.join("src/main.rs"), format!("fn main() {{ /* {attempt} */ }}\n")).unwrap();
-            if wakes_within(&mut woken, Duration::from_secs(2)) {
-                let took = began.elapsed();
-                if took >= QUIET {
-                    elapsed = Some(took);
+        for (what, path) in [("a file", "src/main.rs"), ("the index", ".git/index")] {
+            let until = Instant::now() + Duration::from_secs(60);
+            let mut round = 0;
+            loop {
+                round += 1;
+                fs::write(root.join(path), format!("DIRC{round}")).unwrap();
+                if wakes_within(&mut woken, Duration::from_secs(2)) {
                     break;
                 }
-                let _ = wakes_within(&mut woken, Duration::from_millis(1_100));
+                assert!(Instant::now() < until, "{what} was written for a minute and nothing was heard");
             }
         }
-        let took = elapsed.expect("a file was written and nothing was heard");
-        assert!(took >= QUIET, "it did not wait for the quiet: {took:?}");
-        assert!(!wakes_within(&mut woken, Duration::from_millis(700)), "one write is one wake");
-        // A command of git: it changes the index, and not a file.
-        let mut index_woke = false;
-        for attempt in 0..3 {
-            fs::write(root.join(".git/index"), format!("DIRC{attempt}")).unwrap();
-            if wakes_within(&mut woken, Duration::from_secs(2)) {
-                index_woke = true;
-                break;
-            }
-        }
-        assert!(index_woke, "the index was written and nothing was heard");
-        // Drain any coalesced second FSEvents notification from creating and modifying `.git/index`.
-        let _ = wakes_within(&mut woken, Duration::from_millis(1_100));
-        while woken.try_recv().is_ok() {}
-        // What is not news is not told of: two thousand files in the target folder, and the objects of a commit.
-        fs::create_dir_all(root.join("target/release")).unwrap();
-        for number in 0..2_000 {
-            fs::write(root.join(format!("target/release/f{number}.o")), "x").unwrap();
-        }
-        fs::write(root.join(".git/objects/ab/cdef"), "x").unwrap();
-        fs::write(root.join("build.log"), "x").unwrap();
-        assert!(!wakes_within(&mut woken, Duration::from_millis(1_200)), "a build was told of");
         // Let go of, it ends what is behind it: nobody is waiting for a wake that cannot come.
         drop(watch);
-        let until = Instant::now() + Duration::from_secs(5);
+        let until = Instant::now() + Duration::from_secs(30);
         let ended = loop {
             match woken.try_recv() {
                 Err(futures::channel::mpsc::TryRecvError::Closed) => break true,
@@ -639,6 +692,34 @@ mod tests {
             }
         };
         assert!(ended, "the wakes did not end with the listening");
-        let _ = fs::remove_dir_all(&root);
+
+        // What is not news is not told of: two thousand files in the target folder, and the objects of a commit, as the system tells them to
+        // the same sorting `start` has. What the system could not keep up with it tells as "look again" (a rescan), which is news by what the
+        // listening promises (a wake that reads the folder again): it is the machine's and not the sorting's, so it is not counted, and a
+        // storm of which the system told only that is made again (up to three times) for there must be words of the files to sort.
+        let overheard = Overheard::begin(&root);
+        let mut rules = Rules::new(root.clone(), git_dir(&root).unwrap());
+        let mut told: Vec<Event> = Vec::new();
+        for attempt in 0..3 {
+            // What an attempt that was cut left on its way is not the next one's.
+            overheard.settle();
+            let folder = root.join(format!("target/build{attempt}"));
+            fs::create_dir_all(&folder).unwrap();
+            let mut files: Vec<PathBuf> = (0..2_000).map(|number| folder.join(format!("f{number}.o"))).collect();
+            files.push(root.join(format!(".git/objects/ab/cdef{attempt}")));
+            files.push(root.join(format!("build{attempt}.log")));
+            told = overheard.burst(&files, &format!("zz-end{attempt}"));
+            if told.iter().any(|event| !event.need_rescan() && event.paths.iter().any(|path| path.starts_with(root.join("target")))) {
+                break;
+            }
+        }
+        let named: Vec<&Event> = told.iter().filter(|event| !event.need_rescan()).collect();
+        assert!(
+            named.iter().any(|event| event.paths.iter().any(|path| path.starts_with(root.join("target")))),
+            "the system told of nothing of the files of a storm of two thousand in three tries, only: {:?}",
+            told.iter().take(3).collect::<Vec<_>>()
+        );
+        let news: Vec<&&Event> = named.iter().filter(|event| rules.hears(event)).collect();
+        assert!(news.is_empty(), "a build was told of ({} of {} things told): {:?}", news.len(), named.len(), news.iter().take(3).collect::<Vec<_>>());
     }
 }
