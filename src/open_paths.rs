@@ -62,7 +62,7 @@ mod tests {
         // After that, paths go straight through.
         hand_over([PathBuf::from("/tmp/third")]);
         let mut paths = Vec::new();
-        while let Ok(Some(path)) = heard.try_next() {
+        while let Ok(path) = heard.try_recv() {
             paths.push(path);
         }
         assert_eq!(paths, vec![PathBuf::from("/tmp/first"), PathBuf::from("/tmp/My App"), PathBuf::from("/tmp/third")]);
