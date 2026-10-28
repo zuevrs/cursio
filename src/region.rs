@@ -322,7 +322,8 @@ pub fn directory() -> PathBuf {
     if std::env::var_os("CURSIO_HOME").is_some() {
         return crate::config::data_dir().join("points");
     }
-    let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/tmp"));
+    // With no `HOME` it is the password file's home, never `/tmp` (anyone's: `config::home_of`).
+    let home = crate::config::home_of(std::env::var_os("HOME"));
     if cfg!(target_os = "macos") {
         home.join("Library/Caches/Cursio/points")
     } else {

@@ -187,7 +187,7 @@ fn the_polls_of_a_project_start_no_program_that_its_own_git_config_names() {
 
 /// The text of `src/` that is not a test: every `.rs` file of it without what is behind `#[cfg(test)]` (a module that is declared in
 /// another file is a file of its own, and a test file is left out by its name).
-fn sources() -> Vec<(String, String)> {
+pub(super) fn sources() -> Vec<(String, String)> {
     fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
         let Ok(entries) = std::fs::read_dir(dir) else { return };
         let mut paths: Vec<PathBuf> = entries.filter_map(|entry| entry.ok().map(|entry| entry.path())).collect();
@@ -221,19 +221,81 @@ fn sources() -> Vec<(String, String)> {
             continue;
         }
         let text = std::fs::read_to_string(&path).unwrap_or_default();
-        let lines: Vec<&str> = text.lines().collect();
-        // The first `#[cfg(test)]` that is followed by a module with a body: all that is after it is the tests of the file.
-        let cut = lines
-            .iter()
-            .enumerate()
-            .find(|(at, line)| {
-                line.trim() == "#[cfg(test)]"
-                    && lines[*at + 1..].iter().map(|next| next.trim()).find(|next| !next.starts_with("#[")).is_some_and(|next| next.starts_with("mod ") && next.ends_with('{'))
-            })
-            .map_or(lines.len(), |(at, _)| at);
-        found.push((rel, lines[..cut].join("\n")));
+        found.push((rel, text));
     }
+    // A file that is a module of tests as a whole is known by its parent: the line `mod NAME;` is behind `#[cfg(test)]` there.
+    let texts: std::collections::HashMap<String, String> = found.iter().cloned().collect();
     found
+        .into_iter()
+        .filter(|(rel, _)| !declared_for_tests_only(rel, &texts))
+        .map(|(rel, text)| (rel, without_test_items(&text)))
+        .collect()
+}
+
+/// Whether the file `rel` is a module that its parent declares behind `#[cfg(test)]` (`mod NAME;`), and so is all of it tests or the
+/// stand-ins of tests (`look_rules.rs`, `agent_sheet/test_home.rs`). The parent of `a/b.rs` is `a.rs` or `a/mod.rs`; of `x.rs` it is `main.rs`.
+fn declared_for_tests_only(rel: &str, texts: &std::collections::HashMap<String, String>) -> bool {
+    let (dir, file) = rel.rsplit_once('/').unwrap_or(("", rel));
+    let name = file.trim_end_matches(".rs");
+    let parents: Vec<String> = if dir.is_empty() {
+        vec!["main.rs".to_string()]
+    } else {
+        vec![format!("{dir}.rs"), format!("{dir}/mod.rs")]
+    };
+    parents.iter().filter_map(|parent| texts.get(parent)).any(|text| {
+        let lines: Vec<&str> = text.lines().map(str::trim).collect();
+        lines.iter().enumerate().any(|(at, line)| {
+            let declares = line.trim_start_matches("pub(crate) ").trim_start_matches("pub(super) ").trim_start_matches("pub ");
+            // The attributes that stand directly over the line, and no line that is above them.
+            declares == format!("mod {name};")
+                && lines[..at]
+                    .iter()
+                    .rev()
+                    .take_while(|above| above.starts_with("#["))
+                    .any(|above| above.starts_with("#[cfg(test)]") || above.starts_with("#[cfg(all(test"))
+        })
+    })
+}
+
+/// The text without what is behind `#[cfg(test)]` (or `#[cfg(all(test, ...))]`). A module with a body ends the file's own code: all that is
+/// after it is the tests of the file (the braces of a test's strings are not counted, so one module is cut as a whole and not by its
+/// braces). Before it, each small item that is behind the attribute is left out: a function, a static, a `use`, a statement, an arm. It ends
+/// where its braces close, or at its `;` when it has none. A module that is declared in another file is a file of its own, and a test file
+/// is left out by its name (`sources`).
+fn without_test_items(text: &str) -> String {
+    let lines: Vec<&str> = text.lines().collect();
+    let next_item = |from: usize| lines[from..].iter().map(|next| next.trim()).find(|next| !next.starts_with("#["));
+    let end = lines
+        .iter()
+        .enumerate()
+        .find(|(at, line)| line.trim() == "#[cfg(test)]" && next_item(*at + 1).is_some_and(|next| next.starts_with("mod ") && next.ends_with('{')))
+        .map_or(lines.len(), |(at, _)| at);
+    let mut kept = Vec::with_capacity(end);
+    let mut at = 0;
+    while at < end {
+        let line = lines[at].trim();
+        if line == "#[cfg(test)]" || line.starts_with("#[cfg(all(test") {
+            // Skip the attributes that follow, then the item itself.
+            at += 1;
+            while at < end && lines[at].trim().starts_with("#[") {
+                at += 1;
+            }
+            let (mut depth, mut opened) = (0_i32, false);
+            while at < end {
+                let code = lines[at].split("//").next().unwrap_or("");
+                depth += code.matches('{').count() as i32 - code.matches('}').count() as i32;
+                opened |= code.contains('{');
+                at += 1;
+                if (opened && depth <= 0) || (!opened && code.trim_end().ends_with(';')) {
+                    break;
+                }
+            }
+            continue;
+        }
+        kept.push(lines[at]);
+        at += 1;
+    }
+    kept.join("\n")
 }
 
 /// The window starts no AppleScript: a title or a name that an agent chose is never put into the text of a script, because there is none.
