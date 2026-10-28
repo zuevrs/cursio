@@ -1042,6 +1042,17 @@ pub fn left_out_words() -> String {
     format!("\u{2026} a message of more than {} MiB from omp is left out", MAX_RPC_LINE_BYTES >> 20)
 }
 
+/// What a Thread says of an address that omp, or an extension of it, asks the window to open: the address is the agent's text and a person
+/// reads this line, so it is said without the characters that turn a line round (`wire::without_turning`, fix107 s5, CVE-2021-42574).
+pub fn open_url_words(url: &str) -> String {
+    format!("Open URL: {}", crate::wire::without_turning(url))
+}
+
+/// What a Thread says of a request for an address that is refused: the action and the address are the agent's text, as above.
+fn refused_uri(action: &str, uri: &str) -> String {
+    format!("Refused host URI request ({}): {}", crate::wire::without_turning(action), crate::wire::without_turning(uri))
+}
+
 /// Maximum in-flight RPC requests or elicitation dialogs tracked by `OmpRpcBridge`.
 pub const MAX_PENDING_RPC: usize = 512;
 
@@ -1749,7 +1760,7 @@ pub fn translate_event_to_acp(session_id: &str, event: &RpcEvent, elicit_id: u64
             )],
             ExtensionUiRequest::OpenUrl { url, .. } => vec![session_update_notice(
                 session_id,
-                json!({"sessionUpdate": "open_url", "url": url}),
+                json!({"sessionUpdate": "open_url", "url": crate::wire::without_turning(url)}),
             )],
             ExtensionUiRequest::SetEditorText { text, .. } => vec![session_update_notice(
                 session_id,
@@ -1780,12 +1791,12 @@ pub fn translate_event_to_acp(session_id: &str, event: &RpcEvent, elicit_id: u64
             if action == "open" || uri.starts_with("file://") || uri.starts_with("http://") || uri.starts_with("https://") {
                 vec![session_update_notice(
                     session_id,
-                    json!({"sessionUpdate": "open_url", "url": uri}),
+                    json!({"sessionUpdate": "open_url", "url": crate::wire::without_turning(uri)}),
                 )]
             } else {
                 vec![session_update_notice(
                     session_id,
-                    json!({"sessionUpdate": "notice", "level": "error", "message": format!("Refused host URI request ({action}): {uri}")}),
+                    json!({"sessionUpdate": "notice", "level": "error", "message": refused_uri(action, uri)}),
                 )]
             }
         }
@@ -2146,7 +2157,7 @@ pub fn translate_event_to_chat(event: &RpcEvent, ask_id: u64) -> Vec<chat::Event
                 None => Vec::new(),
             },
             ExtensionUiRequest::SetTitle { .. } | ExtensionUiRequest::Cancel { .. } => Vec::new(),
-            ExtensionUiRequest::OpenUrl { url, .. } => vec![chat::Event::Note { text: format!("Open URL: {url}"), bad: false }],
+            ExtensionUiRequest::OpenUrl { url, .. } => vec![chat::Event::Note { text: open_url_words(url), bad: false }],
             ExtensionUiRequest::SetEditorText { text, .. } => vec![chat::Event::EditorText { text: text.clone() }],
             ExtensionUiRequest::Ask { questions, .. } => {
                 let total = questions.len();
@@ -2211,14 +2222,7 @@ pub fn translate_event_to_chat(event: &RpcEvent, ask_id: u64) -> Vec<chat::Event
         }],
         RpcEvent::HostUriRequest { action, uri, .. } => {
             let ok = action == "open" || uri.starts_with("file://") || uri.starts_with("http://") || uri.starts_with("https://");
-            vec![chat::Event::Note {
-                text: if ok {
-                    format!("Open URL: {uri}")
-                } else {
-                    format!("Refused host URI request ({action}): {uri}")
-                },
-                bad: !ok,
-            }]
+            vec![chat::Event::Note { text: if ok { open_url_words(uri) } else { refused_uri(action, uri) }, bad: !ok }]
         }
         RpcEvent::PromptResult { status, error, .. } => match status.as_str() {
             "aborted" => vec![chat::Event::Done { how: chat::How::Stopped, words: "Stopped".to_string(), secs: 0 }],

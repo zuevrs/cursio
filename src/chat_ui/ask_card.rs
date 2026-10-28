@@ -593,7 +593,7 @@ pub(crate) fn question_of(title: &str) -> (String, Vec<String>) {
 }
 
 /// What the line that is left says of an answer, in its words: `Allowed`, `Always allowed`, `Rejected`, `Skipped`, `Not answered`, or what the
-/// user chose, as it was.
+/// user chose, as the agent worded it (a label is the agent's text: it is said without the characters that turn a line round, fix107 s5).
 pub(crate) fn answer_words(ask: &Ask, answer: &chat::Answer) -> String {
     let Some(label) = answer.label.as_deref() else {
         return "Not answered".to_string();
@@ -602,7 +602,7 @@ pub(crate) fn answer_words(ask: &Ask, answer: &chat::Answer) -> String {
         return "Skipped".to_string();
     }
     if ask.what != AskKind::Permission {
-        return folder_tools::allowed_words(ask, label).map_or_else(|| label.to_string(), str::to_string);
+        return folder_tools::allowed_words(ask, label).map_or_else(|| plain(label).into_owned(), str::to_string);
     }
     let at = ask.offers.iter().position(|offer| offer == label);
     let way = at.and_then(|at| ask.shape.ways.get(at)).map(String::as_str);
@@ -610,7 +610,7 @@ pub(crate) fn answer_words(ask: &Ask, answer: &chat::Answer) -> String {
     if ask.shape.head.is_some() {
         return match way {
             Some("reject_once" | "reject_always") => "Skipped".to_string(),
-            _ => label.to_string(),
+            _ => plain(label).into_owned(),
         };
     }
     match way {
