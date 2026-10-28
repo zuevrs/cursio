@@ -47,6 +47,8 @@ mod follow_tests;
 mod table_tests;
 #[cfg(all(test, feature = "offscreen", target_os = "macos"))]
 mod pages_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod open_door_tests;
 
 /// What is known of the file that is looked at.
 pub(super) enum Shown {
@@ -695,17 +697,28 @@ impl Workspace {
 
     /// The file is opened to be worked on: in the editor that the config chooses (Cursor, Zed or VS Code), at the line that was
     /// picked, on this Mac or over ssh; else by the app or the program that the config or the environment names, or as the Mac
-    /// would open it. An editor of a terminal is run in a tab of its own.
+    /// would open it, where a file that runs is opened as text and never started (`files::open_arguments`, the rule of every door that
+    /// opens a path: b361). An editor of a terminal is run in a tab of its own.
     pub(in crate::workspace) fn preview_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.files.card.preview.is_none() {
+            return;
+        }
+        let (door, editing) = (self.preview_uses_door(), self.editing_now());
+        self.preview_edit_as(door, editing, window, cx);
+    }
+
+    /// `preview_edit` once the config and the environment have been read: whether the head goes through the doors to the editor, and which
+    /// editor is meant otherwise. It is a seam for the tests, which cannot know which editors the computer they run on has.
+    pub(super) fn preview_edit_as(&mut self, door: bool, editing: Editing, window: &mut Window, cx: &mut Context<Self>) {
         let Some((path, root)) = self.files.card.preview.as_ref().map(|preview| (preview.path.clone(), preview.root.clone())) else {
             return;
         };
-        if self.preview_uses_door() {
+        if door {
             let line = self.preview_subject().map_or(1, |(_, line)| line);
             self.open_in_editor(crate::editor::Which::Chosen, path, Some(line), cx);
             return;
         }
-        match self.editing_now() {
+        match editing {
             Editing::App(app) => files::open(&path, files::Open::With(app_name(&app))),
             Editing::Default => files::open(&path, files::Open::Default),
             Editing::Terminal(command) => {

@@ -511,23 +511,45 @@ pub fn editors() -> &'static [Editor] {
 /// What `open` is asked to do with a path.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Open {
-    /// A file is shown in Finder, selected; a folder is opened there.
+    /// A file is shown in Finder, selected; a folder is opened there, except a folder that runs when the Mac opens it (an app, a workflow),
+    /// which is shown as a file is (`runs_when_opened`).
     Show,
-    /// With the app the Mac has for it.
+    /// With the app the Mac has for it, except a file that runs when the Mac opens it, which is opened as `Text` (`runs_when_opened`).
     Default,
     /// With the editor the Mac has for text, whatever else claims the file's own kind (`open -t`): what the settings' own `Open config
     /// file` does, and what the sheet of an agent's settings does for the agent's file.
     Text,
-    /// With an app that is named.
+    /// With an app that is named. The app is the person's choice (the `editor` of the config, or one of `editors()`): the file is a document
+    /// of that app, and a person who names a program that runs files has said that it is to run them.
     With(&'static str),
 }
 
-/// The arguments for `open`.
+/// The kinds of file that RUN when the Mac opens them as a double click would: a script for the Terminal (`command`, `tool`, `terminal`),
+/// an app, an Automator workflow, a compiled AppleScript, an installer, a disk image and a Java archive. A file that came with a clone
+/// carries no quarantine mark, so nothing asks before it runs.
+const RUNS_WHEN_OPENED: [&str; 9] = ["command", "tool", "terminal", "app", "workflow", "scpt", "pkg", "dmg", "jar"];
+
+/// Whether the Mac would RUN the file and not show it: its kind, from the last word of its name whatever the capitals, is one of
+/// `RUNS_WHEN_OPENED`, and so is the kind of the file that a link leads to (a name that says `.txt` for a link to a script runs the script).
+/// A file that is not there is judged by its name. What runs by its mode and not by its kind (a program with no extension and an execute
+/// bit) is not read here: the Mac's own choice for it is not known from its name.
+pub fn runs_when_opened(path: &Path) -> bool {
+    let runs = |path: &Path| path.extension().and_then(|kind| kind.to_str()).is_some_and(|kind| RUNS_WHEN_OPENED.iter().any(|known| kind.eq_ignore_ascii_case(known)));
+    runs(path) || std::fs::canonicalize(path).is_ok_and(|real| runs(&real))
+}
+
+/// The arguments for `open`: the one place that makes them, so that every door that opens a path of this Mac passes the same rule (b361, the
+/// preview's `Open` had none while the Files menu's had it). A file that runs when the Mac opens it is never handed to the Mac to be opened as
+/// it chooses: `Default` becomes `Text`, so that choosing `Open` on a file of a folder never starts it, and `Show` of a folder that runs (an
+/// app, a workflow) reveals it with `-R` as it does a file, since `open` on the folder itself launches it. A person who means to run one does it in
+/// Finder.
 pub fn open_arguments(path: &Path, how: Open) -> Vec<std::ffi::OsString> {
+    let runs = runs_when_opened(path);
     let mut arguments: Vec<std::ffi::OsString> = Vec::new();
     match how {
-        Open::Show if !path.is_dir() => arguments.push("-R".into()),
+        Open::Show if !path.is_dir() || runs => arguments.push("-R".into()),
         Open::Text => arguments.push("-t".into()),
+        Open::Default if runs => arguments.push("-t".into()),
         Open::With(app) => {
             arguments.push("-a".into());
             arguments.push(app.into());
@@ -614,6 +636,9 @@ pub fn mentions(paths: &[PathBuf], base: &Path, for_agent: bool) -> String {
 
 #[cfg(test)]
 mod hostile_tests;
+
+#[cfg(test)]
+mod open_guard_tests;
 
 #[cfg(test)]
 mod tests {

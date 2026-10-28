@@ -45,3 +45,15 @@ fn the_words_of_security_md_say_what_that_guard_is_and_what_it_is_not() {
     assert!(text.contains("Cursio's own commands keep an agent from turning one on"), "the sentence of the question, as it was put");
     assert!(text.contains("a guard and not a wall"), "an agent runs as you: the commands are a guard, not a wall");
 }
+
+/// The record of where a plugin came from is the other guard of the same kind (`fix120`, d1): `cursio plugin build`, `dev` and `install --build`
+/// refuse in an agent pane for a plugin that has a `source.json` (`plugin_cmd::build_refused_from_pane`), and an agent that runs as the person can
+/// delete the file and then build. `SECURITY.md` says so in the words it uses for the guard of turning a plugin on.
+#[test]
+fn security_md_says_that_the_record_of_a_plugins_source_is_a_guard_and_not_a_wall_too() {
+    let text = read("SECURITY.md");
+    assert!(text.contains("`source.json`") && text.contains("it can delete `source.json` and then build"), "SECURITY.md must say that the agent can delete the record");
+    let after = &text[text.find("it can delete `source.json`").unwrap()..];
+    assert!(after.contains("that too is a guard and not a wall"), "and that this is a guard and not a wall");
+    assert!(text.contains("refuse in an agent pane for a plugin that has it"), "and what the record does: the build commands refuse for a plugin that has one");
+}

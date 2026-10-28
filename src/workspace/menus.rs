@@ -700,7 +700,8 @@ impl Workspace {
             FilesDo::Tab => self.open_tab(Some(path), None, window, cx),
             FilesDo::Diff => self.show_changes(&path, window, cx),
             FilesDo::Show => files::open(&path, files::Open::Show),
-            FilesDo::Open => files::open(&path, open_how(&path)),
+            // What the Mac does with a file that runs is decided in `files::open_arguments`, for every door and not for this one.
+            FilesDo::Open => files::open(&path, files::Open::Default),
             FilesDo::Edit(app) => files::open(&path, files::Open::With(app)),
             // A file is opened at its first line, or at the line that was picked in it when it is the file that is read.
             FilesDo::OpenInEditor(dir) => {
@@ -933,24 +934,6 @@ fn line_to_open(subject: Option<(PathBuf, u32)>, path: &Path) -> u32 {
     subject.filter(|(shown, _)| shown == path).map_or(1, |(_, line)| line)
 }
 
-/// The kinds of file that RUN when the Mac opens them as a double click would: a script for the Terminal (`command`, `tool`, `terminal`),
-/// an app, an Automator workflow, a compiled AppleScript, an installer, a disk image and a Java archive. A file that came with a clone
-/// carries no quarantine mark, so nothing asks before it runs.
-const RUNS_WHEN_OPENED: [&str; 9] = ["command", "tool", "terminal", "app", "workflow", "scpt", "pkg", "dmg", "jar"];
-
-/// Whether the Mac would RUN the file and not show it: its kind, from the last word of its name whatever the capitals, is one of
-/// `RUNS_WHEN_OPENED`, and so is the kind of the file that a link leads to (a name that says `.txt` for a link to a script runs the script).
-fn runs_when_opened(path: &Path) -> bool {
-    let runs = |path: &Path| path.extension().and_then(|kind| kind.to_str()).is_some_and(|kind| RUNS_WHEN_OPENED.iter().any(|known| kind.eq_ignore_ascii_case(known)));
-    runs(path) || std::fs::canonicalize(path).is_ok_and(|real| runs(&real))
-}
-
-/// How the menu's `Open` has the Mac open a file: the Mac's own choice, except for a file that runs, which is opened as text (`open -t`),
-/// so that choosing `Open` on a file of a folder never starts it. A person who means to run one does it in Finder.
-fn open_how(path: &Path) -> files::Open {
-    if runs_when_opened(path) { files::Open::Text } else { files::Open::Default }
-}
-
 /// The name a script knows an entry of the menu of a file by: `files-menu-` and its key, except that the entry that opens the
 /// file or the folder in an editor is `files-open-editor`.
 pub(super) fn files_menu_probe(key: &str) -> String {
@@ -1100,7 +1083,7 @@ mod tests {
 
     /// What `open` is given for the menu's `Open` of a file, as `files::open` builds it: a test starts no program, so it reads the arguments.
     fn menu_open_arguments(path: &Path) -> Vec<String> {
-        files::open_arguments(path, open_how(path)).iter().map(|part| part.to_string_lossy().into_owned()).collect()
+        files::open_arguments(path, files::Open::Default).iter().map(|part| part.to_string_lossy().into_owned()).collect()
     }
 
     /// A file that came with a clone has no quarantine mark, so `open` on a `.command`, a `.terminal`, an app, a workflow, a script, an
