@@ -1,7 +1,7 @@
 //! Where the page goes when a door names a row of it (the settings search, `show_teach`): the row is in sight when the page has come to rest,
 //! and not only the head of the group that holds it. A group of rows is ONE child of the page's scroller (`lay_out`), and GPUI's
 //! `scroll_to_top_of_item` knows the scroller's children and not the rows inside one, so a row far down a long group (`Show thinking` in
-//! `More`, the tenth row of a card that is taller than the window) stood under the fold with its light on it, where nobody looked.
+//! `More`, the ninth row of a card that is taller than the window) stood under the fold with its light on it, where nobody looked.
 //!
 //! The row tells where it stands as it is drawn (`Stand`, written by the mark inside its light: `SettingsView::lit_mark`), and the next frame
 //! decides here what the page does about it (`aim`): it goes to the head of the group, as it always did, where that shows the row whole, and
