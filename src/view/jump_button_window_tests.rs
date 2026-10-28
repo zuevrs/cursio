@@ -175,3 +175,92 @@ fn on_the_alternate_screen_there_is_no_button_and_it_is_back_with_the_screen_tha
     assert!(pane.offset(cx) > 0, "the main screen is where it was scrolled to");
     assert!(pane.button().is_some(), "and has its button");
 }
+
+/// The box that the kit's scroll lane is painted in (left, top, width, height, in points), read from what the last frame painted and not from
+/// the numbers that `jump_button` keeps: the strip at the pane's right edge that has the height of the whole pane and is under 40 points wide
+/// (the kit makes it 16). `None` when the frame has no such strip, so that a kit that stops painting its lane is told by a red test and is
+/// not passed over.
+fn lane_painted(cx: &mut TestAppContext, handle: AnyWindowHandle) -> Option<[f32; 4]> {
+    cx.update_window(handle, |_, window, _| {
+        let (scale, size) = (window.scale_factor(), window.viewport_size());
+        let (width, height) = (f32::from(size.width), f32::from(size.height));
+        window
+            .painted_quads()
+            .iter()
+            .map(|quad| {
+                let at = quad.bounds;
+                [at.origin.x.0 / scale, at.origin.y.0 / scale, at.size.width.0 / scale, at.size.height.0 / scale]
+            })
+            .find(|&[x, y, w, h]| (x + w - width).abs() < 0.01 && y.abs() < 0.01 && (h - height).abs() < 0.01 && w < 40.0)
+    })
+    .expect("the window is open")
+}
+
+/// Whether the round, with the edge it draws round the box that the probe reads, is clear of the lane the way `jump_button` promises: no point
+/// of the two is the same, and the room between them is `EDGE`, so that the thumb (8 wide and 4 from the edge at its widest) is never under the
+/// button nor against it. The words say what is wrong, for a red test to show.
+fn clear_of_the_lane(button: [f32; 5], lane: [f32; 4]) -> Result<(), String> {
+    let [x, y, w, h, _] = button;
+    let (left, right, top, bottom) = (x - BORDER, x + w + BORDER, y - BORDER, y + h + BORDER);
+    if right > lane[0] && left < lane[0] + lane[2] && bottom > lane[1] && top < lane[1] + lane[3] {
+        return Err(format!("the button ({left}..{right} across, {top}..{bottom} down) is over the lane {lane:?}"));
+    }
+    let room = lane[0] - right;
+    if room < jump_button::EDGE - 0.5 {
+        return Err(format!("the button is {room} points from the lane and has to be {} clear of it", jump_button::EDGE));
+    }
+    Ok(())
+}
+
+/// A window of one pane at this scale (1 is a screen of the Mac mini, 2 a Retina one), scrolled up into its history and let come in: the
+/// button's box and the lane's, as the frame drew them. Both are in points, so the scale must not move either.
+fn boxes_at(cx: &mut TestAppContext, id: u32, scale: f32) -> ([f32; 5], [f32; 4]) {
+    let pane = Pane::open(cx, id);
+    cx.simulate_window_scale_factor_change(pane.handle, scale);
+    pane.feed(cx, &counting(300));
+    pane.draw(cx);
+    pane.scroll_up(cx, 40);
+    crate::widgets::advance_clock(jump_button::ARRIVE.time);
+    pane.draw(cx);
+    let (seen_scale, window) = cx.update_window(pane.handle, |_, window, _| (window.scale_factor(), window.viewport_size())).expect("the window is open");
+    assert_eq!(seen_scale, scale, "the window is at the scale that the test asked for");
+    let text = pane.text(cx);
+    assert_eq!(text, [0.0, 0.0, f32::from(window.width), f32::from(window.height)], "the pane's view is all of the window, so the lane is at the window's edge");
+    let lane = lane_painted(cx, pane.handle).expect("the kit paints the lane of its scrollbar over the right edge of a pane that has a history");
+    (pane.button().expect("a pane that looks into its history has the button"), lane)
+}
+
+#[gpui_kit::test]
+fn the_button_stands_clear_of_the_scroll_lane_that_the_kit_paints_at_scale_1_and_at_scale_2(cx: &mut TestAppContext) {
+    let _window = crate::probe::lock_window();
+    let _clock = crate::widgets::step_clock_in_test();
+    for (scale, id) in [(1.0, 90), (2.0, 91)] {
+        let (button, lane) = boxes_at(cx, id, scale);
+        // The lane is as wide as the kit makes it, and as wide as `jump_button` thinks: a kit that widens it fails here and not in a picture.
+        assert_eq!(lane[2], f32::from(gpui_kit::base::Scrollbar::width()), "scale {scale}: the lane is as wide as the kit's own number");
+        assert_eq!(lane[2], jump_button::LANE, "scale {scale}: and as wide as the room that the button keeps for it");
+        assert_eq!(clear_of_the_lane(button, lane), Ok(()), "scale {scale}: button {button:?}, lane {lane:?}");
+    }
+}
+
+#[gpui_kit::test]
+fn a_button_that_sits_on_the_lane_or_against_it_is_found_by_the_same_check(cx: &mut TestAppContext) {
+    let _window = crate::probe::lock_window();
+    let _clock = crate::widgets::step_clock_in_test();
+    // Where a button must never stand: over the thumb, against the lane with no room, and a point short of the room that it keeps.
+    let wrong = [("over the thumb", jump_button::LANE / 2.0), ("against the lane", jump_button::LANE), ("a point short of its room", jump_button::RIGHT - 1.0)];
+    for (scale, id) in [(1.0, 92), (2.0, 93)] {
+        for (at, (what, right)) in wrong.iter().enumerate() {
+            let moved = jump_button::stand_at_in_test(*right);
+            let (button, lane) = boxes_at(cx, id + 10 * (at as u32 + 1), scale);
+            drop(moved);
+            let seen = clear_of_the_lane(button, lane);
+            assert!(seen.is_err(), "scale {scale}: a button {what} ({right} points from the edge) was let through: {button:?}, lane {lane:?}");
+        }
+    }
+    // And the place that it has is the one that passes, with the same code at the same scales.
+    for (scale, id) in [(1.0, 94), (2.0, 95)] {
+        let (button, lane) = boxes_at(cx, id, scale);
+        assert_eq!(clear_of_the_lane(button, lane), Ok(()), "scale {scale}: its own place passes the check that the others fail");
+    }
+}
