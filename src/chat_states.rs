@@ -2485,3 +2485,5 @@ mod dead_ends_tests;
 mod dsh_dead_end_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod carry_tests;
+#[cfg(test)]
+mod switch_account_here_tests;

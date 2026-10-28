@@ -90,12 +90,20 @@ fn signing_in_is_offered_only_where_the_agent_has_a_screen_to_do_it_in_and_the_r
         }
     }
     assert_eq!(action_here(Action::SignIn, "Helper", true), Action::TryAgain);
-    // What is not signing in is left as it is, for every agent and place.
-    let again = Action::SwitchAccount { profile: "work".into() };
-    for action in [Action::TryAgain, Action::SwitchModel, again] {
-        for (who, local) in [("dsh", true), ("dsh", false), ("Helper", true), ("Claude Code", true)] {
+    // What is neither signing in nor switching the account is left as it is, for every agent and place.
+    for action in [Action::TryAgain, Action::SwitchModel] {
+        for (who, local) in [("dsh", true), ("dsh", false), ("Helper", true), ("Claude Code", true), ("Claude Code", false)] {
             assert_eq!(action_here(action.clone(), who, local), action, "{who} local {local}");
         }
+    }
+    // Switching the account was left as it is there too, and is not any more where the Thread is on another computer: it was a button
+    // that changed this computer's store for an agent that never reads it (`fix114`, q6; `switch_account_here_tests`).
+    let again = Action::SwitchAccount { profile: "work".into() };
+    for (who, local) in [("dsh", true), ("Helper", true), ("Claude Code", true)] {
+        assert_eq!(action_here(again.clone(), who, local), again, "{who} local {local}");
+    }
+    for who in ["dsh", "Helper", "Claude Code"] {
+        assert_eq!(action_here(again.clone(), who, false), Action::TryAgain, "{who} on another computer");
     }
 }
 
