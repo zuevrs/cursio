@@ -1,0 +1,205 @@
+//! What the pages say that the code can be asked, held to the code. The audit of the night shift `night_docs_claims_vs_code` read every
+//! statement of the pages against the code and found four kinds that are cheap to hold: a default that the reference gives, an environment
+//! variable that a page names, a word of a window that a page quotes (a `Set up hooks` button that was gone was still taught), and a step of
+//! a script that a page lists (the list had lost steps). A page that is mended, or a code that is changed, goes through here.
+
+use super::{documents, root};
+use crate::config::TEMPLATE;
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
+
+const REFERENCE: &str = include_str!("../../docs/REFERENCE.md");
+
+/// The keys of the top table of the reference that the commented file of a new config has no line `# key = value` for. The list only
+/// shrinks: a key that is given its line there leaves it, and a key that is put in the table with no line there has to be added with a reason.
+const NO_LINE_IN_THE_NEW_FILE: &[&str] = &[
+    // Written by the settings window, never listed in the new file.
+    "agent_icons",
+    "resume_agents",
+    "tab_facts",
+    "tabs",
+];
+
+/// A word that the pages quote from the windows, and the file of the code that has it as a string. A rename in the code fails here, and
+/// the pages are then mended to the new word.
+const WORDS: &[(&str, &str)] = &[
+    ("Take Cursio out of it", "src/settings_ui/catalogue_page/rows.rs"),
+    ("Set up agents", "src/palette.rs"),
+    ("Report a problem...", "src/palette.rs"),
+    ("Point at the screen", "src/palette.rs"),
+    ("Let Cursio watch and teach my agents", "src/welcome/plan.rs"),
+    ("Welcome to Cursio", "src/welcome_ui.rs"),
+    ("What exactly?", "src/welcome_ui.rs"),
+    ("Pick a folder to start in", "src/welcome_ui/folders_page.rs"),
+    ("Look for updates", "src/settings_ui/about_page.rs"),
+    ("Show how to install", "src/chat_states.rs"),
+    ("Make this agent a Manager", "src/workspace/managers.rs"),
+    ("Brief this Manager", "src/workspace/managers.rs"),
+    ("Open as Thread", "src/workspace/card/session_rows.rs"),
+    ("Undo all", "src/chat_ui/cards.rs"),
+    ("Keep all", "src/chat_ui/cards.rs"),
+    ("Create pull request", "src/workspace/card/branch_view.rs"),
+    ("Resolve conflicts", "src/workspace/card/branch_view.rs"),
+    ("Install there", "src/settings_ui/computers.rs"),
+    ("Show Thread", "src/workspace/forms.rs"),
+    ("Show Terminal", "src/workspace/forms.rs"),
+    ("New Thread", "src/app.rs"),
+];
+
+fn read(relative: &str) -> String {
+    std::fs::read_to_string(root().join(relative)).unwrap_or_else(|error| panic!("{relative}: {error}"))
+}
+
+/// The README, `SECURITY.md`, `NOTICES.md` and every page of `docs/`.
+fn pages() -> Vec<(PathBuf, String)> {
+    let mut pages = documents();
+    for name in ["SECURITY.md", "NOTICES.md"] {
+        pages.push((root().join(name), read(name)));
+    }
+    pages
+}
+
+fn backticked(cell: &str) -> Vec<String> {
+    cell.split('`').skip(1).step_by(2).map(str::to_string).collect()
+}
+
+/// The rows of the top table of the settings in the reference: what is in backticks in the first cell (the keys) and in the second (the
+/// defaults, or words that say how the default comes about).
+fn top_rows() -> Vec<(Vec<String>, Vec<String>)> {
+    let table = REFERENCE
+        .split("## Settings")
+        .nth(1)
+        .and_then(|rest| rest.split("The rest are in tables of their own").next())
+        .expect("the settings part of the reference");
+    table
+        .lines()
+        .filter_map(|line| {
+            let cells: Vec<&str> = line.trim().trim_matches('|').split('|').map(str::trim).collect();
+            (cells.len() >= 3 && cells[0].starts_with('`')).then(|| (backticked(cells[0]), backticked(cells[1])))
+        })
+        .collect()
+}
+
+/// Whether a default of the reference is a value that a line of the new file can say: a word in quotes, a switch or a number.
+fn is_value(default: &str) -> bool {
+    default.starts_with('"') || default == "true" || default == "false" || default.parse::<f64>().is_ok()
+}
+
+#[test]
+fn the_defaults_of_the_top_table_are_the_ones_of_the_new_file() {
+    let mut compared = 0;
+    for (keys, defaults) in top_rows() {
+        // A row with one backticked default for each key; a row that says `not set` or how the default comes about has nothing to compare.
+        if keys.len() != defaults.len() {
+            continue;
+        }
+        for (key, default) in keys.iter().zip(&defaults) {
+            if !is_value(default) || NO_LINE_IN_THE_NEW_FILE.contains(&key.as_str()) {
+                continue;
+            }
+            let start = format!("# {key} = ");
+            assert!(
+                TEMPLATE.lines().any(|line| line.strip_prefix(start.as_str()) == Some(default.as_str())),
+                "the reference gives {default} for `{key}`, and the new config file has no line `{start}{default}`"
+            );
+            compared += 1;
+        }
+    }
+    assert!(compared >= 20, "only {compared} defaults were compared: the table of the reference, or the way it is read, has changed");
+}
+
+#[test]
+fn the_keys_of_the_top_table_that_the_new_file_has_no_line_for_are_the_listed_ones() {
+    let without: BTreeSet<String> = top_rows()
+        .into_iter()
+        .flat_map(|(keys, _)| keys)
+        .filter(|key| {
+            let start = format!("# {key} = ");
+            !TEMPLATE.lines().any(|line| line.starts_with(start.as_str()))
+        })
+        .collect();
+    let listed: BTreeSet<String> = NO_LINE_IN_THE_NEW_FILE.iter().map(|key| key.to_string()).collect();
+    assert_eq!(without, listed, "the keys of the top table with no line in the new file are not the listed ones: mend the list (it only shrinks)");
+}
+
+/// The names that begin with `CURSIO_` in a text.
+fn variables(text: &str) -> BTreeSet<String> {
+    const PREFIX: &str = "CURSIO_";
+    let mut found = BTreeSet::new();
+    let mut rest = text;
+    while let Some(at) = rest.find(PREFIX) {
+        let tail = &rest[at..];
+        let end = tail.find(|ch: char| !(ch.is_ascii_uppercase() || ch.is_ascii_digit() || ch == '_')).unwrap_or(tail.len());
+        if end > PREFIX.len() {
+            found.insert(tail[..end].to_string());
+        }
+        rest = &tail[PREFIX.len()..];
+    }
+    found
+}
+
+fn files_under(dir: &Path, out: &mut Vec<PathBuf>) {
+    for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            files_under(&path, out);
+        } else if path.extension().is_some_and(|ext| ["rs", "sh", "yml", "py"].iter().any(|want| ext == *want)) {
+            out.push(path);
+        }
+    }
+}
+
+#[test]
+fn the_environment_variables_the_pages_name_are_in_the_code() {
+    let named: BTreeSet<String> = pages().iter().flat_map(|(_, text)| variables(text)).collect();
+    assert!(named.len() >= 6, "the pages name only {named:?}: the reading of them has changed");
+    let mut sources = Vec::new();
+    for place in ["src", ".github", "release"] {
+        files_under(&root().join(place), &mut sources);
+    }
+    sources.push(root().join("bundle.sh"));
+    let mut in_code = BTreeSet::new();
+    for path in sources.iter().filter(|path| !path.ends_with(file!())) {
+        if let Ok(text) = std::fs::read_to_string(path) {
+            in_code.extend(variables(&text));
+        }
+    }
+    let gone: Vec<&String> = named.difference(&in_code).collect();
+    assert!(gone.is_empty(), "the pages name environment variables that no file of the code has: {gone:?}");
+}
+
+#[test]
+fn the_words_of_the_windows_that_the_pages_quote_are_in_the_code() {
+    let all: String = pages().into_iter().map(|(_, text)| text).collect::<Vec<_>>().join("\n");
+    for (word, file) in WORDS {
+        assert!(all.contains(word), "no page quotes {word:?} any more: take it out of the table `WORDS`");
+        assert!(read(file).contains(&format!("\"{word}\"")), "{file} has no string {word:?}, which the pages quote: mend the pages (and the table) to the new word");
+    }
+}
+
+/// The first words of the lines that begin a step (a lower case word at the very start of the line; the lines that go on are indented).
+fn steps(lines: impl Iterator<Item = String>) -> BTreeSet<String> {
+    lines
+        .filter(|line| line.starts_with(|ch: char| ch.is_ascii_lowercase()))
+        .filter_map(|line| line.split(|ch: char| !(ch.is_ascii_lowercase() || ch.is_ascii_digit() || ch == '_')).next().map(str::to_string))
+        .filter(|word| !word.is_empty())
+        .collect()
+}
+
+#[test]
+fn every_step_that_scripts_md_lists_is_a_step_of_the_header_of_the_harness() {
+    let harness = read("src/harness.rs");
+    let header = harness.lines().take_while(|line| line.starts_with("//!")).filter_map(|line| line.strip_prefix("//! ")).map(str::to_string);
+    let in_header = steps(header);
+    let page = read("docs/scripts.md");
+    let block = page
+        .split("## The steps")
+        .nth(1)
+        .and_then(|rest| rest.split("```text").nth(1))
+        .and_then(|rest| rest.split("```").next())
+        .expect("the list of steps in scripts.md");
+    let listed = steps(block.lines().map(str::to_string));
+    assert!(listed.len() >= 60, "scripts.md lists only {} steps: the list, or the way it is read, has changed", listed.len());
+    let gone: Vec<&String> = listed.difference(&in_header).collect();
+    assert!(gone.is_empty(), "scripts.md lists steps that the header of src/harness.rs does not have: {gone:?}");
+}
