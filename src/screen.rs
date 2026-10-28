@@ -667,7 +667,8 @@ fn note(what: &str) {
         let _ = std::fs::write(&path, format!("{kept}\n"));
     }
     use std::io::Write as _;
-    if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(&path) {
+    // What an agent did on the screen, and to which app: for the person alone.
+    if let Ok(mut file) = crate::atomic_file::append_private(&path) {
         let _ = writeln!(file, "{}  {what}", stamp());
     }
 }
@@ -1425,6 +1426,8 @@ pub fn ask_access(missing: Access) -> Option<Need> {
 
 #[cfg(test)]
 mod hostile_tests;
+#[cfg(test)]
+mod kept_tests;
 #[cfg(test)]
 mod access_tests {
     use super::*;

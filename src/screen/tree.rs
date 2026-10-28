@@ -108,9 +108,6 @@ fn tree_state_path() -> PathBuf {
 
 pub fn save_snapshot(snapshot: &TreeSnapshot) {
     let path = tree_state_path();
-    if let Some(folder) = path.parent() {
-        let _ = std::fs::create_dir_all(folder);
-    }
     let mut stored = std::fs::read_to_string(&path)
         .ok()
         .and_then(|text| serde_json::from_str::<StoredTrees>(&text).ok())
@@ -123,7 +120,9 @@ pub fn save_snapshot(snapshot: &TreeSnapshot) {
         stored.snapshots.drain(0..drop_count);
     }
     if let Ok(json) = serde_json::to_string(&stored) {
-        let _ = std::fs::write(&path, json);
+        // The title of a window and the labels of what is in it are the person's alone, and the file is whole or not at all: two
+        // `screen tree` that end together would otherwise write over each other's half. A missing folder is made 0700 by the writer.
+        let _ = crate::atomic_file::write_quick(&path, json.as_bytes(), crate::atomic_file::PRIVATE);
     }
 }
 
