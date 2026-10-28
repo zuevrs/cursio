@@ -6,7 +6,7 @@ The words are the app's own. A **Thread** is a conversation with an agent that C
 
 ## The first time
 
-Cursio opens one setup screen: a mark for each agent it knows, with a dot that says whether it is ready, has to sign in or is not installed; one sentence; one switch, *Let Cursio watch and teach my agents*, which is on; a dim line that says Cursio asks once a day which versions are newest and that Settings, About turns that off; and *Continue*. Continue gives each agent that is ready hooks, which tell Cursio when the agent works, waits or asks you, and a short skill that tells the agent how to use Cursio. It changes only the agents' own settings folders, *What exactly?* lists each file, and Settings, Agents undoes it. The first tab is a plain shell: nothing is started in it. Cursio never installs an agent: with none found, *Show how to install* types the install line into a new tab and leaves the Return to you. The palette's *Set up agents* shows the screen again, and [INSTALL.md](INSTALL.md#4-the-first-screen) goes through it step by step.
+Cursio opens a setup screen: a mark for each agent it knows, with a dot that says whether it is ready, has to sign in or is not installed; one sentence; one switch, *Let Cursio watch and teach my agents*, which is on; a dim line that says Cursio asks once a day which versions are newest and that Settings, About turns that off; and *Continue*. Continue gives each agent that is ready hooks, which tell Cursio when the agent works, waits or asks you, and a short skill that tells the agent how to use Cursio. It changes only the agents' own settings folders, *What exactly?* lists each file, and Settings, Agents undoes it. When your agents have worked in folders before, a second page, *Pick a folder to start in*, offers up to six of them for the first tab. The first tab is an empty Thread with the agent that is ready, in which no word is sent until you write, or a plain shell where `new_tab` says `terminal`. Cursio never installs an agent: with none found, *Show how to install* types the install line into a new tab and leaves the Return to you. The palette's *Set up agents* shows the screen again, and [INSTALL.md](INSTALL.md#4-the-first-screen) goes through it step by step.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="img/settings-agents-dark.png">
@@ -24,7 +24,7 @@ Two panels sit beside the panes. Sessions, at the left (⇧⌘S), lists the sess
 
 The palette lists the coding agents that are installed and starts one in a new tab, or beside the current pane with ⌘Return; *New Thread* (⌥⌘N) starts a Thread. Cursio knows by name Claude Code, Codex, Gemini CLI, Cursor Agent, OpenCode, omp, pi, Grok, dsh, Aider, Amp, Droid and many more, and a program of yours is an agent too: `[[agents]]` in the config names it (see [REFERENCE.md](REFERENCE.md#settings)).
 
-An agent starts as a Thread when Settings, Agents says so (`acp_agents`), and omp and dsh do unless `own_screen_agents` names them; Alt-Enter in the palette starts the other form. Any agent that speaks the Agent Client Protocol can be talked to in a pane with `cursio acp -- AGENT...`, and it is on the rail like the others. Claude Code, Codex and pi are Threads through the adapters that the ACP registry names: they need `npx` and use the sign-in the agent already has.
+An agent starts as a Thread when Settings, Agents says so (`acp_agents`), and omp and dsh do unless `own_screen_agents` names them; Alt-Enter in the palette starts the other form. Any agent that speaks the Agent Client Protocol can be talked to in a pane with `cursio acp -- AGENT...`, and it is on the rail like the others. Claude Code, Codex and pi are Threads through the adapters that the ACP registry names: they need Node.js (Cursio puts each adapter on your Mac once, with `npm`, and starts it with `node`; [INSTALL.md](INSTALL.md#6-what-leaves-your-mac) says what that asks of the network) and use the sign-in the agent already has.
 
 ## Knowing who needs you
 
@@ -141,7 +141,7 @@ Once a day, when Cursio starts, it asks which version of Cursio is the newest an
 
 ## Where Cursio keeps things
 
-Your settings and plugins are in `~/.config/cursio` and the settings file is `config.toml` there: what you change by hand is taken up within a second. Cursio's state and logs are in `~/Library/Application Support/Cursio`. The first time, Cursio writes `config.toml` with every key in it, commented out at its default, and for most of them a comment that says what it does. [INSTALL.md](INSTALL.md#8-remove) says how to take Cursio off.
+Your settings and plugins are in `~/.config/cursio` and the settings file is `config.toml` there: what you change by hand is taken up within a second. Cursio's state and logs are in `~/Library/Application Support/Cursio`. The first time, Cursio writes `config.toml` with most keys in it, commented out at their default, and for most of them a comment that says what it does. [INSTALL.md](INSTALL.md#8-remove) says how to take Cursio off.
 
 ## More
 
