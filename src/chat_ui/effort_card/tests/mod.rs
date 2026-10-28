@@ -4,8 +4,9 @@
 //! (the colours of a cell of the show on every scheme and for every look), `landing` (the curves of an arrival: the heat, the swell, the ring and the fill), `sparkles` (the icons and the dotted rays that a landing throws, and the trickle after it),
 //! `rainbow` (Claude's moving rainbow: the word and the grid, on every scheme), `figures` (what a figure of the show does in time, as the video's does),
 //! `signatures` (the small things of each kind that leave the handle: how many, when, how far, and that none is the same as another kind's)
-//! `resting_mark` (the agent's mark at the first stop, on the bare well) and `sprite` (Claude's creature: its cells on the device's pixels and the smear).
+//! `resting_mark` (the agent's mark at the first stop, on the bare well), `sprite` (Claude's creature: its cells on the device's pixels and the smear) and `dots` (the dots of the stops that the fill has passed).
 
+mod dots;
 mod engine_time;
 mod figures;
 mod geometry;
