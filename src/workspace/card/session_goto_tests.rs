@@ -15,8 +15,8 @@ fn heard_of(list: &[sessions::Past]) -> Vec<Heard> {
 fn the_search_calls_a_session_by_its_name_and_says_archived_where_it_says_how_long_ago_and_lists_it_after_the_rest() {
     let list = vec![past("rows-away", "Tune the build", 10), past("rows-listed", "Fix the loader", 60), past("rows-named", "Write the changelog", 120)];
     let given = |past: &sessions::Past| match past.id.as_str() {
-        "rows-away" => Given { name: None, archived: true },
-        "rows-named" => Given { name: Some("Release notes".to_string()), archived: false },
+        "rows-away" => Given { name: None, archived: true, note: None },
+        "rows-named" => Given { name: Some("Release notes".to_string()), archived: false, note: None },
         _ => Given::default(),
     };
     let entries = goto::session_entries_of(&heard_of(&list), given, SystemTime::now());

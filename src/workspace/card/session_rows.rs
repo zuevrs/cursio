@@ -7,6 +7,8 @@
 
 use super::session_buttons::{self, Button};
 use super::session_marks::{self, Archiving, Edit, Marks, Standing};
+use super::session_note_rows;
+use crate::session_notes::Notes;
 use super::session_tail::{only_in_archived, tail_of, Tail};
 use super::*;
 use std::collections::BTreeSet;
@@ -124,8 +126,8 @@ pub(super) struct SessionsCache {
 
 /// Which of the items are listed and in which order: the pinned ones first, then the others, each group the newest first (the
 /// order the items come in is kept for sessions of one time). What the person named is what is looked through, as well as the
-/// title the agent gave and the folder.
-pub(super) fn arrange(items: &[Item], marks: &Marks, filter: &Filter, home: Option<&Path>) -> Arranged {
+/// title the agent gave, the folder and the note the person wrote on the session.
+pub(super) fn arrange_noted(items: &[Item], marks: &Marks, notes: &Notes, machine: Option<&str>, filter: &Filter, home: Option<&Path>) -> Arranged {
     let words: Vec<String> = filter.text.split_whitespace().map(str::to_lowercase).collect();
     let mut out = Arranged::default();
     for (at, item) in items.iter().enumerate() {
@@ -134,11 +136,12 @@ pub(super) fn arrange(items: &[Item], marks: &Marks, filter: &Filter, home: Opti
         }
         if !words.is_empty() {
             let hay = format!(
-                "{} {} {} {}",
+                "{} {} {} {} {}",
                 marks.name(&item.key).unwrap_or_default(),
                 item.title,
                 projects::shown(&item.cwd, home),
-                item.agent
+                item.agent,
+                notes.get(machine, &item.key).unwrap_or_default()
             )
             .to_lowercase();
             if !words.iter().all(|word| hay.contains(word.as_str())) {
@@ -161,6 +164,12 @@ pub(super) fn arrange(items: &[Item], marks: &Marks, filter: &Filter, home: Opti
     out.pinned.sort_by_key(|&at| std::cmp::Reverse(items[at].at));
     out.rest.sort_by_key(|&at| std::cmp::Reverse(items[at].at));
     out
+}
+
+/// `arrange_noted` for a list where no session has a note: what the tests of the order of the rows are about.
+#[cfg(test)]
+pub(super) fn arrange(items: &[Item], marks: &Marks, filter: &Filter, home: Option<&Path>) -> Arranged {
+    arrange_noted(items, marks, &Notes::default(), None, filter, home)
 }
 
 /// The part of the section of the earlier sessions that is seen, as the top and the bottom of it counted from the top of the section, in
@@ -454,6 +463,10 @@ pub(super) enum SessionDo {
     Reveal,
     /// Fork it, or hand it to another agent (see `workspace::handoff`).
     Carry(crate::workspace::handoff::Carry),
+    /// Write or change the note on it (`session_note_rows`).
+    Note,
+    /// Take its note away.
+    RemoveNote,
 }
 
 /// The lines of the menu of a session, in order. What a session cannot do is not offered: a chat only where the agent can be
@@ -557,8 +570,11 @@ impl Workspace {
         }
         let (marks, safe) = session_marks::import(&session_marks::path(), &self.files.card.names, session_marks::now_ms());
         let card = &mut self.files.card;
-        let changed = card.marks != marks;
+        // The notes are kept in a file beside the marks and are read on the same turn: another window may have written one.
+        let notes = crate::session_notes::load(&crate::session_notes::path());
+        let changed = card.marks != marks || card.notes != notes;
         card.marks = marks;
+        card.notes = notes;
         card.marks_at = Some(Instant::now());
         if changed {
             card.marks_version = card.marks_version.wrapping_add(1);
@@ -956,7 +972,7 @@ impl Workspace {
                 drop(guard);
                 card.sessions_rebuilds.set(card.sessions_rebuilds.get() + 1);
                 let home = crate::procinfo::home();
-                let arranged = std::rc::Rc::new(arrange(&items, &card.marks, &filter, home.as_deref()));
+                let arranged = std::rc::Rc::new(arrange_noted(&items, &card.marks, &card.notes, self.machine.as_deref(), &filter, home.as_deref()));
                 let chips = chips_of(&items, &filter.agents);
                 let shown_chips = shown_chips(&items, &filter.agents);
                 let next = SessionsCache {
@@ -983,7 +999,7 @@ impl Workspace {
         let items: std::rc::Rc<Vec<Item>> = std::rc::Rc::new(rows.iter().map(Item::of).collect());
         card.sessions_rebuilds.set(card.sessions_rebuilds.get() + 1);
         let home = crate::procinfo::home();
-        let arranged = std::rc::Rc::new(arrange(&items, &card.marks, &filter, home.as_deref()));
+        let arranged = std::rc::Rc::new(arrange_noted(&items, &card.marks, &card.notes, self.machine.as_deref(), &filter, home.as_deref()));
         let chips = chips_of(&items, &filter.agents);
         let shown_chips = shown_chips(&items, &filter.agents);
         let next = SessionsCache {
@@ -1162,9 +1178,20 @@ impl Workspace {
         let most = rest_shown(card.more, filter, arranged.rest.len());
         let listed: Vec<usize> = arranged.pinned.iter().chain(&arranged.rest[..most]).copied().collect();
         let count = listed.len();
-        let (first, last) = ship_view::visible_group_rows(vis_top, vis_bottom, row_h, count);
+        // A row that has a note, or whose note is being typed, is taller than the others by its line, so the rows are counted by their own
+        // heights; with no note in the list they are all one height and are counted as they always were.
+        let heights: Option<Vec<f32>> =
+            listed.iter().any(|&at| self.note_room(&items[at].key) > 0.0).then(|| listed.iter().map(|&at| row_h + self.note_room(&items[at].key)).collect());
+        let (first, last) = match &heights {
+            Some(heights) => session_note_rows::visible_run(heights, vis_top, vis_bottom),
+            None => ship_view::visible_group_rows(vis_top, vis_bottom, row_h, count),
+        };
+        let room_of = |from: usize, to: usize| match &heights {
+            Some(heights) => session_note_rows::run_height(heights, from, to),
+            None => (to - from) as f32 * row_h,
+        };
         if first > 0 {
-            list = list.child(div().h(px(first as f32 * row_h)).flex_none());
+            list = list.child(div().h(px(room_of(0, first))).flex_none());
         }
         let mut built_rows = 0usize;
         for (local, &at) in listed[first..last].iter().enumerate() {
@@ -1174,7 +1201,7 @@ impl Workspace {
             list = list.child(self.session_row(row_ix, &items[at], &rows[at], now, rect, row_focused, window, cx));
         }
         if last < count {
-            list = list.child(div().h(px((count - last) as f32 * row_h)).flex_none());
+            list = list.child(div().h(px(room_of(last, count))).flex_none());
         }
         let ix = count;
         card.sessions_rows_drawn.set(built_rows);
@@ -1456,7 +1483,12 @@ impl Workspace {
                     None => row,
                 }
             });
-        probe::named(probe::named(row, move || format!("session-earlier-{ix}")), move || format!("session-row-{ix}")).into_any_element()
+        let shown = probe::named(probe::named(row, move || format!("session-earlier-{ix}")), move || format!("session-row-{ix}"));
+        // The note stands under the row, in the list and not in the row: the row's own buttons, tip and clicks are as they were.
+        match self.note_under_row(ix, item, rect, window, cx) {
+            Some(note) => div().w_full().flex_none().flex().flex_col().child(shown).child(note).into_any_element(),
+            None => shown.into_any_element(),
+        }
     }
 
     /// A click on a row goes back to its session when no second click came to make it a double one.
@@ -1692,6 +1724,10 @@ impl Workspace {
         let local = self.machine.is_none();
         let mut lines: Vec<(String, String, SessionDo)> =
             menu_lines(terminal, chat, own.is_some(), file.is_some() && local, pinned, archived).into_iter().map(|(label, key, what)| (label.to_string(), key.to_string(), what)).collect();
+        // What is written about the session stands together: its note under its name.
+        let after_rename = lines.iter().position(|line| line.1 == "rename").map_or(lines.len(), |at| at + 1);
+        let note_lines = session_note_rows::note_lines(self.session_note(&item.key).is_some());
+        lines.splice(after_rename..after_rename, note_lines.into_iter().map(|(label, key, what)| (label.to_string(), key.to_string(), what)));
         // What carries the session on (a fork, a hand-off to another agent) comes after the rest, apart.
         let first_carry = lines.len();
         if let Some(product) = product {
@@ -1774,6 +1810,8 @@ impl Workspace {
                 let current = self.session_given(&item.key).unwrap_or_default();
                 self.start_naming(NameFor::Session(item.key.clone()), &current, window, cx);
             }
+            SessionDo::Note => self.start_session_note(&item.key, window, cx),
+            SessionDo::RemoveNote => self.write_session_note(&item.key, None, cx),
             SessionDo::Pin => self.toggle_session_pin(&item.key, cx),
             SessionDo::Archive => self.toggle_session_archive(item, cx),
             SessionDo::CopyId => {
@@ -1850,8 +1888,9 @@ impl Workspace {
         for (ix, &at) in arranged.pinned.iter().chain(arranged.rest.iter()).enumerate() {
             let item = &items[at];
             let mark = card.marks.get(&item.key);
+            let noted = self.session_note(&item.key).map(|note| format!(" note \"{note}\"")).unwrap_or_default();
             out.push_str(&format!(
-                "session {ix}: {}{}{} \"{}\" ({}, {})\n",
+                "session {ix}: {}{}{} \"{}\" ({}, {}){noted}\n",
                 if mark.is_some_and(|mark| mark.pinned) { "pinned " } else { "" },
                 match card.marks.standing(&item.key, item.at) {
                     Standing::Archived => "archived ",
@@ -2283,4 +2322,8 @@ mod session_side_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "session_cover_tests.rs"]
 mod session_cover_tests;
+
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "session_note_tests.rs"]
+mod session_note_tests;
 
