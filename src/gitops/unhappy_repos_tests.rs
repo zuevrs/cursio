@@ -16,6 +16,7 @@
 use super::tests::Place;
 use super::*;
 use crate::testkit::matrix::Matrix;
+use crate::{checkpoint, worktree};
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::fs;
@@ -1919,4 +1920,589 @@ fn a_push_that_is_stopped_says_what_stopped_it_and_not_only_that_it_was_stopped(
     });
     let _ = fs::remove_file(place.dir.join("hooks/pre-receive"));
     matrix.end();
+}
+
+// ---- the same states, asked for a task's Worktree and for a checkpoint ----------------------------------------------------------------
+//
+// `worktree.rs` and `checkpoint.rs` run a git of their own: it does not take the variables that `Place` gives the calls above, so what a state is made of
+// here is made with `Place`, and what these two are asked is asked of the folders it made. Each state is asked in a COPY of its world.
+
+/// Every state of the census that is a project to look at, by the name that the report gives it.
+fn every_state(lab: &Lab, plain: &Path) -> Vec<(&'static str, Built)> {
+    let hour = Duration::from_secs(3600);
+    vec![
+        ("plain", plain_dirty(lab, plain)),
+        ("unborn", unborn(lab)),
+        ("detached", detached(lab, plain)),
+        ("branch_slash", named_branch(lab, plain, "feature/deep/er")),
+        ("branch_unicode", named_branch(lab, plain, "ветка-é-日本")),
+        ("merge_conflict", merge_conflict(lab, plain)),
+        ("merge_waiting", merge_waiting(lab, plain)),
+        ("rebase_conflict", rebase_conflict(lab, plain)),
+        ("cherry_pick_conflict", cherry_pick_conflict(lab, plain)),
+        ("revert_conflict", revert_conflict(lab, plain)),
+        ("bisecting", bisecting(lab, plain)),
+        ("index_lock_stale", lock(lab, plain, "index.lock", hour)),
+        ("head_lock_stale", lock(lab, plain, "HEAD.lock", hour)),
+        ("branch_ref_lock_stale", lock(lab, plain, "refs/heads/main.lock", hour)),
+        ("shallow", shallow(lab, plain)),
+        ("linked_worktree", linked_worktree(lab, plain)),
+        ("orphan_moved", orphan_moved(lab, plain)),
+        ("orphan_deleted", orphan_deleted(lab, plain)),
+        ("bare", bare(lab, plain)),
+        ("inside_git", inside_git(lab, plain)),
+        ("submodule_dirty", submodule_dirty(lab, plain)),
+        ("submodule_uninitialised", submodule_uninitialised(lab, plain)),
+        ("sparse", sparse(lab, plain)),
+        ("separate_git_dir", separate_git_dir(lab, plain)),
+        ("core_worktree_same", core_worktree_same(lab, plain)),
+        ("core_worktree_missing", core_worktree_missing(lab, plain)),
+        ("file_became_folder", file_became_folder(lab, plain)),
+        ("folder_became_file", folder_became_file(lab, plain)),
+        ("links", links(lab, plain)),
+        ("ignored", ignored(lab, plain)),
+        ("case_pair", case_pair(lab, plain)),
+        ("mode_only", mode_only(lab, plain)),
+        ("odd_names", named_files(lab, plain)),
+    ]
+}
+
+impl Snap {
+    /// The same, with the refs that these name left out: the branch that a task has, or the ref of a checkpoint, which the call is meant to add.
+    fn leaving_out(&self, refs: &[&str]) -> Snap {
+        Snap {
+            status: self.status.clone(),
+            index: self.index.clone(),
+            head: self.head.clone(),
+            refs: without(&self.refs, refs),
+            marks: self.marks.clone(),
+            locks: self.locks.clone(),
+            files: self.files.clone(),
+            kept: self.kept.clone(),
+        }
+    }
+}
+
+/// Whether the project is as it was but for the refs that are named, and in a line what is not.
+fn unchanged_but(before: &Snap, after: &Snap, refs: &[&str]) -> Result<(), String> {
+    let (before, after) = (before.leaving_out(refs), after.leaving_out(refs));
+    if before == after { Ok(()) } else { Err(what_differs(&before, &after)) }
+}
+
+/// Ends a row of a matrix without stopping the test: the failure is the lab's, which says it after every state was asked.
+fn end_row(lab: &Lab, matrix: Matrix) {
+    if let Err(panic) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| matrix.end())) {
+        let words = panic.downcast_ref::<String>().cloned().or_else(|| panic.downcast_ref::<&str>().map(|words| words.to_string())).unwrap_or_default();
+        lab.failed.borrow_mut().push(words);
+    }
+}
+
+/// What a task's Worktree is asked in one state, in a copy of it: looked at, planned, made, archived. None of them may panic or take long; a refusal is
+/// a line of words and leaves the project as it was and no folder behind; a task that is made is listed as one, changes nothing of the project but the
+/// branch it is on, and is taken away again whole.
+fn worktree_in(lab: &Lab, state: &str, built: &Built) {
+    let world = lab.copy_world(&built.world);
+    let root = world.join(&built.root);
+    let before = snap(lab, &world, built);
+    let tasks = lab.folder();
+    let options = worktree::Options { dir: Some(tasks.clone()), cow: Some(false), ..Default::default() };
+    let mut matrix = Matrix::new(&format!("{state} | worktree"));
+    let project: RefCell<Option<worktree::Project>> = RefCell::new(None);
+    let plan: RefCell<Option<worktree::Plan>> = RefCell::new(None);
+    let made: RefCell<Option<(PathBuf, String)>> = RefCell::new(None);
+    let as_it_was = |what: &str| -> Result<(), String> {
+        let after = snap(lab, &world, built);
+        if after == before { Ok(()) } else { Err(format!("{what} and the project is not as it was: {}", what_differs(&before, &after))) }
+    };
+    matrix.cell("look", 0, || {
+        let began = Instant::now();
+        let found = worktree::look(&root);
+        let line = match &found {
+            Ok(one) => format!("ok: on {:?}, {} branches, unborn {}", one.branch, one.branches.len(), one.unborn),
+            Err(words) => format!("refused: {words}"),
+        };
+        eprintln!("CELL {state} | worktree look | {line}");
+        if began.elapsed() > HANG {
+            return Err(format!("it took {:?}", began.elapsed()));
+        }
+        if let Err(words) = &found
+            && let Some(trouble) = words_trouble(words)
+        {
+            return Err(format!("the words of the refusal are {trouble}: {words:?}"));
+        }
+        *project.borrow_mut() = found.ok();
+        as_it_was("it only looks")
+    });
+    matrix.cell("plan", 0, || {
+        let Some(project) = project.borrow().clone() else { return Ok(()) };
+        let found = worktree::plan(&project, "audit-task", None, &options);
+        let line = match &found {
+            Ok(one) => format!("ok: {} from {} at {}", one.branch, one.base, crate::graphemes::head(&one.base_commit, 8)),
+            Err(words) => format!("refused: {words}"),
+        };
+        eprintln!("CELL {state} | worktree plan | {line}");
+        match &found {
+            Err(words) => {
+                if let Some(trouble) = words_trouble(words) {
+                    return Err(format!("the words of the refusal are {trouble}: {words:?}"));
+                }
+                // A project with no commit is told so, whatever it is asked: a person is not told of a branch that is not there.
+                if project.without_commits() && words != worktree::NO_COMMITS {
+                    return Err(format!("a project with no commit said {words:?}, and not that it has none"));
+                }
+            }
+            Ok(_) if project.without_commits() => return Err("a project with no commit was given a plan".to_string()),
+            Ok(_) => {}
+        }
+        if tasks.exists() {
+            return Err("a plan made the folder of the tasks".to_string());
+        }
+        *plan.borrow_mut() = found.ok();
+        as_it_was("it only plans")
+    });
+    matrix.cell("make", 0, || {
+        let Some(plan) = plan.borrow().clone() else { return Ok(()) };
+        let found = worktree::make_files(&plan);
+        let line = match &found {
+            Ok(done) => format!("ok: {} notes {:?}", crate::graphemes::head(&done.branch, 40), done.notes),
+            Err(words) => format!("refused: {words}"),
+        };
+        eprintln!("CELL {state} | worktree make | {line}");
+        match &found {
+            Err(words) => {
+                if let Some(trouble) = words_trouble(words) {
+                    return Err(format!("the words of the refusal are {trouble}: {words:?}"));
+                }
+                if plan.path.exists() {
+                    return Err(format!("it refused ({words}) and left the folder {} behind", plan.path.display()));
+                }
+                as_it_was(&format!("it refused ({words})"))
+            }
+            Ok(done) => {
+                *made.borrow_mut() = Some((done.path.clone(), done.branch.clone()));
+                if !done.path.is_dir() {
+                    return Err("it said that the Worktree is made and the folder is not there".to_string());
+                }
+                if let Some(trouble) = done.notes.iter().find_map(|note| words_trouble(note).map(|trouble| format!("a note is {trouble}: {note:?}"))) {
+                    return Err(trouble);
+                }
+                let listed = worktree::list(&root).map_err(|words| format!("the Worktree is made and the list of them says {words:?}"))?;
+                let listed_as_a_task = listed.iter().any(|entry| entry.origin == worktree::Origin::Task && entry.path.canonicalize().ok() == done.path.canonicalize().ok());
+                if !listed_as_a_task {
+                    return Err("the Worktree is made and git does not list it as a task".to_string());
+                }
+                // What the project is, but for the branch that the task is on, is as it was.
+                let after = snap(lab, &world, built);
+                unchanged_but(&before, &after, &[&format!("refs/heads/{}", done.branch)]).map_err(|why| format!("making a task changed the project: {why}"))
+            }
+        }
+    });
+    matrix.cell("archive", 0, || {
+        let Some((path, _)) = made.borrow().clone() else { return Ok(()) };
+        let found = worktree::archive(&root, &path, worktree::Mode::Remove);
+        let line = match &found {
+            Ok(done) => format!("ok: removed {}, branch deleted {}, kept {:?}", done.removed, done.branch_deleted, done.kept),
+            Err(words) => format!("refused: {words}"),
+        };
+        eprintln!("CELL {state} | worktree archive | {line}");
+        match &found {
+            Err(words) => return Err(format!("a task that nothing was done in could not be archived: {words}")),
+            Ok(done) if !done.removed => return Err(format!("a task that nothing was done in was kept: {:?}", done.kept)),
+            Ok(_) => {}
+        }
+        if path.exists() {
+            return Err("it said that the folder is gone and the folder is there".to_string());
+        }
+        as_it_was("the task is archived")
+    });
+    end_row(lab, matrix);
+}
+
+#[test]
+fn the_worktree_of_a_task_is_looked_at_planned_made_and_archived_in_every_state() {
+    let Some(place) = Place::new("unhappy-worktrees") else { return };
+    let lab = Lab::new(&place);
+    let plain = base(&lab);
+    for (state, built) in every_state(&lab, &plain) {
+        worktree_in(&lab, state, &built);
+    }
+    lab.finish();
+}
+
+/// What an agent does in a turn: it changes a file, makes some in a folder of its own, and takes one away.
+fn agent_works(top: &Path) {
+    let _ = fs::write(top.join("a.txt"), "the agent was here\n");
+    let _ = fs::create_dir_all(top.join("made-by-agent/deep"));
+    let _ = fs::write(top.join("made-by-agent/deep/new.txt"), "new\n");
+    let _ = fs::remove_file(top.join("b.txt"));
+}
+
+/// The temporary indexes that a checkpoint works on, which are gone when it is done: those that are still in git's folder.
+fn temp_indexes(lab: &Lab, top: &Path) -> Vec<String> {
+    let out = lab.raw(top, &["rev-parse", "--absolute-git-dir"]);
+    let dir = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    let Ok(entries) = fs::read_dir(&dir) else { return Vec::new() };
+    entries.flatten().map(|entry| entry.file_name().to_string_lossy().into_owned()).filter(|name| name.starts_with("cursio-index-")).collect()
+}
+
+/// What a checkpoint is asked in one state, in a copy of it: the start of a turn, the end of it after an agent has worked, and the undo of it. A refusal is
+/// a line of words, and nothing is left of the work (a temporary index, a lock); a checkpoint changes nothing of the person's, whatever it says; an undo that
+/// is done puts back what the agent changed, and one that is not leaves the folder as the agent left it.
+fn checkpoint_in(lab: &Lab, state: &str, built: &Built) {
+    let world = lab.copy_world(&built.world);
+    let (root, top) = (world.join(&built.root), world.join(&built.top));
+    let before = snap(lab, &world, built);
+    let limits = checkpoint::Limits { timeout: Duration::from_secs(60), ..checkpoint::Limits::default() };
+    let mut matrix = Matrix::new(&format!("{state} | checkpoint"));
+    let start: RefCell<Option<checkpoint::Checkpoint>> = RefCell::new(None);
+    let end: RefCell<Option<checkpoint::Checkpoint>> = RefCell::new(None);
+    let at_start: RefCell<BTreeMap<String, String>> = RefCell::new(BTreeMap::new());
+    let files_in = |dir: &Path| {
+        let mut found = BTreeMap::new();
+        files_of(dir, dir, &mut found);
+        found
+    };
+    let refs = ["refs/cursio/checkpoints/"];
+    let nothing_left = || -> Result<(), String> {
+        let left = temp_indexes(lab, &top);
+        if left.is_empty() { Ok(()) } else { Err(format!("a temporary index is left in git's folder: {left:?}")) }
+    };
+    matrix.cell("snapshot at the start of a turn", 0, || {
+        let began = Instant::now();
+        let found = checkpoint::snapshot_with(&root, "audit", "1-start", &limits);
+        eprintln!(
+            "CELL {state} | checkpoint snapshot | {}",
+            match &found {
+                Ok(point) => format!("ok: {} left out {:?} notes {:?}", point.short(), point.left_out, point.notes),
+                Err(error) => format!("refused: {error}"),
+            }
+        );
+        if began.elapsed() > HANG {
+            return Err(format!("it took {:?}", began.elapsed()));
+        }
+        match found {
+            Ok(point) => *start.borrow_mut() = Some(point),
+            Err(error) => {
+                if let Some(trouble) = words_trouble(&error.to_string()) {
+                    return Err(format!("the words of the refusal are {trouble}: {:?}", error.to_string()));
+                }
+            }
+        }
+        nothing_left()?;
+        let after = snap(lab, &world, built);
+        unchanged_but(&before, &after, &refs).map_err(|why| format!("a snapshot changed the project: {why}"))
+    });
+    matrix.cell("snapshot at the end of it", 0, || {
+        if start.borrow().is_none() {
+            return Ok(());
+        }
+        *at_start.borrow_mut() = files_in(&top);
+        agent_works(&top);
+        let worked = snap(lab, &world, built);
+        let found = checkpoint::snapshot_with(&root, "audit", "1-end", &limits);
+        eprintln!(
+            "CELL {state} | checkpoint snapshot end | {}",
+            match &found {
+                Ok(point) => format!("ok: {} left out {:?} notes {:?}", point.short(), point.left_out, point.notes),
+                Err(error) => format!("refused: {error}"),
+            }
+        );
+        match found {
+            Ok(point) => *end.borrow_mut() = Some(point),
+            Err(error) => return Err(format!("the start of the turn was kept and its end was refused: {error}")),
+        }
+        nothing_left()?;
+        let after = snap(lab, &world, built);
+        unchanged_but(&worked, &after, &refs).map_err(|why| format!("a snapshot changed the project: {why}"))
+    });
+    matrix.cell("undo", 0, || {
+        let (Some(start), Some(end)) = (start.borrow().clone(), end.borrow().clone()) else { return Ok(()) };
+        let worked = files_in(&top);
+        let planned = checkpoint::undo_plan(&root, &start, &end, &[]);
+        if let Err(error) = &planned
+            && let Some(trouble) = words_trouble(&error.to_string())
+        {
+            return Err(format!("the words of the refusal of a plan are {trouble}: {:?}", error.to_string()));
+        }
+        if files_in(&top) != worked {
+            return Err("the plan of an undo changed the files of the folder".to_string());
+        }
+        let found = checkpoint::undo(&root, &start, &end, &[]);
+        eprintln!(
+            "CELL {state} | checkpoint undo | {}",
+            match &found {
+                Ok(report) => format!(
+                    "ok: restored {} deleted {} skipped {:?}",
+                    report.restored.len(),
+                    report.deleted.len(),
+                    report.skipped.iter().map(|one| format!("{} {}", one.path, one.why.word())).collect::<Vec<_>>()
+                ),
+                Err(error) => format!("refused: {error}"),
+            }
+        );
+        nothing_left()?;
+        match found {
+            Err(error) => {
+                if let Some(trouble) = words_trouble(&error.to_string()) {
+                    return Err(format!("the words of the refusal are {trouble}: {:?}", error.to_string()));
+                }
+                if files_in(&top) != worked {
+                    return Err(format!("the undo refused ({error}) and the folder is not as the agent left it"));
+                }
+                Ok(())
+            }
+            Ok(report) => {
+                let (now, wanted) = (files_in(&top), at_start.borrow().clone());
+                let left: Vec<&str> = report.skipped.iter().map(|one| one.path.as_str()).collect();
+                let differ: Vec<&String> = wanted
+                    .keys()
+                    .chain(now.keys())
+                    .filter(|name| wanted.get(*name) != now.get(*name) && !left.iter().any(|path| name.trim_end_matches('/') == *path || name.starts_with(&format!("{path}/"))))
+                    .take(6)
+                    .collect();
+                if differ.is_empty() { Ok(()) } else { Err(format!("after the undo these are not as they were at the start of the turn: {differ:?}")) }
+            }
+        }
+    });
+    end_row(lab, matrix);
+}
+
+#[test]
+fn a_checkpoint_is_made_and_undone_in_every_state_and_says_no_in_words() {
+    let Some(place) = Place::new("unhappy-checkpoints") else { return };
+    let lab = Lab::new(&place);
+    let plain = base(&lab);
+    for (state, built) in every_state(&lab, &plain) {
+        checkpoint_in(&lab, state, &built);
+    }
+    lab.finish();
+}
+
+// ---- the hooks of a person's, asked of a task's Worktree and of a checkpoint ----------------------------------------------------------
+
+/// The hooks that run when a Worktree is made or a checkpoint is kept (git runs `post-checkout` for `worktree add`, and `reference-transaction` for each
+/// ref that is made), by what each does.
+const TASK_HOOKS: &[(&str, &str, &str)] = &[
+    ("post_checkout_fails", "post-checkout", "echo 'npm install failed' >&2\nexit 1"),
+    ("post_checkout_says_5_mb", "post-checkout", "head -c 5242880 /dev/zero | tr '\\0' 'x' >&2\nexit 0"),
+    ("post_checkout_reads_its_input", "post-checkout", "cat > /dev/null\nexit 0"),
+    ("reference_transaction_fails", "reference-transaction", "echo 'no refs today' >&2\nexit 1"),
+    ("reference_transaction_says_5_mb_and_fails", "reference-transaction", "head -c 5242880 /dev/zero | tr '\\0' 'x' >&2\nexit 1"),
+    ("post_index_change_fails", "post-index-change", "echo 'index watcher is down' >&2\nexit 1"),
+];
+
+#[test]
+fn the_hooks_of_a_person_are_asked_of_a_task_s_worktree_and_of_a_checkpoint() {
+    let Some(place) = Place::new("unhappy-task-hooks") else { return };
+    let lab = Lab::new(&place);
+    let plain = base(&lab);
+    let built = plain_dirty(&lab, &plain);
+    // The project's own config names the folder of the hooks, for the git of `worktree` and `checkpoint` reads the person's global config, not the place's.
+    lab.git(&built.world.join("repo"), &["config", "core.hooksPath", &place.dir.join("hooks").display().to_string()]);
+    for (name, hook, script) in TASK_HOOKS {
+        place.hook(hook, script);
+        let state = format!("hook_{name}");
+        worktree_in(&lab, &state, &built);
+        checkpoint_in(&lab, &state, &built);
+        let _ = fs::remove_file(place.dir.join("hooks").join(hook));
+    }
+    lab.finish();
+}
+
+// ---- a hook that never ends -----------------------------------------------------------------------------------------------------------
+
+/// A hook that starts a sleeper, tells its number, and waits for it: what a hook that hangs is. The number is what a test asks the system about.
+fn hangs(place: &Place, name: &str, pidfile: &Path) {
+    place.hook(name, &format!("sleep 600 &\necho $! > '{}'\nwait", pidfile.display()));
+}
+
+/// The number that a hang's sleeper wrote, and whether the sleeper is gone within a few seconds of the call that ended (a process that was killed is
+/// let go of by its parent, or by the system, a moment after). A sleeper that is not gone is ended, so that the test leaves nothing running.
+fn sleeper_is_gone(pidfile: &Path) -> bool {
+    let pid: i32 = fs::read_to_string(pidfile).expect("the hook ran and said its sleeper's number").trim().parse().expect("a number");
+    let began = Instant::now();
+    loop {
+        // SAFETY: the signal 0 is sent to nobody; `kill` only says whether the process is there.
+        let there = unsafe { libc::kill(pid, 0) } == 0;
+        if !there {
+            return true;
+        }
+        if began.elapsed() > Duration::from_secs(5) {
+            // SAFETY: the sleeper of this test, which is left running by the code under test.
+            unsafe { libc::kill(pid, libc::SIGKILL) };
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+#[test]
+fn a_git_of_gitops_that_is_ended_for_its_time_takes_the_hook_that_it_started_with_it() {
+    let Some(place) = Place::new("unhappy-hang-gitops") else { return };
+    let lab = Lab::new(&place);
+    let plain = base(&lab);
+    let built = plain_dirty(&lab, &plain);
+    let repo = built.world.join("repo");
+    let pidfile = place.dir.join("sleeper.pid");
+    hangs(&place, "pre-commit", &pidfile);
+    let program = disk::git().unwrap();
+    let began = Instant::now();
+    let found = run(&program, &repo, &["commit", "-q", "-a", "-m", "a hook that hangs"], &[], None, Duration::from_secs(3));
+    assert!(matches!(found, Err(Trouble::Timeout)), "a commit with a hook that never ends is ended for its time, not {:?}", found.map(|ran| ran.code));
+    assert!(began.elapsed() < Duration::from_secs(20), "it took {:?}", began.elapsed());
+    assert!(sleeper_is_gone(&pidfile), "the hook's sleeper is still running after the call was ended");
+}
+
+#[test]
+fn a_git_of_the_worktrees_that_is_ended_for_its_time_takes_the_hook_that_it_started_with_it() {
+    let Some(place) = Place::new("unhappy-hang-worktree") else { return };
+    let lab = Lab::new(&place);
+    let plain = base(&lab);
+    let built = plain_dirty(&lab, &plain);
+    let repo = built.world.join("repo");
+    lab.git(&repo, &["config", "core.hooksPath", &place.dir.join("hooks").display().to_string()]);
+    let pidfile = place.dir.join("sleeper.pid");
+    hangs(&place, "pre-commit", &pidfile);
+    let began = Instant::now();
+    let found = worktree::ask_within(
+        &repo,
+        &["-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false", "commit", "-q", "-a", "-m", "a hook that hangs"],
+        Duration::from_secs(3),
+    );
+    assert!(found.as_ref().is_err_and(|words| words.contains("did not answer")), "a git whose hook never ends is ended for its time, not {found:?}");
+    assert!(began.elapsed() < Duration::from_secs(20), "it took {:?}", began.elapsed());
+    assert!(sleeper_is_gone(&pidfile), "the hook's sleeper is still running after the call was ended");
+}
+
+#[test]
+fn a_git_of_a_checkpoint_that_is_ended_for_its_time_takes_the_hook_that_it_started_with_it() {
+    let Some(place) = Place::new("unhappy-hang-checkpoint") else { return };
+    let lab = Lab::new(&place);
+    let plain = base(&lab);
+    let built = plain_dirty(&lab, &plain);
+    let repo = built.world.join("repo");
+    lab.git(&repo, &["config", "core.hooksPath", &place.dir.join("hooks").display().to_string()]);
+    let pidfile = place.dir.join("sleeper.pid");
+    hangs(&place, "reference-transaction", &pidfile);
+    let limits = checkpoint::Limits { timeout: Duration::from_secs(3), ..checkpoint::Limits::default() };
+    let began = Instant::now();
+    let found = checkpoint::snapshot_with(&repo, "audit", "1-start", &limits);
+    assert!(found.as_ref().is_err_and(|error| error.to_string().contains("did not answer")), "a checkpoint whose hook never ends is ended for its time, not {found:?}");
+    assert!(began.elapsed() < Duration::from_secs(30), "it took {:?}", began.elapsed());
+    assert!(sleeper_is_gone(&pidfile), "the hook's sleeper is still running after the call was ended");
+}
+
+// ---- a file of a hundred and twenty megabytes ------------------------------------------------------------------------------------------
+
+#[test]
+fn a_file_of_a_hundred_and_twenty_megabytes_is_looked_at_staged_and_left_out_of_a_checkpoint_within_bounds() {
+    let Some(place) = Place::new("unhappy-big") else { return };
+    let lab = Lab::new(&place);
+    let world = lab.folder();
+    let repo = lab.init(&world, "repo");
+    lab.write(&repo, "small.txt", "small\n");
+    // Ten million lines of thirteen bytes: some 130 MB of text, which git reads line by line; then the same with one line changed in place.
+    let mut text = Vec::with_capacity(10_000_000 * 13);
+    for number in 0..10_000_000u32 {
+        text.extend_from_slice(format!("line {number:07}\n").as_bytes());
+    }
+    fs::write(repo.join("big.txt"), &text).unwrap();
+    lab.save(&repo, "one");
+    let at = 5_000_000 * 13;
+    text[at..at + 4].copy_from_slice(b"LINE");
+    fs::write(repo.join("big.txt"), &text).unwrap();
+    fs::write(repo.join("new-big.txt"), &text).unwrap();
+    drop(text);
+    // A file that is all zero bytes is binary to git; the disk holds it as a hole, so it costs a test nothing to make.
+    fs::File::create(repo.join("zeros.bin")).unwrap().set_len(120 << 20).unwrap();
+    let size = fs::metadata(repo.join("big.txt")).unwrap().len();
+    assert!(size > 100 << 20, "the file is {size} bytes");
+    let mut matrix = Matrix::new("a file of 120 MB");
+    let said = |what: &str, began: Instant| eprintln!("CELL a file of 120 MB | {what} | {:?}", began.elapsed());
+    matrix.cell("status names the three", size, || {
+        let began = Instant::now();
+        let found = status(&repo).map_err(|error| error.to_string())?;
+        said("status", began);
+        let names: Vec<&str> = found.files.iter().map(|file| file.path.as_str()).collect();
+        for name in ["big.txt", "new-big.txt", "zeros.bin"] {
+            if !names.contains(&name) {
+                return Err(format!("{name} is not among {names:?}"));
+            }
+        }
+        Ok(())
+    });
+    matrix.cell("the diff of a line of it is a line", size, || {
+        let began = Instant::now();
+        let text = diff_in(&repo, Some("big.txt"), Scope::Unstaged, 3).map_err(|error| error.to_string())?;
+        said("diff", began);
+        if !text.contains("+LINE 5000000") || text.len() > 4096 {
+            return Err(format!("the diff is {} bytes: {}", text.len(), crate::graphemes::head(&text, 200)));
+        }
+        Ok(())
+    });
+    matrix.cell("a hunk of it is staged and taken out again", size, || {
+        let began = Instant::now();
+        let found = hunks(&repo, "big.txt", Scope::Unstaged).map_err(|error| error.to_string())?;
+        let [one] = found.as_slice() else { return Err(format!("{} hunks", found.len())) };
+        stage_hunk(&repo, "big.txt", &one.head).map_err(|error| error.to_string())?;
+        said("stage_hunk", began);
+        let staged = hunks(&repo, "big.txt", Scope::Staged).map_err(|error| error.to_string())?;
+        let [two] = staged.as_slice() else { return Err(format!("{} staged hunks", staged.len())) };
+        unstage_hunk(&repo, "big.txt", &two.head).map_err(|error| error.to_string())?;
+        said("unstage_hunk", began);
+        Ok(())
+    });
+    matrix.cell("the new ones are staged, committed and taken back", size, || {
+        let began = Instant::now();
+        stage(&repo, &["new-big.txt".to_string(), "zeros.bin".to_string()]).map_err(|error| error.to_string())?;
+        said("stage", began);
+        commit(&repo, "two big ones", false).map_err(|error| error.to_string())?;
+        said("commit", began);
+        let undone = undo_last_commit(&repo).map_err(|error| error.to_string())?;
+        said("undo_last_commit", began);
+        if undone.short.is_empty() {
+            return Err("the commit that was taken back says nothing".to_string());
+        }
+        Ok(())
+    });
+    matrix.cell("what the branch changed is counted within a bound", size, || {
+        let began = Instant::now();
+        let changes = branch_changes(&repo).map_err(|error| error.to_string())?;
+        said("branch_changes", began);
+        if changes.files.len() > 10 {
+            return Err(format!("{} files", changes.files.len()));
+        }
+        Ok(())
+    });
+    matrix.cell("a checkpoint leaves the three out and an undo does not touch them", size, || {
+        let began = Instant::now();
+        let limits = checkpoint::Limits { timeout: Duration::from_secs(120), ..checkpoint::Limits::default() };
+        let start = checkpoint::snapshot_with(&repo, "audit", "1-start", &limits).map_err(|error| error.to_string())?;
+        said("snapshot", began);
+        let mut left = start.left_out.clone();
+        left.sort();
+        if left != ["big.txt", "new-big.txt", "zeros.bin"] {
+            return Err(format!("left out: {left:?}"));
+        }
+        // The agent adds a line to the big file and a small file of its own.
+        let mut grown = fs::read(repo.join("big.txt")).unwrap();
+        grown.extend_from_slice(b"the agent's line\n");
+        fs::write(repo.join("big.txt"), &grown).unwrap();
+        fs::write(repo.join("agent.txt"), "the agent's file\n").unwrap();
+        let end = checkpoint::snapshot_with(&repo, "audit", "1-end", &limits).map_err(|error| error.to_string())?;
+        let report = checkpoint::undo(&repo, &start, &end, &[]).map_err(|error| error.to_string())?;
+        said("undo", began);
+        if repo.join("agent.txt").exists() {
+            return Err("the agent's small file is still there".to_string());
+        }
+        if fs::read(repo.join("big.txt")).unwrap() != grown {
+            return Err("the big file was written by the undo".to_string());
+        }
+        if !report.skipped.iter().any(|one| one.path == "big.txt") {
+            return Err(format!("the undo does not say that it left the big file: {:?}", report.skipped));
+        }
+        Ok(())
+    });
+    end_row(&lab, matrix);
+    lab.finish();
 }
