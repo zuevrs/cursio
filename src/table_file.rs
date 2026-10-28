@@ -368,7 +368,7 @@ fn sniffed(text: &str) -> Option<Sniffed> {
             says.push(Sniffed { delimiter, modal, rows: counts.len(), agree });
         }
     }
-    says.sort_by(|left, right| right.modal.cmp(&left.modal));
+    says.sort_by_key(|said| std::cmp::Reverse(said.modal));
     match says.as_slice() {
         [] => None,
         [only] => Some(*only),

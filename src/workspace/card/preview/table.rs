@@ -180,6 +180,7 @@ fn cell(text: &str, cells: usize, width: f32, right: bool, id: (&'static str, us
 impl Workspace {
     /// A table of a file, over the card: the head and the rows in one place that goes sideways when the columns are wider than it, the
     /// rows scrolling under the head, and the foot that says what is not shown and has the way to the text.
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn preview_table(&self, preview: &Preview, table: &Arc<Table>, read: u64, area_w: f32, size: f32, window: &Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let mono = SharedString::from(self.config.font.family.clone());
