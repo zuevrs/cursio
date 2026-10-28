@@ -532,4 +532,22 @@ impl Config {
     pub fn general_view(&self) -> View {
         View::general(self)
     }
+
+    /// The fewest seconds that a command has to run, in any folder, to be told of when it ends: the general number or a project's own,
+    /// whichever is less (0 is Off, and is no number). A terminal lets a command through when it ran this long, and the folder of the pane
+    /// says the rest, so that a project that wants fewer seconds than the general number is heard.
+    pub fn finished_after_anywhere(&self) -> u64 {
+        shortest(self.notifications.finished_after, self.projects.entries.iter().map(|entry| entry.table.notifications.finished_after))
+    }
+
+    /// The fewest seconds of quiet, in any folder, after which an agent that says nothing of itself is told to be done or waiting: the
+    /// general number or a project's own, whichever is less (0 is Off). How often the window looks for such agents is set by it.
+    pub fn agent_idle_anywhere(&self) -> u64 {
+        shortest(self.notifications.agent_idle, self.projects.entries.iter().map(|entry| entry.table.notifications.agent_idle))
+    }
+}
+
+/// The least of the numbers that are on, of the general one and of what the projects say; 0 where none is.
+fn shortest(general: u64, projects: impl Iterator<Item = Option<u64>>) -> u64 {
+    std::iter::once(general).chain(projects.flatten()).filter(|seconds| *seconds > 0).min().unwrap_or(0)
 }

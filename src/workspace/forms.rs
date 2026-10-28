@@ -679,6 +679,7 @@ impl Workspace {
             .chat_command_for(product, recorded.as_deref(), None)
             .and_then(|chat| crate::asked::asker_of(product.name(), &chat));
         let dir = crate::config::data_dir();
+        let folder = cwd.clone();
         cx.spawn(async move |this, cx| {
             let found = cx
                 .background_executor()
@@ -690,9 +691,11 @@ impl Workspace {
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {
+                // The Thread that the pane goes back to is given the tools of the folder it is in, as a new one is.
+                let tools = this.settings_in(Some(&folder)).chat_tools;
                 let resume_input = found.as_ref().and_then(|past| {
                     this.chat_command_for(product, recorded.as_deref(), Some(&past.id))
-                        .map(|cmd| format!("{}\r", crate::agents::with_chat_tools(&cmd, this.config.chat_tools())))
+                        .map(|cmd| format!("{}\r", crate::agents::with_chat_tools(&cmd, tools)))
                 });
                 let session = found.map(|past| past.id);
                 let Some(pane) = this.panes.get_mut(&id) else {

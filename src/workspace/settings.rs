@@ -19,6 +19,24 @@ impl Workspace {
         }));
     }
 
+    // ---- what a folder says of the settings ---------------------------------
+
+    /// The settings that hold in a folder: the project's own where its table says one, and the general ones everywhere else
+    /// (`Config::for_folder`). A pane on another computer, and a pane with no folder, have the general ones: a folder over there is not a
+    /// folder of this Mac, whatever it is called.
+    pub(super) fn settings_in(&self, folder: Option<&Path>) -> crate::config::project::View {
+        match folder {
+            Some(folder) if self.machine.is_none() => self.config.for_folder(folder),
+            _ => self.config.general_view(),
+        }
+    }
+
+    /// The same, for the folder that a pane is in now.
+    pub(crate) fn settings_of_pane(&self, id: PaneId, cx: &gpui_kit::App) -> crate::config::project::View {
+        let folder = self.panes.get(&id).and_then(|pane| pane.terminal.read(cx).cwd.clone());
+        self.settings_in(folder.as_deref())
+    }
+
     pub(super) fn state(&self, cx: &gpui_kit::App) -> State {
         let cwd_of = |id: PaneId| -> Option<String> {
             let terminal = self.panes.get(&id)?.terminal.read(cx);
@@ -314,14 +332,14 @@ impl Workspace {
         if new.terminal.command_blocks != old.terminal.command_blocks
             || new.terminal.transient_prompts != old.terminal.transient_prompts
             || new.terminal.notify_commands != old.terminal.notify_commands
-            || new.notifications.finished_after != old.notifications.finished_after
+            || new.finished_after_anywhere() != old.finished_after_anywhere()
         {
             let (command_blocks, transient_prompts, notify_commands) = (
                 new.terminal.command_blocks,
                 new.terminal.transient_prompts,
                 new.terminal.notify_commands,
             );
-            let told_after = crate::terminal::told_after_of(new.notifications.finished_after);
+            let told_after = crate::terminal::told_after_of(new.finished_after_anywhere());
             for pane in self.panes.values() {
                 pane.terminal.update(cx, |terminal, cx| {
                     terminal.command_blocks = command_blocks;

@@ -465,8 +465,10 @@ impl Workspace {
         let scrollback = self.config.terminal.scrollback;
         let history_at_once = self.config.terminal.history_at_once;
         let shell_integration = self.config.terminal.shell_integration;
-        // A chat that is started from here is given the tools the settings say (none, unless they are switched on).
-        let input = input.map(|input| crate::agents::with_chat_tools(&input, self.config.chat_tools()));
+        // A chat that is started from here is given the tools the settings say for its folder (none, unless they are switched on; a
+        // project may turn them down, never above the general level).
+        let tools = self.settings_in(cwd.as_deref()).chat_tools;
+        let input = input.map(|input| crate::agents::with_chat_tools(&input, tools));
         let tsp = crate::tsp::wanted(&self.config.tsp_agents, input.as_deref());
         // A line that starts a Thread is put on the clock of starts (`switch_timeline`); a switch that made the pane says it again at its press.
         let thread_agent = input.as_deref().and_then(Self::thread_agent_of);
@@ -530,7 +532,8 @@ impl Workspace {
             self.config.terminal.transient_prompts,
             self.config.terminal.notify_commands,
         );
-        let told_after = crate::terminal::told_after_of(self.config.notifications.finished_after);
+        // A command is let through when it ran as long as the shortest number that any folder asks for; the folder of the pane says the rest.
+        let told_after = crate::terminal::told_after_of(self.config.finished_after_anywhere());
         let suggest = self.config.terminal.suggest;
         // The list of what Tab offers is the shell's, asked on this Mac: a pane
         // on another computer has its own Tab, unless that computer tells of its own.

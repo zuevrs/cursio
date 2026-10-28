@@ -1365,30 +1365,31 @@ pub fn signed_in_evidence(entry: &Entry, home: Option<&Path>) -> bool {
     firstrun::signed_in_from(&firstrun::check_of(agent), &var_set, &file_there, None) == Some(true)
 }
 
-/// Whether the config names this entry as the default chat agent: by its name, however it is cased, or by its id.
-pub fn is_default(entry: &Entry, config: &Config) -> bool {
-    let named = config.default_chat_agent.as_deref().map(str::trim).unwrap_or_default();
+/// Whether `named` (what the settings say is the default chat agent, for the folder asked of: `View::default_chat_agent`) is this entry:
+/// by its name, however it is cased, or by its id.
+pub fn is_default(entry: &Entry, named: Option<&str>) -> bool {
+    let named = named.map(str::trim).unwrap_or_default();
     let named_slug = slug(named);
     !named.is_empty()
         && !entry.id.is_empty()
         && ((!named_slug.is_empty() && named_slug == entry.id) || entry.name.eq_ignore_ascii_case(named))
 }
 
-/// The agent that New Chat starts: the one the config names (by name or id), when it is in the catalogue and speaks ACP; else
-/// the first that is ready, and else the first that is found.
-pub fn default_of<'a>(entries: &'a [Entry], config: &Config, state_of: &dyn Fn(&Entry) -> State) -> Option<&'a Entry> {
+/// The agent that New Chat starts: the one `named` says (by name or id; it is the general setting, or a project's own where the chat
+/// starts in its folder), when it is in the catalogue and speaks ACP; else the first that is ready, and else the first that is found.
+pub fn default_of<'a>(entries: &'a [Entry], named: Option<&str>, state_of: &dyn Fn(&Entry) -> State) -> Option<&'a Entry> {
     let usable = |entry: &&Entry| entry.kind == Kind::Acp && state_of(entry).can_start();
-    entries.iter().filter(usable).find(|entry| is_default(entry, config)).or_else(|| entries.iter().filter(usable).min_by_key(|entry| state_of(entry).rank()))
+    entries.iter().filter(usable).find(|entry| is_default(entry, named)).or_else(|| entries.iter().filter(usable).min_by_key(|entry| state_of(entry).rank()))
 }
 
 /// The agents a chat can be picked from (New Chat with... in the palette), best first: the default, then the ones that are ready,
 /// then those that wait for a sign-in, then those that are only found; what is equally good keeps the order of the catalogue.
 /// An agent that is not here, or has no chat, is not offered. Each comes with its state and whether it is the default.
-pub fn picking_order<'a>(entries: &'a [Entry], config: &Config, state_of: &dyn Fn(&Entry) -> State) -> Vec<(&'a Entry, State, bool)> {
+pub fn picking_order<'a>(entries: &'a [Entry], named: Option<&str>, state_of: &dyn Fn(&Entry) -> State) -> Vec<(&'a Entry, State, bool)> {
     let mut rows: Vec<(&Entry, State, bool)> = entries
         .iter()
         .filter(|entry| entry.kind == Kind::Acp)
-        .map(|entry| (entry, state_of(entry), is_default(entry, config)))
+        .map(|entry| (entry, state_of(entry), is_default(entry, named)))
         .filter(|(_, state, _)| state.can_start())
         .collect();
     rows.sort_by_key(|(_, state, default)| (!*default, state.rank()));
@@ -2140,7 +2141,7 @@ mod tests {
                 }
             }
         };
-        let id_of = |config: &Config, state: &dyn Fn(&Entry) -> State| default_of(&merged.entries, config, state).map(|entry| entry.id.clone());
+        let id_of = |config: &Config, state: &dyn Fn(&Entry) -> State| default_of(&merged.entries, config.default_chat_agent.as_deref(), state).map(|entry| entry.id.clone());
         let state = states(&["goose"], &["mine", "gemini-cli"]);
         // None named: the first that is ready.
         assert_eq!(id_of(&config, &state).as_deref(), Some("goose"));
@@ -2169,20 +2170,20 @@ mod tests {
             "gemini-cli" | "aider" => State::Found,
             _ => State::NotFound,
         };
-        let ids = |config: &Config| picking_order(&merged.entries, config, &state).iter().map(|(entry, _, _)| entry.id.clone()).collect::<Vec<_>>();
+        let ids = |config: &Config| picking_order(&merged.entries, config.default_chat_agent.as_deref(), &state).iter().map(|(entry, _, _)| entry.id.clone()).collect::<Vec<_>>();
         // Nothing named: the ready ones (the person's own before the known ones, as the catalogue has them), then the one that wants
         // a sign-in, then the one that is only found; a screen of its own (aider has no chat) and what is not here are not offered.
         assert_eq!(ids(&config), ["mine", "goose", "late", "gemini-cli"]);
         // Named: that one first, whatever it is, and the rest as before.
         let named = Config { default_chat_agent: Some("Gemini CLI".into()), ..config.clone() };
         assert_eq!(ids(&named), ["gemini-cli", "mine", "goose", "late"]);
-        let rows = picking_order(&merged.entries, &named, &state);
+        let rows = picking_order(&merged.entries, named.default_chat_agent.as_deref(), &state);
         assert_eq!(rows.iter().filter(|(_, _, default)| *default).count(), 1);
         assert_eq!((rows[0].1.clone(), rows[0].2), (State::Found, true));
         // Named and not here: as if none were named.
         let gone = Config { default_chat_agent: Some("Gone".into()), ..config.clone() };
         assert_eq!(ids(&gone), ids(&config));
-        assert!(is_default(merged.entries.iter().find(|entry| entry.id == "mine").unwrap(), &Config { default_chat_agent: Some(" MINE ".into()), ..config.clone() }));
+        assert!(is_default(merged.entries.iter().find(|entry| entry.id == "mine").unwrap(), Some(" MINE ")));
     }
 
     #[test]
@@ -2298,8 +2299,7 @@ mod tests {
         }
         let mut empty_id_entry = from_config(&own("Mine", "mine", &[], &[])).unwrap();
         empty_id_entry.id = String::new();
-        let bad_default = Config { default_chat_agent: Some("...".into()), ..Config::default() };
-        assert!(!is_default(&empty_id_entry, &bad_default));
+        assert!(!is_default(&empty_id_entry, Some("...")));
 
         let dir = temp("version-timeout");
         let pid_file = dir.join("hang.pid");

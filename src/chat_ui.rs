@@ -1230,16 +1230,19 @@ fn config_of_the_thread() -> crate::config::Config {
     }
 }
 
-fn initial_chat_tools() -> (Option<String>, Option<String>) {
+/// What a Thread has in tools when it is made, in words, and what a plain Thread has: the level that holds in its `folder` (a project may
+/// say its own, never above the general one), where it is a folder of this Mac.
+fn initial_chat_tools(folder: Option<&Path>) -> (Option<String>, Option<String>) {
+    let at = |cfg: &crate::config::Config| folder.map_or_else(|| cfg.chat_tools(), |folder| cfg.for_folder(folder).chat_tools);
     #[cfg(test)]
     let (level, plain) = TEST_CHAT_TOOLS.with(|slot| slot.get()).unwrap_or_else(|| {
         let cfg = config_of_the_thread();
-        (cfg.chat_tools(), crate::config::ChatTools::of(cfg.tools.set))
+        (at(&cfg), crate::config::ChatTools::of(cfg.tools.set))
     });
     #[cfg(not(test))]
     let (level, plain) = {
         let cfg = config_of_the_thread();
-        (cfg.chat_tools(), crate::config::ChatTools::of(cfg.tools.set))
+        (at(&cfg), crate::config::ChatTools::of(cfg.tools.set))
     };
     (cursor::tools_words(level), cursor::tools_words(plain))
 }
@@ -1262,6 +1265,9 @@ impl ChatView {
         let tree = terminal.read(cx).chat().map(|log| chat_tools::Tree::of(&log.items)).unwrap_or_default();
         // Whether its thoughts have rows is what the file says when the Thread is made, and what the settings say after that.
         let thought_rows = Thoughts::of(config_of_the_thread().show_thoughts());
+        // Its tools are the level of the folder it is in (a Thread on another computer is in no folder of this Mac).
+        let folder = if local { terminal.read(cx).cwd.clone() } else { None };
+        let (tools, plain_tools) = initial_chat_tools(folder.as_deref());
         let history = terminal.read(cx).chat().map_or(0, |log| log.history);
         let slots = terminal.read(cx).chat().map(|log| slots_when(thought_rows, history, &log.items, &heads, &tree, 0, &[], None)).unwrap_or_default();
         let sigs = terminal.read(cx).chat().map(|log| signatures_from_with_tree(log, &slots, from, &tree)).unwrap_or_default();
@@ -1436,8 +1442,8 @@ impl ChatView {
             family: family_bar::Roster::default(),
             cached_branch: None,
             cached_mcp_servers: (0, Vec::new()),
-            tools: initial_chat_tools().0,
-            plain_tools: initial_chat_tools().1,
+            tools,
+            plain_tools,
             pills: cursor::Pills::default(),
             spans,
             picked: None,
