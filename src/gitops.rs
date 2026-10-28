@@ -205,6 +205,8 @@ fn gist(output: &str) -> String {
     let line = lines()
         .filter(bare)
         .find_map(|line| line.strip_prefix("fatal:").or_else(|| line.strip_prefix("error:")))
+        // What the other end's hook or service said, which git passes on as `remote: ...` (a push says it after what it did, and its first line is only `To URL`).
+        .or_else(|| lines().find_map(|line| line.strip_prefix("remote:").map(|said| said.trim_start().trim_start_matches("error:"))))
         .or_else(|| lines().find(bare))
         .or_else(|| lines().next())
         .unwrap_or("it said nothing");
