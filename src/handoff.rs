@@ -886,13 +886,12 @@ fn line_of(product: Product, line: &Value, into: &mut Builder) {
     store.handoff_line(line, into);
 }
 
-/// The brief of a session that its agent kept in a file, read a line at a time: a line that is not JSON, or is more than a few
-/// megabytes, is let go of, and so are bytes that are not UTF-8 (the words around them are kept). None where the file cannot be
-/// opened.
-pub fn read_file(product: Product, path: &Path, origin: Origin, changed: &[String]) -> Option<Brief> {
+/// Every line of a session file that is JSON, in order, with the bounds that reading a session has: a line that is not JSON, or is more
+/// than a few megabytes, is let go of, and so are bytes that are not UTF-8 (the words around them are kept). None where the file cannot
+/// be opened or read.
+fn for_each_line(path: &Path, mut each: impl FnMut(&Value)) -> Option<()> {
     let file = open_regular(path)?;
     let mut reader = std::io::BufReader::new(file.take(MOST_READ));
-    let mut builder = Builder::new();
     let mut line: Vec<u8> = Vec::new();
     loop {
         line.clear();
@@ -913,10 +912,73 @@ pub fn read_file(product: Product, path: &Path, origin: Origin, changed: &[Strin
         }
         let text = String::from_utf8_lossy(&line);
         if let Ok(value) = serde_json::from_str::<Value>(text.trim()) {
-            line_of(product, &value, &mut builder);
+            each(&value);
         }
     }
+    Some(())
+}
+
+/// The brief of a session that its agent kept in a file, read a line at a time (`for_each_line`). None where the file cannot be
+/// opened.
+pub fn read_file(product: Product, path: &Path, origin: Origin, changed: &[String]) -> Option<Brief> {
+    let mut builder = Builder::new();
+    for_each_line(path, |value| line_of(product, value, &mut builder))?;
     Some(builder.finish(origin, changed))
+}
+
+/// One thing of a session that is over, as `read_rows` gives it back.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Row {
+    /// What the person asked.
+    Person(String),
+    /// What the agent said.
+    Agent(String),
+    /// A file the agent changed, as its folder names it.
+    Edited(String),
+}
+
+/// The last rows of a session, and how many it had.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Rows {
+    /// The last `keep` rows, the oldest first.
+    pub last: Vec<Row>,
+    /// How many rows the session has in all.
+    pub total: usize,
+    /// How many of them are the person's.
+    pub asks: usize,
+}
+
+/// The last `keep` rows of a session that its agent kept in a file: what the person asked, what the agent said, and the files it
+/// changed, in the order they came, from the same lines and with the same bounds as `read_file` reads them (a line is made into a
+/// brief of its own, so the secrets and the control characters that a brief leaves out are left out here too). Nothing else of the file
+/// is kept: no tool output, no picture. A file that is changed again right after itself is one row. Memory is bounded by `keep`, however
+/// long the session was. None where the file cannot be opened; `folder` is where the session was, so that a file is named from it.
+pub fn read_rows(product: Product, path: &Path, folder: &str, keep: usize) -> Option<Rows> {
+    let mut rows = Rows::default();
+    let mut last: VecDeque<Row> = VecDeque::new();
+    let origin = Origin { folder: folder.to_string(), ..Origin::default() };
+    for_each_line(path, |value| {
+        let mut one = Builder::new();
+        line_of(product, value, &mut one);
+        let brief = one.finish(origin.clone(), &[]);
+        let made = [(!brief.goal.is_empty()).then(|| Row::Person(brief.goal)), (!brief.last.is_empty()).then(|| Row::Agent(brief.last))]
+            .into_iter()
+            .flatten()
+            .chain(brief.touched.into_iter().map(Row::Edited));
+        for row in made {
+            if matches!(row, Row::Edited(_)) && last.back() == Some(&row) {
+                continue;
+            }
+            rows.total += 1;
+            rows.asks += usize::from(matches!(row, Row::Person(_)));
+            last.push_back(row);
+            if last.len() > keep {
+                last.pop_front();
+            }
+        }
+    })?;
+    rows.last = last.into();
+    Some(rows)
 }
 
 // ---- forking -------------------------------------------------------------------------------------------------------

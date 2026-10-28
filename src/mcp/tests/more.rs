@@ -5,7 +5,8 @@
 
 use super::*;
 
-const READS: [&str; 5] = ["worktree_list", "git_status", "git_diff", "project_files", "project_read"];
+// `thread_read` (build58_at_past_thread) is the last of the project's tools that only look; the pins below that count them are mended to it.
+const READS: [&str; 6] = ["worktree_list", "git_status", "git_diff", "project_files", "project_read", "thread_read"];
 const TASKS: [&str; 2] = ["worktree_new", "worktree_archive"];
 const PUBLISH: [&str; 4] = ["git_commit", "git_push", "pr_create", "checks"];
 
@@ -118,15 +119,26 @@ fn the_project_tools_take_what_they_list_and_nothing_else() {
         let listed = tool.listed();
         assert_eq!(listed["inputSchema"]["additionalProperties"], false, "{}", tool.name);
         let properties = listed["inputSchema"]["properties"].as_object().unwrap();
-        assert!(properties.contains_key("project") && properties.contains_key("machine"), "{}", tool.name);
+        // Mended to the new fact (build58_at_past_thread): `thread_read` is about the project of the pane that runs it and nothing else, so it
+        // has neither a `project` nor a `machine` for an agent to name (the server puts the pane in); every other tool has both.
+        let own = tool.name == "thread_read";
+        assert_eq!(properties.contains_key("project") || properties.contains_key("machine"), !own, "{}", tool.name);
+        assert!(own || properties.contains_key("project") && properties.contains_key("machine"), "{}", tool.name);
         // No tool is given a folder of its own to be about, or a way round what it keeps from.
         for never in ["root", "cwd", "folder", "dir", "repo", "force", "no_verify", "amend", "yes", "args", "flags"] {
             assert!(!properties.contains_key(never), "{} takes {never}", tool.name);
         }
         let wrong = tool.take(&json!({ "bogus": 1 })).err().expect("an argument that is not listed is refused");
         // `checks` lists `wait` and `timeout` between the two (build63, `cursio git checks --wait`: a deliberate change of this pin, mended to the
-        // new fact at the round r104 and not loosened); every other tool names just these two.
-        let takes = if tool.name == "checks" { "project, wait, timeout, machine" } else { "project, machine" };
+        // new fact at the round r104 and not loosened); `thread_read` names `session` and `tail` and no project (build58_at_past_thread); every
+        // other tool names just `project` and `machine`.
+        let takes = if own {
+            "session, tail"
+        } else if tool.name == "checks" {
+            "project, wait, timeout, machine"
+        } else {
+            "project, machine"
+        };
         assert!(wrong.contains("is not an argument of this tool") && wrong.contains(takes), "{}: {wrong}", tool.name);
         // And what it needs is needed.
         for needed in listed["inputSchema"]["required"].as_array().into_iter().flatten() {
@@ -215,7 +227,8 @@ fn a_tool_of_the_project_is_the_command_that_it_stands_for() {
     assert!(diff.verbatim && diff.most == DIFF_SHOWN);
     assert!(!call_of("git_status", json!({})).unwrap().verbatim);
     // Nothing a tool is asked can have it skip a hook, force a push or throw work away: none of those words is anywhere.
-    let anything = json!({ "name": "x", "message": "m", "paths": ["a"], "title": "t", "path": "a", "staged": true, "set_upstream": true, "draft": true });
+    // A tool that must be given an argument needs it here: `thread_read` wants a session id (mended to the new tool).
+    let anything = json!({ "name": "x", "message": "m", "paths": ["a"], "title": "t", "path": "a", "staged": true, "set_upstream": true, "draft": true, "session": "abc-1" });
     for tool in all_tools(&all()).iter().filter(|tool| matches!(tool.group, Group::Project | Group::Publish)) {
         let given: Value = tool.args.iter().filter_map(|arg| anything.get(arg.name).map(|value| (arg.name.to_string(), value.clone()))).collect::<Map<_, _>>().into();
         let call = call_of(tool.name, given).unwrap();
@@ -313,8 +326,9 @@ fn a_project_tool_is_about_the_project_of_the_pane_it_runs_in_unless_it_is_told_
     assert_eq!(calls[3].argv, ["git", "status", "--machine", "devbox"]);
     // And a server that runs in no pane is about the folder that it was started in.
     assert_eq!(calls[4].argv, ["git", "status"]);
-    // Every tool has the same.
-    for tool in all_tools(&all()).iter().filter(|tool| matches!(tool.group, Group::Project | Group::Publish)) {
+    // Every tool has the same (`thread_read` takes no `project` of an agent's: the pane is put in by the server, and its own test, in
+    // `thread_read.rs`, says so: mended to the new fact, build58_at_past_thread).
+    for tool in all_tools(&all()).iter().filter(|tool| matches!(tool.group, Group::Project | Group::Publish) && tool.name != "thread_read") {
         let given: Value = [("name", json!("x")), ("message", json!("m")), ("paths", json!(["a"])), ("title", json!("t")), ("path", json!("a"))]
             .into_iter()
             .filter(|(key, _)| tool.args.iter().any(|arg| arg.name == *key))

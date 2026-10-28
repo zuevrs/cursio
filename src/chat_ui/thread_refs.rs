@@ -10,8 +10,8 @@
 //! disk is at the end.
 
 use crate::chat_offer;
-use crate::graphemes;
 use crate::handoff::{self, Brief, Origin};
+use crate::project::threads::{cut_whole, day_of, fit_id, in_project, name_of, project_past};
 use crate::sessions::{Past, Product};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -19,19 +19,12 @@ use std::time::SystemTime;
 
 /// How many Threads `@` offers at most, after what was typed has narrowed them.
 pub const OFFERED_MOST: usize = 30;
-/// How many earlier Threads are looked at to be offered from: the newest of the project.
-const LOOKED_AT: usize = 200;
-/// How long a Thread's name is in a row and in a chip, in characters; one that is longer is cut whole at a cluster with a mark.
-pub const NAME_MOST: usize = 60;
 /// The most characters of the excerpt in all: the person's first message and the agent's last answer share it.
 pub const EXCERPT_MOST: usize = 2_000;
 /// What the first message may take of it, so that the last answer keeps room.
 const FIRST_MOST: usize = 700;
 /// How many of the files that a Thread changed are named.
 pub const FILES_MOST: usize = 20;
-/// A mark for a text that goes on past where it was cut.
-const GOES_ON: char = '\u{2026}';
-
 /// What the block says of itself first. A script and the tool's words look for it.
 pub const HEAD: &str = "A Thread from this project, for reference: ";
 /// What the block says of a Thread that only its name is known of; the chip's words are made from it again (`tip_in`).
@@ -66,34 +59,6 @@ impl Thread {
 }
 
 // ---- which Threads are offered ---------------------------------------------------------------------------------------------
-
-/// Whether a folder is the project's or a Worktree of it. A session that the card listed for the project is in it already; this is the
-/// second look, so that a list that was mixed up never puts another project's Thread into this one's message.
-fn in_project(cwd: &Path, root: &Path) -> bool {
-    let real = |path: &Path| path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
-    let (cwd_real, root_real) = (real(cwd), real(root));
-    cwd.starts_with(root)
-        || cwd_real.starts_with(&root_real)
-        || crate::projects::infer_copy_root(&cwd_real).is_some_and(|(project, _)| crate::projects::same_folder(&project, &root_real))
-}
-
-/// What an id has to be to be put in a block and in a command line: what an agent's `--resume` takes (see `acp::usable_id`), and not long.
-fn fit_id(id: &str) -> bool {
-    id.len() <= 128 && crate::acp::usable_id(id)
-}
-
-/// A Thread's name as one line: control characters and runs of blanks are one blank, and a name that is longer than `NAME_MOST` is cut at
-/// the last whole grapheme cluster that fits, with a mark. A name that says nothing is `Untitled Thread`.
-pub fn name_of(title: &str) -> String {
-    let one = title.split(|ch: char| ch.is_whitespace() || ch.is_control()).filter(|word| !word.is_empty()).collect::<Vec<_>>().join(" ");
-    if one.is_empty() {
-        return "Untitled Thread".to_string();
-    }
-    if one.chars().count() <= NAME_MOST {
-        return one;
-    }
-    format!("{}{GOES_ON}", graphemes::head(&one, NAME_MOST - 1).trim_end())
-}
 
 /// The Threads of `root` that may be offered, the newest first, from what the card read: none that is the pane's own (`own`, the session
 /// the Thread in front is in), none that is another project's, none that its agent put away, none whose file is not there (an agent that
@@ -172,29 +137,6 @@ pub struct Excerpt {
     pub more_files: usize,
 }
 
-/// A text cut so that it ends where a sentence does, in at most `most` characters, with a mark where it goes on: at the last full stop,
-/// `!` or `?` that a blank follows, else at the last line break, else at the last blank, else at the last whole grapheme cluster. A cut that
-/// would leave less than a third of the room is not taken for a sentence's end. A text that fits is kept whole.
-pub fn cut_whole(text: &str, most: usize) -> String {
-    let text = text.trim();
-    if text.chars().count() <= most {
-        return text.to_string();
-    }
-    let head = graphemes::head(text, most.saturating_sub(1));
-    let at_least = most / 3;
-    let enough = |end: usize| head[..end].chars().count() >= at_least;
-    let stop = head
-        .char_indices()
-        .filter(|(_, ch)| matches!(ch, '.' | '!' | '?' | '\u{2026}' | '\u{3002}' | '\u{ff01}' | '\u{ff1f}'))
-        .map(|(at, ch)| at + ch.len_utf8())
-        .filter(|end| text[*end..].chars().next().is_none_or(char::is_whitespace))
-        .rfind(|end| enough(*end));
-    let line = head.rfind('\n').filter(|end| enough(*end));
-    let blank = head.rfind(char::is_whitespace).filter(|end| enough(*end));
-    let end = stop.or(line).or(blank).unwrap_or(head.len());
-    format!("{}{GOES_ON}", head[..end].trim_end())
-}
-
 /// What goes along of a brief that was read from a Thread's file: the first message and the last answer share `EXCERPT_MOST`.
 pub fn excerpt_of(brief: &Brief) -> Excerpt {
     let first = cut_whole(&brief.goal, FIRST_MOST);
@@ -207,13 +149,6 @@ pub fn excerpt_of(brief: &Brief) -> Excerpt {
         files: brief.touched.iter().filter(|path| !path.is_empty()).take(FILES_MOST).cloned().collect(),
         more_files: brief.touched.len().saturating_sub(FILES_MOST),
     }
-}
-
-/// A date of this computer, as `2026-10-24`: what an agent that reads the block can sort by and a person can tell.
-pub fn day_of(at: SystemTime) -> String {
-    let secs = at.duration_since(SystemTime::UNIX_EPOCH).map_or(0, |gone| gone.as_secs() as i64);
-    let (year, month, day) = crate::zone::civil_from_days((secs + crate::sessions::utc_offset(at)).div_euclid(crate::zone::DAY));
-    format!("{year:04}-{month:02}-{day:02}")
 }
 
 /// Words quoted: each line behind `> `, so that what an earlier conversation said is plainly a record and not a line of this message.
@@ -291,19 +226,6 @@ pub fn tip_in(words: &str) -> Option<String> {
 }
 
 // ---- what touches the disk -------------------------------------------------------------------------------------------------
-
-/// What the Sessions card lists of `root`, and what its agents that keep no files say they have there: the same two reads, put together
-/// as the search of the window puts them (`workspace/goto.rs`).
-pub fn project_past(root: &Path, homes: &crate::sessions::Homes, dir: &Path, now: SystemTime) -> Vec<Past> {
-    let mut list = crate::sessions::earlier_listed(root, homes, LOOKED_AT, now);
-    let known: HashSet<String> = list.iter().map(|one| one.id.clone()).collect();
-    let known: HashSet<&str> = known.iter().map(String::as_str).collect();
-    list.extend(crate::asked::earlier(dir, root, &known, LOOKED_AT));
-    list.sort_by_key(|one| std::cmp::Reverse(one.at));
-    list.dedup_by(|a, b| a.product == b.product && a.id == b.id);
-    list.truncate(LOOKED_AT);
-    list
-}
 
 /// The earlier Threads of the project at `root` that may be offered, read from this computer's agents: what `@` lists. None where this
 /// computer's agents' folders are not known.
