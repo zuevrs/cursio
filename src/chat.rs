@@ -892,6 +892,12 @@ impl Hearing {
     /// What to do with an event that came.
     pub fn hear(&mut self, event: &Event) -> Next {
         self.speaks = true;
+        // The seconds of a first install of the agent's adapter (fix105) are told before the conversation begins, and are no part of it: a
+        // window takes them, and they neither make it ask for the rest nor stand in the place of the beginning that comes after. One that
+        // waits for the program to begin again (it asked, and the program is busy with the install) takes nothing, as it takes nothing else.
+        if matches!(event, Event::Preparing { .. }) && !self.waits {
+            return Next::Take;
+        }
         if self.waits {
             if *event == Event::Reset {
                 self.waits = false;
@@ -2570,6 +2576,31 @@ mod tests {
         assert_eq!(spoke.hear(&Event::Login { on: false }), Next::Ask);
         assert_eq!(spoke.hear(&Event::Said { text: "x".into(), fresh: false }), Next::Skip);
         assert_eq!(spoke.hear(&Event::Reset), Next::Take);
+    }
+
+    /// fix105: the first thing a Thread says while the adapter of its agent is put on this computer is the seconds that go by. A window that
+    /// was there from the start must take them (the card says what is waited for) and must still find the beginning in what comes after; it
+    /// used to take them for a part, ask the program (which was busy with the install) to say it all again, and show nothing for the wait.
+    #[test]
+    fn the_seconds_of_a_first_install_are_taken_before_the_beginning_and_do_not_take_its_place() {
+        let preparing = |secs| Event::Preparing { who: "Claude Code".into(), secs };
+        let hello = |ready| Event::Hello { who: "A".into(), cwd: "/".into(), ready, session: None };
+        let mut early = Hearing::default();
+        assert_eq!(early.hear(&preparing(0)), Next::Take);
+        assert_eq!(early.hear(&preparing(1)), Next::Take);
+        assert_eq!(early.hear(&hello(false)), Next::Take, "the beginning is still the beginning, and nothing was asked");
+        assert_eq!(early.hear(&Event::Said { text: "x".into(), fresh: true }), Next::Take);
+        // One that came in the middle of the conversation and hears the seconds of an install first still asks for the rest at what comes
+        // after them if that is no beginning; and while it waits for the program to begin again it takes nothing, the seconds included.
+        let mut late = Hearing::default();
+        assert_eq!(late.hear(&preparing(0)), Next::Take);
+        assert_eq!(late.hear(&Event::Said { text: "x".into(), fresh: false }), Next::Ask);
+        assert_eq!(late.hear(&preparing(2)), Next::Skip);
+        assert_eq!(late.hear(&Event::Reset), Next::Take);
+        // A program that has said only these seconds has spoken: it is asked when the connection comes back.
+        let mut said_so = Hearing::default();
+        said_so.hear(&preparing(0));
+        assert!(said_so.reconnected());
     }
 
     #[test]
