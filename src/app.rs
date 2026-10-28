@@ -248,7 +248,8 @@ pub fn run() {
             }
         })
         .detach();
-        // `cursio rail status` asks the window what the rail's panels are. The question comes in on a thread of its own
+        // `cursio rail status` asks the window what the rail's panels are, and `cursio .` asks it to open a folder
+        // (`Shell::door_answer`). The question comes in on a thread of its own
         // and is answered here, where the system's windows may be looked at. A scripted run listens only when it has a
         // home of its own (`CURSIO_HOME`), so that a test never takes the place of a real window's socket.
         if !scripted || std::env::var_os("CURSIO_HOME").is_some() {
@@ -270,7 +271,7 @@ pub fn run() {
                         async move |cx| {
                             while let Some((question, reply)) = asked_status.next().await {
                                 let text = window
-                                    .update(cx, |_, _, cx| shell.update(cx, |shell, _| shell.rail_answer(&question)))
+                                    .update(cx, |_, window, cx| shell.update(cx, |shell, cx| shell.door_answer(&question, window, cx)))
                                     .unwrap_or_else(|_| "the window is closing\n".to_string());
                                 let _ = reply.send(text);
                             }

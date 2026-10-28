@@ -43,8 +43,11 @@ mod watching;
 mod quick;
 mod point_words;
 mod sign_in_back;
+mod door;
 #[cfg(all(test, feature = "offscreen"))]
 mod update_cover_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod door_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod secure_input_tests;
 use point_words::{picture_added_to, picture_on_the_line};

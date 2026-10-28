@@ -139,6 +139,7 @@ mod switch_timeline;
 #[cfg(test)]
 mod program_table_tests;
 mod command_link;
+mod open_door;
 
 // The window.
 #[cfg(feature = "gui")]
@@ -570,10 +571,14 @@ fn main() {
         Some("hint") => std::process::exit(hint::command(&rest())),
         Some("--help" | "-h") => print!("{}", help()),
         Some("wake") => std::process::exit(wake::command(&rest())),
+        // `cursio .`, `cursio some/folder` and `cursio some/file`: a word that is no verb and names a path opens it, as `cursio open` does.
+        Some(word) if control::is_path_word(word) => std::process::exit(control::run("open", &args).unwrap_or(2)),
         Some(other) => {
             eprintln!("cursio: unknown option {other}\n\n{}", help());
             std::process::exit(2);
         }
+        // `cursio` typed alone in a terminal opens the folder it is in (`cursio open`); started by the Dock or by Finder it opens the window.
+        None if control::typed_alone() => std::process::exit(control::run("open", &[]).unwrap_or(2)),
         None => run_app(),
     }
 }

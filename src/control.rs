@@ -1544,6 +1544,7 @@ pub fn run_known(command: &str) -> bool {
             | "machine"
             | "skill"
             | "restart"
+            | "open"
     )
 }
 
@@ -1582,6 +1583,7 @@ pub fn run(command: &str, rest: &[String]) -> Option<i32> {
         "agent" => agent(rest),
         "machine" => machine_cmd(rest),
         "restart" => restart(rest),
+        "open" => open::open(rest),
         _ => return None,
     };
     Some(exit_of(result))
@@ -3451,6 +3453,10 @@ pub(crate) fn prompt_agent_with(
     let wait = Wait { goal: Goal::Settled, after: before, timeout, fall_back: true, baseline };
     report_from(line, caller, pane, &wait)
 }
+
+/// `cursio .`, `cursio PATH` and `cursio -e COMMAND`: a folder or a file opened in the window, and a command run in a new tab (build84).
+mod open;
+pub use open::{is_path_word, typed_alone};
 
 #[cfg(test)]
 #[path = "control_roster_tests.rs"]

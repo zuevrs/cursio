@@ -1,0 +1,315 @@
+//! `cursio .`, `cursio PATH`, `cursio open [PATH]`, a bare `cursio` typed in a shell, and `cursio -e COMMAND` (build84, c2 and c3): what
+//! `code .` is for an editor, for the Cursio that runs.
+//!
+//! There are two ways in, and who typed the command says which one is used:
+//! - A PERSON (outside any pane, or in a pane whose program is a plain shell) is answered by the WINDOW, over its door (`window.sock`,
+//!   `open_door`): it comes to the front and opens the tab as it does for what a person chose in it (`Workspace::open_from_outside`), or
+//!   shows the file in the viewer. When no window answers, Cursio is started as the Dock would start it, and asked again.
+//! - An AGENT (`CURSIO_CALLER=agent`, or a pane that holds an agent) and anything about another Computer go to the session server, as `tab new`
+//!   does: the tab opens BEHIND the front one with a note and a Go button, because an agent never takes the window by itself
+//!   (`agents_may_focus`) and another computer's window is not this Mac's to bring forward.
+//!
+//! `-e COMMAND` always asks the server, for it is `tab new` with one command: what a start of an agent is checked against (the power of its
+//! Manager, the caps of `[orchestration]`) is checked for it as for `spawn --run`, and the MCP tools do not get it. For a person it then asks
+//! the window to go to the new tab, and with `--wait` it waits for the program to end and ends with its code.
+
+use super::*;
+use crate::io_words;
+use crate::open_door::{self, Asked, Door, Said};
+use std::path::{Component, Path, PathBuf};
+
+/// What `cursio open --help` says.
+pub(super) const OPEN_USAGE: &str = "usage: cursio [PATH]
+       cursio open [PATH] [--machine NAME]
+
+Opens a folder as a tab in Cursio, with a Terminal in it. `cursio .` is the folder you are in, and `cursio` typed alone in a terminal does
+the same. A file is shown in Cursio's viewer. Cursio is started when it is not running, and comes to the front.
+With --machine NAME the folder is one of that Computer's, written in full (/home/me/app), and its tab opens behind the front one with a
+note, as a tab that a program opened does.
+";
+
+// ---- the words of the path -----------------------------------------------------------------------------------------------------------
+
+/// Whether a word that is no verb is a path to open: it says so (`.`, `..`, a leading `/`, `~`, `./` or `../`) or it is a file or a folder
+/// that is there. A word that starts with `-` is an option, and so is none.
+pub fn is_path_word(word: &str) -> bool {
+    is_path_word_with(word, |word| Path::new(word).exists())
+}
+
+fn is_path_word_with(word: &str, exists: impl Fn(&str) -> bool) -> bool {
+    if word.is_empty() || word.starts_with('-') {
+        return false;
+    }
+    word == "." || word == ".." || word.starts_with(['/', '~']) || word.starts_with("./") || word.starts_with("../") || exists(word)
+}
+
+/// Whether `cursio` with nothing after it was typed in a shell to say "open this folder": a terminal is on its input and on its output,
+/// nobody scripts the app (`CURSIO_SCRIPT`), and the program is the one inside Cursio.app. The Dock, Finder and `open` start the app with no
+/// terminal on it, and a build that is run from a folder of the source has no app around it to start, so both start as they always did.
+pub fn typed_alone() -> bool {
+    let in_an_app = std::env::current_exe().ok().and_then(|program| app_around(&program)).is_some();
+    typed_alone_with(crate::ttyio::is_tty(0), crate::ttyio::is_tty(1), std::env::var_os("CURSIO_SCRIPT").is_some(), in_an_app)
+}
+
+fn typed_alone_with(terminal_in: bool, terminal_out: bool, scripted: bool, in_an_app: bool) -> bool {
+    terminal_in && terminal_out && !scripted && in_an_app
+}
+
+/// Where the command was typed: the folder the shell says it is in (`$PWD`) when that is still the folder this program is in, which keeps a
+/// link in the way as the person wrote it, else the folder the program is in.
+fn here_now() -> Option<PathBuf> {
+    let physical = std::env::current_dir().ok()?;
+    let logical = std::env::var_os("PWD").map(PathBuf::from).filter(|pwd| pwd.is_absolute());
+    match logical {
+        Some(pwd) if std::fs::canonicalize(&pwd).ok() == std::fs::canonicalize(&physical).ok() => Some(pwd),
+        _ => Some(physical),
+    }
+}
+
+/// `word` as a full path: from `here` when it is not one already, `~` and `~/` as the home folder, `.` and `..` worked out in the words
+/// (a link in the way is not looked through, as a shell's `cd` does not).
+fn full_path(word: &str, here: &Path, home: Option<&Path>) -> PathBuf {
+    let joined = match (word.strip_prefix('~'), home) {
+        (Some(rest), Some(home)) if rest.is_empty() || rest.starts_with('/') => home.join(rest.trim_start_matches('/')),
+        _ => here.join(word),
+    };
+    let mut path = PathBuf::new();
+    for part in joined.components() {
+        match part {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                path.pop();
+            }
+            other => path.push(other.as_os_str()),
+        }
+    }
+    path
+}
+
+/// What a path is, for the way it is opened.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Kind {
+    Folder,
+    File,
+}
+
+/// What stands at `path`, or why nothing can be opened there, in the words of a line that starts with what the person typed.
+fn look_at(path: &Path, typed: &str) -> Result<Kind, String> {
+    match std::fs::metadata(path) {
+        Ok(meta) if meta.is_dir() => match std::fs::read_dir(path) {
+            Ok(_) => Ok(Kind::Folder),
+            Err(error) => Err(format!("{typed}: {}", io_words::why(&error))),
+        },
+        Ok(_) => Ok(Kind::File),
+        Err(error) => Err(format!("{typed}: {}", io_words::why(&error))),
+    }
+}
+
+/// The app that a program is the one of (`/Applications/Cursio.app` for `/Applications/Cursio.app/Contents/MacOS/cursio`), when it is in
+/// one. A link on the PATH is followed to the program, so that the link `Install the cursio command` makes finds the app too.
+fn app_around(program: &Path) -> Option<PathBuf> {
+    let real = std::fs::canonicalize(program).ok()?;
+    let macos = real.parent()?;
+    let contents = macos.parent()?;
+    let app = contents.parent()?;
+    (macos.file_name()? == "MacOS" && contents.file_name()? == "Contents" && app.extension()? == "app").then(|| app.to_path_buf())
+}
+
+// ---- the doors ------------------------------------------------------------------------------------------------------------------------
+
+/// What the command talks to besides the server: the window, and the start of the app. A test says its own.
+pub(super) trait Doors {
+    /// The window's answer to one question.
+    fn ask(&mut self, asked: &Asked) -> Door;
+    /// Starts Cursio, when it may be started for this home.
+    fn start_app(&mut self) -> Result<(), String>;
+    /// Waits.
+    fn pause(&mut self, how_long: Duration);
+}
+
+/// How long Cursio is given to come up after it was started, and how often it is looked at while it does.
+const COMES_UP: Duration = Duration::from_secs(25);
+const LOOK: Duration = Duration::from_millis(250);
+
+/// Puts a question to the window; when none answers, starts Cursio and puts it again as soon as a window does.
+fn ask_the_window(doors: &mut dyn Doors, asked: &Asked) -> Result<Said, String> {
+    match doors.ask(asked) {
+        Door::Answered(text) => return Ok(Said::read(&text)),
+        Door::Failed(why) => return Err(why),
+        Door::Nobody => {}
+    }
+    doors.start_app()?;
+    let mut waited = Duration::ZERO;
+    while waited < COMES_UP {
+        doors.pause(LOOK);
+        waited += LOOK;
+        match doors.ask(asked) {
+            Door::Answered(text) => return Ok(Said::read(&text)),
+            Door::Failed(why) => return Err(why),
+            Door::Nobody => {}
+        }
+    }
+    Err("Cursio was started, but its window did not answer in time".to_string())
+}
+
+/// Asks the window to go to the tab that has `pane`. The window hears of a new tab a moment after the one who opened it, so an answer that
+/// it does not have it yet is asked for again for a little while; and a window that is not there is started once. Nothing here is an error:
+/// the tab is open on the server whether or not the window could be brought to it.
+fn bring_forward(doors: &mut dyn Doors, pane: u32) {
+    let mut started = false;
+    let mut waited = Duration::ZERO;
+    while waited < COMES_UP {
+        match doors.ask(&Asked::Go(pane)) {
+            Door::Answered(text) if Said::read(&text) != Said::NotYet => return,
+            Door::Answered(_) => {}
+            Door::Failed(_) => return,
+            Door::Nobody if started => {}
+            Door::Nobody => {
+                if doors.start_app().is_err() {
+                    return;
+                }
+                started = true;
+            }
+        }
+        doors.pause(LOOK);
+        waited += LOOK;
+    }
+}
+
+/// This Mac's window and the app, as they are.
+struct RealDoors;
+
+impl Doors for RealDoors {
+    fn ask(&mut self, asked: &Asked) -> Door {
+        open_door::ask(&open_door::question(asked))
+    }
+
+    fn start_app(&mut self) -> Result<(), String> {
+        start_cursio()
+    }
+
+    fn pause(&mut self, how_long: Duration) {
+        std::thread::sleep(how_long);
+    }
+}
+
+/// Starts Cursio as the Dock would. It never starts one for a home of its own (`CURSIO_HOME`): a window that is started by the system takes
+/// the person's own home, and a command that is about another one would end up in the wrong window.
+fn start_cursio() -> Result<(), String> {
+    if std::env::var_os("CURSIO_HOME").is_some() {
+        return Err("no Cursio window is open for this CURSIO_HOME, and Cursio does not start one for a home of its own".to_string());
+    }
+    let program = std::env::current_exe().map_err(|error| format!("cannot tell where cursio is: {}", io_words::why(&error)))?;
+    let Some(app) = app_around(&program) else {
+        return Err("no Cursio window is open, and this copy of cursio is not inside Cursio.app, so it cannot start one: open Cursio first".to_string());
+    };
+    open_app(&app)
+}
+
+#[cfg(target_os = "macos")]
+fn open_app(app: &Path) -> Result<(), String> {
+    match std::process::Command::new("/usr/bin/open").arg("-a").arg(app).status() {
+        Ok(status) if status.success() => Ok(()),
+        Ok(_) => Err(format!("macOS could not start {}", app.display())),
+        Err(error) => Err(format!("cannot start {}: {}", app.display(), io_words::why(&error))),
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn open_app(app: &Path) -> Result<(), String> {
+    Err(format!("no Cursio window is open, and {} cannot be started from here", app.display()))
+}
+
+// ---- who typed it ---------------------------------------------------------------------------------------------------------------------
+
+/// Whether the pane `pane` is a person's: a plain shell, with no agent in it. It is `check_helper_power`'s reading of a pane, with the facts
+/// that the command line has: an agent said something in it, or an agent of a card is found running under its shell (`words_of`). A pane
+/// that the server does not show is an agent's whose words cannot be read, as `power_verdict_among` takes it.
+fn person_in(panes: &[PaneInfo], config: &Config, pane: u32, words_of: impl Fn(&PaneInfo) -> Option<Vec<String>>) -> bool {
+    let Some(info) = panes.iter().find(|info| info.id == pane) else {
+        return false;
+    };
+    let facts = AgentFacts { said: info.status.is_some(), found: words_of(info).is_some(), ..AgentFacts::default() };
+    !is_agent_pane(facts, &info.process, config)
+}
+
+/// Whether a person typed this command: no agent's tool says it runs it (`CURSIO_CALLER`), and it is outside every pane or in a plain shell's.
+fn typed_by_a_person() -> bool {
+    if std::env::var(CALLER_VARIABLE).as_deref() == Ok(CALLER_IS_AGENT) {
+        return false;
+    }
+    let Some(pane) = mine() else {
+        return true;
+    };
+    let config = Config::load().0;
+    let panes = connect_to(None, false).and_then(|mut line| panes_of(&mut line)).unwrap_or_default();
+    person_in(&panes, &config, pane, |info| power::agent_words_below(info.pid, Some(std::process::id())))
+}
+
+// ---- `cursio PATH` --------------------------------------------------------------------------------------------------------------------
+
+/// `cursio open [PATH]`, and what `cursio PATH`, `cursio .` and a bare `cursio` in a shell are.
+pub(super) fn open(rest: &[String]) -> Done {
+    if matches!(rest, [one] if one == "--help" || one == "-h") {
+        print!("{OPEN_USAGE}");
+        return Ok(0);
+    }
+    let args = Args::read(rest, &[], &[])?;
+    let typed = match args.words.as_slice() {
+        [] => ".".to_string(),
+        [one] => one.clone(),
+        _ => return Err("cursio opens one folder or file at a time (cursio open --help)".to_string()),
+    };
+    if machine().is_some() {
+        return open_on_computer(&typed, args.words.is_empty());
+    }
+    let here = here_now().ok_or("cannot tell which folder this is: the folder is gone or cannot be read")?;
+    let path = full_path(&typed, &here, procinfo::home().as_deref());
+    let kind = look_at(&path, &typed)?;
+    open_here(&path, kind, typed_by_a_person(), &mut RealDoors)
+}
+
+/// Opens a path of this Mac: through the window for a person, and as a tab behind the front one for an agent.
+fn open_here(path: &Path, kind: Kind, person: bool, doors: &mut dyn Doors) -> Done {
+    if person {
+        return match ask_the_window(doors, &Asked::Open(path.to_path_buf()))? {
+            Said::Opened | Said::Shown | Said::Went => Ok(0),
+            Said::NotYet => Err("the window does not know that yet: try again".to_string()),
+            Said::Refused(words) => Err(words),
+        };
+    }
+    if kind == Kind::File {
+        return Err("a file is shown to a person, in the viewer: an agent reads files itself".to_string());
+    }
+    open_shell_behind(&path.display().to_string(), env_pane())
+}
+
+/// `cursio open PATH --machine NAME`: a tab in a folder of that Computer, behind the front one. The path is the other computer's, so it is
+/// written in full.
+fn open_on_computer(typed: &str, nothing_typed: bool) -> Done {
+    if nothing_typed {
+        return Err("which folder? With --machine, the folder is one of that Computer's, written in full (cursio open /home/me/app --machine NAME)".to_string());
+    }
+    if !typed.starts_with('/') {
+        return Err(format!("{typed}: with --machine the folder is one of that Computer's, so it is written in full (/home/me/app)"));
+    }
+    let caller = env_pane();
+    check_machine_parent_caps(caller)?;
+    open_shell_behind(typed, caller)
+}
+
+/// One tab with a shell in `folder`, opened through the server and left behind the front one, with the note and the Go button of a tab that
+/// a program opened. Says the tab's number, as `tab new` does.
+fn open_shell_behind(folder: &str, caller: Option<u32>) -> Done {
+    let mut line = connect(true)?;
+    let launch = Launch { cwd: Some(folder.to_string()), name: None, input: None, parent_pane: remote_safe_parent(caller, machine()), idem: None };
+    let spec = TabSpec { name: None, layout: None, panes: vec![launch], focus: false, idem: None, ratio: None };
+    let (tab, _, opened) = open_tab(&mut line, spec)?;
+    let panes: Vec<u32> = opened.iter().map(|info| info.id).collect();
+    say_unlinked(caller, &panes);
+    println!("tab {tab}: panes {}", panes.iter().map(u32::to_string).collect::<Vec<_>>().join(" "));
+    Ok(0)
+}
+
+#[cfg(test)]
+mod tests;

@@ -6,6 +6,7 @@
 //! from the command line, and answers it in words, or as JSON for a script. A scripted run has no window system to
 //! ask, and says so.
 
+use crate::open_door::Door;
 use crate::railplan::{PanelPlan, Policy, behaviour_words, level_words};
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader, Read, Write};
@@ -180,6 +181,19 @@ pub fn answer(question: &str, facts: impl FnOnce() -> Facts) -> String {
     }
 }
 
+/// The most of a question that the window reads. The rail's questions are a few words, and a path that `cursio .` asks it to open is
+/// longer (`open_door` writes a byte of a path as three at most).
+const QUESTION_MOST: u64 = 16 * 1024;
+
+/// What is answered to a line that was read. A line that fills the limit and has no end was cut, and a path that is cut short is another
+/// path, so it is not answered as a question.
+fn answer_to(line: &str, reply: impl Fn(&str) -> String) -> String {
+    if line.len() as u64 >= QUESTION_MOST && !line.ends_with('\n') {
+        return "cursio: that question is too long\n".to_string();
+    }
+    reply(line.trim())
+}
+
 /// The window begins to listen, on a thread of its own. `reply` is given each question (a line, without its end) and
 /// says what to answer; it runs on the thread of the one who asks, so it must not wait for long.
 pub fn serve(reply: impl Fn(&str) -> String + Send + 'static) -> std::io::Result<()> {
@@ -209,8 +223,8 @@ fn serve_at(path: &Path, reply: impl Fn(&str) -> String + Send + 'static) -> std
             let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
             let _ = stream.set_write_timeout(Some(Duration::from_secs(2)));
             let mut line = String::new();
-            if BufReader::new(&stream).take(256).read_line(&mut line).is_ok() {
-                let _ = (&stream).write_all(reply(line.trim()).as_bytes());
+            if BufReader::new(&stream).take(QUESTION_MOST).read_line(&mut line).is_ok() {
+                let _ = (&stream).write_all(answer_to(&line, &reply).as_bytes());
             }
         }
     })?;
@@ -223,21 +237,11 @@ pub fn ask(question: &str) -> Result<String, String> {
 }
 
 fn ask_at(path: &Path, question: &str) -> Result<String, String> {
-    let mut stream = UnixStream::connect(path).map_err(|error| match error.kind() {
-        std::io::ErrorKind::NotFound | std::io::ErrorKind::ConnectionRefused => {
-            format!("no Cursio window is running here (nothing answers at {})", path.display())
-        }
-        _ => format!("cannot ask the window at {}: {error}", path.display()),
-    })?;
-    let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
-    let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
-    writeln!(stream, "{question}").map_err(|error| format!("cannot ask the window: {error}"))?;
-    let mut text = String::new();
-    stream.read_to_string(&mut text).map_err(|error| format!("the window did not answer: {error}"))?;
-    if text.is_empty() {
-        return Err("the window answered nothing".to_string());
+    match crate::open_door::ask_at(path, question) {
+        Door::Answered(text) => Ok(text),
+        Door::Nobody => Err(format!("no Cursio window is running here (nothing answers at {})", path.display())),
+        Door::Failed(why) => Err(why),
     }
-    Ok(text)
 }
 
 const USAGE: &str = "usage: cursio rail status [--json]
@@ -271,6 +275,9 @@ pub fn run(args: &[String]) -> i32 {
         }
     }
 }
+
+#[cfg(test)]
+mod door_tests;
 
 #[cfg(test)]
 mod tests {

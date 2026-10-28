@@ -1,0 +1,140 @@
+//! The words between the command line and the window, and how the window is asked (`open_door`, build84, c2).
+
+use super::*;
+
+fn path_of(bytes: &[u8]) -> PathBuf {
+    PathBuf::from(OsString::from_vec(bytes.to_vec()))
+}
+
+#[test]
+fn a_plain_path_is_written_as_it_is() {
+    for plain in ["/", "/Users/me/work-1/a_b.c", "~/src", "./a/../b", "x"] {
+        assert_eq!(encode(Path::new(plain)), plain);
+    }
+}
+
+#[test]
+fn a_name_with_a_space_a_newline_or_a_percent_is_one_word_on_one_line() {
+    let word = encode(Path::new("/tmp/My App\nnew%20"));
+    assert_eq!(word, "/tmp/My%20App%0Anew%2520");
+    assert!(!word.contains(' ') && !word.contains('\n'));
+    assert_eq!(decode(&word), Some(PathBuf::from("/tmp/My App\nnew%20")));
+}
+
+#[test]
+fn every_byte_that_a_name_may_hold_comes_back_as_it_went() {
+    for byte in 1..=255u8 {
+        let path = path_of(&[b'/', b'a', byte, b'b']);
+        let word = encode(&path);
+        assert!(word.bytes().all(|b| b.is_ascii_graphic()), "byte {byte}: {word:?}");
+        assert_eq!(decode(&word), Some(path), "byte {byte}");
+    }
+}
+
+#[test]
+fn a_name_that_is_not_utf8_comes_back_as_it_went() {
+    let path = path_of(b"/tmp/caf\xe9/\xff\xfe");
+    assert_eq!(encode(&path), "/tmp/caf%E9/%FF%FE");
+    assert_eq!(decode("/tmp/caf%E9/%FF%FE"), Some(path));
+}
+
+#[test]
+fn the_question_is_one_line_and_what_it_asks_is_read_back() {
+    for asked in [
+        Asked::Open(PathBuf::from("/Users/me/My App")),
+        Asked::Open(path_of(b"/x\xff\n")),
+        Asked::Open(PathBuf::from("rel/ative")),
+        Asked::Go(0),
+        Asked::Go(7),
+        Asked::Go(u32::MAX),
+    ] {
+        let line = question(&asked);
+        assert!(!line.contains('\n'), "{line:?}");
+        assert_eq!(parse(&line), Some(asked));
+    }
+}
+
+#[test]
+fn what_is_not_a_question_of_this_kind_is_nobodys() {
+    // `status` is the rail's, and the rest is cut, wrong or a path that no system call could name.
+    for line in [
+        "", "status", "status json", "open", "open ", "go", "go x", "go -1", "go 4294967296", "open %zz", "open %2", "open a%00b", "fly",
+        "opened /x",
+    ] {
+        assert_eq!(parse(line), None, "{line:?}");
+    }
+}
+
+#[test]
+fn what_the_window_says_goes_back_as_one_line_and_is_read_again() {
+    for said in [Said::Opened, Said::Shown, Said::Went, Said::NotYet, Said::Refused("/x is not there any more".into())] {
+        let line = said.line();
+        assert_eq!(line.matches('\n').count(), 1, "{line:?}");
+        assert!(line.ends_with('\n'));
+        assert_eq!(Said::read(&line), said);
+    }
+    assert_eq!(Said::Refused("two\nlines  here".into()).line(), "cursio: two lines here\n");
+}
+
+#[test]
+fn a_window_of_an_older_build_that_does_not_know_the_question_is_a_refusal_in_its_own_words() {
+    assert_eq!(Said::read("no answer to \"go 3\"\n"), Said::Refused("no answer to \"go 3\"".into()));
+}
+
+// ---- asking the window --------------------------------------------------------------------------------------------------------------
+
+use std::io::Write as _;
+
+fn socket(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("cursio-door-{}-{name}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir.join("w.sock")
+}
+
+/// A listener that takes one question and gives back what `answer` says of it (nothing, when it says none), as the window does on its door.
+fn listens(path: &Path, answer: impl Fn(&str) -> Option<String> + Send + 'static) -> std::thread::JoinHandle<()> {
+    let listener = std::os::unix::net::UnixListener::bind(path).unwrap();
+    std::thread::spawn(move || {
+        let (stream, _) = listener.accept().unwrap();
+        let mut line = String::new();
+        std::io::BufRead::read_line(&mut std::io::BufReader::new(&stream), &mut line).unwrap();
+        if let Some(text) = answer(line.trim()) {
+            (&stream).write_all(text.as_bytes()).unwrap();
+        }
+    })
+}
+
+#[test]
+fn a_window_that_answers_is_heard_and_one_that_is_not_there_is_nobody() {
+    let path = socket("answers");
+    let server = listens(&path, |question| Some(format!("you asked: {question}\n")));
+    assert_eq!(ask_at(&path, "open /x"), Door::Answered("you asked: open /x\n".to_string()));
+    server.join().unwrap();
+    // The file stays after the listener is gone, and nothing answers at it: nobody, so the app may be started.
+    assert_eq!(ask_at(&path, "status"), Door::Nobody);
+    // No file at all is the same.
+    std::fs::remove_file(&path).unwrap();
+    assert_eq!(ask_at(&path, "status"), Door::Nobody);
+}
+
+#[test]
+fn a_window_that_hangs_up_is_a_door_that_could_not_be_asked_and_not_nobody() {
+    let path = socket("hangs-up");
+    let server = listens(&path, |_| None);
+    let said = ask_at(&path, "open /x");
+    server.join().unwrap();
+    assert!(matches!(&said, Door::Failed(why) if why.contains("answered nothing")), "{said:?}");
+}
+
+#[test]
+fn a_path_makes_a_long_question_and_it_goes_whole() {
+    let long = PathBuf::from(format!("/tmp/{}", "ab/".repeat(1500)));
+    let line = question(&Asked::Open(long));
+    assert!(line.len() > 4000, "{}", line.len());
+    let path = socket("long");
+    let server = listens(&path, |question| Some(format!("{}\n", question.len())));
+    assert_eq!(ask_at(&path, &line), Door::Answered(format!("{}\n", line.len())));
+    server.join().unwrap();
+}
+
