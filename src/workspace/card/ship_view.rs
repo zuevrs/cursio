@@ -20,6 +20,9 @@ type TipOf = Box<dyn Fn(&mut Window, &mut gpui_kit::App) -> gpui_kit::AnyView>;
 /// The most checks the popover of the chip lists.
 const MOST_CHECKS: usize = 40;
 
+/// What a row says where its folders would be when the file changed since it was viewed (`card::viewed`).
+const CHANGED_SINCE: &str = "Changed since you viewed it";
+
 /// A button of the foot of the panel: a word or two. It is dim and does nothing when it cannot be pressed, and its tooltip says
 /// why.
 fn foot_button(id: impl Into<ElementId>, label: impl Into<SharedString>, primary: bool, enabled: bool, theme: Theme) -> Stateful<gpui_kit::Div> {
@@ -269,6 +272,9 @@ impl Workspace {
             ReviewScope::StagedOnly => ship.rows().into_iter().filter(|row| row.group == Group::Staged).collect(),
             ReviewScope::BranchVsBase => ship.branch_rows(),
         };
+        // The files that are viewed (`card::viewed`): how many of the rows are, and the change of each that has a tick is read where it is stale.
+        self.viewed_tally(&rows, review_scope);
+        self.viewed_follow(&rows, review_scope, cx);
         let changes = tree.changes();
         let counts = self.counted_now();
         {
@@ -345,6 +351,7 @@ impl Workspace {
             )
             .children(total.and_then(|(added, removed)| counts_text(Some(&diff::Count { added, removed, binary: false }), theme)))
             .child(div().flex_1())
+            .children(self.viewed_count_word())
             // What can be asked of the agent is asked from the line of facts: one menu, of the asks that fit (the review of what is
             // listed is the first of them, when something is listed).
             .children(self.ask_agent_button(cx))
@@ -595,7 +602,7 @@ impl Workspace {
         // A rename, a delete and a conflict are said in words where the folders would be.
         let told = matches!(entry.group, Group::Conflicts) || matches!(kind, Some(Kind::Renamed | Kind::Copied | Kind::Deleted | Kind::TypeChanged));
         // The counts are the numbers only (`counts_text`), which is 44 points where the numbers and five little cells were 96.
-        let spent = 150.0 + name.chars().count() as f32 * 6.6 + if notes > 0 { 22.0 } else { 0.0 } + if count.is_some() { 44.0 } else { 0.0 };
+        let spent = 150.0 + viewed::SLOT + name.chars().count() as f32 * 6.6 + if notes > 0 { 22.0 } else { 0.0 } + if count.is_some() { 44.0 } else { 0.0 };
         let room = ((width - spent) / 5.6).max(8.0) as usize;
         // A word that does not fit is left out and not drawn cut in the middle (`both... it`): the red letter and the red heading say that a
         // file is in conflict, and the tooltip of the letter says the word whole. Folders are cut from the middle as they always were.
@@ -626,6 +633,11 @@ impl Workspace {
         } else {
             ship::scope_of(entry.group)
         };
+        // Whether the file is viewed (`card::viewed`): such a row is quiet, and one that changed since says so where its folders would be.
+        let face = self.viewed_face(&entry.file.path, scope);
+        let quiet = face.quiet();
+        let aside = if face == viewed::Face::Changed && !told && room >= CHANGED_SINCE.len() { CHANGED_SINCE.to_string() } else { aside };
+        let viewed_box = self.viewed_tick(ix, face, (&clicked.path, scope, clicked.mark), group_name.clone(), cx);
         let tick = entry.clone();
         let (discard, discard_again) = (entry.clone(), entry.clone());
         let line = calm::list_row(("change", ix), calm::change_row_height(), theme).gap(px(design::SM)).group(group_name.clone());
@@ -658,7 +670,9 @@ impl Workspace {
         );
         // At the end: the counts, which give their place to Discard while the row is pointed at; once Discard is asked it stays,
         // as the word that asks again.
-        let counts = counts_text(count, theme).map(IntoElement::into_any_element);
+        let counts = counts_text(count, theme).map(|counts| {
+            if quiet { div().opacity(viewed::QUIET).child(counts).into_any_element() } else { counts.into_any_element() }
+        });
         let menu_open = self.files_menu.is_some();
         let discarding = if armed {
             let button = div()
@@ -706,7 +720,8 @@ impl Workspace {
             (None, false) => counts,
         };
         probe::named(
-            line.child(tick_box)
+            line.child(viewed_box)
+                .child(tick_box)
                 .child(
                     div()
                         .id(("ship-letter", ix))
@@ -718,6 +733,7 @@ impl Workspace {
                         .font_weight(gpui_kit::FontWeight::MEDIUM)
                         .text_color(tint)
                         .when(!menu_open, |el| el.tooltip(widgets::tip_of(entry.word(), None, theme)))
+                        .when(quiet, |letter| letter.opacity(viewed::QUIET))
                         .child(mark),
                 )
                 .child(
@@ -733,7 +749,7 @@ impl Workspace {
                                 .max_w_full()
                                 .truncate()
                                 .text_size(px(13.0))
-                                .text_color(theme.text)
+                                .text_color(if quiet { theme.text_dim } else { theme.text })
                                 .when(kind == Some(Kind::Deleted), |name_| name_.line_through())
                                 .child(SharedString::from(name)),
                         )
@@ -777,6 +793,7 @@ impl Workspace {
                     })
                 })
                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                    this.viewed_opened(&clicked.path, scope, cx);
                     this.card_peek(clicked.clone(), scope, window, cx);
                 })),
             move || format!("change-{ix}"),

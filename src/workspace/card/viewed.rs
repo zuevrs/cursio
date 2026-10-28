@@ -17,6 +17,8 @@
 #![allow(dead_code)]
 
 use crate::config::{viewed_name_fits, viewed_weight, ViewedTick, VIEWED_MOST, VIEWED_MOST_BYTES, VIEWED_MOST_NAME};
+use super::*;
+use crate::workspace::ship::{self, Group, Row};
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 
@@ -228,6 +230,17 @@ impl Viewed {
         gone
     }
 
+    /// The file is not viewed any more, whatever change it was viewed at (what a press on the tick of a viewed file does, and what is done
+    /// once a file that changed since has been looked at): every tick of it goes. Whether there was one.
+    pub(in crate::workspace) fn forget_file(&mut self, folder: &str, path: &str) -> bool {
+        if !self.has_file(folder, path) {
+            return false;
+        }
+        self.ticks.retain(|tick| !(tick.folder == folder && tick.path == path));
+        *self = Viewed::of(std::mem::take(&mut self.ticks));
+        true
+    }
+
     /// "Clear viewed": every tick of the folder goes. How many there were.
     pub(in crate::workspace) fn clear(&mut self, folder: &str) -> usize {
         let before = self.ticks.len();
@@ -249,17 +262,22 @@ impl Viewed {
     /// of the list and coming round to `from` itself last (the one file that is left is where it stands). None where all are viewed and
     /// where nothing is listed. `from` is the file that is open or picked, none when there is none: the walk then begins at the first.
     pub(in crate::workspace) fn next_unviewed(&self, folder: &str, files: &[(&str, Option<Print>)], from: Option<usize>) -> Option<usize> {
-        let total = files.len();
-        // A place past the end (the list shrank while the keyboard was in it) is the end: the walk goes on from the start.
-        let start = match from {
-            Some(at) if at < total => at + 1,
-            _ => 0,
-        };
-        (0..total).map(|step| (start + step) % total).find(|&at| {
+        next_where(files.len(), from, |at| {
             let (path, print) = files[at];
             !print.is_some_and(|print| self.is_viewed(folder, path, print))
         })
     }
+}
+
+/// The place of the first of `total` listed files, after `from` and round to it, that `wanted` says yes to: the walk of "the next file that
+/// is not viewed", for a caller that knows better than a print what is viewed (the window has files whose change it has not read).
+pub(in crate::workspace) fn next_where(total: usize, from: Option<usize>, wanted: impl Fn(usize) -> bool) -> Option<usize> {
+    // A place past the end (the list shrank while the keyboard was in it) is the end: the walk goes on from the start.
+    let start = match from {
+        Some(at) if at < total => at + 1,
+        _ => 0,
+    };
+    (0..total).map(|step| (start + step) % total).find(|&at| wanted(at))
 }
 
 thread_local! {
@@ -287,6 +305,417 @@ pub(in crate::workspace) fn saved() -> Vec<ViewedTick> {
 /// Reads or changes what is marked, in the window's thread. Never held across a call that asks for it again.
 pub(in crate::workspace) fn with<R>(f: impl FnOnce(&mut Viewed) -> R) -> R {
     STORE.with(|store| f(&mut store.borrow_mut()))
+}
+
+// ---- the window's parts ------------------------------------------------------------------------------------------------------------------
+
+/// How much of its ink a viewed row keeps: its name is in the dim ink, and its letter and counts are drawn at this share, so that the row is quiet and
+/// not gone.
+pub(in crate::workspace) const QUIET: f32 = 0.6;
+
+/// What the box of a row takes of it, with the gap that follows it. The room is kept when the box is not drawn, so that the names do not move when it
+/// comes (as the room of the box that stages is).
+pub(in crate::workspace) const SLOT: f32 = 16.0 + design::SM;
+
+/// What a row says of its file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::workspace) enum Face {
+    /// Not viewed, and no tick of it is lying about.
+    Plain,
+    /// Viewed: the change that is listed is the one that was read.
+    Viewed,
+    /// It was viewed, and the change that is listed is another: the tick went by itself, and the row says so until the file is looked at.
+    Changed,
+}
+
+impl Face {
+    /// Whether the row is drawn quiet.
+    pub(in crate::workspace) fn quiet(self) -> bool {
+        self == Face::Viewed
+    }
+}
+
+/// One part of one file of a folder, as the list shows it: the folder, the path, and which part of the file (`scope_code`).
+type Key = (String, String, u8);
+
+/// Which part of a file a row is, as a number that can be a key: none for a file that is new or in conflict, which has no part that is staged alone.
+fn scope_code(scope: Option<gitops::Scope>) -> u8 {
+    match scope {
+        None => 0,
+        Some(gitops::Scope::Unstaged) => 1,
+        Some(gitops::Scope::Staged) => 2,
+        Some(gitops::Scope::BranchBase) => 3,
+    }
+}
+
+/// Which part of a file a row of the list shows, as the click on it asks for it.
+fn row_scope(review_scope: ReviewScope, row: &Row) -> Option<gitops::Scope> {
+    if review_scope == ReviewScope::BranchVsBase && row.group != Group::Untracked {
+        Some(gitops::Scope::BranchBase)
+    } else {
+        ship::scope_of(row.group)
+    }
+}
+
+/// What was read of the change of one part of a file: the print (none where the reading did not say), and the count of the list it was read after.
+struct Read {
+    token: u64,
+    print: Option<Print>,
+}
+
+/// What the window has read and is reading of the files that have a tick, and what is on its way to being one.
+#[derive(Default)]
+struct Watch {
+    /// What was read of the change of each part of a file that has a tick.
+    prints: HashMap<Key, Read>,
+    /// The parts that are being read now, and the tasks that read them, by the number of the batch.
+    flying: HashSet<Key>,
+    tasks: HashMap<u64, Task<()>>,
+    next_batch: u64,
+    /// The files that were ticked a moment ago and whose change is not read yet: drawn as viewed at once, and ticked when the reading is in.
+    pending: HashSet<Key>,
+    /// The changes of viewed files that a press on `Show` opened, by the print they were opened at: they are folded again when the file is viewed again.
+    shown: HashSet<(String, String, Print)>,
+    /// How many rows were viewed and how many were listed when the list was last drawn, and which of them are viewed or changed.
+    tally: (usize, usize),
+    faces: Vec<(String, Face)>,
+}
+
+thread_local! {
+    /// What the window of this thread has read: see `Watch`. A test is a thread of its own and starts with none.
+    static WATCH: RefCell<Watch> = RefCell::new(Watch::default());
+}
+
+fn watching<R>(f: impl FnOnce(&mut Watch) -> R) -> R {
+    WATCH.with(|watch| f(&mut watch.borrow_mut()))
+}
+
+impl Watch {
+    /// What a row says of the part of a file that it shows (see `Face`).
+    fn face(&self, viewed: &Viewed, folder: &str, path: &str, scope: u8) -> Face {
+        if !self.pending.is_empty() && self.pending.contains(&(folder.to_string(), path.to_string(), scope)) {
+            return Face::Viewed;
+        }
+        if !viewed.has_file(folder, path) {
+            return Face::Plain;
+        }
+        let read_print = |scope: u8| self.prints.get(&(folder.to_string(), path.to_string(), scope)).and_then(|read| read.print);
+        match read_print(scope) {
+            Some(print) if viewed.is_viewed(folder, path, print) => Face::Viewed,
+            Some(_) => {
+                // Another part of the same file that is viewed says that this part was never read: it is not a change since.
+                let other_is_viewed = (0..4).filter(|&other| other != scope).filter_map(read_print).any(|print| viewed.is_viewed(folder, path, print));
+                if other_is_viewed { Face::Plain } else { Face::Changed }
+            }
+            // Not read since the list was read, or not readable: what the layout kept is believed.
+            None => Face::Viewed,
+        }
+    }
+}
+
+/// What a row says of the part of a file that it shows.
+fn face_of(folder: &str, path: &str, scope: u8) -> Face {
+    watching(|watch| with(|viewed| watch.face(viewed, folder, path, scope)))
+}
+
+/// The words that say how many of the files that are listed are viewed, the thousands told apart as the line over the list tells its own.
+pub(in crate::workspace) fn count_words(viewed: usize, of: usize) -> String {
+    format!("{} of {} viewed", diff::thousands(viewed), diff::thousands(of))
+}
+
+/// The words that stand where a viewed file's change was: how many lines it changed, and the press that shows it.
+pub(in crate::workspace) fn fold_words(lines: usize) -> String {
+    format!("Viewed: {} line{} changed.", diff::thousands(lines), if lines == 1 { "" } else { "s" })
+}
+
+/// The box of a row is shown on every row while any file of the list is viewed, so that what is viewed and what is not can be told apart.
+pub(in crate::workspace) fn viewing() -> bool {
+    watching(|watch| watch.tally.0 > 0)
+}
+
+impl Workspace {
+    /// The name that the ticks of the project that is shown are kept under: its folder, and the name of the computer when it is on another
+    /// (one path on two computers is two projects).
+    pub(in crate::workspace) fn viewed_folder(&self) -> Option<String> {
+        let path = self.files.tree.as_ref()?.root().to_string_lossy().into_owned();
+        Some(match self.machine.as_deref() {
+            Some(machine) => format!("{machine}:{path}"),
+            None => path,
+        })
+    }
+
+    /// What a row says of its file (the one call that the row's builder makes).
+    pub(in crate::workspace) fn viewed_face(&self, path: &str, scope: Option<gitops::Scope>) -> Face {
+        match self.viewed_folder() {
+            Some(folder) => face_of(&folder, path, scope_code(scope)),
+            None => Face::Plain,
+        }
+    }
+
+    /// How many of the rows are viewed, and how many there are: set each time the list is drawn, and what the line over the list says.
+    pub(in crate::workspace) fn viewed_tally(&self, rows: &[Row], review_scope: ReviewScope) -> (usize, usize) {
+        let Some(folder) = self.viewed_folder() else { return (0, rows.len()) };
+        let faces: Vec<(String, Face)> = rows
+            .iter()
+            .map(|row| (row.file.path.clone(), face_of(&folder, &row.file.path, scope_code(row_scope(review_scope, row)))))
+            .filter(|(_, face)| *face != Face::Plain)
+            .collect();
+        let viewed = faces.iter().filter(|(_, face)| *face == Face::Viewed).count();
+        watching(|watch| {
+            watch.tally = (viewed, rows.len());
+            watch.faces = faces;
+        });
+        (viewed, rows.len())
+    }
+
+    /// The line over the list says how many files are viewed, as a plain count, once any is.
+    pub(in crate::workspace) fn viewed_count_word(&self) -> Option<gpui_kit::AnyElement> {
+        let (viewed, of) = watching(|watch| watch.tally);
+        (viewed > 0).then(|| {
+            probe::named(
+                div().flex_none().text_size(px(12.0)).text_color(self.theme.text_dim).child(SharedString::from(count_words(viewed, of))),
+                || "changes-viewed-count".to_string(),
+            )
+            .into_any_element()
+        })
+    }
+
+    /// What kind of change a row's file is, as the read of its change wants it said.
+    fn viewed_mark_of(&self, row: &Row) -> files::Mark {
+        let known = self.files.card.changes_lookup.borrow().as_ref().and_then(|lookup| lookup.by_path.get(&row.file.path).map(|(change, _)| change.mark));
+        known.unwrap_or(if row.group == Group::Untracked { files::Mark::Untracked } else { files::Mark::Modified })
+    }
+
+    /// Keeps the prints of the files that have a tick up to date: each is read, out of the way of the window, after the list has been counted
+    /// again (what is read is the file as it stands then). Called with every frame of the list, and does something only when something is
+    /// different: no file that has no tick is ever read.
+    pub(in crate::workspace) fn viewed_follow(&self, rows: &[Row], review_scope: ReviewScope, cx: &mut Context<Self>) {
+        if self.machine.is_some() && self.far.is_none() {
+            return;
+        }
+        let Some(folder) = self.viewed_folder() else { return };
+        let token = self.counted_now().map_or(0, |counted| counted.id);
+        let wanted: Vec<(Key, files::Mark, Option<gitops::Scope>)> = watching(|watch| {
+            watch.prints.retain(|key, _| key.0 == folder);
+            if watch.prints.len() > 4 * MOST_LISTED {
+                watch.prints.clear();
+            }
+            with(|viewed| {
+                rows.iter()
+                    .filter(|row| viewed.has_file(&folder, &row.file.path))
+                    .filter_map(|row| {
+                        let scope = row_scope(review_scope, row);
+                        let key = (folder.clone(), row.file.path.clone(), scope_code(scope));
+                        let fresh = watch.prints.get(&key).is_some_and(|read| read.token == token);
+                        (!fresh && !watch.flying.contains(&key) && !watch.pending.contains(&key)).then(|| (key, self.viewed_mark_of(row), scope))
+                    })
+                    .collect()
+            })
+        });
+        if !wanted.is_empty() {
+            self.viewed_read(wanted, token, cx);
+        }
+    }
+
+    /// Reads the change of each of these parts of files, out of the way of the window, and tells `viewed_arrived` what they came to.
+    fn viewed_read(&self, wanted: Vec<(Key, files::Mark, Option<gitops::Scope>)>, token: u64, cx: &mut Context<Self>) {
+        let Some(tree) = self.files.tree.as_ref() else { return };
+        let root = tree.root().to_path_buf();
+        let (far, place) = (self.far.clone(), self.ship_target().ok().map(|(place, _)| place));
+        let batch = watching(|watch| {
+            watch.flying.extend(wanted.iter().map(|(key, ..)| key.clone()));
+            watch.next_batch += 1;
+            watch.next_batch
+        });
+        let task = cx.spawn(async move |this, cx| {
+            let read = cx
+                .background_executor()
+                .spawn(async move {
+                    wanted
+                        .into_iter()
+                        .map(|(key, mark, scope)| {
+                            let print = crate::workspace::peek::look_part(far.as_ref(), place.as_ref(), &root, &key.1, mark, scope).print();
+                            (key, print)
+                        })
+                        .collect::<Vec<_>>()
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| this.viewed_arrived(batch, token, read, cx));
+        });
+        watching(|watch| watch.tasks.insert(batch, task));
+    }
+
+    /// What a batch of reads came to: the prints are kept, and each file that was ticked while it was being read is viewed, as its change was.
+    fn viewed_arrived(&mut self, batch: u64, token: u64, read: Vec<(Key, Option<Print>)>, cx: &mut Context<Self>) {
+        let folder = self.viewed_folder();
+        let marked = watching(|watch| {
+            watch.tasks.remove(&batch);
+            let mut marked = false;
+            for (key, print) in read {
+                watch.flying.remove(&key);
+                if watch.pending.remove(&key)
+                    && let Some(print) = print
+                {
+                    marked |= with(|viewed| viewed.mark(&key.0, &key.1, print));
+                    watch.shown.remove(&(key.0.clone(), key.1.clone(), print));
+                }
+                // What was read of another project than the one that is shown is of no use to its list.
+                if folder.as_deref() == Some(key.0.as_str()) {
+                    watch.prints.insert(key, Read { token, print });
+                }
+            }
+            marked
+        });
+        if marked {
+            self.touch(cx);
+        }
+        cx.notify();
+    }
+
+    /// The print of the change that is open, when it is the part of this file that a row shows: what the person has just read, which is what a
+    /// press on the box of that row marks as viewed.
+    fn viewed_open_print(&self, path: &str, scope: Option<gitops::Scope>) -> Option<Print> {
+        self.files.card.peek.as_ref().filter(|peek| peek.path == path && peek.scope == scope).and_then(|peek| peek.print)
+    }
+
+    /// The press on the box of a row: a file that is viewed is put away from the ticks, one that is not is viewed as its change is (the change
+    /// that is open, or the one that is read for it, and it is drawn as viewed meanwhile).
+    pub(in crate::workspace) fn viewed_toggle(&mut self, path: &str, scope: Option<gitops::Scope>, mark: files::Mark, cx: &mut Context<Self>) {
+        let Some(folder) = self.viewed_folder() else { return };
+        let key = (folder.clone(), path.to_string(), scope_code(scope));
+        if face_of(&folder, path, key.2) == Face::Viewed {
+            with(|viewed| viewed.forget_file(&folder, path));
+            watching(|watch| {
+                watch.pending.remove(&key);
+                watch.shown.retain(|(of, at, _)| !(of == &folder && at == path));
+            });
+            self.touch(cx);
+        } else if let Some(print) = self.viewed_open_print(path, scope) {
+            with(|viewed| viewed.mark(&folder, path, print));
+            watching(|watch| watch.shown.remove(&(folder, path.to_string(), print)));
+            self.touch(cx);
+        } else {
+            let token = self.counted_now().map_or(0, |counted| counted.id);
+            watching(|watch| watch.pending.insert(key.clone()));
+            self.viewed_read(vec![(key, mark, scope)], token, cx);
+        }
+        cx.notify();
+    }
+
+    /// A file that changed since it was viewed is looked at: what it said of it is said, and the old ticks of it are put away.
+    pub(in crate::workspace) fn viewed_opened(&mut self, path: &str, scope: Option<gitops::Scope>, cx: &mut Context<Self>) {
+        let Some(folder) = self.viewed_folder() else { return };
+        if face_of(&folder, path, scope_code(scope)) == Face::Changed {
+            with(|viewed| viewed.forget_file(&folder, path));
+            self.touch(cx);
+            cx.notify();
+        }
+    }
+
+    /// How many lines the open change has, when it is a viewed file's and it is to be folded to one line (`viewed_fold_line`); none when it is
+    /// not viewed, or was shown again, or has a comment on one of its lines (a person who wrote on it is not done with it).
+    pub(in crate::workspace) fn viewed_fold(&self, peek: &Peek, shown: &diff::Diff) -> Option<usize> {
+        let commented = self
+            .files
+            .card
+            .review
+            .as_ref()
+            .filter(|review| review.root == peek.root)
+            .is_some_and(|review| review.comments.iter().any(|comment| comment.path == peek.path));
+        if commented {
+            return None;
+        }
+        let (print, folder) = (peek.print?, self.viewed_folder()?);
+        let viewed = with(|viewed| viewed.is_viewed(&folder, &peek.path, print));
+        let again = watching(|watch| watch.shown.contains(&(folder, peek.path.clone(), print)));
+        (viewed && !again).then(|| {
+            let (added, removed) = shown.counts();
+            added + removed
+        })
+    }
+
+    /// The one line that stands where the hunks of a viewed file are: how many lines they are, and the press that shows them.
+    pub(in crate::workspace) fn viewed_fold_line(&self, lines: usize, path: &str, print: Print, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        let theme = self.theme;
+        let (folder, path) = (self.viewed_folder().unwrap_or_default(), path.to_string());
+        probe::named(
+            div()
+                .id("changes-viewed-unfold")
+                .w_full()
+                .flex_none()
+                .h(px(36.0))
+                .px(px(design::MD))
+                .flex()
+                .items_center()
+                .gap(px(design::XS))
+                .cursor_pointer()
+                .text_size(px(12.5))
+                .hover(|line| line.bg(design::hover(&theme, Tone::Raised)))
+                .child(div().text_color(theme.text_dim).child(SharedString::from(fold_words(lines))))
+                .child(div().font_weight(gpui_kit::FontWeight::MEDIUM).text_color(theme.text).child("Show"))
+                .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
+                    watching(|watch| watch.shown.insert((folder.clone(), path.clone(), print)));
+                    cx.notify();
+                })),
+            || "changes-viewed-unfold".to_string(),
+        )
+        .into_any_element()
+    }
+
+    /// The box at the left of a row of the Changes list: empty while the file is not viewed (shown while the row is pointed at, and on every row
+    /// once any is viewed), a tick in the fill of a done thing while it is, and empty with its words in the tip when the file changed since.
+    pub(in crate::workspace) fn viewed_tick(
+        &self,
+        ix: usize,
+        face: Face,
+        (path, scope, mark): (&str, Option<gitops::Scope>, files::Mark),
+        group: SharedString,
+        cx: &mut Context<Self>,
+    ) -> gpui_kit::AnyElement {
+        let theme = self.theme;
+        let on = face == Face::Viewed;
+        let drawn = div()
+            .size(px(16.0))
+            .flex_none()
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(px(design::R_SMALL))
+            .bg(if on { theme.done } else { design::pressed(&theme, Tone::Raised) })
+            .when(on, |tick| tick.child(glyph(assets::CHECK, controls::ICON_SMALL, gpui_kit::white())));
+        let (path, mark) = (path.to_string(), mark);
+        let tip = match face {
+            Face::Plain => widgets::tip("Mark as viewed", Some("It stays viewed until the file changes"), None, theme),
+            Face::Viewed => widgets::tip("Viewed", Some("Press to mark it as not viewed"), None, theme),
+            Face::Changed => widgets::tip("Changed since you viewed it", Some("Press to mark it as viewed again"), None, theme),
+        };
+        let boxed = controls::hit_box(("changes-viewed", ix), (16.0, 16.0))
+            .cursor_pointer()
+            .tooltip(tip)
+            .child(drawn)
+            .on_mouse_down(MouseButton::Left, |_: &MouseDownEvent, _, cx| cx.stop_propagation())
+            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                cx.stop_propagation();
+                this.viewed_toggle(&path, scope, mark, cx);
+            }));
+        let boxed = probe::named(boxed, move || format!("changes-viewed-tick-{ix}"));
+        if face == Face::Plain && !viewing() { calm::when_pointed(boxed, group).into_any_element() } else { boxed.into_any_element() }
+    }
+
+    /// What a script reads of it all: the count, and the files that are viewed or changed since.
+    pub(in crate::workspace) fn viewed_describe(&self, out: &mut String) {
+        let (tally, faces) = watching(|watch| (watch.tally, watch.faces.clone()));
+        let ticks = with(|viewed| viewed.len());
+        if ticks == 0 && faces.is_empty() {
+            return;
+        }
+        let of = |wanted: Face| faces.iter().filter(|(_, face)| *face == wanted).map(|(path, _)| path.as_str()).collect::<Vec<_>>().join(", ");
+        out.push_str(&format!("viewed: {}, ticks {ticks}: {}\n", count_words(tally.0, tally.1), of(Face::Viewed)));
+        let changed = of(Face::Changed);
+        if !changed.is_empty() {
+            out.push_str(&format!("viewed changed since: {changed}\n"));
+        }
+    }
 }
 
 #[cfg(test)]
@@ -402,6 +831,32 @@ mod tests {
     }
 
     #[test]
+    fn a_file_is_forgotten_whatever_change_it_was_viewed_at() {
+        let mut viewed = Viewed::default();
+        viewed.mark("/p", "a.rs", print(1));
+        viewed.mark("/p", "a.rs", print(2));
+        viewed.mark("/p", "b.rs", print(1));
+        viewed.mark("/q", "a.rs", print(1));
+        assert!(viewed.forget_file("/p", "a.rs"));
+        assert!(!viewed.has_file("/p", "a.rs") && !viewed.is_viewed("/p", "a.rs", print(1)) && !viewed.is_viewed("/p", "a.rs", print(2)));
+        assert!(viewed.is_viewed("/p", "b.rs", print(1)) && viewed.is_viewed("/q", "a.rs", print(1)), "no other file or folder is touched");
+        assert!(!viewed.forget_file("/p", "a.rs"), "a file that is not there is not forgotten");
+        assert_eq!(viewed.len(), 2);
+    }
+
+    #[test]
+    fn the_walk_goes_on_from_the_place_after_the_one_given_and_comes_round_to_it() {
+        let yes = |ats: &'static [usize]| move |at: usize| ats.contains(&at);
+        assert_eq!(next_where(5, None, yes(&[1, 3])), Some(1));
+        assert_eq!(next_where(5, Some(1), yes(&[1, 3])), Some(3));
+        assert_eq!(next_where(5, Some(3), yes(&[1, 3])), Some(1), "round to the start");
+        assert_eq!(next_where(5, Some(1), yes(&[1])), Some(1), "the one that is left is where it stands");
+        assert_eq!(next_where(5, Some(2), yes(&[])), None);
+        assert_eq!(next_where(0, None, yes(&[0])), None);
+        assert_eq!(next_where(3, Some(7), yes(&[0, 2])), Some(0), "a place past the end goes round to the start");
+    }
+
+    #[test]
     fn mark_all_ticks_each_file_with_its_own_change() {
         let mut viewed = Viewed::default();
         assert_eq!(viewed.mark_all("/p", [("a.rs", print(1)), ("b.rs", print(2)), ("c.rs", print(3))]), 3);
@@ -509,4 +964,67 @@ mod tests {
         });
         assert!(saved().is_empty());
     }
+
+    fn key(path: &str, scope: u8) -> Key {
+        ("/p".to_string(), path.to_string(), scope)
+    }
+
+    #[test]
+    fn a_row_is_plain_viewed_or_changed_since_by_what_was_read_of_its_file() {
+        let mut viewed = Viewed::default();
+        viewed.mark("/p", "a.rs", print(1));
+        let mut watch = Watch::default();
+        let read = |print: Option<Print>| Read { token: 1, print };
+        // A file that was never ticked is plain, whatever is read of it.
+        assert_eq!(watch.face(&viewed, "/p", "b.rs", 1), Face::Plain);
+        watch.prints.insert(key("b.rs", 1), read(Some(print(7))));
+        assert_eq!(watch.face(&viewed, "/p", "b.rs", 1), Face::Plain);
+        // A ticked file that is not read yet is believed: what the layout kept stands until it is read.
+        assert_eq!(watch.face(&viewed, "/p", "a.rs", 1), Face::Viewed);
+        // Read, and its change is the one that was viewed.
+        watch.prints.insert(key("a.rs", 1), read(Some(print(1))));
+        assert_eq!(watch.face(&viewed, "/p", "a.rs", 1), Face::Viewed);
+        // Read, and it is another change: it changed since, and says so.
+        watch.prints.insert(key("a.rs", 1), read(Some(print(2))));
+        assert_eq!(watch.face(&viewed, "/p", "a.rs", 1), Face::Changed);
+        // Read, and git could not say what it is: the tick is believed.
+        watch.prints.insert(key("a.rs", 1), read(None));
+        assert_eq!(watch.face(&viewed, "/p", "a.rs", 1), Face::Viewed);
+        // A file with a part that is staged and a part that is not: the staged part was viewed, so the part that was never read is no
+        // change since, and the viewed part stays viewed.
+        watch.prints.insert(key("a.rs", 1), read(Some(print(2))));
+        watch.prints.insert(key("a.rs", 2), read(Some(print(1))));
+        assert_eq!(watch.face(&viewed, "/p", "a.rs", 1), Face::Plain);
+        assert_eq!(watch.face(&viewed, "/p", "a.rs", 2), Face::Viewed);
+        // A file that was ticked a moment ago is drawn as viewed before its change is read.
+        assert_eq!(watch.face(&viewed, "/p", "c.rs", 1), Face::Plain);
+        watch.pending.insert(key("c.rs", 1));
+        assert_eq!(watch.face(&viewed, "/p", "c.rs", 1), Face::Viewed);
+        assert_eq!(watch.face(&viewed, "/q", "c.rs", 1), Face::Plain, "another folder is another project");
+        assert!(Face::Viewed.quiet() && !Face::Plain.quiet() && !Face::Changed.quiet());
+    }
+
+    #[test]
+    fn the_words_say_how_many_files_are_viewed_and_how_many_lines_a_folded_change_has() {
+        assert_eq!(count_words(0, 5), "0 of 5 viewed");
+        assert_eq!(count_words(2, 5), "2 of 5 viewed");
+        assert_eq!(count_words(5, 5), "5 of 5 viewed");
+        assert_eq!(count_words(1_200, 3_000), "1,200 of 3,000 viewed", "the thousands are told apart, as the line over the list has them");
+        assert_eq!(fold_words(0), "Viewed: 0 lines changed.");
+        assert_eq!(fold_words(1), "Viewed: 1 line changed.");
+        assert_eq!(fold_words(12), "Viewed: 12 lines changed.");
+        assert_eq!(fold_words(1_234), "Viewed: 1,234 lines changed.");
+    }
+
+    #[test]
+    fn each_part_of_a_file_that_a_row_can_show_has_a_key_of_its_own() {
+        let codes = [scope_code(None), scope_code(Some(gitops::Scope::Unstaged)), scope_code(Some(gitops::Scope::Staged)), scope_code(Some(gitops::Scope::BranchBase))];
+        for (at, code) in codes.iter().enumerate() {
+            assert_eq!(usize::from(*code), at, "the numbers are 0 to 3, which is what `Watch::face` runs over");
+        }
+    }
 }
+
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "viewed_window_tests.rs"]
+mod window_tests;
