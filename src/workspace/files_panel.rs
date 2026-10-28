@@ -110,6 +110,12 @@ fn wanted_width(made: Option<f32>, begins: f32, avail: f32, side: Side) -> f32 {
     made.unwrap_or(begins).clamp(least, (avail * FILES_MOST).max(least))
 }
 
+/// How much short of `PANES_LEAST` the room of the panes may be before a panel is asked to give way. The widths are fractions (a window
+/// in points at a scale of 110%, the place of a pointer) and a sum of them is a hair off in its last digit, so the panel at the right,
+/// just made as narrow as the room needed, was read as still short by that hair, and the panel at the left, which was at its least,
+/// went too, with the right one drawn (found by the model walk: seed 4, step 3058 of its walk of 5,000 steps).
+const ROOM_SLACK: f32 = 0.001;
+
 /// How wide the panel at the left and the panel at the right are drawn when a window has `avail` of width (the window
 /// less its sidebar), and each is wanted at a width (`None`: it is not open). A panel that is not drawn is 0.
 ///
@@ -124,7 +130,7 @@ pub(super) fn fit_docks(avail: f32, left: Option<f32>, right: Option<f32>) -> (f
     let spare = |sizes: &[Option<f32>; 2]| room - sizes.iter().flatten().map(|width| width + GAP).sum::<f32>();
     for (gives_way, side) in [(1, Side::Right), (0, Side::Left)] {
         let short = PANES_LEAST - spare(&sizes);
-        if short <= 0.0 {
+        if short <= ROOM_SLACK {
             break;
         }
         if let Some(width) = sizes[gives_way] {
