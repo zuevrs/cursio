@@ -33,11 +33,11 @@ cursio hooks uninstall claude
   weekly limits is used in the card and the rail. Yours is run inside it, and `uninstall` puts yours back as it was.
 - With `--machine NAME` the same is done on another computer ([remote.md](remote.md)).
 
-The welcome (and the palette's `Set Up Agents`) does the same with a button each: Set up hooks shows what would change first,
-Apply does it, Take out puts it back.
+The welcome (which the palette's `Set up agents` shows again) does the same with its Continue, and `What exactly?` lists each
+file first. Settings, Agents has a Set up for each agent, and `Take Cursio out of it` puts it back.
 
 Where the agents' settings live is the agents' own business, and each has a variable that moves it: `CLAUDE_CONFIG_DIR`,
-`CODEX_HOME`, `PI_CODING_AGENT_DIR`, `OPENCODE_CONFIG_DIR`, `GEMINI_CLI_HOME`, `GROK_HOME`. Cursio follows them.
+`CODEX_HOME`, `CURSOR_CONFIG_DIR`, `PI_CODING_AGENT_DIR`, `OPENCODE_CONFIG_DIR`, `GEMINI_CLI_HOME`, `GROK_HOME`. Cursio follows them.
 
 ## ACP: any agent that speaks the Agent Client Protocol
 
@@ -49,8 +49,8 @@ closed, and it may be on another computer. The pane's program is `cursio acp`, w
 cursio acp --help
 ```
 
-`acp_agents` in `[tools]` lists the agents that the palette starts as a thread (`["Cursor Agent", "Gemini CLI"]` in the template;
-Settings, Agents turns them on). The others start as they are, in their own screen; the other form is a key away (Alt-Enter in
+`acp_agents` in the config (a key of its own, not one of a table) lists the agents that the palette starts as a thread
+(`["Cursor Agent", "Gemini CLI"]` in the template; Settings, Agents turns them on). The others start as they are, in their own screen; the other form is a key away (Alt-Enter in
 the palette), and an agent in a pane can be switched to it. `cursio acp -- AGENT...` is the same by hand; it starts that agent,
 so it is not shown with a real one here. `--approve ask|read|all` says what the agent may do without asking, and
 `--prompt TEXT --once` sends one prompt and ends.
@@ -61,8 +61,8 @@ or at the level named by `chat_tools` (`none`, `read`, `panes` or `all`).
 ## TSP: omp
 
 omp needs nothing: it says how it is by itself, and `cursio hooks` has no settings of its to change. It is a thread unless
-`own_screen_agents` in `[tools]` has it. Besides that, omp, when `TERM_PROGRAM` says `tern`, can describe its screen as a tree of
-nodes in the Tern Surface Protocol instead of printing it. A pane that was started for that (`tsp_agents` in `[tools]`) has the
+`own_screen_agents` has it. Besides that, omp, when `TERM_PROGRAM` says `tern`, can describe its screen as a tree of
+nodes in the Tern Surface Protocol instead of printing it. A pane that was started for that (`tsp_agents`) has the
 messages cut out of the bytes before the emulator sees them, and what is not drawn natively is written into the pane as plain
 text, so that a pane is never blank. That is off by default: it has only been tried against stand-ins.
 
