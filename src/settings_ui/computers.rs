@@ -897,21 +897,25 @@ impl SettingsView {
     /// The palette (or a banner) asked for something to be done to a computer.
     pub fn show_computer(&mut self, name: &str, what: Computing, window: &mut Window, cx: &mut Context<Self>) {
         self.show_machines(window, cx);
-        if self.machine_named(name).is_none() {
-            return;
-        }
+        let Some(ix) = self.config.machines.iter().position(|machine| machine.name.trim() == name) else { return };
         match what {
-            Computing::Update => self.update_machine(name, false, cx),
+            Computing::Update => {
+                self.update_machine(name, false, cx);
+                // What the update says is on the computer's own line: the page is taken to it, and not to the field that adds a computer.
+                self.bring_into_sight(Page::Computers, format!("machine-row-{ix}"));
+            }
             Computing::Forward => {
                 self.open_block(name, Block::Ports, window, cx);
                 let focus = self.computers.port_here.read(cx).focus.clone();
                 window.focus(&focus, cx);
+                self.bring_into_sight(Page::Computers, "forward-local");
             }
             Computing::Send | Computing::Fetch => {
                 self.open_block(name, Block::Files, window, cx);
-                let field = if what == Computing::Send { &self.computers.path_here } else { &self.computers.path_there };
+                let (field, id) = if what == Computing::Send { (&self.computers.path_here, "files-here") } else { (&self.computers.path_there, "files-there") };
                 let focus = field.read(cx).focus.clone();
                 window.focus(&focus, cx);
+                self.bring_into_sight(Page::Computers, id);
             }
             Computing::Download(file) => {
                 // The file is where it is on that computer; where it goes here is the person's to say (the Downloads folder when
@@ -922,6 +926,7 @@ impl SettingsView {
                 self.computers.path_there.update(cx, |field, cx| field.preset(&file, window, cx));
                 let focus = self.computers.path_here.read(cx).focus.clone();
                 window.focus(&focus, cx);
+                self.bring_into_sight(Page::Computers, "files-here");
                 cx.notify();
             }
         }
@@ -1744,7 +1749,8 @@ impl SettingsView {
                         move || state_probe.clone(),
                     ))
                 })
-                .child(glyph(if open { assets::CHEVRON_UP } else { assets::CHEVRON_DOWN }, controls::ICON, theme.text_faint)),
+                .child(glyph(if open { assets::CHEVRON_UP } else { assets::CHEVRON_DOWN }, controls::ICON, theme.text_faint))
+                .children(self.bring_mark(&row_probe)),
                 &row_probe,
                 cx,
             ),
