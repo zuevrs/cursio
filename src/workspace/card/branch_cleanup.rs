@@ -69,6 +69,19 @@ pub(in crate::workspace) struct View {
     pub ticked: usize,
 }
 
+/// The folders of the Worktrees that keep a branch from being deleted, as a person writes a folder (`~/projects/alpha-worktrees/fix`), so that the
+/// line that names them stays short; `cursio git branches` says them whole, for a script.
+pub(in crate::workspace) fn home_as_tilde(mut found: Cleanup, home: Option<&std::path::Path>) -> Cleanup {
+    if let Some(home) = home {
+        for one in &mut found.left_alone {
+            if let Some(path) = one.path.as_mut() {
+                *path = crate::agent_sheet::tilde_in(home, std::path::Path::new(path.as_str()));
+            }
+        }
+    }
+    found
+}
+
 /// `1 branch`, `3 branches`.
 fn branches_of(count: usize) -> String {
     if count == 1 { "1 branch".to_string() } else { format!("{count} branches") }
