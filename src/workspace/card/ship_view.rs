@@ -20,9 +20,6 @@ type TipOf = Box<dyn Fn(&mut Window, &mut gpui_kit::App) -> gpui_kit::AnyView>;
 /// The most checks the popover of the chip lists.
 const MOST_CHECKS: usize = 40;
 
-/// What a row says where its folders would be when the file changed since it was viewed (`card::viewed`).
-const CHANGED_SINCE: &str = "Changed since you viewed it";
-
 /// A button of the foot of the panel: a word or two. It is dim and does nothing when it cannot be pressed, and its tooltip says
 /// why.
 fn foot_button(id: impl Into<ElementId>, label: impl Into<SharedString>, primary: bool, enabled: bool, theme: Theme) -> Stateful<gpui_kit::Div> {
@@ -643,7 +640,16 @@ impl Workspace {
         // Whether the file is viewed (`card::viewed`): such a row is quiet, and one that changed since says so where its folders would be.
         let face = self.viewed_face(&entry.file.path, scope);
         let quiet = face.quiet();
-        let aside = if face == viewed::Face::Changed && !told && room >= CHANGED_SINCE.len() { CHANGED_SINCE.to_string() } else { aside };
+        // A file that changed since it was viewed says so where its folders would be, in the longest words that fit what the row has left
+        // (`viewed::changed_words`: the whole sentence from a panel of about 400 points, the short ones below it); a row with no room for even the
+        // one word keeps its folders.
+        let said_changed = if face == viewed::Face::Changed && !told {
+            viewed::changed_words(viewed::words_room(width, name.chars().count(), count.is_some(), notes > 0))
+        } else {
+            None
+        };
+        let aside = said_changed.map_or(aside, str::to_string);
+        let said_changed = said_changed.is_some();
         let viewed_box = self.viewed_tick(ix, face, (&clicked.path, scope, clicked.mark), group_name.clone(), cx);
         let tick = entry.clone();
         let (discard, discard_again) = (entry.clone(), entry.clone());
@@ -761,15 +767,17 @@ impl Workspace {
                                 .child(SharedString::from(name)),
                         )
                         .when(!aside.is_empty(), |line| {
-                            line.child(
-                                div()
-                                    .min_w_0()
-                                    .truncate()
-                                    .text_size(px(11.0))
-                                    .text_color(if entry.group == Group::Conflicts { theme.danger } else { theme.text_faint })
-                                    .child(SharedString::from(aside)),
-                            )
-                        }),
+                            let said = div()
+                                .min_w_0()
+                                .truncate()
+                                .text_size(px(11.0))
+                                .text_color(if entry.group == Group::Conflicts { theme.danger } else { theme.text_faint })
+                                .child(SharedString::from(aside.clone()));
+                            // What a file that changed since it was viewed says is named for a script, with its words (`viewed::said_name`).
+                            if said_changed { line.child(probe::named(said, move || viewed::said_name(ix, &aside))) } else { line.child(said) }
+                        })
+                        // The room that a file that changed since it was viewed has for its words, for the window test that pins what the row says to it.
+                        .when(face == viewed::Face::Changed, move |room| probe::named(room, move || viewed::room_name(ix))),
                 )
                 .when(notes > 0, |line| {
                     line.child(
