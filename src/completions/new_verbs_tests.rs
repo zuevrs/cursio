@@ -1,0 +1,43 @@
+//! The verbs of build84 in the completions: `open` takes a path and `--machine`, and `-e` is a verb of one dash, which fish writes as a short
+//! option and the other two shells list among the words.
+
+use super::*;
+
+fn verb_named(name: &str) -> &'static Verb {
+    VERBS.iter().find(|verb| verb.name == name).unwrap_or_else(|| panic!("no verb {name}"))
+}
+
+#[test]
+fn open_takes_a_path_and_the_machine_and_dash_e_takes_the_flags_of_its_wait() {
+    let open = verb_named("open");
+    assert_eq!(open.flags, &["--machine"]);
+    assert_eq!(open.more, More::Paths);
+    let run = verb_named("-e");
+    assert_eq!(run.flags, &["--name", "--wait", "--timeout"]);
+    assert_eq!(run.more, More::Nothing);
+}
+
+#[test]
+fn fish_writes_a_verb_of_one_dash_as_a_short_option_and_not_as_a_word() {
+    let text = script(Shell::Fish);
+    assert!(text.contains("complete -c cursio -n '__fish_use_subcommand' -s e -d "), "{text}");
+    assert!(text.contains("complete -c cursio -n '__fish_use_subcommand' -a open -d "), "{text}");
+    // A word that begins with a dash after `-a` would be taken for an option of `complete` itself.
+    assert!(!text.contains(" -a -e "), "{text}");
+    assert!(text.contains("complete -c cursio -n '__fish_seen_subcommand_from -e' -l wait\n"), "{text}");
+    assert!(text.contains("complete -c cursio -n '__fish_seen_subcommand_from open' -l machine\n"), "{text}");
+    assert!(text.contains("complete -c cursio -n '__fish_seen_subcommand_from open' -F\n"), "{text}");
+}
+
+#[test]
+fn bash_and_zsh_list_both_verbs_and_complete_what_follows_each() {
+    let bash = script(Shell::Bash);
+    assert!(bash.contains("compgen -W \"open -e --safe "), "{bash}");
+    assert!(bash.contains("        -e)\n") && bash.contains("compgen -W \"--name --wait --timeout\""), "{bash}");
+    assert!(bash.contains("        open)\n") && bash.contains("compgen -W \"--machine\""), "{bash}");
+    let zsh = script(Shell::Zsh);
+    assert!(zsh.contains("'open:open a folder as a tab, or a file in the viewer'"), "{zsh}");
+    assert!(zsh.contains("'-e:run a command in a new tab, in the folder you are in'"), "{zsh}");
+    let open = zsh.split("        open)\n").nth(1).and_then(|rest| rest.split(";;").next()).expect("a case for open");
+    assert!(open.contains("compadd -- --machine") && open.contains("_files"), "{open}");
+}

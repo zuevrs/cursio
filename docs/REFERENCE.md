@@ -8,6 +8,8 @@ The tables of Cursio: its command line, its settings, its shortcuts, and how its
 
 | Verb | What it does |
 | --- | --- |
+| `cursio open` | open a folder as a new tab with a Terminal in it, or show a file in the viewer; `cursio .` is the folder you are in, `cursio PATH` is the same, and `cursio` typed alone in a terminal does it too |
+| `cursio -e` | run a command in a new tab, in the folder you are in, and end when the tab is open; with `--wait`, wait for the program to end and end with its code |
 | `cursio status` | say how the agent in this pane is |
 | `cursio hooks` | how to have Claude Code, Codex, Gemini CLI, Cursor Agent, Grok, pi or OpenCode say it by themselves |
 | `cursio statusline` | what the status line of Claude Code runs: reads what Claude Code says on standard input, keeps the limits, prints a short line |
@@ -46,6 +48,21 @@ The tables of Cursio: its command line, its settings, its shortcuts, and how its
 | `cursio omp-config` | read, set and reset the settings of omp |
 
 And the flags that are not verbs: `cursio --safe`, `--list`, `--kill-server`, `--daemon`, `--stdio`, `--far`, `--version`, `--build` and `--voice`. `cursio --help` has everything, with each verb's options.
+
+### Opening folders from a shell and from Finder
+
+`cursio .` opens the folder you are in as a new tab, as `code .` does in an editor. `cursio PATH` opens any other folder, or shows a file in the viewer, and `cursio` typed alone in a terminal does what `cursio .` does. Cursio is started when it is not running. `cursio -e COMMAND` runs a command in a new tab in the folder you are in; the arguments of the program go after `--`, and `--wait` waits for it and ends with its code. A command that starts a helper with more power than its Manager has is refused, as `cursio spawn` refuses it.
+
+For a shell to find `cursio`, one link has to stand where it looks. The Terminal page of Settings has a row, Command line, and the palette has the same as Install the cursio command:
+
+- Install makes a symbolic link named `cursio` to the program inside Cursio.app, in the first of `~/.local/bin`, `~/bin`, `/usr/local/bin` and `/opt/homebrew/bin` that your login shell searches and that Cursio can write to without a password. A folder is never made, and a password is never asked for.
+- Repair makes the link again when the app was moved and the link points where it is not.
+- Remove takes the link away. A `cursio` that is not Cursio's own link (a file, one from Homebrew, a link to a build) is never replaced, moved or removed.
+- `cursio doctor` says whether the link is there and where it points.
+
+Nothing is linked unless you press it. The link is made only for a Cursio that stands in `/Applications` or `~/Applications`, for a link to a copy anywhere else would break when the copy moves.
+
+In Finder, a folder's Services menu has Open in Cursio, which opens the folder as a tab as Open Folder... does. A folder dropped on the Cursio icon in the Dock, and `open -a Cursio FOLDER`, do the same. If the entry is not in the menu, System Settings, Keyboard, Keyboard Shortcuts, Services lists it under Files and Folders, where it can be switched on.
 
 ## Settings
 
