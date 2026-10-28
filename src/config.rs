@@ -108,9 +108,13 @@ pub fn state_path_for(machine: Option<&str>) -> PathBuf {
     match machine {
         None => state_path(),
         Some(name) => {
+            // A name of a computer is the person's own text (an ssh `Host` can be as long as they like) and a file's name is at most 255
+            // bytes: `state-`, the letters, `-`, eight of the hash and `.json` leave 235 for them. A longer name that was cut is told
+            // from another by the hash of the whole.
             let safe: String = name
                 .chars()
                 .map(|ch| if ch.is_ascii_alphanumeric() || ch == '-' || ch == '_' { ch } else { '_' })
+                .take(235)
                 .collect();
             // Two names that differ only in the characters replaced must not
             // share a file.
@@ -3620,7 +3624,7 @@ fn write_state_file(
     std::fs::DirBuilder::new().recursive(true).mode(0o700).create(parent)?;
     // The pieces that a crash cut off carry the number of a process that is gone, so no save makes the same name again: the first
     // save of this run takes them away (`atomic_file::clean_after_crashes`).
-    crate::atomic_file::clean_after_crashes(parent);
+    crate::atomic_file::clean_after_crashes(&target);
     let wake_map = {
         let mut map = disk_wake_map(path);
         if let Some(in_mem) = wake_store()
@@ -3651,7 +3655,9 @@ fn write_state_file(
         .map(|meta| meta.permissions().mode() & 0o777)
         .unwrap_or(0o600);
     let stem = target.file_name().and_then(|name| name.to_str()).unwrap_or("state.json");
-    let temporary = parent.join(format!("{stem}.{}-{}.tmp", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
+    // The piece has the file's name and a little more; a name that is as long as a name can be is cut at a whole letter so that it fits.
+    let ending = format!(".{}-{}.tmp", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed));
+    let temporary = parent.join(format!("{}{ending}", crate::atomic_file::piece_stem(stem, ending.len())));
     let _ = std::fs::remove_file(&temporary);
     let written = (|| -> std::io::Result<()> {
         let mut file = std::fs::OpenOptions::new()
@@ -5496,3 +5502,6 @@ mod project_tests;
 
 #[cfg(test)]
 mod keys_tests;
+
+#[cfg(test)]
+mod disk_failure_tests;

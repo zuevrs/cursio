@@ -346,14 +346,24 @@ fn a_piece_that_a_crash_left_is_never_the_file_and_never_bigger_than_the_write_a
     let other_ending = dir.join("state.json.3999999-7.txt");
     std::fs::write(&notes, b"mine").unwrap();
     std::fs::write(&other_ending, b"mine").unwrap();
+    // A piece of ANOTHER file's name is that file's to take away, and a name of a person's that has the shape of one (a report with a
+    // number and a count in its name, in a folder that is theirs: a hunk that is taken back is written into their project) is theirs.
+    let other_piece = dir.join(format!("other.json{}", piece_suffix(3_999_999, 1)));
+    let look_alike = dir.join("report.2019-12.part");
+    std::fs::write(&other_piece, b"half").unwrap();
+    std::fs::write(&look_alike, b"theirs").unwrap();
 
-    // The next start writes into the folder, and takes away what the crash left there and only that.
+    // The next start writes the file, and takes away what the crash left of it and only that.
     write(&path, b"new\n", PRIVATE).unwrap();
-    assert!(!piece.exists(), "the piece of the crashed write is taken away by the first write into the folder");
-    for stays in [&own, &first, &notes, &other_ending] {
-        assert!(stays.exists(), "{stays:?} is not the piece of a process that is gone");
+    assert!(!piece.exists(), "the piece of the crashed write is taken away by the first write of the file");
+    for stays in [&own, &first, &notes, &other_ending, &other_piece, &look_alike] {
+        assert!(stays.exists(), "{stays:?} is not the piece of a process that is gone, or is not this file's");
     }
     assert_eq!(std::fs::read(&path).unwrap(), b"new\n");
+    // The other file's own first write takes its piece away, and still not the person's report.
+    write(&dir.join("other.json"), b"other\n", PRIVATE).unwrap();
+    assert!(!other_piece.exists(), "each file takes away its own pieces");
+    assert!(look_alike.exists(), "a file of the person's is not taken for a piece");
 }
 
 #[test]
