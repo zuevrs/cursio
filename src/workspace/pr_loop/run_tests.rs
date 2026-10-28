@@ -1,0 +1,183 @@
+//! What the window's side of the loop reads and says: the hashes of the logs it reads, the notes that count as asking, and what the view
+//! shows (a stop over a wait, the end over a stop).
+
+use super::super::{Tries, Waiting};
+use super::*;
+use crate::gitops::{Check, Checks, Mergeable};
+use serde_json::json;
+
+fn pull(items: Vec<Check>) -> Pr {
+    Pr {
+        number: 7,
+        state: PrState::Open,
+        url: "https://github.com/o/r/pull/7".to_string(),
+        title: "Mend it".to_string(),
+        draft: false,
+        mergeable: Mergeable::Yes,
+        review: None,
+        head: "feature".to_string(),
+        base: "main".to_string(),
+        checks: Checks::of(items),
+    }
+}
+
+fn check(name: &str, state: CheckState) -> Check {
+    Check { name: name.to_string(), state, workflow: None, url: None }
+}
+
+fn pull_json() -> Value {
+    json!({ "number": 7, "url": "https://github.com/o/r/pull/7", "title": "Mend it", "head": "feature", "base": "main" })
+}
+
+#[test]
+fn the_logs_of_a_report_are_hashed_by_name_and_the_ones_nobody_read_are_marked_so() {
+    let value = json!({ "ci": {
+        "pull": pull_json(),
+        "failed": [
+            { "name": "build", "log": "error: boom\n2026-10-26T00:46:07Z done" },
+            { "name": "lint", "log": "", "unread": "no log was kept" },
+        ],
+        "more": ["extra"],
+    } });
+    let ci = ci_of(&value, Instant::now()).unwrap();
+    assert_eq!(ci.names, vec!["build".to_string(), "extra".to_string(), "lint".to_string()], "sorted, and the ones past the bound are named");
+    assert_eq!(ci.logs.iter().find(|(name, _)| name == "build").map(|(_, hash)| *hash), Some(log_hash("error: boom\n2026-10-26T00:46:07Z done")));
+    assert_eq!(ci.logs.iter().find(|(name, _)| name == "lint").map(|(_, hash)| *hash), Some(UNREAD));
+    assert_eq!(ci.logs.iter().find(|(name, _)| name == "extra").map(|(_, hash)| *hash), Some(UNREAD));
+    assert!(ci.text.starts_with("CI is failing on pull request #7"), "{}", ci.text);
+}
+
+#[test]
+fn a_report_with_nothing_failed_or_no_pull_request_is_nothing_to_send() {
+    let none = json!({ "ci": { "pull": pull_json(), "failed": [], "more": [] } });
+    assert_eq!(ci_of(&none, Instant::now()), None);
+    assert_eq!(ci_of(&json!({ "ci": null }), Instant::now()), None);
+    assert_eq!(ci_of(&json!({}), Instant::now()), None);
+    assert_eq!(ci_of(&json!({ "ci": "not a report" }), Instant::now()), None);
+}
+
+#[test]
+fn an_approval_is_not_a_comment_to_answer_and_the_others_are() {
+    let value = json!({ "comments": {
+        "pull": pull_json(),
+        "decision": null,
+        "notes": [
+            { "author": "ann", "kind": "inline", "path": "src/a.rs", "line": 12, "text": "wrong name" },
+            { "author": "bob", "kind": "approved", "text": "looks good" },
+            { "author": "cat", "kind": "comment", "text": "what about the docs?" },
+            { "author": "dan", "kind": "changes_requested", "text": "not yet" },
+        ],
+    } });
+    let comments = comments_of(&value, Instant::now()).unwrap();
+    assert_eq!(
+        comments.hashes,
+        vec![
+            comment_hash("ann", Some("src/a.rs"), Some(12), "wrong name"),
+            comment_hash("cat", None, None, "what about the docs?"),
+            comment_hash("dan", None, None, "not yet"),
+        ],
+        "the approval of bob asks for nothing"
+    );
+    let text = comments.text.unwrap();
+    assert!(text.contains("wrong name") && text.contains("looks good"), "the agent reads all that was written: {text}");
+    assert!(text.trim_end().ends_with("Do not push."), "the closing sentence of the hand way is what the loop replaces: {text}");
+}
+
+#[test]
+fn a_report_of_reviewers_with_nothing_to_answer_has_no_words() {
+    let value = json!({ "comments": { "pull": pull_json(), "decision": null, "notes": [] } });
+    let comments = comments_of(&value, Instant::now()).unwrap();
+    assert!(comments.hashes.is_empty() && comments.text.is_none());
+    assert_eq!(comments_of(&json!({ "comments": null }), Instant::now()), None);
+}
+
+#[test]
+fn approval_is_spelled_as_it_is() {
+    // The loop cannot write the name of a note's kind, so it reads how the kind is spelled: this pins it to the kinds that exist.
+    let value = json!({ "comments": { "pull": pull_json(), "decision": null, "notes": [
+        { "author": "a", "kind": "approved", "text": "ok" },
+        { "author": "b", "kind": "changes_requested", "text": "no" },
+        { "author": "c", "kind": "reviewed", "text": "hm" },
+        { "author": "d", "kind": "comment", "text": "so" },
+        { "author": "e", "kind": "inline", "text": "x" },
+    ] } });
+    let report = field::<gitops::ReviewReport>(&value, "comments").unwrap();
+    let spelled: Vec<String> = report.notes.iter().map(|note| format!("{:?}", note.kind)).collect();
+    assert_eq!(spelled, ["Approved", "ChangesRequested", "Reviewed", "Comment", "Inline"]);
+}
+
+#[test]
+fn the_red_checks_and_whether_the_picture_is_settled_come_from_the_states() {
+    let pr = pull(vec![check("test", CheckState::Failed), check("build", CheckState::Failed), check("lint", CheckState::Passed)]);
+    assert_eq!(red_names(&pr), vec!["build".to_string(), "test".to_string()], "sorted: it is compared with the sorted names of a report");
+    assert!(!settled(&pr));
+    for state in [CheckState::Pending, CheckState::Cancelled, CheckState::Unknown] {
+        assert!(!settled(&pull(vec![check("a", CheckState::Passed), check("b", state)])), "{state:?}");
+    }
+    assert!(settled(&pull(vec![check("a", CheckState::Passed), check("b", CheckState::Skipped)])));
+    assert!(settled(&pull(Vec::new())), "no checks at all: nothing runs, and what the reviewers wrote is what is left to decide");
+    let mut closed = pull(vec![check("a", CheckState::Passed)]);
+    closed.state = PrState::Closed;
+    assert!(!settled(&closed));
+}
+
+#[test]
+fn a_merge_that_will_pass_by_itself_is_not_a_refusal() {
+    for error in [
+        gitops::Error::Offline { output: "no route".to_string() },
+        gitops::Error::Timeout { secs: 30 },
+        gitops::Error::NotReady { why: "1 check is failing.".to_string() },
+        gitops::Error::Busy,
+    ] {
+        assert!(passes_by_itself(&error), "{error:?}");
+    }
+    for error in [
+        gitops::Error::GhFailed { code: Some(1), output: "Pull request is not mergeable".to_string() },
+        gitops::Error::GhNotSignedIn,
+        gitops::Error::GhMissing,
+        gitops::Error::NotItsOwn { number: 7 },
+        gitops::Error::NoSuchItem { number: 7 },
+    ] {
+        assert!(!passes_by_itself(&error), "{error:?}");
+    }
+}
+
+#[test]
+fn nothing_shows_where_nothing_was_turned_on() {
+    let looking = Looking::default();
+    assert_eq!(looking.view(), LoopView { switches: Switches::default(), line: None });
+    assert!(!looking.on());
+}
+
+#[test]
+fn the_view_says_the_step_and_a_kept_stop_shows_over_it_until_the_pull_request_is_done() {
+    let mut looking = Looking::default();
+    looking.record.turn(Which::Fix, true);
+    looking.record.tries.asked_fix(Vec::new());
+    looking.step = Some(Step::Wait(Waiting::Checks));
+    let view = looking.view();
+    assert_eq!(view.switches, Switches { fix: true, merge: false });
+    assert_eq!(view.line.unwrap().words, "Looking after it: try 1 of 3, waiting for the checks");
+    assert!(looking.on());
+    // It stopped: what stopped it is the line, whatever the last step said, and it is off until the person turns it on again.
+    looking.record.fix_stop = Some(Reason::Same("build".to_string()));
+    assert_eq!(looking.view().line.unwrap().words, "Stopped: the same check failed twice (build)");
+    assert!(!looking.on(), "a side that stopped is not looked after");
+    assert_eq!(looking.view().switches, Switches { fix: true, merge: false }, "the switch stays as the person left it, and so shows that it stopped");
+    // Merged by hand or by the loop: that is what the line says, a stop or not.
+    looking.step = Some(Step::Stop(Reason::Merged));
+    assert_eq!(looking.view().line.unwrap().words, "Merged");
+}
+
+#[test]
+fn a_stopped_loop_with_both_switches_off_in_effect_still_says_why() {
+    let mut looking = Looking::default();
+    looking.record.turn(Which::Merge, true);
+    looking.record.merge_stop = Some(Reason::MergeRefused("2 approving reviews are required".to_string()));
+    looking.step = Some(Step::Wait(Waiting::Off));
+    assert_eq!(looking.view().line.unwrap().words, "Stopped: GitHub did not merge it (2 approving reviews are required)");
+    let mut quiet = Looking::default();
+    quiet.record.tries = Tries { sent: 2, ..Tries::default() };
+    quiet.step = Some(Step::Wait(Waiting::Off));
+    assert_eq!(quiet.view().line, None, "off, and nothing stopped it: no line");
+}

@@ -1,0 +1,531 @@
+//! The window's side of the pull request that looks after itself: it reads what the decision needs (the logs of the red checks, what the
+//! reviewers wrote), asks `pr_loop::decide` at every look at the pull request, and does what it says, by the doors that already exist:
+//! `Workspace::say_to_agent` for the one message to the Thread's agent, `gitops::pr_merge` for the squash. It sends nothing the person did
+//! not switch on, never to a Thread that is not the branch's own, never to an agent whose power is not what it was when the switch was
+//! turned on, and it allows no permission ask of anybody (a message to an agent that is there is all it ever sends).
+//!
+//! It runs where the checks are watched: `ship/branch.rs` asks GitHub for each folder with a Thread, and calls `loop_look` with what it
+//! heard (`branch_polled`, `branch_fed`); between looks a timer of ten seconds looks again at what only the window knows (the agent is at work,
+//! the person types). What must outlive the window (the switches, the tries, the stops) is in `store`, by the address of the pull request.
+
+use super::store;
+use super::{
+    Agent, Asked, Line, Look, MERGED_NOTE, Power, Reason, Record, Sent, Step, Switches, UNREAD, Waiting, Which, comment_hash, decide, line, log_hash, note, words_for_agent,
+};
+use crate::gitops::{self, CheckState, Pr, PrState};
+use crate::workspace::ship::{Do, ask, field, place_of};
+use crate::workspace::*;
+use serde_json::Value;
+
+/// How often the loop looks again at what only the window knows, while it waits for it.
+const RECHECK: Duration = Duration::from_secs(10);
+
+/// How old what reviewers wrote may be when a merge or a send goes by it.
+const COMMENTS_FRESH: Duration = Duration::from_secs(20);
+
+/// What the loop read of the checks that failed: their names, the hash of each log and the words the hand way would put on a line.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(in crate::workspace) struct Ci {
+    at: Instant,
+    /// The names, sorted: what is compared with the red checks of the pull request.
+    names: Vec<String>,
+    logs: Vec<(String, u64)>,
+    text: String,
+}
+
+/// What the loop read of the words of reviewers.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(in crate::workspace) struct Comments {
+    at: Instant,
+    /// A hash for each note that is not an approval.
+    hashes: Vec<u64>,
+    /// The words for a line: none where there is nothing to answer.
+    text: Option<String>,
+}
+
+/// What the window keeps of the loop of one folder's pull request: not what must outlive it (`Record`, in the file) but what is of this run.
+#[derive(Default)]
+pub(in crate::workspace) struct Looking {
+    /// The pull request that `record` is of: its address. A folder that moves to another branch is another pull request.
+    url: Option<String>,
+    record: Record,
+    /// The Thread whose agent is asked: the branch's own, chosen when a switch is turned on, and by the same rule again where it is gone.
+    pane: Option<PaneId>,
+    /// What the loop decided at the last look.
+    step: Option<Step>,
+    /// A read or a merge that is out.
+    busy: Option<Task<()>>,
+    timer: Option<Task<()>>,
+    /// Since when the agent has been idle after it was last asked.
+    idle_since: Option<Instant>,
+    ci: Option<Ci>,
+    comments: Option<Comments>,
+    /// When a read was last tried, so that one that fails is not tried again at once.
+    ci_tried: Option<Instant>,
+    comments_tried: Option<Instant>,
+}
+
+/// What the Branch view needs of the loop of a folder: the switches as the person left them, and the one line under them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(in crate::workspace) struct LoopView {
+    pub switches: Switches,
+    pub line: Option<Line>,
+}
+
+impl Looking {
+    /// Whether the loop is to do anything for this pull request now: a switch is on and was not stopped.
+    pub(in crate::workspace) fn on(&self) -> bool {
+        let on = self.record.effective();
+        on.fix || on.merge
+    }
+
+    /// What the view says of it. A stop that is kept shows over what the decision says, unless the pull request is done.
+    pub(in crate::workspace) fn view(&self) -> LoopView {
+        let done = matches!(self.step, Some(Step::Stop(Reason::Merged | Reason::Closed)));
+        let line = match (&self.step, self.record.stopped()) {
+            (_, Some(reason)) if !done => Some(Line { words: reason.words(), tone: reason.tone() }),
+            (Some(step), _) => line(step, &self.record.tries),
+            (None, _) => None,
+        };
+        LoopView { switches: self.record.switches, line }
+    }
+}
+
+/// The words of what `cursio git ci-report` said, as the loop reads them: none where the branch has no pull request or nothing failed.
+fn ci_of(value: &Value, at: Instant) -> Option<Ci> {
+    let report = field::<gitops::CiReport>(value, "ci")?.received();
+    let gitops::Told::Prompt { text, .. } = report.told() else { return None };
+    let mut logs: Vec<(String, u64)> =
+        report.failed.iter().map(|failed| (failed.name.clone(), if failed.unread.is_some() { UNREAD } else { log_hash(&failed.log) })).collect();
+    logs.extend(report.more.iter().map(|name| (name.clone(), UNREAD)));
+    let mut names: Vec<String> = logs.iter().map(|(name, _)| name.clone()).collect();
+    names.sort();
+    Some(Ci { at, names, logs, text })
+}
+
+/// What `cursio git pr-comments` said, as the loop reads it: a hash for each note that is not an approval (an approval is nobody asking for
+/// anything), and the words for a line.
+fn comments_of(value: &Value, at: Instant) -> Option<Comments> {
+    let report = field::<gitops::ReviewReport>(value, "comments")?.received();
+    // `NoteKind` is not a name this side can write, so it is read by how it is spelled; `approval_is_spelled_as_it_is` pins that.
+    let hashes = report.notes.iter().filter(|note| format!("{:?}", note.kind) != "Approved").map(|note| comment_hash(&note.author, note.path.as_deref(), note.line, &note.text)).collect();
+    let text = match report.told() {
+        gitops::Told::Prompt { text, .. } => Some(text),
+        gitops::Told::Nothing(_) => None,
+    };
+    Some(Comments { at, hashes, text })
+}
+
+/// The names of the checks of a pull request that are red, sorted.
+fn red_names(pr: &Pr) -> Vec<String> {
+    let mut names: Vec<String> = pr.checks.items.iter().filter(|check| check.state == CheckState::Failed).map(|check| check.name.clone()).collect();
+    names.sort();
+    names
+}
+
+/// Whether every check of the pull request is done and none is red, cancelled or unclear: what is read of the reviewers is then what decides.
+fn settled(pr: &Pr) -> bool {
+    pr.state == PrState::Open && !pr.checks.items.iter().any(|check| matches!(check.state, CheckState::Pending | CheckState::Failed | CheckState::Cancelled | CheckState::Unknown))
+}
+
+/// What a failed merge is: one that will pass by itself (a look again, a network that comes back, a check that turned red between the look
+/// and the merge) is not a refusal, and nothing is stopped for it.
+fn passes_by_itself(error: &gitops::Error) -> bool {
+    matches!(error, gitops::Error::Offline { .. } | gitops::Error::Timeout { .. } | gitops::Error::NotReady { .. } | gitops::Error::Busy)
+}
+
+impl Workspace {
+    /// Whether the switches are offered in this window: the squash is made by `gh` on this computer, so a window of another computer has
+    /// none.
+    pub(in crate::workspace) fn loop_offered(&self) -> bool {
+        self.machine.is_none()
+    }
+
+    /// What the Branch view says of the loop of a folder.
+    pub(in crate::workspace) fn loop_view_of(&self, root: &Path) -> Option<LoopView> {
+        if !self.loop_offered() {
+            return None;
+        }
+        Some(self.files.card.ship.folders.get(root)?.looking.view())
+    }
+
+    fn loop_mut(&mut self, root: &Path) -> Option<&mut Looking> {
+        self.files.card.ship.folders.get_mut(root).map(|folder| &mut folder.looking)
+    }
+
+    /// The pull request the folder's branch has, as GitHub last said.
+    fn loop_pr(&self, root: &Path) -> Option<Pr> {
+        match self.files.card.ship.folders.get(root)?.pr.as_ref()? {
+            Ok(Some(pr)) => Some(pr.clone()),
+            _ => None,
+        }
+    }
+
+    /// Reads what the file keeps of this pull request, when the folder has not read it yet or has moved to another.
+    fn loop_load(&mut self, root: &Path, pr: &Pr) {
+        let Some(looking) = self.loop_mut(root) else { return };
+        if looking.url.as_deref() != Some(pr.url.as_str()) {
+            *looking = Looking { url: Some(pr.url.clone()), record: store::load(&pr.url), ..Looking::default() };
+        }
+    }
+
+    /// Keeps the record of this folder's pull request. A file that cannot be written is told once, and the record in memory goes on.
+    fn loop_save(&mut self, root: &Path, cx: &mut Context<Self>) {
+        let Some(looking) = self.files.card.ship.folders.get(root).map(|folder| &folder.looking) else { return };
+        let Some(url) = looking.url.clone() else { return };
+        if let Err(error) = store::save(&url, &looking.record) {
+            let why = crate::io_words::why(&error);
+            self.say_here(format!("The loop could not keep its tries: {why}"), true, cx);
+        }
+    }
+
+    /// The Thread that owns the branch of a folder: the one the loop was given (when it still is), else the focused pane when it is one,
+    /// else the first by number. It is a pane with a Thread, whose folder is this folder and whose branch is the pull request's own.
+    fn loop_pane(&mut self, root: &Path, branch: Option<&str>) -> Option<PaneId> {
+        let fits = |this: &Self, id: PaneId| {
+            this.panes.get(&id).is_some_and(|pane| {
+                pane.chat.is_some() && pane.project.as_ref().is_some_and(|project| project.kind == projects::Kind::Git && project.worktree() == root && project.branch.as_deref() == branch)
+            })
+        };
+        let given = self.files.card.ship.folders.get(root).and_then(|folder| folder.looking.pane);
+        let focused = self.tabs.get(self.active).map(|tab| tab.focused);
+        let found = given
+            .filter(|id| fits(self, *id))
+            .or_else(|| focused.filter(|id| fits(self, *id)))
+            .or_else(|| self.panes.keys().copied().filter(|id| fits(self, *id)).min());
+        if let Some(looking) = self.loop_mut(root) {
+            looking.pane = found;
+        }
+        found
+    }
+
+    /// What a Thread says it may do unasked, now.
+    fn loop_power_of(&self, pane: PaneId, cx: &gpui_kit::App) -> Option<Power> {
+        let terminal = self.panes.get(&pane)?.terminal.read(cx);
+        terminal.chat().map(|log| Power::of(&log.who, &log.settings))
+    }
+
+    /// How the Thread's agent stands, and whether the person has words in its field that they have not sent. An agent that is not up yet, is
+    /// at work or waits for an answer is `Busy`; one whose power is not what it was when the switch was turned on is `Changed`.
+    fn loop_agent_of(&self, pane: Option<PaneId>, power: Option<&Power>, cx: &gpui_kit::App) -> (Agent, bool) {
+        let Some(pane) = pane.and_then(|id| self.panes.get(&id)) else { return (Agent::Gone, false) };
+        let terminal = pane.terminal.read(cx);
+        let Some(log) = terminal.chat() else { return (Agent::Gone, false) };
+        if log.over {
+            return (Agent::Gone, false);
+        }
+        let typing = pane.chat.as_ref().is_some_and(|chat| !chat.read(cx).draft(cx).trim().is_empty());
+        if !log.ready {
+            return (Agent::Busy, typing);
+        }
+        if power.is_some_and(|power| *power != Power::of(&log.who, &log.settings)) {
+            return (Agent::Changed, typing);
+        }
+        if log.working.is_some() || log.asked().is_some() {
+            return (Agent::Busy, typing);
+        }
+        (Agent::Idle, typing)
+    }
+
+    /// The person turned a switch of the loop on or off for the pull request of this folder. Turning one on fixes what the Thread's agent may
+    /// do, so that the loop can tell a change; the tries stay whatever is turned.
+    pub(in crate::workspace) fn loop_turn(&mut self, root: &Path, which: Which, on: bool, cx: &mut Context<Self>) {
+        let Some(pr) = self.loop_pr(root).filter(|pr| pr.state == PrState::Open) else { return };
+        if !self.loop_offered() {
+            return;
+        }
+        self.loop_load(root, &pr);
+        let pane = self.loop_pane(root, self.files.card.ship.folders.get(root).and_then(|folder| folder.branch.clone()).as_deref());
+        let power = pane.and_then(|id| self.loop_power_of(id, cx));
+        let Some(looking) = self.loop_mut(root) else { return };
+        looking.record.turn(which, on);
+        if on {
+            looking.record.power = power;
+            if which == Which::Fix && pane.is_none() {
+                looking.record.fix_stop = Some(Reason::AgentGone);
+            }
+        }
+        self.loop_save(root, cx);
+        self.loop_look(root, cx);
+        cx.notify();
+    }
+
+    /// A look at the pull request of a folder, with what is known now: what GitHub last said, what was read, how the agent stands. Called
+    /// when a poll came back and by the timer. It does what `decide` says, and at most one thing.
+    pub(in crate::workspace) fn loop_look(&mut self, root: &Path, cx: &mut Context<Self>) {
+        if !self.loop_offered() {
+            return;
+        }
+        let Some(pr) = self.loop_pr(root) else { return };
+        self.loop_load(root, &pr);
+        let branch = self.files.card.ship.folders.get(root).and_then(|folder| folder.branch.clone());
+        let Some(looking) = self.files.card.ship.folders.get(root).map(|folder| &folder.looking) else { return };
+        // Nothing was ever turned on for this pull request, and nothing stopped: there is nothing to look after.
+        if looking.record.switches == Switches::default() && looking.record.stopped().is_none() {
+            if let Some(looking) = self.loop_mut(root) {
+                looking.step = None;
+                looking.timer = None;
+            }
+            return;
+        }
+        let power = looking.record.power.clone();
+        let pane = self.loop_pane(root, branch.as_deref());
+        let (agent, typing) = self.loop_agent_of(pane, power.as_ref(), cx);
+        let now = Instant::now();
+        let current = if power.is_none() && agent == Agent::Idle { pane.and_then(|id| self.loop_power_of(id, cx)) } else { None };
+        let Some(looking) = self.loop_mut(root) else { return };
+        // A power that was not fixed (a file of an older build) is fixed now, as the person sees the Thread at rest.
+        if looking.record.power.is_none() {
+            looking.record.power = current;
+        }
+        match agent {
+            Agent::Idle if looking.record.tries.sent > 0 => {
+                looking.idle_since.get_or_insert(now);
+            }
+            Agent::Idle => {}
+            _ => looking.idle_since = None,
+        }
+        let quiet = looking.idle_since.map(|since| now.saturating_duration_since(since));
+        let switches = looking.record.effective();
+        let busy = looking.busy.is_some();
+        // What reviewers wrote decides once the checks are done, so it is read then: fresh enough for a send or a merge to go by it.
+        let fresh = |at: Instant| now.saturating_duration_since(at) < COMMENTS_FRESH;
+        let retry = |tried: Option<Instant>| tried.is_none_or(|at| now.saturating_duration_since(at) >= RECHECK);
+        let wants_comments = (switches.fix || switches.merge) && settled(&pr) && !looking.comments.as_ref().is_some_and(|comments| fresh(comments.at));
+        if wants_comments {
+            if !busy && retry(looking.comments_tried) {
+                looking.comments_tried = Some(now);
+                self.loop_read_comments(root, cx);
+            } else {
+                self.loop_stand(root, Step::Wait(Waiting::Reading), cx);
+            }
+            return;
+        }
+        let new_comments = looking.comments.as_ref().map_or(0, |comments| looking.record.tries.new_of(&comments.hashes));
+        let red = red_names(&pr);
+        let logs = looking.ci.as_ref().filter(|ci| ci.names == red).map(|ci| ci.logs.clone()).unwrap_or_default();
+        let look = Look { pr: &pr, logs: &logs, new_comments, switches, tries: &looking.record.tries, agent, typing, sending: busy, quiet };
+        let step = decide(&look);
+        let unread = look.unread();
+        let ci_tried = looking.ci_tried;
+        match step {
+            Step::SendFix { .. } if !unread.is_empty() => {
+                if !busy && retry(ci_tried) {
+                    if let Some(looking) = self.loop_mut(root) {
+                        looking.ci_tried = Some(now);
+                    }
+                    self.loop_read_ci(root, cx);
+                } else {
+                    self.loop_stand(root, Step::Wait(Waiting::Reading), cx);
+                }
+            }
+            Step::SendFix { checks } => self.loop_send_fix(root, &pr, checks, cx),
+            Step::SendComments => self.loop_send_comments(root, cx),
+            Step::Merge => self.loop_merge(root, pr.number, cx),
+            Step::Stop(reason) => self.loop_stop(root, reason, cx),
+            step @ Step::Wait(_) => self.loop_stand(root, step, cx),
+        }
+    }
+
+    /// The loop stands at this step: it is what the line says. Where what it waits for is what only the window knows, a timer looks again.
+    fn loop_stand(&mut self, root: &Path, step: Step, cx: &mut Context<Self>) {
+        let local = matches!(step, Step::Wait(Waiting::Agent | Waiting::Typing | Waiting::Sending | Waiting::Fixed | Waiting::Reading));
+        let fixed = step == Step::Wait(Waiting::Fixed);
+        let Some(looking) = self.loop_mut(root) else { return };
+        let changed = looking.step.as_ref() != Some(&step);
+        looking.step = Some(step);
+        looking.timer = None;
+        if local {
+            let asked = root.to_path_buf();
+            looking.timer = Some(cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(RECHECK).await;
+                let _ = this.update(cx, |this, cx| this.loop_look(&asked, cx));
+            }));
+        }
+        if fixed {
+            // The checks are asked again: the push of the agent shows there. The watcher never lets two asks be less than 15 seconds apart.
+            self.branch_nudge(root, cx);
+        }
+        if changed {
+            cx.notify();
+        }
+    }
+
+    /// The loop stopped, or the pull request is done. What stops the fixing stays until the person turns the switch off and on again.
+    fn loop_stop(&mut self, root: &Path, reason: Reason, cx: &mut Context<Self>) {
+        let keeps = !matches!(reason, Reason::Merged | Reason::Closed);
+        if let Some(looking) = self.loop_mut(root) {
+            if keeps && looking.record.fix_stop.is_none() {
+                looking.record.fix_stop = Some(reason.clone());
+            }
+            looking.step = Some(Step::Stop(reason));
+            looking.timer = None;
+        }
+        if keeps {
+            self.loop_save(root, cx);
+        }
+        cx.notify();
+    }
+
+    // ---- reading ---------------------------------------------------------------------------------
+
+    fn loop_read_ci(&mut self, root: &Path, cx: &mut Context<Self>) {
+        let Ok(place) = place_of(&self.config, self.machine.as_deref()) else { return };
+        let asked = root.to_path_buf();
+        let Some(looking) = self.loop_mut(root) else { return };
+        looking.busy = Some(cx.spawn(async move |this, cx| {
+            let at = asked.clone();
+            let said = cx.background_executor().spawn(async move { ask(&place, &at, &Do::CiReport) }).await;
+            let _ = this.update(cx, |this, cx| {
+                let ci = said.ok().and_then(|value| ci_of(&value, Instant::now()));
+                if let Some(looking) = this.loop_mut(&asked) {
+                    looking.busy = None;
+                    looking.ci = ci;
+                }
+                this.loop_look(&asked, cx);
+            });
+        }));
+    }
+
+    fn loop_read_comments(&mut self, root: &Path, cx: &mut Context<Self>) {
+        let Ok(place) = place_of(&self.config, self.machine.as_deref()) else { return };
+        let asked = root.to_path_buf();
+        let Some(looking) = self.loop_mut(root) else { return };
+        looking.busy = Some(cx.spawn(async move |this, cx| {
+            let at = asked.clone();
+            let said = cx.background_executor().spawn(async move { ask(&place, &at, &Do::PrComments) }).await;
+            let _ = this.update(cx, |this, cx| {
+                let read = said.ok().and_then(|value| comments_of(&value, Instant::now()));
+                let mut first = false;
+                if let Some(looking) = this.loop_mut(&asked) {
+                    looking.busy = None;
+                    // What was written before the loop began to look is not for the loop to answer.
+                    if let Some(read) = &read
+                        && !looking.record.tries.looked
+                    {
+                        looking.record.tries.first_look(&read.hashes);
+                        first = true;
+                    }
+                    if read.is_some() {
+                        looking.comments = read;
+                    }
+                }
+                if first {
+                    this.loop_save(&asked, cx);
+                }
+                this.loop_look(&asked, cx);
+            });
+        }));
+    }
+
+    // ---- doing -----------------------------------------------------------------------------------
+
+    /// Says words to the Thread's agent, in the one way there is, and tells the Thread so. Why it was not sent comes back.
+    fn loop_say(&mut self, pane: PaneId, words: &str, note_words: String, cx: &mut Context<Self>) -> Result<(), String> {
+        self.say_to_agent(pane, words, &crate::quick_entry::Carry::default(), cx)?;
+        self.loop_note(pane, note_words, cx);
+        Ok(())
+    }
+
+    /// Leaves a line in the Thread's history: nothing the loop does is hidden.
+    fn loop_note(&self, pane: PaneId, text: String, cx: &mut Context<Self>) {
+        if let Some(terminal) = self.panes.get(&pane).map(|pane| pane.terminal.clone()) {
+            terminal.read(cx).send_chat(&crate::chat::Input::Note { text });
+        }
+    }
+
+    fn loop_send_fix(&mut self, root: &Path, pr: &Pr, checks: Vec<String>, cx: &mut Context<Self>) {
+        let Some(looking) = self.files.card.ship.folders.get(root).map(|folder| &folder.looking) else { return };
+        let (Some(pane), Some(ci)) = (looking.pane, looking.ci.clone()) else { return };
+        let tries = looking.record.tries.sent.saturating_add(1);
+        let words = words_for_agent(&ci.text, &pr.head, tries);
+        let red: Vec<Sent> = checks
+            .iter()
+            .map(|name| Sent {
+                name: name.clone(),
+                url: pr.checks.items.iter().find(|check| check.name == *name).and_then(|check| check.url.clone()),
+                log: ci.logs.iter().find(|(known, _)| known == name).map_or(UNREAD, |(_, hash)| *hash),
+            })
+            .collect();
+        let mut after = looking.record.tries.clone();
+        after.asked_fix(red);
+        let said = note(Asked::Checks, &after);
+        self.loop_sent(root, pane, &words, said, after, cx);
+    }
+
+    fn loop_send_comments(&mut self, root: &Path, cx: &mut Context<Self>) {
+        let Some(looking) = self.files.card.ship.folders.get(root).map(|folder| &folder.looking) else { return };
+        let (Some(pane), Some(comments)) = (looking.pane, looking.comments.clone()) else { return };
+        let Some(text) = comments.text.clone() else { return };
+        let tries = looking.record.tries.sent.saturating_add(1);
+        let branch = self.loop_pr(root).map(|pr| pr.head).unwrap_or_default();
+        let words = words_for_agent(&text, &branch, tries);
+        let mut after = looking.record.tries.clone();
+        after.asked_comments(&comments.hashes);
+        let said = note(Asked::Comments, &after);
+        self.loop_sent(root, pane, &words, said, after, cx);
+    }
+
+    /// The message goes: when it is taken the tries are what they are after it, the Thread keeps a note, and the pull request is looked at
+    /// again soon (the push of the agent shows in its checks); when it is refused the loop stops, and says why.
+    fn loop_sent(&mut self, root: &Path, pane: PaneId, words: &str, said: String, after: super::Tries, cx: &mut Context<Self>) {
+        match self.loop_say(pane, words, said, cx) {
+            Ok(()) => {
+                if let Some(looking) = self.loop_mut(root) {
+                    looking.record.tries = after;
+                    looking.idle_since = None;
+                }
+                self.loop_save(root, cx);
+                self.loop_stand(root, Step::Wait(Waiting::Agent), cx);
+                self.branch_nudge(root, cx);
+            }
+            Err(why) => self.loop_stop(root, Reason::SendRefused(why), cx),
+        }
+    }
+
+    fn loop_merge(&mut self, root: &Path, number: u64, cx: &mut Context<Self>) {
+        let asked = root.to_path_buf();
+        let Some(looking) = self.loop_mut(root) else { return };
+        looking.step = Some(Step::Merge);
+        looking.busy = Some(cx.spawn(async move |this, cx| {
+            let at = asked.clone();
+            let result = cx.background_executor().spawn(async move { gitops::pr_merge(&at, number) }).await;
+            let _ = this.update(cx, |this, cx| this.loop_merged(&asked, result, cx));
+        }));
+        cx.notify();
+    }
+
+    /// The merge came back: it is done (and the Thread says so), or GitHub's own rules refused it and the line says what they said and
+    /// nothing else happens, or it was not the time (a check turned red, the network went) and the next look decides again.
+    fn loop_merged(&mut self, root: &Path, result: Result<(), gitops::Error>, cx: &mut Context<Self>) {
+        let pane = self.loop_mut(root).map(|looking| {
+            looking.busy = None;
+            looking.pane
+        });
+        match result {
+            Ok(()) => {
+                if let Some(pane) = pane.flatten() {
+                    self.loop_note(pane, MERGED_NOTE.to_string(), cx);
+                }
+                if let Some(looking) = self.loop_mut(root) {
+                    looking.step = Some(Step::Stop(Reason::Merged));
+                    looking.timer = None;
+                }
+                self.branch_nudge(root, cx);
+            }
+            Err(error) if passes_by_itself(&error) => self.loop_stand(root, Step::Wait(Waiting::Checks), cx),
+            Err(error) => {
+                if let Some(looking) = self.loop_mut(root) {
+                    looking.record.merge_stop = Some(Reason::MergeRefused(error.to_string()));
+                    looking.step = Some(Step::Wait(Waiting::Off));
+                }
+                self.loop_save(root, cx);
+            }
+        }
+        cx.notify();
+    }
+}
+
+#[cfg(test)]
+#[path = "run_tests.rs"]
+mod tests;

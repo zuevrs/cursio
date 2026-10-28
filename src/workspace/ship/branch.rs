@@ -27,6 +27,8 @@ pub(in crate::workspace) struct Folder {
     pub probed: Vec<String>,
     /// When the last look came back.
     pub at: Option<Instant>,
+    /// What the loop of the pull request (`pr_loop`) keeps of this run: switches and tries are in a file, this is the rest.
+    pub looking: pr_loop::Looking,
     reading: Option<Task<()>>,
     timer: Option<Task<()>>,
     armed: Option<Instant>,
@@ -42,6 +44,7 @@ impl Folder {
             probe: None,
             probed: Vec::new(),
             at: None,
+            looking: pr_loop::Looking::default(),
             reading: None,
             timer: None,
             armed: None,
@@ -131,6 +134,12 @@ impl Workspace {
             && !found.iter().any(|(root, _)| root.as_path() == tree.root())
         {
             found.push((tree.root().to_path_buf(), tree.branch().map(str::to_string)));
+        }
+        // A folder whose pull request the loop looks after is wanted whatever tab is in front: its checks do not wait for a look.
+        for (root, folder) in &self.files.card.ship.folders {
+            if folder.looking.on() && !found.iter().any(|(known, _)| known == root) {
+                found.push((root.clone(), folder.branch.clone()));
+            }
         }
         found
     }
@@ -268,6 +277,7 @@ impl Workspace {
         if news {
             cx.notify();
         }
+        self.loop_look(&root, cx);
     }
 
     /// The panel's own poll heard of the pull request of this folder: it is what the folder knows now, and it is not asked of GitHub again for
@@ -284,6 +294,7 @@ impl Workspace {
             self.branch_tick(cx);
             cx.notify();
         }
+        self.loop_look(root, cx);
     }
 
     /// The person looked at the branch: what is known is asked again if it is not new (the watcher never lets two asks be less than 15
