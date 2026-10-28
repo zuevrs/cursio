@@ -1,0 +1,973 @@
+//! The words that were said in the Threads, kept as an index of their own so that the one search can find a message by what it says
+//! (find anything). There is no window here: the index is data, built from the files that the agents keep, saved whole into Cursio's own
+//! folder, and asked with words; what the window does with a hit is `workspace/goto.rs`.
+//!
+//! What goes in: the TEXT that the person and the agent said, and nothing else: no tool output, no file contents, no thoughts, no
+//! images, no line of a sub-agent. The index lives on this computer in the data folder (`config::data_dir`, `CURSIO_HOME`) with the mode
+//! 0600 in a folder of 0700, it is written only through `atomic_file` (a reader sees the old file or the new one, never half of one),
+//! and it is never sent anywhere.
+//!
+//! How it is kept up to date: `refresh` is called from a background thread, never the window's. Each session file is looked at by its
+//! size and time: a file that is as it was is not read again, a new or changed one is read once, a file that is gone is dropped. A
+//! second Cursio on the same data folder may refresh at the same moment: the one that gets the lock (`flock` on a file beside the
+//! index) does it, the other is told `Busy` and keeps what it has, and as the file is replaced whole, even two writers that race leave
+//! one whole index and never a torn one.
+//!
+//! How big it can be: the caller gives a size in bytes (the config key `search_threads_mb`); the newest sessions are taken first and the
+//! oldest fall out when it is full. A message is kept to its first `MOST_TEXT` letters, a Thread to `MOST_PER_THREAD` bytes of words.
+//!
+//! How it is asked: `Words::parse` makes a query into folded words; a message holds them when each word is a word of it or begins one
+//! (from three letters), in any order, in the same message; case and accents do not matter. Each message keeps the sorted list of the
+//! words it holds, as numbers into one sorted vocabulary, so a word that begins with `cach` is one range of numbers and a message is
+//! tested by one binary search for each word: a query reads no text and is far under the 50 ms that a keystroke may take.
+
+use crate::graphemes;
+use crate::sessions::{Past, Product};
+use serde_json::Value;
+use std::collections::HashMap;
+use std::fs::File;
+use std::io::{BufRead as _, Read as _};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+#[cfg(test)]
+mod tests;
+
+/// The index, in the data folder, and the file that says a refresh is going on.
+pub const FILE: &str = "thread-words.index";
+const LOCK: &str = "thread-words.lock";
+
+/// The size that is given when the config does not say: 64 MiB of index. `0` in the config turns the search of words off.
+pub const DEFAULT_MB: u32 = 64;
+
+/// A line of a session file that is longer than this is let go of whole: it is a tool's output, or a message nobody can read.
+const MOST_LINE: usize = 4 << 20;
+/// How much of one session file is read. A Thread longer than this has its first part searched.
+const MOST_READ: u64 = 512 << 20;
+/// A line this long that holds a tool's result is not even parsed.
+const BIG_LINE: usize = 64 << 10;
+/// How many letters of a message are kept (and searched): a whole file pasted into a message is not a thing to find.
+const MOST_TEXT: usize = 12_000;
+/// How many bytes of words one Thread may keep.
+const MOST_PER_THREAD: usize = 4 << 20;
+/// What a message costs in the index besides its text, and what a Thread costs besides its messages: counted against the size.
+const PER_MESSAGE: u64 = 24;
+const PER_THREAD: u64 = 320;
+/// A word that is longer than this is a hash or a blob, not a word.
+const MOST_TOKEN: usize = 64;
+/// How many words of a query count.
+const MOST_WORDS: usize = 6;
+/// The shortest word that is looked for as the beginning of other words (`cach` finds `cache`); a shorter one must be a whole word.
+const PREFIX_FROM: usize = 3;
+/// The letters before and after the first word that was found, in the line that is shown.
+const LEAD: usize = 44;
+const REACH: usize = 96;
+/// The most Threads that one refresh reads the heads of.
+pub const MOST_THREADS: usize = 20_000;
+
+// ---- letters and words ---------------------------------------------------------------------------------------------
+
+/// A letter as a search sees it: lower case, with the accents of the Latin letters taken off (`é` is `e`, `Ñ` is `n`), and `ё` as `е`.
+/// One letter for one letter, so a place in the folded text is a place in the text as it was written. `й` stays `й`: it is a letter of
+/// its own, not an `и` with a mark.
+pub fn fold(letter: char) -> char {
+    let lower = letter.to_lowercase().next().unwrap_or(letter);
+    match lower {
+        '\u{e0}'..='\u{e5}' | '\u{101}' | '\u{103}' | '\u{105}' => 'a',
+        '\u{e7}' | '\u{107}' | '\u{109}' | '\u{10b}' | '\u{10d}' => 'c',
+        '\u{10f}' | '\u{111}' => 'd',
+        '\u{e8}'..='\u{eb}' | '\u{113}' | '\u{115}' | '\u{117}' | '\u{119}' | '\u{11b}' => 'e',
+        '\u{11d}' | '\u{11f}' | '\u{121}' | '\u{123}' => 'g',
+        '\u{125}' | '\u{127}' => 'h',
+        '\u{ec}'..='\u{ef}' | '\u{129}' | '\u{12b}' | '\u{12d}' | '\u{12f}' | '\u{131}' => 'i',
+        '\u{135}' => 'j',
+        '\u{137}' => 'k',
+        '\u{13a}' | '\u{13c}' | '\u{13e}' | '\u{140}' | '\u{142}' => 'l',
+        '\u{f1}' | '\u{144}' | '\u{146}' | '\u{148}' => 'n',
+        '\u{f2}'..='\u{f6}' | '\u{f8}' | '\u{14d}' | '\u{14f}' | '\u{151}' => 'o',
+        '\u{155}' | '\u{157}' | '\u{159}' => 'r',
+        '\u{15b}' | '\u{15d}' | '\u{15f}' | '\u{161}' => 's',
+        '\u{163}' | '\u{165}' | '\u{167}' => 't',
+        '\u{f9}'..='\u{fc}' | '\u{169}' | '\u{16b}' | '\u{16d}' | '\u{16f}' | '\u{171}' | '\u{173}' => 'u',
+        '\u{175}' => 'w',
+        '\u{fd}' | '\u{ff}' | '\u{177}' => 'y',
+        '\u{17a}' | '\u{17c}' | '\u{17e}' => 'z',
+        '\u{451}' => '\u{435}',
+        other => other,
+    }
+}
+
+/// A combining mark (the accent of a letter that is written as two): it is part of the word it follows and is not looked at.
+fn is_mark(letter: char) -> bool {
+    ('\u{300}'..='\u{36f}').contains(&letter)
+}
+
+/// Kana and Han are written with no spaces between words: each is a word of its own, so that two letters of a name are found in it.
+fn is_run_free(letter: char) -> bool {
+    matches!(letter, '\u{3040}'..='\u{30ff}' | '\u{3400}'..='\u{4dbf}' | '\u{4e00}'..='\u{9fff}' | '\u{f900}'..='\u{faff}')
+}
+
+/// The words of a text, folded, each with where it begins and ends in letters of the text (not bytes). A word is a run of letters and
+/// digits; a word of one letter, or of more than `MOST_TOKEN`, is let go of (one letter of Kana or Han is a word).
+fn tokens(text: &str, mut each: impl FnMut(&str, usize, usize)) {
+    fn finish(word: &mut String, from: usize, to: usize, each: &mut impl FnMut(&str, usize, usize)) {
+        if (2..=MOST_TOKEN).contains(&word.chars().count()) {
+            each(word, from, to);
+        }
+        word.clear();
+    }
+    let mut word = String::new();
+    let mut from = 0;
+    let mut at = 0;
+    for letter in text.chars() {
+        if is_mark(letter) {
+            at += 1;
+            continue;
+        }
+        let folded = fold(letter);
+        if folded.is_alphanumeric() {
+            if is_run_free(folded) {
+                finish(&mut word, from, at, &mut each);
+                let mut one = [0u8; 4];
+                each(folded.encode_utf8(&mut one), at, at + 1);
+            } else {
+                if word.is_empty() {
+                    from = at;
+                }
+                word.push(folded);
+            }
+        } else {
+            finish(&mut word, from, at, &mut each);
+        }
+        at += 1;
+    }
+    finish(&mut word, from, at, &mut each);
+}
+
+/// One word of a query: folded, and whether it may stand for the beginning of other words.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Word {
+    text: String,
+    prefix: bool,
+}
+
+impl Word {
+    fn is_in(&self, token: &str) -> bool {
+        token == self.text || (self.prefix && token.starts_with(&self.text))
+    }
+}
+
+/// What was typed, made ready to be looked for: its words, folded, each once. A query that has no word of at least three letters (or of
+/// Kana or Han) asks for nothing: a message that holds `it` is no hit.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Words {
+    words: Vec<Word>,
+}
+
+impl Words {
+    /// The words of `query`; none when it has none that is worth looking for.
+    pub fn parse(query: &str) -> Option<Words> {
+        let mut words: Vec<Word> = Vec::new();
+        tokens(query, |token, _, _| {
+            if words.len() < MOST_WORDS && !words.iter().any(|word| word.text == token) {
+                words.push(Word { text: token.to_string(), prefix: token.chars().count() >= PREFIX_FROM });
+            }
+        });
+        let worth = words.iter().any(|word| word.prefix || word.text.chars().next().is_some_and(is_run_free));
+        worth.then_some(Words { words })
+    }
+
+    /// The folded words, as they were typed, in their order.
+    pub fn list(&self) -> Vec<&str> {
+        self.words.iter().map(|word| word.text.as_str()).collect()
+    }
+
+    /// Whether the text says all of them, in any order: what a Thread uses to find the message that a hit is.
+    pub fn say(&self, text: &str) -> bool {
+        let mut seen = vec![false; self.words.len()];
+        tokens(text, |token, _, _| {
+            for (at, word) in self.words.iter().enumerate() {
+                if word.is_in(token) {
+                    seen[at] = true;
+                }
+            }
+        });
+        seen.iter().all(|seen| *seen)
+    }
+}
+
+// ---- what is kept --------------------------------------------------------------------------------------------------
+
+/// Who said it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Who {
+    You,
+    Agent,
+}
+
+/// A message: who said it and what, in the words that were written (cut at `MOST_TEXT` letters).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Said {
+    pub who: Who,
+    pub text: Box<str>,
+}
+
+/// What is kept of one session: where it was, what it is called, the file it came from as that file was (its size and time, so that a
+/// file that is the same is not read again), and what was said in it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Record {
+    pub product: Product,
+    pub id: String,
+    pub cwd: String,
+    pub title: String,
+    /// When the session was last written to, in seconds.
+    pub at: u64,
+    pub file: PathBuf,
+    pub len: u64,
+    pub stamp: u64,
+    pub messages: Vec<Said>,
+}
+
+impl Record {
+    /// What it costs against the size the index may have: about its share of the file.
+    fn cost(&self) -> u64 {
+        PER_THREAD
+            + (self.id.len() + self.cwd.len() + self.title.len() + self.file.as_os_str().len()) as u64
+            + self.messages.iter().map(|said| said.text.len() as u64 + PER_MESSAGE).sum::<u64>()
+    }
+}
+
+/// A session that may be read, as a window lists it: the agents that keep a file of their own (Cursor Agent and OpenCode do not, so
+/// they are looked for by their titles only, as they always were, and have no message in the index).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Source {
+    pub product: Product,
+    pub id: String,
+    pub cwd: String,
+    pub title: String,
+    pub at: SystemTime,
+    pub file: PathBuf,
+}
+
+impl Source {
+    pub fn of(past: &Past) -> Option<Source> {
+        if !matches!(past.product, Product::Claude | Product::Codex | Product::Omp | Product::Pi) {
+            return None;
+        }
+        Some(Source {
+            product: past.product,
+            id: past.id.clone(),
+            cwd: past.cwd.to_string_lossy().into_owned(),
+            title: past.title.clone(),
+            at: past.at,
+            file: past.file.clone()?,
+        })
+    }
+}
+
+fn seconds(time: SystemTime) -> u64 {
+    time.duration_since(UNIX_EPOCH).map_or(0, |since| since.as_secs())
+}
+
+fn stamp_of(meta: &std::fs::Metadata) -> u64 {
+    meta.modified().ok().and_then(|time| time.duration_since(UNIX_EPOCH).ok()).map_or(0, |since| since.as_nanos() as u64)
+}
+
+// ---- reading a session file ----------------------------------------------------------------------------------------
+
+/// A file to be read, if it is a regular one: a pipe that is named like a session file is none, and is not waited for.
+fn open_regular(path: &Path) -> Option<File> {
+    use std::os::unix::fs::OpenOptionsExt;
+    let file = std::fs::OpenOptions::new().read(true).custom_flags(libc::O_NONBLOCK).open(path).ok()?;
+    file.metadata().ok()?.is_file().then_some(file)
+}
+
+fn contains(haystack: &[u8], needle: &[u8]) -> bool {
+    haystack.windows(needle.len()).any(|window| window == needle)
+}
+
+/// The words of a message, kept: cut at whole letters, and none at all for a message that is blank.
+fn keep(who: Who, text: &str, into: &mut Vec<Said>, bytes: &mut usize) {
+    let text = text.trim();
+    if text.is_empty() || *bytes >= MOST_PER_THREAD {
+        return;
+    }
+    let text = graphemes::head(text, MOST_TEXT);
+    *bytes += text.len();
+    into.push(Said { who, text: text.into() });
+}
+
+fn words_of(content: Option<&Value>) -> String {
+    crate::handoff::words_of(content.unwrap_or(&Value::Null))
+}
+
+fn parts_that_are_text(content: Option<&Value>, kind: &str) -> Vec<String> {
+    match content {
+        Some(Value::String(text)) => vec![text.clone()],
+        Some(Value::Array(parts)) => parts
+            .iter()
+            .filter(|part| part.get("type").and_then(Value::as_str) == Some(kind))
+            .filter_map(|part| part.get("text").and_then(Value::as_str).map(str::to_string))
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// What one line of the file of a session says that a person or an agent said. These are the shapes `handoff` reads (`claude_handoff_line`,
+/// `codex_handoff_line`, `omp_handoff_line`): what an agent put in front of the first message, a tool's result, what was thought, and the
+/// lines of a sub-agent are not words that were said.
+fn said_in(product: Product, line: &Value, into: &mut Vec<Said>, bytes: &mut usize) {
+    match product {
+        Product::Claude => {
+            if line.get("isSidechain").and_then(Value::as_bool) == Some(true) || line.get("isMeta").and_then(Value::as_bool) == Some(true) {
+                return;
+            }
+            let message = line.get("message");
+            let content = message.and_then(|message| message.get("content"));
+            match line.get("type").and_then(Value::as_str) {
+                Some("user") => {
+                    let said = words_of(content);
+                    if !said.trim().is_empty() && !crate::handoff::is_added(&said) {
+                        keep(Who::You, &said, into, bytes);
+                    }
+                }
+                Some("assistant") => {
+                    for text in parts_that_are_text(content, "text") {
+                        keep(Who::Agent, &text, into, bytes);
+                    }
+                }
+                _ => {}
+            }
+        }
+        Product::Codex => {
+            if line.get("type").and_then(Value::as_str) != Some("response_item") {
+                return;
+            }
+            let payload = line.get("payload").unwrap_or(&Value::Null);
+            if payload.get("type").and_then(Value::as_str) != Some("message") {
+                return;
+            }
+            let said = words_of(payload.get("content"));
+            match payload.get("role").and_then(Value::as_str) {
+                Some("user") if !said.trim().is_empty() && !crate::handoff::is_added(&said) => keep(Who::You, &said, into, bytes),
+                Some("assistant") => keep(Who::Agent, &said, into, bytes),
+                _ => {}
+            }
+        }
+        Product::Omp | Product::Pi => {
+            if line.get("type").and_then(Value::as_str) != Some("message") {
+                return;
+            }
+            let message = line.get("message").unwrap_or(&Value::Null);
+            let content = message.get("content");
+            match message.get("role").and_then(Value::as_str) {
+                Some("user") => {
+                    let said = words_of(content);
+                    if !said.trim().is_empty() && !crate::handoff::is_added(&said) {
+                        keep(Who::You, &said, into, bytes);
+                    }
+                }
+                Some("assistant") => {
+                    for text in parts_that_are_text(content, "text") {
+                        keep(Who::Agent, &text, into, bytes);
+                    }
+                }
+                _ => {}
+            }
+        }
+        _ => {}
+    }
+}
+
+/// What was said in the file of a session, in order: read a line at a time. A line that is not JSON (the one that is being written as
+/// it is read, for one), or is more than `MOST_LINE`, is let go of; so are bytes that are not UTF-8. None where the file cannot be
+/// opened or read.
+pub fn read_messages(product: Product, path: &Path) -> Option<Vec<Said>> {
+    let file = open_regular(path)?;
+    let mut reader = std::io::BufReader::new(file.take(MOST_READ));
+    let mut said = Vec::new();
+    let mut bytes = 0usize;
+    let mut line: Vec<u8> = Vec::new();
+    loop {
+        line.clear();
+        // One byte over the bound: a line that is longer than it is let go of to its end.
+        let read = (&mut reader).take(MOST_LINE as u64 + 1).read_until(b'\n', &mut line).ok()?;
+        if read == 0 {
+            break;
+        }
+        if line.len() > MOST_LINE && line.last() != Some(&b'\n') {
+            loop {
+                let mut skipped = Vec::new();
+                let more = (&mut reader).take(1 << 20).read_until(b'\n', &mut skipped).ok()?;
+                if more == 0 || skipped.last() == Some(&b'\n') {
+                    break;
+                }
+            }
+            continue;
+        }
+        if bytes >= MOST_PER_THREAD {
+            break;
+        }
+        // A big line that carries what a tool printed is not words, and is not worth parsing.
+        if line.len() > BIG_LINE && ["tool_result", "function_call_output", "toolResult"].iter().any(|needle| contains(&line, needle.as_bytes())) {
+            continue;
+        }
+        let Ok(value) = serde_json::from_slice::<Value>(&line) else { continue };
+        said_in(product, &value, &mut said, &mut bytes);
+    }
+    Some(said)
+}
+
+// ---- the index -----------------------------------------------------------------------------------------------------
+
+/// The index in memory: the sessions, newest first, and for each message the sorted numbers of the words it holds.
+#[derive(Debug)]
+pub struct Index {
+    records: Vec<Arc<Record>>,
+    /// Every word of every message, folded, sorted: the number of a word is its place here.
+    vocab: Vec<Box<str>>,
+    /// For each message of each record in turn, the numbers of the words it holds, sorted, each once.
+    tokens: Vec<Box<[u32]>>,
+    /// Where the messages of each record begin in `tokens`.
+    starts: Vec<u32>,
+    cost: u64,
+}
+
+/// A hit: a message that says the words, in a Thread: where it is, what it is called, the line to show with the letters of the words that
+/// are to be lit, and how many messages before it in the same Thread say the words too (the Thread finds the message by this).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Hit {
+    pub product: Product,
+    pub id: String,
+    pub cwd: String,
+    pub title: String,
+    pub at: u64,
+    pub file: PathBuf,
+    pub who: Who,
+    /// The sentence that says the words, on one line.
+    pub sentence: String,
+    /// The places (in letters of `sentence`) that are the words.
+    pub marks: Vec<usize>,
+    pub nth: usize,
+    pub words: Words,
+}
+
+/// What a query found: one hit for each Thread that says the words, the best Threads first, and how many Threads more say them.
+#[derive(Debug, Default)]
+pub struct Found {
+    pub hits: Vec<Hit>,
+    pub more: usize,
+}
+
+/// The numbers a word stands for in the vocabulary: a word that is only a beginning stands for a range of them.
+struct Span {
+    lo: u32,
+    hi: u32,
+    /// The word itself is a word of the vocabulary (its number is `lo`).
+    exact: bool,
+}
+
+fn span(vocab: &[Box<str>], word: &Word) -> Span {
+    let lo = vocab.partition_point(|token| token.as_ref() < word.text.as_str());
+    let exact = vocab.get(lo).is_some_and(|token| **token == *word.text);
+    let hi = if word.prefix { lo + vocab[lo..].partition_point(|token| token.starts_with(word.text.as_str())) } else { lo + usize::from(exact) };
+    Span { lo: lo as u32, hi: hi as u32, exact }
+}
+
+/// Whether the message holds a word in the span, and whether it is the word itself and not one that begins with it.
+fn holds(message: &[u32], span: &Span) -> Option<bool> {
+    let at = message.partition_point(|&token| token < span.lo);
+    match message.get(at) {
+        Some(&token) if token < span.hi => Some(span.exact && token == span.lo),
+        _ => None,
+    }
+}
+
+impl Index {
+    pub fn empty() -> Index {
+        Index::build(Vec::new())
+    }
+
+    /// The index of these sessions: the newest first, their words made into the vocabulary and the lists of numbers.
+    pub fn build(mut records: Vec<Arc<Record>>) -> Index {
+        records.sort_by(|a, b| b.at.cmp(&a.at).then_with(|| a.id.cmp(&b.id)));
+        let mut ids: HashMap<Box<str>, u32> = HashMap::new();
+        let mut temporary: Vec<Vec<u32>> = Vec::with_capacity(records.iter().map(|record| record.messages.len()).sum());
+        let mut starts = Vec::with_capacity(records.len());
+        for record in &records {
+            starts.push(temporary.len() as u32);
+            for said in &record.messages {
+                let mut mine: Vec<u32> = Vec::new();
+                tokens(&said.text, |token, _, _| {
+                    let id = match ids.get(token) {
+                        Some(id) => *id,
+                        None => {
+                            let id = ids.len() as u32;
+                            ids.insert(token.into(), id);
+                            id
+                        }
+                    };
+                    mine.push(id);
+                });
+                temporary.push(mine);
+            }
+        }
+        let mut words: Vec<(Box<str>, u32)> = ids.into_iter().collect();
+        words.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+        let mut remap = vec![0u32; words.len()];
+        for (place, (_, temporary_id)) in words.iter().enumerate() {
+            remap[*temporary_id as usize] = place as u32;
+        }
+        let vocab: Vec<Box<str>> = words.into_iter().map(|(word, _)| word).collect();
+        let tokens = temporary
+            .into_iter()
+            .map(|mut message| {
+                for id in &mut message {
+                    *id = remap[*id as usize];
+                }
+                message.sort_unstable();
+                message.dedup();
+                message.into_boxed_slice()
+            })
+            .collect();
+        let cost = records.iter().map(|record| record.cost()).sum();
+        Index { records, vocab, tokens, starts, cost }
+    }
+
+    /// How many Threads it holds, how many messages, and what it costs against the size it may have.
+    #[cfg(test)]
+    pub fn threads(&self) -> usize {
+        self.records.len()
+    }
+
+    #[cfg(test)]
+    pub fn messages(&self) -> usize {
+        self.tokens.len()
+    }
+
+    #[cfg(test)]
+    pub fn cost(&self) -> u64 {
+        self.cost
+    }
+
+    /// The Threads that say the words in one message, best first (a Thread whose message has the words themselves, and not only words
+    /// that begin with them, comes before one that has not; then the newer), at most `most` of them, and how many more there are. A
+    /// Thread whose file is gone is not shown and not counted: the file is looked for as a hit is made.
+    pub fn search(&self, words: &Words, most: usize) -> Found {
+        let mut spans: Vec<Span> = words.words.iter().map(|word| span(&self.vocab, word)).collect();
+        if spans.iter().any(|span| span.lo >= span.hi) {
+            return Found::default();
+        }
+        // The rarest word first: most messages are done with at the first test.
+        spans.sort_by_key(|span| span.hi - span.lo);
+        let mut found: Vec<(usize, usize, usize)> = Vec::new();
+        for (at, record) in self.records.iter().enumerate() {
+            let base = self.starts[at] as usize;
+            let mut best: Option<(usize, usize)> = None;
+            for place in 0..record.messages.len() {
+                let message = &self.tokens[base + place];
+                let mut exact = 0;
+                let mut all = true;
+                for span in &spans {
+                    match holds(message, span) {
+                        Some(itself) => exact += usize::from(itself),
+                        None => {
+                            all = false;
+                            break;
+                        }
+                    }
+                }
+                if all && best.is_none_or(|(top, _)| exact > top) {
+                    best = Some((exact, place));
+                }
+            }
+            if let Some((exact, place)) = best {
+                found.push((exact, at, place));
+            }
+        }
+        found.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
+        let mut hits = Vec::new();
+        let mut more = 0;
+        for (_, at, place) in found {
+            if hits.len() >= most {
+                more += 1;
+                continue;
+            }
+            let record = &self.records[at];
+            if !std::fs::metadata(&record.file).is_ok_and(|meta| meta.is_file()) {
+                continue;
+            }
+            let base = self.starts[at] as usize;
+            let nth = (0..place).filter(|&earlier| spans.iter().all(|span| holds(&self.tokens[base + earlier], span).is_some())).count();
+            let said = &record.messages[place];
+            let (sentence, marks) = excerpt(&said.text, words);
+            hits.push(Hit {
+                product: record.product,
+                id: record.id.clone(),
+                cwd: record.cwd.clone(),
+                title: record.title.clone(),
+                at: record.at,
+                file: record.file.clone(),
+                who: said.who,
+                sentence,
+                marks,
+                nth,
+                words: words.clone(),
+            });
+        }
+        Found { hits, more }
+    }
+}
+
+/// Where the sentence that ends `text` begins: after the last full stop in it (a `.`, `!`, `?` or ellipsis followed by a space, or a new line).
+fn sentence_start(text: &str) -> usize {
+    let mut start = 0;
+    for (at, letter) in text.char_indices() {
+        let after = at + letter.len_utf8();
+        match letter {
+            '\n' => start = after,
+            '.' | '!' | '?' | '\u{2026}' if text[after..].chars().next().is_some_and(char::is_whitespace) => start = after,
+            _ => {}
+        }
+    }
+    start
+}
+
+/// Where the sentence that begins `text` ends: after its first full stop, or before its first new line; none when it goes on.
+fn sentence_end(text: &str) -> Option<usize> {
+    for (at, letter) in text.char_indices() {
+        let after = at + letter.len_utf8();
+        match letter {
+            '\n' => return Some(at),
+            '.' | '!' | '?' | '\u{2026}' if text[after..].chars().next().is_none_or(char::is_whitespace) => return Some(after),
+            _ => {}
+        }
+    }
+    None
+}
+
+/// The sentence of a message that says the words, as one line: from the start of the sentence the first word is in (or the last whole
+/// words that fit before it), to its end (or the last whole words that fit after it), whole letters all through, with an ellipsis where
+/// the message goes on. And the places in it that are the words, in letters.
+fn excerpt(text: &str, words: &Words) -> (String, Vec<usize>) {
+    let mut first = None;
+    tokens(text, |token, from, _| {
+        if first.is_none() && words.words.iter().any(|word| word.is_in(token)) {
+            first = Some(from);
+        }
+    });
+    let first_byte = text.char_indices().nth(first.unwrap_or(0)).map_or(text.len(), |(at, _)| at);
+    let (before, behind) = text.split_at(first_byte);
+    // What comes before the word.
+    let mut left = graphemes::tail(before, LEAD);
+    let mut ellipsis_before = left.len() < before.len();
+    let sentence = sentence_start(left);
+    if sentence > 0 {
+        left = &left[sentence..];
+        ellipsis_before = false;
+    } else if ellipsis_before {
+        // The cut fell inside a word: that word is let go of.
+        let torn = before[..before.len() - left.len()].chars().next_back().is_some_and(char::is_alphanumeric)
+            && left.chars().next().is_some_and(char::is_alphanumeric);
+        if torn {
+            left = &left[left.find(|letter: char| !letter.is_alphanumeric()).unwrap_or(left.len())..];
+        }
+    }
+    // What comes after it.
+    let mut right = graphemes::head(behind, REACH);
+    let mut ellipsis_after = right.len() < behind.len();
+    if let Some(end) = sentence_end(right) {
+        right = &right[..end];
+        ellipsis_after = false;
+    } else if ellipsis_after {
+        let torn = behind[right.len()..].chars().next().is_some_and(char::is_alphanumeric) && right.chars().next_back().is_some_and(char::is_alphanumeric);
+        if torn {
+            right = &right[..right.rfind(|letter: char| !letter.is_alphanumeric()).map_or(0, |at| at)];
+        }
+    }
+    let mut line = String::new();
+    if ellipsis_before {
+        line.push('\u{2026}');
+    }
+    let mut spaced = false;
+    for letter in left.chars().chain(right.chars()) {
+        if letter.is_whitespace() {
+            spaced = !line.is_empty() && !line.ends_with('\u{2026}');
+            continue;
+        }
+        if spaced {
+            line.push(' ');
+            spaced = false;
+        }
+        line.push(letter);
+    }
+    if ellipsis_after {
+        line.push('\u{2026}');
+    }
+    let mut marks = Vec::new();
+    tokens(&line, |token, from, to| {
+        if words.words.iter().any(|word| word.is_in(token)) {
+            marks.extend(from..to);
+        }
+    });
+    (line, marks)
+}
+
+// ---- keeping it on the disk ----------------------------------------------------------------------------------------
+
+const MAGIC: &[u8; 8] = b"CTWIDX01";
+
+fn put_text(out: &mut Vec<u8>, text: &str) {
+    out.extend_from_slice(&(text.len() as u32).to_le_bytes());
+    out.extend_from_slice(text.as_bytes());
+}
+
+fn checksum(bytes: &[u8]) -> u64 {
+    let mut hash = 0xcbf2_9ce4_8422_2325u64;
+    for byte in bytes {
+        hash ^= u64::from(*byte);
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    hash
+}
+
+/// A reader of the bytes of an index that never reads past their end: what it cannot give is `None`, and the file is taken for none.
+struct Cursor<'a> {
+    bytes: &'a [u8],
+    at: usize,
+}
+
+impl<'a> Cursor<'a> {
+    fn take(&mut self, count: usize) -> Option<&'a [u8]> {
+        let end = self.at.checked_add(count)?;
+        let slice = self.bytes.get(self.at..end)?;
+        self.at = end;
+        Some(slice)
+    }
+
+    fn u8(&mut self) -> Option<u8> {
+        Some(self.take(1)?[0])
+    }
+
+    fn u32(&mut self) -> Option<u32> {
+        Some(u32::from_le_bytes(self.take(4)?.try_into().ok()?))
+    }
+
+    fn u64(&mut self) -> Option<u64> {
+        Some(u64::from_le_bytes(self.take(8)?.try_into().ok()?))
+    }
+
+    fn text(&mut self) -> Option<&'a str> {
+        let length = self.u32()? as usize;
+        std::str::from_utf8(self.take(length)?).ok()
+    }
+}
+
+impl Index {
+    /// The index as the bytes of its file: a mark and a version, the sessions with their messages, and a sum of all that.
+    pub fn to_bytes(&self) -> Vec<u8> {
+        let mut out = Vec::with_capacity(self.cost as usize + 64);
+        out.extend_from_slice(MAGIC);
+        out.extend_from_slice(&(self.records.len() as u32).to_le_bytes());
+        for record in &self.records {
+            put_text(&mut out, record.product.key());
+            put_text(&mut out, &record.id);
+            put_text(&mut out, &record.cwd);
+            put_text(&mut out, &record.title);
+            out.extend_from_slice(&record.at.to_le_bytes());
+            put_text(&mut out, &record.file.to_string_lossy());
+            out.extend_from_slice(&record.len.to_le_bytes());
+            out.extend_from_slice(&record.stamp.to_le_bytes());
+            out.extend_from_slice(&(record.messages.len() as u32).to_le_bytes());
+            for said in &record.messages {
+                out.push(match said.who {
+                    Who::You => 0,
+                    Who::Agent => 1,
+                });
+                put_text(&mut out, &said.text);
+            }
+        }
+        let sum = checksum(&out);
+        out.extend_from_slice(&sum.to_le_bytes());
+        out
+    }
+
+    /// The index in the bytes of a file; none when they are not one (another version, cut short, a letter changed: the sum says so).
+    pub fn from_bytes(bytes: &[u8]) -> Option<Index> {
+        let body = bytes.len().checked_sub(8)?;
+        if checksum(&bytes[..body]) != u64::from_le_bytes(bytes[body..].try_into().ok()?) {
+            return None;
+        }
+        let mut cursor = Cursor { bytes: &bytes[..body], at: 0 };
+        if cursor.take(MAGIC.len())? != MAGIC {
+            return None;
+        }
+        let count = cursor.u32()? as usize;
+        // A session takes more than a few bytes: a count that the rest cannot hold is a file that is not one.
+        let mut records = Vec::with_capacity(count.min(body / 32));
+        for _ in 0..count {
+            let product = Product::named(cursor.text()?)?;
+            let id = cursor.text()?.to_string();
+            let cwd = cursor.text()?.to_string();
+            let title = cursor.text()?.to_string();
+            let at = cursor.u64()?;
+            let file = PathBuf::from(cursor.text()?);
+            let (len, stamp) = (cursor.u64()?, cursor.u64()?);
+            let messages = cursor.u32()? as usize;
+            let mut said = Vec::with_capacity(messages.min(body / 5));
+            for _ in 0..messages {
+                let who = match cursor.u8()? {
+                    0 => Who::You,
+                    1 => Who::Agent,
+                    _ => return None,
+                };
+                said.push(Said { who, text: cursor.text()?.into() });
+            }
+            records.push(Arc::new(Record { product, id, cwd, title, at, file, len, stamp, messages: said }));
+        }
+        (cursor.at == body).then(|| Index::build(records))
+    }
+
+    /// The file as it stands, when it is one and not bigger than twice the size that is allowed (a file written when more was allowed is
+    /// not taken in whole to be cut: it is made again).
+    pub fn load(path: &Path, limit: u64) -> Option<Index> {
+        let file = open_regular(path)?;
+        if file.metadata().ok()?.len() > limit.saturating_mul(2) {
+            return None;
+        }
+        let mut bytes = Vec::new();
+        std::io::BufReader::new(file).read_to_end(&mut bytes).ok()?;
+        Index::from_bytes(&bytes)
+    }
+
+    /// The index is the file, whole or not at all and for the person alone, written through `atomic_file`.
+    pub fn save(&self, path: &Path) -> std::io::Result<()> {
+        crate::atomic_file::write(path, &self.to_bytes(), crate::atomic_file::PRIVATE)
+    }
+}
+
+// ---- keeping it up to date -----------------------------------------------------------------------------------------
+
+/// The lock of a refresh: held for as long as the file is open, and let go of when it is closed, also when the process ends.
+struct Lock {
+    _file: File,
+}
+
+impl Lock {
+    fn take(dir: &Path) -> Option<Lock> {
+        use std::os::fd::AsRawFd as _;
+        use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _};
+        std::fs::DirBuilder::new().recursive(true).mode(0o700).create(dir).ok()?;
+        let file = std::fs::OpenOptions::new().create(true).truncate(false).write(true).mode(0o600).open(dir.join(LOCK)).ok()?;
+        // SAFETY: `flock` is given a descriptor that is open, which `file` keeps so; a place that does not know locks says so and the
+        // refresh does not go on.
+        let taken = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0;
+        taken.then_some(Lock { _file: file })
+    }
+}
+
+/// What a refresh came to.
+#[derive(Debug)]
+pub enum Refreshed {
+    /// Another Cursio is at it: what this one has stays.
+    Busy,
+    /// Every file is as it was: nothing was read and nothing written.
+    Same,
+    New(Arc<Index>),
+}
+
+/// The index brought up to date with `sources`, and saved at `path`. The newest Threads are taken first and the oldest fall out when
+/// the index would be more than `limit` bytes. A file is read when it is new or its size or time are not what the index has (`previous`,
+/// or the file at `path` when there is none); one that is gone is dropped. This reads files: it is for a thread of its own.
+pub fn refresh(path: &Path, sources: &[Source], limit: u64, previous: Option<&Index>) -> Refreshed {
+    let dir = path.parent().unwrap_or(Path::new("."));
+    let Some(_lock) = Lock::take(dir) else { return Refreshed::Busy };
+    let loaded;
+    let before = match previous {
+        Some(previous) => Some(previous),
+        None => {
+            loaded = Index::load(path, limit);
+            loaded.as_ref()
+        }
+    };
+    let old: HashMap<(&str, &str), &Arc<Record>> =
+        before.map(|index| index.records.iter().map(|record| ((record.product.key(), record.id.as_str()), record)).collect()).unwrap_or_default();
+    let mut ordered: Vec<&Source> = sources.iter().collect();
+    ordered.sort_by(|a, b| b.at.cmp(&a.at).then_with(|| a.id.cmp(&b.id)));
+    let mut kept: Vec<Arc<Record>> = Vec::new();
+    let mut spent = 0u64;
+    for source in ordered {
+        if spent >= limit {
+            break;
+        }
+        // A file that is gone is dropped, quietly.
+        let Ok(meta) = std::fs::metadata(&source.file) else { continue };
+        if !meta.is_file() || source.file.to_str().is_none() {
+            continue;
+        }
+        let (len, stamp) = (meta.len(), stamp_of(&meta));
+        let cwd = source.cwd.as_str();
+        let record = match old.get(&(source.product.key(), source.id.as_str())) {
+            Some(record) if record.file == source.file && record.len == len && record.stamp == stamp && record.title == source.title && record.cwd == cwd => {
+                Arc::clone(record)
+            }
+            _ => {
+                let Some(messages) = read_messages(source.product, &source.file) else { continue };
+                Arc::new(Record {
+                    product: source.product,
+                    id: source.id.clone(),
+                    cwd: source.cwd.clone(),
+                    title: source.title.clone(),
+                    at: seconds(source.at),
+                    file: source.file.clone(),
+                    len,
+                    stamp,
+                    messages,
+                })
+            }
+        };
+        let cost = record.cost();
+        if spent + cost > limit {
+            break;
+        }
+        spent += cost;
+        kept.push(record);
+    }
+    let same = before.is_some_and(|before| {
+        before.records.len() == kept.len() && {
+            let mut now: Vec<&Arc<Record>> = kept.iter().collect();
+            now.sort_by(|a, b| b.at.cmp(&a.at).then_with(|| a.id.cmp(&b.id)));
+            before.records.iter().zip(now).all(|(was, now)| Arc::ptr_eq(was, now))
+        }
+    });
+    if same {
+        return Refreshed::Same;
+    }
+    let index = Index::build(kept);
+    // It is only an index: a disk that cannot take it costs the work again at the next start, and nothing else.
+    if index.records.is_empty() {
+        std::fs::remove_file(path).ok();
+    } else {
+        index.save(path).ok();
+    }
+    Refreshed::New(Arc::new(index))
+}
+
+/// The index is taken away: the search of words is off, and no word of any Thread stays on the disk.
+pub fn forget(path: &Path) {
+    std::fs::remove_file(path).ok();
+    if let Some(dir) = path.parent() {
+        std::fs::remove_file(dir.join(LOCK)).ok();
+    }
+}
+
+/// Where the index is kept: in the data folder.
+pub fn path() -> PathBuf {
+    crate::config::data_dir().join(FILE)
+}
+
+/// The size that the config says, in bytes: none when it says `0` (the search of words is off).
+pub fn limit_of(megabytes: u32) -> Option<u64> {
+    (megabytes > 0).then(|| u64::from(megabytes) << 20)
+}
