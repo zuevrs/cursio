@@ -28,6 +28,16 @@ With --machine NAME the folder is one of that Computer's, written in full (/home
 note, as a tab that a program opened does.
 ";
 
+/// What `cursio -e --help` says.
+pub(super) const E_USAGE: &str = "usage: cursio -e [--wait [--timeout SECONDS]] [--name NAME] COMMAND [-- ARGUMENT...]
+
+Runs COMMAND in a new tab, in the folder you are in, and ends when the tab is open. The tab is named after the command. COMMAND alone is a
+command line (`cursio -e \"npm run dev\"`); a program and its arguments are written with -- between them (`cursio -e ls -- -la`).
+With --wait it waits for the program to end and ends with the code the program ended with (124 when --timeout ran out first); the program
+is then run by sh, so the aliases and functions of your shell are not there.
+A command that starts an agent with more power than the agent that runs this command has is refused, as `cursio spawn --run` refuses it.
+";
+
 // ---- the words of the path -----------------------------------------------------------------------------------------------------------
 
 /// Whether a word that is no verb is a path to open: it says so (`.`, `..`, a leading `/`, `~`, `./` or `../`) or it is a file or a folder
@@ -309,6 +319,103 @@ fn open_shell_behind(folder: &str, caller: Option<u32>) -> Done {
     say_unlinked(caller, &panes);
     println!("tab {tab}: panes {}", panes.iter().map(u32::to_string).collect::<Vec<_>>().join(" "));
     Ok(0)
+}
+
+// ---- `cursio -e` ----------------------------------------------------------------------------------------------------------------------
+
+/// What is typed into the new tab's shell to run `line`. For `--wait` the shell BECOMES the program (`exec`), so that the pane ends with the
+/// program and the pane's end is the program's code; it is `sh -c` that is run, in the place of the line itself, so that a name that does not
+/// exist ends the pane with code 127 and does not leave a shell that nobody waits for (an interactive shell that cannot `exec` stays).
+fn typed_for(line: &str, wait: bool) -> String {
+    if wait {
+        format!("exec sh -c {}\r", crate::agents::quoted(line))
+    } else {
+        format!("{line}\r")
+    }
+}
+
+/// The name of the tab: the program (after any `NAME=value` that comes first), and the plain words that follow it, up to three. `tidy_name`
+/// makes of it what a name may be.
+fn tab_name_for(line: &str) -> Option<String> {
+    let mut words = line.split_whitespace().skip_while(|word| word.contains('=') && !word.starts_with(['/', '.']));
+    let first = words.next()?;
+    let mut name = first.rsplit('/').next().unwrap_or(first).to_string();
+    let plain = |word: &str| word.starts_with(|ch: char| ch.is_ascii_alphanumeric()) && word.chars().all(|ch| ch.is_ascii_alphanumeric() || "_-.".contains(ch));
+    for word in words.take(2) {
+        if !plain(word) {
+            break;
+        }
+        name.push(' ');
+        name.push_str(word);
+    }
+    crate::wire::tidy_name(&name)
+}
+
+/// `cursio -e [--wait] [--timeout SECONDS] [--name NAME] COMMAND [-- ARGUMENT...]`: `cursio tab new --name N -- COMMAND` with the tab named
+/// by the command, the front tab left for the one that a person asked for, and a wait that ends with the program's own code.
+pub(super) fn run_in_tab(rest: &[String]) -> Done {
+    if matches!(rest, [one] if one == "--help" || one == "-h") {
+        print!("{E_USAGE}");
+        return Ok(0);
+    }
+    let args = Args::read(rest, &["--wait"], &["--name", "--timeout"]).map_err(|message| {
+        if message.ends_with("is not an option of this command") {
+            format!("{message} (the arguments of the command go after --: cursio -e ls -- -la)")
+        } else {
+            message
+        }
+    })?;
+    if args.words.iter().all(|word| word.trim().is_empty()) {
+        return Err("-e wants a command to run (cursio -e COMMAND, with its arguments after --)".to_string());
+    }
+    let wait = args.flag(&["--wait"]);
+    let timeout = args.seconds(&["--timeout"])?;
+    if timeout.is_some() && !wait {
+        return Err("--timeout goes with --wait".to_string());
+    }
+    let words = command_line(&args.words);
+    let name = match args.option(&["--name"]) {
+        Some(given) => Some(given.to_string()),
+        None => tab_name_for(&words),
+    };
+    let caller = env_pane();
+    check_machine_parent_caps(caller)?;
+    let mut panes = tab_launches(vec![args.words.clone()], here(), caller, machine());
+    if wait {
+        for pane in &mut panes {
+            pane.input = Some(typed_for(&words, true));
+        }
+    }
+    check_machine_power(caller, &panes.iter().filter_map(|pane| pane.input.as_deref()).collect::<Vec<_>>())?;
+    let mut line = connect(true)?;
+    let spec = TabSpec { name, layout: None, panes, focus: false, idem: None, ratio: None };
+    let (tab, _, opened) = open_tab(&mut line, spec)?;
+    let pane_ids: Vec<u32> = opened.iter().map(|info| info.id).collect();
+    let Some(&pane) = pane_ids.first() else {
+        return Err(format!("the server opened tab {tab} with no pane in it"));
+    };
+    say_unlinked(caller, &pane_ids);
+    if machine().is_none() && typed_by_a_person() {
+        bring_forward(&mut RealDoors, pane);
+    }
+    if !wait {
+        return Ok(0);
+    }
+    waited_for(&mut line, caller, pane, timeout)
+}
+
+/// Waits for the program in the pane to end, and says how it ended: its code, or 124 when the time ran out.
+fn waited_for(line: &mut Line, caller: Option<u32>, pane: u32, timeout: Option<Duration>) -> Done {
+    let wait = Wait { goal: Goal::Exit, after: 0, timeout, fall_back: false, baseline: None };
+    match wait_for_from(line, caller, pane, &wait, &mut |_| {}).map_err(io)?? {
+        Ended::Reached(info) => Ok(info.exited.unwrap_or(0)),
+        Ended::Exited(code) => Ok(code),
+        Ended::Returned => Ok(0),
+        Ended::TimedOut(_) => {
+            eprintln!("cursio: the program in pane {pane} is still running");
+            Ok(EXIT_TIMEOUT)
+        }
+    }
 }
 
 #[cfg(test)]
