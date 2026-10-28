@@ -89,8 +89,11 @@ fn press(cx: &mut TestAppContext, o: &Opened, button: &str) -> bool {
     o.handle.update(cx, |_, window, cx| o.shell.update(cx, |shell, cx| shell.press_banner(button, window, cx))).expect("the window is open")
 }
 
+/// What `last` says: the labels of the buttons of the last banner that has a record of its own, and the kind, title and body of the last note.
+type Told = (Option<Vec<&'static str>>, Option<(&'static str, String, String)>);
+
 /// The labels of the buttons of the last banner that has a record of its own, and the kind, title and body of the last note told.
-fn last(cx: &mut TestAppContext, o: &Opened) -> (Option<Vec<&'static str>>, Option<(&'static str, String, String)>) {
+fn last(cx: &mut TestAppContext, o: &Opened) -> Told {
     o.shell.read_with(cx, |shell, _| {
         (
             shell.notifier.last_banner_offer().map(|(buttons, _)| buttons),
