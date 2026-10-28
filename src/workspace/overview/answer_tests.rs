@@ -203,6 +203,11 @@ fn the_open_of_a_card_that_asks_nothing_opens_its_thread_as_ever(cx: &mut TestAp
 
 #[gpui_kit::test]
 fn the_open_of_an_asking_child_in_the_sessions_panel_puts_the_keyboard_on_the_card(cx: &mut TestAppContext) {
+    // The Sessions panel slides open over about 200 ms of the motion clock, and until it has its rows are cut off by its edge: the click
+    // at the open button's spot lands beside the panel. That clock is the wall's, so a machine that draws a frame in a millisecond (an
+    // optimised build on a runner) clicks while the panel is still sliding, and the keyboard stays where it was (`(false, false, false)`
+    // in the CI log). The clock is pinned here and moved by hand once the panel is open, so how fast the machine is changes nothing.
+    let _clock = crate::widgets::step_clock_in_test();
     let opened = window_with_thread(cx, 54, true);
     let (parent, child) = cx.update(|cx| {
         let ws = opened.2.read(cx);
@@ -236,6 +241,7 @@ fn the_open_of_an_asking_child_in_the_sessions_panel_puts_the_keyboard_on_the_ca
         })
         .unwrap();
     cx.executor().advance_clock(std::time::Duration::from_millis(300));
+    crate::widgets::advance_clock(std::time::Duration::from_millis(300));
     popover_kit::click(cx, opened.1, "session-", "session-kid-open-1");
     assert_eq!(place_of(cx, &opened, 54), ON_THE_CARD, "clicking the asking child in Sessions puts the keyboard on the Ask card");
     assert!(enter_allows(cx, &opened), "Enter answers the permission at once");
