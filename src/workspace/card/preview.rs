@@ -5,7 +5,10 @@
 //!
 //! What is read is bounded (`disk::glance`): the first 2 MB, and of them the first 20,000 lines, with a line that says so. A
 //! picture is shown as one, on this computer. What is not text is a card with what is known of it. On another computer the
-//! file is read there, and the text comes over the connection.
+//! file is read there, and the text comes over the connection. A CSV or a TSV (and a `.txt` whose first rows are certain to be a table
+//! of tabs) is shown as a table (`table`, which is made by `crate::table_file`): its head stays at the top, the numbers are at the right
+//! edge of their column, the first 2,000 rows and 50 columns are kept and the rest is told in one line, and a file of more than 20 MB is
+//! read by its head. `Show as text` is always at its foot, and the text of such a file has `Show as table`.
 //!
 //! The text is coloured as the language of the file says (`crate::highlight`), and the numbers of its lines can be clicked: a click
 //! picks the line, a click with Shift the lines up to it, and "Add to prompt" puts the name of the file with those lines, and the
@@ -27,6 +30,8 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 
 mod lines;
 use lines::{LineRange, Page, Picked, Row};
+mod table;
+use table::Form;
 #[cfg(test)]
 mod page_table_tests;
 #[cfg(all(test, feature = "offscreen"))]
@@ -35,6 +40,8 @@ mod beside_tests;
 mod strip_beside_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod follow_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod table_tests;
 
 /// What is known of the file that is looked at.
 pub(super) enum Shown {
@@ -46,6 +53,8 @@ pub(super) enum Shown {
     Text { rows: Arc<Vec<Row>>, count: usize, cut: bool, lang: Option<Lang>, page: Option<SharedString> },
     /// A picture, on this computer.
     Image,
+    /// A file of rows and columns (`crate::table_file`): what was made of it, and how many bytes of the file that was made of.
+    Table { table: Arc<crate::table_file::Table>, read: u64 },
     /// Not text.
     Binary,
     /// A plugin was asked to draw the file: what it drew, and the file as it is shown without a plugin (`Preview::file`).
@@ -137,9 +146,15 @@ impl Follow {
 pub(super) struct Preview {
     root: PathBuf,
     path: PathBuf,
+    /// The path from the root, as the file is asked for (it is what the file is read by, here or on another computer).
+    rel: String,
     size: u64,
     shown: Shown,
     scroll: UniformListScrollHandle,
+    /// The file is one that can be shown as a table: its text then has the way back to it (`Show as table`).
+    tabular: bool,
+    /// How far a table is scrolled sideways.
+    across: gpui_kit::ScrollHandle,
     /// The file is on another computer.
     far: bool,
     /// The lines that were picked by clicking their numbers: none is the whole file.
@@ -223,6 +238,34 @@ fn shown_of(glance: Glance, path: &Path) -> (u64, Shown) {
             (glance.size, Shown::Text { rows, count: glance.lines, cut: glance.cut, lang, page })
         }
     }
+}
+
+/// What the viewer reads of one file, in the place where it is read, out of the way of the window: a file that may be a table is read as one
+/// unless its text was asked for (`Form::Text`): a `.csv` or a `.tsv` of this computer by its head and with no line cut (`table::read_table`),
+/// any other, and a file of another computer (`far`), by what the glance reads of it. The first reading of a file and the look that follows
+/// it (`preview_follow`) read it the same way, so a table that is looked at again is still a table.
+fn read_as(far: Option<Arc<Far>>, root: &Path, rel: String, path: &Path, form: Form) -> Result<(u64, Shown), String> {
+    if form == Form::Natural
+        && far.is_none()
+        && let Some(read) = table::read_table(root, &rel, path)
+    {
+        return read;
+    }
+    let glance = match far {
+        Some(far) => far
+            .ask(Question::Glance { root: far::text_of(root), path: rel })
+            .map_err(|why| far::explained(&why, far.host()))
+            .and_then(|told| told.glance.ok_or_else(|| "The other computer did not say what is in it.".to_string())),
+        None => disk::glance(root, &rel, disk::GLANCE_BYTES, disk::GLANCE_LINES),
+    };
+    glance.map(|glance| {
+        if form == Form::Natural
+            && let Some(shown) = table::table_of_glance(&glance, path)
+        {
+            return (glance.size, shown);
+        }
+        shown_of(glance, path)
+    })
 }
 
 /// How the file is opened to be worked on: in an app of the Mac, in the editor of a terminal in a tab of its own, or as the
@@ -395,49 +438,14 @@ impl Workspace {
         if self.machine.is_some() && self.far.is_none() {
             return;
         }
-        let far = self.far.clone();
-        let (path, remote) = (path.to_path_buf(), far.is_some());
+        let (path, remote) = (path.to_path_buf(), self.far.is_some());
         let picture = !remote && is_image(&path);
         let follow = (!remote && !picture).then(|| Follow::new(rel.clone()));
         let (shown, size, reading) = if picture {
             let size = std::fs::metadata(&path).map(|meta| meta.len()).unwrap_or(0);
             (Shown::Image, size, None)
         } else {
-            let (asked_root, asked_rel, kept) = (root.clone(), rel, path.clone());
-            let named = path.clone();
-            let task = cx.spawn(async move |this, cx| {
-                let (stamp, read) = cx
-                    .background_executor()
-                    .spawn(async move {
-                        // Before it is read, so that a write that comes in the middle of the read is seen by the next look and not lost.
-                        let stamp = if remote { None } else { stamp_of(&named) };
-                        let glance = match far {
-                            Some(far) => far
-                                .ask(Question::Glance { root: far::text_of(&asked_root), path: asked_rel })
-                                .map_err(|why| far::explained(&why, far.host()))
-                                .and_then(|told| told.glance.ok_or_else(|| "The other computer did not say what is in it.".to_string())),
-                            None => disk::glance(&asked_root, &asked_rel, disk::GLANCE_BYTES, disk::GLANCE_LINES),
-                        };
-                        (stamp, glance.map(|glance| shown_of(glance, &named)))
-                    })
-                    .await;
-                let _ = this.update(cx, |this, cx| {
-                    if let Some(preview) = this.files.card.preview.as_mut().filter(|preview| preview.path == kept) {
-                        if let Some(follow) = preview.follow.as_mut() {
-                            follow.stamp = stamp;
-                        }
-                        match read {
-                            Ok((size, shown)) => {
-                                preview.size = size;
-                                preview.set_file(shown);
-                            }
-                            Err(why) => preview.set_file(Shown::Said(why)),
-                        }
-                        cx.notify();
-                    }
-                });
-            });
-            (Shown::Reading, 0, Some(task))
+            (Shown::Reading, 0, Some(self.preview_read(&root, &rel, &path, Form::Natural, cx)))
         };
         // The Thread that had the keys when the file was asked for is the one it is read beside: a second file asked for by another
         // Thread goes to that one, and one asked for with the keys in a Terminal covers the panes as it always did.
@@ -445,10 +453,13 @@ impl Workspace {
         self.files.card.put_away();
         self.files.card.preview = Some(Preview {
             root,
+            rel,
+            tabular: crate::table_file::is_table_name(&path),
             path,
             size,
             shown,
             scroll: UniformListScrollHandle::new(),
+            across: gpui_kit::ScrollHandle::new(),
             far: remote,
             picked: None,
             page: Page::default(),
@@ -464,15 +475,17 @@ impl Workspace {
 
     /// The file that is looked at is the file as it is now. When an agent, an editor or a script has written to it, or taken it away, since it was
     /// read (its size or the time it was written is not what it was), it is read again and what shows is what is in it: the place that was scrolled
-    /// to stays, and so do the lines that were picked while the file still has them. The disk is asked about it (one look, out of the way of the
-    /// window) at most once in `PREVIEW_EVERY` and the file is read only when it has changed, so nothing is read for every frame; `forced` is for
-    /// when the folder was heard to change (`card_catch_up`), which does not wait for the time. A file of another computer, a picture and a
-    /// plugin's document are not looked at again here, and the viewer has no find to keep in step.
+    /// to stays, and so do the lines that were picked while the file still has them, and a table stays a table while the text of a file that may be
+    /// a table stays its text. The disk is asked about it (one look, out of the way of the window) at most once in `PREVIEW_EVERY` and the file is
+    /// read only when it has changed, so nothing is read for every frame; `forced` is for when the folder was heard to change (`card_catch_up`),
+    /// which does not wait for the time. A file of another computer, a picture and a plugin's document are not looked at again here, and the
+    /// viewer has no find to keep in step.
     pub(in crate::workspace) fn preview_follow(&mut self, forced: bool, cx: &mut Context<Self>) {
         let every = self.safety_net(PREVIEW_EVERY);
         let now = crate::widgets::now();
         let Some(preview) = self.files.card.preview.as_mut() else { return };
         let settled = !matches!(preview.shown, Shown::Reading) && preview.opened().is_none();
+        let form = if matches!(preview.shown, Shown::Table { .. }) { Form::Natural } else { Form::Text };
         let (root, path) = (preview.root.clone(), preview.path.clone());
         let Some(follow) = preview.follow.as_mut().filter(|_| settled) else { return };
         if follow.looking.is_some() {
@@ -490,10 +503,7 @@ impl Workspace {
                 .background_executor()
                 .spawn(async move {
                     let stamp = stamp_of(&path);
-                    (stamp != had).then(|| {
-                        let read = disk::glance(&root, &rel, disk::GLANCE_BYTES, disk::GLANCE_LINES).map(|glance| shown_of(glance, &path));
-                        (stamp, read)
-                    })
+                    (stamp != had).then(|| (stamp, read_as(None, &root, rel, &path, form)))
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {
@@ -509,6 +519,7 @@ impl Workspace {
                     match read {
                         Ok((size, shown)) => {
                             preview.size = size;
+                            preview.tabular |= matches!(shown, Shown::Table { .. });
                             // What was picked stays while the file still has those lines, and goes when it has not.
                             let lines = if let Shown::Text { rows, .. } = &shown { rows.len() } else { 0 };
                             preview.picked = preview.picked.filter(|picked| picked.range().last <= lines);
@@ -535,6 +546,61 @@ impl Workspace {
         if let Some(follow) = self.files.card.preview.as_mut().and_then(|preview| preview.follow.as_mut()) {
             follow.looking = Some(task);
         }
+    }
+
+    /// Reads the file that is looked at, out of the way of the window, and puts what was read where the file's own state is kept. A file that
+    /// may be a table is read as one unless its text was asked for (`Form::Text`): a `.csv` or a `.tsv` of this computer by its head and with no
+    /// line cut (`table::read_table`), any other, and a file of another computer, by what the glance reads of it. The stamp that
+    /// `preview_follow` compares is taken before the read, so that a write that comes in the middle of it is seen by the next look and not lost.
+    fn preview_read(&mut self, root: &Path, rel: &str, path: &Path, form: Form, cx: &mut Context<Self>) -> Task<()> {
+        let far = self.far.clone();
+        let (asked_root, asked_rel, kept, named) = (root.to_path_buf(), rel.to_string(), path.to_path_buf(), path.to_path_buf());
+        cx.spawn(async move |this, cx| {
+            let (stamp, read) = cx
+                .background_executor()
+                .spawn(async move {
+                    let stamp = if far.is_some() { None } else { stamp_of(&named) };
+                    (stamp, read_as(far, &asked_root, asked_rel, &named, form))
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                if let Some(preview) = this.files.card.preview.as_mut().filter(|preview| preview.path == kept) {
+                    if let Some(follow) = preview.follow.as_mut() {
+                        follow.stamp = stamp;
+                    }
+                    match read {
+                        Ok((size, shown)) => {
+                            preview.size = size;
+                            preview.tabular |= matches!(shown, Shown::Table { .. });
+                            preview.set_file(shown);
+                        }
+                        Err(why) => preview.set_file(Shown::Said(why)),
+                    }
+                    cx.notify();
+                }
+            });
+        })
+    }
+
+    /// A file that may be a table is shown as its text (`Show as text`) or as the table (`Show as table`): it is read again for the other, so what
+    /// is shown is the file as it is now, and the place that a plugin's document or the picked lines had stays what it was.
+    fn preview_show_as(&mut self, form: Form, cx: &mut Context<Self>) {
+        let Some(preview) = self.files.card.preview.as_ref() else { return };
+        let (root, rel, path) = (preview.root.clone(), preview.rel.clone(), preview.path.clone());
+        let task = self.preview_read(&root, &rel, &path, form, cx);
+        if let Some(preview) = self.files.card.preview.as_mut() {
+            preview.picked = None;
+            preview.scroll = UniformListScrollHandle::new();
+            preview.across = gpui_kit::ScrollHandle::new();
+            // A look that was going on was made for the other form: it is let go of, and the file is read again for this one.
+            if let Some(follow) = preview.follow.as_mut() {
+                follow.looking = None;
+                follow.stale = false;
+            }
+            preview.set_file(Shown::Reading);
+            preview._reading = Some(task);
+        }
+        cx.notify();
     }
 
     /// The file is put away, and the keyboard goes back to the pane.
@@ -610,9 +676,26 @@ impl Workspace {
         let Some(preview) = self.files.card.preview.as_ref() else { return };
         let count = match preview.file() {
             Shown::Text { rows, .. } if preview.page == Page::Raw && preview.on_file() => rows.len(),
+            Shown::Table { table, .. } if preview.on_file() => table.rows.len(),
             _ => 0,
         };
-        let by: isize = match event.keystroke.key.as_str() {
+        // A table that is wider than the card goes sideways with the arrows at the sides.
+        if matches!(preview.file(), Shown::Table { .. }) && preview.on_file() && matches!(event.keystroke.key.as_str(), "left" | "right") {
+            let (at, most) = (preview.across.offset(), preview.across.max_offset());
+            let step = if event.keystroke.key == "left" { 48.0 } else { -48.0 };
+            let x = (f32::from(at.x) + step).clamp(-f32::from(most.x).max(0.0), 0.0);
+            preview.across.set_offset(gpui_kit::point(gpui_kit::px(x), at.y));
+            cx.stop_propagation();
+            cx.notify();
+            return;
+        }
+        // A step of one row, of a page, or all the way to an end.
+        enum Step {
+            Rows(isize),
+            Page(isize),
+            End(bool),
+        }
+        let step = match event.keystroke.key.as_str() {
             "escape" => {
                 cx.stop_propagation();
                 // The lines that were picked are let go first, and the file is put away by the next Esc.
@@ -625,28 +708,36 @@ impl Workspace {
                 self.preview_close(window, cx);
                 return;
             }
-            "down" => 1,
-            "up" => -1,
-            "pagedown" | "space" => 24,
-            "pageup" => -24,
-            "home" => isize::MIN / 2,
-            "end" => isize::MAX / 2,
+            "down" => Step::Rows(1),
+            "up" => Step::Rows(-1),
+            "pagedown" | "space" => Step::Page(1),
+            "pageup" => Step::Page(-1),
+            "home" => Step::End(false),
+            "end" => Step::End(true),
             _ => return,
         };
         cx.stop_propagation();
         if count == 0 {
             return;
         }
-        // Where the list is: the first line that shows, from how far it is scrolled.
+        // Where the list is. The handle knows the height of the view (`item`) and of all the rows together (`contents`), so a row is the second over
+        // the count; it is the first row that shows that a step starts from, worked out from how far the list is scrolled.
         let handle = preview.scroll.clone();
-        let (offset, row) = {
+        let (offset, sizes) = {
             let state = handle.0.borrow();
-            (f32::from(state.base_handle.offset().y), state.last_item_size.map(|size| f32::from(size.item.height)))
+            (f32::from(state.base_handle.offset().y), state.last_item_size.map(|size| (f32::from(size.item.height), f32::from(size.contents.height))))
         };
-        let row = row.filter(|row| *row > 0.0).unwrap_or(18.0);
+        let row = sizes.map(|(_, all)| all / count as f32).filter(|row| *row > 0.0).unwrap_or(18.0);
+        let fit = sizes.map(|(view, _)| (view / row).floor() as isize).unwrap_or(24);
         let top = ((-offset) / row).round().max(0.0) as isize;
-        let next = top.saturating_add(by).clamp(0, count as isize - 1) as usize;
-        handle.scroll_to_item(next, ScrollStrategy::Top);
+        let next = match step {
+            Step::Rows(by) => top.saturating_add(by),
+            // A page is the rows of the view less two, so the eye keeps two rows that it knows.
+            Step::Page(way) => top.saturating_add(way * (fit - 2).max(1)),
+            Step::End(last) => if last { count as isize } else { 0 },
+        };
+        // Strict: a step goes the whole way also when the row it comes to is in view already, as in a card that holds more rows than 24.
+        handle.scroll_to_item_strict(next.clamp(0, count as isize - 1) as usize, ScrollStrategy::Top);
         cx.notify();
     }
 
@@ -659,6 +750,7 @@ impl Workspace {
             Shown::Text { rows, count, cut, .. } => {
                 format!("text, {count} lines, {} drawn{}", rows.len(), if *cut { ", cut" } else { "" })
             }
+            Shown::Table { table, .. } => format!("table, {} columns, {} rows", table.columns, table.rows_total()),
             Shown::Image => "image".to_string(),
             Shown::Binary => "binary".to_string(),
         };
@@ -669,6 +761,12 @@ impl Workspace {
             if preview.far { ", on another computer" } else { "" },
         ));
         self.describe_viewer(out);
+        if let Shown::Table { table, read } = preview.file() {
+            table::describe(table, *read, out);
+        }
+        if matches!(preview.file(), Shown::Text { .. }) && preview.tabular {
+            out.push_str("preview table: shown as text\n");
+        }
         if let Shown::Text { lang, .. } = preview.file() {
             out.push_str(&match lang {
                 Some(lang) => format!("preview colour: {lang:?}\n"),
@@ -1008,6 +1106,7 @@ impl Workspace {
                 diff::thousands(*count),
                 if *count == 1 { "" } else { "s" }
             )),
+            Shown::Table { table, .. } => Some(table::details(table, preview.size)),
             Shown::Image | Shown::Binary => Some(size_said(preview.size)),
             Shown::Reading | Shown::Said(_) | Shown::Plugin(_) => None,
         };
@@ -1123,6 +1222,7 @@ impl Workspace {
                 ))))
                 .into_any_element(),
             Shown::Image => card(assets::FILE_IMAGE, name.clone(), format!("A picture \u{b7} {}", size_said(preview.size))),
+            Shown::Table { table, read } => self.preview_table(preview, table, *read, area.w, size, window, cx),
             Shown::Text { rows, count, cut, page, .. } => {
                 if rows.is_empty() {
                     div().p(px(8.0)).child(said("The file is empty.", theme)).into_any_element()
@@ -1225,6 +1325,13 @@ impl Workspace {
                                         || "preview-cut".to_string(),
                                     )),
                             )
+                        })
+                        // The text of a file that is a table has the way back to the table at its foot.
+                        .when(preview.tabular, |column| {
+                            column.child(probe::named(
+                                div().flex_none().px(px(14.0)).py(px(7.0)).flex().items_center().child(self.preview_table_button(window, cx)),
+                                || "preview-text-foot".to_string(),
+                            ))
                         })
                         .into_any_element()
                 }
@@ -1427,9 +1534,12 @@ mod tests {
         Preview {
             root: PathBuf::from("/p"),
             path: PathBuf::from("/p/data.sqlite"),
+            rel: "data.sqlite".to_string(),
             size: 3,
             shown,
             scroll: UniformListScrollHandle::new(),
+            tabular: false,
+            across: gpui_kit::ScrollHandle::new(),
             far: false,
             picked: None,
             page: Page::default(),
