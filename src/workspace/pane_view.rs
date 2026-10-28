@@ -2602,5 +2602,6 @@ mod find_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "pane_view_asleep_tests.rs"]
 mod asleep_tests;
+#[cfg(all(test, feature = "offscreen"))]
 #[path = "pane_view_quiet_tests.rs"]
 mod quiet_tests;

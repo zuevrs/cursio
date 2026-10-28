@@ -630,7 +630,7 @@ pub(super) fn start_agent_in(start: &Start, tx: &mpsc::Sender<Ev>, backlog: &Arc
 /// typed, the size of the terminal and the end of the keys are, and are said again. Where the new one cannot be run the old one is as it
 /// was: the engine ends the conversation, which lets go of it.
 pub(super) fn restart_agent(
-    agent: &mut Agent,
+    agent: &mut Option<Agent>,
     start: &Start,
     tx: &mpsc::Sender<Ev>,
     rx: &mpsc::Receiver<Ev>,
@@ -639,7 +639,9 @@ pub(super) fn restart_agent(
     match start_agent_in(start, tx, backlog) {
         Ok(fresh) => {
             let account = fresh.account.clone();
-            std::mem::replace(agent, fresh).retire();
+            if let Some(old) = agent.replace(fresh) {
+                old.retire();
+            }
             let mut kept = Vec::new();
             while let Ok(ev) = rx.try_recv() {
                 backlog.taken(&ev);
@@ -978,7 +980,7 @@ fn run(mut options: Options) -> i32 {
     let accounts = crate::accounts::accounts_dir();
     let own_env = |name: &str| std::env::var_os(name).is_some();
     if let Some(product) = account_product(&configured, &own_env) {
-        engine.watch_account(accounts.clone(), product, agent.account.clone());
+        engine.watch_account(accounts.clone(), product, agent.as_ref().and_then(|agent| agent.account.clone()));
     }
     // A turn that fails in a way that may pass is sent again by itself (`engine/retry.rs`); `CURSIO_RETRY_WAIT_MS` is for the tests that
     // watch it (a number of milliseconds for each wait, or `hold` to keep the first wait for a picture).
@@ -1080,7 +1082,7 @@ fn run(mut options: Options) -> i32 {
             // anew by the start itself.
             let start = Start { command: &configured, cwd: &cwd, omp_rpc, accounts: &accounts, own: &own_env, direct: true };
             let told = restart_agent(&mut agent, &start, &tx, &rx, &backlog);
-            AGENT.store(agent.pid, Ordering::Relaxed);
+            AGENT.store(agent.as_ref().map_or(0, |agent| agent.pid), Ordering::Relaxed);
             outs = engine.on(told, started.elapsed());
             continue;
         }
@@ -1169,9 +1171,10 @@ fn run(mut options: Options) -> i32 {
         if let Some(in_use) = direct.take_if(|_| matches!(ev, Ev::Gone(_)) && engine.initializing()) {
             super::direct::distrust(&in_use);
             if let Ok(fresh) = start_agent_with(&command, &cwd, &tx, &backlog, omp_rpc, false) {
-                let old = std::mem::replace(&mut agent, fresh);
-                AGENT.store(agent.pid, Ordering::Relaxed);
-                old.retire();
+                AGENT.store(fresh.pid, Ordering::Relaxed);
+                if let Some(old) = agent.replace(fresh) {
+                    old.retire();
+                }
                 let mut kept = Vec::new();
                 while let Ok(pending_ev) = rx.try_recv() {
                     backlog.taken(&pending_ev);

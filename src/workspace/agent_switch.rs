@@ -75,7 +75,7 @@ impl LastAgents {
 /// (`catalogue::default_of`). None where no agent can be started.
 pub(super) fn agent_for_new_thread<'a>(
     entries: &'a [catalogue::Entry],
-    config: &Config,
+    named: Option<&str>,
     last: Option<&str>,
     state_of: &dyn Fn(&catalogue::Entry) -> catalogue::State,
 ) -> Option<&'a catalogue::Entry> {
@@ -83,7 +83,7 @@ pub(super) fn agent_for_new_thread<'a>(
     last.map(str::trim)
         .filter(|id| !id.is_empty())
         .and_then(|id| entries.iter().filter(usable).find(|entry| entry.id == id))
-        .or_else(|| catalogue::default_of(entries, config, state_of))
+        .or_else(|| catalogue::default_of(entries, named, state_of))
 }
 
 /// What a Thread that is a Manager says when it is asked to go on with another agent: its helpers were started from it and report to it.
@@ -117,13 +117,13 @@ pub(super) fn same_agent(entry: &catalogue::Entry, who: &str) -> bool {
 /// `left_of` is how much of its plan an agent has told it has left, where it has.
 pub(super) fn agent_rows(
     entries: &[catalogue::Entry],
-    config: &Config,
+    named: Option<&str>,
     who: &str,
     state_of: &dyn Fn(&catalogue::Entry) -> catalogue::State,
     left_of: &dyn Fn(&catalogue::Entry) -> Option<String>,
 ) -> AgentList {
     let mut listed: Vec<(&catalogue::Entry, catalogue::State, bool)> =
-        entries.iter().filter(|entry| entry.kind == EntryKind::Acp).map(|entry| (entry, state_of(entry), catalogue::is_default(entry, config))).collect();
+        entries.iter().filter(|entry| entry.kind == EntryKind::Acp).map(|entry| (entry, state_of(entry), catalogue::is_default(entry, named))).collect();
     // The default leads only where it can be started: one that is not installed has no place at the head of what can be chosen.
     listed.sort_by_key(|(_, state, default)| (!(*default && state.can_start()), state.rank()));
     let mut in_use_found = false;
@@ -208,7 +208,9 @@ impl Workspace {
         let dirs = agents::search_dirs();
         let state_of = |entry: &catalogue::Entry| catalogue::standing(entry, &dirs, &self.found);
         let last = root.as_deref().and_then(|root| self.projects.agents.of(root));
-        let chosen = agent_for_new_thread(&merged.entries, &self.config, last, &state_of).cloned();
+        // The agent that the settings name is the one of the folder the Thread starts in: a project may say its own.
+        let named = self.settings_in(cwd.as_deref()).default_chat_agent;
+        let chosen = agent_for_new_thread(&merged.entries, named.as_deref(), last, &state_of).cloned();
         let Some(entry) = chosen else {
             if !agentless_ok {
                 let on = self.machine.as_deref().map_or(Host::ThisMac, Host::Computer);
@@ -272,7 +274,8 @@ impl Workspace {
         let dirs = agents::search_dirs();
         let state_of = |entry: &catalogue::Entry| catalogue::standing(entry, &dirs, &self.found);
         let left_of = |entry: &catalogue::Entry| crate::limits::said_for(&entry.name).as_ref().and_then(crate::limits::left_words);
-        let mut list = agent_rows(&merged.entries, &self.config, &log.who, &state_of, &left_of);
+        let named = self.settings_of_pane(id, cx).default_chat_agent;
+        let mut list = agent_rows(&merged.entries, named.as_deref(), &log.who, &state_of, &left_of);
         list.carries = said_something(log);
         Some(list)
     }
@@ -540,17 +543,17 @@ mod tests {
         let named = Config { default_chat_agent: Some("Gemini-CLI".into()), ..Config::default() };
         let id = |chosen: Option<&catalogue::Entry>| chosen.map(|entry| entry.id.clone());
         // Nothing noted: the config's agent, else the one that is ready.
-        assert_eq!(id(agent_for_new_thread(&entries, &named, None, &state_of)), Some("gemini-cli".to_string()));
-        assert_eq!(id(agent_for_new_thread(&entries, &plain, None, &state_of)), Some("codex".to_string()), "the first that is ready");
+        assert_eq!(id(agent_for_new_thread(&entries, named.default_chat_agent.as_deref(), None, &state_of)), Some("gemini-cli".to_string()));
+        assert_eq!(id(agent_for_new_thread(&entries, plain.default_chat_agent.as_deref(), None, &state_of)), Some("codex".to_string()), "the first that is ready");
         // Noted in this project: it wins over the config's, and over the ready one.
-        assert_eq!(id(agent_for_new_thread(&entries, &named, Some("claude-code"), &state_of)), Some("claude-code".to_string()));
-        assert_eq!(id(agent_for_new_thread(&entries, &plain, Some("claude-code"), &state_of)), Some("claude-code".to_string()));
+        assert_eq!(id(agent_for_new_thread(&entries, named.default_chat_agent.as_deref(), Some("claude-code"), &state_of)), Some("claude-code".to_string()));
+        assert_eq!(id(agent_for_new_thread(&entries, plain.default_chat_agent.as_deref(), Some("claude-code"), &state_of)), Some("claude-code".to_string()));
         // Noted, and gone since (not in the catalogue, or its program is not found any more): the rule goes on as if nothing was noted.
-        assert_eq!(id(agent_for_new_thread(&entries, &named, Some("aider"), &state_of)), Some("gemini-cli".to_string()));
+        assert_eq!(id(agent_for_new_thread(&entries, named.default_chat_agent.as_deref(), Some("aider"), &state_of)), Some("gemini-cli".to_string()));
         let gone = [("claude-code", Standing::NotFound), ("codex", Standing::Ready), ("gemini-cli", Standing::Found)];
-        assert_eq!(id(agent_for_new_thread(&entries, &plain, Some("claude-code"), &standing_of(&gone))), Some("codex".to_string()));
+        assert_eq!(id(agent_for_new_thread(&entries, plain.default_chat_agent.as_deref(), Some("claude-code"), &standing_of(&gone))), Some("codex".to_string()));
         // An empty word is no word.
-        assert_eq!(id(agent_for_new_thread(&entries, &plain, Some("  "), &state_of)), Some("codex".to_string()));
+        assert_eq!(id(agent_for_new_thread(&entries, plain.default_chat_agent.as_deref(), Some("  "), &state_of)), Some("codex".to_string()));
     }
 
     #[test]
@@ -559,8 +562,8 @@ mod tests {
         let all = [("aider", Standing::Ready), ("codex", Standing::NotFound)];
         let state_of = standing_of(&all);
         let config = Config::default();
-        assert!(agent_for_new_thread(&entries, &config, Some("aider"), &state_of).is_none(), "a screen-only agent is no Thread's, even if it was noted");
-        assert!(agent_for_new_thread(&entries, &config, None, &state_of).is_none(), "and with none that can be started there is none");
-        assert!(agent_for_new_thread(&[], &config, Some("codex"), &state_of).is_none(), "an empty catalogue has none");
+        assert!(agent_for_new_thread(&entries, config.default_chat_agent.as_deref(), Some("aider"), &state_of).is_none(), "a screen-only agent is no Thread's, even if it was noted");
+        assert!(agent_for_new_thread(&entries, config.default_chat_agent.as_deref(), None, &state_of).is_none(), "and with none that can be started there is none");
+        assert!(agent_for_new_thread(&[], config.default_chat_agent.as_deref(), Some("codex"), &state_of).is_none(), "an empty catalogue has none");
     }
 }

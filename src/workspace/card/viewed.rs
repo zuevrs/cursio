@@ -316,6 +316,7 @@ fn scope_code(scope: Option<gitops::Scope>) -> u8 {
         Some(gitops::Scope::Unstaged) => 1,
         Some(gitops::Scope::Staged) => 2,
         Some(gitops::Scope::BranchBase) => 3,
+        Some(gitops::Scope::Head) => 4,
     }
 }
 

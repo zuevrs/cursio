@@ -472,7 +472,7 @@ done
 /// goes to the engine, and `Out::Restart` runs the program again with `cli::restart_agent`.
 struct Live {
     engine: Engine,
-    agent: cli::Agent,
+    agent: Option<cli::Agent>,
     tx: mpsc::Sender<Ev>,
     rx: mpsc::Receiver<Ev>,
     backlog: Arc<cli::Backlog>,
@@ -487,6 +487,11 @@ struct Live {
 }
 
 impl Live {
+    /// The program that runs (the harness never lets one go: that is `cli::run`'s, when a Thread sleeps).
+    fn agent(&self) -> &cli::Agent {
+        self.agent.as_ref().expect("the stand-in runs")
+    }
+
     fn new(profiles: &Profiles, program: &Path) -> Live {
         let command = vec![program.display().to_string()];
         let cwd = std::env::temp_dir();
@@ -500,7 +505,7 @@ impl Live {
         engine.watch_account(profiles.base.clone(), product, agent.account.clone());
         let mut live = Live {
             engine,
-            agent,
+            agent: Some(agent),
             tx,
             rx,
             backlog,
@@ -524,7 +529,7 @@ impl Live {
             let mut restart = false;
             for out in outs.drain(..) {
                 match out {
-                    Out::Agent(line) => cli::say(&self.agent.to, line, &self.tx),
+                    Out::Agent(line) => cli::say(&self.agent().to, line, &self.tx),
                     Out::Chat(event) => self.chat.push(event),
                     Out::Exit(code) => self.exit = Some(code),
                     Out::Restart => restart = true,
@@ -595,7 +600,7 @@ impl Drop for Live {
     fn drop(&mut self) {
         // SAFETY: signals the group of the stand-in, which this test started and owns.
         unsafe {
-            libc::kill(-self.agent.pid, libc::SIGKILL);
+            libc::kill(-self.agent().pid, libc::SIGKILL);
         }
     }
 }
@@ -611,7 +616,7 @@ fn a_program_that_runs_is_begun_again_on_the_account_in_use_and_its_environment_
     let profiles = Profiles::new("acct-live");
     let program = stand_in(profiles.scratch.path(), "fake_claude_acp_live");
     let mut live = Live::new(&profiles, &program);
-    let first = live.agent.pid;
+    let first = live.agent().pid;
     live.say("first");
     live.until("the first answer", |live| live.answers().len() == 1);
     assert_eq!(live.answers(), [(profiles.dir("alpha").display().to_string(), format!("sess-{first}-1"))], "it was begun on the account that was in use");
@@ -621,7 +626,7 @@ fn a_program_that_runs_is_begun_again_on_the_account_in_use_and_its_environment_
     live.say("second");
     live.until("the answer on the new account", |live| live.answers().len() == 2);
     let cost = pressed.elapsed();
-    let second = live.agent.pid;
+    let second = live.agent().pid;
     assert_ne!(second, first, "the program was begun again");
     assert_eq!(
         live.answers()[1],
@@ -642,7 +647,7 @@ fn a_program_that_runs_is_begun_again_on_the_account_in_use_and_its_environment_
     live.say("third");
     live.until("the third answer", |live| live.answers().len() == 3);
     assert_eq!(live.answers()[2], (profiles.dir("work").display().to_string(), format!("sess-{second}-1")));
-    assert_eq!((live.restarts.len(), live.agent.pid), (1, second), "no second restart");
+    assert_eq!((live.restarts.len(), live.agent().pid), (1, second), "no second restart");
     let (rows, words) = (live.rows(), format!("note: {SWITCHED_TO_WORK}"));
     assert_eq!(rows.iter().filter(|row| **row == words).count(), 1, "the note is said once: {rows:?}");
     let at = |text: &str| rows.iter().position(|row| row == text).unwrap_or_else(|| panic!("no row `{text}` in {rows:?}"));

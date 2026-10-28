@@ -382,6 +382,7 @@ impl Workspace {
             self.start_clock(new, way, switch.product.spec().key, pressed, &early, cx);
             if let (Some(seam), Some(pane)) = (seam, self.panes.get(&new)) {
                 pane.terminal.update(cx, |terminal, _| terminal.pending_seam = Some(seam));
+            }
         }
         if let (Some(new), Some(held)) = (new, held) {
             self.begin_switching(new, held, cx);

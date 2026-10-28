@@ -35,6 +35,7 @@ mod power_mode_tests;
 mod power_now_tests;
 #[cfg(test)]
 mod power_mode_words_tests;
+#[cfg(test)]
 mod side_tests;
 
 // The default look is asked for by the window's effort card (and by the tests), never by the headless server.

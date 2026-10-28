@@ -2046,6 +2046,8 @@ impl Config {
     /// unless the file says it is not. A login, a limit and a turn in which the agent did something are never sent again, whatever this says.
     pub fn retry_failed_turns(&self) -> bool {
         self.retry_failed_turns.unwrap_or(true)
+    }
+
     /// How long a Thread must be quiet before its agent is let go of: half an hour unless the file says otherwise.
     pub fn thread_sleep(&self) -> ThreadSleep {
         self.thread_sleep.unwrap_or_default()
@@ -3708,6 +3710,7 @@ mod restore_config_tests;
 
 #[cfg(test)]
 mod park_state_tests;
+#[cfg(test)]
 mod viewed_state_tests;
 
 #[cfg(test)]
@@ -5414,8 +5417,11 @@ mod new_tab_tests;
 
 #[cfg(test)]
 mod search_threads_tests;
+#[cfg(test)]
 mod retry_turns_tests;
+#[cfg(test)]
 mod thread_sleep_tests;
+#[cfg(test)]
 mod keep_awake_tests;
 pub mod project;
 

@@ -230,6 +230,7 @@ mod pane_menu_tests;
 mod restart;
 #[cfg(all(test, feature = "offscreen"))]
 mod restart_tests;
+#[cfg(all(test, feature = "offscreen"))]
 mod side_doors_tests;
 pub(crate) mod notify_actions;
 #[cfg(all(test, feature = "offscreen"))]
@@ -246,6 +247,7 @@ mod carry_summary;
 #[cfg(all(test, feature = "offscreen"))]
 mod carry_summary_tests;
 mod awake;
+#[cfg(all(test, feature = "offscreen"))]
 mod project_settings_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod first_thread_tests;

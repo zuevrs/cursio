@@ -534,6 +534,8 @@ impl Workspace {
             scope: None,
             kit: None,
             turn: Some(number),
+            print: None,
+            more: More::default(),
         });
         self.files_menu = None;
         window.focus(&self.peek_focus, cx);
