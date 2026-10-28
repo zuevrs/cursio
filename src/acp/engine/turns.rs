@@ -139,7 +139,7 @@ impl Engine {
         for pending in std::mem::take(&mut self.asks) {
             // The agent asked it and may be waiting still: it is answered as when the user gives the question up. The way to
             // sign in is the engine's own question, and there is no request of the agent's to answer.
-            if !matches!(pending.what, What::SignIn { .. }) {
+            if !matches!(pending.what, What::SignIn { .. } | What::FolderTools { .. }) {
                 out.push(Out::Agent(reply(&pending.id, pending.given_up())));
             }
             self.window(out, chat::Event::Answered { id: pending.chat_id, label: None, ok: false });
@@ -309,7 +309,7 @@ impl Engine {
     /// when false ("Send now", see `send_now`), preserves the queue so `next()` immediately begins the front item.
     pub(super) fn cancel_turn(&mut self, drop_waiting: bool, out: &mut Vec<Out>) {
         // The way to sign in that is asked is no work of the agent's to stop: it is given up.
-        if self.asks.front().is_some_and(|pending| matches!(pending.what, What::SignIn { .. })) {
+        if self.asks.front().is_some_and(|pending| matches!(pending.what, What::SignIn { .. } | What::FolderTools { .. })) {
             return self.settle(Picked::Dismissed, out);
         }
         // The agent is being begun again for the account in use, and the turn that waits for it is the first of what waits: a Stop gives it up

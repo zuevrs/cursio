@@ -60,6 +60,10 @@ pub struct Options {
     /// The tool servers that go in the requests that begin a session or go back to one: what `tools` comes to for the
     /// program that runs (see `tools::servers_here`). Where it is set, and not by `parse_args`, is `cli::command`.
     pub mcp_servers: Vec<McpServerSpec>,
+    /// The folder's own tool programs (`.mcp.json`, `.cursor/mcp.json`) that the person has not allowed yet, with the session as it is
+    /// when they do (see `folder_tools`). `mcp_servers` has none of them: they go to the agent only after the card asked once in this
+    /// folder was answered with `Allow`. Where it is set, and not by `parse_args`, is `cli::command`.
+    pub folder_tools: Option<super::folder_tools::Held>,
     /// Whether the turns keep checkpoints (see `checkpoint`): asked at each turn, so that the switch in Settings reaches a chat that is open. None, which is what a program
     /// that nobody set it for and the tests have, is never. Where it is set, and not by `parse_args`, is `cli::command`.
     pub checkpoints: Option<fn() -> Option<crate::checkpoint::Limits>>,
@@ -164,6 +168,7 @@ pub fn parse_args(args: &[String], interactive: bool, color: bool, width: usize)
         list: false,
         tools: ChatTools::None,
         mcp_servers: Vec::new(),
+        folder_tools: None,
         checkpoints: None,
         omp_rpc: false,
     };

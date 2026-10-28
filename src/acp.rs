@@ -39,6 +39,7 @@ mod transcript;
 mod wire;
 #[cfg(feature = "gui")]
 mod write;
+mod folder_tools;
 
 use std::collections::{HashMap, VecDeque};
 use std::io::{BufReader, Write};

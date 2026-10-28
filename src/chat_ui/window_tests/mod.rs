@@ -220,3 +220,4 @@ mod omp_info_sheets;
 mod omp_tree_sheet;
 mod menus_follow_the_look;
 mod thread_authors;
+mod folder_tools_card;

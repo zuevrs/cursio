@@ -518,7 +518,7 @@ impl Engine {
             id: pending.chat_id,
             what: match pending.what {
                 What::Permission => AskKind::Permission,
-                What::Questions { .. } | What::Form { .. } | What::SignIn { .. } | What::Link { .. } => AskKind::Question,
+                What::Questions { .. } | What::Form { .. } | What::SignIn { .. } | What::Link { .. } | What::FolderTools { .. } => AskKind::Question,
                 What::Plan => AskKind::Plan,
             },
             title: pending.ask.title.clone(),
@@ -575,7 +575,7 @@ impl Engine {
         }
         let what = first_line(&title).unwrap_or_default();
         let message = match self.asks.front().map(|pending| &pending.what) {
-            Some(What::Questions { .. } | What::Form { .. } | What::SignIn { .. } | What::Link { .. }) => format!("Question: {what}"),
+            Some(What::Questions { .. } | What::Form { .. } | What::SignIn { .. } | What::Link { .. } | What::FolderTools { .. }) => format!("Question: {what}"),
             Some(What::Plan) => format!("Plan: {what}"),
             _ => format!("Permission: {what}"),
         };
@@ -637,6 +637,9 @@ impl Engine {
         if matches!(pending.what, What::Link { .. }) {
             return self.settle_link(pending, picked, out);
         }
+        if matches!(pending.what, What::FolderTools { .. }) {
+            return self.settle_folder_tools(pending, picked, out);
+        }
         // A choice among the rows of a question is kept, and the next of the set is asked, or all of them are sent: as a pick from a window.
         if let (What::Questions { .. }, Picked::Option(chosen)) = (&pending.what, &picked) {
             let chosen = *chosen;
@@ -661,7 +664,7 @@ impl Engine {
             (What::Plan, Picked::Option(0)) => (Some("Plan accepted".to_string()), true),
             (What::Plan, Picked::Option(_)) => (Some("Plan not accepted".to_string()), false),
             (What::Plan, Picked::Dismissed) => (Some(chat::SKIPPED.to_string()), false),
-            (What::Form { .. } | What::SignIn { .. } | What::Link { .. }, _) => (None, false),
+            (What::Form { .. } | What::SignIn { .. } | What::Link { .. } | What::FolderTools { .. }, _) => (None, false),
             (What::Permission, _) | (What::Questions { .. }, _) | (What::Plan, _) => (None, false),
         };
         self.window(out, chat::Event::Answered { id: chat_id, label: answered.0, ok: answered.1 });
@@ -698,7 +701,7 @@ impl Engine {
                 Picked::Dismissed | Picked::Text(_) => (cancelled(), format!("  {}", self.look.dim("\u{b7} not answered"))),
             },
             // A form is settled where it is (`settle_form`), a way to sign in (`settle_sign_in`), and a link (`settle_link`).
-            What::Form { .. } | What::SignIn { .. } | What::Link { .. } => (elicit::cancelled(), String::new()),
+            What::Form { .. } | What::SignIn { .. } | What::Link { .. } | What::FolderTools { .. } => (elicit::cancelled(), String::new()),
         };
         let _ = choice;
         out.push(Out::Agent(reply(&id, answer)));

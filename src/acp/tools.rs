@@ -352,13 +352,15 @@ pub fn command_can_start(command: &str, path_var: Option<&str>) -> Result<(), St
     Err(format!("{cmd} was not found"))
 }
 
-/// Resolves `cursio mcp` followed by project `.mcp.json` / `.cursor/mcp.json` servers and enabled Library MCP servers
-/// (`library.rs`), leaving out any server whose command cannot start and returning a quiet note for each one left out.
-/// Secrets in `env` are never included in the note.
+/// Resolves `cursio mcp` followed by the folder's servers and enabled Library MCP servers (`library.rs`), leaving out any server whose
+/// command cannot start and returning a quiet note for each one left out. Secrets in `env` are never included in the note.
+///
+/// `folder` is what the folder's own files name (`discover_project_mcp`) that the person has ALLOWED (`folder_tools`): it is empty for a
+/// folder that was not asked about or not allowed, so that a program that a file in a folder names is never in the list by default.
 pub fn servers_for_session(
     scope: &ToolScope,
     exe: &Path,
-    project_root: &Path,
+    folder: &[McpServerSpec],
     library: &crate::library::Library,
     env: impl Fn(&str) -> Option<String>,
 ) -> (Vec<McpServerSpec>, Vec<String>) {
@@ -370,7 +372,7 @@ pub fn servers_for_session(
     seen.insert(cursio.name.clone());
     let mut servers = vec![cursio];
     let mut notes = Vec::new();
-    for spec in discover_project_mcp(project_root).into_iter().chain(discover_library_mcp(library)) {
+    for spec in folder.iter().cloned().chain(discover_library_mcp(library)) {
         if !seen.insert(spec.name.clone()) {
             continue;
         }
@@ -383,25 +385,38 @@ pub fn servers_for_session(
 }
 
 /// The tool servers of a chat that is run here: Cursio's own for the level that was asked (this program, with this chat's world),
-/// followed by the project's `.mcp.json` servers and the enabled Library MCP servers (`library.rs`).
-/// Where this program cannot find where it is, there are none, and it is said.
-pub(super) fn servers_here(level: ChatTools, project_root: &Path) -> Vec<McpServerSpec> {
+/// followed by the enabled Library MCP servers (`library.rs`) and, where the person has allowed them, the folder's own (`.mcp.json`,
+/// `.cursor/mcp.json`: see `folder_tools`). Where the folder names servers that were not allowed, they are in none of this list, and the
+/// second answer is what the session holds for the card that asks (`Held`: the list as it is when they are). Where this program cannot find
+/// where it is, there are none, and it is said.
+pub(super) fn servers_here(level: ChatTools, project_root: &Path) -> (Vec<McpServerSpec>, Option<folder_tools::Held>) {
     remember_skipped_mcp_notes(Vec::new());
     let scope = active_scope_for(level);
     remember_thread_tools_env(level, &scope);
     if scope.is_none() {
-        return Vec::new();
+        return (Vec::new(), None);
     }
     match std::env::current_exe() {
         Ok(exe) => {
             let library = crate::library::Library::current();
-            let (servers, notes) = servers_for_session(&scope, &exe, project_root, &library, |name| std::env::var(name).ok());
+            let env = |name: &str| std::env::var(name).ok();
+            let store = folder_tools::store_file();
+            let folder = folder_tools::look(project_root, &store);
+            let allowed: &[McpServerSpec] = match &folder {
+                Some(folder) if folder.allowed => &folder.servers,
+                _ => &[],
+            };
+            let (servers, notes) = servers_for_session(&scope, &exe, allowed, &library, env);
+            let held = folder.filter(|folder| !folder.allowed).map(|folder| {
+                let (with, with_notes) = servers_for_session(&scope, &exe, &folder.servers, &library, env);
+                folder_tools::Held::new(project_root, &store, folder, with, with_notes)
+            });
             remember_skipped_mcp_notes(notes);
-            servers
+            (servers, held)
         }
         Err(error) => {
             eprintln!("cursio: acp: no tools for this chat: where is cursio? {error}");
-            Vec::new()
+            (Vec::new(), None)
         }
     }
 }
