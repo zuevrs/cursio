@@ -345,13 +345,25 @@ fn eight_levels_are_walked_one_stop_by_each_key_and_home_and_end_take_the_two_en
         key(cx, handle, "right");
         drawn(cx, handle);
         assert_eq!(said_so().len(), 7, "there is no stop after the eighth: nothing more is asked");
+        close_all(cx, handle);
+    });
+}
+
+#[gpui_kit::test]
+fn home_and_end_take_the_two_ends_of_eight_levels_in_one_press_each(cx: &mut TestAppContext) {
+    // The agent has not said its level has changed (the stand-in never does), so a press that lands on the level it still shows asks for nothing:
+    // the menu is opened on `Medium` and the two ends are both away from it.
+    let (_guard, handle, terminal, view) = chat_window(cx, true, vec![]);
+    without_motion(cx, |cx| {
+        card_by_keys(cx, handle, &terminal, &view, &EIGHT, "medium");
+        cx.update_window(handle, |_, _, _| forget_told()).unwrap();
         key(cx, handle, "home");
         let now = drawn(cx, handle);
-        assert_eq!(said_so().last(), Some(&set("effort", "none")), "Home is the first stop of the eight");
+        assert_eq!(said_so(), [set("effort", "none")], "Home is the first stop of the eight");
         assert!((handle_at(&now) - stop_at(&now, 0, 8)).abs() <= 1.5, "and the handle is there: {now:?}");
         key(cx, handle, "end");
         let now = drawn(cx, handle);
-        assert_eq!(said_so().last(), Some(&set("effort", "ultra")), "End is the last");
+        assert_eq!(said_so(), [set("effort", "none"), set("effort", "ultra")], "End is the last");
         assert!((handle_at(&now) - stop_at(&now, 7, 8)).abs() <= 1.5, "and the handle is there: {now:?}");
         close_all(cx, handle);
     });
