@@ -7,8 +7,11 @@
 use super::tools_door::dsh;
 use super::*;
 
+/// What a call that began makes for the window (its title and kind) and what the same call that ended makes (its title and whether it went well).
+type Told = (Vec<(String, String)>, Vec<(String, bool)>);
+
 /// The events that a call that began, and one that ended, make for the window, with the title and kind that they carry.
-fn call_of(options: Options, title: &str) -> (Vec<(String, String)>, Vec<(String, bool)>) {
+fn call_of(options: Options, title: &str) -> Told {
     let mut talk = Talk::new(options);
     talk.up();
     talk.says(chat::Input::Say { text: "look".into(), files: Vec::new() });
