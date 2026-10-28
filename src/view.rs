@@ -3704,6 +3704,8 @@ mod wheel_window_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod smooth_window_tests;
 #[cfg(all(test, feature = "offscreen"))]
+mod momentum_window_tests;
+#[cfg(all(test, feature = "offscreen"))]
 mod long_fold_window_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod long_fold_scan_window_tests;
