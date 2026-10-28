@@ -811,7 +811,7 @@ impl Workspace {
 
     /// The box at the left of a row of the Changes list: empty while the file is not viewed (shown while the row is pointed at, and on every row
     /// once any is viewed), a tick in the fill of a done thing while it is, and in the fill of a waiting thing, with its words in the tip, when
-    /// the file changed since: the row's own words for it need a panel of about 410 points, and the box says it at any width.
+    /// the file changed since: the row says it in the longest words that fit it (`changed_words`: one word from a panel of 300 points), and the box says all of it at any width.
     pub(in crate::workspace) fn viewed_tick(
         &self,
         ix: usize,
