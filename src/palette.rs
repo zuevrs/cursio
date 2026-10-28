@@ -22,12 +22,17 @@ use std::collections::HashMap;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 pub mod goto;
 
 #[cfg(test)]
 #[path = "palette/titles_tests.rs"]
 mod titles_tests;
+
+#[cfg(test)]
+#[path = "palette/words_tests.rs"]
+mod words_tests;
 
 #[cfg(all(test, feature = "offscreen"))]
 mod dsh_screen_tests;
@@ -967,6 +972,9 @@ pub enum Choice {
     PluginPanel { plugin: String, panel: String },
     /// Open the sheet of omp's settings over the thread of omp in front (what `/settings` does there).
     ThreadSettings,
+    /// A message of a Thread that says the words that were typed (the index of the words, `session_index`): the Thread is gone back to,
+    /// and shown at the message. Never kept among what was picked lately (`key` is none): what was typed to find it is not a thing to keep.
+    Words(Box<crate::session_index::Hit>),
 }
 
 impl Choice {
@@ -987,6 +995,7 @@ impl Choice {
             Choice::Session(_) => Kind::Session,
             Choice::File(_) => Kind::File,
             Choice::History(_) => Kind::History,
+            Choice::Words(_) => Kind::Words,
             Choice::Scheme(_) | Choice::More { .. } | Choice::Prefix(_) | Choice::Closed(_) | Choice::Prompt(_) | Choice::Schedule(_) => return None,
         })
     }
@@ -1337,6 +1346,27 @@ impl Entry {
         }
     }
 
+    /// A message of a Thread that says the words: the sentence, with the words lit, and quietly after it whose it is (what you said, else
+    /// the agent that said it is the mark of the row), how long ago, the project and the name of the Thread. The name is last because a
+    /// row that is narrow cuts the quiet line at its end, and what is cut is then the name, which the sentence has half said already.
+    pub fn words(hit: &crate::session_index::Hit, now: SystemTime) -> Entry {
+        let project = crate::projects::name_of(Path::new(&hit.cwd));
+        let ago = crate::elapsed::ago_at(now, UNIX_EPOCH + Duration::from_secs(hit.at));
+        let cut = crate::graphemes::head(hit.title.trim(), WORDS_TITLE);
+        let thread = if cut.len() < hit.title.trim().len() { format!("{cut}\u{2026}") } else { cut.to_string() };
+        let said = if hit.who == crate::session_index::Who::You { "You \u{b7} " } else { "" };
+        Entry {
+            choice: Choice::Words(Box::new(hit.clone())),
+            title: hit.sentence.clone(),
+            detail: Some(format!("{said}{ago} \u{b7} {project} \u{b7} {thread}")),
+            keywords: String::new(),
+            urgent: false,
+            tint: None,
+            show: Show::Nothing,
+            copy: Some(hit.sentence.clone()),
+        }
+    }
+
     /// A file of the project: its name, and the folders it is in, quietly. `dir` is empty for a file in the root.
     pub fn file(path: &Path, dir: &str) -> Entry {
         let name = path.file_name().map_or_else(|| path.display().to_string(), |name| name.to_string_lossy().into_owned());
@@ -1499,6 +1529,10 @@ pub struct Sources {
     /// The commands that were run in the shell, newest first; and why there are none, when there are none.
     pub history: Arc<Vec<String>>,
     pub no_history: String,
+    /// The words that were said in the Threads, as the index of them has them (see `session_index`): none until it has been read, or
+    /// when the search of words is off; and why there is none, when there is none.
+    pub words: Option<Arc<crate::session_index::Index>>,
+    pub no_words: String,
 }
 
 /// What the window gives the one search to begin with.
@@ -1856,7 +1890,7 @@ impl Palette {
             // What starts an agent is told too: it is the way it is started that is looked at.
             let how = match (&entry.choice, &entry.detail) {
                 (
-                    Choice::Agent(_) | Choice::Tab(_) | Choice::Session(_) | Choice::File(_) | Choice::Prefix(_),
+                    Choice::Agent(_) | Choice::Tab(_) | Choice::Session(_) | Choice::File(_) | Choice::Prefix(_) | Choice::Words(_),
                     Some(detail),
                 ) => format!("  [{detail}]"),
                 (Choice::Scheme(id), _) => format!("  [{id}{}]", if self.themes == Some(id) { ", in use" } else { "" }),
@@ -1995,8 +2029,9 @@ impl Palette {
                     icon: icon_for(&entry.choice),
                     urgent: entry.urgent,
                     tint: entry.tint.map(|rgb| gpui_kit::rgb(rgb).into()),
-                    agent: matches!(entry.choice, Choice::Agent(_) | Choice::Session(_)),
-                    standing: matches!(entry.choice, Choice::Agent(_) | Choice::Session(_) | Choice::Tab(_)),
+                    agent: matches!(entry.choice, Choice::Agent(_) | Choice::Session(_) | Choice::Words(_)),
+                    standing: matches!(entry.choice, Choice::Agent(_) | Choice::Session(_) | Choice::Tab(_) | Choice::Words(_)),
+                    words: matches!(entry.choice, Choice::Words(_)),
                     mono: matches!(entry.choice, Choice::History(_)),
                     swatch: match &entry.choice {
                         Choice::Scheme(id) => schemes::find(id).map(Swatch::of),
@@ -2099,6 +2134,13 @@ impl Palette {
         cx.stop_propagation();
     }
 }
+
+/// How many letters of a Thread's name a row of the words has in its quiet line: the rest is an ellipsis.
+const WORDS_TITLE: usize = 28;
+
+/// How much of a row of the words the quiet line may take (the sentence has the rest, and it is what the row is for: the others have 45 % of
+/// the card's nominal width, which does not shrink with a narrow pane, so there the sentence was left with fifty points).
+const WORDS_DETAIL_SHARE: f32 = 0.40;
 
 /// How many rows `describe` tells of the one search: its list is in groups, and the first screenful of them is more than eight.
 const DESCRIBED: usize = 16;
@@ -2263,7 +2305,37 @@ fn across(entries: &[Entry], one: &One, query: &str) -> Vec<Row> {
             }
         }
     }
+    // What was said in the Threads is looked for after all the rest, and shown under it whatever the rest matched as well as: a title that
+    // matches is always above a message that does. A Thread that is among the rows above by its title is not said again by the first thing
+    // its person said, which that title is made of: it comes up here only for what else was said in it.
+    let titled: Vec<(crate::sessions::Product, String)> = rows
+        .iter()
+        .filter_map(|row| match &row.entry.choice {
+            Choice::Session(past) => Some((past.product, past.id.clone())),
+            _ => None,
+        })
+        .collect();
+    if let Some(found) = words_found(one, query, goto::most_rows(Kind::Words, goto::How::Typed), &titled) {
+        let now = crate::sessions::wall_now();
+        rows.extend(found.hits.iter().map(|hit| words_row(hit, now, Kind::Words.heading())));
+        if found.more > 0 {
+            rows.push(Row::grouped(Entry::more(Kind::Words, found.more), Kind::Words.heading()));
+        }
+    }
     rows
+}
+
+/// The Threads that say the words that are typed, one message for each Thread, the best first, when the index of the words is there and
+/// the query has words in it that are looked for (a single letter is not).
+fn words_found(one: &One, query: &str, most: usize, titled: &[(crate::sessions::Product, String)]) -> Option<crate::session_index::Found> {
+    let index = one.sources.words.as_ref()?;
+    let words = crate::session_index::Words::parse(query)?;
+    let found = index.search_beyond(&words, most, titled);
+    (!found.hits.is_empty()).then_some(found)
+}
+
+fn words_row(hit: &crate::session_index::Hit, now: SystemTime, group: &'static str) -> Row {
+    Row { entry: Entry::words(hit, now), matched: hit.marks.clone(), matched_detail: Vec::new(), group }
 }
 
 /// A prefix and nothing after it: all there is of that kind. The files are those that were picked before: the rest of them are looked
@@ -2304,6 +2376,10 @@ fn within(entries: &[Entry], one: &One, narrow: Narrow, query: &str) -> Vec<Row>
             .iter()
             .map(|found| history_row(&one.sources.history[found.at], query, ""))
             .collect(),
+        Narrow::Words => {
+            let now = crate::sessions::wall_now();
+            words_found(one, query, most, &[]).map(|found| found.hits.iter().map(|hit| words_row(hit, now, "")).collect()).unwrap_or_default()
+        }
         _ => {
             let at = entries_where(entries, |kind| narrow.wants(kind));
             goto::rank(query, at.iter().map(|&place| cand(&entries[place])), most)
@@ -2537,6 +2613,7 @@ fn icon_for(choice: &Choice) -> &'static str {
         // A scheme is drawn as its colours (`Swatch`), not with an icon.
         Choice::Scheme(_) => assets::ZAP,
         Choice::Session(past) => crate::mark::auto_logo(past.product.key()).unwrap_or(assets::BOT),
+        Choice::Words(hit) => crate::mark::auto_logo(hit.product.key()).unwrap_or(assets::BOT),
         Choice::File(_) => assets::FILE,
         Choice::More { .. } => assets::CHEVRON_RIGHT,
         Choice::Prefix(_) => assets::SEARCH,
@@ -2586,6 +2663,8 @@ struct Line {
     /// The second line says how it stands (`Needs you`, `working 5m`): a row of an agent, a session or a live tab. A long title gives way
     /// to it, and it is never cut.
     standing: bool,
+    /// A message that the words were found in: its quiet line has less room than the others', so that the sentence is read.
+    words: bool,
     /// The title is a command line: written in the font of the terminal.
     mono: bool,
     /// What stands in place of the icon, for a scheme: how it looks.
@@ -2920,7 +2999,9 @@ impl ListDelegate for Rows {
                     .when_some(line.detail.clone(), |words, detail| {
                         words.child(
                             div()
-                                .when(standing, |detail| detail.flex_none().max_w(px((self.width * 0.45).max(120.0))))
+                                .when(standing && !line.words, |detail| detail.flex_none().max_w(px((self.width * 0.45).max(120.0))))
+                                // A message's line is a share of the ROW, as the pane is narrow and `self.width` is the card's nominal width.
+                                .when(standing && line.words, |detail| detail.flex_none().max_w(gpui_kit::relative(WORDS_DETAIL_SHARE)))
                                 .when(!standing, |detail| detail.flex_1().min_w_0())
                                 .whitespace_nowrap()
                                 .overflow_hidden()
@@ -2991,18 +3072,7 @@ impl Palette {
         let Some(one) = &self.one else {
             return ("Nothing matches".to_string(), None);
         };
-        let typed = !goto::split(&self.query(cx)).1.trim().is_empty();
-        match self.narrow {
-            Narrow::Files if one.sources.files.is_empty() => (one.sources.no_files.clone(), None),
-            Narrow::History if one.sources.history.is_empty() => (one.sources.no_history.clone(), None),
-            Narrow::Files if !typed => (
-                format!("{} files in this project", one.sources.files.len()),
-                Some("Type part of a name or of its folder".to_string()),
-            ),
-            // The prefixes are the chips under the field (`render`), not a sentence under these words.
-            Narrow::All => ("Nothing matches".to_string(), None),
-            narrow => (format!("Nothing in {} matches", narrow.name().to_lowercase()), None),
-        }
+        nothing_in_one(one, self.narrow, goto::split(&self.query(cx)).1)
     }
 
     /// What the keys do with the row that is chosen, for the line at the foot: each key with what it does, `↵` first. The row has no
@@ -3017,6 +3087,7 @@ impl Palette {
             Choice::Tab(_) | Choice::Family { .. } => vec![(ENTER, "go to")],
             Choice::Closed(_) => vec![(ENTER, "reopen")],
             Choice::Session(_) => vec![(ENTER, "resume"), (WITH_COMMAND, "split")],
+            Choice::Words(_) => vec![(ENTER, "open the Thread"), (WITH_COMMAND, "split")],
             Choice::File(_) => vec![(ENTER, "mention")],
             Choice::History(_) => vec![(ENTER, "on the line"), (WITH_COMMAND, "run")],
             Choice::Agent(agent) => Forms::of(agent).keys(),
@@ -3030,6 +3101,31 @@ impl Palette {
             keys.push(("\u{21e7}\u{21b5}", "copy"));
         }
         keys
+    }
+}
+
+/// What the one search says when it has nothing to list under `narrow` for the words `rest`: where it looked, and what to try.
+fn nothing_in_one(one: &One, narrow: Narrow, rest: &str) -> (String, Option<String>) {
+    let typed = !rest.trim().is_empty();
+    match narrow {
+        Narrow::Files if one.sources.files.is_empty() => (one.sources.no_files.clone(), None),
+        Narrow::History if one.sources.history.is_empty() => (one.sources.no_history.clone(), None),
+        Narrow::Words if one.sources.words.is_none() => (one.sources.no_words.clone(), None),
+        Narrow::Words if !typed => (
+            format!("{} Threads are looked through", one.sources.words.as_ref().map_or(0, |index| index.threads())),
+            Some("Type words that you or an agent said in one".to_string()),
+        ),
+        Narrow::Words if crate::session_index::Words::parse(rest).is_none() => {
+            ("Words of three letters or more are looked for".to_string(), None)
+        }
+        Narrow::Words => ("No Thread says these words".to_string(), None),
+        Narrow::Files if !typed => (
+            format!("{} files in this project", one.sources.files.len()),
+            Some("Type part of a name or of its folder".to_string()),
+        ),
+        // The prefixes are the chips under the field (`render`), not a sentence under these words.
+        Narrow::All => ("Nothing matches".to_string(), None),
+        narrow => (format!("Nothing in {} matches", narrow.name().to_lowercase()), None),
     }
 }
 
@@ -3087,7 +3183,7 @@ impl Render for Palette {
         // click. (`?` lists them.)
         let prefixes = ((!typed || empty) && !themes && !past && self.one.is_some() && self.narrow == Narrow::All).then(|| {
             div().flex_none().px(px(controls::MD)).pb(px(controls::SM)).flex().items_center().gap(px(controls::XS)).children(
-                Narrow::PREFIXED.into_iter().chain([Narrow::Help]).map(|narrow| {
+                Narrow::PREFIXED.into_iter().filter(|narrow| narrow.has_chip()).chain([Narrow::Help]).map(|narrow| {
                     let mark = narrow.prefix().unwrap_or('?');
                     probe::named(
                         div()
@@ -3723,6 +3819,7 @@ mod tests {
             tint: None,
             agent: false,
             standing: false,
+            words: false,
             mono: false,
             swatch: None,
             trailing: Trailing::None,

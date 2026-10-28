@@ -669,6 +669,8 @@ impl Workspace {
             }
             // As the card's row of it: in a tab of its own, beside this pane with the first key, as a chat with the second.
             Choice::Session(past) => self.resume_found(&past, other, alternate, window, cx),
+            // The Thread that a message is in, as the row of a session goes back to it: with ⌥ the agent's own screen, with ⌘ beside this pane.
+            Choice::Words(hit) => self.open_found_words(&hit, other, alternate, window, cx),
             // What the quick find of the Files card does.
             Choice::File(path) => self.mention_path(&path, window, cx),
             // These narrow the search and are not run: the palette did it already.

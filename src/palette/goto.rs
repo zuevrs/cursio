@@ -19,6 +19,8 @@ pub enum Kind {
     Session,
     File,
     History,
+    /// A message of a Thread that says the words: the one search looks in what was said, after everything else.
+    Words,
 }
 
 impl Kind {
@@ -34,6 +36,7 @@ impl Kind {
             Kind::Session => "Sessions",
             Kind::File => "Files",
             Kind::History => "History",
+            Kind::Words => "In Threads",
         }
     }
 
@@ -49,6 +52,7 @@ impl Kind {
             Kind::Session => "session",
             Kind::File => "file",
             Kind::History => "history",
+            Kind::Words => "words",
         }
     }
 
@@ -64,6 +68,7 @@ impl Kind {
             Kind::Session => if one { "session" } else { "sessions" },
             Kind::File => if one { "file" } else { "files" },
             Kind::History => if one { "history line" } else { "history lines" },
+            Kind::Words => if one { "Thread" } else { "Threads" },
         }
     }
 
@@ -75,6 +80,7 @@ impl Kind {
             Kind::Tab | Kind::Project => Narrow::Tabs,
             Kind::File => Narrow::Files,
             Kind::History => Narrow::History,
+            Kind::Words => Narrow::Words,
         }
     }
 }
@@ -98,6 +104,9 @@ pub const NARROWED_MOST: usize = 200;
 
 pub fn most_rows(kind: Kind, how: How) -> usize {
     match how {
+        // The words of the Threads come under the rest, with more room than a group of the rest: what was said is what a person is looking
+        // for here, and one row of a Thread is little to go by.
+        How::Typed if kind == Kind::Words => 8,
         How::Typed => 3,
         How::Empty => match kind {
             Kind::Tab => 4,
@@ -134,11 +143,19 @@ pub enum Narrow {
     History,
     /// `?`: what the prefixes are.
     Help,
+    /// `"`: the words that were said in the Threads, and nothing else.
+    Words,
 }
 
 impl Narrow {
     /// The ones that are typed before words, in the order the help lists them.
-    pub const PREFIXED: [Narrow; 5] = [Narrow::Commands, Narrow::Agents, Narrow::Tabs, Narrow::Files, Narrow::History];
+    pub const PREFIXED: [Narrow; 6] = [Narrow::Commands, Narrow::Agents, Narrow::Tabs, Narrow::Files, Narrow::History, Narrow::Words];
+
+    /// Whether the prefix has a chip under the field before anything is typed. The words of the Threads have none: nothing of them is
+    /// shown before a person types, and the help (`?`) and the line that ends the group in the list say the prefix.
+    pub fn has_chip(self) -> bool {
+        self != Narrow::Words
+    }
 
     pub fn prefix(self) -> Option<char> {
         match self {
@@ -147,6 +164,7 @@ impl Narrow {
             Narrow::Tabs => Some('#'),
             Narrow::Files => Some('/'),
             Narrow::History => Some('!'),
+            Narrow::Words => Some('"'),
             Narrow::All | Narrow::Help => None,
         }
     }
@@ -169,6 +187,7 @@ impl Narrow {
             Narrow::Tabs => "Tabs",
             Narrow::Files => "Files",
             Narrow::History => "History",
+            Narrow::Words => "Words in Threads",
             Narrow::Help => "Prefixes",
         }
     }
@@ -182,6 +201,7 @@ impl Narrow {
             Narrow::Tabs => "tabs",
             Narrow::Files => "files",
             Narrow::History => "history",
+            Narrow::Words => "words",
             Narrow::Help => "help",
         }
     }
@@ -194,6 +214,7 @@ impl Narrow {
             Narrow::Tabs => "the tabs, and the projects they are in",
             Narrow::Files => "the files of the project of this pane",
             Narrow::History => "the commands you ran in the shell",
+            Narrow::Words => "the words that you and your agents said in Threads",
             Narrow::All | Narrow::Help => "",
         }
     }
@@ -210,6 +231,7 @@ pub fn split(query: &str) -> (Narrow, &str) {
         Some('#') => Narrow::Tabs,
         Some('/') => Narrow::Files,
         Some('!') => Narrow::History,
+        Some('"') => Narrow::Words,
         Some('?') if chars.as_str().trim().is_empty() => return (Narrow::Help, ""),
         _ => return (Narrow::All, query),
     };
@@ -655,6 +677,7 @@ mod tests {
         assert_eq!(split("#build"), (Narrow::Tabs, "build"));
         assert_eq!(split("/card.rs"), (Narrow::Files, "card.rs"));
         assert_eq!(split("!git st"), (Narrow::History, "git st"));
+        assert_eq!(split("\"lockfile cache"), (Narrow::Words, "lockfile cache"));
         // Nothing after it is the whole list of its kind.
         assert_eq!(split("/"), (Narrow::Files, ""));
         assert_eq!(split("  !"), (Narrow::History, ""));
@@ -674,9 +697,33 @@ mod tests {
     }
 
     #[test]
+    fn the_prefix_of_the_words_is_one_character_that_no_other_prefix_has_and_it_has_no_chip() {
+        let marks: Vec<char> = Narrow::PREFIXED.iter().filter_map(|narrow| narrow.prefix()).collect();
+        assert_eq!(marks.len(), Narrow::PREFIXED.len());
+        let mut once = marks.clone();
+        once.sort();
+        once.dedup();
+        assert_eq!(once.len(), marks.len(), "{marks:?}: two prefixes are one character");
+        assert!(!marks.contains(&'?'), "`?` is the help");
+        // Only the words of the Threads are left out of the chips under the field: nothing of them is shown before a person types.
+        let chips: Vec<Narrow> = Narrow::PREFIXED.into_iter().filter(|narrow| narrow.has_chip()).collect();
+        assert_eq!(chips, [Narrow::Commands, Narrow::Agents, Narrow::Tabs, Narrow::Files, Narrow::History]);
+        // It says what it is for in the line that the help gives it.
+        assert_eq!(Narrow::Words.name(), "Words in Threads");
+        assert_eq!(Narrow::Words.slug(), "words");
+        assert!(Narrow::Words.about().contains("Threads"));
+        // It wants the words and nothing else.
+        for kind in [Kind::Agent, Kind::Command, Kind::Session, Kind::File, Kind::History, Kind::Tab] {
+            assert!(!Narrow::Words.wants(kind), "{kind:?}");
+        }
+        assert!(Narrow::Words.wants(Kind::Words));
+    }
+
+    #[test]
     fn each_prefix_is_a_set_of_kinds_and_every_kind_has_one() {
         let kinds = [
             Kind::Agent, Kind::Command, Kind::Computer, Kind::Setup, Kind::Tab, Kind::Project, Kind::Session, Kind::File, Kind::History,
+            Kind::Words,
         ];
         for kind in kinds {
             // A kind is in the prefix it names, and in no other.
@@ -844,6 +891,9 @@ mod tests {
         assert_eq!(more_title(Kind::File, 124), "124 more files");
         assert_eq!(more_title(Kind::Session, 1), "1 more session");
         assert_eq!(more_title(Kind::History, 2), "2 more history lines");
+        // The words of the Threads: eight rows, one for each Thread, and the rest as a line of Threads.
+        assert_eq!((most_rows(Kind::Words, How::Typed), most_rows(Kind::Words, How::Empty)), (8, usize::MAX));
+        assert_eq!((more_title(Kind::Words, 1), more_title(Kind::Words, 4)), ("1 more Thread".to_string(), "4 more Threads".to_string()));
         // The groups of a typed query: the best match first; of two as good, the kind that comes first.
         let mut tops = [(Kind::File, 230), (Kind::Tab, 260), (Kind::Agent, 230), (Kind::History, 40)];
         order_groups(&mut tops);
@@ -854,6 +904,7 @@ mod tests {
         // Every kind that goes in a narrowed list comes back to its prefix by the row that stands for the rest.
         assert_eq!(Kind::File.narrow().prefix(), Some('/'));
         assert_eq!(Kind::Session.narrow().prefix(), Some('@'));
+        assert_eq!(Kind::Words.narrow().prefix(), Some('"'));
     }
 
     #[test]

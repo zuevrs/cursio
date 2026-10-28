@@ -1757,6 +1757,10 @@ pub struct Config {
     /// Whether the pane in front says that it is protected with a small lock in its corner. Only the lock: turning it off changes nothing
     /// about when secure input is on. A key of the file alone, there is no switch for it in Settings.
     pub secure_input_indication: bool,
+    /// How many megabytes the index of the words said in the Threads may take (`session_index`), which is what lets the one search find a
+    /// message by what it says (`search_threads_mb()` is the answer; the file's own word is kept so that a default is not written out).
+    /// `0` is off: no index is built and the one that was is taken away.
+    pub search_threads_mb: Option<u32>,
 }
 
 /// What `reduce_motion` says: the system's own switch (`auto`), or Cursio's word over it.
@@ -1854,6 +1858,7 @@ impl Default for Config {
             secure_keyboard_entry: false,
             auto_secure_input: true,
             secure_input_indication: true,
+            search_threads_mb: None,
         }
     }
 }
@@ -1901,6 +1906,17 @@ impl Config {
     /// shows a mark when a newer one is out.
     pub fn check_updates(&self) -> bool {
         self.check_updates.unwrap_or(true)
+    }
+
+    /// How many megabytes the index of the words of the Threads may take: `session_index::DEFAULT_MB` unless the file says another number,
+    /// and `0` when it says that the words are not searched.
+    pub fn search_threads_mb(&self) -> u32 {
+        self.search_threads_mb.unwrap_or(crate::session_index::DEFAULT_MB)
+    }
+
+    /// Whether the one search finds a message by the words said in it.
+    pub fn search_threads(&self) -> bool {
+        self.search_threads_mb() > 0
     }
 
     /// Whether a Thread has a row for what the agent thought. The thoughts are kept in the session either way.
@@ -2548,6 +2564,14 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # shows a mark. Nothing is downloaded or installed. false asks nothing and shows nothing; Settings,
 # About has the same switch.
 # check_updates = true
+
+# The one search (Command-P) finds a message by the words that were said in it: Cursio reads the
+# sessions that Claude Code, Codex, omp and pi keep on this Mac, and writes the words of them (what you
+# and the agent said, not what a tool printed) into one file of its own in its data folder,
+# thread-words.index, for you alone (mode 0600). It never leaves this Mac. The number is the most
+# megabytes that file may take: the oldest Threads fall out when it is full. 0 builds no index and takes
+# the one that was away; Settings, Agents has the same switch.
+# search_threads_mb = 64
 
 # The editor that "Open in Editor" uses (the palette, the menu of Files, the head of a file that
 # is read in Cursio): cursor, zed or vscode. A project on another computer is opened over ssh.
@@ -5042,3 +5066,6 @@ mod project_lock_state_tests;
 
 #[cfg(test)]
 mod new_tab_tests;
+
+#[cfg(test)]
+mod search_threads_tests;

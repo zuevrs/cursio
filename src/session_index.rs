@@ -60,8 +60,9 @@ const MOST_TOKEN: usize = 64;
 const MOST_WORDS: usize = 6;
 /// The shortest word that is looked for as the beginning of other words (`cach` finds `cache`); a shorter one must be a whole word.
 const PREFIX_FROM: usize = 3;
-/// The letters before and after the first word that was found, in the line that is shown.
-const LEAD: usize = 44;
+/// The letters before and after the first word that was found, in the line that is shown. The room that a row of the one search has for the line is
+/// a third of a narrow window, so the word stands near its start (a few words of what came before it) and is in sight at any width.
+const LEAD: usize = 16;
 const REACH: usize = 96;
 /// The most Threads that one refresh reads the heads of.
 pub const MOST_THREADS: usize = 20_000;
@@ -485,10 +486,6 @@ fn holds(message: &[u32], span: &Span) -> Option<bool> {
 }
 
 impl Index {
-    pub fn empty() -> Index {
-        Index::build(Vec::new())
-    }
-
     /// The index of these sessions: the newest first, their words made into the vocabulary and the lists of numbers.
     pub fn build(mut records: Vec<Arc<Record>>) -> Index {
         records.sort_by(|a, b| b.at.cmp(&a.at).then_with(|| a.id.cmp(&b.id)));
@@ -535,12 +532,12 @@ impl Index {
         Index { records, vocab, tokens, starts, cost }
     }
 
-    /// How many Threads it holds, how many messages, and what it costs against the size it may have.
-    #[cfg(test)]
+    /// How many Threads it holds: the empty state of the words' search says how many it looks through.
     pub fn threads(&self) -> usize {
         self.records.len()
     }
 
+    /// How many messages it holds, and what it costs against the size it may have (the tests say what a size is worth).
     #[cfg(test)]
     pub fn messages(&self) -> usize {
         self.tokens.len()
@@ -551,10 +548,20 @@ impl Index {
         self.cost
     }
 
+    /// The Threads that say the words, when no Thread is in the list by its title (see `search_beyond`).
+    #[cfg(test)]
+    pub fn search(&self, words: &Words, most: usize) -> Found {
+        self.search_beyond(words, most, &[])
+    }
+
     /// The Threads that say the words in one message, best first (a Thread whose message has the words themselves, and not only words
     /// that begin with them, comes before one that has not; then the newer), at most `most` of them, and how many more there are. A
     /// Thread whose file is gone is not shown and not counted: the file is looked for as a hit is made.
-    pub fn search(&self, words: &Words, most: usize) -> Found {
+    ///
+    /// `titled` are the Threads that the list has already by their titles (the Sessions rows above the hits): such a Thread is found by what
+    /// else was said in it, and not by the first thing its person said, which is what its title was made of and which that row says
+    /// already. A Thread that only that first ask says is left out of the hits, and is not counted in what is more.
+    pub fn search_beyond(&self, words: &Words, most: usize, titled: &[(Product, String)]) -> Found {
         let mut spans: Vec<Span> = words.words.iter().map(|word| span(&self.vocab, word)).collect();
         if spans.iter().any(|span| span.lo >= span.hi) {
             return Found::default();
@@ -565,7 +572,9 @@ impl Index {
         for (at, record) in self.records.iter().enumerate() {
             let base = self.starts[at] as usize;
             let mut best: Option<(usize, usize)> = None;
-            for place in 0..record.messages.len() {
+            let by_title = titled.iter().any(|(product, id)| *product == record.product && *id == record.id);
+            let first = usize::from(by_title && record.messages.first().is_some_and(|said| said.who == Who::You));
+            for place in first..record.messages.len() {
                 let message = &self.tokens[base + place];
                 let mut exact = 0;
                 let mut all = true;
