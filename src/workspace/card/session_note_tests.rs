@@ -47,6 +47,47 @@ fn type_into_the_field(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &
     cx.run_until_parked();
 }
 
+/// A pane whose agent said which session it is: gone back to from the list, and told its name.
+fn give_session(cx: &mut TestAppContext, view: &Entity<Workspace>, id: &str) {
+    cx.update(|cx| {
+        view.update(cx, |ws, cx| {
+            let pane = ws.tabs[ws.active].focused;
+            let status = crate::wire::PaneStatus {
+                state: crate::wire::AgentState::Working,
+                message: None,
+                serial: 1,
+                task: None,
+                activity: None,
+                agent: Some("Claude Code".to_string()),
+                subagents: Vec::new(),
+                session: None,
+                doing: None,
+            };
+            let pane = ws.panes.get_mut(&pane).expect("a pane of the window");
+            pane.terminal.update(cx, |terminal, _| {
+                terminal.status = Some(status);
+                terminal.resumes(id.to_string());
+            });
+            cx.notify();
+        })
+    });
+}
+
+/// What the window tells the person in a line at the foot (`WorkspaceEvent::Tell`), from now on.
+fn told_from_now_on(cx: &mut TestAppContext, view: &Entity<Workspace>) -> std::rc::Rc<std::cell::RefCell<Vec<String>>> {
+    let told = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let sink = told.clone();
+    cx.update(|cx| {
+        cx.subscribe(view, move |_, event: &WorkspaceEvent, _| {
+            if let WorkspaceEvent::Tell(words) = event {
+                sink.borrow_mut().push(words.clone());
+            }
+        })
+        .detach();
+    });
+    told
+}
+
 fn is_noting(cx: &mut TestAppContext, view: &Entity<Workspace>) -> bool {
     cx.update(|cx| view.read(cx).files.card.naming_field_here().is_some())
 }
@@ -347,32 +388,8 @@ fn the_palettes_session_note_writes_the_note_of_the_session_in_the_pane_in_front
     };
     assert!(!offered(cx), "a pane with no session has none to put a note on");
 
-    // A pane whose agent said which session it is in (here: gone back to from the list, and told its name).
-    let give_session = |cx: &mut TestAppContext, id: &str| {
-        cx.update(|cx| {
-            view.update(cx, |ws, cx| {
-                let pane = ws.tabs[ws.active].focused;
-                let status = crate::wire::PaneStatus {
-                    state: crate::wire::AgentState::Working,
-                    message: None,
-                    serial: 1,
-                    task: None,
-                    activity: None,
-                    agent: Some("Claude Code".to_string()),
-                    subagents: Vec::new(),
-                    session: None,
-                    doing: None,
-                };
-                let pane = ws.panes.get_mut(&pane).expect("a pane of the window");
-                pane.terminal.update(cx, |terminal, _| {
-                    terminal.status = Some(status);
-                    terminal.resumes(id.to_string());
-                });
-                cx.notify();
-            })
-        });
-    };
-    give_session(cx, "note-cmd-1");
+    // A pane whose agent said which session it is (here: gone back to from the list, and told its name).
+    give_session(cx, &view, "note-cmd-1");
     assert!(offered(cx), "the pane has a session now");
     assert_eq!(cx.update(|cx| view.read(cx).focused_session_key(cx)), Some(key(&list[0])));
 
@@ -385,10 +402,41 @@ fn the_palettes_session_note_writes_the_note_of_the_session_in_the_pane_in_front
     assert_eq!(note_of(cx, &view, &list[1]), None, "and no other session has it");
 
     // A session that the list does not have has no row to write in: nothing opens.
-    give_session(cx, "not-in-the-list");
+    give_session(cx, &view, "not-in-the-list");
     cx.update_window(handle, |_, window, cx| view.update(cx, |ws, cx| ws.session_note_command(window, cx))).expect("the window is open");
     cx.run_until_parked();
     assert!(!is_noting(cx, &view), "no field is left open where it cannot be drawn");
+    let _ = std::fs::remove_file(session_notes::path());
+}
+
+#[gpui_kit::test]
+fn the_palettes_session_note_says_when_the_session_is_running_in_its_pane_and_has_no_row_yet_and_when_the_list_does_not_have_it(cx: &mut TestAppContext) {
+    let list = vec![past("note-run-1", "Fix the loader", 30)];
+    let (_guard, handle, view) = panel(cx, 244.0, list.clone());
+    settle(cx, handle);
+    let told = told_from_now_on(cx, &view);
+    let run = |cx: &mut TestAppContext| {
+        cx.update_window(handle, |_, window, cx| view.update(cx, |ws, cx| ws.session_note_command(window, cx))).expect("the window is open");
+        cx.run_until_parked();
+    };
+
+    // Gone back to from the list and at work: the list shows it as an agent that runs, not among the earlier ones.
+    give_session(cx, &view, "note-run-1");
+    cx.update(|cx| {
+        view.update(cx, |ws, _| {
+            let pane = ws.tabs[ws.active].focused;
+            ws.files.card.resumed.push(("note-run-1".to_string(), pane));
+        })
+    });
+    run(cx);
+    assert!(!is_noting(cx, &view), "a running session has no row to write in");
+    assert_eq!(told.borrow().last().map(String::as_str), Some("This session is running in its pane: its row takes a note when it has ended"));
+
+    // A session that the list does not have, and no pane went back to: the agent has not written it down.
+    give_session(cx, &view, "note-run-2");
+    run(cx);
+    assert!(!is_noting(cx, &view));
+    assert_eq!(told.borrow().last().map(String::as_str), Some("This session is not in the Sessions list yet: its agent has not saved it"));
     let _ = std::fs::remove_file(session_notes::path());
 }
 
