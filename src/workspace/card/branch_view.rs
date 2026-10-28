@@ -471,17 +471,22 @@ pub(in crate::workspace) struct LoopSwitch {
     pub enabled: bool,
 }
 
-/// How many characters of the loop's line one row holds before the words need a second line: in the panel (244 points: the dot, a gap and 11.5
-/// points of type leave room for about this many) and in the card of the popover (360 points). The words of a refusal are the long ones, and
-/// they are what the person must read; a line is cut with an ellipsis only after its second row.
+/// How many characters of the loop's line one row holds: in the panel (244 points: the dot, a gap and 11.5 points of type leave room for
+/// about this many) and in the card of the popover (360 points). The words of a refusal are the long ones, and they are what the person must
+/// read, so the line has as many rows as its words need, to `LOOP_LINE_ROWS`; an ellipsis comes only after the last.
 pub(in crate::workspace) const LOOP_LINE_PANEL: usize = 34;
 pub(in crate::workspace) const LOOP_LINE_CARD: usize = 50;
+pub(in crate::workspace) const LOOP_LINE_ROWS: usize = 3;
 
-/// How tall the loop's line is: one row of 14 points between 4 and 4 above and below it, or two rows of 14 for words that are longer than the
-/// place holds in one (`in_card` is the popover's card).
-pub(in crate::workspace) fn loop_line_height(words: &str, in_card: bool) -> f32 {
+/// How many rows of 14 points the loop's line takes (`in_card` is the popover's card).
+pub(in crate::workspace) fn loop_line_rows(words: &str, in_card: bool) -> usize {
     let one = if in_card { LOOP_LINE_CARD } else { LOOP_LINE_PANEL };
-    if words.chars().count() > one { 36.0 } else { 22.0 }
+    words.chars().count().div_ceil(one).clamp(1, LOOP_LINE_ROWS)
+}
+
+/// How tall the loop's line is: its rows of 14 points between 4 and 4 above and below them.
+pub(in crate::workspace) fn loop_line_height(words: &str, in_card: bool) -> f32 {
+    8.0 + 14.0 * loop_line_rows(words, in_card) as f32
 }
 
 /// The section under the checks line: the two switches, and, where the loop has something to say, ONE line with the dot of how it stands.

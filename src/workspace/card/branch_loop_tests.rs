@@ -68,7 +68,7 @@ fn the_section_takes_two_rows_and_a_line_where_there_is_one_and_the_card_is_as_t
 }
 
 #[test]
-fn words_that_do_not_fit_one_row_are_given_two_and_the_panel_and_the_card_each_count_their_own() {
+fn words_that_do_not_fit_one_row_are_given_more_up_to_three_and_the_panel_and_the_card_each_count_their_own() {
     let said = pr_loop::line(&pr_loop::Step::Wait(pr_loop::Waiting::Checks), &pr_loop::Tries::default()).unwrap();
     assert_eq!(said.words.chars().count(), 40, "the words of the usual line");
     assert_eq!(loop_line_height(&said.words, false), 36.0, "40 characters are more than the panel's 244 points hold in a row");
@@ -76,8 +76,17 @@ fn words_that_do_not_fit_one_row_are_given_two_and_the_panel_and_the_card_each_c
     let at = |count: usize, in_card: bool| loop_line_height(&"x".repeat(count), in_card);
     assert_eq!((at(LOOP_LINE_PANEL, false), at(LOOP_LINE_PANEL + 1, false)), (22.0, 36.0));
     assert_eq!((at(LOOP_LINE_CARD, true), at(LOOP_LINE_CARD + 1, true)), (22.0, 36.0));
-    let refusal = "Stopped: GitHub did not merge it (GraphQL: Pull request is not mergeable)";
-    assert_eq!((loop_line_height(refusal, false), loop_line_height(refusal, true)), (36.0, 36.0), "a refusal is two rows wherever it stands");
+    let refusal = "Stopped: GitHub did not merge it (Pull request is not mergeable)";
+    assert_eq!(refusal.chars().count(), 64);
+    assert_eq!((loop_line_height(refusal, false), loop_line_height(refusal, true)), (36.0, 36.0), "a refusal is two rows where it stands");
+    let long = "Stopped: GitHub did not merge it (Pull request is not mergeable: the base policy blocks it)";
+    assert_eq!(long.chars().count(), 91);
+    assert_eq!((loop_line_height(long, false), loop_line_height(long, true)), (50.0, 36.0), "a long one is three rows in the panel and two in the card");
+    let longer = "Stopped: GitHub did not merge it (Pull request is not mergeable: the base branch policy prohibits the merge)";
+    assert_eq!((loop_line_height(longer, false), loop_line_height(longer, true)), (50.0, 50.0), "the longest the line has is three rows in both");
+    assert_eq!(loop_line_height(&"x".repeat(500), false), 50.0, "and no line is more than three rows: an ellipsis ends the rest");
+    assert_eq!(loop_line_height(&"x".repeat(500), true), 50.0);
+    assert_eq!(loop_line_height("", false), 22.0, "none is still one row");
     let long = plan_with(Some(loop_section(&LoopView { switches: Switches { fix: false, merge: true }, line: Some(said) }, true)));
     let quiet = plan_with(Some(loop_section(&untouched(), true)));
     assert_eq!(height(&long) - height(&quiet), 36.0, "the panel adds the two rows");

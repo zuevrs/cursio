@@ -140,9 +140,29 @@ fn on_off(on: bool) -> &'static str {
 }
 
 /// What GitHub's rules said of a merge they refused, as they said it: the first line of `gh`'s own words, or what the error says where it
-/// kept none. It is for the person's eyes (the line under the switches) and goes to no agent.
+/// kept none, less what `gh` puts round them and a person does not read (see `tidy_refusal`). It is for the person's eyes (the line under the
+/// switches) and goes to no agent.
 fn refusal_words(error: &gitops::Error) -> String {
-    error.output().and_then(|said| said.lines().map(str::trim).find(|line| !line.is_empty())).map_or_else(|| error.to_string(), str::to_string)
+    let said = error.output().and_then(|said| said.lines().map(str::trim).find(|line| !line.is_empty())).map_or_else(|| error.to_string(), str::to_string);
+    tidy_refusal(&said)
+}
+
+/// The words of a refusal without the cross that `gh` draws before them, the `GraphQL:` that names the interface it asked, the `(mergePullRequest)`
+/// that names the call, and a full stop at the end: the line under the switches has room for about 70 characters, and those would take a third
+/// of it. Words that are nothing but those stay as they were.
+fn tidy_refusal(said: &str) -> String {
+    let mut words = said.trim();
+    for lead in ["X ", "GraphQL: "] {
+        words = words.strip_prefix(lead).unwrap_or(words).trim_start();
+    }
+    if let Some(open) = words.rfind(" (")
+        && words.ends_with(')')
+        && !words[open + 2..words.len() - 1].contains(' ')
+    {
+        words = words[..open].trim_end();
+    }
+    let words = words.trim_end_matches('.');
+    if words.is_empty() { said.to_string() } else { words.to_string() }
 }
 
 impl Workspace {
