@@ -72,13 +72,11 @@ jobs:
       # `gpui-kit/test-support` gives, so the plain window shape does not compile its own test target.
       - name: Clippy
         run: cargo clippy --locked --release --all-targets --features offscreen -- -D warnings
-      # One test is left out here, seen to fail on a runner and never in a local gate. It is timed against the clock: a runner has
-      # 3 cores, and a thread that the test waits for comes later than the test allows. Making it independent of the machine is a line
-      # of the backlog.
+      # No test is left out: the eight that failed on a runner (they read the browsers and editors of the machine, the speed of its
+      # frames and threads, or its clock) were made independent of it. A test that fails here and never in a local gate is a test that
+      # reads the machine: mend the test, and do not skip it.
       - name: Tests
-        run: |
-          cargo test --locked --release --features offscreen -- \
-            --skip a_connection_that_broke_is_told_to_those_who_wait_and_is_made_again_after_a_while
+        run: cargo test --locked --release --features offscreen
 
   dependencies:
     name: Dependencies (licences, advisories, sources)
