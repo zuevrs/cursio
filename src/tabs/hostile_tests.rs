@@ -36,7 +36,9 @@ fn the_label_of_a_project_is_cut_between_clusters_to_fourteen_and_its_width_foll
         for name in [text.to_string(), hostile::long_of(text, 14), format!("{text}-login-form")] {
             let (shown, width) = label_of(&name);
             hostile::assert_cut_whole(&name, 14, &shown);
-            assert_eq!(width, 36.0 + shown.chars().count() as f32 * 6.6, "{shown:?}");
+            // The width follows the CELLS of what is shown (a han takes two, a mark that goes on its letter none), as it did the letters before the
+            // audit `night_text_folding_and_unicode_search`; a label of Latin and Cyrillic letters is as wide as it was.
+            assert_eq!(width, 36.0 + unicode_width::UnicodeWidthStr::width(shown.as_str()) as f32 * 6.6, "{shown:?}");
         }
     });
 }

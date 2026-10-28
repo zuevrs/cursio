@@ -578,14 +578,15 @@ fn drag_path(from: (f64, f64), to: (f64, f64)) -> Vec<(f64, f64)> {
 
 // ---- what is told ----------------------------------------------------------------------------
 
-/// The words of `text` in one line of at most `most` cells of a terminal (a han takes two, a mark that goes on its letter none), cut with an ellipsis.
+/// The words of `text` in one line of at most `most` letters and at most `most` cells of a terminal (a han takes two, a mark that goes on its
+/// letter none), cut with an ellipsis.
 fn one_line(text: &str, most: usize) -> String {
     let cells = |text: &str| unicode_width::UnicodeWidthStr::width(text);
     let text: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    if cells(&text) <= most {
+    if text.chars().count() <= most && cells(&text) <= most {
         return text;
     }
-    // The ellipsis is one cell. `head` counts `char`s, so the count goes down until what is kept and the ellipsis are within the cells.
+    // The ellipsis is one letter and one cell. `head` counts `char`s, so the count goes down until what is kept and the ellipsis are within the cells.
     let mut keep = most.saturating_sub(1);
     while keep > 0 && cells(crate::graphemes::head(&text, keep)) + 1 > most {
         keep -= 1;

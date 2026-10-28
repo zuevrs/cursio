@@ -208,3 +208,16 @@ fn letters_in_order_through_a_long_text_cost_what_the_text_and_the_query_make_to
         assert!(spent < std::time::Duration::from_secs(20), "{len} letters took {spent:?} of CPU");
     }
 }
+
+#[test]
+fn the_recent_list_keeps_a_key_as_it_was_given_so_a_word_in_two_forms_or_two_cases_is_two_keys() {
+    // The list is ordered by when a key was last used and never by its letters, so a Cyrillic name has no order to be wrong in; what it does
+    // compare is the key itself, byte for byte: the same file with `й` as one character and as `и` and a breve is two keys, and so is `Йод` and `йод`.
+    let keys = ["file:/p/\u{419}\u{43e}\u{434}.rs", "file:/p/\u{418}\u{306}\u{43e}\u{434}.rs", "file:/p/\u{439}\u{43e}\u{434}.rs"];
+    let mut recent = goto::Recent::default();
+    for key in keys {
+        assert!(recent.touch(key), "{key:?} is a new key");
+    }
+    assert_eq!(recent.list(), [keys[2], keys[1], keys[0]], "the last used first, and three keys");
+    assert!(!recent.touch(keys[2]), "the same bytes are the same key");
+}
