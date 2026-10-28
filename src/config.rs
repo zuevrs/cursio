@@ -1167,17 +1167,7 @@ pub enum ThreadSleep {
 }
 
 impl ThreadSleep {
-    /// The choice that a word names (the config says it with these three).
-    pub fn parse(word: &str) -> Option<ThreadSleep> {
-        match word.trim().to_ascii_lowercase().as_str() {
-            "off" => Some(ThreadSleep::Off),
-            "10m" => Some(ThreadSleep::After10),
-            "30m" => Some(ThreadSleep::After30),
-            _ => None,
-        }
-    }
-
-    /// The word for it.
+    /// The word for it, as the config says it.
     pub fn word(self) -> &'static str {
         match self {
             ThreadSleep::Off => "off",
