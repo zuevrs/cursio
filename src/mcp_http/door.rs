@@ -223,7 +223,7 @@ pub fn open(wish: Wish) -> Result<Door, String> {
 /// The same with a runner of the caller's and bounds of its own.
 pub(crate) fn open_with(wish: Wish, runner: Box<dyn Runner>, limits: Limits) -> Result<Door, String> {
     let options = Options::parse(&wish.args)?;
-    let key = Key::make().ok_or("this computer gave no random numbers for the key, so the door stays shut")?;
+    let key = Key::make().ok_or("this computer gave no random numbers to keep the address private")?;
     // Loopback only: never `0.0.0.0` and never `::`, whatever the computer is connected to. The port is the system's pick.
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).map_err(|error| crate::io_words::why(&error))?;
     let address = listener.local_addr().map_err(|error| crate::io_words::why(&error))?;

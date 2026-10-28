@@ -79,13 +79,15 @@ fn the_footer_says_no_tools_and_why_and_has_the_agents_own_words_under_details()
         })
         .expect("the word of a Thread that has no tools");
     assert_eq!(quiet.word, "No tools");
-    assert_eq!(quiet.reason, "dsh could not reach the door that Cursio opened for its tools, so this Thread has none.");
+    // fix125: the word is `address` now (a person has never heard of a door of the tools).
+    assert_eq!(quiet.reason, "dsh could not reach the address that Cursio opened for its tools, so this Thread has none.");
     assert_eq!(quiet.what_to_do, "Start a new Thread to try again.");
     assert!(quiet.details.contains("connection refused"), "the agent's own words: {quiet:?}");
     assert!(!told.iter().any(|event| matches!(event, chat::Event::Quiet { key: chat::QuietKey::ToolsHttp, .. })), "it does not say that it has its tools: {told:?}");
-    // Plain words: not the address, not the key.
+    // Plain words: not the address, not the key, and none of the code's own words for it.
     for words in [&quiet.word, &quiet.reason, &quiet.what_to_do, &talk.plain()] {
         assert!(!words.contains("127.0.0.1") && !words.contains("Bearer"), "{words}");
+        assert!(!words.to_lowercase().contains("door") && !words.contains("HTTP"), "fix125: a person reads `address`, not the code's words: {words}");
     }
     let mut log = chat::ChatLog::default();
     for event in told {
