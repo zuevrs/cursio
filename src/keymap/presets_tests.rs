@@ -155,6 +155,9 @@ fn cursio_puts_every_changed_command_back_and_the_plan_counts_them() {
     assert_eq!((words(&plan.moves[2].gained), words(&plan.moves[2].lost)), (Vec::new(), words_of(&["alt-cmd-j"])));
     assert_eq!(plan.summary(), "3 commands go back to the keys Cursio gives");
     assert_eq!(after(&plan, &now), KeysConfig::default());
+    // One command is a sentence of its own: "goes", not "go" (seen in the page's first look, 2026-10-28).
+    let one = presets::plan(&CURSIO, &keys(&[("quit", &["cmd-shift-x"])]));
+    assert_eq!(one.summary(), "1 command goes back to the keys Cursio gives");
     let none = presets::plan(&CURSIO, &KeysConfig::default());
     assert!(none.moves.is_empty());
     assert_eq!(none.summary(), "Every command has the keys Cursio gives it");
