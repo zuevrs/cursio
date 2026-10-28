@@ -57,6 +57,14 @@ impl ChatView {
         offer(&Thread { log: terminal.chat(), command: terminal.chat_command(), session: terminal.session(), local: self.local, pane: self.side.maker.is_some() })
     }
 
+    /// Why this Thread may not be asked something on the side now, in the words of `Why` (the key says it in the window's own line: the palette
+    /// and the menu of the pane do not show the door at all). None where it may.
+    pub(crate) fn side_refusal(&self, cx: &App) -> Option<String> {
+        let why = self.side_offer(cx).err()?;
+        let who = self.terminal.read(cx).chat().map(|log| log.who.clone()).unwrap_or_default();
+        Some(why.words(&who))
+    }
+
     /// Whether a side is open beside this Thread.
     pub(crate) fn side_is_open(&self) -> bool {
         self.side.open.is_some()

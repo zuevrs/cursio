@@ -1,10 +1,10 @@
 //! What a side is at, as one value, and the one function that moves it. The window reads the side's program (what its chat log says) into a `Seen`
 //! and `step` says the phase after it; nothing in here touches a pane, so each way a side goes is a test of data.
 //!
-//! The phases: `Closed` (no side; nothing runs), `Starting` (the program is asked for and has not said it is up), `Ready` (it is up in the fork, held
-//! to the mode that only reads: the engine says nothing to the agent before the agent has taken that, `acp::Options::side`), `Asking` (a question
-//! has gone to it and the answer is on its way) and `Failed(why)`. A side that failed is never touched again, and never touches the Thread it was
-//! asked beside: its card shows the reason, and closing the card ends the program.
+//! The phases: `Starting` (the program is asked for and has not said it is up), `Ready` (it is up in the fork, held to the mode that only reads:
+//! the engine says nothing to the agent before the agent has taken that, `acp::Options::side`), `Asking` (a question has gone to it and the answer
+//! is on its way) and `Failed(why)`. No side is no phase: a card that is closed is gone, and its program with it. A side that failed is never
+//! touched again, and never touches the Thread it was asked beside: its card shows the reason, and closing the card ends the program.
 
 use crate::chat::{ChatLog, Input, Item};
 use std::time::Duration;
@@ -15,7 +15,6 @@ pub(crate) const STARTS_WITHIN: Duration = Duration::from_secs(60);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Phase {
-    Closed,
     Starting,
     Ready,
     Asking,
@@ -29,15 +28,10 @@ impl Phase {
         matches!(self, Phase::Ready | Phase::Asking)
     }
 
-    /// Whether the side's program is, or may still be, running: a card that is closed ends it in each of these.
-    pub(crate) fn runs(&self) -> bool {
-        !matches!(self, Phase::Closed)
-    }
-
-    /// The word a script reads (`describe`, the probe names of the card).
+    /// The word that a test reads.
+    #[cfg(test)]
     pub(crate) fn word(&self) -> &'static str {
         match self {
-            Phase::Closed => "closed",
             Phase::Starting => "starting",
             Phase::Ready => "ready",
             Phase::Asking => "asking",
@@ -80,7 +74,6 @@ impl Seen {
 /// ended or took too long; one that is up is asking while an answer is on its way, and ready again when it is not.
 pub(crate) fn step(now: &Phase, seen: &Seen) -> Phase {
     match now {
-        Phase::Closed => Phase::Closed,
         Phase::Failed(why) => Phase::Failed(why.clone()),
         Phase::Starting | Phase::Ready | Phase::Asking => {
             if seen.over {

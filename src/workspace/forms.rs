@@ -174,6 +174,39 @@ impl Workspace {
         })
     }
 
+    /// The Thread that pane `id` shows, when it may be asked something on the side now or already has a side open: the one question that the
+    /// three doors of a side (the palette, the menu of the pane and the key) all ask, so that each shows, hides and refuses for the same
+    /// reasons (`ChatView::side_offer`). A Terminal pane has none.
+    pub(super) fn side_thread_in(&self, id: PaneId, cx: &gpui_kit::App) -> Option<Entity<crate::chat_ui::ChatView>> {
+        let pane = self.panes.get(&id)?;
+        let chat = pane.chat.clone().filter(|_| pane.shows_chat())?;
+        let view = chat.read(cx);
+        (view.side_is_open() || view.side_offer(cx).is_ok()).then_some(chat)
+    }
+
+    /// `Ask on the side` over the Thread in pane `id`: its card opens, or the keyboard goes to the card that is open. Whether anything was
+    /// done: nothing is, and nothing is said, where the Thread may not have a side (the doors do not show then).
+    pub(super) fn ask_on_the_side_in(&mut self, id: PaneId, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(chat) = self.side_thread_in(id, cx) else { return false };
+        chat.update(cx, |chat, cx| chat.ask_on_the_side(window, cx))
+    }
+
+    /// The same for the pane that has the keyboard: the key and the palette. The palette lists the command only where it works, so it is the key
+    /// that can be pressed where it does not, and it says why in the window's own line (`WorkspaceEvent::Tell`): never in the Thread, which a
+    /// side adds nothing to.
+    pub(super) fn ask_on_the_side_in_front(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(id) = self.tabs.get(self.active).map(|tab| tab.focused) else { return };
+        if self.ask_on_the_side_in(id, window, cx) {
+            return;
+        }
+        let chat = self.panes.get(&id).and_then(|pane| pane.chat.clone().filter(|_| pane.shows_chat()));
+        let why = match chat {
+            Some(chat) => chat.read(cx).side_refusal(cx),
+            None => Some(crate::chat_ui::side::Why::NoThread.words("")),
+        };
+        cx.emit(WorkspaceEvent::Tell(format!("Ask on the side: {}", why.unwrap_or_else(|| "not now".to_string()))));
+    }
+
     /// What `@terminal` in the chat of pane `from` reads: the name and the last `lines` lines of the terminal that is nearest to it in its
     /// tab (the one before it first, when two are as near). A pane that is a conversation is not a terminal.
     pub(super) fn nearest_terminal(&self, from: PaneId, lines: usize, cx: &gpui_kit::App) -> Option<(String, String)> {

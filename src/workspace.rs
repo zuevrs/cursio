@@ -230,6 +230,7 @@ mod pane_menu_tests;
 mod restart;
 #[cfg(all(test, feature = "offscreen"))]
 mod restart_tests;
+mod side_doors_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
@@ -1665,6 +1666,7 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::on_toggle_sessions))
             .on_action(cx.listener(Self::on_toggle_tab_layout))
             .on_action(cx.listener(Self::on_context_menu))
+            .on_action(cx.listener(Self::on_ask_on_the_side))
             .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, window, cx| {
                 this.drag_divider(event, cx);
                 this.drag_float(event, window, cx);

@@ -34,6 +34,8 @@ pub(super) enum LineDo {
     Manager(ManagerDo),
     /// Opens the list of the tabs the pane can go to ("Move to…").
     Tabs,
+    /// A question beside the Thread, in a fork of it that only reads: its card opens over the pane (`chat_ui/side`).
+    Side,
 }
 
 /// A line of the menu of a pane.
@@ -342,7 +344,14 @@ impl Workspace {
             carry: if kind == PaneMenuKind::Screen {
                 Vec::new()
             } else {
-                self.carry_lines(id, cx).into_iter().map(|(label, key, what)| MenuLine::new(label, key, "", LineDo::Carry(what))).collect()
+                let mut carry: Vec<MenuLine> =
+                    self.carry_lines(id, cx).into_iter().map(|(label, key, what)| MenuLine::new(label, key, "", LineDo::Carry(what))).collect();
+                // A side is asked of a Thread, whichever way its agent forks, so its line is not one of the carries: it is added here, under
+                // them, for a Thread that may have a side (or has its card open).
+                if self.side_thread_in(id, cx).is_some() {
+                    carry.push(MenuLine::new("Ask on the side", "side", "\u{2318};", LineDo::Side));
+                }
+                carry
             },
             managers: if kind == PaneMenuKind::Head {
                 self.manager_lines(id, cx)
@@ -483,6 +492,10 @@ impl Workspace {
             LineDo::Carry(what) => self.carry_do(what, id, at, window, cx),
             LineDo::Manager(what) => self.manager_do(what, id, window, cx),
             LineDo::Tabs => self.open_move_list(id, at, window, cx),
+            LineDo::Side => {
+                self.close_pane_menu(window, cx);
+                self.ask_on_the_side_in(id, window, cx);
+            }
         }
     }
 

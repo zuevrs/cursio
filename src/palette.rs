@@ -304,6 +304,9 @@ pub enum Command {
     /// the same thing as the button of Settings, Terminal, Command line, with the answer said in the window (this Mac's: not listed for a
     /// computer).
     InstallCommandLine,
+    /// A question beside the Thread in front, asked in a fork of its session that only reads: the answer is in a card over the pane and is never
+    /// put into the Thread (`chat_ui/side`). Listed only where that Thread may have one, or has one open.
+    AskOnTheSide,
 }
 
 impl Command {
@@ -437,6 +440,7 @@ impl Command {
         Command::ReturnPaneToSplit,
         Command::RestartShell,
         Command::InstallCommandLine,
+        Command::AskOnTheSide,
     ];
 
     pub fn title(self) -> &'static str {
@@ -570,6 +574,7 @@ impl Command {
             Command::ReturnPaneToSplit => "Return pane to split",
             Command::RestartShell => "Restart shell",
             Command::InstallCommandLine => "Install the cursio command",
+            Command::AskOnTheSide => "Ask on the side",
         }
     }
 
@@ -709,6 +714,7 @@ impl Command {
             Command::ZoomInterfaceIn => "⌥⌘+",
             Command::ZoomInterfaceOut => "⌥⌘−",
             Command::ZoomInterfaceReset => "⌥⌘0",
+            Command::AskOnTheSide => "⌘;",
             Command::ToggleDensity => return None,
         })
     }
@@ -874,6 +880,7 @@ impl Command {
             Command::ReturnPaneToSplit => "return pane split dock back float floating picture in picture pip corner put back close up",
             Command::RestartShell => "restart shell reset reload fresh new login zsh bash fish stuck frozen hung kill environment env terminal",
             Command::InstallCommandLine => "command line cli cursio command path link symlink shell terminal install uninstall repair usr local bin homebrew type",
+            Command::AskOnTheSide => "side question aside btw beside thread fork read only context quick ask without adding another",
         }
     }
 }

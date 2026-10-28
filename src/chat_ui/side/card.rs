@@ -320,7 +320,6 @@ impl Render for SideCard {
         named(
             div()
                 .id("chat-side")
-                // words-allow: A key context of the keymap, never read as words; the bindings name it
                 .key_context("SideCard")
                 .absolute()
                 .top_0()

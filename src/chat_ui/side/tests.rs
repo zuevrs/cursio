@@ -235,14 +235,12 @@ fn a_side_that_ends_or_does_not_open_has_failed_with_a_reason_and_stays_so() {
     let late = seen(false, false, false, STARTS_WITHIN.as_secs());
     assert_eq!(step(&Starting, &late), Failed("it did not open within a minute".into()));
     assert_eq!(step(&Starting, &seen(false, false, false, STARTS_WITHIN.as_secs() - 1)), Starting);
-    // A failed side stays failed whatever it says after, and a closed one stays closed: the card is how either goes.
+    // A failed side stays failed whatever it says after: the card is how it goes.
     let failed = Failed("no".into());
     assert_eq!(step(&failed, &seen(true, false, false, 9)), failed);
-    assert_eq!(step(&Closed, &seen(true, false, true, 9)), Closed);
     assert!(Ready.takes_questions() && Asking.takes_questions());
-    assert!(!Starting.takes_questions() && !failed.takes_questions() && !Closed.takes_questions());
-    assert!(Starting.runs() && failed.runs() && !Closed.runs(), "a failed side still has its program, which closing the card ends");
-    assert_eq!([Closed.word(), Starting.word(), Ready.word(), Asking.word(), failed.word()], ["closed", "starting", "ready", "asking", "failed"]);
+    assert!(!Starting.takes_questions() && !failed.takes_questions());
+    assert_eq!([Starting.word(), Ready.word(), Asking.word(), failed.word()], ["starting", "ready", "asking", "failed"]);
 }
 
 #[test]

@@ -491,6 +491,8 @@ impl Workspace {
                     | Command::AskConflicts => self.git_ask_offered(**command),
                     Command::HandOffIssue => self.files.tree.is_some() && self.machine.is_none(),
                     Command::HandOffIssueHere => self.files.tree.is_some(),
+                    // Only over a Thread that may be asked something beside (or already has the card open): the same question as the menu's.
+                    Command::AskOnTheSide => front.is_some_and(|tab| self.side_thread_in(tab.focused, cx).is_some()),
                     // The pin and the project line that fit the tab in front; what needs another tab, or a closed one.
                     Command::PinTab => !front.is_some_and(|tab| tab.pinned),
                     Command::UnpinTab => front.is_some_and(|tab| tab.pinned),

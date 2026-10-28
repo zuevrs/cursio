@@ -239,6 +239,7 @@ impl Workspace {
             Command::RestartShell => {
                 self.restart_shell_focused(window, cx);
             }
+            Command::AskOnTheSide => self.ask_on_the_side_in_front(window, cx),
         }
     }
 
@@ -400,6 +401,10 @@ impl Workspace {
 
     pub(super) fn on_ask_agent(&mut self, _: &AskAgent, window: &mut Window, cx: &mut Context<Self>) {
         self.run_command(Command::AskAgent, window, cx);
+    }
+
+    pub(super) fn on_ask_on_the_side(&mut self, _: &AskOnTheSide, window: &mut Window, cx: &mut Context<Self>) {
+        self.run_command(Command::AskOnTheSide, window, cx);
     }
 
     pub(super) fn on_open_history(&mut self, _: &OpenHistory, window: &mut Window, cx: &mut Context<Self>) {
