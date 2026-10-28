@@ -54,3 +54,15 @@ fn ordinary_lines_are_not_secrets() {
         assert!(!looks_secret(line), "{line}");
     }
 }
+
+#[test]
+fn a_line_longer_than_any_that_is_read_is_left_out_whatever_it_holds() {
+    use crate::typeahead::secret::MOST_BYTES;
+    // Up to the bound a line is read as ever; one byte past it nobody reads it word by word (the gate of r113: ten megabytes of words
+    // took 15 s of CPU time, and every caller has dropped a line of more than 600 characters before it asks, so nothing that is kept changes).
+    assert!(!looks_secret(&"a".repeat(MOST_BYTES)));
+    assert!(looks_secret(&"a".repeat(MOST_BYTES + 1)));
+    assert!(!looks_secret(&"ab ".repeat(2_000)));
+    assert!(looks_secret(&"ab ".repeat(4_000)));
+    assert!(looks_secret(&"ab ".repeat(3_500_000)));
+}

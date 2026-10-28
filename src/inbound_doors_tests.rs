@@ -54,7 +54,7 @@ pub(crate) fn code() -> Vec<(String, Vec<String>)> {
         .filter_map(|path| {
             let rel = path.strip_prefix(root).unwrap().to_string_lossy().into_owned();
             // (A `..._fixture.rs` is a module that only the tests build: `#[cfg(test)] mod codex_fixture;`.)
-            if rel.contains("tests.rs") || rel.contains("/tests/") || rel.contains("/window_tests/") || rel.contains("/testkit/") || rel.ends_with("_fixture.rs") {
+            if rel.contains("tests.rs") || rel.contains("/tests/") || rel.contains("/window_tests/") || rel.contains("/outbound_tests/") || rel.contains("/testkit/") || rel.ends_with("_fixture.rs") {
                 return None;
             }
             let text = fs::read_to_string(&path).unwrap();
