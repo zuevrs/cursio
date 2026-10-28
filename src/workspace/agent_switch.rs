@@ -161,6 +161,21 @@ impl Workspace {
         self.open_tab(cwd, None, window, cx);
     }
 
+    /// The first tab of a window that has no tab to restore (a new home, or saved tabs that are all gone), and of nothing else. Where a new tab
+    /// is a Thread (`new_tab`, which a person's window has unless the config says `terminal`) it is an EMPTY Thread, with the agent that a new
+    /// Thread takes (`agent_for_new_thread`): the window opens on the room that the plus makes, not on a shell that has to be left first. With no
+    /// agent that can be started the Thread has none, says so and has the list of agents open on the lines that install them; nothing is run
+    /// for the person, as for the plus. It is a plain shell where `new_tab = "terminal"` says so and in the window of another computer (what a
+    /// Thread there is made of is not known from here). A window that restores tabs does not come here, and Open Folder (`open_folder_chosen`)
+    /// is its own way.
+    pub(super) fn open_first_tab(&mut self, dir: Option<PathBuf>, window: &mut Window, cx: &mut Context<Self>) {
+        if self.machine.is_none() && self.config.new_tab() == NewTabOpens::Thread {
+            self.open_thread_tab_in(dir, true, window, cx);
+        } else {
+            self.open_tab(dir, None, window, cx);
+        }
+    }
+
     /// A tab that is a Thread, with the agent that a new Thread takes (`agent_for_new_thread`). Where no agent can be started the Thread
     /// still opens, with no agent, and says so.
     pub(super) fn new_thread_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) {

@@ -1,4 +1,5 @@
 use super::*;
+use crate::config::NewTabOpens;
 
 impl Workspace {
     // ---- projects ------------------------------------------------------------
@@ -336,6 +337,12 @@ impl Workspace {
     /// kept from one start to the next. The home folder and the root of the disk are no project: a tab opens there and nothing is
     /// remembered. A folder that is not there, or is not one, or cannot be read says so in one line and opens nothing.
     pub(super) fn open_folder_chosen(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_folder_as(path, NewTabOpens::Terminal, window, cx);
+    }
+
+    /// `open_folder_chosen` with the kind of tab that the folder opens in: a plain shell as Open Folder makes, or a Thread in the folder where
+    /// it takes the place of a first tab that was one (`start_in_folder`).
+    fn open_folder_as(&mut self, path: PathBuf, kind: NewTabOpens, window: &mut Window, cx: &mut Context<Self>) {
         if self.machine.is_some() {
             return;
         }
@@ -345,18 +352,24 @@ impl Workspace {
             return;
         }
         self.remember_started_in(&path, cx);
-        self.open_tab(Some(path), None, window, cx);
+        match kind {
+            NewTabOpens::Terminal => self.open_tab(Some(path), None, window, cx),
+            NewTabOpens::Thread => {
+                self.open_thread_tab_in(Some(path), true, window, cx);
+            }
+        }
     }
 
     /// The first run's page of folders ended with Start: the folder is opened as a tab as a chosen folder is (`open_folder_chosen`), and
-    /// the first tab goes with it if it is still the plain Terminal in the home folder that opening Cursio made and nothing was done in it
-    /// (`is_untouched_first_tab`). A tab that was used stays, and so does the Terminal when the folder could not be opened (that is said in
-    /// one line, as Open Folder says it): a person is never left with no tab.
+    /// the first tab goes with it if it is still what opening Cursio made and nothing was done in it (`untouched_first_tab`): the plain
+    /// Terminal in the home folder, or the empty Thread that a window makes where a new tab is a Thread. The folder's tab is of the kind that
+    /// went, so a person who began in a Thread goes on in one. A tab that was used stays, and so does the first tab when the folder could not
+    /// be opened (that is said in one line, as Open Folder says it): a person is never left with no tab.
     pub fn start_in_folder(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
-        let first = self.is_untouched_first_tab(cx).then(|| self.tabs[0].id);
+        let first = self.untouched_first_tab(cx).map(|kind| (kind, self.tabs[0].id));
         let before = self.tabs.len();
-        self.open_folder_chosen(path, window, cx);
-        if let Some(id) = first
+        self.open_folder_as(path, first.map_or(NewTabOpens::Terminal, |(kind, _)| kind), window, cx);
+        if let Some((_, id)) = first
             && self.tabs.len() > before
             && let Some(ix) = self.tabs.iter().position(|tab| tab.id == id)
         {
@@ -364,25 +377,31 @@ impl Workspace {
         }
     }
 
-    /// Whether the window has one tab and it is the Terminal that opening Cursio makes: one pane, a shell (or nothing yet) in the home
-    /// folder, no command run in it (the shell says so when it can, `marks`), and neither a Thread nor an agent's own screen.
-    fn is_untouched_first_tab(&self, cx: &gpui_kit::App) -> bool {
-        let [tab] = self.tabs.as_slice() else { return false };
+    /// What the window's one tab is, when it is the tab that opening Cursio makes and nothing was done in it: one pane in the home folder, and
+    /// either a Terminal (a shell, or nothing yet, and no command run in it: the shell says so when it can, `marks`) or a Thread (nothing said
+    /// in it and nothing written in its field; an agent's own screen is neither). None for a tab that was used, and on another computer.
+    fn untouched_first_tab(&self, cx: &gpui_kit::App) -> Option<NewTabOpens> {
+        let [tab] = self.tabs.as_slice() else { return None };
         let leaves = self.float.panes(tab);
-        let [leaf] = leaves.as_slice() else { return false };
-        let Some(pane) = self.panes.get(leaf) else { return false };
+        let [leaf] = leaves.as_slice() else { return None };
+        let pane = self.panes.get(leaf)?;
         let terminal = pane.terminal.read(cx);
-        if self.machine.is_some() || terminal.chat().is_some() || terminal.is_tsp_active() || terminal.exited.is_some() || terminal.lost {
-            return false;
-        }
-        if terminal.process.as_deref().is_some_and(|name| !crate::procinfo::is_shell(name)) {
-            return false;
+        if self.machine.is_some() || terminal.is_tsp_active() || terminal.exited.is_some() || terminal.lost {
+            return None;
         }
         let home = crate::procinfo::home();
         if home.is_none() || terminal.cwd.as_deref().is_some_and(|cwd| Some(cwd) != home.as_deref()) {
-            return false;
+            return None;
         }
-        !crate::marks::marks(&terminal.term.lock()).iter().any(crate::marks::Mark::is_executed)
+        if let Some(log) = terminal.chat() {
+            // The program of a Thread's pane is its agent's adapter, not a shell: what makes the Thread used is what was said and written.
+            let blank = log.items.is_empty() && pane.chat.as_ref().is_some_and(|chat| !chat.read(cx).has_draft(cx));
+            return blank.then_some(NewTabOpens::Thread);
+        }
+        if terminal.process.as_deref().is_some_and(|name| !crate::procinfo::is_shell(name)) {
+            return None;
+        }
+        (!crate::marks::marks(&terminal.term.lock()).iter().any(crate::marks::Mark::is_executed)).then_some(NewTabOpens::Terminal)
     }
 
     /// A folder that a tab is started in on purpose (Open Folder..., a task) is a project from now on, kept with the ones that were

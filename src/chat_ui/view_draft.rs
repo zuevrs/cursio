@@ -300,6 +300,12 @@ impl ChatView {
         self.composer.read(cx).value().to_string()
     }
 
+    /// Whether the person has begun to write here: a word in the field, or a file attached to it. A Thread with nothing said in it and nothing
+    /// written is one that nobody has used (`Workspace::untouched_first_tab`).
+    pub fn has_draft(&self, cx: &App) -> bool {
+        !self.composer.read(cx).value().trim().is_empty() || !self.files.is_empty()
+    }
+
     /// What is written in the open message-edit box (`(message_index, words)`), when one is open.
     pub fn editing_draft(&self, cx: &App) -> Option<(usize, String)> {
         self.editing

@@ -2,8 +2,9 @@
 //! asks nothing about which agent to start or which tab to open: a mark for each agent that Cursio knows, with a dot that says whether
 //! it is ready, has to sign in or is not installed; one sentence of what Cursio does for the ones that are ready; one switch for that,
 //! on; and Continue. Continue gives each agent that is ready what its card says (`welcome::plan`), with the code that the Set up
-//! switch of Settings, Agents runs, and goes away to the first tab, which is a plain shell: nothing is started in it. Esc and the cross
-//! go to that tab as well, and set nothing up.
+//! switch of Settings, Agents runs, and goes away to the first tab, which is what a new tab is (`Workspace::open_first_tab`): an empty
+//! Thread with the agent that is ready, in which no word is sent until the person writes, or a plain shell where `new_tab = "terminal"`
+//! says so. Esc and the cross go to that tab as well, and set nothing up.
 //!
 //! "What exactly?" shows in a small table what is put in each agent, and in which file. When something cannot be written the screen
 //! stays, says which agent and why, and Continue tries again once before it goes on. What the programs of the agents say of
