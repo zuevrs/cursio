@@ -1564,7 +1564,8 @@ impl<'de> Deserialize<'de> for PromptsConfig {
 /// named with `[]` has none. The window reads it through `keymap`; the headless build only keeps and writes it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct KeysConfig {
-    /// The chords of each command that the file names, by the command's id, each as the words of a key (`cmd-shift-p`).
+    /// The keys of each command that the file names, by the command's id, each as a word: a chord (`cmd-shift-p`), a key after the prefix
+    /// (`prefix c`), or a modifier tapped twice (`double-cmd`).
     pub rows: std::collections::BTreeMap<String, Vec<String>>,
     /// The key that opens a chain (`ctrl-b`, as tmux's), none when chains are off.
     pub prefix: Option<String>,

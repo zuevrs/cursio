@@ -587,6 +587,8 @@ mod keys_edit_tests;
 
 #[cfg(all(test, feature = "offscreen"))]
 mod prefix_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod taps_tests;
 
 #[cfg(all(test, feature = "offscreen"))]
 mod bind_keys_tests;

@@ -7,6 +7,7 @@ use super::edit::{self, Heard, Token};
 use super::layout::{Fires, POSITIONS};
 use super::layout_fixtures_tests::nine;
 use super::table::row_of;
+use super::taps::Tap;
 use crate::config::KeysConfig;
 use gpui_kit::{Keystroke, Modifiers};
 
@@ -98,9 +99,11 @@ fn the_page_hears_escape_backspace_and_a_lone_modifier_as_what_they_are() {
     assert_eq!(edit::hear(&press("escape"), None), Heard::Cancel);
     assert_eq!(edit::hear(&press("backspace"), None), Heard::Remove);
     assert_eq!(edit::hear(&press("delete"), None), Heard::Remove);
-    for modifier in ["shift", "control", "alt", "platform", "function"] {
-        assert_eq!(edit::hear(&alone(modifier), None), Heard::Waiting, "{modifier} alone is no key");
+    // k6: Command, Option, Control and Shift let go alone are one tap (half of a double tap, which `taps` counts); the function key is nobody's.
+    for (modifier, tap) in [("shift", Tap::Shift), ("control", Tap::Ctrl), ("alt", Tap::Alt), ("platform", Tap::Cmd)] {
+        assert_eq!(edit::hear(&alone(modifier), None), Heard::Tapped(tap), "{modifier} alone is a tap and no key");
     }
+    assert_eq!(edit::hear(&alone("function"), None), Heard::Waiting, "function alone is no key");
     // With a modifier they are keys: ⌘Esc and ⌘Backspace can be given to a command.
     assert_eq!(edit::hear(&press("cmd-escape"), None), Heard::Chord(chord("cmd-escape")));
     assert_eq!(edit::hear(&press("cmd-backspace"), None), Heard::Chord(chord("cmd-backspace")));
