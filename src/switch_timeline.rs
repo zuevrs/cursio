@@ -50,6 +50,9 @@ pub enum Stage {
     LineTyped,
     /// `cursio acp` began.
     AcpStarted,
+    /// The rows that were read from the agent's own file are on the screen, before the agent is up (build89, `s2`): what the person
+    /// sees first. A Thread of an agent that has no file to read, or that is not asked to go back to a session, never has it.
+    PreviewShown,
     /// The adapter's process was spawned.
     AdapterSpawned,
     /// The adapter answered `initialize`.
@@ -60,6 +63,8 @@ pub enum Stage {
     FirstUpdate,
     /// The replay went quiet: no update for `QUIET_AFTER`, or the agent answered the load. It is the time of the last update.
     ReplayQuiet,
+    /// The replay of the session took the place of the rows of the preview (or the preview was taken away): the list is the agent's own.
+    SwapDone,
     /// The first row of the Thread is drawn.
     FirstRow,
     /// The composer can be used: the agent is ready.
@@ -71,18 +76,20 @@ pub enum Stage {
 impl Stage {
     /// Every stage in the order a start goes through them (the tests pin that order and the one word of each).
     #[cfg(test)]
-    pub const ALL: [Stage; 14] = [
+    pub const ALL: [Stage; 16] = [
         Stage::Press,
         Stage::Decided,
         Stage::OldEnded,
         Stage::ShellUp,
         Stage::LineTyped,
         Stage::AcpStarted,
+        Stage::PreviewShown,
         Stage::AdapterSpawned,
         Stage::Initialized,
         Stage::LoadSent,
         Stage::FirstUpdate,
         Stage::ReplayQuiet,
+        Stage::SwapDone,
         Stage::FirstRow,
         Stage::ComposerReady,
         Stage::TuiFirstScreen,
@@ -97,11 +104,13 @@ impl Stage {
             Stage::ShellUp => "shell_up",
             Stage::LineTyped => "line_typed",
             Stage::AcpStarted => "acp_started",
+            Stage::PreviewShown => "preview_shown",
             Stage::AdapterSpawned => "adapter_spawned",
             Stage::Initialized => "initialized",
             Stage::LoadSent => "load_sent",
             Stage::FirstUpdate => "first_update",
             Stage::ReplayQuiet => "replay_quiet",
+            Stage::SwapDone => "swap_done",
             Stage::FirstRow => "first_row",
             Stage::ComposerReady => "composer_ready",
             Stage::TuiFirstScreen => "tui_first_screen",
@@ -117,11 +126,13 @@ impl Stage {
             Stage::ShellUp => "shell up",
             Stage::LineTyped => "line typed",
             Stage::AcpStarted => "cursio acp began",
+            Stage::PreviewShown => "old rows shown",
             Stage::AdapterSpawned => "adapter spawned",
             Stage::Initialized => "adapter answered initialize",
             Stage::LoadSent => "session request sent",
             Stage::FirstUpdate => "first replayed update",
             Stage::ReplayQuiet => "replay quiet",
+            Stage::SwapDone => "replay took over",
             Stage::FirstRow => "first row drawn",
             Stage::ComposerReady => "composer ready",
             Stage::TuiFirstScreen => "first screen of the agent",

@@ -30,7 +30,7 @@ fn a_thread_is_marked_at_the_look_that_finds_its_first_row_and_ends_at_the_one_t
     assert!(advance(&mut all, 7, Some(nothing), after(pressed, 100)).is_none());
     assert!(advance(&mut all, 7, Some(Seen { rows: true, ..nothing }), after(pressed, 700)).is_none(), "a row is not yet a composer");
     assert!(advance(&mut all, 7, Some(Seen { rows: true, ..nothing }), after(pressed, 900)).is_none());
-    let record = advance(&mut all, 7, Some(Seen { rows: true, ready: true, screen_up: false }), after(pressed, 1_500)).expect("it ends here");
+    let record = advance(&mut all, 7, Some(Seen { rows: true, ready: true, ..Seen::default() }), after(pressed, 1_500)).expect("it ends here");
     assert_eq!(ms_of(&record, Stage::FirstRow), Some(700), "the first look that found a row, and no later one");
     assert_eq!(ms_of(&record, Stage::ComposerReady), Some(1_500));
     assert!(record.done);
@@ -40,7 +40,7 @@ fn a_thread_is_marked_at_the_look_that_finds_its_first_row_and_ends_at_the_one_t
 #[test]
 fn a_start_to_the_terminal_ends_at_the_agents_first_screen_and_takes_no_notice_of_rows() {
     let (mut all, pressed) = started(Way::ToTerminal, false);
-    assert!(advance(&mut all, 7, Some(Seen { rows: true, ready: true, screen_up: false }), after(pressed, 300)).is_none());
+    assert!(advance(&mut all, 7, Some(Seen { rows: true, ready: true, ..Seen::default() }), after(pressed, 300)).is_none());
     let record = advance(&mut all, 7, Some(Seen { screen_up: true, ..Seen::default() }), after(pressed, 1_250)).expect("the screen is up");
     assert_eq!(ms_of(&record, Stage::TuiFirstScreen), Some(1_250));
     assert_eq!(ms_of(&record, Stage::FirstRow), None);
@@ -82,7 +82,7 @@ fn what_the_server_and_cursio_acp_noted_is_joined_to_the_marks_of_the_window_whe
     switch_timeline::notes(pane, &[(Stage::ShellUp, unix + 1_500), (Stage::LineTyped, unix + 1_510), (Stage::AcpStarted, unix + 1_700)]);
     switch_timeline::notes(pane, &[(Stage::Initialized, unix + 3_700), (Stage::AcpStarted, unix.saturating_sub(9_000))]);
     switch_timeline::note_how(pane, "npx");
-    let record = advance(&mut all, pane, Some(Seen { rows: true, ready: true, screen_up: false }), after(pressed, 3_900)).expect("ready");
+    let record = advance(&mut all, pane, Some(Seen { rows: true, ready: true, ..Seen::default() }), after(pressed, 3_900)).expect("ready");
     assert_eq!(ms_of(&record, Stage::ShellUp), Some(1_500));
     assert_eq!(ms_of(&record, Stage::LineTyped), Some(1_510));
     assert_eq!(ms_of(&record, Stage::AcpStarted), Some(1_700), "the first note of a stage is its time, and one from before the press is another start's");
@@ -102,7 +102,7 @@ fn a_pane_on_another_computer_does_not_read_the_notes_of_a_local_pane_with_the_s
     let unix = all.get(&7).unwrap().clock.press_unix_ms();
     all.insert(pane, going(Way::NewThread, pressed, false));
     switch_timeline::note(pane, Stage::ShellUp, unix + 10);
-    let record = advance(&mut all, pane, Some(Seen { rows: true, ready: true, screen_up: false }), after(pressed, 500)).unwrap();
+    let record = advance(&mut all, pane, Some(Seen { rows: true, ready: true, ..Seen::default() }), after(pressed, 500)).unwrap();
     assert_eq!(ms_of(&record, Stage::ShellUp), None);
     assert_eq!(switch_timeline::take(pane).stages.len(), 1, "they are the local pane's, and are left where they are");
 }
