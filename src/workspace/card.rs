@@ -34,6 +34,8 @@ mod review_ask;
 mod usage_card;
 mod usage_foot;
 mod usage_words;
+// The turns of a Thread one at a time (the picker of the Changes side): what was kept, and what one turn changed.
+pub(in crate::workspace) mod turn_pick;
 
 /// How long what was read of the sessions is believed.
 const EARLIER_FOR: Duration = Duration::from_secs(20);
