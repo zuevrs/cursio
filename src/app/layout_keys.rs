@@ -70,7 +70,7 @@ pub(super) fn install(cx: &mut App, library: usize, layout: Option<&Layout>) {
 }
 
 /// The layout in use, as the system has it and GPUI's mapper has its table of moved shortcuts; none where the system cannot be asked.
-fn in_use(cx: &App) -> Option<Layout> {
+pub(super) fn in_use(cx: &App) -> Option<Layout> {
     let moved: HashMap<char, char> = cx.keyboard_mapper().get_key_equivalents().map(|table| table.iter().map(|(from, to)| (*from, *to)).collect()).unwrap_or_default();
     crate::keymap::system::read(moved)
 }
@@ -81,6 +81,11 @@ pub(super) fn follow(cx: &mut App, library: usize) {
     LIBRARY.set(library);
     rebind(cx);
     cx.on_keyboard_layout_change(rebind).detach();
+}
+
+/// How many bindings of the keymap are the component library's, which a new binding of the window's own keys leaves where they are.
+pub(super) fn library() -> usize {
+    LIBRARY.get()
 }
 
 /// The twins for the layout in use, put in the keymap again: what the layout's change, and a change of the keys themselves (`keymap::apply`), ask for.

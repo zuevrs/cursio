@@ -234,7 +234,10 @@ fn a_card_is_found_by_a_search_as_a_block_is_and_a_heading_is_not() {
 fn the_page_of_the_automations_keeps_the_name_that_scripts_know_it_by() {
     assert_eq!(Page::Schedules.title(), "Automations");
     assert_eq!(Page::Schedules.name(), "schedules");
-    for page in Page::ALL.into_iter().filter(|page| *page != Page::Schedules) {
+    // Since k3 of build83_keys_layer the page is titled Keyboard (it lists every command and its keys); scripts still open it as `shortcuts`.
+    assert_eq!(Page::Shortcuts.title(), "Keyboard");
+    assert_eq!(Page::Shortcuts.name(), "shortcuts");
+    for page in Page::ALL.into_iter().filter(|page| !matches!(page, Page::Schedules | Page::Shortcuts)) {
         assert_eq!(page.name(), page.title().to_lowercase(), "{}", page.title());
     }
 }

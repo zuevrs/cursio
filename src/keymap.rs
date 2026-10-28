@@ -9,6 +9,7 @@
 
 pub mod bindings;
 pub mod chord;
+pub mod edit;
 pub mod layout;
 pub mod live;
 pub mod system;
@@ -24,3 +25,5 @@ mod layout_tests;
 mod hints_tests;
 #[cfg(test)]
 mod table_tests;
+#[cfg(test)]
+mod edit_tests;

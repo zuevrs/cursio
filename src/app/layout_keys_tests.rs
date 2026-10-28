@@ -16,7 +16,7 @@ use crate::keymap::layout_fixtures_tests::nine;
 use gpui_kit::{Action, KeyContext, Keystroke, Modifiers, TestAppContext};
 
 /// The keymap of a fresh app with the component library's keys and then the window's own; how many are the library's.
-fn bound(cx: &mut TestAppContext) -> usize {
+pub(super) fn bound(cx: &mut TestAppContext) -> usize {
     cx.update(|cx| {
         gpui_kit::init(cx);
         let library = cx.key_bindings().borrow().bindings().count();
@@ -25,11 +25,11 @@ fn bound(cx: &mut TestAppContext) -> usize {
     })
 }
 
-fn held(cx: &mut TestAppContext) -> usize {
+pub(super) fn held(cx: &mut TestAppContext) -> usize {
     cx.update(|cx| cx.key_bindings().borrow().bindings().count())
 }
 
-fn layout(who: &str) -> Layout {
+pub(super) fn layout(who: &str) -> Layout {
     nine().into_iter().find(|(name, _)| *name == who).unwrap_or_else(|| panic!("no layout {who}")).1
 }
 
@@ -44,7 +44,7 @@ fn keystroke_of(layout: &Layout, position: usize, mods: Mods) -> Keystroke {
 }
 
 /// The contexts that a binding's own context stands in, from the root of the window to the focused element.
-fn stack_of(context: &str) -> Vec<KeyContext> {
+pub(super) fn stack_of(context: &str) -> Vec<KeyContext> {
     let names: Vec<&str> = match context {
         "" => vec!["Workspace"],
         "Workspace" => vec!["Workspace"],
@@ -63,7 +63,7 @@ fn stack_of(context: &str) -> Vec<KeyContext> {
 }
 
 /// What the keymap runs for this keystroke in this context: the action of the binding that wins.
-fn runs(cx: &mut TestAppContext, press: &Keystroke, context: &str) -> Option<Box<dyn Action>> {
+pub(super) fn runs(cx: &mut TestAppContext, press: &Keystroke, context: &str) -> Option<Box<dyn Action>> {
     cx.update(|cx| {
         let keymap = cx.key_bindings();
         let (found, _) = keymap.borrow().bindings_for_input(std::slice::from_ref(press), &stack_of(context));

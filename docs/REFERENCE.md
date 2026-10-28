@@ -125,6 +125,7 @@ The rest are in tables of their own; a table is a section of the file (`[font]`)
 | `[tools]` | `set` | What Cursio's tools may do for an agent that is given them: `panes`, `look` or `screen` (Settings, Agents, or `cursio mcp install AGENT`) |
 | `[orchestration]` | `enabled`, `max_depth`, `max_children` | How far an agent in a pane may go when it starts other panes or agents; `max_children` counts the helpers at work, not the finished ones (four times as many may stay open, up to 64) |
 | `[prompts]` | `git_commit`, `git_commit_push`, `git_pull_request`, `git_review`, `git_fix_comments`, `git_conflicts` | The words of the asks of the Changes view, which are put on the agent's line for you to read and send |
+| `[keys]` | one line for each command, by its id: `new-tab = ["cmd-t"]` | The keys of the window's commands (Settings, Keyboard writes it). A command that is not named keeps the keys Cursio gives it; a list of keys is `["cmd-shift-p", "cmd-p"]`, one key may be a bare string, and `[]` takes the keys away. The ids are listed under Shortcuts |
 | `[plugins]`, `[plugin.ID]` | `enabled`, `catalogs`; `env`, `settings`, `watch` | Extensions in `~/.config/cursio/plugins/ID/plugin.toml`; each stays off until you enable and approve it |
 | `[[agents]]` | `name`, `command` | Your own agents, or a known one started differently |
 | `[[acp_agent]]` | `name`, `command`, `args`, `env`, `cwd` | Agents of your own that speak the Agent Client Protocol |
@@ -135,6 +136,8 @@ The rest are in tables of their own; a table is a section of the file (`[font]`)
 The session server keeps one more file, `lineage.json`, in its own folder (`~/Library/Application Support/Cursio` on a Mac; `CURSIO_HOME` moves it), beside its socket and the saved layout: who started whom, with each helper's name, its agent, its folder and the agent's own session id, how and when it ended and its last words (cut to 160 letters), for at most 200 helpers and 30 days. The Board lists a Manager's helpers that are over from it and starts one again in its session. There is no setting to turn it off; deleting the file starts it empty.
 
 ## Shortcuts
+
+Every key below can be changed in Settings, Keyboard (`⌘,`): press a key to record another in its place, `+` adds one, Esc leaves it as it is, and a key that another command has says which, and offers to take it from there. Reset puts one command back, Restore all defaults puts every one back. What is changed is written in the `[keys]` table of the config (the ids are listed at the end of this section), and the keys that are not changed stay as they are here. A key works by the character it types, not by where it is: ⇧⌘] is the key that types `]` with Shift, and on a keyboard that cannot type it as written (French, German, Turkish, Russian, Greek, Hebrew, Dvorak, Colemak) it is on the key that a Mac's own menus put it on.
 
 **Windows and tabs**
 
@@ -214,6 +217,18 @@ Z and ⇧Z are for the usual view of a change; the kit's viewer (`diff_kit`, a p
 | Light and dark | ⇧⌘L |
 
 The keys that work from anywhere (show the window, answer agents, dictation, point at the screen, the quick-entry bar) are in `[hotkey]`, `[rail]`, `[voice]`, `[region]` and `[quick_entry]` of the config, and the [guide](GUIDE.md#from-anywhere) lists them.
+
+**The ids of the commands** (the names that `[keys]` takes; `emoji-and-symbols`, `quote-selection` and `context-menu` are shown on the page and are not changed there)
+
+- Tabs: `new-tab`, `new-thread`, `new-terminal`, `close-tab`, `reopen-closed-tab`, `pin-tab`, `next-tab`, `previous-tab`, `show-all-tabs`, `rename-tab`, `move-tab-left`, `move-tab-right`, `tab-1` to `tab-9`
+- Panes: `close-pane`, `split-right`, `split-down`, `next-pane`, `previous-pane`, `focus-pane-left`, `focus-pane-right`, `focus-pane-up`, `focus-pane-down`, `equalize-panes`, `park-pane`, `parked-panes`, `resize-pane-left`, `resize-pane-right`, `resize-pane-up`, `resize-pane-down`, `move-pane-left`, `move-pane-right`, `move-pane-up`, `move-pane-down`, `zoom-pane`, `pop-out-pane`
+- Terminal: `copy`, `paste`, `select-all`, `clear-screen`, `previous-prompt`, `next-prompt`, `select-last-output`, `copy-last-output`, `select-block-output`, `emoji-and-symbols`
+- Go to: `next-attention`, `next-computer`, `previous-computer`, `command-palette`, `command-history`, `toggle-files`, `go-to-project`, `go-to-tab`, `go-to-session`, `ask-agent`, `focus-sessions`, `focus-files`, `focus-changes`, `ask-on-the-side`, `next-unviewed-file`
+- Find: `find`, `find-next`, `find-previous`, `find-file`
+- Look: `bigger-text`, `smaller-text`, `actual-text-size`, `bigger-interface`, `smaller-interface`, `reset-interface`, `toggle-appearance`
+- Cursio: `quit`, `quit-and-end-sessions`, `hide`, `hide-others`, `minimize`, `quote-selection`, `open-settings`, `context-menu`
+
+A key is written as GPUI writes it, the modifiers in the order `ctrl`, `alt`, `cmd`, `shift` and then the key: `cmd-shift-]`, `alt-cmd-left`, `ctrl-tab`, `f5`. A word that is no key, and an id that is no command, are told on the Keyboard page and left out; the rest of the table still works.
 
 ## Working on the code
 
