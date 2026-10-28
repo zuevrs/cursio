@@ -69,8 +69,18 @@ const PASSWORD_FLAGS: &[PasswordFlags] = &[
     (&["curl", "wget"], &["-b", "--cookie"], Way::Next, None),
 ];
 
+/// The longest line that is read for a secret, word by word. Every caller drops a line of more than 600 characters before it asks
+/// (`history::worth_looking_for`, the Log's `LONGEST`, a prompt's `MOST_CHARS`) and nobody types one, but the rules below cost a few
+/// microseconds a word at the tests' optimisation, and with the password flags and the shared key shapes in them ten megabytes of words took
+/// 15 s of CPU time (the gate of r113 caught it). A longer line is a paste or a program's noise: the question is asked in the direction of
+/// "yes", so it is a secret that is left out, which costs one suggestion, and nothing that is kept changes.
+pub(crate) const MOST_BYTES: usize = 8 * 1024;
+
 /// Whether a line of a shell looks as if it holds a secret: a password, a key or a token.
 pub fn looks_secret(line: &str) -> bool {
+    if line.len() > MOST_BYTES {
+        return true;
+    }
     let lower = line.to_ascii_lowercase();
     if STEMS.iter().any(|stem| lower.contains(stem)) || lower.contains("-----begin") {
         return true;

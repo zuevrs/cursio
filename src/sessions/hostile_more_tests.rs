@@ -42,6 +42,8 @@ fn lines_of(product: Product, id: &str, asked: &str) -> Vec<String> {
         Product::Codex => vec![
             format!(r#"{{"type":"session_meta","payload":{{"id":"{id}","cwd":"{ROOT}"}}}}"#),
             format!(r#"{{"type":"event_msg","payload":{{"type":"user_message","message":"{asked}"}}}}"#),
+            // What the hand-off brief reads: Codex writes the person's message as a `response_item` too, and the brief takes its goal from that one.
+            format!(r#"{{"type":"response_item","payload":{{"type":"message","role":"user","content":[{{"type":"input_text","text":"{asked}"}}]}}}}"#),
             r#"{"type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":100,"cached_input_tokens":10,"output_tokens":5,"total_tokens":105}}}}"#.to_string(),
             r#"{"type":"event_msg","payload":{"type":"agent_message","message":"Done: it is fixed."}}"#.to_string(),
         ],
