@@ -1786,7 +1786,8 @@ fn keep_aliases(path: &Path, home: Option<&Path>) -> bool {
     }
     // Written beside it and moved into place, so that a shell that is reading
     // it never reads half of it, and where a link at the path points (`atomic_file`).
-    crate::atomic_file::write_quick(path, text.as_bytes(), crate::atomic_file::Mode::Usual).is_ok()
+    // An alias can carry a token or a path that is the person's alone: the file is theirs alone.
+    crate::atomic_file::write_quick(path, text.as_bytes(), crate::atomic_file::PRIVATE).is_ok()
 }
 
 /// Has the aliases of the user's zsh read, once, out of the way of everything
@@ -1838,6 +1839,8 @@ fn unescaped(word: &str) -> String {
 mod hostile_tests;
 #[cfg(test)]
 mod link_tests;
+#[cfg(test)]
+mod mode_tests;
 #[cfg(test)]
 mod git_verbs_tests;
 #[cfg(test)]
