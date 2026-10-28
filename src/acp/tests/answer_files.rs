@@ -1,6 +1,7 @@
 //! The files that go with the answer to a question of `cursor/ask_question` (`Input::Attach`, build51 p3): the program keeps them for the
 //! answer, looks at each once more where it keeps it, and puts their paths in the words of the answer ONCE, as `Attached file: PATH` lines;
-//! the label that the window is told says how many and never where. A question that is one of a set, or is not asked now, keeps none.
+//! the label that the window is told says how many and never where. A question that is not asked now keeps none, and what is not a question
+//! takes none; the questions of a set that is paged through keep theirs as a question asked alone does (fix120, d3: `answer_files_set.rs`).
 
 use super::*;
 
@@ -127,21 +128,21 @@ fn a_file_that_is_gone_or_too_large_or_one_too_many_is_not_kept_and_a_note_says_
 }
 
 #[test]
-fn a_question_of_a_set_or_a_question_that_is_not_asked_now_keeps_no_files() {
-    // The questions of a set that is paged through are answered at the last, and have no place for files.
+fn a_permission_or_a_question_that_is_not_asked_now_keeps_no_files() {
+    // Mended to the new fact (fix120, d3): the questions of a set that is paged through DO keep files now (`answer_files_set.rs`); what keeps
+    // none is an ask that is no question, which is told why in a note, and the words of a note have changed with it.
     let mut talk = Talk::new(Options { chat: true, prompt: Some("go".into()), ..options(true) });
     talk.up();
     talk.heard();
-    talk.hears(cursor_asks(98, two_questions()));
+    talk.hears(permission_request(98, "call-98", &ALLOW_OR_NOT));
     let (id, _, _, _) = ask_of(&talk.heard());
     talk.says(chat::Input::Attach { ask: id, files: files_of(&[("a.txt", 1)]) });
     let notes = notes_of(&talk.heard());
     assert_eq!(notes.len(), 1, "a window that sends them anyway is told why: {notes:?}");
-    assert!(notes[0].contains("asked alone"), "{}", notes[0]);
-    talk.says(chat::Input::Pick { ask: id, chosen: vec![0], text: None });
-    talk.says(chat::Input::Pick { ask: id, chosen: vec![0], text: None });
-    let answers = the_answer(&talk, 98).unwrap()["result"]["outcome"]["answers"].to_string();
-    assert!(!answers.contains("Attached file"), "{answers}");
+    assert!(notes[0].contains("only with the answer to a question"), "{}", notes[0]);
+    talk.says(chat::Input::Answer { ask: id, choice: Some(0) });
+    let answer = the_answer(&talk, 98).unwrap()["result"].to_string();
+    assert!(!answer.contains("Attached file"), "{answer}");
     // Files for an ask that does not wait are nobody's, and nothing is said of them.
     let (mut talk, id) = which_asked(99);
     talk.says(chat::Input::Attach { ask: id + 50, files: files_of(&[("b.txt", 1)]) });

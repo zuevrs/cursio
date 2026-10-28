@@ -638,12 +638,23 @@ pub struct Query {
     pub(crate) title: Option<String>,
 }
 
-/// What the person gave to one question of a set: the rows they chose, in the order they gave them, and the words of their own that went
-/// with them.
+/// What the person gave to one question of a set: the rows they chose, in the order they gave them, the words of their own that went with
+/// them, and the files that were attached to the answer.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Kept {
     pub(crate) chosen: Vec<usize>,
     pub(crate) text: Option<String>,
+    /// The paths of the files that were attached to this question (`Input::Attach`): they end the words that the agent gets, once, as lines
+    /// `Attached file: PATH` (`answer_files::fold`), and the window is given them again when the question is come back to. Files alone are
+    /// kept for the question but are no answer (`is_answer`).
+    pub(crate) files: Vec<String>,
+}
+
+impl Kept {
+    /// Whether rows or words were given: files alone are kept for a question that was left, and the question is still to be answered.
+    pub(crate) fn is_answer(&self) -> bool {
+        !self.chosen.is_empty() || self.text.is_some()
+    }
 }
 
 impl Query {
@@ -657,24 +668,34 @@ impl Query {
             }
         }
         let text = text.map(str::trim).filter(|words| !words.is_empty()).map(str::to_string);
-        (!rows.is_empty() || text.is_some()).then_some(Kept { chosen: rows, text })
+        (!rows.is_empty() || text.is_some()).then_some(Kept { chosen: rows, text, files: Vec::new() })
     }
 
-    /// What the agent is told of it: the ids of the rows, and the words of the person's own as `freeformText`.
+    /// What a question keeps of what was given when the person goes from it to another of the set: the answer, if there is one, with the files
+    /// that were attached to it, or the files alone. Nothing when there is neither.
+    pub(crate) fn held(&self, chosen: &[usize], text: Option<&str>, files: Vec<String>) -> Option<Kept> {
+        match self.given(chosen, text) {
+            Some(kept) => Some(Kept { files, ..kept }),
+            None => (!files.is_empty()).then(|| Kept { files, ..Kept::default() }),
+        }
+    }
+
+    /// What the agent is told of it: the ids of the rows, and the words of the person's own as `freeformText`, which end with the files.
     pub(crate) fn answer(&self, kept: &Kept) -> Value {
         let ids: Vec<&String> = kept.chosen.iter().map(|&row| &self.options[row].0).collect();
         let mut entry = json!({"questionId": self.id, "selectedOptionIds": ids});
-        if let Some(words) = &kept.text {
+        if let Some(words) = crate::answer_files::fold(kept.text.as_deref(), &kept.files) {
             entry["freeformText"] = json!(words);
         }
         entry
     }
 
-    /// What is said of it, to the window and on the screen: the words of the rows, then the words of the person's own.
+    /// What is said of it, to the window and on the screen: the words of the rows, then the words of the person's own, then how many files
+    /// went with them (never where).
     pub(crate) fn said(&self, kept: &Kept) -> String {
         let mut parts: Vec<&str> = kept.chosen.iter().map(|&row| self.options[row].1.as_str()).collect();
         parts.extend(kept.text.as_deref());
-        parts.join(", ")
+        crate::answer_files::said(&parts.join(", "), kept.files.len())
     }
 }
 
@@ -703,6 +724,8 @@ pub(crate) fn question_window_shape(
         kept: true,
         picked: given.chosen,
         typed: given.text,
+        // The files that were attached to it when it was left: the window shows them on the card again, and says them again with the answer.
+        files: given.files,
         ..chat::Shape::default()
     };
     (offers, shape)
@@ -1003,5 +1026,37 @@ mod tests {
                 Step { what: "Step 2".into(), status: StepStatus::Doing },
             ]
         );
+    }
+
+    #[test]
+    fn a_question_keeps_the_files_that_were_attached_to_it_and_files_alone_are_no_answer() {
+        let params = json!({"questions": [{"id": "q1", "prompt": "Which shot?", "options": [{"id": "a", "label": "Left"}, {"id": "b", "label": "Right"}]}]});
+        let queries = queries_of(&params);
+        let query = &queries[0];
+        let files = vec!["/w/a.png".to_string(), "/w/b.log".to_string()];
+        // A pick with two files: the label says how many and never where, and the words that the agent gets end with them, once.
+        let kept = query.held(&[1], None, files.clone()).unwrap();
+        assert!(kept.is_answer());
+        assert_eq!(query.said(&kept), "Right \u{b7} 2 files");
+        assert_eq!(
+            query.answer(&kept),
+            json!({"questionId": "q1", "selectedOptionIds": ["b"], "freeformText": "Attached file: /w/a.png\nAttached file: /w/b.log"})
+        );
+        // With words of the person's own they come first, and one file is said in the singular.
+        let kept = query.held(&[0], Some(" this one "), files[..1].to_vec()).unwrap();
+        assert_eq!(query.said(&kept), "Left, this one \u{b7} 1 file");
+        assert_eq!(query.answer(&kept)["freeformText"], json!("this one\n\nAttached file: /w/a.png"));
+        // No files: what it was, byte for byte.
+        let plain = query.held(&[0], None, Vec::new()).unwrap();
+        assert_eq!((query.said(&plain), query.answer(&plain)), ("Left".to_string(), json!({"questionId": "q1", "selectedOptionIds": ["a"]})));
+        // Files alone are kept for the question that was left and are no answer; nothing at all is nothing.
+        let only = query.held(&[], Some("  "), files.clone()).unwrap();
+        assert!(!only.is_answer() && only.files == files, "{only:?}");
+        assert_eq!(query.held(&[], Some("  "), Vec::new()), None);
+        // The window is told them back with the question when it is come back to, and a question that kept none has none.
+        let (_, shape) = question_window_shape(&queries, 0, &[Some(only)], None, Vec::new());
+        assert!(shape.files == files && shape.picked.is_empty() && shape.typed.is_none(), "{shape:?}");
+        let (_, shape) = question_window_shape(&queries, 0, &[None], None, Vec::new());
+        assert!(shape.files.is_empty());
     }
 }

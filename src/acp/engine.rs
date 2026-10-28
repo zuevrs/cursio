@@ -662,8 +662,9 @@ pub struct Engine {
     pub(super) chat: Telling,
     ask_ids: u64,
     /// The files that the person attached to the answer of the question that waits (`Input::Attach`): the ask's number, and their paths.
-    /// They are put in the answer once (`settle_questions_pick`); the number says whose they are, so that the files of a question that was
-    /// let go of are never given to the next.
+    /// They are taken into what the question keeps once (`settle_questions_pick` when it is answered, `step_questions` when it is left for
+    /// another of its set) and are put in the answer once; the number says whose they are, so that the files of a question that was let go
+    /// of are never given to the next.
     answer_files: Option<(u64, Vec<String>)>,
     /// What can be changed in the session, as the agent said.
     settings: Vec<chat::Setting>,

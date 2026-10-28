@@ -352,7 +352,8 @@ impl ChatView {
         }
         // A question that was answered before comes with its pick and its words; a new one with nothing.
         self.ask.draft = asked.as_ref().map_or_else(Draft::default, |spec| Draft::seeded(spec, moved));
-        self.ask.files = super::ask_files::AskFiles::default();
+        // ... and with the files that went with it, which the program kept for that question (a new one has none).
+        self.ask.files = asked.as_ref().map_or_else(super::ask_files::AskFiles::default, |spec| super::ask_files::AskFiles::seeded(&spec.files));
         let words = asked.as_ref().and_then(|spec| spec.typed.clone()).unwrap_or_default();
         self.ask.field.update(cx, |field, cx| field.fill(&words, window, cx));
         match asked {
@@ -640,6 +641,11 @@ impl ChatView {
             return;
         }
         let (chosen, text) = self.ask.draft.given(spec, &words);
+        // The files of this question are said first, as they are before an answer: the program keeps them with what is picked and written,
+        // and says them back with the question when it is come back to (`Shape::files`).
+        if !self.ask_files_told(ask, spec, cx) {
+            return;
+        }
         self.ask_tell(place_of(ask), chat::Input::Step { ask: ask.id, to, chosen, text }, cx);
     }
 
@@ -649,7 +655,7 @@ impl ChatView {
         if self.ask.of != Some(place_of(ask)) {
             self.ask.of = Some(place_of(ask));
             self.ask.draft = Draft::seeded(spec, 0);
-            self.ask.files = super::ask_files::AskFiles::default();
+            self.ask.files = super::ask_files::AskFiles::seeded(&spec.files);
         }
     }
 

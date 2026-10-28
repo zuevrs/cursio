@@ -176,6 +176,10 @@ pub struct Shape {
     /// The words of the user's own that went with that answer.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub typed: Option<String>,
+    /// The paths of the files that were attached to that question when it was left for another of the set (`Input::Attach`, said before
+    /// `Input::Step`): the card shows them again and says them again with the answer.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<String>,
     /// The id of the `Tool` call this permission is about, when the agent's protocol names it (`toolCall.toolCallId`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub call: Option<String>,
@@ -3127,6 +3131,7 @@ mod tests {
                     kept: true,
                     picked: vec![1],
                     typed: Some("and more".into()),
+                    files: vec!["/w/a.png".into(), "/w/b.log".into()],
                     call: None,
                 },
             },

@@ -1,14 +1,15 @@
 //! The card of a question that keeps its answer takes files with it (build51, p3): a button `Attach` by its row for words, a picture that is
 //! pasted in its field, files that are put on it. Each file is a card like the composer's, at most five and each at most ten megabytes,
 //! and what is refused is said in words next to the field. The files are told to the program once, just before the answer. A card of rows
-//! alone, a question of a set that is paged and a permission have no place for them.
+//! alone and a permission have no place for them; the questions of a set that is paged through take them since fix120 (d3) and are in
+//! `ask_attach_set.rs`.
 
 use super::*;
 use crate::chat_ui::ask_card::Act;
 
 /// What the agent asked: a question of two rows, with a row for words of the person's own when `free`, kept by the program when `kept`
 /// (`cursor/ask_question`), one of a set of two when `step` says so.
-fn question(kept: bool, free: bool, step: Option<(usize, usize)>) -> Event {
+pub(super) fn question(kept: bool, free: bool, step: Option<(usize, usize)>) -> Event {
     Event::Ask {
         id: 31,
         what: AskKind::Question,
@@ -20,7 +21,7 @@ fn question(kept: bool, free: bool, step: Option<(usize, usize)>) -> Event {
 }
 
 /// A window whose field had the keyboard when the agent asked this: the card has taken it.
-fn asked(cx: &mut TestAppContext, ask: Event) -> (WindowGuard, AnyWindowHandle, Entity<Terminal>, Entity<ChatView>) {
+pub(super) fn asked(cx: &mut TestAppContext, ask: Event) -> (WindowGuard, AnyWindowHandle, Entity<Terminal>, Entity<ChatView>) {
     let said = vec![Event::User { text: "choose".into(), queued: false, files: Vec::new() }, Event::Working { doing: Some("thinking".into()), secs: 0 }, ask];
     let (guard, handle, terminal, view) = chat_window(cx, true, said);
     cx.update_window(handle, |_, window, cx| {
@@ -36,24 +37,29 @@ fn asked(cx: &mut TestAppContext, ask: Event) -> (WindowGuard, AnyWindowHandle, 
 }
 
 /// Whether the card of this question has its button for files.
-fn has_the_button(cx: &mut TestAppContext, ask: Event) -> bool {
+pub(super) fn has_the_button(cx: &mut TestAppContext, ask: Event) -> bool {
     let (_guard, handle, _terminal, _view) = asked(cx, ask);
     cx.update_window(handle, |_, window, cx| drawn_at(window, cx, 900.0).contains_key("chat-ask-attach")).unwrap()
 }
 
 /// A file of `size` bytes in a folder of this test's own (it is made by its size alone: nothing reads it).
-fn file_of(dir: &Path, name: &str, size: u64) -> PathBuf {
+pub(super) fn file_of(dir: &Path, name: &str, size: u64) -> PathBuf {
     let path = dir.join(name);
     std::fs::File::create(&path).expect("a file").set_len(size).expect("its size");
     path
 }
 
+// Mended to the new fact (fix120, d3): the questions of a set that is paged through have the button now; a form's field, which the program
+// does not keep, still has none.
 #[gpui_kit::test]
-fn only_a_question_that_keeps_its_answer_and_is_asked_alone_has_the_button(cx: &mut TestAppContext) {
+fn only_a_question_that_keeps_its_answer_and_has_a_row_for_words_has_the_button(cx: &mut TestAppContext) {
     assert!(has_the_button(cx, question(true, true, None)), "a question of `cursor/ask_question` that is asked alone takes files");
     assert!(!has_the_button(cx, question(true, false, None)), "with no row for words there is nothing for the files to go with");
     assert!(!has_the_button(cx, question(false, true, None)), "a question that the program does not keep has no place to put them");
-    assert!(!has_the_button(cx, question(true, true, Some((0, 2)))), "the questions of a set that is paged through have none");
+    assert!(has_the_button(cx, question(true, true, Some((0, 2)))), "the questions of a set that is paged through take files, each its own");
+    assert!(has_the_button(cx, question(true, true, Some((1, 2)))), "the last of them too");
+    assert!(!has_the_button(cx, question(true, false, Some((0, 2)))), "a question of a set with no row for words has none");
+    assert!(!has_the_button(cx, question(false, true, Some((0, 2)))), "the field of a form is asked one after the other and is not kept");
 }
 
 #[gpui_kit::test]
