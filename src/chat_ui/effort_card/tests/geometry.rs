@@ -19,10 +19,12 @@ fn the_cuts_are_halfway_between_stops() {
 }
 
 #[test]
-fn the_zones_of_three_to_six_stops_fill_the_track_with_no_gap_and_each_is_a_finger_wide() {
+fn the_zones_of_three_to_eight_stops_fill_the_track_with_no_gap_and_each_is_a_finger_wide() {
+    // EXTENDED for build86 (e2): the most is eight stops and no longer six; the test says it for 7 and 8 as it said it for the rest, and the way between two stops
+    // keeps the 28 points that the brief set for eight (it is 32.9 for eight stops and 38.3 for seven, `tests/stops.rs`).
     // The stops stand between the two handle radii (and the air) of the track, which is as wide as the card less its room at both sides.
     let way = TRACK - 2.0 * PAD;
-    for stops in 3..=6_usize {
+    for stops in 3..=8_usize {
         let cuts = cuts(stops);
         let mut end = 0.0;
         for ix in 0..stops {
@@ -33,6 +35,7 @@ fn the_zones_of_three_to_six_stops_fill_the_track_with_no_gap_and_each_is_a_fing
             end = right;
         }
         assert!((end - TRACK).abs() < 1e-3, "{stops} stops: the last zone ends with the track");
+        assert!(way / (stops - 1) as f32 >= 28.0, "{stops} stops: the way between two stops is {} points", way / (stops - 1) as f32);
     }
 }
 
