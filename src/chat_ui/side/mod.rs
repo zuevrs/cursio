@@ -11,17 +11,25 @@
 //! - the WINDOW refuses every question the agent asks of the person (`phase::refusal`), which is what holds an agent whose read-only mode still asks.
 //!
 //! Here: `offer` (whether a Thread may have a side now, and what starts it), `line` (that start line), `phase` (the states a side goes through, as
-//! data) and, for the card that shows it, `card`.
+//! data), `layout` (where the card stands over its pane, as data), `slot` (what a Thread holds of its side and the doors into it), `card` (the card
+//! itself) and `body` (its rows).
 
-// The data comes first and the card that reads it second (the next commit of the pack), so for one commit nothing in here is read by the window.
-#![allow(dead_code, unused_imports)]
+use super::*;
 
+mod body;
+mod card;
+// The card's place over its pane is pure arithmetic, which the tests of the Thread read (`chat_ui/tests/side.rs`).
+pub(in crate::chat_ui) mod layout;
 mod line;
 mod offer;
 mod phase;
+mod slot;
 
 pub(crate) use offer::{Plan, Thread, Why, offer};
-pub(crate) use phase::{Phase, STARTS_WITHIN, Seen, refusal, step};
+pub(crate) use phase::{Phase, STARTS_WITHIN, Seen, refusal, sentence, step};
+pub(crate) use slot::{Made, Maker, PANE_NAME, Start};
+use card::{Closed, SideCard};
+pub(in crate::chat_ui) use slot::Slot;
 
 #[cfg(test)]
 mod tests;

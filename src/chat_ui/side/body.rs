@@ -1,0 +1,45 @@
+//! The rows of a side's answer: the Thread's own row builders (`row`, `said_part_row`) over the side's log, in a list of their own. The view
+//! that does this is a `ChatView` over the side's terminal that is never drawn as a Thread: its composer, its strips and its chips are not in
+//! the card, only these rows are, so a side has no live line, no pills, no creature and nothing that the Thread's field would say.
+
+use super::*;
+
+impl ChatView {
+    /// The list of rows of this view, as the card draws it: from the first row that is built to the end of what the side said, scrolling
+    /// inside the card and following the end while an answer is written.
+    pub(super) fn side_list(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let theme = self.theme;
+        // The answer that is being written comes into view by whole words, at the pace of the stream, as it does in the Thread.
+        self.reveal_frame(cx);
+        let view = cx.entity().downgrade();
+        let (terminal, mono) = (self.terminal.clone(), self.mono.clone());
+        let (built, earlier) = (self.from, chat_msgs::earlier(self.from));
+        let row_at = move |at: usize, window: &mut Window, cx: &mut App| -> AnyElement {
+            if built > 0 && at == 0 {
+                return earlier_row(earlier, theme, &view);
+            }
+            let idx = at - usize::from(built > 0);
+            let entry = view
+                .read_with(cx, |this, _| this.rows.get(idx).copied())
+                .ok()
+                .flatten()
+                .or_else(|| chat_msgs::item_at(at, built).map(|ix| RowEntry { ix, part: 0, parts_len: 1, sig: 0 }));
+            let Some(entry) = entry else {
+                return div().into_any_element();
+            };
+            if entry.parts_len > 1 {
+                return said_part_row(entry.ix, entry.part, entry.parts_len, theme, &mono, &view, window, cx);
+            }
+            let item = terminal.read(cx).chat().and_then(|log| log.items.get(entry.ix)).cloned();
+            match item {
+                Some(item) => row(&item, entry.ix, theme, &mono, &view, window, cx),
+                None => div().into_any_element(),
+            }
+        };
+        MessageScroller::new("chat-side-list", self.list.clone(), row_at)
+            .jump_button(false)
+            .with_row_style(StyleRefinement::default().pb(px(0.0)).pl(px(S3)).pr(px(S3)))
+            .with_list_style(StyleRefinement::default().pt(px(S1)).pb(px(S3)))
+            .into_any_element()
+    }
+}

@@ -1,0 +1,335 @@
+//! The card of a side: its head with the close button, the rows of what was asked and answered, and a small field to ask in. It stands over the
+//! right part of the pane (`layout`) and takes no room from the Thread under it, which keeps its rows, its field and its scroll. What is
+//! asked here goes to the side's program and nowhere else, and what comes back is drawn here, so the Thread has neither the question nor the
+//! answer. Closing the card ends the program's pane; the card is also gone with the Thread's own end or the pane's.
+
+use super::*;
+use crate::assets;
+use crate::controls;
+use crate::design::card as anatomy;
+use crate::design::{R_CONTROL, Tone};
+use crate::scale;
+use gpui_kit::{ClickEvent, EventEmitter, FocusHandle, KeyDownEvent, Task, canvas};
+use std::cell::Cell;
+use std::collections::HashSet;
+use std::rc::Rc;
+use std::time::{Duration, Instant};
+
+/// How many lines the field grows to before it scrolls.
+const FIELD_LINES: usize = 4;
+
+/// What the head says under the name of the card, in the one place it is said.
+pub(super) const USES: &str = "Uses this Thread's context. Nothing is added to it.";
+/// What the card says to a question that begins with a slash: the side takes words, not the Thread's commands or the agent's.
+pub(super) const NO_COMMANDS: &str = "Commands are not run on the side. Ask in words.";
+
+/// The card asks to be taken away: the person closed it, or the Thread it is beside ended.
+pub(in crate::chat_ui) struct Closed;
+
+pub(in crate::chat_ui) struct SideCard {
+    theme: Theme,
+    /// The program of the side and what it tells: held here, never in a tab.
+    terminal: Entity<Terminal>,
+    /// The view whose rows are drawn here (`body`): over the side's terminal and not drawn as a Thread.
+    view: Entity<ChatView>,
+    pub(super) field: Entity<TextareaState>,
+    field_focus: FocusHandle,
+    /// The stop of the Tab key that the close button is.
+    close_focus: FocusHandle,
+    pub(super) phase: Phase,
+    began: Instant,
+    /// The questions of the side's agent that were answered with no, by their number.
+    refused: HashSet<u64>,
+    /// What the card says of what was typed, when it was not sent.
+    said: Option<&'static str>,
+    /// The pane's size as the last frame measured it, shared with the Thread that holds the card.
+    room: Rc<Cell<(f32, f32)>>,
+    mark: Rc<dyn Fn()>,
+    marked: bool,
+    ended: bool,
+    _listening: Vec<Subscription>,
+    _wake: Task<()>,
+}
+
+impl EventEmitter<Closed> for SideCard {}
+
+impl SideCard {
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn new(made: Made, _plan: &Plan, parent: Entity<Terminal>, theme: Theme, mono: SharedString, room: Rc<Cell<(f32, f32)>>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let Made { terminal, mark } = made;
+        let view = cx.new(|cx| ChatView::new(terminal.clone(), theme, mono, true, window, cx));
+        let field = cx.new(|cx| TextareaState::new(window, cx).auto_grow(1, FIELD_LINES).submit_on_enter(true).placeholder("Ask on the side"));
+        let field_focus = gpui_kit::Focusable::focus_handle(&field, cx);
+        let listening = vec![
+            // What the side's program tells: the phase moves, a question of the agent's is answered with no, and the rows are drawn again.
+            cx.observe(&terminal, |this, _, cx| this.heard(cx)),
+            // The Thread that the card is beside ends, or its pane goes to the agent's own screen: the side ends with it.
+            cx.observe(&parent, |_, parent, cx| {
+                let parent = parent.read(cx);
+                if parent.chat().is_none() || parent.ended().is_some() {
+                    cx.emit(Closed);
+                }
+            }),
+            // Return asks; Shift and Return begin another line.
+            cx.subscribe_in(&field, window, |this, _, event: &InputEvent, window, cx| {
+                if let InputEvent::PressEnter { shift: false, .. } = event {
+                    this.ask(window, cx);
+                }
+            }),
+        ];
+        // However the card goes (closed, or let go of with its Thread), its pane does not stay on the server.
+        cx.on_release(|this, cx| this.end_pane(cx)).detach();
+        let wake = cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(STARTS_WITHIN).await;
+            this.update(cx, |this, cx| this.heard(cx)).ok();
+        });
+        SideCard {
+            theme,
+            terminal,
+            view,
+            field,
+            field_focus,
+            close_focus: cx.focus_handle(),
+            phase: Phase::Starting,
+            began: Instant::now(),
+            refused: HashSet::new(),
+            said: None,
+            room,
+            mark,
+            marked: false,
+            ended: false,
+            _listening: listening,
+            _wake: wake,
+        }
+    }
+
+    /// The Thread has other colours: this card and the view of its rows follow.
+    pub(super) fn set_theme(&mut self, theme: Theme, cx: &mut Context<Self>) {
+        self.theme = theme;
+        self.view.update(cx, |view, cx| view.set_theme(theme, cx));
+        cx.notify();
+    }
+
+    /// The keyboard goes to the field.
+    pub(super) fn take_keyboard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        window.focus(&self.field_focus, cx);
+    }
+
+    /// What the side's program told: the phase after it, and the answer no to each question of its agent, once.
+    fn heard(&mut self, cx: &mut Context<Self>) {
+        self.hear_after(self.began.elapsed(), cx);
+    }
+
+    /// `heard`, with how long the side has been opening said by the caller (a test says it; the card reads its clock).
+    pub(super) fn hear_after(&mut self, waited: Duration, cx: &mut Context<Self>) {
+        let seen = Seen::of(self.terminal.read(cx).chat(), waited);
+        let refusing = self.terminal.read(cx).chat().and_then(refusal);
+        if let Some(input) = refusing
+            && let chat::Input::Answer { ask, .. } = input
+            && self.refused.insert(ask)
+        {
+            self.view.update(cx, |view, cx| view.tell(&input, cx));
+        }
+        let before = self.phase.clone();
+        self.phase = step(&before, &seen);
+        if seen.heard && !self.marked {
+            self.marked = true;
+            (self.mark)();
+        }
+        // A side that has failed is not touched again: its pane goes, and the card says why.
+        if matches!(self.phase, Phase::Failed(_)) && !matches!(before, Phase::Failed(_)) {
+            self.end_pane(cx);
+        }
+        cx.notify();
+    }
+
+    /// Return in the field: the question goes to the side's agent, and the field is empty again. Not before the side is up, and not a line
+    /// that begins with a slash.
+    pub(super) fn ask(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let text = self.field.read(cx).value().trim().to_string();
+        if text.is_empty() || !self.phase.takes_questions() {
+            return;
+        }
+        if text.starts_with('/') {
+            self.said = Some(NO_COMMANDS);
+            cx.notify();
+            return;
+        }
+        self.said = None;
+        let sent = self.view.update(cx, |view, cx| view.tell(&chat::Input::Say { text, files: Vec::new() }, cx));
+        if sent {
+            self.field.update(cx, |field, cx| field.set_value("", window, cx));
+            self.view.update(cx, |view, cx| view.list.update(cx, |list, cx| list.scroll_to_end(cx)));
+        }
+        cx.notify();
+    }
+
+    /// The card asks the Thread to take it away.
+    fn close(&mut self, cx: &mut Context<Self>) {
+        cx.emit(Closed);
+    }
+
+    /// The side's pane is closed on the server, once.
+    fn end_pane(&mut self, cx: &mut App) {
+        if !self.ended {
+            self.ended = true;
+            self.terminal.read(cx).close();
+        }
+    }
+
+    /// The Thread takes the card away: the pane goes now, without waiting for the card to be let go of.
+    pub(super) fn end(&mut self, cx: &mut Context<Self>) {
+        self.end_pane(cx);
+    }
+
+    fn key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let keys = &event.keystroke;
+        let plain = !keys.modifiers.control && !keys.modifiers.platform && !keys.modifiers.alt && !keys.modifiers.shift;
+        match keys.key.as_str() {
+            // Escape ends the side. It never goes on to the Thread under, where it would stop the agent that works there.
+            "escape" if plain => {
+                self.close(cx);
+                cx.stop_propagation();
+            }
+            // Tab walks the two stops of the card, the field and the close button, and never leaves it (`app.rs` leaves Tab to this context).
+            "tab" if !keys.modifiers.control && !keys.modifiers.platform && !keys.modifiers.alt => {
+                if self.close_focus.is_focused(window) {
+                    window.focus(&self.field_focus, cx);
+                } else {
+                    window.focus(&self.close_focus, cx);
+                }
+                cx.stop_propagation();
+            }
+            "enter" | "space" if plain && self.close_focus.is_focused(window) => {
+                self.close(cx);
+                cx.stop_propagation();
+            }
+            // Control and C stop the side's answer, as they stop the Thread's, and are not the Thread's.
+            "c" if keys.modifiers.control && !keys.modifiers.platform && !keys.modifiers.alt => {
+                self.view.update(cx, |view, cx| view.stop(cx));
+                cx.stop_propagation();
+            }
+            _ => {}
+        }
+    }
+}
+
+impl Render for SideCard {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = self.theme;
+        // A side that failed has no field any more, and a keyboard left on a field that is not drawn reaches nothing of the card (Escape would go
+        // to the Thread under it): it goes to the close button, only if it was in the card's field.
+        if matches!(self.phase, Phase::Failed(_)) && self.field_focus.is_focused(window) {
+            let stop = self.close_focus.clone();
+            window.defer(cx, move |window, cx| window.focus(&stop, cx));
+        }
+        let has_rows = self.terminal.read(cx).chat().is_some_and(|log| !log.items.is_empty());
+        let place = layout::place(self.room.get(), has_rows);
+        let measure = {
+            let room = self.room.clone();
+            let card = cx.entity().downgrade();
+            canvas(
+                move |bounds, _, cx| {
+                    let now = (scale::design(f32::from(bounds.size.width)), scale::design(f32::from(bounds.size.height)));
+                    let was = room.get();
+                    room.set(now);
+                    // The size is not what the frame was made with: one more frame, made with it (a card and a sheet differ by the width).
+                    if (was.0 - now.0).abs() > 0.5 || (was.1 - now.1).abs() > 0.5 {
+                        let card = card.clone();
+                        cx.defer(move |cx| {
+                            card.update(cx, |_, cx| cx.notify()).ok();
+                        });
+                    }
+                },
+                |_, _, _, _| {},
+            )
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full()
+        };
+
+        let close = div()
+            .id("chat-side-close-stop")
+            .track_focus(&self.close_focus)
+            .flex_none()
+            .child(named(
+                controls::icon_button("chat-side-close", assets::CLOSE, theme)
+                    .on(Tone::Floating)
+                    .tip("Close", Some("Esc"))
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.close(cx))),
+                || "chat-side-close".to_string(),
+            ));
+        let uses = named(anatomy::sub(theme.text_dim).child(USES), || "chat-side-uses".to_string());
+        let title = named(anatomy::head(&theme, "Ask on the side", [uses]), || "chat-side-title".to_string());
+        let header = div()
+            .flex_none()
+            .flex()
+            .items_start()
+            .gap(px(anatomy::GAP))
+            .px(px(anatomy::PAD))
+            .pt(px(anatomy::PAD))
+            .pb(px(anatomy::GAP))
+            .child(div().flex_1().min_w_0().child(title))
+            .child(close);
+
+        let definite = !matches!(place, layout::Place::Card { height: None, .. });
+        let rows = has_rows.then(|| {
+            let list = self.view.update(cx, |view, cx| view.side_list(window, cx));
+            named(div().w_full().flex_1().min_h_0().relative().child(list), || "chat-side-answer".to_string())
+        });
+        let padded = |words: &'static str, ink, name: &'static str| {
+            named(anatomy::sub(ink).flex_none().px(px(anatomy::PAD)).pb(px(anatomy::GAP)).child(words), move || name.to_string())
+        };
+        let state = match &self.phase {
+            Phase::Starting => Some(padded("Opening the side\u{2026}", theme.text_dim, "chat-side-starting")),
+            Phase::Failed(why) => Some(named(
+                anatomy::sub(theme.danger).flex_none().px(px(anatomy::PAD)).pb(px(anatomy::GAP)).child(phase::sentence(why)),
+                || "chat-side-failed".to_string(),
+            )),
+            _ => None,
+        };
+        let note = self.said.map(|words| padded(words, theme.text_dim, "chat-side-note"));
+        let field = (!matches!(self.phase, Phase::Failed(_))).then(|| {
+            named(
+                div().flex_none().px(px(anatomy::PAD)).pb(px(anatomy::PAD)).child(
+                    div().w_full().min_w_0().rounded(px(R_CONTROL)).bg(theme.chip).px(px(S2)).py(px(S1)).child(
+                        Textarea::new(&self.field).xsmall().appearance(false).bordered(false).text_size(px(THREAD_ROW)).line_height(px(rich::TOOL_LINE)),
+                    ),
+                ),
+                || "chat-side-field".to_string(),
+            )
+        });
+
+        let frame = anatomy::frame(&theme, Tone::Floating).occlude().overflow_hidden().absolute();
+        let frame = match place {
+            layout::Place::Card { width, height } => {
+                let frame = frame.top(px(layout::MARGIN)).right(px(layout::MARGIN)).w(px(width));
+                match height {
+                    Some(height) => frame.h(px(height)),
+                    None => frame,
+                }
+            }
+            layout::Place::Sheet { height } => frame.left(px(layout::MARGIN)).right(px(layout::MARGIN)).bottom(px(layout::MARGIN)).h(px(height)),
+        };
+        let sheet = matches!(place, layout::Place::Sheet { .. });
+        // With a height of its own and nothing to list, what is under the head still goes to the foot of the card: the field is at the bottom.
+        let spacer = (definite && !has_rows).then(|| div().flex_1().into_any_element());
+        let frame = named(frame.child(header).children(rows).children(spacer).children(state).children(note).children(field), || "chat-side-card".to_string());
+        // The root takes no mouse of its own: what is not the card is the Thread's, and goes on being touched.
+        named(
+            div()
+                .id("chat-side")
+                // words-allow: A key context of the keymap, never read as words; the bindings name it
+                .key_context("SideCard")
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full()
+                .on_key_down(cx.listener(Self::key_down))
+                .child(measure)
+                .child(frame),
+            move || if sheet { "chat-side-sheet".to_string() } else { "chat-side".to_string() },
+        )
+    }
+}

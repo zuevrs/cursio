@@ -52,6 +52,7 @@ impl Workspace {
                 chat.set_menu_source(std::rc::Rc::new(move |cx: &gpui_kit::App| open.upgrade().is_some_and(|workspace| workspace.read(cx).pane_menu_is_open(id))));
                 chat.set_agents_source(std::rc::Rc::new(move |cx: &gpui_kit::App| agents.upgrade()?.read(cx).agent_list_for(id, cx)));
                 chat.set_branch_source(std::rc::Rc::new(move |cx: &gpui_kit::App| branch.upgrade()?.read(cx).branch_chip_of(id)));
+                chat.set_side_source(self.side_maker());
                 chat.set_machine(self.machine.clone(), cx);
                 chat.set_plugin_actions(super::plugins::composer_actions_of(&self.plugins), cx);
             });
@@ -149,6 +150,28 @@ impl Workspace {
             }
         }
         cx.notify();
+    }
+
+    /// What a Thread is given to start the pane of a side with (`chat_ui::side`). The pane is made as the window makes one, but it is not in
+    /// `panes`, not in a tab and not in the rail: the card of the side holds it and closes it. It runs the line it is given as it stands, so this
+    /// is not `spawn_pane`: the tools that the settings give a new Thread are not to be put into a side's line (`--tools none`). The Thread has no
+    /// session of its own to do this with, so the maker holds what this window has, and borrows nothing of it.
+    pub(super) fn side_maker(&self) -> crate::chat_ui::side::Maker {
+        let (session, palette, scrollback) = (self.session.clone(), self.theme.term, self.config.terminal.scrollback.min(2_000));
+        std::rc::Rc::new(move |cx: &mut gpui_kit::App, start: crate::chat_ui::side::Start| {
+            let id = session.new_pane_id();
+            let (cwd, line) = (start.cwd, start.line);
+            let terminal = cx.new(|cx| {
+                let mut terminal = Terminal::spawn(&session, id, cwd, Some(line), scrollback, palette, cx);
+                // The line that starts a side is not one for the person's shell history.
+                terminal.history_at_once = false;
+                terminal
+            });
+            let marker = session.clone();
+            let mark: std::rc::Rc<dyn Fn()> =
+                std::rc::Rc::new(move || marker.request(&Request::Rename { pane: id, name: Some(crate::chat_ui::side::PANE_NAME.to_string()) }));
+            Some(crate::chat_ui::side::Made { terminal, mark })
+        })
     }
 
     /// What `@terminal` in the chat of pane `from` reads: the name and the last `lines` lines of the terminal that is nearest to it in its

@@ -15,6 +15,10 @@ pub(crate) struct Thread<'a> {
     pub command: Option<&'a str>,
     /// The session of the agent that the Thread is in, as the agent knows it by (`Terminal::session`).
     pub session: Option<&'a str>,
+    /// Whether the agent is on this computer: a side over a Computer is not built.
+    pub local: bool,
+    /// Whether the window has a way to start the pane that the side's program runs in.
+    pub pane: bool,
 }
 
 /// Why a Thread has no side to offer; the command is hidden for each of these, and a script can ask which.
@@ -38,6 +42,10 @@ pub(crate) enum Why {
     NoSession,
     /// The line the Thread was started with cannot be turned into the line of a side.
     NoLine,
+    /// The agent is on another computer, where a side is not built.
+    Far,
+    /// The window gave this Thread no way to start the side's pane.
+    NoPane,
 }
 
 impl Why {
@@ -54,6 +62,8 @@ impl Why {
             Why::NoWay => format!("{who} has no mode in which it only reads"),
             Why::NoSession => "this Thread has no session of the agent's to ask beside".to_string(),
             Why::NoLine => "this Thread was started in a way that a side cannot follow".to_string(),
+            Why::Far => "a side is not built for an agent on another computer".to_string(),
+            Why::NoPane => "this window cannot start a side here".to_string(),
         }
     }
 }
@@ -86,6 +96,9 @@ pub(crate) fn card_of(log: &ChatLog, command: Option<&str>) -> Option<&'static V
 /// nothing said, and then what the agent is and says it can do.
 pub(crate) fn offer(thread: &Thread) -> Result<Plan, Why> {
     let log = thread.log.ok_or(Why::NoThread)?;
+    if !thread.local {
+        return Err(Why::Far);
+    }
     if log.over {
         return Err(if crate::chat_states::did_not_open(log) { Why::DidNotOpen } else { Why::Ended });
     }
@@ -105,5 +118,8 @@ pub(crate) fn offer(thread: &Thread) -> Result<Plan, Why> {
         return Err(Why::NoSession);
     }
     let line = line::start_line(thread.command, session, &way, card).ok_or(Why::NoLine)?;
+    if !thread.pane {
+        return Err(Why::NoPane);
+    }
     Ok(Plan { card, way, line, session: session.to_string(), who: log.who.clone() })
 }

@@ -1,0 +1,131 @@
+//! What a Thread holds of its side: how its window starts the side's pane, and the card while one is open. The Thread's own state is not
+//! touched by a side: the rows, the log, the field, the draft and the checkpoints are the Thread's alone, and the card is one more child of
+//! its pane's drawing that is not in the list.
+
+use super::*;
+use crate::terminal::Terminal;
+use std::cell::Cell;
+use std::rc::Rc;
+
+/// What the pane of a side is called on the session server once its program has spoken, so that a window that starts later and finds the pane
+/// still there (the window that asked for it went away with the card open) knows it is no one's tab and closes it (`workspace/panes`).
+pub(crate) const PANE_NAME: &str = "Side question";
+
+/// What the window is asked to start: the line that runs the side's program and the folder it runs in.
+pub(crate) struct Start {
+    pub line: String,
+    pub cwd: Option<PathBuf>,
+}
+
+/// What the window made: the terminal that the side's program runs in, which the card holds and no tab shows, and what puts `PANE_NAME` on
+/// the pane at the server (asked once the pane is known to be there).
+pub(crate) struct Made {
+    pub terminal: Entity<Terminal>,
+    pub mark: Rc<dyn Fn()>,
+}
+
+/// The window's way to start a side's pane. The Thread has no session of its own to do it with, and the window is busy while it asks, so
+/// this holds what the window knew when it made the Thread (its session, its colours) and nothing that is the window's to borrow.
+pub(crate) type Maker = Rc<dyn Fn(&mut App, Start) -> Option<Made>>;
+
+/// What a Thread has of a side.
+#[derive(Default)]
+pub(in crate::chat_ui) struct Slot {
+    /// How the window starts the pane; none for a Thread that the window gave no way (it has no side).
+    maker: Option<Maker>,
+    /// The card, while a side is open: one for each Thread.
+    open: Option<Open>,
+    /// How big the pane was when the last frame measured it, shared with the card.
+    room: Rc<Cell<(f32, f32)>>,
+}
+
+struct Open {
+    card: Entity<SideCard>,
+    _closed: Subscription,
+}
+
+impl ChatView {
+    /// The window's way to start the pane of a side (see `Maker`).
+    pub(crate) fn set_side_source(&mut self, maker: Maker) {
+        self.side.maker = Some(maker);
+    }
+
+    /// Whether this Thread may be asked something on the side now, and what would start it, or why not. The palette, the pane's menu and the
+    /// key all ask this, so that each shows, hides and refuses for the same reasons.
+    pub(crate) fn side_offer(&self, cx: &App) -> Result<Plan, Why> {
+        let terminal = self.terminal.read(cx);
+        offer(&Thread { log: terminal.chat(), command: terminal.chat_command(), session: terminal.session(), local: self.local, pane: self.side.maker.is_some() })
+    }
+
+    /// Whether a side is open beside this Thread.
+    pub(crate) fn side_is_open(&self) -> bool {
+        self.side.open.is_some()
+    }
+
+    /// `Ask on the side`: a side is started in a fork of this Thread's session, which only reads, and its card is over the right of the pane
+    /// with the keyboard in its field. A side that is open already has the keyboard brought to it, for there is one side for each Thread.
+    /// Whether anything was done: not where the Thread may not have a side (`side_offer`) or the window could not start the pane.
+    pub(crate) fn ask_on_the_side(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if let Some(open) = &self.side.open {
+            let card = open.card.clone();
+            card.update(cx, |card, cx| card.take_keyboard(window, cx));
+            return true;
+        }
+        let Ok(plan) = self.side_offer(cx) else { return false };
+        let Some(maker) = self.side.maker.clone() else { return false };
+        let cwd = self.terminal.read(cx).chat().map(|log| log.cwd.clone()).filter(|cwd| !cwd.is_empty()).map(PathBuf::from);
+        let Some(made) = maker(cx, Start { line: plan.line.clone(), cwd }) else { return false };
+        let (theme, mono, parent, room) = (self.theme, self.mono.clone(), self.terminal.clone(), self.side.room.clone());
+        let card = cx.new(|cx| SideCard::new(made, &plan, parent, theme, mono, room, window, cx));
+        let closed = cx.subscribe(&card, |this, _, _: &Closed, cx| this.end_side(cx));
+        self.side.open = Some(Open { card: card.clone(), _closed: closed });
+        card.update(cx, |card, cx| card.take_keyboard(window, cx));
+        cx.notify();
+        true
+    }
+
+    /// The side ends: its program is told to stop, its card goes, and nothing of it is left in this Thread (it never put a row in it).
+    pub(crate) fn end_side(&mut self, cx: &mut Context<Self>) {
+        if let Some(open) = self.side.open.take() {
+            open.card.update(cx, |card, cx| card.end(cx));
+            cx.notify();
+        }
+    }
+
+    /// The card, over the pane, when a side is open.
+    pub(in crate::chat_ui) fn side_card(&self) -> Option<AnyElement> {
+        self.side.open.as_ref().map(|open| open.card.clone().into_any_element())
+    }
+
+    /// The Thread is given other colours: the card and the view of the side's rows follow.
+    pub(in crate::chat_ui) fn side_retheme(&mut self, theme: Theme, cx: &mut Context<Self>) {
+        if let Some(open) = &self.side.open {
+            open.card.update(cx, |card, cx| card.set_theme(theme, cx));
+        }
+    }
+
+    /// The card told that `waited` has gone by since it opened, as its own timer does a minute after.
+    #[cfg(all(test, feature = "offscreen"))]
+    pub(crate) fn side_hear_after(&mut self, waited: std::time::Duration, cx: &mut Context<Self>) {
+        if let Some(open) = &self.side.open {
+            open.card.update(cx, |card, cx| card.hear_after(waited, cx));
+        }
+    }
+
+    /// The card's field, for the tests that type in it.
+    #[cfg(all(test, feature = "offscreen"))]
+    pub(crate) fn side_field(&self, cx: &App) -> Option<Entity<TextareaState>> {
+        Some(self.side.open.as_ref()?.card.read(cx).field.clone())
+    }
+
+    /// What the card says of itself, for the tests: the phase's word and the reason when it failed.
+    #[cfg(all(test, feature = "offscreen"))]
+    pub(crate) fn side_phase(&self, cx: &App) -> Option<(&'static str, Option<String>)> {
+        let card = self.side.open.as_ref()?.card.read(cx);
+        let why = match &card.phase {
+            Phase::Failed(why) => Some(why.clone()),
+            _ => None,
+        };
+        Some((card.phase.word(), why))
+    }
+}

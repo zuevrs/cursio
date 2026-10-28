@@ -397,7 +397,8 @@ impl Workspace {
             .collect();
         strays.sort_by_key(|info| info.id);
         for info in strays {
-            if info.exited == Some(0) {
+            // A side that was open when the window that asked for it went away: it belongs to no tab and to no Thread now (`chat_ui::side`).
+            if info.exited == Some(0) || info.name.as_deref() == Some(crate::chat_ui::side::PANE_NAME) {
                 self.session.request(&Request::Close { pane: info.id });
                 continue;
             }
