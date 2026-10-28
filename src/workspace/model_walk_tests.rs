@@ -1039,7 +1039,11 @@ impl Walk {
     fn open(cx: &mut TestAppContext, seed: u64) -> (crate::probe::WindowGuard, Walk) {
         // The window's tasks run on this thread: what they ask git, `gh` and the agents to do is refused and counted, never started.
         crate::catalogue::refuse_programs(true);
-        let home = std::env::temp_dir().join(format!("cursio-model-walk-{}-{seed}", std::process::id()));
+        // Two tests of one binary may walk one seed at the same time (the guard of the window comes after the folders are made), so a walk
+        // numbers its folder: a walk that began later must not find its folders removed by one that ended.
+        static WALKS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let number = WALKS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let home = std::env::temp_dir().join(format!("cursio-model-walk-{}-{seed}-{number}", std::process::id()));
         let _ = std::fs::remove_dir_all(&home);
         // Sixteen folders: more than the window remembers projects of, so that the walk can reach what it keeps and go no further.
         let folders: Vec<PathBuf> = ('a'..='p').map(|name| home.join(name.to_string())).collect();
