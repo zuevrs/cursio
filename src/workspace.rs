@@ -268,6 +268,9 @@ mod switch_account_computer_window_tests;
 // The window's model as a state machine: its commands and events in a random order, the invariants checked after each step.
 #[cfg(all(test, feature = "offscreen"))]
 mod model_walk_tests;
+// What the walk found, each cut down to the steps that make it (and mended).
+#[cfg(all(test, feature = "offscreen"))]
+mod fuzz_found_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};

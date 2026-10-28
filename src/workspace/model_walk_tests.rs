@@ -113,7 +113,12 @@ enum Part {
 const SHELL_ONLY: &str = "only tells the shell (an event), which opens another window or writes a setting: nothing of the model moves";
 const PALETTE: &str = "opens a list of the palette that reads the person's own disk (history, sessions, files): the list is no part of the model";
 const GIT: &str = "starts git or gh, which a walk of thousands of steps does not start (and a sheet over a project's state)";
-const OPENS: &str = "starts another program of the machine (an editor, the browser, a file opener) or writes outside the test's home";
+const OPENS: &str = "starts another program of the machine (an editor, a file opener, the guide) or writes outside the test's home";
+const NEEDS_A_SERVER: &str = "asks the server to start a fresh shell in the pane, which a session that is closed cannot do (the model's side of a restart is the Restarted event of the walk)";
+const STARTS_AGENTS: &str = "starts the agents that the last session had, which are real programs (a walk never starts one)";
+const A_WEB_VIEW: &str = "opens the browser card, whose page is a real web view with a process of its own";
+const ONLY_DRAWN: &str = "draws the sheet of the design's parts over the window: nothing of the model moves, and a frame of it costs more than a hundred steps";
+const A_DIALOG: &str = "asks the system for a folder with a dialog of its own (what is chosen is the OpenFolder event of the walk)";
 const NEEDS_A_TURN: &str = "needs a Thread with a finished turn or a selection; a stand-in pane has neither, so the command only says so";
 
 /// Every command, and whether the walk draws it. No `_` arm: a new `Command` is placed here before it compiles.
@@ -171,6 +176,7 @@ fn part_of(command: Command) -> Part {
         Smaller => Part::In(3),
         ActualSize => Part::In(2),
         ToggleAppearance => Part::In(1),
+        ToggleGlass => Part::In(1),
         VerticalTabs => Part::In(3),
         HorizontalTabs => Part::In(3),
         // What the pane in front does with its own screen: the window only passes it on.
@@ -184,7 +190,7 @@ fn part_of(command: Command) -> Part {
         // Only a word to the shell.
         AnswerAgents | PointAtScreen | QuickEntry | OpenSettings | OpenWelcome | AddComputer | ToolsForAgents | Quit | QuitAndEnd | NextWaiting
         | RailOverFullScreen | ZoomInterfaceIn | ZoomInterfaceOut | ZoomInterfaceReset | ToggleDensity | ShowScheduleRuns | AddChatAgent
-        | TeachAgents | OpenPlugins | ToggleSecureKeyboardEntry | ToggleGlass | ForwardPort | UpdateThere | SendFile | FetchFile => Part::Out(SHELL_ONLY),
+        | TeachAgents | OpenPlugins | ToggleSecureKeyboardEntry | ForwardPort | UpdateThere | SendFile | FetchFile => Part::Out(SHELL_ONLY),
         // Lists of the palette that read the disk.
         GoToSession | History | FindFile | Projects | ChangeTheme | InsertPrompt | NewChatWith | RunSchedule => Part::Out(PALETTE),
         // Git, GitHub, a project's state.
@@ -192,8 +198,13 @@ fn part_of(command: Command) -> Part {
         | AskReview | AskFixComments | AskConflicts | HandOffIssue | HandOffIssueHere | SessionNote | ShowMoreLines | NextUnviewed | MarkAllViewed
         | ClearViewed => Part::Out(GIT),
         // Another program, or a file outside the test's home.
-        OpenFolder | OpenScrollbackInEditor | OpenGuide | ReleaseNotes | OpenInCursor | OpenInZed | OpenInVsCode | OpenInEditor | InstallCommandLine
-        | ReportProblem | SaveSelectionAsPrompt | Browser | DesignGallery | RestartShell | ResumeLastSessionAgents => Part::Out(OPENS),
+        OpenScrollbackInEditor | OpenGuide | ReleaseNotes | OpenInCursor | OpenInZed | OpenInVsCode | OpenInEditor | InstallCommandLine
+        | ReportProblem | SaveSelectionAsPrompt => Part::Out(OPENS),
+        RestartShell => Part::Out(NEEDS_A_SERVER),
+        ResumeLastSessionAgents => Part::Out(STARTS_AGENTS),
+        Browser => Part::Out(A_WEB_VIEW),
+        DesignGallery => Part::Out(ONLY_DRAWN),
+        OpenFolder => Part::Out(A_DIALOG),
         // Needs a conversation with something in it.
         AskAgent | UndoLastTurn | HandOff | AskOnTheSide | ContinueFromSummary | BriefManager | PreviousPrompt | NextPrompt | SelectLastOutput
         | CopyLastOutput | SelectBlockOutput => Part::Out(NEEDS_A_TURN),
@@ -227,7 +238,7 @@ fn every_command_is_placed_in_the_walk_or_left_out_with_a_reason() {
 
 /// What the walk does at one step. Raw numbers only: which pane or tab is meant is found when the step runs.
 #[derive(Clone, Debug)]
-enum Step {
+pub(super) enum Step {
     Command(Command),
     /// The window made this size and drawn (a frame, and the time that things take to ease in).
     Resize(f32, f32),
@@ -269,6 +280,8 @@ enum Step {
     TabsLayout(bool),
     /// The folder where a pane is moves (a program of it went to another folder).
     Cd { pane: u32, folder: u32 },
+    /// A folder is chosen in the dialog of Open Folder: a tab in it, and the folder is a project from then on.
+    OpenFolder { folder: u32 },
 }
 
 /// The events and their weights, in a thousand of the draws that are not commands.
@@ -293,6 +306,7 @@ const EVENTS: &[(u32, &str)] = &[
     (12, "less-motion"),
     (30, "tabs-layout"),
     (40, "cd"),
+    (40, "open-folder"),
 ];
 
 /// The sizes a window is made: the least and the greatest that the walk goes to, and the sizes of the places between that matter.
@@ -441,6 +455,7 @@ impl Walk {
             "less-motion" => Step::LessMotion(a % 2 == 0),
             "tabs-layout" => Step::TabsLayout(a % 2 == 0),
             "cd" => Step::Cd { pane: a, folder: b },
+            "open-folder" => Step::OpenFolder { folder: a },
             other => unreachable!("an event the draw does not know: {other}"),
         }
     }
@@ -612,6 +627,11 @@ impl Walk {
                     None => said = "Cd: no pane".to_string(),
                 }
             }
+            Step::OpenFolder { folder } => {
+                let dir = self.folders[folder as usize % self.folders.len()].clone();
+                said = format!("OpenFolder {}", dir.display());
+                self.on(cx, |ws, window, cx| ws.open_folder_chosen(dir, window, cx));
+            }
         }
         self.note(said);
     }
@@ -638,15 +658,28 @@ impl Walk {
         cx.run_until_parked();
     }
 
-    /// Two frames of the window as it is: what the real window draws between two events. Each frame is looked at for (f): a control name
-    /// that it painted at two places is two controls of one name.
+    /// Two frames of the window as it is: what the real window draws between two events.
     fn frames(&mut self, cx: &mut TestAppContext) {
+        self.frames_looking(false, cx);
+    }
+
+    /// Two frames, the last of them looked at for (f) when `look` says so or when the window does not move (no animation is under way
+    /// then): a control name that it painted at two places is two controls of one name. A frame in the middle of an animation may hold both
+    /// the layout that goes and the one that comes (the strip of tabs and the sidebar while the tabs change place), as it should.
+    fn frames_looking(&mut self, look: bool, cx: &mut TestAppContext) {
         for _ in 0..2 {
             crate::probe::start_counting_places();
             cx.update_window(self.handle, |_, window, cx| window.render_frame(cx)).expect("the window is open");
-            for twice in crate::probe::names_at_two_places() {
-                if !self.doubled.contains(&twice) {
-                    self.doubled.push(twice);
+            if look || !crate::widgets::moves() {
+                for twice in crate::probe::names_at_two_places() {
+                    if shared_on_purpose(&twice) {
+                        self.tally.shared_names += 1;
+                    } else if !self.doubled.contains(&twice) {
+                        let context = self.view.read_with(cx, |ws, _| {
+                            format!("tabs {:?}, motion {}, overview {}, {} tabs, window {:?}", ws.config.tabs, crate::widgets::moves(), ws.overview.is_some(), ws.tabs.len(), self.size)
+                        });
+                        self.doubled.push(format!("{twice} [{context}]"));
+                    }
                 }
             }
         }
@@ -736,6 +769,8 @@ impl Walk {
             tally.most_closed = tally.most_closed.max(ws.closed.len());
             tally.most_leaving = tally.most_leaving.max(ws.leaving.len());
             tally.most_visited = tally.most_visited.max(ws.goto.visited_kept().0);
+            tally.most_projects = tally.most_projects.max(ws.projects.recents.list().len());
+            tally.most_agents = tally.most_agents.max(ws.projects.agents.saved().len());
             tally.most_panes = tally.most_panes.max(ws.panes.len());
             tally.most_tabs = tally.most_tabs.max(ws.tabs.len());
             tally.most_floats = tally.most_floats.max(ws.float.all().count());
@@ -922,7 +957,7 @@ impl Walk {
     fn settle_and_look(&mut self, cx: &mut TestAppContext) -> Vec<String> {
         self.frames(cx);
         self.pass(30_000, cx);
-        self.frames(cx);
+        self.frames_looking(true, cx);
         self.tally.settles += 1;
         let (before, step) = (self.settled_at, self.step.get());
         let mut faults = Vec::new();
@@ -1107,7 +1142,11 @@ struct Tally {
     most_closed: usize,
     most_leaving: usize,
     most_visited: usize,
+    most_projects: usize,
+    most_agents: usize,
     most_processes: usize,
+    /// How many names were painted at two places by panes that share them on purpose (see `shared_on_purpose`).
+    shared_names: usize,
     commands: BTreeMap<String, usize>,
     events: BTreeMap<String, usize>,
     /// Where the time went: each kind of step, and each kind of check, with how many times and how long in all.
@@ -1308,6 +1347,33 @@ fn walk_seed(cx: &mut TestAppContext, seed: u64, steps: usize) -> Tally {
     walk.finish(cx)
 }
 
+/// A walk that is given and not drawn: these steps one after the other on a window of its own (`seed` only names its folder), with every check
+/// after each step and a settle after the last. What a fault that a walk found is cut down to (`fuzz_found_tests`): the faults that came, or
+/// none.
+pub(super) fn replay(cx: &mut TestAppContext, seed: u64, steps: &[Step]) -> Vec<String> {
+    let _clock = crate::widgets::step_clock_in_test();
+    let (_guard, mut walk) = Walk::open(cx, seed);
+    let mut faults = Vec::new();
+    for step in steps {
+        walk.step.set(walk.step.get() + 1);
+        walk.run(step.clone(), cx);
+        walk.answer_the_shell(cx);
+        walk.tell_the_session(cx);
+        faults.extend(walk.check(cx));
+        faults.extend(walk.check_often(cx));
+        faults.extend(walk.restored_twice(cx));
+        if !faults.is_empty() {
+            break;
+        }
+    }
+    if faults.is_empty() {
+        faults.extend(walk.settle_and_look(cx));
+    }
+    give_back(cx);
+    let _ = std::fs::remove_dir_all(&walk.home);
+    faults
+}
+
 macro_rules! walks {
     ($($name:ident $seed:expr),* $(,)?) => {
         $(
@@ -1372,9 +1438,21 @@ fn places(ws: &Workspace) -> BTreeMap<PaneId, Vec<String>> {
     at
 }
 
+/// Every invariant that needs no frame and no save, for a window of the size of a laptop's: what a test that cut a fault down asks after its
+/// last step.
+pub(super) fn sound(ws: &Workspace) -> Vec<String> {
+    let size = (1100.0, 700.0);
+    let mut faults = placement(ws);
+    faults.extend(focus_and_zoom(ws));
+    faults.extend(sizes(ws, size, true));
+    faults.extend(docks(ws, size));
+    faults.extend(caps(ws));
+    faults
+}
+
 /// (a) Every pane that the layout names exists, and every pane that exists stands in exactly one place. Counted first without a word
 /// (this runs at every step); only a miscount is looked into, with the words that say where each pane stands.
-fn placement(ws: &Workspace) -> Vec<String> {
+pub(super) fn placement(ws: &Workspace) -> Vec<String> {
     let mut seen: HashSet<PaneId> = HashSet::with_capacity(ws.panes.len());
     let mut clean = true;
     let mut count = |id: PaneId| clean &= ws.panes.contains_key(&id) && seen.insert(id);
@@ -1412,7 +1490,7 @@ fn placement(ws: &Workspace) -> Vec<String> {
 }
 
 /// (b) The tabs, the tab in front, the pane with the keyboard and the pane that is zoomed exist and agree.
-fn focus_and_zoom(ws: &Workspace) -> Vec<String> {
+pub(super) fn focus_and_zoom(ws: &Workspace) -> Vec<String> {
     let mut faults = Vec::new();
     if ws.tabs.is_empty() {
         if ws.active != 0 {
@@ -1456,7 +1534,7 @@ fn focus_and_zoom(ws: &Workspace) -> Vec<String> {
 
 /// (c) The sizes: the splits of every tab are in bounds, and the tiles of the tab in front (of every tab when `everywhere`), laid out in the
 /// room the window has now, are whole, inside it and apart from each other.
-fn sizes(ws: &Workspace, (width, height): (f32, f32), everywhere: bool) -> Vec<String> {
+pub(super) fn sizes(ws: &Workspace, (width, height): (f32, f32), everywhere: bool) -> Vec<String> {
     let mut faults = Vec::new();
     let area = Rect::new(0.0, 0.0, width.max(1.0), height.max(1.0));
     for (ix, tab) in ws.tabs.iter().enumerate() {
@@ -1509,7 +1587,7 @@ fn ratios(node: &Node, path: &mut Vec<bool>, each: &mut dyn FnMut(&[bool], f32))
 
 /// (d) The panels beside the panes: what `docks` gives at this width is what `fit_docks` promises, and what the layout keeps of them agrees
 /// with what the panels are.
-fn docks(ws: &Workspace, (width, _): (f32, f32)) -> Vec<String> {
+pub(super) fn docks(ws: &Workspace, (width, _): (f32, f32)) -> Vec<String> {
     let mut faults = Vec::new();
     let scale = crate::scale::factor();
     let width = width / scale;
@@ -1542,12 +1620,24 @@ fn docks(ws: &Workspace, (width, _): (f32, f32)) -> Vec<String> {
     faults
 }
 
-/// (h) The lists of the window that have a cap hold no more than it: the tabs that were closed lately (the Reopen list), the tabs that the
-/// one search remembers having been in front, and the Threads that are waited for at a limit.
-fn caps(ws: &Workspace) -> Vec<String> {
+/// Whether a line of `probe::names_at_two_places` is a name that two panes of one window share on purpose: every Thread pane names its
+/// controls the same (`chat-send`, `chat-field`) and every pane that has a note names it `pane-note`, because a script drives one Thread
+/// at a time and reads the note that is up. A new name here is a decision, with its reason, and the rest of the names must each stand in
+/// one place.
+fn shared_on_purpose(line: &str) -> bool {
+    let name = line.split(" at ").next().unwrap_or("");
+    name == "chat" || name.starts_with("chat-") || name == "pane-note"
+}
+
+/// (h) The lists of the window that have a cap hold no more than it: the projects worked in lately, the tabs that were closed lately (the
+/// Reopen list), the tabs that the one search remembers having been in front, and the Threads that are waited for at a limit.
+pub(super) fn caps(ws: &Workspace) -> Vec<String> {
     let mut faults = Vec::new();
     if ws.closed.len() > crate::tabs::CLOSED_KEPT {
         faults.push(format!("{} closed tabs are kept for Reopen, and {} is the most", ws.closed.len(), crate::tabs::CLOSED_KEPT));
+    }
+    if ws.projects.recents.list().len() > crate::projects::MOST {
+        faults.push(format!("{} projects are kept as the latest, and {} is the most", ws.projects.recents.list().len(), crate::projects::MOST));
     }
     let (visited, most) = ws.goto.visited_kept();
     if visited > most {
