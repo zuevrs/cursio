@@ -535,6 +535,22 @@ pub fn update(w: &Where, adapter: &Adapter, now: SystemTime, force: bool, progre
     Ok(Looked::Installed(folder))
 }
 
+/// Puts the adapter of this agent on this computer in the background, so that its first Thread does not wait for it (what the welcome's
+/// Continue does for each agent it gives a Thread to). Nothing is told and nothing is waited for. A test and a scripted window never reach
+/// for the network.
+pub fn install_in_background(name: &str) {
+    if cfg!(test) || std::env::var_os("CURSIO_SCRIPT").is_some() || off() {
+        return;
+    }
+    let Some(adapter) = known().into_iter().find(|adapter| adapter.name == name) else { return };
+    std::thread::spawn(move || {
+        let w = Where::here();
+        if tools_in(&w.path).is_ok() {
+            let _ = ensure(&w, &adapter, &mut |_| {});
+        }
+    });
+}
+
 /// Looks for a newer one in the background, once a day, and says nothing: a person has no use for what it could not do.
 pub fn look_in_background(adapter: Adapter) {
     std::thread::spawn(move || {
