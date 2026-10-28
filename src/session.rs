@@ -2010,6 +2010,7 @@ fn resume(shared: &Arc<Shared>, open: Open) -> BufReader<UnixStream> {
     for message in waiting {
         let _ = writer.send(message.frame);
     }
+    let mut lost: Vec<u32> = Vec::new();
     for (id, sink) in sinks {
         if started.contains(&id) {
             // Being started just now: there is nothing to ask for yet.
@@ -2025,6 +2026,7 @@ fn resume(shared: &Arc<Shared>, open: Open) -> BufReader<UnixStream> {
             sink.proxy.send(Incoming::Reconnected);
         } else {
             sink.proxy.send(Incoming::Lost);
+            lost.push(id);
         }
     }
     // The plugins are asked after again, on a server that hosts them: what it said while the window was away is not known here.
@@ -2036,6 +2038,12 @@ fn resume(shared: &Arc<Shared>, open: Open) -> BufReader<UnixStream> {
     if same {
         shared.lists_wanted.store(1, Ordering::Release);
         let _ = writer.send(wire::control(&Request::List));
+    }
+    drop(link);
+    // A pane of the server that is gone is no pane of this one, and the window knows this one now: at the next mend it would be asked for
+    // by its number, which may be another pane there (a new server numbers its own from the first), and said to be back.
+    if !lost.is_empty() {
+        lock(&shared.sinks).retain(|id, _| !lost.contains(id));
     }
     reader
 }
