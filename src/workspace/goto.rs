@@ -29,11 +29,13 @@ pub(super) struct Heard {
     pub(super) project: String,
 }
 
-/// What the Sessions panel keeps of a session, which the one search says too: the name the person gave it, and whether it is put away.
+/// What the Sessions panel keeps of a session, which the one search says too: the name the person gave it, whether it is put away, and the
+/// note they wrote on it (said in its row, and looked through).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(super) struct Given {
     pub(super) name: Option<String>,
     pub(super) archived: bool,
+    pub(super) note: Option<String>,
 }
 
 /// What the one search keeps between the times it is opened.
@@ -352,7 +354,7 @@ impl Workspace {
     /// search and the list never tell two stories of one session.
     fn given_in_the_panel(&self, past: &sessions::Past) -> Given {
         let key = sessions::name_key(past.product, &past.id);
-        Given { name: self.session_given(&key), archived: self.session_archived(&key, past.at) }
+        Given { name: self.session_given(&key), archived: self.session_archived(&key, past.at), note: self.session_note(&key).map(str::to_string) }
     }
 
     /// The tabs for the one search: those that ask first, then those that were in front lately (the one in front last), so that
@@ -533,7 +535,7 @@ pub(super) fn session_entries_of(heard: &[Heard], given: impl Fn(&sessions::Past
         let given = given(&found.past);
         let title = given.name.as_deref().unwrap_or(found.past.title.as_str());
         let when = if given.archived { ARCHIVED_SAID.to_string() } else { crate::elapsed::ago_at(now, found.past.at) };
-        let entry = Entry::session(&found.past, title, &found.project, &when);
+        let entry = Entry::session(&found.past, title, &found.project, &when).with_note(given.note.as_deref());
         if given.archived { away.push(entry) } else { listed.push(entry) }
     }
     listed.extend(away);

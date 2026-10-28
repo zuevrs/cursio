@@ -319,6 +319,9 @@ pub enum Command {
     /// The sheet that lists the local branches of the project that are merged into its default branch or whose upstream is gone, to delete the
     /// ticked ones in one go (`workspace/tasks/sheet/cleanup.rs`). Listed where a project is shown.
     CleanUpBranches,
+    /// A short note of the person's own on the session in the pane in front, typed in its row of the Sessions panel
+    /// (`workspace/card/session_note_rows.rs`). Listed where the pane has a session.
+    SessionNote,
 }
 
 impl Command {
@@ -458,6 +461,7 @@ impl Command {
         Command::ClearViewed,
         Command::ContinueFromSummary,
         Command::CleanUpBranches,
+        Command::SessionNote,
     ];
 
     pub fn title(self) -> &'static str {
@@ -597,6 +601,7 @@ impl Command {
             Command::ClearViewed => "Clear viewed",
             Command::ContinueFromSummary => "Continue from a summary",
             Command::CleanUpBranches => "Clean up branches",
+            Command::SessionNote => "Session note",
         }
     }
 
@@ -667,6 +672,7 @@ impl Command {
             | Command::LockProjectTabs
             | Command::UnlockProjectTabs
             | Command::CleanUpBranches
+            | Command::SessionNote
             | Command::MarkAgent
             | Command::ChangeTheme
             | Command::ToggleGlass
@@ -916,6 +922,7 @@ impl Command {
             Command::CleanUpBranches => {
                 "git branch branches delete remove prune tidy merged gone upstream stale old local worktree remote deleted pull request squash"
             }
+            Command::SessionNote => "session note comment remark label annotate memo describe thread sessions panel write add edit",
         }
     }
 }
@@ -1407,6 +1414,20 @@ impl Entry {
             show: Show::Nothing,
             copy: Some(hit.sentence.clone()),
         }
+    }
+
+    /// The note that the person wrote on a session (`session_notes`), said first in the quiet line of its row, where it is the thing they will
+    /// know it by, and found by its words. A row with no note is as it was.
+    pub fn with_note(mut self, note: Option<&str>) -> Entry {
+        if let Some(note) = note.map(str::trim).filter(|note| !note.is_empty()) {
+            self.detail = Some(match self.detail.take() {
+                Some(facts) => format!("{note} \u{b7} {facts}"),
+                None => note.to_string(),
+            });
+            self.keywords.push(' ');
+            self.keywords.push_str(note);
+        }
+        self
     }
 
     /// A file of the project: its name, and the folders it is in, quietly. `dir` is empty for a file in the root.

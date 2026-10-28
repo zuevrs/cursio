@@ -21,6 +21,7 @@ mod feed_rows;
 mod preview;
 mod session_buttons;
 mod session_marks;
+mod session_note_rows;
 /// How a session was archived before a press of Archive: what the line at the foot keeps, to put it back (`notice::Action::UndoArchive`).
 pub(in crate::workspace) use session_marks::Archiving;
 mod session_rows;
@@ -177,6 +178,8 @@ pub(super) struct Card {
     /// What the person did to the list of sessions (names, pins, hiding), as `session-marks.json` said when it was last read.
     marks: session_marks::Marks,
     marks_at: Option<Instant>,
+    /// The notes on sessions (`session_notes`), read with the marks.
+    notes: crate::session_notes::Notes,
     /// The place the sessions are filtered by words in, made when the panel is first drawn.
     filter: Option<Entity<Field>>,
     /// The agents the list is of (by `session_rows::agent_key`): none is all of them. Kept with the layout.
@@ -294,6 +297,8 @@ enum NameFor {
     Session(String),
     /// The tab (by its id) that an agent at work is in: it is what the tab is called.
     Tab(u64),
+    /// The note on a session (by `sessions::name_key`): the line under its title.
+    Note(String),
 }
 
 /// The name that is being typed, and what it is for.
@@ -1661,8 +1666,10 @@ impl Workspace {
         // One at a time.
         self.finish_naming(true, false, window, cx);
         let theme = self.theme;
+        let target_for_hint = target.clone();
         let field = cx.new(|cx| {
-            let mut field = Field::new("Name it", theme, 12.5, window, cx);
+            let hint = if matches!(target_for_hint, NameFor::Note(_)) { session_note_rows::ADD_NOTE } else { "Name it" };
+            let mut field = Field::new(hint, theme, 12.5, window, cx);
             field.preset(current, window, cx);
             field
         });
@@ -1679,14 +1686,16 @@ impl Workspace {
             return;
         };
         if keep {
-            let name = crate::tabs::clean_name(naming.field.read(cx).text());
+            let typed = naming.field.read(cx).text().to_string();
             match naming.target {
-                NameFor::Session(key) => self.mark_session(&key, session_marks::Edit::Name(name), cx),
+                NameFor::Session(key) => self.mark_session(&key, session_marks::Edit::Name(crate::tabs::clean_name(&typed)), cx),
                 NameFor::Tab(id) => {
                     if let Some(tab) = self.tabs.iter_mut().find(|tab| tab.id == id) {
-                        tab.name = name;
+                        tab.name = crate::tabs::clean_name(&typed);
                     }
                 }
+                // A note with nothing in it takes the note away (`session_notes::clean`).
+                NameFor::Note(key) => self.write_session_note(&key, crate::session_notes::clean(&typed), cx),
             }
             self.touch(cx);
         }
@@ -1704,7 +1713,7 @@ impl Workspace {
         };
         let gone = match &naming.target {
             NameFor::Tab(id) => !self.tabs.iter().any(|tab| tab.id == *id),
-            NameFor::Session(_) => false,
+            NameFor::Session(_) | NameFor::Note(_) => false,
         };
         // The panel of the sessions is not open any more, or the keyboard is elsewhere.
         if gone || !self.files.sessions.open || !naming.field.read(cx).focus.is_focused(window) {
