@@ -1,0 +1,14 @@
+# The levels that each agent says today: `Who: value:Label,value:Label`, in the agent's order; `_` is a space of a label; `none`: the agent says no levels. The words are
+# the window's (it capitalises omp's); dsh's own default has an EMPTY value, and Claude's and OpenCode's is `default`.
+# A golden scene that names an agent (`--name "Codex"`) and sets FAKE_LEVEL_SET must set exactly this list, or its picture shows a card that the real agent
+# does not get (`scenelevels` of the orchestrator fails the scene). The test `real_levels.rs` keeps this file equal to the fixtures of `stops.rs`: when a new
+# capture of an agent changes its list, change the fixture, the table and this line, and redraw the scenes of that agent.
+Claude: default:Default,low:Low,medium:Medium,high:High,max:Max
+Codex: low:Low,medium:Medium,high:High,xhigh:Xhigh,max:Max,ultra:Ultra
+Cursor: low:Low,medium:Medium,high:High
+OpenCode: default:Default,high:High,max:Max
+pi: off:Off,minimal:Minimal,low:Low,medium:Medium,high:High,xhigh:Xhigh
+omp: off:Off,auto:Auto,minimal:Minimal,low:Low,medium:Medium,high:High
+dsh: :Provider_default,low:Low,medium:Medium,high:High
+Gemini: none
+Grok: none

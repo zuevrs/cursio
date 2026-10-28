@@ -222,14 +222,15 @@ fn a_last_level_that_no_table_knows_is_a_top_when_at_least_three_known_levels_ri
 
 /// One row of the table of the agents' real level words: who says them, where Cursio has them from, the words in the agent's order, and either that
 /// they get a track or the reason that they do not.
-struct Row {
-    who: &'static str,
+pub(super) struct Row {
+    pub(super) who: &'static str,
     source: &'static str,
     levels: Vec<&'static str>,
-    why_not: Option<&'static str>,
+    pub(super) why_not: Option<&'static str>,
 }
 
-fn rows() -> Vec<(Row, ModelControl)> {
+/// The table, oldest list first: of two rows of one agent the later is the list that the agent says now (`real_levels.rs` reads it so).
+pub(super) fn rows() -> Vec<(Row, ModelControl)> {
     let from = |who: &'static str, source: &'static str, said: serde_json::Value, why_not: Option<&'static str>| {
         let control = control(who, &said);
         let levels = control.levels.iter().map(|level| level.label.clone()).map(|label| &*Box::leak(label.into_boxed_str())).collect();
