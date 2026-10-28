@@ -1646,7 +1646,7 @@ fn a_diff_names_each_file_as_a_and_b_whatever_the_person_has_set_for_the_prefixe
         ("noprefix with a pair of the person's own", "[diff]\n\tnoprefix = true\n\tsrcPrefix = x/\n\tdstPrefix = y/\n"),
     ] {
         use_config(&lab, true, more);
-        for (what, file, scope) in [("not staged", "a.txt", Scope::Unstaged), ("staged", "b.txt", Scope::Staged), ("against HEAD", "a.txt", Scope::Head), ("against the base", "dir/c.txt", Scope::BranchBase)] {
+        for (what, file, scope) in [("not staged", "a.txt", Scope::Unstaged), ("staged", "b.txt", Scope::Staged), ("against HEAD", "a.txt", Scope::Head), ("against the base", "a.txt", Scope::BranchBase)] {
             matrix.cell(&format!("{label}: {what}"), 0, || {
                 let text = diff_in(&repo, Some(file), scope, 3).map_err(|error| error.to_string())?;
                 let want = format!("diff --git a/{file} b/{file}");
