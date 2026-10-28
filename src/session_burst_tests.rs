@@ -7,8 +7,11 @@ use alacritty_terminal::index::{Column, Line};
 use alacritty_terminal::term::Config;
 use futures::channel::mpsc::{UnboundedReceiver, unbounded};
 
+/// The terminal a sink feeds.
+type Shared = Arc<FairMutex<Term<Proxy>>>;
+
 /// A sink of a pane with `rows` rows, the terminal it feeds, the flag that says a wake is on its way, and what the window is told.
-fn sink(rows: usize) -> (Arc<Sink>, Arc<FairMutex<Term<Proxy>>>, Arc<AtomicBool>, UnboundedReceiver<Incoming>) {
+fn sink(rows: usize) -> (Arc<Sink>, Shared, Arc<AtomicBool>, UnboundedReceiver<Incoming>) {
     let (tx, rx) = unbounded();
     let pending = Arc::new(AtomicBool::new(false));
     let proxy = Proxy::new(tx, pending.clone());
@@ -63,6 +66,6 @@ fn nothing_that_a_burst_prints_is_lost_or_put_out_of_order() {
     // And the history above the screen goes on in order, a chunk's edge and more than a chunk away.
     for above in [1, 17, 800, 4_000, 9_000] {
         let number = total - 24 - above + 1;
-        assert!(row_text(&term, -(above as i32)).starts_with(&format!("{number:08} ")), "{above} rows above the screen: {}", row_text(&term, -(above as i32)));
+        assert!(row_text(&term, -above).starts_with(&format!("{number:08} ")), "{above} rows above the screen: {}", row_text(&term, -above));
     }
 }

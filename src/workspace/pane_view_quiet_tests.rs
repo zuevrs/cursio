@@ -65,8 +65,8 @@ fn a_pane_of_a_computer_that_does_not_answer_says_so_in_its_head_and_the_chip_go
     let seen = spots(cx, handle, "pane-quiet-");
     let [x, y, w, h] = *seen.get("pane-quiet-1").unwrap_or_else(|| panic!("the chip is drawn: {:?}", seen.keys().collect::<Vec<_>>()));
     // It is a chip of the head: a pane's head high at most, with the words in full (11 pt words, 27 letters) and not an ellipsis.
-    assert!(h <= 24.0 && h >= 18.0, "a chip high: {h}");
-    assert!(w >= 150.0 && w <= 232.0, "wide enough for its words and no more than it may be: {w}");
+    assert!((18.0..=24.0).contains(&h), "a chip high: {h}");
+    assert!((150.0..=232.0).contains(&w), "wide enough for its words and no more than it may be: {w}");
     assert!(x > 0.0 && y >= 0.0 && x + w <= 900.0, "inside the pane: {x} {y} {w}");
     say(cx, handle, &workspace, false);
     assert!(!drawn(cx, handle, "pane-quiet-").contains(&"pane-quiet-1".to_string()), "gone with the first word");

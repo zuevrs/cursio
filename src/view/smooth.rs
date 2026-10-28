@@ -260,8 +260,7 @@ mod tests {
 
     impl Pane {
         fn new(offset: i32, history: i32, elastic: bool) -> Pane {
-            let mut state = Smooth::default();
-            state.elastic = elastic;
+            let state = Smooth { elastic, ..Smooth::default() };
             Pane { state, offset, history, now: Instant::now() }
         }
 
