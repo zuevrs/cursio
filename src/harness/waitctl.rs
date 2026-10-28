@@ -8,6 +8,7 @@
 //! line to the census of `CURSIO_SCRIPT_WAITS_LOG` as a `wait_for` that gave up does, and the script goes on (`CURSIO_SCRIPT_STRICT` ends the
 //! run there, as it does for a `wait_for`).
 
+use super::why_not;
 use super::Waited;
 use std::time::Duration;
 
@@ -71,11 +72,13 @@ fn near(name: &str, drawn: &[String]) -> Vec<String> {
     Vec::new()
 }
 
-/// What the step says when its time is out: the control, the time, how many controls there are and the ones that look like it.
+/// What the step says when its time is out: the control, the time, why it is not drawn where the harness knows (`why_not`: a shut fold, a card that is not
+/// open), how many controls there are and the ones that look like it.
 pub(super) fn gave_up(name: &str, limit: Duration, drawn: &[String]) -> String {
     let similar = near(name, drawn);
+    let why = why_not::why(name, &|other| drawn.iter().any(|one| one == other)).map(|why| format!(" ({})", why.words())).unwrap_or_default();
     format!(
-        "cursio: gave up waiting for the control {name} after {} ms: no frame drew it; controls drawn now: {}{}",
+        "cursio: gave up waiting for the control {name} after {} ms: no frame drew it{why}; controls drawn now: {}{}",
         limit.as_millis(),
         drawn.len(),
         if similar.is_empty() { String::new() } else { format!(", near it: {}", similar.join(", ")) }

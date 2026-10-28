@@ -25,7 +25,9 @@
 //! settingsfield port-here 3000   type in a field under a computer in the settings (replacing what was in it)
 //! ctl theme-1 [first] tap the control that has this name (an offscreen build;
 //!                     `controls /tmp/c.txt` lists them, with where they are;
-//!                     `CURSIO_PLAIN_CLICK=1` uses a plain press-release)
+//!                     `CURSIO_PLAIN_CLICK=1` uses a plain press-release). A name that is not drawn is told on stderr, and where the harness knows
+//!                     why it says so after the name (fix117 h5, `why_not.rs`): `history-file-field` is behind `settings-advanced-terminal`, which
+//!                     is shut; `chat-model-row-opus` is a row of the model menu, which is not open; `ctlinto` says when its holder does not scroll
 //! tapctl theme-1 [first]   always use the realistic tap sequence on the named control
 //! ctld tab-1          the same pressed twice, as a double click is
 //! ctlr tab-disc-0-0   the same with the right button
@@ -960,7 +962,7 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                         }
                         None => {
                             let name = rest.split_whitespace().next().unwrap_or("");
-                            eprintln!("cursio: there is no control called {name:?}");
+                            eprintln!("{}", no_control(name));
                         }
                     }
                 }
@@ -998,7 +1000,7 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                         }
                         None => {
                             let name = rest.split_whitespace().last().unwrap_or("");
-                            eprintln!("cursio: there is no control called {name:?}");
+                            eprintln!("{}", no_control(name));
                         }
                     }
                 }
@@ -1022,7 +1024,7 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                             mouse_press_release(&window, cx, at, 1, Modifiers::none()).await;
                             mouse_press_release(&window, cx, at, 2, Modifiers::none()).await;
                         }
-                        None => eprintln!("cursio: there is no control called {name:?}"),
+                        None => eprintln!("{}", no_control(name)),
                     }
                 }
                 #[cfg(feature = "offscreen")]
@@ -1032,7 +1034,7 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                         Some((x, y)) => {
                             mouse_click(&window, cx, point(px(x), px(y)), MouseButton::Right, 1, Modifiers::none()).await;
                         }
-                        None => eprintln!("cursio: there is no control called {name:?}"),
+                        None => eprintln!("{}", no_control(name)),
                     }
                 }
                 #[cfg(feature = "offscreen")]
@@ -1042,7 +1044,7 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                         Some((x, y)) => {
                             mouse_click(&window, cx, point(px(x), px(y)), MouseButton::Middle, 1, Modifiers::none()).await;
                         }
-                        None => eprintln!("cursio: there is no control called {name:?}"),
+                        None => eprintln!("{}", no_control(name)),
                     }
                 }
                 #[cfg(feature = "offscreen")]
@@ -1064,7 +1066,7 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                                 );
                             });
                         }
-                        None => eprintln!("cursio: there is no control called {name:?}"),
+                        None => eprintln!("{}", no_control(name)),
                     }
                 }
                 // A control brought to the middle of the panel that holds it (`ctlinto settings-body NAME`). The wheel turns over the holder by
@@ -1079,11 +1081,18 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                         settle(&window, cx).await;
                         let (Some((hx, hy, hw, hh, ..)), Some((_, y))) = (crate::probe::drawn_of(holder), crate::probe::centre(name)) else {
                             let missing = if crate::probe::drawn_of(holder).is_none() { holder } else { name };
-                            eprintln!("cursio: there is no control called {missing:?}");
+                            eprintln!("{}", no_control(missing));
                             break;
                         };
                         let lacking = hy + hh / 2.0 - y;
-                        if lacking.abs() < 20.0 || (last - lacking).abs() < 1.0 {
+                        if lacking.abs() < 20.0 {
+                            break;
+                        }
+                        // The page did not move: at its end (the control is in view, which is no fault) or it is not a page that scrolls (the control is outside it).
+                        if (last - lacking).abs() < 1.0 {
+                            if let Some(why) = why_not::holder_still((hx, hy, hw, hh), y, last, lacking) {
+                                eprintln!("cursio: ctlinto {holder:?} {name:?}: {}", why.words());
+                            }
                             break;
                         }
                         last = lacking;
@@ -2883,6 +2892,12 @@ async fn mouse_tap(
     draw_now(window, cx);
 }
 
+/// What `ctl` and the steps like it say for a name that is not drawn: the old line, and the reason after it where the harness knows one (`why_not`).
+#[cfg(feature = "offscreen")]
+fn no_control(name: &str) -> String {
+    why_not::no_control(name, &waitctl::is_drawn)
+}
+
 fn is_first_mouse(text: &str) -> bool {
     text.split_whitespace().any(|word| word == "first")
 }
@@ -3363,3 +3378,5 @@ mod controls_tests;
 mod waitctl;
 #[cfg(test)]
 mod idle_sleep_tests;
+#[cfg(feature = "offscreen")]
+mod why_not;
