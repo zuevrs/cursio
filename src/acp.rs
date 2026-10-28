@@ -36,6 +36,7 @@ mod tools;
 #[cfg(test)]
 mod trace_tests;
 mod transcript;
+mod unknown_tool;
 mod wire;
 #[cfg(feature = "gui")]
 mod write;

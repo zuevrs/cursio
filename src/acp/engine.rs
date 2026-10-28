@@ -1170,13 +1170,18 @@ impl Engine {
                 agent: agent.clone(),
                 args: args.clone(),
             },
-            Draw::Ended { id, title, ok, details } => chat::Event::ToolEnded {
-                id: id.clone(),
-                title: title.clone(),
-                ok: *ok,
-                details: details.clone(),
-                stopped: stopped || (!*ok && (self.cancelling.is_some() || dialect::is_aborted_details(details))),
-            },
+            Draw::Ended { id, title, ok, details } => {
+                // A call of a tool that the agent has not got says only `unknown tool`: the Thread adds one line that says which tool it was,
+                // and that the agent does not have it now. What is replayed from before is left as it was: it was true then, and may not be now.
+                let said = if self.is_replaying() { None } else { unknown_tool::not_a_tool_now(details, title) };
+                chat::Event::ToolEnded {
+                    id: id.clone(),
+                    title: title.clone(),
+                    ok: *ok,
+                    details: details.iter().cloned().chain(said.map(Detail::Output)).collect(),
+                    stopped: stopped || (!*ok && (self.cancelling.is_some() || dialect::is_aborted_details(details))),
+                }
+            }
             Draw::Plan(steps) => chat::Event::Plan { steps: steps.clone() },
             Draw::Asked(text) => chat::Event::User { text: text.clone(), queued: false, files: Vec::new() },
             Draw::Output { id, lines } => chat::Event::Output { id: id.clone(), lines: lines.clone() },
