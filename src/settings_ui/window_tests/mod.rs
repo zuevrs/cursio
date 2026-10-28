@@ -92,6 +92,19 @@ pub(super) fn same(a: f32, b: f32) -> bool {
     (a - b).abs() <= 2.0
 }
 
+/// The browsers and editors that the Mac of these tests is said to have: two browsers, the first of them the one agents run, and the three
+/// editors. The page reads them from the Mac that runs the test, and what it draws (the chips of the Browser section, the Editor row's
+/// three or its one line) is laid out by them, so a runner (Chrome, Chrome for Testing and Edge, and no editor that the `PATH` finds) drew
+/// another page than a developer's Mac did. A test that wants others says them after the window opens (`editor_row::set_test_editors`).
+fn stand_in_computer() {
+    let at = |name: &str| std::path::PathBuf::from(format!("/stand-in/{name}.app/Contents/MacOS/{name}"));
+    let browsers = ["Google Chrome", "Brave Browser"].map(|name| browser_card::Found { name: name.to_string(), path: at(name) });
+    browser_card::set_test_browsers(Some((browsers.to_vec(), Some(at("Google Chrome")))));
+    let editors = crate::editor::Editor::ALL
+        .map(|editor| crate::editor::Found { editor, launcher: std::path::PathBuf::from(format!("/stand-in/{}", editor.word())) });
+    editor_row::set_test_editors(Some(editors.to_vec()));
+}
+
 /// The settings on `page` with this config, in a window that is as GPUI's test platform gives it. The card is 680 points high there:
 /// the page under its head is 606.
 pub(super) fn settings_window(cx: &mut TestAppContext, page: Page, config: &Config) -> (WindowGuard, AnyWindowHandle, Entity<SettingsView>) {
@@ -100,6 +113,7 @@ pub(super) fn settings_window(cx: &mut TestAppContext, page: Page, config: &Conf
     // Whether Claude Code's limits are on is read from Claude Code's own file on the Mac, and the `More` of Tools opens by it: a test says
     // its own, off, and a test of the fold says another before it opens the page again (`folds_open`).
     tools_page::set_test_limits(Some(false));
+    stand_in_computer();
     let theme = Theme::new(Appearance::Dark);
     let (handle, view) = cx.update(|cx| {
         gpui_kit::init(cx);

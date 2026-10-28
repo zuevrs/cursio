@@ -159,8 +159,32 @@ pub(super) struct Extras {
 
 impl Extras {
     pub(super) fn new() -> Extras {
-        Extras { found: installed(), used: browser::find_browser(), sure: false, busy: false, said: None }
+        let (found, used) = on_this_computer();
+        Extras { found, used, sure: false, busy: false, said: None }
     }
+}
+
+/// The browsers that are on this computer, and the one agents run. A test says its own (`set_test_browsers`): which browsers a Mac
+/// has is whose Mac it is (a runner has Chrome, Chrome for Testing and Edge, a developer's Mac what its owner installed), the chips
+/// of the section are laid out by them, and a test of the page must not depend on that.
+fn on_this_computer() -> (Vec<Found>, Option<PathBuf>) {
+    #[cfg(test)]
+    if let Some(says) = TEST_BROWSERS.with(|slot| slot.borrow().clone()) {
+        return says;
+    }
+    (installed(), browser::find_browser())
+}
+
+#[cfg(test)]
+thread_local! {
+    static TEST_BROWSERS: std::cell::RefCell<Option<(Vec<Found>, Option<PathBuf>)>> = const { std::cell::RefCell::new(None) };
+}
+
+/// What `on_this_computer` says for the test that is running, instead of what the Mac says (none: ask the Mac): the browsers found
+/// and the one that is used.
+#[cfg(test)]
+pub(super) fn set_test_browsers(says: Option<(Vec<Found>, Option<PathBuf>)>) {
+    TEST_BROWSERS.with(|slot| *slot.borrow_mut() = says);
 }
 
 impl SettingsView {
