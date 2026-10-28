@@ -42,6 +42,7 @@ mod held_wakes_dropped;
 mod omp_windows;
 mod roster_thousands;
 mod account_restart;
+mod start_stages;
 
 pub(super) fn options(interactive: bool) -> Options {
     Options {

@@ -1,5 +1,6 @@
 use super::*;
 use crate::sessions;
+use crate::switch_timeline::{Stage, Way};
 
 impl Workspace {
     /// A program in the pane began to tell a conversation, or stopped: the conversation is shown, or the
@@ -233,6 +234,7 @@ impl Workspace {
     /// be opened again, says quietly that the form is still on its way. What is at work is asked once in either case, and only what is
     /// at work: the turn that the first press broke off (the person confirmed it) is over, and the form that opens has none yet.
     pub(super) fn switch_form_with(&mut self, id: PaneId, requested: Option<Form>, repeated: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let pressed = switch_timeline::Pressed::now();
         let switch = self.switch_of(id, cx);
         let local = self.machine.is_none();
         let press = press_of_switch(switch.as_ref().and_then(|switch| switch.goes_to(local)), self.flight_of(id, cx), requested, repeated);
@@ -299,7 +301,14 @@ impl Workspace {
             let place = self.panes.get(&id).and_then(|pane| pane.chat.as_ref()).and_then(|chat| chat.read(cx).reading_place(cx));
             crate::chat_ui::reading_place::keep(session, place);
         }
+        let decided = Instant::now();
         let new = self.replace_for_switch(id, format!("{command}\r"), switch.cwd, session, window, cx);
+        if let Some(new) = new {
+            // The clock of the start (`switch_timeline`): the press, the line chosen, the old pane let go.
+            let way = if switch.from == Form::Chat { Way::ToTerminal } else { Way::ToThread };
+            let early = [(Stage::Decided, decided), (Stage::OldEnded, Instant::now())];
+            self.start_clock(new, way, switch.product.spec().key, pressed, &early, cx);
+        }
         if let (Some(new), Some(held)) = (new, held) {
             self.begin_switching(new, held, cx);
         }

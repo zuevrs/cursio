@@ -46,6 +46,7 @@ mod schedules_view;
 mod popover_kit;
 pub mod prompt_bar;
 mod switch_cover;
+mod switch_timeline;
 mod managers;
 pub(crate) mod plugins;
 pub(crate) mod plugin_panels;

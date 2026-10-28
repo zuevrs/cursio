@@ -14,6 +14,8 @@
 
 use super::*;
 use crate::chat_states::{self, Look};
+use crate::sessions::Product;
+use crate::switch_timeline::{Stage, Way};
 use alacritty_terminal::term::TermMode;
 use gpui_kit::AnyElement;
 
@@ -428,7 +430,13 @@ impl Workspace {
             return;
         };
         let again = Switching::new(held.to.other(), &held.agent, held.name.clone(), held.face.clone(), held.tint, Instant::now());
+        let pressed = switch_timeline::Pressed::now();
+        let way = if again.to == Form::Chat { Way::ToThread } else { Way::ToTerminal };
+        let agent = Product::named(&again.agent).map_or("agent", |product| product.spec().key);
+        let decided = Instant::now();
         if let Some(new) = self.replace_for_switch(id, format!("{}\r", back.command), back.cwd, back.session, window, cx) {
+            let early = [(Stage::Decided, decided), (Stage::OldEnded, Instant::now())];
+            self.start_clock(new, way, agent, pressed, &early, cx);
             self.begin_switching(new, again, cx);
         }
     }

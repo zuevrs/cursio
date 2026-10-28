@@ -544,9 +544,10 @@ fn schedule_facts(config: &Config) -> ScheduleFacts {
 }
 
 pub const USAGE: &str = "usage: cursio doctor [--machines] [--machine NAME]
-       what is set up for Cursio, and what is not (changes nothing); --machines
-       tries to reach the machines of the config, --machine NAME looks at
-       another computer's
+       what is set up for Cursio, and what is not (changes nothing), and then
+       how the last five Threads started, stage by stage; --machines tries to
+       reach the machines of the config, --machine NAME looks at another
+       computer's
 ";
 
 /// `cursio doctor`.
@@ -567,6 +568,8 @@ pub fn command(args: &[String]) -> i32 {
     }
     let (text, fine) = render(&lines(&gather(machines)));
     print!("{text}");
+    // How the last Threads started, stage by stage (`switch_timeline`): what makes a start slow is read from here.
+    print!("\n{}", crate::switch_timeline::doctor_text());
     i32::from(!fine)
 }
 

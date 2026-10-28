@@ -1,0 +1,475 @@
+//! The clock of a Thread's start and of a switch between a Thread and a Terminal, in both directions (fix105, `w1`): one record for each
+//! start, with the time of every stage on the way from the press to the first thing a person can use, kept in a small file of Cursio's
+//! own (the last `KEPT` of them) and shown by `cursio doctor`, so that what makes a start slow is read from numbers and not guessed.
+//!
+//! A start passes through several programs and each notes the stages it sees: the window (the press, the line it chose, the old pane
+//! let go, the first row, the composer), the session server (the shell is up, the line is typed) and `cursio acp` (it began, the
+//! adapter was spawned and answered `initialize`, `session/load` was sent, the replay began and went quiet). The server and `cursio acp`
+//! write what they saw into a small file for the pane (`note`), the window reads it when the start ends (`take`) and joins it to its own
+//! marks: they are all times of the one clock of this computer. A Computer that is far away has no such file, and its record has the
+//! window's stages only.
+//!
+//! No conversation text and no path goes into a record or a note: the names of stages, numbers, and the word of the agent.
+//! `CURSIO_TRACE_SWITCH=1` also prints each stage as it is noted, to the standard error of the program that saw it (the server's log
+//! for the standalone server).
+
+use crate::{atomic_file, config};
+use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+/// How many records the file keeps: the newest.
+pub const KEPT: usize = 50;
+/// How many records the doctor shows.
+pub const SHOWN: usize = 5;
+/// How long a start may go on before the window writes what it has and stops waiting for its end.
+pub const GIVE_UP: Duration = Duration::from_secs(90);
+/// The replay of a session is quiet when no update has come for this long.
+pub const QUIET_AFTER: Duration = Duration::from_millis(200);
+/// How much earlier than the press a note may be stamped (the clocks of two programs of one computer differ by less) and still be of
+/// this start.
+const SKEW_MS: u64 = 100;
+/// How long a note of a pane is kept, when nobody takes it.
+const NOTES_KEPT: Duration = Duration::from_secs(3600);
+/// The most notes a pane's file holds: a start has under a dozen.
+const MOST_NOTES: usize = 64;
+
+/// A stage of a start, declared in the order a start goes through them (so that two marks at the same millisecond are put in it).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Stage {
+    /// The press of the switch, of the tab, or of the key that begins it.
+    Press,
+    /// The window has chosen the line that starts the other form (the session found, the form's command made).
+    Decided,
+    /// The pane that was there is let go of and the new one takes its place.
+    OldEnded,
+    /// The shell of the new pane is up: it has taken the terminal over and can be typed to.
+    ShellUp,
+    /// The line that starts the agent is typed into the shell.
+    LineTyped,
+    /// `cursio acp` began.
+    AcpStarted,
+    /// The adapter's process was spawned.
+    AdapterSpawned,
+    /// The adapter answered `initialize`.
+    Initialized,
+    /// `session/load` (or `session/new`, `session/resume`) was sent.
+    LoadSent,
+    /// The first update of the replay of the session came.
+    FirstUpdate,
+    /// The replay went quiet: no update for `QUIET_AFTER`, or the agent answered the load. It is the time of the last update.
+    ReplayQuiet,
+    /// The first row of the Thread is drawn.
+    FirstRow,
+    /// The composer can be used: the agent is ready.
+    ComposerReady,
+    /// The first screen of the agent in its own form is up (the way to a Terminal).
+    TuiFirstScreen,
+}
+
+impl Stage {
+    pub const ALL: [Stage; 14] = [
+        Stage::Press,
+        Stage::Decided,
+        Stage::OldEnded,
+        Stage::ShellUp,
+        Stage::LineTyped,
+        Stage::AcpStarted,
+        Stage::AdapterSpawned,
+        Stage::Initialized,
+        Stage::LoadSent,
+        Stage::FirstUpdate,
+        Stage::ReplayQuiet,
+        Stage::FirstRow,
+        Stage::ComposerReady,
+        Stage::TuiFirstScreen,
+    ];
+
+    /// The word of the file and of the trace.
+    pub fn word(self) -> &'static str {
+        match self {
+            Stage::Press => "press",
+            Stage::Decided => "decided",
+            Stage::OldEnded => "old_ended",
+            Stage::ShellUp => "shell_up",
+            Stage::LineTyped => "line_typed",
+            Stage::AcpStarted => "acp_started",
+            Stage::AdapterSpawned => "adapter_spawned",
+            Stage::Initialized => "initialized",
+            Stage::LoadSent => "load_sent",
+            Stage::FirstUpdate => "first_update",
+            Stage::ReplayQuiet => "replay_quiet",
+            Stage::FirstRow => "first_row",
+            Stage::ComposerReady => "composer_ready",
+            Stage::TuiFirstScreen => "tui_first_screen",
+        }
+    }
+
+    /// What the table of the doctor calls it.
+    pub fn label(self) -> &'static str {
+        match self {
+            Stage::Press => "press",
+            Stage::Decided => "line chosen",
+            Stage::OldEnded => "old pane let go",
+            Stage::ShellUp => "shell up",
+            Stage::LineTyped => "line typed",
+            Stage::AcpStarted => "cursio acp began",
+            Stage::AdapterSpawned => "adapter spawned",
+            Stage::Initialized => "adapter answered initialize",
+            Stage::LoadSent => "session request sent",
+            Stage::FirstUpdate => "first replayed update",
+            Stage::ReplayQuiet => "replay quiet",
+            Stage::FirstRow => "first row drawn",
+            Stage::ComposerReady => "composer ready",
+            Stage::TuiFirstScreen => "first screen of the agent",
+        }
+    }
+
+    /// The stage that ends a start in this way: what the person was waiting for.
+    pub fn last_for(way: Way) -> Stage {
+        match way {
+            Way::ToTerminal => Stage::TuiFirstScreen,
+            Way::ToThread | Way::NewThread => Stage::ComposerReady,
+        }
+    }
+}
+
+/// What began the start.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Way {
+    /// A pane that shows an agent's own screen is switched to its Thread.
+    ToThread,
+    /// A Thread is switched to the agent's own screen.
+    ToTerminal,
+    /// A new Thread: a tab, a split or a key that starts one with nothing before it.
+    NewThread,
+}
+
+impl Way {
+    pub fn word(self) -> &'static str {
+        match self {
+            Way::ToThread => "to_thread",
+            Way::ToTerminal => "to_terminal",
+            Way::NewThread => "new_thread",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Way::ToThread => "to Thread",
+            Way::ToTerminal => "to Terminal",
+            Way::NewThread => "new Thread",
+        }
+    }
+}
+
+/// A stage and how many milliseconds after the press it came.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Mark {
+    pub stage: Stage,
+    pub ms: u64,
+}
+
+/// One start, as it is kept in the file.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Record {
+    /// The second of the press (seconds since 1970).
+    pub at: u64,
+    pub way: Way,
+    /// The agent's word (`claude`, `codex`, ...): never a name that a person typed.
+    pub agent: String,
+    /// How the adapter was started: `direct` (its own program), `npx` (the launcher), `warm` (one that was already waiting) or empty where
+    /// that is not known.
+    pub how: String,
+    /// The stage that ended the start came.
+    pub done: bool,
+    /// In the order of the time they came.
+    pub marks: Vec<Mark>,
+}
+
+impl Record {
+    /// How long the start took from the press to its last mark.
+    pub fn total(&self) -> u64 {
+        self.marks.last().map_or(0, |mark| mark.ms)
+    }
+
+    /// Each stage with the milliseconds since the press and the milliseconds the stage took (since the mark before it).
+    pub fn steps(&self) -> Vec<(Stage, u64, u64)> {
+        let mut before = 0;
+        self.marks
+            .iter()
+            .map(|mark| {
+                let took = mark.ms.saturating_sub(before);
+                before = mark.ms;
+                (mark.stage, mark.ms, took)
+            })
+            .collect()
+    }
+
+    /// The milliseconds of a stage since the press, when it came.
+    pub fn ms_of(&self, stage: Stage) -> Option<u64> {
+        self.marks.iter().find(|mark| mark.stage == stage).map(|mark| mark.ms)
+    }
+}
+
+/// The marks of a start that is going on. Time is in milliseconds since the press; the one that reads a clock gives it.
+#[derive(Clone, Debug)]
+pub struct Clock {
+    way: Way,
+    agent: String,
+    how: String,
+    at: u64,
+    press_unix_ms: u64,
+    marks: Vec<Mark>,
+}
+
+impl Clock {
+    /// The press, at `press_unix_ms` (milliseconds since 1970).
+    pub fn press(way: Way, agent: &str, press_unix_ms: u64) -> Clock {
+        let mut clock = Clock {
+            way,
+            agent: agent.to_string(),
+            how: String::new(),
+            at: press_unix_ms / 1000,
+            press_unix_ms,
+            marks: Vec::new(),
+        };
+        clock.mark(Stage::Press, 0);
+        clock
+    }
+
+    pub fn way(&self) -> Way {
+        self.way
+    }
+
+    /// The press as a time of the clock of the computer, for `external`.
+    pub fn press_unix_ms(&self) -> u64 {
+        self.press_unix_ms
+    }
+
+    /// How the adapter was started (`Record::how`).
+    pub fn started_as(&mut self, how: &str) {
+        self.how = how.to_string();
+    }
+
+    /// Whether a stage was marked.
+    pub fn has(&self, stage: Stage) -> bool {
+        self.marks.iter().any(|mark| mark.stage == stage)
+    }
+
+    /// Marks `stage` as come `ms` after the press. The first time a stage comes is its time: a second says nothing new.
+    pub fn mark(&mut self, stage: Stage, ms: u64) -> bool {
+        if self.has(stage) {
+            return false;
+        }
+        let place = self.marks.partition_point(|mark| (mark.ms, mark.stage) <= (ms, stage));
+        self.marks.insert(place, Mark { stage, ms });
+        trace(self.way, &self.agent, stage, ms);
+        true
+    }
+
+    /// Marks a stage that another program noted at `at_unix_ms` of the clock of this computer. A note from before the press (less the
+    /// skew of two clocks) is of an earlier start of the pane and is let go.
+    pub fn external(&mut self, stage: Stage, at_unix_ms: u64) -> bool {
+        if at_unix_ms + SKEW_MS < self.press_unix_ms {
+            return false;
+        }
+        self.mark(stage, at_unix_ms.saturating_sub(self.press_unix_ms))
+    }
+
+    /// The record of the start. `done` is whether it ended in the stage that a person waits for.
+    pub fn finish(self) -> Record {
+        let done = self.has(Stage::last_for(self.way));
+        Record { at: self.at, way: self.way, agent: self.agent, how: self.how, done, marks: self.marks }
+    }
+}
+
+/// The time of the clock of this computer, in milliseconds since 1970.
+pub fn unix_ms() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |since| since.as_millis() as u64)
+}
+
+/// Whether the trace is asked for: `CURSIO_TRACE_SWITCH=1`.
+pub fn tracing() -> bool {
+    std::env::var_os("CURSIO_TRACE_SWITCH").is_some_and(|value| value == "1")
+}
+
+fn trace(way: Way, agent: &str, stage: Stage, ms: u64) {
+    if tracing() {
+        eprintln!("cursio: switch {} {agent}: {} at {ms} ms", way.word(), stage.word());
+    }
+}
+
+/// Where the records are kept.
+pub fn path() -> PathBuf {
+    config::data_dir().join("switch-timeline.jsonl")
+}
+
+/// Adds a record to the file, which keeps the newest `KEPT`. A line that cannot be read is let go, and so is a file that does not exist.
+pub fn keep(record: &Record) -> std::io::Result<()> {
+    keep_in(&path(), record)
+}
+
+pub(crate) fn keep_in(file: &Path, record: &Record) -> std::io::Result<()> {
+    let text = std::fs::read_to_string(file).unwrap_or_default();
+    let mut lines: Vec<&str> = text.lines().filter(|line| serde_json::from_str::<Record>(line).is_ok()).collect();
+    let new = serde_json::to_string(record).map_err(std::io::Error::other)?;
+    lines.push(&new);
+    let from = lines.len().saturating_sub(KEPT);
+    let mut out = lines[from..].join("\n");
+    out.push('\n');
+    atomic_file::write_quick(file, out.as_bytes(), atomic_file::PRIVATE)
+}
+
+/// Every record of the file, the oldest first. A line that cannot be read is skipped.
+pub fn read_in(file: &Path) -> Vec<Record> {
+    std::fs::read_to_string(file)
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|line| serde_json::from_str::<Record>(line).ok())
+        .collect()
+}
+
+/// The last `count` records, the newest first.
+pub fn last_in(file: &Path, count: usize) -> Vec<Record> {
+    let mut all = read_in(file);
+    all.reverse();
+    all.truncate(count);
+    all
+}
+
+/// The table of the doctor for `records` (the newest first): for each start its way, agent and how the adapter began, and then each stage
+/// with the milliseconds since the press and the milliseconds the stage took.
+pub fn table(records: &[Record]) -> String {
+    if records.is_empty() {
+        return "no Thread has been started here yet\n".to_string();
+    }
+    let mut out = String::new();
+    for record in records {
+        let how = if record.how.is_empty() { String::new() } else { format!(", adapter {}", record.how) };
+        let end = if record.done { "" } else { ", not finished" };
+        out.push_str(&format!("{}, {}{how}: {} ms{end}\n", record.way.label(), record.agent, record.total()));
+        out.push_str(&format!("  {:<28} {:>11} {:>8}\n", "stage", "since press", "took"));
+        for (stage, since, took) in record.steps() {
+            out.push_str(&format!("  {:<28} {:>8} ms {:>5} ms\n", stage.label(), since, took));
+        }
+    }
+    out
+}
+
+/// What the doctor says of the last starts, ready to print.
+pub fn doctor_text() -> String {
+    format!("Thread starts (the last {SHOWN}, newest first)\n{}", table(&last_in(&path(), SHOWN)))
+}
+
+/// Where a pane's notes are kept.
+pub fn notes_dir() -> PathBuf {
+    config::data_dir().join("switch-marks")
+}
+
+/// A line of a pane's file of notes: a stage that came, or how the adapter was started.
+#[derive(Serialize, Deserialize)]
+#[serde(untagged)]
+enum Line {
+    Stage {
+        stage: Stage,
+        /// Milliseconds since 1970.
+        at: u64,
+    },
+    How {
+        how: String,
+    },
+}
+
+/// What a pane's file of notes held.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Taken {
+    /// Each stage that was noted, with the time of the clock of this computer in milliseconds since 1970.
+    pub stages: Vec<(Stage, u64)>,
+    /// How the adapter was started (`Record::how`), when it was said.
+    pub how: Option<String>,
+}
+
+fn notes_file(dir: &Path, pane: u32) -> PathBuf {
+    dir.join(format!("{pane}.jsonl"))
+}
+
+/// A program of the pane (the server that types the line, `cursio acp`) says what it saw: `stage` came at `at_unix_ms`. It is not an
+/// error that it cannot be written: a start is no worse for a clock that is not kept.
+pub fn note(pane: u32, stage: Stage, at_unix_ms: u64) {
+    notes(pane, &[(stage, at_unix_ms)]);
+}
+
+/// Several notes in one write.
+pub fn notes(pane: u32, stages: &[(Stage, u64)]) {
+    if tracing() {
+        for (stage, at) in stages {
+            eprintln!("cursio: switch note of pane {pane}: {} at {at}", stage.word());
+        }
+    }
+    let _ = note_in(&notes_dir(), pane, stages, None);
+}
+
+/// Says how the adapter of the pane was started: `direct`, `npx` or `warm`.
+pub fn note_how(pane: u32, how: &str) {
+    if tracing() {
+        eprintln!("cursio: switch note of pane {pane}: adapter {how}");
+    }
+    let _ = note_in(&notes_dir(), pane, &[], Some(how));
+}
+
+pub(crate) fn note_in(dir: &Path, pane: u32, stages: &[(Stage, u64)], how: Option<&str>) -> std::io::Result<()> {
+    let file = notes_file(dir, pane);
+    let old = std::fs::read_to_string(&file).unwrap_or_default();
+    let mut lines: Vec<String> = old.lines().map(str::to_string).collect();
+    for &(stage, at) in stages {
+        lines.push(serde_json::to_string(&Line::Stage { stage, at }).map_err(std::io::Error::other)?);
+    }
+    if let Some(how) = how {
+        lines.push(serde_json::to_string(&Line::How { how: how.to_string() }).map_err(std::io::Error::other)?);
+    }
+    let from = lines.len().saturating_sub(MOST_NOTES);
+    let mut out = lines[from..].join("\n");
+    out.push('\n');
+    atomic_file::write_quick(&file, out.as_bytes(), atomic_file::PRIVATE)?;
+    forget_old(dir, NOTES_KEPT);
+    Ok(())
+}
+
+/// The notes of a pane, and the file is gone: what the window reads when a start ends.
+pub fn take(pane: u32) -> Taken {
+    take_in(&notes_dir(), pane)
+}
+
+pub(crate) fn take_in(dir: &Path, pane: u32) -> Taken {
+    let file = notes_file(dir, pane);
+    let text = std::fs::read_to_string(&file).unwrap_or_default();
+    let _ = std::fs::remove_file(&file);
+    let mut taken = Taken::default();
+    for line in text.lines().filter_map(|line| serde_json::from_str::<Line>(line).ok()) {
+        match line {
+            Line::Stage { stage, at } => taken.stages.push((stage, at)),
+            Line::How { how } => taken.how = Some(how),
+        }
+    }
+    taken
+}
+
+/// Takes away the files of notes that nobody took in `kept`: a pane that was closed before its start ended.
+fn forget_old(dir: &Path, kept: Duration) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let old = entry.metadata().and_then(|meta| meta.modified()).ok().and_then(|at| at.elapsed().ok()).is_some_and(|age| age > kept);
+        if old {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "switch_timeline_tests.rs"]
+mod tests;

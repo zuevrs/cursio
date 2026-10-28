@@ -1,0 +1,158 @@
+//! What `cursio acp` notes of its start for the clock of the window (`switch_timeline`, fix105 `w1`): each number lands on the stage that
+//! took the time. The engine is the real one and says the real lines; the agent is a stand-in whose delays are set, and the time is
+//! given by the test (the engine has no clock, and neither has the observer).
+
+use super::*;
+use crate::switch_timeline::{QUIET_AFTER, Stage};
+use std::sync::{Arc, Mutex};
+
+const BASE: u64 = 1_000_000;
+
+type Marks = Arc<Mutex<Vec<(Stage, u64)>>>;
+
+fn watcher() -> (stages::Stages, Marks) {
+    let marks: Marks = Arc::default();
+    let sink = marks.clone();
+    let stages = stages::Stages::new(BASE, Box::new(move |stage, at| sink.lock().unwrap().push((stage, at))));
+    (stages, marks)
+}
+
+/// The milliseconds after the start at which `stage` was noted.
+fn at(marks: &Marks, stage: Stage) -> Option<u64> {
+    marks.lock().unwrap().iter().find(|(noted, _)| *noted == stage).map(|(_, at)| at - BASE)
+}
+
+/// A conversation that is watched the way `cli::run` watches it: what the engine says and what the agent says go past the observer.
+struct Watched {
+    talk: Talk,
+    stages: stages::Stages,
+    marks: Marks,
+    told: usize,
+}
+
+impl Watched {
+    fn new(options: Options) -> Watched {
+        let (stages, marks) = watcher();
+        Watched { talk: Talk::new(options), stages, marks, told: 0 }
+    }
+
+    /// The lines the engine said since the last look go past the observer, at the time of the conversation.
+    fn engine_said(&mut self) {
+        let lines: Vec<String> = self.talk.sent[self.told..].iter().map(|value| value.to_string()).collect();
+        self.told = self.talk.sent.len();
+        for line in lines {
+            self.stages.sent(&line, self.talk.now);
+        }
+    }
+
+    fn start(&mut self) {
+        self.talk.ev(Ev::Start);
+        self.engine_said();
+    }
+
+    fn agent_says(&mut self, value: Value) {
+        let ev = Ev::Agent(parse(&value.to_string()).expect("a message"));
+        self.talk.hears(value);
+        self.stages.heard(&ev, self.talk.now);
+        self.engine_said();
+    }
+
+    fn after(&mut self, by: Duration) {
+        self.talk.later(by);
+    }
+
+    fn initialize_answer(capabilities: Value) -> Value {
+        json!({"jsonrpc": "2.0", "id": 1, "result": {
+            "protocolVersion": 1,
+            "agentInfo": {"name": "fake", "title": "Fake Agent", "version": "1.2"},
+            "agentCapabilities": capabilities,
+            "authMethods": [],
+        }})
+    }
+}
+
+fn update(session: &str, n: usize) -> Value {
+    json!({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": session, "update": said(&format!("line {n}"))}})
+}
+
+#[test]
+fn an_adapter_that_waits_two_seconds_before_initialize_puts_them_on_that_stage_and_on_no_other() {
+    let mut run = Watched::new(chatty());
+    run.stages.spawned(Duration::from_millis(40));
+    run.start();
+    run.after(Duration::from_millis(2_000));
+    run.agent_says(Watched::initialize_answer(json!({})));
+    run.agent_says(json!({"jsonrpc": "2.0", "id": 2, "result": {"sessionId": "s1"}}));
+
+    let (began, spawned) = (at(&run.marks, Stage::AcpStarted).unwrap(), at(&run.marks, Stage::AdapterSpawned).unwrap());
+    let (initialized, asked) = (at(&run.marks, Stage::Initialized).unwrap(), at(&run.marks, Stage::LoadSent).unwrap());
+    assert_eq!((began, spawned), (0, 40));
+    assert!((2_000..2_200).contains(&(initialized - spawned)), "the two seconds are the adapter's: spawned at {spawned}, answered at {initialized}");
+    assert!(asked - initialized < 100, "the request for the session goes out when initialize is answered: {initialized} then {asked}");
+    assert_eq!(at(&run.marks, Stage::FirstUpdate), None, "a new session has no replay");
+    assert_eq!(at(&run.marks, Stage::ReplayQuiet), None);
+}
+
+#[test]
+fn a_session_that_is_gone_back_to_is_asked_with_load_and_the_replay_begins_at_its_first_update() {
+    let mut run = Watched::new(Options { resume: Some("sess-9".into()), ..chatty() });
+    run.stages.spawned(Duration::from_millis(40));
+    run.start();
+    run.agent_says(Watched::initialize_answer(json!({"loadSession": true})));
+    assert_eq!(run.talk.sent_methods(), ["initialize", "session/load"], "the engine's own line is what the observer looks for");
+    assert!(at(&run.marks, Stage::LoadSent).is_some());
+    run.after(Duration::from_millis(700));
+    run.agent_says(update("sess-9", 0));
+    let first = at(&run.marks, Stage::FirstUpdate).unwrap();
+    let asked = at(&run.marks, Stage::LoadSent).unwrap();
+    assert!((700..800).contains(&(first - asked)), "the adapter's 700 ms of reading the session file are before the first update: {asked} then {first}");
+}
+
+#[test]
+fn a_replay_of_five_thousand_updates_is_quiet_at_its_last_update_not_when_the_quiet_was_found() {
+    let (mut stages, marks) = watcher();
+    stages.sent(r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}"#, Duration::from_millis(5));
+    stages.heard(&Ev::Agent(parse(r#"{"jsonrpc":"2.0","id":1,"result":{}}"#).unwrap()), Duration::from_millis(900));
+    stages.sent(r#"{"jsonrpc":"2.0","id":2,"method":"session/load","params":{"sessionId":"s"}}"#, Duration::from_millis(901));
+    // 5,000 updates, one every 0.4 ms of the stand-in's time, from 1,000 ms on: the last at 2,999.6 ms.
+    let first = Duration::from_millis(1_000);
+    for n in 0..5_000_u64 {
+        let notice = parse(r#"{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s","update":{}}}"#).unwrap();
+        stages.heard(&Ev::Agent(notice), first + Duration::from_micros(n * 400));
+    }
+    let last = first + Duration::from_micros(4_999 * 400);
+    stages.heard(&Ev::Tick, last + Duration::from_millis(120));
+    assert_eq!(at(&marks, Stage::ReplayQuiet), None, "120 ms of quiet is not yet the {QUIET_AFTER:?} that says the replay is over");
+    stages.heard(&Ev::Tick, last + Duration::from_millis(240));
+    stages.heard(&Ev::Tick, last + Duration::from_millis(360));
+    assert_eq!(at(&marks, Stage::FirstUpdate), Some(1_000));
+    assert_eq!(at(&marks, Stage::ReplayQuiet), Some(last.as_millis() as u64), "stamped at the last update; the replay took {} ms", last.as_millis() - 1_000);
+    let quiet_marks = marks.lock().unwrap().iter().filter(|(stage, _)| *stage == Stage::ReplayQuiet).count();
+    assert_eq!(quiet_marks, 1, "it is said once");
+    // What comes after is a turn of this window and is no replay.
+    let live = parse(r#"{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s","update":{}}}"#).unwrap();
+    stages.heard(&Ev::Agent(live), last + Duration::from_secs(30));
+    assert_eq!(at(&marks, Stage::FirstUpdate), Some(1_000));
+}
+
+#[test]
+fn the_agents_answer_to_the_load_ends_the_replay_at_once() {
+    let (mut stages, marks) = watcher();
+    stages.sent(r#"{"jsonrpc":"2.0","id":7,"method":"session/load","params":{}}"#, Duration::from_millis(10));
+    let notice = || parse(r#"{"jsonrpc":"2.0","method":"session/update","params":{}}"#).unwrap();
+    stages.heard(&Ev::Agent(notice()), Duration::from_millis(100));
+    stages.heard(&Ev::Agent(notice()), Duration::from_millis(130));
+    stages.heard(&Ev::Agent(parse(r#"{"jsonrpc":"2.0","id":7,"result":{}}"#).unwrap()), Duration::from_millis(150));
+    assert_eq!(at(&marks, Stage::ReplayQuiet), Some(130), "no wait for a quiet that the agent has already said");
+}
+
+#[test]
+fn a_load_that_told_nothing_has_no_first_update_and_no_quiet() {
+    let (mut stages, marks) = watcher();
+    stages.sent(r#"{"jsonrpc":"2.0","id":7,"method":"session/load","params":{}}"#, Duration::from_millis(10));
+    stages.heard(&Ev::Agent(parse(r#"{"jsonrpc":"2.0","id":7,"result":{}}"#).unwrap()), Duration::from_millis(50));
+    stages.heard(&Ev::Tick, Duration::from_millis(600));
+    assert_eq!(at(&marks, Stage::FirstUpdate), None);
+    assert_eq!(at(&marks, Stage::ReplayQuiet), None);
+    assert_eq!(at(&marks, Stage::LoadSent), Some(10));
+}
