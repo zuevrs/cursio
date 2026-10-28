@@ -10,8 +10,9 @@
 //! between; the video's is 26.3 by 16.4.
 //!
 //! THE SMEAR. A handle that is carried fast is drawn again behind itself, a copy each 1.3 cells of the way over the last `reach` cells, each faint (the video:
-//! its eyes become a row of slits, its legs a comb and its arm one long bar, the whole at most about 2.2 times as long as the figure), and as the handle slows
-//! the copies draw in and it is whole again.
+//! its eyes become a row of slits, its legs a comb and its arm one long bar), and as the handle slows the copies draw in and it is whole again. How far back
+//! the smear goes is what the handle covers in one frame of the video's exposure (`SMEAR_SECONDS`, 13 ms), so a hand's drag makes it a few cells long (the
+//! video's drag frames are 1.15 to 1.3 times as long as the figure) and only a flick makes it the longest, about 2.2 times as long as the figure.
 
 use super::drag;
 use crate::vendors::effort_look::Sprite;
@@ -110,7 +111,8 @@ impl Cells {
         Cells { left: self.left + (cells * self.cell).round(), ..*self }
     }
 
-    /// How wide and how high the figure is in points, for a sprite of `cols` by `rows` cells.
+    /// How wide and how high the figure is in points, for a sprite of `cols` by `rows` cells (what a test measures the drawn figure against).
+    #[cfg(test)]
     pub fn size(&self, cols: u8, rows: usize) -> (f32, f32) {
         (f32::from(cols) * self.cell / self.scale, rows as f32 * self.cell / self.scale)
     }
@@ -120,6 +122,8 @@ impl Cells {
 /// are at most 35 cells long, 2.2 times its own 16 (the video's longest).
 pub const SMEAR_SPACING: f32 = 1.3;
 pub const SMEAR_MOST: f32 = 19.0;
+/// The time that the smear spans, in seconds: the video's creature is drawn again about 13 ms back, so the smear is as long as the handle goes in that time.
+pub const SMEAR_SECONDS: f32 = 0.013;
 /// How much of its light a copy keeps, nearest and farthest.
 const SMEAR_NEAR: f32 = 0.30;
 const SMEAR_FAR: f32 = 0.10;
@@ -131,16 +135,21 @@ pub struct Ghost {
     pub alpha: f32,
 }
 
-/// The copies for a handle carried at `speed` points a second, the farthest first (the figure is drawn over them): none at a slow pace, more and further as it
-/// speeds up, from `drag::TRAIL_FROM` to `drag::TRAIL_FULL`.
+/// The copies for a handle carried at `speed` points a second, the farthest first (the figure is drawn over them): none at a slow pace (under
+/// `drag::TRAIL_FROM`), then as far back as the handle goes in `SMEAR_SECONDS` and no further than `SMEAR_MOST` cells, each fainter the further back it is
+/// and all of them as firm as the pace is (`drag::trail_strength`: a handle that has just begun to move leaves a faint smear, not a hard one).
 pub fn smear(speed: f32) -> Vec<Ghost> {
-    let reach = SMEAR_MOST * drag::trail_strength(speed);
+    let firmness = drag::trail_strength(speed);
+    if firmness <= 0.0 {
+        return Vec::new();
+    }
+    let reach = (speed.abs() * SMEAR_SECONDS / CELL_POINTS).min(SMEAR_MOST);
     let count = (reach / SMEAR_SPACING).floor() as usize;
     (1..=count)
         .rev()
         .map(|k| {
             let back = k as f32 * SMEAR_SPACING;
-            Ghost { back, alpha: SMEAR_NEAR + (SMEAR_FAR - SMEAR_NEAR) * (back / SMEAR_MOST).clamp(0.0, 1.0) }
+            Ghost { back, alpha: (SMEAR_NEAR + (SMEAR_FAR - SMEAR_NEAR) * (back / SMEAR_MOST).clamp(0.0, 1.0)) * firmness }
         })
         .collect()
 }

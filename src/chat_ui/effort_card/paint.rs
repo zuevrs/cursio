@@ -57,6 +57,9 @@ pub const ROOM: f32 = 72.0;
 /// How big the agent's mark is on the handle, in points: the video's creature is about as wide as the handle, and the marks are drawn in a box
 /// of their own that has some air round the figure.
 pub const MARK: f32 = 22.0;
+/// The side of the small box that a picture of cells (the creature) casts its light from: smaller than the figure at any scale (24 by 15 points at 2x), so
+/// that what a drop shadow leaves out of its own box is under the figure.
+const HIDDEN: f32 = 6.0;
 
 /// Where (from the left end of a track `width` wide, in points) the middle of the handle is at `place`, 0 to 1.
 pub fn x_of(place: f32, width: f32) -> f32 {
@@ -550,22 +553,30 @@ fn paint(track: &Track, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut Ap
     let swell = landing.map_or(0.0, arrival::swell);
     let gain = if at_top { 0.80 * arrival::breathe(t) * (1.0 + 1.0 * swell) } else { 0.18 };
     let grow = 1.0 + 0.30 * swell;
+    // A picture of cells has no plate over the box that a drop shadow leaves out, so a thin ring of the disc's edge showed round the creature (the video has
+    // none): its light is the shadow of a small box that hides under the figure and is spread out to the disc, the same light with no edge of the disc in it.
+    let hidden = matches!(track.shape, Handle::Sprite(_));
+    let more = if hidden { (HANDLE * grown - HIDDEN) / 2.0 } else { 0.0 };
     let lights = [
-        cast(faded(c.bloom, 0.66 * gain), 0.0, 3.5 * grow, 0.0),
-        cast(faded(c.bloom, 0.44 * gain), 0.0, 9.4 * grow, 1.2 * grow),
-        cast(faded(c.bloom, 0.24 * gain), 0.0, 19.9 * grow, 3.5 * grow),
+        cast(faded(c.bloom, 0.66 * gain), 0.0, 3.5 * grow, more),
+        cast(faded(c.bloom, 0.44 * gain), 0.0, 9.4 * grow, 1.2 * grow + more),
+        cast(faded(c.bloom, 0.24 * gain), 0.0, 19.9 * grow, 3.5 * grow + more),
     ];
     let used = if at_top { &lights[..] } else { &lights[..2] };
     // The light is a disc's, whatever the handle's shape: the shadow of a rounded square took its corners and read as a plate round the mark.
-    let disc = Corners::all(px(HANDLE * grown / 2.0));
-    window.paint_drop_shadows(body, disc, used);
+    let (lit, disc) = if hidden {
+        (boxed(origin, handle_x - HIDDEN / 2.0, middle - HIDDEN / 2.0, HIDDEN, HIDDEN), Corners::all(px(HIDDEN / 2.0)))
+    } else {
+        (body, Corners::all(px(HANDLE * grown / 2.0)))
+    };
+    window.paint_drop_shadows(lit, disc, used);
     if heat > 0.0 {
         // The hot light is the white of the flash on a dark scheme, a small one (the video's creature is white on a small halo); on a light scheme
         // the look's soft coloured shadow, because the deep colour that its cells go hot to would be a dark blot there.
         // It is the shadow of a box smaller than the handle's and wide in its blur, so that it has no edge of its own: a tight one showed the box
         // of the handle as a plate for the first tenth of a second.
         let hot = if c.dark { faded(c.cell_hot, 0.30 * heat) } else { faded(c.bloom, heat) };
-        window.paint_drop_shadows(body, disc, &[cast(hot, 0.0, 9.0, -3.0)]);
+        window.paint_drop_shadows(lit, disc, &[cast(hot, 0.0, 9.0, -3.0 + more)]);
     }
     if let (Some(show), true) = (track.show, at_top) {
         let list = rays::rays(show.kind, show.seed, show.t, landing);
