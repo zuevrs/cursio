@@ -84,6 +84,8 @@ pub const SPEC: VendorSpec = VendorSpec {
     update_line: Some("pi update --self"),
     // None: its `modes` repeat the thinking levels and it has no approval step at all (`power`: its floor is `Full`), so it has no way to read only.
     side: super::side::NO_SIDE,
+    // Not with certainty: pi-acp does not say it loads a session.
+    wake: super::wake::Wake::Never("pi-acp says `loadSession: false` (traces/pi), and `pi --resume` was never tried on a real pi"),
 };
 
 /// pi "has no approval step: it runs a tool call without asking" (the note of the card's own sheet below), so it is `Full` whatever it is

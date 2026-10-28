@@ -16,6 +16,7 @@ pub mod power;
 pub mod settings_sheet;
 pub mod update_feed;
 pub mod side;
+pub mod wake;
 #[cfg(test)]
 mod effort_look_tests;
 #[cfg(test)]
@@ -239,6 +240,10 @@ pub struct VendorSpec {
     /// The one mode of the agent in which it only reads, and what is known of a fork of its session (`side`): a SIDE, a question asked beside
     /// a Thread, is offered only for an agent that has one (`chat_ui/side`). `side::NO_SIDE` says it has none, and then it is never offered.
     pub side: Option<side::SideWay>,
+    /// How the agent comes back from its session after its process was ended while its Thread was quiet (`wake`): `session/load`,
+    /// `session/resume`, or never, with the reason. Only an agent that is certain to come back with what was said is let go of
+    /// (`workspace/asleep.rs`); `wake::NOT_KNOWN` is what an agent with no card says.
+    pub wake: wake::Wake,
 }
 
 /// What the ACP engine must do for a vendor-specific incoming JSON-RPC request or notification.

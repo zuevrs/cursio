@@ -91,6 +91,8 @@ pub const SPEC: VendorSpec = VendorSpec {
         "chat_options.rs, fixtures::omp_non_reasoning and omp_reasoning (the mode `plan`)",
         Some("its plan mode drafts a plan to a markdown file of its own, and where that file is was not read"),
     )),
+    // `omp acp` says `loadSession` and `sessionCapabilities.resume` (`traces/omp`), and omp's session files are read by `sessions`.
+    wake: super::wake::Wake::Load,
 };
 
 /// What the words of an omp start line mean for its power (`power`). It is at least `Safe`: `--approval-mode always-ask` is one of the three

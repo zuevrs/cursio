@@ -237,6 +237,7 @@ mod notify_actions_window_tests;
 pub(crate) mod limit_resume;
 #[cfg(all(test, feature = "offscreen"))]
 mod limit_resume_window_tests;
+mod asleep;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};

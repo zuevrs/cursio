@@ -95,6 +95,10 @@ pub const SPEC: VendorSpec = VendorSpec {
         at_work: super::side::AT_WORK_NOT_SEEN,
         caveat: Some("its read-only preset asks before it changes anything instead of refusing, so a side of it is held by the refusal of every ask"),
     }),
+    // The Sessions panel already goes back to a Codex session through the adapter (`thread/resume`; `codex_bridge` is built for that
+    // path). Right after a let-go the daemon may hold the session for about a minute: the wake waits it out as any resume does
+    // (`held_by_another`).
+    wake: super::wake::Wake::Load,
 };
 
 /// What the words of a Codex start line mean for its power (`power`). Codex is at least `Safe`: its `read-only` mode "asks before edits or

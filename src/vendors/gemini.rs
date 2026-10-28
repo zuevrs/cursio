@@ -81,6 +81,8 @@ pub const SPEC: VendorSpec = VendorSpec {
         "chat_options.rs, fixtures::gemini (the mode `plan`, listed by `buildAvailableModes` where plan mode is on)",
         Some("the mode is listed only where Gemini CLI has plan mode on; where it is not, the side says that it has no read-only mode"),
     )),
+    // Not with certainty: nothing recorded says Gemini CLI loads a session.
+    wake: super::wake::Wake::Never("no recorded handshake of `gemini --acp` says it goes back to a session, and nobody has looked"),
 };
 
 /// What the words of a Gemini CLI start line mean for its power (`power`). Gemini's default mode "Prompts for approval" (`chat_options.rs`
