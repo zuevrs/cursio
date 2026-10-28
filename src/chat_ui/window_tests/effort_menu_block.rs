@@ -1,5 +1,5 @@
 //! The effort slider INSIDE the model's first menu (`build43_effort_in_menu`, the owner's "Перенести внутрь меню", the second way of
-//! `design17_first_run_and_menu`, as Synara's): for an agent whose levels go from less to more (three to six of them, `effort_card::takes_a_card`)
+//! `design17_first_run_and_menu`, as Synara's): for an agent whose levels go from less to more (three to eight of them, `effort_card::takes_a_card`)
 //! the menu has no row of `Effort` and no card beside it. The body of the card (the head with the level's name, `Faster` and `Smarter`, the track
 //! with a stop for each level, `Recommended` under the agent's own default) stands under the rows, after a hairline, in the one panel, which is as
 //! wide as that body needs. An agent whose levels are not an order keeps its row and its list. These read what the window draws (the names that a
@@ -14,8 +14,19 @@ use std::time::Duration;
 /// Two levels are not a track: the agent keeps its row of `Effort` and the list that the row opens.
 const TWO: [(&str, &str, &str); 2] = [("low", "Low", ""), ("high", "High", "")];
 /// Seven are too many for one: the same.
-const SEVEN: [(&str, &str, &str); 7] =
-    [("off", "Off", ""), ("minimal", "Minimal", ""), ("low", "Low", ""), ("medium", "Medium", ""), ("high", "High", ""), ("xhigh", "Xhigh", ""), ("max", "Max", "")];
+// MENDED for build86 e2, over its line: seven levels (and eight) now have the block, as the track holds up to eight stops a finger apart; the list that is too
+// long for a track and keeps its row is nine.
+const NINE: [(&str, &str, &str); 9] = [
+    ("off", "Off", ""),
+    ("minimal", "Minimal", ""),
+    ("low", "Low", ""),
+    ("medium", "Medium", ""),
+    ("high", "High", ""),
+    ("xhigh", "Xhigh", ""),
+    ("max", "Max", ""),
+    ("ultra", "Ultra", ""),
+    ("beyond", "Beyond", ""),
+];
 
 /// How much a pane that is wide enough shows of the panel's width over the block: the menu's padding (4 points) at each side of the body.
 const PANEL_AIR: f32 = 8.0;
@@ -124,7 +135,7 @@ fn the_panel_is_as_wide_as_the_block_needs_where_it_has_one_and_as_it_was_where_
 fn an_agent_whose_levels_are_not_an_order_for_a_track_keeps_its_row_of_effort_and_its_list(cx: &mut TestAppContext) {
     let (_guard, handle, terminal, view) = chat_window(cx, true, vec![]);
     without_motion(cx, |cx| {
-        for (what, list, lit) in [("two", TWO.to_vec(), "low"), ("seven", SEVEN.to_vec(), "medium")] {
+        for (what, list, lit) in [("two", TWO.to_vec(), "low"), ("nine", NINE.to_vec(), "medium")] {
             let boxes = first_menu(cx, handle, &terminal, &view, &list, lit);
             let names = names_with(&boxes, "chat-");
             assert!(boxes.contains_key("chat-model-row-effort") && boxes.contains_key("chat-model-row-model"), "{what}: the rows are Effort and Model, as they were: {names:?}");
