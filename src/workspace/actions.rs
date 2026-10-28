@@ -105,6 +105,7 @@ impl Workspace {
             Command::HorizontalTabs => cx.emit(WorkspaceEvent::RailPick(Pick::Tabs(crate::config::TabsLayout::Horizontal))),
             Command::NewTask => self.open_new_task(window, cx),
             Command::ArchiveTask => self.open_archive_task(window, cx),
+            Command::CleanUpBranches => self.open_cleanup_branches(window, cx),
             Command::Commit => self.ship_goto_message(window, cx),
             Command::Push => {
                 self.card_open(card::View::Changes, window, cx);

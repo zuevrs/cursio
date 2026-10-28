@@ -12,7 +12,10 @@ use crate::design::{self, Surface, Tone};
 use gpui_kit::component::input::Textarea;
 use gpui_kit::{Div, Stateful};
 
+mod cleanup;
 mod merge;
+
+pub(in crate::workspace) use cleanup::CleanSheet;
 
 /// How high the well of the prompt is at the least: three lines of it.
 const PROMPT_ROOM: f32 = 92.0;

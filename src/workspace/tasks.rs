@@ -21,6 +21,8 @@ mod archive_button_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod merge_sheet_tests;
 #[cfg(all(test, feature = "offscreen"))]
+mod cleanup_sheet_tests;
+#[cfg(all(test, feature = "offscreen"))]
 mod sheet_look_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod keys_tests;
@@ -67,6 +69,8 @@ pub(super) enum Dialog {
     New(Box<NewTask>),
     Archive(Box<ArchiveTask>),
     Merge(Box<MergeTask>),
+    /// The branches of the project that are merged or whose upstream is gone, to delete the ticked ones (`sheet/cleanup.rs`).
+    Cleanup(Box<sheet::CleanSheet>),
 }
 
 /// How far the making of a task has come, which is what Cancel does.
@@ -503,6 +507,7 @@ impl Workspace {
             Some(Dialog::New(form)) => form.making.is_some(),
             Some(Dialog::Archive(ask)) => ask.working,
             Some(Dialog::Merge(ask)) => ask.working,
+            Some(Dialog::Cleanup(sheet)) => sheet.works(),
             None => false,
         }
     }
@@ -1455,6 +1460,7 @@ impl Workspace {
                     sheet.button,
                 )
             }
+            Some(Dialog::Cleanup(sheet)) => self.cleanup_report(sheet),
         }
     }
 
@@ -1468,6 +1474,11 @@ impl Workspace {
             (Some(Dialog::New(form)), "escape") if form.menu.is_some() => {
                 cx.stop_propagation();
                 self.task_close_menu(cx);
+            }
+            // The second question of the branches goes back to the list, and the list is what puts the sheet away.
+            (Some(Dialog::Cleanup(sheet)), "escape") if sheet.asks_again() => {
+                cx.stop_propagation();
+                self.cleanup_back(window, cx);
             }
             (Some(_), "escape") => {
                 cx.stop_propagation();
@@ -1491,6 +1502,20 @@ impl Workspace {
                 cx.stop_propagation();
                 self.merge_now(window, cx);
             }
+            // The list of branches: Enter is the sheet's own button (the second question comes first where a ticked branch needs it), the
+            // arrows walk the rows and the space bar ticks the row they are on.
+            (Some(Dialog::Cleanup(_)), "enter") => {
+                cx.stop_propagation();
+                self.cleanup_press(window, cx);
+            }
+            (Some(Dialog::Cleanup(_)), "up" | "down") => {
+                cx.stop_propagation();
+                self.cleanup_step(event.keystroke.key == "down", cx);
+            }
+            (Some(Dialog::Cleanup(_)), "space") => {
+                cx.stop_propagation();
+                self.cleanup_toggle_at_cursor(cx);
+            }
             _ => {}
         }
     }
@@ -1505,6 +1530,7 @@ impl Workspace {
             Dialog::New(form) => (self.new_task_body(form, window, cx), form.stops.sheet.clone()),
             Dialog::Archive(ask) => (self.archive_task_body(ask, cx), ask.focus.clone()),
             Dialog::Merge(ask) => (self.merge_task_body(ask, cx), ask.focus.clone()),
+            Dialog::Cleanup(sheet) => (self.cleanup_task_body(sheet, window, cx), sheet.focus.clone()),
         };
         let viewport = crate::scale::viewport(window);
         Some(

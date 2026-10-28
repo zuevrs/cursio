@@ -462,20 +462,26 @@ impl Workspace {
             gpui_kit::linear_color_stop(design::fade(theme.raised, 0.0), 0.0),
             gpui_kit::linear_color_stop(theme.raised, 1.0),
         );
-        let door = self.ask_agent_button(cx).map(|button| {
-            calm::when_pointed(
-                div()
-                    .absolute()
-                    .top_0()
-                    .right_0()
-                    .h_full()
-                    .flex()
-                    .items_center()
-                    .child(div().w(px(design::SM)).h_full().bg(veil))
-                    .child(div().h_full().flex().items_center().bg(theme.raised).child(button)),
-                group.clone(),
-            )
-        });
+        // Two doors lie over the end of the line when it is pointed at: the one of the sheet that cleans up branches (a quiet door of a thing
+        // that is done now and then), and the robot's menu at the very end, where it always was.
+        let clean = probe::named(
+            controls::icon_button("branch-cleanup", assets::GIT_BRANCH, theme)
+                .tooltip(widgets::tip("Clean up branches", Some("Delete the ones that are merged or whose upstream is gone"), None, theme))
+                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_cleanup_branches(window, cx))),
+            || "branch-cleanup".to_string(),
+        );
+        let door = calm::when_pointed(
+            div()
+                .absolute()
+                .top_0()
+                .right_0()
+                .h_full()
+                .flex()
+                .items_center()
+                .child(div().w(px(design::SM)).h_full().bg(veil))
+                .child(div().h_full().flex().items_center().bg(theme.raised).child(clean).children(self.ask_agent_button(cx))),
+            group.clone(),
+        );
         div()
             .flex_none()
             .px(px(design::SM))
@@ -494,7 +500,7 @@ impl Workspace {
                         div().flex_1().min_w_0().truncate().text_size(px(11.5)).text_color(theme.text_dim).child(SharedString::from(words)),
                         || "branch-words".to_string(),
                     ))
-                    .children(door),
+                    .child(door),
                 || "branch-line".to_string(),
             ))
             .into_any_element()

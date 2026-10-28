@@ -650,3 +650,5 @@ mod line_window_tests;
 
 #[path = "branch_loop_window_tests.rs"]
 mod loop_window_tests;
+#[path = "branch_door_window_tests.rs"]
+mod door_window_tests;

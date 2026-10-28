@@ -53,7 +53,7 @@ fn writing_line(theme: Theme) -> gpui_kit::Div {
 
 /// The box that a file is ticked in: a quiet tone, and the accent with a tick when it is in the next commit. No line round it. It is drawn
 /// 16 and found in 24 (`controls::hit_box`): the handlers the caller gives are of the whole box, and it takes the room of the drawn one.
-fn tick_box(id: impl Into<ElementId>, on: bool, locked: bool, theme: Theme) -> Stateful<gpui_kit::Div> {
+pub(super) fn tick_box(id: impl Into<ElementId>, on: bool, locked: bool, theme: Theme) -> Stateful<gpui_kit::Div> {
     let drawn = div()
         .size(px(16.0))
         .flex_none()

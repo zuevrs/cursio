@@ -12,8 +12,6 @@ use crate::gitops::context::{self, Expansion, Gap, MOST_LINES, MOST_OPEN, Row, S
 
 /// How tall the row that opens more lines is.
 const ROW: f32 = 26.0;
-/// How big the double chevron in the row is.
-const CHEVRON: f32 = 12.0;
 
 /// What is said where the rows would be, when a file is too long for them.
 const TOO_LONG: &str = "More lines are not shown around the change of a file of more than 5,000 lines.";
@@ -358,7 +356,7 @@ impl Workspace {
             .hover(|style| style.bg(theme.pill_hover))
             .tooltip(widgets::tip("Show more lines", Some("Shift-Z opens every stretch"), Some("Z".to_string()), theme))
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.peek_more(main, cx)))
-            .child(glyph(if first { assets::CHEVRONS_UP } else { assets::CHEVRONS_DOWN }, CHEVRON, quiet))
+            .child(glyph(if first { assets::CHEVRONS_UP } else { assets::CHEVRONS_DOWN }, controls::ICON_SMALL, quiet))
             .child(div().min_w_0().truncate().child(SharedString::from(words)))
             .when_some(both, |row, all| {
                 row.child(div().flex_none().child("\u{b7}")).child(probe::named(
