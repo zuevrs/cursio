@@ -139,3 +139,35 @@ fn a_thread_that_is_asleep_a_pane_that_is_no_thread_and_one_that_closed_are_not_
     assert_eq!(due(cx, handle, &workspace), [91]);
     crate::notify::pretend_active(None);
 }
+
+#[gpui_kit::test]
+fn the_time_is_the_one_the_setting_says_and_off_never_lets_a_thread_go(cx: &mut TestAppContext) {
+    crate::notify::pretend_active(Some(false));
+    let (_guard, handle, workspace) = thread_window(cx, &[91]);
+    let say = |cx: &mut TestAppContext, word: &str| {
+        let config = Config::parse(&format!("thread_sleep = \"{word}\"")).unwrap();
+        cx.update(|cx| workspace.update(cx, |ws, _| ws.config = config));
+    };
+    hear(cx, &workspace, 91, &a_thread(91));
+    // Off is the way it was before this existed: the Thread keeps its agent for as long as it is open, however long it is quiet.
+    say(cx, "off");
+    assert!(due(cx, handle, &workspace).is_empty());
+    minutes(600);
+    assert!(due(cx, handle, &workspace).is_empty(), "off lets no Thread go");
+    // The Thread was quiet all that time: said again as ten minutes, the next look lets it go.
+    say(cx, "10m");
+    assert_eq!(due(cx, handle, &workspace), [91]);
+    // Something is said in it, and ten minutes are counted from there.
+    hear(cx, &workspace, 91, &[Event::Said { text: "One more thing.".into(), fresh: true }]);
+    assert!(due(cx, handle, &workspace).is_empty());
+    minutes(9);
+    assert!(due(cx, handle, &workspace).is_empty(), "9 minutes are not 10");
+    minutes(2);
+    assert_eq!(due(cx, handle, &workspace), [91]);
+    // Half an hour again: the 11 minutes that were enough are not.
+    say(cx, "30m");
+    assert!(due(cx, handle, &workspace).is_empty());
+    minutes(20);
+    assert_eq!(due(cx, handle, &workspace), [91]);
+    crate::notify::pretend_active(None);
+}

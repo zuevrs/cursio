@@ -42,6 +42,8 @@ fn what_the_page_says_is_in_sentence_case_with_thread_and_terminal_keeping_their
         more::SHOW_THINKING_ABOUT,
         more::NEW_PAGE,
         more::NEW_PAGE_ABOUT,
+        more::LET_SLEEP,
+        more::LET_SLEEP_ABOUT,
         more::RESUME_AGENTS,
         more::RESUME_AGENTS_ABOUT,
         more::ADD_AGENT,

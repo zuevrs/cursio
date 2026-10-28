@@ -1152,6 +1152,50 @@ impl NewTabOpens {
     }
 }
 
+/// How long a Thread must be quiet before its agent is let go of to save memory, and the next message brings it back (`workspace/asleep.rs`).
+/// `Off` is the way it was before this existed: a Thread keeps its agent for as long as it is open. A Thread whose agent cannot come back from
+/// its session with certainty is never let go of, whatever this says.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+pub enum ThreadSleep {
+    #[serde(rename = "off")]
+    Off,
+    #[serde(rename = "10m")]
+    After10,
+    #[default]
+    #[serde(rename = "30m")]
+    After30,
+}
+
+impl ThreadSleep {
+    /// The choice that a word names (the config says it with these three).
+    pub fn parse(word: &str) -> Option<ThreadSleep> {
+        match word.trim().to_ascii_lowercase().as_str() {
+            "off" => Some(ThreadSleep::Off),
+            "10m" => Some(ThreadSleep::After10),
+            "30m" => Some(ThreadSleep::After30),
+            _ => None,
+        }
+    }
+
+    /// The word for it.
+    pub fn word(self) -> &'static str {
+        match self {
+            ThreadSleep::Off => "off",
+            ThreadSleep::After10 => "10m",
+            ThreadSleep::After30 => "30m",
+        }
+    }
+
+    /// How long a Thread must have been quiet; none where it is never let go of.
+    pub fn after(self) -> Option<std::time::Duration> {
+        match self {
+            ThreadSleep::Off => None,
+            ThreadSleep::After10 => Some(std::time::Duration::from_secs(10 * 60)),
+            ThreadSleep::After30 => Some(std::time::Duration::from_secs(30 * 60)),
+        }
+    }
+}
+
 /// What a program in a pane may do with the clipboard, by the escape sequence OSC 52. Reading it is never allowed: a
 /// program that asks is told it is empty.
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
@@ -1712,6 +1756,9 @@ pub struct Config {
     /// said or did anything, which it does unless this says `false` (`retry_failed_turns()` is the answer; the file's own word is kept so that
     /// a default is not written out).
     pub retry_failed_turns: Option<bool>,
+    /// How long a Thread is quiet before its agent is let go of (`off`, `10m` or `30m`, which it is when this is not said): `thread_sleep()` is the
+    /// answer; the file's own word is kept so that a default is not written out.
+    pub thread_sleep: Option<ThreadSleep>,
     /// `unified` (the default) or `split`: how the change over the panes shows a file's two versions. The head of the change
     /// switches it and the file remembers it.
     pub diff_view: DiffView,
@@ -1851,6 +1898,7 @@ impl Default for Config {
             show_thoughts: None,
             new_page: None,
             retry_failed_turns: None,
+            thread_sleep: None,
             diff_view: DiffView::default(),
             diff_kit: false,
             browser_panel: BrowserPanel::default(),
@@ -1946,6 +1994,9 @@ impl Config {
     /// unless the file says it is not. A login, a limit and a turn in which the agent did something are never sent again, whatever this says.
     pub fn retry_failed_turns(&self) -> bool {
         self.retry_failed_turns.unwrap_or(true)
+    /// How long a Thread must be quiet before its agent is let go of: half an hour unless the file says otherwise.
+    pub fn thread_sleep(&self) -> ThreadSleep {
+        self.thread_sleep.unwrap_or_default()
     }
 
     /// The machine called that, however it is written.
@@ -2498,6 +2549,11 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # a limit, a refusal and a turn in which the agent did something are never sent again. false sends nothing
 # again; a thread that is open takes it up at its next failure. (The settings, Agents, More, switch it on or off.)
 # retry_failed_turns = true
+# How long a thread must be quiet before its agent is let go of to save memory: "30m" (the
+# default), "10m", or "off". The thread keeps its rows and its session, and its next message
+# brings the agent back; an agent that cannot go back to its session is never let go of.
+# (The settings, Agents, More, choose it.)
+# thread_sleep = "30m"
 
 # How the change over the panes (a file in Changes) shows its two versions: "unified"
 # (the default: one under the other) or "split" (side by side, in the kit's viewer
@@ -5257,3 +5313,4 @@ mod new_tab_tests;
 #[cfg(test)]
 mod search_threads_tests;
 mod retry_turns_tests;
+mod thread_sleep_tests;

@@ -103,13 +103,10 @@ pub(super) fn from_log(log: &ChatLog) -> FromLog {
     }
 }
 
-/// How long a Thread must be quiet before it sleeps, until the setting says otherwise.
-pub(super) const DEFAULT_AFTER: Duration = Duration::from_secs(30 * 60);
-
 impl Workspace {
     /// How long a Thread must be quiet before it is let go of: none when the person said Off.
     fn idle_after(&self) -> Option<Duration> {
-        Some(DEFAULT_AFTER)
+        self.config.thread_sleep().after()
     }
 
     /// Asks the agent of each Thread that may sleep to go. Called by the timer that looks for quiet agents, so at most once a second.
