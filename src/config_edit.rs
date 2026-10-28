@@ -306,6 +306,9 @@ pub enum Pick {
     SecureKeyboardEntry(bool),
     /// Whether Secure Keyboard Entry comes on by itself while a pane waits for a password (`auto_secure_input`: on unless the file says not).
     AutoSecureInput(bool),
+    /// Whether the one search finds a message by the words said in the Threads (`search_threads_mb`: on at the default size unless the file
+    /// says `0`; off writes `0`, and on writes the default size again).
+    SearchThreads(bool),
 }
 
 /// A number as it is written in the file: what was clicked to, and not the
@@ -542,6 +545,7 @@ impl Pick {
             Pick::CursorFade(on) => one("terminal", "cursor_fade", Setting::Bool(*on)),
             Pick::SecureKeyboardEntry(on) => one("", "secure_keyboard_entry", Setting::Bool(*on)),
             Pick::AutoSecureInput(on) => one("", "auto_secure_input", Setting::Bool(*on)),
+            Pick::SearchThreads(on) => one("", "search_threads_mb", Setting::Int(if *on { i64::from(crate::session_index::DEFAULT_MB) } else { 0 })),
         }
     }
 }

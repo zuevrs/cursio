@@ -119,6 +119,12 @@ impl Workspace {
                 pane.chat_shown = true;
                 pane._subscriptions.push(focused);
             }
+            // A Thread that was opened from a message that the one search found is told which message: it shows it when it has them all.
+            if let Some((words, nth)) = self.goto.take_hit(id)
+                && let Some(chat) = self.panes.get(&id).and_then(|pane| pane.chat.clone())
+            {
+                chat.update(cx, |chat, cx| chat.show_hit(words, nth, cx));
+            }
             // The keyboard goes where it will be wanted: to say something to the agent.
             if here {
                 self.close_peek(window, cx);

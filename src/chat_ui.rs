@@ -136,6 +136,7 @@ use render::*;
 mod view_draft;
 mod view_edit;
 mod view_find;
+mod view_hit;
 mod view_offers;
 mod view_hunks;
 mod view_strips;
@@ -1007,6 +1008,8 @@ pub struct ChatView {
     mascot: mascot::rhythm::Mascot,
     /// The line after the last row that says what the agent does now, and the room that it keeps (see `live_line`).
     live: live_line::Live,
+    /// The message that a search of the words took this Thread to, and its light (see `view_hit`).
+    seek: view_hit::Seek,
 }
 
 /// Cached conversation-wide summaries keyed by `ChatLog::told` so per-frame `render` does not scan all items.
@@ -1300,6 +1303,7 @@ impl ChatView {
                 this.sync(cx);
                 this.come_back_now(cx);
                 this.find_refresh(cx);
+                this.hit_seek(cx);
                 this.draft_restore(window, cx);
                 this.address(window, cx);
                 this.ask_sync(window, cx);
@@ -1448,6 +1452,7 @@ impl ChatView {
             new_page: config_of_the_thread().new_page(),
             mascot: Default::default(),
             live: Default::default(),
+            seek: Default::default(),
         };
         if let Some(log) = view.terminal.read(cx).chat() {
             let said: Vec<(String, Vec<String>)> = log

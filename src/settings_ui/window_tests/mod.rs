@@ -245,3 +245,4 @@ mod cursor_rows;
 mod secure_input_rows;
 mod plugin_fields;
 mod secure_limits;
+mod search_threads_switch;

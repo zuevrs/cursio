@@ -40,3 +40,18 @@ fn the_template_says_where_the_index_is_and_that_it_stays_on_this_mac() {
         assert!(said.contains(word), "{word}: {said}");
     }
 }
+
+#[test]
+fn the_switch_of_settings_writes_zero_for_off_and_the_default_size_for_on_and_it_is_read_back() {
+    use crate::config_edit::{Pick, apply};
+    for start in [TEMPLATE, "font_size = 14\n", ""] {
+        let off = apply(start, &Pick::SearchThreads(false).changes()).unwrap();
+        let read = Config::parse(&off).unwrap();
+        assert_eq!((read.search_threads_mb, read.search_threads()), (Some(0), false), "{off}");
+        assert_eq!(off.lines().filter(|line| line.starts_with("search_threads_mb = ")).count(), 1, "{off}");
+        let on = apply(&off, &Pick::SearchThreads(true).changes()).unwrap();
+        let read = Config::parse(&on).unwrap();
+        assert_eq!((read.search_threads_mb(), read.search_threads()), (crate::session_index::DEFAULT_MB, true), "{on}");
+        assert_eq!(on.lines().filter(|line| line.starts_with("search_threads_mb = ")).count(), 1, "{on}");
+    }
+}
