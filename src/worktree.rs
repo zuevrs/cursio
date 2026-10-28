@@ -26,6 +26,8 @@ mod submodule_tests;
 mod hidden_untracked_tests;
 #[cfg(test)]
 mod complaint_tests;
+#[cfg(test)]
+mod disk_failure_tests;
 /// The name of a task from what it was asked to do: the window asks for it, and so does a start that gives a helper a Worktree of its own
 /// (`helper_worktree.rs`, which is in the build without a window too).
 mod name;
@@ -574,9 +576,15 @@ struct Marker {
     manifest: BTreeMap<String, String>,
 }
 
+/// The marker, whole or not at all: it is written a second time when the files that were copied are known, and a plain write that
+/// the disk cuts leaves a marker that does not read, and a task that is no longer known as Cursio's. The folder is git's and is there
+/// or the task is gone: a write that makes folders would make one for a task that is not there.
 fn write_marker(admin: &Path, marker: &Marker) -> Result<(), String> {
     let text = toml::to_string(marker).map_err(|error| error.to_string())?;
-    fs::write(admin.join(MARKER), text).map_err(|error| crate::io_words::why(&error))
+    if !admin.is_dir() {
+        return Err(crate::io_words::why(&std::io::Error::from(std::io::ErrorKind::NotFound)));
+    }
+    crate::atomic_file::write(&admin.join(MARKER), text.as_bytes(), crate::atomic_file::Mode::Usual).map_err(|error| crate::io_words::why(&error))
 }
 
 fn read_marker(admin: &Path) -> Option<Marker> {

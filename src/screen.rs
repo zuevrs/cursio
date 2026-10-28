@@ -652,6 +652,18 @@ fn stamp() -> String {
     }
 }
 
+/// The log, cut to the last of what it said when it has grown. Whole or not at all: a plain write cuts the file to nothing first, and a
+/// disk that is full then leaves the person no record of what an agent did on their screen, which is what the log is for.
+fn trim_log(path: &Path) {
+    if std::fs::metadata(path).is_ok_and(|meta| meta.len() > LOG_GROWS_TO)
+        && let Ok(old) = std::fs::read_to_string(path)
+    {
+        let lines: Vec<&str> = old.lines().collect();
+        let kept = lines[lines.len().saturating_sub(LOG_KEEPS)..].join("\n");
+        let _ = crate::atomic_file::write_quick(path, format!("{kept}\n").as_bytes(), crate::atomic_file::PRIVATE);
+    }
+}
+
 /// Writes down what is about to be done (and what was refused), where the
 /// user can look: `cursio screen log`.
 fn note(what: &str) {
@@ -659,13 +671,7 @@ fn note(what: &str) {
     if let Some(folder) = path.parent() {
         let _ = std::fs::create_dir_all(folder);
     }
-    if std::fs::metadata(&path).is_ok_and(|meta| meta.len() > LOG_GROWS_TO)
-        && let Ok(old) = std::fs::read_to_string(&path)
-    {
-        let lines: Vec<&str> = old.lines().collect();
-        let kept = lines[lines.len().saturating_sub(LOG_KEEPS)..].join("\n");
-        let _ = std::fs::write(&path, format!("{kept}\n"));
-    }
+    trim_log(&path);
     use std::io::Write as _;
     // What an agent did on the screen, and to which app: for the person alone.
     if let Ok(mut file) = crate::atomic_file::append_private(&path) {
@@ -2611,3 +2617,5 @@ mod tests {
 
 #[cfg(test)]
 mod cluster_cut_tests;
+#[cfg(test)]
+mod disk_failure_tests;

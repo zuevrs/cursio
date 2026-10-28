@@ -54,6 +54,8 @@ mod secure_input_tests;
 mod banner_buttons_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod limit_reset_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod disk_failure_tests;
 use point_words::{picture_added_to, picture_on_the_line};
 use watching::{FarJob, Watching};
 
@@ -64,6 +66,17 @@ const CONFIG_POLL: Duration = Duration::from_millis(1000);
 /// What the config file was when it was last looked at: when it was written,
 /// and how long it was.
 type Stamp = (SystemTime, u64);
+
+/// How long a config file has to stand as it is before it is read. An editor that cuts a file to nothing and writes it again (vim does
+/// not, many others do) shows a file that is empty, and then half of one, for a moment: a look that comes then must not take that for
+/// what the person wrote (a mistake at a line that is not there, and the settings in use stay), and the look a second later finds it whole.
+const CONFIG_QUIET: Duration = Duration::from_millis(250);
+
+/// Whether the file with this stamp was written so lately that it may still be being written. A time that has not come yet (a clock that
+/// was set back, a file that came from another computer) is not a write that is going on.
+fn still_being_written(stamp: Option<Stamp>, now: SystemTime) -> bool {
+    stamp.is_some_and(|(written, _)| now.duration_since(written).is_ok_and(|age| age < CONFIG_QUIET))
+}
 
 fn config_stamp() -> Option<Stamp> {
     let meta = std::fs::metadata(crate::config::config_path()).ok()?;
@@ -1470,6 +1483,10 @@ impl Shell {
     fn config_file_looked_at(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let stamp = config_stamp();
         if stamp == self.config_seen {
+            return;
+        }
+        // Not yet: the file is not marked as seen, so the next look (a second on) takes it up when it has stood quiet.
+        if still_being_written(stamp, SystemTime::now()) {
             return;
         }
         self.config_seen = stamp;
