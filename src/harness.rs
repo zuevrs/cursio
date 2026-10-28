@@ -76,6 +76,10 @@
 //!                     `CURSIO_STRIP_BACKDROP=0f1014` lays them over that colour and not the light one, for a dark window)
 //! frametimes 20 /tmp/f.txt   draw a frame every 16 ms for 20 seconds, as a window that is looked at does, and write how long
 //!                     the frames took: `frames=N p50=.. p95=.. max=.. mean=..` in milliseconds (what a stream costs a frame)
+//! stamp /tmp/t.txt    write the time of this step to the file, in seconds since 1970 with six decimals (the wall clock): a script that
+//!                     measures how long a key takes to reach a far computer (`heavy_output_gui.sh`) puts it beside the time that a
+//!                     stand-in ssh saw the key go by. The frame that every step begins with is drawn first, and so is the one of the
+//!                     step after, so the time between the stamp and the key is the longer by about a frame: an upper bound
 //! render /tmp/s.png [backdrop]   draw a frame to a file, over a colour such
 //!                     as d7dae0, without showing the window (needs the
 //!                     `offscreen` feature)
@@ -643,6 +647,13 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                     let path = parts.next().unwrap_or("/tmp/cursio-frametimes.txt").to_string();
                     let times = frame_times(&window, cx, Duration::from_secs_f64(seconds)).await;
                     if let Err(error) = std::fs::write(&path, format!("{}\n", frame_summary(&times))) {
+                        eprintln!("cursio: cannot write {path}: {error}");
+                    }
+                }
+                "stamp" => {
+                    let path = rest.trim();
+                    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |since| since.as_secs_f64());
+                    if let Err(error) = std::fs::write(path, format!("{now:.6}\n")) {
                         eprintln!("cursio: cannot write {path}: {error}");
                     }
                 }

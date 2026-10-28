@@ -4232,3 +4232,8 @@ sleep 30
         assert_eq!(session.condition(), Condition::Up);
     }
 }
+
+/// What a window is asked while a program prints a great deal (r3 of `build82_terminal_feel`): one wake for a burst, and nothing lost.
+#[cfg(test)]
+#[path = "session_burst_tests.rs"]
+mod burst_tests;
