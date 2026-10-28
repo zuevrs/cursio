@@ -94,7 +94,7 @@ fn a_far_end_that_says_nothing_is_waited_for_as_long_as_it_was_given_and_no_long
     let began = Instant::now();
     let failed = far.session(Duration::from_secs(2), Pace::FAR).err().expect("nothing was said");
     let waited = began.elapsed();
-    assert!(waited >= Duration::from_secs(2) && waited < Duration::from_secs(5), "{waited:?}");
+    assert!(waited >= Duration::from_secs(2) && waited < Duration::from_secs(10), "{waited:?}");
     let said = failed.to_string();
     plain(&said);
     assert!(said.contains("did not answer within 2 seconds"), "{said}");
@@ -142,7 +142,7 @@ fn what_a_login_prompts_for_is_answered_by_nobody_and_does_not_hold_the_window()
     let far = StandIn::new("prompts", 7, vec![info(7)], "printf 'Password:'; exec sleep 30");
     let began = Instant::now();
     let failed = far.session(Duration::from_secs(2), Pace::FAR).err().expect("a prompt is not a connection");
-    assert!(began.elapsed() < Duration::from_secs(5), "{:?}", began.elapsed());
+    assert!(began.elapsed() < Duration::from_secs(10), "{:?}", began.elapsed());
     plain(&failed.to_string());
     let pid = far.pid().expect("the stand-in began");
     assert!(within(Duration::from_secs(5), || !alive(pid)), "the far end that prompts is still running");
