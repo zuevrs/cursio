@@ -234,3 +234,8 @@ pub(in crate::workspace) fn files_words(files: usize) -> String {
 #[cfg(test)]
 #[path = "turn_pick_tests.rs"]
 mod tests;
+
+// What the picker shows in a project that has a commit (`fix114`, q3).
+#[cfg(test)]
+#[path = "turn_pick_head_tests.rs"]
+mod head_tests;
