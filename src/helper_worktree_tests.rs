@@ -339,7 +339,7 @@ fn a_folder_that_is_no_repository_or_is_a_bare_one_or_is_not_there_is_no_reposit
     }
     git(&dir, &["init", "-q", "--bare", "--template=", "store.git"]);
     match look_repo(&dir.join("store.git")).repo {
-        Repo::No(why) => assert!(why.contains("bare repository"), "{why}"),
+        Repo::No(why) => assert!(why.contains("bare git repository"), "{why}"),
         other => panic!("a bare repository has no files of its own: {other:?}"),
     }
     match look_repo(&dir.join("not-here")).repo {

@@ -67,6 +67,7 @@ const UI: &[&str] = &[
     "src/thumb.rs",
     "src/design/gallery.rs",
     "src/worktree.rs",
+    "src/helper_worktree.rs",
     "src/project.rs",
     "src/projects.rs",
     "src/quick_entry.rs",

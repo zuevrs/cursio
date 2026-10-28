@@ -238,23 +238,25 @@ fn a_tool_of_the_project_is_the_command_that_it_stands_for() {
     }
     let tools = all_tools(&all());
     let worktree_new = tools.iter().find(|t| t.name == "worktree_new").unwrap();
+    // build44_helpers_apart mended the three pins below to the NEW fact: `agent_start` gives a helper that may write a Worktree of its own, so
+    // the words say that (and `same_folder` takes it back) and no longer tell the Manager to make one with worktree_new.
     assert!(
-        worktree_new.about.contains("Helpers that write files at the same time each get a Worktree of their own")
-            && worktree_new.about.contains("helpers that only read do not need one"),
+        worktree_new.about.contains("`agent_start` already gives a helper that may write a Worktree of its own")
+            && worktree_new.about.contains("this makes a Task that you name"),
         "{}",
         worktree_new.about
     );
     let agent_start = tools.iter().find(|t| t.name == "agent_start").unwrap();
     let cwd_arg = agent_start.args.iter().find(|a| a.name == "cwd").unwrap();
     assert!(
-        cwd_arg.about.contains("Worktree") && cwd_arg.about.contains("only read do not need one"),
+        cwd_arg.about.contains("Worktree of its own") && cwd_arg.about.contains("unless `same_folder` is true"),
         "{}",
         cwd_arg.about
     );
     let inst = server(&all(), &Fake::saying("")).instructions();
     assert!(
-        inst.contains("Helpers that write files at the same time each get a Worktree of their own")
-            && inst.contains("helpers that only read do not need one"),
+        inst.contains("gets a Worktree of its own when agent_start starts it")
+            && inst.contains("one that only reads shares the Folder"),
         "{inst}"
     );
 }

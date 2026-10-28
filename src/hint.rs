@@ -13,7 +13,7 @@ macro_rules! cursio_hint_where_line {
 #[macro_export]
 macro_rules! cursio_hint_act_line {
     () => {
-        "Only start or message other agents when the user asks you to: check where you are and remaining caps with `cursio whoami`, inspect panes with `cursio ps` and `cursio read -n 80 PANE`, give helpers that write files at the same time a Worktree each with `cursio worktree new` (helpers that only read do not need one), and run `cursio agent start|prompt` with `cursio wait`."
+        "Only start or message other agents when the user asks you to: check where you are and remaining caps with `cursio whoami`, inspect panes with `cursio ps` and `cursio read -n 80 PANE`, and run `cursio agent start|prompt` with `cursio wait`. A helper you start that may write gets a Worktree of its own (`--same-folder` shares your Folder); one that only reads shares it."
     };
 }
 
@@ -139,6 +139,8 @@ mod tests {
     // build29_helper_answer_guard mended the first pin again, to the NEW fact: the fifth line gained a second sentence, which says what is
     // now true (an agent answers a helper's questions, not its permission asks: those are the user's to allow), so the bound is 920 for
     // a hint of 919 (it was 900 for 826) and not a hair more; the first four lines are as short as they were.
+    // build44_helpers_apart: the second line says the new fact (a helper that may write gets a Worktree of its own when it is started; before,
+    // the Manager was told to make one) in fewer words than it had, so neither bound moves and no pin is loosened.
     #[test]
     fn the_hint_is_five_short_lines_under_nine_hundred_and_twenty_characters() {
         assert!(TEXT.len() <= 920, "len = {}: {TEXT}", TEXT.len());
@@ -154,6 +156,8 @@ mod tests {
             "cursio read -n 80",
             "cursio agent",
             "cursio wait",
+            "gets a Worktree of its own",
+            "--same-folder",
             "cursio plugin new",
             "cursio --skill",
             "![alt](/abs/path.png)",
