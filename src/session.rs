@@ -650,6 +650,9 @@ enum Fate {
     Drop,
     /// Said as soon as the conversation is back.
     Keep,
+    /// Said as soon as the conversation is back, when it is to the server that has this pane: a server that came in the place of it numbers
+    /// its own panes, and the number is another pane's there.
+    KeepFor(u32),
     /// Said as soon as the conversation is back: it starts this pane.
     Start(u32),
 }
@@ -658,6 +661,8 @@ enum Fate {
 struct Waiting {
     frame: Vec<u8>,
     starts: Option<u32>,
+    /// The pane that it is about, when it is said only to the server that has it (`Fate::KeepFor`).
+    of: Option<u32>,
 }
 
 /// The most that is kept for a conversation that is down.
@@ -688,6 +693,10 @@ struct Shared {
     stream: Mutex<Option<UnixStream>>,
     /// The window let go of this server: it is not to be looked for.
     closed: AtomicBool,
+    /// The panes that went with a server that is gone (`resume`): the window may still show one, and what it says by its number (what is
+    /// typed, its size, that it is ended) is not for whatever pane has that number at the server that came in the place of the old one.
+    /// A pane that registers under the number is a pane of this server, and takes it out.
+    gone: Mutex<HashSet<u32>>,
     /// Where the news that is about no pane in particular is sent, once
     /// something listens.
     news: Mutex<Option<UnboundedSender<News>>>,
@@ -967,6 +976,7 @@ impl Session {
             palette: Mutex::new(None),
             stream: Mutex::new(Some(open.stream)),
             closed: AtomicBool::new(false),
+            gone: Mutex::new(HashSet::new()),
             news: Mutex::new(None),
             elsewhere: Mutex::new(Vec::new()),
             condition: Mutex::new(Condition::Up),
@@ -1139,6 +1149,7 @@ impl Session {
         if self.shared.closed.load(Ordering::Acquire) {
             return;
         }
+        lock(&self.shared.gone).remove(&pane);
         lock(&self.shared.sinks).insert(pane, sink);
     }
 
@@ -1169,13 +1180,14 @@ impl Session {
         }
         let fate = match request {
             Request::Spawn(spawn) => Fate::Start(spawn.pane),
-            Request::Close { .. }
-            | Request::CloseSubtree { .. }
-            | Request::ReplacePane { .. }
-            | Request::ReadRuns { .. } => Fate::Keep,
+            Request::Close { pane } | Request::CloseSubtree { pane } | Request::ReplacePane { pane, .. } => Fate::KeepFor(*pane),
+            Request::ReadRuns { .. } => Fate::Keep,
             _ => Fate::Drop,
         };
-        self.send(wire::control(request), fate);
+        match terminal_pane(request) {
+            Some(pane) => send_about(&self.shared, pane, wire::control(request), fate),
+            None => self.send(wire::control(request), fate),
+        };
     }
 
     /// Asks for a new pane. When the server has ended, this is the moment
@@ -1238,6 +1250,7 @@ impl Session {
                 palette: Mutex::new(None),
                 stream: Mutex::new(None),
                 closed: AtomicBool::new(true),
+                gone: Mutex::new(HashSet::new()),
                 news: Mutex::new(None),
                 elsewhere: Mutex::new(Vec::new()),
                 condition: Mutex::new(Condition::Up),
@@ -1606,7 +1619,7 @@ impl Session {
     /// Types into a pane. Says whether it was sent: while the conversation is down it is not, and not kept either
     /// (a key that is said minutes late, to a screen that has moved on, does harm), so what shows the pane has to say so.
     pub fn input(&self, pane: u32, bytes: &[u8]) -> bool {
-        let sent = self.send(wire::input(pane, bytes), Fate::Drop);
+        let sent = send_about(&self.shared, pane, wire::input(pane, bytes), Fate::Drop);
         if sent && matches!(self.shared.reach, Some(Reach { pace: Pace::Far { .. }, .. })) {
             ask_after_key(&self.shared);
         }
@@ -1817,21 +1830,60 @@ fn watch(shared: &Arc<Shared>, quiet: Duration, answer: Duration) -> std::io::Re
 
 /// Says something to the server, or keeps it for when the conversation is back, as its fate has it. Whether it went.
 fn send_on(shared: &Shared, frame: Vec<u8>, fate: Fate) -> bool {
-    match &mut *lock(&shared.link) {
+    send_through(&mut lock(&shared.link), frame, fate)
+}
+
+/// The same, for whoever holds the link already.
+fn send_through(link: &mut Link, frame: Vec<u8>, fate: Fate) -> bool {
+    match link {
         Link::Up(writer) => writer.send(frame).is_ok(),
         Link::Mending(waiting) => {
-            let starts = match fate {
+            let (starts, of) = match fate {
                 Fate::Drop => return false,
-                Fate::Keep => None,
-                Fate::Start(pane) => Some(pane),
+                Fate::Keep => (None, None),
+                Fate::KeepFor(pane) => (None, Some(pane)),
+                Fate::Start(pane) => (Some(pane), None),
             };
             if waiting.len() >= WAITING {
                 waiting.remove(0);
             }
-            waiting.push(Waiting { frame, starts });
+            waiting.push(Waiting { frame, starts, of });
             false
         }
         Link::Down => false,
+    }
+}
+
+/// Says something that is about `pane` and about no other: a pane that went with a server that is gone (`Shared::gone`) is no pane of the one
+/// that came in its place, and what it says is said to nobody. The look is under the lock of the link, which `resume` holds as it says which
+/// panes are gone, so that no word slips in between.
+fn send_about(shared: &Shared, pane: u32, frame: Vec<u8>, fate: Fate) -> bool {
+    let mut link = lock(&shared.link);
+    if lock(&shared.gone).contains(&pane) {
+        return false;
+    }
+    send_through(&mut link, frame, fate)
+}
+
+/// The pane that a request is about, for what a pane's own terminal says for itself (its size, that it is let go of or ended): the words that
+/// are not to reach a server that has no such pane.
+fn terminal_pane(request: &Request) -> Option<u32> {
+    match request {
+        Request::Resize { pane, .. } | Request::Close { pane } | Request::Detach { pane } | Request::CloseSubtree { pane } => Some(*pane),
+        _ => None,
+    }
+}
+
+/// What a server said of its panes by their numbers (`Reply::Info`, `Reply::Feed` is cleared by `resume` itself): another that came in its
+/// place numbers its own panes, and what the old one said is no fact of those.
+fn forget_the_old_panes(shared: &Shared) {
+    lock(&shared.quiet_panes).clear();
+    lock(&shared.same_file_panes).clear();
+    lock(&shared.shell_pids).clear();
+    lock(&shared.subagent_wakes).clear();
+    let closed: Vec<u32> = std::mem::take(&mut *lock(&shared.closed_panes)).into_keys().collect();
+    for pane in closed {
+        bring_news(shared, News::Closed(pane));
     }
 }
 
@@ -1966,6 +2018,9 @@ fn resume(shared: &Arc<Shared>, open: Open) -> BufReader<UnixStream> {
     }
     *lock(&shared.wake) = wake;
     let same = shared.server_id.swap(server_id, Ordering::AcqRel) == server_id;
+    if !same {
+        forget_the_old_panes(shared);
+    }
     shared.chat_tokens.store(chat_tokens, Ordering::Release);
     shared.plugins.store(plugins, Ordering::Release);
     shared.manager.store(manager, Ordering::Release);
@@ -2028,6 +2083,10 @@ fn resume(shared: &Arc<Shared>, open: Open) -> BufReader<UnixStream> {
     }
     let started: HashSet<u32> = waiting.iter().filter_map(|message| message.starts).collect();
     for message in waiting {
+        // What was kept for a pane of the server that is gone says a number that is another pane's here.
+        if message.of.is_some() && !same {
+            continue;
+        }
         let _ = writer.send(message.frame);
     }
     let mut lost: Vec<u32> = Vec::new();
@@ -2049,6 +2108,7 @@ fn resume(shared: &Arc<Shared>, open: Open) -> BufReader<UnixStream> {
             lost.push(id);
         }
     }
+    lock(&shared.gone).extend(lost.iter().copied());
     // The plugins are asked after again, on a server that hosts them: what it said while the window was away is not known here.
     if plugins {
         let _ = writer.send(wire::control(&Request::PluginList));
