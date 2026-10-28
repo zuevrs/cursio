@@ -166,6 +166,8 @@ pub(super) enum Stand {
     Failed,
     /// It was stopped: said quietly.
     Stopped,
+    /// The computer it runs on has not answered for a few seconds (`link_chip`).
+    Link,
 }
 
 /// How an agent stands, from the word the header keeps for it (`working`, `waiting`, `done`, `failed`, and `stopped`, which is how a chat
@@ -233,6 +235,17 @@ pub(super) fn state_chip(said: Option<&str>, chip: &str, broken: bool) -> Option
         _ => (None, None),
     };
     text.is_some().then_some(StateChip { stand, text })
+}
+
+/// What a pane of a computer says in its head while the computer has not answered for a few seconds. The words say what the window has
+/// seen (nothing came back) and nothing of what became of typing: a key is written to the connection as it is typed, and none is kept
+/// to be sent after a cut (`Session::input`, `Fate::Drop`), which is why the words do not promise that typing is kept. The chip goes
+/// with the first word that comes, and nothing is resynced. It takes the place of the head's one state chip while it lasts: what the
+/// agent waits for is still in the tile and its words, and the head says what is wrong with the road to it.
+pub(super) const NO_ANSWER: &str = "No answer for a few seconds";
+
+pub(super) fn link_chip(quiet: bool, dead: bool) -> Option<StateChip> {
+    (quiet && !dead).then(|| StateChip { stand: Some(Stand::Link), text: Some(NO_ANSWER.to_string()) })
 }
 
 /// What the tile says in its tooltip, in a line: how the pane stands and what the agent does (`activity::View::line`), what the head had
@@ -606,7 +619,7 @@ impl Workspace {
         // What runs in the pane, and what its project can start: the header has the first as a word (when it has room), the menu has both.
         let running = self.pane_running(id, f32::INFINITY, dead, cx);
         let services = self.pane_has_services(id, shows_chat, dead, cx);
-        let state = state_chip(said, &chip, dead);
+        let state = link_chip(self.session.is_quiet(), dead).or_else(|| state_chip(said, &chip, dead));
         let letters = |words: &Option<String>| words.as_deref().map_or(0, |words| words.chars().count());
         let plugin_buttons = self.pane_plugin_buttons(id, cx);
         let fit = header_fit_with(
@@ -783,22 +796,30 @@ impl Workspace {
 
     /// The one chip of a pane's header, for what needs words: that the pane waits for the person, that it failed, that it was stopped.
     /// How the pane stands is the dot of its tile, and what the tile says besides is in its tooltip.
-    fn state_chip_view(&self, id: PaneId, chip: &StateChip, fit: ChipFit) -> gpui_kit::AnyElement {
+    ///
+    /// The chip that says the computer does not answer is also the way to try again at once (`Retry now`, the same as the button in the
+    /// computer's chip in the bar, which the strip of tabs may cover): a press cuts the link that does not answer and makes a new one.
+    fn state_chip_view(&self, id: PaneId, chip: &StateChip, fit: ChipFit, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let quiet = design::quiet(&theme);
         let ink = match chip.stand {
             Some(Stand::Needs) => theme.warn,
             Some(Stand::Failed) => theme.danger,
+            // The road to the computer is what is wrong, as with the chip of the computer that is being reconnected (`theme.warn`).
+            Some(Stand::Link) => theme.warn,
             Some(Stand::Stopped) | None => theme.text_dim,
         };
         // Words have no shorter form: they are there, or the head has no room for them and the tile says it.
         let words = chip.text.as_deref().filter(|_| matches!(fit, ChipFit::Full | ChipFit::Ellipsis));
         let text_view = words.map(|text| div().min_w_0().truncate().child(SharedString::from(text.to_string())));
+        let link = chip.stand == Some(Stand::Link);
+        let name = if link { "pane-quiet" } else { "pane-state" };
         probe::named(
             div()
-                .id(("pane-state", id))
+                .id((name, id))
                 .flex_none()
-                .max_w(px(180.0))
+                // The words of the link are longer than the ones of a state: they are not cut where those are.
+                .max_w(px(if link { 232.0 } else { 180.0 }))
                 .h(px(20.0))
                 .px(px(8.0))
                 .flex()
@@ -809,8 +830,18 @@ impl Workspace {
                 .text_size(px(11.0))
                 .font_weight(gpui_kit::FontWeight::MEDIUM)
                 .text_color(ink)
+                .when(link, |this| {
+                    this.cursor_pointer()
+                        .hover(move |style| style.bg(quiet.hover))
+                        .active(move |style| style.bg(quiet.pressed))
+                        .tooltip(widgets::tip(crate::machines::RETRY_NOW, None, None, theme))
+                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                            cx.stop_propagation();
+                            this.reconnect_now(cx);
+                        }))
+                })
                 .children(text_view),
-            move || format!("pane-state-{id}"),
+            move || format!("{name}-{id}"),
         )
         .into_any_element()
     }
@@ -1028,7 +1059,8 @@ impl Workspace {
         // The agent of a Thread was let go of while it was quiet: a quiet chip, and a press on it brings the agent back.
         let asleep = self.is_asleep(id, cx);
         let (chip, line) = self.pane_says(id, active_said.map(|(word, _)| state_of_word(word)), cx, |view| (view.chip(), view.line()));
-        let state = state_chip(active_said.map(|(word, _)| word), &chip, dead);
+        let quiet_link = self.session.is_quiet() && !dead;
+        let state = link_chip(quiet_link, dead).or_else(|| state_chip(active_said.map(|(word, _)| word), &chip, dead));
         let letters = |words: &Option<String>| words.as_deref().map_or(0, |words| words.chars().count());
         // What plugins put in the head: icons before its own buttons, as many as the head has room for (else the pane's menu has them).
         let plugin_buttons = self.pane_plugin_buttons(id, cx);
@@ -1060,6 +1092,10 @@ impl Workspace {
         // The word that is not drawn is not where it was: a script that looks for it by its name finds nothing.
         if running.is_none() || fit.running == ChipFit::Hidden {
             probe::forget_exact(&format!("pane-proc-{id}"));
+        }
+        // The chip of a computer that does not answer is not where it was once the computer has answered, or the head has no room for it.
+        if !quiet_link || fit.state == ChipFit::Hidden {
+            probe::forget_exact(&format!("pane-quiet-{id}"));
         }
         if !has_form_switch || fit.form == ChipFit::Hidden {
             probe::forget_exact(&format!("pane-chat-{id}"));
@@ -1179,15 +1215,22 @@ impl Workspace {
         } else {
             chip.clone()
         };
-        let state_view = state.filter(|_| fit.state != ChipFit::Hidden).map(|chip| self.state_chip_view(id, &chip, fit.state));
+        let state_view = state.filter(|_| fit.state != ChipFit::Hidden).map(|chip| self.state_chip_view(id, &chip, fit.state, cx));
         let running_view = running.as_ref().filter(|_| fit.running != ChipFit::Hidden).map(|running| self.running_word(id, running, cx));
         let asleep_view = (asleep && !dead && fit.asleep != ChipFit::Hidden).then(|| self.asleep_chip(id, cx));
         // The pane's dot is the tile's: what the tab says of it, and that it ended when it did. What the head had no room for is the
         // tile's tooltip, with what the chip used to fold away.
         let tile_status = if dead { Some(mark::Status::Failed) } else { tile.status };
         let shown = |on: ChipFit, words: &Option<String>| words.as_deref().filter(|_| on == ChipFit::Hidden).map(str::to_string);
+        // A computer that does not answer is the first thing the tile says, with what the pane was doing when it last said.
+        let tile_said = match (quiet_link, active_said) {
+            (true, Some(_)) => Some(format!("{NO_ANSWER} \u{b7} {told}")),
+            (true, None) => Some(NO_ANSWER.to_string()),
+            (false, Some(_)) => Some(told.clone()),
+            (false, None) => None,
+        };
         let tile_words = state_words(
-            active_said.map(|_| told.as_str()),
+            tile_said.as_deref(),
             shown(fit.folder, &words.place).as_deref(),
             shown(fit.branch, &words.branch).as_deref(),
             active_helpers,
@@ -2557,3 +2600,5 @@ mod find_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "pane_view_asleep_tests.rs"]
 mod asleep_tests;
+#[path = "pane_view_quiet_tests.rs"]
+mod quiet_tests;
