@@ -19,6 +19,14 @@ pub(super) struct Idle {
     watched: HashMap<PaneId, Watch>,
 }
 
+#[cfg(test)]
+impl Idle {
+    /// The panes this keeps something for: the walk of the window's model looks that none is a pane that is gone.
+    pub(super) fn panes_kept(&self) -> Vec<(&'static str, Vec<PaneId>)> {
+        vec![("idle.watched", self.watched.keys().copied().collect())]
+    }
+}
+
 /// One Thread pane, as it was when it was last looked at.
 #[derive(Debug)]
 struct Watch {

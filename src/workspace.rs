@@ -265,6 +265,9 @@ mod keys_kept_window_tests;
 // `Switch account` is not offered to a Thread of a Computer (`fix114`, q6).
 #[cfg(all(test, feature = "offscreen"))]
 mod switch_account_computer_window_tests;
+// The window's model as a state machine: its commands and events in a random order, the invariants checked after each step.
+#[cfg(all(test, feature = "offscreen"))]
+mod model_walk_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};

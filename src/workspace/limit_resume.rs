@@ -193,6 +193,23 @@ pub(crate) struct Waits {
     settled: HashSet<PaneId>,
 }
 
+#[cfg(test)]
+impl Waits {
+    /// The panes this keeps something for: the walk of the window's model looks that none is a pane that is gone.
+    pub(super) fn panes_kept(&self) -> Vec<(&'static str, Vec<PaneId>)> {
+        vec![
+            ("limit_waits.looked", self.looked.keys().copied().collect()),
+            ("limit_waits.seen", self.seen.keys().copied().collect()),
+            ("limit_waits.settled", self.settled.iter().copied().collect()),
+        ]
+    }
+
+    /// How many Threads are waited for.
+    pub(super) fn waited_for(&self) -> usize {
+        self.table.len()
+    }
+}
+
 /// What one look read of a Thread's log.
 struct Look {
     pane: PaneId,

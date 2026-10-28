@@ -150,6 +150,40 @@ std::thread_local! {
     static SEEN: std::cell::RefCell<BTreeMap<String, Seen>> = const { std::cell::RefCell::new(BTreeMap::new()) };
 }
 
+// The places each name was painted at since the last `start_counting_places`, as whole points `(x, y, width, height)`: a test of the window
+// (`workspace::model_walk_tests`) asks which names stood at two places in one frame. A control that is painted twice at one place is one
+// control; two at two places are two controls of one name, and `ctl NAME` could press only the last.
+#[cfg(all(test, feature = "offscreen"))]
+std::thread_local! {
+    static PAINTED: std::cell::RefCell<BTreeMap<String, Vec<(i32, i32, i32, i32)>>> = const { std::cell::RefCell::new(BTreeMap::new()) };
+}
+
+#[cfg(all(test, feature = "offscreen"))]
+fn painted(name: &str, at: Seen) {
+    let place = (at.0.round() as i32, at.1.round() as i32, at.2.round() as i32, at.3.round() as i32);
+    PAINTED.with(|all| {
+        let mut all = all.borrow_mut();
+        let places = all.entry(name.to_string()).or_default();
+        if !places.contains(&place) {
+            places.push(place);
+        }
+    });
+}
+
+/// Starts the count of the places that names are painted at: the frame that is drawn next is the first of it.
+#[cfg(all(test, feature = "offscreen"))]
+pub fn start_counting_places() {
+    PAINTED.with(|all| all.borrow_mut().clear());
+}
+
+/// The names that were painted at more than one place since `start_counting_places`, one line for each, with the places.
+#[cfg(all(test, feature = "offscreen"))]
+pub fn names_at_two_places() -> Vec<String> {
+    PAINTED.with(|all| {
+        all.borrow().iter().filter(|(_, places)| places.len() > 1).map(|(name, places)| format!("{name} at {places:?}")).collect()
+    })
+}
+
 #[cfg(feature = "offscreen")]
 fn with_seen<R>(f: impl FnOnce(&mut BTreeMap<String, Seen>) -> R) -> R {
     #[cfg(not(test))]
@@ -200,6 +234,8 @@ pub fn mark(name: impl FnOnce() -> String) -> Option<AnyElement> {
                     ox + mdx,
                     oy + mdy,
                 );
+                #[cfg(test)]
+                painted(&name, at);
                 with_seen(|seen| {
                     seen.insert(name, at);
                 });
@@ -231,6 +267,8 @@ pub fn named<E: gpui_kit::ParentElement>(element: E, name: impl FnOnce() -> Stri
 pub fn note(name: &str, bounds: gpui_kit::Bounds<gpui_kit::Pixels>) {
     let (opacity, dx, dy) = current_motion();
     let at = (f32::from(bounds.origin.x), f32::from(bounds.origin.y), f32::from(bounds.size.width), f32::from(bounds.size.height), opacity, dx, dy);
+    #[cfg(test)]
+    painted(name, at);
     with_seen(|seen| {
         seen.insert(name.to_string(), at);
     });

@@ -1588,6 +1588,20 @@ pub(super) fn forget_pane_hud(id: PaneId) {
     probe::forget_exact(&format!("pane-proc-close-{id}"));
 }
 
+/// The panes that the cards of the panes keep something for (`PANE_HUD`), by what they keep: the walk of the window's model looks that
+/// none that it ever had is gone from the window and still here.
+#[cfg(test)]
+pub(super) fn hud_panes_kept() -> Vec<(&'static str, Vec<PaneId>)> {
+    PANE_HUD.with(|hud| {
+        let hud = hud.borrow();
+        vec![
+            ("pane_hud.services", hud.services.keys().copied().collect()),
+            ("pane_hud.procs", hud.procs.keys().copied().collect()),
+            ("pane_hud.shell_pids", hud.shell_pids.keys().copied().collect()),
+        ]
+    })
+}
+
 /// The process of the pane's own program (its shell), which what runs in the pane is looked for under; 0 when it is not known.
 pub(super) fn pane_shell_pid(id: PaneId) -> u32 {
     PANE_HUD.with(|hud| hud.borrow().shell_pids.get(&id).copied().unwrap_or(0))

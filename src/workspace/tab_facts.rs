@@ -95,6 +95,14 @@ impl FactsState {
     }
 }
 
+#[cfg(test)]
+impl FactsState {
+    /// The panes this keeps something for, by what it keeps: the walk of the window's model looks that none is a pane that is gone.
+    pub(super) fn panes_kept(&self) -> Vec<(&'static str, Vec<PaneId>)> {
+        vec![("facts.said", self.said.keys().copied().collect()), ("facts.steps", self.steps.keys().copied().collect())]
+    }
+}
+
 /// The name that a `HEAD` is shown by, as the panes' projects have it.
 fn head_name(head: &facts::Head) -> Option<&str> {
     match head {
