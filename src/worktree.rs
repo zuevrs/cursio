@@ -132,14 +132,18 @@ fn drain<R: Read + std::os::fd::AsRawFd + Send + 'static>(pipe: Option<R>) -> cr
 /// What a person is told when there is no git to run: the one thing to do about it.
 const NO_GIT: &str = "git is not installed: install it, then try again";
 
-/// Runs git in a folder with these arguments: no shell, no password asked, and ended if it takes too long.
+/// Runs git in a folder with these arguments: no shell, no password asked, no program that the folder's own git config names (a
+/// `core.fsmonitor` that came with a copy of a repository runs on the first `status`; every other place that asks git turns it off), no
+/// lock that only a refresh of the index wants, and ended if it takes too long.
 fn run(dir: &Path, args: &[&str], patience: Duration) -> Result<Said, String> {
     let program = disk::git().ok_or(NO_GIT)?;
     let mut command = Command::new(program);
     command
         .arg("-C")
         .arg(dir)
+        .args(["-c", "core.fsmonitor=false"])
         .args(args)
+        .env("GIT_OPTIONAL_LOCKS", "0")
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("LC_ALL", "C")
         .stdin(Stdio::null())

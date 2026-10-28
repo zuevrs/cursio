@@ -657,7 +657,9 @@ const GIT_MOST: u64 = 4 * 1024 * 1024;
 
 /// Asks git something in a project, so that it takes no lock (a commit that an
 /// agent makes at the same time is not made to fail by it), starts no daemon,
-/// and does not wait for a password. What it wrote, when it said it in time.
+/// and does not wait for a password. A path that is given is the path: a file
+/// called `*.rs` or `:(top)a` is that file, not a pattern that names others.
+/// What it wrote, when it said it in time.
 pub(crate) fn ask_git(root: &Path, args: &[&str]) -> Result<Vec<u8>, String> {
     let program = git().ok_or(GIT_NOT_INSTALLED)?;
     let mut command = Command::new(program);
@@ -666,6 +668,7 @@ pub(crate) fn ask_git(root: &Path, args: &[&str]) -> Result<Vec<u8>, String> {
         .args(args)
         .current_dir(root)
         .env("GIT_OPTIONAL_LOCKS", "0")
+        .env("GIT_LITERAL_PATHSPECS", "1")
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("LC_ALL", "C")
         .stdin(Stdio::null())
