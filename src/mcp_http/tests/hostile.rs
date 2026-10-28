@@ -846,13 +846,14 @@ fn a_full_door_turns_each_extra_client_away_at_once_and_does_not_wait_for_the_on
     drop((holder, idle));
 }
 
-/// Cells `connection/a flood closed at once`: eighty connections made together, twenty of them with the start of a request, and all closed
-/// together (more than the door has places) leave no place taken and no thread running, and the door answers the next client at once.
+/// Cells `connection/a flood closed at once`: forty connections made together, ten of them with the start of a request, and all closed
+/// together (more than the door's 32 places) leave no place taken and no thread running, and the door answers the next client at once. Forty
+/// and not more: both ends of each are open sockets of this one process, and a runner may allow it only 256 of them for all the tests at once.
 #[test]
 fn a_flood_of_connections_that_are_closed_at_once_leaves_no_place_taken_and_no_thread_running() {
     let Some((door, runner)) = door(wish()) else { return };
-    let flood: Vec<TcpStream> = (0..60).map(|_| connect(&door)).collect();
-    let mut started: Vec<TcpStream> = (0..20).map(|_| connect(&door)).collect();
+    let flood: Vec<TcpStream> = (0..30).map(|_| connect(&door)).collect();
+    let mut started: Vec<TcpStream> = (0..10).map(|_| connect(&door)).collect();
     for stream in &mut started {
         let _ = stream.write_all(b"POST /mcp HT");
     }
