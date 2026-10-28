@@ -825,11 +825,7 @@ pub fn hook_command(args: &[String]) -> i32 {
     }
     let report = match rest.first() {
         Some(report) => report.clone(),
-        None => {
-            let mut report = String::new();
-            let _ = std::io::stdin().take(1 << 20).read_to_string(&mut report);
-            report
-        }
+        None => read_report(std::io::stdin()),
     };
     let report = serde_json::from_str::<Value>(&report).ok();
     if let (Some(target), Some(report)) = (&target, &report) {
@@ -971,9 +967,17 @@ fn piped_hook_report() -> Option<String> {
     if unsafe { libc::poll(&mut pfd, 1, 20) } <= 0 {
         return None;
     }
-    let mut text = String::new();
-    let _ = std::io::stdin().take(1 << 20).read_to_string(&mut text);
+    let text = read_report(std::io::stdin());
     text.trim_start().starts_with('{').then_some(text)
+}
+
+/// What an agent's hook is told on standard input, as text: no more than 1 MiB of it (a report that is longer is cut, and a cut report is
+/// no JSON, so it says nothing), and a byte in it that is not UTF-8 is the replacement letter and not the loss of the whole report
+/// (`read_to_string` gives nothing at all when one byte is not text, and the pane was then never told what the agent did).
+fn read_report(from: impl std::io::Read) -> String {
+    let mut bytes = Vec::new();
+    let _ = from.take(1 << 20).read_to_end(&mut bytes);
+    String::from_utf8_lossy(&bytes).into_owned()
 }
 
 /// `cursio hooks`: how to set the agents up.
@@ -1102,6 +1106,8 @@ mod hostile_tests;
 /// What an agent's hook can make the rail say, read with a hostile eye (fix102 s3).
 #[cfg(test)]
 mod doors_tests;
+#[cfg(test)]
+mod hostile_more_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

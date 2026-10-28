@@ -279,7 +279,7 @@ pub fn load(kind: Kind, path: &Path) -> std::io::Result<Vec<String>> {
 /// The same, and how often each of them was run in all that was read: the line that is run every day is not the one that
 /// happened to be run last, and a suggestion is chosen by the first.
 pub fn load_counted(kind: Kind, path: &Path) -> std::io::Result<(Vec<String>, Counts)> {
-    let mut file = std::fs::File::open(path)?;
+    let mut file = open_regular(path)?;
     let length = file.metadata()?.len();
     let mut bytes = Vec::new();
     if length > TAIL {
@@ -293,6 +293,21 @@ pub fn load_counted(kind: Kind, path: &Path) -> std::io::Result<(Vec<String>, Co
         file.read_to_end(&mut bytes)?;
     }
     Ok(counted(parse(kind, &bytes)))
+}
+
+/// The file of a shell's history, when it is a file. A pipe that nobody writes to is not waited for (opening one blocks for ever, and the
+/// one search asks on the thread that draws), and a device that has no end (`/dev/zero`) is not read to it: each is told in words.
+fn open_regular(path: &Path) -> std::io::Result<std::fs::File> {
+    use std::os::unix::fs::OpenOptionsExt as _;
+    let file = std::fs::OpenOptions::new().read(true).custom_flags(libc::O_NONBLOCK).open(path)?;
+    let kind = file.metadata()?.file_type();
+    if kind.is_dir() {
+        return Err(std::io::ErrorKind::IsADirectory.into());
+    }
+    if !kind.is_file() {
+        return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "it is not an ordinary file"));
+    }
+    Ok(file)
 }
 
 /// The commands newest first, each once, and how many times each was in all of `commands`.
@@ -358,6 +373,11 @@ fn parse_zsh(bytes: &[u8]) -> Vec<String> {
             }
             continue;
         }
+        // A blank line is no command, and a file of nothing but newlines (20 MiB of them, 4 MiB of the tail) would be four million
+        // strings before `clean` threw them away.
+        if command.trim().is_empty() {
+            continue;
+        }
         commands.push(command.to_string());
     }
     clean(commands)
@@ -384,7 +404,8 @@ fn parse_bash(bytes: &[u8]) -> Vec<String> {
             // `#1700000000`, which a bash set to keep times writes before each
             // command.
             .filter(|line| {
-                !(line.len() >= 10 && line.starts_with('#') && line[1..].bytes().all(|byte| byte.is_ascii_digit()))
+                !line.trim().is_empty()
+                    && !(line.len() >= 10 && line.starts_with('#') && line[1..].bytes().all(|byte| byte.is_ascii_digit()))
             })
             .map(str::to_string)
             .collect(),
@@ -673,6 +694,8 @@ pub fn of_machine_counted(machine: &crate::config::MachineConfig) -> Result<(Str
 
 #[cfg(test)]
 mod hostile_tests;
+#[cfg(test)]
+mod hostile_more_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

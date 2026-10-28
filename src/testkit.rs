@@ -2,8 +2,10 @@
 //! that reads none of the settings of whoever runs them (`git`). A reader that is private to its module has a `fuzz` module beside
 //! it, which uses `mutate` in the same way.
 
+pub mod alloc;
 pub mod git;
 pub mod hostile;
+pub mod matrix;
 pub mod mutate;
 
 mod fuzz;
