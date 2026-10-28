@@ -408,7 +408,9 @@ mod tests {
         let home = Home { beside: 2, side: Direction::Right, corner: Corner::BottomRight };
         let wide = Rect::new(0.0, 0.0, 600.0, 300.0);
         let tall = Rect::new(0.0, 0.0, 300.0, 600.0);
-        let cases: [(Float, Vec<PaneId>, Option<(PaneId, Option<Rect>)>, Option<Place>); 10] = [
+        // One row of the table: the float, the panes of the tab, the pane under the float (and the box it is in), and where the float goes.
+        type Row = (Float, Vec<PaneId>, Option<(PaneId, Option<Rect>)>, Option<Place>);
+        let cases: [Row; 10] = [
             // Still in the corner it popped to, and the pane it stood beside is still tiled: back where it was.
             (float_at(Corner::BottomRight, Some(home)), vec![1, 2], Some((1, Some(wide))), Some(Place::Beside(2, Direction::Right))),
             // Thrown to another corner: beside the pane under it, on the side it sits (a wide pane: left).

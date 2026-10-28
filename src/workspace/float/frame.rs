@@ -50,11 +50,14 @@ struct Run {
     number: u64,
 }
 
+/// Each float of a tab on one frame: its pane, the corner it stood in and the box it was drawn in.
+type Drawn = Vec<(PaneId, Corner, Rect)>;
+
 /// What the glide keeps between two frames. It lives in the window's keyed state, so that the workspace has no field for it.
 #[derive(Default)]
 struct Memory {
-    /// The tab in front on the last frame, and each of its floats with the corner it stood in and the box it was drawn in.
-    seen: Option<(u64, Vec<(PaneId, Corner, Rect)>)>,
+    /// The tab in front on the last frame, and its floats as they were drawn.
+    seen: Option<(u64, Drawn)>,
     runs: Vec<Run>,
     count: u64,
 }
