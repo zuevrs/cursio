@@ -311,9 +311,19 @@ fn the_palette_lists_show_more_lines_where_a_change_has_lines_to_show_and_does_w
     assert!(!listed(cx), "no change is open, so there is nothing to show more of");
     open(cx, &scene, "f.txt", files::Mark::Modified, Some(gitops::Scope::Unstaged));
     assert!(listed(cx), "a change with stretches that are not shown has the line");
-    // The line does what the key does: twenty lines on each side of the first piece, which is the one that is read.
-    cx.update_window(scene.handle, |_, window, cx| scene.workspace.update(cx, |ws, cx| ws.run_command(Word::ShowMoreLines, window, cx)))
+    // The line does what the key does: twenty lines on each side of the first piece, which is the one that is read. The palette that ran it
+    // has gone away and given the keyboard to the pane, and the change has it back, so that the next `z` is not typed into the shell.
+    let kept = cx
+        .update_window(scene.handle, |_, window, cx| {
+            scene.workspace.update(cx, |ws, cx| {
+                ws.focus_current(window, cx);
+                let taken = !ws.peek_focus.is_focused(window);
+                ws.run_command(Word::ShowMoreLines, window, cx);
+                (taken, ws.peek_focus.is_focused(window))
+            })
+        })
         .expect("the window is open");
+    assert_eq!(kept, (true, true), "the keyboard was the pane's, and the change has it after the line is run");
     cx.run_until_parked();
     frame(cx, &scene);
     frame(cx, &scene);

@@ -222,10 +222,14 @@ impl Workspace {
         peek.more.plan(shown).is_some_and(|plan| plan.said.is_none() && plan.stretches.iter().any(|stretch| stretch.row.is_some()))
     }
 
-    /// The palette's `Show more lines`: what the key `z` does, twenty more lines on each side of the piece that is being read.
-    pub(in crate::workspace) fn peek_show_more_command(&mut self, cx: &mut Context<Self>) {
+    /// The palette's `Show more lines`: what the key `z` does, twenty more lines on each side of the piece that is being read. The palette
+    /// gave the keyboard to the pane when it went away, and the person is still in the change, so the keys of the change (`z` again, `]`,
+    /// Esc) get it back; otherwise the next `z` would be typed into the shell.
+    pub(in crate::workspace) fn peek_show_more_command(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.peek_can_show_more() {
             self.peek_more_key(false, cx);
+            let focus = self.peek_focus_handle(cx);
+            window.focus(&focus, cx);
         }
     }
 
