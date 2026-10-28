@@ -43,7 +43,7 @@ fn the_creature_is_the_handle_at_every_stop_whole_pixels_in_its_body_and_its_two
     let (_guard, handle, terminal, view) = chat_window(cx, true, vec![]);
     bring_to_front(cx, handle);
     let theme = Theme::new(Appearance::Dark);
-    cx.update(|cx| view.update(cx, |view, cx| view.set_theme(theme.clone(), cx)));
+    cx.update(|cx| view.update(cx, |view, cx| view.set_theme(theme, cx)));
     let look = look_of("Claude");
     assert!(matches!(look.handle, Handle::Sprite(_)), "Claude's handle is the picture of cells");
     for (index, level) in LEVELS.iter().enumerate() {
