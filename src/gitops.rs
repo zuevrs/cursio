@@ -1863,6 +1863,9 @@ pub fn undo_last_commit(root: &Path) -> Result<Undone, Error> {
     }
     let said = ran.out();
     let mut words = said.split_whitespace();
+    // A soft reset needs no work tree, so in a bare repository or inside the git folder it would take the commit off the branch (and where there is no reflog,
+    // as in a bare one, lose it) for a window that has no files to show; git says so in its own words, as it does to every other call there.
+    git_ok(root, &["rev-parse", "--show-toplevel"], QUICK, true, None)?;
     let oid = words.next().unwrap_or_default().to_string();
     match words.count() {
         0 => return Err(Error::NothingToUndo),
