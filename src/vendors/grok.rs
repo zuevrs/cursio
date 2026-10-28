@@ -75,6 +75,8 @@ pub const SPEC: VendorSpec = VendorSpec {
     update_line: None,
     // Nothing is known of its modes: no session start of Grok is among the fixtures of `chat_options.rs`.
     side: super::side::NO_SIDE,
+    // Not with certainty: nothing recorded says Grok loads a session.
+    wake: super::wake::Wake::Never("nobody has looked at whether `grok agent stdio` goes back to a session"),
 };
 
 impl VendorHooks for GrokHooks {

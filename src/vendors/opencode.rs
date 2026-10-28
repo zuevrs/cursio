@@ -92,6 +92,9 @@ pub const SPEC: VendorSpec = VendorSpec {
         "chat_options.rs, fixtures::opencode (the mode `plan`)",
         None,
     )),
+    // The recorded handshake of `opencode acp` says `loadSession: true` (`traces/opencode`), and its `session/list` is what the card
+    // reads.
+    wake: super::wake::Wake::Load,
 };
 
 /// What the words of an OpenCode start line mean for its power (`power`). It is at least `Safe`: its plan agent has the edit tools off

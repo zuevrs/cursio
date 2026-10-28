@@ -103,6 +103,9 @@ pub const SPEC: VendorSpec = VendorSpec {
         "chat_options.rs, fixtures::dsh (the mode `plan`)",
         None,
     )),
+    // dsh answers `session/resume` and tells nothing of what was said (`acp_quirks.local_history` reads its own file where a window
+    // needs it): the window already has the rows.
+    wake: super::wake::Wake::Resume,
 };
 
 /// The profile that is dsh's screen. dsh runs nothing bare (`dsh` alone ends with `error: --profile <name> is required`) and its own
