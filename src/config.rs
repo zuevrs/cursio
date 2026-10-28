@@ -747,6 +747,9 @@ pub struct NotificationConfig {
     /// A coding agent that was busy has been quiet for this many seconds:
     /// it is done, or waiting for you. Zero turns it off.
     pub agent_idle: u64,
+    /// The banner of an agent that waits has buttons: `Open`, and `Allow` and `Deny` where its ask is a short permission
+    /// (`notify::Actions`). Off, every banner is told as it was before there were buttons.
+    pub banner_buttons: bool,
 }
 
 impl Default for NotificationConfig {
@@ -757,6 +760,7 @@ impl Default for NotificationConfig {
             programs: true,
             finished_after: 10,
             agent_idle: 10,
+            banner_buttons: true,
         }
     }
 }
@@ -2343,6 +2347,9 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # A coding agent that was busy has been quiet for this many seconds: it is
 # done, or waiting for you (0 is never).
 # agent_idle = 10
+# The banner of an agent that waits has buttons: Open, and Allow and Deny
+# when what it asks is short enough for the banner to say whole.
+# banner_buttons = true
 
 # Dictation. Hold the key, say what you want, let go: the words are typed
 # into the pane you were in, from any app, even with the window hidden. They
@@ -4116,6 +4123,20 @@ mod tests {
         assert_eq!(config.notifications.finished_after, 0);
         assert_eq!(config.notifications.agent_idle, 30);
         assert!(config.notifications.bell);
+    }
+
+    #[test]
+    fn the_buttons_on_banners_are_on_unless_the_file_turns_them_off_and_the_rest_of_the_table_is_what_it_was() {
+        assert!(Config::parse("").unwrap().notifications.banner_buttons);
+        assert!(Config::parse("[notifications]\nbell = false\n").unwrap().notifications.banner_buttons);
+        let config = Config::parse("[notifications]\nbanner_buttons = false\n").unwrap();
+        assert!(!config.notifications.banner_buttons);
+        // Turning them off touches nothing else of the table.
+        assert_eq!(config.notifications, NotificationConfig { banner_buttons: false, ..NotificationConfig::default() });
+        // The sample file says the key, and says it as it stands: on.
+        assert!(TEMPLATE.contains("# banner_buttons = true"));
+        let sample = TEMPLATE.replace("# [notifications]", "[notifications]").replace("# banner_buttons = true", "banner_buttons = true");
+        assert!(Config::parse(&sample).unwrap().notifications.banner_buttons);
     }
 
     #[test]

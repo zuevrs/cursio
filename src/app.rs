@@ -298,12 +298,13 @@ pub fn run() {
             }
         })
         .detach();
-        // A notification was clicked: the pane it was about comes to the front.
+        // A notification was pressed, on its body or on one of its buttons: the shell does what that asks (`Shell::banner_pressed`). This is
+        // the one handler there is (a second registration replaces the first), so it is told once, here, and not for each banner.
         cx.on_system_notification_response({
             let shell = shell.clone();
             move |response, cx| {
                 let _ = window.update(cx, |_, window, cx| {
-                    shell.update(cx, |shell, cx| shell.reveal(&response.tag, window, cx))
+                    shell.update(cx, |shell, cx| shell.banner_pressed(&response.tag, response.action_id.as_deref(), window, cx))
                 });
             }
         });

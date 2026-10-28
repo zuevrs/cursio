@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::waiting::{self, Change, Place, Route};
+use crate::workspace::notify_actions::Command;
 
 impl Shell {
     /// What every agent that waits says it waits for, on every computer: the panes' (what the chat asks, what omp's dialog asks, what the
@@ -73,17 +74,31 @@ impl Shell {
     /// taken away from the notification center. Only while the window is away, as every notification is.
     fn told_asks(&mut self, changes: &[Change], window: &Window, cx: &mut Context<Self>) {
         let away = self.config.notifications.enabled && !notify::window_active(window);
+        self.notifier.set_buttons(self.config.notifications.banner_buttons);
         for change in changes {
             match change {
                 Change::Raised(id) | Change::Changed(id) if away => {
                     let fresh = matches!(change, Change::Raised(_));
                     if let Some(note) = self.asks.get(id).map(ask_note) {
-                        self.notifier.ask(id.as_str(), note, fresh, cx);
+                        self.notifier.ask(id.as_str(), note, fresh, None, cx);
                     }
                 }
                 Change::Removed { id, .. } => self.notifier.withdraw_ask(id.as_str(), cx),
                 _ => {}
             }
+        }
+    }
+
+    /// A banner of the system was pressed, on its body or on one of its buttons (`name` is the banner's own, `action_id` the button's, none
+    /// for the body): what that asks of the window is done. `Notifier::respond` says whether it is one of ours and, for a button that acts,
+    /// still on show. A script cannot press a banner of the system, so it calls this same function (the step `banner`).
+    pub fn banner_pressed(&mut self, name: &str, action_id: Option<&str>, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(response) = self.notifier.respond(name, action_id) else {
+            return;
+        };
+        match Command::of(&response) {
+            Some(Command::Open { machine, pane }) => self.reveal_pane(&machine, pane, window, cx),
+            None => {}
         }
     }
 
