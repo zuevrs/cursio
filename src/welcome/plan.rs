@@ -159,6 +159,13 @@ impl Plan {
         self.gets.iter().map(|gets| gets.agent).collect()
     }
 
+    /// The cards' keys of the agents of this plan whose Thread goes through an npm package (`adapters::known`): Continue puts the adapter of each on
+    /// this computer in the background, so that the first Thread does not wait for the registry (fix105).
+    pub fn adapters(&self) -> Vec<&'static str> {
+        let known = crate::adapters::known();
+        self.gets.iter().map(|gets| gets.agent.spec().key).filter(|key| known.iter().any(|adapter| adapter.name == *key)).collect()
+    }
+
     /// Whether some agent of the plan is given the note, which is when the note is turned on in the config.
     pub fn note(&self) -> bool {
         self.gets.iter().any(|gets| gets.note)
@@ -480,5 +487,16 @@ mod tests {
             told(&[], &[Codex]).as_deref(),
             Some("Codex could not be set up: you can try again in Settings, Agents.")
         );
+    }
+
+    #[test]
+    fn continue_puts_the_adapter_of_each_agent_it_gives_a_thread_to_on_this_computer() {
+        let mut keys = plan(&all_ready(), true).adapters();
+        keys.sort();
+        assert_eq!(keys, ["claude", "codex", "pi"], "the three whose Thread goes through an npm package");
+        assert!(plan(&all_ready(), false).adapters().is_empty(), "a switch that is off does nothing");
+        // An agent that is not installed is not given one, and one that starts its own program has none.
+        let some = vec![row(Agent::Claude, true, Some(true)), row(Agent::Codex, false, None), row(Agent::Cursor, true, Some(true))];
+        assert_eq!(plan(&some, true).adapters(), ["claude"]);
     }
 }

@@ -601,6 +601,11 @@ impl WelcomeView {
                 self.failed.push((agent, why_not(agent, &lines)));
             }
         }
+        // The adapter of each agent that is given a Thread is put on this computer now, while the person reads on, so that the first Thread of
+        // it does not wait for the registry (`adapters`, fix105). It is quiet: a Thread that finds it not there installs it as it starts.
+        for name in plan.adapters() {
+            crate::adapters::install_in_background(name);
+        }
         if !self.failed.is_empty() && !self.tried {
             self.tried = true;
             self.settling.begin(Instant::now());
