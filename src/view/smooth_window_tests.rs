@@ -8,7 +8,7 @@ use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{Modifiers, ScrollDelta, TestAppContext};
 
 /// How far the pane is shifted now, in points, as the view last said it.
-fn shift(cx: &mut TestAppContext, pane: &Pane) -> f32 {
+pub(super) fn shift(cx: &mut TestAppContext, pane: &Pane) -> f32 {
     cx.update(|cx| pane.view.read(cx).shift())
 }
 
@@ -25,12 +25,12 @@ fn feed(cx: &mut TestAppContext, pane: &Pane, text: &str) {
 }
 
 /// A trackpad that moves by this many points.
-fn points(cx: &mut TestAppContext, pane: &Pane, by: f32) {
+pub(super) fn points(cx: &mut TestAppContext, pane: &Pane, by: f32) {
     pane.wheel(cx, ScrollDelta::Pixels(point(px(0.0), px(by))), Modifiers::none());
 }
 
 /// Frames for `ms` of the window's clock, a sixtieth of a second apart: what a display that is looked at does.
-fn frames(cx: &mut TestAppContext, pane: &Pane, ms: u64) {
+pub(super) fn frames(cx: &mut TestAppContext, pane: &Pane, ms: u64) {
     let mut left = ms as i64;
     while left > 0 {
         pane.wait(cx, Duration::from_micros(16_667));
@@ -40,7 +40,7 @@ fn frames(cx: &mut TestAppContext, pane: &Pane, ms: u64) {
 }
 
 /// The history that a pane has above what it shows, to scroll to the top of.
-fn history(cx: &mut TestAppContext, pane: &Pane) -> usize {
+pub(super) fn history(cx: &mut TestAppContext, pane: &Pane) -> usize {
     cx.update(|cx| pane.terminal.read(cx).term.lock().grid().history_size())
 }
 
@@ -59,7 +59,7 @@ fn smooth_pane(cx: &mut TestAppContext, id: u32, overscroll: bool) -> Option<Pan
 }
 
 /// Runs a test of a pane that moves by the pixel, again with another pane when the system's motion was turned off by another test.
-fn with_smooth_pane(cx: &mut TestAppContext, first_id: u32, overscroll: bool, test: impl Fn(&mut TestAppContext, &Pane)) {
+pub(super) fn with_smooth_pane(cx: &mut TestAppContext, first_id: u32, overscroll: bool, test: impl Fn(&mut TestAppContext, &Pane)) {
     let _guard = crate::probe::lock_window();
     // The motion clock goes on only by what the test says, so that a slow frame is not a pause of the hand.
     let _clock = crate::widgets::step_clock_in_test();
