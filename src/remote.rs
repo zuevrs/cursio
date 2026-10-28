@@ -1058,6 +1058,9 @@ fn connect_with(program: &str, machine: &MachineConfig, timeout: Duration) -> io
     // The far end's first line that says it is ready; what comes before it is
     // the login's own talk.
     let (found, ready) = mpsc::channel();
+    // Set when the login talked more than is read of it, which is not the far end closing the line: the failure says what happened.
+    let too_long = Arc::new(AtomicBool::new(false));
+    let banner_too_long = too_long.clone();
     std::thread::Builder::new()
         .name("ssh waits".into())
         .spawn(move || {
@@ -1069,7 +1072,15 @@ fn connect_with(program: &str, machine: &MachineConfig, timeout: Duration) -> io
             let mut banner = (&mut reader).take(BANNER as u64 + 1024);
             loop {
                 match crate::far::read_line_capped(&mut banner, &mut line, BANNER) {
-                    Ok(crate::far::LineRead::End | crate::far::LineRead::Long) | Err(_) => break,
+                    Ok(crate::far::LineRead::Long) => {
+                        banner_too_long.store(true, Ordering::Release);
+                        break;
+                    }
+                    // The end of what is read is the end of the line, or the bound on all of it.
+                    Ok(crate::far::LineRead::End) | Err(_) => {
+                        banner_too_long.store(banner.limit() == 0, Ordering::Release);
+                        break;
+                    }
                     Ok(crate::far::LineRead::Line) => {
                         let text = String::from_utf8_lossy(&line);
                         if stdio::is_ready_line(&text) || stdio::is_glued_ready_line(&text) {
@@ -1078,6 +1089,7 @@ fn connect_with(program: &str, machine: &MachineConfig, timeout: Duration) -> io
                         }
                         skipped += line.len() + 1;
                         if skipped > BANNER {
+                            banner_too_long.store(true, Ordering::Release);
                             break;
                         }
                     }
@@ -1115,6 +1127,8 @@ fn connect_with(program: &str, machine: &MachineConfig, timeout: Duration) -> io
                     machine.host,
                     timeout.as_secs()
                 );
+            } else if too_long.load(Ordering::Acquire) && said.trim().is_empty() {
+                message = format!("{} talked for more than {} KiB before Cursio was ready", machine.host, BANNER / 1024);
             }
             Err(io::Error::other(message))
         }
@@ -1575,7 +1589,10 @@ mod tests {
         let talked = std::fs::metadata(&began).and_then(|meta| meta.modified()).expect("the stand-in ran").elapsed().unwrap_or_default();
         let _ = std::fs::remove_file(&began);
         assert!(talked < Duration::from_secs(5), "it was waited for {talked:?} after the far end began: {error}");
-        assert!(error.to_string().contains("without saying why"), "it ended for another reason than the long line: {error}");
+        // The pin said `without saying why`, which told a person that the far end had closed the connection when it was the window that cut
+        // the line at the bound; the audit of the wire (`night_computer_wire_hostile`, B) mended it to the new fact: the words say that the
+        // login talked more than is read of it.
+        assert!(error.to_string().contains("talked for more than 256 KiB before Cursio was ready"), "it ended for another reason than the long line: {error}");
     }
 
     /// A folder of its own for a test of putting a program somewhere, and the
