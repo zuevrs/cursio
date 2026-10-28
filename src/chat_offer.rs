@@ -1187,6 +1187,7 @@ mod omp_screen_tests;
 mod omp_window_tests;
 #[cfg(test)]
 mod omp_door_tests;
+#[cfg(test)]
 mod thread_tests;
 #[cfg(test)]
 mod tests {
