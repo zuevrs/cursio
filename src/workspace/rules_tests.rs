@@ -10,3 +10,4 @@ mod menus_tests;
 mod palette_tests;
 mod rows_tests;
 mod shadows_tests;
+mod palette_words_tests;

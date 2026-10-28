@@ -282,6 +282,15 @@ impl Workspace {
             // Off: the mark and what was found go at once. On: the next start asks.
             self.update_switched(new.check_updates(), cx);
         }
+        if new.search_threads_mb() != old.search_threads_mb() {
+            // Off: nothing of what was said in the Threads is kept, here or on the disk. On, or another size: the next search reads again.
+            if new.search_threads() {
+                self.goto.words_stale();
+            } else {
+                self.goto.forget_words();
+            }
+            self.refresh_palette(cx);
+        }
         if new.new_page() != old.new_page() {
             // The next message that is sent from the end of an open Thread gets a page, or does not, as the switch says.
             let on = new.new_page();

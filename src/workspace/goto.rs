@@ -4,12 +4,15 @@
 
 use super::*;
 use crate::palette::goto::Recent;
-use crate::{asked, config, sessions};
-use std::time::SystemTime;
+use crate::{asked, config, session_index, sessions};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 /// How long what was read of the sessions is believed, and the files that this search read for itself.
 const SESSIONS_FRESH: Duration = Duration::from_secs(30);
 const FILES_FRESH: Duration = Duration::from_secs(30);
+/// How long the index of the words said in the Threads is believed before the sessions are looked at again (what has not changed is not
+/// read again: `session_index::refresh` goes by the size and time of each file).
+const WORDS_FRESH: Duration = Duration::from_secs(120);
 /// The projects whose sessions are looked through: the one in front and the latest others.
 const SESSION_PROJECTS: usize = 8;
 /// How many sessions of a project are read, and how many are kept of all.
@@ -45,6 +48,11 @@ pub(super) struct Goto {
     reading_files: Option<Task<()>>,
     /// Asks the palette to look again for what was not there yet (the commands of a shell are read on a thread of their own).
     again: Option<Task<()>>,
+    /// The words that were said in the Threads, as last read (`session_index`): what the one search finds a message by; when it was
+    /// brought up to date; and the read that is going on.
+    words: Option<Arc<session_index::Index>>,
+    words_at: Option<Instant>,
+    reading_words: Option<Task<()>>,
 }
 
 impl Goto {
@@ -59,13 +67,36 @@ impl Goto {
             files: None,
             reading_files: None,
             again: None,
+            words: None,
+            words_at: None,
+            reading_words: None,
         }
+    }
+
+    /// The index of the words of the Threads is looked at again the next time the search opens (the size that it may take was changed).
+    pub(super) fn words_stale(&mut self) {
+        self.words_at = None;
+    }
+
+    /// The search of the words of the Threads is off (or Cursio was told to forget them): what was read is let go of, and the index that is
+    /// kept on the disk is taken away, so that no word of any Thread stays there. The next time it is turned on it is built again.
+    pub(super) fn forget_words(&mut self) {
+        self.words = None;
+        self.words_at = None;
+        session_index::forget(&session_index::path());
     }
 
     /// The sessions that the search lists, as if they had just been read.
     #[cfg(test)]
     pub(super) fn set_test_heard(&mut self, heard: Vec<Heard>) {
         self.sessions = Some((Instant::now(), Arc::new(heard)));
+    }
+
+    /// The index of the words that the search looks through, as if it had just been read.
+    #[cfg(test)]
+    pub(super) fn set_test_words(&mut self, index: Arc<session_index::Index>) {
+        self.words = Some(index);
+        self.words_at = Some(Instant::now());
     }
 
     /// A tab is in front now.
@@ -93,7 +124,73 @@ impl Workspace {
         self.goto_sessions(cx);
         let (root, files, no_files) = self.goto_files(cx);
         let (history, no_history) = self.goto_history(cx);
-        Sources { files, root, no_files, history, no_history }
+        let (words, no_words) = self.goto_words(cx);
+        Sources { files, root, no_files, history, no_history, words, no_words }
+    }
+
+    /// The index of the words said in the Threads, as it is now, and why there is none when there is none. When it was never read or is old,
+    /// the sessions of every folder are looked at out of the way of the window (what the last run saved is asked at once, while the files
+    /// that changed are read), and the palette is told when it has come.
+    fn goto_words(&mut self, cx: &mut Context<Self>) -> (Option<Arc<session_index::Index>>, String) {
+        if self.machine.is_some() {
+            return (None, "The words of the Threads of another computer are not looked through from here.".to_string());
+        }
+        let Some(limit) = session_index::limit_of(self.config.search_threads_mb()) else {
+            // No word of a Thread stays on the disk while this is off, whatever left it there (a file that an older run wrote, or a read that was
+            // under way when the switch was pressed).
+            self.goto.forget_words();
+            return (None, "Searching the words of Threads is off. Settings, Agents turns it on.".to_string());
+        };
+        let stale = self.goto.words_at.is_none_or(|at| at.elapsed() >= WORDS_FRESH);
+        // The tests of the window never read the sessions of the computer they run on (they are given an index: `set_test_words`).
+        if stale && self.goto.reading_words.is_none() && !cfg!(test) {
+            let before = self.goto.words.clone();
+            self.goto.reading_words = Some(cx.spawn(async move |this, cx| {
+                let path = session_index::path();
+                let known = match before {
+                    Some(index) => Some(index),
+                    None => {
+                        let at = path.clone();
+                        let saved = cx.background_executor().spawn(async move { session_index::Index::load(&at, limit).map(Arc::new) }).await;
+                        if saved.is_some() {
+                            let _ = this.update(cx, |this, cx| {
+                                if this.goto.words.is_none() {
+                                    this.goto.words = saved.clone();
+                                    this.refresh_palette(cx);
+                                }
+                            });
+                        }
+                        saved
+                    }
+                };
+                let earlier = known.clone();
+                let outcome = cx
+                    .background_executor()
+                    .spawn(async move {
+                        let homes = sessions::Homes::here()?;
+                        let sources = word_sources(&homes, sessions::wall_now());
+                        Some(session_index::refresh(&path, &sources, limit, earlier.as_deref()))
+                    })
+                    .await;
+                let _ = this.update(cx, |this, cx| {
+                    this.goto.reading_words = None;
+                    // Turned off while the files were read: what that read saved is not kept.
+                    if session_index::limit_of(this.config.search_threads_mb()).is_none() {
+                        this.goto.forget_words();
+                        return;
+                    }
+                    this.goto.words_at = Some(Instant::now());
+                    match outcome {
+                        Some(session_index::Refreshed::New(index)) => this.goto.words = Some(index),
+                        _ if this.goto.words.is_none() => this.goto.words = known,
+                        _ => {}
+                    }
+                    this.refresh_palette(cx);
+                });
+            }));
+        }
+        let why = if self.goto.words.is_none() { "Reading the Threads\u{2026}".to_string() } else { String::new() };
+        (self.goto.words.clone(), why)
     }
 
     /// The files of the project of the pane in front: those the Files card read when they are of that project, else those that this
@@ -253,26 +350,29 @@ impl Workspace {
 
     /// Goes back to a session that an agent had, as the card's row of it does: a tab in the folder it was in, which tells the agent
     /// to carry on from it. `as_chat` is the agent's conversation, drawn by Cursio; `beside` is a split of the pane in front.
-    pub(super) fn resume_found(
+    pub(super) fn resume_found(&mut self, past: &sessions::Past, as_chat: bool, beside: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.resume_found_pane(past, as_chat, beside, window, cx);
+    }
+
+    /// `resume_found`, and the pane that it started, when it started one (a folder that is not there any more starts none).
+    pub(super) fn resume_found_pane(
         &mut self,
         past: &sessions::Past,
         as_chat: bool,
         beside: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) {
+    ) -> Option<PaneId> {
         let local = self.machine.is_none();
-        let Some((command, session)) = past.product.resume_pane(&past.id, as_chat, local) else {
-            return;
-        };
+        let (command, session) = past.product.resume_pane(&past.id, as_chat, local)?;
         // Whether a folder over there is there is for its shell to say, in the tab that goes to it.
         if self.machine.is_some() && self.far.is_none() {
-            return;
+            return None;
         }
         if self.machine.is_none() && !past.cwd.is_dir() {
             let shown = projects::shown(&past.cwd, crate::procinfo::home().as_deref());
             cx.emit(WorkspaceEvent::Tell(format!("{shown} is not there any more.")));
-            return;
+            return None;
         }
         if beside && !self.tabs.is_empty() {
             // The new shell begins where this pane is: it is told to go to the folder of the session first, unless it is there.
@@ -283,16 +383,45 @@ impl Workspace {
             };
             let Some(input) = input else {
                 self.say_here(crate::view::NOT_TYPED.to_string(), true, cx);
-                return;
+                return None;
             };
             self.split_with(Axis::Columns, Some(input), window, cx);
         } else {
             self.open_tab(Some(past.cwd.clone()), Some(format!("{command}\r")), window, cx);
         }
-        if let Some(pane) = self.tabs.get(self.active).map(|tab| tab.focused) {
+        let pane = self.tabs.get(self.active).map(|tab| tab.focused);
+        if let Some(pane) = pane {
             self.pane_resumes(pane, &session, cx);
         }
         self.found_is_open(past, beside, cx);
+        pane
+    }
+
+    /// Goes to the Thread that a message of the words that were looked for is in, as a row of the sessions does (`resume_found`): a tab in
+    /// the folder it was in, with the agent going back to its session. The message is what a person looks for, and it can be shown only
+    /// in the Thread, the conversation that Cursio draws: so where the agent has one that is what opens, and the agent's own screen is
+    /// what `own_screen` (⌥↵) asks for (the sessions of the panel and of the one search open that screen first, and the Thread by the
+    /// other key). `beside` is a split of the pane in front.
+    pub(super) fn open_found_words(
+        &mut self,
+        hit: &session_index::Hit,
+        own_screen: bool,
+        beside: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let past = sessions::Past {
+            product: hit.product,
+            id: hit.id.clone(),
+            title: hit.title.clone(),
+            cwd: PathBuf::from(&hit.cwd),
+            at: UNIX_EPOCH + Duration::from_secs(hit.at),
+            file: Some(hit.file.clone()),
+            archived: false,
+            named: false,
+        };
+        let as_chat = !own_screen && hit.product.resume_as_chat(&hit.id).is_some();
+        self.resume_found_pane(&past, as_chat, beside, window, cx);
     }
 
     /// What follows a session that was opened from the one search, as it follows one that was opened from the panel: a session that has a
@@ -307,6 +436,12 @@ impl Workspace {
         }
         self.session_taken_up(&key, cx);
     }
+}
+
+/// The sessions that the index of the words is made of: those that are over, in every folder (the list that the Sessions panel calls All
+/// folders), of the agents that keep a file of their own. A session that is going on is not in it until it is over.
+fn word_sources(homes: &sessions::Homes, now: SystemTime) -> Vec<session_index::Source> {
+    sessions::earlier_everywhere(homes, session_index::MOST_THREADS, now).iter().filter_map(session_index::Source::of).collect()
 }
 
 /// Reads the earlier sessions of `root` from both file-backed stores (`homes`) and the `asked` cache in `dir`,
@@ -426,4 +561,8 @@ mod tests {
 #[cfg(test)]
 #[path = "goto_asked_tests.rs"]
 mod goto_asked_tests;
+
+#[cfg(test)]
+#[path = "goto_words_tests.rs"]
+mod goto_words_tests;
 

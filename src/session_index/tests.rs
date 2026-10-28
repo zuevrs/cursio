@@ -329,7 +329,7 @@ fn one_thread_cannot_take_more_than_its_share() {
     drop(out);
     let said = read_messages(Product::Claude, &file).unwrap();
     let bytes: usize = said.iter().map(|said| said.text.len()).sum();
-    assert!(bytes >= MOST_PER_THREAD && bytes < MOST_PER_THREAD + MOST_TEXT, "{bytes}");
+    assert!((MOST_PER_THREAD..MOST_PER_THREAD + MOST_TEXT).contains(&bytes), "{bytes}");
 }
 
 // ---- asking it -----------------------------------------------------------------------------------------------------
@@ -407,6 +407,33 @@ fn a_hit_knows_how_many_messages_before_it_say_the_words() {
 }
 
 #[test]
+fn a_thread_that_is_in_the_list_by_its_title_is_found_by_what_else_was_said_in_it() {
+    let index = Index::build(vec![
+        // The title is its first ask, and an answer says the word too.
+        record("both", 300, &[(Who::You, "Clear the cache"), (Who::Agent, "The cache folder is gone.")]),
+        // Only the first ask says it, and the row that holds the title has it whole.
+        record("only", 200, &[(Who::You, "Clear the cache"), (Who::Agent, "Done.")]),
+        // The agent spoke first: that is not what a title is made of.
+        record("agent", 100, &[(Who::Agent, "The cache is warm."), (Who::You, "Fine.")]),
+        record("other", 50, &[(Who::Agent, "A cache again.")]),
+    ]);
+    let titled: Vec<(Product, String)> = ["both", "only", "agent"].iter().map(|id| (Product::Claude, id.to_string())).collect();
+    let found = index.search_beyond(&words("cache"), 8, &titled);
+    let said: Vec<(&str, Who)> = found.hits.iter().map(|hit| (hit.id.as_str(), hit.who)).collect();
+    assert_eq!(said, vec![("both", Who::Agent), ("agent", Who::Agent), ("other", Who::Agent)]);
+    assert_eq!(found.more, 0);
+    // The message that is lit in the Thread is counted among all that say the words, the first ask too: `both` has it before its answer.
+    assert_eq!(found.hits[0].nth, 1);
+    // A Thread that only its first ask says is not counted in what is more, and the cut still shows the most there is room for.
+    let cut = index.search_beyond(&words("cache"), 2, &titled);
+    assert_eq!((cut.hits.len(), cut.more), (2, 1));
+    // With no Thread titled the first ask is a message like the others.
+    let all = index.search(&words("cache"), 8);
+    assert_eq!(all.hits.iter().map(|hit| hit.id.as_str()).collect::<Vec<_>>(), vec!["both", "only", "agent", "other"]);
+    assert_eq!(all.hits[0].who, Who::You);
+}
+
+#[test]
 fn a_thread_that_was_deleted_after_it_was_indexed_is_dropped_quietly() {
     let dir = folder("deleted");
     let keep = dir.join("keep.jsonl");
@@ -442,7 +469,9 @@ fn what_is_found_is_shown_as_a_sentence_with_the_words_marked() {
         &[(Who::Agent, "Intro sentence here. The cache is invalidated when the lockfile changes, so rebuild it. Later text follows.")],
     )]);
     let hit = index.search(&words("lockfile"), 8).hits.remove(0);
-    assert_eq!(hit.sentence, "The cache is invalidated when the lockfile changes, so rebuild it.");
+    // The line begins a few words before the first word (LEAD letters, the word that the cut tears let go of), so that a narrow row shows the word:
+    // the whole sentence of 66 letters is not what it shows. It ends where the sentence does.
+    assert_eq!(hit.sentence, "\u{2026}when the lockfile changes, so rebuild it.");
     let marked: String = hit.sentence.chars().enumerate().filter(|(at, _)| hit.marks.contains(at)).map(|(_, letter)| letter).collect();
     assert_eq!(marked, "lockfile");
 }
