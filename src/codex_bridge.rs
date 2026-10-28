@@ -1032,19 +1032,29 @@ fn pump_with_steer(
     code
 }
 
+/// The command of the local `codex app-server` that a fresh Thread's relay runs: `codex` as the way that `crate::agents::way_to` finds in
+/// `dirs`, and never the bare name (the system would look that up on the PATH that this program was started with, a relative entry of it in
+/// the project that the child starts in). No way: it is told, and nothing is run (fix114 q1).
+fn local_server_command(codex: &str, dirs: &[PathBuf], args: &[String]) -> Result<Command, String> {
+    let program = crate::agents::way_to(codex, dirs).ok_or_else(|| format!("cannot run {codex}: it is not on this computer"))?;
+    let mut command = Command::new(program);
+    command.arg("app-server").args(args);
+    Ok(command)
+}
+
 /// `cursio app-server`: the adapter's server, which is the daemon when `CURSIO_CODEX_SOCK` names one, or a local
 /// `codex app-server` child with steering relay when `CURSIO_CODEX_STEER_SOCK` is set for a fresh Thread.
 pub fn relay(args: &[String]) -> i32 {
     if std::env::var_os("CURSIO_CODEX_SOCK").is_none() && std::env::var_os(STEER_SOCK_ENV).is_some() {
         let codex = codex_program();
-        let mut child = match Command::new(&codex)
-            .arg("app-server")
-            .args(args)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::inherit())
-            .spawn()
-        {
+        let mut command = match local_server_command(&codex, &crate::agents::search_dirs(), args) {
+            Ok(command) => command,
+            Err(why) => {
+                eprintln!("cursio: app-server: {why}");
+                return 127;
+            }
+        };
+        let mut child = match command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::inherit()).spawn() {
             Ok(child) => child,
             Err(error) => {
                 eprintln!("cursio: app-server: cannot run {codex}: {error}");
@@ -1087,6 +1097,10 @@ mod steer_socket_tests;
 /// The PATH that the proxy's `codex` is looked for in (fix107 s6).
 #[cfg(test)]
 mod proxy_path_tests;
+
+/// Which `codex` the local relay of a Thread starts (fix114 q1).
+#[cfg(test)]
+mod program_tests;
 
 #[cfg(test)]
 mod tests {

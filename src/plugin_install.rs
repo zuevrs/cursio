@@ -440,19 +440,38 @@ fn resolve_bare_name_in_catalogs(name: &str, opts: &InstallOptions) -> Result<Re
 }
 
 /// Runs `git` with `GIT_TERMINAL_PROMPT=0`, `-c core.hooksPath=/dev/null`, `Stdio::piped()`,
-/// `.process_group(0)`, and a hard timeout that kills the process group on expiry.
+/// `.process_group(0)`, and a hard timeout that kills the process group on expiry. The program is the git that `disk::git` found, run by
+/// its way from the root; where none is found nothing is run (fix114 q1).
 pub fn run_git_command(args: &[&str], cwd: Option<&Path>, timeout: Duration) -> Result<String, String> {
+    run_git_with(crate::disk::git(), std::env::var_os("PATH"), args, cwd, timeout)
+}
+
+/// `run_git_command` with the git that was found and the PATH of the process handed in, so that a test needs no change of the environment.
+fn run_git_with(
+    git: Option<PathBuf>,
+    path: Option<std::ffi::OsString>,
+    args: &[&str],
+    cwd: Option<&Path>,
+    timeout: Duration,
+) -> Result<String, String> {
     let mut env_vars = BTreeMap::new();
-    for key in ["PATH", "HOME", "USER", "LOGNAME", "TMPDIR", "SSH_AUTH_SOCK", "SYSTEMROOT"] {
+    for key in ["HOME", "USER", "LOGNAME", "TMPDIR", "SSH_AUTH_SOCK", "SYSTEMROOT"] {
         if let Ok(val) = std::env::var(key) {
             env_vars.insert(key.to_string(), val);
         }
+    }
+    if let Some(path) = path {
+        // Git starts programs by name too (ssh, a credential helper), and a folder of the PATH that is not named from the root is, to
+        // a child that starts in the plugin's clone, a folder of the clone: its own file would run.
+        let kept = std::env::join_paths(crate::agents::path_dirs(&path)).unwrap_or_default();
+        env_vars.insert("PATH".to_string(), kept.to_string_lossy().into_owned());
     }
     env_vars.insert("GIT_TERMINAL_PROMPT".to_string(), "0".to_string());
     env_vars.insert("GIT_ASKPASS".to_string(), "echo".to_string());
     env_vars.insert("LC_ALL".to_string(), "C".to_string());
 
-    let git_bin = crate::disk::git().unwrap_or_else(|| PathBuf::from("git"));
+    // A git that nobody found is not started as the bare name `git`: the system would look that up on the PATH of whatever started Cursio.
+    let git_bin = git.ok_or_else(|| crate::disk::GIT_NOT_INSTALLED.to_string())?;
     let mut cmd = Command::new(git_bin);
     cmd.env_clear()
         .envs(&env_vars)
@@ -1829,6 +1848,8 @@ pub fn search_catalogs(
 
 #[cfg(test)]
 mod hostile_tests;
+#[cfg(test)]
+mod git_program_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

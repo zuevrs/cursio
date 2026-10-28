@@ -2818,7 +2818,11 @@ impl Drop for StdioMcpClient {
 impl StdioMcpClient {
     fn spawn(command: &str, args: &[String], env_pairs: &[(String, String)]) -> Result<StdioMcpClient, String> {
         use std::process::{Command, Stdio};
-        let mut cmd = Command::new(command);
+        // A bare name is found in the places that every door searches, and never left to the system: it would look the name up on the
+        // PATH that the entry's own `env` gives, or the process's, a relative entry of which is a folder of the project (fix114 q1).
+        let program = crate::agents::way_to(command, &crate::agents::search_dirs())
+            .ok_or_else(|| format!("MCP server '{command}' is not on this computer"))?;
+        let mut cmd = Command::new(program);
         cmd.args(args)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -3136,7 +3140,11 @@ impl OmpRpcBridge {
                     .find(|(k, _)| k == "CURSIO_PANE")
                     .and_then(|(_, v)| v.trim().parse::<u32>().ok())
                     .or_else(|| std::env::var("CURSIO_PANE").ok().and_then(|v| v.trim().parse::<u32>().ok()));
-                let spawner = crate::mcp::Spawner::of(std::path::Path::new(command));
+                // Run at every call, so a bare name is found now or the entry is left out (as a server that does not start is).
+                let Some(exe) = crate::agents::way_to(command, &crate::agents::search_dirs()) else {
+                    continue;
+                };
+                let spawner = crate::mcp::Spawner::of(&exe);
                 let server = crate::mcp::Server::new(&opts, Box::new(spawner)).in_pane(pane);
                 let cancel = crate::mcp::Cancel::new(std::sync::atomic::AtomicBool::new(false));
                 if let Some(reply) = server.answer(&json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}}), &cancel)
@@ -4978,6 +4986,10 @@ impl OmpModelConfig {
         Self::apply_preset_in_dir(&dir, name)
     }
 }
+
+/// Which program a tool server of omp's list is started by (fix114 q1).
+#[cfg(test)]
+mod tool_server_path_tests;
 
 #[cfg(test)]
 mod tests {

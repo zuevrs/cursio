@@ -640,7 +640,18 @@ impl Place {
     pub fn here() -> Place {
         let candidates = agents::candidates(&crate::config::Config::load().0);
         let found = found_here(&candidates);
-        Place { candidates, found, exe: std::env::current_exe().unwrap_or_else(|_| PathBuf::from("cursio")) }
+        // No way is no way: the bare name `cursio` was made up here once, and a name is looked up on a PATH (`Place::command` refuses it).
+        Place { candidates, found, exe: std::env::current_exe().unwrap_or_default() }
+    }
+
+    /// The command that asks an agent about `root`: this program's own, `exe`, by its way from the root. A `exe` that is only a name (or
+    /// nothing: `here` has no way to say where this program is when `current_exe` fails) is not run: the system would look a name up on the
+    /// PATH that the child has, and a relative entry of it is a folder of the project that the child starts in (fix114 q1).
+    fn command(&self, root: &Path, argv: &[String]) -> Result<Command, String> {
+        if !self.exe.is_absolute() {
+            return Err("this Cursio does not know where its own program is, so it cannot ask for sessions".to_string());
+        }
+        Ok(command_for(&self.exe, root, argv))
     }
 
     /// The agents that can be asked here, as the sessions' panel of this computer would ask them.
@@ -674,7 +685,7 @@ impl Place {
             return Err(format!("{name} is run by a package runner, which would fetch it: it is asked when a click says so"));
         }
         let within = if click { WITHIN_CLICK } else { WITHIN_AUTO };
-        let mut listed = run_list(command_for(&self.exe, root, &asker.argv), within)?;
+        let mut listed = run_list(self.command(root, &asker.argv)?, within)?;
         // Said before the folders are told as they were asked about: dsh keeps them by the folder it knows.
         if name == DSH {
             dsh_listed_times(&dsh_sessions(), &mut listed);
@@ -1010,6 +1021,8 @@ mod link_tests;
 mod mode_tests;
 #[cfg(test)]
 mod sync_tests;
+#[cfg(test)]
+mod own_program_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

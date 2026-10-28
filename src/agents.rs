@@ -595,6 +595,15 @@ pub fn find(binary: &str, dirs: &[PathBuf]) -> Option<PathBuf> {
     dirs.iter().filter(|dir| dir.is_absolute()).map(|dir| dir.join(binary)).find(|path| is_executable(path))
 }
 
+/// The program to run for `program`, as a way from the root, or none (fix114 q1). A name with a slash is the caller's own: a setting or a
+/// file of the person's said it, and it is run as it says. A bare name is looked for in `dirs` by `find` and by nothing else; it is never
+/// handed on as a bare name for the system to look up, which would search the PATH of whatever started this program (the entry's own
+/// `env`, a pane's), and a relative entry of that in the folder that the child starts in, a project's. The doors that start a program that
+/// a file or a setting names, and that have no better place to ask, go through here.
+pub fn way_to(program: &str, dirs: &[PathBuf]) -> Option<PathBuf> {
+    if program.contains('/') { Some(PathBuf::from(program)) } else { find(program, dirs) }
+}
+
 /// Which of these programs are in one of the directories. Quick: a few
 /// `stat` calls.
 pub fn installed(binaries: &[&str], dirs: &[PathBuf]) -> HashSet<String> {
@@ -816,6 +825,8 @@ mod dsh_screen_tests;
 mod dsh_remote_tests;
 #[cfg(test)]
 mod build_name_tests;
+#[cfg(test)]
+mod way_to_tests;
 
 #[cfg(test)]
 mod tests {
