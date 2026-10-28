@@ -811,8 +811,19 @@ pub fn apply_hunk(cwd: &std::path::Path, fallback_path: Option<&str>, hunk: &Too
     let target = resolve_hunk_path(cwd, raw_path)?;
     let content = std::fs::read_to_string(&target).map_err(|err| format!("Reading {raw_path} failed: {}", crate::io_words::why(&err)))?;
     let updated = patch_content_with_hunk(&content, raw_path, hunk, reverse)?;
-    std::fs::write(&target, updated).map_err(|err| format!("Writing {raw_path} failed: {}", crate::io_words::why(&err)))?;
+    write_whole(&target, &updated).map_err(|err| format!("Writing {raw_path} failed: {}", crate::io_words::why(&err)))?;
     Ok(target)
+}
+
+/// Writes a file of the person's, which is their own work, whole or not at all: a plain write cuts the file to nothing first, and a disk
+/// that fills up half way (or a size limit, a crash) leaves half of it. The new file is made beside it and takes its place, with the mode
+/// that the file has. Whether the file may be written at all is asked first, as a plain write asks it: a file that is read only, or is
+/// another account's, is refused, where the rename would take its place whatever its own mode (whoever made it read only did so to keep it).
+fn write_whole(target: &std::path::Path, text: &str) -> std::io::Result<()> {
+    use std::os::unix::fs::PermissionsExt as _;
+    drop(std::fs::OpenOptions::new().write(true).open(target)?);
+    let mode = std::fs::metadata(target)?.permissions().mode() & 0o7777;
+    crate::atomic_file::write(target, text.as_bytes(), crate::atomic_file::Mode::Exact(mode))
 }
 
 /// Reverts a single hunk on disk in `cwd` (inverse patch application with conflict check).
@@ -845,7 +856,7 @@ pub fn revert_turn_hunks(cwd: &std::path::Path, hunks: &[(Option<String>, ToolHu
     }
     let count = staged.len();
     for (target, raw_path, content) in staged {
-        std::fs::write(&target, content).map_err(|err| format!("Writing {raw_path} failed: {}", crate::io_words::why(&err)))?;
+        write_whole(&target, &content).map_err(|err| format!("Writing {raw_path} failed: {}", crate::io_words::why(&err)))?;
     }
     Ok(count)
 }
@@ -890,7 +901,7 @@ pub fn revert_nonconflicting_turn_hunks(cwd: &std::path::Path, hunks: &[(Option<
     }
     let mut written = 0;
     for (target, content) in staged {
-        if std::fs::write(&target, content).is_ok() {
+        if write_whole(&target, &content).is_ok() {
             written += 1;
         }
     }
@@ -899,6 +910,8 @@ pub fn revert_nonconflicting_turn_hunks(cwd: &std::path::Path, hunks: &[(Option<
 
 #[cfg(test)]
 mod hostile_tests;
+#[cfg(test)]
+mod disk_failure_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
