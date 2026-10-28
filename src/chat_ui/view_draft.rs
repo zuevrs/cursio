@@ -953,8 +953,15 @@ impl ChatView {
 
     /// What the agent was told in the last turn, which did not end well, is told again, as if it was written and sent once more.
     pub(super) fn retry(&mut self, cx: &mut Context<Self>) {
-        let Some(retry) = self.terminal.read(cx).chat().and_then(|log| log.retry()) else { return };
-        self.say_again(retry.text, retry.files, cx);
+        let Some((retry, rows)) = self.terminal.read(cx).chat().and_then(|log| log.retry().map(|retry| (retry, log.items.len()))) else { return };
+        // The button is drawn until the agent takes the message up (it adds a row when it does): a second press before that, a double click,
+        // is the first one again and would say the message twice.
+        if self.retry_said == Some((retry.row, rows)) {
+            return;
+        }
+        if self.say_again(retry.text, retry.files, cx) {
+            self.retry_said = Some((retry.row, rows));
+        }
     }
 
     /// `Switch account` on the line of a limit (b219): the account that agents are started with changes, and the window is asked to start
