@@ -1,4 +1,4 @@
-//! What the turns of a Thread are told as (`told`, `dated`, `kept`) and what one turn changed (`read`, `Read::patch`): the list is made from the
+//! What the turns of a Thread are told as (`told`, `dated`) and what one turn changed (`read`, `Read::patcher`): the list is made from the
 //! items and from the refs of a temporary git folder with four turns in it, the words of a message are cut whole whatever they are.
 
 use super::*;
@@ -7,6 +7,11 @@ use crate::checkpoint::ChangeKind;
 use crate::testkit::hostile;
 use crate::testkit::scratch::Scratch;
 use std::path::Path;
+
+/// The turns of a Thread as `told` says them and `dated` confirms them, newest first.
+fn kept(items: &[Item]) -> Vec<Kept> {
+    dated(told(items))
+}
 
 fn user(text: &str) -> Item {
     Item::User { text: text.into(), queued: false, files: vec![] }
@@ -110,7 +115,7 @@ fn what_one_turn_changed_is_its_files_and_only_its_part_of_a_file_that_two_turns
     assert!(first.files.iter().all(|file| file.change.kind == ChangeKind::Modified));
     let counts: Vec<_> = first.files.iter().map(|file| file.count.map(|count| (count.added, count.removed))).collect();
     assert_eq!(counts, [Some((1, 1)), Some((1, 0))]);
-    let patch = first.patch(&first.files[0]).unwrap();
+    let patch = first.patcher(&first.files[0])().unwrap();
     assert!(patch.contains("-2\n+TWO\n"), "the first turn changed the line: {patch}");
 
     // The same file in the second turn is that turn's change only: a line put at the end, and the first turn's line is context.
@@ -119,10 +124,10 @@ fn what_one_turn_changed_is_its_files_and_only_its_part_of_a_file_that_two_turns
     assert_eq!(second.files.iter().map(|file| file.change.kind).collect::<Vec<_>>(), [ChangeKind::Modified, ChangeKind::Deleted]);
     let counts: Vec<_> = second.files.iter().map(|file| file.count.map(|count| (count.added, count.removed))).collect();
     assert_eq!(counts, [Some((1, 0)), Some((0, 1))]);
-    let patch = second.patch(&second.files[0]).unwrap();
+    let patch = second.patcher(&second.files[0])().unwrap();
     assert!(patch.contains("+4\n"), "the second turn put a line at the end: {patch}");
     assert!(!patch.contains("+TWO") && !patch.contains("-2\n"), "the first turn's change is not the second's: {patch}");
-    let gone = second.patch(&second.files[1]).unwrap();
+    let gone = second.patcher(&second.files[1])().unwrap();
     assert!(gone.contains("-bye\n"), "a file taken away is its lines taken out: {gone}");
 }
 
@@ -134,7 +139,7 @@ fn a_file_that_a_turn_moved_is_one_row_with_its_old_name_and_no_counts() {
     assert_eq!(paths(&moved), ["new_name.txt"]);
     let file = &moved.files[0];
     assert_eq!((file.change.kind, file.change.from.as_deref(), file.count), (ChangeKind::Renamed, Some("old_name.txt"), None));
-    let patch = moved.patch(file).unwrap();
+    let patch = moved.patcher(file)().unwrap();
     assert!(patch.contains("rename from old_name.txt"), "{patch}");
     assert!(diff::parse(&patch).hunks.is_empty(), "a file that was only moved has no lines to show");
 }
@@ -232,4 +237,55 @@ fn the_picker_is_for_a_thread_with_two_turns_that_were_kept_and_says_where_the_p
     assert!(!shown(&[one(1)]), "one turn has nothing to pick between");
     assert!(shown(&[one(2), one(1)]));
     assert_eq!(label(3, 7), "Turn 3 of 7");
+}
+
+fn listed(numbers: &[u32]) -> Vec<Kept> {
+    numbers.iter().map(|&n| Kept { turn: Turn { root: "/p".into(), scope: "chat-s".into(), n }, at: 1, words: String::new(), files: 1 }).collect()
+}
+
+#[test]
+fn the_newest_turn_of_a_thread_is_the_last_mark_whether_or_not_it_changed_a_file() {
+    let items = [
+        user("one"),
+        footer(),
+        checkpoint_of(Path::new("/p"), "chat-s", 1, 2),
+        user("two"),
+        footer(),
+        checkpoint_of(Path::new("/p"), "chat-s", 2, 0),
+        user("three, still running"),
+    ];
+    let (at, turn) = latest(&items).unwrap();
+    assert_eq!((at, turn.n, turn.scope.as_str()), (5, 2, "chat-s"), "a turn that changed nothing is the newest turn all the same");
+    assert!(latest(&items[..2]).is_none(), "a Thread that kept nothing has no newest turn");
+    assert!(latest(&[]).is_none());
+}
+
+#[test]
+fn the_picker_is_on_an_older_turn_only_when_it_was_picked_and_is_still_listed() {
+    let turns = listed(&[7, 6, 5, 3]);
+    assert!(looking(&turns, None).is_none(), "nothing picked is the newest turn");
+    assert!(looking(&turns, Some(7)).is_none(), "the newest turn picked is no older turn: the group of the last turn stays as it was");
+    assert_eq!(looking(&turns, Some(5)).map(|one| one.turn.n), Some(5));
+    assert!(looking(&turns, Some(4)).is_none(), "a turn whose checkpoints are gone is no pick");
+    assert!(looking(&turns, Some(9)).is_none());
+    assert!(looking(&[], Some(1)).is_none());
+}
+
+#[test]
+fn the_arrows_go_to_the_turn_before_and_after_in_the_list_and_stop_at_its_ends() {
+    let turns = listed(&[7, 6, 5, 3]);
+    assert_eq!(step(&turns, None, true), Some(6), "from the newest the older arrow goes to the one before it");
+    assert_eq!(step(&turns, None, false), None, "and nothing is newer");
+    assert_eq!(step(&turns, Some(5), true), Some(3), "a turn that was cleared away is skipped over, as it is not listed");
+    assert_eq!(step(&turns, Some(5), false), Some(6));
+    assert_eq!(step(&turns, Some(3), true), None, "the oldest has nothing before it");
+    assert_eq!(step(&turns, Some(4), true), None, "a turn that is not listed has no neighbours");
+    assert_eq!(step(&[], None, true), None);
+}
+
+#[test]
+fn what_a_turn_that_has_no_line_to_show_says_and_how_its_files_are_counted() {
+    assert!(nothing_to_show(ChangeKind::Renamed).contains("moved"));
+    assert!(nothing_to_show(ChangeKind::TypeChanged).contains("not in a line"));
+    assert_eq!([0, 1, 2, 1200].map(files_words), ["no files", "1 file", "2 files", "1200 files"]);
 }

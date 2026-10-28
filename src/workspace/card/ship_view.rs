@@ -408,6 +408,21 @@ impl Workspace {
             self.files.card.changes_rows_drawn.set(0);
             return widgets::scrolling(list, &self.files.card.scroll_changes).into_any_element();
         }
+        // The turns of the Thread in front: the picker, and under an older turn that was picked its files in place of the groups of git.
+        let turns = if review_scope == ReviewScope::Uncommitted {
+            let begins = design::XS + controls::ICON_BUTTON + branch_h + GROUP + if has_banner { 36.0 } else { 0.0 };
+            self.turn_list(begins, width, window, cx)
+        } else {
+            None
+        };
+        let turns_h = turns.as_ref().map_or(0.0, |turns| turns.height);
+        if let Some(turns) = turns {
+            list = list.children(turns.parts);
+            if turns.past {
+                self.files.card.changes_rows_drawn.set(turns.built);
+                return widgets::scrolling(list, &self.files.card.scroll_changes).into_any_element();
+            }
+        }
         if rows.is_empty() {
             self.files.card.changes_rows_drawn.set(0);
             list = list.child(empty_changes(self.in_repository(tree), theme));
@@ -433,7 +448,7 @@ impl Workspace {
         let overscan = 2.0 * row_h;
         let vis_top = (scroll_top - overscan).max(0.0);
         let vis_bottom = scroll_top + viewport_h + overscan;
-        let mut cursor_y = design::XS + controls::ICON_BUTTON + branch_h + GROUP + if has_banner { 36.0 } else { 0.0 };
+        let mut cursor_y = design::XS + controls::ICON_BUTTON + branch_h + GROUP + if has_banner { 36.0 } else { 0.0 } + turns_h;
         let mut listed_total = 0usize;
         let mut built_rows = 0usize;
         // The files that the last turn of a Thread changed come out of the groups that are not staged and are the first section after
@@ -1801,6 +1816,10 @@ impl Workspace {
         if key == "escape" {
             cx.stop_propagation();
             self.focus_current(window, cx);
+            return;
+        }
+        // An older turn stands in place of the rows of git, which the arrows would walk without being seen: its rows are looked at with a click.
+        if self.files.card.changes_scope == ReviewScope::Uncommitted && self.turn_past_shown() {
             return;
         }
         let rows = self.ship_visual_rows();
