@@ -3473,6 +3473,22 @@ struct PendingReplies {
 /// How often the supervisor looks at the plugin folders for a manifest that was edited on disk.
 const RESYNC_EVERY: Duration = Duration::from_secs(2);
 
+#[cfg(test)]
+thread_local! {
+    /// How often the supervisor that runs on this thread looks at the plugin folders, when a test has put a period here (`wait_tests`).
+    static RESYNC: std::cell::Cell<Option<Duration>> = const { std::cell::Cell::new(None) };
+}
+
+/// `RESYNC_EVERY`, and in a test build what a test that runs a host on a thread of its own asked for: a host that slept through a deadline to
+/// its next resync is told from one that was only slow by a resync that is far beyond what a loaded machine can add to a wait.
+fn resync_every() -> Duration {
+    #[cfg(test)]
+    if let Some(every) = RESYNC.with(std::cell::Cell::get) {
+        return every;
+    }
+    RESYNC_EVERY
+}
+
 /// How often the supervisor looks at what nobody tells it of, while there is something to look at: a plugin process that has ended while
 /// its output is still held open by a program it started, a write to a plugin that is stuck, a plugin's source that was edited
 /// (`watch = true`). It is also how soon a deadline that was not met by a look is looked at again.
@@ -3578,7 +3594,7 @@ fn run_supervisor(setup: Setup, rx: Receiver<ControlMsg>, self_tx: Sender<Contro
         });
         let looked = Instant::now();
         let owed = Owed {
-            resync_at: last_resync + RESYNC_EVERY,
+            resync_at: last_resync + resync_every(),
             engine_at: engine.next_due(looked),
             watching: !procs.is_empty() || !watchers.is_empty(),
         };
@@ -3979,7 +3995,7 @@ fn run_supervisor(setup: Setup, rx: Receiver<ControlMsg>, self_tx: Sender<Contro
         }
 
         // Periodic resync for manifest edits on disk (every 2 seconds).
-        if now.saturating_duration_since(last_resync) >= RESYNC_EVERY {
+        if now.saturating_duration_since(last_resync) >= resync_every() {
             last_resync = now;
             let effects = resync_all(&mut engine, &mut approvals, &setup, now);
             apply_effects(
@@ -4904,11 +4920,12 @@ title = "Sync"
         );
         let user_configs = Arc::new(Mutex::new(user_cfg));
 
+        // The host that runs `demo` is given all the time that a loaded machine can need (a gate beside other builds, a load of 100): this half
+        // of the test is about what the host does with an answer, and not about how fast a shell starts and answers. What it does with a
+        // silence is the other half, in a host of its own with a short budget, for a plugin that never answers is timed out at any speed.
         let budgets = Budgets {
-            // Wide enough that a loaded machine (a gate beside other builds, load of 100) still starts `sh` and answers in time: the
-            // test is about what the host does with an answer or a silence, not about how fast a shell starts.
-            call_timeout: Duration::from_millis(600),
-            pipe_timeout: Duration::from_millis(1000),
+            call_timeout: Duration::from_secs(60),
+            pipe_timeout: Duration::from_secs(60),
             backoff_first: Duration::from_millis(100),
             backoff_second: Duration::from_millis(150),
             failure_window: Duration::from_secs(10),
@@ -4951,9 +4968,10 @@ title = "Sync"
         );
 
         // Wait for what the stand-in writes into `env_dump.txt`, not for the file: its shell makes the file before `export -p` fills it, and
-        // a loaded machine can leave it empty for a good while. The 30 s are only how long a stand-in that never starts takes to show.
+        // a loaded machine can leave it empty for a good while. The minute is only how long a stand-in that never starts takes to show.
         let mut dumped = String::new();
-        for _ in 0..3000 {
+        let dumped_by = Instant::now() + Duration::from_secs(60);
+        while Instant::now() < dumped_by {
             dumped = std::fs::read_to_string(&env_out).unwrap_or_default();
             if dumped.contains("CURSIO_PLUGIN") {
                 break;
@@ -4963,8 +4981,14 @@ title = "Sync"
         assert!(dumped.contains("CURSIO_PLUGIN") && dumped.contains("demo"), "the environment dump of the stand-in has {} bytes and not what it should", dumped.len());
         assert!(!dumped.contains("CURSIO_PANE="));
 
-        // Wait for `init` response to be processed, then run `sync` command and send `agent_state` event.
-        std::thread::sleep(Duration::from_millis(250));
+        // Wait for the answer to `init` to be taken, which is when the chip that it declares is in the list (and the events that it asked
+        // for are subscribed: an event that is sent before is not one that the plugin asked for), then run `sync` command and send
+        // `agent_state` event. It is waited for as long as a stand-in that never starts takes to show.
+        let init_by = Instant::now() + Duration::from_secs(60);
+        while !host.list().iter().any(|p| p.id == "demo" && p.rail_chips.iter().any(|chip| chip.id == "st")) {
+            assert!(Instant::now() < init_by, "the answer of the stand-in to init was not taken in a minute");
+            std::thread::sleep(Duration::from_millis(10));
+        }
         let cmd_res = host.run_command("demo", "sync", Some(1)).expect("command round-trip");
         assert!(cmd_res.ok);
         assert_eq!(cmd_res.message.as_deref(), Some("ran-sync"));
@@ -4979,7 +5003,8 @@ title = "Sync"
             activity: None,
         });
         let mut saw_chip = false;
-        for _ in 0..300 {
+        let chip_by = Instant::now() + Duration::from_secs(60);
+        while Instant::now() < chip_by {
             let list = host.list();
             let d = list.iter().find(|p| p.id == "demo").unwrap();
             if d.rail_chips.iter().any(|c| c.label == "working-now") {
@@ -5004,10 +5029,32 @@ title = "Sync"
             PluginStatus::NeedsApproval
         );
 
-        // Enable `stuck` plugin -> killed at its 600 ms init budget and trips circuit breaker after 3 failures.
+        host.shutdown();
+
+        // Enable `stuck` plugin, in a host with a short budget -> killed at its 600 ms init budget and trips circuit breaker after 3 failures.
+        let silent = Budgets {
+            call_timeout: Duration::from_millis(600),
+            pipe_timeout: Duration::from_millis(1000),
+            backoff_first: Duration::from_millis(100),
+            backoff_second: Duration::from_millis(150),
+            failure_window: Duration::from_secs(10),
+            max_failures: 3,
+            kill_grace: Duration::from_millis(20),
+            ..Budgets::default()
+        };
+        let host = start(Setup {
+            plugins_dir: plugins_dir.clone(),
+            data_dir: data_dir.clone(),
+            sock_path: tmp.join("silent.sock"),
+            machine: None,
+            safe_mode: false,
+            budgets: silent,
+            backend: Box::new(TestBackend { enabled: Arc::new(Mutex::new(HashSet::new())), user_configs: Arc::new(Mutex::new(BTreeMap::new())) }),
+        });
         host.set_enabled("stuck", true, false, "cli").unwrap();
         let mut stuck_failed = false;
-        for _ in 0..400 {
+        let stuck_by = Instant::now() + Duration::from_secs(60);
+        while Instant::now() < stuck_by {
             let list = host.list();
             let s = list.iter().find(|p| p.id == "stuck").unwrap();
             if matches!(&s.status, PluginStatus::Failed(r) if r.contains("timed out")) && s.pid.is_none() {
