@@ -522,3 +522,86 @@ fn a_try_whose_agent_says_nothing_or_fails_is_a_failure_in_one_line() {
     assert!(why.starts_with("the agent ended (exit code 2) before it answered"), "{why}");
     assert!(!why.contains('\n') && !why.ends_with('.'), "{why}");
 }
+
+// ---- when the button is there ------------------------------------------------------------------
+
+#[test]
+fn the_button_is_there_only_for_a_thread_on_this_computer_with_something_to_write_from() {
+    for aim in [Aim::Commit, Aim::PullRequest] {
+        // Every way of lacking one of the three hides it.
+        for (agent, local, usable) in [(false, true, true), (true, false, true), (true, true, false), (false, false, false)] {
+            assert_eq!(offer(aim, None, agent, local, usable), Offer::Hidden, "{aim:?} agent {agent} local {local} usable {usable}");
+        }
+        assert_eq!(offer(aim, None, true, true, true), Offer::Write, "{aim:?}");
+        // A try for this field turns it into Cancel, whatever else is the case: it can always be ended.
+        assert_eq!(offer(aim, Some(aim), true, true, true), Offer::Cancel, "{aim:?}");
+        assert_eq!(offer(aim, Some(aim), false, false, false), Offer::Cancel, "{aim:?}: a try that runs can be ended");
+    }
+    // The other field's try is the one that runs: this one has no button, so a second press cannot be made.
+    assert_eq!(offer(Aim::Commit, Some(Aim::PullRequest), true, true, true), Offer::Hidden);
+    assert_eq!(offer(Aim::PullRequest, Some(Aim::Commit), true, true, true), Offer::Hidden);
+}
+
+fn words(line: &[&str]) -> Option<Vec<String>> {
+    Some(line.iter().map(|word| word.to_string()).collect())
+}
+
+#[test]
+fn an_agents_command_line_is_read_into_words_as_a_shell_would_where_it_is_plain() {
+    assert_eq!(argv_of("npx -y @agentclientprotocol/claude-agent-acp"), words(&["npx", "-y", "@agentclientprotocol/claude-agent-acp"]));
+    assert_eq!(argv_of("  cursor-agent   acp "), words(&["cursor-agent", "acp"]));
+    assert_eq!(argv_of("omp --mode rpc"), words(&["omp", "--mode", "rpc"]));
+    assert_eq!(argv_of("/opt/my agents/bin/agent --name \"Claude Code\" --x='a b'"), words(&["/opt/my", "agents/bin/agent", "--name", "Claude Code", "--x=a b"]));
+    assert_eq!(argv_of("'/opt/my agents/bin/agent' --flag=1"), words(&["/opt/my agents/bin/agent", "--flag=1"]));
+    assert_eq!(argv_of("agent \"\" ''"), words(&["agent", "", ""]), "a pair of quotes with nothing in it is a word");
+    assert_eq!(argv_of("agent 'it$self' \"say 'hi'\""), words(&["agent", "it$self", "say 'hi'"]), "single quotes keep a dollar; double quotes keep single ones");
+    assert_eq!(argv_of("grok agent stdio"), words(&["grok", "agent", "stdio"]));
+}
+
+#[test]
+fn a_command_line_that_needs_a_shell_to_mean_what_it_says_is_not_read_at_all() {
+    for line in [
+        "",
+        "   ",
+        "agent && rm -rf x",
+        "agent; ls",
+        "agent | tee log",
+        "agent > out",
+        "agent < in",
+        "agent $HOME",
+        "agent \"$HOME\"",
+        "agent `date`",
+        "agent $(date)",
+        "agent \\ x",
+        "agent *.rs",
+        "agent file?",
+        "agent [a]",
+        "agent {a,b}",
+        "~/bin/agent",
+        "agent ~",
+        "agent #comment",
+        "agent !x",
+        "FOO=1 agent",
+        "agent 'unclosed",
+        "agent \"unclosed",
+        "agent (x)",
+        "agent \"it's \\\"x\\\"\"",
+    ] {
+        assert_eq!(argv_of(line), None, "{line:?}");
+    }
+    // A tilde that is not at the start of a word is only a letter.
+    assert_eq!(argv_of("agent a~b"), words(&["agent", "a~b"]));
+}
+
+#[test]
+fn a_failure_is_one_line_that_says_what_could_not_be_written_and_why() {
+    assert_eq!(failure_words(Aim::Commit, "the agent did not answer in 2m"), "Could not write the message: the agent did not answer in 2m");
+    assert_eq!(failure_words(Aim::PullRequest, "it was stopped."), "Could not write the title and text: it was stopped");
+    let long = failure_words(Aim::Commit, &format!("line one\nline two\t{}", "x ".repeat(300)));
+    assert!(!long.contains('\n') && !long.contains('\t'), "{long}");
+    assert!(long.chars().count() <= "Could not write the message: ".len() + 200, "{}", long.chars().count());
+    for (name, text) in hostile::texts() {
+        let said = failure_words(Aim::Commit, &text);
+        assert!(!said.contains('\n'), "{name}");
+    }
+}

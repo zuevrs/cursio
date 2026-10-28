@@ -10,6 +10,7 @@ use crate::workspace::card::session_rows::SessionMenu;
 use crate::workspace::card::turn_group::{self, Section};
 use crate::workspace::peek::Looked;
 use crate::workspace::ship::{self, BranchMenu, BranchState, Go, Group, Light, Problem, Row, Sheet, SheetState, Where};
+use crate::workspace::ship_text::{Aim, Offer};
 use gpui_kit::component::input::{Escape, MoveUp, Textarea};
 use gpui_kit::component::switch::Switch;
 
@@ -23,6 +24,18 @@ const MOST_CHECKS: usize = 40;
 /// why.
 fn foot_button(id: impl Into<ElementId>, label: impl Into<SharedString>, primary: bool, enabled: bool, theme: Theme) -> Stateful<gpui_kit::Div> {
     small_button(id, label, primary, theme).when(!enabled, |button| button.opacity(controls::DISABLED).cursor_default())
+}
+
+/// How far in from the left of its column the kit's text box keeps its words (measured on the pictures `golden_ship_write_*`: the placeholder and
+/// the typed words start 10 points in): what stands under the words takes the same step to be on their line.
+const TEXT_INSET: f32 = 10.0;
+
+/// What the field says while the agent writes into it: a quiet line under the words that are there, which stay until the new ones come.
+fn writing_line(theme: Theme) -> gpui_kit::Div {
+    probe::named(
+        div().flex_none().pt(px(design::XS)).pl(px(TEXT_INSET)).text_size(px(11.5)).text_color(theme.text_dim).child("Writing\u{2026}"),
+        || "ship-write-line".to_string(),
+    )
 }
 
 /// The box that a file is ticked in: a quiet tone, and the accent with a tick when it is in the next commit. No line round it. It is drawn
@@ -836,6 +849,11 @@ impl Workspace {
         let blocked = self.ship_blocked(cx);
         let busy = ship.busy;
         let focused = message.focus_handle(cx).is_focused(window);
+        let write = self.ship_write_offer(Aim::Commit, cx);
+        // The well holds its words a step lower than its top edge (the kit's own space above the first line): the button goes down by the same
+        // step, so that its word sits on the line of the first line of the words.
+        let write_button = (write != Offer::Hidden)
+            .then(|| div().flex_none().mt(px(design::SM)).child(self.ship_write_button(Aim::Commit, write, window, cx)).into_any_element());
         let field = probe::named(
             div()
                 .id("ship-message")
@@ -860,8 +878,10 @@ impl Workspace {
                                 cx.stop_propagation();
                             }
                         }))
-                        .child(Textarea::new(message).appearance(false).bordered(false).text_size(px(12.5))),
-                ),
+                        .child(Textarea::new(message).appearance(false).bordered(false).text_size(px(12.5)))
+                        .when(write == Offer::Cancel, |column| column.child(writing_line(theme))),
+                )
+                .children(write_button),
             || "ship-message".to_string(),
         );
         let who = match &ship.author {
@@ -916,7 +936,11 @@ impl Workspace {
             |this, window, cx| this.open_ship_menu(window.mouse_position(), window, cx),
         );
         let buttons = div().flex_none().flex().items_center().gap(px(design::XS)).child(go).child(more);
-        let mut column = div().flex_none().flex().flex_col().gap(px(design::SM)).child(field).child(buttons);
+        let mut column = div().flex_none().flex().flex_col().gap(px(design::SM)).child(field);
+        if let Some((Aim::Commit, words)) = &ship.write.failed {
+            column = column.child(probe::named(div().flex_none().child(self.ship_notice(words, None, true, cx)), || "ship-write-failed".to_string()));
+        }
+        column = column.child(buttons);
         if let Some((_, Err(error))) = &ship.author {
             let (words, command) = ship::explain(error);
             column = column.child(self.ship_notice(&words, command.as_deref(), true, cx));
@@ -925,6 +949,37 @@ impl Workspace {
             column = column.child(self.ship_problem(problem, cx));
         }
         column.into_any_element()
+    }
+
+    /// The quiet button beside a field that asks the agent of the Thread for its words: `Write`, and `Cancel` while the agent writes. It is
+    /// a ghost: words, and a tone when it is pointed at, so that the one button with a fill of the place stays Commit (or Create).
+    pub(super) fn ship_write_button(&self, aim: Aim, offer: Offer, window: &Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        let theme = self.theme;
+        let (name, label) = match (aim, offer) {
+            (Aim::Commit, Offer::Cancel) => ("ship-write-cancel", "Cancel"),
+            (Aim::Commit, _) => ("ship-write", "Write"),
+            (Aim::PullRequest, Offer::Cancel) => ("ship-sheet-write-cancel", "Cancel"),
+            (Aim::PullRequest, _) => ("ship-sheet-write", "Write"),
+        };
+        let tip: TipOf = if offer == Offer::Cancel {
+            Box::new(widgets::tip("Stop writing", None, None, theme))
+        } else {
+            Box::new(widgets::tip("Write it with the agent", Some("It lands in the field. Undo brings yours back"), None, theme))
+        };
+        self.card_stop(
+            name,
+            probe::named(
+                small_button(name, label, false, theme)
+                    .tooltip(tip)
+                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.ship_write(aim, window, cx))),
+                || name.to_string(),
+            ),
+            controls::RADIUS,
+            window,
+            cx,
+            move |this, window, cx| this.ship_write(aim, window, cx),
+        )
+        .into_any_element()
     }
 
     /// A sentence, and under it the command to run, with a button that copies it.
@@ -2068,6 +2123,9 @@ mod ship_conflict_window_tests;
 #[cfg(test)]
 #[path = "ship_cut_tests.rs"]
 mod ship_cut_tests;
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "ship_write_window_tests.rs"]
+mod ship_write_window_tests;
 
 
 

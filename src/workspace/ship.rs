@@ -932,6 +932,8 @@ pub(super) struct Ship {
     pub watching: Option<Subscription>,
     /// The Branch view over the field of a Thread, while it is open there because the panel at the right had no room for it.
     pub popover: Option<Popover>,
+    /// What "Write it for me" is doing, and what it said when it gave nothing.
+    pub write: super::ship_text::Writing,
     /// A test asks for the polls of the branches by saying so: a window test must never reach a real `gh`.
     #[cfg(test)]
     pub branches_on: bool,
@@ -961,6 +963,9 @@ impl Ship {
             return None;
         }
         let was = self.shown.replace(root.to_path_buf())?;
+        // The words that are being written are for the box that was shown: they are not wanted in this one.
+        self.write.cancel();
+        self.write.failed = None;
         let kept = Kept {
             problem: self.problem.take(),
             note: self.note.take(),
@@ -980,7 +985,7 @@ impl Ship {
     }
 
     /// Whether the notes and the box are this project's: it is the one shown (or none was shown yet).
-    fn is_shown(&self, root: &Path) -> bool {
+    pub(super) fn is_shown(&self, root: &Path) -> bool {
         self.shown.as_deref().is_none_or(|shown| shown == root)
     }
 
@@ -1395,6 +1400,9 @@ impl Workspace {
                     if ship.problem.as_ref().is_some_and(|problem| problem.at == Where::Commit) {
                         ship.problem = None;
                     }
+                    if ship.write.failed.as_ref().is_some_and(|(aim, _)| *aim == super::ship_text::Aim::Commit) {
+                        ship.write.failed = None;
+                    }
                     cx.notify();
                 }
                 _ => {}
@@ -1684,6 +1692,8 @@ impl Workspace {
         if self.ship_blocked(cx).is_some() {
             return;
         }
+        // What is written in the box is what is committed: words that arrive after it would land in an empty box.
+        self.files.card.ship.write.cancel();
         let message = self.ship_text(cx).trim().to_string();
         let amend = self.files.card.ship.amend;
         self.ship_run(Do::Commit { message, amend }, window, cx);

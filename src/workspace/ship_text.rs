@@ -39,7 +39,8 @@ const NAME_CHARS: usize = 120;
 pub(super) const SUBJECTS: usize = 10;
 pub(super) const BRANCH_SUBJECTS: usize = 20;
 const SUBJECT_CHARS: usize = 100;
-/// The most that the whole question comes to, in bytes: the instructions, the lists and the excerpt, each bounded above.
+/// The most that the whole question comes to, in bytes: the instructions, the lists and the excerpt, each bounded above. A test pins it.
+#[cfg(test)]
 pub(super) const MOST_PROMPT: usize = 40_000;
 
 /// The longest subject, in characters, and the most of a body that is kept.
@@ -601,6 +602,86 @@ impl Writing {
     pub(super) fn running(&self) -> Option<Aim> {
         self.now.as_ref().map(|now| now.aim)
     }
+}
+
+// ---- when the button is there ----------------------------------------------------------------
+
+/// What the quiet button beside a field is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Offer {
+    /// Not drawn: there is no Thread to ask, the project is on another computer, there is nothing to write from, or the other field's
+    /// try is the one that runs. A button that would only fail is not shown.
+    Hidden,
+    Write,
+    /// A try for this field runs, and the button ends it.
+    Cancel,
+}
+
+/// Which button a field has: `agent` is whether the pane that the panel follows is a Thread whose agent can be asked, `local` whether the
+/// project is on this computer (the question is made from what git says here), `usable` whether there is something to write from.
+pub(super) fn offer(aim: Aim, running: Option<Aim>, agent: bool, local: bool, usable: bool) -> Offer {
+    match running {
+        Some(now) if now == aim => Offer::Cancel,
+        Some(_) => Offer::Hidden,
+        None if agent && local && usable => Offer::Write,
+        None => Offer::Hidden,
+    }
+}
+
+/// The words of an agent's command line as the program that starts it takes them: a quote keeps a word together. A line that needs a shell
+/// to mean what it says (a variable, a pipe, a second command, a redirection, a glob, a backslash, a home folder written `~`, a word that is
+/// an assignment first) is none: there is no shell here to run it, and a line that is run as something else is not asked.
+pub(super) fn argv_of(line: &str) -> Option<Vec<String>> {
+    let mut words: Vec<String> = Vec::new();
+    let mut word = String::new();
+    let mut begun = false;
+    let mut quote: Option<char> = None;
+    for ch in line.chars() {
+        match quote {
+            Some(open) if ch == open => quote = None,
+            // Inside double quotes a shell reads a variable, a command and a backslash; inside single quotes it reads nothing.
+            Some('"') if matches!(ch, '$' | '`' | '\\' | '!') => return None,
+            Some(_) => word.push(ch),
+            None if ch == '"' || ch == '\'' => {
+                quote = Some(ch);
+                begun = true;
+            }
+            None if ch.is_whitespace() => {
+                if begun {
+                    words.push(std::mem::take(&mut word));
+                    begun = false;
+                }
+            }
+            None if matches!(ch, ';' | '&' | '|' | '<' | '>' | '$' | '`' | '\\' | '(' | ')' | '*' | '?' | '[' | '{' | '#' | '!') => return None,
+            None if ch == '~' && !begun => return None,
+            None => {
+                word.push(ch);
+                begun = true;
+            }
+        }
+    }
+    if quote.is_some() {
+        return None;
+    }
+    if begun {
+        words.push(word);
+    }
+    let first = words.first()?;
+    // `FOO=1 agent` is an assignment for a shell and a program's name for an exec.
+    if first.contains('=') {
+        return None;
+    }
+    Some(words)
+}
+
+/// The one line that a try that gave nothing leaves in the sheet: what could not be written, and why, in the words that the writer and git give
+/// (lower case after the colon, no full stop, never more than a line).
+pub(super) fn failure_words(aim: Aim, why: &str) -> String {
+    let what = match aim {
+        Aim::Commit => "the message",
+        Aim::PullRequest => "the title and text",
+    };
+    format!("Could not write {what}: {}", line_of(why, 200).trim_end_matches('.'))
 }
 
 // ---- reading and asking ----------------------------------------------------------------------
