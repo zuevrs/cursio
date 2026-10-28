@@ -327,38 +327,47 @@ impl Sink {
         }
     }
 
-    /// Parses what a program printed into the terminal.
+    /// Parses what a program printed into the terminal, a piece at a time (`FEED_PIECE`): the screen is let go of between the pieces, so that
+    /// the window's own thread, which takes it to draw, waits for a piece and not for a frame of megabytes.
     pub fn feed(&self, bytes: &[u8]) {
         let mut parser = lock(&self.parser);
-        let held = {
-            let mut term = self.term.lock();
-            // What a program asks is answered by the server, which is always there.
-            lock(&self.apc).advance(
-                &mut parser,
-                &mut term,
-                &mut lock(&self.taps),
-                &mut lock(&self.images),
-                bytes,
-            );
-            self.found.changed();
-            for done in std::mem::take(&mut lock(&self.taps).finished) {
-                self.proxy.send(Incoming::CommandDone(done));
-            }
-            for (line, event) in std::mem::take(&mut lock(&self.taps).tsp_events) {
-                self.proxy.send(Incoming::TspEvent { line, event });
-            }
-            let held = parser.sync_bytes_count();
-            if let Some(until) = parser.sync_timeout().sync_timeout() { self.proxy.send(Incoming::SyncUntil(until)) }
-            for heard in lock(&self.scanner).hear(bytes) {
-                match heard {
-                    Heard::Notice(notice) => self.proxy.send(Incoming::Notice(notice)),
-                    Heard::Progress(progress) => self.proxy.send(Incoming::Progress(progress)),
-                    Heard::Chat(frame) => self.hear_chat(&frame),
-                    // What an agent reports is the server's to hear.
-                    Heard::Report(_) => {}
+        let mut rest = bytes;
+        let held = loop {
+            let (piece, after) = rest.split_at(rest.len().min(FEED_PIECE));
+            let held = {
+                let mut term = self.term.lock();
+                // What a program asks is answered by the server, which is always there.
+                lock(&self.apc).advance(
+                    &mut parser,
+                    &mut term,
+                    &mut lock(&self.taps),
+                    &mut lock(&self.images),
+                    piece,
+                );
+                self.found.changed();
+                for done in std::mem::take(&mut lock(&self.taps).finished) {
+                    self.proxy.send(Incoming::CommandDone(done));
                 }
+                for (line, event) in std::mem::take(&mut lock(&self.taps).tsp_events) {
+                    self.proxy.send(Incoming::TspEvent { line, event });
+                }
+                let held = parser.sync_bytes_count();
+                if let Some(until) = parser.sync_timeout().sync_timeout() { self.proxy.send(Incoming::SyncUntil(until)) }
+                for heard in lock(&self.scanner).hear(piece) {
+                    match heard {
+                        Heard::Notice(notice) => self.proxy.send(Incoming::Notice(notice)),
+                        Heard::Progress(progress) => self.proxy.send(Incoming::Progress(progress)),
+                        Heard::Chat(frame) => self.hear_chat(&frame),
+                        // What an agent reports is the server's to hear.
+                        Heard::Report(_) => {}
+                    }
+                }
+                held
+            };
+            rest = after;
+            if rest.is_empty() {
+                break held;
             }
-            held
         };
         // Output held back by a synchronized update is not worth a redraw yet.
         if held < bytes.len() {
@@ -405,6 +414,11 @@ impl Sink {
 /// smallest letters is some 1,500 by 450.
 const MOST_COLS: u16 = 2000;
 const MOST_ROWS: u16 = 1000;
+
+/// The most of a frame that is parsed with the screen held at once (`Sink::feed`). What a program prints comes in pieces of about this size or
+/// smaller, so it is parsed as it was; a frame of megabytes (a snapshot of a very long history, a far end that means harm) is not one stop
+/// of the window for as long as its parse.
+const FEED_PIECE: usize = 64 << 10;
 
 /// How a window gets a connection to a server.
 pub type Connector = Arc<dyn Fn() -> std::io::Result<UnixStream> + Send + Sync>;
