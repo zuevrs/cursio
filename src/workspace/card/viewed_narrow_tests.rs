@@ -53,7 +53,7 @@ fn look_at(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Works
 fn words_of(name: &str) -> &'static str {
     CHANGED_WORDS
         .into_iter()
-        .find(|words| name.ends_with(&format!("-{}", crate::probe::slug(words, || String::new()))))
+        .find(|words| name.ends_with(&format!("-{}", crate::probe::slug(words, String::new))))
         .unwrap_or_else(|| panic!("the row says words that are not the row's own: {name}"))
 }
 
