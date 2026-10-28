@@ -1,0 +1,12 @@
+{
+  "agents": [
+    {
+      "agent": "string",
+      "found": [],
+      "lines": [],
+      "notes": []
+    }
+  ],
+  "dry_run": "bool",
+  "ok": "bool"
+}

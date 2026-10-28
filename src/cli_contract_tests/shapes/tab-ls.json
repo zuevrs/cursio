@@ -1,0 +1,10 @@
+[
+  {
+    "folder": "string",
+    "name": "null|string",
+    "panes": [
+      "number"
+    ],
+    "tab": "number"
+  }
+]

@@ -1,0 +1,20 @@
+{
+  "ok": "bool",
+  "worktrees": [
+    {
+      "branch": "string",
+      "dirty": "bool|null",
+      "folder": "string",
+      "kind": "string",
+      "name": "string",
+      "panes": [
+        {
+          "agent": "null",
+          "name": "string",
+          "pane": "number"
+        }
+      ],
+      "state": "null|string"
+    }
+  ]
+}

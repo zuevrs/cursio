@@ -5984,7 +5984,15 @@ pub fn ask(request: Request) -> std::io::Result<Option<Reply>> {
     if let Some(problem) = config::socket_path_problem(&path) {
         return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, problem));
     }
+    // A server that has stopped answering is told so after the same fifteen seconds that `Line` waits, not waited for for ever.
+    ask_at(&path, request, Duration::from_secs(15))
+}
+
+/// `ask` of the server at `path`, giving up on a word that takes longer than `within` to come.
+pub(crate) fn ask_at(path: &std::path::Path, request: Request, within: Duration) -> std::io::Result<Option<Reply>> {
     let mut stream = UnixStream::connect(path)?;
+    stream.set_read_timeout(Some(within))?;
+    stream.set_write_timeout(Some(within))?;
     stream.write_all(&wire::control(&Request::Hello {
         version: wire::VERSION,
         outside: false,
@@ -5992,8 +6000,10 @@ pub fn ask(request: Request) -> std::io::Result<Option<Reply>> {
         tabs: false,
     }))?;
     let mut reader = BufReader::new(stream.try_clone()?);
-    // The welcome.
-    let _ = wire::read_raw(&mut reader)?;
+    // The welcome, or the refusal of a server of another build: it is told, not taken for a welcome.
+    if let wire::Outgoing::Reply(Reply::Error { message, .. }) = wire::read_raw(&mut reader)?.into_outgoing()? {
+        return Err(std::io::Error::other(message));
+    }
     let wants_answer = matches!(request, Request::List);
     stream.write_all(&wire::control(&request))?;
     if !wants_answer {

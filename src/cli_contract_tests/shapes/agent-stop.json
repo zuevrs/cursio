@@ -1,0 +1,7 @@
+{
+  "exited": "null",
+  "message": "null|string",
+  "name": "string",
+  "pane": "number",
+  "state": "string"
+}

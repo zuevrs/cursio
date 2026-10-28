@@ -561,7 +561,7 @@ fn panes() -> String {
         }
         Ok(Some(wire::Reply::Panes(_))) => "the session server has no panes\n".to_string(),
         Ok(_) => "the session server did not say\n".to_string(),
-        Err(error) => format!("no session server is running ({error})\n"),
+        Err(error) => format!("{}\n", crate::control::server_words(&error)),
     }
 }
 

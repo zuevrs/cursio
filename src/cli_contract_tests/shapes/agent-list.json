@@ -1,0 +1,12 @@
+[
+  {
+    "command": "string",
+    "id": "string",
+    "installed": "bool",
+    "models": "any",
+    "name": "string",
+    "opens": "string",
+    "signed_in": "string",
+    "version": "null|string"
+  }
+]

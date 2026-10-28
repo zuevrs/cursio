@@ -181,9 +181,9 @@ pub const VERBS: &[Verb] = &[
     verb("ps", "the panes, and how the agents in them are", &[], &["--json"], More::Nothing),
     verb("whoami", "which pane this is, its parent and children, and what is left of the caps", &[], &["--json"], More::Nothing),
     verb("spawn", "start a pane", &[], &["--name", "--cwd", "--run", "--idem", "--same-folder", "--json"], More::Nothing),
-    verb("read", "what a pane shows", &[], &["-n"], More::Nothing),
-    verb("send", "type text into a pane and press Return", &[], &["--no-enter"], More::Nothing),
-    verb("keys", "press keys in a pane", &[], &[], More::Nothing),
+    verb("read", "what a pane shows", &[], &["-n", "--lines"], More::Nothing),
+    verb("send", "type text into a pane and press Return", &[], &["--no-enter", "--when", "--force"], More::Nothing),
+    verb("keys", "press keys in a pane", &[], &["--when", "--force"], More::Nothing),
     verb("answer", "what the agent in a pane is asking, or answer it", &[], &["--label"], More::Nothing),
     verb(
         "wait",
@@ -206,8 +206,15 @@ pub const VERBS: &[Verb] = &[
         "agent",
         "start an agent in a new pane, or give the one in a pane work",
         &["list", "start", "prompt", "stop", "explain"],
-        &["--name", "--cwd", "--model", "--prompt", "--idem", "--wait", "--timeout", "--json", "--same-folder"],
+        &["--name", "--cwd", "--model", "--prompt", "--idem", "--wait", "--timeout", "--json", "--same-folder", "--terminal", "--interrupt", "--when", "--force", "--stalled-after"],
         More::Paths,
+    ),
+    verb(
+        "machine",
+        "put this build of Cursio on another computer",
+        &["update"],
+        &["--json"],
+        More::Nothing,
     ),
     verb(
         "plugin",
@@ -557,11 +564,11 @@ pub fn put_in_place(
     input: &mut dyn BufRead,
     out: &mut dyn Write,
 ) -> Result<(), String> {
-    let to = |error: std::io::Error| error.to_string();
+    let to = |error: std::io::Error| crate::io_words::why(&error);
     if let Some(dir) = plan.file.parent() {
-        std::fs::create_dir_all(dir).map_err(|error| format!("{}: {error}", dir.display()))?;
+        std::fs::create_dir_all(dir).map_err(|error| format!("{}: {}", dir.display(), crate::io_words::why(&error)))?;
     }
-    std::fs::write(&plan.file, script(shell)).map_err(|error| format!("{}: {error}", plan.file.display()))?;
+    std::fs::write(&plan.file, script(shell)).map_err(|error| format!("{}: {}", plan.file.display(), crate::io_words::why(&error)))?;
     writeln!(out, "Wrote the {} completions to {}", shell.word(), plan.file.display()).map_err(to)?;
     let Some(rc) = &plan.rc else {
         writeln!(out, "{} looks there by itself: open a new terminal to use them.", shell.word()).map_err(to)?;
@@ -572,7 +579,7 @@ pub fn put_in_place(
     let old = match std::fs::read(&rc.file) {
         Ok(bytes) => bytes,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Vec::new(),
-        Err(error) => return Err(format!("{}: {error}", rc.file.display())),
+        Err(error) => return Err(format!("{}: {}", rc.file.display(), crate::io_words::why(&error))),
     };
     let seen = String::from_utf8_lossy(&old);
     if rc.lines.iter().all(|line| has_line(&seen, line)) {
@@ -607,7 +614,7 @@ pub fn put_in_place(
         added.push_str(line);
         added.push('\n');
     }
-    let wrote = |error: std::io::Error| format!("{}: {error}", rc.file.display());
+    let wrote = |error: std::io::Error| format!("{}: {}", rc.file.display(), crate::io_words::why(&error));
     let mut file = std::fs::OpenOptions::new().append(true).create(true).open(&rc.file).map_err(wrote)?;
     file.write_all(added.as_bytes()).map_err(wrote)?;
     writeln!(out, "Added to {}: open a new terminal to use the completions.", rc.file.display()).map_err(to)?;
@@ -839,7 +846,8 @@ mod tests {
         // What cannot be read (here, a folder where the file should be) is said, and nothing is made of it.
         let folder = Plan { rc: Some(RcLines { file: home.join("comp"), lines: vec!["x".into()] }), ..plan };
         let error = put_in_place(Shell::Zsh, &folder, true, &mut "".as_bytes(), &mut Vec::new()).unwrap_err();
-        assert!(error.contains("directory"), "{error}");
+        // The words are `io_words::why`'s since the audit `night_cli_contract`; the line said `Is a directory (os error 21)`.
+        assert!(error.ends_with(": it is a folder, not a file"), "{error}");
         assert!(home.join("comp").is_dir(), "the folder is as it was");
         let _ = std::fs::remove_dir_all(home);
     }

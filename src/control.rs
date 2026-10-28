@@ -28,14 +28,17 @@ pub const USAGE: &str = "       cursio ps [--json]     the panes, and how the ag
                               is refused whole: exit 5, a line that begins `refused:` and says what it asked for, no pane made;
                               the Manager's person can start the wider helper by hand. A --run that starts a helper that may write,
                               from a Manager in a git repository, gives it a Worktree of its own (--same-folder: the Folder)
-       cursio read PANE [-n LINES]
+       cursio read PANE [-n|--lines LINES]
                               what a pane shows (with -n: its last lines)
-       cursio send PANE [--no-enter] [--] TEXT...
+       cursio send PANE [--no-enter] [--when idle|now] [--force] [--] TEXT...
                               type text into a pane and press Return
-                              (TEXT of - is read from standard input)
-       cursio keys PANE KEY...
+                              (TEXT of - is read from standard input). --when idle waits to type it until the agent in
+                              the pane is idle; --force is a person's way past the refusal that comes where the agent
+                              waits for you or someone is typing in the pane (from an agent it changes nothing)
+       cursio keys PANE [--when idle|now] [--force] KEY...
                               press keys: enter esc tab up down left right
                               backspace space ctrl-c alt-x f1 ... or a character
+                              (--when and --force as for send)
        cursio answer PANE [OPTION [--label TEXT]]
                               what the agent in a pane is asking (a permission, a
                               choice), one option to a line; with the number of an
@@ -50,7 +53,7 @@ pub const USAGE: &str = "       cursio ps [--json]     the panes, and how the ag
        cursio name PANE [NAME]
                               name a pane, or take its name away
        cursio close [--subtree] PANE
-                              end a pane (with --subtree: and its helpers)
+                              end a pane (with --subtree: and its helpers); `cursio kill` is the same
        cursio restart [--json] PANE
                               end the shell of a pane and start a fresh one in the same folder, place and name (prints the new
                               pane's number, which is not the old one); what the old shell showed stays above a `Shell restarted`
@@ -72,8 +75,8 @@ pub const USAGE: &str = "       cursio ps [--json]     the panes, and how the ag
                               end the panes of a tab group
        cursio agent list [--json]
                               the nine known agents, which are installed, version, Thread or Terminal, sign-in, and models
-       cursio agent start [--name N] [--cwd DIR] [--model MODEL] [--prompt TEXT] [--idem KEY] [--wait] [--same-folder] [--json] [--] COMMAND...
-                              start an agent in a new pane, and give it work (a plain known agent opens a Thread; any other command line runs in its own screen; exit 5 when refused).
+       cursio agent start [--name N] [--cwd DIR] [--model MODEL] [--prompt TEXT] [--idem KEY] [--wait [--timeout SECONDS]] [--terminal] [--same-folder] [--json] [--] COMMAND...
+                              start an agent in a new pane, and give it work (a plain known agent opens a Thread, or runs in its own screen with --terminal; any other command line runs in its own screen; exit 5 when refused).
                               A helper that asks for more power than its Manager has is refused whole: exit 5, a line that begins
                               `refused:` and says what it asked for, no pane made; the Manager's person can start the wider
                               helper by hand. A helper's power follows its Manager's current mode where its agent's mode is known, and the
@@ -81,10 +84,17 @@ pub const USAGE: &str = "       cursio ps [--json]     the panes, and how the ag
                               Worktree of its own (a Task on the Board, on a branch cursio/NAME; the answer says where it is, and --json too);
                               --same-folder keeps it in the Folder. A helper that only reads, a Folder that is no git repository and
                               another Computer's panes share the Folder; one that cannot get its Worktree is refused, not started
-       cursio agent prompt PANE [--wait] [--timeout SECONDS] [--] TEXT...
-                              give the agent in a pane work (`cursio agent stop PANE` stops a running turn without closing the pane)
-       cursio agent explain [PANE] [--json]
-                              the signals behind the agent's current state
+       cursio agent prompt PANE [--wait] [--interrupt] [--timeout SECONDS] [--when idle|now] [--force] [--] TEXT...
+                              give the agent in a pane work; a prompt for an agent at work waits in its queue until the turn ends,
+                              and --interrupt stops that turn first and runs the text as the next one (--when and --force as for send)
+       cursio agent stop PANE [--json] [--timeout SECONDS]
+                              stop the turn that the agent in a pane is running, without closing the pane, and wait for it to stop
+                              (2 seconds, or SECONDS)
+       cursio agent explain [PANE] [--json] [--stalled-after SECONDS]
+                              the signals behind the agent's current state (a pane quiet for SECONDS counts as stalled: 120 by default)
+       cursio machine update NAME [--json]
+                              put this build of Cursio on the Computer NAME over ssh when what runs there is another build, and say
+                              which build was there and whether anything was sent
        cursio plugin list|enable|disable|reload|logs|doctor [ID] [--json] [-n N] [--machine NAME] (cursio plugin --help)
        cursio ... --machine NAME
                               any of the above, about another computer's panes
@@ -416,6 +426,21 @@ pub fn table(panes: &[PaneInfo], mine: Option<u32>) -> String {
         out.push('\n');
     }
     out
+}
+
+/// The first word of `args` before a `--` that looks like an option and is none of `known`. The commands that read their words by hand
+/// (`adapters`, `hooks look`, `mcp status`, `screen front`) ask it first, so that a mistyped option is said (exit 2) and never ignored or
+/// taken for a name: `cursio adapters install --claude` would have installed every adapter.
+pub fn unknown_option<'a>(args: &'a [String], known: &[&str]) -> Option<&'a str> {
+    args.iter().map(String::as_str).take_while(|word| *word != "--").find(|word| word.starts_with('-') && word.len() > 1 && !known.contains(word))
+}
+
+/// `unknown_option` as the words a person is told, in the words that `Args::read` uses for the commands that have it.
+pub fn check_options(command: &str, args: &[String], known: &[&str]) -> Result<(), String> {
+    match unknown_option(args, known) {
+        Some(word) => Err(format!("{command}: {word} is not an option of this command (`{command} --help` says which are)")),
+        None => Ok(()),
+    }
 }
 
 /// What `cursio ps --json` prints: one object for every pane.
@@ -771,6 +796,26 @@ pub(crate) fn wait_pane_detail(exp: Option<&PaneExplain>) -> String {
     exp.and_then(|e| e.active_ask.as_deref().or(e.message.as_deref()))
         .map(|m| format!(": {}", clip(m, 200)))
         .unwrap_or_default()
+}
+
+/// `wait --json` when a pane reached what was waited for: the keys of `wait_timeout_json`, so that a script reads one document whether the wait
+/// ended in time or not (the answer of a wait that matched had no `panes` and no `states`).
+pub(crate) fn wait_match_json(
+    targets: &[u32],
+    explained: &[PaneExplain],
+    stalled_after: f64,
+    (pane, state): (u32, WaitState),
+    exp: Option<&PaneExplain>,
+) -> Value {
+    let mut body = wait_timeout_json(targets, explained, stalled_after);
+    body["pane"] = json!(pane);
+    body["state"] = json!(state.word());
+    body["exit_code"] = json!(state.exit_code());
+    body["timed_out"] = json!(false);
+    body["silence_secs"] = json!(exp.map(|e| e.silence_secs));
+    body["message"] = json!(exp.and_then(|e| e.message.as_deref()));
+    body["ask"] = json!(exp.and_then(|e| e.active_ask.as_deref()));
+    body
 }
 
 pub(crate) fn wait_timeout_json(targets: &[u32], explained: &[PaneExplain], stalled_after: f64) -> Value {
@@ -1183,20 +1228,31 @@ pub fn connect(start: bool) -> Result<Line, String> {
 /// one.
 pub fn connect_to(machine: Option<&MachineConfig>, start: bool) -> Result<Line, String> {
     match machine {
-        None => Line::open(start).map_err(|error| match error.kind() {
-            std::io::ErrorKind::NotFound | std::io::ErrorKind::ConnectionRefused => {
-                "no session server is running (open Cursio, or start a pane with `cursio spawn`)".to_string()
-            }
-            _ => format!("the session server: {error}"),
-        }),
+        None => Line::open(start).map_err(|error| server_words(&error)),
         Some(machine) => remote::connect_machine(machine)
             .and_then(Line::over)
             .map_err(|error| format!("{}: {error}", machine.name)),
     }
 }
 
+/// What a person is told when the session server of this computer cannot be reached, in the same words for every command that asks it
+/// (`ps`, `read`, `--list`, `--kill-server`): no server where there is no socket or nothing answers at it, and else why, with the
+/// system's number taken off.
+pub fn server_words(error: &std::io::Error) -> String {
+    match error.kind() {
+        std::io::ErrorKind::NotFound | std::io::ErrorKind::ConnectionRefused => {
+            "no session server is running (open Cursio, or start a pane with `cursio spawn`)".to_string()
+        }
+        _ => {
+            let why = crate::io_words::why(error);
+            // The refusal of a server of another build already says whose it is (`the session server speaks version 1, ...`).
+            if why.starts_with("the session server") { why } else { format!("the session server: {why}") }
+        }
+    }
+}
+
 fn io(error: std::io::Error) -> String {
-    format!("the session server: {error}")
+    server_words(&error)
 }
 
 pub fn panes_of(line: &mut Line) -> Result<Vec<PaneInfo>, String> {
@@ -2205,15 +2261,7 @@ fn wait_rich_with(
                 matched_pane = Some(pane_id);
                 let code = st.exit_code();
                 if as_json {
-                    let body = json!({
-                        "pane": pane_id,
-                        "state": st.word(),
-                        "exit_code": code,
-                        "timed_out": false,
-                        "silence_secs": exp.as_ref().map(|e| e.silence_secs),
-                        "message": exp.as_ref().and_then(|e| e.message.as_deref()),
-                        "ask": exp.as_ref().and_then(|e| e.active_ask.as_deref()),
-                    });
+                    let body = wait_match_json(targets, &explained, stalled_after, (pane_id, st), exp.as_ref());
                     println!("{}", serde_json::to_string_pretty(&body).unwrap_or_default());
                 } else {
                     println!(
@@ -2831,20 +2879,24 @@ fn machine_cmd(rest: &[String]) -> Done {
     let machine = find_machine(&config, target_name)?;
     let outcome = crate::remote_update::check_and_update_remote(&machine)?;
     if args.flag(&["--json"]) {
-        let body = json!({
-            "machine": machine.name,
-            "host": machine.host,
-            "build": outcome.build,
-            "previous": outcome.previous,
-            "sent": outcome.sent,
-            "up_to_date": outcome.nothing,
-            "pruned": outcome.pruned,
-        });
-        println!("{}", serde_json::to_string_pretty(&body).unwrap_or_default());
+        println!("{}", serde_json::to_string_pretty(&machine_update_json(&machine, &outcome)).unwrap_or_default());
     } else {
         println!("{}", outcome.words(&machine.name));
     }
     Ok(0)
+}
+
+/// The document of `cursio machine update NAME --json`: one key set whether anything was sent or not (`previous` is `null` when there was none).
+fn machine_update_json(machine: &MachineConfig, outcome: &crate::remote_update::Outcome) -> Value {
+    json!({
+        "machine": machine.name,
+        "host": machine.host,
+        "build": outcome.build,
+        "previous": outcome.previous,
+        "sent": outcome.sent,
+        "up_to_date": outcome.nothing,
+        "pruned": outcome.pruned,
+    })
 }
 
 // ---- agents ----------------------------------------------------------------------------------
@@ -4524,6 +4576,8 @@ mod cluster_cut_tests;
 /// What a start about another computer carries of this one's panes: no parent, a key of the pane's own, and a word on stderr (b177).
 #[cfg(test)]
 mod remote_parent_tests;
+#[cfg(test)]
+mod shape_tests;
 
 /// What a start asks for against the power of the pane that makes it, as the command line looks at it where the server cannot: `--machine`
 /// starts, and `worktree new --agent` (build30_helper_power_down).

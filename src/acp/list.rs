@@ -358,7 +358,7 @@ pub(super) fn run(options: Options) -> i32 {
     let agent = match start_agent(&options.command, &options.cwd, &tx, &backlog) {
         Ok(agent) => agent,
         Err(error) => {
-            eprintln!("cursio: acp: cannot run {program}: {error}");
+            eprintln!("cursio: acp: cannot run {program}: {}", crate::io_words::why(&error));
             return if error.kind() == std::io::ErrorKind::NotFound { 127 } else { 126 };
         }
     };

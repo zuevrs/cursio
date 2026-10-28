@@ -801,7 +801,7 @@ pub fn discover_one(folder_name: &str, dir: &Path) -> DiscoveredPlugin {
                 dir: dir.to_path_buf(),
                 manifest_sha256: None,
                 run_sha256: None,
-                manifest: Err(format!("line 1: cannot read plugin.toml ({e})")),
+                manifest: Err(format!("line 1: cannot read plugin.toml ({})", crate::io_words::why(&e))),
             };
         }
     };
@@ -825,7 +825,7 @@ pub fn discover_one(folder_name: &str, dir: &Path) -> DiscoveredPlugin {
                 dir: dir.to_path_buf(),
                 manifest_sha256: None,
                 run_sha256: None,
-                manifest: Err(format!("line 1: cannot read plugin.toml ({e})")),
+                manifest: Err(format!("line 1: cannot read plugin.toml ({})", crate::io_words::why(&e))),
             };
         }
     };

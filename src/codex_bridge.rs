@@ -842,7 +842,7 @@ pub fn command(args: &[String]) -> i32 {
         eprintln!("cursio: codex-bridge: the installed adapter did not start ({}): running the line that was given", crate::io_words::why(&error));
     }
     let error = make(&adapter, None).exec();
-    eprintln!("cursio: codex-bridge: cannot run {}: {error}", adapter[0]);
+    eprintln!("cursio: codex-bridge: cannot run {}: {}", adapter[0], crate::io_words::why(&error));
     if error.kind() == io::ErrorKind::NotFound { 127 } else { 126 }
 }
 
@@ -1067,7 +1067,7 @@ pub fn relay(args: &[String]) -> i32 {
         let mut child = match command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::inherit()).spawn() {
             Ok(child) => child,
             Err(error) => {
-                eprintln!("cursio: app-server: cannot run {codex}: {error}");
+                eprintln!("cursio: app-server: cannot run {codex}: {}", crate::io_words::why(&error));
                 return if error.kind() == io::ErrorKind::NotFound { 127 } else { 126 };
             }
         };

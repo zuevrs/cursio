@@ -64,8 +64,8 @@ pub enum Why {
 pub struct LeftAlone {
     pub name: String,
     pub why: Why,
-    /// The folder it is checked out in, for a Worktree's.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    /// The folder it is checked out in, for a Worktree's; `null` for the others (the document has one key set, whatever the branch).
+    #[serde(default)]
     pub path: Option<String>,
 }
 
@@ -282,16 +282,20 @@ pub struct Kept {
 pub struct Cleaned {
     /// Nothing was done: `would_delete` is what would be.
     pub dry_run: bool,
-    /// What one `restore` brings back, as it was written: none where nothing was deleted.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    /// What one `restore` brings back, as it was written: `null` where nothing was deleted.
+    ///
+    /// The lists below are said whether or not they have anything in them (`[]`): `cursio git branches delete --json` gave a document whose
+    /// keys came and went with the repository, and a script that reads `.cleaned.kept` had to know which. A document of an older server
+    /// that left them out is still read (`default`).
+    #[serde(default)]
     pub batch: Option<String>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(default)]
     pub deleted: Vec<Candidate>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(default)]
     pub would_delete: Vec<Candidate>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(default)]
     pub kept: Vec<Kept>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(default)]
     pub left_alone: Vec<LeftAlone>,
 }
 

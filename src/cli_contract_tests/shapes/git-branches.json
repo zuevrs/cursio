@@ -1,0 +1,16 @@
+{
+  "branches": [
+    {
+      "ahead": "number",
+      "behind": "number",
+      "current": "bool",
+      "name": "string",
+      "oid": "string",
+      "remote": "bool",
+      "subject": "string",
+      "time": "number",
+      "upstream": "null"
+    }
+  ],
+  "ok": "bool"
+}

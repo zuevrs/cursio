@@ -1,0 +1,5 @@
+{
+  "asked": "bool",
+  "in_front": "bool",
+  "says": "string"
+}

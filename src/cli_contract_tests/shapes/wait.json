@@ -1,0 +1,21 @@
+{
+  "ask": "null|string",
+  "exit_code": "number",
+  "message": "null|string",
+  "pane": "number",
+  "panes": [
+    "number"
+  ],
+  "silence_secs": "number",
+  "state": "string",
+  "states": [
+    {
+      "ask": "null|string",
+      "message": "null|string",
+      "pane": "number",
+      "silence_secs": "number",
+      "state": "string"
+    }
+  ],
+  "timed_out": "bool"
+}

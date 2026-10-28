@@ -27,6 +27,7 @@ mod chat;
 mod chat_options;
 mod chat_restart;
 mod checkpoint;
+mod closed_pipe;
 mod cmdblocks;
 mod codex_bridge;
 mod codex_hooks;
@@ -485,10 +486,40 @@ fn help() -> String {
     format!("{HELP_HEAD}{}{}\n{}\n{HELP_TAIL}", worktree::USAGE, control::USAGE, control::NOTES)
 }
 
+/// The words of a command line as text, or why one of them is not: a word that is not UTF-8 (a name that a shell's glob made from a
+/// file of another system can be) ended the program with the panic of `std::env::args` and the code 101. Every command here reads its
+/// words as text, so one that cannot be read is said, with where it stands, and nothing is done with the rest.
+fn cli_words(args: impl Iterator<Item = std::ffi::OsString>) -> Result<Vec<String>, String> {
+    use std::os::unix::ffi::OsStrExt as _;
+    let mut out = Vec::new();
+    for (at, arg) in args.enumerate() {
+        match arg.into_string() {
+            Ok(text) => out.push(text),
+            Err(raw) => {
+                // Where the word stops being text, and the end of the text before it, are what a person can find the word by.
+                let bytes = raw.as_bytes();
+                let bad = std::str::from_utf8(bytes).err().map_or(0, |error| error.valid_up_to());
+                let before = String::from_utf8_lossy(&bytes[..bad]);
+                let after = if bad == 0 { String::new() } else { format!(", after {:?}", graphemes::tail(&before, 20)) };
+                let byte = bytes.get(bad).copied().unwrap_or(0);
+                return Err(format!("word {} of the command line is not valid UTF-8: its byte {} is {byte:#04x}{after}", at + 1, bad + 1));
+            }
+        }
+    }
+    Ok(out)
+}
+
 fn cli_args() -> Vec<String> {
+    let words = match cli_words(std::env::args_os().skip(1)) {
+        Ok(words) => words,
+        Err(message) => {
+            eprintln!("cursio: {message}");
+            std::process::exit(2);
+        }
+    };
     let mut out = Vec::new();
     let mut after_dashdash = false;
-    for arg in std::env::args().skip(1) {
+    for arg in words {
         if !after_dashdash && arg == "--" {
             after_dashdash = true;
             out.push(arg);
@@ -513,6 +544,14 @@ fn verb_of(word: &str) -> &str {
 
 fn main() {
     let args = cli_args();
+    // Every command but the window and the server it starts ends quietly, as the commands of a shell do, when what reads its output has gone.
+    if !matches!(args.first().map(String::as_str), Some("--daemon") | None) {
+        closed_pipe::install();
+    }
+    if let Some(text) = args.first().filter(|_| asks_for_help(&args[1..])).and_then(|verb| verb_help(verb_of(verb))) {
+        print!("{text}");
+        std::process::exit(0);
+    }
     match args.first().map(String::as_str).map(verb_of) {
         Some("--daemon") => {
             if let Err(error) = server::run_daemon() {
@@ -522,13 +561,13 @@ fn main() {
         }
         Some("--stdio") => {
             if let Err(error) = stdio::run() {
-                eprintln!("cursio: {error}");
+                eprintln!("cursio: {}", io_words::why(&error));
                 std::process::exit(1);
             }
         }
         Some("--far") => {
             if let Err(error) = far::run() {
-                eprintln!("cursio: {error}");
+                eprintln!("cursio: {}", io_words::why(&error));
                 std::process::exit(1);
             }
         }
@@ -537,7 +576,7 @@ fn main() {
         Some("--kill-server") => match server::ask(Request::Shutdown) {
             Ok(_) => println!("cursio: the session server was told to end"),
             Err(error) => {
-                eprintln!("cursio: no session server to end ({error})");
+                eprintln!("cursio: {}", control::server_words(&error));
                 std::process::exit(1);
             }
         },
@@ -623,7 +662,65 @@ fn voice_report() {
 
 /// What follows the command on the command line.
 fn rest() -> Vec<String> {
-    cli_args().into_iter().skip(1).collect()
+    let words: Vec<String> = cli_args().into_iter().skip(1).collect();
+    // `cursio project root --help`: a module reads its own words for `--help` only as its first, so the help of a leaf is the verb's.
+    let documented = cli_args().first().is_some_and(|verb| usage_of(verb_of(verb)).is_some());
+    if documented && words.len() > 1 && asks_for_help(&words) {
+        return vec!["--help".to_string()];
+    }
+    words
+}
+
+/// Whether the words after a verb ask for its usage: `--help` anywhere before a `--` (what comes after it is the program's own), or `-h` as
+/// the first word. `docs/REFERENCE.md` says that each verb has `--help`; most of the control family had no word for it.
+fn asks_for_help(words: &[String]) -> bool {
+    words.first().is_some_and(|word| word == "-h") || words.iter().take_while(|word| word.as_str() != "--").any(|word| word == "--help")
+}
+
+/// The lines of `cursio --help` that are about one verb: from the line that names it to the next line that names another verb, or to an
+/// empty line. A verb with more than one line (`tab new`, `tab go`) has them all.
+fn usage_of(verb: &str) -> Option<String> {
+    let verb = match verb {
+        "list" => "ps",
+        "kill" => "close",
+        other => other,
+    };
+    let usage = help();
+    let mut text = String::new();
+    let mut inside = false;
+    for line in usage.lines() {
+        // The first line of a usage text that goes on after a `\` has lost its indent.
+        if let Some(named) = line.strip_prefix("       cursio ").or_else(|| line.strip_prefix("cursio ")) {
+            inside = named.split_whitespace().next() == Some(verb);
+        } else if line.trim().is_empty() {
+            inside = false;
+        }
+        if inside {
+            text.push_str(line);
+            text.push('\n');
+        }
+    }
+    (!text.is_empty()).then_some(text)
+}
+
+/// The verbs whose module has no words of its own for `--help`: their help is their lines of `cursio --help`, and for the control family
+/// the notes that say what its exit codes are. The flags that are commands by themselves (`--kill-server`, `--list`, `--daemon` ...) are here
+/// too: before the audit `cursio --kill-server --help`, typed to read what it does, ended the session server and every pane it ran.
+const HELP_FROM_USAGE: &[&str] = &[
+    "ps", "list", "whoami", "spawn", "read", "send", "keys", "answer", "wait", "name", "close", "kill", "restart", "tab", "agent", "status",
+    "statusline", "hooks", "machine", "--list", "--kill-server", "--daemon", "--stdio", "--far", "--voice",
+];
+
+fn verb_help(verb: &str) -> Option<String> {
+    if !HELP_FROM_USAGE.contains(&verb) {
+        return None;
+    }
+    let mut text = usage_of(verb)?;
+    if control::run_known(verb) {
+        text.push('\n');
+        text.push_str(control::NOTES);
+    }
+    Some(text)
 }
 
 /// A command that is about the computer it is run on, with `--machine NAME`:
@@ -690,7 +787,7 @@ fn list_panes() {
         }
         Ok(_) => {}
         Err(error) => {
-            eprintln!("cursio: no session server is running ({error})");
+            eprintln!("cursio: {}", control::server_words(&error));
             std::process::exit(1);
         }
     }
@@ -734,6 +831,9 @@ mod docs_gif_tests;
 
 #[cfg(test)]
 mod outbound_tests;
+
+#[cfg(test)]
+mod cli_contract_tests;
 
 #[cfg(test)]
 mod tests {

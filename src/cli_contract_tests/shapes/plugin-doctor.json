@@ -1,0 +1,11 @@
+[
+  {
+    "diagnosis": "string",
+    "dir": "string",
+    "id": "string",
+    "ok": "bool",
+    "status": {
+      "state": "string"
+    }
+  }
+]

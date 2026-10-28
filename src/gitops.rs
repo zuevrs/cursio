@@ -830,19 +830,20 @@ fn undashed(path: &str) -> String {
 pub struct File {
     /// A folder that is all new is one file, and its path ends with `/` as git says it.
     pub path: String,
-    /// Where a file that was renamed or copied was from.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    /// Where a file that was renamed or copied was from. (No key of a file is left out when it has nothing to say: `--json` documents
+    /// have one key set whatever the data, `null` or `false` for nothing, as `src/cli_contract_tests/shapes/` holds them to.)
+    #[serde(default)]
     pub from: Option<String>,
     /// How the index differs from the last commit: what is staged.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub index: Option<Kind>,
     /// How the folder differs from the index: what is not staged.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub worktree: Option<Kind>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub conflict: Option<Conflict>,
     /// Not known to git yet.
-    #[serde(default, skip_serializing_if = "is_false")]
+    #[serde(default)]
     pub untracked: bool,
 }
 

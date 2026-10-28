@@ -756,7 +756,7 @@ pub fn validate_staged_plugin(
 
     let manifest_path = canon_root.join("plugin.toml");
     let raw = fs::read_to_string(&manifest_path)
-        .map_err(|e| format!("line 1: cannot read plugin.toml ({e})"))?;
+        .map_err(|e| format!("line 1: cannot read plugin.toml ({})", crate::io_words::why(&e)))?;
 
     let expected = expected_folder.unwrap_or("");
     let manifest = parse_manifest(&raw, expected)?;

@@ -1,0 +1,43 @@
+{
+  "cleaned": {
+    "batch": "null|string",
+    "deleted": [
+      {
+        "gone": "bool",
+        "merged": "bool",
+        "name": "string",
+        "oid": "string",
+        "subject": "string",
+        "time": "number",
+        "upstream": "null|string"
+      }
+    ],
+    "dry_run": "bool",
+    "kept": [
+      {
+        "because": "string",
+        "name": "string",
+        "said": "string"
+      }
+    ],
+    "left_alone": [
+      {
+        "name": "string",
+        "path": "null|string",
+        "why": "string"
+      }
+    ],
+    "would_delete": [
+      {
+        "gone": "bool",
+        "merged": "bool",
+        "name": "string",
+        "oid": "string",
+        "subject": "string",
+        "time": "number",
+        "upstream": "null|string"
+      }
+    ]
+  },
+  "ok": "bool"
+}

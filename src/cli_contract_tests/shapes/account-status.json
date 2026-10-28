@@ -1,0 +1,17 @@
+{
+  "next_available": "null",
+  "profiles": [
+    {
+      "active": "bool",
+      "agent": "string",
+      "dir": "string",
+      "env_var": "string",
+      "exhausted_at": "null|number",
+      "five_hour_pct": "null",
+      "product": "string",
+      "profile": "string",
+      "seven_day_pct": "null",
+      "status": "string"
+    }
+  ]
+}

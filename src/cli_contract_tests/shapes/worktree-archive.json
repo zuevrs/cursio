@@ -1,0 +1,8 @@
+{
+  "archived": "bool",
+  "branch": "string",
+  "branch_deleted": "bool",
+  "ok": "bool",
+  "state": "string",
+  "task": "string"
+}

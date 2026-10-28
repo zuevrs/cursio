@@ -1,0 +1,9 @@
+{
+  "build": "string",
+  "host": "string",
+  "machine": "string",
+  "previous": "null|string",
+  "pruned": "number",
+  "sent": "bool",
+  "up_to_date": "bool"
+}

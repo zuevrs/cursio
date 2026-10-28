@@ -26,7 +26,7 @@ mod hold;
 
 pub const USAGE: &str = "\
 usage: cursio mcp [--read-only] [--panes] [--browser] [--project] [--screen [--screen-only APP]]
-                  [--publish] [--all] [--profile NAME]
+                  [--publish] [--plugins] [--all] [--scope SET] [--profile NAME]
                               Cursio's tools for an agent, over standard input and
                               output (the Model Context Protocol: what an agent
                               starts; `cursio mcp install` tells it to)
@@ -40,7 +40,10 @@ usage: cursio mcp [--read-only] [--panes] [--browser] [--project] [--screen [--s
   (browser_*) and the project's (worktree_*: tasks, each a git worktree; git_status
   and git_diff; project_files and project_read, which stay inside the project of
   the pane the agent runs in; thread_read, the last rows of an earlier Thread of
-  that project). Naming some chooses those alone; --all is all five.
+  that project), and the tools that enabled plugins bring (plugin_ID_NAME; --plugins).
+  Naming some chooses those alone; --all is all six. --scope SET (or --tools SET) names
+  them in words: none, read, panes, all, or browser, git, project, screen, publish,
+  plugins, joined with commas (read,browser,git).
   The screen's (screen_*: pictures of windows, the mouse and the keyboard) are never
   there unless asked for, and need the permissions macOS asks for (`cursio screen
   check`). --screen-only APP[,APP] keeps them to the windows of those apps (and
@@ -3258,7 +3261,13 @@ pub fn command(args: &[String]) -> i32 {
         }
         Some("install") => crate::mcp_setup::change(false, &args[1..]),
         Some("uninstall") => crate::mcp_setup::change(true, &args[1..]),
-        Some("status") => crate::mcp_setup::status(),
+        Some("status") => match crate::mcp_setup::status_options_ok(&args[1..]) {
+            Ok(()) => crate::mcp_setup::status(),
+            Err(message) => {
+                eprintln!("{message}");
+                2
+            }
+        },
         Some("config") => crate::mcp_setup::config(&args[1..]),
         Some("tools") => match Options::parse(&args[1..]) {
             Ok(options) => {

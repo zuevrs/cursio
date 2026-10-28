@@ -1,0 +1,8 @@
+{
+  "folder": "string",
+  "notes": [],
+  "pane": "number",
+  "shares_folder": "bool",
+  "why": "string",
+  "worktree": "null"
+}

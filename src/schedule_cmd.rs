@@ -207,6 +207,24 @@ fn history_line(run: &Run, now: Unix) -> String {
     format!("{:>4}  {:<20} {:<9}  {}  {:>11}  {}{note}", run.id, run.schedule, run.status.word(), stamp(run.started), took, run.why)
 }
 
+/// A run as `history --json` says it: the keys that the file of runs leaves out when a run has nothing to say (and the `machine` of a seat) are
+/// there, `null` (or an empty list), so that every run of the document has the same keys (`runs.jsonl` itself stays as it is).
+pub(crate) fn run_json(run: &Run) -> serde_json::Value {
+    let mut value = serde_json::to_value(run).unwrap_or_default();
+    if let Some(object) = value.as_object_mut() {
+        for key in ["finished", "note"] {
+            object.entry(key).or_insert(serde_json::Value::Null);
+        }
+        object.entry("seats").or_insert_with(|| serde_json::json!([]));
+        for seat in object.get_mut("seats").and_then(|seats| seats.as_array_mut()).into_iter().flatten() {
+            if let Some(seat) = seat.as_object_mut() {
+                seat.entry("machine").or_insert(serde_json::Value::Null);
+            }
+        }
+    }
+    value
+}
+
 fn history(rest: &[String]) -> Result<i32, String> {
     let args = Args::read(rest, &["--json"], &["-n"])?;
     let count = match args.option(&["-n"]) {
@@ -219,7 +237,8 @@ fn history(rest: &[String]) -> Result<i32, String> {
     history.reverse();
     history.truncate(count);
     if args.flag(&["--json"]) {
-        println!("{}", serde_json::to_string_pretty(&history).map_err(|error| error.to_string())?);
+        let runs: Vec<serde_json::Value> = history.iter().map(run_json).collect();
+        println!("{}", serde_json::to_string_pretty(&runs).map_err(|error| error.to_string())?);
         return Ok(0);
     }
     if history.is_empty() {

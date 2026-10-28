@@ -590,11 +590,13 @@ pub struct ProfileInfo {
     pub env_var: String,
     #[serde(flatten)]
     pub status: QuotaStatus,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    // The three keys below are always said, `null` when there is nothing to say: `account list|status|use|add --json` has one key set
+    // whatever the data (`src/cli_contract_tests/shapes/`).
+    #[serde(default)]
     pub five_hour_pct: Option<u8>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub seven_day_pct: Option<u8>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub exhausted_at: Option<i64>,
 }
 
