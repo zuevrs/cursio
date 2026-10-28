@@ -69,6 +69,13 @@ try "14 no version line at all"                                   stop ""       
 try "15 a MODE that is neither trial nor draft"                   stop 0.1.0         publish tag  v0.1.0 "must be trial or draft"
 try "16 no MODE at all"                                           stop 0.1.0         ""      tag  v0.1.0 "must be trial or draft"
 
+# What a stranger can do with the name of a ref (t6 of the security audit). The runner says by GITHUB_REF_TYPE whether a ref is a tag or a
+# branch, so a branch that is named exactly like the tag never makes a draft; a word of the shell in a tag is only ever compared and
+# printed in quotes; and a tag with a line break in it cannot write a second line (`mode=trial`) into the file that later steps read.
+try "18 a draft from a BRANCH that is named exactly like the tag"  stop 0.1.0         draft  branch v0.1.0 "runs from a tag"
+try "19 a tag with a word of the shell in it"                     stop 0.1.0         draft  tag  'v0.1.0$(touch pwned)' "the tag must be v0.1.0"
+try "20 a tag with a line break and a line of output in it"       stop 0.1.0         draft  tag  "$(printf 'v0.1.0\nmode=trial')" "the tag must be v0.1.0"
+
 # The real Cargo.toml of this repository, with the tag a person would push for it: what a release run is about to meet.
 repo="$here/../Cargo.toml"
 if [ -f "$repo" ]; then
