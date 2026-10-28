@@ -232,6 +232,14 @@ impl ChatView {
         let starting = !log.ready && !log.over && log.items.is_empty() && log.asked().is_none();
         starting.then(|| silent_words(&log.who, terminal.chat_command(), self.local))
     }
+
+    /// What the line of the start says now (`starting_words_for`), for the `chat` step of a script and for a test: `Starting X`, or the first
+    /// install of the agent's adapter named while it goes on (fix105). None while the Thread is not starting.
+    pub fn starting_describe(&self, cx: &App) -> Option<String> {
+        let log = self.terminal.read(cx).chat()?;
+        let starting = !log.ready && !log.over && log.items.is_empty() && log.asked().is_none();
+        starting.then(|| starting_words_for(&log.who, log.preparing.as_ref().map(|(_, secs)| *secs)))
+    }
 }
 
 /// The words on a chip. They give way before the chip is pushed out of its row: where it has become narrower than they are they are cut
