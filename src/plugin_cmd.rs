@@ -515,6 +515,29 @@ fn new_plugin(rest: &[String]) -> Result<i32, String> {
     Ok(0)
 }
 
+/// Whether this command runs inside an agent's pane (Cursio sets `CURSIO_PANE` there, and the window's own tools know their pane).
+fn in_agent_pane() -> bool {
+    control::current_pane().is_some() || std::env::var_os("CURSIO_PANE").is_some()
+}
+
+/// L4: `build` and `dev` run a plugin's build line (or `cargo build`, and a `build.rs` is a program). When the plugin came from a source
+/// (`install`, `update` and `rollback` write `source.json`) that is code from outside, and `install --build` is refused from an agent pane
+/// for that reason: without this the two steps `install` and then `build` got round it. A plugin that an agent wrote itself has no record
+/// and keeps its loop. The words say what is refused, why and what to do, as the refusal of `install --build` does. Any entry that is named
+/// `source.json` counts, a link or a record that was cut too: a record that cannot be read is no proof that the code did not come from outside.
+fn build_refused_from_pane(verb: &str, id: &str, data_dir: &std::path::Path, from_pane: bool) -> Option<String> {
+    if !from_pane || std::fs::symlink_metadata(plugin_host::source_record_path(data_dir, id)).is_err() {
+        return None;
+    }
+    let from = plugin_host::read_source_record(data_dir, id)
+        .map(|record| record.summary_label())
+        .filter(|label| !label.is_empty())
+        .map_or_else(|| "a source".to_string(), |label| format!("`{label}`"));
+    Some(format!(
+        "refused: `cursio plugin {verb} {id}` is not allowed from an agent pane, because `{id}` came from {from} and a build runs that code on this Mac (a person can run it in their own terminal, and turning the plugin on builds it)"
+    ))
+}
+
 fn build_plugin(rest: &[String]) -> Result<i32, String> {
     let args = Args::read(rest, &["--release", "--json"], &[])?;
     let [id] = args.words.as_slice() else {
@@ -523,6 +546,9 @@ fn build_plugin(rest: &[String]) -> Result<i32, String> {
     let dir = config::plugins_dir().join(id);
     if !dir.is_dir() {
         return Err(format!("no plugin is called `{id}`"));
+    }
+    if let Some(refusal) = build_refused_from_pane("build", id, &config::data_dir(), in_agent_pane()) {
+        return Err(refusal);
     }
     let disc = plugin_host::discover_one(id, &dir);
     let manifest = match &disc.manifest {
@@ -569,6 +595,9 @@ fn dev_plugin(rest: &[String]) -> Result<i32, String> {
     let dir = config::plugins_dir().join(id);
     if !dir.is_dir() {
         return Err(format!("no plugin is called `{id}`"));
+    }
+    if let Some(refusal) = build_refused_from_pane("dev", id, &config::data_dir(), in_agent_pane()) {
+        return Err(refusal);
     }
     let disc = plugin_host::discover_one(id, &dir);
     if let Err(reason) = &disc.manifest {
@@ -1021,6 +1050,41 @@ mod tests {
         let (ok, words) = diagnose_plugin(&waiting);
         assert!(!ok);
         assert!(words.contains("plugin.toml or the program it runs") && words.contains("cursio plugin enable demo"), "got: {words}");
+    }
+
+    /// L4 (`o4`): `build` and `dev` run a plugin's build line (or `cargo build`, and a `build.rs` is a program). For a plugin that came from a
+    /// source that is code from outside, which `install --build` is already refused for from an agent pane: the two steps `install` and then
+    /// `build` got round it. A plugin that an agent wrote itself has no record and keeps its loop; a person's terminal builds everything.
+    #[test]
+    fn a_plugin_that_came_from_a_source_is_not_built_or_watched_from_an_agent_pane_and_one_the_agent_wrote_is() {
+        let data = crate::testkit::scratch::Scratch::new("build-from-pane");
+        data.create();
+        for id in ["installed", "wrote", "cut"] {
+            std::fs::create_dir_all(plugin_host::source_record_path(&data, id).parent().unwrap()).unwrap();
+        }
+        let record = crate::plugin_proto::PluginSource {
+            url: "https://example.com/owner/notes.git".into(),
+            rev: "0123456789abcdef".into(),
+            ..Default::default()
+        };
+        plugin_host::write_source_record(&data, "installed", &record).unwrap();
+        std::fs::write(plugin_host::source_record_path(&data, "cut"), b"{\"url\": \"https://exam").unwrap();
+
+        for verb in ["build", "dev"] {
+            let refusal = build_refused_from_pane(verb, "installed", &data, true)
+                .unwrap_or_else(|| panic!("`plugin {verb}` of a plugin that came from a source ran in an agent pane"));
+            assert!(
+                refusal.starts_with("refused:") && refusal.contains(&format!("`cursio plugin {verb} installed`")) && refusal.contains("not allowed from an agent pane"),
+                "what is refused: {refusal}"
+            );
+            assert!(refusal.contains("a build runs that code on this Mac") && refusal.contains("owner/notes"), "why, and where it came from: {refusal}");
+            assert!(refusal.contains("their own terminal") && refusal.contains("turning the plugin on builds it"), "what to do: {refusal}");
+            assert_eq!(build_refused_from_pane(verb, "installed", &data, false), None, "a person's terminal builds it as before");
+            assert_eq!(build_refused_from_pane(verb, "wrote", &data, true), None, "a plugin that an agent wrote itself keeps its loop");
+            assert_eq!(build_refused_from_pane(verb, "not-there", &data, true), None, "no record, no data folder: nothing came from outside");
+            let cut = build_refused_from_pane(verb, "cut", &data, true).expect("a record that was cut is still a record: the code may have come from outside");
+            assert!(cut.contains("came from a source"), "an unreadable record names no place: {cut}");
+        }
     }
 }
 
