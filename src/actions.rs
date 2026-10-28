@@ -115,6 +115,8 @@ actions!(
         NewTerminal,
         // The pane that has the keyboard pops out of the split as a float over the others, or a float goes back into it (`workspace/float`).
         PopOutPane,
+        // A question beside the Thread that has the keyboard, in a fork of it that only reads (`chat_ui/side`).
+        AskOnTheSide,
     ]
 );
 

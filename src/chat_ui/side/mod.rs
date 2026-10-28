@@ -26,7 +26,9 @@ mod phase;
 mod slot;
 
 pub(crate) use offer::{Plan, Thread, Why, offer};
-pub(crate) use phase::{Phase, STARTS_WITHIN, Seen, refusal, sentence, step};
+pub(crate) use phase::{Phase, STARTS_WITHIN, Seen, refusal, step};
+#[cfg(test)]
+pub(crate) use phase::sentence;
 pub(crate) use slot::{Made, Maker, PANE_NAME, Start};
 use card::{Closed, SideCard};
 pub(in crate::chat_ui) use slot::Slot;

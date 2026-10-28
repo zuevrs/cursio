@@ -874,6 +874,12 @@ const CARD_FILES: &[(&str, usize, usize, &str)] = &[
     ("src/workspace/card/branch_block.rs", 1, 0, "the one border is the two point ring of the verdict's wait mark, a round thing and not the card's edge, which is the frame's alone"),
     ("src/workspace/update_notice.rs", 0, 0, "the card and the list are the frame, the head and the foot of the anatomy with the buttons of the library, and nothing is drawn round or beside them"),
     ("src/workspace/whats_new.rs", 0, 0, "the card that says Cursio was updated is the update card's frame, head and foot of the anatomy with the buttons of the library, and nothing is drawn round or beside it"),
+    (
+        "src/chat_ui/side/card.rs",
+        1,
+        0,
+        "the card of a side is the frame, the head and the sub of the anatomy over its pane; the one border is the field's `bordered(false)`, counted by its name and meaning none, and no shadow is drawn beside the frame's",
+    ),
 ];
 
 /// The files of the cards that are still to be turned to the calm way, and the slice of the order that does each. When it has, the file's

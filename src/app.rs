@@ -464,6 +464,7 @@ pub(crate) fn bind_keys(cx: &mut gpui_kit::App) {
         KeyBinding::new("menu", ContextMenu, Some("Workspace")),
         // Picture in picture (Tern's key): the pane pops out of the split as a float, and the same key puts a float back.
         KeyBinding::new("cmd-ctrl-p", PopOutPane, Some("Workspace")),
+        KeyBinding::new("cmd-;", AskOnTheSide, Some("Workspace")),
     ];
     for number in 1..=9 {
         bindings.push(KeyBinding::new(
@@ -482,7 +483,7 @@ pub(crate) fn bind_keys(cx: &mut gpui_kit::App) {
         "cmd-shift-l", "cmd-,", "tab", "shift-tab", "cmd-1", "cmd-2", "cmd-3", "cmd-4", "cmd-5",
         "cmd-6", "cmd-7", "cmd-8", "cmd-9", "cmd-f", "cmd-g", "cmd-shift-g", "cmd-b", "cmd-shift-b",
         "cmd-shift-a", "cmd-shift-\\", "cmd-shift-t", "cmd-alt-t", "cmd-alt-p", "cmd-shift-enter",
-        "cmd-alt-s", "cmd-alt-f", "cmd-alt-c", "shift-f10", "menu",
+        "cmd-alt-s", "cmd-alt-f", "cmd-alt-c", "shift-f10", "menu", "cmd-;",
         "cmd-ctrl-left", "cmd-ctrl-right", "cmd-ctrl-up", "cmd-ctrl-down", "ctrl-shift-down", "ctrl-shift-up", "cmd-shift-r", "ctrl-shift-,", "ctrl-shift-.",
         "cmd-alt-shift-left", "cmd-alt-shift-right", "cmd-alt-shift-up", "cmd-alt-shift-down", "cmd-ctrl-p",
     ] {
