@@ -19,6 +19,11 @@ pub(in crate::settings_ui) const SHOW_THINKING_WORDS: &str = "thinking thoughts 
 pub(in crate::settings_ui) const NEW_PAGE: &str = "New message at the top";
 pub(in crate::settings_ui) const NEW_PAGE_ABOUT: &str = "A message you send rises to the top of the Thread and the answer grows under it. Off: the Thread stays at its end.";
 pub(in crate::settings_ui) const NEW_PAGE_WORDS: &str = "page new message top rises send sent list end bottom follow scroll room thread chat answer";
+/// The row of the search of what was said in the Threads (find anything): the one search finds a message by its words, out of an index that is
+/// one file in Cursio's data folder. It says where the index is, who can read it and that it stays here, and what off does.
+pub(in crate::settings_ui) const SEARCH_THREADS: &str = "Search the words of Threads";
+pub(in crate::settings_ui) const SEARCH_THREADS_ABOUT: &str = "The one search finds what any agent said, by its words. The index is a file in Cursio's data folder that only you can read, and it never leaves this Mac. Off: no index is built and the one there is deleted.";
+pub(in crate::settings_ui) const SEARCH_THREADS_WORDS: &str = "search find anything words said messages threads thread chat sessions history index palette privacy private local disk file data folder delete forget off";
 pub(in crate::settings_ui) const RESUME_AGENTS: &str = "Carry on agents after a restart";
 pub(in crate::settings_ui) const RESUME_AGENTS_ABOUT: &str = "Starts each agent back in its session when Cursio reopens";
 pub(in crate::settings_ui) const RESUME_AGENTS_WORDS: &str = "resume restore restart session carry on continue reboot crash last";
@@ -43,6 +48,7 @@ pub(in crate::settings_ui) fn more_is_set(config: &Config) -> bool {
         || !config.agents.is_empty()
         || config.agents_may_focus != start.agents_may_focus
         || config.checkpoints_in_chats() != start.checkpoints_in_chats()
+        || config.search_threads() != start.search_threads()
         || Limits::from_config(config) != Limits::from_config(&start)
         || config.show_thoughts() != start.show_thoughts()
         || config.new_page() != start.new_page()
@@ -62,6 +68,9 @@ impl SettingsView {
         let rows_of = |items: Vec<Item>| items.into_iter().filter(|item| !matches!(item, Item::Heading(_))).collect::<Vec<_>>();
         inside.extend(rows_of(self.teach_items(cx)));
         inside.extend(rows_of(self.checkpoint_items(cx)));
+        // The words said in the Threads, which the one search finds a message by: an index on the disk, kept apart from the checkpoints' above.
+        let search_threads = self.switch("search-threads", config.search_threads(), Pick::SearchThreads, cx);
+        inside.push(self.row(SEARCH_THREADS, SEARCH_THREADS_ABOUT, SEARCH_THREADS_WORDS, search_threads));
         // What a Thread shows of the agent: its own choice, beside the one for Undo above it. (Whether an agent thinks, and how deeply,
         // is the agent's own: this is only whether the Thread has a row for what it thought.)
         let show_thoughts = self.switch("settings-show-thoughts", config.show_thoughts(), Pick::ShowThoughts, cx);

@@ -116,3 +116,24 @@ fn the_search_that_is_turned_off_lets_go_of_the_index_it_held_and_the_file_it_ke
     assert!(goto.words_at.is_none(), "the next look at the sessions is not put off");
     std::fs::remove_dir_all(&dir).ok();
 }
+
+#[test]
+fn a_thread_that_is_opened_from_a_message_is_told_which_when_it_begins_and_only_once() {
+    let mut goto = Goto::new(&[]);
+    let words = Words::parse("lockfile").unwrap();
+    goto.hit_waits(7, words.clone(), 2);
+    assert!(goto.take_hit(8).is_none(), "the Thread of another pane is not told");
+    let (heard, nth) = goto.take_hit(7).expect("the Thread of the pane that was opened is told");
+    assert_eq!((heard.list(), nth), (words.list(), 2));
+    assert!(goto.take_hit(7).is_none(), "it is told once");
+    // The same pane asked again before it began: the later message is the one that stays.
+    goto.hit_waits(7, words.clone(), 0);
+    goto.hit_waits(7, words.clone(), 3);
+    assert_eq!(goto.take_hit(7).map(|(_, nth)| nth), Some(3));
+    // The list is kept short, and the oldest are let go of.
+    for pane in 0..(WAITING_HITS as PaneId + 4) {
+        goto.hit_waits(pane, words.clone(), 0);
+    }
+    assert!(goto.take_hit(0).is_none() && goto.take_hit(3).is_none(), "the oldest four were let go of");
+    assert!(goto.take_hit(WAITING_HITS as PaneId + 3).is_some());
+}

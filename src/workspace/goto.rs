@@ -20,6 +20,8 @@ const SESSIONS_EACH: usize = 12;
 const SESSIONS_ALL: usize = 60;
 /// How many tabs are remembered as visited.
 const VISITED: usize = 64;
+/// How many Threads that were opened from a message may be waiting to begin at once.
+const WAITING_HITS: usize = 8;
 
 /// A session of an agent, and the name of the project it is in (for the line under its title).
 pub(super) struct Heard {
@@ -53,6 +55,9 @@ pub(super) struct Goto {
     words: Option<Arc<session_index::Index>>,
     words_at: Option<Instant>,
     reading_words: Option<Task<()>>,
+    /// The Threads that were opened from a message that was found, and have not begun yet: what to look for in each, by its pane. A Thread
+    /// is told when it begins (`chat_changed`), and the list is kept short, the oldest let go of.
+    waiting_hits: Vec<(PaneId, session_index::Words, usize)>,
 }
 
 impl Goto {
@@ -70,7 +75,24 @@ impl Goto {
             words: None,
             words_at: None,
             reading_words: None,
+            waiting_hits: Vec::new(),
         }
+    }
+
+    /// A Thread that is about to begin in the pane `pane` is to be shown at the message that says `words` (the `nth` of them).
+    fn hit_waits(&mut self, pane: PaneId, words: session_index::Words, nth: usize) {
+        self.waiting_hits.retain(|(waiting, ..)| *waiting != pane);
+        self.waiting_hits.push((pane, words, nth));
+        if self.waiting_hits.len() > WAITING_HITS {
+            self.waiting_hits.remove(0);
+        }
+    }
+
+    /// What the Thread that began in `pane` is to be shown at, when it was opened from a message that was found.
+    pub(super) fn take_hit(&mut self, pane: PaneId) -> Option<(session_index::Words, usize)> {
+        let at = self.waiting_hits.iter().position(|(waiting, ..)| *waiting == pane)?;
+        let (_, words, nth) = self.waiting_hits.remove(at);
+        Some((words, nth))
     }
 
     /// The index of the words of the Threads is looked at again the next time the search opens (the size that it may take was changed).
@@ -420,8 +442,24 @@ impl Workspace {
             archived: false,
             named: false,
         };
+        // The Thread is open in a pane of this window already: that pane comes to the front, and shows the message if it shows a Thread (it is
+        // not opened a second time: two panes in one session make each other wait).
+        if !beside
+            && let Some(holder) = self.holder_of_session(PaneId::MAX, &hit.id, cx)
+        {
+            self.reveal(holder.pane, window, cx);
+            let chat = self.panes.get(&holder.pane).filter(|pane| pane.shows_chat()).and_then(|pane| pane.chat.clone());
+            if let Some(chat) = chat {
+                chat.update(cx, |chat, cx| chat.show_hit(hit.words.clone(), hit.nth, cx));
+            }
+            return;
+        }
         let as_chat = !own_screen && hit.product.resume_as_chat(&hit.id).is_some();
-        self.resume_found_pane(&past, as_chat, beside, window, cx);
+        if let Some(pane) = self.resume_found_pane(&past, as_chat, beside, window, cx)
+            && as_chat
+        {
+            self.goto.hit_waits(pane, hit.words.clone(), hit.nth);
+        }
     }
 
     /// What follows a session that was opened from the one search, as it follows one that was opened from the panel: a session that has a

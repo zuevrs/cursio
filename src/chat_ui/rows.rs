@@ -512,8 +512,8 @@ pub(super) fn row(item: &Item, ix: usize, theme: Theme, mono: &SharedString, vie
     // The words that a fold has taken in have no buttons on the line of the fold.
     let strip = if matches!(item, Item::Said(_)) && !matches!(slot.shown, Shown::Run(_)) { message_strip(ix, item, theme, view, group.clone(), cx) } else { None };
     let top_gap = if slot.fresh { 0.0 } else { slot.gap };
-    // A row that says what Command-F looks for is lit (see `find_light`).
-    let lit = view.read_with(cx, |this, _| this.find.hit(ix)).ok().flatten().map(|hit| find_light(hit, top_gap, ix, theme));
+    // A row that says what Command-F looks for is lit (see `find_light`), and so is the message that a search of the words took the Thread to.
+    let lit = view.read_with(cx, |this, _| this.find.hit(ix).or_else(|| this.hit_light(ix))).ok().flatten().map(|hit| find_light(hit, top_gap, ix, theme));
     let outer = in_column(
         div()
             .relative()

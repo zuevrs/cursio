@@ -1006,7 +1006,8 @@ pub(super) fn said_part_row(
             let hit = this
                 .find
                 .hit(ix)
-                .filter(|_| first_matching_part(&cached.blocks, this.find.query()) == part);
+                .filter(|_| first_matching_part(&cached.blocks, this.find.query()) == part)
+                .or_else(|| this.hit_light(ix).filter(|_| first_matching_part(&cached.blocks, this.hit_word()) == part));
             let who = (part == 0 && slot.head).then(|| log.author_of(ix).to_string());
             Some((slot, block, open_block, writing, arrival, hit, who))
         })
