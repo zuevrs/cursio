@@ -241,6 +241,7 @@ fn a_window_note_stays_after_the_session_that_took_the_place_of_the_rows() {
     log.apply(said("two"));
     log.apply(hello(true));
     assert_eq!(said_by(&log), ["user: one", "said: two", "note: the window said this"]);
+    assert_eq!(log.swapped, [Some(0), Some(1), Some(2)], "the note stands after the new rows as it did after the old ones: the window keeps its row");
 }
 
 #[test]

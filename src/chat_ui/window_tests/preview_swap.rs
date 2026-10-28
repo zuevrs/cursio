@@ -38,6 +38,27 @@ fn replay_of(range: std::ops::Range<usize>) -> Vec<Event> {
         .collect()
 }
 
+/// The same, with a thing that the agent ran between what was asked and what it said (the file that was read has none of them).
+fn replay_with_tools(range: std::ops::Range<usize>) -> Vec<Event> {
+    range
+        .flat_map(|n| {
+            [
+                Event::User { text: asked(n), queued: false, files: Vec::new() },
+                Event::ToolBegan {
+                    id: format!("call-{n}"),
+                    title: format!("Read file {n}"),
+                    kind: "read".into(),
+                    parent: None,
+                    agent: None,
+                    args: None,
+                },
+                Event::ToolEnded { id: format!("call-{n}"), title: format!("Read file {n}"), ok: true, details: Vec::new(), stopped: false },
+                Event::Said { text: answered(n), fresh: true },
+            ]
+        })
+        .collect()
+}
+
 /// What the agent says when the replay is over and it is up.
 fn up() -> Vec<Event> {
     vec![hello(true, Some("s-1")), Event::Resumed { loaded: true, told: 0 }]
@@ -210,6 +231,7 @@ fn a_reader_who_went_up_into_the_rows_is_at_the_same_message_when_the_session_ta
     settle(cx, handle);
     let was = place_of(&view, cx).expect("away from the end the Thread says where it is read");
     let words = said_in(&terminal, was, cx);
+    let was_at = row_of(&view, was, cx).expect("the row at the top is drawn");
     hear(cx, &terminal, &view, replay_of(0..20));
     hear(cx, &terminal, &view, up());
     settle(cx, handle);
@@ -217,6 +239,45 @@ fn a_reader_who_went_up_into_the_rows_is_at_the_same_message_when_the_session_ta
     let now = place_of(&view, cx).expect("the reader is still away from the end");
     assert_eq!(said_in(&terminal, now, cx), words, "the same message is at the top of the list, found by what it says: item {was} is now item {now}");
     assert!(now < 39, "the reader did not go to the end");
+    let now_at = row_of(&view, now, cx).expect("the row at the top is drawn");
+    assert!((now_at.0 - was_at.0).abs() < 0.5 && (now_at.1 - was_at.1).abs() < 0.5, "and it stands where it stood, not a row to the side: {was_at:?} then {now_at:?}");
+}
+
+#[gpui_kit::test]
+fn rows_that_the_session_has_between_the_ones_that_were_read_come_in_without_moving_what_the_reader_looks_at(cx: &mut TestAppContext) {
+    let _clock = widgets::step_clock_in_test();
+    let (_guard, handle, terminal, view) = omp_window(cx, Begins::Asked("s-1"), vec![Event::Reset, hello(false, Some("s-1")), preview_of(12..20)]);
+    size_to(cx, handle, 1000.0, 560.0);
+    let list = boxes(cx, handle)["chat-transcript"];
+    cx.update_window(handle, |_, window, cx| wheel_at(window, cx, list.0 + list.2 / 2.0, list.1 + list.3 / 2.0, 200.0)).unwrap();
+    settle(cx, handle);
+    let was = place_of(&view, cx).expect("away from the end the Thread says where it is read");
+    let words = said_in(&terminal, was, cx);
+    let was_at = row_of(&view, was, cx).expect("the row at the top is drawn");
+    hear(cx, &terminal, &view, replay_with_tools(0..20));
+    hear(cx, &terminal, &view, up());
+    settle(cx, handle);
+    settle(cx, handle);
+    let now = place_of(&view, cx).expect("the reader is still away from the end");
+    assert_eq!(said_in(&terminal, now, cx), words, "the same message is at the top of the list: item {was} is now item {now}");
+    let now_at = row_of(&view, now, cx).expect("the row at the top is drawn");
+    assert!((now_at.0 - was_at.0).abs() < 0.5, "the things that the agent ran above and between the rows came in without moving it: {was_at:?} then {now_at:?}");
+    assert_eq!(cx.update(|cx| view.read(cx).list.read(cx).item_count()), cx.update(|cx| view.read(cx).rows.len()), "the list has a row for each row that is built");
+}
+
+#[gpui_kit::test]
+fn a_reader_at_the_end_stays_at_the_end_when_the_session_has_things_between_the_rows_that_were_read(cx: &mut TestAppContext) {
+    let _clock = widgets::step_clock_in_test();
+    let (_guard, handle, terminal, view) = omp_window(cx, Begins::Asked("s-1"), vec![Event::Reset, hello(false, Some("s-1")), preview_of(12..20)]);
+    size_to(cx, handle, 1000.0, 560.0);
+    let before = row_of(&view, 15, cx).expect("the last row of the preview is drawn");
+    hear(cx, &terminal, &view, replay_with_tools(0..20));
+    hear(cx, &terminal, &view, up());
+    settle(cx, handle);
+    let last = cx.update(|cx| terminal.read(cx).chat().unwrap().items.len()) - 1;
+    let after = row_of(&view, last, cx).expect("the last row is drawn");
+    assert!((after.1 - before.1).abs() < 0.5, "the end of the list did not move: {before:?} then {after:?}");
+    assert!(cx.update(|cx| view.read(cx).list.read(cx).is_following_tail()), "and the list goes on following the end");
 }
 
 #[gpui_kit::test]
