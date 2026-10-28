@@ -752,7 +752,8 @@ fn a_connection_that_is_not_read_is_said_so_once_each_and_an_initialize_that_was
     let ev = unwritten(&talk);
     talk.ev(ev);
     assert_eq!(talk.exit, Some(1));
-    assert!(talk.plain().contains(&format!("the agent did not take `initialize`: {NOT_READ_WORDS}")), "{}", talk.plain());
+    // fix125: the words are plain now (they said `the agent did not take initialize`).
+    assert!(talk.plain().contains(&format!("the agent did not start: {NOT_READ_WORDS}")), "{}", talk.plain());
 
     // A connection that is begun again after a sign-in is another one: it is said of it too.
     let mut talk = Talk::new(chatty());

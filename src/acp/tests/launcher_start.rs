@@ -27,7 +27,8 @@ fn silent_for(options: Options, secs: u64) -> Talk {
 
 /// What the terminal's own screen says, once, when a launcher is past the 30 s of a program on the disk and has more.
 const STILL: &str = "still starting `npx`: it may be downloading a new release";
-const OLD_QUESTION: &str = "the agent did not answer `initialize`: does it speak the Agent Client Protocol?";
+// fix125: the question is in plain words now (it said `initialize`, the protocol's own word for the first message).
+const OLD_QUESTION: &str = "the agent did not answer when Cursio started it: does it speak the Agent Client Protocol?";
 
 #[test]
 fn a_silent_npx_is_waited_for_two_minutes_and_given_up_on_after_them() {
@@ -132,7 +133,8 @@ fn a_launcher_that_printed_a_line_first_keeps_the_words_about_what_it_printed_at
     talk.later(Duration::from_secs(90));
     talk.ev(Ev::Tick);
     assert_eq!(talk.exit, Some(1), "{}", talk.plain());
-    assert_eq!(told_wrong(&talk), ["the agent did not answer `initialize`; the first it printed was: npm WARN something"]);
+    // fix125: the words are plain now (they said `initialize`).
+    assert_eq!(told_wrong(&talk), ["the agent did not answer when Cursio started it; the first it printed was: npm WARN something"]);
     assert!(!talk.plain().contains("does it speak") && !talk.plain().contains("did not start the agent"), "{}", talk.plain());
 }
 

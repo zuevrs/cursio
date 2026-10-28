@@ -91,7 +91,8 @@ fn mixed(cx: &mut TestAppContext, config: &Config, home: &std::path::Path) -> (W
 fn each_of_the_five_words_is_on_a_row_with_the_one_button_that_goes_with_it_and_a_row_that_is_ready_has_none(cx: &mut TestAppContext) {
     let home = home_of("five");
     let agents = entries_named(&["Claude Code", "Codex", "Gemini CLI", "OpenCode", "Aider"]);
-    let why = "it did not answer `initialize` in 15 s";
+    // fix125: the check says it in plain words now (it said `initialize`); the row shows the words as they come.
+    let why = "it did not answer in 15 s";
     let states = [State::Ready, State::NeedsSignIn, State::NotFound, State::Failed(why.to_string()), State::Found];
     let (_guard, handle, view) = the_list(cx, &Config::default(), agents.into_iter().zip(states).collect(), &home);
     // What is not installed is listed when it is asked for.

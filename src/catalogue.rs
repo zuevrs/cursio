@@ -856,7 +856,7 @@ pub fn state_after(reply: &Reply, signed_here: bool) -> State {
         Reply::Initialized { .. } if signed_here => State::Ready,
         Reply::Initialized { .. } | Reply::AuthRequired(_) => State::NeedsSignIn,
         Reply::Refused(why) | Reply::Unstarted(why) => State::Failed(why.clone()),
-        Reply::Silent => State::Failed(format!("it did not answer `initialize` in {}", crate::elapsed::span(HANDSHAKE_WITHIN.as_secs()))),
+        Reply::Silent => State::Failed(format!("it did not answer in {}", crate::elapsed::span(HANDSHAKE_WITHIN.as_secs()))),
         Reply::Ended { code, printed } => {
             let how = match code {
                 Some(code) => format!("it ended with exit code {code}"),

@@ -1927,8 +1927,8 @@ mod tests {
         assert_eq!(said("no session: Internal error", Some("s-1")), "Internal error");
         assert_eq!(said("no session: the session is in use (s-1)", Some("s-1")), "the session is in use");
         assert_eq!(
-            said("the agent did not answer `initialize`; the first it printed was: EPERM: uv_cwd", Some("s-1")),
-            "the agent did not answer `initialize`; the first it printed was: EPERM: uv_cwd"
+            said("the agent did not answer when Cursio started it; the first it printed was: EPERM: uv_cwd", Some("s-1")),
+            "the agent did not answer when Cursio started it; the first it printed was: EPERM: uv_cwd"
         );
         assert_eq!(said("  ", Some("s-1")), "");
     }
@@ -2033,9 +2033,9 @@ mod tests {
     #[test]
     fn a_quiet_note_that_the_start_put_there_by_itself_does_not_end_the_empty_room() {
         // What a plain start says by itself once the agent is up: an omp that fell back from its RPC to ACP, an MCP server that did not
-        // start. Neither is a word of the person, and neither says that something is wrong.
+        // start. Neither is a word of the person, and neither says that something is wrong. (fix125: the omp note is in plain words now.)
         let by_itself = [
-            "omp --mode rpc ended before answering; running omp acp for this Thread.",
+            "omp ended before it answered. This Thread starts it again with omp acp.",
             "MCP server cursio could not start and was left out.",
         ];
         for words in by_itself {
@@ -2054,7 +2054,7 @@ mod tests {
 
     #[test]
     fn a_note_of_a_failure_or_a_refusal_and_everything_said_still_end_the_empty_room() {
-        let quiet = note("omp --mode rpc ended before answering; running omp acp for this Thread.", false);
+        let quiet = note("omp ended before it answered. This Thread starts it again with omp acp.", false);
         let user = Event::User { text: "hi".into(), queued: false, files: vec![] };
         // A failure, a press the window refused (`Terminal::resume_refusal`) and a note the window said of itself: all of them are `bad`,
         // and a quiet note beside them does not take that away.

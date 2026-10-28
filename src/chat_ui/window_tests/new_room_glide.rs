@@ -38,7 +38,7 @@ fn first_message() -> Vec<Event> {
 
 /// A quiet note that a plain start of omp puts into the log by itself once it is up.
 fn by_itself() -> Event {
-    Event::Note { text: "omp --mode rpc ended before answering; running omp acp for this Thread.".into(), bad: false }
+    Event::Note { text: "omp ended before it answered. This Thread starts it again with omp acp.".into(), bad: false }
 }
 
 /// `n` frames of the window, the view asked to draw each of them.
