@@ -558,14 +558,9 @@ fn cut_to(text: &str, most: usize) -> String {
 
 /// A text of an agent without the characters that turn a line round (`wire::is_turning`), as the rail, the tabs and the lines of a call say what
 /// an agent wrote (`activity::words`): a command that reads as `echo ok` from the left and runs as more than that is what a card must not
-/// show, because the card is where a person decides on it (CVE-2021-42574). What has none of them is the same text, not a copy of it.
-fn plain(text: &str) -> std::borrow::Cow<'_, str> {
-    if text.chars().any(crate::wire::is_turning) {
-        std::borrow::Cow::Owned(text.chars().filter(|c| !crate::wire::is_turning(*c)).collect())
-    } else {
-        std::borrow::Cow::Borrowed(text)
-    }
-}
+/// show, because the card is where a person decides on it (CVE-2021-42574). It is `wire::without_turning`, the one function that the
+/// browser's page text and the lines of omp's address requests take too (fix107 s4).
+use crate::wire::without_turning as plain;
 
 /// What a permission asks, as a question: `Run cargo test?`, `Edit src/main.rs?`. A command is said as the command, whatever the agent
 /// titled the call. It is said WHOLE (`b223`): what a person allows is the command, and one that is cut at 70 letters could be a different

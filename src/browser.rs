@@ -646,9 +646,11 @@ fn flag(node: &Value, name: &str) -> bool {
 }
 
 /// Words on one line, as one space apart as they were meant to be, with control characters turned into spaces so page text
-/// cannot inject terminal escape sequences.
+/// cannot inject terminal escape sequences, and without the nine characters that turn a line round (`wire::is_turning`: they are not
+/// control characters, and a page can use them to make what an agent is told read as another line than the one it is).
 fn squash(text: &str) -> String {
-    text.chars()
+    crate::wire::without_turning(text)
+        .chars()
         .map(|ch| if ch.is_control() { ' ' } else { ch })
         .collect::<String>()
         .split_whitespace()
