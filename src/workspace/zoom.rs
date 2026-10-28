@@ -189,7 +189,8 @@ impl Workspace {
         {
             let zoomed = layout::keep_zoom(tab.zoomed, &tab.root);
             let memory = window.use_keyed_state("pane-zoom-memory", cx, |_, _| ZoomMemory::default());
-            let now = Instant::now();
+            // The motion clock and not the wall's: a script and a test that pin it (`widgets::step_clock_in_test`) say how far the zoom has gone.
+            let now = widgets::now();
             memory.update(cx, |memory, _| memory.look(tab.id, zoomed, panes, now));
             let memory = memory.read(cx);
             for (id, rect) in panes {

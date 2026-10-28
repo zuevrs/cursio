@@ -382,13 +382,34 @@ fn a_zoom_hides_the_ring_of_the_pane_it_hides_and_waits_with_the_pane_it_moves_a
     cx.update_window(handle, |_, window, cx| view.update(cx, |ws, cx| ws.toggle_zoom(A, window, cx))).expect("the window is open");
     let coming_back = rings(cx, handle);
     assert!(!has_ring(&coming_back, B), "while the zoom moves the pane back it waits: {coming_back:?}");
-    // The zoom's own run is timed on the wall's clock (`Instant::now()` in `render_panes`), not on the motion clock that this test pins: it is waited for
-    // in real time, a little over its length.
-    std::thread::sleep(super::zoom::ZOOM_TIME + Duration::from_millis(60));
+    // The zoom's run is timed on the motion clock that this test pins (it was the wall's, and this test slept for it in real time, and failed
+    // alone where the first frame after the toggle was drawn later than the zoom is long): it is over when the clock has moved by its length.
     pass(cx, 400);
     let back = rings(cx, handle);
     assert!(has_ring(&back, B) && near(the_ring(&back, B), as_rect(place(cx, &view, B))), "and when it has come the ring is round it: {back:?}");
     assert_eq!(shape_of(&looks(cx, handle), B).drawn, 1.0, "whole, as it was: it is not drawn again");
+}
+
+#[gpui_kit::test]
+fn a_zoom_that_is_drawn_late_is_timed_by_the_motion_clock_and_never_by_the_wall(cx: &mut TestAppContext) {
+    let _clock = crate::widgets::step_clock_in_test();
+    let _front = Front::window();
+    let (_guard, handle, view) = open(cx, &[&[A, B]]);
+    end_of_a_turn(cx, &view, B, AgentState::Waiting);
+    let _ = rings(cx, handle);
+    pass(cx, 900);
+    cx.update_window(handle, |_, window, cx| view.update(cx, |ws, cx| ws.toggle_zoom(A, window, cx))).expect("the window is open");
+    pass(cx, 400);
+    cx.update_window(handle, |_, window, cx| view.update(cx, |ws, cx| ws.toggle_zoom(A, window, cx))).expect("the window is open");
+    assert!(!has_ring(&rings(cx, handle), B), "the first frame after the zoom is put back: the pane waits");
+    // A machine that is slow, or a process that is cold, draws the next frame late: more than the zoom's whole time goes by on the wall and not
+    // a moment on the motion clock, so the zoom is still on and the pane still waits.
+    std::thread::sleep(super::zoom::ZOOM_TIME + Duration::from_millis(60));
+    let late = rings(cx, handle);
+    assert!(!has_ring(&late, B), "the motion clock has not moved, so the zoom has not gone on: {late:?}");
+    pass(cx, 400);
+    let back = rings(cx, handle);
+    assert!(has_ring(&back, B), "and once the motion clock has moved by the zoom's time the ring is round the pane: {back:?}");
 }
 
 #[gpui_kit::test]
