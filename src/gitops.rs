@@ -1074,9 +1074,21 @@ pub fn stage_all(root: &Path) -> Result<(), Error> {
     git_ok(root, &["add", "-A"], WRITE, false, None).map(|_| ())
 }
 
-/// Takes everything out of the next commit.
+/// Takes everything out of the next commit, and does no more than that to the index. Not `git reset` with no path: that moves HEAD as well (it writes
+/// ORIG_HEAD and HEAD), which a lock left on a ref, or a hook of the person's that refuses a ref, stops after the index was reset (the call says no and has
+/// done it), and it ends a merge, a cherry-pick or a revert that waits in the project (`MERGE_HEAD` is gone). With the path of the whole project git changes
+/// the index and nothing else. Where files are in conflict the call is what it always was (`git reset`): what it is to do there is not decided (the audit
+/// `night_git_unhappy_repos`, `For him`).
 pub fn unstage_all(root: &Path) -> Result<(), Error> {
-    git_ok(root, &["reset", "-q"], WRITE, false, None).map(|_| ())
+    if in_conflict(root)? {
+        return git_ok(root, &["reset", "-q"], WRITE, false, None).map(|_| ());
+    }
+    git_ok(root, &["reset", "-q", "--", ":/"], WRITE, false, None).map(|_| ())
+}
+
+/// Whether the index has a file in conflict: a path that is at the stages 1 to 3.
+fn in_conflict(root: &Path) -> Result<bool, Error> {
+    Ok(!git_ok(root, &["ls-files", "--unmerged", "-z"], QUICK, true, None)?.stdout.is_empty())
 }
 
 /// Which changes of a file a diff is of.
@@ -1240,6 +1252,11 @@ fn branch_counts(root: &Path, merge_base: &str, files: &[File]) -> Option<crate:
     Some(total)
 }
 
+/// How a diff names its files, whatever the person has in their git config (`diff.noprefix`, `diff.mnemonicPrefix`, `diff.srcPrefix`): `a/` before the old
+/// name and `b/` before the new. The readers of a diff (`git apply`, the guard that keeps a secret file's lines from an agent by the file's name) take the
+/// first part of a name off, and with another prefix, or none, they read the name of a file wrong.
+const PREFIXES: [&str; 2] = ["--src-prefix=a/", "--dst-prefix=b/"];
+
 /// What git writes for one file in a scope, to be read with `diff::parse`. A hunk of it is staged or unstaged by its
 /// head (`diff::Hunk::head`).
 pub fn diff_text(root: &Path, path: &str, scope: Scope) -> Result<String, Error> {
@@ -1251,11 +1268,6 @@ pub fn diff_text(root: &Path, path: &str, scope: Scope) -> Result<String, Error>
 pub fn diff_all(root: &Path, path: Option<&str>, scope: Scope) -> Result<String, Error> {
     diff_in(root, path, scope, context::USUAL)
 }
-
-/// How a diff names its files, whatever the person has in their git config (`diff.noprefix`, `diff.mnemonicPrefix`, `diff.srcPrefix`): `a/` before the old
-/// name and `b/` before the new. The readers of a diff (`git apply`, the guard that keeps a secret file's lines from an agent by the file's name) take the
-/// first part of a name off, and with another prefix, or none, they read the name of a file wrong.
-const PREFIXES: [&str; 2] = ["--src-prefix=a/", "--dst-prefix=b/"];
 
 /// `diff_all` with `lines` of context on each side of a change in place of git's three: `cursio git diff --context N`. With as many lines as the
 /// file has, the whole file is one piece (see `context`).
