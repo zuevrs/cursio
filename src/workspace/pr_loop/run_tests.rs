@@ -201,3 +201,20 @@ fn a_stop_whose_switch_the_person_turned_off_says_nothing_and_the_other_side_sti
     assert_eq!(looking.record.fix_stop, None, "turning a side on again takes its stop away");
     assert_eq!(looking.view().line, None, "the merging is still off, so its stop is not said, and the step has nothing to say yet");
 }
+
+#[test]
+fn the_words_of_a_refusal_lose_what_gh_puts_round_them_and_nothing_else() {
+    for (said, words) in [
+        ("GraphQL: Pull request is not mergeable (mergePullRequest)", "Pull request is not mergeable"),
+        ("X Pull request #24 is not mergeable: the base branch policy prohibits the merge.", "Pull request #24 is not mergeable: the base branch policy prohibits the merge"),
+        ("GraphQL: Required status check \u{201c}test\u{201d} is expected. (mergePullRequest)", "Required status check \u{201c}test\u{201d} is expected"),
+        ("a review is required", "a review is required"),
+        ("Not allowed (see the rules of the repository)", "Not allowed (see the rules of the repository)"),
+        ("  X GraphQL: Merge commits are not allowed on this repository. (mergePullRequest)  ", "Merge commits are not allowed on this repository"),
+    ] {
+        assert_eq!(tidy_refusal(said), words, "{said:?}");
+    }
+    for (said, words) in [("...", "..."), ("X", "X"), ("", "")] {
+        assert_eq!(tidy_refusal(said), words, "{said:?}: when nothing is left of the words, they stay as they were");
+    }
+}

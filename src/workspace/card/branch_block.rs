@@ -249,8 +249,8 @@ impl Workspace {
         let mut column = div().flex_none().flex().flex_col();
         column = column.child(switch_row(&section.fix, cx)).child(switch_row(&section.merge, cx));
         if let Some(line) = section.line.as_ref() {
-            // One row of 14 points between 4 and 4, or two when the words are too long for one (a refusal says what GitHub said, and that is
-            // what the person needs): the dot stands at the middle of the first row, and an ellipsis comes only after the second.
+            // As many rows of 14 points between 4 and 4 as the words need, to three (a refusal says what GitHub said, and that is what the
+            // person needs): the dot stands at the middle of the first row, and an ellipsis comes only after the last.
             column = column.child(probe::named(
                 div()
                     .flex_none()
@@ -265,7 +265,7 @@ impl Workspace {
                         div()
                             .flex_1()
                             .min_w_0()
-                            .line_clamp(2)
+                            .line_clamp(branch_view::LOOP_LINE_ROWS)
                             .text_ellipsis()
                             .text_size(px(11.5))
                             .line_height(px(LOOP_HINT_LINE))
