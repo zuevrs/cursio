@@ -902,10 +902,13 @@ impl Workspace {
             .tabs
             .get(ix)
             .map(|tab| {
+                let picture = Rect::new(0.0, 0.0, HOVER_THUMB_W, HOVER_THUMB_H);
+                // The panes of the split, and over them the floats, each in its corner (`build81`).
                 tab.root
-                    .layout_zoomed(Rect::new(0.0, 0.0, HOVER_THUMB_W, HOVER_THUMB_H), 1.0, tab.zoomed)
+                    .layout_zoomed(picture, 1.0, tab.zoomed)
                     .panes
                     .into_iter()
+                    .chain(self.float.miniatures(tab, picture))
                     .filter_map(|(id, rect)| {
                         let pane = self.panes.get(&id)?;
                         Some((rect, pane.terminal.downgrade(), pane.shows_chat()))

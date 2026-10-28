@@ -67,6 +67,7 @@ pub(super) const WORD_HEIGHT: f32 = 24.0;
 /// The zone of a pane `w` by `h` that the point `(x, y)` is in, the point in the pane's own coordinates; none outside the pane. The four
 /// corners come first and pop the carried pane out (`float_model::corner_zones`, in front of the bands), then the four bands that take a
 /// drop (`layout::edge_zones`), and what is left in the middle is the swap.
+#[cfg(test)]
 pub(super) fn zone_in(w: f32, h: f32, x: f32, y: f32) -> Option<Zone> {
     zone_in_with(true, w, h, x, y)
 }

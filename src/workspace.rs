@@ -217,6 +217,8 @@ mod float;
 mod float_window_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod float_hand_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod float_frame_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
@@ -1538,7 +1540,14 @@ impl Render for Workspace {
         }
         self.report_attention(cx);
         // A zoomed pane has all the room; the others are not drawn, and go on running behind it.
-        self.layout = self.tabs[self.active].root.layout_zoomed(area, GAP, self.tabs[self.active].zoomed);
+        // A tab with less room across than a float can have (`float::model::NARROW`) takes its floats into the split for as long as it is that
+        // narrow: they come back to their corners when it grows. The tree they are docked in is made for this layout only.
+        let docked = area.w < float::model::NARROW && !self.float.of(self.tabs[self.active].id).is_empty();
+        self.layout = if docked {
+            self.float.docked_tree(&self.tabs[self.active], area).layout_zoomed(area, GAP, self.tabs[self.active].zoomed)
+        } else {
+            self.tabs[self.active].root.layout_zoomed(area, GAP, self.tabs[self.active].zoomed)
+        };
         // A file that is read beside the Thread that asked for it takes room from that one pane, and no other moves.
         let beside = self.beside_of(&self.layout);
         if let Some(beside) = &beside
@@ -1563,6 +1572,8 @@ impl Render for Workspace {
             .on_drag_move::<DraggedPane>(cx.listener(|this, event: &gpui_kit::DragMoveEvent<DraggedPane>, _, cx| {
                 this.carry_over(event.event.position, cx);
             }))
+            // A key typed while a float is over the pane that has the keyboard: the float turns see-through over where the person types.
+            .capture_key_down(cx.listener(|this, _: &KeyDownEvent, _, cx| this.float_key(cx)))
             .on_action(cx.listener(Self::on_new_tab))
             .on_action(cx.listener(Self::on_new_terminal))
             .on_action(cx.listener(Self::on_close_tab))
@@ -1637,6 +1648,7 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::on_context_menu))
             .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, window, cx| {
                 this.drag_divider(event, cx);
+                this.drag_float(event, window, cx);
                 this.drag_docks(event, f32::from(crate::scale::viewport(window).width), cx);
                 this.drag_sidebar(event, cx);
                 this.browser_drag(event);
@@ -1655,6 +1667,7 @@ impl Render for Workspace {
                         cx.notify();
                     }
                     this.let_go_of_sidebar_edge(cx);
+                    this.let_go_of_float(cx);
                 }),
             )
             // Over glass the bar has a fill of its own, under what is drawn in it: its colour is the cards'.
@@ -1680,11 +1693,14 @@ impl Render for Workspace {
         }
         // The browser's window has all the room of the panes: they are not drawn under it and go on running, as the panes
         // behind a zoomed one do, so that nothing of a chat or a terminal shows through the page.
+        // The names of what a float draws are not where they were when it is gone, or is not drawn under the browser's window.
+        probe::forget_named("float-");
         if !self.browser.window_open {
             layer.extend(self.render_panes(&layout.panes, focused, window, cx));
-            for (index, divider) in layout.dividers.iter().enumerate() {
+            for (index, divider) in layout.dividers.iter().enumerate().filter(|_| !docked) {
                 layer.push(self.render_divider(index, divider, cx).into_any_element());
             }
+            layer.extend(self.render_floats(area, window, cx));
             // While a pane is carried: where it would land, said by one box over the panes.
             layer.extend(self.drop_preview(window));
             // The pocket that a carried pane parks in, and the pile of the parked ones, or the hand that fans them.

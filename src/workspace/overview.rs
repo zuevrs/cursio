@@ -1233,6 +1233,14 @@ impl Workspace {
         self.board_keep(cx);
     }
 
+    /// The pictures of the panes of `tab` in a miniature of `picture`: the panes as they are split, a hairline between them (a tab with a zoomed
+    /// pane is the picture of that one), and over them the floats, each in its corner (`build81`).
+    pub(super) fn tab_arts(&self, tab: &Tab, picture: Rect, cx: &gpui_kit::App) -> Vec<Art> {
+        let mut arts: Vec<Art> = tab.root.layout_zoomed(picture, 1.0, tab.zoomed).panes.into_iter().filter_map(|(id, rect)| self.art_of(id, rect, cx)).collect();
+        arts.extend(self.float.miniatures(tab, picture).into_iter().filter_map(|(id, rect)| self.art_of(id, rect, cx)));
+        arts
+    }
+
     /// The picture a pane has in a card.
     fn art_of(&self, id: PaneId, rect: Rect, cx: &gpui_kit::App) -> Option<Art> {
         let pane = self.panes.get(&id)?;
@@ -1662,14 +1670,7 @@ impl Workspace {
         let label = self.tab_label(ix, cx);
         let caption = self.facts_caption(ix, card_w, cx);
         let picture_h = card_w * PICTURE_RATIO;
-        // The panes as they are split, a hairline between them; a tab with a zoomed pane is the picture of that one.
-        let arts: Vec<Art> = tab
-            .root
-            .layout_zoomed(Rect::new(0.0, 0.0, card_w, picture_h), 1.0, tab.zoomed)
-            .panes
-            .into_iter()
-            .filter_map(|(id, rect)| self.art_of(id, rect, cx))
-            .collect();
+        let arts = self.tab_arts(tab, Rect::new(0.0, 0.0, card_w, picture_h), cx);
         let made: usize = arts
             .iter()
             .map(|art| match &art.show {

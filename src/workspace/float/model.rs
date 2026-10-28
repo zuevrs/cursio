@@ -126,6 +126,18 @@ pub(in crate::workspace) fn float_rect(area: Rect, corner: Corner, size: Option<
     Rect::new(x, y, w, h)
 }
 
+/// The box of a float in the miniature of its tab (the card of the overview, the card a tab shows when it is pointed at): the same corner and
+/// the same shares of the picture's room as in the tab, with the inset taken in the same proportion (12 points in a tab 1000 wide). The
+/// least size of the live float does not apply: a picture is a third of a tab.
+pub(in crate::workspace) fn miniature(picture: Rect, corner: Corner, size: Option<Size>) -> Rect {
+    let size = size.unwrap_or(Size::DEFAULT);
+    let (w, h) = (picture.w * size.w.min(MAX_SHARE), picture.h * size.h.min(MAX_SHARE));
+    let inset = (picture.w * INSET / 1000.0).clamp(1.5, INSET);
+    let x = if corner.at_left() { picture.x + inset } else { picture.right() - inset - w };
+    let y = if corner.at_top() { picture.y + inset } else { picture.bottom() - inset - h };
+    Rect::new(x, y, w, h)
+}
+
 /// The corner of a tab that the point `x`, `y` is nearest to: the quarter of the tab it is in.
 pub(in crate::workspace) fn corner_at(area: Rect, x: f32, y: f32) -> Corner {
     let (cx, cy) = area.center();
@@ -294,6 +306,23 @@ mod tests {
         assert_eq!(at(Corner::TopLeft), Rect::new(12.0, 52.0, 380.0, 238.0));
         assert_eq!(at(Corner::TopRight).x, 608.0);
         assert_eq!(at(Corner::BottomLeft).y, 490.0);
+    }
+
+    #[test]
+    fn a_miniature_keeps_the_corner_the_shares_and_the_proportion_of_the_inset() {
+        let picture = Rect::new(0.0, 0.0, 300.0, 187.0);
+        let at = |corner, size| miniature(picture, corner, size);
+        let made = at(Corner::BottomRight, None);
+        assert!((made.w - 114.0).abs() < 0.01 && (made.h - 63.58).abs() < 0.01, "{made:?}: 38 by 34 per cent of the picture");
+        assert!((picture.right() - made.right() - 3.6).abs() < 0.01 && (picture.bottom() - made.bottom() - 3.6).abs() < 0.01, "{made:?}: an inset of 12 in a thousand");
+        let top_left = at(Corner::TopLeft, None);
+        assert!((top_left.x - 3.6).abs() < 0.01 && (top_left.y - 3.6).abs() < 0.01, "{top_left:?}");
+        // A float that was made bigger by hand is that share of the picture too, and never over half of it.
+        assert_eq!(at(Corner::TopRight, Some(Size { w: 0.5, h: 0.5 })).w, 150.0);
+        assert_eq!(at(Corner::TopRight, Some(Size { w: 0.9, h: 0.9 })).w, 150.0, "the most a float has is half");
+        // A tiny picture never has an inset of less than a point and a half, nor one of more than the live 12.
+        assert_eq!(miniature(Rect::new(0.0, 0.0, 50.0, 30.0), Corner::TopLeft, None).x, 1.5);
+        assert_eq!(miniature(Rect::new(0.0, 0.0, 4000.0, 2000.0), Corner::TopLeft, None).x, 12.0);
     }
 
     #[test]
