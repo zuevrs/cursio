@@ -12,6 +12,27 @@ fn chip_place(place: usize) -> String {
 /// How long the earlier Threads that were read stay as they are, before the next `@` reads them again.
 const THREADS_FRESH: Duration = Duration::from_secs(30);
 
+/// How much harder than the name of a Thread the agent's word shrinks when the row is too narrow: flex shrinks the parts in proportion to
+/// `shrink * width`, so a factor this large leaves the name of the row less than a thousandth of a point of what the word gives up, and the
+/// word is gone (it has no width left to give) before the name is cut at all.
+const AGENT_GIVES_WAY: f32 = 1.0e6;
+
+/// The note of the row of an earlier Thread as two parts, named `offer-N-agent` and `offer-N-ago` (`Offer::note` says it as one line, for
+/// everything that is not this row): the agent's word, which takes the room that is left and gives way first, and how long ago, which keeps
+/// its width. The pair stands at the row's right edge, the word first.
+fn thread_tail(earlier: &chat_offer::Earlier, at: usize, theme: Theme) -> [AnyElement; 2] {
+    let mut agent = div()
+        .ml_auto()
+        .min_w_0()
+        .truncate()
+        .text_size(px(META))
+        .text_color(dim(theme))
+        .child(SharedString::from(format!("{} \u{b7}", earlier.product.name())));
+    agent.style().flex_shrink = Some(AGENT_GIVES_WAY);
+    let ago = div().flex_none().text_size(px(META)).text_color(dim(theme)).child(SharedString::from(earlier.ago.clone()));
+    [named(agent, move || format!("offer-{at}-agent")).into_any_element(), named(ago, move || format!("offer-{at}-ago")).into_any_element()]
+}
+
 impl ChatView {
     /// ⌘V with a picture on the clipboard (a screenshot) and no words: the picture goes along with the next message, as a
     /// file that is written for it, as a dropped picture does. Whether the key was the picture's; with words on the
@@ -516,9 +537,26 @@ impl ChatView {
             under = offer.section();
             let chosen = at == offering.at;
             let (title, note) = (offer.title(), offer.note());
-            // An earlier Thread has a name that can be long and a note that is the point of the row (whose it is, and when): the name gives way,
-            // as the note does in every other row.
+            // An earlier Thread has a name that can be long and a note that is the point of the row (whose it is, and when). The note of every
+            // other row gives way to the words before it; that of a Thread is two parts, and the agent's word gives way first, then the name
+            // (`thread_tail`), so that the name is as wide as its words up to where the pane is too narrow for them without the word.
             let thread = matches!(offer, Offer::Thread(_));
+            let name_box = div()
+                .when(thread, |this| this.min_w_0().truncate())
+                .when(!thread, |this| this.flex_none())
+                .text_size(px(ROW))
+                .font_weight(FontWeight::SEMIBOLD)
+                .when(
+                    matches!(offer, Offer::Command(_) | Offer::Skill(_) | Offer::Symbol(_) | Offer::Settings(_) | Offer::Builtin(_) | Offer::TerminalOnly(_)),
+                    |this| this.font_family(self.mono.clone()),
+                )
+                .text_color(theme.text)
+                .child(SharedString::from(title));
+            let name_box = if thread { named(name_box, move || format!("offer-{at}-name")).into_any_element() } else { name_box.into_any_element() };
+            let tail = match offer {
+                Offer::Thread(earlier) => thread_tail(earlier, at, theme).into_iter().collect(),
+                _ => Vec::new(),
+            };
             rows.push(named(
                 div()
                     .id(("offer", at))
@@ -539,19 +577,7 @@ impl ChatView {
                     .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.offer_accept(Some(at), window, cx)))
                     // What kind of thing it is, as the pill of a mention shows it.
                     .child(div().flex_none().child(glyph(offer_icon(offer), crate::controls::ICON, dim(theme))))
-                    .child(
-                        div()
-                            .when(thread, |this| this.flex_1().min_w_0().truncate())
-                            .when(!thread, |this| this.flex_none())
-                            .text_size(px(ROW))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .when(
-                                matches!(offer, Offer::Command(_) | Offer::Skill(_) | Offer::Symbol(_) | Offer::Settings(_) | Offer::Builtin(_) | Offer::TerminalOnly(_)),
-                                |this| this.font_family(self.mono.clone()),
-                            )
-                            .text_color(theme.text)
-                            .child(SharedString::from(title)),
-                    )
+                    .child(name_box)
                     // Whose a skill is: Claude, Cursor, Codex, omp or the project's.
                     .children(offer.badge().map(|badge| {
                         div()
@@ -564,14 +590,10 @@ impl ChatView {
                             .text_color(dim(theme))
                             .child(SharedString::from(badge.to_string()))
                     }))
-                    .child(
-                        div()
-                            .when(thread, |this| this.flex_none())
-                            .when(!thread, |this| this.flex_1().min_w_0().truncate())
-                            .text_size(px(META))
-                            .text_color(dim(theme))
-                            .child(SharedString::from(note)),
-                    ),
+                    .children(tail)
+                    .when(!thread, |this| {
+                        this.child(div().flex_1().min_w_0().truncate().text_size(px(META)).text_color(dim(theme)).child(SharedString::from(note)))
+                    }),
                 move || format!("offer-{at}"),
             )
             .into_any_element());

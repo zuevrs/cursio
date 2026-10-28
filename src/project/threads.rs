@@ -89,16 +89,23 @@ pub fn day_of(at: SystemTime) -> String {
 }
 
 /// What the Sessions card lists of `root`, and what its agents that keep no files say they have there: the same two reads, put together
-/// as the search of the window puts them (`workspace/goto.rs`).
-pub fn project_past(root: &Path, homes: &crate::sessions::Homes, dir: &Path, now: SystemTime) -> Vec<Past> {
-    let mut list = crate::sessions::earlier_listed(root, homes, LOOKED_AT, now);
+/// once, newest first and at most `limit` (`LOOKED_AT` for the `@` list and the tool that reads a Thread, fewer for the one search's rows,
+/// `workspace/goto.rs`). The one search has no combiner of its own since f7 of `fix110`: two of them were listing a dsh session twice in the
+/// one and once in the other.
+pub fn listed(root: &Path, homes: &crate::sessions::Homes, dir: &Path, limit: usize, now: SystemTime) -> Vec<Past> {
+    let mut list = crate::sessions::earlier_listed(root, homes, limit, now);
     let known: HashSet<String> = list.iter().map(|one| one.id.clone()).collect();
     let known: HashSet<&str> = known.iter().map(String::as_str).collect();
-    list.extend(crate::asked::earlier(dir, root, &known, LOOKED_AT));
+    list.extend(crate::asked::earlier(dir, root, &known, limit));
     list.sort_by_key(|one| std::cmp::Reverse(one.at));
     list.dedup_by(|a, b| a.product == b.product && a.id == b.id);
-    list.truncate(LOOKED_AT);
+    list.truncate(limit);
     list
+}
+
+/// What the Sessions card lists of `root`: `listed`, with the room that the `@` list and the reading of a Thread look in (`LOOKED_AT`).
+pub fn project_past(root: &Path, homes: &crate::sessions::Homes, dir: &Path, now: SystemTime) -> Vec<Past> {
+    listed(root, homes, dir, LOOKED_AT, now)
 }
 
 // ---- reading one -----------------------------------------------------------------------------------------------------------
