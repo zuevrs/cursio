@@ -589,7 +589,8 @@ impl Repo {
         let fresh = !git_dir.join("HEAD").is_file() || !git_dir.join("objects").is_dir();
         if fresh {
             let _ = prune_shadows_in(shadows);
-            std::fs::create_dir_all(&git_dir).map_err(|error| Error::Git(format!("shadow store: {}", crate::io_words::why(&error))))?;
+            // The store holds a copy of the person's files: its own folder is 0700, whatever the folders above it are.
+            crate::atomic_file::make_private_folders(&git_dir).map_err(|error| Error::Git(format!("shadow store: {}", crate::io_words::why(&error))))?;
             Git::new(&git_dir, limits.timeout).ask(&["init", "--bare", "--quiet", "."])?;
             let _ = Git::new(&git_dir, limits.timeout).say(&["config", "core.autocrlf", "false"], None);
         }

@@ -29,6 +29,14 @@ pub fn private_folder(dir: &Path) -> Result<()> {
     Err(Error::new(ErrorKind::PermissionDenied, "the folder is not the user's alone"))
 }
 
+/// A folder, and the folders above it that are missing, made with mode 0700 where Cursio keeps what is the person's (`create_dir_all` takes
+/// the mask of the process, 0755: where the first of Cursio's folders is made by a command and not by the server, which makes the data
+/// folder 0700, the whole store is open to the other accounts of a Linux machine until the server runs). A folder that is there is left as it
+/// is: unlike `private_folder` it does not look at it, for it is a folder of Cursio's own that an older build may have made 0755.
+pub fn make_private_folders(dir: &Path) -> Result<()> {
+    DirBuilder::new().recursive(true).mode(0o700).create(dir)
+}
+
 /// A folder made new, for this person alone, under `base`, named `STEM-PID-COUNT`: the next count where a name is taken, by anyone and by
 /// anything (a folder, a file or a link that was made before is never the one that is used: `mkdir` says that it is there). The folder is
 /// empty and mode 0700 from the start.
@@ -77,6 +85,21 @@ mod tests {
         assert_eq!(mode_of(&deep), 0o700);
         assert_eq!(mode_of(&root.join("a")), 0o700, "a folder that was made on the way is the person's alone too");
         private_folder(&deep).expect("the folder of the person's own is used again");
+    }
+
+    #[test]
+    fn folders_that_are_made_for_cursios_own_files_are_0700_and_one_that_was_there_is_left_as_it_is() {
+        let root = Scratch::new("ob-private-folders");
+        root.create();
+        let old = root.join("old");
+        std::fs::create_dir(&old).unwrap();
+        std::fs::set_permissions(&old, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let deep = old.join("a").join("b");
+        make_private_folders(&deep).unwrap();
+        assert_eq!(mode_of(&deep), 0o700);
+        assert_eq!(mode_of(&old.join("a")), 0o700, "a folder made on the way is the person's alone too");
+        assert_eq!(mode_of(&old), 0o755, "one that was there is left as it was (an older build made it so, and is not to be refused)");
+        make_private_folders(&deep).expect("again");
     }
 
     #[test]

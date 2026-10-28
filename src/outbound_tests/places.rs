@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use crate::codex_bridge::send_steer_via_socket;
+use crate::testkit::scratch::Scratch;
 
 /// A folder of one test's own under `/tmp`, with a name that is short: the path of a socket is cut at about a hundred bytes by the system,
 /// and the temporary folder of a Mac is half of that already (`$TMPDIR` is under `/var/folders`). It is the person's alone, and is taken away
@@ -189,4 +190,29 @@ fn the_folder_for_the_ignore_files_of_a_checkpoint_is_made_new_and_never_taken_b
     let (_, text) = super::programs::sources().into_iter().find(|(rel, _)| rel == "checkpoint.rs").expect("the checkpoint's source");
     assert!(text.contains("fresh_private_folder(&std::env::temp_dir(), \"cursio-ignore\")"), "the scratch folder is made by the one function that makes it new");
     assert!(!text.contains("remove_dir_all(&scratch)") && !text.contains("create_dir_all(&scratch)"), "and not taken away and made again by its name");
+}
+
+/// A folder that is no repository gets a bare store of its own under the data folder, and the store holds a copy of what the person has in the
+/// folder. Its own folder is made for the person alone, so that the store is not open to the other accounts when the folders above it are
+/// (a command made the data folder before the server, which makes it 0700, did).
+#[test]
+fn the_shadow_store_of_a_folder_that_is_no_repository_is_the_persons_alone_whatever_is_above_it() {
+    use crate::checkpoint::{shadow_git_dir_in, Limits, Repo};
+    if crate::disk::git().is_none() {
+        println!("SKIPPED: no git here");
+        return;
+    }
+    let root = Scratch::new("ob-shadow");
+    root.create();
+    let project = root.join("project");
+    std::fs::create_dir(&project).unwrap();
+    std::fs::write(project.join("secrets.env"), "TOKEN=not-a-token\n").unwrap();
+    // The folders above the store as a command that ran first would make them: open to everyone.
+    let shadows = root.join("shadows");
+    std::fs::create_dir(&shadows).unwrap();
+    std::fs::set_permissions(&shadows, std::fs::Permissions::from_mode(0o755)).unwrap();
+    Repo::open_or_shadow_in(&project, &shadows, &Limits::default()).expect("a store is made for a folder that is no repository");
+    let store = shadow_git_dir_in(&shadows, &project.canonicalize().unwrap());
+    assert!(store.join("objects").is_dir(), "the store is there");
+    assert_eq!(mode_of(&store), 0o700, "and its own folder is shut to the other accounts");
 }
