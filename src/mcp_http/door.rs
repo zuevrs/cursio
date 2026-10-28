@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
+use super::access::{Access, Key, Verdict};
 use super::wire::{self, Refused};
 use crate::mcp::{Cancel, Options, Runner, Server, Spawner};
 
@@ -57,6 +58,8 @@ pub struct Wish {
 struct Shared {
     server: Server,
     address: SocketAddr,
+    /// Who may use the door: its name, and the key that was made for it.
+    access: Access,
     limits: Limits,
     closed: AtomicBool,
     /// How many connections are being served.
@@ -112,9 +115,15 @@ impl Door {
         format!("http://{}{PATH}", self.shared.address)
     }
 
-    /// The server as the request that begins a session names it (ACP's `McpServerHttp`).
+    /// The server as the request that begins a session names it (ACP's `McpServerHttp`): the address and the key, in the one header that
+    /// carries it. This is the one place that the key is put in words, and what is made of it goes to the agent and to nobody else.
     pub fn entry(&self, name: &str) -> Value {
-        json!({"type": "http", "name": name, "url": self.url(), "headers": []})
+        json!({
+            "type": "http",
+            "name": name,
+            "url": self.url(),
+            "headers": [{"name": "Authorization", "value": format!("Bearer {}", self.shared.access.key().reveal())}],
+        })
     }
 
     /// Whether the door has been shut.
@@ -147,6 +156,7 @@ pub fn open(wish: Wish) -> Result<Door, String> {
 /// The same with a runner of the caller's and bounds of its own.
 pub(crate) fn open_with(wish: Wish, runner: Box<dyn Runner>, limits: Limits) -> Result<Door, String> {
     let options = Options::parse(&wish.args)?;
+    let key = Key::make().ok_or("this computer gave no random numbers for the key, so the door stays shut")?;
     // Loopback only: never `0.0.0.0` and never `::`, whatever the computer is connected to. The port is the system's pick.
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).map_err(|error| crate::io_words::why(&error))?;
     let address = listener.local_addr().map_err(|error| crate::io_words::why(&error))?;
@@ -154,6 +164,7 @@ pub(crate) fn open_with(wish: Wish, runner: Box<dyn Runner>, limits: Limits) -> 
     let shared = Arc::new(Shared {
         server,
         address,
+        access: Access::new(key, address.port()),
         limits,
         closed: AtomicBool::new(false),
         live: AtomicUsize::new(0),
@@ -206,7 +217,7 @@ fn say_refused(stream: &mut TcpStream, refused: &Refused) {
     wire::respond(stream, status, None, &[], b"");
 }
 
-/// One connection: the head is read, then the body, then the one message is answered.
+/// One connection: who knocks is asked before anything that they ask is read, and the body is read only for one that may.
 fn serve(mut stream: TcpStream, shared: &Shared) {
     let _ = stream.set_nodelay(true);
     let deadline = Instant::now() + shared.limits.read_within;
@@ -214,6 +225,13 @@ fn serve(mut stream: TcpStream, shared: &Shared) {
         Ok(incoming) => incoming,
         Err(refused) => return say_refused(&mut stream, &refused),
     };
+    // The three questions come first and tell nothing: a request that fails one is answered with its status and with nothing else, and
+    // neither its path, its method nor the size of its body is looked at.
+    match shared.access.judge(&incoming.head) {
+        Verdict::Let => {}
+        Verdict::Forbidden => return wire::respond(&mut stream, 403, None, &[], b""),
+        Verdict::Unauthorized => return wire::respond(&mut stream, 401, None, &[("WWW-Authenticate", "Bearer")], b""),
+    }
     if incoming.head.target != PATH {
         return wire::respond(&mut stream, 404, None, &[], b"");
     }

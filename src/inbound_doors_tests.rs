@@ -71,6 +71,95 @@ pub(crate) fn code() -> Vec<(String, Vec<String>)> {
 /// and the connection is asked who is on the other end (`peer::same_user`) before a byte of it is read.
 const SOCKET_DOORS: [&str; 4] = ["src/browser.rs", "src/codex_bridge.rs", "src/railstatus.rs", "src/server.rs"];
 
+/// The file that takes connections on a TCP port, outside the forwarding of a person's own ports (`src/forward.rs`): the door that a Thread
+/// opens for the tools of Cursio, for an agent that takes tool servers over HTTP only (`build88`, h1 and h2). A TCP connection has no user to
+/// ask (`peer::same_user` is for the unix sockets above), so it is shut in the ways of `TCP_DOOR_SHUT`.
+const TCP_DOORS: [&str; 1] = ["src/mcp_http/door.rs"];
+
+/// How the door of a Thread is shut, one row for each way: the file of tests in `src/mcp_http/tests/` and the test that holds it, and the reason.
+/// A row whose test is gone fails the test below, so a way that is taken out is taken out by a person who has read why it was there.
+const TCP_DOOR_SHUT: [(&str, &str, &str); 11] = [
+    (
+        "shut",
+        "a_wrong_or_missing_key_gets_401_and_nothing_else",
+        "any program of this computer can reach a loopback port, so the address keeps nobody out: the key of 32 random bytes, made for this Thread and \
+         given to its agent in the request that began the session, is what tells the agent from the rest; a wrong or missing one gets 401 and nothing else",
+    ),
+    (
+        "shut",
+        "a_key_is_32_random_bytes_in_hex_and_each_door_has_one_of_its_own",
+        "a key that one door gave is no key of another, and none is made from the time or the process: the system's random numbers, or no door",
+    ),
+    (
+        "shut",
+        "the_key_is_compared_whole_and_a_word_that_is_one_off_anywhere_is_not_it",
+        "the comparison takes the same time for any word of the same length, so what is guessed is not found by how soon the 401 comes",
+    ),
+    (
+        "shut",
+        "a_name_that_is_not_exactly_the_loopback_address_and_the_port_gets_403_whatever_the_key",
+        "a page that is talked into asking this port under a name of its own (a name that is made to point here) says another name: `Host` is \
+         exactly 127.0.0.1:PORT or the answer is 403",
+    ),
+    (
+        "shut",
+        "any_origin_at_all_gets_403_whatever_the_name_and_the_key",
+        "a browser puts an `Origin` on what a page sends and the client of an agent puts none: any `Origin`, even an empty one, is 403",
+    ),
+    (
+        "shut",
+        "the_three_questions_are_asked_in_their_order_and_the_first_that_fails_is_answered",
+        "the name, then the origin, then the key, and the first that fails is the one that is told: a request is answered for what is wrong with it \
+         and no more",
+    ),
+    (
+        "shut",
+        "what_is_asked_of_the_door_is_not_looked_at_for_one_that_may_not_ask_it",
+        "the path, the method and the size of a body are not looked at before the three questions are answered, so that one who may not ask learns \
+         nothing of what the door has",
+    ),
+    (
+        "shut",
+        "a_body_of_more_than_a_mebibyte_gets_413_and_one_of_exactly_that_is_taken",
+        "a body is bounded at 1 MiB and refused by its length before a byte of it is read: nothing that is sent here is kept whole in memory",
+    ),
+    (
+        "shut",
+        "a_slow_client_is_cut_and_the_bound_is_ten_seconds",
+        "a client that does not finish what it began within 10 seconds is cut (408), so that a door that was told nothing holds no connection for ever",
+    ),
+    (
+        "serve",
+        "shutting_the_door_lets_go_of_the_port_and_a_dropped_door_does_too",
+        "the port is let go of when the door is shut or dropped, and a call that waits is ended with it (the engine drops the door when the Thread, \
+         or the agent's process, ends)",
+    ),
+    (
+        "shut",
+        "the_key_is_read_out_in_one_place_and_written_nowhere",
+        "the key is put in words by the one line that hands it to the agent and never in a file, a log, a line of a Thread or a command line",
+    ),
+];
+
+#[test]
+fn the_tcp_door_of_a_thread_is_shut_in_each_way_it_says_and_asks_before_it_reads() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    for (file, name, why) in TCP_DOOR_SHUT {
+        let path = root.join("src/mcp_http/tests").join(format!("{file}.rs"));
+        let text = fs::read_to_string(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+        assert!(text.contains(&format!("fn {name}(")), "{file}.rs has no test `{name}`: the way it held is gone, and this is why it was there: {why}");
+    }
+    let door = code().into_iter().find(|(rel, _)| rel == TCP_DOORS[0]).expect("the door's file").1.join("\n");
+    let at = |word: &str| door.find(word).unwrap_or_else(|| panic!("the door no longer has `{word}`"));
+    // Who knocks is asked before the path, the method and the body are looked at.
+    let judged = at("shared.access.judge(");
+    for later in ["incoming.head.target != PATH", "incoming.head.method != \"POST\"", "incoming.body("] {
+        assert!(judged < at(later), "the door looks at `{later}` before it has asked who knocks");
+    }
+    assert!(door.contains("TcpListener::bind((Ipv4Addr::LOCALHOST, 0))"), "the door listens on the loopback address and a port of the system's pick");
+    assert!(!door.contains("0.0.0.0") && !door.contains("UNSPECIFIED") && !door.contains("Ipv6Addr"), "the door must never listen on any address but the loopback one");
+}
+
 #[test]
 fn every_unix_socket_that_is_listened_on_is_made_shut_and_asks_who_connects() {
     let mut taking = Vec::new();
@@ -80,6 +169,10 @@ fn every_unix_socket_that_is_listened_on_is_made_shut_and_asks_who_connects() {
                 assert_eq!(rel, "src/peer.rs", "{rel}: a unix socket is made here and not by `peer::bind_private`: the file is shut late or not at all");
             }
             if line.contains(".incoming()") || line.contains("listener.accept()") {
+                if TCP_DOORS.contains(&rel.as_str()) {
+                    // A TCP connection has no user on the other end to ask: it is shut by its key, its name and its origin (`TCP_DOOR_SHUT`).
+                    continue;
+                }
                 let after = lines[n..(n + 14).min(lines.len())].join("\n");
                 assert!(after.contains("peer::same_user"), "{rel}: a connection is taken and the user on the other end is not asked who it is");
                 if !taking.contains(&rel) {
@@ -102,7 +195,10 @@ fn no_port_is_listened_on_but_loopback_and_the_one_udp_socket_only_sends() {
     for (rel, lines) in code() {
         for line in &lines {
             if line.contains("TcpListener::bind(") {
-                assert_eq!(rel, "src/forward.rs", "{rel}: a port is listened on here: read it, and name it in this test");
+                assert!(
+                    rel == "src/forward.rs" || TCP_DOORS.contains(&rel.as_str()),
+                    "{rel}: a port is listened on here: read it, and name it in this test"
+                );
                 assert!(line.contains("LOCALHOST"), "{rel}: a port is listened on at an address that is not loopback: {line}");
             }
             if line.contains("UdpSocket::bind(") && !udp.contains(&rel) {
