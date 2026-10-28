@@ -396,7 +396,8 @@ pub fn sessions_in(
 /// that is on the window's thread, must not take this as its example.
 pub fn save(dir: &Path, cache: &Cache) -> std::io::Result<()> {
     let file = cache_file(dir, cache.machine.as_deref(), &cache.agent, Path::new(&cache.root));
-    crate::atomic_file::write(&file, &serde_json::to_vec(cache).map_err(std::io::Error::other)?, crate::atomic_file::Mode::Usual)
+    // The titles of the sessions are the person's own words (what they first asked), so the file is theirs alone.
+    crate::atomic_file::write(&file, &serde_json::to_vec(cache).map_err(std::io::Error::other)?, crate::atomic_file::PRIVATE)
 }
 
 // ---- what dsh keeps ----------------------------------------------------------------------------------
@@ -1003,6 +1004,8 @@ mod epoch_tests;
 mod hostile_tests;
 #[cfg(test)]
 mod link_tests;
+#[cfg(test)]
+mod mode_tests;
 #[cfg(test)]
 mod sync_tests;
 #[cfg(test)]

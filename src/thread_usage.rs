@@ -116,7 +116,7 @@ fn save_in(dir: &Path, store: &Store) {
     // Whole or not at all, where a link at the path points, and on the disk before it takes its place (`atomic_file`, b38): what a power
     // cut would leave empty is the whole of what was used, and this is written in the process of a Thread's engine (`cursio acp`), never
     // a window's, at most once for each `usage_update` that changed what was used (an agent says it about once for each reply).
-    let _ = crate::atomic_file::write(&path, &bytes, crate::atomic_file::Mode::Usual);
+    let _ = crate::atomic_file::write(&path, &bytes, crate::atomic_file::PRIVATE);
 }
 
 /// Extracts cumulative token `Usage` and cost in nanodollars from a raw ACP `usage_update` (or TSP usage) value.
@@ -385,6 +385,8 @@ mod epoch_tests;
 mod files_tests;
 #[cfg(test)]
 mod link_tests;
+#[cfg(test)]
+mod mode_tests;
 #[cfg(test)]
 mod sync_tests;
 
