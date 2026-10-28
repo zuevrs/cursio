@@ -2513,6 +2513,172 @@ fn a_shell_that_keeps_another_repository_in_its_variables_is_not_obeyed_by_a_tas
     unchanged_but(&mine_before, &mine_after, &["refs/cursio/"]).expect("the project is as it was after a task and a turn that were made and taken back");
 }
 
+// ---- a person's own environment: their git config and their language, asked of a task and of a checkpoint -----------------------------------
+
+const IN_A_CONFIG: &str = "CURSIO_UNHAPPY_REPOS_IN_A_CONFIG";
+const CONFIG_TEST: &str = "gitops::unhappy_repos_tests::what_a_person_has_in_their_git_config_and_language_does_not_change_what_a_task_or_a_checkpoint_does";
+
+/// A git of the test's own, in a folder: it reads nothing of the person who runs the tests, whatever the environment of this process says.
+fn plain_git(dir: &Path, args: &[&str]) -> String {
+    let mut command = Command::new(crate::disk::git().expect("git is here"));
+    command.args(["-c", "user.name=Test", "-c", "user.email=test@example.invalid"]).args(args).current_dir(dir).stdin(Stdio::null());
+    crate::testkit::git::hermetic(&mut command);
+    String::from_utf8_lossy(&command.output().unwrap().stdout).into_owned()
+}
+
+/// What a task and a checkpoint do in one project, a line for each call: the lines are what a person's own config must not change. A task that has a file
+/// that git has not met is kept, and the file with it, whatever the person has told git to show. A call that did not do what it must ends the lines with
+/// `WRONG`, and why.
+fn the_task_side_in(project: &Path, tasks: &Path) -> Vec<String> {
+    let mut said = Vec::new();
+    if let Err(why) = the_task_side_into(project, tasks, &mut said) {
+        said.push(format!("WRONG: {why}"));
+    }
+    said
+}
+
+/// The files of a folder with their bytes, the line ends of which are one: a person who has `core.autocrlf` has a file put back as git writes it out (CRLF),
+/// and a checkpoint does as git does (`undo_puts_a_file_back_with_the_line_ends_that_core_autocrlf_asks_for`).
+fn bytes_in(dir: &Path) -> BTreeMap<String, Vec<u8>> {
+    let mut names = BTreeMap::new();
+    files_of(dir, dir, &mut names);
+    let mut found = BTreeMap::new();
+    for name in names.keys().filter(|name| !name.ends_with('/')) {
+        let Ok(bytes) = fs::read(dir.join(name)) else { continue };
+        let mut plain = Vec::with_capacity(bytes.len());
+        for (at, byte) in bytes.iter().enumerate() {
+            if !(*byte == b'\r' && bytes.get(at + 1) == Some(&b'\n')) {
+                plain.push(*byte);
+            }
+        }
+        found.insert(name.clone(), plain);
+    }
+    found
+}
+
+fn the_task_side_into(project: &Path, tasks: &Path, said: &mut Vec<String>) -> Result<(), String> {
+    let before = bytes_in(project);
+    let options = worktree::Options { dir: Some(tasks.to_path_buf()), cow: Some(false), ..Default::default() };
+    let looked = worktree::look(project).map_err(|words| format!("the project is not looked at: {words}"))?;
+    said.push(format!("look: on {:?}, {} branches", looked.branch, looked.branches.len()));
+    let plan = worktree::plan(&looked, "audit-task", None, &options).map_err(|words| format!("no plan: {words}"))?;
+    said.push(format!("plan: {} from {}", plan.branch, plan.base));
+    let made = worktree::make_files(&plan).map_err(|words| format!("no task: {words}"))?;
+    said.push(format!("make: {} notes {:?}", made.branch, made.notes));
+    fs::write(made.path.join("agent.txt"), "new\n").unwrap();
+    let kept = worktree::archive(project, &made.path, worktree::Mode::Remove).map_err(|words| format!("a task that has work is refused: {words}"))?;
+    said.push(format!("archive of a task that has work: removed {} kept {:?}", kept.removed, kept.kept));
+    if kept.removed || !made.path.join("agent.txt").exists() {
+        return Err(format!("a task that has a file that git has not met was removed: {kept:?}"));
+    }
+    fs::remove_file(made.path.join("agent.txt")).unwrap();
+    let done = worktree::archive(project, &made.path, worktree::Mode::Remove).map_err(|words| format!("a task that has nothing is refused: {words}"))?;
+    said.push(format!("archive: removed {} branch deleted {} kept {:?}", done.removed, done.branch_deleted, done.kept));
+
+    let limits = checkpoint::Limits::default();
+    let start = checkpoint::snapshot_with(project, "audit", "1-start", &limits).map_err(|error| format!("no checkpoint at the start of a turn: {error}"))?;
+    said.push(format!("snapshot: left out {:?} notes {:?}", start.left_out, start.notes));
+    agent_works(project);
+    let end = checkpoint::snapshot_with(project, "audit", "1-end", &limits).map_err(|error| format!("no checkpoint at the end of it: {error}"))?;
+    let report = checkpoint::undo(project, &start, &end, &[]).map_err(|error| format!("the turn is not undone: {error}"))?;
+    said.push(format!(
+        "undo: restored {} deleted {} skipped {:?}",
+        report.restored.len(),
+        report.deleted.len(),
+        report.skipped.iter().map(|one| format!("{} {}", one.path, one.why.word())).collect::<Vec<_>>()
+    ));
+    if bytes_in(project) != before {
+        return Err("after the undo the folder is not as it was before the turn".to_string());
+    }
+    Ok(())
+}
+
+/// The child: its home, its language and, one after the other, the git configs of `CONFIGS`, are a person's own. The plainest config is the control: what a
+/// task and a checkpoint do with each other config is what they do with it. And every git that Cursio starts is told `LC_ALL=C` whatever the person's
+/// language is (a hook says what it was told: this git, as Apple's, has no words of another language to show it by).
+fn in_a_person_s_own_environment(world: &Path) {
+    let home = PathBuf::from(std::env::var_os("HOME").expect("the parent gave this process a home"));
+    let global = home.join("gitconfig");
+    let identity = "[user]\n\tname = Test\n\temail = test@example.invalid\n";
+    let scratch = world.parent().unwrap().join("runs");
+    let copy_of_world = |name: &str| {
+        let to = scratch.join(name);
+        copy_tree(world, &to);
+        rebase_paths(&to, &world.display().to_string(), &to.display().to_string());
+        to
+    };
+    let mut found: Vec<(String, Vec<String>)> = Vec::new();
+    for (number, (name, more)) in [("config_plainest", "")].iter().chain(CONFIGS.iter()).enumerate() {
+        let who = *name != "use_config_only_and_no_name";
+        fs::write(&global, format!("{}{more}", if who { identity } else { "" })).unwrap();
+        // SAFETY: this process was started for this one test and nothing else runs in it, so nothing reads the environment while it changes.
+        unsafe { std::env::set_var("GIT_CONFIG_GLOBAL", &global) };
+        let copy = copy_of_world(&format!("run{number}"));
+        eprintln!("CONFIG {name}");
+        found.push((name.to_string(), the_task_side_in(&copy.join("repo"), &copy.join("tasks"))));
+    }
+    let control = found[0].1.clone();
+    assert!(!control.iter().any(|line| line.starts_with("WRONG")), "the plainest config: {control:?}");
+    let differ: Vec<String> = found[1..].iter().filter(|(_, lines)| *lines != control).map(|(name, lines)| format!("{name}: {lines:?}")).collect();
+    assert!(differ.is_empty(), "these configs changed what a task or a checkpoint does (the plainest config gives {control:?}):\n{}", differ.join("\n"));
+
+    fs::write(&global, identity).unwrap();
+    let copy = copy_of_world("language");
+    let project = copy.join("repo");
+    let log = scratch.join("language.log");
+    let hooks = copy.join("hooks");
+    fs::create_dir_all(&hooks).unwrap();
+    let names = ["pre-commit", "post-checkout", "reference-transaction"];
+    for name in names {
+        let path = hooks.join(name);
+        fs::write(&path, format!("#!/bin/sh\necho \"{name} LC_ALL=$LC_ALL LANG=$LANG\" >> '{}'\nexit 0\n", log.display())).unwrap();
+        fs::set_permissions(&path, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    }
+    plain_git(&project, &["config", "core.hooksPath", &hooks.display().to_string()]);
+    let lines = the_task_side_in(&project, &copy.join("tasks"));
+    assert!(!lines.iter().any(|line| line.starts_with("WRONG")), "with hooks that tell their language: {lines:?}");
+    commit(&project, "a commit made in the language of the person", false).expect("a commit is made");
+    let told = fs::read_to_string(&log).expect("the hooks ran");
+    for name in names {
+        let lines: Vec<&str> = told.lines().filter(|line| line.starts_with(name)).collect();
+        assert!(!lines.is_empty(), "the hook {name} did not run:\n{told}");
+        assert!(lines.iter().all(|line| line.contains("LC_ALL=C ")), "a git was not told LC_ALL=C by {name}:\n{told}");
+    }
+}
+
+#[test]
+fn what_a_person_has_in_their_git_config_and_language_does_not_change_what_a_task_or_a_checkpoint_does() {
+    if let Some(world) = std::env::var_os(IN_A_CONFIG) {
+        in_a_person_s_own_environment(Path::new(&world));
+        return;
+    }
+    let Some(place) = Place::new("unhappy-person") else { return };
+    let lab = Lab::new(&place);
+    let plain = base(&lab);
+    let built = plain_dirty(&lab, &plain);
+    let home = place.dir.join("person");
+    fs::create_dir_all(&home).unwrap();
+    let mut command = Command::new(std::env::current_exe().unwrap());
+    command
+        .args(["--test-threads", "1", "--exact", CONFIG_TEST])
+        .env(IN_A_CONFIG, &built.world)
+        .env("HOME", &home)
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env_remove("GIT_CONFIG_GLOBAL")
+        .env_remove("LC_ALL")
+        .env("LANG", "ru_RU.UTF-8")
+        .env("LC_MESSAGES", "ru_RU.UTF-8")
+        .env("LANGUAGE", "ru")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let child = crate::catalogue::spawn_until(&mut command, Instant::now() + Duration::from_secs(10)).expect("this test binary starts again");
+    let out = child.wait_with_output().unwrap();
+    let told = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+    assert!(out.status.success(), "the child process failed:\n{told}");
+    assert!(told.contains("1 passed; 0 failed"), "the child ran no test of this name, so it checked nothing:\n{told}");
+}
+
 // ---- a file of a hundred and twenty megabytes ------------------------------------------------------------------------------------------
 
 #[test]
