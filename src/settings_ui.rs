@@ -2318,11 +2318,12 @@ impl SettingsView {
             project_scope::Differs::May => (false, None),
             project_scope::Differs::Does(mark) => (false, Some(mark)),
         };
+        // The words of a dimmed row are drawn in the inks of `project_scope::dimmed`, each at its own part of the ink, and the control is faded.
+        let look = dim.then(|| project_scope::dimmed(&theme, row.detail.as_ref().map_or(theme.text_dim, |(_, color)| *color)));
         let line = div()
             .w_full()
             .flex_none()
             .relative()
-            .when(dim, |line| line.opacity(0.55))
             .when(lit, |line| line.child(self.wash(0.0, controls::RADIUS_CARD)))
             .min_h(px(crate::scale::row_height(crate::scale::Row::Setting)))
             .px(px(controls::MD))
@@ -2347,7 +2348,8 @@ impl SettingsView {
                                 .text_size(px(controls::SETTING_TITLE))
                                 .line_height(px(TITLE_LINE))
                                 .font_weight(gpui_kit::FontWeight::MEDIUM)
-                                .text_color(theme.text)
+                                .text_color(look.map_or(theme.text, |look| look.title.0))
+                                .when_some(look.filter(|look| look.title.1 < 1.0), |title, look| title.opacity(look.title.1))
                                 .child(row.title),
                             // The title's own box, for the scripts that read what a page's type comes to: `settings-row-NAME`.
                             || format!("settings-row-{}", probe::slug(row.title, || "row".to_string())),
@@ -2362,7 +2364,11 @@ impl SettingsView {
                                 .child(title_box)
                                 .when(dim, |head| {
                                     head.child(named(
-                                        div().text_size(px(11.5)).text_color(theme.text_faint).child(project_scope::SAME_FOR_EVERY_PROJECT),
+                                        div()
+                                            .text_size(px(11.5))
+                                            .text_color(look.map_or(theme.text_faint, |look| look.note.0))
+                                            .when_some(look.filter(|look| look.note.1 < 1.0), |note, look| note.opacity(look.note.1))
+                                            .child(project_scope::SAME_FOR_EVERY_PROJECT),
                                         move || format!("settings-same-{}", probe::slug(title, || "row".to_string())),
                                     ))
                                 })
@@ -2373,10 +2379,25 @@ impl SettingsView {
                         }
                     })
                     .when_some(row.detail, |column, (detail, color)| {
-                        column.child(div().text_size(px(12.0)).line_height(px(17.0)).text_color(color).child(detail))
+                        column.child(
+                            div()
+                                .text_size(px(12.0))
+                                .line_height(px(17.0))
+                                .text_color(look.map_or(color, |look| look.detail.0))
+                                .when_some(look.filter(|look| look.detail.1 < 1.0), |words, look| words.opacity(look.detail.1))
+                                .child(detail),
+                        )
                     }),
             )
-            .child(div().flex_none().flex().items_center().when(told, |control| control.h(px(TITLE_LINE))).child(row.control));
+            .child(
+                div()
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .when(told, |control| control.h(px(TITLE_LINE)))
+                    .when_some(look, |control, look| control.opacity(look.control))
+                    .child(row.control),
+            );
         // The row of a switch is the switch's to the last point: a press on the words flips it too, and the pointer says so.
         match flip {
             Some(flip) => line
