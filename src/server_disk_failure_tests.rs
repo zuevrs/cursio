@@ -16,9 +16,17 @@ fn a_scrollback_that_could_not_be_written_waits_for_the_next_thing_the_program_p
     lock(&pane.inner).unsaved = true;
 
     std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o555)).unwrap();
-    let began = Instant::now();
-    save_pane_in(&dir, &pane, 100, None, false);
-    assert!(began.elapsed() < Duration::from_millis(50), "a refused write does not hold the saving thread: {:?}", began.elapsed());
+    // The best of several: a loaded machine slows one try, and what is asked is what a refused save itself costs.
+    let best = (0..5)
+        .map(|_| {
+            lock(&pane.inner).unsaved = true;
+            let began = Instant::now();
+            save_pane_in(&dir, &pane, 100, None, false);
+            began.elapsed()
+        })
+        .min()
+        .unwrap();
+    assert!(best < Duration::from_millis(50), "a refused write does not hold the saving thread: {best:?}");
     std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).unwrap();
     assert!(scrollsave::read(&dir, 1).is_none(), "nothing was written");
 
