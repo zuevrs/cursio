@@ -19,6 +19,15 @@ pub(super) fn hit(cx: &mut TestAppContext, handle: AnyWindowHandle, keys: &str) 
     drawn(cx, handle);
 }
 
+/// A modifier pressed and let go alone, which is what GPUI tells the window as a key named for the modifier (`platform`, `alt`, `control`, `shift`).
+pub(super) fn tap(cx: &mut TestAppContext, handle: AnyWindowHandle, key: &str) {
+    cx.update_window(handle, |_, window, cx| {
+        window.dispatch_keystroke(gpui_kit::Keystroke { modifiers: Default::default(), key: key.to_string(), key_char: None }, cx);
+    })
+    .expect("the window is open");
+    drawn(cx, handle);
+}
+
 /// A press and a let-go on a control by its name, after the page is scrolled to show it: a press on the middle of a box that the body clips lands on
 /// what is on top of it.
 pub(super) fn touch(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, name: &str) {

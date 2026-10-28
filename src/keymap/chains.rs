@@ -10,6 +10,7 @@ use super::chord::{Chord, Mods};
 use super::edit::{self, Token};
 use super::layout::Layout;
 use super::table::{ROWS, Row};
+use super::taps::Tap;
 use crate::config::KeysConfig;
 use std::time::{Duration, Instant};
 
@@ -48,28 +49,39 @@ pub fn prefix_of(keys: &KeysConfig) -> Option<Chord> {
     keys.prefix.as_deref().and_then(Chord::parse)
 }
 
-/// What a window listens for: the prefix, and the commands that a key after it runs, in the order of the table.
+/// What a window listens for: the prefix, the commands that a key after it runs, and the commands that a double tap runs, in the order of the table.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Armed {
     pub prefix: Option<Chord>,
     pub chains: Vec<(&'static Row, Chord)>,
+    pub taps: Vec<(&'static Row, Tap)>,
 }
 
 impl Armed {
-    /// What `keys` asks to be listened for. No prefix, nothing at all.
+    /// What `keys` asks to be listened for. No prefix and no double tap, nothing at all.
     pub fn of(keys: &KeysConfig) -> Armed {
         let prefix = prefix_of(keys);
-        let mut chains = Vec::new();
-        if prefix.is_some() {
-            for row in ROWS.iter().filter(|row| row.rebindable) {
-                for token in edit::tokens_of(row, keys) {
-                    if let Token::Chain(chord) = token {
-                        chains.push((row, chord));
-                    }
+        let (mut chains, mut taps) = (Vec::new(), Vec::new());
+        for row in ROWS.iter().filter(|row| row.rebindable) {
+            for token in edit::tokens_of(row, keys) {
+                match token {
+                    Token::Chain(chord) if prefix.is_some() => chains.push((row, chord)),
+                    Token::Double(tap) => taps.push((row, tap)),
+                    _ => {}
                 }
             }
         }
-        Armed { prefix, chains }
+        Armed { prefix, chains, taps }
+    }
+
+    /// Whether there is nothing to listen for: no prefix and no double tap.
+    pub fn is_idle(&self) -> bool {
+        self.prefix.is_none() && self.taps.is_empty()
+    }
+
+    /// The command that a double tap of `tap` runs.
+    pub fn double_of(&self, tap: Tap) -> Option<&'static Row> {
+        self.taps.iter().find(|(_, held)| *held == tap).map(|(row, _)| *row)
     }
 
     /// The command that the key after the prefix runs. The key that a press is and the key as the file writes it are compared as the keymap does

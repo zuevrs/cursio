@@ -7,6 +7,7 @@
 
 use super::chord::{Chord, Mods};
 use super::layout::Layout;
+use super::taps::Tap;
 use super::table::{ROWS, Row, row_of};
 use crate::config::KeysConfig;
 use gpui_kit::{App, KeyContext, Keystroke};
@@ -19,18 +20,27 @@ pub enum Token {
     /// The key after the prefix (`keymap_prefix`): `prefix c` in the file. The prefix itself is not in the word, so a chain follows the prefix when
     /// a person changes it.
     Chain(Chord),
+    /// A modifier tapped twice, with no other key between the taps: `double-cmd` in the file.
+    Double(Tap),
 }
 
 /// The word that starts a chain in the file.
 const CHAIN_WORD: &str = "prefix ";
 
+/// The word that starts a double tap in the file; a modifier follows it.
+const DOUBLE_WORD: &str = "double-";
+
 impl Token {
     /// Reads a word of the file; nothing for a word that is no key.
     pub fn parse(word: &str) -> Option<Token> {
-        match word.trim().strip_prefix(CHAIN_WORD) {
-            Some(key) => Chord::parse(key).map(Token::Chain),
-            None => Chord::parse(word).map(Token::Chord),
+        let word = word.trim();
+        if let Some(key) = word.strip_prefix(CHAIN_WORD) {
+            return Chord::parse(key).map(Token::Chain);
         }
+        if let Some(modifier) = word.strip_prefix(DOUBLE_WORD) {
+            return Tap::parse(modifier).map(Token::Double);
+        }
+        Chord::parse(word).map(Token::Chord)
     }
 
     /// The word the file has for it, in GPUI's order of modifiers.
@@ -38,14 +48,16 @@ impl Token {
         match self {
             Token::Chord(chord) => chord.unparse(),
             Token::Chain(chord) => format!("{CHAIN_WORD}{}", chord.unparse()),
+            Token::Double(tap) => format!("{DOUBLE_WORD}{}", tap.word()),
         }
     }
 
-    /// How the page draws it, where the prefix is not known: `⇧⌘P`, and `Prefix C` for a chain.
+    /// How the page draws it, where the prefix is not known: `⇧⌘P`, `Prefix C` for a chain, and the modifier twice (`⌘⌘`) for a double tap.
     pub fn glyphs(&self) -> String {
         match self {
             Token::Chord(chord) => chord.glyphs(),
             Token::Chain(chord) => format!("Prefix {}", chord.glyphs()),
+            Token::Double(tap) => format!("{0}{0}", tap.glyph()),
         }
     }
 
@@ -60,6 +72,11 @@ impl Token {
     /// Whether it is a key after the prefix.
     pub fn is_chain(&self) -> bool {
         matches!(self, Token::Chain(_))
+    }
+
+    /// Whether it is a modifier tapped twice.
+    pub fn is_double(&self) -> bool {
+        matches!(self, Token::Double(_))
     }
 }
 
@@ -140,6 +157,9 @@ pub enum Heard {
     Remove,
     /// A modifier alone, or a press that is the start of a longer one: nothing to say yet.
     Waiting,
+    /// Command, Option, Control or Shift pressed and let go alone: one tap, which is half of a double tap. The page counts the two (`taps::Taps`),
+    /// because this has no time in it.
+    Tapped(Tap),
     /// A press that cannot be a shortcut, and why, in a sentence.
     Refused(&'static str),
     /// A shortcut.
@@ -165,7 +185,8 @@ pub fn hear(press: &Keystroke, layout: Option<&Layout>) -> Heard {
     match key {
         "escape" if mods == Mods::NONE => return Heard::Cancel,
         "backspace" | "delete" if mods == Mods::NONE => return Heard::Remove,
-        // A modifier by itself is what a double tap is made of: it is not a key.
+        // A modifier let go by itself is what a double tap is made of: it is not a key by itself.
+        "shift" | "control" | "alt" | "platform" if mods == Mods::NONE => return Tap::of_key(key).map_or(Heard::Waiting, Heard::Tapped),
         "shift" | "control" | "alt" | "platform" | "function" | "fn" => return Heard::Waiting,
         _ => {}
     }
@@ -288,6 +309,7 @@ pub fn same_token(token: &Token) -> Token {
     match token {
         Token::Chord(chord) => Token::Chord(same_key(chord)),
         Token::Chain(chord) => Token::Chain(same_key(chord)),
+        Token::Double(tap) => Token::Double(*tap),
     }
 }
 
@@ -303,6 +325,8 @@ pub fn runs_on(held: &Token, recorded: &Token, press: &Chord, layout: Option<&La
         (Token::Chord(held), Token::Chord(recorded)) => same_key(held) == same_key(recorded) || arrives_as(held, press, layout),
         // The key after the prefix is the character that is typed, so the key that was recorded and the one that is pressed are the same word.
         (Token::Chain(held), Token::Chain(recorded)) => same_key(held) == same_key(recorded) || same_key(held) == same_key(press),
+        // A double tap is the modifier and nothing else: the press is no part of it.
+        (Token::Double(held), Token::Double(recorded)) => held == recorded,
         _ => false,
     }
 }
@@ -338,6 +362,29 @@ pub fn chain_taken_by(keys: &KeysConfig, row: &Row, chord: &Chord) -> Option<&'s
     ROWS.iter().filter(|other| other.id != row.id && other.rebindable).find(|other| {
         tokens_of(other, keys).iter().any(|token| matches!(token, Token::Chain(held) if same_key(held) == wanted))
     })
+}
+
+/// The command that already has a double tap of `tap`, other than `row`. A double tap is heard wherever the window is, so no place is asked.
+pub fn double_taken_by(keys: &KeysConfig, row: &Row, tap: Tap) -> Option<&'static Row> {
+    ROWS.iter()
+        .filter(|other| other.id != row.id && other.rebindable)
+        .find(|other| tokens_of(other, keys).iter().any(|token| matches!(token, Token::Double(held) if *held == tap)))
+}
+
+/// Two commands that have the same double tap: the pair and the modifier.
+pub fn double_clashes(keys: &KeysConfig) -> Vec<(&'static Row, &'static Row, Tap)> {
+    let mut found: Vec<(&'static Row, &'static Row, Tap)> = Vec::new();
+    let taps_of = |row: &Row| -> Vec<Tap> { tokens_of(row, keys).iter().filter_map(|token| if let Token::Double(tap) = token { Some(*tap) } else { None }).collect() };
+    for (at, first) in ROWS.iter().enumerate().filter(|(_, row)| row.rebindable) {
+        let mine = taps_of(first);
+        for second in ROWS[at + 1..].iter().filter(|row| row.rebindable) {
+            let theirs = taps_of(second);
+            for tap in mine.iter().filter(|tap| theirs.contains(tap)) {
+                found.push((first, second, *tap));
+            }
+        }
+    }
+    found
 }
 
 /// Two commands that have the same key after the prefix: the pair and the key.
@@ -419,6 +466,9 @@ pub fn problems(keys: &KeysConfig) -> Vec<String> {
     }
     for (first, second, chord) in chain_clashes(keys) {
         out.push(format!("{} and {} both have {} after the prefix: only one of them runs", first.words, second.words, chord.glyphs()));
+    }
+    for (first, second, tap) in double_clashes(keys) {
+        out.push(format!("{} and {} both have a double tap of {}: only one of them runs", first.words, second.words, tap.glyph()));
     }
     if let Some(prefix) = &prefix {
         let token = Token::Chord(prefix.clone());

@@ -11,9 +11,12 @@ use super::*;
 use crate::keymap::chains;
 use crate::keymap::chord::{Chord, Mods};
 use crate::keymap::edit::{self, Heard, Token};
+use crate::keymap::listen;
 use crate::keymap::presets::{self, Preset, PrefixMove};
-use gpui_kit::Keystroke;
 use crate::keymap::table::{Group, ROWS, Row, row_of};
+use crate::keymap::taps::{self, Tap};
+use gpui_kit::Keystroke;
+use std::time::Instant;
 
 /// The words that find a command on the page, besides its name.
 const KEY_WORDS: &str = "keyboard shortcut shortcuts key keys chord command bind rebind record";
@@ -38,6 +41,10 @@ const PREFIX_TITLE: &str = "Prefix";
 const PREFIX_ID: &str = "prefix";
 const PREFIX_WORDS: &str = "keyboard shortcuts prefix tmux chain chains leader second key two keys";
 const PREFIX_OFF: &str = "Off. Press a prefix and then a second key within a second and a half to run a command, as tmux does";
+
+/// What a recording says under the row: the keys, or a modifier tapped twice. The glyphs are the Mac's own (command, option, control, shift).
+const RECORDING_NEW: &str = "Press the keys you want, or tap \u{2318}, \u{2325}, \u{2303} or \u{21e7} twice. Esc leaves it as it is";
+const RECORDING_OVER: &str = "Press the keys you want, or tap \u{2318}, \u{2325}, \u{2303} or \u{21e7} twice. Esc leaves it as it is, Backspace takes this key away";
 
 /// What a command says under its name when its keys cannot be changed here.
 const FIXED: &str = "Fixed: this key is not changed here";
@@ -78,6 +85,11 @@ pub(super) struct KeysPage {
     pub warned: std::collections::HashSet<String>,
     /// While a recording hears the keyboard; let go of when it ends.
     pub hearing: Option<Subscription>,
+    /// While a recording hears the keyboard, the window is not listened to for the keys that run commands (a double tap of the modifier that is
+    /// being recorded must not run the command that has it); let go of with `hearing`.
+    pub hold: Option<listen::Hold>,
+    /// The modifier that was tapped once while a key is recorded, and when: the next tap of it within `taps::DOUBLE` is the double tap.
+    pub tapped: Option<(Tap, Instant)>,
     /// The preset that is looked at and has not been applied: what it would change is shown, and nothing is written yet.
     pub preview: Option<&'static str>,
 }
@@ -91,7 +103,7 @@ impl SettingsView {
 
     /// The words under a command's name: what to press while it is recorded, why a press was refused, the question of a conflict, or what the last
     /// edit cost. A command at rest says nothing.
-    fn key_detail(&self, row: &'static Row) -> Option<(SharedString, Hsla)> {
+    pub(super) fn key_detail(&self, row: &'static Row) -> Option<(SharedString, Hsla)> {
         let page = &self.keys_page;
         let theme = &self.theme;
         if let Some(pending) = page.pending.as_ref().filter(|pending| pending.id == row.id) {
@@ -103,8 +115,8 @@ impl SettingsView {
             return Some(match page.refused {
                 Some(why) => (SharedString::from(why), theme.danger),
                 None if recording.chain => (SharedString::from("Now the key that comes after the prefix. Esc leaves it as it is"), theme.text),
-                None if recording.at.is_some() => (SharedString::from("Press the keys you want. Esc leaves it as it is, Backspace takes this key away"), theme.text),
-                None => (SharedString::from("Press the keys you want. Esc leaves it as it is"), theme.text),
+                None if recording.at.is_some() => (SharedString::from(RECORDING_OVER), theme.text),
+                None => (SharedString::from(RECORDING_NEW), theme.text),
             });
         }
         if !row.rebindable {
@@ -193,6 +205,8 @@ impl SettingsView {
         let theme = self.theme;
         match token {
             Token::Chord(chord) => controls::keys(&chord.glyphs(), &theme),
+            // The modifier's cap twice: two taps.
+            Token::Double(_) => controls::keys(&token.glyphs(), &theme),
             Token::Chain(chord) => {
                 let prefix = chains::prefix_of(&self.config.keys).map_or_else(|| "Prefix".to_string(), |prefix| prefix.glyphs());
                 div()
@@ -326,8 +340,10 @@ impl SettingsView {
         self.keys_page.recording = Some(wanted);
         self.keys_page.refused = None;
         self.keys_page.pending = None;
+        self.keys_page.tapped = None;
         self.keys_page.notes.clear();
         let (this, window_handle) = (cx.weak_entity(), window.window_handle());
+        self.keys_page.hold = Some(listen::hold(window_handle));
         // The press is ours before the keymap runs it: ⌘W recorded does not close anything.
         self.keys_page.hearing = Some(cx.intercept_keystrokes(move |event, window, cx| {
             if window.window_handle() != window_handle {
@@ -350,6 +366,8 @@ impl SettingsView {
         if self.keys_page.recording.take().is_some() {
             self.keys_page.refused = None;
             self.keys_page.hearing = None;
+            self.keys_page.hold = None;
+            self.keys_page.tapped = None;
             cx.emit(SettingsEvent::Recording(false));
             cx.notify();
         }
@@ -358,6 +376,8 @@ impl SettingsView {
     /// A press while a key is recorded. Whether the page took it: a modifier alone is nobody's yet, and everything else is.
     fn keys_heard(&mut self, press: &Keystroke, cx: &mut Context<Self>) -> bool {
         let Some(recording) = self.keys_page.recording else { return false };
+        // A tap is counted from the press before it, and any other press ends the count.
+        let tapped = self.keys_page.tapped.take();
         let layout = crate::app::keyboard_layout(cx);
         if recording.id == PREFIX_ID {
             return self.keys_heard_prefix(press, layout.as_ref(), cx);
@@ -368,6 +388,16 @@ impl SettingsView {
         }
         match edit::hear(press, layout.as_ref()) {
             Heard::Waiting => false,
+            Heard::Tapped(tap) => {
+                let now = crate::widgets::now();
+                if tapped.is_some_and(|(first, at)| first == tap && taps::is_double(at, now)) {
+                    self.keys_double(row, recording.at, tap, cx);
+                    return true;
+                }
+                // The first tap: nobody's yet, and the second is waited for.
+                self.keys_page.tapped = Some((tap, now));
+                false
+            }
             Heard::Cancel => {
                 self.keys_stop(cx);
                 true
@@ -400,7 +430,8 @@ impl SettingsView {
     /// A press while the prefix is recorded: a shortcut becomes the prefix, Backspace turns it off.
     fn keys_heard_prefix(&mut self, press: &Keystroke, layout: Option<&crate::keymap::layout::Layout>, cx: &mut Context<Self>) -> bool {
         match edit::hear(press, layout) {
-            Heard::Waiting => false,
+            // A prefix is a key; a modifier tapped is none.
+            Heard::Waiting | Heard::Tapped(_) => false,
             Heard::Cancel => {
                 self.keys_stop(cx);
                 true
@@ -460,6 +491,24 @@ impl SettingsView {
         if let Some(other) = edit::chain_taken_by(&self.config.keys, row, &chord) {
             self.keys_stop(cx);
             self.keys_page.pending = Some(Pending { id: row.id, at, token, press: chord, other: other.id });
+            cx.notify();
+            return;
+        }
+        self.keys_stop(cx);
+        self.keys_commit(row, edit::with(&list, at, token), cx);
+    }
+
+    /// A modifier was tapped twice for a command: it is put on it, or the page asks first when another command has it.
+    fn keys_double(&mut self, row: &'static Row, at: Option<usize>, tap: Tap, cx: &mut Context<Self>) {
+        let list = edit::tokens_of(row, &self.config.keys);
+        let token = Token::Double(tap);
+        if list.contains(&token) {
+            self.keys_stop(cx);
+            return;
+        }
+        if let Some(other) = edit::double_taken_by(&self.config.keys, row, tap) {
+            self.keys_stop(cx);
+            self.keys_page.pending = Some(Pending { id: row.id, at, token, press: Chord::new(Mods::NONE, tap.key()), other: other.id });
             cx.notify();
             return;
         }

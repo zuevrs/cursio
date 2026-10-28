@@ -4,21 +4,12 @@
 //!
 //! As in the other tests of the page, a pick is only heard: a test that wants the page to show a prefix gives it that config in the first place.
 
-use super::keyboard_page::{given, hit, open, touch, words};
+use super::keyboard_page::{given, hit, open, tap, touch, words};
 use super::welcome_settings::narrow;
 use super::*;
 
 fn with_prefix() -> Config {
     given("keymap_prefix = \"ctrl-b\"\n")
-}
-
-/// A modifier pressed and let go alone, which is what GPUI tells the window as a key named for the modifier.
-fn tap(cx: &mut TestAppContext, handle: AnyWindowHandle, key: &str) {
-    cx.update_window(handle, |_, window, cx| {
-        window.dispatch_keystroke(gpui_kit::Keystroke { modifiers: Default::default(), key: key.to_string(), key_char: None }, cx);
-    })
-    .expect("the window is open");
-    drawn(cx, handle);
 }
 
 #[gpui_kit::test]

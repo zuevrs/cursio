@@ -4,7 +4,7 @@
 //! changed (`config::KeysConfig`); `live` remembers what the keymap was made from, and says the keys of a command to the menus and the palette.
 //! `edit` is what an edit of a command's keys is (hearing a press, a clash, a warning); `presets` are the keys of other terminals as data, and what
 //! applying one would change. `chains` is a prefix and the key after it (tmux's way), as data and arithmetic, and `listen` is the one place that hears
-//! presses for it, before the keymap does. `chord` is a chord as data (modifiers and key, read and written as GPUI writes them, drawn as a Mac draws them).
+//! presses for it, before the keymap does; `taps` is a modifier tapped twice (`double-cmd`), which `listen` hears the same way. `chord` is a chord as data (modifiers and key, read and written as GPUI writes them, drawn as a Mac draws them).
 //! `layout` is what a keyboard layout types and the rule for the key that stands for a chord on it (`system` reads the layout in use from the
 //! system). The window binds the result beside the chords themselves (`app/layout_keys.rs`), so a shortcut works on a French, German, Turkish,
 //! Russian, Dvorak or Colemak keyboard as it does on a US one. What the terminal receives is `keys.rs` and is not here.
@@ -19,6 +19,7 @@ pub mod live;
 pub mod presets;
 pub mod system;
 pub mod table;
+pub mod taps;
 
 pub use bindings::bindings;
 
@@ -36,3 +37,5 @@ mod edit_tests;
 mod presets_tests;
 #[cfg(test)]
 mod chains_tests;
+#[cfg(test)]
+mod taps_tests;

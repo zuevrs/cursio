@@ -44,27 +44,27 @@ impl Render for Pane {
 }
 
 /// A window, and the two logs it fills.
-struct Opened {
-    handle: AnyWindowHandle,
+pub(super) struct Opened {
+    pub(super) handle: AnyWindowHandle,
     ran: Log,
     program: Log,
 }
 
 impl Opened {
-    fn ran(&self) -> Vec<String> {
+    pub(super) fn ran(&self) -> Vec<String> {
         self.ran.borrow().clone()
     }
 
-    fn program(&self) -> Vec<String> {
+    pub(super) fn program(&self) -> Vec<String> {
         self.program.borrow().clone()
     }
 
-    fn press(&self, cx: &mut TestAppContext, keys: &str) {
+    pub(super) fn press(&self, cx: &mut TestAppContext, keys: &str) {
         cx.simulate_keystrokes(self.handle, keys);
     }
 }
 
-fn keys_with(prefix: Option<&str>, rows: &[(&str, &[&str])]) -> config::KeysConfig {
+pub(super) fn keys_with(prefix: Option<&str>, rows: &[(&str, &[&str])]) -> config::KeysConfig {
     config::KeysConfig {
         prefix: prefix.map(str::to_string),
         rows: rows.iter().map(|(id, list)| (id.to_string(), list.iter().map(|word| word.to_string()).collect())).collect(),
@@ -73,7 +73,7 @@ fn keys_with(prefix: Option<&str>, rows: &[(&str, &[&str])]) -> config::KeysConf
 }
 
 /// Opens a window whose focused element has `context` (a terminal pane is `Terminal`), with the keys of `keys` bound.
-fn open(cx: &mut TestAppContext, keys: &config::KeysConfig, context: &'static str) -> Opened {
+pub(super) fn open(cx: &mut TestAppContext, keys: &config::KeysConfig, context: &'static str) -> Opened {
     listen::reset();
     cx.update(|cx| {
         gpui_kit::init(cx);
