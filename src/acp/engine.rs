@@ -631,6 +631,10 @@ pub struct Engine {
     /// What a window that shows the conversation is told.
     pub(super) chat: Telling,
     ask_ids: u64,
+    /// The files that the person attached to the answer of the question that waits (`Input::Attach`): the ask's number, and their paths.
+    /// They are put in the answer once (`settle_questions_pick`); the number says whose they are, so that the files of a question that was
+    /// let go of are never given to the next.
+    answer_files: Option<(u64, Vec<String>)>,
     /// What can be changed in the session, as the agent said.
     settings: Vec<chat::Setting>,
     /// The commands of its own that the agent has.
@@ -779,6 +783,7 @@ impl Engine {
             in_thought: false,
             chat,
             ask_ids: 0,
+            answer_files: None,
             settings: Vec::new(),
             commands: Vec::new(),
             older: Vec::new(),
@@ -1329,6 +1334,7 @@ impl Engine {
                     out.push(Out::Agent(notice("omp/tree", json!({}))));
                 }
             }
+            chat::Input::Attach { ask, files } => self.keep_answer_files(ask, &files, out),
         }
     }
 

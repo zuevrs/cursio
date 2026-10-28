@@ -202,6 +202,13 @@ impl Spec {
         self.step.filter(|_| self.kept)
     }
 
+    /// Whether the card takes files with its answer: a question that keeps its answer (the card of `cursor/ask_question`), asked alone, with
+    /// its row for words for them to go with. A permission, a plan, a set that is paged and the field of a form have no place for them, and
+    /// a question of rows alone has no words for them to go with.
+    pub fn takes_files(&self) -> bool {
+        self.kept && self.other.is_some() && self.pager().is_none() && !self.permits() && !self.permission_list && self.step.is_none()
+    }
+
     /// Whether a press on a row IS the answer: the question is asked ALONE (`step` is only given to the questions of a set of more than one
     /// and to the fields of a form of more than one, so a lone question and the one field of a form have none) and it has choices to pick
     /// ONE of. Nothing is left for a second press to settle: no question to go on to and no second choice to add. What stays as it was: the
@@ -793,6 +800,10 @@ pub(crate) struct Look<'a> {
     pub mono: &'a SharedString,
     /// The words that stand in the place of the field of `Other…`, while it is not the one that is written in.
     pub field: Option<AnyElement>,
+    /// The button that attaches files, for the end of the row of `Other…`, and what is attached (with what was refused) for under its field:
+    /// only on a card that takes files (`Spec::takes_files`).
+    pub attach: Option<AnyElement>,
+    pub files: Option<AnyElement>,
     /// The card has the keyboard.
     pub focused: bool,
     /// Tells what the card does to whoever holds it.
@@ -1091,6 +1102,15 @@ fn other_row(spec: &Spec, draft: &Draft, look: &mut Look<'_>) -> AnyElement {
         )
         .into_any_element(),
         None => div().flex_1().min_w_0().min_h(px(LINE_HEIGHT)).flex().items_center().text_color(dim(theme)).child(SharedString::from(field_words(spec))).into_any_element(),
+    };
+    // A card that takes files has the button for them at the end of the row, and what is attached (with what was refused) under the field.
+    let inside = match look.attach.take() {
+        Some(attach) => div().flex_1().min_w_0().flex().items_start().gap(px(4.0)).child(inside).child(attach).into_any_element(),
+        None => inside,
+    };
+    let inside = match look.files.take() {
+        Some(files) => div().flex_1().min_w_0().flex().flex_col().child(div().w_full().flex().child(inside)).child(files).into_any_element(),
+        None => inside,
     };
     row_of(frame, inside)
 }

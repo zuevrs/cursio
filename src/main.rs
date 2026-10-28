@@ -141,6 +141,7 @@ mod switch_timeline;
 mod program_table_tests;
 mod command_link;
 mod open_door;
+mod answer_files;
 
 // The window.
 #[cfg(feature = "gui")]

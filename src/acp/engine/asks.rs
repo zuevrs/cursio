@@ -1,4 +1,5 @@
 use super::*;
+use crate::answer_files;
 
 /// How many asks of the agent may wait for the person at once. A runaway agent that asks in each round of a loop would fill the queue with a
 /// card for each, and a person who is shown a hundred has been shown more than they will answer. A request past it is answered `cancelled` at
@@ -721,7 +722,9 @@ impl Engine {
             return;
         };
         let query = &queries[at];
-        let Some(given) = query.given(chosen, free_text) else {
+        // The files that were attached to this question go in its answer, once, whatever the answer is.
+        let files = self.take_answer_files(chat_id);
+        let Some(mut given) = query.given(chosen, free_text) else {
             self.window(out, chat::Event::Answered { id: chat_id, label: None, ok: false });
             out.push(Out::Agent(reply(&id, json!({"outcome": {"outcome": "skipped", "reason": "the user did not answer"}}))));
             let shown = format!("  {}", self.look.dim("\u{b7} not answered"));
@@ -729,7 +732,12 @@ impl Engine {
             self.on_to_the_next_ask(out);
             return;
         };
-        let joined = query.said(&given);
+        let mut joined = query.said(&given);
+        if !files.is_empty() {
+            // The label says how many and not where (the paths are for the agent), and the words that the agent gets end with them.
+            joined = files_said(&joined, files.len());
+            given.text = answer_files::fold(given.text.as_deref(), &files);
+        }
         let shown = format!(
             "  {} {}",
             self.look.green("\u{2713}"),
@@ -757,6 +765,39 @@ impl Engine {
         out.push(Out::Agent(reply(&id, json!({"outcome": {"outcome": "answered", "answers": answers}}))));
         self.line(out, Block::Tool, &shown);
         self.on_to_the_next_ask(out);
+    }
+
+    /// Keeps the files that the person attached to the answer of the question that waits (`Input::Attach`), all of them each time: what was
+    /// kept before is replaced. Only the question at the front that is asked ALONE takes any (the questions of a set are paged through and have
+    /// no place for them): a window that says them for another is told why, once. Each file is looked at again here (it may be gone, or may
+    /// have grown since it was picked) and one that is not taken is said in a note, as the window says it next to its field.
+    pub(super) fn keep_answer_files(&mut self, ask: u64, files: &[String], out: &mut Vec<Out>) {
+        let alone = self.asks.front().is_some_and(|front| front.chat_id == ask && matches!(&front.what, What::Questions { queries, .. } if queries.len() == 1));
+        if !alone {
+            if self.asks.iter().any(|waiting| waiting.chat_id == ask) {
+                self.window(out, chat::Event::Note { text: "files go only with the answer to a question that is asked alone".to_string(), bad: true });
+            }
+            return;
+        }
+        let metas: Vec<Option<std::fs::Metadata>> = files.iter().map(|path| std::fs::metadata(path).ok()).collect();
+        let offers: Vec<answer_files::Offer<'_>> = files
+            .iter()
+            .zip(&metas)
+            .map(|(path, meta)| answer_files::Offer { path, size: meta.as_ref().map(|meta| meta.len()), is_file: meta.as_ref().is_some_and(|meta| meta.is_file()) })
+            .collect();
+        let (kept, refused) = answer_files::admit(&[], &offers);
+        if let Some(words) = answer_files::refusal_line(&refused) {
+            self.window(out, chat::Event::Note { text: words, bad: true });
+        }
+        self.answer_files = (!kept.is_empty()).then_some((ask, kept));
+    }
+
+    /// The files that were kept for the answer of this ask, once: what is taken is gone. The files of another ask are not given.
+    pub(super) fn take_answer_files(&mut self, ask: u64) -> Vec<String> {
+        match self.answer_files.take() {
+            Some((of, files)) if of == ask => files,
+            _ => Vec::new(),
+        }
     }
 
     /// The person goes to another question of the set that is asked (`Input::Step`): what they picked and wrote in the one they leave is
@@ -1029,4 +1070,10 @@ impl Engine {
             }
         }
     }
+}
+
+/// What the label of an answer says of its files: how many, after the words that were already there.
+fn files_said(words: &str, count: usize) -> String {
+    let files = format!("{count} file{}", if count == 1 { "" } else { "s" });
+    if words.is_empty() { files } else { format!("{words} \u{b7} {files}") }
 }

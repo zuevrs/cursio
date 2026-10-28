@@ -49,6 +49,8 @@ pub(super) struct AskState {
     /// The card of a question that a pick answered (`Spec::answers_by_pick`), as it went, while it is kept lit (`LIT_FOR` from the press):
     /// the dock draws it where the ask no longer is (`ask_lit_card`), and it folds into the line of the answer when its time is up.
     pub lit: Option<Lit>,
+    /// The files that go with the answer of the question that is asked (`ask_files`): they are let go of with it.
+    pub files: super::ask_files::AskFiles,
     /// A test says whether motion is wanted in its window alone: the answer of `widgets::moves` is every test's.
     #[cfg(test)]
     pub motion: Option<bool>,
@@ -78,6 +80,7 @@ impl AskState {
                 field,
                 permit: false,
                 lit: None,
+                files: super::ask_files::AskFiles::default(),
                 #[cfg(test)]
                 motion: None,
             },
@@ -293,7 +296,7 @@ pub(super) fn permit_key(keys: &Keystroke, at: Option<usize>, count: usize) -> O
 
 impl ChatView {
     /// The ask that waits, and its place in the conversation.
-    fn ask_now(&self, cx: &App) -> Option<(Ask, usize)> {
+    pub(super) fn ask_now(&self, cx: &App) -> Option<(Ask, usize)> {
         let log = self.terminal.read(cx).chat()?;
         let ask = log.asked()?;
         let ix = log.items.iter().rposition(|item| matches!(item, Item::Ask(other) if other.id == ask.id))?;
@@ -302,7 +305,7 @@ impl ChatView {
 
     /// What the card for this ask draws: what the call is (a permission for a command has its words, and one `Always allow`), and whether
     /// a child agent asks.
-    fn ask_spec(&self, ask: &Ask, ix: usize, cx: &App) -> Spec {
+    pub(super) fn ask_spec(&self, ask: &Ask, ix: usize, cx: &App) -> Spec {
         let log = self.terminal.read(cx).chat();
         let tool = log.and_then(|log| govern::call_of(&log.items, ix, &ask.title));
         let kind = tool.map(|tool| tool.kind.clone()).unwrap_or_default();
@@ -349,6 +352,7 @@ impl ChatView {
         }
         // A question that was answered before comes with its pick and its words; a new one with nothing.
         self.ask.draft = asked.as_ref().map_or_else(Draft::default, |spec| Draft::seeded(spec, moved));
+        self.ask.files = super::ask_files::AskFiles::default();
         let words = asked.as_ref().and_then(|spec| spec.typed.clone()).unwrap_or_default();
         self.ask.field.update(cx, |field, cx| field.fill(&words, window, cx));
         match asked {
@@ -448,7 +452,9 @@ impl ChatView {
         }
         let field = spec.other.is_some().then(|| self.ask.field.clone().into_any_element());
         let height = f32::from(crate::scale::viewport(window).height);
-        let look = Look { theme, mono: &self.mono, field, focused, on, room: ask_card::room_of(height), cap: ask_card::cap_of(height) };
+        let (attach, files) = self.ask_files_look(cx);
+        let takes_files = attach.is_some();
+        let look = Look { theme, mono: &self.mono, field, attach, files, focused, on, room: ask_card::room_of(height), cap: ask_card::cap_of(height) };
         if draft.shut {
             return Some(div().w_full().pb(px(S2)).child(ask_card::pill(&spec, &look)).into_any_element());
         }
@@ -465,6 +471,17 @@ impl ChatView {
                         cx.stop_propagation();
                     }
                 }))
+                // A picture that is pasted in the field of a card that takes files is a file of the answer; words are the field's own.
+                .capture_action(cx.listener(|this, _: &Paste, window, cx| {
+                    if this.ask_paste_picture(window, cx) {
+                        cx.stop_propagation();
+                    }
+                }))
+                // Files that are put on the card go with the answer.
+                .when(takes_files, |dock| {
+                    dock.drag_over::<ExternalPaths>(move |style, _, _, _| style.bg(ask_card::lit(theme, 0.06)))
+                        .on_drop(cx.listener(|this, dropped: &ExternalPaths, _, cx| this.ask_attach(dropped.paths(), cx)))
+                })
                 .child(card)
                 .into_any_element(),
         )
@@ -480,7 +497,7 @@ impl ChatView {
             view.update(cx, |this, cx| this.ask_act(act, window, cx)).ok();
         });
         let height = f32::from(crate::scale::viewport(window).height);
-        let look = Look { theme: self.theme, mono: &self.mono, field: None, focused: false, on, room: ask_card::room_of(height), cap: ask_card::cap_of(height) };
+        let look = Look { theme: self.theme, mono: &self.mono, field: None, attach: None, files: None, focused: false, on, room: ask_card::room_of(height), cap: ask_card::cap_of(height) };
         let card = ask_card::card(&spec, &draft, look, "", cx);
         Some(div().id(("ask-dock", spec.id as usize)).w_full().pb(px(S2)).child(card).into_any_element())
     }
@@ -601,6 +618,10 @@ impl ChatView {
             Reply::Words(text) => chat::Input::Reply { ask: ask.id, text },
             Reply::Many(chosen, text) => chat::Input::Pick { ask: ask.id, chosen, text },
         };
+        // The files go first, so that the program has them when it takes the answer; an answer that could not take them does not go without.
+        if !self.ask_files_told(ask, spec, cx) {
+            return;
+        }
         self.ask_tell(place_of(ask), input, cx);
         if lights && self.ask.draft.sent {
             self.ask_lights(spec, cx);
@@ -628,6 +649,7 @@ impl ChatView {
         if self.ask.of != Some(place_of(ask)) {
             self.ask.of = Some(place_of(ask));
             self.ask.draft = Draft::seeded(spec, 0);
+            self.ask.files = super::ask_files::AskFiles::default();
         }
     }
 
@@ -638,14 +660,18 @@ impl ChatView {
             self.ask_waits(place, cx);
             return;
         }
-        let why = if chat::too_long_to_say(&input) {
+        self.ask.draft.failed = Some(self.ask_not_sent_why(&input, cx));
+    }
+
+    /// Why what was said could not go: it is too long, the agent is signing in, or the link is down.
+    pub(super) fn ask_not_sent_why(&self, input: &chat::Input, cx: &App) -> &'static str {
+        if chat::too_long_to_say(input) {
             "Not sent: too long"
         } else if self.terminal.read(cx).signing_in() {
             "Not sent: signing in"
         } else {
             "Not sent: reconnecting"
-        };
-        self.ask.draft.failed = Some(why);
+        }
     }
 
     /// The answer went: the card is shut to presses until the agent says it took it, and for no longer than `SENT_WAIT` (an agent that does
@@ -684,7 +710,8 @@ impl ChatView {
         if !in_field {
             match ask_key_target(keys, spec.reach(), spec.permits(), spec.pager().is_some()) {
                 Keyed::Message(text) => return self.ask_to_message(Some(&text), window, cx),
-                Keyed::Paste => return self.ask_to_message(None, window, cx),
+                // A picture on the clipboard is a file of the answer where the card takes files; words, and a picture where it does not, are a message's.
+                Keyed::Paste => return self.ask_paste_picture(window, cx) || self.ask_to_message(None, window, cx),
                 Keyed::Card | Keyed::Past => {}
             }
         }

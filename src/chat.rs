@@ -821,6 +821,10 @@ pub enum Input {
     /// Read the tree of the session (omp's `/tree` and `/branch` windows ask when they open): the turns of the way come first and the whole tree
     /// after them, as `Event::Tree`. Only omp's bridge takes it, any other agent has no tree to read.
     ReadTree,
+    /// Files that go with the answer to the question that waits (`Event::Ask::id`): all of them each time, so what was said before is replaced.
+    /// The program keeps them for the answer and puts their paths in its words once (`answer_files::fold`); only a question that is asked
+    /// alone and keeps its answer takes any, and a file that is gone, too large or one too many is left out with a note that says why.
+    Attach { ask: u64, files: Vec<String> },
 }
 
 /// An event as it is written on the screen, where only a window that knows of
@@ -2849,6 +2853,8 @@ mod tests {
             Input::Note { text: "Handed off to Codex".into() },
             Input::Step { ask: 3, to: 1, chosen: vec![0, 2], text: Some("and more".into()) },
             Input::Step { ask: 3, to: 0, chosen: vec![], text: None },
+            Input::Attach { ask: 3, files: vec!["/p/a b.txt".into(), "/p/\u{e9}.png".into()] },
+            Input::Attach { ask: 3, files: vec![] },
         ] {
             let written = input_command(&input);
             let json = written.strip_prefix("\x1b]7701;").and_then(|rest| rest.strip_suffix('\x07')).unwrap();
