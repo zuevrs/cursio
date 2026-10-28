@@ -54,7 +54,7 @@ fn a_file_is_completed_by_ascii_letters_alone_so_a_capital_cyrillic_letter_is_no
         "zero_width_space_in_a_word",
         "no_break_space_typed_as_space",
     ];
-    pairs::run("prompt bar at-file", &golden, &deviations, by_file);
+    pairs::run("prompt bar at-file", golden, &deviations, by_file);
 }
 
 #[test]
@@ -90,7 +90,7 @@ fn the_history_is_searched_by_ascii_letters_alone_so_a_capital_cyrillic_letter_i
         "zero_width_space_in_a_word",
         "no_break_space_typed_as_space",
     ];
-    pairs::run("prompt bar history", &golden, &deviations, by_history);
+    pairs::run("prompt bar history", golden, &deviations, by_history);
 }
 
 #[test]

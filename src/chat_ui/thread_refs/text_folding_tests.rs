@@ -36,7 +36,7 @@ fn a_thread_is_offered_by_its_name_folded_as_a_whole() {
         "zero_width_space_in_a_word",
         "no_break_space_typed_as_space",
     ];
-    pairs::run("at thread", &golden, &deviations, in_a_thread_name);
+    pairs::run("at thread", golden, &deviations, in_a_thread_name);
 }
 
 #[test]

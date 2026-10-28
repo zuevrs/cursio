@@ -30,7 +30,7 @@ fn the_finder_of_files_folds_the_words_as_text_and_marks_the_letters_one_for_one
         "ko_syllable_query_for_jamo",
         "flag_across_two_flags",
     ];
-    let outcomes = pairs::run("files finder", &golden, &deviations, in_files);
+    let outcomes = pairs::run("files finder", golden, &deviations, in_files);
     // What is marked is the letters of the words, each folded by itself, in the order of the path.
     for (pair, outcome) in pairs::PAIRS.iter().zip(&outcomes) {
         if outcome.marked.is_empty() {

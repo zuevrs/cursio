@@ -29,7 +29,7 @@ fn the_picker_of_branches_folds_the_whole_name_and_finds_it_as_text() {
         "zero_width_space_in_a_word",
         "no_break_space_typed_as_space",
     ];
-    pairs::run("branch picker", &golden, &deviations, in_branches);
+    pairs::run("branch picker", golden, &deviations, in_branches);
 }
 
 #[test]
