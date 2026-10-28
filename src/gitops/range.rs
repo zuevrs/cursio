@@ -36,7 +36,7 @@ fn against(root: &Path, base: &str) -> Result<String, Error> {
 /// two parted to the tip, in the form `diff_all` gives. A branch that adds nothing gives nothing.
 pub fn branch_diff(root: &Path, base: &str) -> Result<String, Error> {
     let range = format!("{}...HEAD", against(root, base)?);
-    git_ok(root, &["diff", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", "--unified=3", &range, "--"], QUICK, true, None).map(|ran| ran.out())
+    git_ok(root, &["diff", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", PREFIXES[0], PREFIXES[1], "--unified=3", &range, "--"], QUICK, true, None).map(|ran| ran.out())
 }
 
 /// How many commits the branch that is checked out has that `base` has not, and the subjects of the newest `n` of them. A merge of the

@@ -1252,13 +1252,18 @@ pub fn diff_all(root: &Path, path: Option<&str>, scope: Scope) -> Result<String,
     diff_in(root, path, scope, context::USUAL)
 }
 
+/// How a diff names its files, whatever the person has in their git config (`diff.noprefix`, `diff.mnemonicPrefix`, `diff.srcPrefix`): `a/` before the old
+/// name and `b/` before the new. The readers of a diff (`git apply`, the guard that keeps a secret file's lines from an agent by the file's name) take the
+/// first part of a name off, and with another prefix, or none, they read the name of a file wrong.
+const PREFIXES: [&str; 2] = ["--src-prefix=a/", "--dst-prefix=b/"];
+
 /// `diff_all` with `lines` of context on each side of a change in place of git's three: `cursio git diff --context N`. With as many lines as the
 /// file has, the whole file is one piece (see `context`).
 pub fn diff_in(root: &Path, path: Option<&str>, scope: Scope, lines: usize) -> Result<String, Error> {
     let spec = path.map(spec).transpose()?;
     let base_oid = if scope == Scope::BranchBase { Some(base_merge_oid(root)?.1) } else { None };
     let unified = format!("--unified={lines}");
-    let mut args = vec!["diff", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", unified.as_str()];
+    let mut args = vec!["diff", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", PREFIXES[0], PREFIXES[1], unified.as_str()];
     if scope == Scope::Staged {
         args.push("--cached");
     } else if scope == Scope::Head {
