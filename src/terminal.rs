@@ -288,6 +288,9 @@ pub struct Terminal {
     /// What `cursio acp` in the pane says of its conversation, as it is told
     /// (see `chat`): `None` when no such program runs there.
     chat: Option<ChatLog>,
+    /// The note of a switch of agent that this Thread was saved with (`SavedAgent.seam`), until its log is made: the log is made when the
+    /// agent first speaks, and takes the note then (`ChatLog::seam`). Nothing else sets it.
+    pub pending_seam: Option<String>,
     /// What this window knows of who tells it the conversation: whether
     /// the program speaks, and whether what was heard is all of it (the
     /// program keeps it, and says it again when it is asked).
@@ -507,6 +510,7 @@ impl Terminal {
             status: None,
             ports: Vec::new(),
             chat: None,
+            pending_seam: None,
             chat_hearing: chat::Hearing::default(),
             status_since: None,
             status_heard: None,
@@ -689,7 +693,8 @@ impl Terminal {
         let old_ready = self.chat.as_ref().is_some_and(|chat| chat.ready);
         let old_over = self.chat.as_ref().is_some_and(|chat| chat.over);
         let old_asleep = self.chat.as_ref().is_some_and(|chat| chat.asleep);
-        self.chat.get_or_insert_with(ChatLog::default).apply(event);
+        let seam = &mut self.pending_seam;
+        self.chat.get_or_insert_with(|| ChatLog { seam: seam.take(), ..ChatLog::default() }).apply(event);
         let new_session = changes_identity
             .then(|| self.chat.as_ref().and_then(|chat| chat.session.clone()))
             .flatten();

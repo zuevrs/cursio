@@ -249,6 +249,8 @@ mod awake;
 mod project_settings_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod first_thread_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod switched_seam_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};

@@ -3020,6 +3020,12 @@ pub struct SavedAgent {
     /// When the agent was last seen in the pane, in seconds since the Unix epoch.
     #[serde(default)]
     pub seen_at: u64,
+    /// The note that a Thread which went on with another agent in its own pane begins with (`Continued with Codex · Summary`). The new agent's
+    /// session holds only the pointer to the brief, so a window that is opened again is told the pointer alone: the note goes with the saved
+    /// Thread and is put above the pointer again, which keeps the pointer a small card (`ChatLog::seam`). None for a Thread that was never
+    /// switched, and for what a build before this one saved.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seam: Option<String>,
 }
 
 /// A tab that was closed, kept so that "Reopen Closed Tab" can bring one like it back: where it was, what it was
@@ -5349,9 +5355,15 @@ mod tests {
                 session: Some("sess-123".to_string()),
                 chat: false,
                 seen_at: 1_760_000_000,
+                seam: None,
             },
         );
+        state.tabs[0].agents.insert(
+            2,
+            SavedAgent { agent: "Codex".to_string(), chat: true, seam: Some("Continued with Codex \u{b7} Summary".to_string()), ..SavedAgent::default() },
+        );
         let json = serde_json::to_string(&state).unwrap();
+        assert!(!json.contains("\"seam\":null"), "a Thread that was never switched writes no seam: {json}");
         let back: State = serde_json::from_str(&json).unwrap();
         assert_eq!(back.tabs[0].agents, state.tabs[0].agents);
     }
