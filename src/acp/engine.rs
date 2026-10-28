@@ -685,6 +685,9 @@ pub struct Engine {
     replaying: bool,
     /// How many things of it were told again (see `chat::Event::Resumed`).
     replayed: u64,
+    /// The preview of the session that was asked for, as `cursio acp` told it before the agent started (`preview`): the engine takes it back at
+    /// once when the agent can only go on from the session and will not replay it.
+    preview: Option<std::sync::Arc<super::preview::Gate>>,
     /// The first lines the agent printed besides its messages, which say why it did not come up better than the last ones do: a
     /// stack trace ends in its frames and begins with what went wrong.
     first_printed: Vec<String>,
@@ -841,6 +844,7 @@ impl Engine {
             can_embed: false,
             replaying: false,
             replayed: 0,
+            preview: None,
             first_printed: Vec::new(),
             stays: false,
             retry_at: None,
@@ -1102,7 +1106,8 @@ impl Engine {
                 self.chat.models.push(event.clone());
             }
             // A link is opened once, by the windows that are there when the user says yes: not by one that catches up later.
-            chat::Event::Reset | chat::Event::Login { .. } | chat::Event::OpenUrl { .. } => {}
+            // The preview is told once, to the window that is there, by `cursio acp` before the engine has begun: a window that comes later is told the session.
+            chat::Event::Reset | chat::Event::Login { .. } | chat::Event::OpenUrl { .. } | chat::Event::Preview { .. } => {}
             chat::Event::Done { .. } | chat::Event::Over => {
                 self.chat.working = None;
                 self.chat.retrying = None;

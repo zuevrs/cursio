@@ -1,0 +1,232 @@
+//! The old conversation at once, in the window (build89, `s2` and `s3`): a Thread that goes back to a session shows the rows that `cursio acp` read
+//! from the agent's own file in place of the card of the load, says in its field who it connects to, keeps what is typed, and offers the way back to
+//! the Terminal as a quiet word after a while. When the agent is up its replay takes the place of the rows whole: no row is in the list twice, the end
+//! of the list stays where it was, and a reader who had gone up into the rows is at the same message. Each test is told to the window as the program
+//! of the pane tells it (no agent runs).
+
+use super::omp_field_stays::{Begins, hello, omp_window};
+use super::*;
+use crate::chat::{Event, PreviewRow};
+use crate::widgets;
+use std::cell::Cell;
+use std::collections::BTreeMap;
+use std::rc::Rc;
+
+type Boxes = BTreeMap<String, (f32, f32, f32, f32)>;
+
+fn asked(n: usize) -> String {
+    format!("message {n}")
+}
+
+fn answered(n: usize) -> String {
+    format!("Answer {n}: what was found in the files, in a few words, so that the row is a line or two tall.")
+}
+
+/// What `cursio acp` reads from the file for the exchanges `range`: his message and the answer of each.
+fn preview_of(range: std::ops::Range<usize>) -> Event {
+    Event::Preview {
+        rows: range.flat_map(|n| [PreviewRow { user: true, text: asked(n) }, PreviewRow { user: false, text: answered(n) }]).collect(),
+    }
+}
+
+/// The same exchanges as the agent replays them.
+fn replay_of(range: std::ops::Range<usize>) -> Vec<Event> {
+    range
+        .flat_map(|n| {
+            [Event::User { text: asked(n), queued: false, files: Vec::new() }, Event::Said { text: answered(n), fresh: true }]
+        })
+        .collect()
+}
+
+/// What the agent says when the replay is over and it is up.
+fn up() -> Vec<Event> {
+    vec![hello(true, Some("s-1")), Event::Resumed { loaded: true, told: 0 }]
+}
+
+fn settle(cx: &mut TestAppContext, handle: AnyWindowHandle) {
+    for _ in 0..4 {
+        cx.update_window(handle, |_, window, cx| window.render_frame(cx)).unwrap();
+        cx.run_until_parked();
+    }
+}
+
+fn size_to(cx: &mut TestAppContext, handle: AnyWindowHandle, width: f32, height: f32) {
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(px(width), px(height)));
+        window.bounds_changed(cx);
+    })
+    .unwrap();
+    settle(cx, handle);
+}
+
+fn boxes(cx: &mut TestAppContext, handle: AnyWindowHandle) -> Boxes {
+    cx.update_window(handle, |_, window, cx| frames_of(window, cx)).unwrap()
+}
+
+/// The conversation is told by hand, and the view is told with it, as the window does it when the pane changes (the observer of `ChatView::new`).
+fn hear(cx: &mut TestAppContext, terminal: &Entity<Terminal>, view: &Entity<ChatView>, events: Vec<Event>) {
+    cx.update(|cx| {
+        terminal.update(cx, |terminal, cx| terminal.hears(&events, cx));
+        view.update(cx, |view, cx| {
+            view.sync(cx);
+            view.note_preview(cx);
+            view.come_back_now(cx);
+        });
+    });
+}
+
+fn wheel_at(window: &mut Window, cx: &mut App, x: f32, y: f32, up: f32) {
+    let wheel = gpui_kit::PlatformInput::ScrollWheel(gpui_kit::ScrollWheelEvent {
+        position: gpui_kit::point(px(x), px(y)),
+        delta: gpui_kit::ScrollDelta::Pixels(gpui_kit::point(px(0.0), px(up))),
+        modifiers: gpui_kit::Modifiers::none(),
+        touch_phase: gpui_kit::TouchPhase::Moved,
+    });
+    window.dispatch_event(wheel, cx);
+}
+
+/// From what height of the window to what height the row of the item `ix` was drawn.
+fn row_of(view: &Entity<ChatView>, ix: usize, cx: &mut TestAppContext) -> Option<(f32, f32)> {
+    cx.update(|cx| view.read(cx).spans.borrow().span_of(ix))
+}
+
+/// The item that the Thread says it is read at.
+fn place_of(view: &Entity<ChatView>, cx: &mut TestAppContext) -> Option<usize> {
+    cx.update(|cx| view.read(cx).reading_place(cx))
+}
+
+/// What the person or the agent said in the item `ix`.
+fn said_in(terminal: &Entity<Terminal>, ix: usize, cx: &mut TestAppContext) -> String {
+    cx.update(|cx| match terminal.read(cx).chat().and_then(|log| log.items.get(ix)) {
+        Some(Item::User { text, .. }) | Some(Item::Said(text)) => text.clone(),
+        other => format!("{other:?}"),
+    })
+}
+
+fn says(view: &Entity<ChatView>, cx: &mut TestAppContext) -> String {
+    cx.update(|cx| view.read(cx).says.clone())
+}
+
+fn a_state_is_drawn(seen: &Boxes) -> bool {
+    seen.keys().any(|name| name.starts_with("chat-state-"))
+}
+
+#[gpui_kit::test]
+fn a_thread_that_goes_back_to_a_session_with_no_preview_has_the_card_of_the_load_as_it_had(cx: &mut TestAppContext) {
+    let _clock = widgets::step_clock_in_test();
+    let (_guard, handle, _terminal, view) = omp_window(cx, Begins::Asked("s-1"), vec![Event::Reset, hello(false, Some("s-1"))]);
+    size_to(cx, handle, 1000.0, 700.0);
+    let seen = boxes(cx, handle);
+    assert!(a_state_is_drawn(&seen), "an agent that has no file to read has the card of the load over the room: {seen:?}");
+    assert!(!seen.contains_key("chat-back-to-terminal"), "the way back is the card's own, not a button of the field: {seen:?}");
+    assert_eq!(says(&view, cx), "Connecting to omp", "the field says who it connects to, with the card or without it");
+}
+
+#[gpui_kit::test]
+fn the_rows_of_the_old_conversation_stand_in_place_of_the_card_and_the_field_says_who_it_connects_to(cx: &mut TestAppContext) {
+    let _clock = widgets::step_clock_in_test();
+    let (_guard, handle, _terminal, view) = omp_window(cx, Begins::Asked("s-1"), vec![Event::Reset, hello(false, Some("s-1")), preview_of(12..20)]);
+    size_to(cx, handle, 1000.0, 700.0);
+    let seen = boxes(cx, handle);
+    assert!(!a_state_is_drawn(&seen), "no card of the load over rows that are there: {seen:?}");
+    assert!(seen.contains_key("chat-transcript"), "the list is drawn: {seen:?}");
+    assert!(!seen.contains_key("chat-edge"), "the pill of the start is not said over rows that say who it is: {seen:?}");
+    assert_eq!(cx.update(|cx| view.read(cx).rows.len()), 16, "eight exchanges, a row for each thing said");
+    assert_eq!(says(&view, cx), "Connecting to omp");
+}
+
+#[gpui_kit::test]
+fn what_is_typed_while_the_rows_stand_is_kept_and_not_sent_and_the_way_back_comes_after_three_seconds(cx: &mut TestAppContext) {
+    let _clock = widgets::step_clock_in_test();
+    let (_guard, handle, _terminal, view) = omp_window(cx, Begins::Asked("s-1"), vec![Event::Reset, hello(false, Some("s-1")), preview_of(12..20)]);
+    size_to(cx, handle, 1000.0, 700.0);
+    let back = Rc::new(Cell::new(0));
+    let heard = back.clone();
+    cx.update(|cx| cx.subscribe(&view, move |_, event: &ChatEvent, _| if matches!(event, ChatEvent::OpenTerminal) { heard.set(heard.get() + 1) }).detach());
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |view, cx| {
+            view.composer.update(cx, |input, cx| input.set_value("keep me", window, cx));
+            view.empty = false;
+            view.send(window, cx);
+        });
+        assert_eq!(view.read(cx).draft(cx), "keep me", "Enter while the agent is not up keeps what was typed, with rows over the room as without");
+    })
+    .unwrap();
+    widgets::advance_clock(Duration::from_millis(2_900));
+    cx.update(|cx| view.update(cx, |_, cx| cx.notify()));
+    settle(cx, handle);
+    assert!(!boxes(cx, handle).contains_key("chat-back-to-terminal"), "a start that is quick shows no way back");
+    widgets::advance_clock(Duration::from_millis(200));
+    cx.update(|cx| view.update(cx, |_, cx| cx.notify()));
+    settle(cx, handle);
+    assert!(boxes(cx, handle).contains_key("chat-back-to-terminal"), "after three seconds the way back is a word in the line of the field");
+    cx.update_window(handle, |_, window, cx| {
+        click_named(window, cx, "chat-back-to-terminal");
+        assert_eq!(view.read(cx).draft(cx), "keep me", "what was typed is still there");
+    })
+    .unwrap();
+    assert_eq!(back.get(), 1, "the word asks the window for the Terminal, once");
+}
+
+#[gpui_kit::test]
+fn the_session_takes_the_place_of_the_rows_whole_and_the_end_of_the_list_stays_where_it_was(cx: &mut TestAppContext) {
+    let _clock = widgets::step_clock_in_test();
+    let (_guard, handle, terminal, view) = omp_window(cx, Begins::Asked("s-1"), vec![Event::Reset, hello(false, Some("s-1")), preview_of(12..20)]);
+    size_to(cx, handle, 1000.0, 560.0);
+    let before = row_of(&view, 15, cx).expect("the last row of the preview is drawn");
+    // The session is told behind the rows: nothing changes on the screen while it is.
+    hear(cx, &terminal, &view, vec![Event::Loading { total: 40 }]);
+    hear(cx, &terminal, &view, replay_of(0..20));
+    settle(cx, handle);
+    assert_eq!(cx.update(|cx| view.read(cx).rows.len()), 16, "the rows of the preview stand while the replay goes on");
+    assert_eq!(row_of(&view, 15, cx), Some(before));
+    assert!(!a_state_is_drawn(&boxes(cx, handle)));
+    // The agent is up: the replay is the list.
+    hear(cx, &terminal, &view, up());
+    settle(cx, handle);
+    let (count, texts) = cx.update(|cx| {
+        let log = terminal.read(cx).chat().unwrap();
+        (log.items.len(), log.items.iter().map(|item| format!("{item:?}")).collect::<Vec<_>>())
+    });
+    assert_eq!(count, 40, "the twenty exchanges that the agent told, and not the eight that were read first on top of them");
+    let mut once = texts.clone();
+    once.sort();
+    once.dedup();
+    assert_eq!(once.len(), texts.len(), "no row of the Thread is there twice: {texts:?}");
+    assert_eq!(cx.update(|cx| view.read(cx).rows.len()), 40, "the list is made of the rows that the agent told");
+    let after = row_of(&view, 39, cx).expect("the last row is drawn");
+    assert!((after.0 - before.0).abs() < 0.5 && (after.1 - before.1).abs() < 0.5, "the end of the list did not move: {before:?} then {after:?}");
+    assert_eq!(says(&view, cx), "Ask anything, @ for files");
+    assert!(!a_state_is_drawn(&boxes(cx, handle)));
+}
+
+#[gpui_kit::test]
+fn a_reader_who_went_up_into_the_rows_is_at_the_same_message_when_the_session_takes_their_place(cx: &mut TestAppContext) {
+    let _clock = widgets::step_clock_in_test();
+    let (_guard, handle, terminal, view) = omp_window(cx, Begins::Asked("s-1"), vec![Event::Reset, hello(false, Some("s-1")), preview_of(12..20)]);
+    size_to(cx, handle, 1000.0, 560.0);
+    let list = boxes(cx, handle)["chat-transcript"];
+    cx.update_window(handle, |_, window, cx| wheel_at(window, cx, list.0 + list.2 / 2.0, list.1 + list.3 / 2.0, 200.0)).unwrap();
+    settle(cx, handle);
+    let was = place_of(&view, cx).expect("away from the end the Thread says where it is read");
+    let words = said_in(&terminal, was, cx);
+    hear(cx, &terminal, &view, replay_of(0..20));
+    hear(cx, &terminal, &view, up());
+    settle(cx, handle);
+    settle(cx, handle);
+    let now = place_of(&view, cx).expect("the reader is still away from the end");
+    assert_eq!(said_in(&terminal, now, cx), words, "the same message is at the top of the list, found by what it says: item {was} is now item {now}");
+    assert!(now < 39, "the reader did not go to the end");
+}
+
+#[gpui_kit::test]
+fn a_session_that_holds_less_than_the_rows_say_ends_the_preview_and_shows_what_the_session_has(cx: &mut TestAppContext) {
+    let _clock = widgets::step_clock_in_test();
+    let (_guard, handle, terminal, view) = omp_window(cx, Begins::Asked("s-1"), vec![Event::Reset, hello(false, Some("s-1")), preview_of(12..20)]);
+    size_to(cx, handle, 1000.0, 560.0);
+    hear(cx, &terminal, &view, vec![Event::Loading { total: 4 }]);
+    settle(cx, handle);
+    let items = cx.update(|cx| terminal.read(cx).chat().unwrap().items.len());
+    assert_eq!(items, 0, "the file was longer than what the agent says it has: the rows are not what it will tell");
+    assert!(cx.update(|cx| view.read(cx).states.read(cx).hides_the_list(cx)), "the card of the load is over the room again, and what the list holds is not seen");
+}

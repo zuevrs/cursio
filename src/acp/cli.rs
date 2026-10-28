@@ -887,6 +887,9 @@ fn run(mut options: Options) -> i32 {
     // agent's own, and nothing of a conversation is written on it.
     let key = if interactive || omp_rpc { chat::token_here() } else { None };
     options.chat = key.is_some();
+    // What was last said in the session that is gone back to is read from the agent's file and told to the window while the agent starts
+    // (`preview`), before anything that waits: the adapter's install, the agent's own start.
+    let preview = super::preview::begin(&options, key.as_ref());
 
     // The adapter of Codex, going back to a session, is run through the bridge that joins the shared server where it
     // holds that session, so that the chat does not wait for the minute it holds it (see `codex_bridge`).
@@ -983,6 +986,9 @@ fn run(mut options: Options) -> i32 {
     let mut engine = Engine::new(options);
     // The door of a Thread that has one puts the questions of Cursio's own question tool to the person through the engine's event channel.
     engine.listen_for_tools(tx.clone());
+    if let Some(gate) = preview {
+        engine.holds_preview(gate);
+    }
     // An agent that has profiles: the engine is told what this one was begun with, and looks at the store when a turn begins.
     let accounts = crate::accounts::accounts_dir();
     let own_env = |name: &str| std::env::var_os(name).is_some();

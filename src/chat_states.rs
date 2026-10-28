@@ -229,16 +229,23 @@ pub fn state_of(log: &ChatLog, content: Option<bool>, anew: bool) -> State {
         return State::Failed { words, details };
     }
     if !log.ready && log.session.is_some() && !log.login {
+        // The rows of a preview (`ChatLog::preview`) come before the notes of the start: the wait for a program that holds the session is
+        // what is said among the rows that the program told.
         let waiting = log
             .items
             .iter()
+            .skip(log.preview_rows())
             .take_while(|item| matches!(item, Item::Note { .. }))
             .filter_map(|item| match item {
                 Item::Note { text, bad: false } if text.contains(WAITING) => Some(text.clone()),
                 _ => None,
             })
             .last();
-        return State::Loading { waiting };
+        // A preview is the room: the card that says the session loads is for a Thread that has nothing to show yet. A session that another
+        // program holds is the one thing that still covers it, for the wait is then of that program's, and says whose.
+        if waiting.is_some() || !log.previewing() {
+            return State::Loading { waiting };
+        }
     }
     if let Some((loaded, told)) = log.resumed
         && log.ready
@@ -814,7 +821,7 @@ impl States {
             // A pane that was started to go back to a session (`Terminal::resumes`) knows it before the program has said which: until the
             // program is up (or over) the Thread waits for it, as it does once the first thing the program says carries the session
             // (`state_of`). So the room is the wait, and the field is not in the middle for the moments before that.
-            State::Plain if !log.ready && !log.over && !log.login && terminal.resumed_from().is_some() => State::Loading { waiting: None },
+            State::Plain if !log.ready && !log.over && !log.login && terminal.resumed_from().is_some() && !log.previewing() => State::Loading { waiting: None },
             // The agent loaded the session and told nothing, and its files are being looked into (`find_out`): which room this is, the plain one
             // or the one that says what the agent keeps, is not known until they answer, so the wait goes on. The field stays at the foot where it
             // stood in it and goes where the answer puts it, once, and not up to the middle for the moments of the lookup and down after them.

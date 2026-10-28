@@ -515,6 +515,20 @@ pub enum Event {
     /// started): without this word a window never asks it to sleep. Like `Forkable`, it is said once for each connection and again to
     /// a window that comes later.
     Wakeable { can: bool },
+    /// The last things that were said in the session this Thread goes back to, read from the agent's own file by the program before the agent
+    /// has started (`sessions::tail`, build89): the Thread shows them as rows at once, instead of the card that says it loads. They stand IN
+    /// PLACE of the session's replay until the agent is up: what it tells of the session meanwhile is kept apart, and at `Hello { ready: true }`
+    /// it takes their place whole (`ChatLog::end_preview`). An empty list takes the preview away: the program learned that the agent will not
+    /// replay the session (it can only go on from it), and the Thread is the card again. It is told once, to the window that is there, and is
+    /// kept for no window that comes later: a later window is told the session itself.
+    Preview { rows: Vec<PreviewRow> },
+}
+
+/// One thing of a preview (`Event::Preview`): what the person asked (`user`), or what the agent said, as text and nothing else.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PreviewRow {
+    pub user: bool,
+    pub text: String,
 }
 
 /// One thing that the person asked, in the tree of a session (`Event::Tree`).
@@ -938,7 +952,9 @@ impl Hearing {
         // The seconds of a first install of the agent's adapter (fix105) are told before the conversation begins, and are no part of it: a
         // window takes them, and they neither make it ask for the rest nor stand in the place of the beginning that comes after. One that
         // waits for the program to begin again (it asked, and the program is busy with the install) takes nothing, as it takes nothing else.
-        if matches!(event, Event::Preparing { .. }) && !self.waits {
+        // The preview of a session (`Event::Preview`, build89) is told before the agent has started, and may come after its first word: it is
+        // a part of no conversation either, and what it does when it is late is the log's to say (`ChatLog::preview_with`).
+        if matches!(event, Event::Preparing { .. } | Event::Preview { .. }) && !self.waits {
             return Next::Take;
         }
         if self.waits {
@@ -1273,8 +1289,50 @@ pub struct ChatLog {
     pub waking: bool,
     /// The agent said, when it started, that it can come back from its session (`Event::Wakeable`); false until it says so.
     pub can_wake: bool,
+    /// The first rows are a preview of the session (`Event::Preview`): what it says, until the agent is up and tells the session itself.
+    pub preview: Option<Preview>,
+    /// How many times the first rows were replaced whole (the preview, by the session's own replay, or taken away). A window that has
+    /// drawn the rows builds its list again from the top when this is not what it saw last (`ChatView::sync`).
+    pub swaps: u64,
+    /// Where each row that the last replacement took away stands now among the rows that came in its place, by what it says, found from the
+    /// end (`swapped_to`): the person who had scrolled up in the preview is shown the same place after it.
+    pub swapped: Vec<Option<usize>>,
     /// What `tool_mut` has looked through (see `Scans`).
     pub(crate) scans: Scans,
+}
+
+/// Where each of the rows `shown` stands among the rows `now`, by what it says (the words of a message of the person, the words of the agent),
+/// found from the END: the nearest row of `now` before the place of the row that follows it that says the same. A row that says what no row of
+/// `now` does, and a row that is no words, has none.
+fn align_rows(shown: &[Item], now: &[Item]) -> Vec<Option<usize>> {
+    let mut found = vec![None; shown.len()];
+    let mut before = now.len();
+    for (at, item) in shown.iter().enumerate().rev() {
+        let (user, words) = match item {
+            Item::User { text, .. } => (true, text.trim()),
+            Item::Said(text) => (false, text.trim()),
+            _ => continue,
+        };
+        let hit = (0..before).rev().find(|&row| match &now[row] {
+            Item::User { text, .. } => user && text.trim() == words,
+            Item::Said(text) => !user && text.trim() == words,
+            _ => false,
+        });
+        if let Some(row) = hit {
+            found[at] = Some(row);
+            before = row;
+        }
+    }
+    found
+}
+
+/// A preview that stands as the first rows of a log (`ChatLog::preview`). What the agent tells of the session while it stands is kept here,
+/// out of sight, as a log of its own that begins empty, and takes the place of the rows when the agent is up (`ChatLog::end_preview`).
+pub struct Preview {
+    /// How many of the first items are the preview's: what came after them (a note that the window put) is not.
+    pub rows: usize,
+    /// The session as the agent tells it.
+    behind: Box<ChatLog>,
 }
 
 /// What `tool_mut` has looked through, so that a conversation that is told again from its beginning (a session that was gone back to has no
@@ -1429,7 +1487,27 @@ impl ChatLog {
         if event == Event::Beat {
             return;
         }
+        // What the agent tells of the session while a preview stands is kept behind it, and is no news to the rows that are shown: all of it
+        // takes their place at once when the agent is up (`end_preview`).
+        if let Some(preview) = &mut self.preview
+            && matches!(
+                event,
+                Event::User { queued: false, .. }
+                    | Event::Said { .. }
+                    | Event::Thought { .. }
+                    | Event::ToolBegan { .. }
+                    | Event::ToolEnded { .. }
+                    | Event::Output { .. }
+                    | Event::Plan { .. }
+            )
+        {
+            preview.behind.apply(event);
+            return;
+        }
         self.told += 1;
+        if self.preview.is_some() && self.ends_the_preview(&event) {
+            self.end_preview();
+        }
         // The wait that the provider asked for is over when the agent goes on, by a word, a tool, a question or the end of the turn; a
         // notice of another wait sets it again below. What only says how things are (a count of tokens, the clock, a setting) is no news of it.
         if self.retry.is_some()
@@ -1482,6 +1560,8 @@ impl ChatLog {
                 // another agent is not told by the session at all: it stays, to be put above the pointer when that is told again.
                 *self = ChatLog {
                     told: self.told,
+                    // The rows that were shown are gone, and the list that was built of them is built again.
+                    swaps: self.swaps + u64::from(self.preview.is_some()),
                     can_fork: self.can_fork,
                     can_rewind: self.can_rewind,
                     can_steer_subagents: self.can_steer_subagents,
@@ -1523,6 +1603,7 @@ impl ChatLog {
                 self.tree = Some(Tree { seq, turns: all, complete, error });
             }
             Event::Wakeable { can } => self.can_wake = can,
+            Event::Preview { rows } => self.preview_with(rows),
             Event::Asleep { on } => {
                 self.asleep = on;
                 // A wake begins: the window is told `Hello { ready: false }` next, and keeps every row it has.
@@ -1553,8 +1634,14 @@ impl ChatLog {
                     }
                     self.clip_voices();
                 }
-                // An agent that comes up under another name over what the one before said leaves that under the name of the one before.
-                if !who.trim().is_empty() && !self.who.trim().is_empty() && self.who.trim() != who.trim() && !self.items.is_empty() {
+                // An agent that comes up under another name over what the one before said leaves that under the name of the one before. The
+                // rows of a preview are no one's words yet: they are replaced by the session's own, which the agent that is up says.
+                if !who.trim().is_empty()
+                    && !self.who.trim().is_empty()
+                    && self.who.trim() != who.trim()
+                    && !self.items.is_empty()
+                    && self.preview.is_none()
+                {
                     self.close_voice();
                 }
                 self.who = who;
@@ -1911,6 +1998,71 @@ impl ChatLog {
         let at = self.tail();
         self.touch(at);
         self.items.insert(at, item);
+    }
+
+    /// Whether the first rows are a preview of the session (`Event::Preview`), which the agent's own replay takes the place of.
+    pub fn previewing(&self) -> bool {
+        self.preview.is_some()
+    }
+
+    /// How many of the first rows are the preview's: none when there is no preview.
+    pub fn preview_rows(&self) -> usize {
+        self.preview.as_ref().map_or(0, |preview| preview.rows)
+    }
+
+    /// Whether this ends the preview before the agent has told the session: the agent is up (its replay takes the rows' place), it failed or
+    /// is over, it asks to be signed in, or it says the session holds fewer things than the preview shows (the file that was read is not it).
+    fn ends_the_preview(&self, event: &Event) -> bool {
+        match event {
+            Event::Hello { ready: true, .. } | Event::Over | Event::Login { on: true } | Event::Note { bad: true, .. } => true,
+            Event::Loading { total } => *total < self.preview_rows() as u64,
+            _ => false,
+        }
+    }
+
+    /// The rows that a preview says, as the first rows of a Thread that has nothing yet and whose agent is not up. A Thread that has rows (the
+    /// agent was quicker than the file), is up or asleep, or carries the seam of a switch of agent is left as it is: a preview comes first, or not
+    /// at all. An empty list takes a preview away.
+    fn preview_with(&mut self, rows: Vec<PreviewRow>) {
+        if rows.is_empty() {
+            self.end_preview();
+            return;
+        }
+        let nothing_yet = self.items.is_empty() && self.voices.is_empty() && self.seam.is_none() && self.history == 0;
+        if self.preview.is_some() || self.ready || self.over || self.waking || self.asleep || !nothing_yet {
+            return;
+        }
+        self.items = rows
+            .into_iter()
+            .map(|row| if row.user { Item::User { text: row.text, queued: false, files: Vec::new() } } else { Item::Said(row.text) })
+            .collect();
+        // What was said before is the session's own history, and a turn that stands open at its end is not the one that goes on.
+        self.history = self.items.len();
+        self.touch(0);
+        self.preview = Some(Preview { rows: self.items.len(), behind: Box::default() });
+    }
+
+    /// The preview is over: the session as the agent told it takes the place of the preview's rows, whole and at once, and what stood after
+    /// them (a note that the window put) stays after. Where the agent told nothing of it (it can only go on from the session) the rows are
+    /// gone. `swapped` says where each of the rows that went stands among the new ones, found by what it says from the end, so that a person who
+    /// had scrolled up is shown the same place after it, and `swaps` is counted for the window to build its list again.
+    fn end_preview(&mut self) {
+        let Some(Preview { rows, behind }) = self.preview.take() else { return };
+        let behind = *behind;
+        let after = self.items.split_off(rows.min(self.items.len()));
+        let shown = std::mem::take(&mut self.items);
+        self.swapped = align_rows(&shown, &behind.items);
+        self.items = behind.items;
+        self.items.extend(after);
+        self.history = 0;
+        self.swaps += 1;
+        self.touch(0);
+    }
+
+    /// Where the row `at` of the rows that the last replacement took away stands now: the row of the new list that says the same, or, where
+    /// none does, the next one after it that has its place (the nearest before it when none after has).
+    pub fn after_swap(&self, at: usize) -> Option<usize> {
+        self.swapped.iter().skip(at).find_map(|row| *row).or_else(|| self.swapped.iter().take(at).rev().find_map(|row| *row))
     }
 
     /// A row that the window makes itself (what an undo did), which the program that tells the conversation knows nothing of: it goes
@@ -2410,6 +2562,8 @@ mod retrying_tests;
 
 #[cfg(test)]
 mod seam_tests;
+#[cfg(test)]
+mod preview_tests;
 
 #[cfg(test)]
 mod interactions_tests;

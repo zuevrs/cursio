@@ -456,6 +456,11 @@ impl Engine {
         self.vendor().is_some_and(|v| v.id == crate::vendors::VendorId::Pi)
     }
 
+    /// Gives the engine the gate of the preview that `cursio acp` is telling (`preview::begin`).
+    pub(crate) fn holds_preview(&mut self, gate: std::sync::Arc<super::super::preview::Gate>) {
+        self.preview = Some(gate);
+    }
+
     pub(super) fn new_session(&mut self, out: &mut Vec<Out>) {
         // The folder's own tool programs are handed to the agent only once the person has said so: the request waits for the card and is
         // made again from the answer (`settle_folder_tools`). The one place that every `session/new`, `load`, `resume` and `fork` goes
@@ -508,6 +513,10 @@ impl Engine {
         };
         self.session = Some(earlier.clone());
         self.replaying = method == "session/load";
+        // An agent that can only go on from the session tells none of it: the preview that was told would stand over nothing, and goes.
+        if method == "session/resume" && !self.waking && self.preview.take().is_some_and(|gate| gate.withdraw()) {
+            self.window(out, chat::Event::Preview { rows: Vec::new() });
+        }
         self.enter(Phase::Session(id));
         out.push(Out::Agent(request(id, method, json!({"sessionId": earlier, "cwd": cwd, "mcpServers": servers}))));
     }

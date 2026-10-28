@@ -45,9 +45,15 @@ impl ChatView {
             self.draft_edited = true;
             self.draft_save_now(cx);
         }
-        // While the thread is not open, the field says so: no prompt goes anywhere until it is.
+        // While the thread is not open, the field says so: no prompt goes anywhere until it is. An agent that is on its way says who it connects to.
         let open = self.restarting || self.terminal.read(cx).chat().is_some_and(|log| log.ready && !log.over);
-        let placeholder = if open { hint_words(has_commands, self.local) } else { "Open the Thread first".to_string() };
+        let placeholder = if open {
+            hint_words(has_commands, self.local)
+        } else if let Some(log) = self.terminal.read(cx).chat().filter(|log| !log.over && !log.login) {
+            connecting_words(&log.who, self.terminal.read(cx).chat_command())
+        } else {
+            "Open the Thread first".to_string()
+        };
         if placeholder != self.says {
             self.composer.update(cx, |input, cx| input.set_placeholder(placeholder.clone(), window, cx));
             self.says = placeholder;
@@ -491,12 +497,20 @@ impl ChatView {
         let Some(log) = self.terminal.read(cx).chat() else {
             return;
         };
+        // The rows of a preview are drawn at once, though the agent is not up: they are what the Thread has to show while it starts.
         if !log.ready
             && !log.over
             && !log.login
             && !log.who.is_empty()
+            && !log.previewing()
             && log.items.iter().any(|item| !matches!(item, Item::Note { .. }))
         {
+            return;
+        }
+        // The rows that were shown were replaced whole (the agent is up and told the session, or it was told that there is none to tell): the
+        // list is made again from the top, and nothing of the old rows is looked at again (`rebuild_after_swap`).
+        if log.swaps != self.swaps {
+            self.rebuild_after_swap(cx);
             return;
         }
         if log.ready && !log.over {
