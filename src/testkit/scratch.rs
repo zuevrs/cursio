@@ -355,4 +355,21 @@ mod tests {
         drop(made);
         assert!(!mine.exists() && theirs.exists());
     }
+
+    #[test]
+    fn what_a_test_made_in_a_shared_folder_is_taken_away_when_the_test_panics_too() {
+        // The two 20 MB paste tests write a file that big in the folder of what the window made; an assert that fails after the write must not
+        // leave it behind, as the leaks that the top of this file tells of did.
+        let shared = Scratch::new("scratch-shared-panic");
+        let mine = shared.create().join("mine");
+        let said = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let mut made = Made::default();
+            std::fs::write(&mine, "x").unwrap();
+            made.add(&mine);
+            assert!(mine.exists());
+            std::panic::resume_unwind(Box::new("an assert that fails after the file is written"));
+        }));
+        assert!(said.is_err(), "the test panicked");
+        assert!(!mine.exists(), "and the file that it made is gone");
+    }
 }
