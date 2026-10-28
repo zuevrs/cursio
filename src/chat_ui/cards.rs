@@ -234,10 +234,11 @@ impl ChatView {
     }
 
     /// What the line of the start says now (`starting_words_for`), for the `chat` step of a script and for a test: `Starting X`, or the first
-    /// install of the agent's adapter named while it goes on (fix105). None while the Thread is not starting.
+    /// install of the agent's adapter named while it goes on (fix105). None while the Thread is not starting (a Thread that replays what it
+    /// had has rows and is starting all the same: the line over its field says so).
     pub fn starting_describe(&self, cx: &App) -> Option<String> {
         let log = self.terminal.read(cx).chat()?;
-        let starting = !log.ready && !log.over && log.items.is_empty() && log.asked().is_none();
+        let starting = !log.ready && !log.over && log.asked().is_none();
         starting.then(|| starting_words_for(&log.who, log.preparing.as_ref().map(|(_, secs)| *secs)))
     }
 }

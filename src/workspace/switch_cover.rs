@@ -221,6 +221,13 @@ pub(super) fn ended_before_up(to: Form, exited: bool, thread_ended: bool) -> boo
     exited || (to == Form::Terminal && thread_ended)
 }
 
+/// Whether the Thread that a switch asked for has drawn: its view is there, and the agent is no longer being put on this computer for the first
+/// time (`ChatLog::preparing`, which the first `Hello` ends). While it is, the card stays: it keeps the head and the tile of the agent, which
+/// the bare Thread has not before the agent has said who it is, and it says what is waited for and for how long (fix105, `w8`).
+pub(super) fn thread_is_drawn(view: bool, preparing: bool) -> bool {
+    view && !preparing
+}
+
 /// Whether the card has been in long enough to go out: a form that is up before the card has come in (a conversation, which a warm
 /// shell starts in a few tens of milliseconds) is let in after it, so that the card is not a flash that goes before it is there, and
 /// what goes out has come in whole. Where nothing moves there is nothing to wait for.
@@ -335,7 +342,7 @@ impl Workspace {
         };
         let terminal = pane.terminal.read(cx);
         let drawn = match held.to {
-            Form::Chat => pane.chat.is_some(),
+            Form::Chat => thread_is_drawn(pane.chat.is_some(), terminal.chat().is_some_and(|log| log.preparing.is_some())),
             Form::Terminal => {
                 let mode = terminal.mode();
                 let ran = terminal.program_began().elapsed().unwrap_or_default();
@@ -601,6 +608,17 @@ mod tests {
         screen.seen.preparing = Some(4);
         assert_eq!(screen.words(), "Opening omp in Terminal...");
         assert_eq!(held(Form::Chat, began).words(), "Opening the Thread...");
+    }
+
+    /// fix105: the first thing a Thread says while its adapter is put on this computer is the install, and that made the Thread's view exist
+    /// before the agent had said who it was: the card went out at once, over a bare Thread with the head of a plain pane ("cursio", the tile
+    /// of the shell) and the field shut. The card stays till the first `Hello` ends the install.
+    #[test]
+    fn a_thread_is_drawn_when_its_view_is_there_and_its_adapter_is_not_being_put_on_this_computer() {
+        assert!(!thread_is_drawn(false, false), "no view yet");
+        assert!(!thread_is_drawn(true, true), "the view is there and the install goes on: the card stays");
+        assert!(!thread_is_drawn(false, true));
+        assert!(thread_is_drawn(true, false), "the first Hello ended the install, or there was none");
     }
 
     #[test]

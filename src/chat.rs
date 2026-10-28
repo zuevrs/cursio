@@ -1408,7 +1408,13 @@ impl ChatLog {
             Event::Forkable { can } => self.set_can_fork(can),
             Event::Rewindable { can } => self.set_can_rewind(can),
             Event::Steerable { can } => self.can_steer_subagents = can,
-            Event::Preparing { who, secs } => self.preparing = Some((who, secs)),
+            Event::Preparing { who, secs } => {
+                // It comes before the agent has said who it is (the first `Hello`): its name is what the line of the start says till then.
+                if self.who.is_empty() {
+                    self.who = who.clone();
+                }
+                self.preparing = Some((who, secs));
+            }
             Event::Quiet { key, quiet } => {
                 self.quiet.retain(|(held, _)| *held != key);
                 if let Some(quiet) = quiet {
@@ -2601,6 +2607,21 @@ mod tests {
         let mut said_so = Hearing::default();
         said_so.hear(&preparing(0));
         assert!(said_so.reconnected());
+    }
+
+    #[test]
+    fn the_install_names_the_agent_till_it_says_who_it_is_and_the_first_hello_ends_it() {
+        let mut log = ChatLog::default();
+        log.apply(Event::Preparing { who: "Claude Code".into(), secs: 0 });
+        assert_eq!((log.who.as_str(), log.preparing.clone()), ("Claude Code", Some(("Claude Code".to_string(), 0))));
+        log.apply(Event::Preparing { who: "Claude Code".into(), secs: 4 });
+        assert_eq!(log.preparing, Some(("Claude Code".to_string(), 4)));
+        // A name that the window already had (it started the Thread of that agent itself) is not taken from it.
+        let mut named = ChatLog { who: "claude".into(), ..ChatLog::default() };
+        named.apply(Event::Preparing { who: "Claude Code".into(), secs: 1 });
+        assert_eq!(named.who, "claude");
+        log.apply(Event::Hello { who: "Claude Code".into(), cwd: "/".into(), ready: false, session: None });
+        assert_eq!(log.preparing, None, "the first Hello ends the install");
     }
 
     #[test]
