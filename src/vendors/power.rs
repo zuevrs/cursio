@@ -400,6 +400,26 @@ pub fn asked_by(line: &str) -> Level {
     asked
 }
 
+/// What a start line lets its agent do once it runs, as the highest `level` among the agents it names and Cursio's `--approve all`: what each
+/// card says the agent is at least (pi has no approval step, so a plain `pi` is `Full` here and asks for nothing in `asked_by`), raised by the
+/// words of the line. `Unknown` for a line that names no agent of a card, or only agents whose cards say nothing. It is what decides whether a
+/// helper may change files without asking, and so whether it is given a Worktree of its own (`helper_worktree.rs`); no cap reads it.
+pub fn level_by(line: &str) -> Level {
+    let mut commands = Vec::new();
+    commands_of(line, 0, &mut commands);
+    let mut level = Level::Unknown;
+    for words in &commands {
+        let spelled = spell(words);
+        if spelled.approve_all {
+            level = level.join(Level::Full);
+        }
+        for found in spelled.found {
+            level = level.join(found.level);
+        }
+    }
+    level
+}
+
 /// What the lines of a start ask for, together: the highest of them.
 pub fn asked_by_all<'a>(lines: impl IntoIterator<Item = &'a str>) -> Level {
     lines.into_iter().fold(Level::Unknown, |asked, line| asked.join(asked_by(line)))
