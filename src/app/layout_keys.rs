@@ -1,70 +1,90 @@
-//! The digit keys of the window on a keyboard that does not type the digit under Command (b314, `fix93_tern_faults` t5).
+//! The window's shortcuts on a keyboard that does not type them as written (b314 for the digits; k1 of `build83_keys_layer` for every command chord).
 //!
-//! `cmd-1` to `cmd-9` select a tab, and GPUI tells a press by the character that the key types under Command. On a US, a Turkish or a German
-//! keyboard that is the digit; on a French AZERTY keyboard the key of `1` types `&`, which is the shortcut that the system's own menus give to
-//! `cmd-1` there (a shortcut that cannot be typed as written moves to the key that makes the same place). `SelectTab` is in no menu, so the
-//! system never moved it, and the window's keymap did not know the moved key: the nine worked on that keyboard only with Shift held, where the
-//! key is told as the digit. The window binds the moved key beside the digit now, from the table that GPUI keeps for the layout in use
-//! (`PlatformKeyboardMapper::get_key_equivalents`, Apple's own table of moved shortcuts), and binds again when the layout changes
-//! (`on_keyboard_layout_change`). The digit stays bound as well: it is what Shift gives, and what has worked since the window had keys.
+//! GPUI tells a key press by the character that the key types, so a chord of the keymap works only where some key types its character under the
+//! modifiers it names. `cmd-1` to `cmd-9` do not on a French AZERTY keyboard (the key of `1` types `&`), `cmd-[` and `cmd-]` do not on a French,
+//! a German or a Turkish Q one, and a chord with a sign and Shift in it (`cmd-shift-]`) does not on ANY keyboard, because the press arrives as
+//! `cmd-}`: it reached the person only through a menu, which AppKit matches its own way, and a command with no menu item never did. The window binds a
+//! TWIN of each such chord beside it: the chord that the key which stands for it on the layout in use arrives as, by the rule that Apple's own menus
+//! keep (`keymap/layout.rs` has the rule and the arithmetic; the layout is read from the system, `keymap/system.rs`, with the table of moved shortcuts
+//! that GPUI keeps for it, `PlatformKeyboardMapper::get_key_equivalents`). The chord itself stays bound, so what worked still does. The twins are
+//! bound again when the system says the layout is another (`on_keyboard_layout_change`); each carries a mark, so that the next time takes the old
+//! ones out.
+//!
+//! A twin is made for every binding of the window itself (not the component library's, which are its text fields' own) that holds Command or
+//! Control with a character key, in the context of the binding it twins, so the palette's quiet keys and the field's are followed too, and a twin
+//! never takes a chord that another binding of the same context already has.
 
 use super::*;
-use gpui_kit::{App, Keystroke, NoAction};
-use std::cell::RefCell;
+use crate::keymap::{chord::Chord, layout::Layout};
+use gpui_kit::{App, KeyBindingMetaIndex};
+use std::cell::Cell;
+use std::collections::HashMap;
+
+/// The mark of a binding that was made here ("twin" in ASCII): what the next binding takes out before it puts the new ones in.
+const TWIN: KeyBindingMetaIndex = KeyBindingMetaIndex(0x7477_696e);
 
 thread_local! {
-    /// The keys that the window bound for the layout in use, as `moved` wrote them: what the next binding takes out before it puts the new ones in.
-    static BOUND: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+    /// How many bindings were in the keymap before the window's own: the component library's, which are left alone.
+    static LIBRARY: Cell<usize> = const { Cell::new(0) };
 }
 
-/// The key that each digit moves to on the layout in use, as `(the keys to bind, the index of the tab)`. `equivalent` says what the layout
-/// types under Command for a digit when it is not the digit itself (`None` for the layouts that type the digit: nothing moves there); `lead` is
-/// the modifier that the window's shortcuts have (`cmd`, or `ctrl` when the keys are read swapped back, `swap_keys`).
-pub(super) fn moved(equivalent: impl Fn(char) -> Option<char>, lead: &str) -> Vec<(String, usize)> {
-    ('1'..='9')
-        .zip(0usize..)
-        .filter_map(|(digit, tab)| {
-            // A digit that moves to a digit is another layout's number row and not a moved shortcut; leave it to the digit's own binding.
-            let typed = equivalent(digit).filter(|typed| *typed != digit && !typed.is_ascii_digit())?;
-            Some((format!("{lead}-{typed}"), tab))
-        })
-        .collect()
+/// The twins of the window's own bindings on `layout`, to be bound after them, each with its mark. `bindings` is the whole keymap in its order,
+/// `library` how many of its first bindings are the component library's, and the twins that are in it from before are ignored.
+pub(super) fn twins(bindings: &[KeyBinding], library: usize, layout: &Layout) -> Vec<KeyBinding> {
+    let ours: Vec<&KeyBinding> = bindings.iter().skip(library).filter(|binding| binding.meta() != Some(TWIN)).collect();
+    let mut made: Vec<KeyBinding> = Vec::new();
+    for binding in &ours {
+        let [stroke] = binding.keystrokes() else { continue };
+        // The unbinding of a library key has no twin: there is nothing of the library's on the moved key to take away.
+        if binding.action().as_any().is::<gpui_kit::Unbind>() {
+            continue;
+        }
+        let Some(chord) = Chord::parse(&stroke.inner().unparse()) else { continue };
+        let Some(twin) = layout.twin_of(&chord) else { continue };
+        let written = twin.unparse();
+        // A chord that another binding of the context has is not taken, and a twin that was made already is made once.
+        let taken = |other: &KeyBinding| {
+            matches!(other.keystrokes(), [other_stroke] if other_stroke.inner().unparse() == written) && other.predicate() == binding.predicate()
+        };
+        if ours.iter().any(|other| taken(other)) || made.iter().any(taken) {
+            continue;
+        }
+        if let Ok(copy) = KeyBinding::load(&written, binding.action().boxed_clone(), binding.predicate(), false, binding.action_input(), &gpui_kit::DummyKeyboardMapper) {
+            made.push(copy.with_meta(TWIN));
+        }
+    }
+    made
 }
 
-/// Whether a binding is one of the moved keys that were bound last time (the tab's and the palette's twin of it).
-fn was_bound(binding: &gpui_kit::KeyBinding, before: &[Keystroke]) -> bool {
-    let is_ours = binding.action().as_any().is::<SelectTab>() || binding.action().as_any().is::<NoAction>();
-    is_ours && matches!(binding.keystrokes(), [stroke] if before.contains(stroke.inner()))
-}
-
-/// Puts the moved keys in the keymap, in place of the ones that were bound last time (none at the start): each selects its tab in the window,
-/// and does nothing while the palette is open, as the digit's own key does not (the keys belong to the palette then).
-pub(super) fn bind(cx: &mut App, moved: Vec<(String, usize)>) {
-    let before = BOUND.with(|bound| bound.replace(moved.iter().map(|(keys, _)| keys.clone()).collect()));
-    if !before.is_empty() {
-        let before: Vec<Keystroke> = before.iter().filter_map(|keys| Keystroke::parse(keys).ok()).collect();
-        let kept: Vec<gpui_kit::KeyBinding> =
-            cx.key_bindings().borrow().bindings().filter(|binding| !was_bound(binding, &before)).cloned().collect();
+/// Puts the twins for `layout` in the keymap, in place of the ones that were bound last time (none at the start). With no layout (a platform that
+/// cannot be asked) there are none, and the keymap is as `bind_keys` left it.
+pub(super) fn install(cx: &mut App, library: usize, layout: Option<&Layout>) {
+    let before: Vec<KeyBinding> = cx.key_bindings().borrow().bindings().cloned().collect();
+    let kept: Vec<KeyBinding> = before.iter().filter(|binding| binding.meta() != Some(TWIN)).cloned().collect();
+    let fresh = layout.map(|layout| twins(&kept, library, layout)).unwrap_or_default();
+    if kept.len() != before.len() {
         cx.clear_key_bindings();
         cx.bind_keys(kept);
     }
-    let mut bindings = Vec::new();
-    for (keys, tab) in &moved {
-        bindings.push(KeyBinding::new(keys, SelectTab(*tab), Some("Workspace")));
-        bindings.push(KeyBinding::new(keys, NoAction, Some("Palette")));
-    }
-    cx.bind_keys(bindings);
+    cx.bind_keys(fresh);
 }
 
-/// Binds the moved keys of the layout in use, and again each time the system says the layout is another. Called once, after the window's own
-/// keys are bound (and swapped, where they are).
-pub(super) fn follow(cx: &mut App) {
+/// The layout in use, as the system has it and GPUI's mapper has its table of moved shortcuts; none where the system cannot be asked.
+fn in_use(cx: &App) -> Option<Layout> {
+    let moved: HashMap<char, char> = cx.keyboard_mapper().get_key_equivalents().map(|table| table.iter().map(|(from, to)| (*from, *to)).collect()).unwrap_or_default();
+    crate::keymap::system::read(moved)
+}
+
+/// Binds the twins for the layout in use, and again each time the system says the layout is another. Called once, after the window's own keys are
+/// bound (and swapped, where they are); `library` is how many bindings were in the keymap before them.
+pub(super) fn follow(cx: &mut App, library: usize) {
+    LIBRARY.set(library);
     rebind(cx);
     cx.on_keyboard_layout_change(rebind).detach();
 }
 
-fn rebind(cx: &mut App) {
-    let lead = if swap_keys::on() { "ctrl" } else { "cmd" };
-    let moved = moved(|digit| cx.keyboard_mapper().get_key_equivalents().and_then(|table| table.get(&digit).copied()), lead);
-    bind(cx, moved);
+/// The twins for the layout in use, put in the keymap again: what the layout's change, and a change of the keys themselves (`keymap::apply`), ask for.
+pub(crate) fn rebind(cx: &mut App) {
+    let layout = in_use(cx);
+    install(cx, LIBRARY.get(), layout.as_ref());
 }
