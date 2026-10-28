@@ -17,9 +17,16 @@ const THREADS_FRESH: Duration = Duration::from_secs(30);
 /// word is gone (it has no width left to give) before the name is cut at all.
 const AGENT_GIVES_WAY: f32 = 1.0e6;
 
+/// The gap between the parts of a row of the `@` list (the mark, the name, the note); the two parts of a Thread's note take it back between
+/// themselves (`thread_tail`), so the one number is named here for both.
+const ROW_GAP: f32 = S3;
+
 /// The note of the row of an earlier Thread as two parts, named `offer-N-agent` and `offer-N-ago` (`Offer::note` says it as one line, for
 /// everything that is not this row): the agent's word, which takes the room that is left and gives way first, and how long ago, which keeps
-/// its width. The pair stands at the row's right edge, the word first.
+/// its width. The pair stands at the row's right edge, the word first. The two stand against each other, as the one line `Claude Code ·
+/// yesterday` that the note was: the word ends in the space that line had, and the row's own gap (it is between every two of the row's
+/// parts) is taken back from `ago`, so that the pair is not a gap wider than the line was, and so that when the word is gone there is one
+/// gap between the name and `ago`, not two.
 fn thread_tail(earlier: &chat_offer::Earlier, at: usize, theme: Theme) -> [AnyElement; 2] {
     let mut agent = div()
         .ml_auto()
@@ -27,9 +34,9 @@ fn thread_tail(earlier: &chat_offer::Earlier, at: usize, theme: Theme) -> [AnyEl
         .truncate()
         .text_size(px(META))
         .text_color(dim(theme))
-        .child(SharedString::from(format!("{} \u{b7}", earlier.product.name())));
+        .child(SharedString::from(format!("{} \u{b7} ", earlier.product.name())));
     agent.style().flex_shrink = Some(AGENT_GIVES_WAY);
-    let ago = div().flex_none().text_size(px(META)).text_color(dim(theme)).child(SharedString::from(earlier.ago.clone()));
+    let ago = div().flex_none().ml(px(-ROW_GAP)).text_size(px(META)).text_color(dim(theme)).child(SharedString::from(earlier.ago.clone()));
     [named(agent, move || format!("offer-{at}-agent")).into_any_element(), named(ago, move || format!("offer-{at}-ago")).into_any_element()]
 }
 
@@ -565,7 +572,7 @@ impl ChatView {
                     .flex_none()
                     .flex()
                     .items_center()
-                    .gap(px(S3))
+                    .gap(px(ROW_GAP))
                     .rounded(px(design::R_CONTROL))
                     .cursor_pointer()
                     .when(chosen, |this| this.selected_tone(&theme, Tone::Floating))
