@@ -390,6 +390,16 @@ fn the_browser_section_picks_when_the_panel_opens_and_asks_twice_before_it_reset
 }
 
 #[gpui_kit::test]
+fn the_browsers_found_are_the_ones_the_window_says_the_mac_has_and_the_first_is_the_one_agents_use(cx: &mut TestAppContext) {
+    // Which browsers a Mac has is whose Mac it is (a runner has Chrome, Chrome for Testing and Edge), so the window says its own
+    // (`stand_in_computer`) and the section shows exactly those, the first of them lit as the one that is run.
+    let (_guard, _handle, view) = settings_window(cx, Page::Tools, &Config::default());
+    let told = said(cx, &view);
+    let chrome = "/stand-in/Google Chrome.app/Contents/MacOS/Google Chrome";
+    assert!(told.contains(&format!("browser: panel auto | found Google Chrome, Brave Browser | used {chrome} | reset ready")), "{told}");
+}
+
+#[gpui_kit::test]
 fn at_the_smallest_window_the_pages_are_one_row_the_file_is_beside_the_search_and_the_page_keeps_most_of_the_height(
     cx: &mut TestAppContext,
 ) {

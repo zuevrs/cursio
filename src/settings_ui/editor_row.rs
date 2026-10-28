@@ -28,10 +28,31 @@ fn stands(found: &[editor::Found]) -> Stands {
     if found.is_empty() { Stands::Line(NO_EDITOR) } else { Stands::Pick }
 }
 
+/// The editors that are installed, as the row asks. A test says its own (`set_test_editors`): which editors a Mac has is whose Mac it is
+/// (a runner has none that the `PATH` finds), the row is its three or one line by that, and a test of the page must not depend on it.
+fn found_now() -> Vec<editor::Found> {
+    #[cfg(test)]
+    if let Some(found) = TEST_EDITORS.with(|slot| slot.borrow().clone()) {
+        return found;
+    }
+    editor::found()
+}
+
+#[cfg(test)]
+thread_local! {
+    static TEST_EDITORS: std::cell::RefCell<Option<Vec<editor::Found>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// What `found_now` says for the test that is running, instead of what the Mac says (none: ask the Mac).
+#[cfg(test)]
+pub(super) fn set_test_editors(found: Option<Vec<editor::Found>>) {
+    TEST_EDITORS.with(|slot| *slot.borrow_mut() = found);
+}
+
 /// What the row says under its name: what to install when there is nothing to pick, and what the choice is for when there is. The
 /// table a search reads says the same words (it builds no control), so both ask here.
 pub(super) fn editor_detail() -> &'static str {
-    match stands(&editor::found()) {
+    match stands(&found_now()) {
         Stands::Line(said) => said,
         Stands::Pick => EDITOR_SAYS,
     }
@@ -44,7 +65,7 @@ impl SettingsView {
     /// as the head of a file still takes) lights none. An editor that is not installed cannot be picked. With none installed the row
     /// has no control at all (`NO_EDITOR`).
     pub(super) fn editor_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
-        let found = editor::found();
+        let found = found_now();
         let remote = (!self.config.machines.is_empty()).then_some(Item::About(editor::REMOTE_LINE));
         if let Stands::Line(said) = stands(&found) {
             let line = Some((SharedString::from(said), self.theme.text_dim));
@@ -105,7 +126,7 @@ impl SettingsView {
 
     /// What the Editor row stands at, for a script: that none is installed, or which are and which is lit.
     pub(super) fn editor_describe(&self) -> String {
-        let found = editor::found();
+        let found = found_now();
         if found.is_empty() {
             return "  editor: none found\n".to_string();
         }

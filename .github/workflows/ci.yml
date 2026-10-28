@@ -72,16 +72,12 @@ jobs:
       # `gpui-kit/test-support` gives, so the plain window shape does not compile its own test target.
       - name: Clippy
         run: cargo clippy --locked --release --all-targets --features offscreen -- -D warnings
-      # Seven tests are left out here, each seen to fail on a runner and never in a local gate. Three of the settings tests read the
-      # machine they run on: the browsers and editors it has (a runner has Edge, Chrome and others that a developer's Mac does not).
-      # The other four are timed against the clock: a runner has 3 cores, a thread takes 47 ms to start where the test allows 20.
-      # Making them independent of the machine is a line of the backlog.
+      # Four tests are left out here, each seen to fail on a runner and never in a local gate. They are timed against the clock: a
+      # runner has 3 cores, a thread takes 47 ms to start where the test allows 20. Making them independent of the machine is a line
+      # of the backlog.
       - name: Tests
         run: |
           cargo test --locked --release --features offscreen -- \
-            --skip the_browser_section_picks_when_the_panel_opens_and_asks_twice_before_it_resets_the_profile \
-            --skip the_page_at_rest_is_a_sentence_a_card_of_folders_and_the_editor_row_with_no_field_and_no_open_folder_button \
-            --skip the_page_at_the_narrowest_settings_window_shows_its_rows_whole_with_a_row_and_more_open \
             --skip a_cold_start_waits_two_milliseconds_at_a_time_not_twenty_five \
             --skip a_sentence_is_said_a_word_at_a_time_and_ends_where_it_was_stopped \
             --skip stopping_early_gives_the_words_so_far \

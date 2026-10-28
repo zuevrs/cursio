@@ -160,8 +160,9 @@ fn the_editor_row_says_what_it_is_for_under_its_name_and_the_search_says_the_sam
         })
         .expect("the Editor row");
     let said_under = row.detail.as_ref().map(|(text, _)| text.to_string()).expect("the row has a line under its name");
-    // One of two: what the choice is for, or, with none of the three installed, what to install.
-    assert!(said_under == super::editor_row::EDITOR_SAYS || said_under == super::editor_row::NO_EDITOR, "{said_under}");
+    // The window's Mac has the three editors (`stand_in_computer`), so the row says what the choice is for, as it does wherever one is
+    // installed; the line for none installed is the next test's.
+    assert_eq!(said_under, super::editor_row::EDITOR_SAYS);
     assert_eq!(super::editor_row::EDITOR_SAYS, "Open in Editor uses this one.");
     let table = cx.update_window(handle, |_, _, cx| view.update(cx, |view, _| view.searchable_of(Page::Projects))).unwrap();
     assert!(table.iter().any(|(title, detail, ..)| *title == "Editor" && *detail == said_under), "{table:?}");
@@ -196,4 +197,53 @@ fn the_page_at_the_narrowest_settings_window_shows_its_rows_whole(cx: &mut TestA
     let (field, add) = (boxes_typing.at("root-field"), boxes_typing.at("add-root"));
     assert!(field.w >= 150.0 && field.right() <= add.x, "{field:?} {add:?}");
     done(&home);
+}
+
+/// The row of a Mac that has the editors that `found` names, drawn: the window's Mac has all three (`stand_in_computer`), and these
+/// tests say another.
+fn editor_row_with(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, found: &[crate::editor::Editor]) -> Drawn {
+    let found = found.iter().map(|&editor| crate::editor::Found { editor, launcher: format!("/stand-in/{}", editor.word()).into() }).collect();
+    super::editor_row::set_test_editors(Some(found));
+    cx.update_window(handle, |_, _, cx| view.update(cx, |_, cx| cx.notify())).expect("the window is open");
+    drawn(cx, handle)
+}
+
+#[gpui_kit::test]
+fn with_no_editor_installed_the_row_has_no_tab_and_says_what_to_install_and_the_search_says_the_same_words(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = settings_window(cx, Page::Projects, &Config::default());
+    let boxes = editor_row_with(cx, handle, &view, &[]);
+    assert!(boxes.has("editor-none"), "{:?}", named_in_the_body(&boxes));
+    for gone in ["editor-cursor", "editor-zed", "editor-vs-code"] {
+        assert!(!boxes.has(gone), "{gone} is on the page with no editor installed: {:?}", named_in_the_body(&boxes));
+    }
+    assert!(said(cx, &view).contains("editor: none found"), "{}", said(cx, &view));
+    let items = items_of(cx, handle, &view);
+    let row = items
+        .iter()
+        .find_map(|item| match item {
+            Item::Row(row) if row.title == "Editor" => Some(row),
+            _ => None,
+        })
+        .expect("the Editor row");
+    let said_under = row.detail.as_ref().map(|(text, _)| text.to_string()).expect("the row has a line under its name");
+    assert_eq!(said_under, super::editor_row::NO_EDITOR);
+    let table = cx.update_window(handle, |_, _, cx| view.update(cx, |view, _| view.searchable_of(Page::Projects))).unwrap();
+    assert!(table.iter().any(|(title, detail, ..)| *title == "Editor" && *detail == said_under), "{table:?}");
+}
+
+#[gpui_kit::test]
+fn an_editor_that_is_not_installed_is_there_greyed_and_a_press_on_it_picks_nothing(cx: &mut TestAppContext) {
+    use crate::editor::Editor;
+    let (_guard, handle, view) = settings_window(cx, Page::Projects, &Config::default());
+    let (picked, _listening) = listen(cx, &view);
+    let boxes = editor_row_with(cx, handle, &view, &[Editor::Zed]);
+    for name in ["editor-cursor", "editor-zed", "editor-vs-code"] {
+        assert!(boxes.has(name), "{name} is not on the page: {:?}", named_in_the_body(&boxes));
+    }
+    assert!(!boxes.has("editor-none"), "with one installed the row has its control");
+    assert!(said(cx, &view).contains("editor: found Zed; lit Zed"), "{}", said(cx, &view));
+    click(cx, handle, "editor-cursor");
+    assert!(picked.borrow().is_empty(), "Cursor is not installed and cannot be picked: {:?}", picked.borrow());
+    click(cx, handle, "editor-zed");
+    assert_eq!(*picked.borrow(), [Pick::Editor("zed".to_string())]);
 }
