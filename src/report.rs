@@ -14,8 +14,9 @@ const GONE: &str = "<removed>";
 
 // ---- taking secrets out ---------------------------------------------------------------------
 
-/// Whether a word has the shape of a key that a service hands out (`sk-ant-...`, `ghp_...`, `AKIA...`).
-fn is_key_shape(word: &str) -> bool {
+/// Whether a word has the shape of a key that a service hands out (`sk-ant-...`, `ghp_...`, `AKIA...`). The one list of them: the report takes
+/// such a word out, and the typeahead (`typeahead::secret`) does not keep or offer a line that holds one.
+pub(crate) fn is_key_shape(word: &str) -> bool {
     let alnum = |text: &str| text.chars().all(|ch| ch.is_ascii_alphanumeric());
     let urlsafe = |text: &str| text.chars().all(|ch| ch.is_ascii_alphanumeric() || ch == '_' || ch == '-');
     let urlsafe_dot = |text: &str| text.chars().all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '_' | '-' | '.'));
@@ -40,6 +41,10 @@ fn is_key_shape(word: &str) -> bool {
         || after("pplx-", 20, &urlsafe)
         || after("gsk_", 20, &alnum)
         || ["sk_live_", "sk_test_", "rk_live_", "pk_live_"].iter().any(|prefix| after(prefix, 16, &alnum))
+        || after("hvs.", 20, &urlsafe_dot)
+        || after("dop_v1_", 30, &alnum)
+        || after("shpat_", 30, &alnum)
+        || after("whsec_", 20, &urlsafe)
 }
 
 /// A JSON web token: three parts of base64, the first of which begins `eyJ`.
@@ -322,6 +327,41 @@ pub fn redact(text: &str) -> String {
     mask_shapes(&mask_pairs(&mask_urls(&mask_bearer(&mask_private_keys(text)))))
 }
 
+/// The text with the folder of the person's home taken out of every path that begins with it: `~` stands in its place. The name that a
+/// person logs in with is in the name of that folder, and a report is sent to somebody else. A folder whose name only begins with the same
+/// letters (`/Users/zedd` beside `/Users/zed`) is another's and stays. No home, or a home that is the root, changes nothing.
+pub(crate) fn hide_home(text: &str, home: &str) -> String {
+    let home = home.trim_end_matches('/');
+    if home.len() < 2 || !home.starts_with('/') {
+        return text.to_string();
+    }
+    let begins = |before: Option<char>| before.is_none_or(|ch| !(ch.is_alphanumeric() || matches!(ch, '_' | '-' | '.' | '/')));
+    let ends = |tail: &str| {
+        let mut chars = tail.chars();
+        match chars.next() {
+            None | Some('/') => true,
+            // The full stop that ends a sentence, and not the dot of another name.
+            Some('.') => chars.next().is_none_or(char::is_whitespace),
+            Some(ch) => !(ch.is_alphanumeric() || matches!(ch, '_' | '-')),
+        }
+    };
+    let mut out = String::with_capacity(text.len());
+    let mut done = 0;
+    let mut from = 0;
+    while let Some(found) = text[from..].find(home) {
+        let at = from + found;
+        let after = at + home.len();
+        if begins(text[..at].chars().next_back()) && ends(&text[after..]) {
+            out.push_str(&text[done..at]);
+            out.push('~');
+            done = after;
+        }
+        from = after;
+    }
+    out.push_str(&text[done..]);
+    out
+}
+
 // ---- what goes in ----------------------------------------------------------------------------
 
 /// What is gathered, before it is written: a name and the text of each file.
@@ -585,13 +625,16 @@ fn write_private(path: &Path, text: &str) -> std::io::Result<()> {
 pub fn write(out: &Path, stem: &str, parts: &Parts, use_zip: bool) -> Result<Report, String> {
     let folder = out.join(stem);
     let _ = std::fs::remove_dir_all(&folder);
+    let home = crate::config::home_of(std::env::var_os("HOME")).to_string_lossy().into_owned();
     let mut names = Vec::new();
     for (name, text) in &parts.files {
         let path = folder.join(name);
         if let Some(dir) = path.parent() {
             private_dir(dir).map_err(|error| format!("{}: {}", dir.display(), crate::io_words::why(&error)))?;
         }
-        write_private(&path, &redact(text)).map_err(|error| format!("{}: {}", path.display(), crate::io_words::why(&error)))?;
+        // The home folder goes after the secrets: a key that stands in a path is a key first.
+        let clean = hide_home(&redact(text), &home);
+        write_private(&path, &clean).map_err(|error| format!("{}: {}", path.display(), crate::io_words::why(&error)))?;
         names.push(name.clone());
     }
     let archive = out.join(format!("{stem}.zip"));
@@ -706,6 +749,8 @@ pub fn command(args: &[String]) -> i32 {
 
 #[cfg(test)]
 mod hostile_tests;
+#[cfg(test)]
+mod home_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
