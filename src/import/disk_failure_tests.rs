@@ -59,3 +59,23 @@ fn a_look_that_a_size_limit_cuts_leaves_the_look_that_was_there_whole_and_says_s
     kit::run_child_to_pass("import::disk_failure_tests::a_look_that_a_size_limit_cuts_leaves_the_look_that_was_there_whole_and_says_so_in_words", &dir);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_folder_of_the_look_or_of_the_undo_that_is_a_file_is_told_as_that_and_nothing_is_written_or_changed() {
+    let dir = kit::folder("import-folder-is-a-file");
+    let (config, data) = (dir.join("config.toml"), dir.join("data"));
+    // The folder for the looks (beside the config) is a file.
+    let schemes = schemes_dir_of(&config);
+    std::fs::write(&schemes, "a file where the looks go").unwrap();
+    let error = apply_in(&config, &data, &palette([0x10, 0x12, 0x18]), 1_791_900_000).unwrap_err();
+    assert_eq!(error, format!("cannot make {}: part of the path is not a folder", schemes.display()));
+    assert!(!config.exists() && std::fs::read_to_string(&schemes).unwrap() == "a file where the looks go", "nothing was written or changed");
+    std::fs::remove_file(&schemes).unwrap();
+
+    // The folder for the undo is a file: the config is changed already (the order of the steps), and the person is told what failed.
+    std::fs::write(&data, "a file where the undo goes").unwrap();
+    let error = apply_in(&config, &data, &palette([0x10, 0x12, 0x18]), 1_791_900_000).unwrap_err();
+    assert_eq!(error, format!("cannot make {}: part of the path is not a folder", data.display()));
+    assert_eq!(std::fs::read_to_string(&data).unwrap(), "a file where the undo goes");
+    let _ = std::fs::remove_dir_all(&dir);
+}

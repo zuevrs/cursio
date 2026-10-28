@@ -580,7 +580,7 @@ pub fn put_in_place(
 ) -> Result<(), String> {
     let to = |error: std::io::Error| crate::io_words::why(&error);
     if let Some(dir) = plan.file.parent() {
-        std::fs::create_dir_all(dir).map_err(|error| crate::io_words::cannot("make", dir.display(), &error))?;
+        std::fs::create_dir_all(dir).map_err(|error| crate::io_words::cannot("make", dir.display(), &crate::atomic_file::folder_cause(dir, error)))?;
     }
     // Whole or not at all: the shell reads this file every time it starts, and half of a script is an error in every window.
     crate::atomic_file::write(&plan.file, script(shell).as_bytes(), crate::atomic_file::Mode::Usual)

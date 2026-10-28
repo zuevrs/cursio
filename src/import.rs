@@ -898,7 +898,7 @@ pub fn apply_in(config_file: &Path, undo_dir: &Path, imported: &Imported, unix_s
     let mut scheme_file = None;
     if let Some(scheme) = &plan.scheme {
         let dir = schemes_dir_of(config_file);
-        std::fs::create_dir_all(&dir).map_err(|error| crate::io_words::cannot("make", dir.display(), &error))?;
+        std::fs::create_dir_all(&dir).map_err(|error| crate::io_words::cannot("make", dir.display(), &crate::atomic_file::folder_cause(&dir, error)))?;
         let path = dir.join(format!("{}.toml", scheme.id));
         crate::atomic_file::write(&path, scheme.render().as_bytes(), crate::atomic_file::Mode::Usual)
             .map_err(|error| crate::io_words::cannot("write", path.display(), &error))?;
@@ -912,7 +912,7 @@ pub fn apply_in(config_file: &Path, undo_dir: &Path, imported: &Imported, unix_s
         "scheme_file": scheme_file,
         "after": crate::sha256::hex(&after),
     });
-    std::fs::create_dir_all(undo_dir).map_err(|error| crate::io_words::cannot("make", undo_dir.display(), &error))?;
+    std::fs::create_dir_all(undo_dir).map_err(|error| crate::io_words::cannot("make", undo_dir.display(), &crate::atomic_file::folder_cause(undo_dir, error)))?;
     crate::atomic_file::write(&undo_file(undo_dir), record.to_string().as_bytes(), crate::atomic_file::Mode::Usual)
         .map_err(|error| format!("cannot keep how to undo it: {}", crate::io_words::why(&error)))?;
     Ok(Applied { config: config_file.to_path_buf(), backup, scheme_file, scheme_id: plan.scheme.map(|scheme| scheme.id) })
