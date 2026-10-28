@@ -85,6 +85,12 @@ pub fn folder(name: &str) -> PathBuf {
     dir
 }
 
+/// Whether this process is root, which no file mode stops: a test that needs a mode to refuse a write has nothing to show then.
+pub fn is_root() -> bool {
+    // SAFETY: geteuid takes nothing and cannot fail.
+    unsafe { libc::geteuid() == 0 }
+}
+
 /// Temporary files that a write left in a folder: the names that the writers have given the file that is made beside the real one.
 fn leftovers(folder: &Path) -> Vec<String> {
     std::fs::read_dir(folder)

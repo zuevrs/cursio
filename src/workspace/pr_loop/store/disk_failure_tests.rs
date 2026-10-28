@@ -15,6 +15,9 @@ fn on() -> Record {
 
 #[test]
 fn a_folder_that_refuses_the_write_is_told_in_the_words_of_the_disk_and_the_file_stays_whole() {
+    if kit::is_root() {
+        return;
+    }
     let dir = kit::folder("pr-loop-refused");
     let path = dir.join("pr-loop.json");
     let mut store = Store::default();
