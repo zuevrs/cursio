@@ -789,8 +789,9 @@ pub fn again_button(
 /// shells these are; with more, they are what to click to go from one to
 /// another.
 pub fn chips(machines: &Entity<Machines>, theme: Theme, cx: &App) -> impl IntoElement + use<> {
-    // The button of a computer that is back is not where it was.
+    // The button of a computer that is back is not where it was, and a chip that is gone leaves no box behind.
     crate::probe::forget_named("machine-reconnect-");
+    crate::probe::forget_named("bar-computer-");
     let model = machines.read(cx);
     let single = model.chips.len() == 1;
     // Whether there is somewhere else to go to.
@@ -834,7 +835,7 @@ pub fn chips(machines: &Entity<Machines>, theme: Theme, cx: &App) -> impl IntoEl
                     crate::controls::ICON,
                     theme.text_dim,
                 ))
-                .child(
+                .child(crate::probe::named(
                     div()
                         .min_w_0()
                         .max_w(px(180.0))
@@ -844,7 +845,8 @@ pub fn chips(machines: &Entity<Machines>, theme: Theme, cx: &App) -> impl IntoEl
                         .text_size(px(12.5))
                         .text_color(theme.text_dim)
                         .child(chip.name.clone()),
-                )
+                    move || format!("bar-computer-name-{ix}"),
+                ))
                 .children(marker)
                 .when_some(said, |this, (said, color)| {
                     this.child(
@@ -894,17 +896,23 @@ pub fn chips(machines: &Entity<Machines>, theme: Theme, cx: &App) -> impl IntoEl
             }
             if remote {
                 let machines = machines.clone();
+                // The way out stands in a box that has the room of a small button, 16 points, of its own. The button's own box is 24 with
+                // margins of -4, and in a row whose width comes from what is in it, as this one, that made the row measure as its padding
+                // alone: the name and the words stood under the strip of tabs, which starts where the row was said to end (found by the
+                // pictures of r82; the window test `a_computers_chip_in_the_bar_is_as_wide_as_what_is_in_it`).
                 row = row.child(
-                    crate::controls::small_button(("machine-close", ix), assets::CLOSE, theme)
-                        // The way out shows on the machine in front, and on another while it is pointed at.
-                        .when(!active, |this| this.shown_with(group))
-                        .on_click(move |_: &ClickEvent, _, cx| {
-                            cx.stop_propagation();
-                            machines.update(cx, |machines, cx| machines.close(ix, cx));
-                        }),
+                    div().flex_none().size(px(crate::controls::ICON_BUTTON_SMALL)).child(
+                        crate::controls::small_button(("machine-close", ix), assets::CLOSE, theme)
+                            // The way out shows on the machine in front, and on another while it is pointed at.
+                            .when(!active, |this| this.shown_with(group))
+                            .on_click(move |_: &ClickEvent, _, cx| {
+                                cx.stop_propagation();
+                                machines.update(cx, |machines, cx| machines.close(ix, cx));
+                            }),
+                    ),
                 );
             }
-            row
+            crate::probe::named(row, move || format!("bar-computer-{ix}"))
         })
         .collect();
 
