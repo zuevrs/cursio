@@ -2232,6 +2232,8 @@ mod tests {
             source: None,
             behind: false,
             rolled_back: None,
+            build_words: None,
+            came_from: None,
         };
         let replies = [
             Reply::Plugins {

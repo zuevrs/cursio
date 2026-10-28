@@ -1475,6 +1475,8 @@ impl PluginSlot {
                     pane_actions: m.pane_actions.clone(),
                     composer_actions: m.composer_actions.clone(),
                     openers: m.openers.clone(),
+                    build_words: crate::plugin_build::build_words(m.build.as_deref(), &self.dir),
+                    came_from: self.source_info.as_ref().and_then(PluginSource::from_line),
                 }
             }
             Err(reason) => PluginSummary {
@@ -1502,6 +1504,8 @@ impl PluginSlot {
                 pane_actions: Vec::new(),
                 composer_actions: Vec::new(),
                 openers: Vec::new(),
+                build_words: None,
+                came_from: None,
             },
         }
     }

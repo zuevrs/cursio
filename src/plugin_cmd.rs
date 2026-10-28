@@ -231,6 +231,30 @@ fn stdin_is_interactive() -> bool {
             && std::env::var_os("CURSIO_PANE").is_none())
 }
 
+/// The facts that `cursio plugin enable` prints before it asks for the id (L5 of fix103): what runs, where it lives, how turning it on builds
+/// it and where it came from, and what it is given. A line is there only where its data is: a plugin with no build has no `Build:` line, and
+/// one that was never installed from a source (an agent wrote it, or a person did) has no `From:` line.
+fn enable_lines(
+    manifest: &crate::plugin_proto::PluginManifest,
+    dir: &std::path::Path,
+    source: Option<&crate::plugin_proto::PluginSource>,
+    env_display: &str,
+) -> Vec<String> {
+    let mut lines = vec![
+        format!("Plugin:  {} ({} {})", manifest.id, manifest.name, manifest.version),
+        format!("Folder:  {}", dir.display()),
+        format!("Run:     {}", manifest.run.join(" ")),
+    ];
+    if let Some(words) = crate::plugin_build::build_words(manifest.build.as_deref(), dir) {
+        lines.push(format!("Build:   {words}"));
+    }
+    if let Some(from) = source.and_then(crate::plugin_proto::PluginSource::from_line) {
+        lines.push(format!("From:    {from}"));
+    }
+    lines.push(format!("Env:     {env_display}"));
+    lines
+}
+
 fn enable(rest: &[String]) -> Result<i32, String> {
     if control::current_pane().is_some() || std::env::var_os("CURSIO_PANE").is_some() {
         return Err("only a person outside an agent pane may turn a plugin on".to_string());
@@ -277,10 +301,10 @@ fn enable(rest: &[String]) -> Result<i32, String> {
         granted_env.join(", ")
     };
 
-    println!("Plugin:  {} ({} {})", manifest.id, manifest.name, manifest.version);
-    println!("Folder:  {}", dir.display());
-    println!("Run:     {}", manifest.run.join(" "));
-    println!("Env:     {env_display}");
+    let source = plugin_host::read_source_record(&config::data_dir(), id);
+    for line in enable_lines(manifest, &dir, source.as_ref(), &env_display) {
+        println!("{line}");
+    }
     println!();
     println!(
         "Enabling {id} runs its code on THIS MACHINE with your user account's access whenever Cursio is open. Turn on only plugins you wrote or trust."
@@ -1091,4 +1115,8 @@ mod tests {
 #[cfg(test)]
 #[path = "plugin_sdk_tests.rs"]
 mod plugin_sdk_tests;
+
+#[cfg(test)]
+#[path = "plugin_turn_on_tests.rs"]
+mod plugin_turn_on_tests;
 
