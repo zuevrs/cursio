@@ -136,6 +136,8 @@ mod page_doors_tests;
 mod program_doors_tests;
 mod adapters;
 mod switch_timeline;
+#[cfg(test)]
+mod program_table_tests;
 
 // The window.
 #[cfg(feature = "gui")]
