@@ -316,6 +316,81 @@ pub fn path_with(bin_dir: &Path) -> Option<OsString> {
     std::env::join_paths(places).ok()
 }
 
+// ---------------------------------------------------------------------------------------------------------------------------------
+// The compile cache of Node.
+
+/// The variable that makes Node keep the compiled code of the modules it loads, so that the next start of the same adapter does not compile
+/// them again (Node 22.1 and newer; an older Node ignores it, so it is given always and `node --version` is never run). Measured with the
+/// real adapters, `initialize` alone, under a load: Codex about 0.3 s sooner, Claude none that was clear (median 1.7 s against 1.9 s), pi
+/// about 0.05 s. It costs one line and no process, and it is not what makes a start fast: leaving `npx` was.
+pub const COMPILE_CACHE_VAR: &str = "NODE_COMPILE_CACHE";
+
+/// How much the cache may weigh. Node names a folder of its own for each version of Node inside it and writes a file for each module it
+/// compiled, so a new version of an adapter adds its own files and the old ones are left; this is the bound on them.
+pub const COMPILE_CACHE_MOST: u64 = 200 << 20;
+
+/// Where the cache is kept: one folder under the adapters, for all of them.
+pub fn compile_cache_in(home: &Path) -> PathBuf {
+    home.join(".compile-cache")
+}
+
+/// What the environment of an adapter gets besides `PATH` when it is started from its folder (`direct`): the compile cache. Nothing for a
+/// start that runs the line that was given (`CURSIO_ADAPTERS=npx`, or a start that fell back from the folder), and nothing where the person
+/// has a cache of their own set (`own` says whether a variable is set in the environment the program was given).
+pub fn direct_env(direct: bool, home: &Path, own: &dyn Fn(&str) -> bool) -> Vec<(&'static str, PathBuf)> {
+    if !direct || own(COMPILE_CACHE_VAR) {
+        return Vec::new();
+    }
+    vec![(COMPILE_CACHE_VAR, compile_cache_in(home))]
+}
+
+/// Every file of the cache, with its size and its time, looked for a few folders deep and never through a link.
+fn cache_files(dir: &Path, depth: u32, into: &mut Vec<(PathBuf, u64, SystemTime)>) {
+    let Ok(entries) = fs::read_dir(dir) else { return };
+    for entry in entries.flatten() {
+        let Ok(meta) = fs::symlink_metadata(entry.path()) else { continue };
+        if meta.is_file() {
+            into.push((entry.path(), meta.len(), meta.modified().unwrap_or(UNIX_EPOCH)));
+        } else if meta.is_dir() && depth > 0 {
+            cache_files(&entry.path(), depth - 1, into);
+        }
+    }
+}
+
+/// How many bytes the compile cache holds (what `cursio adapters list --json` says).
+pub fn compile_cache_size(home: &Path) -> u64 {
+    let mut files = Vec::new();
+    cache_files(&compile_cache_in(home), 4, &mut files);
+    files.iter().map(|(_, size, _)| size).sum()
+}
+
+/// Takes away what the cache holds that is older than `KEEP_OLD_FOR`, and then the oldest files until it weighs no more than `most`. What
+/// Node finds missing it compiles again: nothing waits for this, and nothing in it is the person's.
+pub(crate) fn tidy_cache_at(home: &Path, now: SystemTime, most: u64) {
+    let cache = compile_cache_in(home);
+    let mut files = Vec::new();
+    cache_files(&cache, 4, &mut files);
+    files.sort_by_key(|(_, _, at)| *at);
+    let mut total: u64 = files.iter().map(|(_, size, _)| size).sum();
+    for (path, size, at) in files {
+        let old = now.duration_since(at).is_ok_and(|age| age > KEEP_OLD_FOR);
+        if !old && total <= most {
+            break;
+        }
+        if fs::remove_file(&path).is_ok() {
+            total = total.saturating_sub(size);
+        }
+    }
+    // Folders that are empty now go too; the cache's own folder stays.
+    if let Ok(entries) = fs::read_dir(&cache) {
+        for entry in entries.flatten() {
+            if fs::symlink_metadata(entry.path()).is_ok_and(|meta| meta.is_dir()) {
+                let _ = fs::remove_dir(entry.path());
+            }
+        }
+    }
+}
+
 /// How a command line is to be started now. Nothing is installed here and nothing is waited for.
 pub fn start_of(command: &[String]) -> Start {
     start_in(&Where::here(), command)
@@ -626,6 +701,7 @@ fn tidy(home: &Path, adapter: &Adapter) {
 }
 
 pub(crate) fn tidy_at(home: &Path, adapter: &Adapter, now: SystemTime) {
+    tidy_cache_at(home, now, COMPILE_CACHE_MOST);
     let Ok(entries) = fs::read_dir(home) else { return };
     let (current, next) = (read_folder(home, adapter.name, "current"), read_folder(home, adapter.name, "next"));
     let age = |path: &Path| fs::metadata(path).and_then(|meta| meta.modified()).ok().and_then(|at| now.duration_since(at).ok()).unwrap_or_default();
@@ -724,6 +800,8 @@ pub struct Row {
     pub skipped: Option<String>,
     pub checked: Option<u64>,
     pub program: Option<String>,
+    /// How many bytes the compile cache of Node holds (`COMPILE_CACHE_VAR`): one cache for all the adapters, so every row says the same number.
+    pub compile_cache_bytes: u64,
 }
 
 fn version_in_folder(folder: &str, name: &str) -> String {
@@ -731,6 +809,7 @@ fn version_in_folder(folder: &str, name: &str) -> String {
 }
 
 pub fn rows(w: &Where) -> Vec<Row> {
+    let compile_cache_bytes = compile_cache_size(&w.home);
     known()
         .into_iter()
         .map(|adapter| {
@@ -744,6 +823,7 @@ pub fn rows(w: &Where) -> Vec<Row> {
                 skipped: kind("skip"),
                 checked: fs::read_to_string(pointer(&w.home, adapter.name, "checked")).ok().and_then(|text| text.trim().parse().ok()),
                 program,
+                compile_cache_bytes,
             }
         })
         .collect()
@@ -759,6 +839,9 @@ pub fn table(rows: &[Row], now: SystemTime) -> String {
             if hours == 0 { "less than an hour ago".to_string() } else { format!("{hours} h ago") }
         });
         text.push_str(&format!("{:<8} {:<40} {:<10} {:<10} {}\n", row.name, row.package, version(&row.current), version(&row.next), looked));
+    }
+    if let Some(row) = rows.first() {
+        text.push_str(&format!("\nNode's compile cache: {} (at most {})\n", crate::transfer::megabytes(row.compile_cache_bytes), crate::transfer::megabytes(COMPILE_CACHE_MOST)));
     }
     text
 }

@@ -482,10 +482,108 @@ fn the_listing_says_what_is_there_in_a_table_and_as_data() {
     // The words of the listing are what a script reads by name; their order is the struct's and is not promised.
     let mut keys: Vec<&String> = json[0].as_object().unwrap().keys().collect();
     keys.sort();
-    assert_eq!(keys, ["checked", "current", "name", "next", "package", "program", "skipped"]);
+    // `compile_cache_bytes` is new (build89 s1): the size of Node's compile cache, the same on every row.
+    assert_eq!(keys, ["checked", "compile_cache_bytes", "current", "name", "next", "package", "program", "skipped"]);
 }
 
 /// `rows` shadows the function inside the test above, which wants both.
 fn rows_of(w: &Where) -> Vec<Row> {
     rows(w)
+}
+
+/// A file of the compile cache, of this size and this age.
+fn cached(home: &Path, name: &str, bytes: usize, age: Duration, now: SystemTime) -> PathBuf {
+    let file = compile_cache_in(home).join("v22.12.0-arm64-1f").join(name);
+    fs::create_dir_all(file.parent().unwrap()).unwrap();
+    fs::write(&file, vec![b'x'; bytes]).unwrap();
+    fs::OpenOptions::new().write(true).open(&file).unwrap().set_modified(now - age).unwrap();
+    file
+}
+
+#[test]
+fn a_direct_start_gets_the_compile_cache_and_the_npx_line_does_not() {
+    let machine = Machine::new("adapters_compile_cache_env");
+    let (w, codex) = (machine.w(), adapter("codex"));
+    ensure(&w, &codex, &mut nothing()).unwrap();
+    let line = words("npx -y @agentclientprotocol/codex-acp");
+    // The `node` of this machine says when it is run: finding out how to start must never run it (no `node --version`).
+    stage::executable(&machine.bin.join("node"), "#!/bin/sh\ntouch \"$(dirname \"$0\")/node-ran\"\nexit 0\n");
+    // A stand-in program that says what its environment holds. The variable is taken out of what it inherits first, so that the
+    // answer is what the start gave and nothing of this process.
+    let says = machine.bin.join("says_env");
+    stage::executable(&says, "#!/bin/sh\nprintf '%s' \"${NODE_COMPILE_CACHE-none}\"\n");
+    let said = |env: Vec<(&'static str, PathBuf)>| {
+        let out = Command::new(&says).env_remove(COMPILE_CACHE_VAR).envs(env).output().unwrap();
+        String::from_utf8(out.stdout).unwrap()
+    };
+    let nobody = |_: &str| false;
+    // The direct start of an installed adapter: `node FILE` from its folder, with the cache under the adapters' home.
+    assert!(matches!(start_in(&w, &line), Start::Direct { .. }));
+    assert_eq!(said(direct_env(true, &w.home, &nobody)), w.home.join(".compile-cache").to_string_lossy());
+    // The old way gives nothing: `CURSIO_ADAPTERS=npx` is a start that is not direct, and `off_by` is what reads it.
+    assert!(off_by(Some("npx")) && !off_by(None));
+    assert_eq!(said(direct_env(false, &w.home, &nobody)), "none");
+    // A cache that the person set is theirs.
+    assert_eq!(said(direct_env(true, &w.home, &|name| name == COMPILE_CACHE_VAR)), "none");
+    // Node is never asked its version to find out whether it takes the variable (an older one ignores it).
+    assert!(!machine.bin.join("node-ran").exists());
+}
+
+#[test]
+fn the_compile_cache_is_kept_for_a_day_and_never_over_its_size() {
+    let machine = Machine::new("adapters_compile_cache_tidy");
+    let (w, codex) = (machine.w(), adapter("codex"));
+    let now = SystemTime::now();
+    let minute = Duration::from_secs(60);
+    let (a, b, c) = (cached(&w.home, "a", 100, 3 * minute, now), cached(&w.home, "b", 100, 2 * minute, now), cached(&w.home, "c", 100, minute, now));
+    assert_eq!(compile_cache_size(&w.home), 300);
+    // Under the bound and fresh: nothing goes.
+    tidy_at(&w.home, &codex, now);
+    assert!(a.is_file() && b.is_file() && c.is_file());
+    // Over the bound: the oldest go first, and only as many as it takes.
+    tidy_cache_at(&w.home, now, 150);
+    assert!(!a.exists() && !b.exists() && c.is_file(), "the newest stays");
+    assert_eq!(compile_cache_size(&w.home), 100);
+    // A day old: gone with the folders that the old adapters are kept in, and the cache's own folder stays.
+    let old = cached(&w.home, "old", 10, KEEP_OLD_FOR + minute, now);
+    tidy_at(&w.home, &codex, now);
+    assert!(!old.exists() && c.is_file());
+    tidy_at(&w.home, &codex, now + KEEP_OLD_FOR + minute);
+    assert!(!c.exists(), "a day later it is old too");
+    assert!(compile_cache_in(&w.home).is_dir() && !c.parent().unwrap().exists(), "an empty folder of a version of Node goes, the cache stays");
+    assert_eq!(compile_cache_size(&w.home), 0);
+}
+
+#[test]
+fn the_compile_cache_tidy_never_follows_a_link_out_of_the_cache() {
+    let machine = Machine::new("adapters_compile_cache_link");
+    let w = machine.w();
+    let now = SystemTime::now();
+    let outside = machine.root.join("outside.txt");
+    fs::write(&outside, "not the cache's").unwrap();
+    let folder = compile_cache_in(&w.home).join("v22.12.0-arm64-1f");
+    fs::create_dir_all(&folder).unwrap();
+    std::os::unix::fs::symlink(&outside, folder.join("link")).unwrap();
+    let elsewhere = machine.root.join("elsewhere");
+    fs::create_dir_all(&elsewhere).unwrap();
+    fs::write(elsewhere.join("kept"), "x").unwrap();
+    std::os::unix::fs::symlink(&elsewhere, compile_cache_in(&w.home).join("dir-link")).unwrap();
+    tidy_cache_at(&w.home, now + KEEP_OLD_FOR * 3, 0);
+    assert!(outside.is_file() && elsewhere.join("kept").is_file(), "a link is not followed, and nothing it points at is touched");
+    // A cache that is not there is not an error.
+    tidy_cache_at(&machine.root.join("none"), now, 0);
+    assert_eq!(compile_cache_size(&machine.root.join("none")), 0);
+}
+
+#[test]
+fn the_listing_says_how_much_the_compile_cache_holds() {
+    let machine = Machine::new("adapters_compile_cache_listing");
+    let w = machine.w();
+    assert!(rows(&w).iter().all(|row| row.compile_cache_bytes == 0));
+    cached(&w.home, "a", 1234, Duration::from_secs(5), SystemTime::now());
+    let rows = rows_of(&w);
+    assert!(rows.iter().all(|row| row.compile_cache_bytes == 1234), "one cache for all the adapters, so every row says the same");
+    assert_eq!(serde_json::to_value(&rows).unwrap()[0]["compile_cache_bytes"], 1234);
+    let text = table(&rows, SystemTime::now());
+    assert!(text.contains("Node's compile cache: 0.0 MB (at most 200 MB)"), "{text}");
 }
