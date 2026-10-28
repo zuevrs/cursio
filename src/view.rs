@@ -39,7 +39,7 @@ use gpui_kit::component::scroll::{ScrollableElement as _, ScrollbarHandle};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AppContext as _, App, Bounds, BoxShadow, ClipboardItem, Context, DismissEvent, Entity, EventEmitter, ExternalPaths,
-    FocusHandle, Focusable as _, FontWeight, Hsla, InteractiveElement, IntoElement, KeyDownEvent, KeyUpEvent,
+    FocusHandle, Focusable as _, FontWeight, Hitbox, Hsla, InteractiveElement, IntoElement, KeyDownEvent, KeyUpEvent,
     ModifiersChangedEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, Pixels, Point,
     Render, ScrollDelta, ScrollWheelEvent, SharedString, Size, StatefulInteractiveElement as _, Styled, Subscription, Task,
     UTF16Selection, Window, div, point, px, size,
@@ -310,6 +310,9 @@ pub struct TerminalView {
     /// leaves it.
     block_spans: Vec<(i32, i32)>,
     hover_block: Option<i32>,
+    /// The pane and the strip beside it as the box that the last frame inserted (`strip_bounds`), to ask whether something that blocks the
+    /// pointer lies over the pointer's place (`pointer_covered`). None until the pane has been drawn once.
+    pub(crate) shield: Option<Hitbox>,
     /// Which blocks the last frame drew (`block_key`), for the list of a block to go when the block does.
     block_keys: Vec<i64>,
     /// The list that Copy or More of a block opened, while it is open.
@@ -430,6 +433,7 @@ impl TerminalView {
             pointer: None,
             block_spans: Vec::new(),
             hover_block: None,
+            shield: None,
             block_keys: Vec::new(),
             block_menu: None,
             had_tsp_cards: false,
@@ -1775,11 +1779,12 @@ impl TerminalView {
         }
     }
 
-    pub fn mouse_moved(&mut self, event: &MouseMoveEvent, _window: &mut Window, cx: &mut Context<Self>) {
+    pub fn mouse_moved(&mut self, event: &MouseMoveEvent, window: &mut Window, cx: &mut Context<Self>) {
         let inside = self.geometry.bounds.contains(&event.position);
         self.pointer = inside.then_some(event.position);
         self.update_link(event.modifiers.platform && event.pressed_button.is_none(), cx);
-        self.hover_blocks(event.position, cx);
+        let covered = self.pointer_covered(event.position, window);
+        self.hover_blocks(event.position, covered, cx);
 
         if self.selecting && event.pressed_button == Some(MouseButton::Left) {
             // Dragging past the top or bottom edge scrolls the history, and goes on doing so while the pointer rests there.
@@ -2328,6 +2333,15 @@ const BREATH: f32 = 0.6;
 const STRIP: f32 = 4.0;
 const STRIP_ROOM: f32 = 12.0;
 
+/// The pane's rows and the strip beside them as one box: where the pointer is on a block (`hover_blocks`), and the box that the frame
+/// inserts to ask whether something in front of them takes the pointer (`TerminalView::shield`).
+pub(crate) fn strip_bounds(bounds: Bounds<Pixels>) -> Bounds<Pixels> {
+    Bounds {
+        origin: point(bounds.origin.x - px(STRIP_ROOM), bounds.origin.y),
+        size: size(bounds.size.width + px(STRIP_ROOM), bounds.size.height),
+    }
+}
+
 /// What stands on a block: the capsule of ghost buttons is 24 points tall with 2 round each of its 20-point buttons, and the
 /// chip is 22. A list of a block is 176 points wide at the least.
 const CAPSULE: f32 = 24.0;
@@ -2443,21 +2457,37 @@ impl TerminalView {
     /// The pointer came to another block, or left them: the controls of the block it is on show, and those of the one it left
     /// go. A block is its rows, from the prompt to the last row of what it printed, and the strip beside them; the list that
     /// one of its buttons opened keeps the block lit until it is closed.
-    fn hover_blocks(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) {
+    fn hover_blocks(&mut self, position: Point<Pixels>, covered: bool, cx: &mut Context<Self>) {
         if !self.terminal.read(cx).command_blocks || self.block_menu.is_some() {
             return;
         }
         let cell_h = f32::from(self.geometry.cell.height);
         let bounds = self.geometry.bounds;
-        let with_strip = Bounds {
-            origin: point(bounds.origin.x - px(STRIP_ROOM), bounds.origin.y),
-            size: size(bounds.size.width + px(STRIP_ROOM), bounds.size.height),
-        };
-        let row = (with_strip.contains(&position) && cell_h >= 1.0)
+        // A pointer that something lies over (a float's frame) is not on the block under it, though the move reaches the pane's listener.
+        let row = (!covered && strip_bounds(bounds).contains(&position) && cell_h >= 1.0)
             .then(|| (f32::from(position.y - bounds.origin.y) / cell_h).floor() as i32);
         let block = row.and_then(|row| self.block_spans.iter().find(|(first, last)| (*first..=*last).contains(&row)).map(|(first, _)| *first));
         if block != self.hover_block {
             self.hover_block = block;
+            cx.notify();
+        }
+    }
+
+    /// Whether the pointer at `position` is over the pane or its strip and something in front of them takes it: a float's frame, a menu, the
+    /// palette (they block the pointer, `occlude`). The box that the last frame inserted for the pane and the strip is then in the frame but
+    /// not among what the pointer hits (`should_handle_scroll` does not look at the last input being the keyboard's, as `is_hovered` does).
+    pub(crate) fn pointer_covered(&self, position: Point<Pixels>, window: &Window) -> bool {
+        let Some(shield) = self.shield.as_ref() else {
+            return false;
+        };
+        shield.bounds.intersect(&shield.content_mask.bounds).contains(&position) && !shield.should_handle_scroll(window)
+    }
+
+    /// The block that the pointer was lit on is let go when the pointer is over something that took it: a float that lands over a pointer at
+    /// rest makes no move for the pane to hear, so every frame that the pane draws asks. The list of a block that is open keeps the block lit.
+    pub(crate) fn let_go_covered_block(&mut self, window: &Window, cx: &mut Context<Self>) {
+        if self.hover_block.is_some() && self.block_menu.is_none() && self.pointer_covered(window.mouse_position(), window) {
+            self.hover_block = None;
             cx.notify();
         }
     }
@@ -3720,3 +3750,5 @@ mod long_fold_window_tests;
 mod long_fold_scan_window_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod long_fold_first_row_window_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod block_cover_window_tests;

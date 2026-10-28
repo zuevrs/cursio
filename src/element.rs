@@ -1125,6 +1125,10 @@ impl Element for TerminalElement {
             .collect();
 
         let hitbox = window.insert_hitbox(bounds, HitboxBehavior::Normal);
+        // The rows and the strip beside them are one box that the frame asks about the pointer: is something in front of it that takes it
+        // (`TerminalView::pointer_covered`)? A box that is only asked about blocks nothing, so the rest of the frame hits as it did.
+        let shield = window.insert_hitbox(crate::view::strip_bounds(bounds), HitboxBehavior::Normal);
+        self.view.update(cx, |view, _| view.shield = Some(shield));
 
         // The cells of a copy flash while they are selected: `copy_flash` says how much is left, and has nothing for a pane that was
         // not copied from.
@@ -1181,12 +1185,15 @@ impl Element for TerminalElement {
             &layout.hitbox,
         );
 
+        // A float that lands over a pointer at rest makes no move: the block that was lit under it is let go by the frame that finds it there.
+        self.view.update(cx, |view, cx| view.let_go_covered_block(window, cx));
+
         // Drags and releases matter even when the pointer has left the pane.
         let view = self.view.clone();
-        window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
-            if phase == DispatchPhase::Bubble {
-                view.update(cx, |view, cx| view.mouse_moved(event, window, cx));
-            }
+        window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| match phase {
+            DispatchPhase::Bubble => view.update(cx, |view, cx| view.mouse_moved(event, window, cx)),
+            // What lies over the pane may stop a move before it comes round to the pane in the bubble phase: the capture phase goes first.
+            DispatchPhase::Capture => view.update(cx, |view, cx| view.let_go_covered_block(window, cx)),
         });
         let view = self.view.clone();
         window.on_mouse_event(move |event: &MouseUpEvent, phase, window, cx| {
