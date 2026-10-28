@@ -288,3 +288,15 @@ fn the_key_where_no_door_shows_says_why_in_the_windows_own_line_and_not_in_the_t
     let thread_after = cx.update(|cx| workspace.read(cx).panes[&21].terminal.read(cx).chat().expect("a Thread").describe());
     assert_eq!(thread_after, thread_before, "the Thread was told nothing");
 }
+
+#[gpui_kit::test]
+fn the_window_types_the_line_of_a_side_into_its_pane_and_enters_it(cx: &mut TestAppContext) {
+    // A pane is started by typing the line into its shell, so the line ends with the Return that enters it: the first real run of the script
+    // `side_thread_gui.sh` found a side that stayed at "Opening the side" for ever because the Return was not there.
+    let (_guard, _handle, workspace) = window(cx, |window, cx| quiet_workspace(window, cx));
+    let maker = cx.update(|cx| workspace.read(cx).side_maker());
+    let line = "\"$CURSIO_BIN\" acp --fork s1 --side mode=plan -- agent";
+    let made = cx.update(|cx| maker(cx, crate::chat_ui::side::Start { line: line.to_string(), cwd: None })).expect("the window makes the pane");
+    let typed = cx.update(|cx| made.terminal.read(cx).initial_command().map(str::to_string));
+    assert_eq!(typed.as_deref(), Some(format!("{line}\r").as_str()));
+}

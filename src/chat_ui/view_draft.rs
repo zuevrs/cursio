@@ -153,6 +153,10 @@ impl ChatView {
             open.sheet.update(cx, |sheet, cx| sheet.type_text(text, window, cx));
             return;
         }
+        // Where the keyboard is in the field of the card of a side, the words are its question and not the message of the Thread.
+        if self.side_type_text(text, window, cx) {
+            return;
+        }
         // Where the keyboard is in the field of a card that asks, the words are for it.
         if self.ask.field.read(cx).focus.is_focused(window) {
             self.ask.field.update(cx, |field, cx| field.type_text(text, window, cx));

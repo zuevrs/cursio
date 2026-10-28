@@ -381,3 +381,34 @@ fn a_narrow_pane_has_a_sheet_over_its_lower_half_and_the_card_follows_a_resize(c
     assert!(!again.contains_key("chat-side-sheet") && again.contains_key("chat-side-card"));
     assert_eq!(what_the_thread_has(cx, &terminal), had);
 }
+
+#[gpui_kit::test]
+fn what_is_typed_goes_to_the_field_of_the_card_when_the_keyboard_is_in_it_and_to_the_threads_field_when_it_is_not(cx: &mut TestAppContext) {
+    // The `type` step of a script reaches the card through `ChatView::type_text` (the first real run of `side_thread_gui.sh` found its words in the
+    // Thread's own field, which a card that has the keyboard must not leave them in).
+    let (_guard, handle, _terminal, view, _standing) = thread(cx, true);
+    cx.update_window(handle, |_, window, cx| {
+        assert!(view.update(cx, |view, cx| view.ask_on_the_side(window, cx)));
+        view.update(cx, |view, cx| view.type_text("which file starts it?", window, cx));
+    })
+    .unwrap();
+    let words = |cx: &mut TestAppContext| -> (String, String) {
+        cx.update(|cx| {
+            let field = view.read(cx).side_field(cx).expect("the card has a field").read(cx).value().to_string();
+            (view.read(cx).draft(cx), field)
+        })
+    };
+    let (draft, field) = words(cx);
+    assert_eq!(field, "which file starts it?", "the card's field has the words");
+    assert_eq!(draft, "", "and the Thread's field has none");
+    // The keyboard goes back to the Thread's field (a click there): the words are the Thread's again.
+    cx.update_window(handle, |_, window, cx| {
+        let focus = gpui_kit::Focusable::focus_handle(&view.read(cx).composer, cx);
+        window.focus(&focus, cx);
+        view.update(cx, |view, cx| view.type_text("and this", window, cx));
+    })
+    .unwrap();
+    let (draft, field) = words(cx);
+    assert_eq!(draft, "and this");
+    assert_eq!(field, "which file starts it?", "the card's field is as it was");
+}

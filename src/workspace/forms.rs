@@ -160,7 +160,8 @@ impl Workspace {
         let (session, palette, scrollback) = (self.session.clone(), self.theme.term, self.config.terminal.scrollback.min(2_000));
         std::rc::Rc::new(move |cx: &mut gpui_kit::App, start: crate::chat_ui::side::Start| {
             let id = session.new_pane_id();
-            let (cwd, line) = (start.cwd, start.line);
+            // The line is typed into the pane's shell as any start of a Thread is, so it ends with the Return that enters it.
+            let (cwd, line) = (start.cwd, format!("{}\r", start.line));
             let terminal = cx.new(|cx| {
                 let mut terminal = Terminal::spawn(&session, id, cwd, Some(line), scrollback, palette, cx);
                 // The line that starts a side is not one for the person's shell history.
