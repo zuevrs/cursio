@@ -132,7 +132,7 @@ fn note(text: &str, bad: bool) -> Event {
 /// the place where it is read and the words that it shows there.
 fn the_kinds_of_notes() -> Vec<(&'static str, Event, Place)> {
     // fix125: the note says it in plain words now (it said `native session fork` and `replaying the transcript`), as the engine says it.
-    let fork = "Claude cannot fork a session. Cursio starts a new one and hands it what was said before\u{2026}";
+    let fork = "Claude cannot fork a session. Cursio starts a new session with what was said before\u{2026}";
     vec![
         ("undo is off here", Event::Quiet { key: QuietKey::Undo, quiet: Some(undo_off()) }, Place::Footer(QuietKey::Undo, "Undo off")),
         ("the agent takes no tools", Event::Quiet { key: QuietKey::Tools, quiet: Some(no_tools()) }, Place::Footer(QuietKey::Tools, "No tools")),
@@ -149,7 +149,7 @@ fn the_kinds_of_notes() -> Vec<(&'static str, Event, Place)> {
         (
             "a fork was replayed",
             note(fork, false),
-            Place::Row("Claude cannot fork a session.", Some("Cursio starts a new one and hands it what was said before\u{2026}"), false),
+            Place::Row("Claude cannot fork a session.", Some("Cursio starts a new session with what was said before\u{2026}"), false),
         ),
         (
             "a stop that did not stop",

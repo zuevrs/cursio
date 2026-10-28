@@ -479,7 +479,7 @@ impl Engine {
                 if !self.can_fork {
                     if self.opts.prompt.is_some() {
                         self.opts.fork = None;
-                        let words = format!("{} cannot fork a session. Cursio starts a new one and hands it what was said before\u{2026}", self.who);
+                        let words = format!("{} cannot fork a session. Cursio starts a new session with what was said before\u{2026}", self.who);
                         out.push(Out::Screen(format!("{}\r\n", self.look.dim(&words))));
                         self.fork_fallback_note = Some(words);
                         self.enter(Phase::Session(id));
@@ -532,7 +532,7 @@ impl Engine {
                 if self.opts.prompt.is_none() && !source.is_empty() {
                     self.opts.prompt = Some(format!("Continue from session {source}."));
                 }
-                let words = "The agent made no fork of the session. Cursio starts a new one and hands it what was said before\u{2026}".to_string();
+                let words = "The agent made no fork. Cursio starts a new session with what was said before\u{2026}".to_string();
                 out.push(Out::Screen(format!("{}\r\n", self.look.dim(&words))));
                 self.fork_fallback_note = Some(words);
                 return self.new_session(out);
@@ -744,7 +744,7 @@ impl Engine {
             if self.opts.prompt.is_none() && !source.is_empty() {
                 self.opts.prompt = Some(format!("Continue from session {source}."));
             }
-            let words = format!("The agent could not fork the session ({}). Cursio starts a new one and hands it what was said before\u{2026}", failure.said());
+            let words = format!("The fork failed ({}). Cursio starts a new session with what was said before\u{2026}", failure.said());
             let shown = self.look.dim(&words);
             self.note(out, &shown);
             self.fork_fallback_note = Some(words);
