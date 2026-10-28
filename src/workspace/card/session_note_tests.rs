@@ -136,7 +136,7 @@ fn the_sessions_search_looks_through_the_notes_and_a_note_of_another_computer_is
 #[test]
 fn the_one_search_says_the_start_of_the_note_in_the_quiet_line_of_a_session_and_finds_it_by_all_its_words() {
     use crate::palette::goto::{rank, Cand};
-    let list = vec![past("note-find-1", "Fix the loader", 30), past("note-find-2", "Write the changelog", 90)];
+    let list = [past("note-find-1", "Fix the loader", 30), past("note-find-2", "Write the changelog", 90)];
     let heard: Vec<crate::workspace::goto::Heard> =
         list.iter().map(|past| crate::workspace::goto::Heard { past: past.clone(), project: "api".to_string() }).collect();
     let given = |past: &sessions::Past| crate::workspace::goto::Given {
