@@ -58,7 +58,7 @@ When the agent asks, the question is a card over the field: Allow, Reject or Alw
   <img alt="A Thread that asks before it edits: a card says Edit src/lib.rs? and shows the change as a diff, with Always allow, Reject and Allow." src="img/thread-asks-light.png">
 </picture>
 
-At the end of a turn the Thread lists the files the turn changed, with Review, Undo all and Keep all. Undo all takes the turn back from a checkpoint: the files of the project kept at the start and the end of each turn as a git commit that no branch has, under `refs/cursio/checkpoints`. Taking a checkpoint touches none of your files, your index or your branches. A Thread keeps checkpoints unless `checkpoints` is false, within 50,000 files and 2,048 MiB. In the field, `@` names a file; ⌘F finds in the Thread; ⌘L quotes a selection. A Thread can be given Cursio's own tools, the panes and the browser, with `chat_tools`.
+At the end of a turn the Thread lists the files the turn changed, with Review, Undo all and Keep all. Undo all takes the turn back from a checkpoint: the files of the project kept at the start and the end of each turn as a git commit that no branch has, under `refs/cursio/checkpoints`. Taking a checkpoint touches none of your files, your index or your branches. A Thread keeps checkpoints unless `checkpoints` is false, within 50,000 files and 2,048 MiB. In the field, `@` names a file, or one of the project's earlier Threads (a chip `Thread: NAME` goes in the field, and under your words the agent is given that Thread's first message, its last answer and the files it changed, and no more); ⌘F finds in the Thread; ⌘L quotes a selection. A Thread can be given Cursio's own tools, the panes and the browser, with `chat_tools`.
 
 ## Tasks and Worktrees
 
@@ -102,7 +102,7 @@ An Automation is an agent or a command that starts by itself, on a time or on an
 
 ## Tools for agents
 
-`cursio mcp` is a Model Context Protocol server: Cursio's panes and its browser, and with your leave the screen, as tools for any agent that speaks MCP. `cursio mcp install` gives it to an agent, `cursio mcp tools` lists the tools, and `--read-only` leaves only the tools that look and do not touch. The browser is one of Cursio's own, with nothing of yours in it. The tools that would type into, answer or end the agent's own pane are refused. `cursio screen` looks at windows and uses the mouse and keyboard where macOS has been told to allow it.
+`cursio mcp` is a Model Context Protocol server: Cursio's panes and its browser, and with your leave the screen, as tools for any agent that speaks MCP. `cursio mcp install` gives it to an agent, `cursio mcp tools` lists the tools, and `--read-only` leaves only the tools that look and do not touch. The browser is one of Cursio's own, with nothing of yours in it. The tools that would type into, answer or end the agent's own pane are refused. `thread_read` gives the last rows of an earlier Thread of the project of the pane that runs it, by the session id that the block of an `@` Thread names; never that pane's own Thread, and never another project's. `cursio screen` looks at windows and uses the mouse and keyboard where macOS has been told to allow it.
 
 ## Look and feel
 

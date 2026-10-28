@@ -17,6 +17,7 @@ use std::path::{Component, Path, PathBuf};
 
 mod command_words;
 pub use command_words::{command_words, is_cursio_helper};
+pub mod threads;
 #[cfg(test)]
 mod command_words_tests;
 #[cfg(test)]
@@ -32,6 +33,9 @@ usage: cursio project [--pane PANE] [--json] [--machine NAME] VERB ...
                               nor are .git, node_modules and target
   read PATH [--from LINE] [--to LINE]
                               the text of a file of the project, up to 200000 bytes of it, from a line to a line
+  thread ID [--tail N]        the last rows of an earlier Thread of the project (what the person asked, what the agent
+                              said, the files it changed), by the session id that a message which names it gives: the
+                              last 12 rows, or N, 40 at most; not the Thread of the pane itself, and none of another project
 
 --pane is a pane of the window (a number or a name from `cursio ps`): the project it is in; without it, this folder's.
 A path is from the project's root, and stays inside it: `..` and links that lead out are refused. A file that is not
@@ -72,6 +76,15 @@ fn folder_of(wanted: &str) -> Result<PathBuf, String> {
         Some(cwd) => Ok(PathBuf::from(cwd)),
         None => Err(format!("pane {} has no folder that is known", pane.id)),
     }
+}
+
+/// The session of the Thread that is in a pane, when the server knows it (an agent says it with each word it says, in a Thread as in a
+/// terminal): the one Thread that `thread` does not read back to the agent that is in it.
+fn session_of(wanted: &str) -> Option<String> {
+    let mut line = crate::control::connect_to(None, false).ok()?;
+    let panes = crate::control::panes_of(&mut line).ok()?;
+    let pane = crate::control::find(&panes, wanted).ok()?;
+    pane.status.as_ref()?.session.clone().filter(|session| !session.is_empty())
 }
 
 /// The home folder and the root of the disk are not projects: everything the person has would be "in" one.
@@ -919,8 +932,8 @@ struct Said {
 }
 
 fn run(rest: &[String]) -> Result<(Said, bool), String> {
-    let Some((verb, rest)) = rest.split_first() else { return Err("what is to be done? (root, files, read)".to_string()) };
-    let args = crate::control::Args::read(rest, &["--json"], &["--pane", "--find", "--limit", "--from", "--to"])?;
+    let Some((verb, rest)) = rest.split_first() else { return Err("what is to be done? (root, files, read, thread)".to_string()) };
+    let args = crate::control::Args::read(rest, &["--json"], &["--pane", "--find", "--limit", "--from", "--to", "--tail"])?;
     let root = root_for(args.option(&["--pane"]))?;
     let said = match verb.as_str() {
         "root" => Said { json: json!({"ok": true, "root": root}), text: format!("{}\n", root.display()) },
@@ -970,6 +983,14 @@ fn run(rest: &[String]) -> Result<(Said, bool), String> {
             });
             Said { json, text: page_text(&page, &path, READ_MOST) }
         }
+        "thread" => {
+            let [id] = args.words.as_slice() else {
+                return Err("thread: name one Thread, by the session id that the message which names it gives".to_string());
+            };
+            let own = args.option(&["--pane"]).and_then(session_of);
+            let text = threads::read(&root, own.as_deref(), id, number(&args, "--tail")?)?;
+            Said { json: json!({"ok": true, "root": root, "session": id.trim(), "text": text}), text }
+        }
         "services" => {
             let services = discover_services(&root);
             let mut text = String::new();
@@ -993,7 +1014,7 @@ fn run(rest: &[String]) -> Result<(Said, bool), String> {
             }
             Said { json: json!({"ok": true, "shell_pid": shell_pid, "processes": procs}), text }
         }
-        other => return Err(format!("cursio project {other}? (root, files or read)")),
+        other => return Err(format!("cursio project {other}? (root, files, read or thread)")),
     };
     Ok((said, args.flag(&["--json"])))
 }
@@ -1218,7 +1239,11 @@ mod tests {
     #[test]
     fn project_the_command_says_what_is_wrong_in_plain_words() {
         for (words, why) in [
-            (vec!["nothing"], "root, files or read"),
+            // Mended to the new fact (build58_at_past_thread): the verb `thread` is named in the list.
+            (vec!["nothing"], "root, files, read or thread"),
+            (vec!["thread"], "name one Thread"),
+            (vec!["thread", "a", "b"], "name one Thread"),
+            (vec!["thread", "a", "--tail", "many"], "whole number"),
             (vec!["files", "--limit", "many"], "whole number"),
             (vec!["files", "--find", ""], "1 to 200"),
             (vec!["files", "a", "b"], "name one folder"),

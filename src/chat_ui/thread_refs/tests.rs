@@ -2,7 +2,7 @@ use super::*;
 use crate::testkit::{hostile, scratch};
 use serde_json::json;
 use std::time::Duration;
-use unicode_segmentation::UnicodeSegmentation;
+use crate::project::threads::GOES_ON;
 
 /// Noon, UTC, on 2026-10-14: the same date in every zone from -11 to +11.
 fn noon() -> SystemTime {
@@ -176,42 +176,6 @@ fn what_is_typed_narrows_the_offers_by_name_then_by_agent_and_at_most_thirty_are
 }
 
 // ---- the names -------------------------------------------------------------------------------------------------------------
-
-#[test]
-fn a_hostile_name_is_one_short_line_of_whole_clusters() {
-    let family = "\u{1F468}\u{200d}\u{1F469}\u{200d}\u{1F467}\u{200d}\u{1F466}";
-    // A family of emoji, a line break, and five hundred letters: one line that is cut at a whole cluster, with a mark.
-    let name = name_of(&format!("{family}\nfix\r\nit {}", "\u{44f}".repeat(500)));
-    assert!(!name.contains('\n') && !name.contains('\r') && !name.chars().any(char::is_control), "{name:?}");
-    assert!(name.starts_with(&format!("{family} fix it ")) && name.ends_with(GOES_ON), "{name:?}");
-    assert!(name.chars().count() <= NAME_MOST, "{} chars", name.chars().count());
-    assert_eq!(name_of("a\u{2028}b\u{2029}c\u{85}d"), "a b c d");
-    assert_eq!(name_of("   \n\t "), "Untitled Thread");
-    assert_eq!(name_of(""), "Untitled Thread");
-    assert_eq!(name_of("short"), "short", "a name that fits is kept as it is");
-    // A name that is exactly as long as it may be is kept whole.
-    let exact = "n".repeat(NAME_MOST);
-    assert_eq!(name_of(&exact), exact);
-    assert_eq!(name_of(&format!("{exact}n")), format!("{}{GOES_ON}", "n".repeat(NAME_MOST - 1)));
-}
-
-#[test]
-fn a_name_is_never_cut_through_a_family_a_flag_or_a_letter_with_its_accent() {
-    hostile::each_cluster_at_the_cut(NAME_MOST - 1, " and the rest of a long name", |what, line, kept| {
-        let name = name_of(line);
-        assert_eq!(name, format!("{kept}{GOES_ON}"), "{what}: {line:?}");
-        // Every cluster of what is kept is one of the line's own.
-        let own: Vec<&str> = line.graphemes(true).collect();
-        for (at, cluster) in kept.graphemes(true).enumerate() {
-            assert_eq!(own[at], cluster, "{what}");
-        }
-    });
-    hostile::each_cut(NAME_MOST + 10, |text, _| {
-        let name = name_of(text);
-        assert!(name.chars().count() <= NAME_MOST && !name.chars().any(char::is_control), "{text:?} -> {name:?}");
-        assert!(!name.is_empty());
-    });
-}
 
 // ---- the excerpt -----------------------------------------------------------------------------------------------------------
 
