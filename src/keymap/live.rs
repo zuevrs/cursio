@@ -1,0 +1,61 @@
+//! What the window knows of its keys while it runs: what a person changed. The hints of the menus and of the palette are read from this, so a key
+//! that is given on the Keyboard page shows at once, and a window of a test that never said anything shows the keys that Cursio gives.
+//!
+//! One window is one thread, so the state is the thread's: a test that binds other keys does not touch another's.
+
+use super::bindings::given;
+use super::chord::Chord;
+use super::table::{row_of, Row};
+use crate::config::KeysConfig;
+use std::cell::RefCell;
+use std::collections::HashSet;
+use std::sync::Mutex;
+
+#[derive(Default)]
+struct Live {
+    keys: KeysConfig,
+}
+
+thread_local! {
+    static LIVE: RefCell<Live> = RefCell::new(Live::default());
+}
+
+/// Says what the keymap was made from: the file's changes.
+pub fn remember(keys: &KeysConfig) {
+    LIVE.with(|live| *live.borrow_mut() = Live { keys: keys.clone() });
+}
+
+/// Text that lives as long as the program: a hint is `&'static str` in the palette and in the menus, and the words of the keys that a person
+/// gives are few, so each distinct text is kept once.
+fn kept(text: String) -> &'static str {
+    static POOL: Mutex<Option<HashSet<&'static str>>> = Mutex::new(None);
+    let mut pool = POOL.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let pool = pool.get_or_insert_with(HashSet::new);
+    if let Some(same) = pool.get(text.as_str()) {
+        return same;
+    }
+    let text: &'static str = Box::leak(text.into_boxed_str());
+    pool.insert(text);
+    text
+}
+
+/// The chord that a command is shown with, as its words (`cmd-shift-]`): the first one the file gave it, or the one the table shows. None when it has
+/// no key.
+fn shown_chord(row: &Row, keys: &KeysConfig) -> Option<String> {
+    match given(row, keys) {
+        Some(list) => list.iter().find_map(|word| Chord::parse(word)).map(|chord| chord.unparse()),
+        None => row.default_chords().get(row.hint).or_else(|| row.default_chords().first()).map(|chord| chord.to_string()),
+    }
+}
+
+/// The keys of command `id`, as a menu or the palette says them (`⇧⌘]`). None for a command that has none, or that the table does not know.
+pub fn hint(id: &str) -> Option<&'static str> {
+    let row = row_of(id)?;
+    let chord = LIVE.with(|live| shown_chord(row, &live.borrow().keys))?;
+    Some(kept(Chord::parse(&chord)?.glyphs()))
+}
+
+/// `hint`, with an empty text for a command that has no key: what the lines of the menus carry.
+pub fn shown(id: &str) -> &'static str {
+    hint(id).unwrap_or("")
+}

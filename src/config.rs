@@ -1559,6 +1559,19 @@ impl<'de> Deserialize<'de> for PromptsConfig {
     }
 }
 
+/// What a person changed about the keys: `[keys]`, a command named by its id (`next-tab`) and the chords that run it, and the one key that opens
+/// a chain of two (`keymap_prefix`). A command the file does not name has the chords that Cursio gives it (`keymap/table.rs`), and a command
+/// named with `[]` has none. The window reads it through `keymap`; the headless build only keeps and writes it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct KeysConfig {
+    /// The chords of each command that the file names, by the command's id, each as the words of a key (`cmd-shift-p`).
+    pub rows: std::collections::BTreeMap<String, Vec<String>>,
+    /// The key that opens a chain (`ctrl-b`, as tmux's), none when chains are off.
+    pub prefix: Option<String>,
+    /// What is wrong with the table, a line each.
+    pub problems: Vec<String>,
+}
+
 /// How the change over the panes (the diff) puts the two versions of a file: one under the other, or side by side. Only the
 /// kit's viewer (`diff_kit`) draws it side by side.
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]

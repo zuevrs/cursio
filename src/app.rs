@@ -345,176 +345,16 @@ fn saved_bounds(state: &State, persistent: bool, cx: &gpui_kit::App) -> Option<B
     ))
 }
 
+/// The window's keys as Cursio gives them, with none of a person's changes: what a test that wants the keys binds.
 pub(crate) fn bind_keys(cx: &mut gpui_kit::App) {
-    let mut bindings = vec![
-        KeyBinding::new("cmd-q", Quit, None),
-        KeyBinding::new("cmd-alt-q", QuitAndEndSessions, None),
-        KeyBinding::new("cmd-h", Hide, None),
-        KeyBinding::new("cmd-alt-h", HideOthers, None),
-        // Inside a terminal.
-        KeyBinding::new("cmd-c", CopySelection, Some("Terminal")),
-        KeyBinding::new("cmd-v", PasteClipboard, Some("Terminal")),
-        KeyBinding::new("cmd-a", SelectAllText, Some("Terminal")),
-        KeyBinding::new("cmd-k", ClearScreen, Some("Terminal")),
-        // Between the prompts of a shell that says where they are (iTerm2's keys for its marks). Where there are none
-        // the keys go on to the program.
-        KeyBinding::new("cmd-up", PreviousPrompt, Some("Terminal")),
-        KeyBinding::new("cmd-down", NextPrompt, Some("Terminal")),
-        KeyBinding::new("cmd-shift-up", SelectLastOutput, Some("Terminal")),
-        KeyBinding::new("cmd-shift-c", CopyLastOutput, Some("Terminal")),
-        // The output of the block under the pointer (of the last command, when the pointer is on none).
-        KeyBinding::new("cmd-shift-down", SelectBlockOutput, Some("Terminal")),
-        // The window root binds Tab/Shift-Tab to focus navigation; a terminal
-        // needs them as plain keys.
-        KeyBinding::new("tab", gpui_kit::NoAction, Some("Terminal")),
-        KeyBinding::new("shift-tab", gpui_kit::NoAction, Some("Terminal")),
-        KeyBinding::new(
-            "ctrl-cmd-space",
-            gpui_kit::component::input::ShowCharacterPalette,
-            Some("Terminal"),
-        ),
-        // Tabs and panes.
-        KeyBinding::new("cmd-t", NewTab, Some("Workspace")),
-        KeyBinding::new("cmd-alt-n", NewThread, Some("Workspace")),
-        // A plain shell, whatever `new_tab` says that New Tab opens (the order of 2026-10-27 asked for Shift-Command-T, which Reopen Closed Tab
-        // has held since the browser's own key was taken: Option and Command is its pair with New Thread's Option and Command and N).
-        KeyBinding::new("cmd-alt-t", NewTerminal, Some("Workspace")),
-        KeyBinding::new("cmd-w", ClosePane, Some("Workspace")),
-        KeyBinding::new("cmd-w", ClosePane, Some("Settings")),
-        KeyBinding::new("cmd-w", ClosePane, Some("Welcome")),
-        KeyBinding::new("cmd-w", ClosePane, Some("Import")),
-        KeyBinding::new("cmd-w", ClosePane, Some("QuickEntry")),
-        KeyBinding::new("cmd-shift-w", CloseTab, Some("Workspace")),
-        // What a browser has: the tab that was closed last comes back; and a tab is pinned to the start of the row.
-        KeyBinding::new("cmd-shift-t", ReopenClosedTab, Some("Workspace")),
-        KeyBinding::new("cmd-alt-p", PinTab, Some("Workspace")),
-        KeyBinding::new("cmd-d", SplitRight, Some("Workspace")),
-        KeyBinding::new("cmd-shift-d", SplitDown, Some("Workspace")),
-        KeyBinding::new("cmd-shift-]", NextTab, Some("Workspace")),
-        KeyBinding::new("cmd-shift-[", PreviousTab, Some("Workspace")),
-        // What a browser has for all its tabs at once.
-        KeyBinding::new("cmd-shift-\\", ShowAllTabs, Some("Workspace")),
-        KeyBinding::new("ctrl-tab", NextTab, Some("Workspace")),
-        KeyBinding::new("ctrl-shift-tab", PreviousTab, Some("Workspace")),
-        KeyBinding::new("cmd-]", FocusNextPane, Some("Workspace")),
-        KeyBinding::new("cmd-[", FocusPreviousPane, Some("Workspace")),
-        KeyBinding::new("cmd-alt-left", FocusPaneLeft, Some("Workspace")),
-        KeyBinding::new("cmd-alt-right", FocusPaneRight, Some("Workspace")),
-        KeyBinding::new("cmd-alt-up", FocusPaneUp, Some("Workspace")),
-        KeyBinding::new("cmd-alt-down", FocusPaneDown, Some("Workspace")),
-        KeyBinding::new("cmd-ctrl-=", EqualizePanes, Some("Workspace")),
-        // Park the pane with the keyboard, and fan the parked ones (Tern's keys): the cards of the hand are walked by the arrows.
-        // Rename Tab had a menu line and no key (Tern: the same Shift-Cmd-R, which is free here).
-        KeyBinding::new("cmd-shift-r", RenameTab, Some("Workspace")),
-        KeyBinding::new("ctrl-shift-down", ParkPane, Some("Workspace")),
-        KeyBinding::new("ctrl-shift-up", ParkedPanes, Some("Workspace")),
-        // Tern's keys for moving a tab: the same two, which are free here.
-        KeyBinding::new("ctrl-shift-,", MoveTabLeft, Some("Workspace")),
-        KeyBinding::new("ctrl-shift-.", MoveTabRight, Some("Workspace")),
-        // The divider of the pane with the keyboard a step the way of the arrow, and the pane itself against its neighbour (`pane_keys.rs`).
-        KeyBinding::new("cmd-ctrl-left", ResizePaneLeft, Some("Workspace")),
-        KeyBinding::new("cmd-ctrl-right", ResizePaneRight, Some("Workspace")),
-        KeyBinding::new("cmd-ctrl-up", ResizePaneUp, Some("Workspace")),
-        KeyBinding::new("cmd-ctrl-down", ResizePaneDown, Some("Workspace")),
-        KeyBinding::new("cmd-alt-shift-left", MovePaneLeft, Some("Workspace")),
-        KeyBinding::new("cmd-alt-shift-right", MovePaneRight, Some("Workspace")),
-        KeyBinding::new("cmd-alt-shift-up", MovePaneUp, Some("Workspace")),
-        KeyBinding::new("cmd-alt-shift-down", MovePaneDown, Some("Workspace")),
-        // GPUI names the Return key "enter"; the task's "cmd-shift-return" is this one.
-        KeyBinding::new("cmd-shift-enter", ZoomPane, Some("Workspace")),
-        KeyBinding::new("cmd-j", NextAttention, Some("Workspace")),
-        KeyBinding::new("cmd-ctrl-]", NextMachine, Some("Workspace")),
-        KeyBinding::new("cmd-ctrl-[", PreviousMachine, Some("Workspace")),
-        // Looks.
-        KeyBinding::new("cmd-=", IncreaseFontSize, Some("Workspace")),
-        KeyBinding::new("cmd-+", IncreaseFontSize, Some("Workspace")),
-        KeyBinding::new("cmd--", DecreaseFontSize, Some("Workspace")),
-        KeyBinding::new("cmd-0", ResetFontSize, Some("Workspace")),
-        // The same three with Option are the interface's size: Command alone is the text of the panes.
-        KeyBinding::new("cmd-alt-=", IncreaseUiScale, Some("Workspace")),
-        KeyBinding::new("cmd-alt-+", IncreaseUiScale, Some("Workspace")),
-        KeyBinding::new("cmd-alt--", DecreaseUiScale, Some("Workspace")),
-        KeyBinding::new("cmd-alt-0", ResetUiScale, Some("Workspace")),
-        KeyBinding::new("cmd-shift-l", ToggleAppearance, Some("Workspace")),
-        KeyBinding::new("cmd-m", Minimize, None),
-        KeyBinding::new("cmd-shift-p", TogglePalette, Some("Workspace")),
-        KeyBinding::new("cmd-p", TogglePalette, Some("Workspace")),
-        KeyBinding::new("cmd-k", TogglePalette, Some("Chat")),
-        KeyBinding::new("cmd-k", TogglePalette, Some("Palette")),
-        // Quote the words that the bar over a selection of a Thread holds: bound in the context that the Thread has while a bar is up and in no
-        // other, so that with no bar the key is the field's and the terminal's as it was.
-        KeyBinding::new("cmd-l", crate::chat_ui::QuoteSelection, Some(crate::chat_ui::BAR_CONTEXT)),
-        KeyBinding::new("cmd-,", OpenSettings, Some("Workspace")),
-        KeyBinding::new("cmd-f", OpenFind, Some("Workspace")),
-        KeyBinding::new("cmd-g", FindNext, Some("Workspace")),
-        KeyBinding::new("cmd-shift-g", FindPrevious, Some("Workspace")),
-        KeyBinding::new("cmd-r", OpenHistory, Some("Workspace")),
-        KeyBinding::new("cmd-b", ToggleFiles, Some("Workspace")),
-        KeyBinding::new("cmd-shift-b", FindFile, Some("Workspace")),
-        KeyBinding::new("cmd-o", OpenProjects, Some("Workspace")),
-        KeyBinding::new("cmd-shift-o", OpenTabs, Some("Workspace")),
-        KeyBinding::new("cmd-shift-s", OpenSessions, Some("Workspace")),
-        KeyBinding::new("cmd-shift-a", AskAgent, Some("Workspace")),
-        // One key for each of the three panels (`⌥⌘` + first letter: S for Sessions, F for Files, C for Changes):
-        // if closed, opens the panel and puts the keyboard in it; if open, puts the keyboard in it. `⌘B` stays
-        // the toggle for the Files panel (`ToggleFiles`), and `⌥⌘S/F/C` are free in `Workspace`, `Terminal`, and `Input`.
-        KeyBinding::new("cmd-alt-s", FocusSessions, Some("Workspace")),
-        KeyBinding::new("cmd-alt-f", FocusFiles, Some("Workspace")),
-        KeyBinding::new("cmd-alt-c", FocusChanges, Some("Workspace")),
-        KeyBinding::new("shift-f10", ContextMenu, Some("Workspace")),
-        KeyBinding::new("menu", ContextMenu, Some("Workspace")),
-        // Picture in picture (Tern's key): the pane pops out of the split as a float, and the same key puts a float back.
-        KeyBinding::new("cmd-ctrl-p", PopOutPane, Some("Workspace")),
-        KeyBinding::new("cmd-;", AskOnTheSide, Some("Workspace")),
-        // The walk of a review: `⌥⌘V` opens the next file of the Changes list that is not viewed (V for viewed, beside C for Changes).
-        KeyBinding::new("cmd-alt-v", NextUnviewed, Some("Workspace")),
-    ];
-    for number in 1..=9 {
-        bindings.push(KeyBinding::new(
-            &format!("cmd-{number}"),
-            SelectTab(number - 1),
-            Some("Workspace"),
-        ));
-    }
-    // With the palette open the keys belong to it: shortcuts that would
-    // change the window behind it do nothing, and tab moves in its list.
-    for keys in [
-        "cmd-t", "cmd-w", "cmd-shift-w", "cmd-d", "cmd-shift-d", "cmd-shift-]", "cmd-shift-[",
-        "ctrl-tab", "ctrl-shift-tab", "cmd-]", "cmd-[", "cmd-alt-left", "cmd-alt-right",
-        "cmd-alt-up", "cmd-alt-down", "cmd-ctrl-=", "cmd-ctrl-]", "cmd-ctrl-[", "cmd-=", "cmd-+",
-        "cmd--", "cmd-0", "cmd-alt-=", "cmd-alt-+", "cmd-alt--", "cmd-alt-0",
-        "cmd-shift-l", "cmd-,", "tab", "shift-tab", "cmd-1", "cmd-2", "cmd-3", "cmd-4", "cmd-5",
-        "cmd-6", "cmd-7", "cmd-8", "cmd-9", "cmd-f", "cmd-g", "cmd-shift-g", "cmd-b", "cmd-shift-b",
-        "cmd-shift-a", "cmd-shift-\\", "cmd-shift-t", "cmd-alt-t", "cmd-alt-p", "cmd-shift-enter",
-        "cmd-alt-s", "cmd-alt-f", "cmd-alt-c", "shift-f10", "menu", "cmd-;", "cmd-alt-v",
-        "cmd-ctrl-left", "cmd-ctrl-right", "cmd-ctrl-up", "cmd-ctrl-down", "ctrl-shift-down", "ctrl-shift-up", "cmd-shift-r", "ctrl-shift-,", "ctrl-shift-.",
-        "cmd-alt-shift-left", "cmd-alt-shift-right", "cmd-alt-shift-up", "cmd-alt-shift-down", "cmd-ctrl-p",
-    ] {
-        bindings.push(KeyBinding::new(keys, gpui_kit::NoAction, Some("Palette")));
-    }
-    // The quick-entry bar keeps Tab for its list of targets: the window root would move the focus off the field with it.
-    for keys in ["tab", "shift-tab"] {
-        bindings.push(KeyBinding::new(keys, gpui_kit::NoAction, Some("QuickEntry")));
-    }
-    // A chat with a permission waiting keeps Tab for it: it brings the keyboard into the card and walks its buttons (`ask_dock.rs`).
-    for keys in ["tab", "shift-tab"] {
-        bindings.push(KeyBinding::new(keys, gpui_kit::NoAction, Some("Permit")));
-    }
-    // The open Usage card keeps Tab: nothing in it is a stop, and the root would take the keyboard out of it to the stops behind its scrim,
-    // and the card goes with the keyboard (`workspace/card/usage_card.rs`).
-    for keys in ["tab", "shift-tab"] {
-        bindings.push(KeyBinding::new(keys, gpui_kit::NoAction, Some("UsageCard")));
-    }
-    // The picker over a Thread (omp's sessions and models) keeps Tab for the other view of its list; the root would take the keyboard out of
-    // its search with it (`chat_ui/omp_sheets/view.rs`).
-    for keys in ["tab", "shift-tab"] {
-        bindings.push(KeyBinding::new(keys, gpui_kit::NoAction, Some("PickerSheet")));
-    }
-    // The card of a side keeps Tab for its two stops, the field and the close button: the root would take the keyboard out of the card to the
-    // stops behind it (`chat_ui/side`).
-    for keys in ["tab", "shift-tab"] {
-        bindings.push(KeyBinding::new(keys, gpui_kit::NoAction, Some("SideCard")));
-    }
+    bind_keys_with(cx, &config::KeysConfig::default());
+}
+
+/// The window's keys: the commands of the table (`keymap/table.rs`) with what the file changed in them, and the keys of a text field. The
+/// component library's own keys are bound before this, and the bindings that come first are what the keymap counts as the library's.
+pub(crate) fn bind_keys_with(cx: &mut gpui_kit::App, keys: &config::KeysConfig) {
+    crate::keymap::live::remember(keys);
+    let mut bindings = crate::keymap::bindings(keys);
     bindings.extend(field_keys());
     cx.bind_keys(bindings);
 }
@@ -718,6 +558,9 @@ mod env_tests;
 
 #[cfg(all(test, feature = "offscreen"))]
 mod layout_keys_tests;
+
+#[cfg(all(test, feature = "offscreen"))]
+mod bind_keys_tests;
 
 #[cfg(all(test, feature = "offscreen"))]
 mod tests {

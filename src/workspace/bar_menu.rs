@@ -55,7 +55,7 @@ pub(super) fn more_lines(facts: &MoreFacts) -> Vec<MoreLine> {
     if facts.computers {
         lines.push(line("Computers\u{2026}", "bar-computers", MoreDo::Computers, assets::SERVER, true, None, None));
     }
-    lines.push(line("Settings", "settings", MoreDo::Settings, assets::SETTINGS, true, None, Some("\u{2318},".to_string())));
+    lines.push(line("Settings", "settings", MoreDo::Settings, assets::SETTINGS, true, None, crate::keymap::live::hint("open-settings").map(str::to_string)));
     lines
 }
 

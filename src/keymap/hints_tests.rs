@@ -1,0 +1,122 @@
+//! The keys that the palette and the menus say beside a command: what they said before they were read from the table of keys (k2), and what they say
+//! when a person has changed the keys.
+
+use super::live::{hint, remember, shown};
+use crate::config::KeysConfig;
+use crate::palette::Command;
+
+/// What `Command::shortcut` said before k2, from the hand-written table it had: one line for each command that had keys. The last five are the
+/// commands that were given keys after build83's base (Pop out pane and Return pane to split share one), written in the same hand-written way.
+const OLD: [(Command, &str); 53] = [
+    (Command::NewTab, "⌘T"),
+    (Command::SplitRight, "⌘D"),
+    (Command::SplitDown, "⇧⌘D"),
+    (Command::ClosePane, "⌘W"),
+    (Command::CloseTab, "⇧⌘W"),
+    (Command::PinTab, "⌥⌘P"),
+    (Command::UnpinTab, "⌥⌘P"),
+    (Command::ReopenClosedTab, "⇧⌘T"),
+    (Command::NextTab, "⇧⌘]"),
+    (Command::PreviousTab, "⇧⌘["),
+    (Command::NextPane, "⌘]"),
+    (Command::PreviousPane, "⌘["),
+    (Command::NextAttention, "⌘J"),
+    (Command::EqualizePanes, "⌃⌘="),
+    (Command::ToggleAppearance, "⇧⌘L"),
+    (Command::Bigger, "⌘+"),
+    (Command::Smaller, "⌘−"),
+    (Command::ActualSize, "⌘0"),
+    (Command::ClearScreen, "⌘K"),
+    (Command::Find, "⌘F"),
+    (Command::FindNext, "⌘G"),
+    (Command::FindPrevious, "⇧⌘G"),
+    (Command::AskAgent, "⇧⌘A"),
+    (Command::History, "⌘R"),
+    (Command::Files, "⌘B"),
+    (Command::FindFile, "⇧⌘B"),
+    (Command::Projects, "⌘O"),
+    (Command::ShowAllTabs, "⇧⌘\\"),
+    (Command::GoToTab, "⇧⌘O"),
+    (Command::GoToSession, "⇧⌘S"),
+    (Command::PreviousPrompt, "⌘↑"),
+    (Command::NextPrompt, "⌘↓"),
+    (Command::SelectLastOutput, "⇧⌘↑"),
+    (Command::CopyLastOutput, "⇧⌘C"),
+    (Command::SelectBlockOutput, "⇧⌘↓"),
+    (Command::ParkPane, "⌃⇧↓"),
+    (Command::ParkedPanes, "⌃⇧↑"),
+    (Command::MoveTabLeft, "⌃⇧,"),
+    (Command::MoveTabRight, "⌃⇧."),
+    (Command::Sessions, "⌥⌘S"),
+    (Command::Changes, "⌥⌘C"),
+    (Command::ZoomPane, "⇧⌘↩"),
+    (Command::UnzoomPane, "⇧⌘↩"),
+    (Command::Quit, "⌘Q"),
+    (Command::QuitAndEnd, "⌥⌘Q"),
+    (Command::ZoomInterfaceIn, "⌥⌘+"),
+    (Command::ZoomInterfaceOut, "⌥⌘−"),
+    (Command::ZoomInterfaceReset, "⌥⌘0"),
+    (Command::NewTerminal, "⌥⌘T"),
+    (Command::PopOutPane, "⌃⌘P"),
+    (Command::ReturnPaneToSplit, "⌃⌘P"),
+    (Command::AskOnTheSide, "⌘;"),
+    (Command::NextUnviewed, "⌥⌘V"),
+];
+
+#[test]
+fn the_palette_says_the_keys_it_said_before() {
+    for (command, keys) in OLD {
+        assert_eq!(command.shortcut(), Some(keys), "{}", command.title());
+    }
+}
+
+#[test]
+fn a_command_that_had_no_keys_still_has_none() {
+    let said: Vec<Command> = OLD.iter().map(|(command, _)| *command).collect();
+    for command in Command::ALL.iter().filter(|command| !said.contains(command)) {
+        assert_eq!(command.shortcut(), None, "{}", command.title());
+    }
+}
+
+#[test]
+fn the_lines_of_the_menus_say_the_keys_they_said_before() {
+    assert_eq!(shown("ask-agent"), "\u{21e7}\u{2318}A");
+    assert_eq!(shown("copy"), "\u{2318}C");
+    assert_eq!(shown("paste"), "\u{2318}V");
+    assert_eq!(shown("select-all"), "\u{2318}A");
+    assert_eq!(shown("clear-screen"), "\u{2318}K");
+    assert_eq!(shown("find"), "\u{2318}F");
+    assert_eq!(shown("zoom-pane"), "\u{21e7}\u{2318}\u{21a9}");
+    assert_eq!(shown("open-settings"), "\u{2318},");
+    // The lines that the pane's menu got after build83's base: the split pair, Close pane, Picture in picture and Ask on the side.
+    assert_eq!(shown("split-right"), "\u{2318}D");
+    assert_eq!(shown("split-down"), "\u{21e7}\u{2318}D");
+    assert_eq!(shown("close-pane"), "\u{2318}W");
+    assert_eq!(shown("pop-out-pane"), "\u{2303}\u{2318}P");
+    assert_eq!(shown("ask-on-the-side"), "\u{2318};");
+    assert_eq!(shown("no-such-command"), "");
+    assert_eq!(hint("no-such-command"), None);
+}
+
+fn own(rows: &[(&str, &[&str])]) -> KeysConfig {
+    KeysConfig { rows: rows.iter().map(|(id, chords)| (id.to_string(), chords.iter().map(|chord| chord.to_string()).collect())).collect(), ..KeysConfig::default() }
+}
+
+#[test]
+fn a_key_that_a_person_gave_is_the_one_shown_and_a_command_with_none_shows_none() {
+    remember(&own(&[("new-tab", &["cmd-alt-t", "cmd-t"]), ("split-right", &[]), ("find", &["ctrl-shift-f"])]));
+    assert_eq!(Command::NewTab.shortcut(), Some("\u{2325}\u{2318}T"), "the first of the chords, in a Mac's order of signs");
+    assert_eq!(Command::SplitRight.shortcut(), None);
+    assert_eq!(Command::Find.shortcut(), Some("\u{2303}\u{21e7}F"));
+    assert_eq!(shown("split-right"), "");
+    assert_eq!(Command::SplitDown.shortcut(), Some("\u{21e7}\u{2318}D"), "what the file does not name is as it was");
+    remember(&KeysConfig::default());
+    assert_eq!(Command::NewTab.shortcut(), Some("\u{2318}T"));
+}
+
+#[test]
+fn a_command_that_cannot_be_rebound_shows_its_own_key_whatever_the_file_says() {
+    remember(&own(&[("context-menu", &["cmd-e"])]));
+    assert_eq!(shown("context-menu"), "\u{21e7}F10");
+    remember(&KeysConfig::default());
+}

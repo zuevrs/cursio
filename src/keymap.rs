@@ -1,15 +1,26 @@
 //! The keys of the window: which chord does what, and which key a person presses for it on the keyboard layout in use.
 //!
+//! `table` is the one table of commands and the chords they have by default; `bindings` makes the keymap's bindings from it and from what a person
+//! changed (`config::KeysConfig`); `live` remembers what the keymap was made from, and says the keys of a command to the menus and the palette.
 //! `chord` is a chord as data (modifiers and key, read and written as GPUI writes them, drawn as a Mac draws them). `layout` is what a keyboard layout
 //! types and the rule for the key that stands for a chord on it (`system` reads the layout in use from the system). The window binds the result
 //! beside the chords themselves (`app/layout_keys.rs`), so a shortcut works on a French, German, Turkish, Russian, Dvorak or Colemak keyboard as it
 //! does on a US one. What the terminal receives is `keys.rs` and is not here.
 
+pub mod bindings;
 pub mod chord;
 pub mod layout;
+pub mod live;
 pub mod system;
+pub mod table;
+
+pub use bindings::bindings;
 
 #[cfg(test)]
 pub(crate) mod layout_fixtures_tests;
 #[cfg(test)]
 mod layout_tests;
+#[cfg(test)]
+mod hints_tests;
+#[cfg(test)]
+mod table_tests;

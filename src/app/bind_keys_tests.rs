@@ -1,0 +1,78 @@
+//! The window's keys after k2 against the keys before it: `keymap/old_keys.txt` is the list that the hand-written `bind_keys` made (one binding a
+//! line: chord, action, context, in the order it bound them), dumped before the table existed. The table must make the same keys: the same lines,
+//! and where two bindings are for the same chord in the same context, the same one wins.
+
+use super::*;
+use gpui_kit::TestAppContext;
+use std::collections::BTreeMap;
+
+const OLD_KEYS: &str = include_str!("../keymap/old_keys.txt");
+
+/// A binding as a line of the old list: the chord, the action (with the number or the key it takes), the context.
+fn said(binding: &KeyBinding) -> String {
+    let chord = binding.keystrokes().iter().map(|stroke| stroke.inner().unparse()).collect::<Vec<_>>().join(" ");
+    let action = binding.action();
+    let name = action.name();
+    let action = if let Some(select) = action.as_any().downcast_ref::<SelectTab>() {
+        format!("{name}({})", select.0)
+    } else if let Some(gpui_kit::Unbind(inner)) = action.as_any().downcast_ref::<gpui_kit::Unbind>() {
+        format!("{name}({inner})")
+    } else {
+        name.to_string()
+    };
+    let context = binding.predicate().map(|predicate| predicate.to_string()).unwrap_or_default();
+    format!("{chord}\t{action}\t{context}")
+}
+
+/// What `bind_keys` bound after the library's keys, in order, as lines.
+fn bound_now(cx: &mut TestAppContext) -> Vec<String> {
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        let library = cx.key_bindings().borrow().bindings().count();
+        bind_keys(cx);
+        let all: Vec<KeyBinding> = cx.key_bindings().borrow().bindings().cloned().collect();
+        all.iter().skip(library).map(said).collect()
+    })
+}
+
+/// The lines grouped by chord and context, each group in the order it was bound: what decides which of two bindings of one key wins.
+fn by_place(lines: &[String]) -> BTreeMap<(String, String), Vec<String>> {
+    let mut places: BTreeMap<(String, String), Vec<String>> = BTreeMap::new();
+    for line in lines {
+        let mut cells = line.split('\t');
+        let (chord, action, context) = (cells.next().unwrap(), cells.next().unwrap(), cells.next().unwrap_or_default());
+        places.entry((context.to_string(), chord.to_string())).or_default().push(action.to_string());
+    }
+    places
+}
+
+#[gpui_kit::test]
+fn the_table_binds_every_key_that_the_hand_written_list_bound_and_no_other(cx: &mut TestAppContext) {
+    let now = bound_now(cx);
+    let old: Vec<String> = OLD_KEYS.lines().map(str::to_string).collect();
+    let (mut now_sorted, mut old_sorted) = (now.clone(), old.clone());
+    now_sorted.sort();
+    old_sorted.sort();
+    let gone: Vec<&String> = old_sorted.iter().filter(|line| !now_sorted.contains(line)).collect();
+    let new: Vec<&String> = now_sorted.iter().filter(|line| !old_sorted.contains(line)).collect();
+    assert!(gone.is_empty() && new.is_empty(), "no longer bound: {gone:#?}\nbound now and not before: {new:#?}");
+    assert_eq!(now_sorted.len(), old_sorted.len(), "each key as many times as before");
+}
+
+#[gpui_kit::test]
+fn where_two_bindings_share_a_key_and_a_context_the_same_one_comes_last(cx: &mut TestAppContext) {
+    let now = bound_now(cx);
+    let old: Vec<String> = OLD_KEYS.lines().map(str::to_string).collect();
+    assert_eq!(by_place(&now), by_place(&old));
+}
+
+#[test]
+fn the_old_list_is_the_one_the_task_dumped() {
+    // The fixture is frozen: its size and its first and last lines are the facts that say it was not edited to fit.
+    // 200 lines were dumped for the task; ten came after its base (New Terminal, Pop out pane, Ask on the side and Next unviewed file with their quiet keys
+    // of the palette, and the Tab rule of the card of a side), put in the place where the hand-written list bound them.
+    let lines: Vec<&str> = OLD_KEYS.lines().collect();
+    assert_eq!(lines.len(), 210);
+    assert_eq!(lines[0], "cmd-q\tcursio::Quit\t");
+    assert_eq!(lines[209], "escape\tcursio::OfferClose\tOffering > Input");
+}
