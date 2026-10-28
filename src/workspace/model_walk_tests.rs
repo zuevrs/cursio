@@ -336,6 +336,87 @@ enum Heard {
     Tabs(crate::config::TabsLayout),
 }
 
+/// How long the tasks of the window may run after one step before the walk calls it a loop, in seconds of the wall clock. A step ends in
+/// milliseconds (seconds when the machine has a load of twenty): a task that starts a task for ever never ends.
+const PARK_LIMIT: Duration = Duration::from_secs(60);
+
+/// How long a walk may make no headway at all before the watchdog ends the process, in seconds of the wall clock.
+const STUCK_AFTER: u64 = 300;
+
+/// What the watchdog of a walk reads: the step the walk is in, and when it last showed a sign of life.
+struct Beat {
+    began: std::time::Instant,
+    /// Milliseconds since `began` at the last sign of life.
+    last: std::sync::atomic::AtomicU64,
+    step: std::sync::atomic::AtomicUsize,
+    what: std::sync::Mutex<String>,
+    done: std::sync::atomic::AtomicBool,
+}
+
+/// A thread that ends the process, saying where, when a walk has made no headway for `STUCK_AFTER` seconds. A loop in the window's own code
+/// (or in what `advance_clock` runs, which a bounded `park` cannot reach) shows nowhere else, and a night's run of two hundred seeds would
+/// stand there until morning with no word of it.
+struct Watchdog {
+    beat: std::sync::Arc<Beat>,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+
+impl Watchdog {
+    fn start(seed: u64) -> Watchdog {
+        use std::sync::atomic::Ordering::Relaxed;
+        let beat = std::sync::Arc::new(Beat {
+            began: std::time::Instant::now(),
+            last: std::sync::atomic::AtomicU64::new(0),
+            step: std::sync::atomic::AtomicUsize::new(0),
+            what: std::sync::Mutex::new(String::new()),
+            done: std::sync::atomic::AtomicBool::new(false),
+        });
+        let watching = beat.clone();
+        let thread = std::thread::Builder::new()
+            .name("model-walk-watchdog".to_string())
+            .spawn(move || {
+                while !watching.done.load(Relaxed) {
+                    std::thread::park_timeout(Duration::from_secs(2));
+                    let silent = (watching.began.elapsed().as_millis() as u64).saturating_sub(watching.last.load(Relaxed));
+                    if silent > STUCK_AFTER * 1000 && !watching.done.load(Relaxed) {
+                        let (step, what) = (watching.step.load(Relaxed), watching.what.lock().map(|what| what.clone()).unwrap_or_default());
+                        eprintln!(
+                            "model walk: seed {seed} has made no headway for {} s, in step {step} ({what}): something in the window starts work for ever.\nagain: CURSIO_WALK_SEED={seed} CURSIO_WALK_STEPS={step} CURSIO_WALK_TALK=1 cargo test --locked --release --features offscreen \\\n       workspace::model_walk_tests::one_seed_from_the_environment -- --ignored --nocapture",
+                            silent / 1000
+                        );
+                        std::process::exit(86);
+                    }
+                }
+            })
+            .ok();
+        Watchdog { beat, thread }
+    }
+
+    /// The walk is alive: a step ended, or a long thing (a settle, a restore) began.
+    fn alive(&self) {
+        self.beat.last.store(self.beat.began.elapsed().as_millis() as u64, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// A step begins, and what it is.
+    fn in_step(&self, step: usize, what: String) {
+        self.beat.step.store(step, std::sync::atomic::Ordering::Relaxed);
+        if let Ok(mut held) = self.beat.what.lock() {
+            *held = what;
+        }
+        self.alive();
+    }
+}
+
+impl Drop for Watchdog {
+    fn drop(&mut self) {
+        self.beat.done.store(true, std::sync::atomic::Ordering::Relaxed);
+        if let Some(thread) = self.thread.take() {
+            thread.thread().unpark();
+            let _ = thread.join();
+        }
+    }
+}
+
 struct Walk {
     seed: u64,
     rng: Rng,
@@ -370,6 +451,10 @@ struct Walk {
     doubled: Vec<String>,
     /// What a step found wrong in its own doing (a divider put where it must not be), until the next check says it.
     found: Vec<String>,
+    /// The tasks of the window did not come to rest after a step (see `park`): what is said of it, until the step is ended and the walk fails.
+    stuck: Option<String>,
+    /// Ends the process, with a word of where, when the walk stands still.
+    watchdog: Watchdog,
     /// How many processes this process had under it before the walk began (other tests of the binary may have some).
     processes_before: usize,
     /// `CURSIO_WALK_TALK` is set: every step is said on stderr as it is taken, and the time of each kind of step is said with a failure.
@@ -612,7 +697,9 @@ impl Walk {
                 self.on(cx, |ws, window, cx| ws.drop_paths_on_strip(&paths, window, cx));
             }
             Step::Key(key) => {
-                cx.simulate_keystrokes(self.handle, key);
+                // `simulate_keystrokes` without its `run_until_parked`, which has no end when a task starts a task for ever.
+                cx.dispatch_keystroke(self.handle, gpui_kit::Keystroke::parse(key).expect("a key of the walk"));
+                self.park(cx);
             }
             Step::Scale(percent) => {
                 crate::scale::set(crate::config::UiScale(percent), crate::config::Density::Comfortable);
@@ -672,10 +759,47 @@ impl Walk {
 
     /// Time goes by: the test's clock and the motion clock together, and what was waiting for either runs.
     fn pass(&mut self, millis: u64, cx: &mut TestAppContext) {
+        // What is under way is let to end first: `advance_clock` runs the tasks too, and it has no end to give when they never end.
+        self.park(cx);
+        if self.stuck.is_some() {
+            return;
+        }
         let time = Duration::from_millis(millis);
         cx.executor().advance_clock(time);
         crate::widgets::advance_clock(time);
-        cx.run_until_parked();
+        self.park(cx);
+    }
+
+    /// Every task that is ready runs, and the tasks they make, as `run_until_parked` does, but for `PARK_LIMIT` of the wall clock at most: a
+    /// task that starts a task for ever is a fault of the window (it draws the window again each time), and the walk says it instead of
+    /// standing still. The walk ends in `stuck`, with what the window was then.
+    fn park(&mut self, cx: &mut TestAppContext) {
+        let began = std::time::Instant::now();
+        let mut ran = 0usize;
+        while cx.executor().tick() {
+            ran += 1;
+            if ran % 4 == 0 && began.elapsed() > PARK_LIMIT {
+                self.stuck = Some(format!("the tasks of the window did not come to rest in {} s ({ran} of them ran, and each draws the window again)", PARK_LIMIT.as_secs()));
+                return;
+            }
+        }
+    }
+
+    /// The window as the model has it, in words, for a fault that cannot be looked at any other way (a walk that stands still).
+    fn describe(&self, cx: &mut TestAppContext) -> String {
+        self.view.read_with(cx, |ws, cx| {
+            format!(
+                "the window then: {} tab(s), {} pane(s), the tabs {:?}, overview {}, palette {}, motion {}, the window {:?}\n    {}",
+                ws.tabs.len(),
+                ws.panes.len(),
+                ws.config.tabs,
+                ws.overview.is_some(),
+                ws.palette.is_some(),
+                crate::widgets::moves(),
+                self.size,
+                canonical(&ws.state(cx)).join("\n    ")
+            )
+        })
     }
 
     /// Two frames of the window as it is: what the real window draws between two events.
@@ -856,6 +980,7 @@ impl Walk {
             return Vec::new();
         }
         self.tally.restores += 1;
+        self.watchdog.alive();
         let mut faults = Vec::new();
         let second = self.restore_into_a_new_window(&State { server_id: FOREIGN_SERVER, ..first.clone() }, cx);
         let (a, b) = (canonical(&first), canonical(&second.state));
@@ -933,6 +1058,9 @@ impl Walk {
         });
         let commands = commands_in();
         let command_total = commands.iter().map(|(_, weight)| u64::from(*weight)).sum();
+        // The threads are counted before the watchdog's own begins.
+        let tally = Tally { threads_before: threads_now(), ..Tally::default() };
+        let watchdog = Watchdog::start(seed);
         let mut walk = Walk {
             seed,
             rng: Rng::new(seed),
@@ -944,7 +1072,7 @@ impl Walk {
             outside: OUTSIDE_PANE,
             heard,
             _events: events,
-            tally: Tally { threads_before: threads_now(), ..Tally::default() },
+            tally,
             home,
             folders,
             commands,
@@ -956,6 +1084,8 @@ impl Walk {
             weak: view_weak,
             doubled: Vec::new(),
             found: Vec::new(),
+            stuck: None,
+            watchdog,
             processes_before,
             talk: std::env::var_os("CURSIO_WALK_TALK").is_some(),
             began: std::time::Instant::now(),
@@ -1020,7 +1150,13 @@ impl Walk {
             Step::Command(command) => format!("{command:?}"),
             other => format!("{other:?}").split(|ch: char| !ch.is_alphanumeric()).next().unwrap_or("").to_string(),
         };
+        self.watchdog.in_step(self.step.get(), format!("{step:?}"));
         self.run(step, cx);
+        if let Some(stuck) = self.stuck.take() {
+            let then = self.describe(cx);
+            self.fail(cx, &[stuck, then]);
+        }
+        self.watchdog.alive();
         self.answer_the_shell(cx);
         // The session is told of the panes that the step made before the tidying closes any of them, and of what the tidying closed after it.
         self.tell_the_session(cx);
@@ -1064,6 +1200,7 @@ impl Walk {
     /// The window settles (two frames, and time for every timer of half a minute), and what it holds is looked at: what a pane that was
     /// closed before the last settle still keeps alive, and what the tables of the window keep for panes that are gone.
     fn settle_and_look(&mut self, cx: &mut TestAppContext) -> Vec<String> {
+        self.watchdog.alive();
         self.frames(cx);
         self.pass(30_000, cx);
         self.frames_looking(true, cx);
@@ -1155,7 +1292,7 @@ impl Walk {
     /// goes is let go when the timer ends, so the window is given half a second, five, a minute, ten and an hour of the clock, and a thing
     /// that is still alive after all that is held for good. Gives the tally and the words that say what is left (none when nothing is).
     fn close_and_look(self, cx: &mut TestAppContext) -> (Tally, String) {
-        let Walk { handle, view, weak, live, home, mut tally, .. } = self;
+        let Walk { handle, view, weak, live, home, mut tally, watchdog, .. } = self;
         cx.update_window(handle, |_, window, _| window.remove_window()).expect("the window is open");
         drop(view);
         cx.run_until_parked();
@@ -1163,6 +1300,7 @@ impl Walk {
         let mut left: Vec<String> = Vec::new();
         let mut after = 0;
         for waited in [500, 5_000, 60_000, 600_000, 3_600_000] {
+            watchdog.alive();
             cx.executor().advance_clock(Duration::from_millis(waited));
             crate::widgets::advance_clock(Duration::from_millis(waited));
             cx.run_until_parked();
@@ -1179,6 +1317,8 @@ impl Walk {
             }
         }
         tally.programs_refused = crate::catalogue::programs_refused();
+        // The watchdog's own thread ends before the threads are counted.
+        drop(watchdog);
         tally.threads_after = threads_now();
         give_back(cx);
         let _ = std::fs::remove_dir_all(&home);
@@ -1358,11 +1498,12 @@ fn saved_and_read_again(ws: &Workspace, cx: &gpui_kit::App) -> Vec<String> {
         Err(error) => faults.push(format!("the layout cannot be saved and read: {error}")),
     }
     let (sessions, files) = files_panel::docks_saved(&state);
-    let same = |a: Option<f32>, b: Option<f32>| a == b || matches!((a, b), (Some(x), Some(y)) if (x - y).abs() < 1e-3);
+    // A width within half a point of the default is saved as none (`settings.rs`: `sessions_width`, `files_width`), so none is the default's width.
+    let same = |saved: Option<f32>, live: Option<f32>, default: f32| (saved.unwrap_or(default) - live.unwrap_or(default)).abs() < 1.0;
     if sessions.open != ws.files.sessions.open || files.open != ws.files.open {
         faults.push(format!("the panels are open (sessions {}, files {}) and the layout says ({}, {})", ws.files.sessions.open, ws.files.open, sessions.open, files.open));
     }
-    if !same(sessions.width, ws.files.sessions.width) || !same(files.width, ws.files.width) {
+    if !same(sessions.width, ws.files.sessions.width, SESSIONS_WIDTH) || !same(files.width, ws.files.width, FILES_WIDTH) {
         faults.push(format!(
             "the panels are {:?} and {:?} wide and the layout says {:?} and {:?}",
             ws.files.sessions.width, ws.files.width, sessions.width, files.width
@@ -1541,6 +1682,10 @@ pub(super) fn replay(cx: &mut TestAppContext, seed: u64, steps: &[Step]) -> Vec<
     for step in steps {
         walk.step.set(walk.step.get() + 1);
         walk.run(step.clone(), cx);
+        if let Some(stuck) = walk.stuck.take() {
+            faults.push(stuck);
+            break;
+        }
         walk.answer_the_shell(cx);
         walk.tell_the_session(cx);
         faults.extend(walk.check(cx));
@@ -1566,6 +1711,9 @@ pub(super) fn replay_and_close(cx: &mut TestAppContext, seed: u64, steps: &[Step
     for step in steps {
         walk.step.set(walk.step.get() + 1);
         walk.run(step.clone(), cx);
+        if let Some(stuck) = walk.stuck.take() {
+            return stuck;
+        }
         walk.answer_the_shell(cx);
         walk.tell_the_session(cx);
     }
@@ -1639,8 +1787,9 @@ fn a_window_that_ran_one_step_is_let_go_of_when_it_closes(cx: &mut TestAppContex
     for (ix, (name, case)) in cases.into_iter().enumerate() {
         let _clock = crate::widgets::step_clock_in_test();
         let (_guard, mut walk) = Walk::open(cx, 9_000 + ix as u64);
-        let mut steps = vec![Step::Command(Command::SplitRight), Step::Command(Command::NewTab), Step::Command(Command::SplitDown)];
+        let mut steps = vec![Step::Command(Command::SplitRight), Step::Command(Command::NewTab), Step::Command(Command::SplitDown), Step::Cd { pane: 0, folder: 0 }];
         steps.extend(case);
+        steps.push(Step::Wait(1_000));
         for step in steps {
             walk.step.set(walk.step.get() + 1);
             walk.run(step, cx);
