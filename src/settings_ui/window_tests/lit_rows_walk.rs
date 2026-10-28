@@ -108,11 +108,25 @@ fn type_and_press(cx: &mut TestAppContext, config: &Config, size: (f32, f32), pr
     fate
 }
 
-/// The rows of `pages` (all of them when the list is empty), each typed by its title and gone to in a window of this size.
-pub(super) fn walk(cx: &mut TestAppContext, config: &Config, size: (f32, f32), project: bool, pages: &[Page]) -> Walk {
+/// Which of the rows a walk goes to.
+#[derive(Clone, Copy)]
+pub(super) enum Which<'a> {
+    /// The rows of these pages.
+    Pages(&'a [Page]),
+    /// Every `of`th row from the `k`th (`Stripe(k, of)`): the stripes `0` to `of - 1` hold every row once, whatever pages are added, and each of them is
+    /// short, so that no test of the walk runs for long where the machine is loaded (the whole walk of one size took 25 s alone and over a minute in the group).
+    Stripe(usize, usize),
+}
+
+/// The rows that `which` names, each typed by its title and gone to in a window of this size.
+pub(super) fn walk(cx: &mut TestAppContext, config: &Config, size: (f32, f32), project: bool, which: Which) -> Walk {
     let mut walk = Walk::default();
-    for (page, title, _) in every_row(cx, config, project) {
-        if !pages.is_empty() && !pages.contains(&page) {
+    for (at, (page, title, _)) in every_row(cx, config, project).into_iter().enumerate() {
+        let wanted = match which {
+            Which::Pages(pages) => pages.contains(&page),
+            Which::Stripe(k, of) => at % of == k,
+        };
+        if !wanted {
             continue;
         }
         walk.rows += 1;
@@ -131,16 +145,49 @@ fn all_seen(walk: &Walk, what: &str) {
     assert!(walk.failed.is_empty(), "{what}: {} of {} rows are not in sight:\n{}", walk.failed.len(), walk.rows, walk.failed.join("\n"));
 }
 
-#[gpui_kit::test]
-fn every_row_the_search_can_find_is_in_sight_when_it_is_gone_to_in_a_window_of_900_by_700(cx: &mut TestAppContext) {
-    let walk = walk(cx, &Config::default(), WIDE, false, &[]);
-    all_seen(&walk, "every page at 900 x 700");
-    assert!(walk.rows > 150, "the search lists every page's rows, 199 of them at the time of the test: {}", walk.rows);
+/// How many stripes the walk of every row is cut into.
+const STRIPES: usize = 3;
+
+fn stripe(cx: &mut TestAppContext, size: (f32, f32), k: usize, what: &str) {
+    all_seen(&walk(cx, &Config::default(), size, false, Which::Stripe(k, STRIPES)), &format!("{what}, stripe {} of {STRIPES}", k + 1));
 }
 
 #[gpui_kit::test]
-fn every_row_the_search_can_find_is_in_sight_when_it_is_gone_to_in_the_narrow_form_of_520_by_560(cx: &mut TestAppContext) {
-    all_seen(&walk(cx, &Config::default(), NARROW, false, &[]), "every page at 520 x 560");
+fn every_row_the_search_can_find_is_in_sight_when_it_is_gone_to_in_a_window_of_900_by_700_first_stripe(cx: &mut TestAppContext) {
+    stripe(cx, WIDE, 0, "every page at 900 x 700");
+}
+
+#[gpui_kit::test]
+fn every_row_the_search_can_find_is_in_sight_when_it_is_gone_to_in_a_window_of_900_by_700_second_stripe(cx: &mut TestAppContext) {
+    stripe(cx, WIDE, 1, "every page at 900 x 700");
+}
+
+#[gpui_kit::test]
+fn every_row_the_search_can_find_is_in_sight_when_it_is_gone_to_in_a_window_of_900_by_700_third_stripe(cx: &mut TestAppContext) {
+    stripe(cx, WIDE, 2, "every page at 900 x 700");
+}
+
+#[gpui_kit::test]
+fn every_row_the_search_can_find_is_in_sight_when_it_is_gone_to_in_the_narrow_form_of_520_by_560_first_stripe(cx: &mut TestAppContext) {
+    stripe(cx, NARROW, 0, "every page at 520 x 560");
+}
+
+#[gpui_kit::test]
+fn every_row_the_search_can_find_is_in_sight_when_it_is_gone_to_in_the_narrow_form_of_520_by_560_second_stripe(cx: &mut TestAppContext) {
+    stripe(cx, NARROW, 1, "every page at 520 x 560");
+}
+
+#[gpui_kit::test]
+fn every_row_the_search_can_find_is_in_sight_when_it_is_gone_to_in_the_narrow_form_of_520_by_560_third_stripe(cx: &mut TestAppContext) {
+    stripe(cx, NARROW, 2, "every page at 520 x 560");
+}
+
+#[gpui_kit::test]
+fn the_search_lists_a_row_for_every_stripe_to_walk_and_a_hundred_and_fifty_or_more_of_them(cx: &mut TestAppContext) {
+    // The stripes are every third row of this list: 199 rows at the time of the test. A list that shrinks to a few would walk nothing.
+    let rows = every_row(cx, &Config::default(), false);
+    assert!(rows.len() > 150, "the search lists every page's rows: {}", rows.len());
+    assert!(rows.len() >= STRIPES * 3, "{}", rows.len());
 }
 
 /// The pages whose rows a file changes: what is switched on (notifications, voice, region), the automations, the computers, and where a project
@@ -150,7 +197,7 @@ const RICH_PAGES: [Page; 6] = [Page::Notifications, Page::Dictation, Page::Sched
 #[gpui_kit::test]
 fn the_rows_that_a_rich_file_has_are_in_sight_too_at_both_sizes(cx: &mut TestAppContext) {
     for (name, size) in [("900 x 700", WIDE), ("520 x 560", NARROW)] {
-        all_seen(&walk(cx, &rich(), size, false, &RICH_PAGES), &format!("a rich file at {name}"));
+        all_seen(&walk(cx, &rich(), size, false, Which::Pages(&RICH_PAGES)), &format!("a rich file at {name}"));
     }
 }
 
@@ -158,7 +205,7 @@ fn the_rows_that_a_rich_file_has_are_in_sight_too_at_both_sizes(cx: &mut TestApp
 fn the_rows_of_the_pages_that_a_project_can_differ_on_are_in_sight_where_this_project_is_chosen_at_both_sizes(cx: &mut TestAppContext) {
     for (name, size) in [("900 x 700", WIDE), ("520 x 560", NARROW)] {
         // (The choice is a strip of 32 points over the page: the page starts lower, and the body is shorter by as much.)
-        let walk = walk(cx, &rich(), size, true, &[Page::Notifications, Page::Agents, Page::Tools]);
+        let walk = walk(cx, &rich(), size, true, Which::Pages(&[Page::Notifications, Page::Agents, Page::Tools]));
         all_seen(&walk, &format!("This project at {name}"));
         assert!(walk.rows >= 30, "the three pages have their rows: {}", walk.rows);
     }
@@ -205,7 +252,7 @@ fn the_walk_sees_rows_under_the_fold_where_the_page_goes_to_the_head_of_the_grou
     // What the walk is able to find, and what the fault was: the Agents page, whose group More is longer than the window at both sizes.
     let _old = crate::settings_ui::lit_row::old_way();
     for size in [WIDE, NARROW] {
-        let walk = walk(cx, &Config::default(), size, false, &[Page::Agents]);
+        let walk = walk(cx, &Config::default(), size, false, Which::Pages(&[Page::Agents]));
         eprintln!("the old way, Agents at {size:?}: {} rows, {} in sight, {} not", walk.rows, walk.seen, walk.failed.len());
         assert!(walk.failed.iter().any(|line| line.starts_with("agents/Show thinking: Under(")), "{size:?}: {:?}", walk.failed);
         assert!(walk.failed.len() >= 5, "{size:?}: the rows of More are out of sight, and not one of them alone: {:?}", walk.failed);
