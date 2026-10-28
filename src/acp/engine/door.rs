@@ -27,6 +27,9 @@ pub(super) struct Doorway {
     left_out_said: bool,
     /// Why the door could not be opened, where it could not: the footer says it in place of the usual reason of `No tools`.
     could_not: Option<String>,
+    /// The agent's own words when it refused a request that carried the door (it could not reach the address): the Thread went on with no
+    /// tools, and the footer says so with these words under `Details`.
+    unreached: Option<String>,
 }
 
 impl Doorway {
@@ -43,7 +46,8 @@ impl Doorway {
 
     /// Forgets what the old process said: the one that is begun again says it anew.
     pub(super) fn forget(&mut self) {
-        *self = Doorway { left_out_said: self.left_out_said, ..Doorway::default() };
+        // What was said of tools that were given up stays for the Thread: `servers_refused` stays too, and the new process is not given the door again.
+        *self = Doorway { left_out_said: self.left_out_said, unreached: self.unreached.take(), ..Doorway::default() };
     }
 
     /// Whether a door is open now.
@@ -75,6 +79,27 @@ impl Engine {
             return false;
         }
         self.doorway.by_door = true;
+        true
+    }
+
+    /// An agent that was given the door and refused the request (dsh does when it cannot reach the address: it fails the session at its start, and
+    /// says so in words that name no tool server) is asked again with no tool server, once: the Thread starts with none of Cursio's tools, says so in
+    /// ONE quiet line, and the footer says `No tools` with the agent's own words under `Details` (`unreached_state`). False when the request carried
+    /// no door (what failed was something else), when the agent wants signing in or another program holds the session (neither is about the door),
+    /// when the agent has no such method (a fork falls back its own way) and when the tools were given up already. What fails again with no door is
+    /// a failure like any other.
+    pub(super) fn door_unreached(&mut self, failure: &Failure) -> bool {
+        if !self.doorway.is_open()
+            || self.servers_refused
+            || failure.wants_signing_in()
+            || held_by_another(failure)
+            || failure.code == crate::acp::wire::NO_SUCH_METHOD
+        {
+            return false;
+        }
+        self.doorway.unreached = Some(failure.said());
+        self.servers_refused = true;
+        self.skipped_mcp_notes.push(format!("{} could not reach Cursio's tools, so this Thread has none", self.who));
         true
     }
 
@@ -162,6 +187,16 @@ impl Engine {
         }
     }
 
+    /// The footer's word when the agent refused the request that carried the door: what happened and what the agent said of it.
+    pub(super) fn unreached_state(&self, said: &str) -> chat::Quiet {
+        chat::Quiet {
+            word: "No tools".to_string(),
+            reason: format!("{} could not reach the door that Cursio opened for its tools, so this Thread has none.", self.who),
+            what_to_do: "Start a new Thread to try again.".to_string(),
+            details: said.to_string(),
+        }
+    }
+
     /// The one line on the screen that says the door is open (a Terminal form has no footer to say it).
     pub(super) fn door_words(&self) -> String {
         let level = match self.opts.tools {
@@ -172,13 +207,14 @@ impl Engine {
     }
 
     /// What the footer says about the tools of the Thread, and under which word: `No tools` for an agent that takes none (or for a door that
-    /// would not open), `Tools: LEVEL` for one that takes them through the door, and nothing for the rest (where tools are on, as every agent
+    /// would not open or could not be reached), `Tools: LEVEL` for one that takes them through the door, and nothing for the rest (where tools are on, as every agent
     /// has them, nothing is said).
     pub(super) fn tools_quiet(&self) -> Option<(chat::QuietKey, chat::Quiet)> {
         if self.servers_refused && !self.pi_has_extension_tools() {
-            let quiet = match self.doorway.could_not.as_deref() {
-                Some(why) => self.no_door_state(why),
-                None => super::session::tools_state(&self.who),
+            let quiet = match (self.doorway.unreached.as_deref(), self.doorway.could_not.as_deref()) {
+                (Some(said), _) => self.unreached_state(said),
+                (None, Some(why)) => self.no_door_state(why),
+                (None, None) => super::session::tools_state(&self.who),
             };
             return Some((chat::QuietKey::Tools, quiet));
         }

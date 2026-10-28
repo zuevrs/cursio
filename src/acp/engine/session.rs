@@ -682,6 +682,11 @@ impl Engine {
             }
             return self.new_session(out);
         }
+        // An agent that was given the door and could not take it (it could not reach the address, so it refused the request in words that name no
+        // tool server) is asked again with none: the Thread starts without Cursio's tools, says so, and does not end for it (build90 q5).
+        if self.door_unreached(&failure) {
+            return self.new_session(out);
+        }
         if !self.servers_refused
             && !failure.wants_signing_in()
             && !held_by_another(&failure)
