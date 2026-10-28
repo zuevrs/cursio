@@ -10,5 +10,6 @@ fn the_first_install_says_so_and_counts_only_when_it_takes_a_while() {
     assert_eq!(starting_words_for("Claude Code", Some(2)), "Getting Claude Code ready (first time only)\u{2026}");
     assert_eq!(starting_words_for("Claude Code", Some(3)), "Getting Claude Code ready (first time only)\u{2026} 3s");
     assert_eq!(starting_words_for("", Some(12)), "Getting the agent ready (first time only)\u{2026} 12s");
+    assert_eq!(starting_words_for("pi", Some(75)), "Getting pi ready (first time only)\u{2026} 1m 15s", "the seconds are told in the ladder of `elapsed`");
     assert_eq!(starting_words_for("", None), "Starting the agent\u{2026}");
 }
