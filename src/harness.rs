@@ -20,6 +20,8 @@
 //! dclick 100 200 [triple]   a double click, or a triple one
 //! scroll 400 300 -5   wheel at a point; positive is up; add `alt`, `shift`, `ctrl` or `cmd` to hold that key
 //! scrollpx 400 300 7  a trackpad's own points at a point (not notches); the same keys, and `begin` or `end` for the phase of the hand
+//! scrollbench 120 60 7 400 300 /tmp/b.txt   COUNT frames, HZ a second, a trackpad of DY points before each: what a frame costs while a pane
+//!                     scrolls by the pixel (the figures of `bench`, with the median of the thread's CPU time too)
 //! settingsfield port-here 3000   type in a field under a computer in the settings (replacing what was in it)
 //! ctl theme-1 [first] tap the control that has this name (an offscreen build;
 //!                     `controls /tmp/c.txt` lists them, with where they are;
@@ -880,6 +882,39 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                             );
                         });
                     }
+                }
+                // `scrollbench COUNT HZ DY X Y FILE`: what a frame costs while a trackpad moves a pane (COUNT frames, HZ a second, DY points before each).
+                "scrollbench" => {
+                    let mut words = rest.split_whitespace();
+                    let mut next = || words.next().and_then(|word| word.parse::<f32>().ok());
+                    let (count, hz, dy) = (next().unwrap_or(120.0).clamp(1.0, 10_000.0) as usize, next().unwrap_or(60.0).clamp(1.0, 480.0), next().unwrap_or(7.0));
+                    let position = point(px(next().unwrap_or(400.0)), px(next().unwrap_or(220.0)));
+                    let path = rest.split_whitespace().nth(5).unwrap_or("/tmp/cursio-scrollbench.txt").to_string();
+                    let (mut took, mut cpu) = (Vec::with_capacity(count), Vec::with_capacity(count));
+                    for _ in 0..count {
+                        let _ = window.update(cx, |_, window, cx| {
+                            window.dispatch_event(
+                                PlatformInput::ScrollWheel(ScrollWheelEvent {
+                                    position,
+                                    delta: ScrollDelta::Pixels(Point { x: px(0.0), y: px(dy) }),
+                                    modifiers: Modifiers::none(),
+                                    touch_phase: TouchPhase::Moved,
+                                }),
+                                cx,
+                            );
+                        });
+                        let (began, cpu_began) = (std::time::Instant::now(), thread_cpu_ms());
+                        draw_now(&window, cx);
+                        took.push(began.elapsed().as_secs_f64() * 1000.0);
+                        cpu.push(thread_cpu_ms() - cpu_began);
+                        cx.background_executor().timer(Duration::from_secs_f64(1.0 / f64::from(hz))).await;
+                    }
+                    let (wall, cpu) = (Spread::of(took), Spread::of(cpu));
+                    let report = format!(
+                        "frames {count}\nhz {hz}\nmean_ms {:.2}\np50_ms {:.2}\np95_ms {:.2}\nmax_ms {:.2}\ncpu_mean_ms {:.2}\ncpu_p50_ms {:.2}\ncpu_p95_ms {:.2}\ncpu_max_ms {:.2}\n",
+                        wall.mean, wall.at(0.5), wall.at(0.95), wall.at(1.0), cpu.mean, cpu.at(0.5), cpu.at(0.95), cpu.at(1.0)
+                    );
+                    let _ = std::fs::write(&path, report);
                 }
                 // A control that has a name, where it was drawn (an offscreen build).
                 #[cfg(feature = "offscreen")]
