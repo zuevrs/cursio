@@ -27,8 +27,11 @@ const COMMENTS_FRESH: Duration = Duration::from_secs(20);
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(in crate::workspace) struct Ci {
     at: Instant,
-    /// The names, sorted: what is compared with the red checks of the pull request.
+    /// The names, sorted, of what the report says failed.
     names: Vec<String>,
+    /// The red checks of the pull request as the loop saw them when it asked for the report (the name and the link of the run, sorted): the
+    /// logs are those of THESE runs, and a check that fails again in a new run has the same name and another link (`logs_of`).
+    runs: Vec<(String, Option<String>)>,
     logs: Vec<(String, u64)>,
     text: String,
 }
@@ -92,7 +95,7 @@ impl Looking {
 }
 
 /// The words of what `cursio git ci-report` said, as the loop reads them: none where the branch has no pull request or nothing failed.
-fn ci_of(value: &Value, at: Instant) -> Option<Ci> {
+fn ci_of(value: &Value, at: Instant, runs: Vec<(String, Option<String>)>) -> Option<Ci> {
     let report = field::<gitops::CiReport>(value, "ci")?.received();
     let gitops::Told::Prompt { text, .. } = report.told() else { return None };
     let mut logs: Vec<(String, u64)> =
@@ -100,7 +103,7 @@ fn ci_of(value: &Value, at: Instant) -> Option<Ci> {
     logs.extend(report.more.iter().map(|name| (name.clone(), UNREAD)));
     let mut names: Vec<String> = logs.iter().map(|(name, _)| name.clone()).collect();
     names.sort();
-    Some(Ci { at, names, logs, text })
+    Some(Ci { at, names, runs, logs, text })
 }
 
 /// What `cursio git pr-comments` said, as the loop reads it: a hash for each note that is not an approval (an approval is nobody asking for
@@ -116,11 +119,19 @@ fn comments_of(value: &Value, at: Instant) -> Option<Comments> {
     Some(Comments { at, hashes, text })
 }
 
-/// The names of the checks of a pull request that are red, sorted.
-fn red_names(pr: &Pr) -> Vec<String> {
-    let mut names: Vec<String> = pr.checks.items.iter().filter(|check| check.state == CheckState::Failed).map(|check| check.name.clone()).collect();
-    names.sort();
-    names
+/// The checks of a pull request that are red, each with the link of the run it is, sorted.
+fn red_runs(pr: &Pr) -> Vec<(String, Option<String>)> {
+    let mut runs: Vec<(String, Option<String>)> =
+        pr.checks.items.iter().filter(|check| check.state == CheckState::Failed).map(|check| (check.name.clone(), check.url.clone())).collect();
+    runs.sort();
+    runs
+}
+
+/// The logs that the loop may judge by: those it read of the very runs that are red now. A check that fails AGAIN in a new run has the same
+/// name and another link, and the log that was read is not its log: nothing is said of it until it is read (the end of the first try of the
+/// first e2e run of this: the second red run was judged "the same failure" by the log of the run before, and never read).
+fn logs_of(ci: Option<&Ci>, red: &[(String, Option<String>)]) -> Vec<(String, u64)> {
+    ci.filter(|ci| ci.runs == red).map(|ci| ci.logs.clone()).unwrap_or_default()
 }
 
 /// Whether every check of the pull request is done and none is red, cancelled or unclear: what is read of the reviewers is then what decides.
@@ -355,8 +366,7 @@ impl Workspace {
             return;
         }
         let new_comments = looking.comments.as_ref().map_or(0, |comments| looking.record.tries.new_of(&comments.hashes));
-        let red = red_names(&pr);
-        let logs = looking.ci.as_ref().filter(|ci| ci.names == red).map(|ci| ci.logs.clone()).unwrap_or_default();
+        let logs = logs_of(looking.ci.as_ref(), &red_runs(&pr));
         let look = Look { pr: &pr, logs: &logs, new_comments, switches, tries: &looking.record.tries, agent, typing, sending: busy, quiet };
         let step = decide(&look);
         let unread = look.unread();
@@ -380,6 +390,16 @@ impl Workspace {
         }
     }
 
+    /// The pull request is asked of GitHub again as soon as the watcher lets two asks be: by the folder's own watcher, and by the panel's
+    /// when the panel shows this folder, for then it is the panel's poll that asks for it (`branch_covered`, `branch_fed`) and the folder's
+    /// own watcher is never asked (the first e2e run of this: after a send the next look came two minutes on, the panel's quiet look).
+    pub(in crate::workspace) fn loop_nudge(&mut self, root: &Path, cx: &mut Context<Self>) {
+        self.branch_nudge(root, cx);
+        if self.branch_covered(root) {
+            self.ship_refresh_pr(cx);
+        }
+    }
+
     /// The loop stands at this step: it is what the line says. Where what it waits for is what only the window knows, a timer looks again.
     fn loop_stand(&mut self, root: &Path, step: Step, cx: &mut Context<Self>) {
         let local = matches!(step, Step::Wait(Waiting::Agent | Waiting::Typing | Waiting::Sending | Waiting::Fixed | Waiting::Reading));
@@ -397,7 +417,7 @@ impl Workspace {
         }
         if fixed {
             // The checks are asked again: the push of the agent shows there. The watcher never lets two asks be less than 15 seconds apart.
-            self.branch_nudge(root, cx);
+            self.loop_nudge(root, cx);
         }
         if changed {
             cx.notify();
@@ -425,12 +445,14 @@ impl Workspace {
     fn loop_read_ci(&mut self, root: &Path, cx: &mut Context<Self>) {
         let Ok(place) = place_of(&self.config, self.machine.as_deref()) else { return };
         let asked = root.to_path_buf();
+        // What is read is the log of the runs that are red as the loop sees them now.
+        let runs = self.loop_pr(root).map(|pr| red_runs(&pr)).unwrap_or_default();
         let Some(looking) = self.loop_mut(root) else { return };
         looking.busy = Some(cx.spawn(async move |this, cx| {
             let at = asked.clone();
             let said = cx.background_executor().spawn(async move { ask(&place, &at, &Do::CiReport) }).await;
             let _ = this.update(cx, |this, cx| {
-                let ci = said.ok().and_then(|value| ci_of(&value, Instant::now()));
+                let ci = said.ok().and_then(|value| ci_of(&value, Instant::now(), runs));
                 if let Some(looking) = this.loop_mut(&asked) {
                     looking.busy = None;
                     looking.ci = ci;
@@ -527,10 +549,13 @@ impl Workspace {
                 if let Some(looking) = self.loop_mut(root) {
                     looking.record.tries = after;
                     looking.idle_since = None;
+                    // What was read has been told: the agent is about to change what is red, so the next red is read again, whatever its link.
+                    looking.ci = None;
+                    looking.ci_tried = None;
                 }
                 self.loop_save(root, cx);
                 self.loop_stand(root, Step::Wait(Waiting::Agent), cx);
-                self.branch_nudge(root, cx);
+                self.loop_nudge(root, cx);
             }
             Err(why) => self.loop_stop(root, Reason::SendRefused(why), cx),
         }

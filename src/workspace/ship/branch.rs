@@ -151,7 +151,7 @@ impl Workspace {
     }
 
     /// Whether the panel's own poll asks GitHub about this folder now: it does while the panel is open and shows it.
-    fn branch_covered(&self, root: &Path) -> bool {
+    pub(in crate::workspace) fn branch_covered(&self, root: &Path) -> bool {
         self.files.open && self.files.tree.as_ref().is_some_and(|tree| tree.root() == root) && self.files.card.ship.prs.root.as_deref() == Some(root)
     }
 

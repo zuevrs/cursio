@@ -192,3 +192,32 @@ fn a_pull_request_that_was_merged_before_any_switch_was_turned_has_no_section_at
     assert!(plan_of(cx, &scene).looking.is_none());
     let _ = fs::remove_dir_all(&repo);
 }
+
+#[gpui_kit::test]
+fn the_loop_asks_the_panels_own_poll_to_look_again_for_it_is_the_panel_that_asks_for_the_folder_it_shows(cx: &mut TestAppContext) {
+    let (gh, repo) = (StandIn::new("loop-nudge"), project("loop-nudge", false));
+    says(&gh, 6, "OPEN");
+    let (scene, _) = open_view(cx, (1280.0, 800.0), &repo, 6, PrState::Open);
+    let root = folder_of(cx, &scene);
+    assert!(cx.update(|cx| scene.workspace.read(cx).branch_covered(&root)), "the panel shows this folder, so it is the panel that asks for it");
+
+    // The panel last asked a minute ago and found nothing running: by its own rule its next look is a minute away.
+    let minute_ago = std::time::Instant::now().checked_sub(std::time::Duration::from_secs(60)).expect("the machine has been up for a minute");
+    let told = pr(number(6), "feature", green());
+    cx.update(|cx| {
+        scene.workspace.update(cx, |ws, _| {
+            let prs = &mut ws.files.card.ship.prs;
+            prs.reading = None;
+            prs.watcher.give_up();
+            prs.watcher.record(minute_ago, &Ok(Some(told)));
+        })
+    });
+    let wait = cx.update(|cx| scene.workspace.read(cx).files.card.ship.prs.watcher.next_in(std::time::Instant::now())).expect("the window is shown");
+    assert!(wait > std::time::Duration::from_secs(30), "the quiet look is still far off: {wait:?}");
+    assert!(!cx.update(|cx| scene.workspace.read(cx).files.card.ship.prs.reading.is_some()), "nothing is being asked");
+
+    // The loop wants the pull request looked at again: the panel's poll asks at once (more than 15 seconds have passed).
+    cx.update(|cx| scene.workspace.update(cx, |ws, cx| ws.loop_nudge(&root, cx)));
+    assert!(cx.update(|cx| scene.workspace.read(cx).files.card.ship.prs.reading.is_some()), "a look at GitHub is out now, not in a minute");
+    let _ = fs::remove_dir_all(&repo);
+}
