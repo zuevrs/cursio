@@ -478,6 +478,10 @@ impl Workspace {
                     // A tab moves where there is a place to move it to.
                     Command::MoveTabLeft => self.active > 0,
                     Command::MoveTabRight => self.active + 1 < self.tabs.len(),
+                    // The review of the Changes list (`card::viewed`): a walk and "Mark all viewed" while a listed file is not viewed, and
+                    // "Clear viewed" while a file of the project is.
+                    Command::NextUnviewed | Command::MarkAllViewed => self.viewed_can_mark(),
+                    Command::ClearViewed => self.viewed_can_clear(),
                     Command::ArchiveTask => in_task,
                     // What is done with the changes of the project that is shown.
                     Command::Commit | Command::Push | Command::CreatePullRequest | Command::StageAll => self.files.tree.is_some(),

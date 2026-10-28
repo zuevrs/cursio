@@ -1214,13 +1214,15 @@ impl Workspace {
             None if named => PullRequest::None,
             None => PullRequest::Cannot,
         };
-        let lines = ship_lines(&push, ship.busy.is_none(), ship.amend, ship.recent_open, pull_request);
+        let mut lines = review_lines((self.viewed_can_mark(), self.viewed_can_clear()));
+        lines.extend(ship_lines(&push, ship.busy.is_none(), ship.amend, ship.recent_open, pull_request));
+        let menu_has_review = lines.first().is_some_and(|line| matches!(line.act, ShipDo::MarkAllViewed | ShipDo::ClearViewed));
         let popup = PopupMenu::build(window, cx, move |mut menu, _, _| {
             menu = menu.min_w(px(232.0));
             for line in lines {
                 let this = this.clone();
                 let (act, name, enabled) = (line.act, line.name, line.enabled);
-                if act == ShipDo::Force {
+                if act == ShipDo::Force || (act == ShipDo::Amend && menu_has_review) {
                     menu = menu.separator();
                 }
                 menu = menu.item(
@@ -1246,6 +1248,8 @@ impl Workspace {
                                 ShipDo::Chip => this.ship_toggle_chip(window, cx),
                                 ShipDo::Recent => this.ship_toggle_recent(cx),
                                 ShipDo::Force => this.ship_force_ask(window, cx),
+                                ShipDo::MarkAllViewed => this.viewed_mark_all(cx),
+                                ShipDo::ClearViewed => this.viewed_clear(cx),
                             }
                         })
                         .ok();
@@ -1871,6 +1875,23 @@ impl Workspace {
                     cx.notify();
                 }
             }
+            // `V` marks the file that is picked as viewed, or takes it back (`card::viewed`): the same press as on its box.
+            "v" if !m.shift => {
+                if total == 0 {
+                    return;
+                }
+                cx.stop_propagation();
+                let pick = self.files.card.change_pick.min(total - 1);
+                self.files.card.change_pick = pick;
+                let entry = &rows[pick];
+                let scope = if self.files.card.changes_scope == ReviewScope::BranchVsBase && entry.group != Group::Untracked {
+                    Some(gitops::Scope::BranchBase)
+                } else {
+                    ship::scope_of(entry.group)
+                };
+                let mark = self.viewed_mark_of(entry);
+                self.viewed_toggle(&entry.file.path, scope, mark, cx);
+            }
             "enter" | "space" => {
                 if total == 0 {
                     return;
@@ -1919,6 +1940,9 @@ enum ShipDo {
     Chip,
     Recent,
     Force,
+    /// The review of the list (`card::viewed`).
+    MarkAllViewed,
+    ClearViewed,
 }
 
 /// Where the branch stands with a pull request, for the menu.
@@ -1982,6 +2006,28 @@ fn ship_lines(push: &ship::PushRow, idle: bool, amend: bool, recent: bool, pull_
     lines.push(line(ShipDo::Recent, "Recent commits", "ship-recent-toggle", true, recent, None, None));
     let tip = Some(("Replace what the remote has", Some("It asks for a yes that names the branch")));
     lines.push(line(ShipDo::Force, "Force push (with lease)\u{2026}", "ship-force", can_force_push(idle, push.upstream.as_deref()), false, None, tip));
+    lines
+}
+
+/// The lines of that menu that are about the review of the list (`card::viewed`), which come before the others: "Mark all viewed" while a
+/// listed file is not viewed, "Clear viewed" while a file of the project is (`review` says which); what is not possible now is not there.
+fn review_lines(review: (bool, bool)) -> Vec<ShipLine> {
+    let line = |act, label: &str, name, tip: Option<(&str, &str)>| ShipLine {
+        act,
+        label: label.to_string(),
+        name,
+        enabled: true,
+        ticked: false,
+        meta: None,
+        tip: tip.map(|(title, hint)| (title.to_string(), Some(hint.to_string()))),
+    };
+    let mut lines = Vec::new();
+    if review.0 {
+        lines.push(line(ShipDo::MarkAllViewed, "Mark all viewed", "changes-viewed-all", Some(("Mark every listed file as viewed", "Each stays viewed until that file changes"))));
+    }
+    if review.1 {
+        lines.push(line(ShipDo::ClearViewed, "Clear viewed", "changes-viewed-clear", Some(("Take every viewed mark of this project back", "The files are shown as they were before"))));
+    }
     lines
 }
 
@@ -2144,6 +2190,21 @@ mod tests {
         assert!(busy[0].ticked && busy.iter().find(|line| line.act == ShipDo::Recent).unwrap().ticked, "what is switched on has its tick");
         let alone = ship_lines(&standing(None, 0, 0), true, false, false, PullRequest::None);
         assert!(!alone.iter().find(|line| line.act == ShipDo::Force).unwrap().enabled, "with nothing followed there is nothing to replace");
+    }
+
+    #[test]
+    fn the_review_lines_of_the_menu_are_there_only_while_they_can_do_something() {
+        let named = |review| super::review_lines(review).iter().map(|line| line.name).collect::<Vec<_>>();
+        assert!(named((false, false)).is_empty(), "with nothing to do the menu has no review line");
+        assert_eq!(named((true, false)), ["changes-viewed-all"]);
+        assert_eq!(named((false, true)), ["changes-viewed-clear"]);
+        assert_eq!(named((true, true)), ["changes-viewed-all", "changes-viewed-clear"]);
+        let both = super::review_lines((true, true));
+        assert_eq!((both[0].act, both[1].act), (super::ShipDo::MarkAllViewed, super::ShipDo::ClearViewed));
+        for line in &both {
+            assert!(line.enabled && !line.ticked && line.meta.is_none(), "{} is a plain line of the menu", line.name);
+            assert!(line.tip.is_some(), "{} says what it does", line.name);
+        }
     }
 
     #[test]

@@ -307,6 +307,12 @@ pub enum Command {
     /// A question beside the Thread in front, asked in a fork of its session that only reads: the answer is in a card over the pane and is never
     /// put into the Thread (`chat_ui/side`). Listed only where that Thread may have one, or has one open.
     AskOnTheSide,
+    /// The review of the Changes list (`card::viewed`): opens the next listed file that is not viewed, going round at the end.
+    NextUnviewed,
+    /// Every listed file is viewed as its change stands (shown while some is not).
+    MarkAllViewed,
+    /// Every file of the project is not viewed any more (shown while some is).
+    ClearViewed,
 }
 
 impl Command {
@@ -441,6 +447,9 @@ impl Command {
         Command::RestartShell,
         Command::InstallCommandLine,
         Command::AskOnTheSide,
+        Command::NextUnviewed,
+        Command::MarkAllViewed,
+        Command::ClearViewed,
     ];
 
     pub fn title(self) -> &'static str {
@@ -575,6 +584,9 @@ impl Command {
             Command::RestartShell => "Restart shell",
             Command::InstallCommandLine => "Install the cursio command",
             Command::AskOnTheSide => "Ask on the side",
+            Command::NextUnviewed => "Next unviewed file",
+            Command::MarkAllViewed => "Mark all viewed",
+            Command::ClearViewed => "Clear viewed",
         }
     }
 
@@ -630,6 +642,7 @@ impl Command {
             Command::Sessions => "⌥⌘S",
             Command::Changes => "⌥⌘C",
             Command::NewTerminal => "⌥⌘T",
+            Command::NextUnviewed => "⌥⌘V",
             Command::RenameTab
             | Command::GroupTabs
             | Command::FoldProject
@@ -706,6 +719,8 @@ impl Command {
             | Command::InstallCommandLine
             | Command::FoldLongOutput
             | Command::PointAtScreen
+            | Command::MarkAllViewed
+            | Command::ClearViewed
             | Command::RestartShell => return None,
             Command::ZoomPane | Command::UnzoomPane => "⇧⌘↩",
             Command::PopOutPane | Command::ReturnPaneToSplit => "⌃⌘P",
@@ -881,6 +896,9 @@ impl Command {
             Command::RestartShell => "restart shell reset reload fresh new login zsh bash fish stuck frozen hung kill environment env terminal",
             Command::InstallCommandLine => "command line cli cursio command path link symlink shell terminal install uninstall repair usr local bin homebrew type",
             Command::AskOnTheSide => "side question aside btw beside thread fork read only context quick ask without adding another",
+            Command::NextUnviewed => "review viewed next unread unseen file changes walk go open diff read",
+            Command::MarkAllViewed => "review viewed mark all read seen tick done changes files diff",
+            Command::ClearViewed => "review viewed clear reset unmark unread untick forget changes files diff",
         }
     }
 }

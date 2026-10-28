@@ -867,6 +867,7 @@ impl Workspace {
         }
         let scroll = peek.scroll.clone();
         let kit = peek.kit.is_some();
+        let (path, scope, mark) = (peek.path.clone(), peek.scope, peek.mark);
         let page = (f32::from(scroll.bounds().size.height) - 60.0).max(120.0);
         let line = 3.0 * LINE;
         let go = |to: f32| {
@@ -890,6 +891,8 @@ impl Workspace {
             "s" if kit => self.kit_send_selection(window, cx),
             "]" => self.peek_file(true, window, cx),
             "[" => self.peek_file(false, window, cx),
+            // The file is viewed, or is not any more (`card::viewed`): the same press as on its box in the list.
+            "v" if !modifiers.shift => self.viewed_toggle(&path, scope, mark, cx),
             _ => return,
         }
         cx.stop_propagation();
