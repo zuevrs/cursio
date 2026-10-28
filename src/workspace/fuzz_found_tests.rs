@@ -106,7 +106,7 @@ fn a_saved_tab_that_names_more_floats_than_a_tab_keeps_gets_the_most_it_keeps_an
     let root = NodeState::Split { axis: AxisState::Columns, ratio: 0.5, first: Box::new(leaf(1)), second: Box::new(leaf(2)) };
     let floats = (10..16).map(|pane| saved_float(pane, "top-left")).collect();
     let state = crate::config::State { server_id: FOREIGN_SERVER, tabs: vec![TabState { floats, ..saved_tab(root, 1) }], ..Default::default() };
-    let (_guard, handle, _view) = window(cx, |window, cx| quiet_workspace(window, cx));
+    let (_guard, handle, _view) = window(cx, quiet_workspace);
     let (floating, parked, faults) = cx
         .update_window(handle, |_, window, cx| {
             let restored = cx.new(|cx| restored_workspace(&state, window, cx));

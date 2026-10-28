@@ -154,8 +154,11 @@ std::thread_local! {
 // (`workspace::model_walk_tests`) asks which names stood at two places in one frame. A control that is painted twice at one place is one
 // control; two at two places are two controls of one name, and `ctl NAME` could press only the last.
 #[cfg(all(test, feature = "offscreen"))]
+type Place = (i32, i32, i32, i32);
+
+#[cfg(all(test, feature = "offscreen"))]
 std::thread_local! {
-    static PAINTED: std::cell::RefCell<BTreeMap<String, Vec<(i32, i32, i32, i32)>>> = const { std::cell::RefCell::new(BTreeMap::new()) };
+    static PAINTED: std::cell::RefCell<BTreeMap<String, Vec<Place>>> = const { std::cell::RefCell::new(BTreeMap::new()) };
 }
 
 #[cfg(all(test, feature = "offscreen"))]
