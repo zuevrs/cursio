@@ -267,7 +267,11 @@ fn archiving_takes_away_only_a_task_that_cursio_made_in_this_repository_and_thro
     assert!(theirs.join("a.txt").exists(), "a task of another repository is whole");
     assert!(by_hand.join("a.txt").exists(), "a worktree made by hand is whole");
 
+    // A link inside the task that leads out of it: the removal takes the link away, and never what it points at.
+    std::os::unix::fs::symlink(&plain_dir, mine.join("escape")).unwrap();
+    std::os::unix::fs::symlink(plain_dir.join("precious.txt"), mine.join("escape-file")).unwrap();
     let done = archive(&root, &mine, Mode::Force).expect("its own task is archived");
     assert!(done.removed && !mine.exists(), "the task is gone: {done:?}");
+    assert!(plain_dir.join("precious.txt").exists(), "what a link of the task pointed at is whole");
     assert!(root.join("a.txt").exists() && tasks_dir.join("by-hand").exists() && tasks_dir.exists(), "and nothing beside it");
 }
