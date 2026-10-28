@@ -1,0 +1,113 @@
+//! The note of a switch is kept with a closed tab (`build87_thread_first_next`, t5, found in the walk: Reopen Closed Tab on a Thread that went on with
+//! another agent). `SavedAgent::seam` keeps it for a window that is opened again; a tab that is closed and brought back goes back to the new agent's
+//! session in the same way, and that session holds only the pointer to the brief, so the note goes with the closed tab (`ClosedTab::seam`) and is put
+//! above the pointer again: without it the pointer is a long box of words, as a person's own message that reads like it would be.
+
+use super::first_thread_tests::{Scene, first_terminal, opened};
+use super::*;
+use crate::chat::{Event as Said, Item};
+use crate::config::{AgentConfig, NewTabOpens};
+use crate::handoff::{self, Where};
+use gpui_kit::TestAppContext;
+
+const SEAM: &str = "Continued with Claude Code \u{b7} Summary";
+
+fn pointer() -> String {
+    handoff::first_prompt("Codex", "/work/app", Where::File(Path::new("/data/handoffs/codex-to-claude-code.md")))
+}
+
+/// What the new agent's session tells a window from its beginning: its first message is the pointer, then its answer to it.
+fn told_by_the_session() -> Vec<Said> {
+    vec![
+        Said::Reset,
+        Said::Hello { who: "Claude Code".to_string(), cwd: String::new(), ready: true, session: Some("sess-9".to_string()) },
+        Said::User { text: pointer(), queued: false, files: Vec::new() },
+        Said::Said { text: "Carrying on.".to_string(), fresh: true },
+    ]
+}
+
+/// A window whose first tab is a Thread with Claude Code (a stand-in: nothing is started in a test) that has said what a session says. `switched` is
+/// whether it went on from another agent in its pane, which is what puts the note above the pointer.
+fn thread(cx: &mut TestAppContext, switched: bool) -> Scene {
+    let scene = opened(cx, Some(NewTabOpens::Thread), &[("Claude Code", "sh"), ("Codex", "sh")]);
+    cx.update(|cx| {
+        scene.2.update(cx, |ws, _| {
+            ws.config.agents.push(AgentConfig {
+                name: "Claude Code".to_string(),
+                command: "\"$CURSIO_BIN\" acp --name \"Claude Code\" -- /tmp/standin-claude-acp".to_string(),
+            });
+        });
+    });
+    let terminal = first_terminal(&scene.2, cx);
+    let told = told_by_the_session();
+    cx.update(|cx| {
+        terminal.update(cx, |terminal, cx| {
+            terminal.hears(&told[..2], cx);
+            if switched {
+                // What the window puts when it goes on in the pane (`replace_chat_in_pane`), before the new agent is told its first message.
+                terminal.chat_put(Item::Note { text: SEAM.to_string(), bad: false }, cx);
+            }
+            terminal.hears(&told[2..], cx);
+        });
+    });
+    scene
+}
+
+/// Closes the first tab (a second one is opened first, so that the window keeps a tab) and brings it back; what the closed tab kept and the pane that
+/// came back.
+fn closed_and_reopened(scene: &Scene, cx: &mut TestAppContext) -> (Option<String>, Entity<Terminal>) {
+    let kept = cx
+        .update_window(scene.1, |_, window, cx| {
+            scene.2.update(cx, |ws, cx| {
+                ws.open_tab(None, None, window, cx);
+                ws.request_close_tab(0, window, cx);
+                let kept = ws.closed.first().expect("the tab was kept").seam.clone();
+                ws.reopen_closed_tab(0, window, cx);
+                kept
+            })
+        })
+        .expect("the window");
+    cx.run_until_parked();
+    let back = cx.update(|cx| {
+        let ws = scene.2.read(cx);
+        let tab = ws.tabs.last().expect("the tab is back");
+        ws.panes[&tab.focused].terminal.clone()
+    });
+    (kept, back)
+}
+
+#[gpui_kit::test]
+fn a_closed_tab_of_a_thread_that_went_on_with_another_agent_keeps_the_note_of_its_switch(cx: &mut TestAppContext) {
+    let scene = thread(cx, true);
+    let (kept, back) = closed_and_reopened(&scene, cx);
+    assert_eq!(kept.as_deref(), Some(SEAM), "the closed tab keeps the note");
+    let given = cx.update(|cx| back.read(cx).pending_seam.clone());
+    assert_eq!(given.as_deref(), Some(SEAM), "and the tab that is brought back is given it, for its session's first message");
+}
+
+#[gpui_kit::test]
+fn the_reopened_thread_has_the_note_above_the_pointer_when_its_session_is_told(cx: &mut TestAppContext) {
+    let scene = thread(cx, true);
+    let (_, back) = closed_and_reopened(&scene, cx);
+    cx.update(|cx| back.update(cx, |terminal, cx| terminal.hears(&told_by_the_session(), cx)));
+    let items = cx.update(|cx| back.read(cx).chat().expect("a Thread").items.clone());
+    let at = items.iter().position(|item| matches!(item, Item::User { text, .. } if handoff::carried_from(text).is_some())).expect("the pointer is there");
+    assert!(at > 0 && matches!(&items[at - 1], Item::Note { text, bad: false } if text == SEAM), "the divider is above the card, where it was: {items:?}");
+}
+
+#[gpui_kit::test]
+fn a_closed_tab_of_a_thread_that_never_went_on_keeps_no_note(cx: &mut TestAppContext) {
+    let scene = thread(cx, false);
+    let (kept, back) = closed_and_reopened(&scene, cx);
+    assert_eq!(kept, None, "nothing is invented for a Thread that was never switched");
+    let given = cx.update(|cx| back.read(cx).pending_seam.clone());
+    assert_eq!(given, None, "and the tab that comes back has none to wait for");
+}
+
+#[test]
+fn a_record_of_a_closed_tab_that_a_build_before_wrote_has_no_note_and_is_read() {
+    let old = r#"{"title":"build","chat":true,"agent":"claude","session":"5f2c"}"#;
+    let tab: crate::config::ClosedTab = serde_json::from_str(old).expect("an old record is read");
+    assert_eq!(tab.seam, None);
+    assert!(!serde_json::to_string(&tab).expect("written").contains("seam"), "and is written as it was: no empty key");
+}

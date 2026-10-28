@@ -743,6 +743,8 @@ impl Workspace {
             switch.product.resume(&session)?;
             Some((switch.product, session, switch.from == Form::Chat))
         });
+        // The note of a switch of agent goes with the tab that was switched: the session that it goes back to holds only the pointer to the brief.
+        let seam = resume.as_ref().and_then(|_| super::carry_on::seam_of_terminal(terminal));
         Some(ClosedTab {
             title: self.tab_label(ix, cx).0,
             name: tab.name.clone(),
@@ -754,6 +756,7 @@ impl Workspace {
             session: resume.as_ref().map(|(_, session, _)| session.clone()),
             chat: resume.is_some_and(|(_, _, chat)| chat),
             chat_command: terminal.chat_command().map(str::to_string),
+            seam,
         })
     }
 
@@ -866,6 +869,10 @@ impl Workspace {
         }
         if let Some((_, session)) = &resume {
             self.pane_resumes(focused, session, cx);
+            // The Thread that is told its session puts the note of its switch above the pointer again (`Terminal::pending_seam`).
+            if let (Some(seam), Some(pane)) = (closed.seam.clone(), self.panes.get(&focused)) {
+                pane.terminal.update(cx, |terminal, _| terminal.pending_seam = Some(seam));
+            }
         }
         self.set_pinned(id, closed.pinned, cx);
         let said = if resume.is_some() {
