@@ -159,6 +159,8 @@ impl Engine {
             }
             self.window(out, chat::Event::Answered { id: pending.chat_id, label: None, ok: false });
         }
+        // An answer of the tool that asks the person, kept for a call that never came back, is read by nobody now.
+        self.drop_kept_answers(true, out);
         for steer in std::mem::take(&mut self.pending_steers).into_iter().rev() {
             self.fail_pending_steer(steer, "the turn ended before the agent took it", out);
         }
@@ -368,6 +370,8 @@ impl Engine {
             out.push(Out::Agent(reply(&pending.id, pending.given_up())));
             self.window(out, chat::Event::Answered { id: pending.chat_id, label: None, ok: false });
         }
+        // What the tool that asks the person kept for a call that has not come back goes with the turn that was stopped, and said nothing of it.
+        self.drop_kept_answers(false, out);
         // Whether a shell command was running when the Stop came: asked before the calls are ended, for the note under the Stop (below).
         let command_runs = self.transcript.command_runs();
         for draw in self.transcript.cancel_all() {
@@ -984,8 +988,9 @@ impl Engine {
     }
 
     pub(super) fn gone(&mut self, code: Option<i32>, out: &mut Vec<Out>) {
-        // The door was for the process that ended.
+        // The door was for the process that ended, and what the tool that asks the person held for it is no longer asked for.
         self.doorway.shut();
+        self.end_held(true, out);
         let words = match code {
             Some(code) => format!("the agent ended (exit code {code})"),
             None => "the agent ended".to_string(),

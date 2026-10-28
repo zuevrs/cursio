@@ -23,7 +23,7 @@ impl Fixed {
 }
 
 impl Asker for Fixed {
-    fn ask(&self, questions: &[Question], cancel: &Cancel) -> Result<Said, String> {
+    fn ask(&self, questions: &[Question], cancel: &Cancel, _hold: Option<Duration>) -> Result<Said, String> {
         self.seen.lock().unwrap().push(questions.to_vec());
         self.cancelled.store(cancel.load(Ordering::SeqCst), Ordering::SeqCst);
         self.gives.lock().unwrap().clone()
