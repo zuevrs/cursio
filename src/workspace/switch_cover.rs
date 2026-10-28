@@ -23,8 +23,14 @@ use gpui_kit::AnyElement;
 /// above it, so a card that is to be followed by that wait stands that much higher than the middle of the body, and the one does not
 /// jump when the other takes over.
 const CHAT_ROOM: f32 = 156.0;
-/// How long the card waits for the other form before it gives way to whatever the pane is by then.
-pub(super) const GIVES_UP_AFTER: Duration = Duration::from_secs(6);
+/// How long the card waits for the other form while NOTHING moves (no stage of the start comes, no row, no second of a first-time install:
+/// `Progress`) before it gives way to whatever the pane is by then. It was a flat 6 s from the press, and an adapter that was being fetched
+/// was given up on while it worked (fix105, `w8`).
+pub(super) const GIVES_UP_AFTER: Duration = Duration::from_secs(8);
+/// The most a start is waited for, whatever moves: the longest first start of an agent that is fetched is two minutes (`FETCHING_START_WITHIN`).
+pub(super) const GIVES_UP_AT_MOST: Duration = Duration::from_secs(120);
+/// From this long on a card that is still up offers the way back (`Switching::way_back_label`) as a button of its own, where there is one.
+pub(super) const OFFERS_BACK_AFTER: Duration = Duration::from_secs(3);
 /// How long the card takes to come in, and to go out again. A fade, and no longer: the pane under it is already there.
 pub(super) const COMES_IN: Duration = widgets::Motion::FAST;
 pub(super) const GOES_OUT: Duration = widgets::Dur::NORMAL;
@@ -60,6 +66,24 @@ pub(super) struct Switching {
     /// from had nothing written to go back to. Said then, and not at the press, because the card is what the pane shows until that
     /// moment, and a form that never comes up has its own words (`failure`).
     pub(super) then_says: Option<String>,
+    /// What the window saw of the start at the last look, and when it last saw it change: the patience of the card is counted from there.
+    pub(super) seen: Progress,
+    pub(super) moved: Instant,
+    /// Whether the card has been told that it may offer the way back (it is drawn again once, when `OFFERS_BACK_AFTER` is over).
+    pub(super) offered: bool,
+}
+
+/// What moves while a form is opened: the notes of the programs of the pane (the shell is up, the line is typed, the adapter was
+/// started, it answered: each is a line in a file that grows), the rows of the Thread, the seconds of a first-time install, the program that is
+/// in front and the modes of the screen. Two looks that see the same are a start that stands still.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct Progress {
+    notes: u64,
+    rows: usize,
+    ready: bool,
+    preparing: Option<u32>,
+    mode: u32,
+    program: u64,
 }
 
 /// What it takes to open a form again: the command, and where and at which session.
@@ -72,7 +96,21 @@ pub(super) struct WayBack {
 
 impl Switching {
     pub(super) fn new(to: Form, agent: &str, name: String, face: widgets::Face, tint: widgets::Tint, since: Instant) -> Switching {
-        Switching { to, since, agent: agent.to_string(), name, face, tint, left: None, wearing: true, back: None, then_says: None }
+        Switching {
+            to,
+            since,
+            agent: agent.to_string(),
+            name,
+            face,
+            tint,
+            left: None,
+            wearing: true,
+            back: None,
+            then_says: None,
+            seen: Progress::default(),
+            moved: since,
+            offered: false,
+        }
     }
 
     /// What the card says while the other form is on its way.
@@ -91,9 +129,9 @@ impl Switching {
         }
     }
 
-    /// The quiet note that says why the card gave way to what is there.
-    fn gave_up(&self) -> String {
-        let after = crate::elapsed::span(GIVES_UP_AFTER.as_secs());
+    /// The quiet note that says why the card gave way to what is there, and how long it had waited.
+    fn gave_up(&self, waited: Duration) -> String {
+        let after = crate::elapsed::span(waited.as_secs());
         match self.to {
             Form::Terminal => format!("{} did not open in Terminal after {after}. This is the pane as it is.", self.agent),
             Form::Chat => format!("The Thread did not open after {after}. This is the pane as it is."),
@@ -130,7 +168,8 @@ pub(super) enum Cover {
     Card { words: String },
     /// The pane ended before the other form was up: what went wrong. The way to the other form is `Switching::way_back_label`.
     Failed { why: String },
-    /// The other form was not up in `GIVES_UP_AFTER`: the card gives way to what is there, and this is the quiet note that says why.
+    /// The other form was not up and nothing moved for `GIVES_UP_AFTER` (or it took `GIVES_UP_AT_MOST`): the card gives way to what is there,
+    /// and this is the quiet note that says why.
     GaveUp { note: String },
 }
 
@@ -146,8 +185,9 @@ pub(super) fn switch_cover(switching: Option<&Switching>, own_form_drawn: bool, 
     if failed {
         return Cover::Failed { why: switching.failure() };
     }
-    if now.saturating_duration_since(switching.since) >= GIVES_UP_AFTER {
-        return Cover::GaveUp { note: switching.gave_up() };
+    let waited = now.saturating_duration_since(switching.since);
+    if now.saturating_duration_since(switching.moved) >= GIVES_UP_AFTER || waited >= GIVES_UP_AT_MOST {
+        return Cover::GaveUp { note: switching.gave_up(waited) };
     }
     Cover::Card { words: switching.words() }
 }
@@ -310,6 +350,20 @@ impl Workspace {
         (program || pane.chat.is_some()) && tile.is_some() && !prompt
     }
 
+    /// What the window sees move in the start of the pane `id` (`Progress`).
+    fn progress_of(&self, id: PaneId, cx: &gpui_kit::App) -> Progress {
+        let Some(pane) = self.panes.get(&id) else {
+            return Progress::default();
+        };
+        let terminal = pane.terminal.read(cx);
+        let (rows, ready, preparing) =
+            terminal.chat().map_or((0, false, None), |log| (log.items.len(), log.ready, log.preparing.as_ref().map(|(_, secs)| *secs)));
+        let program = terminal.process.as_deref().map_or(0, |name| name.bytes().fold(1469598103934665603u64, |hash, byte| (hash ^ u64::from(byte)).wrapping_mul(1099511628211)));
+        // A pane of another computer has no notes here: its rows and its screen are what moves.
+        let notes = if self.machine.is_none() { crate::switch_timeline::notes_len(id) } else { 0 };
+        Progress { notes, rows, ready, preparing, mode: terminal.mode().bits(), program }
+    }
+
     /// One look at a pane that is switched, and whether it still is: the card goes out once the other form has drawn (or the wait is
     /// given up, which the pane says in a quiet note), and the pane lets go of the name and the tile it kept when it says by itself what
     /// it is, and of the switch when both have been done.
@@ -317,15 +371,31 @@ impl Workspace {
         let now = Instant::now();
         let (drawn, failed) = self.switch_seen(id, cx);
         let agent = self.says_agent(id, cx);
+        let progress = self.progress_of(id, cx);
         let Some(pane) = self.panes.get_mut(&id) else {
             return false;
         };
+        // The patience of the card is counted from the last time something moved (`Progress`), and not from the press.
+        if let Some(held) = pane.switching.as_mut()
+            && held.seen != progress
+        {
+            held.seen = progress;
+            held.moved = now;
+        }
         let verdict = switch_cover(pane.switching.as_ref(), drawn, failed, now);
         let Some(held) = pane.switching.as_mut() else {
             return false;
         };
         match verdict {
-            Cover::Card { .. } | Cover::Failed { .. } => true,
+            Cover::Card { .. } => {
+                // Once the card has stood for `OFFERS_BACK_AFTER` it is drawn again, with the way back under its words.
+                if !held.offered && held.back.is_some() && now.saturating_duration_since(held.since) >= OFFERS_BACK_AFTER {
+                    held.offered = true;
+                    cx.notify();
+                }
+                true
+            }
+            Cover::Failed { .. } => true,
             Cover::GaveUp { note } => {
                 // The pane is as it is: what it says of itself is all there is.
                 held.left = Some(now);
@@ -379,7 +449,14 @@ impl Workspace {
         };
         match switch_cover(Some(held), drawn, failed, Instant::now()) {
             Cover::Card { words } => {
-                let room = waiting_room(words);
+                let mut room = waiting_room(words);
+                // A form that is slow to come offers the way back, as the card of a form that failed does, so that no one waits for a
+                // thing that may be stuck with nothing else to press.
+                if held.back.is_some() && Instant::now().saturating_duration_since(held.since) >= OFFERS_BACK_AFTER {
+                    let button = widgets::button(("switch-cover-back", id), held.way_back_label(), widgets::Kind::Secondary, theme)
+                        .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.switch_back(id, window, cx)));
+                    room = room.child(probe::named(div().pt(px(8.0)).child(button), || "switch-cover-back".to_string()));
+                }
                 let card = widgets::eased(widgets::moves(), room, ("switch-card-in", id), COMES_IN, |room, done| {
                     room.opacity(widgets::settle(done))
                 });
@@ -511,20 +588,57 @@ mod tests {
     }
 
     #[test]
-    fn after_six_seconds_the_card_gives_way_and_says_why() {
+    fn after_eight_quiet_seconds_the_card_gives_way_and_says_why() {
+        // Mended to the new fact (fix105, w8): the card gives way when nothing has moved for eight seconds, where it was six from the press whatever
+        // moved. A start that did not move at all is therefore given up on at eight seconds, and the note says how long the card waited.
         let began = Instant::now();
         let screen = held(Form::Terminal, began);
         match switch_cover(Some(&screen), false, false, began + GIVES_UP_AFTER) {
-            Cover::GaveUp { note } => assert_eq!(note, "omp did not open in Terminal after 6s. This is the pane as it is."),
+            Cover::GaveUp { note } => assert_eq!(note, "omp did not open in Terminal after 8s. This is the pane as it is."),
             other => panic!("{other:?}"),
         }
         let chat = held(Form::Chat, began);
         match switch_cover(Some(&chat), false, false, began + GIVES_UP_AFTER + Duration::from_secs(3)) {
-            Cover::GaveUp { note } => assert_eq!(note, "The Thread did not open after 6s. This is the pane as it is."),
+            Cover::GaveUp { note } => assert_eq!(note, "The Thread did not open after 11s. This is the pane as it is."),
             other => panic!("{other:?}"),
         }
         // A form that drew in time says nothing of the wait, however late the window looks.
         assert_eq!(switch_cover(Some(&chat), true, false, began + Duration::from_secs(30)), Cover::None);
+    }
+
+    #[test]
+    fn a_start_that_moves_is_waited_for_and_one_that_stands_still_is_not() {
+        let ms = Duration::from_millis;
+        let began = Instant::now();
+        let mut switching = held(Form::Chat, began);
+        // Something moved at seven seconds: at fourteen the card still stands, and eight seconds after the move it gives way.
+        switching.moved = began + Duration::from_secs(7);
+        assert!(matches!(switch_cover(Some(&switching), false, false, began + Duration::from_secs(14)), Cover::Card { .. }));
+        assert!(matches!(switch_cover(Some(&switching), false, false, began + Duration::from_secs(15) - ms(1)), Cover::Card { .. }));
+        match switch_cover(Some(&switching), false, false, began + Duration::from_secs(15)) {
+            Cover::GaveUp { note } => assert_eq!(note, "The Thread did not open after 15s. This is the pane as it is."),
+            other => panic!("{other:?}"),
+        }
+        // A start that moves for ever is not waited for for ever.
+        switching.moved = began + GIVES_UP_AT_MOST - ms(1);
+        assert!(matches!(switch_cover(Some(&switching), false, false, began + GIVES_UP_AT_MOST - ms(1)), Cover::Card { .. }));
+        assert!(matches!(switch_cover(Some(&switching), false, false, began + GIVES_UP_AT_MOST), Cover::GaveUp { .. }));
+        // What is seen to move is told by `Progress`: the same look twice is a start that stands, a number that grew is one that moves.
+        let a = Progress { notes: 40, ..Progress::default() };
+        assert_eq!(a, Progress { notes: 40, ..Progress::default() });
+        for moved in [
+            Progress { notes: 41, ..a },
+            Progress { rows: 1, ..a },
+            Progress { ready: true, ..a },
+            Progress { preparing: Some(3), ..a },
+            Progress { mode: 4, ..a },
+            Progress { program: 9, ..a },
+        ] {
+            assert_ne!(moved, a);
+        }
+        // The way back is offered from three seconds on, well before the card gives up.
+        assert!(OFFERS_BACK_AFTER < GIVES_UP_AFTER);
+        assert_eq!(OFFERS_BACK_AFTER, Duration::from_secs(3));
     }
 
     #[test]

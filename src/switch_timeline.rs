@@ -412,6 +412,12 @@ pub fn notes(pane: u32, stages: &[(Stage, u64)]) {
     let _ = note_in(&notes_dir(), pane, stages, None);
 }
 
+/// How many bytes of notes the programs of the pane have written so far. A note is a line, so it grows as a stage comes, and the window
+/// tells a start that moves from one that stands still by it (`workspace/switch_cover.rs`, `Progress`).
+pub fn notes_len(pane: u32) -> u64 {
+    std::fs::metadata(notes_file(&notes_dir(), pane)).map_or(0, |meta| meta.len())
+}
+
 /// Says how the adapter of the pane was started: `direct`, `npx` or `warm`.
 pub fn note_how(pane: u32, how: &str) {
     if tracing() {
