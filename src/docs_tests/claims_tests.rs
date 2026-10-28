@@ -20,6 +20,8 @@ const NO_LINE_IN_THE_NEW_FILE: &[&str] = &[
     "resume_agents",
     "tab_facts",
     "tabs",
+    // Not set until a person chooses a prefix key on the Keyboard page (a key added after this audit's base): there is no value to comment out.
+    "keymap_prefix",
 ];
 
 /// A word that the pages quote from the windows, and the file of the code that has it as a string. A rename in the code fails here, and
@@ -274,7 +276,32 @@ fn shortcut_of(token: &str) -> (BTreeSet<String>, String) {
     (modifiers, key)
 }
 
-/// Every key that a `KeyBinding::new("...", ...)` of the code (not of a test) binds.
+/// The chords that the one table of the window's commands gives (`src/keymap/table.rs`, since the Keyboard page: `app.rs` no longer lists a
+/// `KeyBinding::new("cmd-d", ...)` for each command, it binds from the table). Each row says its chords as `&["cmd-d", "ctrl-shift-tab"]`; a
+/// chord may hold `[` or `]` (`cmd-]`), so a list is read by its quotes and commas and not up to the first `]`.
+fn table_chords() -> Vec<String> {
+    let text = read("src/keymap/table.rs");
+    let mut chords = Vec::new();
+    let mut rest = text.as_str();
+    while let Some(at) = rest.find("&[\"") {
+        let mut tail = &rest[at + 2..];
+        loop {
+            tail = tail.trim_start();
+            let Some(open) = tail.strip_prefix('"') else { break };
+            let Some(end) = open.find('"') else { break };
+            chords.push(open[..end].to_string());
+            tail = open[end + 1..].trim_start();
+            match tail.strip_prefix(',') {
+                Some(more) => tail = more,
+                None => break,
+            }
+        }
+        rest = tail;
+    }
+    chords
+}
+
+/// Every key that a `KeyBinding::new("...", ...)` of the code (not of a test) binds, and every chord of the table of commands.
 fn bound_keys() -> BTreeSet<(BTreeSet<String>, String)> {
     const OPEN: &str = "KeyBinding::new(\"";
     let mut files = Vec::new();
@@ -293,6 +320,9 @@ fn bound_keys() -> BTreeSet<(BTreeSet<String>, String)> {
             bound.insert(binding_of(&tail[..end]));
             rest = &tail[end..];
         }
+    }
+    for chord in table_chords() {
+        bound.insert(binding_of(&chord));
     }
     bound
 }
