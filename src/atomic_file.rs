@@ -112,7 +112,7 @@ fn put(path: &Path, mode: Mode, to_disk: bool, fill: impl FnOnce(&mut File) -> R
     }
     let folder = target.parent().filter(|folder| !folder.as_os_str().is_empty()).unwrap_or(Path::new("."));
     make_folder(folder)?;
-    clean_after_crashes(folder);
+    clean_after_crashes(&target);
     let staging = staging_beside(&target);
     let written = stage(&staging, mode, to_disk, fill).and_then(|()| take_place(&staging, &target));
     if written.is_err() {
@@ -167,7 +167,7 @@ fn staging_beside(target: &Path) -> PathBuf {
 
 /// The head of a file's name that the name of its piece keeps: all of it where the piece's name fits (`suffix_len` more bytes), and
 /// else as many whole letters as leave room for them. A name cut in the middle of a letter is no name for APFS.
-fn piece_stem(file: &str, suffix_len: usize) -> &str {
+pub(crate) fn piece_stem(file: &str, suffix_len: usize) -> &str {
     let room = NAME_MAX.saturating_sub(suffix_len);
     if file.len() <= room {
         return file;
@@ -204,24 +204,29 @@ pub(crate) fn is_piece_of(name: &str, file: &str) -> bool {
 
 /// What a crash leaves: the piece of a write that was cut off with its process (`kill -9`, a power cut). The piece's name has the number
 /// of a process that nothing carries now, so no write that comes makes the same name and nothing would ever take it away, and each
-/// crash is a piece for good. The first write into a folder in each process looks through the folder once (at most `LOOK_AT` names, so
+/// crash is a piece for good. The first write of a file in each process looks through its folder once (at most `LOOK_AT` names, so
 /// that a folder of thousands of files does not cost the window's thread more than a few milliseconds) and takes away the pieces of
-/// processes that are gone: the ones of this process, and of any that still runs (a second window writes now), stay. What a person
-/// reads is never a piece: no reader names one. `.tmp` is the ending of the state's own writer, which names its pieces the same way.
-pub(crate) fn clean_after_crashes(folder: &Path) {
+/// THAT file that belong to processes that are gone: the ones of this process, and of any that still runs (a second window writes
+/// now), stay. Only the file's own pieces, and not every name of the shape in the folder: the folder may be a person's own (a hunk
+/// that is taken back is written into their project), and a file of theirs that looks like a piece (`report.2019-12.tmp`) is theirs.
+/// What a person reads is never a piece: no reader names one. `.tmp` is the ending of the state's own writer, which names its pieces
+/// the same way.
+pub(crate) fn clean_after_crashes(target: &Path) {
     use std::collections::BTreeSet;
     use std::sync::Mutex;
     const LOOK_AT: usize = 5_000;
     static LOOKED_AT: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
-    let first = LOOKED_AT.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).insert(folder.to_path_buf());
+    let Some(file) = target.file_name().and_then(|name| name.to_str()) else { return };
+    let folder = target.parent().filter(|folder| !folder.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    let first = LOOKED_AT.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).insert(target.to_path_buf());
     if !first {
         return;
     }
     let Ok(entries) = std::fs::read_dir(folder) else { return };
     for entry in entries.flatten().take(LOOK_AT) {
         let Some(name) = entry.file_name().to_str().map(str::to_owned) else { continue };
-        let Some((_, process)) = split_piece(&name, ".part").or_else(|| split_piece(&name, ".tmp")) else { continue };
-        if process.parse::<u32>().is_ok_and(|process| process != std::process::id() && !is_running(process)) {
+        let Some((stem, process)) = split_piece(&name, ".part").or_else(|| split_piece(&name, ".tmp")) else { continue };
+        if stem == piece_stem(file, name.len() - stem.len()) && process.parse::<u32>().is_ok_and(|process| process != std::process::id() && !is_running(process)) {
             let _ = std::fs::remove_file(entry.path());
         }
     }
