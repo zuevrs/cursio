@@ -39,7 +39,7 @@ mod dsh_screen_tests;
 mod live;
 // The window's side of going back to a session: a build with no window has no use for them.
 #[cfg(feature = "gui")]
-pub use live::{Back, back_to, has_content_here, live_here, live_of, written_here};
+pub use live::{Back, back_to, has_content_here, live_here, live_of, past_here, written_here};
 #[cfg(all(test, feature = "gui"))]
 pub(crate) use live::homes_for_test;
 // The sessions of every folder, for the window's list of "All folders".

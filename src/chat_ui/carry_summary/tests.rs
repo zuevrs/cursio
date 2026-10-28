@@ -403,6 +403,26 @@ fn it_is_offered_where_a_turn_is_over_and_none_is_at_work() {
 }
 
 #[test]
+fn an_ask_that_waits_holds_the_door_back_until_the_agent_hangs_up() {
+    let mut events = vec![hello()];
+    events.extend(turn("first", "one"));
+    events.push(Event::Ask {
+        id: 1,
+        what: crate::chat::AskKind::Question,
+        title: "Which one?".into(),
+        details: Vec::new(),
+        offers: vec!["A".into()],
+        shape: crate::chat::Shape::default(),
+    });
+    let mut log = log_of(events);
+    assert!(log.asked().is_some() && !log.over);
+    assert!(!offered(&log), "the agent waits for an answer that a new session would cut off");
+    log.apply(Event::Over);
+    assert!(log.asked().is_some() && log.over);
+    assert!(offered(&log), "an agent that is gone asks nothing any more: the way on is the summary");
+}
+
+#[test]
 fn the_turns_that_an_agent_told_again_when_a_session_was_gone_back_to_are_over_too() {
     let log = log_of(vec![
         hello(),

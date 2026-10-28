@@ -700,7 +700,7 @@ fn rewind_in_place_inputs(
     Some(inputs)
 }
 
-fn working_notice(product: Product) -> String {
+pub(super) fn working_notice(product: Product) -> String {
     format!("{} is at work: wait for the turn to end, or stop it first", product.name())
 }
 

@@ -243,6 +243,7 @@ impl Workspace {
             Command::NextUnviewed => self.viewed_walk(window, cx),
             Command::MarkAllViewed => self.viewed_mark_all(cx),
             Command::ClearViewed => self.viewed_clear(cx),
+            Command::ContinueFromSummary => self.carry_on_here(window, cx),
         }
     }
 

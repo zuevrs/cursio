@@ -114,6 +114,12 @@ impl Workspace {
                     this.note_focus(id, cx);
                     this.resume_session(past, true, window, cx);
                 }
+                // The card of a Thread that did not open, and the line of a limit: a new session of the agent in this pane's place, with a
+                // summary of the Thread in its field (`carry_summary.rs`).
+                ChatEvent::CarryOn(summary) => {
+                    this.note_focus(id, cx);
+                    this.carry_on_in_place(id, summary.clone(), window, cx);
+                }
             });
             if let Some(pane) = self.panes.get_mut(&id) {
                 pane.chat = Some(chat);
@@ -405,7 +411,7 @@ impl Workspace {
     }
 
     /// `new_chat_here`, and the pane that took the place of `id`.
-    fn new_chat_in_place(&mut self, id: PaneId, window: &mut Window, cx: &mut Context<Self>) -> Option<PaneId> {
+    pub(super) fn new_chat_in_place(&mut self, id: PaneId, window: &mut Window, cx: &mut Context<Self>) -> Option<PaneId> {
         let switch = self.switch_of(id, cx)?;
         let recorded = self.panes.get(&id).and_then(|pane| pane.terminal.read(cx).chat_command().map(str::to_string));
         let command = self.chat_command_for(switch.product, recorded.as_deref(), None)?;

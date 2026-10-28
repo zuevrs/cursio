@@ -97,6 +97,7 @@ pub(crate) mod words {
     pub const DID_NOT_OPEN: &str = "This Thread did not open";
     pub const CONTINUE_IN_COPY: &str = "Continue in a copy";
     pub const OPEN_IN_TERMINAL: &str = "Open in Terminal";
+    pub const CONTINUE_FROM_SUMMARY: &str = "Continue from a summary";
     pub const DETAILS: &str = "Details";
 
     /// The line of a limit: which one it is, and when it lifts where the program said (`wait` is how long: `2h`, `45m`). Where it did
@@ -290,6 +291,44 @@ pub(crate) fn files_hold_in_test(held: bool) -> impl Drop {
         }
     }
     Guard(FILES_IN_TEST.with(|slot| slot.replace(Some(held))))
+}
+
+/// The summary of the session `id` of `product`, which was in `cwd`, as its agent's own file says it (`handoff::read_file`, then the one
+/// `carry_summary` that every door uses): none where the agent keeps no file here, the file is not there, or nothing was asked in it. A
+/// window test says what the files hold (`summary_in_test`), since the files of whoever runs the test are not what it asks about.
+fn summary_from_file(product: Product, who: &str, cwd: &std::path::Path, id: &str) -> Option<String> {
+    #[cfg(test)]
+    if let Some(found) = SUMMARY_IN_TEST.with(|slot| slot.borrow().clone()) {
+        return found;
+    }
+    let file = sessions::past_here(product, cwd, id)?.file?;
+    let origin = crate::handoff::Origin {
+        product: who.trim().to_string(),
+        session: Some(id.to_string()),
+        folder: cwd.to_string_lossy().into_owned(),
+        branch: None,
+    };
+    // What the load failed of is Cursio's try and not the work, so the summary says no error.
+    crate::chat_ui::carry_summary::of_brief(&crate::handoff::read_file(product, &file, origin, &[])?, None)
+}
+
+#[cfg(test)]
+std::thread_local! {
+    /// What the lookup of a summary finds for this test thread, where a test says (`summary_in_test`); none: the files are read.
+    static SUMMARY_IN_TEST: std::cell::RefCell<Option<Option<String>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Says what the files of the agents give as the summary of a session that did not open (`found`: none is no summary), for the lookups made on
+/// this test thread until the guard is dropped.
+#[cfg(test)]
+pub(crate) fn summary_in_test(found: Option<&str>) -> impl Drop {
+    struct Guard(Option<Option<String>>);
+    impl Drop for Guard {
+        fn drop(&mut self) {
+            SUMMARY_IN_TEST.with(|slot| *slot.borrow_mut() = self.0.take());
+        }
+    }
+    Guard(SUMMARY_IN_TEST.with(|slot| slot.replace(Some(found.map(str::to_string)))))
 }
 
 /// What went wrong, in words, and the lines the program printed with it: the last failure that was told, and the quiet note that
@@ -523,6 +562,9 @@ pub enum Way {
     Resume(Option<String>),
     /// A copy of the session is started in this pane (`--fork`), when the session itself is held by another program.
     Fork(Option<String>),
+    /// A NEW session of the same agent is started in this pane, and this summary of the one that did not open stands in its field, not sent
+    /// (`carry_summary`; `Workspace::carry_on_in_place`).
+    Carry(String),
 }
 
 impl EventEmitter<Way> for States {}
@@ -561,6 +603,19 @@ pub struct States {
     focus: FocusHandle,
     holder_source: Option<HolderSource>,
     on_holder: Option<HolderOpen>,
+    /// What the files of the agent said of the session that did not open, for the button that goes on from a summary of it (`find_summary`).
+    carry: Carry,
+}
+
+/// Whether the session that did not open has been looked into, for the summary that `Continue from a summary` carries: the card asks once.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Carry {
+    /// Not asked yet: the Thread has not failed to open, or has not said which session it was.
+    Unasked,
+    /// The files of the agent are being read, off the thread that draws.
+    Looking,
+    /// What they said: a summary, or none (an agent that keeps no files of its own, a session with nothing asked in it).
+    Found(Option<String>),
 }
 
 /// The room of a wait, in the middle of whatever it is laid over: the tile of the agent, and under it a turning spinner and what is
@@ -704,6 +759,7 @@ impl States {
     pub fn new(terminal: Entity<Terminal>, look: Look, mono: SharedString, local: bool, cx: &mut Context<Self>) -> States {
         let subscriptions = vec![cx.observe(&terminal, |this, _, cx| {
             this.find_out(cx);
+            this.find_summary(cx);
             if !this.fresh(cx) {
                 (this.sent, this.trouble) = (false, None);
             }
@@ -724,8 +780,10 @@ impl States {
             focus: cx.focus_handle(),
             holder_source: None,
             on_holder: None,
+            carry: Carry::Unasked,
         };
         states.find_out(cx);
+        states.find_summary(cx);
         states
     }
 
@@ -852,6 +910,35 @@ impl States {
                 // The list was not synced while the wait stood (`hides_the_list`, `awaits_the_look`): the window syncs it when the pane tells
                 // its observers, as it does after anything the program says.
                 this.terminal.update(cx, |_, cx| cx.notify());
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// The session that did not open is looked for among the files of its agent, once, for the summary that `Continue from a summary` goes
+    /// on from: a Thread that failed to load holds no row to make one of, and its agent's own file is what is left. An agent that keeps no
+    /// file here and a session with nothing asked in it give none, and the card has the buttons it had.
+    fn find_summary(&mut self, cx: &mut Context<Self>) {
+        if self.carry != Carry::Unasked || !self.local {
+            return;
+        }
+        let terminal = self.terminal.read(cx);
+        let Some(log) = terminal.chat().filter(|log| did_not_open(log)) else {
+            return;
+        };
+        let (Some(product), Some(id)) = (Product::named(&log.who), log.session.clone()) else {
+            return;
+        };
+        let Some(cwd) = terminal.cwd.clone().or_else(|| Some(log.cwd.clone()).filter(|cwd| !cwd.is_empty()).map(std::path::PathBuf::from)) else {
+            return;
+        };
+        let who = log.who.clone();
+        self.carry = Carry::Looking;
+        cx.spawn(async move |this, cx| {
+            let found = cx.background_executor().spawn(async move { summary_from_file(product, &who, &cwd, &id) }).await;
+            let _ = this.update(cx, |this, cx| {
+                this.carry = Carry::Found(found);
                 cx.notify();
             });
         })
@@ -1116,6 +1203,14 @@ impl States {
                     buttons.push(self.button("chat-state-terminal", words::OPEN_IN_TERMINAL, Way::Terminal, cx));
                 }
             }
+        }
+        // What was done in the session, where its agent's own file says it: a new session of the same agent goes on from that. A session that
+        // another program holds is gone back to as a copy (`Continue in a copy`), which keeps the whole of it.
+        if kind == DeadEnd::DidNotOpen
+            && !held
+            && let Carry::Found(Some(summary)) = &self.carry
+        {
+            buttons.push(self.button("chat-state-carry", words::CONTINUE_FROM_SUMMARY, Way::Carry(summary.clone()), cx));
         }
         let ways = div().pt(px(S1)).flex().flex_wrap().items_center().gap(px(S2)).children(buttons);
         let how = install.filter(|_| self.how);
@@ -2388,3 +2483,5 @@ mod window_tests;
 mod dead_ends_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod dsh_dead_end_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod carry_tests;
