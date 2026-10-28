@@ -554,7 +554,8 @@ fn homes(codex_home: Option<OsString>, home: Option<OsString>) -> Vec<PathBuf> {
 struct Target {
     /// Where its control socket may be, most likely first.
     sockets: Vec<PathBuf>,
-    /// The Codex to speak to it through, and the `PATH` that it is looked for in (`None`: the one this program has).
+    /// The Codex to speak to it through, and the `PATH` that it is looked for in (`None`: the one this program has). Only the folders of it
+    /// that are named from the root are handed on (`proxy_command`).
     codex: String,
     path: Option<OsString>,
     framing: Framing,
@@ -671,7 +672,9 @@ fn proxy_command(target: &Target, socket: &Path) -> Command {
     let mut command = Command::new(&target.codex);
     command.args(["app-server", "proxy", "--sock"]).arg(socket);
     if let Some(path) = &target.path {
-        command.env("PATH", path);
+        // Only the folders named from the root: an empty or relative entry is searched in the folder that this program is in (a project's, once
+        // it was started from one), where a file called `codex` would be run in place of the person's (fix107 s6, as every other lookup does).
+        command.env("PATH", std::env::join_paths(crate::agents::path_dirs(path)).unwrap_or_default());
     }
     command
 }
@@ -1080,6 +1083,10 @@ mod doors_tests;
 /// The steering socket's name when the temporary folder is long (fix107 s3).
 #[cfg(test)]
 mod steer_socket_tests;
+
+/// The PATH that the proxy's `codex` is looked for in (fix107 s6).
+#[cfg(test)]
+mod proxy_path_tests;
 
 #[cfg(test)]
 mod tests {
