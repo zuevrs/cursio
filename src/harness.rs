@@ -94,6 +94,9 @@
 //!                     or leave it to the system (`auto`)
 //! notified /tmp/n.txt    what was said to the system, and what waits for a look
 //! reveal              click the last notification
+//! banner allow        press a button of the last banner that was told for an ask: `allow`, `deny` or `open` (`click` is the banner's
+//!                     own body). A script cannot press a banner of the system, so this calls the function that the system's callback
+//!                     calls (`Shell::banner_pressed`); a banner that is no longer on show is dead to it, as to a hand
 //! rail /tmp/r.txt     what the rail shows: the agents, the card, the windows
 //! railpick 2          click the second circle of the pill
 //! railclick card 200 40   click in a window of the rail (`pill` or `card`)
@@ -1161,6 +1164,15 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                         let _ = shell.update(cx, |shell, cx| {
                             if let Some(tag) = shell.last_note_tag() {
                                 shell.reveal(&tag, window, cx);
+                            }
+                        });
+                    });
+                }
+                "banner" => {
+                    let _ = window.update(cx, |_, window, cx| {
+                        let _ = shell.update(cx, |shell, cx| {
+                            if !shell.press_banner(rest.trim(), window, cx) {
+                                eprintln!("cursio: no banner of an ask to press");
                             }
                         });
                     });
