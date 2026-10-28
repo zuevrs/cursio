@@ -73,3 +73,29 @@ fn only_an_agent_that_has_a_word_of_its_own_for_its_top_level_names_it_and_the_w
         }
     }
 }
+
+#[test]
+fn every_agent_has_a_handle_and_a_picture_for_a_handle_is_whole_and_only_claudes_is_the_creature() {
+    use super::effort_look::{CREATURE, Handle};
+    let mut pictures = Vec::new();
+    for (vendor, look) in looks() {
+        match look.handle {
+            Handle::Disc | Handle::Square => {}
+            Handle::Sprite(figure) => {
+                pictures.push(vendor);
+                assert!((1..=16).contains(&figure.cols), "{vendor:?}: a picture is one to sixteen cells wide");
+                assert!(!figure.body.is_empty() && figure.body.len() == figure.eyes.len(), "{vendor:?}: a row of eyes for each row of body");
+                let past = (!0u16).checked_shr(u32::from(figure.cols)).unwrap_or(0);
+                for (row, (body, eyes)) in figure.body.iter().zip(figure.eyes).enumerate() {
+                    assert_eq!(eyes & !body, 0, "{vendor:?}: an eye outside the body in row {row}");
+                    assert_eq!((body | eyes) & past, 0, "{vendor:?}: a cell past the last column in row {row}");
+                }
+                assert!(figure.body.iter().any(|&row| row != 0) && figure.eyes.iter().any(|&row| row != 0), "{vendor:?}: a picture with a body and eyes");
+            }
+        }
+    }
+    // The creature of the post's video is Claude's and nobody else's: every other agent keeps its own mark on a knob or a square.
+    assert_eq!(pictures, [VendorId::Claude], "{pictures:?}");
+    assert_eq!(VendorId::Claude.spec().effort_look.handle, Handle::Sprite(&CREATURE));
+    assert_eq!(DEFAULT_EFFORT_LOOK.handle, Handle::Disc, "an agent with no card takes a plain knob");
+}

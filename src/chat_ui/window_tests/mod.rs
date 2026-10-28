@@ -155,6 +155,7 @@ mod effort_card;
 mod effort_card_arrival;
 mod effort_card_frames;
 mod effort_card_widths;
+mod effort_creature;
 mod page_switch;
 mod row_look;
 mod family_cost;

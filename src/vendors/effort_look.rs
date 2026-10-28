@@ -46,11 +46,36 @@ pub struct Hue {
     pub glow: u32,
 }
 
-/// What the handle is: a round knob or a rounded square. The agent's own mark stands on it at the top stop.
+/// A picture drawn in square cells, as data (`build86_effort_like_the_video`, e1): the handle of an agent whose own mark IS a figure of cells. `body` and
+/// `eyes` are rows of bits from the top, the leftmost cell the highest of sixteen; the eyes are the cells of `body` that are drawn in a dark colour of
+/// their own. The painter (`chat_ui::effort_card::sprite`) puts every cell on a whole pixel of the screen, so that the figure is crisp at 1x and at 2x.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Sprite {
+    /// How many cells wide the picture is, at most sixteen.
+    pub cols: u8,
+    /// The set cells of each row, top to bottom.
+    pub body: &'static [u16],
+    /// The cells of each row that are an eye: a part of `body`.
+    pub eyes: &'static [u16],
+}
+
+/// Claude's creature: the little pixel figure of the post's video that is the handle of Claude's slider (the owner's "давай зверьком", 2026-10-27), drawn
+/// to the likeness of the figure that Claude Code's own start screen shows. Sixteen cells across and ten high: a body of twelve by eight, an arm that sticks
+/// out two cells at each side over two rows, two eyes of one cell by two and four single legs (read from the frames of the video, `hi_30fps`).
+pub const CREATURE: Sprite = Sprite {
+    cols: 16,
+    body: &[0x3FFC, 0x3FFC, 0x3FFC, 0x3FFC, 0xFFFF, 0xFFFF, 0x3FFC, 0x3FFC, 0x1428, 0x1428],
+    eyes: &[0, 0, 0x0810, 0x0810, 0, 0, 0, 0, 0, 0],
+};
+
+/// What the handle is: a round knob, a rounded square, or a picture of cells. The agent's own mark stands on a knob or a square at the top stop; a
+/// picture is the whole handle, with no plate under it and no mark on it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Handle {
     Disc,
     Square,
+    /// A figure of cells (`Sprite`): Claude's creature, which the crawling creatures of its show are too, smaller.
+    Sprite(&'static Sprite),
 }
 
 /// One agent's look of the effort card.

@@ -11,7 +11,7 @@
 //! to what is round it (`heat`, `Colours::bloom`), and the handle does, so that the show reads as lights and not as squares of paint.
 
 use crate::theme::{self, Appearance, Theme};
-use crate::vendors::effort_look::EffortLook;
+use crate::vendors::effort_look::{EffortLook, Handle};
 use gpui_kit::{Hsla, hsla};
 
 /// The least that a mark of the track reads on what it lies on (WCAG 1.4.11), and the little more that keeps a rounded colour above it.
@@ -31,6 +31,16 @@ pub const FILLED_FROM: f32 = 0.001;
 const REST_LIGHT: f32 = 0.19;
 /// The ink of a dot on a fill that white does not read on: nearly black, the same on every ground.
 const DEEP_INK: Hsla = Hsla { h: 0.0, s: 0.0, l: 0.06, a: 1.0 };
+/// Under a handle that is a picture (Claude's creature, `Handle::Sprite`) the fill is SOFT, as the video's is under its creature: how much of the
+/// look's colour it has on a dark scheme and on a light one, and how far its head goes to the glow (the video's fill at the handle is 148, 98, 75
+/// where the creature is 215, 119, 87). The creature is the video's orange ON a soft orange, so it reads 1.6 : 1 there and not 3 : 1, and what makes it
+/// a creature and not a patch is its dark eyes (`EYES_ON_BODY`) and the round head of the fill.
+const SOFT_STRENGTH_DARK: f32 = 0.50;
+const SOFT_STRENGTH_LIGHT: f32 = 0.30;
+const SOFT_HEAD: f32 = 0.12;
+/// The least that a creature's body reads on the soft fill under it (the video's reads 1.6 : 1), and the least that its eyes read on its body.
+pub const CREATURE_ON_FILL: f32 = 1.5;
+pub const EYES_ON_BODY: f32 = SEEN;
 
 /// `0xRRGGBB` as a colour.
 pub fn hex(rgb: u32) -> Hsla {
@@ -74,6 +84,9 @@ pub struct Colours {
     /// A plate under the mark, only where no colour of the look reads 3 : 1 on the fill under the handle. `tests/palette.rs` lists the looks and
     /// schemes that have one; for the nine looks on the sixteen schemes it is none.
     pub plate: Option<Hsla>,
+    /// The eyes of a handle that is a picture (`Handle::Sprite`): the look's colour taken nearly to black, which reads on the body at 3 : 1 or better.
+    /// The body is the look's own colour and stands in `mark_on_fill`, `mark_on_ground` and `mark_on_well`.
+    pub eye: Hsla,
     /// The light round the handle at the top stop.
     pub glow: Hsla,
     /// Whether the scheme is a dark one (the cells of a rainbow grid are lit lights on one and deep tints on the other).
@@ -121,6 +134,22 @@ fn hot_of(glow: Hsla, white: Hsla) -> Hsla {
     if glow.s > 0.3 && WARM_HUES.contains(&glow.h) { theme::mix(glow, hex(CREAM), 0.75) } else { theme::mix(glow, white, 0.8) }
 }
 
+/// How much of the creature's own colour the soft fill under it takes: `most` (the video's) where the creature still reads `CREATURE_ON_FILL` on the fill
+/// at the first, the middle and the last place, and a step of five points less each time until it does. A scheme whose menu is nearer to the creature's
+/// orange than the video's own is gets a paler fill and not a creature that is lost in it.
+fn soft_strength(well: Hsla, base: Hsla, glow: Hsla, most: f32) -> f32 {
+    let mut strength = most;
+    while strength > 0.0 {
+        let fill_from = theme::mix(well, base, strength);
+        let reads = [0.0_f32, 0.5, 1.0].iter().all(|&lift| theme::contrast(base, theme::mix(fill_from, glow, SOFT_HEAD * (0.3 + 0.7 * lift))) >= CREATURE_ON_FILL);
+        if reads {
+            return strength;
+        }
+        strength -= 0.05;
+    }
+    0.0
+}
+
 /// The colours of the card for `theme`, the agent's `look` and the handle at `place` along the track (0 first stop, 1 last).
 pub fn colours(theme: &Theme, look: &EffortLook, place: f32) -> Colours {
     let dark = theme.appearance == Appearance::Dark;
@@ -132,9 +161,15 @@ pub fn colours(theme: &Theme, look: &EffortLook, place: f32) -> Colours {
     let well = theme::mix(theme::mix(card, theme.text, 0.07), base, 0.08);
     // A dark ground takes the colour nearly as it is; a light one takes it a little paler, so that the fill is a tint of the look and not a
     // slab of its deepest tone.
-    let strength = if dark { 0.90 } else { 0.80 };
+    let creature = matches!(look.handle, Handle::Sprite(_));
+    let strength = match (creature, dark) {
+        (true, true) => soft_strength(well, base, glow, SOFT_STRENGTH_DARK),
+        (true, false) => soft_strength(well, base, glow, SOFT_STRENGTH_LIGHT),
+        (false, true) => 0.90,
+        (false, false) => 0.80,
+    };
     let fill_from = theme::mix(well, base, strength);
-    let fill_to = theme::mix(fill_from, glow, 0.15 + 0.55 * lift);
+    let fill_to = if creature { theme::mix(fill_from, glow, SOFT_HEAD * (0.3 + 0.7 * lift)) } else { theme::mix(fill_from, glow, 0.15 + 0.55 * lift) };
 
     // The ink that a stop's dot takes on the fill where white reads on it.
     let handle = if dark { gpui_kit::hsla(0.0, 0.0, 0.97, 1.0) } else { gpui_kit::hsla(0.0, 0.0, 1.0, 1.0) };
@@ -157,7 +192,11 @@ pub fn colours(theme: &Theme, look: &EffortLook, place: f32) -> Colours {
     let (pale, deep) = (theme::mix(glow, white, 0.55), theme::mix(base, black, 0.72));
     let (first, second) = if dark { (pale, deep) } else { (deep, pale) };
     let reads = |ink: Hsla, on: Hsla| theme::contrast(ink, on) >= SEEN + SEEN_SLACK;
-    let (mark_on_fill, plate) = if reads(first, fill_to) {
+    // A creature is the look's own colour wherever it stands, its eyes the same colour taken nearly to black (build86 e1): it has no tone picked for the fill.
+    let (body, eye) = (base, theme::mix(base, black, 0.84));
+    let (mark_on_fill, plate) = if creature {
+        (body, None)
+    } else if reads(first, fill_to) {
         (first, None)
     } else if reads(second, fill_to) {
         (second, None)
@@ -168,7 +207,7 @@ pub fn colours(theme: &Theme, look: &EffortLook, place: f32) -> Colours {
     };
     // The settled mark is the agent's own colour, the video's (Claude's creature stays its orange): the look's base on a dark scheme, its deep
     // colour on a light one, and moved only as far as it takes to read.
-    let mark_on_ground = theme::readable(if dark { base } else { theme::mix(base, black, 0.35) }, show_ground, SEEN + SEEN_SLACK + 0.5);
+    let mark_on_ground = theme::readable(if dark || creature { base } else { theme::mix(base, black, 0.35) }, show_ground, SEEN + SEEN_SLACK + 0.5);
     // The light round the mark and the hot cells is DARKER than the mark on a dark scheme (the video's halo is a dark orange round a bright
     // creature, so the creature stands out of it: a halo as bright as the mark made its thin strokes disappear) and, on a light scheme, a
     // coloured shadow, not a white one, and a soft one: half as strong, so that the deep mark stands out of it (the first light strips had a
@@ -210,6 +249,7 @@ pub fn colours(theme: &Theme, look: &EffortLook, place: f32) -> Colours {
         mark_hot: cell_hot,
         mark_on_well,
         plate,
+        eye,
         glow,
         dark,
         name,
@@ -304,10 +344,59 @@ mod tests {
                 // it (or on its plate, where the look has one) at a stop below the top, and on the ground of the show at the top stop.
                 let under = palette.plate.unwrap_or(palette.fill_to);
                 let on_fill = theme::contrast(palette.mark_on_fill, under);
-                assert!(on_fill >= SEEN, "{who} on {scheme}: the agent's mark reads {on_fill:.2} : 1 on what it stands on below the top");
+                // MENDED for build86 e1, over its line: a picture of cells (Claude's creature) is the video's orange on the video's soft orange fill, which reads
+                // 1.6 : 1 there, so its floor is `CREATURE_ON_FILL`; what it owes instead is its eyes, which read `EYES_ON_BODY` on its body (the test below).
+                let floor = if matches!(look.handle, Handle::Sprite(_)) { CREATURE_ON_FILL } else { SEEN };
+                assert!(on_fill >= floor, "{who} on {scheme}: the agent's mark reads {on_fill:.2} : 1 on what it stands on below the top");
                 let on_ground = theme::contrast(palette.mark_on_ground, palette.show_ground);
                 assert!(on_ground >= SEEN, "{who} on {scheme}: the agent's mark reads {on_ground:.2} : 1 on the ground of the show");
             }
+        }
+    }
+
+    #[test]
+    fn the_eyes_of_a_creature_read_three_to_one_on_its_body_and_the_creature_reads_on_the_ground_of_the_show_and_the_bare_well_on_every_scheme() {
+        let mut seen_one = false;
+        for (scheme, theme) in themes() {
+            for (who, look) in looks() {
+                if !matches!(look.handle, Handle::Sprite(_)) {
+                    continue;
+                }
+                seen_one = true;
+                for place in [0.0_f32, 0.5, 1.0] {
+                    let palette = colours(&theme, &look, place);
+                    let eyes = theme::contrast(palette.eye, palette.mark_at(place));
+                    assert!(eyes >= EYES_ON_BODY, "{who} on {scheme} at {place}: the eyes read {eyes:.2} : 1 on the body");
+                    let on_ground = theme::contrast(palette.mark_on_ground, palette.show_ground);
+                    assert!(on_ground >= SEEN, "{who} on {scheme}: the creature reads {on_ground:.2} : 1 on the ground of the show");
+                }
+                let bare = colours(&theme, &look, 0.0);
+                let on_well = theme::contrast(bare.mark_at(0.0), bare.well);
+                assert!(on_well >= SEEN, "{who} on {scheme}: the creature reads {on_well:.2} : 1 on the bare well");
+            }
+        }
+        assert!(seen_one, "a look with a creature for its handle");
+    }
+
+    #[test]
+    fn the_soft_fill_under_a_creature_is_the_videos_orange_on_a_dark_scheme_and_paler_than_the_old_fill_on_every_scheme() {
+        // The video's fill at the handle is 148, 98, 75 on its dark card: Cursio Dark's soft fill is within 12 of each channel of it. The soft fill is
+        // never brighter than the one a mark with a plate or a picture took before (`strength` 0.90 and 0.80 of the look's own colour).
+        let made = |id: &str| Theme::from_scheme(schemes::find(id).expect("a scheme of Cursio's own"));
+        let claude = looks().into_iter().find(|(who, _)| who == "Claude").expect("Claude's look").1;
+        let dark = colours(&made(schemes::CURSIO_DARK), &claude, 1.0);
+        let rgb = |c: Hsla| {
+            let c = c.to_rgb();
+            [c.r * 255.0, c.g * 255.0, c.b * 255.0]
+        };
+        for (got, wanted) in rgb(dark.fill_to).into_iter().zip([148.0_f32, 98.0, 75.0]) {
+            assert!((got - wanted).abs() <= 12.0, "the fill at the handle is {:?}, the video's is 148, 98, 75", rgb(dark.fill_to));
+        }
+        for (scheme, theme) in themes() {
+            let old = EffortLook { handle: Handle::Square, ..claude };
+            let (soft, firm) = (colours(&theme, &claude, 1.0), colours(&theme, &old, 1.0));
+            let dim = |c: Hsla| theme::contrast(c, theme.overlay);
+            assert!(dim(soft.fill_to) <= dim(firm.fill_to) + 1e-3, "{scheme}: the soft fill is further from the menu than the firm one");
         }
     }
 

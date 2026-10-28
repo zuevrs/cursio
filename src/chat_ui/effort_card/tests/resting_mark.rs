@@ -84,10 +84,11 @@ fn a_mark_that_already_read_on_the_well_is_kept_and_one_that_did_not_is_the_agen
         }
     }
     none_of("a lifted mark", faults);
-    // Cursio Dark lifts nine of the ten looks: Dsh's tone is the pale one, which read 9 : 1 on the well already. Cursio Light lifts none: its deep
-    // tone reads 12 to 14 : 1 on its pale well.
-    assert_eq!(lifted_on_dark.len(), 9, "{lifted_on_dark:?}");
-    assert!(!lifted_on_dark.iter().any(|who| who == "Dsh"), "{lifted_on_dark:?}");
+    // MENDED for build86 e1, over its line: Cursio Dark lifts EIGHT of the ten looks and not nine. Dsh's tone is the pale one, which read 9 : 1 on the well
+    // already, and Claude's is now the creature's own orange (it has no tone picked for the fill), which reads 3.5 : 1 on the well with the handle's light
+    // over it. Cursio Light lifts none: its deep tone reads 12 to 14 : 1 on its pale well.
+    assert_eq!(lifted_on_dark.len(), 8, "{lifted_on_dark:?}");
+    assert!(!lifted_on_dark.iter().any(|who| who == "Dsh" || who == "Claude"), "{lifted_on_dark:?}");
     assert!(lifted_on_light.is_empty(), "{lifted_on_light:?}");
 }
 
@@ -111,7 +112,8 @@ fn the_mark_on_the_fill_is_the_one_it_was_and_the_well_tone_is_for_the_first_sto
     let dark = Theme::from_scheme(schemes::find(schemes::CURSIO_DARK).expect("Cursio Dark"));
     for (who, look) in looks() {
         let palette = colours(&dark, &look, 0.5);
-        let deep = theme::mix(hex(look.dark.base), black, 0.72);
-        assert_eq!(palette.mark_on_fill, deep, "{who}: the deep tone");
+        // MENDED for build86 e1, over its line: the creature (a picture of cells for a handle) is the look's own colour on the fill, not a deep tone of it.
+        let wanted = if matches!(look.handle, vendors::effort_look::Handle::Sprite(_)) { hex(look.dark.base) } else { theme::mix(hex(look.dark.base), black, 0.72) };
+        assert_eq!(palette.mark_on_fill, wanted, "{who}: the deep tone (the creature's own colour)");
     }
 }
