@@ -280,6 +280,8 @@ mod theme;
 #[cfg(feature = "gui")]
 mod thumb;
 #[cfg(feature = "gui")]
+mod picture_cache;
+#[cfg(feature = "gui")]
 mod view;
 #[cfg(feature = "gui")]
 mod voice;

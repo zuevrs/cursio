@@ -569,7 +569,7 @@ impl Render for PicturePreview {
                 .p(px(S1))
                 .rounded(px(CARD))
                 .tone(&self.theme, Tone::Floating)
-                .child(img(self.path.clone()).w(px(280.0)).h(px(200.0)).rounded(px(crate::design::R_SMALL)).object_fit(ObjectFit::Contain))
+                .child(img(crate::picture_cache::source(self.path.clone())).w(px(280.0)).h(px(200.0)).rounded(px(crate::design::R_SMALL)).object_fit(ObjectFit::Contain))
                 .children(self.caption.clone().map(|name| {
                     named(
                         div().w(px(280.0)).pt(px(S1)).truncate().text_size(px(META)).text_color(dim(self.theme)).child(SharedString::from(name)),

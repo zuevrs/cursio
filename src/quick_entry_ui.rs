@@ -616,7 +616,7 @@ impl QuickEntryView {
         use gpui_kit::{ObjectFit, StyledImage as _, img};
         let theme = self.theme;
         let lead = if chip.picture {
-            img(chip.path.clone()).flex_none().size(px(18.0)).rounded(px(crate::design::R_SMALL)).object_fit(ObjectFit::Cover).into_any_element()
+            img(crate::picture_cache::source(chip.path.clone())).flex_none().size(px(18.0)).rounded(px(crate::design::R_SMALL)).object_fit(ObjectFit::Cover).into_any_element()
         } else {
             glyph(assets::FILE, crate::controls::ICON, theme.text_dim).into_any_element()
         };

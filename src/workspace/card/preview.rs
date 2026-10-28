@@ -1112,7 +1112,7 @@ impl Workspace {
                 .p(px(16.0))
                 .child(probe::named(
                     div().flex_1().min_h_0().w_full().flex().items_center().justify_center().child(
-                        img(preview.path.clone()).max_w_full().max_h_full().object_fit(ObjectFit::Contain),
+                        img(crate::picture_cache::source(preview.path.clone())).max_w_full().max_h_full().object_fit(ObjectFit::Contain),
                     ),
                     || "preview-image".to_string(),
                 ))

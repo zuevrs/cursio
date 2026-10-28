@@ -121,7 +121,7 @@ pub(super) fn thumbnail(path: &str, called: Option<&str>, size: Option<u64>, id:
     // A picture that is gone, or is not one that can be read, is the sign of a picture on the well: the thumbnail is still there to be taken off.
     let gone = move || div().size_full().flex().items_center().justify_center().child(glyph(assets::FILE_IMAGE, crate::controls::ICON, faint)).into_any_element();
     // The picture rounds its own corners: a box clips to a rectangle.
-    let picture = img(PathBuf::from(path)).absolute().inset_0().size_full().rounded(px(design::R_SMALL)).object_fit(ObjectFit::Cover).with_fallback(gone);
+    let picture = img(crate::picture_cache::source(path)).absolute().inset_0().size_full().rounded(px(design::R_SMALL)).object_fit(ObjectFit::Cover).with_fallback(gone);
     // The edge is laid over the picture (what comes later is in front), and takes no room.
     let rim = div().absolute().inset_0().rounded(px(design::R_SMALL)).edged(design::edge_on(&theme, well));
     let group = SharedString::from(format!("{}-{}", id.0, id.1));
