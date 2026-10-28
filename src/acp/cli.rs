@@ -923,11 +923,12 @@ fn run(mut options: Options) -> i32 {
             }
         }
     };
-    // None while the Thread sleeps: its agent was let go of (`Out::Sleep`) and is begun again at the wake (`Out::Wake`).    AGENT.store(first.pid, Ordering::Relaxed);
+    AGENT.store(first.pid, Ordering::Relaxed);
     if let Some(stages) = stages.as_mut() {
         stages.spawned(begun.elapsed());
     }
 
+    // None while the Thread sleeps: its agent was let go of (`Out::Sleep`) and is begun again at the wake (`Out::Wake`).
     let mut agent: Option<Agent> = Some(first);
     for signal in [libc::SIGTERM, libc::SIGHUP, libc::SIGINT] {
         // SAFETY: the handler only calls what is safe in one.
