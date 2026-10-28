@@ -47,7 +47,7 @@ The tables of Cursio: its command line, its settings, its shortcuts, and how its
 | `cursio plugin` | plugins kept by the session server: list, enable, disable, reload, logs and doctor |
 | `cursio omp-config` | read, set and reset the settings of omp |
 
-And the flags that are not verbs: `cursio --safe`, `--list`, `--kill-server`, `--daemon`, `--stdio`, `--far`, `--version`, `--build` and `--voice`. `cursio --help` has everything, with each verb's options.
+And the flags that are not verbs: `cursio --safe`, `--list`, `--kill-server`, `--daemon`, `--stdio`, `--far`, `--version`, `--build`, `--skill` and `--voice`. `cursio --help` has everything, with each verb's options.
 
 ### Opening folders from a shell and from Finder
 
@@ -66,7 +66,7 @@ In Finder, a folder's Services menu has Open in Cursio, which opens the folder a
 
 ## Settings
 
-The window's settings are on `⌘,` and write `~/.config/cursio/config.toml`, keeping your comments; what you change by hand there is taken up within a second. A new config file lists every key, commented out, at its default, most with a comment that says what it does. The keys that stand alone, before the first table of the file:
+The window's settings are on `⌘,` and write `~/.config/cursio/config.toml`, keeping your comments; what you change by hand there is taken up within a second. A new config file lists most of the keys, commented out, at their default, most with a comment that says what it does. The keys that stand alone, which must come before the first table of the file (the new file lists some of them below a commented `[tools]` line: a key written under a table that you turned on belongs to that table):
 
 | Key | Default | What it does |
 | --- | --- | --- |

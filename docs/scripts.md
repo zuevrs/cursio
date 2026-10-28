@@ -2,7 +2,7 @@
 
 `CURSIO_SCRIPT=file` runs a file of steps, one per line, through GPUI's real input path: it types, presses keys, clicks, takes
 pictures and writes what the window says of itself to files. It is how the interface is tested, how the pictures of these documents
-are drawn, and a way to look at the app without a person at the keyboard. The step list below is the header of `src/harness.rs`.
+are drawn, and a way to look at the app without a person at the keyboard. The step list below is most of the header of `src/harness.rs`, which has all of the steps.
 
 Scripts run on the offscreen build, which has the window and the PNG rendering:
 
@@ -135,8 +135,8 @@ ime TEXT [CURSOR]   what an input method does while a word is made up: TEXT is s
                     the caret is in it, in UTF-16 units. `describe` lists it as `[composing: ...]`
 commit TEXT         what it does when the word is chosen: TEXT is typed into the program, once
 quit
-wait_for dump 20000 TEXT   wait until TEXT is in what `dump` writes (or `describe`, `rail`, `tabnames`, `chat`,
-                    `history`), for at most that many milliseconds, looking every 50: a step that needs something to
+wait_for dump 20000 TEXT   wait until TEXT is in what `dump` writes (or `describe`, `rail`, `tabnames`, `facts`,
+                    `chat`, `history`, `notified`), for at most that many milliseconds, looking every 50: a step that needs something to
                     have happened waits for it and not for a guess. When the time is out it says what it saw, on
                     stderr, and goes on (the check that follows then fails with the file it reads)
 ```
