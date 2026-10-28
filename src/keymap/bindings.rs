@@ -1,0 +1,56 @@
+//! The keymap's bindings, made from the table (`table.rs`) and from what a person changed (`config::KeysConfig`).
+//!
+//! `bindings` is what `app.rs` binds after the component library's own keys: for each row its chords in each context it works in, then the chord of
+//! each row that is quiet while the palette is open, then Tab where a context keeps it. A row that the file names takes the file's chords in every
+//! context of the row; a row it names with no chord has none.
+
+use super::chord::Chord;
+use super::table::{Row, ROWS, TAB_STAYS_IN};
+use crate::config::KeysConfig;
+use gpui_kit::{Action, DummyKeyboardMapper, KeyBinding, KeyBindingContextPredicate, NoAction};
+use std::rc::Rc;
+
+/// One binding of `chord` (as GPUI writes keys) to `action` in `context` (`""` for none). Nothing when the chord is not one GPUI reads or the
+/// context is not a context expression.
+pub fn bind(chord: &str, action: Box<dyn Action>, context: &str) -> Option<KeyBinding> {
+    let predicate = if context.is_empty() { None } else { Some(Rc::new(KeyBindingContextPredicate::parse(context).ok()?)) };
+    KeyBinding::load(chord, action, predicate, false, None, &DummyKeyboardMapper).ok()
+}
+
+/// The chords of a row that the file gave it, when it gave it any: each as GPUI writes it, the ones that are not a single chord (a chain after
+/// the prefix, a double tap) left to the other readers of the table. A command that is not rebindable ignores the file.
+pub fn given<'a>(row: &Row, keys: &'a KeysConfig) -> Option<&'a Vec<String>> {
+    keys.rows.get(row.id).filter(|_| row.rebindable)
+}
+
+/// The chords that work in one context of a row: the file's when it has them, else the table's.
+pub fn chords_in(row: &Row, context: &str, keys: &KeysConfig) -> Vec<String> {
+    match given(row, keys) {
+        Some(list) => list.iter().filter_map(|word| Chord::parse(word)).map(|chord| chord.unparse()).collect(),
+        None => row.binds.iter().filter(|bind| bind.context == context).flat_map(|bind| bind.chords.iter().map(|chord| chord.to_string())).collect(),
+    }
+}
+
+/// Every binding of the table, in the order they go into the keymap.
+pub fn bindings(keys: &KeysConfig) -> Vec<KeyBinding> {
+    let mut all = Vec::new();
+    for row in ROWS {
+        for place in row.binds {
+            for chord in chords_in(row, place.context, keys) {
+                all.extend(bind(&chord, (row.make)(), place.context));
+            }
+        }
+    }
+    // With the palette open the keys belong to it: shortcuts that would change the window behind it do nothing, and tab moves in its list.
+    for row in ROWS.iter().filter(|row| row.quiet && row.contexts().any(|context| context == "Workspace")) {
+        for chord in chords_in(row, "Workspace", keys) {
+            all.extend(bind(&chord, Box::new(NoAction), "Palette"));
+        }
+    }
+    for chord in ["tab", "shift-tab"] {
+        for context in TAB_STAYS_IN {
+            all.extend(bind(chord, Box::new(NoAction), context));
+        }
+    }
+    all
+}

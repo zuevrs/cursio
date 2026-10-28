@@ -1,0 +1,241 @@
+//! The one table of the window's commands and the keys that run them.
+//!
+//! Before k2 the keys of the window were a list of `KeyBinding::new("cmd-t", NewTab, Some("Workspace"))` in `app.rs`, the hints beside the commands in
+//! the palette and in the menus were typed again by hand, and a person who wanted another key had no place to say it. Now a command is a row
+//! here: its id (the word the config file and the Keyboard page use), its words, the chords it has by default and where they work, and whether a
+//! person may change them. `app.rs` binds from it (`bindings`), the palette and the menus read the key to show from it (`hints`), and the page
+//! lists it.
+//!
+//! The order of the rows is the order in which the old list bound them, and the chords of a row are written as GPUI's `unparse` writes them
+//! (`alt-cmd-q`, not `cmd-alt-q`), so that `old_keys.txt` can be compared with what is bound now line for line (`table_tests`). A chord that is
+//! bound twice on purpose (`cmd-k` is the terminal's Clear screen and the palette's key in a Thread) is one row for each command.
+
+use crate::actions::*;
+use gpui_kit::Action;
+
+/// What makes the action of a command. A command that takes a number (the tab to go to) has a row for each number.
+pub type Make = fn() -> Box<dyn Action>;
+
+/// The headings of the Keyboard page, in the order it shows them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Group {
+    Tabs,
+    Panes,
+    Terminal,
+    GoTo,
+    Find,
+    Look,
+    App,
+}
+
+impl Group {
+    pub const ALL: [Group; 7] = [Group::Tabs, Group::Panes, Group::Terminal, Group::GoTo, Group::Find, Group::Look, Group::App];
+
+    /// The heading's words.
+    pub fn words(self) -> &'static str {
+        match self {
+            Group::Tabs => "Tabs",
+            Group::Panes => "Panes",
+            Group::Terminal => "Terminal",
+            Group::GoTo => "Go to",
+            Group::Find => "Find",
+            Group::Look => "Look",
+            Group::App => "Cursio",
+        }
+    }
+}
+
+/// The chords that a command has in one context (`""` is none: the key works wherever the keyboard is).
+pub struct Bind {
+    pub context: &'static str,
+    pub chords: &'static [&'static str],
+}
+
+/// A command and its keys.
+pub struct Row {
+    /// What the config file calls it, as a bare key of `[keys]`: lower case words joined by hyphens.
+    pub id: &'static str,
+    /// What the page and the conflict words call it, in the words of the palette.
+    pub words: &'static str,
+    pub group: Group,
+    pub make: Make,
+    /// Where the default chords work. A chord that a person gives the command works in every one of these contexts.
+    pub binds: &'static [Bind],
+    /// Whether the page lets a person change the keys. The system's own (the emoji picker), the menu key and the key of the selection's bar are
+    /// shown and not changed.
+    pub rebindable: bool,
+    /// Whether the chord does nothing while the palette is open, so that it does not change the window behind the list.
+    pub quiet: bool,
+    /// Which of the default chords the palette and the menus show beside the command (`cmd-+` of the two that make the text bigger).
+    pub hint: usize,
+}
+
+const ANY: &str = "";
+const WORKSPACE: &str = "Workspace";
+const TERMINAL: &str = "Terminal";
+
+const fn at(context: &'static str, chords: &'static [&'static str]) -> Bind {
+    Bind { context, chords }
+}
+
+const fn row(id: &'static str, words: &'static str, group: Group, make: Make, binds: &'static [Bind]) -> Row {
+    Row { id, words, group, make, binds, rebindable: true, quiet: true, hint: 0 }
+}
+
+/// The rows, in the order the old list bound them.
+pub static ROWS: &[Row] = &[
+    row("quit", "Quit Cursio", Group::App, || Box::new(Quit), &[at(ANY, &["cmd-q"])]),
+    row("quit-and-end-sessions", "Quit and end all panes", Group::App, || Box::new(QuitAndEndSessions), &[at(ANY, &["alt-cmd-q"])]),
+    row("hide", "Hide Cursio", Group::App, || Box::new(Hide), &[at(ANY, &["cmd-h"])]),
+    row("hide-others", "Hide other apps", Group::App, || Box::new(HideOthers), &[at(ANY, &["alt-cmd-h"])]),
+    row("copy", "Copy", Group::Terminal, || Box::new(CopySelection), &[at(TERMINAL, &["cmd-c"])]),
+    row("paste", "Paste", Group::Terminal, || Box::new(PasteClipboard), &[at(TERMINAL, &["cmd-v"])]),
+    row("select-all", "Select all", Group::Terminal, || Box::new(SelectAllText), &[at(TERMINAL, &["cmd-a"])]),
+    row("clear-screen", "Clear screen", Group::Terminal, || Box::new(ClearScreen), &[at(TERMINAL, &["cmd-k"])]),
+    // Between the prompts of a shell that says where they are (iTerm2's keys for its marks). Where there are none the keys go on to the program.
+    row("previous-prompt", "Go to the previous prompt", Group::Terminal, || Box::new(PreviousPrompt), &[at(TERMINAL, &["cmd-up"])]),
+    row("next-prompt", "Go to the next prompt", Group::Terminal, || Box::new(NextPrompt), &[at(TERMINAL, &["cmd-down"])]),
+    row("select-last-output", "Select the output of the last command", Group::Terminal, || Box::new(SelectLastOutput), &[at(TERMINAL, &["cmd-shift-up"])]),
+    row("copy-last-output", "Copy the output of the last command", Group::Terminal, || Box::new(CopyLastOutput), &[at(TERMINAL, &["cmd-shift-c"])]),
+    row("select-block-output", "Select the output of the command under the pointer", Group::Terminal, || Box::new(SelectBlockOutput), &[at(TERMINAL, &["cmd-shift-down"])]),
+    Row {
+        rebindable: false,
+        ..row("emoji-and-symbols", "Emoji and symbols", Group::Terminal, || Box::new(gpui_kit::component::input::ShowCharacterPalette), &[at(TERMINAL, &["ctrl-cmd-space"])])
+    },
+    // Tabs and panes.
+    row("new-tab", "New tab", Group::Tabs, || Box::new(NewTab), &[at(WORKSPACE, &["cmd-t"])]),
+    Row { quiet: false, ..row("new-thread", "New Thread", Group::Tabs, || Box::new(NewThread), &[at(WORKSPACE, &["alt-cmd-n"])]) },
+    // A plain shell, whatever `new_tab` says that New Tab opens (the order of 2026-10-27 asked for Shift-Command-T, which Reopen Closed Tab has held since the
+    // browser's own key was taken: Option and Command is its pair with New Thread's Option and Command and N).
+    row("new-terminal", "New Terminal", Group::Tabs, || Box::new(NewTerminal), &[at(WORKSPACE, &["alt-cmd-t"])]),
+    row(
+        "close-pane",
+        "Close pane",
+        Group::Panes,
+        || Box::new(ClosePane),
+        &[at(WORKSPACE, &["cmd-w"]), at("Settings", &["cmd-w"]), at("Welcome", &["cmd-w"]), at("Import", &["cmd-w"]), at("QuickEntry", &["cmd-w"])],
+    ),
+    row("close-tab", "Close tab", Group::Tabs, || Box::new(CloseTab), &[at(WORKSPACE, &["cmd-shift-w"])]),
+    // What a browser has: the tab that was closed last comes back; and a tab is pinned to the start of the row.
+    row("reopen-closed-tab", "Reopen closed tab", Group::Tabs, || Box::new(ReopenClosedTab), &[at(WORKSPACE, &["cmd-shift-t"])]),
+    row("pin-tab", "Pin tab", Group::Tabs, || Box::new(PinTab), &[at(WORKSPACE, &["alt-cmd-p"])]),
+    row("split-right", "Split right", Group::Panes, || Box::new(SplitRight), &[at(WORKSPACE, &["cmd-d"])]),
+    row("split-down", "Split down", Group::Panes, || Box::new(SplitDown), &[at(WORKSPACE, &["cmd-shift-d"])]),
+    row("next-tab", "Next tab", Group::Tabs, || Box::new(NextTab), &[at(WORKSPACE, &["cmd-shift-]", "ctrl-tab"])]),
+    row("previous-tab", "Previous tab", Group::Tabs, || Box::new(PreviousTab), &[at(WORKSPACE, &["cmd-shift-[", "ctrl-shift-tab"])]),
+    // What a browser has for all its tabs at once.
+    row("show-all-tabs", "Show all tabs", Group::Tabs, || Box::new(ShowAllTabs), &[at(WORKSPACE, &["cmd-shift-\\"])]),
+    row("next-pane", "Next pane", Group::Panes, || Box::new(FocusNextPane), &[at(WORKSPACE, &["cmd-]"])]),
+    row("previous-pane", "Previous pane", Group::Panes, || Box::new(FocusPreviousPane), &[at(WORKSPACE, &["cmd-["])]),
+    row("focus-pane-left", "Focus the pane on the left", Group::Panes, || Box::new(FocusPaneLeft), &[at(WORKSPACE, &["alt-cmd-left"])]),
+    row("focus-pane-right", "Focus the pane on the right", Group::Panes, || Box::new(FocusPaneRight), &[at(WORKSPACE, &["alt-cmd-right"])]),
+    row("focus-pane-up", "Focus the pane above", Group::Panes, || Box::new(FocusPaneUp), &[at(WORKSPACE, &["alt-cmd-up"])]),
+    row("focus-pane-down", "Focus the pane below", Group::Panes, || Box::new(FocusPaneDown), &[at(WORKSPACE, &["alt-cmd-down"])]),
+    row("equalize-panes", "Equalize panes", Group::Panes, || Box::new(EqualizePanes), &[at(WORKSPACE, &["ctrl-cmd-="])]),
+    // Park the pane with the keyboard, and fan the parked ones (Tern's keys): the cards of the hand are walked by the arrows.
+    // Rename Tab had a menu line and no key (Tern: the same Shift-Cmd-R, which is free here).
+    row("rename-tab", "Rename tab", Group::Tabs, || Box::new(RenameTab), &[at(WORKSPACE, &["cmd-shift-r"])]),
+    row("park-pane", "Park pane", Group::Panes, || Box::new(ParkPane), &[at(WORKSPACE, &["ctrl-shift-down"])]),
+    row("parked-panes", "Parked panes", Group::Panes, || Box::new(ParkedPanes), &[at(WORKSPACE, &["ctrl-shift-up"])]),
+    // Tern's keys for moving a tab: the same two, which are free here.
+    row("move-tab-left", "Move tab left", Group::Tabs, || Box::new(MoveTabLeft), &[at(WORKSPACE, &["ctrl-shift-,"])]),
+    row("move-tab-right", "Move tab right", Group::Tabs, || Box::new(MoveTabRight), &[at(WORKSPACE, &["ctrl-shift-."])]),
+    // The divider of the pane with the keyboard a step the way of the arrow, and the pane itself against its neighbour (`pane_keys.rs`).
+    row("resize-pane-left", "Resize the pane to the left", Group::Panes, || Box::new(ResizePaneLeft), &[at(WORKSPACE, &["ctrl-cmd-left"])]),
+    row("resize-pane-right", "Resize the pane to the right", Group::Panes, || Box::new(ResizePaneRight), &[at(WORKSPACE, &["ctrl-cmd-right"])]),
+    row("resize-pane-up", "Resize the pane upward", Group::Panes, || Box::new(ResizePaneUp), &[at(WORKSPACE, &["ctrl-cmd-up"])]),
+    row("resize-pane-down", "Resize the pane downward", Group::Panes, || Box::new(ResizePaneDown), &[at(WORKSPACE, &["ctrl-cmd-down"])]),
+    row("move-pane-left", "Move the pane to the left", Group::Panes, || Box::new(MovePaneLeft), &[at(WORKSPACE, &["alt-cmd-shift-left"])]),
+    row("move-pane-right", "Move the pane to the right", Group::Panes, || Box::new(MovePaneRight), &[at(WORKSPACE, &["alt-cmd-shift-right"])]),
+    row("move-pane-up", "Move the pane up", Group::Panes, || Box::new(MovePaneUp), &[at(WORKSPACE, &["alt-cmd-shift-up"])]),
+    row("move-pane-down", "Move the pane down", Group::Panes, || Box::new(MovePaneDown), &[at(WORKSPACE, &["alt-cmd-shift-down"])]),
+    // GPUI names the Return key "enter"; the task's "cmd-shift-return" is this one.
+    row("zoom-pane", "Zoom pane", Group::Panes, || Box::new(ZoomPane), &[at(WORKSPACE, &["cmd-shift-enter"])]),
+    Row { quiet: false, ..row("next-attention", "Next pane that needs you", Group::GoTo, || Box::new(NextAttention), &[at(WORKSPACE, &["cmd-j"])]) },
+    row("next-computer", "Next computer", Group::GoTo, || Box::new(NextMachine), &[at(WORKSPACE, &["ctrl-cmd-]"])]),
+    row("previous-computer", "Previous computer", Group::GoTo, || Box::new(PreviousMachine), &[at(WORKSPACE, &["ctrl-cmd-["])]),
+    // Looks.
+    Row { hint: 1, ..row("bigger-text", "Bigger text", Group::Look, || Box::new(IncreaseFontSize), &[at(WORKSPACE, &["cmd-=", "cmd-+"])]) },
+    row("smaller-text", "Smaller text", Group::Look, || Box::new(DecreaseFontSize), &[at(WORKSPACE, &["cmd--"])]),
+    row("actual-text-size", "Actual text size", Group::Look, || Box::new(ResetFontSize), &[at(WORKSPACE, &["cmd-0"])]),
+    // The same three with Option are the interface's size: Command alone is the text of the panes.
+    Row { hint: 1, ..row("bigger-interface", "Zoom in the interface", Group::Look, || Box::new(IncreaseUiScale), &[at(WORKSPACE, &["alt-cmd-=", "alt-cmd-+"])]) },
+    row("smaller-interface", "Zoom out the interface", Group::Look, || Box::new(DecreaseUiScale), &[at(WORKSPACE, &["alt-cmd--"])]),
+    row("reset-interface", "Reset the interface zoom", Group::Look, || Box::new(ResetUiScale), &[at(WORKSPACE, &["alt-cmd-0"])]),
+    row("toggle-appearance", "Switch light or dark", Group::Look, || Box::new(ToggleAppearance), &[at(WORKSPACE, &["cmd-shift-l"])]),
+    row("minimize", "Minimize", Group::App, || Box::new(Minimize), &[at(ANY, &["cmd-m"])]),
+    Row {
+        quiet: false,
+        ..row(
+            "command-palette",
+            "Command palette",
+            Group::GoTo,
+            || Box::new(TogglePalette),
+            &[at(WORKSPACE, &["cmd-shift-p", "cmd-p"]), at("Chat", &["cmd-k"]), at("Palette", &["cmd-k"])],
+        )
+    },
+    // Quote the words that the bar over a selection of a Thread holds: bound in the context that the Thread has while a bar is up and in no
+    // other, so that with no bar the key is the field's and the terminal's as it was.
+    Row {
+        rebindable: false,
+        ..row("quote-selection", "Quote the selection", Group::App, || Box::new(crate::chat_ui::QuoteSelection), &[at(crate::chat_ui::BAR_CONTEXT, &["cmd-l"])])
+    },
+    row("open-settings", "Open settings", Group::App, || Box::new(OpenSettings), &[at(WORKSPACE, &["cmd-,"])]),
+    row("find", "Find", Group::Find, || Box::new(OpenFind), &[at(WORKSPACE, &["cmd-f"])]),
+    row("find-next", "Find next", Group::Find, || Box::new(FindNext), &[at(WORKSPACE, &["cmd-g"])]),
+    row("find-previous", "Find previous", Group::Find, || Box::new(FindPrevious), &[at(WORKSPACE, &["cmd-shift-g"])]),
+    Row { quiet: false, ..row("command-history", "Command history", Group::GoTo, || Box::new(OpenHistory), &[at(WORKSPACE, &["cmd-r"])]) },
+    row("toggle-files", "Show or hide files", Group::GoTo, || Box::new(ToggleFiles), &[at(WORKSPACE, &["cmd-b"])]),
+    row("find-file", "Find a file", Group::Find, || Box::new(FindFile), &[at(WORKSPACE, &["cmd-shift-b"])]),
+    Row { quiet: false, ..row("go-to-project", "Go to a project", Group::GoTo, || Box::new(OpenProjects), &[at(WORKSPACE, &["cmd-o"])]) },
+    Row { quiet: false, ..row("go-to-tab", "Go to a tab", Group::GoTo, || Box::new(OpenTabs), &[at(WORKSPACE, &["cmd-shift-o"])]) },
+    Row { quiet: false, ..row("go-to-session", "Go to a session", Group::GoTo, || Box::new(OpenSessions), &[at(WORKSPACE, &["cmd-shift-s"])]) },
+    row("ask-agent", "Ask agent", Group::GoTo, || Box::new(AskAgent), &[at(WORKSPACE, &["cmd-shift-a"])]),
+    // One key for each of the three panels (`⌥⌘` + first letter: S for Sessions, F for Files, C for Changes): if closed, opens the panel and puts
+    // the keyboard in it; if open, puts the keyboard in it. `⌘B` stays the toggle for the Files panel (`ToggleFiles`), and `⌥⌘S/F/C` are free in
+    // `Workspace`, `Terminal`, and `Input`.
+    row("focus-sessions", "Show the sessions of the project", Group::GoTo, || Box::new(FocusSessions), &[at(WORKSPACE, &["alt-cmd-s"])]),
+    row("focus-files", "Go to the files", Group::GoTo, || Box::new(FocusFiles), &[at(WORKSPACE, &["alt-cmd-f"])]),
+    row("focus-changes", "Show what changed", Group::GoTo, || Box::new(FocusChanges), &[at(WORKSPACE, &["alt-cmd-c"])]),
+    Row { rebindable: false, ..row("context-menu", "Open the context menu", Group::App, || Box::new(ContextMenu), &[at(WORKSPACE, &["shift-f10", "menu"])]) },
+    // Picture in picture (Tern's key): the pane pops out of the split as a float, and the same key puts a float back.
+    row("pop-out-pane", "Pop out pane", Group::Panes, || Box::new(PopOutPane), &[at(WORKSPACE, &["ctrl-cmd-p"])]),
+    row("ask-on-the-side", "Ask on the side", Group::GoTo, || Box::new(AskOnTheSide), &[at(WORKSPACE, &["cmd-;"])]),
+    // The walk of a review: `⌥⌘V` opens the next file of the Changes list that is not viewed (V for viewed, beside C for Changes).
+    row("next-unviewed-file", "Next unviewed file", Group::GoTo, || Box::new(NextUnviewed), &[at(WORKSPACE, &["alt-cmd-v"])]),
+    row("tab-1", "Go to tab 1", Group::Tabs, || Box::new(SelectTab(0)), &[at(WORKSPACE, &["cmd-1"])]),
+    row("tab-2", "Go to tab 2", Group::Tabs, || Box::new(SelectTab(1)), &[at(WORKSPACE, &["cmd-2"])]),
+    row("tab-3", "Go to tab 3", Group::Tabs, || Box::new(SelectTab(2)), &[at(WORKSPACE, &["cmd-3"])]),
+    row("tab-4", "Go to tab 4", Group::Tabs, || Box::new(SelectTab(3)), &[at(WORKSPACE, &["cmd-4"])]),
+    row("tab-5", "Go to tab 5", Group::Tabs, || Box::new(SelectTab(4)), &[at(WORKSPACE, &["cmd-5"])]),
+    row("tab-6", "Go to tab 6", Group::Tabs, || Box::new(SelectTab(5)), &[at(WORKSPACE, &["cmd-6"])]),
+    row("tab-7", "Go to tab 7", Group::Tabs, || Box::new(SelectTab(6)), &[at(WORKSPACE, &["cmd-7"])]),
+    row("tab-8", "Go to tab 8", Group::Tabs, || Box::new(SelectTab(7)), &[at(WORKSPACE, &["cmd-8"])]),
+    row("tab-9", "Go to tab 9", Group::Tabs, || Box::new(SelectTab(8)), &[at(WORKSPACE, &["cmd-9"])]),
+];
+
+/// The contexts that keep Tab for themselves: the window root binds Tab and Shift-Tab to move the focus, and a terminal needs them as plain keys,
+/// the quick-entry bar keeps Tab for its list of targets, a chat with a permission waiting keeps it for the card (`ask_dock.rs`), the open Usage card
+/// keeps it because nothing in it is a stop (`workspace/card/usage_card.rs`), and the picker over a Thread (omp's sessions and models) keeps it for
+/// the other view of its list (`chat_ui/omp_sheets/view.rs`), and the card of a side keeps it for its two stops, the field and the close button (the
+/// root would take the keyboard out of the card to the stops behind it, `chat_ui/side`); the palette's own Tab moves in its list. These are rules
+/// and not commands: nobody gives them to a command, and the page does not show them.
+pub const TAB_STAYS_IN: [&str; 7] = [TERMINAL, "Palette", "QuickEntry", "Permit", "UsageCard", "PickerSheet", "SideCard"];
+
+/// The row with this id.
+pub fn row_of(id: &str) -> Option<&'static Row> {
+    ROWS.iter().find(|row| row.id == id)
+}
+
+impl Row {
+    /// The contexts the command has chords in.
+    pub fn contexts(&self) -> impl Iterator<Item = &'static str> + '_ {
+        self.binds.iter().map(|bind| bind.context)
+    }
+
+    /// The chords it has before a person says otherwise, as the page shows them: the ones it has in its home context (`cmd-k` is the palette's
+    /// key in a Thread and in the palette itself too, and the page does not list that).
+    pub fn default_chords(&self) -> &'static [&'static str] {
+        self.binds.first().map_or(&[], |bind| bind.chords)
+    }
+}

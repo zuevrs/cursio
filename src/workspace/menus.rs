@@ -143,7 +143,7 @@ fn ask_line(taker: Taker) -> MenuLine {
         Taker::Pick => ("Ask agent\u{2026}", PaneDo::AskWhich),
         _ => ("Ask agent", PaneDo::Ask),
     };
-    let line = MenuLine::pane(label, "ask", "\u{21e7}\u{2318}A", what).with_icon(assets::BOT);
+    let line = MenuLine::pane(label, "ask", crate::keymap::live::shown("ask-agent"), what).with_icon(assets::BOT);
     MenuLine { enabled: taker != Taker::Nobody, ..line }
 }
 
@@ -152,12 +152,12 @@ fn ask_line(taker: Taker) -> MenuLine {
 fn screen_groups(shows_chat: bool, selected: bool, taker: Option<Taker>) -> Vec<Vec<MenuLine>> {
     let mut about_text = Vec::new();
     if selected {
-        about_text.push(MenuLine::pane("Copy", "copy", "\u{2318}C", PaneDo::Copy).with_icon(assets::COPY));
+        about_text.push(MenuLine::pane("Copy", "copy", crate::keymap::live::shown("copy"), PaneDo::Copy).with_icon(assets::COPY));
         about_text.push(ask_line(taker.unwrap_or(Taker::Nobody)));
     }
-    let mut rest = vec![MenuLine::pane("Paste", "paste", "\u{2318}V", PaneDo::Paste).with_icon(assets::PASTE)];
+    let mut rest = vec![MenuLine::pane("Paste", "paste", crate::keymap::live::shown("paste"), PaneDo::Paste).with_icon(assets::PASTE)];
     if !shows_chat {
-        rest.push(MenuLine::pane("Select all", "select-all", "\u{2318}A", PaneDo::SelectAll).with_icon(assets::SCAN));
+        rest.push(MenuLine::pane("Select all", "select-all", crate::keymap::live::shown("select-all"), PaneDo::SelectAll).with_icon(assets::SCAN));
     }
     vec![about_text, rest]
 }
@@ -166,16 +166,16 @@ fn screen_groups(shows_chat: bool, selected: bool, taker: Option<Taker>) -> Vec<
 /// its buttons also lists: `pane_menu_lines` drops a line of the head that a line above it already is, so that none is said twice.
 fn split_lines() -> [MenuLine; 2] {
     [
-        MenuLine::new("Split right", "split-right", "\u{2318}D", LineDo::Head(HeaderMenuDo::SplitRight)).with_icon(assets::SPLIT_RIGHT),
-        MenuLine::new("Split down", "split-down", "\u{21e7}\u{2318}D", LineDo::Head(HeaderMenuDo::SplitDown)).with_icon(assets::SPLIT_DOWN),
+        MenuLine::new("Split right", "split-right", crate::keymap::live::shown("split-right"), LineDo::Head(HeaderMenuDo::SplitRight)).with_icon(assets::SPLIT_RIGHT),
+        MenuLine::new("Split down", "split-down", crate::keymap::live::shown("split-down"), LineDo::Head(HeaderMenuDo::SplitDown)).with_icon(assets::SPLIT_DOWN),
     ]
 }
 
 /// What is done to the screen of a Terminal besides the text: find in it, read it as a file, clear it. (`scrollback` is the line that
 /// `Workspace::pane_facts` made, greyed where this Mac has no editor.)
 fn screen_lines(scrollback: Option<MenuLine>, restart: Option<MenuLine>) -> Vec<MenuLine> {
-    let find = MenuLine::pane("Find", "find", "\u{2318}F", PaneDo::Find).with_icon(assets::SEARCH);
-    let clear = MenuLine::pane("Clear screen", "clear", "\u{2318}K", PaneDo::Clear).with_icon(assets::ERASER);
+    let find = MenuLine::pane("Find", "find", crate::keymap::live::shown("find"), PaneDo::Find).with_icon(assets::SEARCH);
+    let clear = MenuLine::pane("Clear screen", "clear", crate::keymap::live::shown("clear-screen"), PaneDo::Clear).with_icon(assets::ERASER);
     std::iter::once(find).chain(scrollback).chain(std::iter::once(clear)).chain(restart).collect()
 }
 
@@ -196,7 +196,7 @@ fn close_line(alone: bool) -> MenuLine {
     MenuLine {
         note: if alone { move_pane::CLOSES_TAB } else { "" },
         destructive: true,
-        ..MenuLine::pane("Close pane", "close", "\u{2318}W", PaneDo::Close).with_icon(assets::CLOSE)
+        ..MenuLine::pane("Close pane", "close", crate::keymap::live::shown("close-pane"), PaneDo::Close).with_icon(assets::CLOSE)
     }
 }
 
@@ -334,7 +334,7 @@ impl Workspace {
                     .into_iter()
                     .map(|(label, key, what, enabled)| {
                         // The key beside a line that has one: the sign of Find that had no room in the head is Command-F.
-                        let keys = if what == HeaderMenuDo::FindInThread { "\u{2318}F" } else { "" };
+                        let keys = if what == HeaderMenuDo::FindInThread { crate::keymap::live::shown("find") } else { "" };
                         MenuLine { enabled, ..MenuLine::new(label, key, keys, LineDo::Head(what)) }
                     })
                     .collect()
@@ -349,7 +349,7 @@ impl Workspace {
                 // A side is asked of a Thread, whichever way its agent forks, so its line is not one of the carries: it is added here, under
                 // them, for a Thread that may have a side (or has its card open).
                 if self.side_thread_in(id, cx).is_some() {
-                    carry.push(MenuLine::new("Ask on the side", "side", "\u{2318};", LineDo::Side));
+                    carry.push(MenuLine::new("Ask on the side", "side", crate::keymap::live::shown("ask-on-the-side"), LineDo::Side));
                 }
                 carry
             },
