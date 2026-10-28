@@ -39,7 +39,9 @@
 //!                     frame between the looks, so a control that comes only after something has started (a Thread's chip, after its agent is up)
 //!                     is pressed in the look that has it, on a quiet machine and on a busy one, and no `wait` has to guess the time. When the time
 //!                     is out it says `cursio: gave up waiting for the control NAME` on stderr, adds a line to the census of
-//!                     `CURSIO_SCRIPT_WAITS_LOG` and goes on, as `wait_for` does (`CURSIO_SCRIPT_STRICT` ends the run there)
+//!                     `CURSIO_SCRIPT_WAITS_LOG` and goes on, as `wait_for` does (`CURSIO_SCRIPT_STRICT` ends the run there).
+//!                     DRAWN is not WORKING: a Thread's chips are drawn before its agent is ready and a press then does nothing, so a scene
+//!                     that starts a Thread first waits for the state (`wait_for chat 20000 ready: yes`) and then for the control that follows it
 //! controls /tmp/c.txt [fresh]   the controls that were drawn, each with where it was LAST drawn. A control that is gone (the rows of a list that was put
 //!                     away, a card that was closed) stays in the file until a frame draws its name again: the registry is told what is drawn and
 //!                     never what is gone, and a script that wants to know that something is NOT there asks with `fresh`, which forgets what the
