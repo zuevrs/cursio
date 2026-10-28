@@ -397,7 +397,7 @@ fn rewrite_with(
     // Whatever fails below, the file that was there is still as it was: the new one is made beside it and takes its place last.
     let io = |error: std::io::Error| format!("{}; nothing was changed", crate::io_words::cannot("write", path.display(), &error));
     if let Some(folder) = target.parent() {
-        std::fs::create_dir_all(folder).map_err(io)?;
+        std::fs::create_dir_all(folder).map_err(|error| io(crate::atomic_file::folder_cause(folder, error)))?;
     }
     let mut name = target.file_name().unwrap_or_default().to_os_string();
     name.push(".cursio-new");
@@ -1019,6 +1019,8 @@ mod usage_link_tests;
 /// The settings files of the agents, read with a hostile eye (fix102 s3).
 #[cfg(test)]
 mod doors_tests;
+#[cfg(test)]
+mod disk_failure_tests;
 
 #[cfg(test)]
 mod tests {

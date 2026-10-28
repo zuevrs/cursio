@@ -114,3 +114,20 @@ fn a_folder_that_refuses_the_script_is_told_in_words_and_nothing_is_changed() {
     assert!(!rc.exists(), "the rc file is not touched when the script could not be put in place");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_folder_for_the_script_that_is_a_file_or_a_link_to_nowhere_is_told_as_that() {
+    let dir = kit::folder("completions-folder-words");
+    let file = dir.join("completions");
+    std::fs::write(&file, "a file where the script's folder goes").unwrap();
+    let plan = Plan { file: file.join("_cursio"), rc: None };
+    assert_eq!(install(&plan).0, Err(format!("cannot make {}: part of the path is not a folder", file.display())));
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "a file where the script's folder goes");
+
+    let link = dir.join("link");
+    std::os::unix::fs::symlink(dir.join("gone").join("completions"), &link).unwrap();
+    let plan = Plan { file: link.join("_cursio"), rc: None };
+    assert_eq!(install(&plan).0, Err(format!("cannot make {}: it is not there", link.display())));
+    assert!(!dir.join("gone").exists(), "nothing is made where the link points");
+    let _ = std::fs::remove_dir_all(&dir);
+}

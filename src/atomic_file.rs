@@ -121,18 +121,22 @@ fn put(path: &Path, mode: Mode, to_disk: bool, fill: impl FnOnce(&mut File) -> R
     written
 }
 
-/// The folder of a file, made for the person alone with the folders above it where they are not there. A path that is there and is not
-/// a folder is told as that: the system's own words for it (`mkdir` of a file's name) are `it is there already`, which is the matter
-/// the other way round, and the person would look for a file that is not wanted. A link that leads nowhere is not there.
+/// The folder of a file, made for the person alone with the folders above it where they are not there (see `folder_cause`).
 fn make_folder(folder: &Path) -> Result<()> {
-    DirBuilder::new().recursive(true).mode(0o700).create(folder).map_err(|error| {
-        if error.kind() != ErrorKind::AlreadyExists {
-            return error;
-        }
-        // The first part of the path that is there at all (`mkdir` said so) is a file, or a link to nothing.
-        let stuck = folder.ancestors().find(|at| std::fs::symlink_metadata(at).is_ok()).unwrap_or(folder);
-        Error::from_raw_os_error(if std::fs::metadata(stuck).is_err() { libc::ENOENT } else { libc::ENOTDIR })
-    })
+    DirBuilder::new().recursive(true).mode(0o700).create(folder).map_err(|error| folder_cause(folder, error))
+}
+
+/// What a folder that could not be made is told as. A path that is there and is not a folder is told as that: the system's own words
+/// for it (`mkdir` of a file's name) are `it is there already`, which is the matter the other way round, and the person would look for
+/// a file that is not wanted. A link that leads nowhere is not there. Any other failure is as it was. For every writer that makes the
+/// folder of a file with `create_dir_all` and tells the person why it could not.
+pub(crate) fn folder_cause(folder: &Path, error: Error) -> Error {
+    if error.kind() != ErrorKind::AlreadyExists {
+        return error;
+    }
+    // The first part of the path that is there at all (`mkdir` said so) is a file, or a link to nothing.
+    let stuck = folder.ancestors().find(|at| std::fs::symlink_metadata(at).is_ok()).unwrap_or(folder);
+    Error::from_raw_os_error(if std::fs::metadata(stuck).is_err() { libc::ENOENT } else { libc::ENOTDIR })
 }
 
 /// The rename that puts the new file where the old one is. A test makes it fail with the error of a system call (`kit::RENAME_FAILS`:
