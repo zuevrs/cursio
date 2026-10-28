@@ -471,6 +471,8 @@ impl Workspace {
                     // A pane pops out where it is tiled and has company, and a float goes back; the one that fits is listed.
                     Command::PopOutPane => front.is_some_and(|tab| self.float_hand(tab.focused) == float::Hand::PopOut),
                     Command::ReturnPaneToSplit => front.is_some_and(|tab| self.float_hand(tab.focused) == float::Hand::Return),
+                    // A shell is restarted in a Terminal: a Thread has none, and a window with no tab has no pane.
+                    Command::RestartShell => front.is_some_and(|tab| self.panes.get(&tab.focused).is_some_and(|pane| !pane.shows_chat())),
                     // A tab moves where there is a place to move it to.
                     Command::MoveTabLeft => self.active > 0,
                     Command::MoveTabRight => self.active + 1 < self.tabs.len(),

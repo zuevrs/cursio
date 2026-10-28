@@ -331,7 +331,7 @@ fn the_right_button_on_the_screen_opens_the_short_menu_and_move_to_opens_a_list_
     cx.update_window(handle, |_, window, cx| workspace.update(cx, |ws, cx| ws.open_pane_menu(61, at, window, cx))).unwrap();
     let drawn = super::popover_kit::drawn(cx, handle, "pane-menu-");
     // Mended in build81 (f5) to the new fact: the right button's menu is the picture's list (the text, the pane, the screen, Close), not the
-    // five lines it had; `drawn` is in the order of the names.
+    // five lines it had; `drawn` is in the order of the names. f6 adds Restart shell after Clear screen.
     assert_eq!(
         drawn,
         [
@@ -342,6 +342,7 @@ fn the_right_button_on_the_screen_opens_the_short_menu_and_move_to_opens_a_list_
             "pane-menu-move",
             "pane-menu-open-scrollback",
             "pane-menu-paste",
+            "pane-menu-restart",
             "pane-menu-select-all",
             "pane-menu-split-down",
             "pane-menu-split-right",
@@ -354,7 +355,7 @@ fn the_right_button_on_the_screen_opens_the_short_menu_and_move_to_opens_a_list_
             says.as_deref(),
             Some(
                 "Paste, Select all, Split right, Split down, Picture in picture, Zoom pane, Move to\u{2026}, Find, Open scrollback in editor, Clear screen, \
-                 Close pane"
+                 Restart shell, Close pane"
             )
         );
     });

@@ -223,6 +223,9 @@ mod float_frame_tests;
 mod float_lives_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod pane_menu_tests;
+mod restart;
+#[cfg(all(test, feature = "offscreen"))]
+mod restart_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
@@ -865,6 +868,8 @@ enum PaneDo {
     OpenScrollback,
     /// The pane closed as the key closes it (a pane where an agent works, or the last one of a pinned tab, asks first).
     Close,
+    /// The pane's shell ended and a fresh one started in the same folder, place and name (`restart`); a program in front of the shell asks first.
+    Restart,
 }
 
 /// An agent that something can be put on the line of: where it is, and how it looks.

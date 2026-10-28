@@ -49,7 +49,7 @@ fn the_menu_of_a_terminal_pane_is_the_list_of_the_picture_with_a_picture_and_its
         keys(&[
             &["paste", "select-all"],
             &["split-right", "split-down", "float", "zoom", "move"],
-            &["find", "open-scrollback", "clear"],
+            &["find", "open-scrollback", "clear", "restart"],
             &["close"],
         ])
     );
@@ -70,6 +70,7 @@ fn the_menu_of_a_terminal_pane_is_the_list_of_the_picture_with_a_picture_and_its
                 ("Find", "\u{2318}F"),
                 ("Open scrollback in editor", ""),
                 ("Clear screen", "\u{2318}K"),
+                ("Restart shell", ""),
                 ("Close pane", "\u{2318}W"),
             ],
             "the words and the keys of the picture, in Cursio's words"
@@ -136,7 +137,7 @@ fn the_menu_of_a_thread_has_the_lines_that_apply_to_it_and_no_screen(cx: &mut Te
     assert_eq!(
         keys_of(cx, &view, 2, PaneMenuKind::Screen),
         keys(&[&["paste"], &["split-right", "split-down", "float", "zoom", "move"], &["close"]]),
-        "a Thread has no screen to select all of, find in as a file, read as a file or clear"
+        "a Thread has no screen to select all of, find in as a file, read as a file or clear, and no shell to restart"
     );
     // The head's menu has the same lines, and the head's own lines (which are a Thread's) between them and Close.
     let head = keys_of(cx, &view, 2, PaneMenuKind::Head);
@@ -144,7 +145,7 @@ fn the_menu_of_a_thread_has_the_lines_that_apply_to_it_and_no_screen(cx: &mut Te
     for key in ["paste", "split-right", "split-down", "float", "zoom", "move", "break-out", "close"] {
         assert!(flat.iter().any(|have| have.as_str() == key), "{key} is in a Thread's head menu: {head:?}");
     }
-    for key in ["select-all", "open-scrollback", "clear"] {
+    for key in ["select-all", "open-scrollback", "clear", "restart"] {
         assert!(!flat.iter().any(|have| have.as_str() == key), "{key} is not for a Thread: {head:?}");
     }
     assert_eq!(head.last(), Some(&keys(&[&["close"]])[0]), "Close pane is the last group of the head's menu too");
@@ -181,7 +182,7 @@ fn the_menu_of_a_float_returns_it_and_has_no_zoom_and_the_head_menu_too(cx: &mut
     let expected = keys(&[
         &["paste", "select-all"],
         &["split-right", "split-down", "float-return", "move"],
-        &["find", "open-scrollback", "clear"],
+        &["find", "open-scrollback", "clear", "restart"],
         &["close"],
     ]);
     assert_eq!(keys_of(cx, &view, 2, PaneMenuKind::Screen), expected, "a float says Return to split, and has no Zoom: it floats over the pane that zooms");

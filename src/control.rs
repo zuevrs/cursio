@@ -49,6 +49,10 @@ pub const USAGE: &str = "       cursio ps [--json]     the panes, and how the ag
                               name a pane, or take its name away
        cursio close [--subtree] PANE
                               end a pane (with --subtree: and its helpers)
+       cursio restart [--json] PANE
+                              end the shell of a pane and start a fresh one in the same folder, place and name (prints the new
+                              pane's number, which is not the old one); what the old shell showed stays above a `Shell restarted`
+                              line. A pane where an agent runs, or a Thread, is refused
        cursio tab new [--name N] [--cwd DIR] [--layout top|row|col|grid] [--ratio PCT] [--idem KEY] [--focus] [--json] -- COMMAND... [-- COMMAND...]...
                               open one tab with a pane for each command, behind the front tab; the window says so with a note and a Go
                               button. With --focus the tab comes to the front only when the person turned on `agents_may_focus` in
@@ -1539,6 +1543,7 @@ pub fn run_known(command: &str) -> bool {
             | "agent"
             | "machine"
             | "skill"
+            | "restart"
     )
 }
 
@@ -1576,6 +1581,7 @@ pub fn run(command: &str, rest: &[String]) -> Option<i32> {
         "tab" => tab(rest),
         "agent" => agent(rest),
         "machine" => machine_cmd(rest),
+        "restart" => restart(rest),
         _ => return None,
     };
     Some(exit_of(result))
@@ -2268,6 +2274,39 @@ fn close(rest: &[String]) -> Done {
     };
     expect_ok(line.call(&req).map_err(io)?)?;
     Ok(0)
+}
+
+/// What `restart` says to a server that was started by a build before it: that server cannot read the word and would hang up (it said no `restart`
+/// in its welcome). That is told in words, the server is not broken: it is old.
+const OLDER_SERVER_FOR_RESTART: &str = "the session server was started by an older Cursio that does not know `restart`. \
+     Quit Cursio with \u{201c}Quit and End All Panes\u{201d} and open it again";
+
+/// What `cursio restart` prints for a pane that was restarted: its new number alone, as `spawn` prints a number, and with `--json` both numbers.
+fn restarted_json(old: u32, new: u32) -> Value {
+    json!({ "pane": new, "restarted": old })
+}
+
+/// Ends the shell of a pane and starts a fresh one in its place (`Request::Restart`). It is for a person's script: the MCP tools have no such
+/// door, since an agent never restarts a pane for itself.
+fn restart(rest: &[String]) -> Done {
+    let args = Args::read(rest, &["--json"], &[])?;
+    let mut line = connect(false)?;
+    let pane = target(&mut line, args.words.first())?;
+    if !line.serves(crate::wire::READS_RESTART) {
+        return Err(OLDER_SERVER_FOR_RESTART.into());
+    }
+    match line.call(&Request::Restart { pane }).map_err(io)? {
+        Reply::Restarted { pane: old, into } => {
+            if args.flag(&["--json"]) {
+                println!("{}", serde_json::to_string_pretty(&restarted_json(old, into)).unwrap_or_default());
+            } else {
+                println!("{into}");
+            }
+            Ok(0)
+        }
+        Reply::Error { message, .. } => Err(message),
+        _ => Err("the server answered something else".into()),
+    }
 }
 
 fn tab(rest: &[String]) -> Done {
@@ -4302,3 +4341,9 @@ mod power_mode_words_tests;
 #[cfg(test)]
 #[path = "control/float_tests.rs"]
 mod float_tests;
+
+/// What the command line says of `cursio restart` (`build81`, f6): the number it prints, its line of the usage, and what a line knows of a server
+/// that does not read the request.
+#[cfg(test)]
+#[path = "control/restart_tests.rs"]
+mod restart_tests;

@@ -106,6 +106,9 @@ pub(super) struct PaneFacts {
     pub scrollback: Option<MenuLine>,
     /// "Close pane": says that the tab goes with it where the pane is all its tab has.
     pub close: Option<MenuLine>,
+    /// "Restart shell": a Terminal's, in the lines of its screen; greyed with its reason where the pane is no shell, the server is older or the link
+    /// is down (`Workspace::restart_not_now`).
+    pub restart: Option<MenuLine>,
 }
 
 /// The lines of the menu of a pane: groups, with a line drawn between one and the next.
@@ -168,10 +171,21 @@ fn split_lines() -> [MenuLine; 2] {
 
 /// What is done to the screen of a Terminal besides the text: find in it, read it as a file, clear it. (`scrollback` is the line that
 /// `Workspace::pane_facts` made, greyed where this Mac has no editor.)
-fn screen_lines(scrollback: Option<MenuLine>) -> Vec<MenuLine> {
+fn screen_lines(scrollback: Option<MenuLine>, restart: Option<MenuLine>) -> Vec<MenuLine> {
     let find = MenuLine::pane("Find", "find", "\u{2318}F", PaneDo::Find).with_icon(assets::SEARCH);
     let clear = MenuLine::pane("Clear screen", "clear", "\u{2318}K", PaneDo::Clear).with_icon(assets::ERASER);
-    std::iter::once(find).chain(scrollback).chain(std::iter::once(clear)).collect()
+    std::iter::once(find).chain(scrollback).chain(std::iter::once(clear)).chain(restart).collect()
+}
+
+/// "Restart shell": the pane's shell ended and a fresh login shell started in the same folder, place and name, with the old lines kept above a quiet
+/// mark. It has no key of its own (a key that ends a shell is not given to a finger by accident). `not_now` greys it, with the reason in a tip.
+fn restart_line(not_now: Option<restart::NotNow>) -> MenuLine {
+    MenuLine {
+        enabled: not_now.is_none(),
+        why_not: not_now.map(|why| why.says),
+        why_title: not_now.map_or("", |why| why.title),
+        ..MenuLine::pane("Restart shell", "restart", "", PaneDo::Restart).with_icon(assets::RELOAD)
+    }
 }
 
 /// "Close pane": red, with its keys; where the pane is all its tab has the line says that the tab goes with it, as the lines of the list of
@@ -196,16 +210,16 @@ fn scrollback_line(listed: bool) -> MenuLine {
 
 /// The lines of the menu `kind` of a pane, in the order of one list for both: the text (Copy and Ask agent while something is selected,
 /// Paste, Select all) | the pane (Split right, Split down, Picture in picture or Return to split, Zoom, Move to) | the screen of a
-/// Terminal (Find, Open scrollback in editor, Clear screen) | Close pane at the very end. The menu of the head has all of that, and
+/// Terminal (Find, Open scrollback in editor, Clear screen, Restart shell) | Close pane at the very end. The menu of the head has all of that, and
 /// between the screen's lines and Close what the head alone has: Break pane out, what its head had no room for, what carries its session
 /// on and what is said to managers. Nothing is only in the right button's menu, and a Thread keeps the lines that apply to it.
 pub(super) fn pane_menu_lines(kind: PaneMenuKind, facts: PaneFacts) -> PaneMenuLines {
-    let PaneFacts { shows_chat, selected, taker, zoom, float, tabs, break_out, head, carry, managers, scrollback, close } = facts;
+    let PaneFacts { shows_chat, selected, taker, zoom, float, tabs, break_out, head, carry, managers, scrollback, close, restart } = facts;
     let move_to = || (!tabs.is_empty()).then(|| MenuLine::new("Move to\u{2026}", "move", "", LineDo::Tabs).with_icon(assets::SWAP));
     let mut groups = screen_groups(shows_chat, selected, taker);
     groups.push(split_lines().into_iter().chain(float).chain(zoom).chain(move_to()).collect());
     if !shows_chat {
-        groups.push(screen_lines(scrollback));
+        groups.push(screen_lines(scrollback, restart));
     }
     if kind == PaneMenuKind::Head {
         let shown: Vec<String> = groups.iter().flatten().map(|line| line.key.clone()).collect();
@@ -279,6 +293,7 @@ impl Workspace {
         let close = close_line(alone);
         // A Thread has no screen to read as a file.
         let scrollback = (!shows_chat).then(|| scrollback_line(self.scrollback_door_listed(id, &crate::editor::found())));
+        let restart = (!shows_chat).then(|| restart_line(self.restart_not_now(id, cx)));
         PaneFacts {
             shows_chat,
             selected,
@@ -319,6 +334,7 @@ impl Workspace {
             },
             scrollback,
             close: Some(close),
+            restart,
         }
     }
 
@@ -479,6 +495,11 @@ impl Workspace {
                 self.open_scrollback_door(cx);
             }
             PaneDo::Close => self.request_close_pane(pane, false, window, cx),
+            // With the keyboard in this pane first, so that the note that says what is asked or why not is in the pane that was meant.
+            PaneDo::Restart => {
+                self.focus_pane(pane, window, cx);
+                self.restart_shell(pane, false, cx);
+            }
         }
         cx.notify();
     }
@@ -936,6 +957,7 @@ mod tests {
             managers: lines(&["manager-make"]),
             scrollback: Some(super::scrollback_line(true)),
             close: Some(super::close_line(false)),
+            restart: Some(super::restart_line(None)),
         }
     }
 
@@ -958,6 +980,7 @@ mod tests {
             managers: lines(&["manager-make", "manager-adopt"]),
             scrollback: None,
             close: Some(super::close_line(false)),
+            restart: None,
         }
     }
 
@@ -974,13 +997,14 @@ mod tests {
             head: lines(&["services"]),
             scrollback: Some(super::scrollback_line(true)),
             close: Some(close),
+            restart: Some(super::restart_line(None)),
             ..PaneFacts::default()
         }
     }
 
     /// The groups of the picture, in its order, for a Terminal: the text, the pane, the screen, Close.
     const TERMINAL_PANE_GROUP: [&str; 5] = ["split-right", "split-down", "float", "zoom", "move"];
-    const TERMINAL_SCREEN_GROUP: [&str; 3] = ["find", "open-scrollback", "clear"];
+    const TERMINAL_SCREEN_GROUP: [&str; 4] = ["find", "open-scrollback", "clear", "restart"];
 
     #[test]
     fn the_screens_menu_is_the_pictures_list_in_this_windows_words() {
@@ -1023,7 +1047,7 @@ mod tests {
         let menu = pane_menu_lines(PaneMenuKind::Screen, terminal_pane(true, Taker::Pane(7)));
         let line_of = |key: &str| menu.groups.iter().flatten().find(|line| line.key == key).cloned().unwrap_or_else(|| panic!("{key} is a line"));
         // The lines this file makes: each has a picture of the window's own set, and no two lines have the same one.
-        let own = ["copy", "ask", "paste", "select-all", "split-right", "split-down", "move", "find", "clear", "close"];
+        let own = ["copy", "ask", "paste", "select-all", "split-right", "split-down", "move", "find", "clear", "restart", "close"];
         let mut pictures = Vec::new();
         for key in own {
             let icon = line_of(key).icon.unwrap_or_else(|| panic!("{key} has no picture"));
@@ -1046,6 +1070,8 @@ mod tests {
         assert!(own.iter().filter(|key| **key != "close").all(|key| !line_of(key).destructive), "only Close is red");
         assert_eq!(line_of("move").shortcut, "");
         assert_eq!(line_of("open-scrollback").shortcut, "");
+        // A key that ends a shell is not given to a finger by accident: Restart shell has the palette and the menu, and no key.
+        assert_eq!((line_of("restart").shortcut, Command::RestartShell.shortcut()), ("", None));
         assert_eq!(line_of("ask").shortcut, "\u{21e7}\u{2318}A");
     }
 
@@ -1164,7 +1190,7 @@ mod tests {
         assert_eq!(
             menu.says(),
             "Copy, Ask agent (not now), Paste, Select all, Split right, Split down, Picture in picture, Zoom pane, Find, Open scrollback in editor (not now), \
-             Clear screen, Close pane"
+             Clear screen, Restart shell, Close pane"
         );
         assert_eq!(pane_menu_lines(PaneMenuKind::Screen, lone_pane()).says().rsplit(", ").next(), Some("Close pane (closes tab)"));
     }
