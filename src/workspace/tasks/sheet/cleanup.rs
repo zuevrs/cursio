@@ -54,8 +54,14 @@ impl CleanSheet {
     }
 
     fn view(&self) -> model::View {
-        model::view(self.found.as_ref(), &self.ticked, self.stage, &self.project, crate::gitops::branches::unix_now())
+        model::view(self.found.as_ref(), &self.ticked, self.stage, &self.project, wall_secs())
     }
+}
+
+/// The moment that the ages of the rows are told from: the window's wall clock, which a scripted run holds still (`sessions::wall_now`), so
+/// that a picture of the sheet says the same thing on every day. What is written to disk (the time of a batch) takes the real clock.
+fn wall_secs() -> i64 {
+    crate::sessions::wall_now().duration_since(std::time::UNIX_EPOCH).map(|since| since.as_secs() as i64).unwrap_or(0)
 }
 
 /// Asks git what can be cleaned up in `root`: the one question of the sheet, on the thread that waits for it.
