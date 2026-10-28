@@ -218,46 +218,50 @@ fn pi_extension_registers_cursio_tools_for_active_level_and_keeps_self_pane_refu
     let ext_path = dir.join("cursio.ts");
     std::fs::write(&ext_path, crate::plugins::Which::Pi.source()).unwrap();
 
-    // Stand-in `cursio` binary that speaks the exact `cursio mcp` JSON-RPC protocol for `tools/list` and `tools/call`,
-    // including `Server`'s self-pane refusal when `CURSIO_PANE` matches `arguments.pane`.
-    let fake_cursio = dir.join("fake-cursio.mjs");
+    // Stand-in `cursio` binary that speaks the `cursio mcp` JSON-RPC protocol for `tools/list` and `tools/call`, including
+    // `Server`'s self-pane refusal when `CURSIO_PANE` matches `arguments.pane`. It is a shell script and not a node program: the
+    // extension gives it 5 s for the first answer (`spawnSync` with `timeout: 5000` in `extensions/pi.ts`) and takes a later one for
+    // none, and the start of a node program (a runtime that loads its modules) is the dearest part of that on a machine that is not
+    // running it for seconds, while the shell starts on a few milliseconds of CPU and needs no `node` on the PATH of the program that
+    // starts it.
+    let fake_cursio = dir.join("fake-cursio");
     crate::testkit::stage::executable(
         &fake_cursio,
-        r#"#!/usr/bin/env node
-import { createInterface } from "node:readline";
-const args = process.argv.slice(2);
-const readOnly = args.includes("--read-only");
-const all = args.includes("--all");
-const tools = [
-  { name: "pane_list", description: "List panes", inputSchema: { type: "object", properties: {} } },
-  ...(readOnly ? [] : [{ name: "pane_send", description: "Send text", inputSchema: { type: "object", properties: { pane: { type: "integer" }, text: { type: "string" } } } }]),
-  ...(all ? [{ name: "screen_capture", description: "Capture screen", inputSchema: { type: "object", properties: {} } }] : []),
-];
-const rl = createInterface({ input: process.stdin });
-rl.on("line", (line) => {
-  const msg = JSON.parse(line);
-  if (msg.method === "tools/list") {
-    process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { tools } }) + "\n");
-  } else if (msg.method === "tools/call") {
-    const own = process.env.CURSIO_PANE ? Number(process.env.CURSIO_PANE) : null;
-    if (msg.params?.name === "pane_send" && own !== null && msg.params?.arguments?.pane === own) {
-      process.stdout.write(JSON.stringify({
-        jsonrpc: "2.0",
-        id: msg.id,
-        result: {
-          content: [{ type: "text", text: `pane ${own} is this agent's own pane; it will not send keys to itself` }],
-          isError: true,
-        },
-      }) + "\n");
-    } else {
-      process.stdout.write(JSON.stringify({
-        jsonrpc: "2.0",
-        id: msg.id,
-        result: { content: [{ type: "text", text: `ok:${msg.params?.name}` }] },
-      }) + "\n");
-    }
-  }
-});
+        r#"#!/bin/sh
+read_only=no
+all=no
+for arg in "$@"; do
+  case "$arg" in
+    --read-only) read_only=yes ;;
+    --all) all=yes ;;
+  esac
+done
+while IFS= read -r line; do
+  case "$line" in
+    *'"method":"tools/list"'*)
+      tools='{"name":"pane_list","description":"List panes","inputSchema":{"type":"object","properties":{}}}'
+      if [ "$read_only" = no ]; then
+        tools="$tools"',{"name":"pane_send","description":"Send text","inputSchema":{"type":"object","properties":{"pane":{"type":"integer"},"text":{"type":"string"}}}}'
+      fi
+      if [ "$all" = yes ]; then
+        tools="$tools"',{"name":"screen_capture","description":"Capture screen","inputSchema":{"type":"object","properties":{}}}'
+      fi
+      printf '{"jsonrpc":"2.0","id":1,"result":{"tools":[%s]}}\n' "$tools"
+      ;;
+    *'"method":"tools/call"'*)
+      name=${line#*'"params":{"name":"'}
+      name=${name%%'"'*}
+      case "$line" in
+        *'"name":"pane_send"'*'"pane":'"${CURSIO_PANE:-none}"[,}]*)
+          printf '{"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"pane %s is this agent\047s own pane; it will not send keys to itself"}],"isError":true}}\n' "$CURSIO_PANE"
+          ;;
+        *)
+          printf '{"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"ok:%s"}]}}\n' "$name"
+          ;;
+      esac
+      ;;
+  esac
+done
 "#,
     );
     // The extension waits 5 s at most for the first answer of this program and takes a later one for none (`[]`). On macOS the
