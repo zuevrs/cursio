@@ -1468,7 +1468,7 @@ fn knows_who(root: &Path) -> Result<(), Error> {
     for who in ["GIT_AUTHOR_IDENT", "GIT_COMMITTER_IDENT"] {
         let ran = git(root, &["-c", "user.useConfigOnly=true", "var", who], QUICK, true, None)?;
         if !ran.ok() {
-            return Err(if ran.said().contains("not a git repository") { Error::NotARepo } else { Error::NoIdentity });
+            return Err(failure(&ran));
         }
     }
     Ok(())
@@ -1479,7 +1479,8 @@ fn knows_who(root: &Path) -> Result<(), Error> {
 pub fn author(root: &Path) -> Result<String, Error> {
     let ran = git(root, &["-c", "user.useConfigOnly=true", "var", "GIT_AUTHOR_IDENT"], QUICK, true, None)?;
     if !ran.ok() {
-        return Err(if ran.said().contains("not a git repository") { Error::NotARepo } else { Error::NoIdentity });
+        // Git's words for no name or no email are `NoIdentity`; a repository that git cannot enter is not blamed on who the person is.
+        return Err(failure(&ran));
     }
     // `Ada <ada@example.com> 1700000000 +0300`: what is before the date.
     let said = ran.out();
