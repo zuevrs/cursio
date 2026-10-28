@@ -63,6 +63,14 @@ Apple says that the Account Holder signs an app for direct download. So the owne
 6. **Run the first signed build on a real Mac before it is published:** dictation (the microphone), a shell, an agent, the browser tools and `cursio screen`. A signed app with the hardened runtime refuses what it has no entitlement for, and the refusal shows at that use, not at the start. Add what is missing to `release/Cursio.entitlements` (today only the microphone is in it).
 7. **Change the page.** After a notarized release, section 3 of `docs/INSTALL.md` ("Open it the first time") shrinks to one line: open Cursio, and click Open if macOS asks once.
 
+## When signing starts
+
+Nothing here is in `release.yml` yet, because no secret exists yet. Do the three things in this order, before the first tag that signs. They keep the keys away from a branch (a branch of this repository can edit `release.yml` and read every repository secret in a run of its own) and keep an old cache out of what is signed.
+
+1. **Make an Environment for the signing.** On github.com: Settings, Environments, New environment, name it `release`. Under Deployment branches and tags choose Selected branches and tags and add one rule: type Tag, name pattern `v*`. Tick Required reviewers and add yourself: the click is the check that a `v*` tag is yours. Add the six secrets of step C4 on that page, as Environment secrets, and delete any copy under Settings, Secrets and variables, Actions. (A private repository has Environments only on a paid GitHub plan; a public one has them free.)
+2. **Name it in the one job that signs.** Put `environment: release` into that job of `release.yml`, in the same change in which the secrets move: a job that does not name the Environment sees none of its six secrets, and a job that names it is refused on a branch or a pull request. So a trial on `main` no longer signs, and the first signed build is the draft of the first tag, which stays private until you Publish it. To keep the trials of the build as they are, move the steps that sign into a job of their own that needs the build job, runs only for a tag and names the Environment; the build job does not.
+3. **Build the app that is signed with no `rust-cache`.** Take that step out of the job that builds it: an entry that an earlier run wrote would be linked into the app that is signed. The run gets longer, and a private repository pays ten times for macOS minutes, so measure one run first: read its minutes on the page of the run, once with the step and once without, and write the two numbers here.
+
 ## D. When something goes wrong
 
 - **`Version and names` stops** (at the start of the run, before anything is built): the tag is not `v` and the version of `Cargo.toml`, or the version is not like `0.1.0` or `0.1.0-alpha.1`. Delete the tag (`git push origin :refs/tags/vX`), mend, and tag again. `sh release/check_tag_test.sh` shows the cases.
