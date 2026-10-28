@@ -315,6 +315,9 @@ pub enum Pick {
     /// Whether a Thread that stopped for its agent's limit is told of when the limit resets (`notifications.limit_reset`: on unless the
     /// file says not).
     NotifyLimitReset(bool),
+    /// Whether a Thread sends a turn again by itself when the service failed it before the agent did anything (`retry_failed_turns`: on unless
+    /// the file says not).
+    RetryTurns(bool),
 }
 
 /// A number as it is written in the file: what was clicked to, and not the
@@ -554,6 +557,7 @@ impl Pick {
             Pick::SearchThreads(on) => one("", "search_threads_mb", Setting::Int(if *on { i64::from(crate::session_index::DEFAULT_MB) } else { 0 })),
             Pick::NotifyButtons(on) => one("notifications", "banner_buttons", Setting::Bool(*on)),
             Pick::NotifyLimitReset(on) => one("notifications", "limit_reset", Setting::Bool(*on)),
+            Pick::RetryTurns(on) => one("", "retry_failed_turns", Setting::Bool(*on)),
         }
     }
 }

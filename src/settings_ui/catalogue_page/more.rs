@@ -24,6 +24,11 @@ pub(in crate::settings_ui) const NEW_PAGE_WORDS: &str = "page new message top ri
 pub(in crate::settings_ui) const SEARCH_THREADS: &str = "Search the words of Threads";
 pub(in crate::settings_ui) const SEARCH_THREADS_ABOUT: &str = "The one search finds what any agent said, by its words. The index is a file in Cursio's data folder that only you can read, and it never leaves this Mac. Off: no index is built and the one there is deleted.";
 pub(in crate::settings_ui) const SEARCH_THREADS_WORDS: &str = "search find anything words said messages threads thread chat sessions history index palette privacy private local disk file data folder delete forget off";
+pub(in crate::settings_ui) const RETRY_TURNS: &str = "Retry when the server fails";
+pub(in crate::settings_ui) const RETRY_TURNS_ABOUT: &str =
+    "A turn that the service failed before the agent did anything is sent again, up to 3 times, after 8, 16 and 32 seconds. Off: you press Try again.";
+pub(in crate::settings_ui) const RETRY_TURNS_WORDS: &str =
+    "retry retries again resend try failed failure fails server service overloaded connection network dropped timed out wait turn thread chat automatic";
 pub(in crate::settings_ui) const RESUME_AGENTS: &str = "Carry on agents after a restart";
 pub(in crate::settings_ui) const RESUME_AGENTS_ABOUT: &str = "Starts each agent back in its session when Cursio reopens";
 pub(in crate::settings_ui) const RESUME_AGENTS_WORDS: &str = "resume restore restart session carry on continue reboot crash last";
@@ -52,6 +57,7 @@ pub(in crate::settings_ui) fn more_is_set(config: &Config) -> bool {
         || Limits::from_config(config) != Limits::from_config(&start)
         || config.show_thoughts() != start.show_thoughts()
         || config.new_page() != start.new_page()
+        || config.retry_failed_turns() != start.retry_failed_turns()
         || config.resume_agents() != start.resume_agents()
         || config.orchestration.enabled != start.orchestration.enabled
         || config.orchestration.max_depth != start.orchestration.max_depth
@@ -77,6 +83,8 @@ impl SettingsView {
         inside.push(self.row(SHOW_THINKING, SHOW_THINKING_ABOUT, SHOW_THINKING_WORDS, show_thoughts));
         let new_page = self.switch("settings-new-page", config.new_page(), Pick::NewPage, cx);
         inside.push(self.row(NEW_PAGE, NEW_PAGE_ABOUT, NEW_PAGE_WORDS, new_page));
+        let retry_turns = self.switch("settings-retry-turns", config.retry_failed_turns(), Pick::RetryTurns, cx);
+        inside.push(self.row(RETRY_TURNS, RETRY_TURNS_ABOUT, RETRY_TURNS_WORDS, retry_turns));
         let resume_agents = self.switch("resume-agents", config.resume_agents(), Pick::ResumeAgents, cx);
         inside.push(self.row(RESUME_AGENTS, RESUME_AGENTS_ABOUT, RESUME_AGENTS_WORDS, resume_agents));
         // The form of an agent of your own, which programs are followed, and which the palette starts.

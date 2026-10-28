@@ -247,3 +247,4 @@ mod plugin_fields;
 mod secure_limits;
 mod search_threads_switch;
 mod notify_buttons;
+mod retry_turns_switch;
