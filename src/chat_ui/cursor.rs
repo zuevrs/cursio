@@ -208,6 +208,8 @@ pub(super) struct Spans {
     /// The same for the line that ends a turn that was stopped (`watch_line`): the head of the pane says `Stopped` itself only while this
     /// line cannot be seen.
     line: Option<(usize, bool)>,
+    /// The item that a search took the list to, which stands at the top edge until the frame that draws it takes it down (`aim_at`).
+    aim: Option<usize>,
 }
 
 /// How much of a card must be over the list for the card to be in sight: this many points, or all of it where it is lower.
@@ -215,7 +217,7 @@ const IN_SIGHT: f32 = 40.0;
 
 impl Spans {
     /// The list is about to be drawn: where its top and its bottom are, and nothing of its rows is known yet.
-    fn begin(&mut self, top: f32, bottom: f32) {
+    pub(super) fn begin(&mut self, top: f32, bottom: f32) {
         self.top = top;
         self.bottom = bottom;
         self.first = None;
@@ -389,6 +391,8 @@ pub(super) fn end_of_list(seen: &Seen, view: &WeakEntity<ChatView>) -> AnyElemen
     let (seen, view) = (seen.clone(), view.clone());
     gpui_kit::canvas(
         move |_, _, cx| {
+            // A row that was not drawn in the frame has no say any more: the list was not where the search took it.
+            seen.borrow_mut().aim = None;
             if seen.borrow_mut().card_moved() {
                 let view = view.clone();
                 cx.defer(move |cx| {
@@ -416,7 +420,14 @@ pub(super) fn recorded_part(row: AnyElement, ix: usize, is_end: bool, seen: &See
         .child(row)
         .child(
             gpui_kit::canvas(
-                move |bounds, _, cx| {
+                move |bounds, window, cx| {
+                    // A search took the list to this row (`ChatView::show_hit`): the list is asked to put the row a third of the way down. It
+                    // does it at once and lays itself out again, and this pass, which it throws away, says nothing of where the rows are.
+                    let up = seen.borrow_mut().take_aim(ix, f32::from(bounds.top()));
+                    if let Some(up) = up {
+                        window.request_autoscroll(gpui_kit::Bounds::from_corners(point(bounds.left(), bounds.top() - gpui_kit::px(up)), bounds.bottom_right()));
+                        return;
+                    }
                     if seen.borrow_mut().note_part(ix, f32::from(bounds.top()), f32::from(bounds.bottom()), is_end) {
                         let view = view.clone();
                         cx.defer(move |cx| {
@@ -622,6 +633,22 @@ impl Picked {
 }
 
 impl Spans {
+    /// A search took the list to the item `ix`: the first of its rows that is drawn is put where a found message stands (`take_aim`).
+    pub(super) fn aim_at(&mut self, ix: usize) {
+        self.aim = Some(ix);
+    }
+
+    /// The row of the item `ix` is being drawn, its top `top` from the top of the window: how far the list is to be taken back over the row
+    /// (`view_find::found_up`) if a search put the row at the top edge, and none if it did not, or if the list stands so that it need not be
+    /// moved. The aim is spent by the first row of its item that is drawn, whatever is answered, and by the end of the frame.
+    pub(super) fn take_aim(&mut self, ix: usize, top: f32) -> Option<f32> {
+        if self.aim != Some(ix) {
+            return None;
+        }
+        self.aim = None;
+        view_find::found_up(self.bottom - self.top, top - self.top)
+    }
+
     /// Where the top of the row of the item `ix` was drawn the last time.
     fn top_of(&self, ix: usize) -> Option<f32> {
         self.rows.iter().find(|(at, ..)| *at == ix).map(|(_, top, _)| *top)

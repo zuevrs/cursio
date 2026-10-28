@@ -72,6 +72,9 @@ impl ChatView {
         if let (Some(row), Some(part)) = (self.list_row_of(ix), part.filter(|part| *part > 0)) {
             self.list.update(cx, |list, cx| list.scroll_to_item(row + part, cx));
         }
+        // The list stands with the message at its top edge; the frame that draws the message takes it down a third of the way
+        // (`view_find::found_up`), where it is looked at at ease. A Thread that is too short to have anything above it is not moved.
+        self.spans.borrow_mut().aim_at(ix);
         self.hit_hold(cx);
         cx.notify();
     }

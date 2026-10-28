@@ -1,5 +1,20 @@
 use super::*;
 
+/// How far below the top of the list a message stands that a search has brought into sight, as a part of the list's height: a third, so that
+/// some of what led to the message is over it and the rest of what follows is under it, and it is not at the very edge where a person's eye
+/// has to look for it (`found_up`). The one search takes a Thread to its message at this depth (`view_hit`); the find in a Thread (Command-F)
+/// still takes its hit to the top edge (`reveal`) and is not changed by it.
+pub(super) const FOUND_AT: f32 = 1.0 / 3.0;
+
+/// How far over a row that stands `room` points under the top of a list `height` points high the list is to be taken back, so that the row
+/// stands `FOUND_AT` of the height under the top: the point that far over the row is put at the top of the list and the row comes down with
+/// it. None where the list would not heed it, a request that does not reach over the top of the list is none to it: a pane so low that the
+/// row stands deep enough already keeps the row where it is. Both numbers are in the unit that the rows were drawn in.
+pub(super) fn found_up(height: f32, room: f32) -> Option<f32> {
+    let up = height * FOUND_AT - room;
+    (up > room + 1.0).then_some(up)
+}
+
 impl ChatView {
     /// The first list row of the item at `ix`.
     pub(super) fn list_row_of(&self, ix: usize) -> Option<usize> {

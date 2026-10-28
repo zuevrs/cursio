@@ -46,5 +46,6 @@ mod model_marks;
 mod carried_card;
 mod side;
 mod retrying_words;
+mod hit_depth;
 use rows_and_slots::*;
 use code_and_blocks::*;
