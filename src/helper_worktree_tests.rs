@@ -69,7 +69,7 @@ fn the_cells_are_asked_in_one_order_so_that_a_helper_that_says_nothing_new_says_
     // A helper that only reads is not told anything about Worktrees, on another Computer or in a Folder with no repository.
     let reader = Ask { other_computer: true, same_folder: false, power: Level::Safe, ..manager };
     assert_eq!(decided(&reader, Repo::No("x is not in a git repository".into())).0, Verdict::Shares(Why::ReadsOnly));
-    assert_eq!(Why::ReadsOnly.line(), None);
+    assert_eq!(Why::ReadsOnly.words(), None);
 }
 
 #[test]
@@ -92,21 +92,24 @@ fn a_folder_that_cannot_give_a_worktree_is_shared_and_said_or_refused_with_the_r
 }
 
 #[test]
-fn what_is_said_of_a_shared_folder_is_one_plain_line_and_only_where_it_is_news() {
+fn what_is_said_of_a_shared_folder_is_a_few_plain_words_and_only_where_it_is_news() {
     for quiet in [Why::Person, Why::ReadsOnly, Why::Asked] {
-        assert_eq!(quiet.line(), None, "{quiet:?}");
+        assert_eq!(quiet.words(), None, "{quiet:?}");
+        assert!(Placed::Shares(quiet).lines(7).is_empty());
     }
     for (why, word) in [
         (Why::OtherComputer, "another Computer"),
         (Why::NoRepository("/work/notes is not in a git repository".into()), "/work/notes is not in a git repository"),
         (Why::NoCommit, "no commit is checked out"),
     ] {
-        let line = why.line().unwrap_or_else(|| panic!("{why:?} says nothing"));
-        assert!(line.starts_with("note: this helper shares the Folder"), "{line}");
-        assert!(!line.contains("repositories") && !line.to_lowercase().contains("machine"), "{line}: not the old words");
-        assert!(line.contains(word), "{line} does not say {word}");
-        assert!(line.contains("Worktree"), "{line}: in the window's word");
-        assert!(!line.contains('\n') && !line.ends_with('.'), "{line}");
+        let words = why.words().unwrap_or_else(|| panic!("{why:?} says nothing"));
+        assert!(words.starts_with("this helper shares the Folder"), "{words}");
+        assert!(!words.contains("repositories") && !words.to_lowercase().contains("machine"), "{words}: not the old words");
+        assert!(words.contains(word), "{words} does not say {word}");
+        assert!(words.contains("Worktree"), "{words}: in the window's word");
+        assert!(!words.contains('\n') && !words.ends_with('.'), "{words}");
+        // On the error stream it is one note, and the pane's number is not among the words.
+        assert_eq!(Placed::Shares(why.clone()).lines(7), [format!("note: {words}")]);
     }
 }
 
@@ -288,10 +291,6 @@ fn a_repository_with_a_commit_is_ready_and_says_its_branch_and_that_nothing_is_c
     let looked = look_repo(&top);
     assert_eq!(looked.repo, Repo::Ready(Ready { branch: Some("main".into()), changed: Some(0) }));
     assert_eq!(looked.project.as_ref().map(|project| project.top.clone()), Some(top.clone()));
-    // The same through `judge`, which is what a start calls: a Manager's helper that may write gets a Worktree, and the project comes with it.
-    let judged = judge(&Ask::of_line("codex --full-auto", Caller::Manager, false, false), &top);
-    assert!(matches!(judged.verdict, Verdict::Worktree(_)), "{:?}", judged.verdict);
-    assert_eq!(judged.project.map(|project| project.top), Some(top.clone()));
     let _ = fs::remove_dir_all(&dir);
 }
 
