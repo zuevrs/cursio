@@ -191,7 +191,8 @@ fn yes(dir: &Path, args: &[&str]) -> bool {
 /// What a task is called: the name of its folder, of its tab, and of its branch after `cursio/`. The words are
 /// trimmed and joined by a dash. A name is one folder and nothing more: a `/` in it would put the task somewhere
 /// else (an absolute one replaces the whole path), a `..` would climb out, and a name that begins with a dash or
-/// a dot is taken for an option or a hidden folder.
+/// a dot is taken for an option or a hidden folder. A character that takes no room, or that turns the text round (`U+202E`), is no part of
+/// a name either: an agent chooses names too, and one with it would show in a tab, a branch and a folder as another word.
 pub fn tidy_name(name: &str) -> Result<String, String> {
     let name = name.split_whitespace().collect::<Vec<_>>().join("-");
     if name.is_empty() {
@@ -212,8 +213,8 @@ pub fn tidy_name(name: &str) -> Result<String, String> {
     if name.ends_with(['.', '/']) || name.ends_with(".lock") {
         return Err("git does not take a name that ends so".to_string());
     }
-    if let Some(bad) = name.chars().find(|ch| ch.is_control() || matches!(ch, '~' | '^' | ':' | '?' | '*' | '[' | '@' | '{' | '}' | '"' | '\'' | '`' | '$' | '&' | '|' | ';' | '<' | '>' | '(' | ')' | '!' | '#' | '%' | '=' | '+' | ',')) {
-        return Err(format!("a name has no {} in it", if bad.is_control() { "control character".to_string() } else { bad.to_string() }));
+    if let Some(bad) = name.chars().find(|ch| ch.is_control() || crate::tabs::is_unseen(*ch) || matches!(ch, '~' | '^' | ':' | '?' | '*' | '[' | '@' | '{' | '}' | '"' | '\'' | '`' | '$' | '&' | '|' | ';' | '<' | '>' | '(' | ')' | '!' | '#' | '%' | '=' | '+' | ',')) {
+        return Err(format!("a name has no {} in it", if bad.is_control() || crate::tabs::is_unseen(bad) { "control character".to_string() } else { bad.to_string() }));
     }
     Ok(name)
 }

@@ -11,7 +11,7 @@ use crate::testkit::scratch::Scratch;
 
 /// A repository in a temporary folder of its own, with `a.txt` and what `names` lists committed, and nothing in it of the person's config.
 /// None where there is no git (a test then says so and ends).
-fn repo(name: &str, names: &[&str]) -> Option<(Scratch, PathBuf)> {
+pub(super) fn repo(name: &str, names: &[&str]) -> Option<(Scratch, PathBuf)> {
     let git = crate::disk::git()?;
     let scratch = Scratch::new(name);
     let root = scratch.create().to_path_buf();
@@ -37,7 +37,7 @@ fn repo(name: &str, names: &[&str]) -> Option<(Scratch, PathBuf)> {
 }
 
 /// The same git, asked something of the repository, for the setup of a test.
-fn git_in(root: &Path, args: &[&str]) {
+pub(super) fn git_in(root: &Path, args: &[&str]) {
     let git = crate::disk::git().expect("a repository was made, so git is there");
     let mut command = Command::new(git);
     crate::testkit::git::hermetic(&mut command);
