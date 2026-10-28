@@ -50,6 +50,7 @@ mod retry_turns;
 mod asleep;
 mod checkpoints_by_folder;
 mod tools_door;
+mod tool_ask;
 
 pub(super) fn options(interactive: bool) -> Options {
     Options {

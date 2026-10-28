@@ -13,7 +13,7 @@ use crate::mcp::{Cancel, Options, Server};
 use crate::mcp_http::Wish;
 
 fn wish(args: &[&str], pane: Option<u32>) -> Wish {
-    Wish { args: args.iter().map(|word| word.to_string()).collect(), pane }
+    Wish { args: args.iter().map(|word| word.to_string()).collect(), pane, asker: None }
 }
 
 /// What the stdio server says to a message, for the same tools in the same pane: the answer that the door must give too.

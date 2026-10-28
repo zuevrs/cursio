@@ -21,6 +21,8 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Map, Value, json};
 
+pub mod ask;
+
 pub const USAGE: &str = "\
 usage: cursio mcp [--read-only] [--panes] [--browser] [--project] [--screen [--screen-only APP]]
                   [--publish] [--all] [--profile NAME]
@@ -2604,6 +2606,9 @@ pub struct Server {
     read_only: bool,
     /// The set of active plugin tool names from the most recent `tools/list` or check, used to emit `notifications/tools/list_changed`.
     last_plugin_tools: Mutex<Option<Vec<String>>>,
+    /// Who the tool `ask_user_question` puts its questions to (build88 h4): the Thread that this server is the door of. None where there is no
+    /// one to ask (`cursio mcp` runs away from any Thread), and then the tool is not listed and is not a tool of this server.
+    asker: Option<Arc<dyn ask::Asker>>,
 }
 
 /// The pane the environment says this program runs in.
@@ -2708,7 +2713,14 @@ impl Server {
             plugins_enabled: options.groups.contains(&Group::Plugins),
             read_only: options.read_only,
             last_plugin_tools: Mutex::new(None),
+            asker: None,
         }
+    }
+
+    /// The same, with the tool that asks the person (`ask_user_question`) put to `asker`; none leaves the server as it was.
+    pub fn with_asker(mut self, asker: Option<Arc<dyn ask::Asker>>) -> Server {
+        self.asker = asker;
+        self
     }
 
     /// The same, as if it were run in this pane (none: in no pane), whatever the environment says.
@@ -2922,6 +2934,9 @@ impl Server {
                     let names: Vec<String> = plugin_tools.iter().map(|t| t.mcp_name.clone()).collect();
                     *locked(&self.last_plugin_tools) = Some(names);
                     list.extend(plugin_tools.iter().map(Self::listed_plugin_tool));
+                    if self.asker.is_some() {
+                        list.push(ask::listed());
+                    }
                     reply(id, json!({ "tools": list }))
                 }
                 "tools/call" => match self.call(&params, cancel) {
@@ -2978,6 +2993,11 @@ impl Server {
 
     fn call(&self, params: &Value, cancel: &Cancel) -> Result<Option<Value>, String> {
         let name = params.get("name").and_then(Value::as_str).ok_or("a tool call needs the name of the tool")?;
+        if name == ask::NAME
+            && let Some(asker) = &self.asker
+        {
+            return Ok(Some(ask::call(asker.as_ref(), params.get("arguments").unwrap_or(&Value::Null), cancel)));
+        }
         if name.starts_with("plugin_") {
             let given = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
             return self.call_plugin(name, given);
@@ -3278,6 +3298,9 @@ mod fuzz;
 /// The tools that a program in a pane can call, read for what a hostile caller gets (s2).
 #[cfg(test)]
 mod doors_tests;
+/// The tool that asks the person (build88 h4).
+#[cfg(test)]
+mod ask_tests;
 
 #[cfg(test)]
 mod tests {

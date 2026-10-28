@@ -8,22 +8,22 @@ use std::net::TcpStream;
 use std::time::Duration as Wait;
 
 /// A Thread of dsh with tools at the level `panes`, as the window starts it (`cursio acp --tools panes`).
-fn dsh() -> Options {
+pub(super) fn dsh() -> Options {
     Options { name: Some("dsh".into()), tools: crate::config::ChatTools::Panes, mcp_servers: vec![cursio_server(&["mcp"])], ..chatty() }
 }
 
 /// What dsh says in `initialize` of how it takes tool servers.
-fn takes_an_address() -> Value {
+pub(super) fn takes_an_address() -> Value {
     json!({"mcpCapabilities": {"http": true}})
 }
 
 /// The tool servers of the request that was sent after `initialize`.
-fn servers_of(talk: &Talk) -> Vec<Value> {
+pub(super) fn servers_of(talk: &Talk) -> Vec<Value> {
     talk.sent[1]["params"]["mcpServers"].as_array().expect("a list of tool servers").clone()
 }
 
 /// One POST to a door, as an agent's client makes it: what the door said, as its status and its body.
-fn knock(url: &str, bearer: Option<&str>, message: &Value) -> (u16, String) {
+pub(super) fn knock(url: &str, bearer: Option<&str>, message: &Value) -> (u16, String) {
     let address = url.strip_prefix("http://").and_then(|rest| rest.split('/').next()).expect("an address");
     let mut stream = TcpStream::connect(address).expect("the door is there");
     stream.set_read_timeout(Some(Wait::from_secs(10))).unwrap();
@@ -38,11 +38,11 @@ fn knock(url: &str, bearer: Option<&str>, message: &Value) -> (u16, String) {
     (status, answer.split_once("\r\n\r\n").map(|(_, body)| body.to_string()).unwrap_or_default())
 }
 
-fn key_of(server: &Value) -> String {
+pub(super) fn key_of(server: &Value) -> String {
     server["headers"][0]["value"].as_str().expect("a header").strip_prefix("Bearer ").expect("a bearer").to_string()
 }
 
-fn url_of(server: &Value) -> String {
+pub(super) fn url_of(server: &Value) -> String {
     server["url"].as_str().expect("an address").to_string()
 }
 

@@ -8,6 +8,7 @@ mod account;
 mod retry;
 mod asleep;
 mod door;
+mod tool_ask;
 
 #[cfg(test)]
 pub(crate) use self::session::learned_settings;
@@ -47,6 +48,10 @@ pub enum Ev {
     /// when it was given one; or the words of why it could not be run, in which case the one that was is still there and is let go of
     /// with the end of the conversation.
     Restarted(Result<Option<PathBuf>, String>),
+    /// A call of Cursio's tool that asks the person (`ask_user_question`, at the Thread's door) came with its questions (build88 h4).
+    ToolAsk(tool_ask::ToolAsk),
+    /// The call with this id was taken back by its client: its card is taken away.
+    ToolAskGone(u64),
 }
 
 /// What the engine would have done.
@@ -748,6 +753,10 @@ pub struct Engine {
     waking: bool,
     /// How the tools are given to the agent of this process, and the door of the Thread where they are given as an address (`door`).
     doorway: door::Doorway,
+    /// Where the calls of the tool that asks the person arrive (`listen_for_tools`): the engine's own event channel; none in a test that has none.
+    events: Option<std::sync::mpsc::Sender<Ev>>,
+    /// The questions of the tool that wait for the person, by the id they were shown under, with the way back to the call that waits.
+    tool_asks: std::collections::HashMap<String, tool_ask::Waiting>,
 }
 
 /// A sign-in that is run at the terminal: what it is called, and what the engine was at when it began (which is what it is
@@ -858,6 +867,8 @@ impl Engine {
             again: retry::Again::default(),
             waking: false,
             doorway: door::Doorway::default(),
+            events: None,
+            tool_asks: std::collections::HashMap::new(),
         }
     }
 
@@ -921,7 +932,10 @@ impl Engine {
             Ev::LoginDone(result) => self.login_over(result, &mut out),
             Ev::NotRead(line) => self.not_read(&line, &mut out),
             Ev::Restarted(result) => self.restarted(result, &mut out),
+            Ev::ToolAsk(ask) => self.tool_ask(ask, &mut out),
+            Ev::ToolAskGone(id) => self.tool_ask_gone(id, &mut out),
         }
+        self.route_tool_replies(&mut out);
         out
     }
 

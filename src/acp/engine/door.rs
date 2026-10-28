@@ -90,7 +90,7 @@ impl Engine {
             // What `cursio mcp` is given after its own name says which tools; the pane is the one the Thread is in.
             let args = own.args.split_first().map(|(_, flags)| flags.to_vec()).unwrap_or_default();
             let pane = own.env.iter().find(|(name, _)| name == "CURSIO_PANE").and_then(|(_, value)| value.parse().ok());
-            match crate::mcp_http::open(crate::mcp_http::Wish { args, pane }) {
+            match crate::mcp_http::open(crate::mcp_http::Wish { args, pane, asker: self.thread_asker() }) {
                 Ok(door) => {
                     self.doorway.door = Some(door);
                     self.doorway.could_not = None;

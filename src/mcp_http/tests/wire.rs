@@ -61,7 +61,7 @@ fn head_of(door: &crate::mcp_http::Door, more: &str) -> String {
 
 #[test]
 fn a_body_that_comes_in_pieces_is_put_together() {
-    let Some((door, _)) = door(Wish { args: vec!["--panes".to_string()], pane: None }) else { return };
+    let Some((door, _)) = door(Wish { args: vec!["--panes".to_string()], pane: None, asker: None }) else { return };
     let message = json!({"jsonrpc": "2.0", "id": 1, "method": "ping"}).to_string();
     let (first, second) = message.split_at(11);
     let mut stream = connect(&door);
@@ -76,7 +76,7 @@ fn a_body_that_comes_in_pieces_is_put_together() {
 
 #[test]
 fn a_chunked_body_is_put_together_with_its_extensions_and_trailers_let_go() {
-    let Some((door, _)) = door(Wish { args: vec!["--panes".to_string()], pane: None }) else { return };
+    let Some((door, _)) = door(Wish { args: vec!["--panes".to_string()], pane: None, asker: None }) else { return };
     let message = json!({"jsonrpc": "2.0", "id": 3, "method": "ping"}).to_string();
     let (first, second) = message.split_at(20);
     let mut body = String::new();
@@ -92,7 +92,7 @@ fn a_chunked_body_is_put_together_with_its_extensions_and_trailers_let_go() {
 
 #[test]
 fn a_body_whose_shape_is_wrong_is_refused_with_a_word_and_nothing_is_run() {
-    let Some((door, runner)) = door(Wish { args: vec!["--panes".to_string()], pane: None }) else { return };
+    let Some((door, runner)) = door(Wish { args: vec!["--panes".to_string()], pane: None, asker: None }) else { return };
     let tool = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "pane_list", "arguments": {}}}).to_string();
     let refused = |more: &str, body: &str| {
         let mut stream = connect(&door);
@@ -114,7 +114,7 @@ fn a_body_whose_shape_is_wrong_is_refused_with_a_word_and_nothing_is_run() {
 
 #[test]
 fn a_client_that_waits_to_be_told_to_go_on_is_told() {
-    let Some((door, _)) = door(Wish { args: vec!["--panes".to_string()], pane: None }) else { return };
+    let Some((door, _)) = door(Wish { args: vec!["--panes".to_string()], pane: None, asker: None }) else { return };
     let message = json!({"jsonrpc": "2.0", "id": 1, "method": "ping"}).to_string();
     let mut stream = connect(&door);
     stream.write_all(head_of(&door, &format!("Expect: 100-continue\r\nContent-Length: {}\r\n", message.len())).as_bytes()).unwrap();
@@ -128,7 +128,7 @@ fn a_client_that_waits_to_be_told_to_go_on_is_told() {
 
 #[test]
 fn a_connection_is_ended_after_its_one_answer_and_the_answer_is_never_kept() {
-    let Some((door, _)) = door(Wish { args: vec!["--panes".to_string()], pane: None }) else { return };
+    let Some((door, _)) = door(Wish { args: vec!["--panes".to_string()], pane: None, asker: None }) else { return };
     let said = raw(&door, &request("POST", "/mcp", &usual(&door), &json!({"jsonrpc": "2.0", "id": 1, "method": "ping"}).to_string()));
     assert_eq!(said.header("connection"), Some("close"));
     assert_eq!(said.header("cache-control"), Some("no-store"));
@@ -139,7 +139,7 @@ fn a_connection_is_ended_after_its_one_answer_and_the_answer_is_never_kept() {
 #[test]
 fn a_client_that_is_still_sending_a_body_that_was_refused_is_told_so_and_is_not_reset() {
     use crate::mcp_http::door::MOST_BODY;
-    let Some((door, runner)) = door(Wish { args: vec!["--panes".to_string()], pane: None }) else { return };
+    let Some((door, runner)) = door(Wish { args: vec!["--panes".to_string()], pane: None, asker: None }) else { return };
     let mut stream = connect(&door);
     let length = MOST_BODY + 1;
     let mut head = String::from("POST /mcp HTTP/1.1\r\n");
