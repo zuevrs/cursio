@@ -1496,7 +1496,9 @@ mod tests {
     #[test]
     fn a_connection_that_broke_is_told_to_those_who_wait_and_is_made_again_after_a_while() {
         let dials = Arc::new(AtomicUsize::new(0));
-        let far = Far::over("devbox".into(), Duration::from_millis(80), there("", dials.clone()));
+        // The while before it is tried again is two seconds, so that a slow machine that comes late to the check below still finds the
+        // connection down for it; the while is then taken as gone by moving the break back in time, and not by waiting for it.
+        let far = Far::over("devbox".into(), Duration::from_secs(2), there("", dials.clone()));
         assert!(far.ask(Question::Home).is_ok());
         // The line goes down under it.
         {
@@ -1524,7 +1526,12 @@ mod tests {
         }
         assert!(went_down, "the break was noticed");
         assert!(far.ask(Question::Home).is_err(), "told at once, not tried again yet");
-        std::thread::sleep(Duration::from_millis(120));
+        assert_eq!(dials.load(Ordering::SeqCst), 1, "not dialled again while the while lasts");
+        {
+            let mut state = far.state();
+            let State::Down(at, ..) = &mut *state else { panic!("the connection is down") };
+            *at = at.checked_sub(Duration::from_secs(3)).expect("the clock has run for three seconds");
+        }
         assert!(far.ask(Question::Home).is_ok(), "tried again");
         assert_eq!(dials.load(Ordering::SeqCst), 2);
     }
