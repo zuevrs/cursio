@@ -25,6 +25,7 @@ mod pane_view;
 mod panes;
 mod peek;
 mod project_follow;
+mod open_from_outside;
 mod prompts;
 mod tab_facts;
 mod rail_agents;
@@ -149,6 +150,8 @@ mod update_agents_tests;
 mod update_rows_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod start_in_folder_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod open_from_outside_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod hidden_tab_place_tests;
 #[cfg(all(test, feature = "offscreen"))]

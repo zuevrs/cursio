@@ -1,0 +1,179 @@
+//! What the window is asked over its door (`window.sock`, which `railstatus` serves) to open a path or to go to a tab (build84, c2 to c4):
+//! the words that `cursio .`, `cursio PATH` and `cursio -e` put to it, and the words it answers with. The window runs on its own and the
+//! command line is another program, so what is said between them is one line each way, plain text, and nothing here needs the window:
+//! both sides call the same functions.
+//!
+//! A path is written with every byte that is not a letter, a digit or one of `/ . _ - ~` as `%` and two capital hex digits, so a name that
+//! has a space, a newline or a percent sign in it is still ONE word on ONE line and arrives as it was. The folders that Finder and the Dock
+//! hand over are `file:` addresses, which are read here too (`path_of_url`), with the same reading of `%`.
+
+use crate::io_words;
+use std::ffi::OsString;
+use std::io::{ErrorKind, Read, Write};
+use std::os::unix::ffi::{OsStrExt, OsStringExt};
+use std::os::unix::net::UnixStream;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+/// What the window is asked.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Asked {
+    /// A folder to open as a tab, or a file to show.
+    Open(PathBuf),
+    /// The tab that has this pane to the front.
+    Go(u32),
+}
+
+/// What came of putting a question to the window.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Door {
+    /// The window answered, with this text.
+    Answered(String),
+    /// No window listens here: none is open for this home.
+    Nobody,
+    /// A window may be there, but the question could not be put or answered, for this reason.
+    Failed(String),
+}
+
+/// How long a question is given: the window answers within 3 seconds (`app.rs`), so a longer silence is none.
+const WAIT: Duration = Duration::from_secs(5);
+
+/// Where the window listens: the file `window.sock` in the data folder (`CURSIO_HOME` moves it). `railstatus::serve` listens there, and a
+/// test of that holds the two paths together.
+pub fn door_path() -> PathBuf {
+    crate::config::data_dir().join("window.sock")
+}
+
+/// Puts one question to the window that runs here.
+pub fn ask(question: &str) -> Door {
+    ask_at(&door_path(), question)
+}
+
+/// Puts one question to the window at `path`, and says how it ended in the three ways that a command which opens things must tell apart:
+/// the window answered, none listens there (so the app may be started), or it could not be asked or did not answer.
+pub fn ask_at(path: &Path, question: &str) -> Door {
+    let mut stream = match UnixStream::connect(path) {
+        Ok(stream) => stream,
+        Err(error) if matches!(error.kind(), ErrorKind::NotFound | ErrorKind::ConnectionRefused) => return Door::Nobody,
+        Err(error) => return Door::Failed(format!("cannot ask the window at {}: {}", path.display(), io_words::why(&error))),
+    };
+    let _ = stream.set_read_timeout(Some(WAIT));
+    let _ = stream.set_write_timeout(Some(WAIT));
+    if let Err(error) = writeln!(stream, "{question}") {
+        return Door::Failed(format!("cannot ask the window: {}", io_words::why(&error)));
+    }
+    let mut text = String::new();
+    if let Err(error) = stream.read_to_string(&mut text) {
+        return Door::Failed(match error.kind() {
+            ErrorKind::WouldBlock | ErrorKind::TimedOut => "the window did not answer in time".to_string(),
+            _ => format!("the window did not answer: {}", io_words::why(&error)),
+        });
+    }
+    if text.is_empty() {
+        Door::Failed("the window answered nothing".to_string())
+    } else {
+        Door::Answered(text)
+    }
+}
+
+/// The line to put to the window.
+pub fn question(asked: &Asked) -> String {
+    match asked {
+        Asked::Open(path) => format!("open {}", encode(path)),
+        Asked::Go(pane) => format!("go {pane}"),
+    }
+}
+
+/// What a line asks, or none when it is not a question of this kind (the rail's `status` is another one's, and a line that is cut or
+/// has no path in it is nobody's).
+#[cfg(any(feature = "gui", test))]
+pub fn parse(line: &str) -> Option<Asked> {
+    let (word, rest) = line.trim().split_once(' ')?;
+    let rest = rest.trim();
+    match word {
+        "open" if !rest.is_empty() => Some(Asked::Open(decode(rest)?)),
+        "go" => rest.parse().ok().map(Asked::Go),
+        _ => None,
+    }
+}
+
+/// A path as one word: its bytes, with all but the plain ones as `%XX`.
+pub fn encode(path: &Path) -> String {
+    let mut word = String::new();
+    for &byte in path.as_os_str().as_bytes() {
+        if byte.is_ascii_alphanumeric() || b"/._-~".contains(&byte) {
+            word.push(char::from(byte));
+        } else {
+            word.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    word
+}
+
+/// The path that `encode` made a word of. A `%` that is not followed by two hex digits is no word of ours, and so is a path that has a
+/// NUL in it (no system call can name one).
+#[cfg(any(feature = "gui", test))]
+pub fn decode(word: &str) -> Option<PathBuf> {
+    let bytes = unescape(word)?;
+    (!bytes.contains(&0)).then(|| PathBuf::from(OsString::from_vec(bytes)))
+}
+
+#[cfg(any(feature = "gui", test))]
+fn unescape(word: &str) -> Option<Vec<u8>> {
+    let mut out = Vec::with_capacity(word.len());
+    let mut bytes = word.bytes();
+    while let Some(byte) = bytes.next() {
+        if byte != b'%' {
+            out.push(byte);
+            continue;
+        }
+        let (high, low) = (bytes.next()?, bytes.next()?);
+        let digit = |hex: u8| char::from(hex).to_digit(16).map(|d| d as u8);
+        out.push(digit(high)? * 16 + digit(low)?);
+    }
+    Some(out)
+}
+
+/// What the window says back.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Said {
+    /// A tab was opened in the folder.
+    Opened,
+    /// The file is shown.
+    Shown,
+    /// The tab is in front.
+    Went,
+    /// The tab is not in the window yet (the window hears of a new tab a moment after the one who made it does).
+    NotYet,
+    /// It was refused, in these words.
+    Refused(String),
+}
+
+impl Said {
+    /// The line that goes back: one line, whatever the words of a refusal were.
+    #[cfg(any(feature = "gui", test))]
+    pub fn line(&self) -> String {
+        match self {
+            Said::Opened => "opened\n".to_string(),
+            Said::Shown => "shown\n".to_string(),
+            Said::Went => "went\n".to_string(),
+            Said::NotYet => "not yet\n".to_string(),
+            Said::Refused(words) => format!("cursio: {}\n", words.split_whitespace().collect::<Vec<_>>().join(" ")),
+        }
+    }
+
+    /// What a line that came back says. A line that is none of these is a refusal in its own words (the window of an older build, which
+    /// does not know the question, answers that it has no answer to it).
+    pub fn read(text: &str) -> Said {
+        match text.trim() {
+            "opened" => Said::Opened,
+            "shown" => Said::Shown,
+            "went" => Said::Went,
+            "not yet" => Said::NotYet,
+            other => Said::Refused(other.strip_prefix("cursio: ").unwrap_or(other).to_string()),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;
