@@ -17,3 +17,4 @@ mod cursor_rows;
 mod project_choice;
 mod scroll_rows;
 mod dimmed_rows;
+mod lit_row_aim;

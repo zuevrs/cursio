@@ -65,6 +65,7 @@ mod result_cards;
 mod roots;
 mod tools_page;
 mod project_scope;
+mod lit_row;
 #[cfg(all(test, feature = "offscreen"))]
 mod window_tests;
 #[cfg(all(test, feature = "offscreen"))]
@@ -545,6 +546,16 @@ struct Flash {
     /// How many times the page was scrolled to it already: twice, and the person's own scrolling is let be after. A scroll goes by
     /// where the page stands in the window, which a page that is drawn for the first time does not know: the second is the right one.
     scrolled: std::cell::Cell<u8>,
+    /// Where the row that is lit stood in the frame before (`lit_row`): the mark inside its light writes it as the frame is laid out, the
+    /// next render takes it, and the page is taken to the row itself where the head of its group does not show it.
+    stand: Rc<std::cell::Cell<Option<lit_row::Stand>>>,
+}
+
+impl Flash {
+    /// A search that went to the row `title` of `page`: the light's `epoch` is how the light tells this time from the one before.
+    fn new(page: Page, title: &'static str, epoch: usize) -> Flash {
+        Flash { page, title, epoch, scrolled: std::cell::Cell::new(0), stand: Rc::new(std::cell::Cell::new(None)) }
+    }
 }
 
 /// How many frames in a row the page is scrolled to the row that a search went to.
@@ -2284,6 +2295,7 @@ impl SettingsView {
         let epoch = self.flash.as_ref().map_or(self.flash_epoch, |flash| flash.epoch);
         let tone = design::pressed(&self.theme, Tone::Raised);
         let wash = div().absolute().top(px(-bleed)).bottom(px(-bleed)).left(px(-bleed)).right(px(-bleed)).rounded(px(radius)).bg(tone);
+        let wash = wash.children(self.lit_mark(bleed));
         widgets::eased(widgets::moves(), wash, ("settings-flash", epoch), FLASH, move |wash: Div, done| {
             wash.bg(design::fade(tone, widgets::Motion::clear(done, FLASH, widgets::Motion::FAST, widgets::Motion::SLOW)))
         })
@@ -3815,7 +3827,7 @@ impl SettingsView {
         window.focus(&self.focus, cx);
         self.flash_epoch = self.flash_epoch.wrapping_add(1);
         let epoch = self.flash_epoch;
-        self.flash = Some(Flash { page, title, epoch, scrolled: std::cell::Cell::new(0) });
+        self.flash = Some(Flash::new(page, title, epoch));
         self._flash_task = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(FLASH).await;
             let _ = this.update(cx, |this, cx| {
@@ -4225,8 +4237,10 @@ impl Render for SettingsView {
                 )
             });
 
+        // Where the row stood in the frame before. It is taken in every frame, so that the light of this one writes it afresh.
+        let stood = self.flash.as_ref().and_then(|flash| flash.stand.take());
         if let Some(at) = self.flash_at.take() {
-            self.scroll.scroll_to_top_of_item(at);
+            self.scroll_to_lit(at, stood);
             if let Some(flash) = &self.flash {
                 flash.scrolled.set(flash.scrolled.get() + 1);
                 // The next frame scrolls once more, now that the window knows where the page stands.

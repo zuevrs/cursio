@@ -192,7 +192,7 @@ impl SettingsView {
         window.focus(&self.focus, cx);
         self.flash_epoch = self.flash_epoch.wrapping_add(1);
         let epoch = self.flash_epoch;
-        self.flash = Some(Flash { page: Page::Agents, title: catalogue_page::AGENT_LIST, epoch, scrolled: std::cell::Cell::new(0) });
+        self.flash = Some(Flash::new(Page::Agents, catalogue_page::AGENT_LIST, epoch));
         self._flash_task = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(FLASH).await;
             let _ = this.update(cx, |this, cx| {
