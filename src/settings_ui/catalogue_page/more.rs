@@ -8,6 +8,7 @@
 use super::*;
 use crate::checkpoint::Limits;
 use crate::config::ThreadSleep;
+use crate::config::project::{Key, View};
 
 /// What the line of the fold says is in it, under its title.
 pub(in crate::settings_ui) const MORE_ABOUT: &str = "What agents are told, Undo, thinking, restarts, agents of your own";
@@ -67,6 +68,14 @@ pub(in crate::settings_ui) fn more_is_set(config: &Config) -> bool {
         || config.orchestration.enabled != start.orchestration.enabled
         || config.orchestration.max_depth != start.orchestration.max_depth
         || config.orchestration.max_children != start.orchestration.max_children
+}
+
+/// Whether the row of `More` that a project may say for itself (the checkpoints' switch) reads otherwise in the folder that `This project`
+/// shows than it does in the general settings: the project's own reason for the fold to be open (`SettingsView::project_groups`), as
+/// `more_is_set` is the general one. A project that says nothing, or says what the general settings say, is no reason: the row would be
+/// the one that the page shows in All projects.
+pub(in crate::settings_ui) fn more_differs_here(here: &View, general: &View) -> bool {
+    here.is_set(Key::Checkpoints) && here.checkpoints_in_chats() != general.checkpoints_in_chats()
 }
 
 impl SettingsView {

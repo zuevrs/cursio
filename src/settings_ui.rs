@@ -893,9 +893,9 @@ impl SettingsView {
     /// The file says this now.
     pub fn show(&mut self, config: &Config, chosen: ThemeChoice, cx: &mut Context<Self>) {
         let roots_changed = self.config.project_roots != config.project_roots;
-        let before = advanced_set(self.page, &self.config, self.claude_limits);
+        let before = self.groups_set(self.page);
         self.config = config.clone();
-        for group in advanced_set(self.page, &self.config, self.claude_limits) {
+        for group in self.groups_set(self.page) {
             if !before.contains(&group) {
                 self.expanded_advanced.insert(group);
             }
@@ -997,7 +997,8 @@ impl SettingsView {
     /// What a person set is not left behind a line they have to find: the groups of advanced settings of this page that hold
     /// something are open when the page is.
     fn open_what_is_set(&mut self, page: Page) {
-        self.expanded_advanced.extend(advanced_set(page, &self.config, self.claude_limits));
+        let groups = self.groups_set(page);
+        self.expanded_advanced.extend(groups);
     }
 
     /// The line of a group of advanced settings was clicked. What was typed in a group that is shut is not on the screen any
