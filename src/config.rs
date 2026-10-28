@@ -1897,7 +1897,7 @@ pub struct Config {
     /// chords Cursio gives it, so a file with no `[keys]` is today's keys exactly.
     pub keys: KeysConfig,
     /// The key that opens a chain of two, as tmux's `Ctrl+B` does (`keymap_prefix = "ctrl-b"`): after it, the next key within a second and a
-    /// half runs a command (`keymap/prefix.rs`). Not said, chains are off and no key changes. `Config::parse` copies it to `keys.prefix`.
+    /// half runs a command (`keymap/chains.rs`, `keymap/listen.rs`). Not said, chains are off and no key changes. `Config::parse` copies it to `keys.prefix`.
     pub keymap_prefix: Option<String>,
 }
 

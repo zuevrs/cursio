@@ -91,5 +91,7 @@ pub(super) fn library() -> usize {
 /// The twins for the layout in use, put in the keymap again: what the layout's change, and a change of the keys themselves (`keymap::apply`), ask for.
 pub(crate) fn rebind(cx: &mut App) {
     let layout = in_use(cx);
+    // The prefix is compared as it arrives on this layout (`keymap::listen`).
+    crate::keymap::live::layout_is(layout.clone());
     install(cx, LIBRARY.get(), layout.as_ref());
 }

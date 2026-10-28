@@ -52,11 +52,12 @@ pub(super) const NOT_PRESSED: &[(&str, &str)] = &[
     ("voice-mode-*", "a segment: the pill of a tab whose root is 24 high"),
     ("keep-awake-*", "a segment: the pill of a tab whose root is 24 high"),
     ("editor-*", "a segment: the pill of a tab whose root is 24 high"),
-    // The presets of the Keyboard page (k4 of build83_keys_layer): one row of segments. Named one by one, so that the Apply and Cancel buttons
+    // The presets of the Keyboard page (k4 of build83_keys_layer): one row of four segments. Named one by one, so that the Apply and Cancel buttons
     // of the look, which `key-preset-*` would also hide, stay held to the rule.
     ("key-preset-cursio", "a segment: the pill of a tab whose root is 24 high"),
     ("key-preset-ghostty", "a segment: the pill of a tab whose root is 24 high"),
     ("key-preset-kitty", "a segment: the pill of a tab whose root is 24 high"),
+    ("key-preset-tmux", "a segment: the pill of a tab whose root is 24 high"),
     ("opens-*", "a segment: the pill of a tab whose root is 24 high"),
     ("rail-show-*", "a segment: the pill of a tab whose root is 24 high"),
     ("rail-side-*", "a segment: the pill of a tab whose root is 24 high"),

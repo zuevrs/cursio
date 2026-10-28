@@ -4,11 +4,15 @@
 //! the file stays what the person reads.
 //!
 //! Only keys that the terminal's own documentation lists are here. A key that was not sure is left out and not guessed; each preset says in a
-//! comment where its keys were read from, and what it has that Cursio has no command for is not listed.
+//! comment where its keys were read from, and what it has that Cursio has no command for is not listed. tmux is the one whose keys are a prefix
+//! and a second key, so applying it also sets the prefix (`keymap_prefix`, `chains.rs`).
 
+use super::chains;
+use super::chord::Chord;
 use super::edit::{self, Token};
 use super::table::{Row, row_of, ROWS};
 use crate::config::KeysConfig;
+use std::sync::OnceLock;
 
 /// Another terminal's keys.
 #[derive(Debug)]
@@ -19,10 +23,12 @@ pub struct Preset {
     pub source: &'static str,
     /// A command and every key the terminal has for it, as the file writes them.
     pub rows: &'static [(&'static str, &'static [&'static str])],
+    /// The prefix the keys after it need, as the file writes it. Only tmux has one.
+    pub prefix: Option<&'static str>,
 }
 
-/// The keys Cursio gives: no rows, and applying it puts every command back.
-pub const CURSIO: Preset = Preset { id: "cursio", name: "Cursio", source: "the keys Cursio gives", rows: &[] };
+/// The keys Cursio gives: no rows, and applying it puts every command back and takes the prefix away.
+pub const CURSIO: Preset = Preset { id: "cursio", name: "Cursio", source: "the keys Cursio gives", rows: &[], prefix: None };
 
 /// Ghostty on macOS. Source: Ghostty's documentation of its default key bindings (ghostty.org/docs/config/keybind) and the defaults of its
 /// `src/config/Config.zig`, version 1.2: new_tab, close_surface, close_tab, new_split:right and :down, goto_split (previous, next, the four
@@ -33,6 +39,7 @@ pub const GHOSTTY: Preset = Preset {
     id: "ghostty",
     name: "Ghostty",
     source: "Ghostty's documented default keys (ghostty.org/docs/config/keybind)",
+    prefix: None,
     rows: &[
         ("new-tab", &["cmd-t"]),
         ("close-pane", &["cmd-w"]),
@@ -83,6 +90,7 @@ pub const KITTY: Preset = Preset {
     id: "kitty",
     name: "kitty",
     source: "kitty's documented default shortcuts (sw.kovidgoyal.net/kitty/conf)",
+    prefix: None,
     rows: &[
         ("copy", &["cmd-c", "ctrl-shift-c"]),
         ("paste", &["cmd-v", "ctrl-shift-v"]),
@@ -101,8 +109,19 @@ pub const KITTY: Preset = Preset {
     ],
 };
 
+/// tmux. Source: tmux's own table of the keys after its prefix, `tmux list-keys -T prefix` of tmux 3.6a, and the prefix `C-b` that it starts with.
+/// The keys are the ones `chains::SET` lists, and that file says which of tmux's keys are not here and why (the digits, the resize keys, `l`).
+/// Applying it sets the prefix to `ctrl-b`, so every command in the list has its key after it. The keys the commands have stay.
+pub const TMUX: Preset = Preset {
+    id: "tmux",
+    name: "tmux",
+    source: "tmux's own keys after its prefix (tmux list-keys -T prefix, tmux 3.6a)",
+    prefix: Some("ctrl-b"),
+    rows: chains::SET,
+};
+
 /// Every preset, in the order the page lists them.
-pub const ALL: &[&Preset] = &[&CURSIO, &GHOSTTY, &KITTY];
+pub const ALL: &[&Preset] = &[&CURSIO, &GHOSTTY, &KITTY, &TMUX];
 
 /// The preset with this id.
 pub fn by_id(id: &str) -> Option<&'static Preset> {
@@ -141,10 +160,29 @@ pub struct Plan {
     pub rows: Vec<(&'static str, Option<Vec<String>>)>,
     /// Whether applying it is putting every key back (the preset is Cursio's).
     pub restore: bool,
+    /// What happens to the prefix.
+    pub prefix: PrefixMove,
+    /// The prefix once it is applied, for the lines that draw a key after it.
+    pub prefix_after: Option<Chord>,
 }
 
-/// The other command that has `token` once it is given to `row` in `trial`, where both can be pressed: the key is not free.
+/// What applying a preset does to the prefix.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PrefixMove {
+    /// The prefix is as it was.
+    Keep,
+    /// The prefix becomes this key.
+    Set(&'static str),
+    /// There is no prefix after it.
+    Off,
+}
+
+/// The other command that has `token` once it is given to `row` in `trial`, where both can be pressed: the key is not free. A key after the prefix
+/// is free when no other command has it after the prefix.
 fn held_by_another(trial: &KeysConfig, row: &Row, token: &Token) -> Option<&'static Row> {
+    if let Token::Chain(chord) = token {
+        return edit::chain_taken_by(trial, row, chord);
+    }
     let wanted = edit::same_token(token);
     edit::clashes(trial).into_iter().find_map(|(first, second, chord)| {
         if Token::Chord(chord) != wanted {
@@ -160,29 +198,72 @@ fn held_by_another(trial: &KeysConfig, row: &Row, token: &Token) -> Option<&'sta
 }
 
 /// What applying `preset` to the keys as `keys` has them would do. A key that the command has already is not added twice; a key that another
-/// command has is left out and told; the other keys of the command stay where they are.
+/// command has is left out and told; the other keys of the command stay where they are. A preset with a prefix (tmux) sets it first, so that the
+/// commands that have a key after it by default are counted as the ones that change.
 pub fn plan(preset: &'static Preset, keys: &KeysConfig) -> Plan {
-    let mut plan = Plan { preset, moves: Vec::new(), same: 0, kept: 0, left: Vec::new(), rows: Vec::new(), restore: preset.rows.is_empty() };
-    if plan.restore {
+    let restore = preset.id == CURSIO.id;
+    let mut plan = Plan {
+        preset,
+        moves: Vec::new(),
+        same: 0,
+        kept: 0,
+        left: Vec::new(),
+        rows: Vec::new(),
+        restore,
+        prefix: PrefixMove::Keep,
+        prefix_after: chains::prefix_of(keys),
+    };
+    if restore {
+        // Every command goes back to the table's own keys, and with no prefix there is no key after it.
+        let mut bare = keys.clone();
+        bare.prefix = None;
+        if keys.prefix.is_some() {
+            plan.prefix = PrefixMove::Off;
+        }
+        plan.prefix_after = None;
         for row in ROWS.iter().filter(|row| row.rebindable) {
-            if edit::is_changed(row, keys) {
-                let now = edit::tokens_of(row, keys);
-                let was = edit::default_tokens(row);
-                plan.moves.push(Move { row, gained: was.iter().filter(|token| !now.contains(token)).cloned().collect(), lost: now.iter().filter(|token| !was.contains(token)).cloned().collect() });
-            } else {
+            let now = edit::tokens_of(row, keys);
+            let was = edit::default_tokens(row, &bare);
+            if now == was {
                 plan.same += 1;
+            } else {
+                plan.moves.push(Move {
+                    row,
+                    gained: was.iter().filter(|token| !now.contains(token)).cloned().collect(),
+                    lost: now.iter().filter(|token| !was.contains(token)).cloned().collect(),
+                });
             }
         }
         return plan;
     }
     let mut proposed = keys.clone();
+    if let Some(prefix) = preset.prefix
+        && keys.prefix.as_deref() != Some(prefix)
+    {
+        proposed.prefix = Some(prefix.to_string());
+        plan.prefix = PrefixMove::Set(prefix);
+        plan.prefix_after = Chord::parse(prefix);
+    }
     for (id, words) in preset.rows {
         let Some(row) = row_of(id).filter(|row| row.rebindable) else { continue };
-        let mut list = edit::tokens_of(row, &proposed);
-        let before = list.clone();
+        let now = edit::tokens_of(row, keys);
+        let base = edit::tokens_of(row, &proposed);
+        let mut list = base.clone();
         let mut blocked = false;
+        let mut dropped: Vec<Token> = Vec::new();
+        // A key after the prefix that the table gives by default and a person already gave another command is theirs: it is not taken.
+        if !proposed.rows.contains_key(row.id) {
+            for token in base.iter().filter(|token| token.is_chain()) {
+                if let Some(other) = held_by_another(&proposed, row, token) {
+                    list.retain(|held| held != token);
+                    dropped.push(edit::same_token(token));
+                    blocked = true;
+                    plan.left.push(Left { row, token: token.clone(), other });
+                }
+            }
+        }
         for token in words.iter().filter_map(|word| Token::parse(word)) {
-            if list.iter().any(|held| edit::same_token(held) == edit::same_token(&token)) {
+            if list.iter().any(|held| edit::same_token(held) == edit::same_token(&token)) || dropped.contains(&edit::same_token(&token)) {
                 continue;
             }
             let mut trial = proposed.clone();
@@ -197,17 +278,47 @@ pub fn plan(preset: &'static Preset, keys: &KeysConfig) -> Plan {
                 None => list = with,
             }
         }
-        if list == before {
+        if list != base {
+            proposed.rows.insert(row.id.to_string(), list.iter().map(Token::unparse).collect());
+            plan.rows.push((row.id, edit::stored(row, &proposed, &list)));
+        }
+        if list == now {
             // Nothing to add: the command has every key of the preset, or it could not be given the ones it lacks (which `left` says).
             plan.same += usize::from(!blocked);
         } else {
-            plan.moves.push(Move { row, gained: list.iter().filter(|token| !before.contains(token)).cloned().collect(), lost: Vec::new() });
-            proposed.rows.insert(row.id.to_string(), list.iter().map(Token::unparse).collect());
-            plan.rows.push((row.id, edit::stored(row, &list)));
+            plan.moves.push(Move {
+                row,
+                gained: list.iter().filter(|token| !now.contains(token)).cloned().collect(),
+                lost: now.iter().filter(|token| !list.contains(token)).cloned().collect(),
+            });
         }
     }
     plan.kept = ROWS.iter().filter(|row| row.rebindable && !preset.rows.iter().any(|(id, _)| *id == row.id)).count();
     plan
+}
+
+/// The keys as they are after `plan` is applied to `now`: what the file would say, so that a test (and `current`) can ask what a command has.
+pub fn applied(plan: &Plan, now: &KeysConfig) -> KeysConfig {
+    let mut out = now.clone();
+    if plan.restore {
+        out.rows.clear();
+    }
+    match &plan.prefix {
+        PrefixMove::Keep => {}
+        PrefixMove::Set(prefix) => out.prefix = Some(prefix.to_string()),
+        PrefixMove::Off => out.prefix = None,
+    }
+    for (id, words) in &plan.rows {
+        match words {
+            Some(words) => {
+                out.rows.insert(id.to_string(), words.clone());
+            }
+            None => {
+                out.rows.remove(*id);
+            }
+        }
+    }
+    out
 }
 
 impl Plan {
@@ -215,13 +326,17 @@ impl Plan {
     pub fn summary(&self) -> String {
         let count = |number: usize, one: &str, many: &str| format!("{number} {}", if number == 1 { one } else { many });
         if self.restore {
+            let prefix = if self.prefix == PrefixMove::Off { "; the prefix is taken away" } else { "" };
             return if self.moves.is_empty() {
-                "Every command has the keys Cursio gives it".to_string()
+                format!("Every command has the keys Cursio gives it{prefix}")
             } else {
-                format!("{} go back to the keys Cursio gives", count(self.moves.len(), "command", "commands"))
+                format!("{} go back to the keys Cursio gives{prefix}", count(self.moves.len(), "command", "commands"))
             };
         }
         let mut parts: Vec<String> = Vec::new();
+        if let (PrefixMove::Set(_), Some(prefix)) = (&self.prefix, &self.prefix_after) {
+            parts.push(format!("The prefix becomes {}", prefix.glyphs()));
+        }
         parts.push(if self.moves.is_empty() {
             "No command changes".to_string()
         } else {
@@ -241,32 +356,42 @@ impl Plan {
 
     /// One line for each command that changes, and one for each key that is not given.
     pub fn lines(&self) -> Vec<String> {
-        let glyphs = |tokens: &[Token]| tokens.iter().map(Token::glyphs).collect::<Vec<_>>().join(" ");
-        let mut out: Vec<String> = self
-            .moves
-            .iter()
-            .map(|one| match (one.gained.is_empty(), one.lost.is_empty()) {
-                (false, true) => format!("{} gets {}", one.row.words, glyphs(&one.gained)),
-                (true, false) => format!("{} loses {}", one.row.words, glyphs(&one.lost)),
-                _ => format!("{} gets {} and loses {}", one.row.words, glyphs(&one.gained), glyphs(&one.lost)),
-            })
-            .collect();
-        out.extend(self.left.iter().map(|one| format!("{} does not get {}: {} has it", one.row.words, one.token.glyphs(), one.other.words)));
+        let prefix = self.prefix_after.as_ref();
+        let glyphs = |tokens: &[Token]| tokens.iter().map(|token| token.glyphs_after(prefix)).collect::<Vec<_>>().join(" ");
+        let mut out: Vec<String> = Vec::new();
+        match (&self.prefix, prefix) {
+            (PrefixMove::Set(_), Some(prefix)) => {
+                out.push(format!("The prefix becomes {}: a terminal pane no longer gets that key unless it is pressed twice", prefix.glyphs()))
+            }
+            (PrefixMove::Off, _) => out.push("The prefix is taken away: a terminal pane gets its key again".to_string()),
+            _ => {}
+        }
+        out.extend(self.moves.iter().map(|one| match (one.gained.is_empty(), one.lost.is_empty()) {
+            (false, true) => format!("{} gets {}", one.row.words, glyphs(&one.gained)),
+            (true, false) => format!("{} loses {}", one.row.words, glyphs(&one.lost)),
+            _ => format!("{} gets {} and loses {}", one.row.words, glyphs(&one.gained), glyphs(&one.lost)),
+        }));
+        out.extend(self.left.iter().map(|one| format!("{} does not get {}: {} has it", one.row.words, one.token.glyphs_after(prefix), one.other.words)));
         out
     }
 }
 
-/// Which preset the keys are: Cursio's when no command has other keys than the table's, a preset's when the keys are exactly what applying it to
-/// the table's keys writes, and none (a person's own) otherwise.
-pub fn current(keys: &KeysConfig) -> Option<&'static Preset> {
-    let changed: Vec<&'static Row> = ROWS.iter().filter(|row| edit::is_changed(row, keys)).collect();
-    if changed.is_empty() {
-        return Some(&CURSIO);
-    }
-    ALL.iter().copied().filter(|preset| !preset.rows.is_empty()).find(|preset| {
-        let written = plan(preset, &KeysConfig::default());
-        let wanted: Vec<(&str, Vec<String>)> = written.rows.iter().filter_map(|(id, words)| words.clone().map(|words| (*id, words))).collect();
-        wanted.len() == changed.len()
-            && wanted.iter().all(|(id, words)| row_of(id).is_some_and(|row| edit::tokens_of(row, keys).iter().map(Token::unparse).collect::<Vec<_>>() == *words))
+/// Whether two sets of keys give every command the same keys and have the same prefix.
+fn same_keys(a: &KeysConfig, b: &KeysConfig) -> bool {
+    chains::prefix_of(a) == chains::prefix_of(b) && ROWS.iter().filter(|row| row.rebindable).all(|row| edit::tokens_of(row, a) == edit::tokens_of(row, b))
+}
+
+/// The keys that each preset makes of the table's own: worked out once, as they do not depend on anything a person changes.
+fn made() -> &'static Vec<(&'static Preset, KeysConfig)> {
+    static MADE: OnceLock<Vec<(&'static Preset, KeysConfig)>> = OnceLock::new();
+    MADE.get_or_init(|| {
+        let table = KeysConfig::default();
+        ALL.iter().map(|preset| (*preset, applied(&plan(preset, &table), &table))).collect()
     })
+}
+
+/// Which preset the keys are: Cursio's when no command has other keys than the table's and there is no prefix, another preset's when the keys and
+/// the prefix are exactly what applying it to the table's keys makes, and none (a person's own) otherwise.
+pub fn current(keys: &KeysConfig) -> Option<&'static Preset> {
+    made().iter().find(|(_, made)| same_keys(made, keys)).map(|(preset, _)| *preset)
 }

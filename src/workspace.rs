@@ -56,6 +56,7 @@ mod editor_door;
 mod omp_door;
 mod git_asks;
 mod pill;
+mod chain_hint;
 mod notice;
 mod tab_drop;
 mod tab_hook;
@@ -1865,6 +1866,10 @@ impl Render for Workspace {
         // The messages that plugins show stand over everything but the palette.
         if let Some(toasts) = self.render_plugin_toasts(cx) {
             root = root.child(toasts);
+        }
+        // While the key after the prefix is waited for, what each key does is listed in a card at the foot of the panes.
+        if let Some(hint) = self.render_chain_hint(area, window) {
+            root = root.child(hint);
         }
         // What the window just did is said in one line at the foot, over those messages: it answers what the person did.
         if let Some(notice) = self.render_notice(area, cx) {
