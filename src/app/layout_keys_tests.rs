@@ -181,8 +181,9 @@ fn every_command_has_a_key_on_the_hebrew_keyboard(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn without_the_twins_the_signs_with_shift_and_the_moved_brackets_have_no_key_on_some_layouts(cx: &mut TestAppContext) {
-    // What was true before k1, kept as a pin that the check above can fail: the keymap alone has no key for `cmd-shift-]` on any layout (it came through a
-    // menu) and none for `cmd-[` on a French keyboard, and every other layout lacks only the first.
+    // What was true before k1, kept as a pin that the check above can fail: with no twin bound the keymap has no key for `cmd-shift-]` on any layout (a
+    // press with Shift arrives as the sign it types) and none for `cmd-[` on a French, a German or a Turkish keyboard (the key types another sign under
+    // Command); the other layouts do have a key for `cmd-[`.
     let library = bound(cx);
     for who in ["US", "French AZERTY", "German QWERTZ", "Turkish Q", "Russian", "Dvorak", "Colemak", "Greek", "Hebrew"] {
         let layout = layout(who);
