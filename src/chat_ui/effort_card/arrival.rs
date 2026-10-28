@@ -44,7 +44,12 @@ pub const RING_SPEED: f32 = 87.0;
 pub const RING_LIFE: f32 = 0.48;
 pub const RING_PEAK_AT: f32 = 0.15;
 pub const RING_PEAK: f32 = 0.27;
-pub const RING_STROKE: f32 = 2.0;
+/// How thick the ring is at its birth, in points (`build86_effort_like_the_video`, e3). The window draws the border of a quad in WHOLE device pixels (its
+/// own `snap_border_widths`: halves go towards zero and nothing is thinner than one pixel), so a stroke is a count of pixels and not a number of points:
+/// 2.0 was 2 pixels on a screen of one pixel to a point and 4 on a Retina one, and the lab's one measure (the half-height width of the ring's profile,
+/// the same function for the video and for ours) read it 2.07 points against the video's 1.44. At 1.5 it is 1 pixel and 3, thinning to 1 and 2 as it
+/// goes (`ring`: a third thinner by its end, 0.98 points), which that measure reads 1.58 points on the lab's screen of one pixel to a point.
+pub const RING_STROKE: f32 = 1.5;
 /// How sharply the ring's light ends: the video's ring is as clear as ever until 0.4 s and last seen at 0.42 s (54 points out), where ours at the power of 2.2 was
 /// last seen at 0.30 s (`build73_effort_signatures`, t3); at 4.5 it is still 0.27 at 0.3 s and 0.17 at 0.42 s.
 pub const RING_TAIL: f32 = 4.5;

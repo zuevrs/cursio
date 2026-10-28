@@ -64,9 +64,27 @@ fn the_ring_leaves_just_outside_the_handle_at_the_videos_pace_and_is_gone_when_i
     let last = ring(RING_LIFE - 0.002).unwrap();
     assert!(last.alpha < 0.01 && last.radius > 59.0 && last.radius < 62.0, "{last:?}");
     // MENDED for build64: only while the ring lasts (it was 0 to 500 ms and the ring is gone at 480).
+    // MENDED for build86 (e3), over its line: the ring is 1.5 points at its birth and 0.98 at its end (it was 2.0 and 1.3, which the window draws as 4 and 3
+    // pixels on a Retina screen where the video's ring, by the one measure, is 1.44 points through its blur).
     for k in 0..480 {
         let now = ring(k as f32 / 1000.0).unwrap();
-        assert!((1.0..=2.1).contains(&now.stroke), "{now:?}");
+        assert!((0.95..=1.51).contains(&now.stroke), "{now:?}");
+    }
+}
+
+#[test]
+fn the_ring_is_one_and_a_half_points_at_its_birth_and_a_third_thinner_at_its_end_and_never_thickens() {
+    // build86 e3: the window snaps a border to whole device pixels, so the stroke is chosen to be 1 pixel at one to the point and 3 then 2 at two to the
+    // point (`window_tests::effort_ring` reads the pixels that the window draws).
+    let birth = ring(0.0).unwrap().stroke;
+    assert!((birth - RING_STROKE).abs() < 1e-6 && (RING_STROKE - 1.5).abs() < 1e-6, "{birth}");
+    let end = ring(RING_LIFE - 0.001).unwrap().stroke;
+    assert!((end / birth - 0.65).abs() < 0.01, "a third thinner by its end: {birth} to {end}");
+    let mut last = f32::MAX;
+    for k in 0..480 {
+        let stroke = ring(k as f32 / 1000.0).unwrap().stroke;
+        assert!(stroke <= last + 1e-6, "it only thins: {stroke} after {last} at {k} ms");
+        last = stroke;
     }
 }
 
