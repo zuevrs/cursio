@@ -302,10 +302,11 @@ pub fn finished_turns(log: &ChatLog) -> usize {
     footers + told_again
 }
 
-/// Whether a Thread offers `Continue from a summary` in the palette: one turn is over at the least, nothing is at work now (a turn that
-/// goes on would be cut off by the new session, and its words are not yet the end of it) and the agent asks nothing that waits for an answer.
+/// Whether a Thread offers `Continue from a summary` in the palette: one turn is over at the least, and either nothing is at work now
+/// (a turn that goes on would be cut off by the new session, and its words are not yet the end of it) with no ask that waits for an
+/// answer, or the agent has hung up (`over`: nothing is at work in a Thread whose agent is gone, whatever its last turn was doing).
 pub fn offered(log: &ChatLog) -> bool {
-    log.working.is_none() && log.asked().is_none() && finished_turns(log) > 0
+    (log.over || (log.working.is_none() && log.asked().is_none())) && finished_turns(log) > 0
 }
 
 /// What stays above the new session, from the rows of the old one: the person's messages, the agent's answers and the line of each turn that

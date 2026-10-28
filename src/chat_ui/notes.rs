@@ -220,7 +220,11 @@ pub(super) fn row(ix: usize, text: &str, bad: bool, theme: Theme, view: &WeakEnt
         .child(div().flex_1().min_w_0().child(named(words(0, &look.line), move || format!("chat-note-{ix}"))))
         .children(toggle);
     let more = look.more.as_deref().filter(|_| expanded).map(|more| named(words(1, more), move || format!("chat-note-{ix}-more")));
-    div().w_full().relative().flex().flex_col().child(width_mark(&seen, view)).child(line).children(more).into_any_element()
+    // The line that ends the rows of an earlier session (`carry_summary::EARLIER_SESSION`) has a hairline across the column over its words:
+    // where one session stops and the next begins. Any other note is its words alone.
+    let rule = (!bad && text == super::carry_summary::EARLIER_SESSION)
+        .then(|| named(design::divider(&theme, Tone::Ground).mb(px(S2)), move || format!("chat-earlier-rule-{ix}")));
+    div().w_full().relative().flex().flex_col().child(width_mark(&seen, view)).children(rule).child(line).children(more).into_any_element()
 }
 
 /// The colour of a note's words: the quiet ink of the theme, and red only for a failure.

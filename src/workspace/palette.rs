@@ -532,6 +532,8 @@ impl Workspace {
                     // and its brief for one that has.
                     Command::MakeManager => front.is_some_and(|tab| self.can_make_manager(tab.focused, cx)),
                     Command::UnmakeManager | Command::BriefManager => front.is_some_and(|tab| self.session.is_manager(tab.focused)),
+                    // Where the Thread in front has a turn behind it and nothing at work: a new session of it, with its summary.
+                    Command::ContinueFromSummary => front.is_some_and(|tab| self.carry_on_offered(tab.focused, cx)),
                     _ => true,
                 })
                 .map(|command| self.command_entry(*command, &editors)),

@@ -732,6 +732,11 @@ pub enum ChatEvent {
     /// A row of the list of agents was pressed (`agent_list`): the agent's catalogue id, and whether the alt key was held, which asks for the work to go
     /// to a new tab as a hand-off does and not to continue in this pane (`Workspace::pick_agent`).
     PickAgent { id: String, alt: bool },
+    /// `Continue from a summary` on the card of a Thread that did not open, and `Switch account` on the line of a limit: the same agent is
+    /// started again in this pane's place as a NEW session (a new process, which takes the profile that is the active one now), and this
+    /// summary of the Thread stands in its field, not sent (`Workspace::carry_on_in_place`). The text may be empty, where there is nothing
+    /// to carry.
+    CarryOn(String),
 }
 
 impl EventEmitter<ChatEvent> for ChatView {}
@@ -1291,6 +1296,7 @@ impl ChatView {
                     Way::Terminal => ChatEvent::OpenTerminal,
                     Way::Resume(session) => ChatEvent::ResumeThread(session.clone()),
                     Way::Fork(session) => ChatEvent::ForkThread(session.clone()),
+                    Way::Carry(summary) => ChatEvent::CarryOn(summary.clone()),
                 })
             }),
             // What is typed in the bar of Command-F is looked for as it is typed.

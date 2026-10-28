@@ -313,6 +313,9 @@ pub enum Command {
     MarkAllViewed,
     /// Every file of the project is not viewed any more (shown while some is).
     ClearViewed,
+    /// Starts a new session of the agent of the Thread in front, in the same pane, with a summary of the Thread in its field, not sent: listed
+    /// only where the Thread has a finished turn and nothing at work (`Workspace::carry_on_here`, `chat_ui::carry_summary`).
+    ContinueFromSummary,
 }
 
 impl Command {
@@ -450,6 +453,7 @@ impl Command {
         Command::NextUnviewed,
         Command::MarkAllViewed,
         Command::ClearViewed,
+        Command::ContinueFromSummary,
     ];
 
     pub fn title(self) -> &'static str {
@@ -587,6 +591,7 @@ impl Command {
             Command::NextUnviewed => "Next unviewed file",
             Command::MarkAllViewed => "Mark all viewed",
             Command::ClearViewed => "Clear viewed",
+            Command::ContinueFromSummary => "Continue from a summary",
         }
     }
 
@@ -721,6 +726,7 @@ impl Command {
             | Command::PointAtScreen
             | Command::MarkAllViewed
             | Command::ClearViewed
+            | Command::ContinueFromSummary
             | Command::RestartShell => return None,
             Command::ZoomPane | Command::UnzoomPane => "⇧⌘↩",
             Command::PopOutPane | Command::ReturnPaneToSplit => "⌃⌘P",
@@ -899,6 +905,7 @@ impl Command {
             Command::NextUnviewed => "review viewed next unread unseen file changes walk go open diff read",
             Command::MarkAllViewed => "review viewed mark all read seen tick done changes files diff",
             Command::ClearViewed => "review viewed clear reset unmark unread untick forget changes files diff",
+            Command::ContinueFromSummary => "carry on new session start over again fresh summary earlier thread agent go on resume restart context",
         }
     }
 }

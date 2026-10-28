@@ -241,6 +241,10 @@ mod asleep;
 mod asleep_watch;
 #[cfg(all(test, feature = "offscreen"))]
 mod asleep_watch_tests;
+// `Continue from a summary`: a new session of the same agent in the pane's place, with a summary in its field (`build55_carry_on_summary`).
+mod carry_summary;
+#[cfg(all(test, feature = "offscreen"))]
+mod carry_summary_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};

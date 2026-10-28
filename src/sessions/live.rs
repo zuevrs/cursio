@@ -102,6 +102,25 @@ pub fn has_content_here(product: Product, who: &str, cwd: &Path, id: &str) -> bo
     has_content_of(product, who, Homes::here().as_ref(), &crate::config::data_dir(), cwd, id)
 }
 
+/// The session `id` of `product`, which was in `cwd`, as the files of its agent give it: `file` is the one that says what was done in it
+/// (`handoff::read_file`). None where the agent keeps no file of its own (Cursor Agent and OpenCode say what they have, and there is nothing of
+/// theirs to read), where the file is not there, or where nothing was asked in the session.
+pub fn past_of(product: Product, homes: &Homes, cwd: &Path, id: &str) -> Option<Past> {
+    if !product.keeps_files() {
+        return None;
+    }
+    listed(product, homes, &roots_of(cwd), Reach::one(id)).into_iter().find(|past| past.id == id)
+}
+
+/// The same, among the agents of this computer.
+pub fn past_here(product: Product, cwd: &Path, id: &str) -> Option<Past> {
+    #[cfg(test)]
+    let homes = TEST_HOMES.with(|homes| homes.borrow().clone());
+    #[cfg(not(test))]
+    let homes = Homes::here();
+    past_of(product, homes.as_ref()?, cwd, id)
+}
+
 /// The same with the places to look given: the homes of the agents whose files are read, and the folder of what agents said they
 /// had. Cursor Agent and OpenCode keep their sessions where only they can read them, so there is no file of theirs to look into:
 /// for them it is what they said when they were asked (`VendorAskedStore::has_content`). The agents whose files are read are looked
