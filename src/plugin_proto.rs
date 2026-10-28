@@ -1390,7 +1390,7 @@ pub struct PluginSummary {
     /// has none and has a `Cargo.toml`. None for a plugin that has no build, and for a server that does not say.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub build_words: Option<String>,
-    /// Where `source.json` says the plugin came from, as `URL at REV` (`PluginSource::from_line`). None for a plugin that was not
+    /// Where `source.json` says the plugin came from, as `URL at REV` (`PluginSource::came_from_line`). None for a plugin that was not
     /// installed from a source, and for a server that does not say.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub came_from: Option<String>,
@@ -1470,7 +1470,7 @@ impl PluginSource {
     /// one), or `PATH (a folder on this Mac)` when it was copied from a folder. A password or a token that a person typed into the URL is
     /// never shown (`without_secrets`), and the words are made fit to be shown (`shown`): the record is a file, and the line is printed in a
     /// terminal and drawn on a card. None where the record names no place.
-    pub fn from_line(&self) -> Option<String> {
+    pub fn came_from_line(&self) -> Option<String> {
         let place = shown(&without_secrets(&self.url), SHOWN_AT_MOST);
         if place.is_empty() {
             return None;
