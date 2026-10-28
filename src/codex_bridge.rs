@@ -789,6 +789,24 @@ fn daemon_holds(target: &Target, thread: &str) -> Result<Option<PathBuf>, String
     Ok(holds(&link, thread, Instant::now() + target.ask_within)?.then_some(socket))
 }
 
+/// The command that runs the adapter, with what the bridge adds to its environment. An adapter that is started from its folder (`bin_dir`)
+/// has that folder first on its `PATH` and the compile cache of Node (`adapters::direct_env`, build89 s1: this is the start that Codex has,
+/// for its adapter goes through the bridge; `own` says whether the person has a cache of their own set); the line that was given gets neither.
+fn adapter_command(argv: &[String], bin_dir: Option<&Path>, env: &[(&str, OsString)], cache_home: &Path, own: &dyn Fn(&str) -> bool) -> Command {
+    let mut run = Command::new(&argv[0]);
+    run.args(&argv[1..]);
+    for (name, value) in env {
+        run.env(name, value);
+    }
+    if let Some(joined) = bin_dir.and_then(crate::adapters::path_with) {
+        run.env("PATH", joined);
+    }
+    for (name, value) in crate::adapters::direct_env(bin_dir.is_some(), cache_home, own) {
+        run.env(name, value);
+    }
+    run
+}
+
 /// `cursio codex-bridge [--resume ID] -- ADAPTER...`: runs the adapter of Codex, as the daemon's client when the daemon
 /// holds the session it is to go back to, and as it always was otherwise.
 pub fn command(args: &[String]) -> i32 {
@@ -815,15 +833,7 @@ pub fn command(args: &[String]) -> i32 {
         }
     }
     let make = |argv: &[String], bin_dir: Option<&Path>| {
-        let mut run = Command::new(&argv[0]);
-        run.args(&argv[1..]);
-        for (name, value) in &env {
-            run.env(name, value);
-        }
-        if let Some(joined) = bin_dir.and_then(crate::adapters::path_with) {
-            run.env("PATH", joined);
-        }
-        run
+        adapter_command(argv, bin_dir, &env, &crate::adapters::home(), &|name| std::env::var_os(name).is_some())
     };
     // The adapter that is installed on this computer is started from its folder, as `node FILE`: `npx` asks the registry at every start
     // (`adapters`, fix105). `exec` comes back only when it could not run it, and the line that was given is run then.
@@ -1101,6 +1111,10 @@ mod proxy_path_tests;
 /// Which `codex` the local relay of a Thread starts (fix114 q1).
 #[cfg(test)]
 mod program_tests;
+
+/// The compile cache of Node on the start of the adapter from its folder (build89 s1).
+#[cfg(test)]
+mod compile_cache_tests;
 
 #[cfg(test)]
 mod tests {
