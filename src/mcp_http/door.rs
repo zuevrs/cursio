@@ -29,8 +29,55 @@ pub const MOST_BODY: usize = 1 << 20;
 /// How many connections a door serves at once.
 pub const MOST_LIVE: usize = 32;
 
+/// How long a call may wait at the door before it ends with a RESULT that says it is still going (build90 q1): 10 s under the 60 s after which
+/// dsh gives a call up (its `toolCallTimeoutMs`, which `session/new` cannot change) and tells its model an error. What a call that is cut here
+/// says, and what becomes of a question that is asked of the person, is `mcp::hold` and `mcp::ask`. The hold changes nothing that is checked of
+/// who knocks (the host, no origin, the key, the bounds of the body, the 32 connections): it only decides when an answer is written.
+pub const HOLD: Duration = Duration::from_secs(50);
+
 /// How often a call that waits looks whether the door was closed and whether the client is still there.
 const LOOK_EVERY: Duration = Duration::from_millis(100);
+
+/// The hold that a door is given: `HOLD`, or what `CURSIO_DOOR_HOLD_MS` says in milliseconds, for a script that must not wait fifty seconds for a
+/// long question (never over `HOLD` and never under 50 ms). The ONE place that reads the variable, once for the process, as
+/// `server_light::light_after` reads its own; nothing else reads it. A test that wants another hold gives its door `Limits { hold, .. }`, or, where the engine
+/// opens the door, `lowered_for_this_test`.
+pub fn hold() -> Duration {
+    #[cfg(test)]
+    if let Some(lowered) = LOWERED.with(std::cell::Cell::get) {
+        return lowered;
+    }
+    static FROM_ENV: std::sync::OnceLock<Duration> = std::sync::OnceLock::new();
+    *FROM_ENV.get_or_init(|| hold_from(std::env::var("CURSIO_DOOR_HOLD_MS").ok().as_deref()))
+}
+
+/// The hold that the words of the variable ask for: `HOLD` for none or for words that are no number of milliseconds, and else the number,
+/// kept between 50 ms and `HOLD` (a longer hold than the client's patience would bring back what it is for).
+pub(super) fn hold_from(milliseconds: Option<&str>) -> Duration {
+    milliseconds
+        .and_then(|ms| ms.trim().parse::<u64>().ok())
+        .map_or(HOLD, |ms| Duration::from_millis(ms).clamp(Duration::from_millis(50), HOLD))
+}
+
+#[cfg(test)]
+thread_local! {
+    /// The hold that the doors opened by this thread are given while a test has lowered it (a test runs on a thread of its own, and the
+    /// engine that opens its door runs on that thread).
+    static LOWERED: std::cell::Cell<Option<Duration>> = const { std::cell::Cell::new(None) };
+}
+
+/// Lowers the hold of the doors that this thread opens until the guard is dropped.
+#[cfg(test)]
+pub(crate) fn lowered_for_this_test(hold: Duration) -> impl Drop {
+    struct Restore;
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            LOWERED.with(|lowered| lowered.set(None));
+        }
+    }
+    LOWERED.with(|lowered| lowered.set(Some(hold)));
+    Restore
+}
 
 /// The bounds of a door. The usual ones are the constants above; a test that waits for a slow client does not wait ten seconds.
 #[derive(Clone, Copy, Debug)]
@@ -38,11 +85,13 @@ pub struct Limits {
     pub read_within: Duration,
     pub most_body: usize,
     pub most_live: usize,
+    /// How long a call waits before it ends with the result that says it is still going (`hold`).
+    pub hold: Duration,
 }
 
 impl Default for Limits {
     fn default() -> Limits {
-        Limits { read_within: READ_WITHIN, most_body: MOST_BODY, most_live: MOST_LIVE }
+        Limits { read_within: READ_WITHIN, most_body: MOST_BODY, most_live: MOST_LIVE, hold: hold() }
     }
 }
 
@@ -166,7 +215,7 @@ pub(crate) fn open_with(wish: Wish, runner: Box<dyn Runner>, limits: Limits) -> 
     // Loopback only: never `0.0.0.0` and never `::`, whatever the computer is connected to. The port is the system's pick.
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).map_err(|error| crate::io_words::why(&error))?;
     let address = listener.local_addr().map_err(|error| crate::io_words::why(&error))?;
-    let server = Server::new(&options, runner).in_pane(wish.pane).with_asker(wish.asker);
+    let server = Server::new(&options, runner).in_pane(wish.pane).with_asker(wish.asker).with_hold(Some(limits.hold));
     let shared = Arc::new(Shared {
         server,
         address,

@@ -18,16 +18,24 @@ pub(super) struct Recorder {
     seen: Mutex<Vec<Call>>,
     hold: AtomicBool,
     pub(super) taken_back: AtomicBool,
+    /// What is run takes as long as it is let to, as a program that is still working does (see `runs_to_its_limit`).
+    long: AtomicBool,
 }
 
 impl Recorder {
     pub(super) fn new() -> Arc<Recorder> {
-        Arc::new(Recorder { seen: Mutex::new(Vec::new()), hold: AtomicBool::new(false), taken_back: AtomicBool::new(false) })
+        Arc::new(Recorder { seen: Mutex::new(Vec::new()), hold: AtomicBool::new(false), taken_back: AtomicBool::new(false), long: AtomicBool::new(false) })
     }
 
     /// Makes what is run from now on wait until it is taken back.
     pub(super) fn waits(&self) {
         self.hold.store(true, Ordering::SeqCst);
+    }
+
+    /// Makes what is run from now on go on until its limit, and then end as the real runner's stop does (`End::TimedOut`, with what the program
+    /// had printed so far): a command that is still working when the door's hold ends it (build90 q1).
+    pub(super) fn runs_to_its_limit(&self) {
+        self.long.store(true, Ordering::SeqCst);
     }
 
     pub(super) fn calls(&self) -> Vec<Call> {
@@ -38,6 +46,15 @@ impl Recorder {
 impl Runner for Arc<Recorder> {
     fn run(&self, call: &Call, cancel: &Cancel) -> Outcome {
         self.seen.lock().unwrap().push(call.clone());
+        if self.long.load(Ordering::SeqCst) {
+            let began = std::time::Instant::now();
+            while !cancel.load(Ordering::SeqCst) && began.elapsed() < call.limit {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            self.taken_back.store(cancel.load(Ordering::SeqCst), Ordering::SeqCst);
+            let end = if cancel.load(Ordering::SeqCst) { End::Cancelled } else { End::TimedOut };
+            return Outcome { code: -1, out: "started pane 3".to_string(), err: String::new(), end };
+        }
         if self.hold.load(Ordering::SeqCst) {
             let began = std::time::Instant::now();
             while !cancel.load(Ordering::SeqCst) && began.elapsed() < Duration::from_secs(20) {

@@ -8,14 +8,14 @@ use std::sync::mpsc::{self, Receiver};
 use std::thread::JoinHandle;
 
 /// A Thread of dsh whose door is open and which is listened to: the engine is told what the door's calls send (`Ev::ToolAsk`).
-struct Thread {
-    talk: Talk,
-    events: Receiver<Ev>,
-    url: String,
-    key: String,
+pub(super) struct Thread {
+    pub(super) talk: Talk,
+    pub(super) events: Receiver<Ev>,
+    pub(super) url: String,
+    pub(super) key: String,
 }
 
-fn thread_with(options: Options) -> Thread {
+pub(super) fn thread_with(options: Options) -> Thread {
     let (tx, events) = mpsc::channel();
     let mut talk = Talk::new(options);
     talk.engine.listen_for_tools(tx);
@@ -26,27 +26,27 @@ fn thread_with(options: Options) -> Thread {
     Thread { talk, events, url: url_of(&server), key: key_of(&server) }
 }
 
-fn thread() -> Thread {
+pub(super) fn thread() -> Thread {
     thread_with(dsh())
 }
 
 impl Thread {
     /// Begins a turn, as the person's message does: the agent is at work, and what it calls is called in a turn.
-    fn at_work(&mut self) {
+    pub(super) fn at_work(&mut self) {
         self.talk.says(chat::Input::Say { text: "ask me something".into(), files: Vec::new() });
         assert_eq!(self.talk.sent_methods().last().map(String::as_str), Some("session/prompt"));
         self.talk.heard();
     }
 
     /// A call of the tool, made on a thread of its own as the agent's client makes it, which waits for the answer.
-    fn calls(&self, arguments: Value) -> JoinHandle<(u16, String)> {
+    pub(super) fn calls(&self, arguments: Value) -> JoinHandle<(u16, String)> {
         let (url, key) = (self.url.clone(), self.key.clone());
         let message = json!({"jsonrpc": "2.0", "id": 9, "method": "tools/call", "params": {"name": "ask_user_question", "arguments": arguments}});
         std::thread::spawn(move || knock(&url, Some(&key), &message))
     }
 
     /// Gives the engine what the door sent it, and says what the window was told.
-    fn takes(&mut self) -> Vec<chat::Event> {
+    pub(super) fn takes(&mut self) -> Vec<chat::Event> {
         let first = self.events.recv_timeout(Duration::from_secs(10)).expect("the door sent the engine something");
         self.talk.ev(first);
         while let Ok(more) = self.events.try_recv() {
@@ -56,7 +56,7 @@ impl Thread {
     }
 
     /// What the call was answered with: the text of its result, as JSON, and whether it was an error.
-    fn result_of(call: JoinHandle<(u16, String)>) -> (bool, Value) {
+    pub(super) fn result_of(call: JoinHandle<(u16, String)>) -> (bool, Value) {
         let (status, body) = call.join().expect("the call ends");
         assert_eq!(status, 200, "{body}");
         let said: Value = serde_json::from_str(&body).expect("JSON");
@@ -66,7 +66,7 @@ impl Thread {
     }
 }
 
-fn the_ask(told: &[chat::Event]) -> (u64, chat::Shape, Vec<String>) {
+pub(super) fn the_ask(told: &[chat::Event]) -> (u64, chat::Shape, Vec<String>) {
     told.iter()
         .find_map(|event| match event {
             chat::Event::Ask { id, what: chat::AskKind::Question, shape, offers, .. } => Some((*id, shape.clone(), offers.clone())),
@@ -75,7 +75,7 @@ fn the_ask(told: &[chat::Event]) -> (u64, chat::Shape, Vec<String>) {
         .unwrap_or_else(|| panic!("no question was asked: {told:?}"))
 }
 
-fn colour() -> Value {
+pub(super) fn colour() -> Value {
     json!({"questions": [{
         "id": "colour", "header": "Colour", "question": "Which colour should the button be?",
         "options": [{"label": "Green", "description": "the calm one"}, {"label": "Red", "description": "the loud one"}]

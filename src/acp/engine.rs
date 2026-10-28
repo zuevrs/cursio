@@ -50,8 +50,12 @@ pub enum Ev {
     Restarted(Result<Option<PathBuf>, String>),
     /// A call of Cursio's tool that asks the person (`ask_user_question`, at the Thread's door) came with its questions (build88 h4).
     ToolAsk(tool_ask::ToolAsk),
-    /// The call with this id was taken back by its client: its card is taken away.
+    /// The call with this id was taken back by its client: its card is taken away, or, for a question that was held before, only the call is
+    /// let go and the question stays held.
     ToolAskGone(u64),
+    /// The call with this id has waited for the door's hold (build90 q1): it is ended with the answer if the person gave it first, and with
+    /// `Said::Pending` if not, and the question stays on the screen, held for the call that the agent was asked to make again.
+    ToolAskHold(u64),
 }
 
 /// What the engine would have done.
@@ -757,6 +761,8 @@ pub struct Engine {
     events: Option<std::sync::mpsc::Sender<Ev>>,
     /// The questions of the tool that wait for the person, by the id they were shown under, with the way back to the call that waits.
     tool_asks: std::collections::HashMap<String, tool_ask::Waiting>,
+    /// What the person answered to a question of the tool while no call waited for it, for the call that comes back (`tool_ask`).
+    kept_asks: Vec<tool_ask::Kept>,
     /// What was said of each tool that the agent answered `unknown tool` for (`unknown_tool`), so that a model that tries one again and again is told once.
     missing_told: Vec<String>,
 }
@@ -871,6 +877,7 @@ impl Engine {
             doorway: door::Doorway::default(),
             events: None,
             tool_asks: std::collections::HashMap::new(),
+            kept_asks: Vec::new(),
             missing_told: Vec::new(),
         }
     }
@@ -929,6 +936,7 @@ impl Engine {
             Ev::Tick => {
                 // Before the rest of the tick, which may end the run: what is told of a change is told before that.
                 self.take_back_unanswered(&mut out);
+                self.expire_tool_asks(&mut out);
                 self.tick(&mut out)
             }
             Ev::Resize(width) => self.width = width,
@@ -937,6 +945,7 @@ impl Engine {
             Ev::Restarted(result) => self.restarted(result, &mut out),
             Ev::ToolAsk(ask) => self.tool_ask(ask, &mut out),
             Ev::ToolAskGone(id) => self.tool_ask_gone(id, &mut out),
+            Ev::ToolAskHold(id) => self.tool_ask_hold(id),
         }
         self.route_tool_replies(&mut out);
         out

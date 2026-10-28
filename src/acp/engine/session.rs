@@ -119,6 +119,8 @@ impl Engine {
         self.doorway.shut();
         self.doorway.forget();
         let mut out = Vec::new();
+        // What the tool that asks the person held for the process that is left is not held for the one that comes.
+        self.end_held(false, &mut out);
         if self.chat.on {
             self.window(&mut out, chat::Event::Rewindable { can: false });
             self.window(&mut out, chat::Event::Steerable { can: false });

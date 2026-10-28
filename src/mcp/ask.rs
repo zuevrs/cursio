@@ -5,9 +5,15 @@
 //! Thread opens for such an agent (`mcp_http`), the one way in that leads back to the Thread. `cursio mcp` runs on its own, away from the
 //! Thread, and has no one to ask, so it never lists this tool. The question reaches the person as the card that the questions of other agents
 //! are, and the call waits for the person for as long as the turn runs.
+//!
+//! A client gives up a call that waits too long (dsh does at 60 s: its call is cut and its model is told an error), so the door gives a call a
+//! HOLD (`mcp_http::HOLD`). A question that is still unanswered when the hold ends is not given up: the call ends with a RESULT that asks the agent
+//! to call the tool again with the same questions (`PENDING`), the question stays on the person's screen as the very same card, and the next call
+//! that has the same content (`held_key`) takes it up where it was left. An answer that comes while no call waits is kept for that next call.
 
 use super::Cancel;
 use serde_json::{Value, json};
+use std::time::Duration;
 
 /// The name of the tool.
 pub const NAME: &str = "ask_user_question";
@@ -25,6 +31,10 @@ const MOST_ABOUT: usize = 240;
 
 /// What the call returns when the person goes by every question without answering one: a tool result, not an error, for the person chose it.
 const SKIPPED: &str = "{\"answers\":[],\"skipped\":true}";
+
+/// What a call returns when the hold of the door ended and the person has not answered yet: a tool result, not an error, for nothing went wrong.
+/// The question stays on the person's screen. The words tell the agent what to do, and what not to: another question would close this one.
+pub const PENDING: &str = "{\"answers\":[],\"pending\":true,\"call_again\":true,\"note\":\"The person has not answered yet. Call ask_user_question again with the same arguments to go on waiting; do not ask anything else meanwhile.\"}";
 
 /// One answer that a question offers: the words to choose it by, and a line of what it means.
 #[derive(Debug, Clone, PartialEq)]
@@ -60,13 +70,19 @@ pub enum Said {
     Answers(Vec<Answer>),
     /// The person went by them: no answer, and not an error.
     Skipped,
+    /// The hold ended and the person has not answered: the question is kept as it is, and the agent is asked to call again (`PENDING`).
+    Pending,
 }
 
 /// Who a question is put to. The Thread's engine is one: it shows the card, and gives back what the person gave.
 pub trait Asker: Send + Sync + std::fmt::Debug {
     /// Puts the questions to the person and waits for them. `cancel` is raised when the call is taken back (the client hung up, or said that
-    /// it cancels it): an asker that sees it takes its questions away from the person and answers with the words of why there is no answer.
-    fn ask(&self, questions: &[Question], cancel: &Cancel) -> Result<Said, String>;
+    /// it cancels it): an asker that sees it takes the call away from the question, which the person goes on seeing for a while (a call that is
+    /// given the same questions again takes it up), and answers with the words of why this call has no answer.
+    ///
+    /// `hold` is how long the call may wait before it ends with `Said::Pending`: the door gives one, so that a client that gives up a call
+    /// after a minute is never the one to end it. None waits for as long as the turn runs, as a call always did.
+    fn ask(&self, questions: &[Question], cancel: &Cancel, hold: Option<Duration>) -> Result<Said, String>;
 }
 
 /// The tool, as `tools/list` shows it.
@@ -128,16 +144,32 @@ pub fn listed() -> Value {
 /// The call, as the server answers it: the questions are read (and refused in words that say what to mend), put to `asker`, and what comes is
 /// said as the tool's result. An answer is `{"answers": [{"id", "selected": [labels], "custom": words}]}`; the person's own words are
 /// `custom`, and there is none when they gave none.
-pub(super) fn call(asker: &dyn Asker, arguments: &Value, cancel: &Cancel) -> Value {
+pub(super) fn call(asker: &dyn Asker, arguments: &Value, cancel: &Cancel, hold: Option<Duration>) -> Value {
     let questions = match questions_of(arguments) {
         Ok(questions) => questions,
         Err(words) => return super::said(&format!("{NAME}: {words}"), true),
     };
-    match asker.ask(&questions, cancel) {
+    match asker.ask(&questions, cancel, hold) {
         Ok(Said::Answers(answers)) => super::said(&answers_text(&answers), false),
         Ok(Said::Skipped) => super::said(SKIPPED, false),
+        Ok(Said::Pending) => super::said(PENDING, false),
         Err(words) => super::said(&format!("{NAME}: {words}"), true),
     }
+}
+
+/// What two calls have in common when the second is the first asked again: the id of each question, its words, the label of each option and
+/// whether more than one may be chosen, all as the tool read them (so a stray control sign or a space at an end does not make two calls). What is
+/// not in it: the header over a question and what is said of an option. A model that words those a little otherwise when it calls again still
+/// means the same question, and the person has the card they have been looking at.
+pub fn held_key(questions: &[Question]) -> String {
+    let listed: Vec<Value> = questions
+        .iter()
+        .map(|question| {
+            let labels: Vec<&str> = question.options.iter().map(|option| option.label.as_str()).collect();
+            json!([question.id, question.question, labels, question.multi])
+        })
+        .collect();
+    Value::Array(listed).to_string()
 }
 
 /// What the agent is told of the answers: one line of JSON.

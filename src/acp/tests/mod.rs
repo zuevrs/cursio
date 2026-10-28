@@ -54,6 +54,7 @@ mod tool_ask;
 mod tool_lists;
 mod unknown_tool_notes;
 mod unread_asks;
+mod tool_hold;
 
 pub(super) fn options(interactive: bool) -> Options {
     Options {

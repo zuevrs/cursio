@@ -24,4 +24,4 @@ mod tests;
 
 pub use door::{Door, Wish, open};
 #[cfg(test)]
-pub(crate) use door::{Limits, open_with};
+pub(crate) use door::{Limits, lowered_for_this_test, open_with};

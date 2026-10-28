@@ -22,6 +22,7 @@ use std::time::{Duration, Instant};
 use serde_json::{Map, Value, json};
 
 pub mod ask;
+mod hold;
 
 pub const USAGE: &str = "\
 usage: cursio mcp [--read-only] [--panes] [--browser] [--project] [--screen [--screen-only APP]]
@@ -2609,6 +2610,9 @@ pub struct Server {
     /// Who the tool `ask_user_question` puts its questions to (build88 h4): the Thread that this server is the door of. None where there is no
     /// one to ask (`cursio mcp` runs away from any Thread), and then the tool is not listed and is not a tool of this server.
     asker: Option<Arc<dyn ask::Asker>>,
+    /// How long a call may take before it ends with a result that says it is still going (`hold.rs`): the door's (`mcp_http::HOLD`), for a client
+    /// that gives a call up after a time of its own. None for `cursio mcp` over stdio, where a call takes what it takes.
+    hold: Option<Duration>,
 }
 
 /// The pane the environment says this program runs in.
@@ -2714,12 +2718,20 @@ impl Server {
             read_only: options.read_only,
             last_plugin_tools: Mutex::new(None),
             asker: None,
+            hold: None,
         }
     }
 
     /// The same, with the tool that asks the person (`ask_user_question`) put to `asker`; none leaves the server as it was.
     pub fn with_asker(mut self, asker: Option<Arc<dyn ask::Asker>>) -> Server {
         self.asker = asker;
+        self
+    }
+
+    /// The same, with a hold: a call that is still going when it ends ends there with a result that says so (`hold.rs`), and the tool that asks the
+    /// person keeps its question for the next call (`ask::PENDING`). None leaves the server as it was.
+    pub fn with_hold(mut self, hold: Option<Duration>) -> Server {
+        self.hold = hold;
         self
     }
 
@@ -2996,7 +3008,7 @@ impl Server {
         if name == ask::NAME
             && let Some(asker) = &self.asker
         {
-            return Ok(Some(ask::call(asker.as_ref(), params.get("arguments").unwrap_or(&Value::Null), cancel)));
+            return Ok(Some(ask::call(asker.as_ref(), params.get("arguments").unwrap_or(&Value::Null), cancel, self.hold)));
         }
         if name.starts_with("plugin_") {
             let given = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
@@ -3055,8 +3067,20 @@ impl Server {
         {
             return Ok(Some(with_ignored(said(&format!("{name}: {refusal}"), true))));
         }
+        // A door ends a call at its hold: a command that would run longer is stopped there, and what its stop leaves is said as a result
+        // (`hold.rs`), not as the error of a command that took too long.
+        let held = self.hold.filter(|hold| call.limit > *hold);
+        let call = match held {
+            Some(hold) => Call { limit: hold, ..call },
+            None => call,
+        };
         let outcome = self.runner.run(&call, cancel);
-        Ok(answer_of(&call, outcome).map(with_ignored))
+        let ended_at_hold = held.filter(|_| outcome.end == End::TimedOut).map(|hold| (hold, outcome.out.clone()));
+        let answer = answer_of(&call, outcome);
+        if let Some((hold, printed)) = ended_at_hold {
+            return Ok(Some(with_ignored(hold::result(tool.name, hold::ending_of(tool.name, tool.effect == Effect::Reads), hold, &printed))));
+        }
+        Ok(answer.map(with_ignored))
     }
 }
 
@@ -3301,6 +3325,9 @@ mod doors_tests;
 /// The tool that asks the person (build88 h4).
 #[cfg(test)]
 mod ask_tests;
+/// The tool that asks the person at the hold of the door, and what a tool says when the hold ends it (build90 q1).
+#[cfg(test)]
+mod ask_hold_tests;
 
 #[cfg(test)]
 mod tests {
