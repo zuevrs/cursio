@@ -22,7 +22,7 @@ Each tab says whether its agent is working, needs you, has failed or is done, an
 
 A pane is a Terminal, which is the agent's own screen, or a Thread, which Cursio draws: what the agent reads, edits and runs as rows, its questions as cards with Allow and Reject, and at the end of a turn what changed, with Review, Undo all and Keep all. One icon in the pane's head switches between the two (Show Thread, Show Terminal), and the agent goes back to the session it is in, so what was said is there. *New Thread* in the palette (⌥⌘N) starts a Thread.
 
-Undo all works from checkpoints, the files of a project as they were at the start and the end of each turn. In a folder with no git they are copied into Cursio's own data folder, secrets included, so that Undo all can put a `.env` back, and a copy stays for as many turns as the store keeps (`checkpoints = false` in the config turns them off).
+Undo all works from checkpoints, the files of a project as they were at the start and the end of each turn. In a folder with no git they are copied into Cursio's own data folder, secrets included unless a `.gitignore` lists them (`node_modules`, `target` and a few like them are never copied), so that Undo all can put a `.env` back, and a copy stays for as many turns as the store keeps (`checkpoints = false` in the config turns them off).
 
 ## Orchestrate with a Manager and a Board
 
@@ -65,7 +65,7 @@ What you start lives in a session server, so the programs keep running when the 
 ## What it is not
 
 - Not an editor or an IDE. Cursio reads files; Open in Editor hands one to Cursor, Zed or VS Code.
-- Not a hosted service. There is no account and no Cursio server, and Cursio sends no analytics and no crash reports. Once a day, when it starts, it asks which versions of Cursio and of the agents you have installed are the newest, with no version number of yours and no account in the request; it downloads and installs nothing, and Settings, About, Look for updates turns it all off. [docs/INSTALL.md, section 6](docs/INSTALL.md#6-what-leaves-your-mac) lists everything that leaves your Mac, the programs you already have included (the agents, `gh`, `git`, `ssh`, `curl`).
+- Not a hosted service. There is no account and no Cursio server, and Cursio sends no analytics and no crash reports. Once a day, when it starts, it asks which versions of Cursio and of the agents you have installed are the newest, with no version number of yours and no account in the request; that look downloads and installs nothing, and Settings, About, Look for updates turns it off. For Claude Code, Codex and pi, Cursio also puts a small adapter from npm on your Mac once and looks for a newer one at most once a day. [docs/INSTALL.md, section 6](docs/INSTALL.md#6-what-leaves-your-mac) lists everything that leaves your Mac, the programs you already have included (the agents, `npm`, `gh`, `git`, `ssh`, `curl`).
 - Not the agents. Cursio does not install them (an agent's Update types the agent's own update line into a new tab and waits for you to press Return), and each agent talks to its own provider as it always did.
 - Not for other systems. The window is for macOS; the part without a window, the session server, also runs on Linux.
 
