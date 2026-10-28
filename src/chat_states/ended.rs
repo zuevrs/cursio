@@ -239,11 +239,16 @@ pub fn state_buttons_of(kind: DeadEnd, who: &str, has_install: bool, program_mis
 }
 
 /// What the line of a failed turn offers as its one thing to do: what its error calls for, but for signing in, which is done in the
-/// agent's own screen (`Action::SignIn` goes there). Where the agent has none to go to (one that Cursio does not know, dsh with no `tui`
-/// profile, dsh on another computer: `Product::has_screen`) the line offers the retry that every line has, and no new words.
+/// agent's own screen (`Action::SignIn` goes there), and for switching the account, which is done in the store of this computer. Where the
+/// agent has no screen to go to (one that Cursio does not know, dsh with no `tui` profile, dsh on another computer: `Product::has_screen`),
+/// or the Thread runs on another computer, the line offers the retry that every line has, and no new words.
 pub fn action_here(action: Action, who: &str, local: bool) -> Action {
     match action {
         Action::SignIn if !Product::named(who).is_some_and(|product| product.has_screen(local)) => Action::TryAgain,
+        // The accounts that Cursio keeps are the ones of the computer it runs on, and an agent takes the account that it is given when it is
+        // STARTED: a Thread of another computer is started there, so `Switch account` would change a store that it never reads and start it
+        // again as the same account, with the same limit (`fix114`, q6). Such a Thread is offered what an agent with one login is.
+        Action::SwitchAccount { .. } if !local => Action::TryAgain,
         other => other,
     }
 }
