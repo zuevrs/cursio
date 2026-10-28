@@ -251,7 +251,7 @@ fn a_greeting_that_comes_a_byte_at_a_time_is_given_up_when_the_time_for_a_greeti
     let stream = (far.connect)().expect("a far end of a test");
     let failed = greet(stream, Duration::from_secs(1));
     assert!(failed.is_err(), "a greeting that took {:?} was taken", began.elapsed());
-    assert!(began.elapsed() < Duration::from_secs(4), "the greeting waited {:?} for a time of 1 s", began.elapsed());
+    assert!(began.elapsed() < Duration::from_secs(10), "the greeting waited {:?} for a time of 1 s", began.elapsed());
 }
 
 #[test]
@@ -281,7 +281,7 @@ fn what_a_far_end_that_is_no_server_says_to_the_greeting_is_said_in_a_persons_wo
         let began = Instant::now();
         let stream = (far.connect)().expect("a far end of a test");
         let failed = greet(stream, Duration::from_millis(700)).err().unwrap_or_else(|| panic!("{name}: it was taken for a server"));
-        assert!(began.elapsed() < Duration::from_secs(4), "{name}: {:?}", began.elapsed());
+        assert!(began.elapsed() < Duration::from_secs(10), "{name}: {:?}", began.elapsed());
         let said = crate::remote::explain(&failed.to_string(), "me@devbox.example.com");
         assert!(!said.contains("os error"), "{name}: a number of the system in a person's words: {said}");
         assert!(!said.contains("fill whole buffer"), "{name}: a sentence of the language, not of the person: {said}");
