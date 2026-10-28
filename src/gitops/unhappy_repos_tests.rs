@@ -203,8 +203,64 @@ const HIS: &[(&str, &str, &str)] = &[
     ("sparse", "checkpoint snapshot", "a file outside the sparse definition (a new one an agent made at the top) makes `git add -A` fail, and no checkpoint is made (`add --sparse` where git has it, or leave the file out and say so?)"),
 ];
 
+/// Cells that are his to decide only where the git that runs the audit does what older gits did not (`git_asks_the_hook_for_head`): the audit was written on
+/// git 2.39 (the Mac mini's), and a Mac with a newer git and the runner of CI meet the other behaviour. On a git that does not, the cell must be clean, as any other.
+/// (Found in r121, when the audit met git 2.50.1: plain `git checkout other --` in a project with such a hook leaves what the cell found, so it is git's own.)
+const HIS_WITH_NEW_GIT: &[(&str, &str, &str)] = &[(
+    "hook_reference_transaction_fails",
+    "switch",
+    "git 2.50 and newer ask a `reference-transaction` hook for the move of HEAD too, AFTER `checkout` has written the index and the files: a hook that says no leaves \
+     them as the other branch has them and HEAD where it was (`git checkout other --` does the same; `refuse_if_locked` knows of this order for a lock, and a call cannot \
+     know that a hook will say no). To put the files back could lose what the person had changed, so what to say, or whether to put them back, is his",
+)];
+
+/// Whether the git that runs this audit asks a `reference-transaction` hook for the move of HEAD that ends a `checkout`, and so stops there, after the folder
+/// and the index were written, when the hook says no. Git 2.39 does not ask for HEAD and the checkout is whole. It is asked of git itself, with a project of its
+/// own and no hook of the person's, once for the whole run; where it cannot be asked (a step of the probe fails) the answer is no, and a cell that is not clean fails.
+fn git_asks_the_hook_for_head() -> bool {
+    static ASKS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ASKS.get_or_init(|| {
+        let Some(program) = crate::disk::git() else { return false };
+        let dir = std::env::temp_dir().join(format!("cursio-hook-probe-{}", std::process::id()));
+        let (repo, hooks) = (dir.join("repo"), dir.join("hooks"));
+        let _ = fs::remove_dir_all(&dir);
+        if fs::create_dir_all(&repo).is_err() || fs::create_dir_all(&hooks).is_err() {
+            return false;
+        }
+        crate::testkit::stage::executable(&hooks.join("reference-transaction"), "#!/bin/sh\nexit 1\n");
+        let run = |args: &[&str]| -> bool {
+            Command::new(&program)
+                .current_dir(&repo)
+                .env_clear()
+                .env("PATH", "/usr/bin:/bin")
+                .env("HOME", &dir)
+                .env("GIT_CONFIG_GLOBAL", "/dev/null")
+                .env("GIT_CONFIG_SYSTEM", "/dev/null")
+                .env("GIT_CONFIG_NOSYSTEM", "1")
+                .args(["-c", "user.name=Probe", "-c", "user.email=probe@example.com", "-c", "commit.gpgsign=false", "-c", "init.defaultBranch=main"])
+                .args(args)
+                .output()
+                .is_ok_and(|out| out.status.success())
+        };
+        let made = run(&["init", "-q"])
+            && fs::write(repo.join("a.txt"), "one\n").is_ok()
+            && run(&["add", "a.txt"])
+            && run(&["commit", "-q", "-m", "one"])
+            && run(&["branch", "other"])
+            && run(&["checkout", "-q", "other"])
+            && fs::write(repo.join("a.txt"), "two\n").is_ok()
+            && run(&["commit", "-q", "-am", "two"])
+            && run(&["checkout", "-q", "main"]);
+        let hooks_path = format!("core.hooksPath={}", hooks.display());
+        let stopped = made && !run(&["-c", &hooks_path, "checkout", "other", "--"]);
+        let _ = fs::remove_dir_all(&dir);
+        stopped
+    })
+}
+
 fn his(state: &str, call: &str) -> Option<&'static str> {
-    HIS.iter().find(|(row, op, _)| *row == state && *op == call).map(|(_, _, why)| *why)
+    let asked = |table: &'static [(&str, &str, &str)]| table.iter().find(|(row, op, _)| *row == state && *op == call).map(|(_, _, why)| *why);
+    asked(HIS).or_else(|| asked(HIS_WITH_NEW_GIT).filter(|_| git_asks_the_hook_for_head()))
 }
 
 /// A cell that is his to decide stays in the table with what it did; and a cell that was his and is fine now says so.

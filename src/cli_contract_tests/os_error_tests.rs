@@ -41,18 +41,20 @@ fn a_completions_script_that_cannot_be_put_in_place_says_which_path_and_why_in_w
     let file = dir.join("a.txt");
     std::fs::write(&file, "x").unwrap();
     let said = put(&Plan { file: file.join("_cursio"), rc: None }, &mut Vec::new()).unwrap_err();
-    assert_eq!(said, format!("{}: it is there already", file.display()));
+    // The words since `night_disk_full_and_readonly` (r121): `io_words::cannot` says what was being done (`cannot make PATH: why`), and a file
+    // where the folder should be is told as that (`atomic_file::folder_cause`): the system's `it is there already` named the matter the other way round.
+    assert_eq!(said, format!("cannot make {}: part of the path is not a folder", file.display()));
     // A folder is where the file should be.
     let folder_in_the_way = dir.join("_cursio");
     std::fs::create_dir_all(&folder_in_the_way).unwrap();
     let said = put(&Plan { file: folder_in_the_way.clone(), rc: None }, &mut Vec::new()).unwrap_err();
-    assert_eq!(said, format!("{}: it is a folder, not a file", folder_in_the_way.display()));
+    assert_eq!(said, format!("cannot write {}: it is a folder, not a file", folder_in_the_way.display()));
     // What the person's shell reads is where the line goes, and it cannot be read.
     let unreadable = dir.join("rc-as-folder");
     std::fs::create_dir_all(&unreadable).unwrap();
     let rc = crate::completions::RcLines { file: unreadable.clone(), lines: vec!["autoload -U compinit".to_string()] };
     let said = put(&Plan { file: dir.join("ok").join("_cursio"), rc: Some(rc) }, &mut Vec::new()).unwrap_err();
-    assert_eq!(said, format!("{}: it is a folder, not a file", unreadable.display()));
+    assert_eq!(said, format!("cannot read {}: it is a folder, not a file", unreadable.display()));
     let _ = std::fs::remove_dir_all(&dir);
 }
 

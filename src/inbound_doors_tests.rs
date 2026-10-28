@@ -53,8 +53,11 @@ pub(crate) fn code() -> Vec<(String, Vec<String>)> {
         .into_iter()
         .filter_map(|path| {
             let rel = path.strip_prefix(root).unwrap().to_string_lossy().into_owned();
-            // (A `..._fixture.rs` is a module that only the tests build: `#[cfg(test)] mod codex_fixture;`.)
-            if rel.contains("tests.rs") || rel.contains("/tests/") || rel.contains("/window_tests/") || rel.contains("/outbound_tests/") || rel.contains("/testkit/") || rel.ends_with("_fixture.rs") {
+            // (A `..._fixture.rs` is a module that only the tests build: `#[cfg(test)] mod codex_fixture;`. So is the kit of the writer of Cursio's own
+            // files, `#[cfg(test)] pub(crate) mod kit;` of `atomic_file`: it starts THIS test binary again for a test that needs a limit of its own process,
+            // and is never the program. It was added by `night_disk_full_and_readonly` before the table of programs existed on its base, so the
+            // merge of r121 met the two; the path is exact because `workspace/peek/kit.rs` is the program's.)
+            if rel == "src/atomic_file/kit.rs" || rel.contains("tests.rs") || rel.contains("/tests/") || rel.contains("/window_tests/") || rel.contains("/outbound_tests/") || rel.contains("/testkit/") || rel.ends_with("_fixture.rs") {
                 return None;
             }
             let text = fs::read_to_string(&path).unwrap();
