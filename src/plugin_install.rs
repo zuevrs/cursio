@@ -557,6 +557,13 @@ fn clone_git_to_staging(
     timeout: Duration,
 ) -> Result<String, String> {
     let staging_str = staging_dir.to_string_lossy().into_owned();
+    if let Some(r) = ref_ {
+        // The ref is not only what `--ref` said (which `install_plugin` has asked of already): a catalogue entry has one of its own (128 letters)
+        // and an old `source.json` keeps the one it was installed with. Git reads a word that begins with a dash as an option wherever it
+        // stands, so `fetch origin --upload-pack=PROGRAM` below would run PROGRAM, as this person, for a source that is a folder of this
+        // computer, before anything of the plugin has been looked at.
+        validate_ref_arg(r)?;
+    }
     let cloned = if let Some(r) = ref_ {
         run_git_command(
             &["clone", "--no-local", "--depth", "1", "--no-tags", "--branch", r, "--", url, &staging_str],
@@ -593,8 +600,60 @@ fn clone_git_to_staging(
 }
 
 /// Copies a directory tree into `dst`, preserving symlinks as symlinks so `validate_staged_plugin`
-/// can inspect and reject outward-pointing symlinks.
+/// can inspect and reject outward-pointing symlinks. The trees that this copies are Cursio's own (a staged plugin, a snapshot); the folder
+/// that a plugin is installed FROM is somebody else's and goes through `copy_source_tree`.
 fn copy_tree_preserving_symlinks(src: &Path, dst: &Path) -> Result<(), String> {
+    copy_tree(src, dst, src, None, &mut (0, 0))
+}
+
+/// What the copy of a source folder is held to while it is made, so that a folder that is far too big is refused before it fills the disk and
+/// not after the whole of it has been copied and measured: the same two caps as `validate_staged_plugin`, and a count of entries, which the
+/// bytes do not see (a million empty files, a tree of folders).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct CopyLimits {
+    pub max_total_bytes: u64,
+    pub max_file_bytes: u64,
+    pub max_entries: usize,
+}
+
+/// The most files, folders and links that a source folder may hold: a plugin has a few hundred, and one with `node_modules` a few thousand.
+const MAX_COPIED_ENTRIES: usize = 50_000;
+
+fn file_too_big(rel: &Path, len: u64, max_file_bytes: u64) -> String {
+    format!(
+        "refused: file `{}` is {:.1} MiB (at most {:.0} MiB allowed)",
+        rel.display(),
+        len as f64 / (1024.0 * 1024.0),
+        max_file_bytes as f64 / (1024.0 * 1024.0),
+    )
+}
+
+fn tree_too_big(total_bytes: u64, max_total_bytes: u64) -> String {
+    format!(
+        "refused: plugin is {:.1} MiB in all (at most {:.0} MiB allowed)",
+        total_bytes as f64 / (1024.0 * 1024.0),
+        max_total_bytes as f64 / (1024.0 * 1024.0),
+    )
+}
+
+/// Copies the folder that a plugin is installed or updated FROM into `dst`. The folder is the person's to name (or a catalogue entry's:
+/// `~` and `/` are paths), so two things are asked that the tree copied by `copy_tree_preserving_symlinks` needs not: that `dst` is not
+/// inside it (Cursio's own data folder is inside a home folder, and a copy of a folder into itself goes on until the path is too long), and
+/// that the caps are counted as the copy is made.
+pub(crate) fn copy_source_tree(src: &Path, dst: &Path, limits: CopyLimits) -> Result<(), String> {
+    let from = fs::canonicalize(src).map_err(|e| format!("resolve {}: {e}", src.display()))?;
+    if let (Some(parent), Some(name)) = (dst.parent(), dst.file_name())
+        && let Ok(parent) = fs::canonicalize(parent)
+        && parent.join(name).starts_with(&from)
+    {
+        return Err("refused: that folder holds the place where Cursio keeps its plugins and their data: give the folder of the plugin itself".to_string());
+    }
+    copy_tree(src, dst, src, Some(&limits), &mut (0, 0))
+}
+
+/// The one copy: `root` is the folder the copy began in (what a refusal names its files from), `limits` is the caps of a source folder
+/// where there are some, and `spent` is what the copy has taken so far, as bytes and as entries.
+fn copy_tree(src: &Path, dst: &Path, root: &Path, limits: Option<&CopyLimits>, spent: &mut (u64, usize)) -> Result<(), String> {
     fs::create_dir_all(dst).map_err(|e| format!("create {}: {e}", dst.display()))?;
     let entries = fs::read_dir(src).map_err(|e| format!("read {}: {e}", src.display()))?;
     for entry in entries {
@@ -605,6 +664,12 @@ fn copy_tree_preserving_symlinks(src: &Path, dst: &Path) -> Result<(), String> {
         let meta = fs::symlink_metadata(&src_path)
             .map_err(|e| format!("stat {}: {e}", src_path.display()))?;
         let ft = meta.file_type();
+        if let Some(limits) = limits {
+            spent.1 += 1;
+            if spent.1 > limits.max_entries {
+                return Err(format!("refused: the folder holds more than {} files and folders", limits.max_entries));
+            }
+        }
         if ft.is_symlink() {
             let target = fs::read_link(&src_path)
                 .map_err(|e| format!("readlink {}: {e}", src_path.display()))?;
@@ -612,8 +677,18 @@ fn copy_tree_preserving_symlinks(src: &Path, dst: &Path) -> Result<(), String> {
             std::os::unix::fs::symlink(&target, &dst_path)
                 .map_err(|e| format!("symlink {}: {e}", dst_path.display()))?;
         } else if ft.is_dir() {
-            copy_tree_preserving_symlinks(&src_path, &dst_path)?;
+            copy_tree(&src_path, &dst_path, root, limits, spent)?;
         } else if ft.is_file() {
+            if let Some(limits) = limits {
+                let rel = src_path.strip_prefix(root).unwrap_or(&src_path);
+                if meta.len() > limits.max_file_bytes {
+                    return Err(file_too_big(rel, meta.len(), limits.max_file_bytes));
+                }
+                spent.0 = spent.0.saturating_add(meta.len());
+                if spent.0 > limits.max_total_bytes {
+                    return Err(tree_too_big(spent.0, limits.max_total_bytes));
+                }
+            }
             fs::copy(&src_path, &dst_path)
                 .map_err(|e| format!("copy {}: {e}", src_path.display()))?;
         }
@@ -748,20 +823,11 @@ fn validate_tree_walk(
         } else if ft.is_file() {
             let len = meta.len();
             if len > max_file_bytes {
-                return Err(format!(
-                    "refused: file `{}` is {:.1} MiB (at most {:.0} MiB allowed)",
-                    rel.display(),
-                    len as f64 / (1024.0 * 1024.0),
-                    max_file_bytes as f64 / (1024.0 * 1024.0),
-                ));
+                return Err(file_too_big(rel, len, max_file_bytes));
             }
             *total_bytes = total_bytes.saturating_add(len);
             if *total_bytes > max_total_bytes {
-                return Err(format!(
-                    "refused: plugin is {:.1} MiB in all (at most {:.0} MiB allowed)",
-                    *total_bytes as f64 / (1024.0 * 1024.0),
-                    max_total_bytes as f64 / (1024.0 * 1024.0),
-                ));
+                return Err(tree_too_big(*total_bytes, max_total_bytes));
             }
         }
     }
@@ -905,7 +971,12 @@ pub fn install_plugin(
                 )
             }
             ResolvedSource::Folder { path, expected_id } => {
-                copy_tree_preserving_symlinks(path, &staging_dir)?;
+                let limits = CopyLimits {
+                    max_total_bytes: opts.max_total_bytes,
+                    max_file_bytes: opts.max_file_bytes,
+                    max_entries: MAX_COPIED_ENTRIES,
+                };
+                copy_source_tree(path, &staging_dir, limits)?;
                 remove_git_hooks(&staging_dir);
                 (
                     expected_id.clone(),
@@ -1095,6 +1166,14 @@ pub fn outdated_plugins(opts: &InstallOptions) -> Vec<OutdatedEntry> {
     results
 }
 
+/// What `update` and `rollback` say of an id that is no plugin of this computer: the same words for one that is not there and for one
+/// that cannot be a folder's name at all (`..`, `a/b`, an absolute path), because `<plugins>/<id>` is cleared and written again by both,
+/// and an id that is a path would name a folder that is not a plugin's (the config folder itself, for `../..`). Installs make ids by
+/// `is_valid_plugin_id` only, so nothing that was installed has any other.
+fn no_such_plugin(id: &str) -> String {
+    format!("no plugin is called `{id}`")
+}
+
 /// Directory holding snapshots for plugin `id`: `<data_dir>/plugins/.snapshots/<id>/`.
 pub fn snapshots_dir_for(data_dir: &Path, id: &str) -> PathBuf {
     data_dir.join("plugins").join(".snapshots").join(id)
@@ -1123,6 +1202,9 @@ pub fn list_snapshots(data_dir: &Path, id: &str) -> Vec<PathBuf> {
 /// copies the plugin folder without `target/` and `.git/`, plus the single built binary named by
 /// `manifest.run[0]` (if relative and present), plus the old `source.json`. Keeps at most 3 snapshots.
 pub fn create_snapshot(id: &str, plugin_dir: &Path, data_dir: &Path) -> Result<PathBuf, String> {
+    if !is_valid_plugin_id(id) {
+        return Err(no_such_plugin(id));
+    }
     let base = snapshots_dir_for(data_dir, id);
     fs::create_dir_all(&base).map_err(|e| format!("create {}: {e}", base.display()))?;
 
@@ -1211,6 +1293,9 @@ pub fn restore_newest_snapshot(
     data_dir: &Path,
     rolled_back_note: Option<String>,
 ) -> Result<PluginSource, String> {
+    if !is_valid_plugin_id(id) {
+        return Err(no_such_plugin(id));
+    }
     let snapshots = list_snapshots(data_dir, id);
     let Some(newest) = snapshots.last() else {
         return Err(format!("no snapshot to roll back `{id}` to"));
@@ -1300,6 +1385,9 @@ pub fn restore_newest_snapshot_with_reason(
 
 /// Manual `cursio plugin rollback ID`: restores the newest snapshot for `id` (allowed for both person and agent).
 pub fn rollback_plugin(id: &str, opts: &InstallOptions) -> Result<PluginSource, String> {
+    if !is_valid_plugin_id(id) {
+        return Err(no_such_plugin(id));
+    }
     let plugin_dir = opts.plugins_dir.join(id);
     if !plugin_dir.exists() && list_snapshots(&opts.data_dir, id).is_empty() {
         return Err(format!("no plugin is called `{id}`"));
@@ -1314,9 +1402,20 @@ pub fn rollback_plugin(id: &str, opts: &InstallOptions) -> Result<PluginSource, 
 /// 4. Runs `manifest.build` if declared; on failure, restores the snapshot and records `"rolled back from REV: REASON"`.
 /// 5. Writes the updated `source.json`.
 pub fn update_plugin(id: &str, opts: &InstallOptions) -> Result<UpdateOutcome, String> {
+    // An update fetches what the plugin's source has now and runs its build line (or `cargo build`, and a `build.rs` is a program): what
+    // `install --build` is refused for, by the same words, so that an agent pane cannot do by another door what it was told no to.
+    if opts.from_pane {
+        return Err(
+            "refused: `update` is not allowed from an agent pane (it fetches new code and runs its build; only a person may run a plugin build)"
+                .to_string(),
+        );
+    }
+    if !is_valid_plugin_id(id) {
+        return Err(no_such_plugin(id));
+    }
     let plugin_dir = opts.plugins_dir.join(id);
     if !plugin_dir.is_dir() {
-        return Err(format!("no plugin is called `{id}`"));
+        return Err(no_such_plugin(id));
     }
     let Some(old_source) = read_source_record(&opts.data_dir, id) else {
         return Err(format!("plugin `{id}` has no source.json to update from"));
@@ -1402,7 +1501,12 @@ pub fn update_plugin(id: &str, opts: &InstallOptions) -> Result<UpdateOutcome, S
                 }
             }
         }
-        if let Err(err) = copy_tree_preserving_symlinks(src_folder, &plugin_dir) {
+        let limits = CopyLimits {
+            max_total_bytes: opts.max_total_bytes,
+            max_file_bytes: opts.max_file_bytes,
+            max_entries: MAX_COPIED_ENTRIES,
+        };
+        if let Err(err) = copy_source_tree(src_folder, &plugin_dir, limits) {
             let _ = restore_newest_snapshot_with_reason(
                 id,
                 &plugin_dir,
