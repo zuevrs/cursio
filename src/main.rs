@@ -142,6 +142,7 @@ mod program_table_tests;
 mod command_link;
 mod open_door;
 mod answer_files;
+mod helper_worktree;
 
 // The window.
 #[cfg(feature = "gui")]

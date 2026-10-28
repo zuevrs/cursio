@@ -24,12 +24,13 @@ mod ended_tests;
 mod submodule_tests;
 #[cfg(test)]
 mod hidden_untracked_tests;
-/// The name of a task from what it was asked to do: only the window asks for it.
-#[cfg(feature = "gui")]
+/// The name of a task from what it was asked to do: the window asks for it, and so does a start that gives a helper a Worktree of its own
+/// (`helper_worktree.rs`, which is in the build without a window too).
 mod name;
 
+pub use name::{name_from_prompt, unique_name};
 #[cfg(feature = "gui")]
-pub use name::{name_for, unique_name};
+pub use name::name_for;
 
 use crate::config::Config;
 use crate::disk;
@@ -177,12 +178,18 @@ fn run(dir: &Path, args: &[&str], patience: Duration) -> Result<Said, String> {
 
 /// What git writes, trimmed, when it ends well; else its complaint.
 fn ask(dir: &Path, args: &[&str]) -> Result<String, String> {
-    let said = run(dir, args, GIT_QUICK)?;
+    ask_within(dir, args, GIT_QUICK)
+}
+
+/// `ask` with the time that git has to answer given: for a question that is only a courtesy and must not hold up what asks it
+/// (`helper_worktree.rs` counts the files with changes, which a big project takes seconds to say).
+pub(crate) fn ask_within(dir: &Path, args: &[&str], patience: Duration) -> Result<String, String> {
+    let said = run(dir, args, patience)?;
     if said.ok { Ok(said.out.trim().to_string()) } else { Err(said.complaint()) }
 }
 
 /// Whether git ends well with these arguments (a yes or no that it answers with its status).
-fn yes(dir: &Path, args: &[&str]) -> bool {
+pub(crate) fn yes(dir: &Path, args: &[&str]) -> bool {
     run(dir, args, GIT_QUICK).is_ok_and(|said| said.ok)
 }
 
