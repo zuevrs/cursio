@@ -261,9 +261,12 @@ fn yes() -> bool {
     true
 }
 
-/// What happens in a conversation, told in the order it happens.
+/// What happens in a conversation, told in the order it happens. An `Ask` carries the whole shape of its card (since fix120, d3, also the
+/// files that were kept for a question of a set), and an event is told once and let go of, so the size of the largest is not worth a box at
+/// every place that builds or reads one.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "t", rename_all = "snake_case")]
+#[allow(clippy::large_enum_variant)]
 pub enum Event {
     /// What came before is not to be kept: what follows is all of it, told
     /// again.
