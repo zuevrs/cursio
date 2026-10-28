@@ -9,7 +9,7 @@ use crate::wire::{PaneInfo, pane_info_for_test};
 use alacritty_terminal::vte::ansi::{Processor, StdSyncHandler};
 use gpui_kit::{AnyWindowHandle, Entity, Modifiers, PlatformInput, TestAppContext, point, px};
 use gpui_kit::test::TestWindowExt as _;
-use std::{cell::Cell, rc::Rc, time::Duration};
+use std::{cell::{Cell, RefCell}, rc::Rc, time::Duration};
 
 /// A window of one pane, with a shell that says where its commands are.
 pub(super) struct Pane {
@@ -22,6 +22,12 @@ pub(super) struct Pane {
 
 impl Pane {
     pub(super) fn open(cx: &mut TestAppContext) -> Pane {
+        Pane::open_after(cx, |_| {})
+    }
+
+    /// The same, and `setup` is run on the app after the kit is set up and before the window is made, so that what it sets is there for the window's
+    /// first frame.
+    pub(super) fn open_after(cx: &mut TestAppContext, setup: impl FnOnce(&mut gpui_kit::App)) -> Pane {
         let session = Session::connect(false).expect("a server inside the test");
         session.close();
         // The pane keeps the history of a shell that has printed 3,000 rows (the stand-in's own is 100 rows, which would let the block's
@@ -32,6 +38,7 @@ impl Pane {
         session.unregister(82);
         let (handle, view) = cx.update(|cx| {
             gpui_kit::init(cx);
+            setup(cx);
             gpui_kit::open_window(gpui_kit::WindowOptions::default(), cx, |window, cx| {
                 cx.new(|cx| TerminalView::new(terminal.clone(), theme, px(13.0), window, cx))
             })
@@ -238,23 +245,53 @@ fn the_palette_command_folds_the_block_under_the_pointer_and_else_the_last_long_
 
 #[gpui_kit::test]
 fn a_fold_that_stands_asks_for_no_frame_of_its_own_while_the_pane_is_at_rest(cx: &mut TestAppContext) {
+    // The motion clock is pinned and moves only by the steps below, with the executor's: on the wall's clock what the pane times by it (a fade,
+    // a blink) went by the time that the steps took, which is longer under load, and a window of two seconds then held one more of them than
+    // the one before it.
+    let _clock = crate::widgets::step_clock_in_test();
     let _guard = crate::probe::lock_window();
-    let mut pane = Pane::open(cx);
+    // The kit's scrollbar holds itself in view for two seconds of the REAL clock after the pane's offset moved, and at the end of each hold asks
+    // for a frame by a timer of the executor's clock for what is left of the two seconds. On a stepped clock that is a frame in about each two
+    // stepped seconds, each a little sooner than the one before by the real time that the steps took, so a window of two stepped seconds holds
+    // one of them or two as the machine is quick or slow, and none of them is the fold's. Its hold is put to nothing, from before the window's
+    // first frame (that frame set the first timer going, which fired once at the second second), so that what is counted is what the pane and
+    // its fold ask for.
+    let mut pane = Pane::open_after(cx, |cx| {
+        let theme = gpui_kit::base::Theme::global_mut(cx);
+        theme.scrollbar = theme.scrollbar.clone().with_motion(gpui_kit::base::ScrollbarMotion::default().with_idle(Duration::ZERO));
+    });
     pane.count(cx, 3_000, 9_300_001);
     pane.draw(cx);
-    // Each change that the pane or its terminal announces is a frame that is asked for.
+    // Each change that the pane or its terminal announces is a frame that is asked for. Who asked, and at which step, is kept for the words of
+    // a failure.
     let frames = Rc::new(Cell::new(0u32));
+    let step = Rc::new(Cell::new(0u32));
+    let asked: Rc<RefCell<Vec<String>>> = Rc::default();
     cx.update(|cx| {
-        let counted = frames.clone();
-        cx.observe(&pane.view, move |_, _| counted.set(counted.get() + 1)).detach();
-        let counted = frames.clone();
-        cx.observe(&pane.terminal, move |_, _| counted.set(counted.get() + 1)).detach();
+        {
+            let (counted, step, asked) = (frames.clone(), step.clone(), asked.clone());
+            cx.observe(&pane.view, move |_, _| {
+                counted.set(counted.get() + 1);
+                asked.borrow_mut().push(format!("pane@{}", step.get()));
+            })
+            .detach();
+        }
+        {
+            let (counted, step, asked) = (frames.clone(), step.clone(), asked.clone());
+            cx.observe(&pane.terminal, move |_, _| {
+                counted.set(counted.get() + 1);
+                asked.borrow_mut().push(format!("terminal@{}", step.get()));
+            })
+            .detach();
+        }
     });
     // Two seconds of a window at rest, a step of the clock for each frame of a sixty to the second.
     let two_seconds = |cx: &mut TestAppContext| {
         frames.set(0);
         for _ in 0..120 {
+            step.set(step.get() + 1);
             cx.executor().advance_clock(Duration::from_millis(16));
+            crate::widgets::advance_clock(Duration::from_millis(16));
             cx.run_until_parked();
         }
         frames.get()
@@ -270,5 +307,10 @@ fn a_fold_that_stands_asks_for_no_frame_of_its_own_while_the_pane_is_at_rest(cx:
     pane.draw(cx);
     let unfolded = at_rest(cx);
     // The same as the pane that never had a fold, which is none or whatever the pane asks for by itself.
-    assert_eq!((folded.1, unfolded.1), (without.1, without.1), "frames in two seconds at rest, after the first two (no fold, a fold, none again): {without:?}, {folded:?}, {unfolded:?}");
+    assert_eq!(
+        (folded.1, unfolded.1),
+        (without.1, without.1),
+        "frames in two seconds at rest, after the first two (no fold, a fold, none again): {without:?}, {folded:?}, {unfolded:?}; asked by {:?}",
+        asked.borrow()
+    );
 }
