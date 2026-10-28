@@ -2888,6 +2888,44 @@ pub struct ClosedTab {
     pub chat_command: Option<String>,
 }
 
+/// One file of the Changes list that a person marked as viewed (`workspace::card::viewed` keeps and reads them): the folder of the
+/// project, the file's path in it, and a fingerprint of the file's change as it was when it was read, as 16 hex digits. The file is
+/// viewed for as long as its change is that one, so a tick of a file that has changed since is not there to be seen, and one that
+/// the file comes back to is.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ViewedTick {
+    pub folder: String,
+    pub path: String,
+    pub print: String,
+}
+
+/// The most ticks that a layout holds, of all folders together; past it the oldest go first.
+pub const VIEWED_MOST: usize = 2_000;
+
+/// The longest folder or path of a tick, in bytes. A longer one is not a tick: no one ticked a file whose path is that long, and a
+/// layout that holds two thousand of them would be megabytes.
+pub const VIEWED_MOST_NAME: usize = 1_024;
+
+/// The most bytes of the layout that the ticks take together. A layout past `STATE_MOST_BYTES` is moved aside whole at the next start,
+/// with the person's tabs in it, so what a very deep tree of very long names could add to it has a limit of its own and not only a
+/// count: two thousand ticks of ordinary names are a third of this.
+pub const VIEWED_MOST_BYTES: usize = 1 << 20;
+
+/// Whether a folder or a path can be a tick's: it says something, it is not more than `VIEWED_MOST_NAME` bytes, and no character of it
+/// is a control (a name with a line break in it is a name git writes in quotes and is not ticked; and a control character takes six
+/// bytes of the file for one of the name).
+pub fn viewed_name_fits(text: &str) -> bool {
+    !text.is_empty() && text.len() <= VIEWED_MOST_NAME && !text.chars().any(char::is_control)
+}
+
+/// What a tick takes of the layout: its two names (a quote or a backslash in them is written as two bytes) and what the file adds
+/// round each one (the keys, the print, the indent of the lines that it is written in).
+pub fn viewed_weight(folder: &str, path: &str) -> usize {
+    const WRITTEN_ROUND: usize = 96;
+    let written = |text: &str| text.len() + text.bytes().filter(|byte| matches!(byte, b'"' | b'\\')).count();
+    WRITTEN_ROUND + written(folder) + written(path)
+}
+
 /// Where the window was, in points on the screen.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
 pub struct WindowState {
@@ -3058,6 +3096,40 @@ pub struct State {
     /// or not a tab of the project is open, and a layout from before the lock has none (`workspace/project_lock.rs`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub locked: Vec<std::path::PathBuf>,
+    /// The files of the Changes list that were marked as viewed, the oldest first (`ViewedTick`, `viewed_ticks` for how many). What is
+    /// in the key that is not a tick (a hand wrote it, or a newer build did) is left out and the ticks round it stay, as does
+    /// everything else in the file: a layout is never lost for a tick.
+    #[serde(default, skip_serializing_if = "Vec::is_empty", deserialize_with = "viewed_ticks")]
+    pub viewed: Vec<ViewedTick>,
+}
+
+/// The ticks of a layout, as they are held and written again at once (`State::load_from` writes what it read before the window has
+/// seen it): a key that is not a list holds none; an entry that is not a tick, or whose names cannot be a tick's, is left out while
+/// the others are kept; and of what is left the NEWEST that fit in `VIEWED_MOST` and `VIEWED_MOST_BYTES` are kept, so that a layout that
+/// a hand or a bug made big does not come back as one that the next start moves aside. What a window makes of the rest (a file ticked
+/// twice, one file's old ticks) is `workspace::card::viewed`.
+fn viewed_ticks<'de, D>(deserializer: D) -> Result<Vec<ViewedTick>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let Some(serde_json::Value::Array(entries)) = serde_json::Value::deserialize(deserializer).ok() else {
+        return Ok(Vec::new());
+    };
+    let mut newest = Vec::new();
+    let mut bytes = 0;
+    for entry in entries.into_iter().rev() {
+        let Ok(tick) = serde_json::from_value::<ViewedTick>(entry) else { continue };
+        if !viewed_name_fits(&tick.folder) || !viewed_name_fits(&tick.path) {
+            continue;
+        }
+        bytes += viewed_weight(&tick.folder, &tick.path);
+        if newest.len() == VIEWED_MOST || bytes > VIEWED_MOST_BYTES {
+            break;
+        }
+        newest.push(tick);
+    }
+    newest.reverse();
+    Ok(newest)
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -3435,6 +3507,7 @@ mod restore_config_tests;
 
 #[cfg(test)]
 mod park_state_tests;
+mod viewed_state_tests;
 
 #[cfg(test)]
 mod tests {
@@ -4532,11 +4605,15 @@ mod tests {
                 floats: Vec::new(),
             }],
             locked: vec!["/Users/me/code/app".into()],
+            viewed: vec![ViewedTick { folder: "/Users/me/code/app".into(), path: "src/main.rs".into(), print: "00ff00ff00ff00ff".into() }],
         };
         let text = serde_json::to_string(&state).unwrap();
         assert_eq!(serde_json::from_str::<State>(&text).unwrap(), state);
         // The projects that are locked are written as their folders; the rest is `config/project_lock_state_tests.rs`.
         assert!(text.contains(r#""locked":["/Users/me/code/app"]"#), "{text}");
+        // The files marked as viewed are written as a list of ticks, and a layout with none writes no key (`viewed_state_tests`).
+        assert!(text.contains(r#""viewed":[{"folder":"/Users/me/code/app","path":"src/main.rs","print":"00ff00ff00ff00ff"}]"#), "{text}");
+        assert!(!serde_json::to_string(&State { viewed: Vec::new(), ..state.clone() }).unwrap().contains("viewed"));
         assert!(text.contains(r#""parents":{"1":2}"#), "{text}");
         assert!(text.contains(r#""parked":[{"root":{"leaf":{"pane":3"#), "{text}");
         assert!(!serde_json::to_string(&State { parents: Default::default(), ..state.clone() }).unwrap().contains("parents"));

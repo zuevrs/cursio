@@ -36,6 +36,8 @@ mod usage_foot;
 mod usage_words;
 // The turns of a Thread one at a time (the picker of the Changes side): what was kept, and what one turn changed.
 pub(in crate::workspace) mod turn_pick;
+// The files of the Changes list that a person marked as viewed: what is kept, the walk to the next one, and the tick (`build49_review_remembers`).
+pub(in crate::workspace) mod viewed;
 
 /// How long what was read of the sessions is believed.
 const EARLIER_FOR: Duration = Duration::from_secs(20);
@@ -2857,4 +2859,7 @@ mod focus_returns_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "card/field_dress_tests.rs"]
 mod field_dress_tests;
+#[cfg(test)]
+#[path = "card/viewed_tests.rs"]
+mod viewed_tests;
 

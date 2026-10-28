@@ -30,6 +30,10 @@ impl Workspace {
             default_font_size
         };
         let persist = session.persistent();
+        if persist {
+            // The files that were marked as viewed in the Changes list in the runs before, which hold for as long as their change does.
+            card::viewed::seed(&state.viewed);
+        }
         let appearance_chosen = persist && state.appearance.is_some();
         let look = look::Look::new(scheme, config.glass);
         let theme = look.dress(scheme);
