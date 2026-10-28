@@ -5,6 +5,7 @@ mod updates;
 mod keep;
 mod swap;
 mod account;
+mod retry;
 
 #[cfg(test)]
 pub(crate) use self::session::learned_settings;
