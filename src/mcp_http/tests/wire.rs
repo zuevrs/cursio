@@ -135,3 +135,24 @@ fn a_connection_is_ended_after_its_one_answer_and_the_answer_is_never_kept() {
     assert_eq!(said.header("content-type"), Some("application/json"));
     assert_eq!(said.header("content-length").and_then(|length| length.parse::<usize>().ok()), Some(said.body.len()));
 }
+
+#[test]
+fn a_client_that_is_still_sending_a_body_that_was_refused_is_told_so_and_is_not_reset() {
+    use crate::mcp_http::door::MOST_BODY;
+    let Some((door, runner)) = door(Wish { args: vec!["--panes".to_string()], pane: None }) else { return };
+    let mut stream = connect(&door);
+    let length = MOST_BODY + 1;
+    let head = format!("POST /mcp HTTP/1.1\r\nHost: {}\r\nContent-Length: {length}\r\n\r\n", door.address());
+    stream.write_all(head.as_bytes()).unwrap();
+    // The door says no by the length, at once; a client that goes on sending must not find its answer taken away by a reset.
+    let piece = vec![b'a'; 64 << 10];
+    let mut sent = 0;
+    while sent < length {
+        let now = piece.len().min(length - sent);
+        stream.write_all(&piece[..now]).expect("the door reads what it refused, so the client is not reset");
+        sent += now;
+    }
+    let said = read_answer(&mut stream);
+    assert_eq!(said.status, 413, "{said:?}");
+    assert!(runner.calls().is_empty());
+}
