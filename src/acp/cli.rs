@@ -829,6 +829,9 @@ pub(crate) fn say_failed_start(out: &mut impl Write, err: &mut impl Write, key: 
 }
 
 fn run(mut options: Options) -> i32 {
+    // What this start notes for the clock of the window (`switch_timeline`): the time is counted from here.
+    let begun = Instant::now();
+    let mut stages = super::stages::Stages::here(crate::switch_timeline::unix_ms());
     let mut raw = if options.interactive { ttyio::Raw::on(0) } else { None };
     options.interactive = raw.is_some();
     let interactive = options.interactive;
@@ -873,6 +876,9 @@ fn run(mut options: Options) -> i32 {
         }
     };
     AGENT.store(agent.pid, Ordering::Relaxed);
+    if let Some(stages) = stages.as_mut() {
+        stages.spawned(begun.elapsed());
+    }
     for signal in [libc::SIGTERM, libc::SIGHUP, libc::SIGINT] {
         // SAFETY: the handler only calls what is safe in one.
         unsafe {
@@ -941,6 +947,9 @@ fn run(mut options: Options) -> i32 {
                         let _ = stdout.write_all(&out_buf);
                         let _ = stdout.flush();
                         out_buf.clear();
+                    }
+                    if let Some(stages) = stages.as_mut() {
+                        stages.sent(&line, begun.elapsed());
                     }
                     say(&agent.to, line, &tx);
                 }
@@ -1056,6 +1065,9 @@ fn run(mut options: Options) -> i32 {
             }
             outs = engine.fallback_to_omp_acp(acp_cmd);
             continue;
+        }
+        if let Some(stages) = stages.as_mut() {
+            stages.heard(&ev, begun.elapsed());
         }
         let now = started.elapsed();
         outs = engine.on(ev, now);

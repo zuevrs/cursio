@@ -28,6 +28,7 @@ pub mod omp_rpc;
 mod omp_tree;
 mod options;
 pub mod plan;
+mod stages;
 #[cfg(test)]
 pub(crate) mod tests;
 mod tools;

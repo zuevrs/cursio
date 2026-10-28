@@ -2550,6 +2550,7 @@ impl Server {
             // Handed over once the shell is ready for it: typed earlier, it
             // would be echoed twice, raw and then by the shell.
             let target = pane.clone();
+            let pane_number = spec.pane;
             std::thread::Builder::new()
                 .name(format!("pane {} input", spec.pane))
                 .spawn(move || {
@@ -2557,9 +2558,16 @@ impl Server {
                     // shell uses to start.)
                     let text = typed_to_start(text);
                     pty::wait_for_prompt(&target.master, Duration::from_millis(2500));
+                    let shell_up = crate::switch_timeline::unix_ms();
                     target.write(text.into_bytes());
+                    let typed = crate::switch_timeline::unix_ms();
                     // From here on a shell that is found idle at its prompt `START_GRACE` later means that the program of the line is over (`line_is_over`).
                     lock(&target.inner).start_typed_at = Some(Instant::now());
+                    // The clock of a start (`switch_timeline`): the two stages are said once, after the line is on its way.
+                    crate::switch_timeline::notes(
+                        pane_number,
+                        &[(crate::switch_timeline::Stage::ShellUp, shell_up), (crate::switch_timeline::Stage::LineTyped, typed)],
+                    );
                 })
                 .map_err(|e| e.to_string())?;
         }

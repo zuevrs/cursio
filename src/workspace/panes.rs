@@ -444,6 +444,9 @@ impl Workspace {
         // A chat that is started from here is given the tools the settings say (none, unless they are switched on).
         let input = input.map(|input| crate::agents::with_chat_tools(&input, self.config.chat_tools()));
         let tsp = crate::tsp::wanted(&self.config.tsp_agents, input.as_deref());
+        // A line that starts a Thread is put on the clock of starts (`switch_timeline`); a switch that made the pane says it again at its press.
+        let thread_agent = input.as_deref().and_then(Self::thread_agent_of);
+        let pressed = switch_timeline::Pressed::now();
         let terminal = cx.new(|cx| {
             let mut terminal = Terminal::spawn(&session, id, cwd, input, scrollback, palette, cx);
             terminal.history_at_once = history_at_once;
@@ -451,7 +454,11 @@ impl Workspace {
             terminal.tsp = tsp;
             terminal
         });
-        self.add_pane(id, terminal, window, cx)
+        let id = self.add_pane(id, terminal, window, cx);
+        if let Some(agent) = thread_agent {
+            self.start_clock(id, crate::switch_timeline::Way::NewThread, &agent, pressed, &[], cx);
+        }
+        id
     }
 
     /// A pane the server was already running.

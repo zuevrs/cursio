@@ -133,6 +133,7 @@ mod term_doors_tests;
 mod page_doors_tests;
 #[cfg(test)]
 mod program_doors_tests;
+mod switch_timeline;
 
 // The window.
 #[cfg(feature = "gui")]
