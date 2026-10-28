@@ -85,7 +85,7 @@ const UI: &[&str] = &[
 ];
 
 /// Files that are tests of the window or fixtures: what they say is what they check, not what a person reads.
-fn is_test_file(path: &str) -> bool {
+pub(crate) fn is_test_file(path: &str) -> bool {
     let name = path.rsplit('/').next().unwrap_or(path);
     name == "tests.rs" || name.ends_with("_tests.rs") || path.contains("/tests/") || path.contains("/window_tests/")
 }
@@ -185,14 +185,14 @@ const NOT_READ: &[&str] = &[
 
 /// A string literal of a source, and what surrounds it.
 #[derive(Debug)]
-struct Literal {
-    line: usize,
-    text: String,
+pub(crate) struct Literal {
+    pub(crate) line: usize,
+    pub(crate) text: String,
     /// The names of the calls it is inside of, the innermost first, up to the nearest block.
-    chain: Vec<String>,
+    pub(crate) chain: Vec<String>,
     /// The code before it on its line, with the blanks cut off at both ends, and the code after it.
-    before: String,
-    after: String,
+    pub(crate) before: String,
+    pub(crate) after: String,
 }
 
 enum Token {
@@ -390,7 +390,7 @@ fn callee(before: &[u8]) -> String {
 
 /// The string literals of a source that a person may read: not those of comments or of attributes (`#[cfg(feature = "gui")]`).
 /// The `#[cfg(test)]` items are taken out before (`without_test_items`).
-fn literals(source: &str) -> Vec<Literal> {
+pub(crate) fn literals(source: &str) -> Vec<Literal> {
     let bytes = source.as_bytes();
     let mut starts = vec![0usize];
     starts.extend(bytes.iter().enumerate().filter(|(_, b)| **b == b'\n').map(|(i, _)| i + 1));
@@ -519,7 +519,7 @@ fn is_not_prose(text: &str) -> bool {
 }
 
 /// A command a person types or a program runs: not a sentence of the window.
-fn is_command(text: &str) -> bool {
+pub(crate) fn is_command(text: &str) -> bool {
     let t = text.trim_start();
     t.starts_with("cursio ") || t.starts_with("\"$CURSIO_BIN\"") || t.starts_with("$CURSIO_BIN") || t.starts_with("--") || t.starts_with("$ ")
 }
@@ -527,7 +527,7 @@ fn is_command(text: &str) -> bool {
 /// The text of a literal as a person reads it: without what is in braces (the name of an argument, `{hooks}`), without what is
 /// between backticks (a command or a file, which is the thing itself) and without a table of the config file (`[[schedule]]`: the
 /// name of a table does not change with the window's words).
-fn read_as_prose(text: &str) -> String {
+pub(crate) fn read_as_prose(text: &str) -> String {
     let mut text = text.to_string();
     while let Some(open) = text.find("[[") {
         let Some(close) = text[open..].find("]]") else { break };
@@ -673,7 +673,14 @@ fn banned_in(text: &str) -> Option<(String, &'static str)> {
 }
 
 /// What a literal is, when it is not what a person reads.
-fn not_read(lit: &Literal) -> bool {
+pub(crate) fn not_read(lit: &Literal) -> bool {
+    not_read_by_place(lit) || (is_not_prose(&lit.text) && spelled_time(&lit.text).is_none()) || is_command(&lit.text)
+}
+
+/// What a literal is by the place it stands in, whatever it says (fix125: `words_insiders_tests` asks this and not the look of the text, since
+/// `is_not_prose` takes a sentence in lower case with no punctuation for a list of search words): the argument of a call that takes a
+/// name, a key, a path or a log line, a pattern of a `match` or of a comparison, or a line of a dump for the scripts.
+pub(crate) fn not_read_by_place(lit: &Literal) -> bool {
     if lit.chain.iter().any(|name| NOT_READ.contains(&name.as_str())) {
         return true;
     }
@@ -682,10 +689,7 @@ fn not_read(lit: &Literal) -> bool {
         return true;
     }
     // A line of a dump for the scripts (`describe`, `dump`): it ends with a newline, which no sentence of the window does.
-    if lit.text.ends_with('\n') {
-        return true;
-    }
-    (is_not_prose(&lit.text) && spelled_time(&lit.text).is_none()) || is_command(&lit.text)
+    lit.text.ends_with('\n')
 }
 
 #[derive(Debug, PartialEq)]
@@ -735,7 +739,7 @@ fn words_allow_reason(line: &str) -> Option<&str> {
     Some(line[idx + WORDS_ALLOW_TAG.len()..].trim())
 }
 
-fn root() -> PathBuf {
+pub(crate) fn root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
 }
 
