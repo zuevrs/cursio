@@ -56,6 +56,7 @@ mod unknown_tool_notes;
 mod unread_asks;
 mod tool_hold;
 mod tool_cancel;
+mod dsh_tool_titles;
 
 pub(super) fn options(interactive: bool) -> Options {
     Options {
