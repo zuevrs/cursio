@@ -26,11 +26,13 @@ pub enum Kind {
     Element,
     /// A long text that was pasted into the field (`paste_chip`): it is not asked for with an `@` either, the paste puts it there.
     Paste,
+    /// An earlier Thread of the project (`thread_refs`): it is chosen from the list of an `@` and no word of it stays in the field.
+    Thread,
 }
 
 impl Kind {
     /// Every kind: where the kinds are listed, so that a new one is not missed in one of the lists.
-    pub const ALL: [Kind; 7] = [Kind::Diff, Kind::Terminal, Kind::Folder, Kind::Url, Kind::Symbol, Kind::Element, Kind::Paste];
+    pub const ALL: [Kind; 8] = [Kind::Diff, Kind::Terminal, Kind::Folder, Kind::Url, Kind::Symbol, Kind::Element, Kind::Paste, Kind::Thread];
 
     /// The word after the `@` that names it (and the first word of the name of the file that it is kept in: an element and a paste have
     /// no `@`, the browser and the paste put them there, so their word is only that).
@@ -43,6 +45,7 @@ impl Kind {
             Kind::Symbol => "symbol",
             Kind::Element => "element",
             Kind::Paste => "paste",
+            Kind::Thread => "thread",
         }
     }
 
@@ -52,6 +55,7 @@ impl Kind {
         match self {
             Kind::Element => "The element".to_string(),
             Kind::Paste => "The pasted text".to_string(),
+            Kind::Thread => "The earlier Thread".to_string(),
             Kind::Diff | Kind::Terminal | Kind::Folder | Kind::Url | Kind::Symbol => format!("@{}", self.word()),
         }
     }
@@ -66,6 +70,7 @@ impl Kind {
             Kind::Symbol => "Symbol",
             Kind::Element => "Element",
             Kind::Paste => "Pasted text",
+            Kind::Thread => "Earlier Thread",
         }
     }
 
@@ -80,6 +85,8 @@ impl Kind {
             Kind::Element => assets::SCAN,
             // A page with lines of text on it: what a long paste is, and no file of code.
             Kind::Paste => assets::FILE_TEXT,
+            // The picture of a conversation: what the Thread of the Sessions card and of the pane's switch wear.
+            Kind::Thread => assets::CHAT,
         }
     }
 
@@ -87,7 +94,7 @@ impl Kind {
     pub fn extension(self) -> &'static str {
         match self {
             Kind::Diff => "diff",
-            Kind::Url | Kind::Element => "md",
+            Kind::Url | Kind::Element | Kind::Thread => "md",
             Kind::Terminal | Kind::Folder | Kind::Symbol | Kind::Paste => "txt",
         }
     }
@@ -98,6 +105,7 @@ impl Kind {
         match self {
             Kind::Element => super::element_chip::tip(words),
             Kind::Paste => super::paste_chip::tip(words),
+            Kind::Thread => super::thread_refs::tip_in(words),
             Kind::Diff | Kind::Terminal | Kind::Folder | Kind::Url | Kind::Symbol => None,
         }
     }
@@ -120,6 +128,8 @@ pub enum Want {
     Folder(String),
     Url(String),
     Symbol(Symbol),
+    /// An earlier Thread of the project, and whether the Thread in front has Cursio's tools (the block names `thread_read` only then).
+    Thread(Box<super::thread_refs::Thread>, bool),
 }
 
 impl Want {
@@ -129,6 +139,7 @@ impl Want {
             Want::Folder(_) => Kind::Folder,
             Want::Url(_) => Kind::Url,
             Want::Symbol(_) => Kind::Symbol,
+            Want::Thread(..) => Kind::Thread,
         }
     }
 
@@ -140,6 +151,7 @@ impl Want {
             Want::Folder(path) => path.clone(),
             Want::Url(url) => url.clone(),
             Want::Symbol(symbol) => symbol.name.clone(),
+            Want::Thread(thread, _) => thread.id.clone(),
         }
     }
 }
@@ -182,7 +194,16 @@ pub struct Mentions {
     pub repo: Option<(PathBuf, bool)>,
     /// What `@terminal` reads: the window gives it.
     pub terminal: Option<TerminalSource>,
+    /// The earlier Threads of the project, as they were read, for which folder, and when; whether they are being read now.
+    pub threads: Option<(PathBuf, Arc<Vec<super::thread_refs::Thread>>)>,
+    pub threads_at: Option<std::time::Instant>,
+    pub threading: bool,
+    /// Where the earlier Threads are read from, when it is not the agents' own folders: a test gives it.
+    pub threads_source: Option<ThreadsSource>,
 }
+
+/// What a test gives in place of the agents' folders: the sessions of a project, by its root.
+pub type ThreadsSource = Arc<dyn Fn(&Path) -> Vec<crate::sessions::Past> + Send + Sync>;
 
 // ---- the terminal ----------------------------------------------------------------------------------------------------------
 
@@ -844,6 +865,7 @@ pub fn read(root: &Path, want: &Want, files: &[String]) -> Result<Snapshot, Stri
             let text = symbol_text(&text, symbol).ok_or_else(|| format!("{} is not in {} any more", symbol.name, symbol.path))?;
             Ok(Snapshot { kind: Kind::Symbol, label: symbol.name.clone(), text })
         }
+        Want::Thread(thread, tools) => Ok(Snapshot { kind: Kind::Thread, label: super::thread_refs::label_of(thread), text: super::thread_refs::read(thread, root, *tools)? }),
     }
 }
 

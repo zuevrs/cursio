@@ -231,8 +231,9 @@ impl ChatView {
     pub(super) fn open_list_height(&self) -> Option<f32> {
         let offering = self.offering.as_ref()?;
         let top = if offering.at < OFFERS_SHOWN { 0 } else { offering.at + 1 - OFFERS_SHOWN };
-        // A head stands over each part of the list where it has more than one (see `Offer::section`), as `offers_list` draws them.
-        let parted = offering.rows.iter().filter_map(Offer::section).collect::<Vec<_>>().windows(2).any(|pair| pair[0] != pair[1]);
+        // A head stands over each part of the list where it has more than one, and over the earlier Threads (see `Section::parted`), as
+        // `offers_list` draws them.
+        let parted = chat_offer::Section::parted(&offering.rows);
         let mut under = None;
         let mut heads = 0;
         for offer in offering.rows.iter().skip(top).take(OFFERS_SHOWN) {

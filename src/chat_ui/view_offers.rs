@@ -9,6 +9,9 @@ fn chip_place(place: usize) -> String {
     format!("chat-suggest-place-{place}")
 }
 
+/// How long the earlier Threads that were read stay as they are, before the next `@` reads them again.
+const THREADS_FRESH: Duration = Duration::from_secs(30);
+
 impl ChatView {
     /// ⌘V with a picture on the clipboard (a screenshot) and no words: the picture goes along with the next message, as a
     /// file that is written for it, as a dropped picture does. Whether the key was the picture's; with words on the
@@ -147,7 +150,11 @@ impl ChatView {
                     Some(list) if self.mentions.symbols_for.as_ref() == Some(&root) => list.as_slice(),
                     _ => &[],
                 };
-                chat_offer::mentions(&chat_offer::Sources { files, folders, symbols, git, terminal }, &word.typed, OFFERS_MOST)
+                let mut rows = chat_offer::mentions(&chat_offer::Sources { files, folders, symbols, git, terminal }, &word.typed, OFFERS_MOST);
+                // The earlier Threads of the project stand under the files, read once as the files are (see `thread_rows`).
+                self.want_threads(&root, cx);
+                rows.extend(self.thread_rows(&root, &word.typed, cx));
+                rows
             }
             _ => Vec::new(),
         };
@@ -263,6 +270,79 @@ impl ChatView {
         self.mentions.terminal = Some(source);
     }
 
+    /// Where the earlier Threads are read from, in place of the agents' own folders: a test gives it, and the window leaves it.
+    #[cfg(all(test, feature = "offscreen"))]
+    pub fn set_threads_source(&mut self, source: context::ThreadsSource) {
+        self.mentions.threads_source = Some(source);
+    }
+
+    /// The earlier Threads of the project are looked for away from the keys when an `@` is typed: once, and again when what was found is
+    /// older than `THREADS_FRESH` (a Thread that was begun since is then in the list). Where the agent is on another computer they are
+    /// not this one's: none are offered. The offers are made again when they are read.
+    pub(super) fn want_threads(&mut self, root: &Path, cx: &mut Context<Self>) {
+        if !self.local || self.mentions.threading {
+            return;
+        }
+        let fresh = self.mentions.threads.as_ref().is_some_and(|(was, _)| was == root) && self.mentions.threads_at.is_some_and(|at| at.elapsed() < THREADS_FRESH);
+        if fresh {
+            return;
+        }
+        self.mentions.threading = true;
+        let (root, source) = (root.to_path_buf(), self.mentions.threads_source.clone());
+        cx.spawn(async move |this, cx| {
+            let looked = root.clone();
+            let found = cx
+                .background_executor()
+                .spawn(async move {
+                    match source {
+                        Some(source) => thread_refs::threads(source(&looked), &looked, None),
+                        None => thread_refs::gather(&looked, None),
+                    }
+                })
+                .await;
+            this.update(cx, |this, cx| {
+                this.mentions.threads = Some((root, Arc::new(found)));
+                this.mentions.threads_at = Some(Instant::now());
+                this.mentions.threading = false;
+                this.offer(cx);
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// The rows of the earlier Threads that go with what was typed after the `@`, under the files: none that is the one this Thread is in
+    /// (the session of its own pane), none before they are read or for another folder than the one they were read for.
+    pub(super) fn thread_rows(&self, root: &Path, typed: &str, cx: &App) -> Vec<Offer> {
+        let Some((was, list)) = self.mentions.threads.as_ref().filter(|(was, _)| was == root) else { return Vec::new() };
+        let _ = was;
+        let own = self.terminal.read(cx).session().filter(|session| !session.is_empty()).map(str::to_string);
+        let rest: Vec<thread_refs::Thread> = list.iter().filter(|thread| own.as_deref() != Some(thread.id.as_str())).cloned().collect();
+        let now = crate::sessions::wall_now();
+        thread_refs::offers(&rest, typed, thread_refs::OFFERED_MOST).iter().map(|thread| Offer::Thread(thread.earlier(now))).collect()
+    }
+
+    /// An earlier Thread that was chosen is read, away from the keys, and goes along with the message as a chip and a block. The block
+    /// names `thread_read` only when this Thread has Cursio's tools, for the tool would not be there to call otherwise.
+    pub(super) fn read_thread(&mut self, earlier: &chat_offer::Earlier, cx: &mut Context<Self>) {
+        let found = self.mentions.threads.as_ref().and_then(|(_, list)| list.iter().find(|thread| thread.product == earlier.product && thread.id == earlier.id).cloned());
+        let Some(thread) = found else { return };
+        let tools = self.tools.is_some();
+        self.read_context(context::Want::Thread(Box::new(thread), tools), cx);
+    }
+
+    /// Backspace at the very start of the field, with nothing selected, takes back the last chip of an earlier Thread: a chip is not a letter,
+    /// and this is the way to take it back with the keyboard. Anywhere else Backspace is the field's own. Whether the key was this one's.
+    pub(super) fn take_back_thread(&mut self, cx: &mut Context<Self>) -> bool {
+        let composer = self.composer.read(cx);
+        if composer.cursor() != 0 || !composer.selected_range().is_empty() {
+            return false;
+        }
+        let Some(at) = self.files.iter().rposition(|file| file.pill.as_ref().is_some_and(|pill| pill.kind == context::Kind::Thread)) else { return false };
+        self.detach(at, cx);
+        true
+    }
+
     /// The last lines of the nearest terminal go along with the message, as a pill.
     pub(super) fn read_terminal(&mut self, cx: &mut Context<Self>) {
         let made = match self.mentions.terminal.as_ref().and_then(|source| source(cx, context::TERMINAL_LINES)) {
@@ -362,8 +442,9 @@ impl ChatView {
         // The editor counts in UTF-16 units.
         let units = |upto: usize| text.get(..upto).map_or(0, |head| head.encode_utf16().count());
         let range = units(word.range.start)..units(word.range.end);
-        // omp's settings are not put in the field: the word that was begun is taken away and the sheet opens (see `omp_settings`).
-        let said = if matches!(offer, Offer::Settings(_)) { String::new() } else { offer.text() };
+        // omp's settings are not put in the field: the word that was begun is taken away and the sheet opens (see `omp_settings`). An earlier
+        // Thread is a chip and a block: no word of it stays in the field either.
+        let said = if matches!(offer, Offer::Settings(_) | Offer::Thread(_)) { String::new() } else { offer.text() };
         self.composer.update(cx, |composer, cx| composer.replace_text_in_range(Some(range), &said, window, cx));
         window.focus(&self.focus, cx);
         match &offer {
@@ -381,6 +462,7 @@ impl ChatView {
             Offer::Skill(skill) if skill.foreign => self.attach(std::slice::from_ref(&skill.path), cx),
             Offer::Skill(_) | Offer::Command(_) | Offer::Hint(_) | Offer::Builtin(_) | Offer::Pick(_) | Offer::TerminalOnly(_) | Offer::Window(_) => {}
             Offer::Settings(_) => self.open_settings(window, cx),
+            Offer::Thread(earlier) => self.read_thread(earlier, cx),
         }
         cx.notify();
     }
@@ -406,8 +488,8 @@ impl ChatView {
         };
         let theme = self.theme;
         let top = if offering.at < OFFERS_SHOWN { 0 } else { offering.at + 1 - OFFERS_SHOWN };
-        // A quiet head over each part of the list, where it has more than one (see `Offer::section`).
-        let parted = offering.rows.iter().filter_map(Offer::section).collect::<Vec<_>>().windows(2).any(|pair| pair[0] != pair[1]);
+        // A quiet head over each part of the list, where it has more than one, and over the earlier Threads under the files (see `Section::parted`).
+        let parted = chat_offer::Section::parted(&offering.rows);
         let mut under = None;
         let mut rows: Vec<AnyElement> = Vec::new();
         for (at, offer) in offering.rows.iter().enumerate().skip(top).take(OFFERS_SHOWN) {

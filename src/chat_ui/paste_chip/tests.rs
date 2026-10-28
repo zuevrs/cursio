@@ -250,9 +250,12 @@ fn what_the_paste_says_of_its_weight_is_what_the_chip_of_the_sent_message_says_w
 
 #[test]
 fn the_kind_is_in_every_list_of_kinds_and_a_file_of_it_is_known_again_by_its_name() {
-    assert_eq!(Kind::ALL.len(), 7);
+    // Mended to the new fact (build58_at_past_thread): the earlier Thread is a kind that came after the pasted text, so the kinds are eight
+    // and it is the last; the pasted text is the one before it, where it was the last. The rule that a new kind goes at the end is the same.
+    assert_eq!(Kind::ALL.len(), 8);
     assert!(Kind::ALL.contains(&Kind::Paste));
-    assert_eq!(Kind::ALL.last(), Some(&Kind::Paste), "a new kind goes at the end of the list");
+    assert_eq!(Kind::ALL.last(), Some(&Kind::Thread), "a new kind goes at the end of the list");
+    assert_eq!(Kind::ALL[Kind::ALL.len() - 2], Kind::Paste, "and the kind that was the last is now the one before it");
     assert_eq!((Kind::Paste.word(), Kind::Paste.title(), Kind::Paste.extension()), ("paste", "Pasted text", "txt"));
     assert_eq!(Kind::Paste.lead(), "The pasted text");
     assert_eq!(Kind::Paste.icon(), assets::FILE_TEXT, "a glyph that reads as text");
