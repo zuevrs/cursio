@@ -1,0 +1,184 @@
+//! The programs that Cursio starts, and where each one comes from (`fix107_security_way_a`, s7). `program_doors_tests` says that no program
+//! is started by a bare name that the current folder could answer; this table says, for every `Command::new(` of the program, WHICH
+//! program it starts and where it comes from, so that the next worker who adds a program to run has to say where it comes from, in a row, in
+//! front of the others (the list was read by hand once, 2026-10-28: 56 calls in 38 files outside the tests, and `testkit`, which is
+//! `#[cfg(test)] mod testkit;`, has five more). A file may have as many calls as its row says and no more, a file that is not in the table
+//! has none, and a number that is higher than the code needs is lowered: the count only goes down or stays, as the budgets of
+//! `accent_rules` and `look_rules` do.
+//!
+//! It is a grep and cannot see everything: a program that a shell is told to run (`sh -c LINE` is ONE call, and the line is the person's
+//! own) is not a call of its own, and neither is one that a crate starts, or a call that `Command::new(` is not on one line with. The tests are
+//! not counted: the files of tests, `testkit`, the modules of tests and the items that begin with `#[cfg(test)]` at the left edge.
+
+use crate::inbound_doors_tests::code;
+use std::collections::BTreeMap;
+
+/// Where a program may come from, each in plain words. A row of `PROGRAMS` names one of these, or several joined with `+`.
+const SOURCES: [(&str, &str); 11] = [
+    ("find", "`agents::find` or `agents::on_path`: a name made a way from the root, searched only in the folders of the PATH that are named from the root"),
+    ("git", "`disk::git()`: the git that was found, as a way from the root"),
+    ("gh", "`gitops::gh::program()`: the GitHub CLI that was found, as a way from the root"),
+    ("launch", "`catalogue::launch_of`: an agent's launch line, made from its card and the folders that were searched"),
+    ("browser", "a browser candidate: a Chromium browser that is installed, as a way from the root"),
+    ("editor", "`editor::detect`: an editor's launcher, found in its app or in a folder of the PATH named from the root"),
+    ("remote", "`remote::program()`: the ssh that `agents::on_path` found, or what `CURSIO_SSH` says"),
+    ("shell", "the person's own `$SHELL`, or the system's, as the caller chose it"),
+    ("root", "a way from the root that the code writes out (`/usr/bin/open`)"),
+    ("own", "`std::env::current_exe`: this program itself, the one that is running"),
+    ("named", "what a file or a setting of the person's names, run as it says (a plugin's build line, a tool server's command, a statusline)"),
+];
+
+/// Every file of the program that has a `Command::new(`: how many it has, which of `SOURCES` the programs come from, and in words which call
+/// starts what. The calls that the tests make are not here.
+const PROGRAMS: &[(&str, usize, &str, &str)] = &[
+    ("src/acp/cli.rs", 2, "find", "`start_agent_in` starts the agent's own command line and `run_login_within` its sign-in line: the first word of each goes through `agents::on_path`"),
+    ("src/acp/omp_rpc.rs", 1, "named", "`StdioMcpClient::spawn` starts a tool server by the `command` of its own entry in the session's list (the folder's, once it was allowed, and the Library's)"),
+    ("src/agents.rs", 1, "shell", "`login_shell_output` runs the person's login shell, as its callers chose it from `$SHELL`, with a small script of their own: which agents it finds, what `codex --help` says, its `fpath`"),
+    ("src/asked.rs", 1, "own", "`command_for` runs this program (`Place::exe` is `current_exe`) to ask an agent which sessions it has"),
+    ("src/browser.rs", 2, "browser+own", "`launch` starts the Chromium browser that was found, and `ensure` starts this program as the host of the browser"),
+    ("src/catalogue.rs", 2, "find+launch", "`output_of_binary_within` runs a binary that `agents::find` found, and `talk_within` runs the launch line that `launch_of` made from the card"),
+    ("src/chat_ui/context.rs", 1, "find", "`fetch` asks `curl`, as `agents::on_path` names it, for an address that a person put in the field"),
+    ("src/checkpoint.rs", 1, "git", "`Git::command` runs the `disk::git()` that the checkpoint store was given"),
+    ("src/codex_bridge.rs", 3, "named+find", "`proxy_command` runs `codex_program()` (what `CURSIO_CODEX` or `CODEX_PATH` says, else `codex` in the PATH's folders named from the root), `command` the adapter that follows `--`, and `relay` the same `codex_program()`"),
+    ("src/complete.rs", 3, "shell+find", "the three askers run the zsh or fish that `$SHELL` is, else one at a way from the root or in a PATH folder named from the root, and the aliases asker the shell that its caller found"),
+    ("src/config.rs", 1, "root+find", "`open_settings` runs `/usr/bin/open` on a Mac and `agents::on_path(\"xdg-open\")` elsewhere"),
+    ("src/disk.rs", 1, "git", "`ask_git` runs `disk::git()`, the git that was found, with the arguments that its callers give"),
+    ("src/editor.rs", 1, "editor", "`spawn` runs the launcher that `editor::detect` found, in the editor's app or in a PATH folder named from the root"),
+    ("src/files.rs", 1, "root", "`open` runs `/usr/bin/open` to open a file or show it in the Finder"),
+    ("src/firstrun.rs", 1, "find", "`run_within` runs an agent's program that `agents::find` found, for its version and whether it is signed in"),
+    ("src/forward.rs", 1, "remote", "`supervise` runs the `remote::program()` that its callers pass, to forward a port over ssh"),
+    ("src/gitops.rs", 1, "git+gh", "`run_once` runs the program that its caller gives: `disk::git()` for git, `gh::program()` for the GitHub CLI"),
+    ("src/harness.rs", 4, "own+root", "the scripted app runs this program for a `ctl` call and `/usr/sbin/screencapture` three times, and only where `CURSIO_SCRIPT` is set"),
+    ("src/import/plist.rs", 1, "root", "`plutil_xml` runs `/usr/bin/plutil` to turn a property list into text"),
+    ("src/limits.rs", 1, "root+named", "`run_original` runs `/bin/sh -c` with the status line command that the person's own agent settings had before Cursio's"),
+    ("src/mcp.rs", 1, "own+named", "`Spawner::run` runs this program (`Spawner::here` is `current_exe`), or the command of a tool server entry whose arguments say `mcp` (`Spawner::of`, from omp's list)"),
+    ("src/mcp_setup.rs", 1, "find", "`run` runs an agent's program that `agents::find` found, to add Cursio's tool server to it or take it off"),
+    ("src/omp_config.rs", 1, "named+find", "`resolve_program` takes the program of the handle, else what the person's `BIN_ENV` names, else `agents::find(\"omp\", ..)`"),
+    ("src/outside.rs", 1, "find", "`proc_by_ps` runs `agents::on_path(\"ps\")` to say what a process is"),
+    ("src/plugin_build.rs", 1, "named", "`build_plugin_dir` runs the build line of a plugin's own manifest (`cargo build --release` where it names none), in the plugin's folder"),
+    ("src/plugin_host.rs", 1, "named", "`apply_effects` runs the program that a plugin asked the host to run, in the plugin's folder and with a scrubbed environment"),
+    ("src/plugin_install.rs", 1, "git", "`run_git_command` runs `disk::git()`, or the bare name `git` where none was found"),
+    ("src/pty.rs", 1, "shell", "`spawn_shell` runs the shell that its caller chose for the pane"),
+    ("src/region.rs", 2, "root", "`ask_to_record` runs `/usr/bin/open` and `take` the `/usr/sbin/screencapture` that `capture_command` names"),
+    ("src/remote.rs", 3, "remote", "`ssh_command`, `exec_with` and `connect_with` run the `program` that their callers pass, which is `remote::program()`"),
+    ("src/report.rs", 2, "root+find", "`say` runs `/usr/bin/sw_vers` or `agents::on_path(\"uname\")`, and `write` runs `agents::on_path(\"zip\")`"),
+    ("src/screen.rs", 3, "root", "`front`, `capture` and `resize` run `/usr/bin/lsappinfo`, `/usr/sbin/screencapture` and `/usr/bin/sips`"),
+    ("src/server.rs", 1, "own", "`start_daemon` starts this program (`current_exe`) as the standalone server"),
+    ("src/sessions/codex.rs", 1, "find", "`ask_database` runs `agents::on_path(\"sqlite3\")` to read Codex's own database"),
+    ("src/tailscale.rs", 1, "find+root", "`run_status_json` runs the tailscale that `find_tailscale_binary` found in a PATH folder named from the root, else the app's own binary"),
+    ("src/update_check.rs", 1, "find", "`ask` runs the `curl` that its caller passes, which is `agents::on_path(\"curl\")`"),
+    ("src/update_check/agents.rs", 1, "find", "`fetch` runs the `curl` that its caller passes, which is `agents::on_path(\"curl\")`"),
+    ("src/worktree.rs", 3, "git+root+shell", "`run` runs `disk::git()`, `try_clonefile` runs `/bin/cp`, and `run_setup` runs the project's setup line in the shell that `setup_shell` chose"),
+];
+
+/// Calls that the reader takes for the program and are a test: a file whose test module comes after strings that hold the source of other
+/// languages (a `}` at the left edge ends the module for the reader). A row of this table is the number of calls the reader finds, less these;
+/// a pardon that the file no longer needs is stale. (`program_doors_tests::NOT_CODE` says the same of the same file.)
+const TAKEN_FOR_CODE: [(&str, usize); 1] = [("src/chat_ui/context.rs", 1)];
+
+/// The lines of a file's program without the items that are for tests only: one that begins with `#[cfg(test)]` at the left edge goes, with the
+/// attributes that follow and the item, to the first `}` that stands alone at the left edge (`code()` has taken out the modules of tests, which are
+/// `mod NAME {` under any `#[cfg(...test...)]`, and the lines that are only comments). A function that is for tests and stands among the program
+/// is what is left to take out here.
+fn without_test_items(lines: &[String]) -> Vec<&str> {
+    let opens = |line: &str| line.matches('{').count() > line.matches('}').count();
+    let (mut kept, mut at) = (Vec::new(), 0);
+    while at < lines.len() {
+        if !lines[at].starts_with("#[cfg(test)]") {
+            kept.push(lines[at].as_str());
+            at += 1;
+            continue;
+        }
+        at += 1;
+        while at < lines.len() && lines[at].starts_with("#[") {
+            at += 1;
+        }
+        let begins = lines.get(at).map_or("", String::as_str);
+        at += 1;
+        if opens(begins) {
+            while at < lines.len() && lines[at] != "}" {
+                at += 1;
+            }
+            at += 1;
+        }
+    }
+    kept
+}
+
+/// How many times the program of these lines says `Command::new(`.
+fn calls(lines: &[String]) -> usize {
+    without_test_items(lines).iter().map(|line| line.matches("Command::new(").count()).sum()
+}
+
+/// The files that start programs, with how many calls each has: what `calls` finds, less what `TAKEN_FOR_CODE` says is a test. A pardon that is
+/// stale is a fault of the table and is told in `wrong`.
+fn found_calls(wrong: &mut Vec<String>) -> BTreeMap<String, usize> {
+    let mut found: BTreeMap<String, usize> = BTreeMap::new();
+    for (file, lines) in code() {
+        let here = calls(&lines);
+        if here > 0 {
+            found.insert(file, here);
+        }
+    }
+    for (file, pardoned) in TAKEN_FOR_CODE {
+        match found.get(file).copied() {
+            Some(here) if here >= pardoned => {
+                if here == pardoned {
+                    found.remove(file);
+                } else {
+                    found.insert(file.to_string(), here - pardoned);
+                }
+            }
+            other => wrong.push(format!("{file}: TAKEN_FOR_CODE says {pardoned} of its calls are a test, and the reader finds {}: take the pardon out", other.unwrap_or(0))),
+        }
+    }
+    found
+}
+
+#[test]
+fn every_program_that_is_started_has_a_row_that_says_where_it_comes_from_and_the_count_only_goes_down() {
+    let mut wrong = Vec::new();
+    let found = found_calls(&mut wrong);
+    let mut seen: Vec<&str> = Vec::new();
+    for (file, count, sources, why) in PROGRAMS {
+        if seen.contains(file) {
+            wrong.push(format!("{file}: is in the table twice"));
+        }
+        seen.push(file);
+        for source in sources.split('+') {
+            if !SOURCES.iter().any(|(name, _)| *name == source) {
+                wrong.push(format!("{file}: the source `{source}` is not one of SOURCES ({})", SOURCES.map(|(name, _)| name).join(", ")));
+            }
+        }
+        if why.split_whitespace().count() < 8 {
+            wrong.push(format!("{file}: the row says where its programs come from in {} words: say which call starts what, in plain words", why.split_whitespace().count()));
+        }
+        match found.get(*file) {
+            None => wrong.push(format!("{file}: the row says {count} calls and the file has none: take the row out")),
+            Some(here) if here < count => wrong.push(format!("{file}: the file has {here} calls and the row says {count}: lower the number (the count only goes down)")),
+            Some(here) if here > count => wrong.push(format!(
+                "{file}: the file has {here} calls of `Command::new(` and the row says {count}: a program that is started needs its place in the row (which call, which of SOURCES, why that one runs), and the number is raised only for it"
+            )),
+            Some(_) => {}
+        }
+    }
+    for (file, here) in &found {
+        if !PROGRAMS.iter().any(|(row, ..)| row == file) {
+            wrong.push(format!(
+                "{file}: starts {here} program(s) by `Command::new(` and has no row in PROGRAMS: add one with how many, where each program comes from (one of SOURCES), and why that one is the one to run"
+            ));
+        }
+    }
+    assert!(wrong.is_empty(), "the list of programs that Cursio starts is not the table's:\n{}", wrong.join("\n"));
+}
+
+#[test]
+fn the_count_reads_the_program_and_not_the_tests_wherever_they_stand() {
+    let text = "fn run() {\n    Command::new(a);\n}\n#[cfg(test)]\nfn only_for_tests() {\n    Command::new(b);\n}\nfn after() {\n    std::process::Command::new(c);\n}\n\
+                #[cfg(test)]\n#[allow(dead_code)]\nfn long_for_tests() {\n    Command::new(d);\n}\n// Command::new(e);\nfn last() { Command::new(f); Command::new(g); }\n\
+                #[cfg(test)]\nuse std::process::Command;\nfn end() {\n    Command::new(h);\n}\n";
+    let lines: Vec<String> = text.lines().filter(|line| !line.trim_start().starts_with("//")).map(str::to_string).collect();
+    assert_eq!(calls(&lines), 5, "a, c, f, g and h: an item for tests only goes where it stands, a comment says nothing, and what follows is read");
+    assert!(SOURCES.iter().all(|(name, words)| !name.is_empty() && words.split_whitespace().count() >= 5));
+    assert!(TAKEN_FOR_CODE.iter().all(|(file, _)| PROGRAMS.iter().any(|(row, ..)| row == file)), "a pardon is for a file that has a row");
+}
