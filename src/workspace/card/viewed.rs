@@ -395,6 +395,45 @@ pub(in crate::workspace) fn count_words(viewed: usize, of: usize) -> String {
     format!("{} of {} viewed", diff::thousands(viewed), diff::thousands(of))
 }
 
+/// How the row of a file that changed after it was viewed says so where its folders would be, longest first: the whole sentence, the same in fewer words,
+/// and the one word. The box at the left of the row says the whole sentence in its tip at every width (`viewed_tick`), so the row has only to keep the
+/// meaning where it has no room for more: the sentence used to need a panel of about 410 points and left the folders in its place under that, which said
+/// nothing of the change at 300.
+pub(in crate::workspace) const CHANGED_WORDS: [&str; 3] = ["Changed since you viewed it", "Changed since viewed", "Changed"];
+
+/// How wide a letter of those words is at 11 points, as the window sets them (the one word is 46 points, the sentence 178).
+const WORD_LETTER: f32 = 6.7;
+
+/// How wide a letter of a file's name is at 13 points: the widest that the names of files come to (`mod_3.rs` is 62 points), so that the room is never
+/// reckoned larger than it is; a name of narrower letters leaves the words a little more room than they are given.
+const NAME_LETTER: f32 = 7.8;
+
+/// What a row of the Changes list takes of the panel's width besides its name, the badge of its notes and its counts: the two boxes, the letter, the
+/// slot at the end, the gaps between them and the edges. It is 112 points as `viewed_narrow_tests` measures it (the place of the name and the words
+/// is 156 points narrower than the panel, 44 of them the counts), and 4 more are kept so that a count with more digits does not cut the words.
+const ROW_CHROME: f32 = 116.0;
+
+/// How many points the words of a row that changed since it was viewed have, in a panel `width` points wide, for a file whose name is `name_letters`
+/// letters long, with counts and with a badge of notes or without them.
+pub(in crate::workspace) fn words_room(width: f32, name_letters: usize, counts: bool, notes: bool) -> f32 {
+    width - ROW_CHROME - name_letters as f32 * NAME_LETTER - design::XS - if notes { 24.0 } else { 0.0 } - if counts { 44.0 } else { 0.0 }
+}
+
+/// The longest of `CHANGED_WORDS` that is no wider than `room` points, none when there is no room for even the one word.
+pub(in crate::workspace) fn changed_words(room: f32) -> Option<&'static str> {
+    CHANGED_WORDS.into_iter().find(|words| words.chars().count() as f32 * WORD_LETTER <= room)
+}
+
+/// The name that a script knows the room of a row by, where the row is one of a file that changed since it was viewed.
+pub(in crate::workspace) fn room_name(ix: usize) -> String {
+    format!("changes-viewed-room-{ix}")
+}
+
+/// The name that a script knows the words of a row by, where the row of a file that changed since it was viewed says so (the words are slugged into it).
+pub(in crate::workspace) fn said_name(ix: usize, words: &str) -> String {
+    format!("changes-viewed-said-{ix}-{}", probe::slug(words, || "words".to_string()))
+}
+
 /// The words that stand where a viewed file's change was: how many lines it changed, and the press that shows it.
 pub(in crate::workspace) fn fold_words(lines: usize) -> String {
     format!("Viewed: {} line{} changed.", diff::thousands(lines), if lines == 1 { "" } else { "s" })
@@ -1179,3 +1218,6 @@ mod tests {
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "viewed_window_tests.rs"]
 mod window_tests;
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "viewed_narrow_tests.rs"]
+mod narrow_tests;

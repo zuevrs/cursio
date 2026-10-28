@@ -16,7 +16,7 @@ use gpui_kit::{AnyWindowHandle, TestAppContext};
 const ROOT: &str = "/tmp/viewed-window";
 
 /// A window whose Changes view lists five files that are changed and not staged, with nothing viewed, and nothing to ask git.
-fn five(window: &mut Window, cx: &mut Context<Workspace>) -> Workspace {
+pub(super) fn five(window: &mut Window, cx: &mut Context<Workspace>) -> Workspace {
     let mut ws = quiet_workspace(window, cx);
     tab_of(&mut ws, &[1], "main", window, cx);
     ws.files.following = ws.current_directory(cx);
@@ -49,7 +49,7 @@ fn five(window: &mut Window, cx: &mut Context<Workspace>) -> Workspace {
 
 /// What the window has read of the change of each of these files, as the part that is not staged (the part that every row of `five` shows):
 /// none is the reading that could not say.
-fn read_as(ws: &Workspace, reads: &[(&str, Option<Print>)]) {
+pub(super) fn read_as(ws: &Workspace, reads: &[(&str, Option<Print>)]) {
     let folder = ws.viewed_folder().expect("the project is shown");
     let token = ws.counted_now().map_or(0, |counted| counted.id);
     watching(|watch| {
@@ -66,7 +66,7 @@ fn read_all(ws: &Workspace) {
 }
 
 /// The files that are viewed, each at the change that is told of it, as they stand when the window has read them.
-fn viewed_at(ws: &Workspace, files: &[(&str, Print)]) {
+pub(super) fn viewed_at(ws: &Workspace, files: &[(&str, Print)]) {
     let folder = ws.viewed_folder().expect("the project is shown");
     for (path, print) in files {
         with(|viewed| viewed.mark(&folder, path, *print));
