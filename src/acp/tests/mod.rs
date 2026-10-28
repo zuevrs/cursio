@@ -44,6 +44,7 @@ mod roster_thousands;
 mod account_restart;
 mod start_stages;
 mod folder_tools;
+mod bidi_words;
 
 pub(super) fn options(interactive: bool) -> Options {
     Options {

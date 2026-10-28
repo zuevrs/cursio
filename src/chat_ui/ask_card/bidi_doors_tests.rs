@@ -121,3 +121,31 @@ fn what_has_nothing_to_turn_is_asked_to_the_byte_as_it_was() {
     assert_eq!(spec.question, "Run `ls -la \u{442}\u{435}\u{441}\u{442} \u{1f600}`?");
     assert_eq!(spec.code, vec![Detail::Output("$ ls -la \u{442}\u{435}\u{441}\u{442} \u{1f600}".to_string())]);
 }
+
+#[test]
+fn the_line_that_is_left_of_an_answer_says_what_was_chosen_without_what_turns_a_line_round() {
+    let label = turned("Yes run it now");
+    let ask = |what, shape: chat::Shape| Ask {
+        id: 7,
+        what,
+        title: "Which one".to_string(),
+        details: Vec::new(),
+        offers: vec![label.clone(), "No".to_string()],
+        shape,
+        answer: None,
+    };
+    let chosen = chat::Answer { label: Some(label.clone()), ok: true };
+    // A question: what was chosen is the label that the agent wrote, and the line says it as it is read.
+    let said = answer_words(&ask(AskKind::Question, chat::Shape::default()), &chosen);
+    assert!(!turning(&said), "the line for a question says {said:?}");
+    assert_eq!(said, "Yes run it now");
+    // The select of an extension is a permission with a head, and says what was chosen as it was written, so it takes the same way.
+    let select = ask(AskKind::Permission, chat::Shape { head: Some("Which".to_string()), ways: strings(&["allow_once", "reject_once"]), ..chat::Shape::default() });
+    let said = answer_words(&select, &chosen);
+    assert!(!turning(&said), "the line for a select says {said:?}");
+    assert_eq!(said, "Yes run it now");
+    // What has nothing to turn is the same text, and what Cursio words itself is untouched.
+    let plain = chat::Answer { label: Some("Yes run it now".to_string()), ok: true };
+    assert_eq!(answer_words(&ask(AskKind::Question, chat::Shape::default()), &plain), "Yes run it now");
+    assert_eq!(answer_words(&ask(AskKind::Question, chat::Shape::default()), &chat::Answer { label: None, ok: false }), "Not answered");
+}

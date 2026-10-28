@@ -465,7 +465,7 @@ impl Engine {
             }
             Some("open_url") => {
                 if let Some(url) = text(update, "url").map(str::trim).filter(|s| !s.is_empty()) {
-                    self.agent_note(format!("Open URL: {url}"), false, out);
+                    self.agent_note(omp_rpc::open_url_words(url), false, out);
                 }
                 return;
             }

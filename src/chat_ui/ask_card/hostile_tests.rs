@@ -25,7 +25,9 @@ fn the_answer_to_a_question_is_worded_whatever_its_label_is_written_in() {
             for ok in [true, false] {
                 let said = answer_words(&ask, &Answer { label: Some(label.to_string()), ok });
                 if what != AskKind::Permission {
-                    assert_eq!(said, label, "a choice that is not a permission is said as it was");
+                    // fix107 s5: a label is the agent's text, so what it chose is said without the characters that turn a line round (this pin said "as it
+                    // was", the nine included, and is mended to the new fact); a label that has none of them is still said to the byte as it was.
+                    assert_eq!(said, plain(label), "a choice that is not a permission is said as it was, without what turns a line round");
                 }
             }
         }
