@@ -1127,11 +1127,14 @@ impl Shell {
                 workspace.plugin_progress().cloned(),
             )
         };
+        // The project the front tab is in, for the pages with a setting that a project may say for itself (`This project`).
+        let front = self.workspace().and_then(|workspace| workspace.read(cx).front_project());
         let settings = cx.new(|cx| {
             let mut view = SettingsView::new(&config, theme, choice, window, cx);
             view.set_trouble(trouble, cx);
             view.set_plugins(plugins, hosted, cx);
             view.set_plugin_progress(progress, cx);
+            view.set_project(front, cx);
             view
         });
         self._settings_events = Some(cx.subscribe_in(&settings, window, Self::on_settings));
@@ -1185,6 +1188,14 @@ impl Shell {
                 }
             }
             SettingsEvent::Pick(pick) => self.pick(pick, window, cx),
+            SettingsEvent::PickForProject { folder, pick } => {
+                let _ = self.save_changes(&pick.changes_for(folder), window, cx);
+            }
+            SettingsEvent::ResetForProject { folder, key } => {
+                let row = key.row();
+                let reset = config_edit::Change::ResetForProject { folder: folder.clone(), table: row.table, key: row.name };
+                let _ = self.save_changes(&[reset], window, cx);
+            }
             SettingsEvent::Recording(on) => self.pause_shortcuts(*on, cx),
             SettingsEvent::RailMiddle => self.move_rail(rail::MIDDLE, None, window, cx),
             SettingsEvent::PointAtScreen => {
@@ -1246,18 +1257,7 @@ impl Shell {
     /// it was picked, in the settings and in the welcome. Whether it was written.
     fn picks(&mut self, picks: &[Pick], window: &mut Window, cx: &mut Context<Self>) -> bool {
         let changes: Vec<config_edit::Change> = picks.iter().flat_map(Pick::changes).collect();
-        if let Err(problem) = config_edit::save(&changes) {
-            eprintln!("cursio: {problem}");
-            if let Some(settings) = &self.settings {
-                settings.update(cx, |settings, cx| settings.fail(problem.clone(), cx));
-            }
-            if let Some(welcome) = &self.welcome {
-                welcome.update(cx, |welcome, cx| welcome.fail(problem, cx));
-            }
-            return false;
-        }
-        let config = crate::app::reloaded_config();
-        self.config_seen = config_stamp();
+        let Some(config) = self.write_changes(&changes, cx) else { return false };
         // What was picked is what is: whatever the keyboard, or a click on the
         // rail, had made of it before.
         for pick in picks {
@@ -1282,6 +1282,32 @@ impl Shell {
         }
         self.apply_config(config, window, cx);
         true
+    }
+
+    /// Changes that are written in the file and no more: a setting that ONE project says (`This project` of a page), or takes back
+    /// (`Reset to general`). They take effect at once, where the folder of the project is. Whether it was written.
+    fn save_changes(&mut self, changes: &[config_edit::Change], window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(config) = self.write_changes(changes, cx) else { return false };
+        self.apply_config(config, window, cx);
+        true
+    }
+
+    /// Writes the changes, and reads the file again: what it says now. What could not be written is said where it was picked, in the
+    /// settings and in the welcome, and nothing is read.
+    fn write_changes(&mut self, changes: &[config_edit::Change], cx: &mut Context<Self>) -> Option<Config> {
+        if let Err(problem) = config_edit::save(changes) {
+            eprintln!("cursio: {problem}");
+            if let Some(settings) = &self.settings {
+                settings.update(cx, |settings, cx| settings.fail(problem.clone(), cx));
+            }
+            if let Some(welcome) = &self.welcome {
+                welcome.update(cx, |welcome, cx| welcome.fail(problem, cx));
+            }
+            return None;
+        }
+        let config = crate::app::reloaded_config();
+        self.config_seen = config_stamp();
+        Some(config)
     }
 
     /// The file was changed: what can be taken up while the window is open

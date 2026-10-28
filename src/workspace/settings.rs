@@ -31,7 +31,17 @@ impl Workspace {
         }
     }
 
-    /// The same, for the folder that a pane is in now.
+    /// The project that the front tab is in, for the pages of the settings that have a setting a project may say for itself: its root and its
+    /// name. None on another computer (a project's table is of a folder on this Mac) and where the folder of the pane is in no project.
+    pub(crate) fn front_project(&self) -> Option<(std::path::PathBuf, String)> {
+        if self.machine.is_some() {
+            return None;
+        }
+        let found = self.focused_pane()?.project.as_ref()?;
+        Some((found.root.clone(), crate::projects::name_of(&found.root)))
+    }
+
+    /// The same as `settings_in`, for the folder that a pane is in now.
     pub(crate) fn settings_of_pane(&self, id: PaneId, cx: &gpui_kit::App) -> crate::config::project::View {
         let folder = self.panes.get(&id).and_then(|pane| pane.terminal.read(cx).cwd.clone());
         self.settings_in(folder.as_deref())

@@ -1,0 +1,252 @@
+//! "For this project" on the pages of the settings (`config::project`, build59): a few settings can differ for one project over the
+//! general ones, and a page that has such a row says so at its top with one choice, `All projects | This project: NAME`. It is drawn only
+//! when the front tab is in a project folder on this Mac. In `This project` the same rows show the project's values and what is picked
+//! is written in that project's table (`[projects."/folder"]` of the person's own file, `Pick::changes_for`); a row that the project says
+//! itself has a quiet dot and `Reset to general`; a row of a setting that cannot differ is dimmed and says `Same for every project`.
+//! What may differ is `config::project::ALLOWED`, and this file knows no key by name: a row is told its key by `differing`.
+
+use super::*;
+use crate::config::project::{self, Key, View};
+use std::path::PathBuf;
+
+/// The most letters of a project's name that the choice shows: a longer name is cut whole at a letter and ends in an ellipsis.
+const NAME_MOST: usize = 22;
+
+/// What the choice of this project says: its folder's name, cut whole at a letter where it is long, so that it never pushes the choice
+/// out of a narrow window.
+pub(super) fn this_label(name: &str) -> String {
+    let shown = crate::graphemes::head(name, NAME_MOST);
+    let ellipsis = if shown.len() < name.len() { "\u{2026}" } else { "" };
+    format!("This project: {shown}{ellipsis}")
+}
+
+/// What the dimmed row says of itself.
+pub(super) const SAME_FOR_EVERY_PROJECT: &str = "Same for every project";
+
+/// What the link that takes a project's own setting away says.
+pub(super) const RESET_TO_GENERAL: &str = "Reset to general";
+
+/// The project of the front tab when the settings were opened: where its table is written, and what the choice calls it.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Front {
+    /// The root of the project: what `Config::for_folder` is asked.
+    pub(super) root: PathBuf,
+    /// Its folder's name.
+    pub(super) name: String,
+}
+
+/// Which settings the pages with a row that may differ show and change.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) enum Scope {
+    /// The general settings, as the pages always were.
+    #[default]
+    All,
+    /// The front project's own.
+    This,
+}
+
+/// What a row is where a project can say a setting of its own.
+pub(super) enum Differs {
+    /// The setting is the same for every project: the row of `This project` is dimmed and says so.
+    Never,
+    /// A project may say it: nothing is drawn beside the row, because the page shows the general value or the project says nothing of it.
+    May,
+    /// The project says it: this mark, a quiet dot and `Reset to general`, stands beside the title.
+    Does(AnyElement),
+}
+
+impl Page {
+    /// Whether the page has a row that a project may say for itself, so that it is given the choice of `All projects` and `This project`.
+    pub(super) fn has_project_rows(self) -> bool {
+        matches!(self, Page::Notifications | Page::Agents | Page::Tools)
+    }
+}
+
+impl SettingsView {
+    /// The project of the front tab, which the window gives when it opens the settings: its root and its name. None where the tab is in no
+    /// project or is on another computer: the choice is not drawn then, and every page shows the general settings.
+    pub fn set_project(&mut self, front: Option<(PathBuf, String)>, cx: &mut Context<Self>) {
+        self.front = front.map(|(root, name)| Front { root, name });
+        if self.front.is_none() {
+            self.scope = Scope::All;
+        }
+        cx.notify();
+    }
+
+    /// `This project` is chosen, a project is there to choose, and the page that is open has a row that may differ: what the page reads is the
+    /// project's, and what it picks is written for the project.
+    pub(super) fn in_project(&self) -> bool {
+        self.scope == Scope::This && self.shows_scope()
+    }
+
+    /// Whether the page that is open shows the choice at its top: a project is there, the page has a row that may differ, and the window
+    /// is not the compact card (a window of 560 x 360 keeps most of its height for the page: the choice would take 32 points of it, and a
+    /// choice that cannot be seen must not change what the page shows).
+    pub(super) fn shows_scope(&self) -> bool {
+        self.front.is_some() && self.page.has_project_rows() && !self.scope_hidden.get()
+    }
+
+    /// What the page reads of the settings that may differ: the project's values over the general ones where `This project` is chosen,
+    /// the general ones everywhere else.
+    pub(super) fn shown(&self) -> View {
+        match &self.front {
+            Some(front) if self.in_project() => self.config.for_folder(&front.root),
+            _ => self.config.general_view(),
+        }
+    }
+
+    /// The choice, if it is not the one that is made.
+    pub(super) fn choose_scope(&mut self, scope: Scope, cx: &mut Context<Self>) {
+        if self.scope != scope && (scope == Scope::All || self.front.is_some()) {
+            self.scope = scope;
+            self.problem = None;
+            cx.notify();
+        }
+    }
+
+    /// The folder that the front project's table is written under: the table that speaks for it already, as the file spells that, else its root.
+    fn project_folder(&self) -> Option<String> {
+        let front = self.front.as_ref()?;
+        let view = self.config.for_folder(&front.root);
+        Some(view.project_key().map_or_else(|| front.root.to_string_lossy().into_owned(), str::to_string))
+    }
+
+    /// What a pick is where `This project` is chosen: the project's own when it is a setting that a project may say, and what the page
+    /// always did with any other (a list's button, a stepper of the general settings). `None`: it is a general pick.
+    pub(super) fn project_event(&self, pick: &Pick) -> Option<SettingsEvent> {
+        if !self.in_project() {
+            return None;
+        }
+        let folder = self.project_folder()?;
+        match pick {
+            // `Not the default` on the project's own default agent: the project goes back to the general one (an empty name is none that a
+            // table may hold).
+            Pick::DefaultChatAgent(name) if name.is_empty() => Some(SettingsEvent::ResetForProject { folder, key: Key::DefaultChatAgent }),
+            // A project turns the tools down and never up: a level above the general one is the general one, which is the project saying
+            // nothing. (`config::project::lowered`, the same rule the layer holds.)
+            Pick::ChatTools(level) => {
+                let general = self.config.chat_tools();
+                let asked = project::lowered(*level, general);
+                Some(if asked == general {
+                    SettingsEvent::ResetForProject { folder, key: Key::ChatTools }
+                } else {
+                    SettingsEvent::PickForProject { folder, pick: Pick::ChatTools(asked) }
+                })
+            }
+            other => (!other.changes_for(&folder).is_empty()).then(|| SettingsEvent::PickForProject { folder, pick: other.clone() }),
+        }
+    }
+
+    /// `Reset to general` was pressed: the project's own setting is taken out of its table.
+    fn reset_to_general(&mut self, key: Key, cx: &mut Context<Self>) {
+        self.problem = None;
+        if let Some(folder) = self.project_folder() {
+            cx.emit(SettingsEvent::ResetForProject { folder, key });
+        }
+    }
+
+    /// The row of a setting that a project may say (`key`), as `row` made it: where `This project` is chosen it shows the project's value
+    /// and, where the project says it, the quiet dot and `Reset to general` beside the title. `view` is what `shown` said.
+    pub(super) fn differing(&self, view: &View, key: Key, row: Item, cx: &mut Context<Self>) -> Item {
+        match row {
+            Item::Row(row) => Item::Row(Row { differs: self.project_mark(view, key, cx).map_or(Differs::May, Differs::Does), ..row }),
+            other => other,
+        }
+    }
+
+    /// The quiet mark of a setting that the project says itself: a dot and the link that takes it away. None where the page shows the general
+    /// settings, or the project says nothing of the key.
+    pub(super) fn project_mark(&self, view: &View, key: Key, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if !self.in_project() || !view.is_set(key) {
+            return None;
+        }
+        let theme = self.theme;
+        let ink = theme.text;
+        let name = format!("settings-reset-{}", key.path().replace(['.', '_'], "-"));
+        let link = {
+            let name = name.clone();
+            named(
+                div()
+                    .id(SharedString::from(name.clone()))
+                    .flex_none()
+                    .cursor_pointer()
+                    .text_size(px(11.5))
+                    .text_color(theme.text_dim)
+                    .hover(move |style| style.text_color(ink))
+                    .child(RESET_TO_GENERAL)
+                    // The row of a switch is pressed anywhere to flip it: this press is the link's alone.
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                        cx.stop_propagation();
+                        this.reset_to_general(key, cx);
+                    })),
+                move || name,
+            )
+        };
+        Some(div().flex_none().flex().items_center().gap(px(controls::SM)).child(widgets::dot(theme.text_faint, 6.0)).child(link).into_any_element())
+    }
+
+    /// The row at the top of the Agents page where `This project` is chosen: the agent a new Thread in this project starts with. The choice
+    /// itself is made in the list below (`Make default` of an agent), as it is for every project; this row says what it comes to here.
+    pub(super) fn default_agent_row(&self, cx: &mut Context<Self>) -> Item {
+        let theme = self.theme;
+        let view = self.shown();
+        let said = match view.default_chat_agent.as_deref() {
+            Some(name) => SharedString::from(name.to_string()),
+            None => SharedString::from("The first that is ready"),
+        };
+        let control = named(
+            div().flex_none().text_size(px(12.5)).text_color(theme.text_dim).child(said),
+            || "settings-project-default-agent".to_string(),
+        );
+        let row = self.row(
+            "Default agent",
+            "The agent a new Thread in this project starts with. Choose it in the list below",
+            "default agent new thread start project first ready",
+            control,
+        );
+        self.differing(&view, Key::DefaultChatAgent, row, cx)
+    }
+
+    /// The choice at the top of a page with a row that may differ: `All projects` and `This project: NAME`, one stop of the Tab key.
+    pub(super) fn scope_strip(&self, cx: &mut Context<Self>) -> AnyElement {
+        let Some(front) = &self.front else { return div().into_any_element() };
+        let labels = [SharedString::from("All projects"), SharedString::from(this_label(&front.name))];
+        let chosen = usize::from(self.scope == Scope::This);
+        let tabs = labels.into_iter().enumerate().map(|(ix, label)| {
+            let slug = if ix == 0 { "all" } else { "this" };
+            named(Tab::new().label(label), move || format!("settings-scope-{slug}"))
+        });
+        let bar = TabBar::new("settings-scope")
+            .segmented()
+            .with_size(Size::Small)
+            .selected_index(chosen)
+            .on_click(cx.listener(|this, ix: &usize, _, cx| this.choose_scope(if *ix == 1 { Scope::This } else { Scope::All }, cx)))
+            .children(tabs);
+        let stop = self.stop_of(
+            "settings-scope",
+            controls::RADIUS_CARD,
+            move |this, event, _, cx| {
+                let Some(to) = keys::choice_key(event.keystroke.key.as_str(), chosen, 2, event.is_held) else {
+                    return false;
+                };
+                if to != chosen {
+                    this.choose_scope(if to == 1 { Scope::This } else { Scope::All }, cx);
+                }
+                true
+            },
+            bar,
+            cx,
+        );
+        div().flex_none().px(px(controls::XL)).pb(px(controls::SM)).flex().items_center().child(div().flex_none().child(stop)).into_any_element()
+    }
+
+    /// What `describe` says of the choice, for scripts and tests: a line only where `This project` is on show, with the project's name and
+    /// the keys of the allow-list that its table says now. All projects says nothing of a scope: it is the page as it always was.
+    pub(super) fn describe_scope(&self) -> String {
+        let Some(front) = self.front.as_ref().filter(|_| self.in_project()) else { return String::new() };
+        let view = self.config.for_folder(&front.root);
+        let says: Vec<String> = project::ALLOWED.iter().filter(|row| view.is_set(row.key)).map(|row| row.key.path()).collect();
+        let says = if says.is_empty() { "nothing".to_string() } else { says.join(", ") };
+        format!("  scope: this project {}; the project says: {says}\n", front.name)
+    }
+}

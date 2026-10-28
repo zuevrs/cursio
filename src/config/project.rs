@@ -138,7 +138,8 @@ const _: () = {
 };
 
 impl Key {
-    /// Every key, in the order of `ALLOWED`.
+    /// Every key, in the order of `ALLOWED`. For the tests that go through all of them.
+    #[cfg(test)]
     pub const ALL: [Key; 8] = [
         Key::DefaultChatAgent,
         Key::ChatTools,
@@ -187,6 +188,12 @@ fn above_general(asked: ChatTools, general: ChatTools) -> bool {
     Key::ChatTools.row().power == Power::NotAboveGeneral && rank(asked) > rank(general)
 }
 
+/// The level that a project's own choice comes to: what was asked, or the general level where the ask is above it. The settings window
+/// asks it before it writes a level for a project, so that its switch never writes what the layer would not hold.
+pub fn lowered(asked: ChatTools, general: ChatTools) -> ChatTools {
+    if above_general(asked, general) { general } else { asked }
+}
+
 /// What one project's table says of the notifications, key by key.
 #[derive(Clone, Debug, Default, PartialEq)]
 struct Notify {
@@ -207,20 +214,6 @@ pub struct Table {
 }
 
 impl Table {
-    /// Whether the table says this key.
-    pub fn says(&self, key: Key) -> bool {
-        match key {
-            Key::DefaultChatAgent => self.default_chat_agent.is_some(),
-            Key::ChatTools => self.chat_tools.is_some(),
-            Key::Checkpoints => self.checkpoints.is_some(),
-            Key::NotifyEnabled => self.notifications.enabled.is_some(),
-            Key::NotifyBell => self.notifications.bell.is_some(),
-            Key::NotifyPrograms => self.notifications.programs.is_some(),
-            Key::NotifyFinishedAfter => self.notifications.finished_after.is_some(),
-            Key::NotifyAgentIdle => self.notifications.agent_idle.is_some(),
-        }
-    }
-
     /// Reads one table of the file, key by key: what is wrong with one key is told, and does not take the others with it.
     fn read(label: &str, table: &toml::Table, problems: &mut Vec<String>) -> Table {
         let mut kept = Table::default();
@@ -388,12 +381,14 @@ impl Projects {
         self.problems.extend(told);
     }
 
-    /// Whether there is a table at all: with none, no folder is looked at.
+    /// Whether there is a table at all: with none, no folder is looked at. For the tests.
+    #[cfg(test)]
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty()
     }
 
-    /// The folders that have a table, as the file wrote them.
+    /// The folders that have a table, as the file wrote them. For the tests.
+    #[cfg(test)]
     pub fn keys(&self) -> impl Iterator<Item = &str> {
         self.entries.iter().map(|entry| entry.key.as_str())
     }
@@ -426,12 +421,6 @@ impl Projects {
             }
         }
         best.map(|(_, entry)| entry)
-    }
-
-    /// The key that a change for `dir` is written under: the table that holds for it, or else the folder of its project, as a person
-    /// would write it. None where `dir` is not a folder to say anything of.
-    pub fn key_for(&self, dir: &Path, home: Option<&Path>) -> Option<String> {
-        self.entry_for(dir, home).map(|entry| entry.key.clone())
     }
 }
 

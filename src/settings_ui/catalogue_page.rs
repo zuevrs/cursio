@@ -226,8 +226,10 @@ impl SettingsView {
         }
     }
 
+    /// Whether the agent is the one a new Thread starts with: the project's own choice where `This project` is chosen.
     fn catalogue_is_default(&self, entry: &Entry) -> bool {
-        catalogue::is_default(entry, self.config.default_chat_agent.as_deref())
+        let view = self.shown();
+        catalogue::is_default(entry, view.default_chat_agent.as_deref())
     }
 
     // ---- what the buttons do ---------------------------------------------------------------------

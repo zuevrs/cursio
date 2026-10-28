@@ -1975,6 +1975,8 @@ impl Config {
     }
 
     /// Whether the hooks of an agent in a terminal pane keep them: only when the config says yes, for the hook is what the agent waits for.
+    /// What the code asks is `project::View::checkpoints_in_hooks` (the folder of the pane); this one is the general rule, for the tests.
+    #[cfg(test)]
     pub fn checkpoints_in_hooks(&self) -> bool {
         self.checkpoints == Some(true)
     }
