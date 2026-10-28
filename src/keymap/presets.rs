@@ -330,7 +330,8 @@ impl Plan {
             return if self.moves.is_empty() {
                 format!("Every command has the keys Cursio gives it{prefix}")
             } else {
-                format!("{} go back to the keys Cursio gives{prefix}", count(self.moves.len(), "command", "commands"))
+                let verb = if self.moves.len() == 1 { "goes" } else { "go" };
+                format!("{} {verb} back to the keys Cursio gives{prefix}", count(self.moves.len(), "command", "commands"))
             };
         }
         let mut parts: Vec<String> = Vec::new();
