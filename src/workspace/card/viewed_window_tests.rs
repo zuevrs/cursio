@@ -5,10 +5,13 @@
 use super::*;
 use crate::disk::Change;
 use crate::gitops::{Branch, File, Kind, Status};
+use crate::palette::{Choice, Command};
+use crate::workspace::card::usage_card_keys_tests::press;
 use crate::workspace::door_tests::{quiet_workspace, tab_of};
 use crate::workspace::peek::Looked;
 use crate::workspace::popover_kit::{click, spots, window};
-use gpui_kit::TestAppContext;
+use gpui_kit::test::TestWindowExt as _;
+use gpui_kit::{AnyWindowHandle, TestAppContext};
 
 const ROOT: &str = "/tmp/viewed-window";
 
@@ -211,4 +214,118 @@ fn a_file_that_changed_since_it_was_viewed_is_put_away_from_the_ticks_when_it_is
     });
     spots(cx, handle, "changes-viewed");
     assert_eq!(told(cx, &view), "viewed: 1 of 5 viewed, ticks 1: src/mod_0.rs\n");
+}
+
+/// `five`, with the real keys bound and the keyboard in the pane, in the window that is the active one, as a person's is.
+fn five_with_keys(window: &mut Window, cx: &mut Context<Workspace>) -> Workspace {
+    crate::app::bind_keys(cx);
+    let mut ws = five(window, cx);
+    ws.active = 0;
+    ws.focus_current(window, cx);
+    ws
+}
+
+fn active(cx: &mut TestAppContext, handle: AnyWindowHandle) {
+    cx.update_window(handle, |_, window, cx| {
+        window.activate_window();
+        window.resize(gpui_kit::size(gpui_kit::px(1320.0), gpui_kit::px(836.0)));
+        window.render_frame(cx);
+    })
+    .expect("the window is open");
+}
+
+/// The file that is open over the panes.
+fn open_file(cx: &mut TestAppContext, view: &Entity<Workspace>) -> Option<String> {
+    view.read_with(cx, |ws, _| ws.files.card.peek.as_ref().map(|peek| peek.path.clone()))
+}
+
+const PATHS: [&str; 5] = ["src/mod_0.rs", "src/mod_1.rs", "src/mod_2.rs", "src/mod_3.rs", "src/mod_4.rs"];
+
+#[gpui_kit::test]
+fn the_key_opens_the_next_file_that_is_not_viewed_and_goes_round_and_says_nothing_when_all_are_viewed(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = window(cx, five_with_keys);
+    active(cx, handle);
+    view.update(cx, |ws, _| viewed_at(ws, &[("src/mod_1.rs", 0xa1), ("src/mod_3.rs", 0xa3)]));
+    assert_eq!(open_file(cx, &view), None);
+    // From nothing, the first file that is not viewed; then each next one; then round to the first. The files that are viewed are passed.
+    let mut walked = Vec::new();
+    for _ in 0..4 {
+        press(cx, handle, "cmd-alt-v");
+        walked.push(open_file(cx, &view).expect("a file is open"));
+    }
+    assert_eq!(walked, ["src/mod_0.rs", "src/mod_2.rs", "src/mod_4.rs", "src/mod_0.rs"]);
+    // The panel the review is in is open, and the file that was opened is the one that is picked in its list.
+    assert!(view.read_with(cx, |ws, _| ws.files.open && ws.files.card.view == View::Changes));
+    assert_eq!(view.read_with(cx, |ws, _| ws.files.card.change_pick), 0);
+    // Every file is viewed now: the key has nothing to open, and nothing happens (the head says `5 of 5 viewed`).
+    view.update(cx, |ws, _| viewed_at(ws, &PATHS.iter().enumerate().map(|(ix, path)| (*path, 0xc0 + ix as Print)).collect::<Vec<_>>()));
+    press(cx, handle, "cmd-alt-v");
+    assert_eq!(open_file(cx, &view).as_deref(), Some("src/mod_0.rs"), "the file that was open is still open");
+    spots(cx, handle, "changes-viewed");
+    assert!(told(cx, &view).starts_with("viewed: 5 of 5 viewed, ticks 7: "), "{}", told(cx, &view));
+}
+
+#[gpui_kit::test]
+fn the_v_key_in_the_list_and_in_the_open_change_marks_the_file_and_takes_it_back(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = window(cx, five_with_keys);
+    active(cx, handle);
+    view.update(cx, |ws, _| read_all(ws));
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |ws, cx| {
+            let change = Change { path: "src/mod_0.rs".to_string(), mark: files::Mark::Modified };
+            ws.card_peek(change, Some(gitops::Scope::Unstaged), window, cx);
+        })
+    })
+    .expect("the window is open");
+    cx.run_until_parked();
+    view.update(cx, |ws, _| ws.files.card.peek.as_mut().expect("the change is open").print = Some(0xc0));
+    // In the open change: V views the file, and V again takes it back.
+    press(cx, handle, "v");
+    assert_eq!(told(cx, &view), "viewed: 1 of 5 viewed, ticks 1: src/mod_0.rs\n");
+    press(cx, handle, "v");
+    assert_eq!(told(cx, &view), "");
+    // In the list: the keyboard is in it, the first row is picked, and V does the same for that row (the change that is open is its).
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |ws, cx| ws.focus_changes_panel(window, cx));
+        window.render_frame(cx);
+        window.render_frame(cx);
+    })
+    .expect("the window is open");
+    press(cx, handle, "v");
+    assert_eq!(told(cx, &view), "viewed: 1 of 5 viewed, ticks 1: src/mod_0.rs\n");
+    press(cx, handle, "v");
+    assert_eq!(told(cx, &view), "");
+}
+
+#[gpui_kit::test]
+fn mark_all_views_every_listed_file_when_each_change_is_read_and_clear_takes_them_all_back(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = window(cx, five);
+    // The palette offers the review while it has something to do: the walk and mark all while a file is not viewed, clear while one is.
+    let offered = |cx: &mut TestAppContext, view: &Entity<Workspace>| {
+        view.read_with(cx, |ws, cx| {
+            let entries = ws.palette_entries(cx);
+            let has = |command: Command| entries.iter().any(|entry| matches!(entry.choice, Choice::Command(found) if found == command));
+            (has(Command::NextUnviewed), has(Command::MarkAllViewed), has(Command::ClearViewed))
+        })
+    };
+    assert_eq!(offered(cx, &view), (true, true, false));
+    // Mark all: every listed file is drawn as viewed at once, and is a tick when the change that was read of it comes in.
+    view.update(cx, |ws, cx| ws.viewed_mark_all(cx));
+    spots(cx, handle, "changes-viewed");
+    assert!(told(cx, &view).starts_with("viewed: 5 of 5 viewed, ticks 0: "), "{}", told(cx, &view));
+    assert_eq!(offered(cx, &view), (false, false, false), "everything is viewed, and nothing is a tick yet");
+    view.update(cx, |ws, cx| {
+        let folder = ws.viewed_folder().expect("the project is shown");
+        let token = ws.counted_now().map_or(0, |counted| counted.id);
+        let read: Vec<(Key, Option<Print>)> = PATHS.iter().enumerate().map(|(ix, path)| ((folder.clone(), path.to_string(), 1), Some(0xf0 + ix as Print))).collect();
+        ws.viewed_arrived(1, token, read, cx);
+    });
+    spots(cx, handle, "changes-viewed");
+    assert!(told(cx, &view).starts_with("viewed: 5 of 5 viewed, ticks 5: src/mod_0.rs, src/mod_1.rs"), "{}", told(cx, &view));
+    assert_eq!(offered(cx, &view), (false, false, true), "all are viewed: only clear is offered");
+    // Clear: nothing is viewed, in this project, and the review is offered again.
+    view.update(cx, |ws, cx| ws.viewed_clear(cx));
+    spots(cx, handle, "changes-viewed");
+    assert_eq!(told(cx, &view), "");
+    assert_eq!(offered(cx, &view), (true, true, false));
 }

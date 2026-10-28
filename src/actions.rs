@@ -117,6 +117,8 @@ actions!(
         PopOutPane,
         // A question beside the Thread that has the keyboard, in a fork of it that only reads (`chat_ui/side`).
         AskOnTheSide,
+        // The next file of the Changes list that is not viewed, opened (`build49_review_remembers`).
+        NextUnviewed,
     ]
 );
 

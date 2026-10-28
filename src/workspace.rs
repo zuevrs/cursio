@@ -1656,6 +1656,7 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::on_focus_sessions))
             .on_action(cx.listener(Self::on_focus_files))
             .on_action(cx.listener(Self::on_focus_changes))
+            .on_action(cx.listener(Self::on_next_unviewed))
             .on_action(cx.listener(Self::on_find_file))
             .on_action(cx.listener(Self::on_open_projects))
             .on_action(cx.listener(Self::on_open_tabs))

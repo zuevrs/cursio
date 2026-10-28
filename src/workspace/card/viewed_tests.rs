@@ -3,6 +3,7 @@
 //! go through the layout and come back as it was. None of it may panic, and none of it may cost a person the rest of the layout.
 
 use super::viewed::*;
+use crate::config::VIEWED_MOST_NAME as MOST_PATH;
 use crate::config::{State, ViewedTick};
 
 fn print(n: u64) -> Print {
@@ -57,10 +58,13 @@ fn fifty_thousand_files_are_marked_and_cut_to_the_newest_two_thousand_without_a_
     // built without optimisation in a test, and the machine may be busy).
     assert!(started.elapsed() < std::time::Duration::from_secs(20), "{:?}", started.elapsed());
     // And the walk over fifty thousand rows, which is what a list that long is.
-    let files: Vec<(&str, Option<Print>)> = names.iter().map(|name| (name.as_str(), Some(print(1)))).collect();
-    assert_eq!(viewed.count("/p", &files), MOST_TICKS);
-    assert_eq!(viewed.next_unviewed("/p", &files, Some(0)), Some(1));
-    assert_eq!(viewed.next_unviewed("/p", &files, None), Some(0));
+    let count = names.iter().filter(|name| viewed.is_viewed("/p", name, print(1))).count();
+    assert_eq!(count, MOST_TICKS);
+    let next = |from: Option<usize>| next_where(names.len(), from, |at| !viewed.is_viewed("/p", &names[at], print(1)));
+    assert_eq!(next(Some(0)), Some(1));
+    assert_eq!(next(None), Some(0));
+    assert_eq!(next(Some(49_999)), Some(0));
+    assert_eq!(next(Some(48_000)), Some(0), "the files that were kept are viewed: the walk comes round to the first of the list, which is not");
 }
 
 #[test]
@@ -128,7 +132,7 @@ fn a_layout_full_of_ticks_that_are_as_long_as_they_can_be_stays_far_from_the_siz
     let saved: Vec<ViewedTick> =
         (0..MOST_TICKS).map(|n| ViewedTick { folder: name(n), path: name(n), print: print_text(print(n as u64)) }).collect();
     let viewed = Viewed::from_saved(&saved);
-    assert!(viewed.len() < MOST_TICKS && !viewed.is_empty(), "{} of them fit", viewed.len());
+    assert!(viewed.len() < MOST_TICKS && viewed.len() >= 1, "{} of them fit", viewed.len());
     let state = State { viewed: viewed.saved(), ..State::default() };
     let written = serde_json::to_string_pretty(&state).unwrap().len();
     assert!(written <= MOST_BYTES + 1_000, "{written} bytes");

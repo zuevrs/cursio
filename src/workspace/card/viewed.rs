@@ -13,10 +13,8 @@
 //! most `MOST_TICKS` and at most `MOST_PER_FILE` for a file. They are held in one place for the thread of the window (`STORE`) and not
 //! in the `Card` that the panels beside the panes hang from: a project's ticks are no part of what one panel shows, the folder says
 //! whose they are, and two windows of one run (and one person) say the same thing about one file.
-// The window's parts that use all of this are the next commits of the same task; until they are there it is used by its tests only.
-#![allow(dead_code)]
 
-use crate::config::{viewed_name_fits, viewed_weight, ViewedTick, VIEWED_MOST, VIEWED_MOST_BYTES, VIEWED_MOST_NAME};
+use crate::config::{viewed_name_fits, viewed_weight, ViewedTick, VIEWED_MOST, VIEWED_MOST_BYTES};
 use super::*;
 use crate::workspace::ship::{self, Group, Row};
 use std::cell::RefCell;
@@ -30,9 +28,6 @@ pub(in crate::workspace) const MOST_TICKS: usize = VIEWED_MOST;
 /// yet, what differs from the base) and one that is out of date. Past it the oldest of that file go first, so a file that is read
 /// again after every edit of an agent does not fill the record with what it was.
 pub(in crate::workspace) const MOST_PER_FILE: usize = 4;
-
-/// The longest folder or path that is kept, in bytes: see `config::viewed_name_fits`, which also says what else is not a name.
-pub(in crate::workspace) const MOST_PATH: usize = VIEWED_MOST_NAME;
 
 /// The most bytes of the layout that the ticks of all folders take together (`config::VIEWED_MOST_BYTES` says why it is a limit of
 /// its own and not only the count).
@@ -183,13 +178,14 @@ impl Viewed {
         self.ticks.len()
     }
 
-    pub(in crate::workspace) fn is_empty(&self) -> bool {
-        self.ticks.is_empty()
-    }
-
     /// Whether the file of this folder is viewed as its change stands now (`print`).
     pub(in crate::workspace) fn is_viewed(&self, folder: &str, path: &str, print: Print) -> bool {
         self.index.get(folder).and_then(|files| files.get(path)).is_some_and(|prints| prints.contains(&print))
+    }
+
+    /// Whether anything in the folder is viewed.
+    pub(in crate::workspace) fn has_folder(&self, folder: &str) -> bool {
+        self.index.contains_key(folder)
     }
 
     /// Whether the file has been ticked at all, whatever its change was: a file that is not viewed now and has been is a file that
@@ -199,7 +195,7 @@ impl Viewed {
     }
 
     /// The file's change that was read is viewed. The newest of the ticks of the file. A folder or a path that cannot be kept (empty,
-    /// or longer than `MOST_PATH` bytes) is no tick, and that is said by the answer.
+    /// or longer than `config::VIEWED_MOST_NAME` bytes) is no tick, and that is said by the answer.
     pub(in crate::workspace) fn mark(&mut self, folder: &str, path: &str, print: Print) -> bool {
         self.mark_all(folder, [(path, print)]) == 1
     }
@@ -216,18 +212,6 @@ impl Viewed {
         ticks.extend(given.iter().map(|(path, print)| Tick { folder: folder.to_string(), path: path.to_string(), print: *print }));
         *self = Viewed::of(settled(ticks));
         given.iter().filter(|(path, print)| self.is_viewed(folder, path, *print)).count()
-    }
-
-    /// The file's change is not viewed any more: that tick and no other of the file (what it was before is out of date in the record
-    /// and is nothing to take back). Whether there was one.
-    pub(in crate::workspace) fn unmark(&mut self, folder: &str, path: &str, print: Print) -> bool {
-        let before = self.ticks.len();
-        self.ticks.retain(|tick| !(tick.folder == folder && tick.path == path && tick.print == print));
-        let gone = self.ticks.len() != before;
-        if gone {
-            *self = Viewed::of(std::mem::take(&mut self.ticks));
-        }
-        gone
     }
 
     /// The file is not viewed any more, whatever change it was viewed at (what a press on the tick of a viewed file does, and what is done
@@ -251,26 +235,13 @@ impl Viewed {
         }
         gone
     }
-
-    /// How many of the files, in the order they are listed, are viewed: each is a path and the print of its change as it stands (none
-    /// where that is not read yet, which is not viewed).
-    pub(in crate::workspace) fn count(&self, folder: &str, files: &[(&str, Option<Print>)]) -> usize {
-        files.iter().filter(|(path, print)| print.is_some_and(|print| self.is_viewed(folder, path, print))).count()
-    }
-
-    /// The place, in the order the files are listed, of the first one after `from` that is not viewed, going on from the end to the start
-    /// of the list and coming round to `from` itself last (the one file that is left is where it stands). None where all are viewed and
-    /// where nothing is listed. `from` is the file that is open or picked, none when there is none: the walk then begins at the first.
-    pub(in crate::workspace) fn next_unviewed(&self, folder: &str, files: &[(&str, Option<Print>)], from: Option<usize>) -> Option<usize> {
-        next_where(files.len(), from, |at| {
-            let (path, print) = files[at];
-            !print.is_some_and(|print| self.is_viewed(folder, path, print))
-        })
-    }
 }
 
-/// The place of the first of `total` listed files, after `from` and round to it, that `wanted` says yes to: the walk of "the next file that
-/// is not viewed", for a caller that knows better than a print what is viewed (the window has files whose change it has not read).
+/// The walk of "the next file that is not viewed": the place, in the order the `total` files are listed, of the first after `from` that
+/// `wanted` says yes to, going on from the end to the start of the list and coming round to `from` itself last (the one file that is left is
+/// where it stands). None where none is wanted and where nothing is listed. `from` is the file that is open, none when there is none: the
+/// walk then begins at the first. What is wanted is asked of the caller and not of a print, for the window knows of a file that was ticked a
+/// moment ago, or has not been read since the layout was kept, what the model does not (`Watch::face`).
 pub(in crate::workspace) fn next_where(total: usize, from: Option<usize>, wanted: impl Fn(usize) -> bool) -> Option<usize> {
     // A place past the end (the list shrank while the keyboard was in it) is the end: the walk goes on from the start.
     let start = match from {
@@ -481,7 +452,7 @@ impl Workspace {
     }
 
     /// What kind of change a row's file is, as the read of its change wants it said.
-    fn viewed_mark_of(&self, row: &Row) -> files::Mark {
+    pub(in crate::workspace) fn viewed_mark_of(&self, row: &Row) -> files::Mark {
         let known = self.files.card.changes_lookup.borrow().as_ref().and_then(|lookup| lookup.by_path.get(&row.file.path).map(|(change, _)| change.mark));
         known.unwrap_or(if row.group == Group::Untracked { files::Mark::Untracked } else { files::Mark::Modified })
     }
@@ -598,6 +569,85 @@ impl Workspace {
             let token = self.counted_now().map_or(0, |counted| counted.id);
             watching(|watch| watch.pending.insert(key.clone()));
             self.viewed_read(vec![(key, mark, scope)], token, cx);
+        }
+        cx.notify();
+    }
+
+    /// The rows of the list as the review takes them: in the order they are drawn, the part of a file that each shows.
+    fn viewed_rows(&self) -> Vec<(Row, Option<gitops::Scope>)> {
+        let review_scope = self.files.card.changes_scope;
+        self.ship_visual_rows().into_iter().map(|row| (row.clone(), row_scope(review_scope, &row))).collect()
+    }
+
+    /// Whether a listed file is not viewed: what `⌥⌘V` and "Mark all viewed" are for.
+    pub(in crate::workspace) fn viewed_can_mark(&self) -> bool {
+        let Some(folder) = self.viewed_folder() else { return false };
+        self.viewed_rows().iter().any(|(row, scope)| face_of(&folder, &row.file.path, scope_code(*scope)) != Face::Viewed)
+    }
+
+    /// Whether anything in the project is viewed: what "Clear viewed" is for.
+    pub(in crate::workspace) fn viewed_can_clear(&self) -> bool {
+        self.viewed_folder().is_some_and(|folder| with(|viewed| viewed.has_folder(&folder)))
+    }
+
+    /// `⌥⌘V` and "Next unviewed file": the first file after the one that is open (the first of the list when none is) that is not viewed is
+    /// opened, going round at the end. A list in which every file is viewed has none to open, and nothing happens: the head already says
+    /// `n of n viewed`, and a key that has nothing to open has nothing to say.
+    pub(in crate::workspace) fn viewed_walk(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(folder) = self.viewed_folder() else { return };
+        let rows = self.viewed_rows();
+        let from = self
+            .files
+            .card
+            .peek
+            .as_ref()
+            .and_then(|peek| rows.iter().position(|(row, scope)| row.file.path == peek.path && *scope == peek.scope));
+        let Some(at) = next_where(rows.len(), from, |at| {
+            let (row, scope) = &rows[at];
+            face_of(&folder, &row.file.path, scope_code(*scope)) != Face::Viewed
+        }) else {
+            return;
+        };
+        let (row, scope) = &rows[at];
+        let change = crate::disk::Change { path: row.file.path.clone(), mark: self.viewed_mark_of(row) };
+        if !(self.files.open && self.files.card.view == super::View::Changes) {
+            self.card_open(super::View::Changes, window, cx);
+        }
+        self.files.card.change_pick = at;
+        self.viewed_opened(&change.path, *scope, cx);
+        self.card_peek(change, *scope, window, cx);
+    }
+
+    /// "Mark all viewed": every listed file that is not viewed is viewed as its change stands, which is read for each of them, away from the
+    /// window, in one batch; they are drawn as viewed meanwhile.
+    pub(in crate::workspace) fn viewed_mark_all(&mut self, cx: &mut Context<Self>) {
+        let Some(folder) = self.viewed_folder() else { return };
+        let token = self.counted_now().map_or(0, |counted| counted.id);
+        let mut wanted = Vec::new();
+        for (row, scope) in self.viewed_rows() {
+            let key = (folder.clone(), row.file.path.clone(), scope_code(scope));
+            if face_of(&folder, &row.file.path, key.2) == Face::Viewed {
+                continue;
+            }
+            watching(|watch| watch.pending.insert(key.clone()));
+            wanted.push((key, self.viewed_mark_of(&row), scope));
+        }
+        if !wanted.is_empty() {
+            self.viewed_read(wanted, token, cx);
+        }
+        cx.notify();
+    }
+
+    /// "Clear viewed": nothing in the project is viewed any more, and what was waiting to be is not either.
+    pub(in crate::workspace) fn viewed_clear(&mut self, cx: &mut Context<Self>) {
+        let Some(folder) = self.viewed_folder() else { return };
+        let gone = with(|viewed| viewed.clear(&folder));
+        watching(|watch| {
+            watch.pending.retain(|key| key.0 != folder);
+            watch.shown.retain(|(of, ..)| of != &folder);
+        });
+        if gone > 0 {
+            self.touch(cx);
         }
         cx.notify();
     }
@@ -721,6 +771,7 @@ impl Workspace {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::config::VIEWED_MOST_NAME as MOST_PATH;
     use crate::diff::{self, Hunk, Line, Side};
 
     fn line(side: Side, text: &str) -> Line {
@@ -806,18 +857,6 @@ mod tests {
     }
 
     #[test]
-    fn one_tick_is_taken_back_and_the_rest_of_the_file_stays() {
-        let mut viewed = Viewed::default();
-        viewed.mark("/p", "a.rs", print(1));
-        viewed.mark("/p", "a.rs", print(2));
-        assert!(viewed.unmark("/p", "a.rs", print(1)));
-        assert!(!viewed.is_viewed("/p", "a.rs", print(1)) && viewed.is_viewed("/p", "a.rs", print(2)));
-        assert!(!viewed.unmark("/p", "a.rs", print(1)), "a tick that is not there is not taken back");
-        assert!(viewed.unmark("/p", "a.rs", print(2)));
-        assert!(!viewed.has_file("/p", "a.rs") && viewed.is_empty());
-    }
-
-    #[test]
     fn clear_takes_every_tick_of_the_folder_and_no_other() {
         let mut viewed = Viewed::default();
         viewed.mark("/p", "a.rs", print(1));
@@ -868,30 +907,32 @@ mod tests {
     }
 
     #[test]
-    fn the_count_and_the_walk_go_by_the_order_the_files_are_listed_in() {
+    fn the_walk_goes_by_the_order_the_files_are_listed_in_and_comes_round() {
         let mut viewed = Viewed::default();
         viewed.mark_all("/p", [("b.rs", print(2)), ("d.rs", print(4))]);
-        let files = [("a.rs", Some(print(1))), ("b.rs", Some(print(2))), ("c.rs", Some(print(3))), ("d.rs", Some(print(4))), ("e.rs", None)];
-        assert_eq!(viewed.count("/p", &files), 2, "a file whose change is not read yet is not viewed");
+        let files = [("a.rs", print(1)), ("b.rs", print(2)), ("c.rs", print(3)), ("d.rs", print(4)), ("e.rs", print(5))];
+        let next = |viewed: &Viewed, files: &[(&str, Print)], from: Option<usize>| {
+            next_where(files.len(), from, |at| !viewed.is_viewed("/p", files[at].0, files[at].1))
+        };
         // From nothing, the first that is not viewed; from a file, the next after it; at the end, round to the start.
-        assert_eq!(viewed.next_unviewed("/p", &files, None), Some(0));
-        assert_eq!(viewed.next_unviewed("/p", &files, Some(0)), Some(2));
-        assert_eq!(viewed.next_unviewed("/p", &files, Some(2)), Some(4));
-        assert_eq!(viewed.next_unviewed("/p", &files, Some(4)), Some(0), "it goes round");
-        assert_eq!(viewed.next_unviewed("/p", &files, Some(1)), Some(2), "from a file that is viewed too");
+        assert_eq!(next(&viewed, &files, None), Some(0));
+        assert_eq!(next(&viewed, &files, Some(0)), Some(2));
+        assert_eq!(next(&viewed, &files, Some(2)), Some(4));
+        assert_eq!(next(&viewed, &files, Some(4)), Some(0), "it goes round");
+        assert_eq!(next(&viewed, &files, Some(1)), Some(2), "from a file that is viewed too");
         // The one that is left is where it stands: nothing else is there to walk to.
         viewed.mark_all("/p", [("a.rs", print(1)), ("c.rs", print(3))]);
-        assert_eq!(viewed.next_unviewed("/p", &files, Some(4)), Some(4));
-        assert_eq!(viewed.next_unviewed("/p", &files, Some(0)), Some(4));
+        assert_eq!(next(&viewed, &files, Some(4)), Some(4));
+        assert_eq!(next(&viewed, &files, Some(0)), Some(4));
         // All viewed, or nothing listed: there is no next.
-        let all = [("a.rs", Some(print(1))), ("b.rs", Some(print(2)))];
-        assert_eq!(viewed.next_unviewed("/p", &all, Some(0)), None);
-        assert_eq!(viewed.count("/p", &all), 2);
-        assert_eq!(viewed.next_unviewed("/p", &[], None), None);
-        assert_eq!(viewed.next_unviewed("/p", &[], Some(3)), None);
+        viewed.mark("/p", "e.rs", print(5));
+        assert_eq!(next(&viewed, &files, Some(0)), None);
+        assert_eq!(next(&viewed, &[], None), None);
+        assert_eq!(next(&viewed, &[], Some(3)), None);
         // A place that is past the end (the list shrank under the keyboard) goes round to the start.
-        assert_eq!(viewed.next_unviewed("/p", &files, Some(99)), Some(4));
-        assert_eq!(viewed.next_unviewed("/p", &files, Some(usize::MAX)), Some(4));
+        viewed.clear("/p");
+        assert_eq!(next(&viewed, &files, Some(99)), Some(0));
+        assert_eq!(next(&viewed, &files, Some(usize::MAX)), Some(0));
     }
 
     #[test]

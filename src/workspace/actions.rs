@@ -240,6 +240,9 @@ impl Workspace {
                 self.restart_shell_focused(window, cx);
             }
             Command::AskOnTheSide => self.ask_on_the_side_in_front(window, cx),
+            Command::NextUnviewed => self.viewed_walk(window, cx),
+            Command::MarkAllViewed => self.viewed_mark_all(cx),
+            Command::ClearViewed => self.viewed_clear(cx),
         }
     }
 
@@ -429,6 +432,10 @@ impl Workspace {
 
     pub(super) fn on_focus_changes(&mut self, _: &FocusChanges, window: &mut Window, cx: &mut Context<Self>) {
         self.focus_changes_panel(window, cx);
+    }
+
+    pub(super) fn on_next_unviewed(&mut self, _: &NextUnviewed, window: &mut Window, cx: &mut Context<Self>) {
+        self.viewed_walk(window, cx);
     }
 
     pub(super) fn on_context_menu(&mut self, _: &ContextMenu, window: &mut Window, cx: &mut Context<Self>) {
