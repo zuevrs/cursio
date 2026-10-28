@@ -9,6 +9,7 @@
 
 use super::*;
 use crate::keymap::edit::{self, Heard, Token};
+use crate::keymap::presets::{self, Preset};
 use gpui_kit::Keystroke;
 use crate::keymap::table::{Group, ROWS, Row, row_of};
 
@@ -17,12 +18,13 @@ const KEY_WORDS: &str = "keyboard shortcut shortcuts key keys chord command bind
 
 /// What a search is given of the Keyboard page's own rows (`searchable_of`): one for each command of the table, and the line that puts all of them back.
 pub(super) fn entries() -> Vec<(&'static str, String, &'static str, Option<&'static str>)> {
-    // In the order the page draws them: group by group, then the line that puts all of them back.
+    // In the order the page draws them: the presets, group by group the commands, then the line that puts all of them back.
     let mut all: Vec<_> = Group::ALL
         .into_iter()
         .flat_map(|group| ROWS.iter().filter(move |row| row.group == group))
         .map(|row| (row.words, if row.rebindable { String::new() } else { FIXED.to_string() }, KEY_WORDS, None))
         .collect();
+    all.insert(0, (PRESET_TITLE, String::new(), PRESET_WORDS, None));
     all.push((RESTORE_TITLE, "Every command has the keys Cursio gives it".to_string(), "keyboard shortcuts reset defaults restore undo all keys", None));
     all
 }
@@ -64,6 +66,8 @@ pub(super) struct KeysPage {
     pub warned: std::collections::HashSet<String>,
     /// While a recording hears the keyboard; let go of when it ends.
     pub hearing: Option<Subscription>,
+    /// The preset that is looked at and has not been applied: what it would change is shown, and nothing is written yet.
+    pub preview: Option<&'static str>,
 }
 
 impl SettingsView {
@@ -215,6 +219,7 @@ impl SettingsView {
     pub(super) fn keyboard_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
         let mut items: Vec<Item> = Vec::new();
         items.extend(edit::problems(&self.config.keys).into_iter().map(|line| Item::Trouble(SharedString::from(line))));
+        items.push(self.key_preset_item(cx));
         for group in Group::ALL {
             items.push(Item::Heading(group.words()));
             for row in ROWS.iter().filter(|row| row.group == group) {
@@ -248,6 +253,9 @@ impl SettingsView {
         if let Some(recording) = page.recording {
             let place = recording.at.map_or("adding".to_string(), |at| format!("replacing {at}"));
             out.push_str(&format!("  keys: recording {} ({place}){}\n", recording.id, page.refused.map(|why| format!(" (refused: {why})")).unwrap_or_default()));
+        }
+        if let Some(preset) = page.preview.and_then(presets::by_id) {
+            out.push_str(&format!("  keys: looking at {}: {}\n", preset.id, presets::plan(preset, &self.config.keys).summary()));
         }
         if let Some(pending) = &page.pending {
             out.push_str(&format!("  keys: asking whether {} takes {} from {}\n", pending.id, pending.token.glyphs(), pending.other));
@@ -411,5 +419,148 @@ impl SettingsView {
         self.keys_page.notes.clear();
         self.keys_page.pending = None;
         self.pick(Pick::KeysRestore, cx);
+    }
+}
+
+// ---- presets --------------------------------------------------------------------------------------------------------------------------------
+
+/// What the block of presets is called, and the words that find it besides.
+const PRESET_TITLE: &str = "Preset";
+const PRESET_WORDS: &str = "keyboard shortcuts preset presets ghostty kitty terminal keys another terminal apply back to cursio";
+
+/// How many lines of what changes are drawn before the rest is counted.
+const PRESET_LINES: usize = 12;
+
+impl SettingsView {
+    /// The presets: the keys of another terminal, looked at before they are applied.
+    fn key_preset_item(&self, cx: &mut Context<Self>) -> Item {
+        Item::Block { label: PRESET_TITLE, words: PRESET_WORDS, body: self.key_preset_block(cx).into_any_element() }
+    }
+
+    /// What is said over the choices: whose keys these are now.
+    fn key_preset_about(&self) -> &'static str {
+        match presets::current(&self.config.keys) {
+            Some(now) if now.id == "cursio" => "Start from the keys of another terminal. What changes is shown before anything is written",
+            Some(_) => "These are the keys of the preset that is lit. Another preset adds its keys to them",
+            None => "These are your own keys. A preset adds its keys to them, and takes none away",
+        }
+    }
+
+    /// The row of presets and, under it, what the one that is looked at would change.
+    fn key_preset_block(&self, cx: &mut Context<Self>) -> Div {
+        let theme = self.theme;
+        let looked_at = self.keys_page.preview.and_then(presets::by_id);
+        let lit = looked_at.or_else(|| presets::current(&self.config.keys));
+        let mut block = div()
+            .flex_none()
+            .flex()
+            .flex_col()
+            .gap(px(controls::SM))
+            .child(self.block_title(PRESET_TITLE, self.key_preset_about()))
+            .child(self.key_preset_bar(lit.map(|preset| preset.id), cx));
+        if let Some(preset) = looked_at {
+            block = block.child(self.key_preset_preview(preset, cx));
+        }
+        block.text_color(theme.text)
+    }
+
+    /// The choices, as the library's row of them: one stop of the Tab key, the arrows choose inside it. A choice only looks; nothing is written
+    /// until Apply.
+    fn key_preset_bar(&self, lit: Option<&'static str>, cx: &mut Context<Self>) -> Stateful<Div> {
+        let chosen = lit.and_then(|id| presets::ALL.iter().position(|preset| preset.id == id));
+        let tabs = presets::ALL.iter().map(|preset| {
+            let id = preset.id;
+            named(Tab::new().label(preset.name), move || format!("key-preset-{id}"))
+        });
+        let bar = TabBar::new("key-preset")
+            .segmented()
+            .with_size(Size::Small)
+            .when_some(chosen, |bar, chosen| bar.selected_index(chosen))
+            .on_click(cx.listener(|this, ix: &usize, _, cx| this.keys_preview(*ix, cx)))
+            .children(tabs);
+        self.stop_of(
+            "key-preset",
+            controls::RADIUS_CARD,
+            move |this, event, _, cx| {
+                let Some(to) = keys::choice_key(event.keystroke.key.as_str(), chosen.unwrap_or(0), presets::ALL.len(), event.is_held) else {
+                    return false;
+                };
+                if Some(to) != chosen {
+                    this.keys_preview(to, cx);
+                }
+                true
+            },
+            bar,
+            cx,
+        )
+    }
+
+    /// What the preset would change, in words, with its source and the two buttons.
+    fn key_preset_preview(&self, preset: &'static Preset, cx: &mut Context<Self>) -> Div {
+        let theme = self.theme;
+        let plan = presets::plan(preset, &self.config.keys);
+        let lines = plan.lines();
+        let more = lines.len().saturating_sub(PRESET_LINES);
+        let text = |line: String| div().text_size(px(12.5)).text_color(theme.text_dim).child(SharedString::from(line));
+        let mut card = div()
+            .flex_none()
+            .flex()
+            .flex_col()
+            .gap(px(controls::XS))
+            .px(px(controls::MD))
+            .child(named(div().text_size(px(13.0)).text_color(theme.text).child(SharedString::from(plan.summary())), || "key-preset-summary".to_string()));
+        card = card.children(lines.into_iter().take(PRESET_LINES).map(text));
+        if more > 0 {
+            card = card.child(text(format!("and {more} more")));
+        }
+        if !plan.restore {
+            card = card.child(text(format!("Keys from {}", preset.source)));
+        }
+        let apply = if plan.restore { "Back to Cursio" } else { "Apply" };
+        let buttons = div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap(px(controls::SM))
+            .when(!plan.moves.is_empty(), |row| {
+                row.child(named(
+                    widgets::button("key-preset-apply", apply, Kind::Primary, theme).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.keys_apply_preset(cx))),
+                    || "key-preset-apply".to_string(),
+                ))
+            })
+            .child(named(
+                widgets::button("key-preset-cancel", if plan.moves.is_empty() { "Close" } else { "Cancel" }, Kind::Quiet, theme)
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.keys_cancel_preset(cx))),
+                || "key-preset-cancel".to_string(),
+            ));
+        div().flex_none().flex().flex_col().gap(px(controls::SM)).child(card).child(div().px(px(controls::MD)).child(buttons))
+    }
+
+    /// A choice of the row was pressed: look at that preset, or at nothing when it is the one the keys already are.
+    pub(super) fn keys_preview(&mut self, at: usize, cx: &mut Context<Self>) {
+        let Some(preset) = presets::ALL.get(at) else { return };
+        let now = presets::current(&self.config.keys).map(|preset| preset.id);
+        self.keys_page.preview = (now != Some(preset.id)).then_some(preset.id);
+        cx.notify();
+    }
+
+    /// Apply: the keys the plan names are written as one pick, and Back to Cursio takes the whole table out.
+    pub(super) fn keys_apply_preset(&mut self, cx: &mut Context<Self>) {
+        let Some(preset) = self.keys_page.preview.and_then(presets::by_id) else { return };
+        let plan = presets::plan(preset, &self.config.keys);
+        self.keys_page.preview = None;
+        self.keys_stop(cx);
+        if plan.restore {
+            self.pick(Pick::KeysRestore, cx);
+        } else if !plan.rows.is_empty() {
+            self.pick(Pick::Keys(plan.rows), cx);
+        }
+        cx.notify();
+    }
+
+    /// Cancel: nothing was written, so nothing is undone.
+    pub(super) fn keys_cancel_preset(&mut self, cx: &mut Context<Self>) {
+        self.keys_page.preview = None;
+        cx.notify();
     }
 }

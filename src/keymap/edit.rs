@@ -253,6 +253,12 @@ fn same_key(chord: &Chord) -> Chord {
     chord.clone()
 }
 
+/// A key written as it is compared between commands: `cmd-shift-]` and `cmd-}` are one key (`same_key`). What a preset asks is whether the command has a key already.
+pub fn same_token(token: &Token) -> Token {
+    let Token::Chord(chord) = token;
+    Token::Chord(same_key(chord))
+}
+
 /// Whether a key of a command is the one that a press runs: the same key as the one that was recorded or as the press itself, or the key that
 /// stands for it on the layout in use (its twin, which is what arrives when the key is pressed on a keyboard that cannot type it as written).
 pub fn runs_on(held: &Token, recorded: &Token, press: &Chord, layout: Option<&Layout>) -> bool {

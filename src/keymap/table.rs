@@ -70,6 +70,21 @@ pub struct Row {
     pub hint: usize,
 }
 
+/// A command is its id: two rows are the same command when their ids are, and a message that names one names its id.
+impl PartialEq for Row {
+    fn eq(&self, other: &Row) -> bool {
+        self.id == other.id
+    }
+}
+
+impl Eq for Row {}
+
+impl std::fmt::Debug for Row {
+    fn fmt(&self, into: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(into, "Row({})", self.id)
+    }
+}
+
 const ANY: &str = "";
 const WORKSPACE: &str = "Workspace";
 const TERMINAL: &str = "Terminal";

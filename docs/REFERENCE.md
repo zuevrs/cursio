@@ -230,6 +230,8 @@ The keys that work from anywhere (show the window, answer agents, dictation, poi
 
 A key is written as GPUI writes it, the modifiers in the order `ctrl`, `alt`, `cmd`, `shift` and then the key: `cmd-shift-]`, `alt-cmd-left`, `ctrl-tab`, `f5`. A word that is no key, and an id that is no command, are told on the Keyboard page and left out; the rest of the table still works.
 
+**Presets** (Settings, Keyboard, Preset): the keys that Ghostty and kitty have for the commands that Cursio has too, as data in `src/keymap/presets.rs` with the place each was read from. A preset only adds: the keys a command has stay, and a key that another command has is not taken from it. The page says what would change ("12 commands change; 3 commands keep theirs because kitty has none for them") before anything is written; Apply writes the changed commands as rows of `[keys]`, and Back to Cursio takes the whole table out. A key that was not sure is not in a preset.
+
 ## Working on the code
 
 Cursio is one crate, `cursio`, that is also its own command line (`fn main` is in `src/main.rs`; it needs Rust 1.95 or newer). The window is drawn with GPUI, through the `gpui-kit` crate, and the terminal inside it is `alacritty_terminal`. It builds three ways, and each caches on its own, so give each its own `--target-dir` when you alternate:
