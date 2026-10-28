@@ -46,7 +46,11 @@ mod model_marks;
 mod carried_card;
 mod side;
 mod retrying_words;
+<<<<<<< HEAD
 mod hit_depth;
 mod side_fit;
+=======
+mod server_tool_names;
+>>>>>>> b2bb1b5f (q4: the rows of dsh's tools read as the rows of any agent's MCP tools do: pinned, nothing drawn differently)
 use rows_and_slots::*;
 use code_and_blocks::*;
