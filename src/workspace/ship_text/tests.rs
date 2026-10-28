@@ -595,11 +595,11 @@ fn a_command_line_that_needs_a_shell_to_mean_what_it_says_is_not_read_at_all() {
 
 #[test]
 fn a_failure_is_one_line_that_says_what_could_not_be_written_and_why() {
-    assert_eq!(failure_words(Aim::Commit, "the agent did not answer in 2m"), "Could not write the message: the agent did not answer in 2m");
-    assert_eq!(failure_words(Aim::PullRequest, "it was stopped."), "Could not write the title and text: it was stopped");
+    assert_eq!(failure_words(Aim::Commit, "the agent did not answer in 2m"), "The message was not written: the agent did not answer in 2m");
+    assert_eq!(failure_words(Aim::PullRequest, "it was stopped."), "The title and text were not written: it was stopped");
     let long = failure_words(Aim::Commit, &format!("line one\nline two\t{}", "x ".repeat(300)));
     assert!(!long.contains('\n') && !long.contains('\t'), "{long}");
-    assert!(long.chars().count() <= "Could not write the message: ".len() + 200, "{}", long.chars().count());
+    assert!(long.chars().count() <= "The message was not written: ".len() + 200, "{}", long.chars().count());
     for (name, text) in hostile::texts() {
         let said = failure_words(Aim::Commit, &text);
         assert!(!said.contains('\n'), "{name}");

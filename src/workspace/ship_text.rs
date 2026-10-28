@@ -678,14 +678,15 @@ pub(super) fn argv_of(line: &str) -> Option<Vec<String>> {
     Some(words)
 }
 
-/// The one line that a try that gave nothing leaves in the sheet: what could not be written, and why, in the words that the writer and git give
-/// (lower case after the colon, no full stop, never more than a line).
+/// The one line that a try that gave nothing leaves in the sheet: what was not written, with the thing as its subject (the glossary's way for an
+/// error, and what `words_test` holds), and why, in the words that the writer and git give (lower case after the colon, no full stop, never
+/// more than a line).
 pub(super) fn failure_words(aim: Aim, why: &str) -> String {
     let what = match aim {
-        Aim::Commit => "the message",
-        Aim::PullRequest => "the title and text",
+        Aim::Commit => "The message was",
+        Aim::PullRequest => "The title and text were",
     };
-    format!("Could not write {what}: {}", line_of(why, 200).trim_end_matches('.'))
+    format!("{what} not written: {}", line_of(why, 200).trim_end_matches('.'))
 }
 
 // ---- reading and asking ----------------------------------------------------------------------
