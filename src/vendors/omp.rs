@@ -317,8 +317,12 @@ pub fn project_folder(root: &Path) -> String {
 /// The newest sessions of omp, or of pi, in EVERY folder of `home/sessions` (the list of all projects, `/resume` in omp's own screen),
 /// at most `most` of them, newest first. The folders are only listed and the files' times read: a head is read for the `most` newest.
 pub(crate) fn omp_every_session(product: Product, home: &Path, now: SystemTime, going: bool, reach: Reach<'_>, most: usize) -> Vec<Past> {
-    let Ok(folders) = std::fs::read_dir(home.join("sessions")) else {
-        return Vec::new();
+    let folders = match std::fs::read_dir(home.join("sessions")) {
+        Ok(folders) => folders,
+        Err(error) => {
+            crate::sessions::unlisted(product.name(), &home.join("sessions"), &error);
+            return Vec::new();
+        }
     };
     let mut files: Vec<(SystemTime, PathBuf)> = Vec::new();
     for folder in folders.flatten().filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir())) {
@@ -355,8 +359,12 @@ pub(crate) fn omp_every_session(product: Product, home: &Path, now: SystemTime, 
 /// own `title` record on the first line and `session` on the second; pi begins with `session`
 /// (`version: 3`, `id`, `timestamp`, `cwd`) on the first line and has no `title` line.
 pub(crate) fn omp_sessions(product: Product, roots: &[PathBuf], home: &Path, now: SystemTime, going: bool, reach: Reach<'_>) -> Vec<Past> {
-    let Ok(folders) = std::fs::read_dir(home.join("sessions")) else {
-        return Vec::new();
+    let folders = match std::fs::read_dir(home.join("sessions")) {
+        Ok(folders) => folders,
+        Err(error) => {
+            crate::sessions::unlisted(product.name(), &home.join("sessions"), &error);
+            return Vec::new();
+        }
     };
     let own: Vec<String> = roots.iter().map(|root| project_folder(root)).collect();
     // The folder of the project itself, and the ones of the folders in it (which begin with the same words,
@@ -371,7 +379,13 @@ pub(crate) fn omp_sessions(product: Product, roots: &[PathBuf], home: &Path, now
         .collect();
     let mut found = Vec::new();
     for folder in mine {
-        let Ok(files) = std::fs::read_dir(&folder) else { continue };
+        let files = match std::fs::read_dir(&folder) {
+            Ok(files) => files,
+            Err(error) => {
+                crate::sessions::unlisted(product.name(), &folder, &error);
+                continue;
+            }
+        };
         let mut files: Vec<(SystemTime, PathBuf)> = files
             .flatten()
             .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_file()))

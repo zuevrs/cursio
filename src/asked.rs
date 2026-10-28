@@ -1003,6 +1003,8 @@ mod epoch_tests;
 #[cfg(test)]
 mod hostile_tests;
 #[cfg(test)]
+mod hostile_more_tests;
+#[cfg(test)]
 mod link_tests;
 #[cfg(test)]
 mod mode_tests;

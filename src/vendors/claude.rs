@@ -632,8 +632,12 @@ fn alive(pid: i64) -> bool {
 pub(crate) fn claude_sessions(roots: &[PathBuf], home: &Path, going: bool, reach: Reach<'_>) -> Vec<Past> {
     let projects = home.join("projects");
     let own: Vec<String> = roots.iter().map(|root| project_folder(root)).collect();
-    let Ok(folders) = std::fs::read_dir(&projects) else {
-        return Vec::new();
+    let folders = match std::fs::read_dir(&projects) {
+        Ok(folders) => folders,
+        Err(error) => {
+            crate::sessions::unlisted("Claude Code", &projects, &error);
+            return Vec::new();
+        }
     };
     // The folder of the project itself, and the ones of the folders in it: they
     // begin with the same words (and may be those of another project, which
@@ -649,7 +653,13 @@ pub(crate) fn claude_sessions(roots: &[PathBuf], home: &Path, going: bool, reach
     let live = if going { HashSet::new() } else { claude_live(home) };
     let mut found = Vec::new();
     for folder in mine {
-        let Ok(files) = std::fs::read_dir(&folder) else { continue };
+        let files = match std::fs::read_dir(&folder) {
+            Ok(files) => files,
+            Err(error) => {
+                crate::sessions::unlisted("Claude Code", &folder, &error);
+                continue;
+            }
+        };
         let mut files: Vec<(SystemTime, PathBuf)> = files
             .flatten()
             .filter(|entry| entry.path().extension().and_then(|ext| ext.to_str()) == Some("jsonl"))

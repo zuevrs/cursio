@@ -159,7 +159,13 @@ fn named(dir: &Path, reach: Reach) -> Vec<(PathBuf, bool)> {
 /// Every `rollout-*` file under the folder of the days, a few folders deep. What is not a regular file or a folder (a pipe, a link:
 /// a link may lead round to where it began) is not followed.
 fn collect_rollouts(dir: &Path, into: &mut Vec<PathBuf>, depth: usize, ends: &[&str]) {
-    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    let entries = match std::fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(error) => {
+            unlisted("Codex", dir, &error);
+            return;
+        }
+    };
     for entry in entries.flatten() {
         let path = entry.path();
         let Ok(kind) = entry.file_type() else { continue };

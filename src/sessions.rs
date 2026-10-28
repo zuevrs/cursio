@@ -29,6 +29,8 @@ pub(crate) mod codex;
 #[cfg(test)]
 mod hostile_tests;
 #[cfg(test)]
+mod hostile_more_tests;
+#[cfg(test)]
 mod codex_fixture;
 #[cfg(test)]
 mod digest_tests;
@@ -1792,13 +1794,50 @@ pub(crate) fn head_lines(path: &Path, limit: u64) -> Option<Vec<String>> {
     loop {
         let mut line = Vec::new();
         let read = reader.read_until(b'\n', &mut line).ok()?;
-        if read == 0 || line.last() != Some(&b'\n') {
+        if read == 0 || line.last() != Some(&b'\n') || lines.len() >= MOST_HEAD_LINES {
             break;
         }
         lines.push(String::from_utf8_lossy(&line).into_owned());
     }
     Some(lines)
 }
+
+#[cfg(test)]
+thread_local! {
+    /// What the listings said of a folder that they could not list, as the person is told it: the tests read it here.
+    pub(crate) static UNLISTED: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// What the log has been told of folders that could not be listed, so that a listing that runs every few seconds says each thing once.
+#[cfg(feature = "gui")]
+static TOLD: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+/// A folder of sessions that is there and cannot be listed (it is shut, or it is a file) is a list that is empty for a reason: the reason goes
+/// to the log in the person's words (`io_words`), so that it is not told as having no sessions. A folder that is not there is an agent that was
+/// never used, and says nothing.
+pub(crate) fn unlisted(what: &str, dir: &Path, error: &std::io::Error) {
+    if error.kind() == std::io::ErrorKind::NotFound {
+        return;
+    }
+    let words = crate::io_words::cannot("list", format!("the sessions of {what} in {}", dir.display()), error);
+    #[cfg(test)]
+    UNLISTED.with(|said| said.borrow_mut().push(words.clone()));
+    #[cfg(feature = "gui")]
+    {
+        let mut told = TOLD.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if !told.contains(&words) && told.len() < 64 {
+            log::warn!("{words}");
+            told.push(words);
+        }
+    }
+    #[cfg(not(feature = "gui"))]
+    let _ = words;
+}
+
+/// The most lines that `head_lines` keeps. A head of 16 MiB (`HEAD_OF_ONE`) that is all newlines is sixteen million strings, some 650 MB,
+/// for a file of 16 MiB; the lines a head reader can use (a header that has a folder in it, a message that has words in it) are longer
+/// than forty bytes, so that no head that is a session has more of them than this.
+const MOST_HEAD_LINES: usize = 200_000;
 
 /// A small file, whole; a big one is none.
 pub(crate) fn read_small(path: &Path) -> Option<String> {
