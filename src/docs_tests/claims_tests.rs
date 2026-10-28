@@ -1,9 +1,10 @@
 //! What the pages say that the code can be asked, held to the code. The audit of the night shift `night_docs_claims_vs_code` read every
-//! statement of the pages against the code and found four kinds that are cheap to hold: a default that the reference gives, an environment
-//! variable that a page names, a word of a window that a page quotes (a `Set up hooks` button that was gone was still taught), and a step of
-//! a script that a page lists (the list had lost steps). A page that is mended, or a code that is changed, goes through here.
+//! statement of the pages against the code and found six kinds that are cheap to hold: a default that the reference gives, an environment
+//! variable that a page names, a word of a window that a page quotes (a `Set up hooks` button that was gone was still taught), a step of
+//! a script that a page lists (the list had lost steps), a file or a folder that a page names, and a key of the table of shortcuts. A page
+//! that is mended, or a code that is changed, goes through here.
 
-use super::{documents, root};
+use super::{code_of, documents, root};
 use crate::config::TEMPLATE;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -202,4 +203,131 @@ fn every_step_that_scripts_md_lists_is_a_step_of_the_header_of_the_harness() {
     assert!(listed.len() >= 60, "scripts.md lists only {} steps: the list, or the way it is read, has changed", listed.len());
     let gone: Vec<&String> = listed.difference(&in_header).collect();
     assert!(gone.is_empty(), "scripts.md lists steps that the header of src/harness.rs does not have: {gone:?}");
+}
+
+/// Whether a word that a page shows in code is a file or a folder of the repository: it begins with one of its folders, or is a script or
+/// a manifest at its root.
+fn is_repository_path(token: &str) -> bool {
+    const FOLDERS: &[&str] = &["src/", "docs/", "release/", "plugins/", "extensions/", "assets/", "icon/", ".github/"];
+    const ROOT_FILES: &[&str] = &["bundle.sh", "sign-dev.sh", "Cargo.toml", "Cargo.lock", "deny.toml", "build.rs"];
+    FOLDERS.iter().any(|folder| token.starts_with(folder)) || ROOT_FILES.contains(&token)
+}
+
+#[test]
+fn the_files_and_folders_the_pages_name_are_in_the_repository() {
+    let mut named = 0;
+    let mut gone = Vec::new();
+    for (path, text) in pages() {
+        for code in code_of(&text) {
+            let token = code.trim().trim_end_matches(['.', ',', ';', ':']);
+            // A pattern (`src/**/*.rs`), a placeholder (`<id>`) or a home folder is no name of a file here.
+            if !is_repository_path(token) || token.contains(['*', '<', '{', '~', ' ']) {
+                continue;
+            }
+            named += 1;
+            if !root().join(token.trim_end_matches('/')).exists() {
+                gone.push(format!("{}: {token}", path.display()));
+            }
+        }
+    }
+    assert!(named >= 30, "the pages name only {named} files and folders: the reading of them has changed");
+    assert!(gone.is_empty(), "the pages name files or folders that are not in the repository: {gone:?}");
+}
+
+/// The modifiers and the key of what a `KeyBinding::new("cmd-shift-d", ...)` of the code says. A backslash is written twice in a Rust
+/// string, and the key `-` makes the text end in two dashes.
+fn binding_of(text: &str) -> (BTreeSet<String>, String) {
+    let text = text.replace("\\\\", "\\");
+    if text == "-" {
+        return (BTreeSet::new(), "-".to_string());
+    }
+    if let Some(modifiers) = text.strip_suffix("--") {
+        return (modifiers.split('-').map(str::to_string).collect(), "-".to_string());
+    }
+    let mut parts: Vec<&str> = text.split('-').collect();
+    let key = parts.pop().unwrap_or_default().to_string();
+    (parts.into_iter().map(str::to_string).collect(), key)
+}
+
+/// The modifiers and the key of a shortcut as the table of the reference writes it (`⇧⌘D`, `⌃Tab`, `⌘↑`).
+fn shortcut_of(token: &str) -> (BTreeSet<String>, String) {
+    let mut modifiers = BTreeSet::new();
+    let mut rest = token.trim().replace("\\\\", "\\");
+    while let Some(name) = match rest.chars().next() {
+        Some('⌘') => Some("cmd"),
+        Some('⌥') => Some("alt"),
+        Some('⇧') => Some("shift"),
+        Some('⌃') => Some("ctrl"),
+        _ => None,
+    } {
+        modifiers.insert(name.to_string());
+        rest = rest.chars().skip(1).collect();
+    }
+    let key = match rest.as_str() {
+        "↑" => "up".to_string(),
+        "↓" => "down".to_string(),
+        "←" => "left".to_string(),
+        "→" => "right".to_string(),
+        other => other.to_lowercase(),
+    };
+    (modifiers, key)
+}
+
+/// Every key that a `KeyBinding::new("...", ...)` of the code (not of a test) binds.
+fn bound_keys() -> BTreeSet<(BTreeSet<String>, String)> {
+    const OPEN: &str = "KeyBinding::new(\"";
+    let mut files = Vec::new();
+    files_under(&root().join("src"), &mut files);
+    let mut bound = BTreeSet::new();
+    for path in files.iter().filter(|path| path.extension().is_some_and(|ext| ext == "rs")) {
+        let relative = path.strip_prefix(root()).unwrap_or(path).to_string_lossy().to_string();
+        if relative.contains("test") {
+            continue;
+        }
+        let Ok(text) = std::fs::read_to_string(path) else { continue };
+        let mut rest = text.as_str();
+        while let Some(at) = rest.find(OPEN) {
+            let tail = &rest[at + OPEN.len()..];
+            let Some(end) = tail.find('"') else { break };
+            bound.insert(binding_of(&tail[..end]));
+            rest = &tail[end..];
+        }
+    }
+    bound
+}
+
+#[test]
+fn the_keys_of_the_table_of_shortcuts_are_bound_in_the_code() {
+    let bound = bound_keys();
+    let section = REFERENCE.split("## Shortcuts").nth(1).and_then(|rest| rest.split("## Working on the code").next()).expect("the shortcuts of the reference");
+    let mut checked = 0;
+    let mut unbound = Vec::new();
+    // The keys of "In a change you are reading" are letters that the view of a change takes itself, and no binding of the window.
+    let mut reading = false;
+    for line in section.lines() {
+        if line.starts_with("**") {
+            reading = line.contains("In a change you are reading");
+            continue;
+        }
+        if reading || !line.starts_with('|') {
+            continue;
+        }
+        let cells: Vec<&str> = line.trim().trim_matches('|').split('|').map(str::trim).collect();
+        if cells.len() < 2 || cells[0] == "Action" || cells[0].starts_with("---") {
+            continue;
+        }
+        let tokens: Vec<String> = if cells[1].starts_with("⌥⌘ and an arrow") {
+            ["⌥⌘←", "⌥⌘→", "⌥⌘↑", "⌥⌘↓"].iter().map(|key| key.to_string()).collect()
+        } else {
+            cells[1].replace(" or ", ", ").replace(" and ", ", ").split(", ").map(str::to_string).collect()
+        };
+        for token in tokens {
+            checked += 1;
+            if !bound.contains(&shortcut_of(&token)) {
+                unbound.push(format!("{} ({token})", cells[0]));
+            }
+        }
+    }
+    assert!(checked >= 40, "only {checked} shortcuts were read: the table of the reference, or the way it is read, has changed");
+    assert!(unbound.is_empty(), "the table of shortcuts names keys that no `KeyBinding::new` of the code binds: {unbound:?}");
 }
