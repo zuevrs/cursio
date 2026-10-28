@@ -1974,6 +1974,19 @@ impl Workspace {
         cx.notify();
     }
 
+    /// The scheme changed while the sheet of a pull request or the picker of branches is open: their fields were made in the scheme of the
+    /// time and hold its colours, so they are told the new ones (a title that kept the dark scheme's text was unreadable in the light one).
+    pub(super) fn ship_dress(&mut self, cx: &mut Context<Self>) {
+        let theme = self.theme;
+        let ship = &self.files.card.ship;
+        if let Some(sheet) = &ship.sheet {
+            sheet.title.update(cx, |field, cx| field.set_theme(theme, cx));
+        }
+        if let Some(menu) = &ship.branch_menu {
+            menu.query.update(cx, |field, cx| field.set_theme(theme, cx));
+        }
+    }
+
     // ---- the branch, the last commits, a failed check --------------------------------------------
 
     /// The branch in the row of the push is clicked: the picker opens under it with the branches being read, or it is put away.

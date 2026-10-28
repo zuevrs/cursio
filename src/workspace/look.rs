@@ -121,6 +121,7 @@ impl Workspace {
             field.update(cx, |field, cx| field.set_theme(theme, cx));
         }
         self.task_dress(cx);
+        self.ship_dress(cx);
         self.plugin_dress(cx);
         self.fields_dress(theme, cx);
         theme::apply_component_theme(&theme, cx);
