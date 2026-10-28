@@ -145,3 +145,23 @@ fn the_options_that_cursio_mcp_parses_are_all_in_its_usage_text_and_only_the_two
     assert!(missing.is_empty(), "`cursio mcp` takes {missing:?} and its usage does not name them");
 }
 
+#[test]
+fn the_flags_that_cursio_git_reads_are_all_in_its_usage_text() {
+    // The parser reads each flag by asking for it (`line.flag("--yes")`, `line.value("-F")`, `line.values("-m")`), so the asks are the list.
+    let source = include_str!("../gitops/cli.rs");
+    let source = &source[..source.find("#[cfg(test)]").unwrap_or(source.len())];
+    let (code, usage, _) = crate::gitops::answer(&["--help".to_string()]);
+    assert_eq!(code, 0, "{usage}");
+    let named = options_named(&usage);
+    let mut read = BTreeSet::new();
+    for ask in ["line.flag(\"", "line.value(\"", "line.values(\""] {
+        for (at, _) in source.match_indices(ask) {
+            let flag: String = source[at + ask.len()..].chars().take_while(|letter| *letter != '"').collect();
+            read.insert(flag);
+        }
+    }
+    assert!(read.len() >= 25, "the scan found only {read:?}: the parser of `cursio git` moved");
+    let missing: Vec<&String> = read.iter().filter(|flag| !named.contains(*flag)).collect();
+    assert!(missing.is_empty(), "`cursio git` reads {missing:?} and its usage does not name them");
+}
+
