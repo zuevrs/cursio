@@ -8,9 +8,12 @@
 //! hand over are `file:` addresses, which are read here too (`path_of_url`), with the same reading of `%`.
 
 use crate::io_words;
+#[cfg(any(feature = "gui", test))]
 use std::ffi::OsString;
 use std::io::{ErrorKind, Read, Write};
-use std::os::unix::ffi::{OsStrExt, OsStringExt};
+use std::os::unix::ffi::OsStrExt;
+#[cfg(any(feature = "gui", test))]
+use std::os::unix::ffi::OsStringExt;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
