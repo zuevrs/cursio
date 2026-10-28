@@ -150,9 +150,20 @@ impl ChatView {
                     Some(list) if self.mentions.symbols_for.as_ref() == Some(&root) => list.as_slice(),
                     _ => &[],
                 };
-                let mut rows = chat_offer::mentions(&chat_offer::Sources { files, folders, symbols, git, terminal }, &word.typed, OFFERS_MOST);
-                // The earlier Threads of the project stand under the files, read once as the files are (see `thread_rows`).
+                // `@thread:` asks for the earlier Threads alone, as `folder:` does for the folders.
+                let alone = thread_refs::named_alone(&word.typed).is_some();
+                let mut rows = if alone {
+                    Vec::new()
+                } else {
+                    chat_offer::mentions(&chat_offer::Sources { files, folders, symbols, git, terminal }, &word.typed, OFFERS_MOST)
+                };
+                // The earlier Threads of the project stand under the files, read once as the files are (see `thread_rows`). Seven rows are
+                // shown, so an empty `@` would show files only: where the project has Threads a row among the hints says they are there.
                 self.want_threads(&root, cx);
+                if !alone && !self.earlier_threads(&root, cx).is_empty() && chat_offer::THREAD_HINT.word.starts_with(&lowered) {
+                    let at = rows.iter().rposition(|row| matches!(row, Offer::Hint(_) | Offer::Context(_))).map_or(0, |at| at + 1);
+                    rows.insert(at, Offer::Hint(chat_offer::THREAD_HINT));
+                }
                 rows.extend(self.thread_rows(&root, &word.typed, cx));
                 rows
             }
@@ -289,6 +300,9 @@ impl ChatView {
         }
         self.mentions.threading = true;
         let (root, source) = (root.to_path_buf(), self.mentions.threads_source.clone());
+        // A window test never reads the agents' own folders of the computer it runs on: it is given the sessions, or has none.
+        #[cfg(test)]
+        let source = source.or_else(|| Some(Arc::new(|_: &Path| Vec::new())));
         cx.spawn(async move |this, cx| {
             let looked = root.clone();
             let found = cx
@@ -311,15 +325,18 @@ impl ChatView {
         .detach();
     }
 
-    /// The rows of the earlier Threads that go with what was typed after the `@`, under the files: none that is the one this Thread is in
-    /// (the session of its own pane), none before they are read or for another folder than the one they were read for.
-    pub(super) fn thread_rows(&self, root: &Path, typed: &str, cx: &App) -> Vec<Offer> {
-        let Some((was, list)) = self.mentions.threads.as_ref().filter(|(was, _)| was == root) else { return Vec::new() };
-        let _ = was;
+    /// The earlier Threads that were read for `root`, newest first, without the one this Thread is in (the session of its own pane): none
+    /// before they are read or for another folder than the one they were read for.
+    fn earlier_threads(&self, root: &Path, cx: &App) -> Vec<thread_refs::Thread> {
+        let Some((_, list)) = self.mentions.threads.as_ref().filter(|(was, _)| was == root) else { return Vec::new() };
         let own = self.terminal.read(cx).session().filter(|session| !session.is_empty()).map(str::to_string);
-        let rest: Vec<thread_refs::Thread> = list.iter().filter(|thread| own.as_deref() != Some(thread.id.as_str())).cloned().collect();
+        list.iter().filter(|thread| own.as_deref() != Some(thread.id.as_str())).cloned().collect()
+    }
+
+    /// The rows of the earlier Threads that go with what was typed after the `@`, under the files.
+    pub(super) fn thread_rows(&self, root: &Path, typed: &str, cx: &App) -> Vec<Offer> {
         let now = crate::sessions::wall_now();
-        thread_refs::offers(&rest, typed, thread_refs::OFFERED_MOST).iter().map(|thread| Offer::Thread(thread.earlier(now))).collect()
+        thread_refs::offers(&self.earlier_threads(root, cx), typed, thread_refs::OFFERED_MOST).iter().map(|thread| Offer::Thread(thread.earlier(now))).collect()
     }
 
     /// An earlier Thread that was chosen is read, away from the keys, and goes along with the message as a chip and a block. The block
@@ -499,6 +516,9 @@ impl ChatView {
             under = offer.section();
             let chosen = at == offering.at;
             let (title, note) = (offer.title(), offer.note());
+            // An earlier Thread has a name that can be long and a note that is the point of the row (whose it is, and when): the name gives way,
+            // as the note does in every other row.
+            let thread = matches!(offer, Offer::Thread(_));
             rows.push(named(
                 div()
                     .id(("offer", at))
@@ -521,7 +541,8 @@ impl ChatView {
                     .child(div().flex_none().child(glyph(offer_icon(offer), crate::controls::ICON, dim(theme))))
                     .child(
                         div()
-                            .flex_none()
+                            .when(thread, |this| this.flex_1().min_w_0().truncate())
+                            .when(!thread, |this| this.flex_none())
                             .text_size(px(ROW))
                             .font_weight(FontWeight::SEMIBOLD)
                             .when(
@@ -545,9 +566,8 @@ impl ChatView {
                     }))
                     .child(
                         div()
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
+                            .when(thread, |this| this.flex_none())
+                            .when(!thread, |this| this.flex_1().min_w_0().truncate())
                             .text_size(px(META))
                             .text_color(dim(theme))
                             .child(SharedString::from(note)),

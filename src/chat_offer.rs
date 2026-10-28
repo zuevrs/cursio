@@ -111,6 +111,11 @@ pub const HINTS: [Hint; 3] = [
     Hint { word: "url:", about: "A page of the web, summarised: paste its address" },
 ];
 
+/// The word of `@` that names an earlier Thread of the project and lists only those. It is not among `HINTS`: the window offers it only where
+/// the project has earlier Threads, which this module cannot know, and an empty `@` shows the files first and the Threads behind them, out of
+/// sight of the seven rows, unless a row says they are there.
+pub const THREAD_HINT: Hint = Hint { word: "thread:", about: "An earlier Thread of this project: type its name" };
+
 /// An earlier Thread of the project, as the `@` list says it: what `chat_ui::thread_refs` reads of it is not here, only what a row shows
 /// and what is needed to find it again when it is chosen.
 #[derive(Clone, Debug, PartialEq, Eq)]
