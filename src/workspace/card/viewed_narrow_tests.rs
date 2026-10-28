@@ -1,7 +1,8 @@
 //! What the row of a file that changed since it was viewed says at the narrow widths of the panel (fix113 p7, `build49`'s loose end: the words needed
-//! a panel of about 410 points, a room that was reckoned and not measured, so that between 410 and about 560 points the sentence was drawn and cut with
-//! an ellipsis, and below it the row said nothing of it in words, only its box did): the sentence whole where the panel has the room, fewer words with
-//! the same meaning where it has less, and never a word cut in the middle. The amber box and its tip say all of it at any width.
+//! a panel of about 410 points, a room that was reckoned and not measured, so that below it the row said nothing of the change in words, only its box
+//! did, although the room for the one word is there from 300 points): the sentence whole where the panel has the room, fewer words with the same meaning
+//! where it has less, and never a word cut in the middle. The amber box and its tip say all of it at any width; the line that folds a viewed file's
+//! change is told here too, because it must fit the same panels.
 
 use super::window_tests::{five, read_as, viewed_at};
 use super::*;
@@ -147,4 +148,20 @@ fn what_a_row_has_left_for_its_words_is_the_panel_less_what_stands_in_the_row_be
     assert!((words_room(300.0, 8, false, false) - words_room(300.0, 8, true, false) - 44.0).abs() < 0.01);
     assert!((words_room(300.0, 8, true, false) - words_room(300.0, 8, true, true) - 24.0).abs() < 0.01);
     assert!((words_room(300.0, 8, true, false) - words_room(300.0, 9, true, false) - 7.8).abs() < 0.01);
+}
+
+#[gpui_kit::test]
+fn the_line_that_stands_where_a_viewed_files_change_was_says_its_count_and_its_press_whole_in_a_panel_of_300_360_and_410_points(cx: &mut TestAppContext) {
+    let (_guard, handle, _view) = window(cx, five);
+    // The line is `fold_words` and `Show` at 12.5 points between the panel's own edges, on one line that is not cut: it fits a width if its words, the gap
+    // between them and the two edges are no wider than it. `Show` is drawn in the medium weight, a little heavier than the measure, so a tenth of it is
+    // kept in hand.
+    let show = width_of(cx, handle, "Show", 12.5) * 1.1;
+    for lines in [1_usize, 12, 99_999] {
+        let words = width_of(cx, handle, &fold_words(lines), 12.5);
+        let line = 2.0 * design::MD + words + design::XS + show;
+        for width in [300.0, 360.0, 410.0] {
+            assert!(line <= width, "the line of {lines} lines needs {line:.1} points and a panel of {width} has them");
+        }
+    }
 }
