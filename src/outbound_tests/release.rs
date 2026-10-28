@@ -90,12 +90,11 @@ impl Step {
                     found = Some(format!("{}\n", rest.trim()));
                     continue;
                 }
-            } else if indent(line) > key_indent {
-                if let Some(value) = found.as_mut() {
+            } else if indent(line) > key_indent
+                && let Some(value) = found.as_mut() {
                     value.push_str(line);
                     value.push('\n');
                 }
-            }
         }
         found
     }
@@ -170,11 +169,10 @@ fn a_run_step_reads_what_an_event_says_through_env_and_never_inline() {
     let mut inline = Vec::new();
     for file in WORKFLOWS {
         for step in steps(&read(file)) {
-            if let Some(run) = step.value_of("run") {
-                if run.contains("${{") {
+            if let Some(run) = step.value_of("run")
+                && run.contains("${{") {
                     inline.push(format!("{file}:{}", step.first));
                 }
-            }
         }
     }
     assert!(inline.is_empty(), "these `run:` blocks have an expression of the workflow in them (give it through `env:`): {inline:?}");

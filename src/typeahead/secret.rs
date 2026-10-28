@@ -51,10 +51,13 @@ enum Way {
     Pair,
 }
 
+/// One row of `PASSWORD_FLAGS`: the programs, the flags that carry the password, how it is given, and a word that the line must also have.
+type PasswordFlags = (&'static [&'static str], &'static [&'static str], Way, Option<&'static str>);
+
 /// The programs that are given a password on their command line, the flags that carry it, how, and a word the line also needs (`docker -p` is
 /// a port unless the line says `login`). None has a word that names a secret, and what follows the flag is as short as a name: left out here,
 /// a password goes into the file and comes back in grey at a prompt. A flag that is only there to prompt (`mysql -p`, `curl -u me`) is no secret.
-const PASSWORD_FLAGS: &[(&[&str], &[&str], Way, Option<&str>)] = &[
+const PASSWORD_FLAGS: &[PasswordFlags] = &[
     (&["mysql", "mysqldump", "mysqladmin", "mysqlimport", "mysqlshow", "mariadb", "mariadb-dump"], &["-p"], Way::Glued, None),
     (&["7z", "7za", "7zr"], &["-p"], Way::Glued, None),
     (&["sshpass", "mongo", "mongosh", "mongodump", "mongorestore", "mongoexport", "mongoimport"], &["-p"], Way::Next, None),

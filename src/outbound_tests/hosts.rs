@@ -28,11 +28,10 @@ fn dependency_names() -> Vec<String> {
             if let Some((_, name)) = header.rsplit_once("dependencies.") {
                 names.push(name.trim_matches('"').to_string());
             }
-        } else if in_table && !line.starts_with('#') {
-            if let Some((name, _)) = line.split_once('=') {
+        } else if in_table && !line.starts_with('#')
+            && let Some((name, _)) = line.split_once('=') {
                 names.push(name.trim().split('.').next().unwrap_or("").trim_matches('"').to_string());
             }
-        }
     }
     names
 }
@@ -87,7 +86,7 @@ fn named_hosts() -> BTreeMap<String, Vec<String>> {
                 if !matches!(scheme, "http" | "https" | "ws" | "wss") {
                     continue;
                 }
-                let end = after.find(|ch: char| matches!(ch, '/' | '"' | '\'' | ':' | '?' | '#' | ' ' | ')' | '>' | '\\' | '`' | ',')).unwrap_or(after.len());
+                let end = after.find(['/', '"', '\'', ':', '?', '#', ' ', ')', '>', '\\', '`', ',']).unwrap_or(after.len());
                 let host = after[..end].to_ascii_lowercase();
                 // `https://...` in a line of help is no host.
                 if !host.is_empty() && !host.contains(|ch: char| ch.is_ascii_alphanumeric() || ch == '{') {
