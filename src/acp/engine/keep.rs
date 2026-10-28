@@ -98,7 +98,7 @@ impl Engine {
         let Some(ask) = self.opts.checkpoints else {
             return;
         };
-        let (Some(limits), Some(session)) = (ask(), self.session.clone()) else {
+        let (Some(limits), Some(session)) = (ask(&self.opts.cwd), self.session.clone()) else {
             return;
         };
         let (scope, root) = (scope_of_session(&session), self.opts.cwd.clone());

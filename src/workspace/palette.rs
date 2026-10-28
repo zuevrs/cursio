@@ -750,8 +750,9 @@ impl Workspace {
         // How much of its plan an agent has left is what the rail and the card read last (nothing is read for this list): only Claude Code
         // and Codex tell, and not for a computer that is not this one, whose agents are not read from here.
         let local = self.machine.is_none();
+        let named = self.settings_in(self.current_directory(cx).as_deref()).default_chat_agent;
         let mut tips = Vec::new();
-        let entries: Vec<Entry> = catalogue::picking_order(&merged.entries, &self.config, &state_of)
+        let entries: Vec<Entry> = catalogue::picking_order(&merged.entries, named.as_deref(), &state_of)
             .into_iter()
             .map(|(entry, state, default)| {
                 let said = if local { crate::limits::said_for(&entry.name) } else { None };

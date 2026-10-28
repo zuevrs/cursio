@@ -117,7 +117,8 @@ fn command_has_panes_tools(command: &str) -> Option<bool> {
 impl Workspace {
     /// Whether the Thread in `pane` has the `panes` MCP tools (`ChatTools::Panes` or `ChatTools::All`), from the `cursio acp`
     /// command it was started with (so a Thread started before `Panes` was default, or under `chat_tools = "none"|"read"`, is
-    /// known as having none even if the config was changed since) or from `self.config.chat_tools()` when no `acp` command was recorded.
+    /// known as having none even if the config was changed since) or from the level that holds in its folder (`chat_tools`, as a project
+    /// may say it) when no `acp` command was recorded.
     fn thread_has_panes_tools(&self, pane: &Pane, cx: &gpui_kit::App) -> bool {
         let terminal = pane.terminal.read(cx);
         if terminal
@@ -132,7 +133,7 @@ impl Workspace {
             .or_else(|| terminal.chat_command().and_then(command_has_panes_tools))
             .unwrap_or_else(|| {
                 matches!(
-                    self.config.chat_tools(),
+                    self.settings_in(terminal.cwd.as_deref()).chat_tools,
                     crate::config::ChatTools::Panes | crate::config::ChatTools::All
                 )
             })

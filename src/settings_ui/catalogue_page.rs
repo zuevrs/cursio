@@ -227,7 +227,7 @@ impl SettingsView {
     }
 
     fn catalogue_is_default(&self, entry: &Entry) -> bool {
-        catalogue::is_default(entry, &self.config)
+        catalogue::is_default(entry, self.config.default_chat_agent.as_deref())
     }
 
     // ---- what the buttons do ---------------------------------------------------------------------

@@ -395,3 +395,23 @@ fn a_change_for_a_project_is_written_to_the_file_whole_and_through_the_link_that
     assert!(trouble.is_none() && !loaded.for_folder_at(Path::new("/Users/me/code/scratch"), None).checkpoints_in_chats());
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn what_the_window_looks_for_is_the_shortest_number_that_any_folder_asks_for_and_nothing_where_none_is_on() {
+    let general = |own: &str, tables: &str| parsed(&format!("[notifications]\n{own}\n{tables}"));
+    let table = |name: &str, own: &str| format!("\n[projects.\"/tmp/cursio-gate-{name}\"]\nnotifications.finished_after = {own}\nnotifications.agent_idle = {own}\n");
+    let numbers = |config: &Config| (config.finished_after_anywhere(), config.agent_idle_anywhere());
+    // No table: the general number, or nothing where it is off.
+    assert_eq!(numbers(&general("finished_after = 60\nagent_idle = 20", "")), (60, 20));
+    assert_eq!(numbers(&general("finished_after = 0\nagent_idle = 0", "")), (0, 0));
+    // A project that wants fewer seconds is heard; one that wants more is not what the window waits for.
+    assert_eq!(numbers(&general("finished_after = 60\nagent_idle = 60", &table("a", "10"))), (10, 10));
+    assert_eq!(numbers(&general("finished_after = 10\nagent_idle = 10", &table("a", "60"))), (10, 10));
+    // Off in the general settings and on in a project: the project's number is what is looked for.
+    assert_eq!(numbers(&general("finished_after = 0\nagent_idle = 0", &table("a", "30"))), (30, 30));
+    // Off in one project is no number: the others and the general one are what is left.
+    assert_eq!(numbers(&general("finished_after = 10\nagent_idle = 20", &table("a", "0"))), (10, 20));
+    // Of several, the least.
+    let two = format!("{}{}", table("a", "20"), table("b", "5"));
+    assert_eq!(numbers(&general("finished_after = 60\nagent_idle = 60", &two)), (5, 5));
+}

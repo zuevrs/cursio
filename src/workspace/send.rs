@@ -390,12 +390,13 @@ impl Workspace {
         super::panes::nearest_agent_pane_in_tab(from, &leaves, &candidates)
     }
 
-    /// Whether a thread can be started with the default agent (the one `new_chat` would start).
+    /// Whether a thread can be started with the default agent (the one `new_chat` would start). Which one is named does not matter to
+    /// this: there is one where any agent that speaks ACP can start, so no project's own default is asked for.
     fn can_start_thread(&self) -> bool {
         let merged = crate::catalogue::merged(&self.config);
         let dirs = agents::search_dirs();
         let state_of = |entry: &crate::catalogue::Entry| crate::catalogue::standing(entry, &dirs, &self.found);
-        crate::catalogue::default_of(&merged.entries, &self.config, &state_of).is_some()
+        crate::catalogue::default_of(&merged.entries, None, &state_of).is_some()
     }
 
     /// Puts `text` on the line of the thread in `pane`, which was only just started: the pane has no field until the program in it begins to

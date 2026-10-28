@@ -1851,7 +1851,8 @@ pub fn on_turn_end_with(scope: &str, root: &Path, limits: &Limits) -> Result<Opt
 }
 
 /// What a hook of an agent in a pane does when it hears a turn begin or end: nothing, unless the config says
-/// `checkpoints = true`. The hook is a process of its own and never the window's thread; it is given `HOOK_WAIT` for
+/// `checkpoints = true` (for the folder the agent is in: a project may say its own). The hook is a process of its own and never the
+/// window's thread; it is given `HOOK_WAIT` for
 /// the checkpoint, and what takes longer is lost, for the agent is not to be held up by it. The first refusal for a
 /// project that is too big is said on standard error, once.
 pub fn hook(pane: u32, cwd: Option<&str>, edge: Edge) {
@@ -1860,10 +1861,10 @@ pub fn hook(pane: u32, cwd: Option<&str>, edge: Edge) {
 }
 
 fn hook_with(config: &Config, pane: u32, cwd: Option<&str>, edge: Edge, wait: Duration) -> Option<Result<Option<Checkpoint>>> {
-    if !config.checkpoints_in_hooks() {
+    let root = cwd.map(PathBuf::from).or_else(|| std::env::current_dir().ok())?;
+    if !config.for_folder(&root).checkpoints_in_hooks() {
         return None;
     }
-    let root = cwd.map(PathBuf::from).or_else(|| std::env::current_dir().ok())?;
     let limits = Limits::from_config(config);
     let scope = scope_of_pane(pane);
     let (done, heard) = std::sync::mpsc::channel();
@@ -2218,3 +2219,5 @@ fn run_command(sub: &str, cli: &Cli, root: &Path) -> Result<i32> {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod project_tests;

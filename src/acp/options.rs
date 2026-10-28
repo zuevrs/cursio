@@ -64,9 +64,10 @@ pub struct Options {
     /// when they do (see `folder_tools`). `mcp_servers` has none of them: they go to the agent only after the card asked once in this
     /// folder was answered with `Allow`. Where it is set, and not by `parse_args`, is `cli::command`.
     pub folder_tools: Option<super::folder_tools::Held>,
-    /// Whether the turns keep checkpoints (see `checkpoint`): asked at each turn, so that the switch in Settings reaches a chat that is open. None, which is what a program
-    /// that nobody set it for and the tests have, is never. Where it is set, and not by `parse_args`, is `cli::command`.
-    pub checkpoints: Option<fn() -> Option<crate::checkpoint::Limits>>,
+    /// Whether the turns keep checkpoints (see `checkpoint`): asked at each turn, with the folder the chat works in (a project may say
+    /// its own), so that the switch in Settings reaches a chat that is open. None, which is what a program that nobody set it for and
+    /// the tests have, is never. Where it is set, and not by `parse_args`, is `cli::command`.
+    pub checkpoints: Option<fn(&Path) -> Option<crate::checkpoint::Limits>>,
     /// Drive `omp --mode rpc` over JSON-lines stdio instead of ACP JSON-RPC (`--omp-rpc`, or when `omp --mode rpc` is given).
     pub omp_rpc: bool,
     /// A SIDE (`--side ID=VALUE`, see `chat_ui/side`): the chat goes on in a fork of a session (`--fork`) and only reads. As soon as the fork is up the
@@ -97,11 +98,16 @@ impl Options {
     }
 }
 
-/// What the config says of the checkpoints of a turn, as it is now: the limits to make them within, or none where `checkpoints` is off.
-/// A chat keeps them unless the config says no.
-pub fn checkpoints_by_config() -> Option<crate::checkpoint::Limits> {
+/// What the config says of the checkpoints of a turn of a chat that works in `folder`, as it is now: the limits to make them within, or
+/// none where `checkpoints` is off (the general switch, or the one the folder's project says). A chat keeps them unless the config says no.
+pub fn checkpoints_by_config(folder: &Path) -> Option<crate::checkpoint::Limits> {
     let (config, _) = crate::config::Config::load();
-    config.checkpoints_in_chats().then(|| crate::checkpoint::Limits::from_config(&config))
+    checkpoints_in(&config, folder)
+}
+
+/// The same, for a config that is in hand.
+pub(super) fn checkpoints_in(config: &crate::config::Config, folder: &Path) -> Option<crate::checkpoint::Limits> {
+    config.for_folder(folder).checkpoints_in_chats().then(|| crate::checkpoint::Limits::from_config(config))
 }
 
 /// Whether a turn that failed in a way that may pass is sent again by itself, as the config says it is now (`retry_failed_turns`: on unless the file

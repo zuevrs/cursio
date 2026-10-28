@@ -191,7 +191,8 @@ impl Workspace {
             }
             self.report_attention(cx);
         }
-        let settings = &self.config.notifications;
+        // What is said of a pane is what its folder says: a project may keep its panes quiet, or have them speak up.
+        let settings = self.settings_of_pane(id, cx).notifications;
         let wanted = settings.enabled
             && match kind {
                 Kind::Bell => settings.bell,
@@ -259,7 +260,7 @@ impl Workspace {
         window: &Window,
         cx: &mut Context<Self>,
     ) {
-        let settings = &self.config.notifications;
+        let settings = self.settings_of_pane(id, cx).notifications;
         if !settings.enabled
             || settings.finished_after == 0
             || took < Duration::from_secs(settings.finished_after)
@@ -273,7 +274,8 @@ impl Workspace {
 
     /// Starts looking, now and then, for agents that have gone quiet.
     pub(super) fn start_listening(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let idle = self.config.notifications.agent_idle;
+        // How often to look is set by the shortest wait that is asked anywhere: a project may ask for less than the general number.
+        let idle = self.config.agent_idle_anywhere();
         let every = Duration::from_millis(if idle == 0 { 1000 } else { (idle * 500).clamp(250, 1000) });
         self._quiet = Some(cx.spawn_in(window, async move |this, cx| {
             loop {
@@ -493,27 +495,25 @@ impl Workspace {
         for terminal in at_work {
             terminal.update(cx, |terminal, cx| terminal.forget_stale(STALE_WORK, cx));
         }
-        let settings = &self.config.notifications;
-        if !settings.enabled || settings.agent_idle == 0 {
-            return;
-        }
-        let quiet = Duration::from_secs(settings.agent_idle);
-        let work = quiet.min(Duration::from_secs(3));
-        let agents: Vec<(PaneId, Entity<Terminal>)> = self
+        // Each is asked in its own folder: whether it is told at all, and how long it is quiet before it is, are what its project says.
+        let agents: Vec<(PaneId, Entity<Terminal>, Duration, Duration)> = self
             .panes
             .iter()
-            .filter(|(_, pane)| {
+            .filter_map(|(id, pane)| {
                 let terminal = pane.terminal.read(cx);
                 // An agent that says how it is needs no guessing at.
-                terminal.status.is_none()
-                    && terminal
-                        .process
-                        .as_deref()
-                        .is_some_and(|process| self.is_agent(process))
+                if terminal.status.is_some() || !terminal.process.as_deref().is_some_and(|process| self.is_agent(process)) {
+                    return None;
+                }
+                let settings = self.settings_in(terminal.cwd.as_deref()).notifications;
+                if !settings.enabled || settings.agent_idle == 0 {
+                    return None;
+                }
+                let quiet = Duration::from_secs(settings.agent_idle);
+                Some((*id, pane.terminal.clone(), quiet, quiet.min(Duration::from_secs(3))))
             })
-            .map(|(id, pane)| (*id, pane.terminal.clone()))
             .collect();
-        for (id, terminal) in agents {
+        for (id, terminal, quiet, work) in agents {
             if terminal.update(cx, |terminal, _| terminal.went_quiet(quiet, work)) {
                 self.attend(id, Kind::Waiting, None, None, window, cx);
             }

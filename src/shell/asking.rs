@@ -71,13 +71,14 @@ impl Shell {
     }
 
     /// The system is told of each new ask once (a banner, and its sound), and of a change of the same ask quietly; what is no longer asked is
-    /// taken away from the notification center. Only while the window is away, as every notification is.
+    /// taken away from the notification center. Only while the window is away, as every notification is, and only where the notifications
+    /// are on for the folder of the pane that asks (a project may keep its panes quiet).
     fn told_asks(&mut self, changes: &[Change], window: &Window, cx: &mut Context<Self>) {
-        let away = self.config.notifications.enabled && !notify::window_active(window);
+        let away = !notify::window_active(window);
         self.notifier.set_buttons(self.config.notifications.banner_buttons);
         for change in changes {
             match change {
-                Change::Raised(id) | Change::Changed(id) if away => {
+                Change::Raised(id) | Change::Changed(id) if away && self.asks_are_told(id, cx) => {
                     let fresh = matches!(change, Change::Raised(_));
                     if let Some((note, allows)) = self.asks.get(id).map(|waiting| self.banner_of(waiting, cx)) {
                         self.notifier.ask(id.as_str(), note, fresh, allows.as_deref(), cx);
@@ -172,6 +173,18 @@ impl Shell {
         if answered {
             self.sync_asks(window, cx);
         }
+    }
+
+    /// Whether the notifications are on for the pane that makes this ask: what the settings say for its folder. An ask of a computer that is
+    /// not open, or of a pane that is gone, has the general switch.
+    fn asks_are_told(&self, id: &waiting::Id, cx: &App) -> bool {
+        self.asks
+            .get(id)
+            .and_then(|ask| {
+                let workspace = self.workspace_of(&ask.key.0)?;
+                Some(workspace.read(cx).settings_of_pane(ask.key.1, cx).notifications.enabled)
+            })
+            .unwrap_or(self.config.notifications.enabled)
     }
 
     /// The ask that an agent is waiting with now, as it is known to every place.

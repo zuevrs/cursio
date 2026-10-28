@@ -48,6 +48,7 @@ mod bidi_words;
 mod side;
 mod retry_turns;
 mod asleep;
+mod checkpoints_by_folder;
 
 pub(super) fn options(interactive: bool) -> Options {
     Options {
@@ -89,14 +90,11 @@ pub(super) struct Talk {
     pub(super) exit: Option<i32>,
     /// The sign-ins it asked to have run at the terminal, with what each adds.
     pub(super) logins: Vec<Added>,
-<<<<<<< HEAD
     /// How many times it asked for the agent to be begun again (`Out::Restart`): the test answers it, or not, with `Ev::Restarted`.
     pub(super) restarts: usize,
-=======
     /// How many times the agent's program was asked to be let go of (the Thread slept), and the sessions it was run again for (the wakes).
     pub(super) sleeps: usize,
     pub(super) wakes: Vec<String>,
->>>>>>> 750dfef7 (p2: the engine lets its agent go and wakes it, the window asks, the head shows the Asleep chip)
 }
 
 impl Talk {
@@ -110,12 +108,9 @@ impl Talk {
             chat: Vec::new(),
             exit: None,
             logins: Vec::new(),
-<<<<<<< HEAD
             restarts: 0,
-=======
             sleeps: 0,
             wakes: Vec::new(),
->>>>>>> 750dfef7 (p2: the engine lets its agent go and wakes it, the window asks, the head shows the Asleep chip)
         }
     }
 
@@ -129,12 +124,9 @@ impl Talk {
                 Out::Chat(event) => self.chat.push(event),
                 Out::Exit(code) => self.exit = Some(code),
                 Out::Login { args, env } => self.logins.push((args, env)),
-<<<<<<< HEAD
                 Out::Restart => self.restarts += 1,
-=======
                 Out::Sleep => self.sleeps += 1,
                 Out::Wake { session } => self.wakes.push(session),
->>>>>>> 750dfef7 (p2: the engine lets its agent go and wakes it, the window asks, the head shows the Asleep chip)
             }
         }
     }
@@ -517,8 +509,8 @@ pub(super) fn prompt_ends(talk: &mut Talk) {
     talk.hears(json!({"jsonrpc": "2.0", "id": id, "result": {"stopReason": "end_turn"}}));
 }
 
-pub(super) fn checkpoints_on() -> Option<fn() -> Option<crate::checkpoint::Limits>> {
-    Some(|| Some(crate::checkpoint::Limits::default()))
+pub(super) fn checkpoints_on() -> Option<fn(&Path) -> Option<crate::checkpoint::Limits>> {
+    Some(|_| Some(crate::checkpoint::Limits::default()))
 }
 
 #[test]
@@ -566,7 +558,7 @@ fn a_chat_that_is_asked_to_keeps_the_files_when_a_turn_begins_and_when_it_ends_a
 #[test]
 fn a_chat_that_is_not_asked_to_keeps_nothing_and_says_nothing_of_it() {
     let Some(project) = Repo::new("off") else { return println!("SKIPPED: git is not here") };
-    for checkpoints in [None, Some((|| None) as fn() -> Option<crate::checkpoint::Limits>)] {
+    for checkpoints in [None, Some((|_: &Path| None) as fn(&Path) -> Option<crate::checkpoint::Limits>)] {
         let mut talk = Talk::new(Options { cwd: project.dir.clone(), checkpoints, ..chatty() });
         talk.up();
         talk.heard();
@@ -619,7 +611,7 @@ fn a_chat_in_a_folder_that_cannot_keep_checkpoints_says_undo_off_once_in_the_foo
 /// The limits of a chat that are too small to keep anything until the test says otherwise (a `fn` has no state of its own to carry that).
 static TOO_SMALL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 
-fn small_and_then_enough() -> Option<crate::checkpoint::Limits> {
+fn small_and_then_enough(_: &Path) -> Option<crate::checkpoint::Limits> {
     let limits = crate::checkpoint::Limits::default();
     Some(if TOO_SMALL.load(std::sync::atomic::Ordering::SeqCst) { crate::checkpoint::Limits { max_files: 0, ..limits } } else { limits })
 }
