@@ -292,6 +292,7 @@ pub struct Cleaned {
 
 impl Cleaned {
     /// The names that were taken away.
+    #[cfg(test)]
     pub fn names(&self) -> Vec<&str> {
         let list = if self.dry_run { &self.would_delete } else { &self.deleted };
         list.iter().map(|branch| branch.name.as_str()).collect()
