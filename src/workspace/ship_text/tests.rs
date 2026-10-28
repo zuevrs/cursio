@@ -31,6 +31,7 @@ fn facts(diff: String) -> Facts {
         diff,
         style: vec!["Add the card".to_string(), "Fix the rail".to_string()],
         commits: Vec::new(),
+        commits_total: 0,
         root: PathBuf::from("/Users/jane/work/app"),
         home: Some(PathBuf::from("/Users/jane")),
     }
@@ -400,8 +401,7 @@ fn a_cancel_ends_the_agent_at_once_frees_the_button_and_what_the_cancelled_try_b
 
 #[test]
 fn a_press_forgets_why_the_last_try_gave_nothing() {
-    let mut writing = Writing::default();
-    writing.failed = Some((Aim::Commit, "the agent did not answer in 2m".to_string()));
+    let mut writing = Writing { failed: Some((Aim::Commit, "the agent did not answer in 2m".to_string())), ..Writing::default() };
     let turn = writing.begin(Aim::Commit).unwrap();
     assert!(writing.failed.is_none());
     writing.end(turn.serial);
@@ -604,4 +604,185 @@ fn a_failure_is_one_line_that_says_what_could_not_be_written_and_why() {
         let said = failure_words(Aim::Commit, &text);
         assert!(!said.contains('\n'), "{name}");
     }
+}
+
+// ---- a pull request ----------------------------------------------------------------------------
+
+/// `main` with two commits, a copy of it as the remote has it that is one commit behind (`origin/main`), and `feature` with two commits of
+/// its own on top.
+fn branch(name: &str) -> Scratch {
+    let scratch = Scratch::new(name);
+    let dir = scratch.create();
+    git(dir, &["init", "-q"]);
+    for (file, text, subject) in [("a.txt", "one\n", "Add a"), ("b.txt", "b\n", "Add b")] {
+        std::fs::write(dir.join(file), text).unwrap();
+        git(dir, &["add", file]);
+        git(dir, &["commit", "-q", "-m", subject]);
+    }
+    git(dir, &["update-ref", "refs/remotes/origin/main", "HEAD~1"]);
+    git(dir, &["checkout", "-q", "-b", "feature/second-line"]);
+    std::fs::write(dir.join("c.txt"), "c\n").unwrap();
+    git(dir, &["add", "c.txt"]);
+    git(dir, &["commit", "-q", "-m", "Add c"]);
+    std::fs::write(dir.join("a.txt"), "one\ntwo\n").unwrap();
+    git(dir, &["add", "a.txt"]);
+    git(dir, &["commit", "-q", "-m", "Give a a second line"]);
+    scratch
+}
+
+fn asked_of(log: &Path) -> String {
+    let asked: serde_json::Value = serde_json::from_str(std::fs::read_to_string(log).expect("the agent was asked").trim()).unwrap();
+    asked["params"]["prompt"][0]["text"].as_str().expect("the question").to_string()
+}
+
+#[test]
+fn a_try_for_a_pull_request_reads_what_the_branch_adds_to_its_base_and_asks_once() {
+    if crate::disk::git().is_none() {
+        println!("SKIPPED: git is not here");
+        return;
+    }
+    let project = branch("ship-text-pr");
+    let place = Scratch::new("ship-text-pr-agent");
+    let dir = place.create();
+    let log = dir.join("asked.json");
+    let command = answering(dir, "Give a a second line and add c\n\n- a.txt has a second line\n- c.txt is new", &log);
+    let cancel = AtomicBool::new(false);
+    let got = run(&command, &project, &Kind::PullRequest { base: "main".to_string() }, &cancel);
+    assert_eq!(got, Ok(written("Give a a second line and add c", "- a.txt has a second line\n- c.txt is new")));
+    let ask = asked_of(&log);
+    assert!(ask.starts_with(MARK) && ask.contains("title and description of a pull request"), "{ask}");
+    assert!(ask.contains("Branch: feature/second-line\nBase branch: main\n"), "{ask}");
+    // The remote's main is a commit behind the local one: what the pull request holds is three commits, Add b among them.
+    assert!(ask.contains("The 3 commits of this branch, newest first:\n- Give a a second line\n- Add c\n- Add b\n"), "{ask}");
+    assert!(ask.contains("The last 1 commits of this project") && ask.contains("- Add a\n"), "the base's own words: {ask}");
+    for file in ["a.txt", "b.txt", "c.txt"] {
+        assert!(ask.contains(&format!(" {file}  +")), "{file} is a file of the pull request: {ask}");
+    }
+    assert!(ask.contains("+two\n") && ask.contains("+c\n"), "{ask}");
+    assert!(!ask.contains(&project.to_string_lossy().into_owned()), "{ask}");
+    // Nothing was staged, committed, pushed or opened by the try.
+    assert_eq!(gitops::log(&project, 10).unwrap().len(), 4);
+    assert!(gitops::status(&project).unwrap().is_clean());
+}
+
+#[test]
+fn a_try_for_a_pull_request_with_no_base_said_looks_for_the_usual_trunk() {
+    if crate::disk::git().is_none() {
+        println!("SKIPPED: git is not here");
+        return;
+    }
+    let project = branch("ship-text-pr-trunk");
+    let (facts, base) = gather_pr(&project, "").expect("the trunk is main");
+    assert_eq!(base, "main");
+    assert_eq!(facts.commits_total, 3);
+    assert_eq!(facts.branch.as_deref(), Some("feature/second-line"));
+    // A name that says where it is works, and one that is no branch is refused in words.
+    assert_eq!(gather_pr(&project, "origin/main").map(|(_, base)| base), Ok("origin/main".to_string()));
+    let why = gather_pr(&project, "no-such-branch").map(|_| ()).expect_err("there is no such branch");
+    assert!(why.starts_with("not a branch name: no-such-branch"), "{why}");
+}
+
+#[test]
+fn a_branch_that_adds_nothing_says_so_and_asks_no_one() {
+    if crate::disk::git().is_none() {
+        println!("SKIPPED: git is not here");
+        return;
+    }
+    let project = branch("ship-text-pr-nothing");
+    git(&project, &["checkout", "-q", "main"]);
+    git(&project, &["update-ref", "refs/remotes/origin/main", "HEAD"]);
+    let place = Scratch::new("ship-text-pr-nobody");
+    let dir = place.create();
+    let marker = dir.join("started");
+    let command = stand_in(dir, &format!("echo started > '{}'\nsleep 30\n", marker.display()));
+    let cancel = AtomicBool::new(false);
+    assert_eq!(run(&command, &project, &Kind::PullRequest { base: "main".to_string() }, &cancel), Err("this branch adds nothing to main".to_string()));
+    assert!(!marker.exists(), "an agent that has nothing to write from is not started");
+}
+
+/// A project whose branch holds what a careless person commits: a file that keeps secrets by its name, keys of the known shapes, a private key,
+/// the person's own folders, a file that is not text and a name with a line break in it.
+fn careless(name: &str) -> (Scratch, Vec<&'static str>) {
+    let scratch = branch(name);
+    let dir = scratch.create();
+    let home = crate::procinfo::home().expect("a home").to_string_lossy().into_owned();
+    let secrets = vec![
+        "sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJ",
+        "ghp_abcdefghijklmnopqrstuvwxyz0123456789",
+        "AKIAIOSFODNN7EXAMPLE",
+        "hunter2hunter2hunter2",
+        "MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC7",
+        "plain-looking-value-in-a-dotenv",
+        "postgres-user:hunter3hunter3@db.internal",
+    ];
+    std::fs::write(dir.join(".env"), format!("DATABASE_URL=postgres://{}/app\nOTHER=plain-looking-value-in-a-dotenv\n", secrets[6])).unwrap();
+    let config = format!(
+        "let key = \"{}\";\nexport GITHUB_TOKEN={}\naws_access_key_id = {}\npassword = \"{}\"\n-----BEGIN PRIVATE KEY-----\n{}\n-----END PRIVATE KEY-----\n\
+         let here = \"{}/src/config.rs\";\nlet ssh = \"{home}/.ssh/config\";\n",
+        secrets[0],
+        secrets[1],
+        secrets[2],
+        secrets[3],
+        secrets[4],
+        dir.display()
+    );
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    std::fs::write(dir.join("src/config.rs"), config).unwrap();
+    std::fs::write(dir.join("blob.bin"), [0u8, 159, 146, 150, 0, 1, 2, 3]).unwrap();
+    std::fs::write(dir.join("odd\nname.txt"), "line break in a name\n").unwrap();
+    (scratch, secrets)
+}
+
+fn assert_clean(ask: &str, project: &Path, secrets: &[&str], what: &str) {
+    for secret in secrets {
+        assert!(!ask.contains(secret), "{what}: {secret} is in the question");
+    }
+    assert!(!ask.contains("BEGIN PRIVATE KEY") || !ask.contains("MIIEvQ"), "{what}: a private key is in it");
+    let home = crate::procinfo::home().expect("a home").to_string_lossy().into_owned();
+    for outside in [project.to_string_lossy().into_owned(), home] {
+        if outside.len() > 1 {
+            assert!(!ask.contains(&outside), "{what}: the folder {outside} is in the question:\n{ask}");
+        }
+    }
+    assert!(ask.contains("src/config.rs"), "{what}: the rest of the change is there");
+}
+
+#[test]
+fn what_a_branch_holds_that_is_secret_or_the_persons_own_is_not_in_the_question_for_a_pull_request() {
+    if crate::disk::git().is_none() {
+        println!("SKIPPED: git is not here");
+        return;
+    }
+    let (project, secrets) = careless("ship-text-pr-careless");
+    git(&project, &["add", "-A"]);
+    git(&project, &["commit", "-q", "-m", "Add the config, a key and a blob"]);
+    let place = Scratch::new("ship-text-pr-careless-agent");
+    let dir = place.create();
+    let log = dir.join("asked.json");
+    let command = answering(dir, "Add the config\n\nIt has keys.", &log);
+    let cancel = AtomicBool::new(false);
+    assert!(run(&command, &project, &Kind::PullRequest { base: "main".to_string() }, &cancel).is_ok());
+    let ask = asked_of(&log);
+    assert_clean(&ask, &project, &secrets, "a pull request");
+    assert!(ask.contains("the name says it keeps secrets"), "the .env is named and not read: {ask}");
+    assert!(ask.contains("not text") || ask.contains("binary"), "the blob is said to be one: {ask}");
+}
+
+#[test]
+fn what_is_staged_that_is_secret_or_the_persons_own_is_not_in_the_question_for_a_commit() {
+    if crate::disk::git().is_none() {
+        println!("SKIPPED: git is not here");
+        return;
+    }
+    let (project, secrets) = careless("ship-text-commit-careless");
+    git(&project, &["add", "-A"]);
+    let place = Scratch::new("ship-text-commit-careless-agent");
+    let dir = place.create();
+    let log = dir.join("asked.json");
+    let command = answering(dir, "Add the config\n\nIt has keys.", &log);
+    let cancel = AtomicBool::new(false);
+    assert!(run(&command, &project, &Kind::Commit, &cancel).is_ok());
+    let ask = asked_of(&log);
+    assert_clean(&ask, &project, &secrets, "a commit");
+    assert!(ask.contains("the name says it keeps secrets"), "the .env is named and not read: {ask}");
 }

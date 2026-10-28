@@ -396,3 +396,221 @@ fn a_commit_that_is_made_while_the_agent_writes_ends_the_try(cx: &mut TestAppCon
     cx.run_until_parked();
     assert!(!text(cx, &view).contains("second line"), "the words that were asked for before the commit did not come into the box after it");
 }
+
+// ---- the sheet of a pull request ----------------------------------------------------------------
+
+/// A project whose branch is ahead of `main`: three commits that a pull request into the remote's `main` would hold (the remote is one commit
+/// behind the local `main`), and a file that is staged besides, as the commit box is shown with.
+fn feature(name: &str) -> Scratch {
+    let scratch = project(name);
+    let dir = scratch.create();
+    git(dir, &["commit", "-q", "-m", "Give a a second line"]);
+    git(dir, &["update-ref", "refs/remotes/origin/main", "HEAD~2"]);
+    git(dir, &["checkout", "-q", "-b", "feature/second-line"]);
+    std::fs::write(dir.join("c.txt"), "c\n").unwrap();
+    git(dir, &["add", "c.txt"]);
+    git(dir, &["commit", "-q", "-m", "Add c"]);
+    std::fs::write(dir.join("a.txt"), "one\ntwo\nthree\n").unwrap();
+    git(dir, &["add", "a.txt"]);
+    scratch
+}
+
+const PR_WORDS: &str = "Give a more lines and add c\n\n- a.txt has more lines\n- c.txt is new";
+
+/// The panel with the sheet of a pull request open over it and read: GitHub is there (it has said that the branch has no pull request), so
+/// the sheet takes the branches that the remote has and the last commit's subject for its title, as it does for a person.
+fn thread_with_sheet(cx: &mut TestAppContext, root: &Path, line: &str) -> (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>) {
+    let (guard, handle, view) = thread_with_changes(cx, root, line);
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |ws, cx| {
+            ws.files.card.ship.prs.last = Some(Ok(None));
+            ws.files.card.ship.read.as_mut().expect("the panel has read the project").status.branch.name = Some("feature/second-line".to_string());
+            ws.ship_open_sheet(window, cx);
+        })
+    })
+    .expect("the window is open");
+    cx.run_until_parked();
+    settle(cx, handle);
+    (guard, handle, view)
+}
+
+fn sheet_words(cx: &mut TestAppContext, view: &Entity<Workspace>) -> (String, String) {
+    view.read_with(cx, |ws, cx| {
+        let sheet = ws.files.card.ship.sheet.as_ref().expect("the sheet is open");
+        (sheet.title.read(cx).text().to_string(), sheet.body.read(cx).value().to_string())
+    })
+}
+
+#[gpui_kit::test]
+fn the_sheet_of_a_pull_request_has_its_own_write_button_at_the_right_of_the_title_and_the_commit_box_gives_way(cx: &mut TestAppContext) {
+    if crate::disk::git().is_none() {
+        return;
+    }
+    let project = feature("write-window-sheet-where");
+    let place = Scratch::new("write-window-sheet-where-agent");
+    let agent = answering(place.create(), PR_WORDS, &place.join("asked.json"));
+    let (_guard, handle, view) = thread_with_sheet(cx, &project, &command_of(&agent));
+    let drawn = spots(cx, handle, "ship-");
+    let keys = || drawn.keys().collect::<Vec<_>>();
+    let (sheet, title) = (drawn["ship-sheet"], drawn["ship-sheet-title"]);
+    let write = drawn.get("ship-sheet-write").copied().unwrap_or_else(|| panic!("the button is drawn; what is: {:?}", keys()));
+    assert!(write[0] > sheet[0] + sheet[2] / 2.0 && write[0] + write[2] <= sheet[0] + sheet[2] + 0.5, "{write:?} is at the right of the sheet {sheet:?}");
+    assert!(write[1] + write[3] <= title[1] + 0.5, "{write:?} is on the row over the well of the title {title:?}");
+    assert!(!drawn.contains_key("ship-write"), "the box behind the sheet has no button of its own while the sheet is up: {:?}", keys());
+    assert!(!drawn.contains_key("ship-sheet-write-cancel") && !drawn.contains_key("ship-sheet-write-failed"), "{:?}", keys());
+    // The sheet that cannot be used (GitHub is not there) writes nothing either: there is nothing to make.
+    view.update(cx, |ws, _| ws.files.card.ship.sheet.as_mut().unwrap().state = SheetState::Unusable(crate::gitops::Error::GhMissing));
+    settle(cx, handle);
+    assert!(!names(cx, handle).contains(&"ship-sheet-write".to_string()), "{:?}", names(cx, handle));
+}
+
+#[gpui_kit::test]
+fn a_press_in_the_sheet_fills_the_title_and_the_description_and_one_undo_each_brings_the_old_ones_back(cx: &mut TestAppContext) {
+    if crate::disk::git().is_none() {
+        return;
+    }
+    let project = feature("write-window-sheet-press");
+    let place = Scratch::new("write-window-sheet-press-agent");
+    let log = place.join("asked.json");
+    let agent = answering(place.create(), PR_WORDS, &log);
+    let (_guard, handle, view) = thread_with_sheet(cx, &project, &command_of(&agent));
+    let before = sheet_words(cx, &view);
+    assert_eq!(before.0, "Add c", "the title is the last commit's, as the sheet makes it");
+    let (title, body) = view.read_with(cx, |ws, _| {
+        let sheet = ws.files.card.ship.sheet.as_ref().unwrap();
+        (sheet.title.clone(), sheet.body.clone())
+    });
+    cx.update_window(handle, |_, window, cx| body.update(cx, |body, cx| body.set_value("what I had said".to_string(), window, cx))).expect("the window is open");
+
+    click(cx, handle, "ship-sheet", "ship-sheet-write");
+    cx.run_until_parked();
+    settle(cx, handle);
+    let (now_title, now_body) = sheet_words(cx, &view);
+    assert_eq!((now_title.as_str(), now_body.as_str()), ("Give a more lines and add c", "- a.txt has more lines\n- c.txt is new"), "title and description, whole");
+    let drawn = names(cx, handle);
+    assert!(drawn.contains(&"ship-sheet-write".to_string()), "the button is `Write` again: {drawn:?}");
+    assert!(!drawn.contains(&"ship-sheet-write-cancel".to_string()) && !drawn.contains(&"ship-sheet-write-failed".to_string()), "{drawn:?}");
+    assert!(view.read_with(cx, |ws, _| matches!(ws.files.card.ship.sheet.as_ref().unwrap().state, SheetState::Ready)), "nothing was made: the sheet waits for Create");
+
+    // What was asked: the branch against the base that the sheet says, the commits of the branch, and no folder of the person.
+    let asked: serde_json::Value = serde_json::from_str(std::fs::read_to_string(&log).expect("the agent was asked").trim()).unwrap();
+    let ask = asked["params"]["prompt"][0]["text"].as_str().expect("the question").to_string();
+    assert!(ask.contains("Base branch: main\n") && ask.contains("Branch: feature/second-line\n"), "{ask}");
+    assert!(ask.contains("The 3 commits of this branch, newest first:\n- Add c\n- Give a a second line\n- Add b\n"), "{ask}");
+    assert!(!ask.contains(&project.to_string_lossy().into_owned()), "{ask}");
+    // Nothing was committed, pushed or opened: the branch has the commits it had, and what was staged still is.
+    assert_eq!(crate::gitops::log(&project, 10).unwrap().len(), 4);
+    assert_eq!(crate::gitops::status(&project).unwrap().staged().count(), 1);
+
+    // Each field's own undo brings back what it had.
+    let title_focus = title.read_with(cx, |field, _| field.focus.clone());
+    cx.update_window(handle, |_, window, cx| window.focus(&title_focus, cx)).expect("the window is open");
+    cx.simulate_keystrokes(handle, "cmd-z");
+    assert_eq!(sheet_words(cx, &view).0, before.0, "one undo in the title, and the old title is there");
+    cx.update_window(handle, |_, window, cx| body.update(cx, |body, cx| body.focus(window, cx))).expect("the window is open");
+    cx.simulate_keystrokes(handle, "cmd-z");
+    assert_eq!(sheet_words(cx, &view).1, "what I had said", "one undo in the description, and the old words are there");
+}
+
+#[gpui_kit::test]
+fn while_the_sheet_waits_for_the_agent_it_says_so_and_closing_the_sheet_ends_the_try(cx: &mut TestAppContext) {
+    if crate::disk::git().is_none() {
+        return;
+    }
+    let project = feature("write-window-sheet-writing");
+    let place = Scratch::new("write-window-sheet-writing-agent");
+    let agent = answering(place.create(), PR_WORDS, &place.join("asked.json"));
+    let (_guard, handle, view) = thread_with_sheet(cx, &project, &command_of(&agent));
+    let before = sheet_words(cx, &view);
+    cx.update_window(handle, |_, window, cx| view.update(cx, |ws, cx| ws.ship_write(Aim::PullRequest, window, cx))).expect("the window is open");
+    assert_eq!(view.read_with(cx, |ws, _| ws.files.card.ship.write.running()), Some(Aim::PullRequest));
+    let drawn = spots(cx, handle, "ship-");
+    assert!(drawn.contains_key("ship-sheet-write-cancel") && drawn.contains_key("ship-write-line"), "Cancel and the quiet line: {:?}", drawn.keys().collect::<Vec<_>>());
+    assert!(!drawn.contains_key("ship-sheet-write"), "it is one button");
+    let (body, line) = (drawn["ship-sheet-body"], drawn["ship-write-line"]);
+    assert!(line[1] >= body[1] && line[1] + line[3] <= body[1] + body[3], "the line {line:?} is in the description {body:?}");
+    assert_eq!(sheet_words(cx, &view), before, "what was there stays until the words come");
+    // The commit box has no button to press meanwhile, and a second press of the same button is a Cancel, not a second try.
+    view.update(cx, |ws, cx| {
+        assert_eq!(ws.ship_write_offer(Aim::Commit, cx), Offer::Hidden);
+        assert_eq!(ws.ship_write_offer(Aim::PullRequest, cx), Offer::Cancel);
+    });
+
+    // The sheet is put away while the agent writes: the try ends and the words do not come into a sheet that is not there.
+    cx.update_window(handle, |_, window, cx| view.update(cx, |ws, cx| ws.ship_close_sheet(window, cx))).expect("the window is open");
+    assert_eq!(view.read_with(cx, |ws, _| ws.files.card.ship.write.running()), None);
+    cx.run_until_parked();
+    settle(cx, handle);
+    assert!(view.read_with(cx, |ws, _| ws.files.card.ship.sheet.is_none() && ws.files.card.ship.write.failed.is_none()));
+}
+
+#[gpui_kit::test]
+fn a_failure_in_the_sheet_is_one_line_the_title_and_the_description_are_as_they_were(cx: &mut TestAppContext) {
+    if crate::disk::git().is_none() {
+        return;
+    }
+    let project = feature("write-window-sheet-failure");
+    let place = Scratch::new("write-window-sheet-failure-agent");
+    let agent = failing(place.create());
+    let (_guard, handle, view) = thread_with_sheet(cx, &project, &command_of(&agent));
+    let before = sheet_words(cx, &view);
+    click(cx, handle, "ship-sheet", "ship-sheet-write");
+    cx.run_until_parked();
+    settle(cx, handle);
+    let drawn = names(cx, handle);
+    assert!(drawn.contains(&"ship-sheet-write-failed".to_string()), "one line says it: {drawn:?}");
+    assert!(drawn.contains(&"ship-sheet-write".to_string()) && !drawn.contains(&"ship-sheet-write-cancel".to_string()) && !drawn.contains(&"ship-write-line".to_string()), "{drawn:?}");
+    assert_eq!(sheet_words(cx, &view), before);
+    let said = view.read_with(cx, |ws, _| ws.files.card.ship.write.failed.clone()).expect("the failure is kept");
+    assert_eq!(said.0, Aim::PullRequest);
+    assert!(said.1.starts_with("Could not write the title and text: the agent ended (exit code 2) before it answered"), "{}", said.1);
+    // Putting the sheet away takes the line with it: the next sheet does not begin with it.
+    cx.update_window(handle, |_, window, cx| view.update(cx, |ws, cx| ws.ship_close_sheet(window, cx))).expect("the window is open");
+    assert_eq!(view.read_with(cx, |ws, _| ws.files.card.ship.write.failed.clone()), None);
+}
+
+#[gpui_kit::test]
+fn a_branch_that_adds_nothing_says_so_in_one_line_and_the_agent_is_not_asked(cx: &mut TestAppContext) {
+    if crate::disk::git().is_none() {
+        return;
+    }
+    let project = feature("write-window-sheet-nothing");
+    // The remote's main has caught up with the branch: the pull request would hold nothing.
+    git(&project, &["update-ref", "refs/remotes/origin/main", "HEAD"]);
+    let place = Scratch::new("write-window-sheet-nothing-agent");
+    let log = place.join("asked.json");
+    let agent = answering(place.create(), PR_WORDS, &log);
+    let (_guard, handle, view) = thread_with_sheet(cx, &project, &command_of(&agent));
+    click(cx, handle, "ship-sheet", "ship-sheet-write");
+    cx.run_until_parked();
+    settle(cx, handle);
+    let said = view.read_with(cx, |ws, _| ws.files.card.ship.write.failed.clone()).expect("the failure is kept");
+    assert_eq!(said.1, "Could not write the title and text: this branch adds nothing to main");
+    assert!(!log.exists(), "there was nothing to write from, so the agent was not asked");
+}
+
+#[gpui_kit::test]
+fn a_scripted_run_reads_what_is_being_written_and_what_was_written(cx: &mut TestAppContext) {
+    if crate::disk::git().is_none() {
+        return;
+    }
+    let project = feature("write-window-describe");
+    let place = Scratch::new("write-window-describe-agent");
+    let agent = answering(place.create(), PR_WORDS, &place.join("asked.json"));
+    let (_guard, handle, view) = thread_with_sheet(cx, &project, &command_of(&agent));
+    let describe = |cx: &mut TestAppContext| view.read_with(cx, |ws, cx| {
+        let mut out = String::new();
+        ws.ship_describe(&mut out, cx);
+        out
+    });
+    let out = describe(cx);
+    assert!(out.contains("ship write: idle\n"), "{out}");
+    assert!(!out.contains("ship sheet body:"), "{out}");
+    click(cx, handle, "ship-sheet", "ship-sheet-write");
+    cx.run_until_parked();
+    settle(cx, handle);
+    let out = describe(cx);
+    assert!(out.contains("ship write: idle\n"), "{out}");
+    assert!(out.contains("ship sheet: ready, title \"Give a more lines and add c\""), "{out}");
+    assert!(out.contains("ship sheet body: - a.txt has more lines\\n- c.txt is new\n"), "{out}");
+}

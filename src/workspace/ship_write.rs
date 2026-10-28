@@ -4,7 +4,7 @@
 //! The words come into the field as a whole, by the field's own replace that its undo knows, so the person's earlier text is one undo away.
 //! Nothing is committed, pushed or opened from here.
 
-use super::ship::{Place, Where};
+use super::ship::{Place, SheetState, Where};
 use super::ship_text::{self, Aim, Kind, Offer, Written};
 use super::*;
 
@@ -23,8 +23,9 @@ impl Workspace {
         let ship = &self.files.card.ship;
         let local = matches!(self.ship_target(), Ok((Place::Here, _)));
         let usable = match aim {
-            Aim::Commit => ship.staged() > 0 && !ship.amend && ship.busy.is_none(),
-            Aim::PullRequest => false,
+            // Under the sheet of the pull request the box is not the one that is looked at: the sheet has the button.
+            Aim::Commit => ship.staged() > 0 && !ship.amend && ship.busy.is_none() && ship.sheet.is_none(),
+            Aim::PullRequest => ship.sheet.as_ref().is_some_and(|sheet| matches!(sheet.state, SheetState::Ready | SheetState::Failed(_))),
         };
         ship_text::offer(aim, ship.write.running(), self.write_agent(cx).is_some(), local, usable)
     }
@@ -45,7 +46,11 @@ impl Workspace {
         let (Some(command), Ok((Place::Here, root))) = (self.write_agent(cx), self.ship_target()) else { return };
         let kind = match aim {
             Aim::Commit => Kind::Commit,
-            Aim::PullRequest => return,
+            Aim::PullRequest => {
+                let Some(sheet) = self.files.card.ship.sheet.as_ref() else { return };
+                // Where the sheet does not say (no branch of the remote was read) the writer looks for the project's usual trunk.
+                Kind::PullRequest { base: sheet.bases.get(sheet.base).cloned().or_else(|| sheet.trunk.clone()).unwrap_or_default() }
+            }
         };
         let Some(turn) = self.files.card.ship.write.begin(aim) else { return };
         let (cancel, serial) = (turn.cancel, turn.serial);
@@ -66,7 +71,7 @@ impl Workspace {
         }
         cx.notify();
         let ship = &mut self.files.card.ship;
-        if !ship.is_shown(root) || (aim == Aim::Commit && ship.amend) {
+        if !ship.is_shown(root) || (aim == Aim::Commit && ship.amend) || (aim == Aim::PullRequest && ship.sheet.is_none()) {
             return;
         }
         match answer {
@@ -87,7 +92,16 @@ impl Workspace {
                     ship.problem = None;
                 }
             }
-            Aim::PullRequest => {}
+            Aim::PullRequest => {
+                let Some(sheet) = self.files.card.ship.sheet.as_ref() else { return };
+                let (title, body) = (sheet.title.clone(), sheet.body.clone());
+                // The title is a line: selecting what is there and typing over it is one step that its undo takes back.
+                title.update(cx, |title, cx| {
+                    title.select_all(window, cx);
+                    title.type_text(&written.subject, window, cx);
+                });
+                body.update(cx, |body, cx| body.replace_all(written.body.clone(), window, cx));
+            }
         }
     }
 }

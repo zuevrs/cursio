@@ -26,6 +26,16 @@ fn foot_button(id: impl Into<ElementId>, label: impl Into<SharedString>, primary
     small_button(id, label, primary, theme).when(!enabled, |button| button.opacity(controls::DISABLED).cursor_default())
 }
 
+/// The name that a script knows the button of a field by, and its word: `Write`, or `Cancel` while the agent writes.
+fn ship_write_name(aim: Aim, offer: Offer) -> (&'static str, &'static str) {
+    match (aim, offer) {
+        (Aim::Commit, Offer::Cancel) => ("ship-write-cancel", "Cancel"),
+        (Aim::Commit, _) => ("ship-write", "Write"),
+        (Aim::PullRequest, Offer::Cancel) => ("ship-sheet-write-cancel", "Cancel"),
+        (Aim::PullRequest, _) => ("ship-sheet-write", "Write"),
+    }
+}
+
 /// How far in from the left of its column the kit's text box keeps its words (measured on the pictures `golden_ship_write_*`: the placeholder and
 /// the typed words start 10 points in): what stands under the words takes the same step to be on their line.
 const TEXT_INSET: f32 = 10.0;
@@ -953,33 +963,24 @@ impl Workspace {
 
     /// The quiet button beside a field that asks the agent of the Thread for its words: `Write`, and `Cancel` while the agent writes. It is
     /// a ghost: words, and a tone when it is pointed at, so that the one button with a fill of the place stays Commit (or Create).
-    pub(super) fn ship_write_button(&self, aim: Aim, offer: Offer, window: &Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+    fn ship_write_face(&self, aim: Aim, offer: Offer, cx: &mut Context<Self>) -> Stateful<gpui_kit::Div> {
         let theme = self.theme;
-        let (name, label) = match (aim, offer) {
-            (Aim::Commit, Offer::Cancel) => ("ship-write-cancel", "Cancel"),
-            (Aim::Commit, _) => ("ship-write", "Write"),
-            (Aim::PullRequest, Offer::Cancel) => ("ship-sheet-write-cancel", "Cancel"),
-            (Aim::PullRequest, _) => ("ship-sheet-write", "Write"),
-        };
+        let (name, label) = ship_write_name(aim, offer);
         let tip: TipOf = if offer == Offer::Cancel {
             Box::new(widgets::tip("Stop writing", None, None, theme))
         } else {
             Box::new(widgets::tip("Write it with the agent", Some("It lands in the field. Undo brings yours back"), None, theme))
         };
-        self.card_stop(
-            name,
-            probe::named(
-                small_button(name, label, false, theme)
-                    .tooltip(tip)
-                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.ship_write(aim, window, cx))),
-                || name.to_string(),
-            ),
-            controls::RADIUS,
-            window,
-            cx,
-            move |this, window, cx| this.ship_write(aim, window, cx),
+        probe::named(
+            small_button(name, label, false, theme).tooltip(tip).on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.ship_write(aim, window, cx))),
+            || name.to_string(),
         )
-        .into_any_element()
+    }
+
+    /// The button of the commit box, which is a stop of the Tab key as the buttons under it are.
+    pub(super) fn ship_write_button(&self, aim: Aim, offer: Offer, window: &Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        let face = self.ship_write_face(aim, offer, cx);
+        self.card_stop(ship_write_name(aim, offer).0, face, controls::RADIUS, window, cx, move |this, window, cx| this.ship_write(aim, window, cx)).into_any_element()
     }
 
     /// A sentence, and under it the command to run, with a button that copies it.
@@ -1578,13 +1579,15 @@ impl Workspace {
                 // Where it goes is said once: a line of words, and under it the branches to pick from when there are some.
                 let words = ship::base_words(&branch, &sheet.bases, sheet.trunk.as_deref(), matches!(state, SheetState::Loading));
                 let picking = !sheet.bases.is_empty() && !matches!(state, SheetState::Loading);
+                let write = self.ship_write_offer(Aim::PullRequest, cx);
+                let write_button = (write != Offer::Hidden).then(|| self.ship_write_face(Aim::PullRequest, write, cx));
                 column = column
                     .child(probe::named(
                         div().id("ship-sheet-into").text_size(px(11.5)).text_color(theme.text_dim).child(SharedString::from(words)),
                         || "ship-sheet-into".to_string(),
                     ))
                     .children(picking.then_some(bases))
-                    .child(label("Title"))
+                    .child(div().flex_none().flex().items_center().child(label("Title")).child(div().flex_1()).children(write_button))
                     .child(probe::named(
                         popover_kit::well(theme).id("ship-sheet-title").child(sheet.title.clone()),
                         || "ship-sheet-title".to_string(),
@@ -1600,7 +1603,8 @@ impl Workspace {
                             .rounded(px(design::R_SMALL))
                             .tone(&theme, Tone::Sunken)
                             .edge(&theme, Tone::Sunken)
-                            .child(Textarea::new(&sheet.body).appearance(false).bordered(false).text_size(px(12.0))),
+                            .child(Textarea::new(&sheet.body).appearance(false).bordered(false).text_size(px(12.0)))
+                            .when(write == Offer::Cancel, |body| body.child(writing_line(theme))),
                         || "ship-sheet-body".to_string(),
                     ))
                     .child(
@@ -1619,6 +1623,9 @@ impl Workspace {
                             ))
                             .child(div().text_size(px(11.5)).text_color(theme.text_dim).child("Draft")),
                     );
+                if let Some((Aim::PullRequest, words)) = &self.files.card.ship.write.failed {
+                    column = column.child(probe::named(div().flex_none().child(self.ship_notice(words, None, true, cx)), || "ship-sheet-write-failed".to_string()));
+                }
                 if let SheetState::Failed(error) = state {
                     let (words, command) = ship::explain(error);
                     column = column.child(self.ship_notice(&words, command.as_deref(), true, cx));

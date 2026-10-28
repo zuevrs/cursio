@@ -79,15 +79,6 @@ pub(super) enum Kind {
     PullRequest { base: String },
 }
 
-impl Kind {
-    pub(super) fn aim(&self) -> Aim {
-        match self {
-            Kind::Commit => Aim::Commit,
-            Kind::PullRequest { .. } => Aim::PullRequest,
-        }
-    }
-}
-
 /// What the agent is told of the change. It is read from git by the window, and never by the agent.
 #[derive(Clone, Debug, Default)]
 pub(super) struct Facts {
@@ -100,6 +91,8 @@ pub(super) struct Facts {
     pub style: Vec<String>,
     /// For a pull request: the subjects of the commits that the branch adds, newest first.
     pub commits: Vec<String>,
+    /// For a pull request: how many commits the branch adds in all, of which `commits` names the newest (0 where it was not counted).
+    pub commits_total: usize,
     /// The folder of the project and the person's home, which no line of the question names.
     pub root: PathBuf,
     pub home: Option<PathBuf>,
@@ -366,12 +359,14 @@ pub(super) fn prompt(kind: &Kind, facts: &Facts) -> String {
         }
     }
     if matches!(kind, Kind::PullRequest { .. }) {
-        head.push_str(&format!("\nThe {} commits of this branch, newest first:\n", facts.commits.len()));
-        for subject in facts.commits.iter().take(BRANCH_SUBJECTS) {
+        let total = facts.commits_total.max(facts.commits.len());
+        let shown = facts.commits.len().min(BRANCH_SUBJECTS);
+        head.push_str(&format!("\nThe {total} commit{} of this branch, newest first:\n", if total == 1 { "" } else { "s" }));
+        for subject in facts.commits.iter().take(shown) {
             head.push_str(&format!("- {}\n", line_of(subject, SUBJECT_CHARS)));
         }
-        if facts.commits.len() > BRANCH_SUBJECTS {
-            head.push_str(&format!("and {} more commits\n", facts.commits.len() - BRANCH_SUBJECTS));
+        if total > shown {
+            head.push_str(&format!("and {} more commits\n", total - shown));
         }
     }
     let heading = match kind {
@@ -602,6 +597,15 @@ impl Writing {
     pub(super) fn running(&self) -> Option<Aim> {
         self.now.as_ref().map(|now| now.aim)
     }
+
+    /// What a scripted run reads of it, in words.
+    pub(super) fn said(&self) -> String {
+        match (&self.now, &self.failed) {
+            (Some(now), _) => format!("writing {}", if now.aim == Aim::Commit { "the message" } else { "the title and text" }),
+            (None, Some((_, words))) => format!("failed: {words}"),
+            (None, None) => "idle".to_string(),
+        }
+    }
 }
 
 // ---- when the button is there ----------------------------------------------------------------
@@ -699,9 +703,40 @@ pub(super) fn gather_commit(root: &Path) -> Result<Facts, String> {
         diff,
         style: subjects(root),
         commits: Vec::new(),
+        commits_total: 0,
         root: root.to_path_buf(),
         home: crate::procinfo::home(),
     })
+}
+
+/// What git says for a pull request's text: the branch, what it adds to `base` (the diff the pull request would show and the subjects of its
+/// own commits), and how the base's last commits are worded. `base` is the branch it goes into, or none where the sheet does not say (the
+/// project's usual trunk is looked for then); the name that was used is given back with the facts. A branch that adds nothing gives no words to
+/// write from, and that is said here and not by an agent.
+pub(super) fn gather_pr(root: &Path, base: &str) -> Result<(Facts, String), String> {
+    let said = |error: gitops::Error| error.to_string();
+    let base = if base.is_empty() { gitops::base_merge_oid(root).map_err(said)?.0 } else { base.to_string() };
+    if base == "HEAD" {
+        return Err("there is no branch that this one goes into".to_string());
+    }
+    let status = gitops::status(root).map_err(said)?;
+    let diff = gitops::branch_diff(root, &base).map_err(said)?;
+    let added = gitops::branch_commits(root, &base, BRANCH_SUBJECTS).map_err(said)?;
+    if diff.trim().is_empty() && added.count == 0 {
+        return Err(format!("this branch adds nothing to {}", line_of(&base, NAME_CHARS)));
+    }
+    // Where the base cannot be read for its words there are none to word it by: that is not a reason not to write.
+    let style = gitops::base_subjects(root, &base, SUBJECTS).unwrap_or_default();
+    let facts = Facts {
+        branch: status.branch.name.clone(),
+        diff,
+        style,
+        commits: added.subjects,
+        commits_total: added.count,
+        root: root.to_path_buf(),
+        home: crate::procinfo::home(),
+    };
+    Ok((facts, base))
 }
 
 /// The subjects of the project's last commits, newest first. Where git cannot say them, there are none to word it by: that is not a
@@ -712,14 +747,17 @@ pub(super) fn subjects(root: &Path) -> Vec<String> {
 
 /// The whole of a try, for a thread that may block: what git says, the question, the hidden session, the answer read. `cancel` ends it.
 pub(super) fn run(command: &[String], root: &Path, kind: &Kind, cancel: &AtomicBool) -> Result<Written, String> {
-    let facts = match kind {
-        Kind::Commit => gather_commit(root)?,
-        Kind::PullRequest { .. } => return Err("a pull request is not written yet".to_string()),
+    let (facts, kind) = match kind {
+        Kind::Commit => (gather_commit(root)?, Kind::Commit),
+        Kind::PullRequest { base } => {
+            let (facts, base) = gather_pr(root, base)?;
+            (facts, Kind::PullRequest { base })
+        }
     };
     if cancel.load(Ordering::Relaxed) {
         return Err("it was stopped".to_string());
     }
-    let answer = crate::acp::write_within(command, &prompt(kind, &facts), WITHIN, cancel)?;
+    let answer = crate::acp::write_within(command, &prompt(&kind, &facts), WITHIN, cancel)?;
     parse(&answer)
 }
 
