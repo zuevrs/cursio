@@ -21,6 +21,13 @@ use std::time::Instant;
 /// The words that find a command on the page, besides its name.
 const KEY_WORDS: &str = "keyboard shortcut shortcuts key keys chord command bind rebind record";
 
+/// Key caps for a row that stands on a card of the page. The shared `controls::keys` fills a cap one step over what FLOATS (a tooltip, the footer of the
+/// palette); on a card of a Light scheme that is the card's own colour and the cap is no box (seen in the first pictures of the page, 2026-10-28). A cap here
+/// takes the step of the card's tone, as anything that stands on a card does.
+fn card_keys(glyphs: &str, theme: &Theme) -> Div {
+    controls::keys_over(glyphs, theme.text_faint, design::hover(theme, Tone::Card))
+}
+
 /// What a search is given of the Keyboard page's own rows (`searchable_of`): one for each command of the table, and the line that puts all of them back.
 pub(super) fn entries() -> Vec<(&'static str, String, &'static str, Option<&'static str>)> {
     // In the order the page draws them: the presets, group by group the commands, then the line that puts all of them back.
@@ -140,7 +147,7 @@ impl SettingsView {
             } else if row.rebindable {
                 self.key_chip(id, at, token, cx)
             } else {
-                div().flex_none().flex().items_center().h(px(controls::HIT)).child(controls::keys(&token.glyphs(), &theme)).into_any_element()
+                div().flex_none().flex().items_center().h(px(controls::HIT)).child(card_keys(&token.glyphs(), &theme)).into_any_element()
             });
         }
         if tokens.is_empty() && recording.is_none_or(|recording| recording.at.is_some()) {
@@ -204,9 +211,9 @@ impl SettingsView {
     fn key_caps(&self, token: &Token) -> Div {
         let theme = self.theme;
         match token {
-            Token::Chord(chord) => controls::keys(&chord.glyphs(), &theme),
+            Token::Chord(chord) => card_keys(&chord.glyphs(), &theme),
             // The modifier's cap twice: two taps.
-            Token::Double(_) => controls::keys(&token.glyphs(), &theme),
+            Token::Double(_) => card_keys(&token.glyphs(), &theme),
             Token::Chain(chord) => {
                 let prefix = chains::prefix_of(&self.config.keys).map_or_else(|| "Prefix".to_string(), |prefix| prefix.glyphs());
                 div()
@@ -214,8 +221,8 @@ impl SettingsView {
                     .flex()
                     .items_center()
                     .gap(px(controls::XS))
-                    .child(controls::keys(&prefix, &theme))
-                    .child(controls::keys(&chord.glyphs(), &theme))
+                    .child(card_keys(&prefix, &theme))
+                    .child(card_keys(&chord.glyphs(), &theme))
             }
         }
     }
