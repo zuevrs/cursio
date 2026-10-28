@@ -104,18 +104,19 @@ fn block_of(cx: &mut TestAppContext, view: &Entity<ChatView>, at: usize) -> Stri
 fn an_at_lists_the_earlier_threads_of_the_project_under_the_files_newest_first_and_never_the_one_it_is_in(cx: &mut TestAppContext) {
     let (_guard, handle, _terminal, view) = at_window(cx, "at-thread-list");
     type_all(cx, handle, &view, "see @");
-    // The files first, as they were; then the Threads of this project, the newest first: the one the pane is in (`s1`) is not among them,
-    // and the one of another project is not either.
+    // The files first, as they were, with a row that says the Threads are there among the ways to name something (seven rows are shown, and
+    // the Threads are behind the files); then the Threads of this project, the newest first: the one the pane is in (`s1`) is not among
+    // them, and the one of another project is not either.
     assert_eq!(
         offered(cx, &view),
-        ["@folder:", "@symbol:", "@url:", "README.md", "lib.rs", "Fix the login bug", "What Cursor Agent said it has", "Add tests for login"]
+        ["@folder:", "@symbol:", "@url:", "@thread:", "README.md", "lib.rs", "Fix the login bug", "What Cursor Agent said it has", "Add tests for login"]
     );
     cx.update(|cx| {
         let rows = &view.read(cx).offering.as_ref().unwrap().rows;
-        let notes: Vec<String> = rows.iter().skip(5).map(Offer::note).collect();
+        let notes: Vec<String> = rows.iter().skip(6).map(Offer::note).collect();
         assert_eq!(notes, ["Claude Code \u{b7} 2h ago", "Cursor Agent \u{b7} 5h ago", "Codex \u{b7} yesterday"]);
-        assert!(rows.iter().skip(5).all(|row| row.section() == Some(chat_offer::Section::Threads)));
-        assert!(rows.iter().take(5).all(|row| row.section().is_none()), "the files have no part of their own");
+        assert!(rows.iter().skip(6).all(|row| row.section() == Some(chat_offer::Section::Threads)));
+        assert!(rows.iter().take(6).all(|row| row.section().is_none()), "the files and the hints have no part of their own");
         assert!(chat_offer::Section::parted(rows), "the Threads have a head over them, for they are no files");
         // The list is as tall as the seven rows and the one head that are drawn: the field is told before the frame is.
         assert_eq!(view.read(cx).open_list_height(), Some(newroom::list_height(OFFERS_SHOWN, 1)));
@@ -126,6 +127,37 @@ fn an_at_lists_the_earlier_threads_of_the_project_under_the_files_newest_first_a
     // What is for another kind of mention is not theirs.
     type_all(cx, handle, &view, "see @folder:sr");
     assert_eq!(offered(cx, &view), ["src/"]);
+}
+
+#[gpui_kit::test]
+fn a_word_of_thread_colon_asks_for_the_threads_alone_and_the_row_that_says_so_is_only_where_there_are_some(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, view) = at_window(cx, "at-thread-alone");
+    // Only the Threads: no files, no hints; and what follows narrows them, by their names and then by their agents.
+    type_all(cx, handle, &view, "see @thread:");
+    assert_eq!(offered(cx, &view), ["Fix the login bug", "What Cursor Agent said it has", "Add tests for login"]);
+    type_all(cx, handle, &view, "see @THREAD:cursor");
+    assert_eq!(offered(cx, &view), ["What Cursor Agent said it has"]);
+    type_all(cx, handle, &view, "see @thread:nothing of the kind");
+    assert!(offered(cx, &view).is_empty(), "a word that fits no Thread offers nothing, and not the files");
+    // The first letters of the word offer the row (and the Threads that have those letters in their names), and the row is chosen as the other
+    // words that wait for their end are: it is put in the field, and the list that follows is the Threads alone.
+    type_all(cx, handle, &view, "see @th");
+    assert_eq!(offered(cx, &view), ["@thread:", "Fix the login bug"]);
+    choose(cx, handle, &view, "@thread:");
+    cx.update(|cx| assert_eq!(view.read(cx).draft(cx), "see @thread:"));
+    assert_eq!(offered(cx, &view), ["Fix the login bug", "What Cursor Agent said it has", "Add tests for login"]);
+}
+
+#[gpui_kit::test]
+fn a_project_with_no_earlier_threads_has_no_row_for_them_and_the_list_is_what_it_was(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view) = chat_window(cx, true, Vec::new());
+    terminal.update(cx, |terminal, _| terminal.cwd = Some(a_project("at-thread-none")));
+    view.update(cx, |view, _| view.set_threads_source(Arc::new(|_| Vec::new())));
+    type_all(cx, handle, &view, "see @");
+    assert_eq!(offered(cx, &view), ["@folder:", "@symbol:", "@url:", "README.md", "lib.rs"]);
+    // The word that asks for them alone has none to list: it offers nothing, and not the files.
+    type_all(cx, handle, &view, "see @thread:");
+    assert!(offered(cx, &view).is_empty());
 }
 
 #[gpui_kit::test]

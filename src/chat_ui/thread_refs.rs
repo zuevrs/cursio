@@ -138,8 +138,16 @@ fn for_another_kind(typed: &str) -> bool {
     ["folder:", "symbol:", "sym:", "url:", "diff:"].iter().any(|word| lowered.starts_with(word))
 }
 
+/// What follows `thread:` when what was typed after the `@` begins with it (`@thread:build`), which asks for the Threads alone: nothing else
+/// is offered for it, as for `folder:` and the others, and what follows it narrows them.
+pub fn named_alone(typed: &str) -> Option<&str> {
+    let head = chat_offer::THREAD_HINT.word;
+    typed.get(..head.len()).filter(|word| word.eq_ignore_ascii_case(head)).map(|_| &typed[head.len()..])
+}
+
 /// The Threads that go with what was typed after the `@`, at most `most`: the best match first, and the newest first among equals.
 pub fn offers(all: &[Thread], typed: &str, most: usize) -> Vec<Thread> {
+    let typed = named_alone(typed).unwrap_or(typed);
     if for_another_kind(typed) {
         return Vec::new();
     }

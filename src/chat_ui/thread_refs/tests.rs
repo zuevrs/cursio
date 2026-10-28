@@ -326,3 +326,28 @@ fn the_chip_says_what_it_is_and_the_day_is_the_computers_own() {
     assert_eq!(day_of(noon()), "2026-10-14");
     assert_eq!(day_of(SystemTime::UNIX_EPOCH + Duration::from_secs(12 * 3600)), "1970-01-01");
 }
+
+#[test]
+fn the_word_thread_colon_asks_for_the_threads_alone_and_what_follows_it_narrows_them() {
+    assert_eq!(named_alone("thread:"), Some(""));
+    assert_eq!(named_alone("THREAD:login"), Some("login"));
+    assert_eq!(named_alone("thread:two words"), Some("two words"));
+    // Not the word: a part of it, another word, nothing.
+    assert_eq!(named_alone("thread"), None);
+    assert_eq!(named_alone("thre"), None);
+    assert_eq!(named_alone("threads:x"), None);
+    assert_eq!(named_alone(""), None);
+    // A cut through a character is no word either, and never a panic: the word is seven bytes, and a letter with its accent is two.
+    hostile::each_cut(0, |text, _| {
+        let typed = format!("{text}thread:{text}");
+        let found = named_alone(&typed);
+        assert_eq!(found.is_some(), text.is_empty(), "{typed:?}");
+        let _ = named_alone(text);
+    });
+    let root = scratch::fresh("thread-refs-alone");
+    let all: Vec<Thread> = threads(vec![claude("a", "Fix the login bug", &root, 1), claude("b", "Add tests for build", &root, 2)], &root, None);
+    let ids = |typed: &str| offers(&all, typed, 30).into_iter().map(|one| one.id).collect::<Vec<_>>();
+    assert_eq!(ids("thread:"), ["a", "b"], "nothing after the word: all of them, the newest first");
+    assert_eq!(ids("thread:BUILD"), ids("build"), "what follows narrows them as the same word typed alone does");
+    assert!(ids("thread:folder:x").is_empty(), "and a word of another kind after it is nobody's");
+}
