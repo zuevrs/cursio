@@ -60,7 +60,7 @@ For a shell to find `cursio`, one link has to stand where it looks. The Terminal
 - Remove takes the link away. A `cursio` that is not Cursio's own link (a file, one from Homebrew, a link to a build) is never replaced, moved or removed.
 - `cursio doctor` says whether the link is there and where it points.
 
-Nothing is linked unless you press it. The link is made only for a Cursio that stands in `/Applications` or `~/Applications`, for a link to a copy anywhere else would break when the copy moves.
+Nothing is linked unless you press it. The link is made only for a Cursio that stands in `/Applications` or `~/Applications`: a link to an app anywhere else would break when the app is moved.
 
 In Finder, a folder's Services menu has Open in Cursio, which opens the folder as a tab as Open Folder... does. A folder dropped on the Cursio icon in the Dock, and `open -a Cursio FOLDER`, do the same. If the entry is not in the menu, System Settings, Keyboard, Keyboard Shortcuts, Services lists it under Files and Folders, where it can be switched on.
 
