@@ -878,7 +878,6 @@ impl Workspace {
         let no_way_back = flight.is_some_and(|flight| flight.dims_the_switch());
         let has_form_switch = forms::shows_form_switch(switch_to) || pane.held().is_some();
         let form_shown_is_chat = pane.form_shown_is_chat();
-        let layer = self.switch_layer(id, cx);
         let (heading, dir, exited, lost, reconnecting, status, process, asking) = {
             let terminal = pane.terminal.read(cx);
             (
@@ -957,7 +956,6 @@ impl Workspace {
         let zoom = self.zoom_state(id);
         // Picture in picture: the button stands where zoom's does (a pane with company), and is greyed with its reason where the pane cannot pop out.
         let float_why = self.float_hand(id).why_not();
-        let banner = self.link_banner(id, cx);
         let waits_for_a_person = matches!(self.session.condition(), crate::session::Condition::Stuck { .. });
         // What the quiet line says: where the pane is and its branch, then what the agent said last; or what became of the pane.
         let words = quiet_words(ended_words(exited, lost, reconnecting, waits_for_a_person), dir, branch.clone(), said_message.clone());
@@ -1481,8 +1479,7 @@ impl Workspace {
             controls::key_stop(header.id(("pane-head", id)), &head_focus, SharedString::from(format!("pane-head-{id}")), &theme),
             move || format!("pane-head-{id}"),
         );
-        // The body of a pane that is carried is half as clear (its head, which is what is held, is not).
-        let lifted = self.drop_look.body_of(id, widgets::now(), widgets::moves());
+        let body = self.pane_body(id, rect, focused, cx);
 
         div()
             .id(("pane", id))
@@ -1528,35 +1525,54 @@ impl Workspace {
                 }
             })
             .child(header)
-            .child(
-                div()
-                    .flex_1()
-                    .min_h_0()
-                    .relative()
-                    .px(px(12.0))
-                    .pb(px(10.0))
-                    .when(lifted < 1.0, |this| this.opacity(lifted))
-                    .when(!shows_chat, |this| this.child(layer.live.wrap(id, pane.view.clone())))
-                    // The document of a program that speaks the Tern Surface Protocol, over its screen while it has one open.
-                    .when(!shows_chat && pane.tsp.read(cx).shows(cx), |this| this.child(pane.tsp.clone()))
-                    .when_some(pane.chat.clone().filter(|_| shows_chat), |this, chat| this.child(layer.live.wrap(id, chat)))
-                    // Outside the terminal's own view, so that its keys (paste,
-                    // select all) are not the find field's.
-                    .children(pane.view.read(cx).find.clone().filter(|_| !shows_chat))
-                    .children(self.render_pane_hud_overlays(id, rect, focused, shows_chat, exited.is_some() || lost, cx))
-                    .when_some(pane.note.as_ref().filter(|n| n.id != u64::MAX), |this, note| {
-                        this.child(pane_note(note, theme, cx.reduce_motion()))
-                    })
-                    .when_some(banner, |this, (veil, banner)| this.child(veil).child(banner))
-                    // The sheet of omp's settings, while it is open over omp's own screen (`omp_door`): over the body, under the switch's card.
-                    .children(pane.omp_sheet.as_ref().filter(|_| !shows_chat).map(|door| door.element()))
-                    .children(pane.agent_sheet.as_ref().filter(|_| !shows_chat).map(|door| door.element()))
-                    // The card of a pane that is being switched, over everything that the body has (`switch_cover`).
-                    .children(layer.card),
-            )
-            .children(pane.view.read(cx).prompt_bar.clone().filter(|_| !shows_chat))
+            .children(body)
             // While a pane is carried: where it would go if it were dropped against an edge of this one.
             .children(self.drop_zones(id, rect, cx))
+    }
+
+    /// What lies under a pane's head, as the split's pane and a float both draw it (`build81`: a float is the pane's own view in another
+    /// frame): the body, which is the terminal's view or the Thread with the notes, the veil and the cards over it, and the prompt bar
+    /// under it.
+    pub(super) fn pane_body(&self, id: PaneId, rect: Rect, focused: bool, cx: &mut Context<Self>) -> Vec<gpui_kit::AnyElement> {
+        let theme = self.theme;
+        let pane = &self.panes[&id];
+        let shows_chat = pane.shows_chat();
+        let layer = self.switch_layer(id, cx);
+        let banner = self.link_banner(id, cx);
+        let dead = {
+            let terminal = pane.terminal.read(cx);
+            terminal.exited.is_some() || terminal.lost
+        };
+        // The body of a pane that is carried is half as clear (its head, which is what is held, is not).
+        let lifted = self.drop_look.body_of(id, widgets::now(), widgets::moves());
+        let body = div()
+            .flex_1()
+            .min_h_0()
+            .relative()
+            .px(px(12.0))
+            .pb(px(10.0))
+            .when(lifted < 1.0, |this| this.opacity(lifted))
+            .when(!shows_chat, |this| this.child(layer.live.wrap(id, pane.view.clone())))
+            // The document of a program that speaks the Tern Surface Protocol, over its screen while it has one open.
+            .when(!shows_chat && pane.tsp.read(cx).shows(cx), |this| this.child(pane.tsp.clone()))
+            .when_some(pane.chat.clone().filter(|_| shows_chat), |this, chat| this.child(layer.live.wrap(id, chat)))
+            // Outside the terminal's own view, so that its keys (paste,
+            // select all) are not the find field's.
+            .children(pane.view.read(cx).find.clone().filter(|_| !shows_chat))
+            .children(self.render_pane_hud_overlays(id, rect, focused, shows_chat, dead, cx))
+            .when_some(pane.note.as_ref().filter(|n| n.id != u64::MAX), |this, note| {
+                this.child(pane_note(note, theme, cx.reduce_motion()))
+            })
+            .when_some(banner, |this, (veil, banner)| this.child(veil).child(banner))
+            // The sheet of omp's settings, while it is open over omp's own screen (`omp_door`): over the body, under the switch's card.
+            .children(pane.omp_sheet.as_ref().filter(|_| !shows_chat).map(|door| door.element()))
+            .children(pane.agent_sheet.as_ref().filter(|_| !shows_chat).map(|door| door.element()))
+            // The card of a pane that is being switched, over everything that the body has (`switch_cover`).
+            .children(layer.card)
+            .into_any_element();
+        let mut parts = vec![body];
+        parts.extend(pane.view.read(cx).prompt_bar.clone().filter(|_| !shows_chat).map(|bar| bar.into_any_element()));
+        parts
     }
 
     /// The veil and the banner over a pane of a computer that the window lost the connection to: never a screen that

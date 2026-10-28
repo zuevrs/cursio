@@ -89,16 +89,17 @@ fn the_head_has_a_button_for_the_hand_and_it_does_what_the_key_does(cx: &mut Tes
 fn a_fourth_float_is_refused_in_words_and_changes_nothing(cx: &mut TestAppContext) {
     let (_guard, handle, view) = open(cx, &[&[1, 2, 3, 4, 5]]);
     run(cx, handle, &view, |ws, window, cx| {
-        for id in [2, 3, 4] {
+        for id in [1, 2, 3] {
             assert!(ws.pop_out(id, window, cx));
         }
     });
     let before = cx.update(|cx| view.read(cx).float.clone());
-    // The button of the fifth pane is there, greyed, and a click on it does nothing.
-    click(cx, handle, "pane-float-", "pane-float-5");
+    // The button of the fourth pane is there, greyed, and a click on it does nothing. (Pane 4 is the one of the two that stand in the split
+    // at the left, where the three floats leave the head of the pane free: a button under a float is a button nobody can press.)
+    click(cx, handle, "pane-float-", "pane-float-4");
     settle(cx, handle);
     cx.update(|cx| assert_eq!(view.read(cx).float, before, "the greyed button changed nothing"));
-    let why = cx.update(|cx| view.read(cx).float_hand(5).why_not());
+    let why = cx.update(|cx| view.read(cx).float_hand(4).why_not());
     assert_eq!(why, Some("A tab keeps three floating panes at most"));
 }
 

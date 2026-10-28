@@ -11,18 +11,25 @@
 //!
 //! `model.rs` is the arithmetic (corners, sizes, where a float goes back to) and pinned in its own tests; this file is what the window holds.
 
+mod frame;
 pub(super) mod model;
 mod state;
 
 use super::*;
 use crate::layout::{Place, Side};
-pub(super) use model::{Corner, Float, Grip, Home, MAX_FLOATS, Size};
+pub(super) use model::{Corner, Float, Home, MAX_FLOATS};
 pub(super) use state::{from_state, to_state};
 
 /// What the window holds of floats: the floats of each tab, in the order they popped out.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(super) struct Floats {
     by_tab: HashMap<u64, Vec<Float>>,
+    /// A resize that is on: the grip that was pressed and where (`frame.rs`).
+    grab: Option<frame::Grab>,
+    /// When a key was last typed in the pane under a float, on the motion clock, and when the window is next drawn again for the end of the
+    /// see-through. Cells, because the frame that draws a float only reads the window.
+    typed: std::cell::Cell<Option<Instant>>,
+    repaint: std::cell::Cell<Option<Instant>>,
 }
 
 impl Floats {
@@ -123,6 +130,11 @@ impl Floats {
     /// The tiled pane that `float` is over: the one it was said to float over while that is still tiled, else the first tiled pane.
     pub(super) fn owner(&self, tab: &Tab, float: &Float) -> PaneId {
         if tab.root.contains(float.owner) { float.owner } else { tab.root.leaves().first().copied().unwrap_or(float.pane) }
+    }
+
+    /// The floats of `tab` as its miniature shows them, over a picture of `picture`: each pane with its box, in the order they popped out.
+    pub(super) fn miniatures(&self, tab: &Tab, picture: Rect) -> Vec<(PaneId, Rect)> {
+        self.of(tab.id).iter().map(|float| (float.pane, model::miniature(picture, float.corner, float.size))).collect()
     }
 
     /// The floats of `tab` as the layout of a tab that is too narrow for them has them: docked, each beside its owner on the side it would
