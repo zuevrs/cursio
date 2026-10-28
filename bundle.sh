@@ -118,6 +118,24 @@ cat > "$app/Contents/Info.plist" <<PLIST
     <key>NSSupportsAutomaticGraphicsSwitching</key><true/>
     <key>NSMicrophoneUsageDescription</key><string>Cursio listens while you hold the dictation key, and only then, to type what you say into the terminal you are in.</string>
     <key>NSSpeechRecognitionUsageDescription</key><string>Cursio has the system turn what you say into text, to type it into the terminal you are in.</string>
+    <key>CFBundleDocumentTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleTypeName</key><string>Folder</string>
+            <key>CFBundleTypeRole</key><string>Viewer</string>
+            <key>LSHandlerRank</key><string>Alternate</string>
+            <key>LSItemContentTypes</key><array><string>public.folder</string></array>
+        </dict>
+    </array>
+    <key>NSServices</key>
+    <array>
+        <dict>
+            <key>NSMenuItem</key><dict><key>default</key><string>Open in Cursio</string></dict>
+            <key>NSMessage</key><string>openInCursio</string>
+            <key>NSPortName</key><string>Cursio</string>
+            <key>NSSendFileTypes</key><array><string>public.folder</string></array>
+        </dict>
+    </array>
 </dict>
 </plist>
 PLIST

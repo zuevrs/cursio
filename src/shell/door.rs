@@ -24,6 +24,14 @@ impl Shell {
         self.local().update(cx, |workspace, cx| workspace.open_from_outside(path, window, cx))
     }
 
+    /// A path that the system handed over, with no command line to tell what came of it: what cannot be opened is told in the window, as
+    /// Open Folder... tells it.
+    pub fn open_path_handed_over(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
+        if let Said::Refused(words) = self.open_path_asked(path, window, cx) {
+            self.local().update(cx, |_, cx| cx.emit(WorkspaceEvent::Tell(format!("{words}."))));
+        }
+    }
+
     /// The tab that has the pane to the front, in this Mac's window.
     pub fn go_to_pane_asked(&mut self, pane: u32, window: &mut Window, cx: &mut Context<Self>) -> Said {
         let said = self.local().update(cx, |workspace, cx| workspace.go_to_pane(pane, window, cx));

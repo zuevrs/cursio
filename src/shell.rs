@@ -1558,6 +1558,8 @@ impl Shell {
             self.register_shortcuts();
             // The Dock's icon is the light one or the dark one, as the Mac is.
             crate::dock_icon::follow_appearance();
+            // Finder's Open in Cursio is answered by the app (`services.rs`).
+            crate::services::install();
             // Without a Dock icon the menu bar is the only place to find Cursio.
             if self.config.menubar.icon || self.over_fullscreen {
                 self.make_status_item();
