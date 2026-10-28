@@ -96,12 +96,18 @@ pub(super) fn starting_words(who: &str) -> String {
     starting_words_for(who, None)
 }
 
+/// The seconds of a first-time install are told from this one on: a `1s` that turns into `2s` in a wait that is nearly over is noise, and a
+/// picture of the line would depend on how fast a script ran.
+const COUNT_FROM: u32 = 3;
+
 /// The same line with what the start is waiting for named (fix105, `w8`): while the agent's adapter is put on this computer for the first
-/// time (`Event::Preparing`) it says so, with the seconds that have gone by, and no longer than that; any other wait is `Starting`.
+/// time (`Event::Preparing`) it says so, with the seconds that have gone by from `COUNT_FROM` on, and no longer than that; any other wait is
+/// `Starting`.
 pub(super) fn starting_words_for(who: &str, preparing: Option<u32>) -> String {
     let who = if who.is_empty() { "the agent" } else { who };
     match preparing {
-        Some(secs) => format!("Getting {who} ready (first time only)\u{2026} {secs}s"),
+        Some(secs) if secs >= COUNT_FROM => format!("Getting {who} ready (first time only)\u{2026} {secs}s"),
+        Some(_) => format!("Getting {who} ready (first time only)\u{2026}"),
         None => format!("Starting {who}\u{2026}"),
     }
 }
