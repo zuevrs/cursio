@@ -3,18 +3,19 @@
 //! the card, only these rows are, so a side has no live line, no pills, no creature and nothing that the Thread's field would say.
 
 use super::*;
+use std::rc::Rc;
 
 impl ChatView {
     /// The list of rows of this view, as the card draws it: from the first row that is built to the end of what the side said, scrolling
     /// inside the card and following the end while an answer is written.
-    pub(super) fn side_list(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn side_list(&mut self, fit: &Rc<fit::Fit>, _window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme;
         // The answer that is being written comes into view by whole words, at the pace of the stream, as it does in the Thread.
         self.reveal_frame(cx);
         let view = cx.entity().downgrade();
         let (terminal, mono) = (self.terminal.clone(), self.mono.clone());
         let (built, earlier) = (self.from, chat_msgs::earlier(self.from));
-        let row_at = move |at: usize, window: &mut Window, cx: &mut App| -> AnyElement {
+        let row_of = move |at: usize, window: &mut Window, cx: &mut App| -> AnyElement {
             if built > 0 && at == 0 {
                 return earlier_row(earlier, theme, &view);
             }
@@ -36,6 +37,9 @@ impl ChatView {
                 None => div().into_any_element(),
             }
         };
+        // Every row that is drawn tells how tall it is, so that the card can be as tall as its rows (`fit`).
+        let fit = fit.clone();
+        let row_at = move |at: usize, window: &mut Window, cx: &mut App| -> AnyElement { fit.measured(row_of(at, window, cx), at) };
         MessageScroller::new("chat-side-list", self.list.clone(), row_at)
             .jump_button(false)
             .with_row_style(StyleRefinement::default().pb(px(0.0)).pl(px(S3)).pr(px(S3)))

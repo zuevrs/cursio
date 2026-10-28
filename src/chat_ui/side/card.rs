@@ -44,6 +44,8 @@ pub(in crate::chat_ui) struct SideCard {
     said: Option<&'static str>,
     /// The pane's size as the last frame measured it, shared with the Thread that holds the card.
     room: Rc<Cell<(f32, f32)>>,
+    /// What the paint saw of the list's height, which the card's own height follows once there are rows (`fit`).
+    fit: Rc<fit::Fit>,
     mark: Rc<dyn Fn()>,
     marked: bool,
     ended: bool,
@@ -83,6 +85,17 @@ impl SideCard {
             cx.background_executor().timer(STARTS_WITHIN).await;
             this.update(cx, |this, cx| this.heard(cx)).ok();
         });
+        // The paint asks the card for one more frame when what it saw of the list moved: the card is told by what runs while the frame is made, so it
+        // is asked after it.
+        let fit = {
+            let card = cx.entity().downgrade();
+            fit::Fit::new(move |cx| {
+                let card = card.clone();
+                cx.defer(move |cx| {
+                    card.update(cx, |_, cx| cx.notify()).ok();
+                });
+            })
+        };
         SideCard {
             theme,
             terminal,
@@ -95,6 +108,7 @@ impl SideCard {
             refused: HashSet::new(),
             said: None,
             room,
+            fit,
             mark,
             marked: false,
             ended: false,
@@ -240,6 +254,11 @@ impl Render for SideCard {
             log.items.iter().any(|item| !failed || matches!(item, crate::chat::Item::User { .. }))
         });
         let place = layout::place(self.room.get(), has_rows);
+        // With rows the card is as tall as they are, and no taller than the room that `place` has for it; before there are rows it is as tall as its head
+        // and its field (a card) or the half of the pane (a sheet), as it was.
+        let count = self.view.read(cx).list.read(cx).item_count();
+        self.fit.render(count);
+        let place = if has_rows { self.fit.place(place) } else { place };
         let measure = {
             let room = self.room.clone();
             let card = cx.entity().downgrade();
@@ -290,8 +309,8 @@ impl Render for SideCard {
 
         let definite = !matches!(place, layout::Place::Card { height: None, .. });
         let rows = has_rows.then(|| {
-            let list = self.view.update(cx, |view, cx| view.side_list(window, cx));
-            named(div().w_full().flex_1().min_h_0().relative().child(list), || "chat-side-answer".to_string())
+            let list = self.view.update(cx, |view, cx| view.side_list(&self.fit, window, cx));
+            named(div().w_full().flex_1().min_h_0().relative().child(list).child(self.fit.viewport()), || "chat-side-answer".to_string())
         });
         let padded = |words: &'static str, ink, name: &'static str| {
             named(anatomy::sub(ink).flex_none().px(px(anatomy::PAD)).pb(px(anatomy::GAP)).child(words), move || name.to_string())

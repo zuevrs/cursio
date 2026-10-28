@@ -47,5 +47,6 @@ mod carried_card;
 mod side;
 mod retrying_words;
 mod hit_depth;
+mod side_fit;
 use rows_and_slots::*;
 use code_and_blocks::*;
