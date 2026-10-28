@@ -1,0 +1,398 @@
+//! The quiet `Write` button beside the commit box of the Changes panel, as a person meets it: where it is and where it is not, what a press
+//! does, what the box and the buttons say while the agent writes and after, and what a press of Cancel and a change of project leave behind
+//! (`build52_pr_text_by_agent`; the question and the answer are `ship_text`, the one-off conversation is `acp::write`, the glue is
+//! `ship_write`).
+//!
+//! The agent is a program of `sh` that talks the protocol by lines (no real agent, no network), and the project is a real folder with git in it,
+//! so that what is read, asked and written is the whole of what a press does. GPUI's test platform draws no pixels that a test can read: the
+//! pictures are the scenes', from the Mac mini.
+
+use super::*;
+use crate::gitops::{Branch, File, Status};
+use crate::testkit::scratch::Scratch;
+use crate::workspace::card::usage_card_tests::settle;
+use crate::workspace::door_tests::{quiet_workspace, tab_of};
+use crate::workspace::popover_kit::{click, spots, window};
+use gpui_kit::component::input::TextareaState;
+use gpui_kit::test::TestWindowExt as _;
+use gpui_kit::{AnyWindowHandle, TestAppContext};
+
+fn git(dir: &Path, args: &[&str]) {
+    let mut command = std::process::Command::new(crate::disk::git().expect("git is here"));
+    crate::testkit::git::hermetic(&mut command);
+    let ran = command
+        .current_dir(dir)
+        .args(["-c", "user.name=Test", "-c", "user.email=test@example.invalid", "-c", "init.defaultBranch=main"])
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(ran.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&ran.stderr));
+}
+
+/// A project with two commits behind it and a file that is staged.
+fn project(name: &str) -> Scratch {
+    let scratch = Scratch::new(name);
+    let dir = scratch.create();
+    git(dir, &["init", "-q"]);
+    std::fs::write(dir.join("a.txt"), "one\n").unwrap();
+    git(dir, &["add", "a.txt"]);
+    git(dir, &["commit", "-q", "-m", "Add a"]);
+    std::fs::write(dir.join("b.txt"), "b\n").unwrap();
+    git(dir, &["add", "b.txt"]);
+    git(dir, &["commit", "-q", "-m", "Add b"]);
+    std::fs::write(dir.join("a.txt"), "one\ntwo\n").unwrap();
+    git(dir, &["add", "a.txt"]);
+    scratch
+}
+
+/// A program that answers the one question with `words`, and logs the question to `log`.
+fn answering(dir: &Path, words: &str, log: &Path) -> Vec<String> {
+    stand_in(
+        dir,
+        &format!(
+            r#"read -r init
+printf '%s\n' '{{"jsonrpc":"2.0","id":1,"result":{{"protocolVersion":1,"agentCapabilities":{{}}}}}}'
+read -r new
+printf '%s\n' '{{"jsonrpc":"2.0","id":2,"result":{{"sessionId":"s1"}}}}'
+read -r prompt
+printf '%s\n' "$prompt" > '{log}'
+printf '%s\n' '{{"jsonrpc":"2.0","method":"session/update","params":{{"sessionId":"s1","update":{{"sessionUpdate":"agent_message_chunk","content":{{"type":"text","text":{words}}}}}}}}}'
+printf '%s\n' '{{"jsonrpc":"2.0","id":3,"result":{{"stopReason":"end_turn"}}}}'
+read -r rest
+"#,
+            log = log.display(),
+            words = serde_json::to_string(words).unwrap()
+        ),
+    )
+}
+
+/// A program that cannot go on.
+fn failing(dir: &Path) -> Vec<String> {
+    stand_in(dir, "echo 'quota is over' >&2\nexit 2\n")
+}
+
+fn stand_in(dir: &Path, body: &str) -> Vec<String> {
+    let path = dir.join("agent.sh");
+    let staged = dir.join("agent.sh.part");
+    std::fs::write(&staged, body).unwrap();
+    std::fs::rename(&staged, &path).unwrap();
+    vec!["sh".to_string(), path.to_string_lossy().into_owned()]
+}
+
+const WORDS: &str = "Add the second line to a\n\nThe file had one.";
+
+/// The window of the test platform: one pane that is a Thread of the agent `line` runs, and the panel of the changes at the right over `root`,
+/// where git has said that `a.txt` is staged. Nothing here asks git or GitHub (what the panel was told is fresh), and the agent is asked only by
+/// a press.
+fn thread_with_changes(cx: &mut TestAppContext, root: &Path, line: &str) -> (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>) {
+    let (root, line) = (root.to_path_buf(), line.to_string());
+    let (guard, handle, view) = window(cx, |window, cx| {
+        let mut ws = quiet_workspace(window, cx);
+        tab_of(&mut ws, &[1], "main", window, cx);
+        let terminal = ws.panes[&1].terminal.clone();
+        terminal.update(cx, |terminal, cx| {
+            terminal.hears(
+                &[
+                    crate::chat::Event::Reset,
+                    crate::chat::Event::Hello { who: "Stand-in".into(), cwd: root.display().to_string(), ready: true, session: None },
+                ],
+                cx,
+            );
+            terminal.remember_chat_command(Some(line));
+        });
+        ws.files.following = ws.current_directory(cx);
+        ws.files.tree = Some(files::Tree::far(root.clone()));
+        ws.files.open = true;
+        ws.files.card.view = View::Changes;
+        ws.files.card.ship.read = Some(ship::Read {
+            root: root.clone(),
+            status: Status {
+                branch: Branch { name: Some("main".to_string()), oid: Some("0123456789abcdef".to_string()), upstream: None, ahead: 0, behind: 0 },
+                files: vec![File {
+                    path: "a.txt".to_string(),
+                    from: None,
+                    index: Some(crate::gitops::Kind::Modified),
+                    worktree: None,
+                    conflict: None,
+                    untracked: false,
+                }],
+                more: 0,
+            },
+            branch_changes: None,
+            at: Instant::now(),
+            of: Vec::new(),
+            settled: Vec::new(),
+        });
+        ws.files.card.ship.reading = None;
+        ws.files.card.ship.author = Some((root, Ok("Test <test@example.invalid>".to_string())));
+        ws
+    });
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(gpui_kit::px(1320.0), gpui_kit::px(836.0)));
+        window.render_frame(cx);
+    })
+    .expect("the window is open");
+    settle(cx, handle);
+    (guard, handle, view)
+}
+
+fn command_of(agent: &[String]) -> String {
+    format!("\"$CURSIO_BIN\" acp -- {}", agent.join(" "))
+}
+
+fn text(cx: &mut TestAppContext, view: &Entity<Workspace>) -> String {
+    view.read_with(cx, |ws, cx| ws.ship_text(cx))
+}
+
+fn box_of(cx: &mut TestAppContext, view: &Entity<Workspace>) -> Entity<TextareaState> {
+    view.read_with(cx, |ws, _| ws.files.card.ship.message.clone().expect("the commit box is made"))
+}
+
+fn put(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Workspace>, words: &str) {
+    let message = box_of(cx, view);
+    cx.update_window(handle, |_, window, cx| message.update(cx, |message, cx| message.set_value(words.to_string(), window, cx))).expect("the window is open");
+}
+
+/// A press that is made by the window's own way in, with nothing run after it: what the panel says while the agent is at work is seen before
+/// the answer is read.
+fn press(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Workspace>) {
+    cx.update_window(handle, |_, window, cx| view.update(cx, |ws, cx| ws.ship_write(Aim::Commit, window, cx))).expect("the window is open");
+}
+
+fn names(cx: &mut TestAppContext, handle: AnyWindowHandle) -> Vec<String> {
+    spots(cx, handle, "ship-").into_keys().collect()
+}
+
+#[gpui_kit::test]
+fn a_thread_that_can_be_asked_has_the_write_button_in_the_well_of_the_commit_box(cx: &mut TestAppContext) {
+    if crate::disk::git().is_none() {
+        return;
+    }
+    let project = project("write-window-where");
+    let place = Scratch::new("write-window-where-agent");
+    let agent = answering(place.create(), WORDS, &place.join("asked.json"));
+    let (_guard, handle, view) = thread_with_changes(cx, &project, &command_of(&agent));
+    let drawn = spots(cx, handle, "ship-");
+    let (message, write, commit) = (drawn["ship-message"], drawn.get("ship-write").copied(), drawn["ship-commit"]);
+    let write = write.unwrap_or_else(|| panic!("the button is drawn; what is: {:?}", drawn.keys().collect::<Vec<_>>()));
+    // Inside the well, at its right, and not the one button with a fill of the place: it is the small one, and it is over Commit.
+    assert!(write[0] > message[0] + message[2] / 2.0 && write[0] + write[2] <= message[0] + message[2] + 0.5, "{write:?} is at the right of the well {message:?}");
+    assert!(write[1] >= message[1] && write[1] + write[3] <= message[1] + message[3], "{write:?} is in the well {message:?}");
+    assert!(write[3] < commit[3], "{write:?} is smaller than Commit {commit:?}");
+    assert!(!drawn.contains_key("ship-write-cancel") && !drawn.contains_key("ship-write-line") && !drawn.contains_key("ship-write-failed"));
+    let _ = view;
+}
+
+#[gpui_kit::test]
+fn there_is_no_button_where_it_would_only_fail(cx: &mut TestAppContext) {
+    if crate::disk::git().is_none() {
+        return;
+    }
+    let project = project("write-window-hidden");
+    let place = Scratch::new("write-window-hidden-agent");
+    let agent = answering(place.create(), WORDS, &place.join("asked.json"));
+    let (_guard, handle, view) = thread_with_changes(cx, &project, &command_of(&agent));
+    assert!(names(cx, handle).contains(&"ship-write".to_string()), "the button is there to begin with");
+    let hidden = |cx: &mut TestAppContext, why: &str| {
+        let drawn = names(cx, handle);
+        assert!(!drawn.contains(&"ship-write".to_string()), "{why}: {drawn:?}");
+        assert!(drawn.contains(&"ship-commit".to_string()), "{why}: the rest of the box is drawn: {drawn:?}");
+    };
+
+    // A pane that shows the screen of the agent and not the conversation: there is no Thread to ask beside it.
+    view.update(cx, |ws, _| ws.panes.get_mut(&1).unwrap().chat_shown = false);
+    hidden(cx, "a Terminal pane");
+    view.update(cx, |ws, _| ws.panes.get_mut(&1).unwrap().chat_shown = true);
+    assert!(names(cx, handle).contains(&"ship-write".to_string()), "the Thread is shown again, and the button with it");
+
+    // Nothing staged: nothing to word.
+    let staged = view.update(cx, |ws, _| ws.files.card.ship.read.as_mut().map(|read| std::mem::take(&mut read.status.files)));
+    hidden(cx, "nothing staged");
+    view.update(cx, |ws, _| ws.files.card.ship.read.as_mut().unwrap().status.files = staged.unwrap());
+    assert!(names(cx, handle).contains(&"ship-write".to_string()));
+
+    // A message that is being amended already has its words.
+    view.update(cx, |ws, _| ws.files.card.ship.amend = true);
+    hidden(cx, "amending");
+    view.update(cx, |ws, _| ws.files.card.ship.amend = false);
+
+    // Something else is being done to the project.
+    view.update(cx, |ws, _| ws.files.card.ship.busy = Some("Pushing"));
+    hidden(cx, "busy");
+    view.update(cx, |ws, _| ws.files.card.ship.busy = None);
+    assert!(names(cx, handle).contains(&"ship-write".to_string()));
+
+    // The project is on another computer: what is read is read here.
+    view.update(cx, |ws, _| ws.machine = Some("far".to_string()));
+    hidden(cx, "another computer");
+    view.update(cx, |ws, _| ws.machine = None);
+    assert!(names(cx, handle).contains(&"ship-write".to_string()));
+}
+
+#[gpui_kit::test]
+fn an_agent_whose_line_needs_a_shell_to_be_run_is_not_asked(cx: &mut TestAppContext) {
+    if crate::disk::git().is_none() {
+        return;
+    }
+    let project = project("write-window-shell");
+    for line in ["\"$CURSIO_BIN\" acp -- sh -c 'echo hi' && rm -rf /tmp/x", "\"$CURSIO_BIN\" acp -- agent $HOME", "\"$CURSIO_BIN\" acp -- agent | tee log", "\"$CURSIO_BIN\" acp --"] {
+        let (_guard, handle, view) = thread_with_changes(cx, &project, line);
+        let drawn = names(cx, handle);
+        assert!(!drawn.contains(&"ship-write".to_string()), "{line}: {drawn:?}");
+        assert!(drawn.contains(&"ship-commit".to_string()), "{line}: {drawn:?}");
+        press(cx, handle, &view);
+        assert_eq!(view.read_with(cx, |ws, _| ws.files.card.ship.write.running()), None, "{line}: a press that has no button asks no one");
+    }
+}
+
+#[gpui_kit::test]
+fn a_press_asks_the_agent_of_the_thread_and_the_words_come_in_whole_and_one_undo_brings_the_old_text_back(cx: &mut TestAppContext) {
+    if crate::disk::git().is_none() {
+        return;
+    }
+    let project = project("write-window-press");
+    let place = Scratch::new("write-window-press-agent");
+    let log = place.join("asked.json");
+    let agent = answering(place.create(), &format!("```\n{WORDS}\n```"), &log);
+    let (_guard, handle, view) = thread_with_changes(cx, &project, &command_of(&agent));
+    put(cx, handle, &view, "my own words");
+
+    // The press (the same click that a person makes) asks the agent, and the words arrive in the box.
+    click(cx, handle, "ship-", "ship-write");
+    cx.run_until_parked();
+    settle(cx, handle);
+    assert_eq!(text(cx, &view), WORDS, "the words are in the box, whole, as the agent said them and without its fence");
+    let drawn = names(cx, handle);
+    assert!(drawn.contains(&"ship-write".to_string()), "the button is `Write` again: {drawn:?}");
+    assert!(!drawn.contains(&"ship-write-cancel".to_string()) && !drawn.contains(&"ship-write-line".to_string()) && !drawn.contains(&"ship-write-failed".to_string()), "{drawn:?}");
+    assert_eq!(view.read_with(cx, |ws, _| ws.files.card.ship.write.running()), None);
+
+    // What the agent was asked is the staged change, worded as the project words its commits, and carries no folder of the person.
+    let asked: serde_json::Value = serde_json::from_str(std::fs::read_to_string(&log).expect("the agent was asked").trim()).unwrap();
+    let ask = asked["params"]["prompt"][0]["text"].as_str().expect("the question").to_string();
+    assert!(ask.starts_with("[Cursio one-off]") && ask.contains("+two\n") && ask.contains("- Add b\n"), "{ask}");
+    assert!(!ask.contains(&project.to_string_lossy().into_owned()), "{ask}");
+
+    // Nothing was committed, staged or pushed: the person looks at the words, and commits when they like them.
+    let (staged, commits) = (crate::gitops::status(&project).unwrap().staged().count(), crate::gitops::log(&project, 10).unwrap().len());
+    assert_eq!((staged, commits), (1, 2));
+
+    // The field's own undo brings the earlier text back.
+    let message = box_of(cx, &view);
+    cx.update_window(handle, |_, window, cx| message.update(cx, |message, cx| message.focus(window, cx))).expect("the window is open");
+    cx.simulate_keystrokes(handle, "cmd-z");
+    assert_eq!(text(cx, &view), "my own words", "one undo, and the text that was there is there");
+}
+
+#[gpui_kit::test]
+fn while_the_agent_writes_the_button_says_cancel_and_the_field_says_so_in_a_quiet_line_and_keeps_its_words(cx: &mut TestAppContext) {
+    if crate::disk::git().is_none() {
+        return;
+    }
+    let project = project("write-window-writing");
+    let place = Scratch::new("write-window-writing-agent");
+    let agent = answering(place.create(), WORDS, &place.join("asked.json"));
+    let (_guard, handle, view) = thread_with_changes(cx, &project, &command_of(&agent));
+    put(cx, handle, &view, "my own words");
+
+    press(cx, handle, &view);
+    assert_eq!(view.read_with(cx, |ws, _| ws.files.card.ship.write.running()), Some(Aim::Commit));
+    let drawn = spots(cx, handle, "ship-");
+    let (message, cancel, line) = (drawn["ship-message"], drawn.get("ship-write-cancel").copied(), drawn.get("ship-write-line").copied());
+    let (cancel, line) = (cancel.expect("the button says Cancel"), line.expect("the field says that it is writing"));
+    assert!(!drawn.contains_key("ship-write"), "it is one button: it is Write or Cancel");
+    assert!(line[1] >= message[1] && line[1] + line[3] <= message[1] + message[3], "the line {line:?} is in the well {message:?}");
+    assert!(cancel[1] >= message[1] && cancel[1] + cancel[3] <= message[1] + message[3], "the button {cancel:?} is in the well {message:?}");
+    assert_eq!(text(cx, &view), "my own words", "what was there stays until the new words come");
+    assert!(drawn.contains_key("ship-commit"), "Commit is where it was");
+
+    // The agent has not begun (nothing was read yet): a press of Cancel ends the try and nothing comes after.
+    click(cx, handle, "ship-", "ship-write-cancel");
+    let drawn = names(cx, handle);
+    assert!(drawn.contains(&"ship-write".to_string()) && !drawn.contains(&"ship-write-cancel".to_string()) && !drawn.contains(&"ship-write-line".to_string()), "{drawn:?}");
+    assert!(!drawn.contains(&"ship-write-failed".to_string()), "ending it is not a failure: {drawn:?}");
+    cx.run_until_parked();
+    settle(cx, handle);
+    assert_eq!(text(cx, &view), "my own words", "words that were not wanted any more do not come");
+    assert!(!names(cx, handle).contains(&"ship-write-failed".to_string()));
+    assert!(!place.join("asked.json").exists(), "the agent that was cancelled before it began was not asked");
+}
+
+#[gpui_kit::test]
+fn a_failure_is_one_line_the_field_is_as_it_was_and_the_button_is_write_again(cx: &mut TestAppContext) {
+    if crate::disk::git().is_none() {
+        return;
+    }
+    let project = project("write-window-failure");
+    let place = Scratch::new("write-window-failure-agent");
+    let agent = failing(place.create());
+    let (_guard, handle, view) = thread_with_changes(cx, &project, &command_of(&agent));
+    put(cx, handle, &view, "my own words");
+
+    click(cx, handle, "ship-", "ship-write");
+    cx.run_until_parked();
+    settle(cx, handle);
+    let drawn = names(cx, handle);
+    assert!(drawn.contains(&"ship-write-failed".to_string()), "one line says it: {drawn:?}");
+    assert!(drawn.contains(&"ship-write".to_string()) && !drawn.contains(&"ship-write-cancel".to_string()) && !drawn.contains(&"ship-write-line".to_string()), "{drawn:?}");
+    assert_eq!(text(cx, &view), "my own words", "the field is as it was");
+    let said = view.read_with(cx, |ws, _| ws.files.card.ship.write.failed.clone()).expect("the failure is kept");
+    assert_eq!(said.0, Aim::Commit);
+    assert!(said.1.starts_with("Could not write the message: the agent ended (exit code 2) before it answered"), "{}", said.1);
+    assert!(!said.1.contains('\n') && !said.1.ends_with('.'), "{}", said.1);
+
+    // Typing in the box is the person going on: the line is gone.
+    put(cx, handle, &view, "my own words, and more");
+    let message = box_of(cx, &view);
+    cx.update_window(handle, |_, window, cx| message.update(cx, |message, cx| message.replace_all("my own words, and more!", window, cx))).expect("the window is open");
+    assert!(!names(cx, handle).contains(&"ship-write-failed".to_string()), "a change of the text takes the line away");
+
+    // And so is a second press: it begins again and the old line does not stay.
+    view.update(cx, |ws, _| ws.files.card.ship.write.failed = Some((Aim::Commit, "Could not write the message: it was stopped".to_string())));
+    press(cx, handle, &view);
+    assert_eq!(view.read_with(cx, |ws, _| ws.files.card.ship.write.failed.clone()), None, "a press clears what the last try said");
+    click(cx, handle, "ship-", "ship-write-cancel");
+}
+
+#[gpui_kit::test]
+fn words_that_were_asked_for_one_project_are_not_put_in_the_box_of_another(cx: &mut TestAppContext) {
+    if crate::disk::git().is_none() {
+        return;
+    }
+    let project = project("write-window-other");
+    let place = Scratch::new("write-window-other-agent");
+    let agent = answering(place.create(), WORDS, &place.join("asked.json"));
+    let (_guard, handle, view) = thread_with_changes(cx, &project, &command_of(&agent));
+    press(cx, handle, &view);
+    assert_eq!(view.read_with(cx, |ws, _| ws.files.card.ship.write.running()), Some(Aim::Commit));
+    // Another project is shown (the window does this when the panel follows another folder): the box is that project's.
+    view.update(cx, |ws, _| {
+        let other = PathBuf::from("/tmp/another-project");
+        assert!(ws.files.card.ship.show(&other, "").is_some());
+    });
+    assert_eq!(view.read_with(cx, |ws, _| ws.files.card.ship.write.running()), None, "the try for the box that was shown is ended");
+    cx.run_until_parked();
+    settle(cx, handle);
+    assert_eq!(text(cx, &view), "", "nothing came into the box of the other project");
+    assert!(!names(cx, handle).contains(&"ship-write-failed".to_string()));
+}
+
+#[gpui_kit::test]
+fn a_commit_that_is_made_while_the_agent_writes_ends_the_try(cx: &mut TestAppContext) {
+    if crate::disk::git().is_none() {
+        return;
+    }
+    let project = project("write-window-commit");
+    git(&project, &["config", "user.name", "Test"]);
+    git(&project, &["config", "user.email", "test@example.invalid"]);
+    let place = Scratch::new("write-window-commit-agent");
+    let agent = answering(place.create(), WORDS, &place.join("asked.json"));
+    let (_guard, handle, view) = thread_with_changes(cx, &project, &command_of(&agent));
+    put(cx, handle, &view, "my own words");
+    press(cx, handle, &view);
+    assert_eq!(view.read_with(cx, |ws, _| ws.files.card.ship.write.running()), Some(Aim::Commit));
+    cx.update_window(handle, |_, window, cx| view.update(cx, |ws, cx| ws.ship_commit(window, cx))).expect("the window is open");
+    assert_eq!(view.read_with(cx, |ws, _| ws.files.card.ship.write.running()), None, "what is written is what is committed: the words that came after would land in an empty box");
+    cx.run_until_parked();
+    assert!(!text(cx, &view).contains("second line"), "the words that were asked for before the commit did not come into the box after it");
+}

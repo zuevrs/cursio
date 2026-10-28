@@ -1,0 +1,93 @@
+//! "Write it for me" in the window: which agent is asked, which button a field has, what a press and a second press do, and where the words go
+//! when they come. What is asked and how the answer is read is `ship_text`; the one-off conversation is `acp::write_within`.
+//!
+//! The words come into the field as a whole, by the field's own replace that its undo knows, so the person's earlier text is one undo away.
+//! Nothing is committed, pushed or opened from here.
+
+use super::ship::{Place, Where};
+use super::ship_text::{self, Aim, Kind, Offer, Written};
+use super::*;
+
+impl Workspace {
+    /// The agent of the Thread that has the keyboard, as the program and the words that start it. Only a Thread has one that is asked: a
+    /// Terminal pane shows the agent's own screen, which is no conversation to begin beside it. A line that needs a shell to be run is none.
+    fn write_agent(&self, cx: &gpui_kit::App) -> Option<Vec<String>> {
+        let pane = self.focused_pane().filter(|pane| pane.shows_chat())?;
+        let command = pane.terminal.read(cx).chat_command()?;
+        ship_text::argv_of(crate::agents::acp_command_of(command)?)
+    }
+
+    /// Which button the field of `aim` has now. It is not drawn where it would only fail: no Thread, a project on another computer, nothing
+    /// staged to word, a message that is being amended (it already has its words), or something else that is being done.
+    pub(super) fn ship_write_offer(&self, aim: Aim, cx: &gpui_kit::App) -> Offer {
+        let ship = &self.files.card.ship;
+        let local = matches!(self.ship_target(), Ok((Place::Here, _)));
+        let usable = match aim {
+            Aim::Commit => ship.staged() > 0 && !ship.amend && ship.busy.is_none(),
+            Aim::PullRequest => false,
+        };
+        ship_text::offer(aim, ship.write.running(), self.write_agent(cx).is_some(), local, usable)
+    }
+
+    /// The press of the button of `aim`: `Write` asks the agent, `Cancel` ends the try. A press that has no button is nothing.
+    pub(super) fn ship_write(&mut self, aim: Aim, window: &mut Window, cx: &mut Context<Self>) {
+        match self.ship_write_offer(aim, cx) {
+            Offer::Hidden => {}
+            Offer::Cancel => {
+                self.files.card.ship.write.cancel();
+                cx.notify();
+            }
+            Offer::Write => self.ship_write_begin(aim, window, cx),
+        }
+    }
+
+    fn ship_write_begin(&mut self, aim: Aim, window: &mut Window, cx: &mut Context<Self>) {
+        let (Some(command), Ok((Place::Here, root))) = (self.write_agent(cx), self.ship_target()) else { return };
+        let kind = match aim {
+            Aim::Commit => Kind::Commit,
+            Aim::PullRequest => return,
+        };
+        let Some(turn) = self.files.card.ship.write.begin(aim) else { return };
+        let (cancel, serial) = (turn.cancel, turn.serial);
+        let asked = root.clone();
+        let task = cx.spawn_in(window, async move |this, cx| {
+            let answer = cx.background_executor().spawn(async move { ship_text::run(&command, &asked, &kind, &cancel) }).await;
+            let _ = this.update_in(cx, |this, window, cx| this.ship_written(serial, aim, &root, answer, window, cx));
+        });
+        self.files.card.ship.write.hold(serial, task);
+        cx.notify();
+    }
+
+    /// The agent answered, or could not. What comes is wanted only if the person did not end the try, the project is still the one shown,
+    /// and what the words are for is still as it was.
+    fn ship_written(&mut self, serial: u64, aim: Aim, root: &Path, answer: Result<Written, String>, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.files.card.ship.write.end(serial) {
+            return;
+        }
+        cx.notify();
+        let ship = &mut self.files.card.ship;
+        if !ship.is_shown(root) || (aim == Aim::Commit && ship.amend) {
+            return;
+        }
+        match answer {
+            Err(why) => ship.write.failed = Some((aim, ship_text::failure_words(aim, &why))),
+            Ok(written) => self.ship_write_fill(aim, &written, window, cx),
+        }
+    }
+
+    /// The words into the field, whole and by its own replace: its undo brings the earlier text back.
+    fn ship_write_fill(&mut self, aim: Aim, written: &Written, window: &mut Window, cx: &mut Context<Self>) {
+        match aim {
+            Aim::Commit => {
+                let Some(message) = self.files.card.ship.message.clone() else { return };
+                message.update(cx, |message, cx| message.replace_all(written.message(), window, cx));
+                let ship = &mut self.files.card.ship;
+                // What was said of the last try is not said of this text.
+                if ship.problem.as_ref().is_some_and(|problem| problem.at == Where::Commit) {
+                    ship.problem = None;
+                }
+            }
+            Aim::PullRequest => {}
+        }
+    }
+}
