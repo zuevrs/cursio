@@ -396,6 +396,9 @@ impl Workspace {
                         if tab.zoomed == Some(id) {
                             link.push_str(" [zoomed]");
                         }
+                        if let Some(float) = self.float.get(tab.id, id) {
+                            link.push_str(&format!(" [floating {}]", float.corner.word()));
+                        }
                         // What a pane that is being switched shows in the place of what it is (see `switch_cover`).
                         if let Some(report) = self.switching_report(id, cx) {
                             link.push_str(&format!(" [{report}]"));
@@ -412,6 +415,7 @@ impl Workspace {
         out.push_str(&self.look_report());
         out.push_str(&self.zoom_report());
         out.push_str(&self.park_report(cx));
+        out.push_str(&self.float_report());
         out.push_str(&self.task_report(cx));
         out.push_str(&self.plugins_report());
         out.push_str(&self.pill_report());

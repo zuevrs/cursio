@@ -6,6 +6,7 @@ impl Workspace {
     /// Notes that the arrangement changed; it is written out a moment later,
     /// once, however many changes there were.
     pub(super) fn touch(&mut self, cx: &mut Context<Self>) {
+        self.tell_floats();
         if !self.persist || self.save_task.is_some() {
             return;
         }

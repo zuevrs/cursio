@@ -146,6 +146,7 @@ fn a_welcome_that_says_park_is_read_and_one_from_before_parking_says_nothing_of_
         manager: false,
         wake: None,
         park,
+        reads: Vec::new(),
     };
     let said = serde_json::to_string(&now(true)).unwrap();
     assert!(said.contains("\"park\":true"), "{said}");

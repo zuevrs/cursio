@@ -640,6 +640,10 @@ pub enum Request {
     /// the pile. The server keeps the word so that a window that comes up later, or a second window, does not give the pane a tab of its own
     /// (`PaneInfo::parked`). Answered with `Ok`. Only a server that said `Welcome::park` can read it.
     Park { pane: u32, on: bool },
+    /// Says that the pane `pane` floats over its tab in a window (`on`), or does not any more. The server keeps the word so that `cursio ps` and
+    /// a window that comes up later can say it (`PaneInfo::floating`); it changes nothing about the pane. Answered with `Ok`. Only a server that
+    /// said `float` in `Welcome::reads` can read it.
+    Float { pane: u32, on: bool },
 }
 
 /// A request from the command line or a tool to start several programs at once as one tab.
@@ -698,6 +702,23 @@ impl Request {
     pub fn needs_park(&self) -> bool {
         matches!(self, Request::Park { .. })
     }
+
+    /// The word that a server must have said in `Welcome::reads` before it is sent this request, for the requests that came after the first
+    /// release: a server from before them hangs up on what it cannot read, and the window would send it again once it had mended the link.
+    pub fn needs_read(&self) -> Option<&'static str> {
+        match self {
+            Request::Float { .. } => Some(READS_FLOAT),
+            _ => None,
+        }
+    }
+}
+
+/// What a server says it reads, in `Welcome::reads`, of the requests that came after the first release (`Request::needs_read`).
+pub const READS_FLOAT: &str = "float";
+
+/// All of them: what a server of this build says.
+pub fn reads() -> Vec<String> {
+    vec![READS_FLOAT.to_string()]
 }
 
 /// Exact diagnostic signals contributing to a pane's current agent state (`cursio agent explain`).
@@ -851,6 +872,10 @@ pub struct PaneInfo {
     /// server cannot (`worktree new --agent` and `--machine`: `control::power_verdict_among`, build76).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mode: Option<String>,
+    /// A window floats the pane over its tab (`Request::Float`): it is a picture in picture there and no tile of the split. A server from before
+    /// says none, and a reader from before ignores the key.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub floating: bool,
 }
 
 /// What a test says of a pane when it is not what the test is about: a shell with the process id 1, 80 by 24 with a scrollback of 100,
@@ -878,6 +903,7 @@ pub(crate) fn pane_info_for_test(id: u32) -> PaneInfo {
         tab: None,
         parked: false,
         mode: None,
+        floating: false,
     }
 }
 
@@ -961,6 +987,10 @@ pub enum Reply {
         /// only, and saved in its layout).
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         park: bool,
+        /// The words of the requests that came after the first release and that this server reads (`Request::needs_read`: `float`). A server from
+        /// before them says none, and it hangs up on a request that it cannot read, so a window sends none that is not said here.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        reads: Vec<String>,
     },
     Panes(Vec<PaneInfo>),
     Info {
@@ -1542,6 +1572,7 @@ mod tests {
                 manager: false,
                 wake: None,
                 park: false,
+                reads: Vec::new(),
             })
         };
         assert!(String::from_utf8_lossy(&hosting(true)).contains(r#""plugins":true"#));
@@ -1888,6 +1919,7 @@ mod tests {
             manager,
             wake: None,
             park: false,
+            reads: Vec::new(),
         };
         // The greeting of the server of the build before the managers, as it was on the wire (the keys and the parents were there, the
         // word was not): a window of this build reads it, and takes it for a server that cannot be sent a manager request.

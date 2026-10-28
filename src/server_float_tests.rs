@@ -1,0 +1,108 @@
+//! Floating panes on the server (`build81`, f4, `Request::Float`): what the server says of a pane that a window floats over its tab, and that
+//! nothing else of the pane changes. The picture in picture is the window's (`workspace/float/`): the server keeps one word, so that
+//! `cursio ps` and a window that comes up later can say it. The windows' part is `workspace/float_lives_tests.rs`.
+
+use super::light_tests::window;
+use super::*;
+
+/// What a window was told since it was last asked.
+fn heard(queue: &mpsc::Receiver<Frame>) -> Vec<Reply> {
+    queue
+        .try_iter()
+        .filter_map(|frame| {
+            let mut bytes = &frame[..];
+            match wire::read_raw(&mut bytes).ok()?.into_outgoing().ok()? {
+                wire::Outgoing::Reply(reply) => Some(reply),
+                _ => None,
+            }
+        })
+        .collect()
+}
+
+#[test]
+fn a_pane_that_floats_says_so_in_what_the_server_says_of_it_and_one_that_does_not_says_nothing() {
+    let server = Server::new_test_server();
+    let _agent = server.add_test_pane(1, None, "claude", None);
+    let _shell = server.add_test_pane(2, None, "zsh", None);
+    assert!(server.infos().iter().all(|info| !info.floating));
+    server.set_floating(1, true).expect("a pane of this server");
+    let infos = server.infos();
+    assert!(infos.iter().find(|info| info.id == 1).unwrap().floating);
+    assert!(!infos.iter().find(|info| info.id == 2).unwrap().floating);
+    // A pane that does not float says nothing: what an older reader sees of the list is what it saw.
+    let plain = serde_json::to_string(infos.iter().find(|info| info.id == 2).unwrap()).unwrap();
+    assert!(!plain.contains("floating"), "{plain}");
+    server.set_floating(1, false).expect("and the word goes again");
+    assert!(server.infos().iter().all(|info| !info.floating));
+    assert!(server.set_floating(99, true).is_err(), "a pane that is nobody's cannot float");
+}
+
+#[test]
+fn floating_changes_nothing_else_of_a_pane_it_stays_parked_or_not_and_keeps_its_helpers_and_its_agent() {
+    let server = Server::new_test_server();
+    let _lead = server.add_test_pane(1, None, "claude", None);
+    let _helper = server.add_test_pane(2, Some(1), "claude", None);
+    server.say_test_pane(1, AgentState::Working, Some("claude"), Some("on it"));
+    server.set_parked(2, true).unwrap();
+    server.set_floating(1, true).unwrap();
+    server.say_test_pane(1, AgentState::Waiting, Some("claude"), Some("May I run the tests?"));
+    let infos = server.infos();
+    let lead = infos.iter().find(|info| info.id == 1).unwrap();
+    assert!(lead.floating && !lead.parked);
+    assert_eq!(lead.status.as_ref().map(|status| status.state), Some(AgentState::Waiting), "the server hears it as it hears any pane");
+    assert_eq!(lead.children, vec![2], "its helpers are still under it");
+    assert!(infos.iter().find(|info| info.id == 2).is_some_and(|info| info.parked && !info.floating), "the word is its own: a parked pane does not float");
+    assert!(server.pane(1).is_some(), "the pane is still the server's own");
+}
+
+#[test]
+fn the_request_to_float_is_answered_ok_and_the_list_says_the_word_and_a_pane_nobody_has_is_answered_in_words() {
+    let server = Server::new_test_server();
+    let _one = server.add_test_pane(1, None, "zsh", None);
+    let _two = server.add_test_pane(2, None, "zsh", None);
+    let (client, queue) = window(1);
+    lock(&server.clients).push(client.clone());
+    let _ = heard(&queue);
+    assert!(server.handle(&client, Request::Float { pane: 2, on: true }));
+    assert_eq!(heard(&queue), vec![Reply::Ok]);
+    assert!(server.handle(&client, Request::List));
+    let listed = heard(&queue).into_iter().find_map(|reply| match reply {
+        Reply::Panes(panes) => Some(panes),
+        _ => None,
+    });
+    let listed = listed.expect("the list");
+    assert_eq!(listed.iter().filter(|info| info.floating).map(|info| info.id).collect::<Vec<_>>(), vec![2]);
+    assert!(server.handle(&client, Request::Float { pane: 99, on: true }), "the connection goes on");
+    assert!(
+        matches!(heard(&queue).as_slice(), [Reply::Error { pane: Some(99), message }] if message == "no such pane"),
+        "a pane that is nobody's is told in words"
+    );
+}
+
+#[test]
+fn a_server_says_in_its_greeting_that_it_reads_float_and_the_request_needs_that_word() {
+    assert_eq!(wire::reads(), vec!["float".to_string()]);
+    assert_eq!(Request::Float { pane: 1, on: true }.needs_read(), Some(wire::READS_FLOAT));
+    assert_eq!(Request::Park { pane: 1, on: true }.needs_read(), None, "what came before is not asked for by a word");
+    assert_eq!(Request::List.needs_read(), None);
+    let welcome = Reply::Welcome {
+        version: wire::VERSION,
+        server_id: 1,
+        pid: 1,
+        panes: Vec::new(),
+        chat_tokens: true,
+        parent_panes: Vec::new(),
+        plugins: true,
+        manager: true,
+        wake: None,
+        park: true,
+        reads: wire::reads(),
+    };
+    let said = serde_json::to_string(&welcome).unwrap();
+    assert!(said.contains("\"reads\":[\"float\"]"), "{said}");
+    assert_eq!(serde_json::from_str::<Reply>(&said).unwrap(), welcome);
+    // A welcome from before has no `reads`, and reads as a server that says no word.
+    let before = br#"{"Welcome":{"version":2,"server_id":7,"pid":1,"panes":[],"chat_tokens":true,"parent_panes":[],"manager":true,"park":true}}"#;
+    let Reply::Welcome { reads, .. } = serde_json::from_slice(before).unwrap() else { panic!("not a welcome") };
+    assert!(reads.is_empty(), "a server from before the floats does not say it reads them");
+}

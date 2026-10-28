@@ -354,7 +354,7 @@ pub fn table(panes: &[PaneInfo], mine: Option<u32>) -> String {
         return "no panes\n".to_string();
     }
     let ordered = ordered_with_depth(panes);
-    let rows: Vec<[String; 7]> = ordered
+    let rows: Vec<[String; 8]> = ordered
         .into_iter()
         .map(|(pane, depth)| {
             let said = pane.status.as_ref().and_then(|status| {
@@ -372,6 +372,7 @@ pub fn table(panes: &[PaneInfo], mine: Option<u32>) -> String {
                     pane.id
                 ),
                 pane.tab.map_or_else(String::new, |tab| format!("tab {tab}")),
+                if pane.floating { "floating".to_string() } else { String::new() },
                 pane.name.clone().unwrap_or_else(|| "-".to_string()),
                 pane.process.clone(),
                 state_word(pane),
@@ -380,10 +381,10 @@ pub fn table(panes: &[PaneInfo], mine: Option<u32>) -> String {
             ]
         })
         .collect();
-    let header = ["PANE", "TAB", "NAME", "PROGRAM", "STATE", "SAID", "FOLDER"];
+    let header = ["PANE", "TAB", "PLACE", "NAME", "PROGRAM", "STATE", "SAID", "FOLDER"];
     // A column that nothing is said in has no use.
     let shown: Vec<usize> = (0..header.len())
-        .filter(|&column| !matches!(column, 1 | 5) || rows.iter().any(|row| !row[column].is_empty()))
+        .filter(|&column| !matches!(column, 1 | 2 | 6) || rows.iter().any(|row| !row[column].is_empty()))
         .collect();
     let mut widths = header.map(str::len);
     for row in &rows {
@@ -417,6 +418,7 @@ pub fn json(panes: &[PaneInfo]) -> Value {
                 json!({
                     "pane": pane.id,
                     "tab": pane.tab,
+                    "floating": pane.floating,
                     "name": pane.name,
                     "program": pane.process,
                     "folder": pane.cwd,
@@ -4295,3 +4297,8 @@ mod old_words_tests;
 /// The one sentence of the help that says a helper's power follows its Manager's current mode (build76).
 #[cfg(test)]
 mod power_mode_words_tests;
+
+/// What the command line says of a pane that floats over its tab (`build81`: the PLACE column of `cursio ps` and `floating` in its JSON).
+#[cfg(test)]
+#[path = "control/float_tests.rs"]
+mod float_tests;

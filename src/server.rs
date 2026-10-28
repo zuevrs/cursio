@@ -313,6 +313,8 @@ struct Pane {
     manager: AtomicBool,
     /// The person parked the pane (`Request::Park`): it is in no tab of any window, and a window that comes up leaves it in the pile.
     parked: AtomicBool,
+    /// A window floats the pane over its tab (`Request::Float`): only what its info says, for `cursio ps` and for a window that comes up later.
+    floating: AtomicBool,
     /// Whether the pane was started with a command (`agent start` / `Launch` with `input`).
     started_as_agent: bool,
     inner: Mutex<PaneInner>,
@@ -1256,6 +1258,7 @@ impl Pane {
             tab: None,
             parked: self.parked.load(Ordering::Acquire),
             mode: inner.mode.clone(),
+            floating: self.floating.load(Ordering::Acquire),
         }
     }
 
@@ -2148,6 +2151,7 @@ impl Server {
             parent_pane: Mutex::new(parent.filter(|&p| p != id)),
             manager: AtomicBool::new(parent.is_none()),
             parked: AtomicBool::new(false),
+            floating: AtomicBool::new(false),
             started_as_agent,
             inner: Mutex::new(PaneInner {
                 term,
@@ -2466,6 +2470,7 @@ impl Server {
             parent_pane: Mutex::new(parent_pane),
             manager: AtomicBool::new(replaced.as_ref().is_some_and(|r| r.manager)),
             parked: AtomicBool::new(false),
+            floating: AtomicBool::new(false),
             started_as_agent: check_agent_caps && spec.input.is_some(),
             inner: Mutex::new(PaneInner {
                 term,
@@ -4082,6 +4087,14 @@ impl Server {
         Ok(())
     }
 
+    /// Marks a pane as floating over its tab in a window, or takes the mark away (`Request::Float`). It changes nothing about the pane but what
+    /// its info says (`PaneInfo::floating`): the picture in picture is the window's, and a second window draws it from the saved layout.
+    fn set_floating(&self, id: u32, on: bool) -> Result<(), String> {
+        let pane = self.pane(id).ok_or("no such pane")?;
+        pane.floating.store(on, Ordering::Release);
+        Ok(())
+    }
+
     /// Puts the pane `id` under the pane `parent` as if `parent` had started it (`Request::Adopt`): the guards are `check_adoption`'s,
     /// by the caps in `orchestration`. Every window is told who the parent is now, and from here on the pane's turns are reported to
     /// `parent` as a started pane's are, and counted in its feed. A pane that is under `parent` already is no change.
@@ -4547,6 +4560,14 @@ impl Server {
                     client.reply(&Reply::Error { pane: Some(pane), message });
                 }
             },
+            Request::Float { pane, on } => match self.set_floating(pane, on) {
+                Ok(()) => {
+                    client.reply(&Reply::Ok);
+                }
+                Err(message) => {
+                    client.reply(&Reply::Error { pane: Some(pane), message });
+                }
+            },
             Request::Feed { pane } => {
                 // From now on this window is told each new line of the feeds of managers, as well as this one.
                 client.feeds.store(true, Ordering::Release);
@@ -4920,6 +4941,7 @@ impl Server {
             manager: true,
             wake: crate::wake::local_wake_info(),
             park: true,
+            reads: wire::reads(),
         });
         lock(&self.clients).push(client.clone());
         std::thread::Builder::new()
@@ -5705,6 +5727,11 @@ mod connect_tests;
 #[path = "server_park_tests.rs"]
 mod park_tests;
 
+/// A pane that a window floats over its tab (`Request::Float`, `build81`): the one word the server keeps of it, and that nothing else changes.
+#[cfg(test)]
+#[path = "server_float_tests.rs"]
+mod float_tests;
+
 /// The presses of a Stop for the agent in a pane: one, and for OpenCode two a gap apart (`Server::interrupt`).
 #[cfg(test)]
 #[path = "server_stop_presses_tests.rs"]
@@ -6038,6 +6065,7 @@ fn answers(request: &Request, reply: &Reply) -> bool {
                     | Request::Status { .. }
                     | Request::Manager { .. }
                     | Request::Park { .. }
+                    | Request::Float { .. }
                     | Request::Adopt { .. }
                     | Request::ReadRuns { .. },
                 Reply::Ok,
@@ -7589,6 +7617,7 @@ sleep 6
             parent_pane: Mutex::new(spec.parent_pane.filter(|&p| p != spec.pane)),
             manager: AtomicBool::new(false),
             parked: AtomicBool::new(false),
+            floating: AtomicBool::new(false),
             started_as_agent: spec.input.is_some(),
             inner: Mutex::new(PaneInner {
                 term,
