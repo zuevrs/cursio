@@ -932,7 +932,7 @@ struct Said {
 }
 
 fn run(rest: &[String]) -> Result<(Said, bool), String> {
-    let Some((verb, rest)) = rest.split_first() else { return Err("what is to be done? (root, files, read, thread)".to_string()) };
+    let Some((verb, rest)) = rest.split_first() else { return Err("cursio project: what is to be done? (root, files, read or thread)".to_string()) };
     let args = crate::control::Args::read(rest, &["--json"], &["--pane", "--find", "--limit", "--from", "--to", "--tail"])?;
     let root = root_for(args.option(&["--pane"]))?;
     let said = match verb.as_str() {
@@ -985,7 +985,7 @@ fn run(rest: &[String]) -> Result<(Said, bool), String> {
         }
         "thread" => {
             let [id] = args.words.as_slice() else {
-                return Err("thread: name one Thread, by the session id that the message which names it gives".to_string());
+                return Err("cursio project thread: name one Thread, by the session id that the message which names it gives".to_string());
             };
             let own = args.option(&["--pane"]).and_then(session_of);
             let text = threads::read(&root, own.as_deref(), id, number(&args, "--tail")?)?;
