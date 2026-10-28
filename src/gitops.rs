@@ -609,6 +609,30 @@ fn path_of(command: &Command) -> Option<String> {
     }
 }
 
+/// Makes a program the leader of a session and a group of its own: nothing that it starts (git, and the hooks, filters and credential helpers that git
+/// starts) can ask a person for anything on a terminal, and all of it can be ended with it (`end_group`). The git of `worktree` and `checkpoint` is
+/// run the same way, so that a hook that never ends does not outlive the call that gave up on it.
+pub(crate) fn lead_group(command: &mut Command) {
+    // SAFETY: only `setsid` and the signal mask, which are async-signal-safe, between fork and exec.
+    unsafe {
+        command.pre_exec(|| {
+            libc::setsid();
+            crate::pty::unblock_signals();
+            Ok(())
+        });
+    }
+}
+
+/// Ends a program that `lead_group` made, and everything that it started, and waits for it.
+pub(crate) fn end_group(child: &mut std::process::Child) {
+    // SAFETY: a signal to the group that the child is the leader of; it is not waited for yet, so its number is not another's.
+    unsafe {
+        libc::kill(-(child.id() as i32), libc::SIGKILL);
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
 fn run_once(
     program: &Path,
     dir: &Path,
@@ -653,21 +677,13 @@ fn run_once(
     if let Some(own) = path_of(&command) {
         command.env("PATH", gh::with_usual_places(&own));
     }
-    // SAFETY: only `setsid` and the signal mask, which are async-signal-safe, between fork and exec.
-    unsafe {
-        command.pre_exec(|| {
-            libc::setsid();
-            crate::pty::unblock_signals();
-            Ok(())
-        });
-    }
+    // It is its own group, so that all it started can be ended with it.
+    lead_group(&mut command);
     let spawn_deadline = Instant::now() + patience.min(Duration::from_secs(30));
     let mut child = crate::catalogue::spawn_until(&mut command, spawn_deadline).map_err(|error| match error.kind() {
         io::ErrorKind::NotFound => Trouble::Missing,
         _ => Trouble::Io(error.to_string()),
     })?;
-    // It is its own group, so that all it started can be ended with it.
-    let group = child.id() as i32;
     if let (Some(bytes), Some(mut stdin)) = (input, child.stdin.take()) {
         if bytes.len() <= 8 * 1024 {
             let _ = stdin.write_all(bytes);
@@ -689,13 +705,7 @@ fn run_once(
             Ok(Some(status)) => break Some(status),
             Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(5)),
             _ => {
-                // SAFETY: a signal to the group that the child is the leader of; it is not waited for yet, so its
-                // number is not another's.
-                unsafe {
-                    libc::kill(-group, libc::SIGKILL);
-                }
-                let _ = child.kill();
-                let _ = child.wait();
+                end_group(&mut child);
                 break None;
             }
         }

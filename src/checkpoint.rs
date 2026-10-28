@@ -475,6 +475,8 @@ impl Git {
     fn say(&self, args: &[&str], input: Option<Vec<u8>>) -> Result<Said> {
         let program = crate::disk::git().ok_or(Error::NoGit)?;
         let mut command = self.command(&program, args, input.is_some());
+        // Its own group, so that a hook that never ends is ended with the git that was given up on.
+        crate::gitops::lead_group(&mut command);
         let mut child = command.spawn().map_err(|error| Error::Git(format!("git did not start: {}", crate::io_words::why(&error))))?;
         if let Some(bytes) = input
             && let Some(mut stdin) = child.stdin.take()
@@ -498,8 +500,7 @@ impl Git {
                     nap = (nap * 2).min(Duration::from_millis(10));
                 }
                 _ => {
-                    let _ = child.kill();
-                    let _ = child.wait();
+                    crate::gitops::end_group(&mut child);
                     return Err(Error::Git(format!("git {} did not answer in {:?}", args.first().unwrap_or(&""), self.timeout)));
                 }
             }
