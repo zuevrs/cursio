@@ -206,10 +206,16 @@ impl Workspace {
             // The box that the pointer finds the switch in is 24 points high round the 20 of the drawn control, as every switch of the window
             // has (`controls::hit_box`), and a press on the points that are only the box's turns the switch too. One that cannot be turned (the
             // pull request is over) is drawn as it was left and answers nothing.
+            //
+            // A press does not move the keyboard, and the switch is no stop of the Tab key (Tab belongs to the terminal): the Switch of the
+            // library is a stop of its own that takes the keyboard when it is pressed, and drawn inert, as it is once the pull request is
+            // merged, it gives the keyboard to nobody, so that no key of the window (a new tab, the palette) answered until the pointer had
+            // pressed in a pane. The capture phase is the one that is before the Switch's own press, which is what takes the keyboard.
             let control = probe::named(
                 controls::hit_box(name, SWITCH)
+                    .capture_any_mouse_down(|_, window, _| window.prevent_default())
                     .when(enabled, |hit| hit.cursor_pointer().on_click(around))
-                    .child(Switch::new(SharedString::from(format!("{name}-switch"))).small().checked(on).accessibility_label(row.label).disabled(!enabled).on_click(own)),
+                    .child(Switch::new(SharedString::from(format!("{name}-switch"))).small().tab_stop(false).checked(on).accessibility_label(row.label).disabled(!enabled).on_click(own)),
                 move || name.to_string(),
             );
             // Its name and the switch on one line, and what it does under both, as wide as the block is: a name fits beside the (small)
