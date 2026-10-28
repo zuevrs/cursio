@@ -984,6 +984,8 @@ impl Engine {
     }
 
     pub(super) fn gone(&mut self, code: Option<i32>, out: &mut Vec<Out>) {
+        // The door was for the process that ended.
+        self.doorway.shut();
         let words = match code {
             Some(code) => format!("the agent ended (exit code {code})"),
             None => "the agent ended".to_string(),

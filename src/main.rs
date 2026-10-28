@@ -66,8 +66,6 @@ mod limits;
 pub mod manager;
 mod marks;
 mod mcp;
-// Only the tests open a door until the engine of `cursio acp` does (build88, item h3 takes the gate off).
-#[cfg(test)]
 mod mcp_http;
 mod mcp_setup;
 mod menu;

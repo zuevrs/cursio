@@ -436,6 +436,7 @@ fn quiet_slug(key: chat::QuietKey) -> &'static str {
     match key {
         chat::QuietKey::Undo => "undo",
         chat::QuietKey::Tools => "no-tools",
+        chat::QuietKey::ToolsHttp => "door",
     }
 }
 

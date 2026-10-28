@@ -160,6 +160,43 @@ fn the_tcp_door_of_a_thread_is_shut_in_each_way_it_says_and_asks_before_it_reads
     assert!(!door.contains("0.0.0.0") && !door.contains("UNSPECIFIED") && !door.contains("Ipv6Addr"), "the door must never listen on any address but the loopback one");
 }
 
+/// Who opens the door, and when it is shut: the rows of the engine's side, each a test of `src/acp/tests/tools_door.rs` and the reason.
+const TCP_DOOR_ENGINE: [(&str, &str); 3] = [
+    (
+        "a_thread_that_has_no_tools_is_given_no_door",
+        "the setting `chat_tools` (and the folder's own card of tools) decides whether a Thread has tools at all: a Thread that has none opens no \
+         door, whatever the agent takes",
+    ),
+    (
+        "the_door_is_shut_when_the_agent_ends",
+        "the door lives as long as the agent's process: when it ends, or is begun again, the port is let go of, so a Thread that is over leaves no \
+         address that answers",
+    ),
+    (
+        "an_agent_that_a_card_says_takes_programs_is_given_the_program_whatever_it_says_of_an_address",
+        "no agent but the one whose card says it takes an address is moved from the program it always had: the door is not a way round the program",
+    ),
+];
+
+#[test]
+fn the_engine_opens_a_door_only_for_a_thread_that_has_tools_and_an_agent_that_takes_an_address_and_shuts_it_with_the_agent() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let path = root.join("src/acp/tests/tools_door.rs");
+    let text = fs::read_to_string(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+    for (name, why) in TCP_DOOR_ENGINE {
+        assert!(text.contains(&format!("fn {name}(")), "tools_door.rs has no test `{name}`: the way it held is gone, and this is why it was there: {why}");
+    }
+    // The door is opened in ONE place of the engine, and nowhere else in the program but the test kit of the door itself.
+    let mut opened = Vec::new();
+    for (rel, lines) in code() {
+        if lines.iter().any(|line| line.contains("mcp_http::open(") || line.contains("mcp_http::open_with(")) {
+            opened.push(rel);
+        }
+    }
+    opened.sort();
+    assert_eq!(opened, ["src/acp/engine/door.rs"], "a place opens a door of a Thread that is new or gone: read it with a hostile eye");
+}
+
 #[test]
 fn every_unix_socket_that_is_listened_on_is_made_shut_and_asks_who_connects() {
     let mut taking = Vec::new();

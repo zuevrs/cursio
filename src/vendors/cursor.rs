@@ -95,6 +95,8 @@ pub const SPEC: VendorSpec = VendorSpec {
     // The recorded handshake of `cursor-agent acp` says `loadSession: true` (`traces/cursor`), and its `session/list` is what the card
     // reads.
     wake: super::wake::Wake::Load,
+    tools_door: super::ToolsDoor::Stdio,
+    lacks_question_tool: false,
 };
 
 /// What the words of a Cursor Agent start line mean for its power (`power`). It is at least `Safe`: its Plan and Ask modes are read only

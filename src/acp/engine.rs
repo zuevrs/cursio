@@ -7,6 +7,7 @@ mod swap;
 mod account;
 mod retry;
 mod asleep;
+mod door;
 
 #[cfg(test)]
 pub(crate) use self::session::learned_settings;
@@ -745,6 +746,8 @@ pub struct Engine {
     /// The agent is being brought back from sleep (`asleep.rs`): it is asked for the session that the Thread has, and what it tells of it is not
     /// shown, for the window has every row.
     waking: bool,
+    /// How the tools are given to the agent of this process, and the door of the Thread where they are given as an address (`door`).
+    doorway: door::Doorway,
 }
 
 /// A sign-in that is run at the terminal: what it is called, and what the engine was at when it began (which is what it is
@@ -854,6 +857,7 @@ impl Engine {
             side_wait: false,
             again: retry::Again::default(),
             waking: false,
+            doorway: door::Doorway::default(),
         }
     }
 

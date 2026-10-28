@@ -83,6 +83,8 @@ pub const SPEC: VendorSpec = VendorSpec {
     )),
     // Not with certainty: nothing recorded says Gemini CLI loads a session.
     wake: super::wake::Wake::Never("no recorded handshake of `gemini --acp` says it goes back to a session, and nobody has looked"),
+    tools_door: super::ToolsDoor::Stdio,
+    lacks_question_tool: false,
 };
 
 /// What the words of a Gemini CLI start line mean for its power (`power`). Gemini's default mode "Prompts for approval" (`chat_options.rs`

@@ -37,6 +37,7 @@ mod power_now_tests;
 mod power_mode_words_tests;
 #[cfg(test)]
 mod side_tests;
+mod tools_door_tests;
 
 // The default look is asked for by the window's effort card (and by the tests), never by the headless server.
 #[cfg_attr(not(feature = "gui"), allow(unused_imports))]
@@ -245,6 +246,24 @@ pub struct VendorSpec {
     /// `session/resume`, or never, with the reason. Only an agent that is certain to come back with what was said is let go of
     /// (`workspace/asleep.rs`); `wake::NOT_KNOWN` is what an agent with no card says.
     pub wake: wake::Wake,
+    /// How the agent takes the tool servers that a session is given (`mcpServers` of `session/new`, `load` and `resume`): as programs it starts
+    /// itself, which is the protocol's baseline, or as an address (`ToolsDoor`).
+    pub tools_door: ToolsDoor,
+    /// Whether the agent has no tool of its own that asks the person a question (dsh's ACP profile has none: a call of one ends in `unknown
+    /// tool`). Cursio gives such an agent its own `ask_user_question` among the tools it offers; every other card has a way of its own to ask
+    /// and is not given a second.
+    pub lacks_question_tool: bool,
+}
+
+/// How an agent takes the tool servers of a session.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ToolsDoor {
+    /// As programs that the agent starts itself and speaks to over their input and output: the protocol's baseline, which every card but one
+    /// has. Nothing is changed for these.
+    Stdio,
+    /// As an address that the agent is told and speaks to over HTTP (`dsh --profile acp` says `mcpCapabilities.http` and refuses a program).
+    /// The Thread opens a door of its own for it (`mcp_http`) and names the address and the key in the request.
+    Http,
 }
 
 /// What the ACP engine must do for a vendor-specific incoming JSON-RPC request or notification.

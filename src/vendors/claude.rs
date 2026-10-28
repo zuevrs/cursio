@@ -99,6 +99,8 @@ pub const SPEC: VendorSpec = VendorSpec {
     // The Sessions panel already goes back to a Claude Code session through `claude-agent-acp`'s `session/load` (`Product::chat`), and
     // what was said is Claude Code's own file.
     wake: super::wake::Wake::Load,
+    tools_door: super::ToolsDoor::Stdio,
+    lacks_question_tool: false,
 };
 
 /// What the words of a Claude Code start line mean for its power (`power`). In its default mode Claude asks before it changes anything

@@ -93,6 +93,8 @@ pub const SPEC: VendorSpec = VendorSpec {
     )),
     // `omp acp` says `loadSession` and `sessionCapabilities.resume` (`traces/omp`), and omp's session files are read by `sessions`.
     wake: super::wake::Wake::Load,
+    tools_door: super::ToolsDoor::Stdio,
+    lacks_question_tool: false,
 };
 
 /// What the words of an omp start line mean for its power (`power`). It is at least `Safe`: `--approval-mode always-ask` is one of the three

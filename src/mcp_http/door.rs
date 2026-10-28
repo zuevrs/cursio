@@ -131,7 +131,9 @@ impl Door {
         self.shared.is_closed()
     }
 
-    /// Shuts the door now: what is being worked on is taken back, and the port is let go of in a moment.
+    /// Shuts the door now: what is being worked on is taken back, and the port is let go of in a moment. A door that is dropped is shut the
+    /// same way; the engine only drops it.
+    #[cfg(test)]
     pub fn close(&self) {
         self.shared.close();
     }

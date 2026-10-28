@@ -106,6 +106,12 @@ pub const SPEC: VendorSpec = VendorSpec {
     // dsh answers `session/resume` and tells nothing of what was said (`acp_quirks.local_history` reads its own file where a window
     // needs it): the window already has the rows.
     wake: super::wake::Wake::Resume,
+    // dsh's ACP profile takes tool servers at an address only: it says `mcpCapabilities {"http": true}`, and a program in `mcpServers` ends in an
+    // error that names them (the owner's picture of 2026-10-28 08:13: the foot chip said `No tools`). Cursio opens a door of the Thread for it.
+    tools_door: super::ToolsDoor::Http,
+    // dsh's ACP profile has no tool that asks the person: a call of `ask_user_question` ended in an empty answer and then `unknown tool` (the
+    // same picture). So Cursio gives it its own.
+    lacks_question_tool: true,
 };
 
 /// The profile that is dsh's screen. dsh runs nothing bare (`dsh` alone ends with `error: --profile <name> is required`) and its own

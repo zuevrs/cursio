@@ -115,6 +115,9 @@ impl Engine {
         self.retries = 0;
         self.not_read_said = false;
         self.forked = None;
+        // The process that is left had a door of its own, and the one that comes asks for its own.
+        self.doorway.shut();
+        self.doorway.forget();
         let mut out = Vec::new();
         if self.chat.on {
             self.window(&mut out, chat::Event::Rewindable { can: false });
@@ -180,6 +183,9 @@ impl Engine {
         self.can_embed = prompts.get("embeddedContext").and_then(Value::as_bool).unwrap_or(false);
         self.fork_method = fork_method_of(can);
         self.can_fork = self.fork_method.is_some();
+        // How it takes tool servers, which with its card says how Cursio's tools are given (`door`).
+        let card = self.vendor();
+        self.doorway.learn(can, card);
         // A window that is told that it can makes a button of it; it is told once per connection, and again to a window that comes later.
         self.window(out, chat::Event::Forkable { can: self.can_fork });
         // And whether it takes pictures, so that one that it would not take is not offered to it.
@@ -356,6 +362,12 @@ impl Engine {
         let Some(held) = self.opts.folder_tools.take() else {
             return false;
         };
+        // An agent that takes an address and no program starts none of the folder's programs, so there is nothing to allow: the card is not
+        // asked, and the Thread says once that they are left out.
+        if self.tools_by_door() {
+            self.say_left_out(true);
+            return false;
+        }
         if self.opts.interactive || self.opts.chat && self.opts.omp_rpc {
             self.ask_about_folder(held, out);
             return true;
@@ -418,10 +430,15 @@ impl Engine {
     }
 
     /// The tool servers that the agent is asked to start for the session: Cursio's own, when the chat was given tools
-    /// (`--tools`) and the agent has not said no to them; none otherwise.
-    fn mcp_servers(&self) -> Value {
+    /// (`--tools`) and the agent has not said no to them; none otherwise. An agent that takes an address and no program is told the address of
+    /// the door of this Thread in place of the program (`door`).
+    fn mcp_servers(&mut self) -> Value {
         if self.servers_refused {
+            self.doorway.shut();
             return json!([]);
+        }
+        if self.tools_by_door() {
+            return self.door_servers();
         }
         Value::Array(self.opts.mcp_servers.iter().map(McpServerSpec::to_json).collect())
     }
@@ -433,7 +450,7 @@ impl Engine {
 
     /// `pi` gets Cursio's tools from its `~/.pi/agent/extensions/cursio.ts` extension even though `pi-acp` refuses `mcpServers`
     /// in `session/new`, so its Thread has tools when tools are on and its footer does not say `No tools`.
-    fn pi_has_extension_tools(&self) -> bool {
+    pub(super) fn pi_has_extension_tools(&self) -> bool {
         self.vendor().is_some_and(|v| v.id == crate::vendors::VendorId::Pi)
     }
 
@@ -569,8 +586,12 @@ impl Engine {
         }
         // After that, not before: a chat takes back what it was told while it started, and this is for good.
         // That is how the agent works, a state of the thread and no event of it: the footer says it as a word, and the conversation has no row.
-        if self.servers_refused && !self.pi_has_extension_tools() {
-            self.set_quiet(out, chat::QuietKey::Tools, Some(tools_state(&self.who)));
+        if let Some((key, quiet)) = self.tools_quiet() {
+            self.set_quiet(out, key, Some(quiet));
+        }
+        if self.doorway_is_open() {
+            let shown = self.look.dim(&self.door_words());
+            self.note(out, &shown);
         }
         if let Some(words) = self.fork_fallback_note.take() {
             self.window(out, chat::Event::Note { text: words, bad: false });
@@ -648,6 +669,10 @@ impl Engine {
         // said, quietly, that it has none. What fails again is a failure like any other. A window is told when the session
         // is up (`session_ready`): a chat takes back what it was told while it started.
         if !self.opts.mcp_servers.is_empty() && !self.servers_refused && names_servers(&failure) {
+            // An agent that said it takes a tool server at an address is asked again that way, once, before it is taken to have none.
+            if self.door_instead() {
+                return self.new_session(out);
+            }
             self.servers_refused = true;
             if !self.pi_has_extension_tools() {
                 let shown = self.look.dim(&self.no_tools_words());
