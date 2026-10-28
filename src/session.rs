@@ -750,12 +750,44 @@ struct Open {
     wake: Option<crate::wake::WakeInfo>,
 }
 
-/// Says hello and waits for the welcome, and starts the thread that writes.
+/// The far end was ready, and is gone before it said welcome.
+fn hung_up() -> std::io::Error {
+    std::io::Error::new(std::io::ErrorKind::UnexpectedEof, "the session server hung up before it said welcome")
+}
+
+/// What a greeting that did not come says, in a person's words: the far end was ready, and it did not say welcome. The kind of the failure
+/// is kept for whoever looks at it.
+fn no_welcome(error: std::io::Error, wait: Duration, late: &AtomicBool) -> std::io::Error {
+    use std::io::ErrorKind;
+    let words = if late.load(Ordering::Acquire) || matches!(error.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) {
+        format!("the session server did not say welcome within {}", crate::elapsed::took(wait.max(Duration::from_secs(1))))
+    } else if matches!(error.kind(), ErrorKind::UnexpectedEof | ErrorKind::BrokenPipe | ErrorKind::ConnectionReset | ErrorKind::ConnectionAborted) {
+        return hung_up();
+    } else {
+        format!("the session server said something that is not a welcome: {}", crate::io_words::why(&error))
+    };
+    std::io::Error::new(error.kind(), words)
+}
+
+/// Says hello and waits for the welcome, and starts the thread that writes. The whole of the welcome is waited for `wait` and no longer: a far
+/// end that says it a byte at a time, each within the time that one read is given, is cut when the time is up.
 fn greet(stream: UnixStream, wait: Duration) -> std::io::Result<Open> {
-    // A server that does not answer is not one to wait for.
-    stream.set_read_timeout(Some(wait))?;
+    // A server that does not answer is not one to wait for. (One that is gone already refuses the setting: macOS says `Invalid argument`.)
+    stream.set_read_timeout(Some(wait)).map_err(|_| hung_up())?;
     let mut write_half = stream.try_clone()?;
     let kept = stream.try_clone()?;
+    // The end of the time is a thread that cuts the line when the welcome has not come by then. It is told that it has by its sender going.
+    let late = Arc::new(AtomicBool::new(false));
+    let (welcomed, until) = mpsc::channel::<()>();
+    {
+        let (cut, late) = (stream.try_clone()?, late.clone());
+        std::thread::Builder::new().name("greeting ends".into()).spawn(move || {
+            if until.recv_timeout(wait) == Err(mpsc::RecvTimeoutError::Timeout) {
+                late.store(true, Ordering::Release);
+                let _ = cut.shutdown(std::net::Shutdown::Both);
+            }
+        })?;
+    }
     let mut reader = BufReader::new(stream);
     // A window wants to hear of the agents outside Cursio, whatever its setting says of showing them: it hides them
     // when it is turned off, and shows them at once when it is turned on.
@@ -767,17 +799,22 @@ fn greet(stream: UnixStream, wait: Duration) -> std::io::Result<Open> {
         outside: true,
         native: cfg!(feature = "gui") && crate::config::Config::load().0.tsp_native,
         tabs: true,
-    }))?;
-    let (server_id, panes, chat_tokens, parent_panes, plugins, manager, park, reads, wake) = match wire::read_raw(&mut reader)?.into_outgoing()? {
+    }))
+    .map_err(|error| no_welcome(error, wait, &late))?;
+    let said = wire::read_raw(&mut reader).and_then(|raw| raw.into_outgoing());
+    drop(welcomed);
+    let (server_id, panes, chat_tokens, parent_panes, plugins, manager, park, reads, wake) = match said.map_err(|error| no_welcome(error, wait, &late))? {
         Outgoing::Reply(Reply::Welcome {
             server_id, panes, chat_tokens, parent_panes, plugins, manager, park, reads, wake, ..
         }) => (server_id, panes, chat_tokens, parent_panes, plugins, manager, park, reads, wake),
         Outgoing::Reply(Reply::Error { message, .. }) => {
             return Err(std::io::Error::other(message));
         }
-        _ => return Err(std::io::Error::other("unexpected greeting")),
+        _ => return Err(std::io::Error::other("the session server said something that is not a welcome")),
     };
-    reader.get_ref().set_read_timeout(None)?;
+    // A far end that hung up right after its welcome refuses this too (macOS says `Invalid argument`): the welcome is whole, and the next
+    // read says that the line is gone.
+    let _ = reader.get_ref().set_read_timeout(None);
 
     let (writer, frames) = mpsc::channel::<Vec<u8>>();
     std::thread::Builder::new()
