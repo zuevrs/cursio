@@ -248,7 +248,7 @@ fn enable_lines(
     if let Some(words) = crate::plugin_build::build_words(manifest.build.as_deref(), dir) {
         lines.push(format!("Build:   {words}"));
     }
-    if let Some(from) = source.and_then(crate::plugin_proto::PluginSource::from_line) {
+    if let Some(from) = source.and_then(crate::plugin_proto::PluginSource::came_from_line) {
         lines.push(format!("From:    {from}"));
     }
     lines.push(format!("Env:     {env_display}"));

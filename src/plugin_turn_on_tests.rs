@@ -1,5 +1,5 @@
 //! What turning a plugin on says of how it builds and where it came from (fix108 `o5`, L5 of fix103): the lines `Build:` and `From:` of
-//! `cursio plugin enable`, the words behind them (`build_words`, `PluginSource::from_line`) and the list that carries them to the window.
+//! `cursio plugin enable`, the words behind them (`build_words`, `PluginSource::came_from_line`) and the list that carries them to the window.
 //! Nothing here starts a program: a folder of files is read, and the engine that is asked for its list is never run.
 
 use super::*;
@@ -45,7 +45,7 @@ fn the_build_words_are_the_build_line_or_cargo_build_and_nothing_where_there_is_
 
 #[test]
 fn the_place_a_plugin_came_from_is_its_url_at_a_short_revision_and_never_a_password() {
-    let line = |url: &str, rev: &str| record(url, rev).from_line();
+    let line = |url: &str, rev: &str| record(url, rev).came_from_line();
     assert_eq!(line("https://example.com/owner/notes.git", "0123456789abcdef").as_deref(), Some("https://example.com/owner/notes.git at 0123456"));
     assert_eq!(line("git@github.com:owner/notes.git", "abc1234def").as_deref(), Some("git@github.com:owner/notes.git at abc1234"), "the user of an scp address is no secret");
     assert_eq!(line("/Users/me/dev/notes", "folder").as_deref(), Some("/Users/me/dev/notes (a folder on this Mac)"));

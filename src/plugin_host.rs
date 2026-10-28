@@ -1476,7 +1476,7 @@ impl PluginSlot {
                     composer_actions: m.composer_actions.clone(),
                     openers: m.openers.clone(),
                     build_words: crate::plugin_build::build_words(m.build.as_deref(), &self.dir),
-                    came_from: self.source_info.as_ref().and_then(PluginSource::from_line),
+                    came_from: self.source_info.as_ref().and_then(PluginSource::came_from_line),
                 }
             }
             Err(reason) => PluginSummary {
