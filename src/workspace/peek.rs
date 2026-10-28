@@ -214,6 +214,17 @@ pub(super) struct Peek {
     /// read once and only read: no comment goes on its lines, no piece of it goes to the index, and it is not read again, for a turn does
     /// not change.
     pub(super) turn: Option<u32>,
+    /// What the change that is shown comes to as one number (`Looked::print`), kept with it so that a viewed file's change is folded without
+    /// its lines being read again at each frame.
+    pub(super) print: Option<super::card::viewed::Print>,
+}
+
+impl Peek {
+    /// What was read of the change is what is shown now.
+    fn see(&mut self, looked: Looked) {
+        self.print = looked.print();
+        self.state = looked;
+    }
 }
 
 #[derive(PartialEq)]
@@ -224,6 +235,19 @@ pub(super) enum Looked {
     Said(String),
 }
 
+impl Looked {
+    /// What was read, as the one number that a viewed file's tick holds (`card::viewed`): none while it is being read and where there
+    /// is no change to have read (the file does not differ any more, it is empty, git could not say).
+    pub(in crate::workspace) fn print(&self) -> Option<super::card::viewed::Print> {
+        use super::card::viewed;
+        match self {
+            Looked::Shown(shown) => Some(viewed::print_of(shown)),
+            Looked::Said(said) if said == NOT_TEXT => Some(viewed::print_of_words(said)),
+            _ => None,
+        }
+    }
+}
+
 /// What is said of a file that git no longer finds different, and of a new file with nothing in it: no line of
 /// either is in a change.
 const NO_CHANGE: &str = "It does not differ from the last commit any more.";
@@ -231,6 +255,9 @@ const EMPTY_FILE: &str = "The file is empty.";
 /// What is said of a part of a change that is all staged, or of which nothing is: no line of either is in a change.
 const ALL_STAGED: &str = "Nothing is left to stage in it.";
 const NONE_STAGED: &str = "Nothing of it is staged any more.";
+/// What is said of a change that is not text: git says only that it differs. It is the one thing a viewed file's tick can know of such a
+/// change (`Looked::print`).
+const NOT_TEXT: &str = "It is not text: git says only that it differs.";
 
 impl Card {
     /// The comments of the file that is looked at, and the one that is being written, go with their lines (see
@@ -301,7 +328,7 @@ fn looked_of(seen: crate::disk::Seen) -> Looked {
         Seen::Diff { text } => {
             let parsed = diff::parse(&text);
             if parsed.binary {
-                Looked::Said("It is not text: git says only that it differs.".to_string())
+                Looked::Said(NOT_TEXT.to_string())
             } else if parsed.is_empty() {
                 Looked::Said(NO_CHANGE.to_string())
             } else {
@@ -352,7 +379,7 @@ fn look_scoped(place: &ship::Place, root: &Path, path: &str, scope: gitops::Scop
         Ok(value) => {
             let parsed = diff::parse(value.get("diff").and_then(|text| text.as_str()).unwrap_or_default());
             if parsed.binary {
-                Looked::Said("It is not text: git says only that it differs.".to_string())
+                Looked::Said(NOT_TEXT.to_string())
             } else if parsed.is_empty() {
                 if base {
                     return Looked::Said(NO_CHANGE.to_string());
@@ -380,7 +407,7 @@ fn look_scoped(place: &ship::Place, root: &Path, path: &str, scope: gitops::Scop
 }
 
 /// Reads a change, or the part of it that `scope` says, where the project is.
-fn look_part(
+pub(in crate::workspace) fn look_part(
     far: Option<&Arc<Far>>,
     place: Option<&ship::Place>,
     root: &Path,
@@ -432,7 +459,7 @@ impl Workspace {
                         && peek.root == kept_root
                         && peek.path == kept_path
                     {
-                        peek.state = looked;
+                        peek.see(looked);
                         this.files.card.follow_comments();
                         this.kit_sync(cx);
                         cx.notify();
@@ -459,6 +486,7 @@ impl Workspace {
             scope,
             kit: None,
             turn: None,
+            print: None,
         });
         self.files_menu = None;
         self.kit_open(cx);
@@ -586,7 +614,7 @@ impl Workspace {
         if peek.state == looked {
             return;
         }
-        peek.state = looked;
+        peek.see(looked);
         peek.updated = Some(Instant::now());
         // The comments, and the one that is being written, go with their lines when the lines moved.
         self.files.card.follow_comments();
@@ -898,6 +926,11 @@ impl Workspace {
         let parts = Parts::of(area.w, matches!(peek.state, Looked::Shown(_)), updated, hint);
         // The arrows go to the next change of the working tree; a turn that is over has its own files, which they do not walk.
         let parts = Parts { steps: parts.steps && peek.turn.is_none(), ..parts };
+        // A viewed file's change stands as one line, with the press that shows it (`card::viewed`).
+        let folded = match &peek.state {
+            Looked::Shown(shown) if kit.is_none() => self.viewed_fold(peek, shown),
+            _ => None,
+        };
         let header = self.peek_head(peek, (area.w, counts, parts), &mono, window, cx);
         let bar = (review_total > 0).then(|| self.review_bar(review_total, target, &words, cx));
         let picked = if kit.is_some() { self.kit_selection() } else { Vec::new() };
@@ -907,6 +940,9 @@ impl Workspace {
             (Looked::Reading, _) => div().p(px(8.0)).child(said("Reading\u{2026}", theme)).into_any_element(),
             (Looked::Said(text), _) => div().p(px(8.0)).child(said(text.clone(), theme)).into_any_element(),
             (Looked::Shown(shown), Some(kit)) => self.render_kit(peek, kit, shown, &here, cx),
+            (Looked::Shown(_), None) if folded.is_some() => {
+                self.viewed_fold_line(folded.unwrap_or_default(), &peek.path, peek.print.unwrap_or_default(), cx)
+            }
             (Looked::Shown(shown), None) => {
                 let split = self.config.diff_view == crate::config::DiffView::Split;
                 // Where along the change the lines that were put in and taken out are: a track at its edge shows it at a glance.
@@ -1580,6 +1616,7 @@ impl Workspace {
                 }
             }
         }
+        self.viewed_describe(out);
         self.preview_describe(out);
     }
 }
