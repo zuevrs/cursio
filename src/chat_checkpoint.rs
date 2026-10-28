@@ -316,7 +316,7 @@ mod tests {
         assert_eq!(last_kept(&[footer(), kept(1, 2), footer()]), None);
         assert_eq!(last_kept(&[]), None);
         // What the window said of an undo, after the checkpoint, does not move it.
-        let said = Item::Undone { turn: 2, again: false, words: "Put back 3 files".into(), root: "/p".into(), around: None };
+        let said = Item::Undone { turn: 2, scope: "s".into(), again: false, words: "Put back 3 files".into(), root: "/p".into(), around: None };
         assert_eq!(last_kept(&[footer(), kept(2, 3), said]).map(|(at, _)| at), Some(1));
     }
 

@@ -1113,10 +1113,11 @@ pub enum Item {
     Note { text: String, bad: bool },
     /// The turn above was checkpointed, and changed this many files (see `Event::Checkpoint`): the line under its footer.
     Checkpoint { turn: u32, scope: String, root: String, files: usize },
-    /// What an undo of a turn (its number) did, in words, made by the window and not told by the program (see `ChatLog::put`): with the
-    /// checkpoints around the undo, from which it can be taken back (none once it was), and the folder they are of. `again`: it was
-    /// the taking back of an undo, which brought the turn's changes back.
-    Undone { turn: u32, again: bool, words: String, root: String, around: Option<Box<(Checkpoint, Checkpoint)>> },
+    /// What an undo of a turn did, in words, made by the window and not told by the program (see `ChatLog::put`): the turn is its number
+    /// in its `scope` (the numbers of two sessions of one Thread, which a switch of agent makes, are each their own, so a turn is only
+    /// itself under both), with the checkpoints around the undo, from which it can be taken back (none once it was), and the folder they
+    /// are of. `again`: it was the taking back of an undo, which brought the turn's changes back.
+    Undone { turn: u32, scope: String, again: bool, words: String, root: String, around: Option<Box<(Checkpoint, Checkpoint)>> },
 }
 
 /// What a turn that did not end well is said again with.
@@ -3441,7 +3442,7 @@ mod tries {
         assert_eq!(questions(&cut), 2);
         // After an undo of what the failed turn changed: the person began again.
         let mut undone = log(vec![up(), ask("Fix the build"), done(How::Failed)]);
-        undone.items.push(Item::Undone { turn: 1, again: false, words: "Undid it".into(), root: String::new(), around: None });
+        undone.items.push(Item::Undone { turn: 1, scope: String::new(), again: false, words: "Undid it".into(), root: String::new(), around: None });
         undone.apply(ask("Fix the build"));
         assert_eq!(questions(&undone), 2);
     }

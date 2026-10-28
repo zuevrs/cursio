@@ -33,9 +33,9 @@ impl Seed {
 }
 
 /// The seed of a Thread that goes on with another agent in its own pane (`Workspace::continue_in_place`): the whole conversation, and with it the
-/// line under each turn that changed files (`1 file changed`, with its `Undo`), which is the Thread's one way back. What stands behind that line is
-/// the old session's own checkpoint, kept in the repository under the session's scope, so it is as good after the switch as before and a new
-/// session's turns count on their own. A Thread taken back to before a message is not seeded so (`seed`): its agent is started as a new session.
+/// line under each turn that changed files (`1 file changed`, with its `Undo`), which is the Thread's one way back, and what an undo said of one
+/// that was put back (`Item::Undone`, under the scope of that turn). What stands behind that line is the old session's own checkpoint, kept in the
+/// repository under the session's scope, so it is as good after the switch as before and a new session's turns count on their own. A Thread taken back to before a message is not seeded so (`seed`): its agent is started as a new session.
 pub fn seed_for_switch(items: &[Item]) -> Seed {
     seeded(items, items.len(), true)
 }
@@ -56,6 +56,8 @@ fn seeded(items: &[Item], keep: usize, ways_back: bool) -> Seed {
             Item::User { queued: false, .. } | Item::Said(_) | Item::Footer { .. } => true,
             Item::Note { text, bad: false } => text.starts_with(crate::handoff::CONTINUED),
             Item::Checkpoint { files, .. } => ways_back && *files > 0,
+            // What an undo said goes on with the line it is of: a turn that was put back before the switch is not offered again after it.
+            Item::Undone { .. } => ways_back,
             _ => false,
         })
         .map(|(at, item)| (at, item.clone()))

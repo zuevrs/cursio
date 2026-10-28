@@ -131,6 +131,7 @@ mod tests {
             (
                 Item::Undone {
                     turn: 1,
+                    scope: "s".into(),
                     again: false,
                     words: "undone".into(),
                     root: "/tmp".into(),
