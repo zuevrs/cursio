@@ -474,10 +474,24 @@ pub fn steer_socket_for_child() -> PathBuf {
     let n = NEXT.fetch_add(1, Ordering::Relaxed);
     // SAFETY: geteuid cannot fail.
     let uid = unsafe { libc::geteuid() };
-    let folder = std::env::temp_dir().join(format!("cursio-steer-{uid}"));
-    // The relay and the sender look at the folder again before they use it, so a folder that cannot be made private here is no loss.
-    let _ = crate::peer::private_folder(&folder);
-    folder.join(format!("{}-{n}.sock", std::process::id()))
+    steer_socket_in(&std::env::temp_dir(), uid, &format!("{}-{n}.sock", std::process::id()))
+}
+
+/// Where the steering socket called `name` goes: in `cursio-steer-UID` in `temp` when the whole path is one that a socket's address can hold
+/// (`config::socket_path_problem`: about a hundred bytes, which a `TMPDIR` of 75 bytes or more, as a sandbox or a test makes, leaves no room
+/// for, and a relay that cannot listen steers nothing), else in the same folder name under `/tmp`, which is looked at in the same way and is
+/// nobody's but this user's once it is made. Where neither can be made private the first is still the answer: the relay and the sender look
+/// at the folder again before they use it, so a folder that cannot be made private here is no loss.
+fn steer_socket_in(temp: &Path, uid: u32, name: &str) -> PathBuf {
+    let own = format!("cursio-steer-{uid}");
+    let first = temp.join(&own).join(name);
+    for folder in [temp.join(&own), Path::new("/tmp").join(&own)] {
+        let socket = folder.join(name);
+        if crate::config::socket_path_problem(&socket).is_none() && crate::peer::private_folder(&folder).is_ok() {
+            return socket;
+        }
+    }
+    first
 }
 
 /// Whether a JSON-RPC line from `Engine` is a `turn/steer` request.
@@ -1062,6 +1076,10 @@ mod hostile_tests;
 /// Who can reach the steering socket of a Thread, and who is told what a person typed (the read of the doors that open inward, s1).
 #[cfg(test)]
 mod doors_tests;
+
+/// The steering socket's name when the temporary folder is long (fix107 s3).
+#[cfg(test)]
+mod steer_socket_tests;
 
 #[cfg(test)]
 mod tests {
