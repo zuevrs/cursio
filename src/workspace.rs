@@ -253,6 +253,8 @@ mod first_thread_tests;
 mod switched_seam_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod agent_switch_note_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod closed_tab_seam_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};

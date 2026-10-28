@@ -3062,6 +3062,11 @@ pub struct ClosedTab {
     /// The command that started the conversation in this tab, so reopening it uses the same adapter/stand-in.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chat_command: Option<String>,
+    /// The note that a Thread which went on with another agent in its own pane begins with (`SavedAgent::seam` says why it is kept): the session
+    /// that a reopened tab goes back to holds only the pointer to the brief, so the note goes with the closed tab and is put above the pointer
+    /// again. None for a Thread that was never switched, and for what a build before this one kept.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seam: Option<String>,
 }
 
 /// One file of the Changes list that a person marked as viewed (`workspace::card::viewed` keeps and reads them): the folder of the
@@ -4840,6 +4845,7 @@ mod tests {
                 session: Some("5f2c".into()),
                 chat: false,
                 chat_command: None,
+                seam: None,
             }],
             sidebar_split: Some(0.4),
             sessions_folded: true,
@@ -5303,6 +5309,7 @@ mod tests {
                 session: None,
                 chat: false,
                 chat_command: None,
+                seam: None,
                 mark: None,
                 pinned: false,
             }],
