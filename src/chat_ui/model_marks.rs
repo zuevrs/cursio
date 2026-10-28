@@ -228,7 +228,17 @@ pub(crate) fn provider_of_row(row: &ModelRow) -> Option<Provider> {
 /// model whose company is not known: its place is kept, so that the names stand in one column); where they are of one company or none, nothing
 /// at all and the names stand where they always stood. The same length as `rows`.
 pub(crate) fn marks_for(rows: &[ModelRow]) -> Vec<Option<Provider>> {
-    let of: Vec<Option<Provider>> = rows.iter().map(provider_of_row).collect();
+    only_where_mixed(rows.iter().map(provider_of_row).collect())
+}
+
+/// The same for models that are not `ModelRow`s, each said as its group, its value and its title: omp's own window of models is one (its rows are
+/// what omp's catalog says). The rule of which lists show a mark is the one below, so no window has a reading of its own.
+pub(crate) fn marks_among(models: &[(&str, &str, &str)]) -> Vec<Option<Provider>> {
+    only_where_mixed(models.iter().map(|(group, value, title)| provider_of(group, value, title)).collect())
+}
+
+/// What the companies of a list's models are as marks: themselves where there are two or more, and none at all where there are fewer.
+fn only_where_mixed(of: Vec<Option<Provider>>) -> Vec<Option<Provider>> {
     let mut seen: Vec<Provider> = Vec::new();
     for provider in of.iter().flatten() {
         if !seen.contains(provider) {
@@ -236,7 +246,7 @@ pub(crate) fn marks_for(rows: &[ModelRow]) -> Vec<Option<Provider>> {
         }
     }
     if seen.len() < 2 {
-        return vec![None; rows.len()];
+        return vec![None; of.len()];
     }
     of
 }
@@ -247,7 +257,7 @@ pub(crate) fn any_mark(marks: &[Option<Provider>]) -> bool {
 }
 
 /// What the row of a model starts with.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum Lead {
     /// The mark of its company: the company and the file of `assets/logos` that draws it.
     Mark(Provider, &'static str),
@@ -255,6 +265,7 @@ pub(crate) enum Lead {
     /// of all the rows stand in one column.
     Place,
     /// Nothing: the list shows no marks, and the name stands where it always stood.
+    #[default]
     Nothing,
 }
 

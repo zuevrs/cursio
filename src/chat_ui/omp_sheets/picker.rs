@@ -3,6 +3,7 @@
 //! columns, badges and role chips; rows stand in groups; the words typed in the search narrow them; one row is lit. Nothing here knows a
 //! window: `view.rs` draws what `shown` says and asks `means` what a key is, so that all of it is tested without one.
 
+use crate::chat_ui::model_marks::Lead;
 use crate::palette::fuzzy;
 
 /// How a badge is toned: quiet words (recommended), the new one (the text colour), a warning (beta, over the window of the model) and good news (free).
@@ -35,13 +36,6 @@ pub(super) struct Chip {
     pub by_hand: bool,
 }
 
-/// The mark of a provider before a model's name: its initials, and the seed that gives it its tint.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) struct Mark {
-    pub text: String,
-    pub seed: String,
-}
-
 /// One row of the list.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(super) struct Item {
@@ -53,7 +47,9 @@ pub(super) struct Item {
     /// A second line under the label (the folder of a session in the view of all of them).
     pub detail: String,
     pub mono: bool,
-    pub mark: Option<Mark>,
+    /// What the row starts with: the mark of the company that made the model, as the menu's list has it (`model_marks`), the empty place of one,
+    /// or nothing.
+    pub lead: Lead,
     /// One for each column of the list, empty where the row has none.
     pub facts: Vec<String>,
     pub badges: Vec<Badge>,
