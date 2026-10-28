@@ -26,6 +26,7 @@ mod computers_idle;
 mod folds_open;
 mod keyboard;
 mod keyboard_page;
+mod keyboard_prefix;
 mod keyboard_presets;
 mod narrow_rows;
 mod one_place;

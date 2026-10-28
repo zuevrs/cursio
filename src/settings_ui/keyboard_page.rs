@@ -8,8 +8,10 @@
 //! interceptor is the one place that is asked first, and it can say that the press is the page's and nobody else's.
 
 use super::*;
+use crate::keymap::chains;
+use crate::keymap::chord::{Chord, Mods};
 use crate::keymap::edit::{self, Heard, Token};
-use crate::keymap::presets::{self, Preset};
+use crate::keymap::presets::{self, Preset, PrefixMove};
 use gpui_kit::Keystroke;
 use crate::keymap::table::{Group, ROWS, Row, row_of};
 
@@ -25,9 +27,17 @@ pub(super) fn entries() -> Vec<(&'static str, String, &'static str, Option<&'sta
         .map(|row| (row.words, if row.rebindable { String::new() } else { FIXED.to_string() }, KEY_WORDS, None))
         .collect();
     all.insert(0, (PRESET_TITLE, String::new(), PRESET_WORDS, None));
+    all.insert(1, (PREFIX_TITLE, PREFIX_OFF.to_string(), PREFIX_WORDS, None));
     all.push((RESTORE_TITLE, "Every command has the keys Cursio gives it".to_string(), "keyboard shortcuts reset defaults restore undo all keys", None));
     all
 }
+
+/// The row of the prefix, the key that starts a chain as tmux's ⌃B does, and what it says while no prefix is set. Its id is what a recording of it
+/// is called, so that its probe names are the ones of a command's (`key-record-prefix`).
+const PREFIX_TITLE: &str = "Prefix";
+const PREFIX_ID: &str = "prefix";
+const PREFIX_WORDS: &str = "keyboard shortcuts prefix tmux chain chains leader second key two keys";
+const PREFIX_OFF: &str = "Off. Press a prefix and then a second key within a second and a half to run a command, as tmux does";
 
 /// What a command says under its name when its keys cannot be changed here.
 const FIXED: &str = "Fixed: this key is not changed here";
@@ -51,6 +61,8 @@ pub(super) struct Pending {
 pub(super) struct Recording {
     pub id: &'static str,
     pub at: Option<usize>,
+    /// The prefix was pressed while a key was added: the next press is the key after it, not a chord of its own.
+    pub chain: bool,
 }
 
 /// What the page holds besides the config: the recording, the question of a conflict, the notes under rows, and the keys that were warned of.
@@ -84,11 +96,13 @@ impl SettingsView {
         let theme = &self.theme;
         if let Some(pending) = page.pending.as_ref().filter(|pending| pending.id == row.id) {
             let other = row_of(pending.other).map_or("another command", |other| other.words);
-            return Some((SharedString::from(format!("{} is used by {other}", pending.token.glyphs())), theme.warn));
+            let keys = pending.token.glyphs_after(chains::prefix_of(&self.config.keys).as_ref());
+            return Some((SharedString::from(format!("{keys} is used by {other}")), theme.warn));
         }
         if let Some(recording) = page.recording.filter(|recording| recording.id == row.id) {
             return Some(match page.refused {
                 Some(why) => (SharedString::from(why), theme.danger),
+                None if recording.chain => (SharedString::from("Now the key that comes after the prefix. Esc leaves it as it is"), theme.text),
                 None if recording.at.is_some() => (SharedString::from("Press the keys you want. Esc leaves it as it is, Backspace takes this key away"), theme.text),
                 None => (SharedString::from("Press the keys you want. Esc leaves it as it is"), theme.text),
             });
@@ -168,9 +182,28 @@ impl SettingsView {
             .cursor_pointer()
             .hover_tone(&theme, Tone::Sunken)
             .pressed_tone(&theme, Tone::Sunken)
-            .child(controls::keys(&token.glyphs(), &theme))
+            .child(self.key_caps(token))
             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.keys_record(id, Some(at), window, cx)));
         named(chip, move || format!("key-chord-{id}-{at}")).into_any_element()
+    }
+
+    /// The caps of one key: a chord is its modifiers and its key; a key after the prefix is the prefix's caps and then its own, a gap between, so that
+    /// it reads as two presses.
+    fn key_caps(&self, token: &Token) -> Div {
+        let theme = self.theme;
+        match token {
+            Token::Chord(chord) => controls::keys(&chord.glyphs(), &theme),
+            Token::Chain(chord) => {
+                let prefix = chains::prefix_of(&self.config.keys).map_or_else(|| "Prefix".to_string(), |prefix| prefix.glyphs());
+                div()
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .gap(px(controls::XS))
+                    .child(controls::keys(&prefix, &theme))
+                    .child(controls::keys(&chord.glyphs(), &theme))
+            }
+        }
     }
 
     /// The box that stands where a key is being recorded: the field's own well, with the ring, saying what it waits for.
@@ -220,6 +253,7 @@ impl SettingsView {
         let mut items: Vec<Item> = Vec::new();
         items.extend(edit::problems(&self.config.keys).into_iter().map(|line| Item::Trouble(SharedString::from(line))));
         items.push(self.key_preset_item(cx));
+        items.push(self.key_prefix_row(cx));
         for group in Group::ALL {
             items.push(Item::Heading(group.words()));
             for row in ROWS.iter().filter(|row| row.group == group) {
@@ -227,7 +261,7 @@ impl SettingsView {
             }
         }
         items.push(Item::Break);
-        let changed = ROWS.iter().any(|row| edit::is_changed(row, &self.config.keys)) || !self.config.keys.rows.is_empty();
+        let changed = ROWS.iter().any(|row| edit::is_changed(row, &self.config.keys)) || !self.config.keys.rows.is_empty() || self.config.keys.prefix.is_some();
         items.push(self.row(
             RESTORE_TITLE,
             "Every command has the keys Cursio gives it",
@@ -250,9 +284,13 @@ impl SettingsView {
         for (id, words) in &self.config.keys.rows {
             out.push_str(&format!("  keys: {id} = {}\n", if words.is_empty() { "none".to_string() } else { words.join(", ") }));
         }
+        if let Some(prefix) = &self.config.keys.prefix {
+            out.push_str(&format!("  keys: prefix = {prefix}\n"));
+        }
         if let Some(recording) = page.recording {
             let place = recording.at.map_or("adding".to_string(), |at| format!("replacing {at}"));
-            out.push_str(&format!("  keys: recording {} ({place}){}\n", recording.id, page.refused.map(|why| format!(" (refused: {why})")).unwrap_or_default()));
+            let after = if recording.chain { ", after the prefix" } else { "" };
+            out.push_str(&format!("  keys: recording {} ({place}{after}){}\n", recording.id, page.refused.map(|why| format!(" (refused: {why})")).unwrap_or_default()));
         }
         if let Some(preset) = page.preview.and_then(presets::by_id) {
             out.push_str(&format!("  keys: looking at {}: {}\n", preset.id, presets::plan(preset, &self.config.keys).summary()));
@@ -273,8 +311,10 @@ impl SettingsView {
     /// Begins to record a key for a command: the next press replaces the key at `at`, or is added when `at` is none. A press on the same place
     /// again leaves it.
     pub(super) fn keys_record(&mut self, id: &'static str, at: Option<usize>, window: &mut Window, cx: &mut Context<Self>) {
-        let wanted = Recording { id, at };
-        if self.keys_page.recording == Some(wanted) {
+        // A key that is recorded over is a key after the prefix when the key it replaces is.
+        let chain = row_of(id).zip(at).is_some_and(|(row, at)| edit::tokens_of(row, &self.config.keys).get(at).is_some_and(Token::is_chain));
+        let wanted = Recording { id, at, chain };
+        if self.keys_page.recording.is_some_and(|now| now.id == id && now.at == at) {
             self.keys_stop(cx);
             return;
         }
@@ -318,8 +358,14 @@ impl SettingsView {
     /// A press while a key is recorded. Whether the page took it: a modifier alone is nobody's yet, and everything else is.
     fn keys_heard(&mut self, press: &Keystroke, cx: &mut Context<Self>) -> bool {
         let Some(recording) = self.keys_page.recording else { return false };
-        let Some(row) = row_of(recording.id) else { return false };
         let layout = crate::app::keyboard_layout(cx);
+        if recording.id == PREFIX_ID {
+            return self.keys_heard_prefix(press, layout.as_ref(), cx);
+        }
+        let Some(row) = row_of(recording.id) else { return false };
+        if recording.chain {
+            return self.keys_heard_chain(row, recording.at, press, cx);
+        }
         match edit::hear(press, layout.as_ref()) {
             Heard::Waiting => false,
             Heard::Cancel => {
@@ -336,10 +382,89 @@ impl SettingsView {
                 true
             }
             Heard::Chord(chord) => {
-                self.keys_chord(row, recording.at, chord, press, cx);
+                // The prefix pressed over a key that is added starts a chain: the next press is the key after it.
+                let arrived = Chord::new(edit::mods_of(press), &press.key);
+                let starts = recording.at.is_none() && chains::prefix_of(&self.config.keys).is_some_and(|prefix| chains::is_prefix(&prefix, &arrived, layout.as_ref()));
+                if starts {
+                    self.keys_page.recording = Some(Recording { chain: true, ..recording });
+                    self.keys_page.refused = None;
+                    cx.notify();
+                } else {
+                    self.keys_chord(row, recording.at, chord, press, cx);
+                }
                 true
             }
         }
+    }
+
+    /// A press while the prefix is recorded: a shortcut becomes the prefix, Backspace turns it off.
+    fn keys_heard_prefix(&mut self, press: &Keystroke, layout: Option<&crate::keymap::layout::Layout>, cx: &mut Context<Self>) -> bool {
+        match edit::hear(press, layout) {
+            Heard::Waiting => false,
+            Heard::Cancel => {
+                self.keys_stop(cx);
+                true
+            }
+            Heard::Remove => {
+                self.keys_remove_recorded(cx);
+                true
+            }
+            Heard::Refused(why) => {
+                self.keys_page.refused = Some(why);
+                cx.notify();
+                true
+            }
+            Heard::Chord(chord) => {
+                self.keys_stop(cx);
+                self.pick(Pick::KeymapPrefix(Some(chord.unparse())), cx);
+                true
+            }
+        }
+    }
+
+    /// A press while the key after the prefix is recorded: any key is one (a plain letter, a sign, an arrow), since the program in the pane
+    /// does not get the key after a prefix.
+    fn keys_heard_chain(&mut self, row: &'static Row, at: Option<usize>, press: &Keystroke, cx: &mut Context<Self>) -> bool {
+        let mods = edit::mods_of(press);
+        match press.key.as_str() {
+            "escape" if mods == Mods::NONE => {
+                self.keys_stop(cx);
+                true
+            }
+            "backspace" | "delete" if mods == Mods::NONE => {
+                self.keys_remove_recorded(cx);
+                true
+            }
+            key if chains::is_modifier(key) => false,
+            key => {
+                let chord = Chord::new(mods, key);
+                if Chord::parse(&chord.unparse()).as_ref() != Some(&chord) {
+                    self.keys_page.refused = Some("That key cannot be used for a shortcut");
+                    cx.notify();
+                    return true;
+                }
+                self.keys_chain(row, at, chord, cx);
+                true
+            }
+        }
+    }
+
+    /// A key after the prefix was pressed for a command: it is put on it, or the page asks first when another command has it.
+    fn keys_chain(&mut self, row: &'static Row, at: Option<usize>, chord: Chord, cx: &mut Context<Self>) {
+        let list = edit::tokens_of(row, &self.config.keys);
+        let token = Token::Chain(chord.clone());
+        if list.contains(&token) {
+            self.keys_stop(cx);
+            return;
+        }
+        if let Some(other) = edit::chain_taken_by(&self.config.keys, row, &chord) {
+            self.keys_stop(cx);
+            self.keys_page.pending = Some(Pending { id: row.id, at, token, press: chord, other: other.id });
+            cx.notify();
+            return;
+        }
+        self.keys_stop(cx);
+        self.keys_commit(row, edit::with(&list, at, token), cx);
     }
 
     /// A shortcut was pressed for a command: it is put on it, or the page asks first when another command has it.
@@ -374,13 +499,19 @@ impl SettingsView {
 
     /// Writes a command's list of keys: nothing in the file when it is the table's own.
     fn keys_commit(&mut self, row: &'static Row, list: Vec<Token>, cx: &mut Context<Self>) {
-        self.pick(Pick::Keys(vec![(row.id, edit::stored(row, &list))]), cx);
+        self.pick(Pick::Keys(vec![(row.id, edit::stored(row, &self.config.keys, &list))]), cx);
     }
 
     /// Takes away the key that is being recorded over.
     fn keys_remove_recorded(&mut self, cx: &mut Context<Self>) {
         let Some(recording) = self.keys_page.recording else { return };
         self.keys_stop(cx);
+        if recording.id == PREFIX_ID {
+            if recording.at.is_some() {
+                self.pick(Pick::KeymapPrefix(None), cx);
+            }
+            return;
+        }
         let (Some(row), Some(at)) = (row_of(recording.id), recording.at) else { return };
         let list = edit::tokens_of(row, &self.config.keys);
         self.keys_commit(row, edit::without(&list, at), cx);
@@ -396,7 +527,7 @@ impl SettingsView {
             .filter(|held| !edit::runs_on(held, &pending.token, &pending.press, layout.as_ref()))
             .collect();
         let mine = edit::with(&edit::tokens_of(row, &self.config.keys), pending.at, pending.token.clone());
-        let rows = vec![(other.id, edit::stored(other, &theirs)), (row.id, edit::stored(row, &mine))];
+        let rows = vec![(other.id, edit::stored(other, &self.config.keys, &theirs)), (row.id, edit::stored(row, &self.config.keys, &mine))];
         self.keys_warn(row.id, &pending.token);
         self.pick(Pick::Keys(rows), cx);
     }
@@ -411,6 +542,10 @@ impl SettingsView {
     /// Puts one command's keys back as Cursio gives them.
     fn keys_reset(&mut self, id: &'static str, cx: &mut Context<Self>) {
         self.keys_page.notes.clear();
+        if id == PREFIX_ID {
+            self.pick(Pick::KeymapPrefix(None), cx);
+            return;
+        }
         self.pick(Pick::Keys(vec![(id, None)]), cx);
     }
 
@@ -419,6 +554,10 @@ impl SettingsView {
         self.keys_page.notes.clear();
         self.keys_page.pending = None;
         self.pick(Pick::KeysRestore, cx);
+        // The keys after the prefix are among the keys Cursio gives only while a prefix is set: with every key put back, there is none.
+        if self.config.keys.prefix.is_some() {
+            self.pick(Pick::KeymapPrefix(None), cx);
+        }
     }
 }
 
@@ -426,7 +565,7 @@ impl SettingsView {
 
 /// What the block of presets is called, and the words that find it besides.
 const PRESET_TITLE: &str = "Preset";
-const PRESET_WORDS: &str = "keyboard shortcuts preset presets ghostty kitty terminal keys another terminal apply back to cursio";
+const PRESET_WORDS: &str = "keyboard shortcuts preset presets ghostty kitty tmux terminal keys another terminal apply back to cursio";
 
 /// How many lines of what changes are drawn before the rest is counted.
 const PRESET_LINES: usize = 12;
@@ -522,14 +661,14 @@ impl SettingsView {
             .flex_wrap()
             .items_center()
             .gap(px(controls::SM))
-            .when(!plan.moves.is_empty(), |row| {
+            .when(!plan.moves.is_empty() || plan.prefix != PrefixMove::Keep, |row| {
                 row.child(named(
                     widgets::button("key-preset-apply", apply, Kind::Primary, theme).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.keys_apply_preset(cx))),
                     || "key-preset-apply".to_string(),
                 ))
             })
             .child(named(
-                widgets::button("key-preset-cancel", if plan.moves.is_empty() { "Close" } else { "Cancel" }, Kind::Quiet, theme)
+                widgets::button("key-preset-cancel", if plan.moves.is_empty() && plan.prefix == PrefixMove::Keep { "Close" } else { "Cancel" }, Kind::Quiet, theme)
                     .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.keys_cancel_preset(cx))),
                 || "key-preset-cancel".to_string(),
             ));
@@ -555,6 +694,11 @@ impl SettingsView {
         } else if !plan.rows.is_empty() {
             self.pick(Pick::Keys(plan.rows), cx);
         }
+        match plan.prefix {
+            PrefixMove::Keep => {}
+            PrefixMove::Set(prefix) => self.pick(Pick::KeymapPrefix(Some(prefix.to_string())), cx),
+            PrefixMove::Off => self.pick(Pick::KeymapPrefix(None), cx),
+        }
         cx.notify();
     }
 
@@ -562,5 +706,81 @@ impl SettingsView {
     pub(super) fn keys_cancel_preset(&mut self, cx: &mut Context<Self>) {
         self.keys_page.preview = None;
         cx.notify();
+    }
+}
+
+// ---- the prefix -----------------------------------------------------------------------------------------------------------------------------
+
+/// What a key that people make their prefix says to a shell (tmux's is ⌃B, screen's ⌃A), said under the row, because a prefix takes the key from the
+/// program in a pane.
+fn shell_meaning(prefix: &Chord) -> Option<&'static str> {
+    let plain = prefix.mods == Mods { ctrl: true, ..Mods::NONE };
+    match (plain, prefix.key.as_str()) {
+        (true, "b") => Some("back one character"),
+        (true, "a") => Some("the start of the line"),
+        (true, "e") => Some("the end of the line"),
+        (true, "f") => Some("forward one character"),
+        _ => None,
+    }
+}
+
+impl SettingsView {
+    /// The row of the prefix: the key that starts a chain of two, as tmux's does, and what it costs.
+    fn key_prefix_row(&self, cx: &mut Context<Self>) -> Item {
+        let detail = Some(self.key_prefix_detail());
+        self.row_told(PREFIX_TITLE, detail, PREFIX_WORDS, self.key_prefix_control(cx))
+    }
+
+    /// What is said under the row: how to record it, why a press was refused, or while a prefix is set what it takes from the program in a pane.
+    pub(super) fn key_prefix_detail(&self) -> (SharedString, Hsla) {
+        let theme = &self.theme;
+        if self.keys_page.recording.is_some_and(|recording| recording.id == PREFIX_ID) {
+            return match self.keys_page.refused {
+                Some(why) => (SharedString::from(why), theme.danger),
+                None => (SharedString::from("Press the key that starts a chain. Esc leaves it as it is, Backspace turns the prefix off"), theme.text),
+            };
+        }
+        match chains::prefix_of(&self.config.keys) {
+            None => (SharedString::from(PREFIX_OFF), theme.text_dim),
+            Some(prefix) => {
+                let keys = prefix.glyphs();
+                let lost = match shell_meaning(&prefix) {
+                    Some(meaning) => format!("a shell in a pane no longer gets it ({keys} means {meaning} there)"),
+                    None => "a program in a pane no longer gets it".to_string(),
+                };
+                let words = format!("Press {keys}, then the key of a command within a second and a half. While it is the prefix, {lost}: press it twice to send it");
+                (SharedString::from(words), theme.warn)
+            }
+        }
+    }
+
+    /// The prefix as a cap and the buttons beside it: record one, take it away.
+    fn key_prefix_control(&self, cx: &mut Context<Self>) -> AnyElement {
+        let theme = self.theme;
+        let id = PREFIX_ID;
+        let prefix = chains::prefix_of(&self.config.keys);
+        let recording = self.keys_page.recording.filter(|recording| recording.id == id);
+        let mut cluster = div().flex().flex_wrap().items_center().justify_end().gap(px(4.0));
+        cluster = match (&prefix, recording) {
+            (_, Some(_)) => cluster.child(self.key_recording_well(id, cx)),
+            (Some(prefix), None) => cluster.child(self.key_chip(id, 0, &Token::Chord(prefix.clone()), cx)),
+            (None, None) => cluster.child(div().flex_none().text_size(px(12.5)).text_color(theme.text_faint).child("None")),
+        };
+        if prefix.is_none() && recording.is_none() {
+            cluster = cluster.child(self.key_add(id, cx));
+        }
+        if prefix.is_some() && recording.is_some() {
+            cluster = cluster.child(named(
+                widgets::button(SharedString::from(format!("key-remove-{id}")), "Remove", Kind::Quiet, theme).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.keys_remove_recorded(cx))),
+                move || format!("key-remove-{id}"),
+            ));
+        }
+        if prefix.is_some() && recording.is_none() {
+            cluster = cluster.child(named(
+                widgets::button(SharedString::from(format!("key-reset-{id}")), "Reset", Kind::Quiet, theme).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.keys_reset(id, cx))),
+                move || format!("key-reset-{id}"),
+            ));
+        }
+        named(cluster, move || format!("key-row-{id}")).into_any_element()
     }
 }

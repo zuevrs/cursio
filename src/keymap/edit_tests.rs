@@ -73,11 +73,12 @@ fn a_file_that_spells_the_tables_keys_another_way_has_changed_nothing_and_stores
     assert!(edit::is_changed(next, &same), "the order is the table's too: a list in another order is a change");
     let spelled = keys(&[("next-tab", &["shift-cmd-]", "control-tab"])]);
     assert!(!edit::is_changed(next, &spelled), "the same keys said with other words are not a change");
-    let defaults = edit::default_tokens(next);
-    assert_eq!(edit::stored(next, &defaults), None, "the table's own keys leave no line in the file");
+    let table = KeysConfig::default();
+    let defaults = edit::default_tokens(next, &table);
+    assert_eq!(edit::stored(next, &table, &defaults), None, "the table's own keys leave no line in the file");
     let one = vec![Token::parse("cmd-shift-x").unwrap()];
-    assert_eq!(edit::stored(next, &one), Some(vec!["cmd-shift-x".to_string()]));
-    assert_eq!(edit::stored(next, &[]), Some(Vec::new()), "no key at all is written as an empty list");
+    assert_eq!(edit::stored(next, &table, &one), Some(vec!["cmd-shift-x".to_string()]));
+    assert_eq!(edit::stored(next, &table, &[]), Some(Vec::new()), "no key at all is written as an empty list");
 }
 
 #[test]

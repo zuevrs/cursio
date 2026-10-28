@@ -4,16 +4,23 @@
 //! One window is one thread, so the state is the thread's: a test that binds other keys does not touch another's.
 
 use super::bindings::given;
+use super::chains::Armed;
 use super::chord::Chord;
+use super::layout::Layout;
 use super::table::{row_of, Row};
 use crate::config::KeysConfig;
 use std::cell::RefCell;
 use std::collections::HashSet;
+use std::rc::Rc;
 use std::sync::Mutex;
 
 #[derive(Default)]
 struct Live {
     keys: KeysConfig,
+    /// What the window listens for besides chords: the prefix and the keys after it.
+    armed: Armed,
+    /// The keyboard layout in use, where the system could be asked; the prefix is compared as it arrives on it.
+    layout: Option<Rc<Layout>>,
 }
 
 thread_local! {
@@ -22,7 +29,26 @@ thread_local! {
 
 /// Says what the keymap was made from: the file's changes.
 pub fn remember(keys: &KeysConfig) {
-    LIVE.with(|live| *live.borrow_mut() = Live { keys: keys.clone() });
+    LIVE.with(|live| {
+        let mut live = live.borrow_mut();
+        live.keys = keys.clone();
+        live.armed = Armed::of(keys);
+    });
+}
+
+/// What the window listens for besides chords: no prefix, nothing at all, until the file sets one.
+pub fn armed() -> Armed {
+    LIVE.with(|live| live.borrow().armed.clone())
+}
+
+/// Says which keyboard layout is in use (none where the system cannot be asked): `layout_keys` tells it each time it reads the layout.
+pub fn layout_is(layout: Option<Layout>) {
+    LIVE.with(|live| live.borrow_mut().layout = layout.map(Rc::new));
+}
+
+/// The keyboard layout in use, as it was last told.
+pub fn layout() -> Option<Rc<Layout>> {
+    LIVE.with(|live| live.borrow().layout.clone())
 }
 
 /// Text that lives as long as the program: a hint is `&'static str` in the palette and in the menus, and the words of the keys that a person

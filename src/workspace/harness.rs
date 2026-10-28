@@ -428,6 +428,7 @@ impl Workspace {
         out.push_str(&self.plugins_report());
         out.push_str(&self.pill_report());
         out.push_str(&self.notice_report());
+        out.push_str(&self.chain_hint_report());
         // What hangs from the bar, while it is open: what it lists, for a script that cannot read the picture of it.
         if let Some(open) = &self.schedules_open {
             out.push_str("schedules popover: open\n");

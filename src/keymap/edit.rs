@@ -16,32 +16,61 @@ use gpui_kit::{App, KeyContext, Keystroke};
 pub enum Token {
     /// One key with its modifiers: `cmd-shift-p`.
     Chord(Chord),
+    /// The key after the prefix (`keymap_prefix`): `prefix c` in the file. The prefix itself is not in the word, so a chain follows the prefix when
+    /// a person changes it.
+    Chain(Chord),
 }
+
+/// The word that starts a chain in the file.
+const CHAIN_WORD: &str = "prefix ";
 
 impl Token {
     /// Reads a word of the file; nothing for a word that is no key.
     pub fn parse(word: &str) -> Option<Token> {
-        Chord::parse(word).map(Token::Chord)
+        match word.trim().strip_prefix(CHAIN_WORD) {
+            Some(key) => Chord::parse(key).map(Token::Chain),
+            None => Chord::parse(word).map(Token::Chord),
+        }
     }
 
     /// The word the file has for it, in GPUI's order of modifiers.
     pub fn unparse(&self) -> String {
         match self {
             Token::Chord(chord) => chord.unparse(),
+            Token::Chain(chord) => format!("{CHAIN_WORD}{}", chord.unparse()),
         }
     }
 
-    /// How the page draws it: `⇧⌘P`.
+    /// How the page draws it, where the prefix is not known: `⇧⌘P`, and `Prefix C` for a chain.
     pub fn glyphs(&self) -> String {
         match self {
             Token::Chord(chord) => chord.glyphs(),
+            Token::Chain(chord) => format!("Prefix {}", chord.glyphs()),
         }
+    }
+
+    /// How a line of words draws it when the prefix is known: `⌃B C` for a chain after `⌃B`.
+    pub fn glyphs_after(&self, prefix: Option<&Chord>) -> String {
+        match (self, prefix) {
+            (Token::Chain(chord), Some(prefix)) => format!("{} {}", prefix.glyphs(), chord.glyphs()),
+            _ => self.glyphs(),
+        }
+    }
+
+    /// Whether it is a key after the prefix.
+    pub fn is_chain(&self) -> bool {
+        matches!(self, Token::Chain(_))
     }
 }
 
-/// The keys a command has before a person says otherwise.
-pub fn default_tokens(row: &Row) -> Vec<Token> {
-    row.default_chords().iter().filter_map(|word| Token::parse(word)).collect()
+/// The keys a command has before a person says otherwise: the table's chords, and the key after the prefix that tmux has for it where a prefix
+/// is set.
+pub fn default_tokens(row: &Row, keys: &KeysConfig) -> Vec<Token> {
+    let mut out: Vec<Token> = row.default_chords().iter().filter_map(|word| Token::parse(word)).collect();
+    if row.rebindable && super::chains::prefix_of(keys).is_some() {
+        out.extend(super::chains::default_words(row.id).iter().filter_map(|word| Token::parse(word)));
+    }
+    out
 }
 
 /// The keys a command has now, in the order the page lists them: what the file gave it, or what the table does. A word of the file that is no
@@ -56,20 +85,20 @@ pub fn tokens_of(row: &Row, keys: &KeysConfig) -> Vec<Token> {
                 }
             }
         }
-        None => out = default_tokens(row),
+        None => out = default_tokens(row, keys),
     }
     out
 }
 
 /// Whether the keys of the command are other than the table's: a file that spells the table's keys another way has not changed it.
 pub fn is_changed(row: &Row, keys: &KeysConfig) -> bool {
-    row.rebindable && tokens_of(row, keys) != default_tokens(row)
+    row.rebindable && tokens_of(row, keys) != default_tokens(row, keys)
 }
 
 /// What the file keeps for a list of keys: nothing when it is the table's own (the line is taken out), the words otherwise (an empty list is a
 /// command with no key).
-pub fn stored(row: &Row, tokens: &[Token]) -> Option<Vec<String>> {
-    (tokens != default_tokens(row).as_slice()).then(|| tokens.iter().map(Token::unparse).collect())
+pub fn stored(row: &Row, keys: &KeysConfig, tokens: &[Token]) -> Option<Vec<String>> {
+    (tokens != default_tokens(row, keys).as_slice()).then(|| tokens.iter().map(Token::unparse).collect())
 }
 
 /// The list after `token` is given to the command: in the place of the one at `at`, or at the end. A key that the list has already is not put twice.
@@ -155,7 +184,8 @@ pub fn hear(press: &Keystroke, layout: Option<&Layout>) -> Heard {
 /// What a chord costs the programs in a pane, in a sentence, when it is one that they use: Control with a letter is what a shell and an editor are
 /// given, and Option alone is how a shell moves by a word. The window takes the key, so the program no longer gets it.
 pub fn care(token: &Token) -> Option<String> {
-    let Token::Chord(chord) = token;
+    // The key after the prefix is a plain key and goes to no program: the prefix before it is what costs a key, and that is said once, under the prefix.
+    let Token::Chord(chord) = token else { return None };
     let costly = (chord.mods.ctrl && !chord.mods.cmd && chord.is_char_key()) || (chord.mods.alt && !chord.mods.cmd && !chord.mods.ctrl);
     costly.then(|| {
         format!(
@@ -239,7 +269,7 @@ pub fn taken_by(cx: &App, row: &Row, press: &Keystroke) -> Option<&'static Row> 
 
 /// A chord as it is compared between commands: Shift and a sign (`cmd-shift-]`) are the one key that makes the shifted sign (`cmd-}`), which is what
 /// the keymap hears of the press. Letters keep their Shift.
-fn same_key(chord: &Chord) -> Chord {
+pub fn same_key(chord: &Chord) -> Chord {
     const SHIFTED: [(char, char); 21] = [
         ('`', '~'), ('1', '!'), ('2', '@'), ('3', '#'), ('4', '$'), ('5', '%'), ('6', '^'), ('7', '&'), ('8', '*'), ('9', '('), ('0', ')'),
         ('-', '_'), ('=', '+'), ('[', '{'), (']', '}'), ('\\', '|'), (';', ':'), ('\'', '"'), (',', '<'), ('.', '>'), ('/', '?'),
@@ -255,24 +285,34 @@ fn same_key(chord: &Chord) -> Chord {
 
 /// A key written as it is compared between commands: `cmd-shift-]` and `cmd-}` are one key (`same_key`). What a preset asks is whether the command has a key already.
 pub fn same_token(token: &Token) -> Token {
-    let Token::Chord(chord) = token;
-    Token::Chord(same_key(chord))
+    match token {
+        Token::Chord(chord) => Token::Chord(same_key(chord)),
+        Token::Chain(chord) => Token::Chain(same_key(chord)),
+    }
+}
+
+/// Whether a press is the key `held`: the same key, or the key that stands for it on the layout in use (its twin).
+pub fn arrives_as(held: &Chord, press: &Chord, layout: Option<&Layout>) -> bool {
+    same_key(held) == same_key(press) || layout.and_then(|layout| layout.twin_of(held)).is_some_and(|twin| same_key(&twin) == same_key(press))
 }
 
 /// Whether a key of a command is the one that a press runs: the same key as the one that was recorded or as the press itself, or the key that
 /// stands for it on the layout in use (its twin, which is what arrives when the key is pressed on a keyboard that cannot type it as written).
 pub fn runs_on(held: &Token, recorded: &Token, press: &Chord, layout: Option<&Layout>) -> bool {
-    let (Token::Chord(held), Token::Chord(recorded)) = (held, recorded);
-    let held_key = same_key(held);
-    held_key == same_key(recorded)
-        || held_key == same_key(press)
-        || layout.and_then(|layout| layout.twin_of(held)).is_some_and(|twin| same_key(&twin) == same_key(press))
+    match (held, recorded) {
+        (Token::Chord(held), Token::Chord(recorded)) => same_key(held) == same_key(recorded) || arrives_as(held, press, layout),
+        // The key after the prefix is the character that is typed, so the key that was recorded and the one that is pressed are the same word.
+        (Token::Chain(held), Token::Chain(recorded)) => same_key(held) == same_key(recorded) || same_key(held) == same_key(press),
+        _ => false,
+    }
 }
 
 /// Two commands that have the same key where the keyboard can be in both, as the file says them: the pair and the key. A key that is bound twice on
 /// purpose in places that cannot both hold the keyboard (`cmd-k` clears a terminal and opens the palette in a Thread) is no pair.
 pub fn clashes(keys: &KeysConfig) -> Vec<(&'static Row, &'static Row, Chord)> {
-    let keys_of = |row: &Row| -> Vec<Chord> { tokens_of(row, keys).iter().map(|Token::Chord(chord)| same_key(chord)).collect() };
+    let keys_of = |row: &Row| -> Vec<Chord> {
+        tokens_of(row, keys).iter().filter_map(|token| if let Token::Chord(chord) = token { Some(same_key(chord)) } else { None }).collect()
+    };
     let mut found: Vec<(&'static Row, &'static Row, Chord)> = Vec::new();
     for (at, first) in ROWS.iter().enumerate() {
         let mine = keys_of(first);
@@ -285,6 +325,33 @@ pub fn clashes(keys: &KeysConfig) -> Vec<(&'static Row, &'static Row, Chord)> {
                 if !found.iter().any(|(a, b, key)| a.id == first.id && b.id == second.id && key == chord) {
                     found.push((first, second, chord.clone()));
                 }
+            }
+        }
+    }
+    found
+}
+
+/// The command that already has `chord` after the prefix, other than `row`. A key after the prefix is heard wherever the prefix is, so no place
+/// is asked.
+pub fn chain_taken_by(keys: &KeysConfig, row: &Row, chord: &Chord) -> Option<&'static Row> {
+    let wanted = same_key(chord);
+    ROWS.iter().filter(|other| other.id != row.id && other.rebindable).find(|other| {
+        tokens_of(other, keys).iter().any(|token| matches!(token, Token::Chain(held) if same_key(held) == wanted))
+    })
+}
+
+/// Two commands that have the same key after the prefix: the pair and the key.
+pub fn chain_clashes(keys: &KeysConfig) -> Vec<(&'static Row, &'static Row, Chord)> {
+    let mut found: Vec<(&'static Row, &'static Row, Chord)> = Vec::new();
+    let chains_of = |row: &Row| -> Vec<Chord> {
+        tokens_of(row, keys).iter().filter_map(|token| if let Token::Chain(chord) = token { Some(same_key(chord)) } else { None }).collect()
+    };
+    for (at, first) in ROWS.iter().enumerate().filter(|(_, row)| row.rebindable) {
+        let mine = chains_of(first);
+        for second in ROWS[at + 1..].iter().filter(|row| row.rebindable) {
+            let theirs = chains_of(second);
+            for chord in mine.iter().filter(|chord| theirs.contains(chord)) {
+                found.push((first, second, chord.clone()));
             }
         }
     }
@@ -343,6 +410,23 @@ pub fn problems(keys: &KeysConfig) -> Vec<String> {
     }
     for (first, second, chord) in clashes(keys) {
         out.push(format!("{} and {} both have {}: only one of them runs", first.words, second.words, chord.glyphs()));
+    }
+    let prefix = super::chains::prefix_of(keys);
+    for row in ROWS.iter().filter(|row| row.rebindable) {
+        if prefix.is_none() && keys.rows.contains_key(row.id) && tokens_of(row, keys).iter().any(Token::is_chain) {
+            out.push(format!("keys.{}: a key after the prefix, and keymap_prefix is not set: it does nothing", row.id));
+        }
+    }
+    for (first, second, chord) in chain_clashes(keys) {
+        out.push(format!("{} and {} both have {} after the prefix: only one of them runs", first.words, second.words, chord.glyphs()));
+    }
+    if let Some(prefix) = &prefix {
+        let token = Token::Chord(prefix.clone());
+        for row in ROWS.iter().filter(|row| row.rebindable && row.contexts().any(|context| overlap(context, "Terminal"))) {
+            if tokens_of(row, keys).iter().any(|held| same_token(held) == same_token(&token)) {
+                out.push(format!("{} is the prefix and also a key of {}: in a terminal pane the prefix is heard first", prefix.glyphs(), row.words));
+            }
+        }
     }
     out
 }

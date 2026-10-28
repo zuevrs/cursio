@@ -354,6 +354,8 @@ pub(crate) fn bind_keys(cx: &mut gpui_kit::App) {
 /// component library's own keys are bound before this, and the bindings that come first are what the keymap counts as the library's.
 pub(crate) fn bind_keys_with(cx: &mut gpui_kit::App, keys: &config::KeysConfig) {
     crate::keymap::live::remember(keys);
+    // The prefix and the key after it are heard before the keymap (`keymap/listen.rs`); a window with no prefix set pays one comparison a press.
+    crate::keymap::listen::install(cx);
     let mut bindings = crate::keymap::bindings(keys);
     bindings.extend(field_keys());
     cx.bind_keys(bindings);
@@ -582,6 +584,9 @@ mod layout_keys_tests;
 
 #[cfg(all(test, feature = "offscreen"))]
 mod keys_edit_tests;
+
+#[cfg(all(test, feature = "offscreen"))]
+mod prefix_tests;
 
 #[cfg(all(test, feature = "offscreen"))]
 mod bind_keys_tests;
