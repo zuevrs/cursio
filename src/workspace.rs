@@ -257,6 +257,10 @@ mod switched_seam_tests;
 mod agent_switch_note_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod closed_tab_seam_tests;
+// The keys of the window are never left without a place to go (`fix114`, q2).
+mod keys_kept;
+#[cfg(all(test, feature = "offscreen"))]
+mod keys_kept_window_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
@@ -1220,6 +1224,8 @@ pub struct Workspace {
     float: float::Floats,
     /// Where the keyboard is when no tab is open (`empty_window.rs`): the window itself, which hears Cmd-T and the palette's key.
     empty_focus: FocusHandle,
+    /// What the window has seen of where its keyboard is, so that one that is nowhere is given back to the pane in front (`keys_kept.rs`).
+    keys: keys_kept::Watch,
     _subscriptions: Vec<Subscription>,
     /// The plugins of this computer, as the server last said (none from a server that does not host them).
     plugins: Vec<crate::plugin_proto::PluginSummary>,
@@ -1548,6 +1554,7 @@ impl Render for Workspace {
         }
         self.card_keep_keyboard(window, cx);
         self.panels_keep_keyboard(window, cx);
+        self.keys_kept(window, cx);
         self.ship_keep(window, cx);
         // The chrome is laid out in design points: what the window says is divided by the scale, and `px` multiplies it back.
         crate::scale::apply(window);
