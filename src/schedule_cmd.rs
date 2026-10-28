@@ -76,18 +76,20 @@ fn read_config() -> Config {
     config
 }
 
-/// Lines in columns: every cell but the last of a row is as wide as the widest of its column, and two spaces more.
+/// Lines in columns: every cell but the last of a row is as wide as the widest of its column, and two spaces more. A width is in the cells of a
+/// terminal (a han takes two, a mark that goes on its letter none), and not in `char`s, or a name in Chinese would push the next column away.
 fn table(rows: &[Vec<String>]) -> String {
     let columns = rows.iter().map(Vec::len).max().unwrap_or(0);
-    let widths: Vec<usize> =
-        (0..columns).map(|column| rows.iter().filter_map(|row| row.get(column)).map(|cell| cell.chars().count()).max().unwrap_or(0)).collect();
+    let widths: Vec<usize> = (0..columns)
+        .map(|column| rows.iter().filter_map(|row| row.get(column)).map(|cell| unicode_width::UnicodeWidthStr::width(cell.as_str())).max().unwrap_or(0))
+        .collect();
     let mut out = String::new();
     for row in rows {
         let mut line = String::new();
         for (column, cell) in row.iter().enumerate() {
             line.push_str(cell);
             if column + 1 < row.len() {
-                line.push_str(&" ".repeat(widths[column] - cell.chars().count() + 2));
+                line.push_str(&" ".repeat(widths[column] - unicode_width::UnicodeWidthStr::width(cell.as_str()) + 2));
             }
         }
         out.push_str(line.trim_end());
@@ -204,7 +206,9 @@ fn history_line(run: &Run, now: Unix) -> String {
         None => format!("{} so far", took_secs(now - run.started)),
     };
     let note = run.note.as_deref().map(|note| format!("  {}", note.lines().next().unwrap_or(""))).unwrap_or_default();
-    format!("{:>4}  {:<20} {:<9}  {}  {:>11}  {}{note}", run.id, run.schedule, run.status.word(), stamp(run.started), took, run.why)
+    // The name is padded to 20 cells by hand: `{:<20}` counts `char`s.
+    let room = " ".repeat(20usize.saturating_sub(unicode_width::UnicodeWidthStr::width(run.schedule.as_str())));
+    format!("{:>4}  {}{room} {:<9}  {}  {:>11}  {}{note}", run.id, run.schedule, run.status.word(), stamp(run.started), took, run.why)
 }
 
 /// A run as `history --json` says it: the keys that the file of runs leaves out when a run has nothing to say (and the `machine` of a seat) are

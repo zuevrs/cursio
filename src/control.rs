@@ -409,7 +409,7 @@ pub fn table(panes: &[PaneInfo], mine: Option<u32>) -> String {
     let mut widths = header.map(str::len);
     for row in &rows {
         for (width, cell) in widths.iter_mut().zip(row) {
-            *width = (*width).max(cell.chars().count());
+            *width = (*width).max(unicode_width::UnicodeWidthStr::width(cell.as_str()));
         }
     }
     let mut out = String::new();
@@ -419,7 +419,9 @@ pub fn table(panes: &[PaneInfo], mine: Option<u32>) -> String {
             if Some(&at) == shown.last() {
                 line.push_str(&row[at]);
             } else {
-                line.push_str(&format!("{:<width$}  ", row[at], width = widths[at]));
+                // Padded by cells by hand: `{:<width$}` counts `char`s, and a name in Chinese would push the next column away.
+                let room = widths[at].saturating_sub(unicode_width::UnicodeWidthStr::width(row[at].as_str()));
+                line.push_str(&format!("{}{}  ", row[at], " ".repeat(room)));
             }
         }
         out.push_str(line.trim_end());

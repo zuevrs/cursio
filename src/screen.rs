@@ -578,12 +578,19 @@ fn drag_path(from: (f64, f64), to: (f64, f64)) -> Vec<(f64, f64)> {
 
 // ---- what is told ----------------------------------------------------------------------------
 
+/// The words of `text` in one line of at most `most` cells of a terminal (a han takes two, a mark that goes on its letter none), cut with an ellipsis.
 fn one_line(text: &str, most: usize) -> String {
+    let cells = |text: &str| unicode_width::UnicodeWidthStr::width(text);
     let text: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    if text.chars().count() <= most {
+    if cells(&text) <= most {
         return text;
     }
-    let mut clipped = crate::graphemes::head(&text, most.saturating_sub(1)).to_string();
+    // The ellipsis is one cell. `head` counts `char`s, so the count goes down until what is kept and the ellipsis are within the cells.
+    let mut keep = most.saturating_sub(1);
+    while keep > 0 && cells(crate::graphemes::head(&text, keep)) + 1 > most {
+        keep -= 1;
+    }
+    let mut clipped = crate::graphemes::head(&text, keep).to_string();
     clipped.push('\u{2026}');
     clipped
 }
@@ -595,13 +602,18 @@ fn points(number: f64) -> String {
 
 fn table(windows: &[Window]) -> String {
     let mut text = format!("{:>7}  {:<18} {:<34} {:>11}  SIZE\n", "ID", "APP", "TITLE", "AT");
+    // Padded by cells by hand: `{:<18}` counts `char`s.
+    let padded = |text: String, cells: usize| {
+        let room = cells.saturating_sub(unicode_width::UnicodeWidthStr::width(text.as_str()));
+        format!("{text}{}", " ".repeat(room))
+    };
     for window in windows {
         let title = if window.title.is_empty() { "-".to_string() } else { one_line(&window.title, 34) };
         text.push_str(&format!(
-            "{:>7}  {:<18} {:<34} {:>11}  {}x{}\n",
+            "{:>7}  {} {} {:>11}  {}x{}\n",
             window.id,
-            one_line(&window.app, 18),
-            title,
+            padded(one_line(&window.app, 18), 18),
+            padded(title, 34),
             format!("{},{}", points(window.x), points(window.y)),
             points(window.width),
             points(window.height),

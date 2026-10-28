@@ -1734,11 +1734,11 @@ const LETTERS_A_LINE: usize = 46;
 /// the exit that ends that line: one number for the count and for the cut.
 pub const SAID_ROOM: usize = SAID_LINES * LETTERS_A_LINE;
 
-/// How many lines a text takes in the card, up to `most`.
+/// How many lines a text takes in the card, up to `most`. A line holds cells, and a han takes two of them and a mark that goes on its letter none.
 pub fn lines_of(text: &str, most: usize) -> usize {
     let lines: usize = text
         .lines()
-        .map(|line| line.chars().count().div_ceil(LETTERS_A_LINE).max(1))
+        .map(|line| unicode_width::UnicodeWidthStr::width(line).div_ceil(LETTERS_A_LINE).max(1))
         .sum();
     lines.clamp(1, most)
 }

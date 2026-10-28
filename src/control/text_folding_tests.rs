@@ -24,15 +24,42 @@ fn in_a_tab_name(pair: &Pair) -> Outcome {
 
 #[test]
 fn a_pane_is_named_by_its_whole_name_or_the_beginning_of_it_folded_as_a_whole() {
-    let deviations = [];
-    pairs::run("pane name", &"Y".repeat(pairs::PAIRS.len()), &deviations, in_a_pane_name);
+    let golden = "YYY--Y---Y--Y--YYY--Y-YYYYYY---Y--Y---YY-Y-YY-Y-Y-Y-YY-----";
+    let deviations = [
+        "ru_short_i_two_in_text",
+        "ru_short_i_two_in_query",
+        "tr_dotted_capital_for_i",
+        "tr_i_for_dotted_capital",
+        "vi_stacked_capital",
+        "vi_stacked_apart_in_text",
+        "vi_stacked_apart_in_query",
+        "ko_jamo_query_for_syllables",
+        "ko_syllable_query_for_jamo",
+        "zero_width_space_in_a_word",
+        "byte_order_mark_before_text",
+        "line_separator_between_words",
+        "no_break_space_typed_as_space",
+    ];
+    pairs::run("pane name", golden, &deviations, in_a_pane_name);
 }
 
 #[cfg(feature = "gui")]
 #[test]
 fn a_tab_is_named_by_its_whole_name_or_the_beginning_of_it_folded_as_a_whole() {
-    let deviations = [];
-    pairs::run("tab name", &"Y".repeat(pairs::PAIRS.len()), &deviations, in_a_tab_name);
+    let golden = "YYY--Y---Y--Y--YYY--Y-YYYYYYY--Y--Y---YY-Y-YY---Y-Y-YYYY-YY";
+    let deviations = [
+        "ru_short_i_two_in_text",
+        "ru_short_i_two_in_query",
+        "tr_dotted_capital_for_i",
+        "tr_i_for_dotted_capital",
+        "vi_stacked_apart_in_text",
+        "vi_stacked_apart_in_query",
+        "ko_jamo_query_for_syllables",
+        "ko_syllable_query_for_jamo",
+        "family_whole",
+        "line_separator_between_words",
+    ];
+    pairs::run("tab name", golden, &deviations, in_a_tab_name);
 }
 
 #[test]

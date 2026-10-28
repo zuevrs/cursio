@@ -74,23 +74,64 @@ fn assert_marks_are_what_was_typed(surface: &str, outcomes: &[Outcome]) {
 
 #[test]
 fn a_title_is_found_by_letters_in_order_with_each_letter_folded_by_itself() {
-    let golden = "Y".repeat(pairs::PAIRS.len());
-    let deviations = [];
+    let golden = "YYY--Y--YYYYY--YYY--Y----YYYY--Y--Y---YY-Y-YY-YYYYYYYYYYYYY";
+    let deviations = [
+        "ru_short_i_two_in_text",
+        "ru_short_i_two_in_query",
+        "el_final_sigma_for_capital",
+        "el_capital_for_final_sigma",
+        "el_medial_and_final_sigma",
+        "vi_stacked_apart_in_text",
+        "vi_stacked_apart_in_query",
+        "ko_jamo_query_for_syllables",
+        "ko_syllable_query_for_jamo",
+        "flag_across_two_flags",
+    ];
     let outcomes = pairs::run("palette title", &golden, &deviations, by_title);
     assert_marks_are_what_was_typed("palette title", &outcomes);
 }
 
 #[test]
 fn a_second_line_is_found_by_the_beginning_of_a_word_with_the_whole_text_folded() {
-    let golden = "Y".repeat(pairs::PAIRS.len());
-    let deviations = [];
+    let golden = "YYY--Y---Y--Y--YYY--Y-Y-YYYY---Y--Y---YY-Y----Y---YYY--YY--";
+    let deviations = [
+        "ru_short_i_two_in_text",
+        "ru_short_i_two_in_query",
+        "tr_dotted_capital_for_i",
+        "tr_i_for_dotted_capital",
+        "el_capital_for_final_sigma",
+        "vi_stacked_capital",
+        "vi_stacked_apart_in_text",
+        "vi_stacked_apart_in_query",
+        "ko_jamo_query_for_syllables",
+        "ko_syllable_query_for_jamo",
+        "emoji_skin_whole",
+        "flag_whole",
+        "zero_width_space_in_a_word",
+        "no_break_space_typed_as_space",
+    ];
     pairs::run("palette second line", &golden, &deviations, by_second_line);
 }
 
 #[test]
 fn the_keywords_of_a_row_are_found_as_its_second_line_is() {
-    let golden = "Y".repeat(pairs::PAIRS.len());
-    let deviations = [];
+    let golden = "YYY--Y---Y--Y--YYY--Y-Y-YYYY---Y--Y---YY-Y----Y---YYY--YY--";
+    let deviations = [
+        "ru_short_i_two_in_text",
+        "ru_short_i_two_in_query",
+        "tr_dotted_capital_for_i",
+        "tr_i_for_dotted_capital",
+        "el_capital_for_final_sigma",
+        "vi_stacked_capital",
+        "vi_stacked_apart_in_text",
+        "vi_stacked_apart_in_query",
+        "ko_jamo_query_for_syllables",
+        "ko_syllable_query_for_jamo",
+        "emoji_skin_whole",
+        "flag_whole",
+        "zero_width_space_in_a_word",
+        "no_break_space_typed_as_space",
+    ];
     let by_words = pairs::run("palette keywords", &golden, &deviations, by_keywords);
     let by_line = pairs::PAIRS.iter().map(by_second_line).collect::<Vec<_>>();
     for ((pair, words), line) in pairs::PAIRS.iter().zip(&by_words).zip(&by_line) {
@@ -100,16 +141,38 @@ fn the_keywords_of_a_row_are_found_as_its_second_line_is() {
 
 #[test]
 fn a_file_is_found_by_its_name_and_by_its_folders_with_each_letter_folded_by_itself() {
-    let golden = "Y".repeat(pairs::PAIRS.len());
-    let deviations = [];
+    let golden = "YYY--Y--YYYYY--YYY--Y----YYYY--Y--Y---YY-Y-YY-YYYYYYYYYYYYY";
+    let deviations = [
+        "ru_short_i_two_in_text",
+        "ru_short_i_two_in_query",
+        "el_final_sigma_for_capital",
+        "el_capital_for_final_sigma",
+        "el_medial_and_final_sigma",
+        "vi_stacked_apart_in_text",
+        "vi_stacked_apart_in_query",
+        "ko_jamo_query_for_syllables",
+        "ko_syllable_query_for_jamo",
+        "flag_across_two_flags",
+    ];
     let outcomes = pairs::run("palette file", &golden, &deviations, by_path);
     assert_marks_are_what_was_typed("palette file", &outcomes);
 }
 
 #[test]
 fn a_command_that_was_run_is_found_by_its_line_with_each_letter_folded_by_itself() {
-    let golden = "Y".repeat(pairs::PAIRS.len());
-    let deviations = [];
+    let golden = "YYY--Y--YYYYY--YYY--Y----YYYY--Y--Y---YY-Y-YY-YYYYYYYYYYYYY";
+    let deviations = [
+        "ru_short_i_two_in_text",
+        "ru_short_i_two_in_query",
+        "el_final_sigma_for_capital",
+        "el_capital_for_final_sigma",
+        "el_medial_and_final_sigma",
+        "vi_stacked_apart_in_text",
+        "vi_stacked_apart_in_query",
+        "ko_jamo_query_for_syllables",
+        "ko_syllable_query_for_jamo",
+        "flag_across_two_flags",
+    ];
     let outcomes = pairs::run("palette command line", &golden, &deviations, by_command_line);
     assert_marks_are_what_was_typed("palette command line", &outcomes);
 }

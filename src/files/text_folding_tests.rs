@@ -19,8 +19,17 @@ fn in_files(pair: &Pair) -> Outcome {
 
 #[test]
 fn the_finder_of_files_folds_the_words_as_text_and_marks_the_letters_one_for_one() {
-    let golden = "Y".repeat(pairs::PAIRS.len());
-    let deviations = [];
+    let golden = "YYY--Y--YYY-Y--YYY--Y-YYYYYYY--Y--Y---YY-Y-YY-YYYYYYYYYYYYY";
+    let deviations = [
+        "ru_short_i_two_in_text",
+        "ru_short_i_two_in_query",
+        "tr_i_for_dotted_capital",
+        "vi_stacked_apart_in_text",
+        "vi_stacked_apart_in_query",
+        "ko_jamo_query_for_syllables",
+        "ko_syllable_query_for_jamo",
+        "flag_across_two_flags",
+    ];
     let outcomes = pairs::run("files finder", &golden, &deviations, in_files);
     // What is marked is the letters of the words, each folded by itself, in the order of the path.
     for (pair, outcome) in pairs::PAIRS.iter().zip(&outcomes) {

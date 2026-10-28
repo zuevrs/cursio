@@ -153,11 +153,14 @@ fn table(found: &[Past]) -> String {
             [past.id.clone(), past.product.key().to_string(), folder(&past.cwd, home.as_deref()), when(past.at), title].map(|cell| plain(&cell))
         })
         .collect();
-    let widths: Vec<usize> = (0..4).map(|column| rows.iter().map(|row| row[column].chars().count()).max().unwrap_or(0)).collect();
+    // A width is in the cells of a terminal (a han takes two, a mark that goes on its letter none), and not in `char`s.
+    let cells = |text: &str| unicode_width::UnicodeWidthStr::width(text);
+    let widths: Vec<usize> = (0..4).map(|column| rows.iter().map(|row| cells(&row[column])).max().unwrap_or(0)).collect();
     let mut text = String::new();
     for row in rows {
         for (column, width) in widths.iter().enumerate() {
-            text.push_str(&format!("{:<width$}  ", row[column]));
+            text.push_str(&row[column]);
+            text.push_str(&" ".repeat(width - cells(&row[column]) + 2));
         }
         text.push_str(&row[4]);
         text.push('\n');

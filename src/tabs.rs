@@ -241,8 +241,9 @@ pub fn label_of(name: &str) -> (String, f32) {
     } else {
         name.to_string()
     };
-    // The dot, the room round the word, the mark that it folds, and a letter being about so wide.
-    let width = 36.0 + shown.chars().count() as f32 * 6.6;
+    // The dot, the room round the word, the mark that it folds, and a letter being about so wide: a cell of the name, which a han takes two of
+    // and a mark that goes on its letter none, and not a `char`.
+    let width = 36.0 + unicode_width::UnicodeWidthStr::width(shown.as_str()) as f32 * 6.6;
     (shown, width)
 }
 
@@ -319,12 +320,14 @@ pub fn clean_title(title: &str) -> Option<String> {
 }
 
 fn tidy(text: &str, longest: usize) -> Option<String> {
-    let line: Vec<&str> = text
+    // What is not for the eye (a zero-width mark, one that turns the text round) is no part of a name that is read, and a word that was only
+    // that is no word: it goes before the blanks are counted, or the blanks on both sides of it would stay as two.
+    let seen: String = text.chars().filter(|ch| !is_unseen(*ch)).collect();
+    let line: Vec<&str> = seen
         .split(|ch: char| ch.is_whitespace() || ch.is_control())
         .filter(|word| !word.is_empty())
         .collect();
-    // What is not for the eye (a zero-width mark, one that turns the text round) is no part of a name that is read.
-    let name: String = line.join(" ").chars().filter(|ch| !is_unseen(*ch)).collect();
+    let name = line.join(" ");
     let name = name.trim();
     if name.is_empty() {
         return None;
