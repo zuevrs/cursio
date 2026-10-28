@@ -301,3 +301,14 @@ fn a_miniature_of_a_tab_has_its_floats_in_their_corners_over_its_panes(cx: &mut 
         assert_eq!(arts.len(), 3, "the two panes of the split and then the float");
     });
 }
+
+#[test]
+fn a_float_is_solid_in_every_scheme_and_is_the_colour_of_a_pane() {
+    for scheme in crate::theme::schemes::all() {
+        let theme = Theme::from_scheme(scheme);
+        let fill = super::float::frame::float_fill(&theme);
+        assert_eq!(fill.a, 1.0, "{}: the text of the pane under a float must not show through it", scheme.id);
+        let pane = crate::theme::over(theme.card, theme.ground);
+        assert!((crate::theme::contrast(fill, pane) - 1.0).abs() < 0.01, "{}: it is the colour a pane of the split shows", scheme.id);
+    }
+}
