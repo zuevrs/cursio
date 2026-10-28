@@ -322,6 +322,9 @@ pub enum Command {
     /// A short note of the person's own on the session in the pane in front, typed in its row of the Sessions panel
     /// (`workspace/card/session_note_rows.rs`). Listed where the pane has a session.
     SessionNote,
+    /// Twenty more unchanged lines on each side of the piece that is being read, in the change that is open over the panes: what the key
+    /// `z` does (`workspace/peek/more.rs`). Listed while such a change has lines to show.
+    ShowMoreLines,
 }
 
 impl Command {
@@ -462,6 +465,7 @@ impl Command {
         Command::ContinueFromSummary,
         Command::CleanUpBranches,
         Command::SessionNote,
+        Command::ShowMoreLines,
     ];
 
     pub fn title(self) -> &'static str {
@@ -602,6 +606,7 @@ impl Command {
             Command::ContinueFromSummary => "Continue from a summary",
             Command::CleanUpBranches => "Clean up branches",
             Command::SessionNote => "Session note",
+            Command::ShowMoreLines => "Show more lines",
         }
     }
 
@@ -673,6 +678,7 @@ impl Command {
             | Command::UnlockProjectTabs
             | Command::CleanUpBranches
             | Command::SessionNote
+            | Command::ShowMoreLines
             | Command::MarkAgent
             | Command::ChangeTheme
             | Command::ToggleGlass
@@ -923,6 +929,7 @@ impl Command {
                 "git branch branches delete remove prune tidy merged gone upstream stale old local worktree remote deleted pull request squash"
             }
             Command::SessionNote => "session note comment remark label annotate memo describe thread sessions panel write add edit",
+            Command::ShowMoreLines => "show more lines context around diff change hunk piece unfold expand open surrounding unchanged peek z",
         }
     }
 }

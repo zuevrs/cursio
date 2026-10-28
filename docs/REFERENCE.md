@@ -19,7 +19,7 @@ The tables of Cursio: its command line, its settings, its shortcuts, and how its
 | `cursio browser` | a browser of its own for agents |
 | `cursio mcp` | Cursio's panes and browser as tools for any agent that speaks the Model Context Protocol |
 | `cursio screen` | look at windows and use the mouse and keyboard, as a person would, where macOS has been told to allow it |
-| `cursio git` | what a person does with git before the work leaves this computer, and the pull request of the branch through gh; `checks --wait [--timeout SECONDS]` waits for its checks to end, or for one to fail (120 seconds if not said, 1 to 1800), instead of answering at once |
+| `cursio git` | what a person does with git before the work leaves this computer, and the pull request of the branch through gh; `checks --wait [--timeout SECONDS]` waits for its checks to end, or for one to fail (120 seconds if not said, 1 to 1800), instead of answering at once; `diff --head --context N` says all that differs from the last commit with N unchanged lines around each change (0 to 100000); `branches --gone --merged` lists the local branches that can be cleaned up and why the others are left alone, `branches delete` says what it would delete and does nothing until `--yes` (each tip is kept for 7 days, and `branches restore` brings the batch back) |
 | `cursio project` | the folders and files of the project that a pane is in, and the text of one |
 | `cursio checkpoint` | the files of a project as they were at the start and the end of each turn of an agent, what a turn changed, and a turn's edits taken back |
 | `cursio schedule` | automations: runs that start by themselves, on a time or an event, kept by the session server |
@@ -194,6 +194,17 @@ The session server keeps one more file, `lineage.json`, in its own folder (`~/Li
 | Copy the last output | ⇧⌘C |
 | Select the output of a block | ⇧⌘↓ |
 
+**In a change you are reading**
+
+| Action | Keys |
+| --- | --- |
+| Show twenty more lines on each side of the piece being read (also a line of the palette: Show more lines) | Z |
+| Show every stretch whole | ⇧Z |
+| Next and previous file | ] and [ |
+| Put the change away | Esc |
+
+Z and ⇧Z are for the usual view of a change; the kit's viewer (`diff_kit`, a prototype) keeps its own keys.
+
 **Size and look**
 
 | Action | Keys |
@@ -239,5 +250,6 @@ Where things are:
 - `src/update_check.rs`: the daily look for newer versions.
 - `src/config.rs`, `src/config_edit.rs`, `src/import.rs`, `src/theme.rs`, `src/theme/`: the config and its writer, the import of other terminals' settings, the looks.
 - `src/gitops.rs`, `src/worktree.rs`, `src/checkpoint.rs`, `src/scheduler.rs`: backends with a command line of their own.
+- `src/session_notes.rs`: the short notes a person writes on a session of the Sessions panel (the row's menu, or Session note in the palette), kept in `session-notes.json` in Cursio's data folder; no agent, hook or tool is ever told one.
 - `src/harness.rs`: the scripts that drive the offscreen app ([scripts.md](scripts.md)).
 - `bundle.sh` makes `Cursio.app`; [RELEASE.md](RELEASE.md) says how a release is made.

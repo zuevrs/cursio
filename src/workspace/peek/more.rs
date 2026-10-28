@@ -210,6 +210,25 @@ impl Workspace {
         self.peek_more(ask, cx);
     }
 
+    /// Whether the change that is looked at still hides lines that a key would open, which is when a row is drawn somewhere in it: the
+    /// palette lists `Show more lines` for it. Not while a comment is typed (the keys are the field's), not in the kit's viewer, which has
+    /// its own keys, and not when everything is open already, or the file is too long to open, or was refused.
+    pub(in crate::workspace) fn peek_can_show_more(&self) -> bool {
+        let Some(peek) = self.files.card.peek.as_ref() else { return false };
+        if peek.kit.is_some() || peek.writing.is_some() {
+            return false;
+        }
+        let Looked::Shown(shown) = &peek.state else { return false };
+        peek.more.plan(shown).is_some_and(|plan| plan.said.is_none() && plan.stretches.iter().any(|stretch| stretch.row.is_some()))
+    }
+
+    /// The palette's `Show more lines`: what the key `z` does, twenty more lines on each side of the piece that is being read.
+    pub(in crate::workspace) fn peek_show_more_command(&mut self, cx: &mut Context<Self>) {
+        if self.peek_can_show_more() {
+            self.peek_more_key(false, cx);
+        }
+    }
+
     /// The whole file is asked for, where the project is (`cursio git diff --context`, so on another computer it is read there), and is
     /// taken when it comes.
     fn peek_more_read(&mut self, then: Option<Ask>, cx: &mut Context<Self>) {

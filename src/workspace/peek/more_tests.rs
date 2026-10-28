@@ -300,6 +300,35 @@ fn z_opens_twenty_lines_around_the_piece_that_is_read_and_shift_z_opens_every_st
 }
 
 #[gpui_kit::test]
+fn the_palette_lists_show_more_lines_where_a_change_has_lines_to_show_and_does_what_z_does(cx: &mut TestAppContext) {
+    use crate::palette::{Choice, Command as Word};
+    let project = project("palette", 400, &[50, 150, 250, 350]);
+    let scene = scene(cx, project.path(), false);
+    let listed = |cx: &mut TestAppContext| {
+        cx.update(|cx| scene.workspace.read(cx).palette_entries(cx).iter().any(|entry| entry.choice == Choice::Command(Word::ShowMoreLines)))
+    };
+    assert_eq!(Word::ShowMoreLines.title(), "Show more lines");
+    assert!(!listed(cx), "no change is open, so there is nothing to show more of");
+    open(cx, &scene, "f.txt", files::Mark::Modified, Some(gitops::Scope::Unstaged));
+    assert!(listed(cx), "a change with stretches that are not shown has the line");
+    // The line does what the key does: twenty lines on each side of the first piece, which is the one that is read.
+    cx.update_window(scene.handle, |_, window, cx| scene.workspace.update(cx, |ws, cx| ws.run_command(Word::ShowMoreLines, window, cx)))
+        .expect("the window is open");
+    cx.run_until_parked();
+    frame(cx, &scene);
+    frame(cx, &scene);
+    assert_eq!(opened(cx, &scene), both(27..=46, 54..=73));
+    // Once every stretch is whole there is nothing more to show, and the palette does not offer it.
+    press(cx, &scene, "shift-z");
+    assert!(rows(cx, &scene).is_empty());
+    assert!(!listed(cx), "every stretch is shown");
+    // A new file is all put in, so it has no stretch to open.
+    fs::write(project.path().join("new.txt"), text(30, &[])).unwrap();
+    open(cx, &scene, "new.txt", files::Mark::Untracked, None);
+    assert!(!listed(cx), "a file that is all put in has nothing hidden");
+}
+
+#[gpui_kit::test]
 fn at_most_six_hundred_lines_are_opened_and_the_change_says_so(cx: &mut TestAppContext) {
     let project = project("cap", 3000, &[1000, 2000]);
     let scene = scene(cx, project.path(), false);
