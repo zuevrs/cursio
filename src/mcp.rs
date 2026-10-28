@@ -1029,7 +1029,8 @@ pub fn pane_tools() -> Vec<Tool> {
         Tool::new(
             "agent_start",
             "Start an agent",
-            "Starts a coding agent in a new pane (`claude`, `codex`, `omp`, `pi`, `opencode`, `cursor`): a plain agent name opens a Thread, and a command with flags or shell syntax runs in its own terminal. Call `agent_list` first for what is installed and signed in; ask the person before a stronger model, or a paid one when a free one will do. Unlike `pane_spawn`, the helper shows in this pane's subagent bar, wakes this pane when it ends or needs input, takes `prompt` (and `wait: true`) in one call, and its answer is read with `pane_read`. A helper that may write gets a Worktree of its own (`same_folder` keeps it here). A helper that asks for more power than its Manager has is refused whole: exit 5, words that begin `refused:`, no pane made; the Manager's person can start it by hand.",
+            // The text is at its limit of 700 bytes (`power_mode_words.rs`): the Worktree of a helper that may write is told by `cwd` and `same_folder` below.
+            "Starts a coding agent in a new pane (`claude`, `codex`, `omp`, `pi`, `opencode`, `cursor`): a plain agent name opens a Thread, and a command with flags or shell syntax runs in its own terminal. Call `agent_list` first for what is installed and signed in; ask the person before a stronger model, or a paid one when a free one will do. Unlike `pane_spawn`, the helper shows in this pane's subagent bar, wakes this pane when it ends or needs input, takes `prompt` (and `wait: true`) in one call, and its answer is read with `pane_read`. A helper that asks for more power than its Manager has is refused whole: exit 5, words that begin `refused:`, no pane made; the Manager's person can start it by hand.",
             Group::Panes,
             Effect::Does,
             vec![

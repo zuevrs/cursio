@@ -39,7 +39,11 @@ fn the_more_of_the_agents_page_has_one_row_for_letting_idle_threads_sleep_after_
             let at: Vec<usize> = titles.iter().enumerate().filter(|(_, title)| **title == "Let idle Threads sleep").map(|(at, _)| at).collect();
             assert_eq!(at.len(), 1, "one row, titled as the owner said: {titles:?}");
             let page = titles.iter().position(|title| *title == "New message at the top").expect("the row of the new page is there");
-            assert_eq!(at[0], page + 1, "it comes right after the other choice of a Thread's own: {titles:?}");
+            // MENDED to the new fact (r115, build53): the choice `Retry when the server fails` stands between the new page's and this one, so the
+            // choices of a Thread's own are three in a line and this one is the last of them.
+            let retry = titles.iter().position(|title| *title == "Retry when the server fails").expect("the row of the retry is there");
+            assert_eq!(retry, page + 1, "the retry comes right after the new page's choice: {titles:?}");
+            assert_eq!(at[0], retry + 1, "it comes right after the other choices of a Thread's own: {titles:?}");
             let row = rows[at[0]];
             let hint = row.detail.as_ref().map(|(words, colour)| (words.to_string(), *colour));
             assert_eq!(

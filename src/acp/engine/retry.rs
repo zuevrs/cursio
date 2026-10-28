@@ -104,11 +104,11 @@ pub(super) struct Row {
     /// The words, in lower case, that are looked for in what it said, as a word or words of their own.
     pub words: &'static str,
     pub kind: Kind,
-    /// A whole failure as the tree shows it said: `words` is in it, and it is retried. Read by the tests, which prove every row.
-    #[cfg_attr(not(test), allow(dead_code))]
+    /// A whole failure as the tree shows it said: `words` is in it, and it is retried. Only a test build has it: the tests prove every row.
+    #[cfg(test)]
     pub sample: &'static str,
     /// The file of the tree where a test has `sample` in it, which is the proof that an agent says it.
-    #[cfg_attr(not(test), allow(dead_code))]
+    #[cfg(test)]
     pub seen: &'static str,
 }
 
@@ -119,7 +119,9 @@ pub(super) const ROWS: &[Row] = &[
         agent: None,
         words: "overloaded_error",
         kind: Kind::Server,
+        #[cfg(test)]
         sample: "529 overloaded_error: Overloaded",
+        #[cfg(test)]
         seen: "src/acp/tests/omp_retry_line.rs",
     },
     // omp over ACP wraps the same failure as an internal error with its reason in the details.
@@ -127,7 +129,9 @@ pub(super) const ROWS: &[Row] = &[
         agent: Some(VendorId::Omp),
         words: "the model is overloaded",
         kind: Kind::Server,
+        #[cfg(test)]
         sample: "the model is overloaded",
+        #[cfg(test)]
         seen: "src/acp/tests/dialects.rs",
     },
     // omp over RPC says that it is retryable in so many words, after the model and the status that it tells.
@@ -135,7 +139,9 @@ pub(super) const ROWS: &[Row] = &[
         agent: Some(VendorId::Omp),
         words: ", retryable)",
         kind: Kind::Server,
+        #[cfg(test)]
         sample: "Overloaded (claude-sonnet-4-5, HTTP 529, retryable)",
+        #[cfg(test)]
         seen: "src/acp/omp_rpc.rs",
     },
     // The three statuses of a server that failed by itself, by their words.
@@ -143,28 +149,36 @@ pub(super) const ROWS: &[Row] = &[
         agent: None,
         words: "internal server error",
         kind: Kind::Server,
+        #[cfg(test)]
         sample: "500 Internal Server Error",
+        #[cfg(test)]
         seen: "src/acp/tests/omp_retry_line.rs",
     },
     Row {
         agent: None,
         words: "bad gateway",
         kind: Kind::Server,
+        #[cfg(test)]
         sample: "HTTP 502 Bad Gateway: upstream server error",
+        #[cfg(test)]
         seen: "src/chat_states.rs",
     },
     Row {
         agent: None,
         words: "service unavailable",
         kind: Kind::Server,
+        #[cfg(test)]
         sample: "503 Service Unavailable",
+        #[cfg(test)]
         seen: "src/acp/tests/omp_retry_line.rs",
     },
     Row {
         agent: None,
         words: "upstream server error",
         kind: Kind::Server,
+        #[cfg(test)]
         sample: "HTTP 502 Bad Gateway: upstream server error",
+        #[cfg(test)]
         seen: "src/chat_states.rs",
     },
     // The connection dropped: Node's own words for it, which the agents that run on Node print as they are.
@@ -172,21 +186,27 @@ pub(super) const ROWS: &[Row] = &[
         agent: None,
         words: "econnreset",
         kind: Kind::Connection,
+        #[cfg(test)]
         sample: "Connection reset by peer (ECONNRESET) [request_id: req_019abcxyz99]",
+        #[cfg(test)]
         seen: "src/chat_states.rs",
     },
     Row {
         agent: None,
         words: "connection reset by peer",
         kind: Kind::Connection,
+        #[cfg(test)]
         sample: "read ECONNRESET: connection reset by peer",
+        #[cfg(test)]
         seen: "src/chat_states.rs",
     },
     Row {
         agent: None,
         words: "socket hang up",
         kind: Kind::Connection,
+        #[cfg(test)]
         sample: "it failed: ECONNRESET: socket hang up",
+        #[cfg(test)]
         seen: "src/chat_states.rs",
     },
     Row { agent: None, words: "fetch failed", kind: Kind::Connection, sample: "fetch failed", seen: "src/chat_states.rs" },
@@ -194,7 +214,9 @@ pub(super) const ROWS: &[Row] = &[
         agent: None,
         words: "request timed out",
         kind: Kind::Connection,
+        #[cfg(test)]
         sample: "Request timed out",
+        #[cfg(test)]
         seen: "src/acp/tests/omp_retry_line.rs",
     },
 ];
