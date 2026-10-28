@@ -371,12 +371,17 @@ impl Workspace {
             crate::chat_ui::reading_place::keep(session, place);
         }
         let decided = Instant::now();
+        // The note of a switch of agent is not in the agent's session, so the pane that takes this one's place is given it, and gives it on when
+        // the agent goes back to its Thread (`carry_on::seam_of_terminal`).
+        let seam = self.panes.get(&id).and_then(|pane| super::carry_on::seam_of_terminal(pane.terminal.read(cx)));
         let new = self.replace_for_switch(id, format!("{command}\r"), switch.cwd, session, window, cx);
         if let Some(new) = new {
             // The clock of the start (`switch_timeline`): the press, the line chosen, the old pane let go.
             let way = if switch.from == Form::Chat { Way::ToTerminal } else { Way::ToThread };
             let early = [(Stage::Decided, decided), (Stage::OldEnded, Instant::now())];
             self.start_clock(new, way, switch.product.spec().key, pressed, &early, cx);
+            if let (Some(seam), Some(pane)) = (seam, self.panes.get(&new)) {
+                pane.terminal.update(cx, |terminal, _| terminal.pending_seam = Some(seam));
         }
         if let (Some(new), Some(held)) = (new, held) {
             self.begin_switching(new, held, cx);
