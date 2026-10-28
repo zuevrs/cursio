@@ -259,8 +259,9 @@ impl Lister {
         let version = result.get("protocolVersion").and_then(Value::as_u64);
         if version != Some(PROTOCOL) {
             return self.stop(match version {
-                Some(other) => format!("the agent speaks version {other} of the protocol; this speaks {PROTOCOL}"),
-                None => "the agent did not say which version of the protocol it speaks".to_string(),
+                // fix125: the name that a person looks up, and Cursio for `this`.
+                Some(other) => format!("the agent speaks version {other} of the Agent Client Protocol; Cursio speaks {PROTOCOL}"),
+                None => "the agent did not say which version of the Agent Client Protocol it speaks".to_string(),
             });
         }
         let can = result.get("agentCapabilities").unwrap_or(&Value::Null);

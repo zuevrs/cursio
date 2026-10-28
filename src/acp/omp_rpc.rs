@@ -2784,7 +2784,8 @@ impl PendingHostToolCall {
                         let msg = if self.cancel.load(std::sync::atomic::Ordering::Relaxed) {
                             "tool call was cancelled"
                         } else {
-                            "tool server returned no answer"
+                            // fix125: a person reads a tool's error in the Thread, and `tool server` is the code's word for what answers.
+                            "tool call got no answer"
                         };
                         HostToolResult::error(&self.id, msg)
                     }
