@@ -513,7 +513,9 @@ impl SettingsView {
     fn tools_threads_row(&self, cx: &mut Context<Self>) -> Div {
         let theme = self.theme;
         let config = &self.config;
-        let on = config.chat_tools() != config::ChatTools::None;
+        // The one switch of the page that a project may say for itself: where `This project` is chosen it shows the project's own.
+        let view = self.shown();
+        let on = view.chat_tools != config::ChatTools::None;
         let level = config::ChatTools::of(config.tools.set);
         let switch = self.switch_for(
             "chat-tools",
@@ -548,7 +550,9 @@ impl SettingsView {
                 .child(text),
             || "tools-row-threads".to_string(),
         );
-        self.list_row_to_press().child(press).child(div().flex_none().flex().items_center().child(switch))
+        // Where the project says it itself, the dot and `Reset to general` stand before the switch.
+        let mark = self.project_mark(&view, crate::config::project::Key::ChatTools, cx);
+        self.list_row_to_press().child(press).children(mark).child(div().flex_none().flex().items_center().child(switch))
     }
 
     /// The name of a row and the word of where it stands, on one line of ONE size (b42, way A: a name at 13.5 and a word at 12 on
@@ -727,7 +731,8 @@ impl SettingsView {
         if self.page != Page::Tools {
             return String::new();
         }
-        let threads = if self.config.chat_tools() != config::ChatTools::None { "Has tools" } else { "No tools" };
+        // The Threads' level is the project's where `This project` is chosen, as the row says it.
+        let threads = if self.shown().chat_tools != config::ChatTools::None { "Has tools" } else { "No tools" };
         let agents: Vec<String> = self.tools.iter().map(|entry| format!("{} {}", entry.agent.title(), self.tool_stands(entry).word())).collect();
         let mut line = format!(
             "  tools: level {}; {} {threads}; {}; panel {}; more {}\n",

@@ -63,6 +63,7 @@ mod page_words;
 mod result_cards;
 mod roots;
 mod tools_page;
+mod project_scope;
 #[cfg(all(test, feature = "offscreen"))]
 mod window_tests;
 #[cfg(all(test, feature = "offscreen"))]
@@ -105,6 +106,11 @@ pub enum SettingsEvent {
     Import,
     /// Something is to be done to a plugin, or a plugin asked for: the window does it (the chat of New plugin... puts the settings away).
     Plugin(plugins_page::PluginDo),
+    /// A setting was changed for ONE project (`This project` of a page): it is written in that project's table, `folder` as the file names
+    /// it, and is in effect where that folder is. `pick` is a setting that a project may say (`config::project::ALLOWED`).
+    PickForProject { folder: String, pick: Pick },
+    /// A project's own setting is to go back to the general one (`Reset to general`): the key is taken out of the project's table.
+    ResetForProject { folder: String, key: config::project::Key },
 }
 
 impl EventEmitter<SettingsEvent> for SettingsView {}
@@ -350,6 +356,8 @@ struct Row {
     tall: bool,
     /// What a press on the row's words does when its control is a switch: it puts the switch at its other end (`Switched`).
     flip: Option<Flip>,
+    /// Whether a project may say this setting for itself, and the mark beside the title where it does (`project_scope`).
+    differs: project_scope::Differs,
 }
 
 /// How big the library's switch is drawn, in points.
@@ -702,6 +710,9 @@ pub struct SettingsView {
     /// Whether the window is narrow (the pages are a strip over the page): the rows of a page then put a control that has no room
     /// beside the title under it (`row_line`). Said by the frame before the rows are laid out.
     rows_wrap: std::cell::Cell<bool>,
+    /// Whether the window is the compact card (narrow and low): its pages keep most of the height, so the choice of `This project` is not
+    /// drawn and the pages show the general settings (`project_scope.rs`). Said by the frame, as `rows_wrap` is.
+    scope_hidden: std::cell::Cell<bool>,
     _flash_task: Option<Task<()>>,
     /// The groups of advanced settings that are open, by their ids: the line of each opens and closes it, a page that holds
     /// something that was set opens its group, and going to what a search found in a group opens it.
@@ -718,6 +729,10 @@ pub struct SettingsView {
     stops: keys::Stops,
     /// The About page: the version that runs and the newer one that the check found, read when the window opens and when the page is.
     about: about_page::About,
+    /// The project of the front tab, for the pages with a setting that a project may say for itself (`project_scope`), and which of the
+    /// two the person chose: all projects, or this one.
+    front: Option<project_scope::Front>,
+    scope: project_scope::Scope,
 }
 
 impl SettingsView {
@@ -822,6 +837,7 @@ impl SettingsView {
             flash_epoch: 0,
             flash_at: std::cell::Cell::new(None),
             rows_wrap: std::cell::Cell::new(false),
+            scope_hidden: std::cell::Cell::new(false),
             _flash_task: None,
             expanded_advanced: HashSet::new(),
             library,
@@ -830,6 +846,8 @@ impl SettingsView {
             plugins: Default::default(),
             stops: Default::default(),
             about: about_page::About::read(config),
+            front: None,
+            scope: project_scope::Scope::All,
         };
         window.focus(&view.focus, cx);
         let mut view = view;
@@ -1227,6 +1245,7 @@ impl SettingsView {
             + &self.command_line_describe()
             + &self.describe_keyboard()
             + &self.describe_cursor()
+            + &self.describe_scope()
     }
 
     /// What the font section says, for tests: what is chosen, and what that comes to.
@@ -1403,6 +1422,11 @@ impl SettingsView {
         self.problem = None;
         if self.recording.is_some() {
             self.stop_recording(cx);
+        }
+        // Where `This project` is chosen a setting that a project may say is the project's own, written in its table.
+        if let Some(event) = self.project_event(&pick) {
+            cx.emit(event);
+            return;
         }
         cx.emit(SettingsEvent::Pick(pick));
     }
@@ -2228,7 +2252,7 @@ impl SettingsView {
     ) -> Item {
         // A switch is told by its type: its row is pressed anywhere to flip it, as the row of a checkbox is.
         let flip = (&control as &dyn Any).downcast_ref::<Switched>().map(|switched| switched.flip.clone());
-        Item::Row(Row { title, detail, words, control: control.into_any_element(), tall: false, flip })
+        Item::Row(Row { title, detail, words, control: control.into_any_element(), tall: false, flip, differs: project_scope::Differs::Never })
     }
 
     /// A row whose control is taller than a line: cards with a picture on each. Its words are in the middle of it.
@@ -2274,10 +2298,18 @@ impl SettingsView {
         let told = row.detail.is_some() && !row.tall;
         let wrap = self.rows_wrap.get();
         let (title, flip) = (row.title, row.flip.clone());
+        // Where `This project` is chosen: the row of a setting that no project may say is dimmed and says so, and the row of one that the
+        // project says itself carries the mark that takes it away (`project_scope`). Everywhere else the row is drawn as it always was.
+        let (dim, mark) = match row.differs {
+            project_scope::Differs::Never => (self.in_project(), None),
+            project_scope::Differs::May => (false, None),
+            project_scope::Differs::Does(mark) => (false, Some(mark)),
+        };
         let line = div()
             .w_full()
             .flex_none()
             .relative()
+            .when(dim, |line| line.opacity(0.55))
             .when(lit, |line| line.child(self.wash(0.0, controls::RADIUS_CARD)))
             .min_h(px(crate::scale::row_height(crate::scale::Row::Setting)))
             .px(px(controls::MD))
@@ -2296,16 +2328,37 @@ impl SettingsView {
                     .flex()
                     .flex_col()
                     .gap(px(2.0))
-                    .child(named(
-                        div()
-                            .text_size(px(controls::SETTING_TITLE))
-                            .line_height(px(TITLE_LINE))
-                            .font_weight(gpui_kit::FontWeight::MEDIUM)
-                            .text_color(theme.text)
-                            .child(row.title),
-                        // The title's own box, for the scripts that read what a page's type comes to: `settings-row-NAME`.
-                        || format!("settings-row-{}", probe::slug(row.title, || "row".to_string())),
-                    ))
+                    .child({
+                        let title_box = named(
+                            div()
+                                .text_size(px(controls::SETTING_TITLE))
+                                .line_height(px(TITLE_LINE))
+                                .font_weight(gpui_kit::FontWeight::MEDIUM)
+                                .text_color(theme.text)
+                                .child(row.title),
+                            // The title's own box, for the scripts that read what a page's type comes to: `settings-row-NAME`.
+                            || format!("settings-row-{}", probe::slug(row.title, || "row".to_string())),
+                        );
+                        // A row with something to say beside its title has a line for both; any other keeps the title as the column's own.
+                        if dim || mark.is_some() {
+                            div()
+                                .flex()
+                                .flex_wrap()
+                                .items_baseline()
+                                .gap_x(px(controls::SM))
+                                .child(title_box)
+                                .when(dim, |head| {
+                                    head.child(named(
+                                        div().text_size(px(11.5)).text_color(theme.text_faint).child(project_scope::SAME_FOR_EVERY_PROJECT),
+                                        move || format!("settings-same-{}", probe::slug(title, || "row".to_string())),
+                                    ))
+                                })
+                                .children(mark)
+                                .into_any_element()
+                        } else {
+                            title_box.into_any_element()
+                        }
+                    })
                     .when_some(row.detail, |column, (detail, color)| {
                         column.child(div().text_size(px(12.0)).line_height(px(17.0)).text_color(color).child(detail))
                     }),
@@ -2332,7 +2385,8 @@ impl SettingsView {
                     let lit = self.lit_at(row.title, lit_in);
                     self.row_line(row, lit).into_any_element()
                 }
-                Item::Pointer(row) => self.row_line(row, false).into_any_element(),
+                // A pointer is no setting: where `This project` is chosen it is not dimmed as the rows of the settings it does not point to are.
+                Item::Pointer(row) => self.row_line(Row { differs: project_scope::Differs::May, ..row }, false).into_any_element(),
                 // A form or a list inside a group has the room of a row over it and under it. Its wells and its words are laid
                 // out as the rows' are: a well's edge is where a lit row's is, and the words in it are where a row's words are.
                 Item::Block { label, body, .. } => {
@@ -3126,12 +3180,20 @@ impl SettingsView {
     }
 
     fn notification_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
-        let told = &self.config.notifications;
+        use config::project::Key;
+        // What the page shows of the five that a project may say: the project's own where `This project` is chosen.
+        let view = self.shown();
+        let told = &view.notifications;
         let notifications = self.switch("notifications", told.enabled, Pick::Notifications, cx);
         // The number on the Dock icon is of the asks that wait, and it is its own switch: it does not depend on the banners.
         let dock = self.switch("dock-badge", self.config.dock_badge(), Pick::DockBadge, cx);
         let mut items = vec![
-            self.row("Banners", "Everything below, while you are elsewhere", "notifications alerts banner", notifications),
+            self.differing(
+                &view,
+                Key::NotifyEnabled,
+                self.row("Banners", "Everything below, while you are elsewhere", "notifications alerts banner", notifications),
+                cx,
+            ),
             self.row(
                 "Dock badge",
                 "Agents waiting",
@@ -3162,25 +3224,30 @@ impl SettingsView {
             let told_buttons = self.switch("told-buttons", told.banner_buttons, Pick::NotifyButtons, cx);
             let told_limit = self.switch("told-limit-reset", told.limit_reset, Pick::NotifyLimitReset, cx);
             items.extend([
-                self.row("Bell", "A program’s bell, while you are elsewhere", "beep sound", told_bell),
-                self.row(
-                    "Messages from programs",
-                    "A program’s own notices, while you are elsewhere",
-                    "osc escape sequence",
-                    told_programs,
+                self.differing(&view, Key::NotifyBell, self.row("Bell", "A program’s bell, while you are elsewhere", "beep sound", told_bell), cx),
+                self.differing(
+                    &view,
+                    Key::NotifyPrograms,
+                    self.row("Messages from programs", "A program’s own notices, while you are elsewhere", "osc escape sequence", told_programs),
+                    cx,
                 ),
-                self.row("When a command ends", "Tells you if it ran this long", "finished long running command", told_finished),
+                self.differing(
+                    &view,
+                    Key::NotifyFinishedAfter,
+                    self.row("When a command ends", "Tells you if it ran this long", "finished long running command", told_finished),
+                    cx,
+                ),
                 self.row(
                     "Say how it ended",
                     "Adds the exit code, in shells that say where commands are",
                     "notify notification tell exit status code failed failure worked command banner shell marks terminal background",
                     told_how,
                 ),
-                self.row(
-                    "An agent that goes quiet",
-                    "Done or waiting, after this long",
-                    "idle waiting silent",
-                    told_quiet,
+                self.differing(
+                    &view,
+                    Key::NotifyAgentIdle,
+                    self.row("An agent that goes quiet", "Done or waiting, after this long", "idle waiting silent", told_quiet),
+                    cx,
                 ),
                 self.row("Buttons on banners", page_words::BANNER_BUTTONS_ABOUT, page_words::BANNER_BUTTONS_WORDS, told_buttons),
                 self.row("Tell me when a limit resets", page_words::LIMIT_RESET_ABOUT, page_words::LIMIT_RESET_WORDS, told_limit),
@@ -3193,6 +3260,10 @@ impl SettingsView {
         // The calm Agents page (build6_settings_agents): the one list of agents, and everything else behind one line, More.
         let mut items = self.catalogue_items(window, cx);
         items.push(self.agents_more(window, cx));
+        // Where `This project` is chosen the page says first what the default agent comes to for the project (the list below makes the choice).
+        if self.in_project() {
+            items.insert(0, self.default_agent_row(cx));
+        }
         items
     }
 
@@ -4135,6 +4206,7 @@ impl Render for SettingsView {
         let viewport = crate::scale::viewport(window);
         let shape = card_shape(f32::from(viewport.width), f32::from(viewport.height));
         self.rows_wrap.set(shape.narrow);
+        self.scope_hidden.set(shape.compact);
         if self.page == Page::Terminal {
             self.look_for_monospace(cx);
             self.look_at_command_line(cx);
@@ -4148,6 +4220,7 @@ impl Render for SettingsView {
         self.cursor = self.cursor.min(found.len().saturating_sub(1));
         self.counts = Page::ALL.map(|page| found.iter().filter(|hit| hit.page == page).count());
         let items = if searching { Vec::new() } else { self.items(self.page, window, cx) };
+        let scope = (!searching && self.shows_scope()).then(|| self.scope_strip(cx));
         let none_found = searching && found.is_empty();
         // The head says which page this is, and while a search runs how much it found: nothing more. (What was looked for is in
         // the field, and a search that found nothing says so below, where the results would be.)
@@ -4326,6 +4399,8 @@ impl Render for SettingsView {
                                         || "settings-close".to_string(),
                                     )),
                             )
+                            // The choice of `All projects` and `This project` stands under the head and does not scroll away with the rows.
+                            .children(scope)
                             .child(named(widgets::scrolling(body, &self.scroll), || "settings-body".to_string()))
                             .when_some(self.problem.clone(), |column, problem| {
                                 // What went wrong takes the red of a refused field, as a strip at the foot of the page.

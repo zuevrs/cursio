@@ -20,7 +20,9 @@ impl SettingsView {
     /// what the limits are, which are set in the file (`checkpoints_max_files`, `checkpoints_max_mib`) and are no controls here.
     pub(super) fn checkpoint_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
         let theme = self.theme;
-        let on = self.switch("keep-checkpoints", self.config.checkpoints_in_chats(), Pick::Checkpoints, cx);
+        // The switch is one that a project may say for itself: it shows the project's own where `This project` is chosen.
+        let view = self.shown();
+        let on = self.switch("keep-checkpoints", view.checkpoints_in_chats(), Pick::Checkpoints, cx);
         let limits = Limits::from_config(&self.config);
         let (files, size, one) = chat_checkpoint::limit_words(&limits);
         let value = |name: &'static str, text: String| {
@@ -43,11 +45,16 @@ impl SettingsView {
         let shown = div().flex().items_center().gap(px(controls::SM)).child(value("checkpoints-max-files", files)).child(value("checkpoints-max-size", size));
         vec![
             Item::Heading("Checkpoints"),
-            self.row(
-                "Keep a checkpoint at each turn",
-                CHECKPOINTS_ABOUT,
-                "checkpoint checkpoints undo turn snapshot git back restore revert thread chat",
-                on,
+            self.differing(
+                &view,
+                crate::config::project::Key::Checkpoints,
+                self.row(
+                    "Keep a checkpoint at each turn",
+                    CHECKPOINTS_ABOUT,
+                    "checkpoint checkpoints undo turn snapshot git back restore revert thread chat",
+                    on,
+                ),
+                cx,
             ),
             self.row_told("Checkpoint limits", Some((said, theme.text_dim)), "checkpoint limits files megabytes mib size too big large", shown),
         ]
