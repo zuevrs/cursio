@@ -242,9 +242,20 @@ const FADE_LEN: f32 = 130.0;
 /// The places along the fade where the three straight pieces of it meet (`FILL_PIECES`, 0 the thin end, 1 the handle).
 const FILL_CURVE: f32 = 0.55;
 const FILL_PIECES: [f32; 4] = [0.0, 0.15, 0.40, 1.0];
-/// How strong the dot of a stop that the fill has passed is at the most, 0 to 1 (the video's reads about half as bright above the fill as a dot of
-/// ours that came to full: 90 in luminance over the fill against 183; at 0.5 ours read 127, so `build73_effort_signatures` (t3) took it to 0.35).
-const PASSED_DOT: f32 = 0.35;
+/// How much of its ink the dot of a stop keeps once the fill has passed it and the handle is a little way beyond, 0 to 1 (`build86_effort_like_the_video`, e5).
+/// The video's dot over the fill is about half as bright as one of ours that came to full (90 in luminance over the fill against 183). `build73_effort_signatures`
+/// (t3) meant to bring it down with a ceiling of 0.35, but its line took the larger of the ink's strength and the ceiling, which can only RAISE a strength, and a
+/// dot's ink is never under 0.70 (`Colours::dot_over` makes it as firm as it takes to read 3 : 1 along the fill), so nothing was dimmed and the lab read the dots
+/// at 127 where the video reads 90. A dot that the fill has passed is a decoration (the stop is also in the head of the block as its name, and in the keys), so
+/// it may read less than a stop that lies ahead, which keeps its 3 : 1 on the well; 0.71 of the ink reads 86 in the lab's luminance (Claude) and 95 (dsh).
+pub(super) const PASSED_SHARE: f32 = 0.71;
+
+/// How much of its ink a stop's dot has when the handle is `reached` of the way past it (0 on the stop, 1 from `14` points on): the whole of it ahead of the
+/// handle and `PASSED_SHARE` of it from a little beyond, along a smooth step.
+pub(super) fn passed_ink(reached: f32) -> f32 {
+    let r = reached.clamp(0.0, 1.0);
+    1.0 - (1.0 - PASSED_SHARE) * r * r * (3.0 - 2.0 * r)
+}
 
 /// The fill `along` the fade (0 the thin end, 1 the handle): its colour and its strength on the curve, `left` of them while the dark ground of the
 /// show has not taken the place of the fill.
@@ -522,7 +533,7 @@ fn paint(track: &Track, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut Ap
                 c.dot_on_well
             };
             let reached = if x < handle_x { ((handle_x - x) / 14.0).clamp(0.0, 1.0) } else { 0.0 };
-            let ink = Hsla { a: ink.a + (ink.a.max(PASSED_DOT) - ink.a) * reached * reached * (3.0 - 2.0 * reached), ..ink };
+            let ink = Hsla { a: ink.a * passed_ink(reached), ..ink };
             let (w, h) = if track.default == Some(index) { (2.0, height - 6.0) } else { (2.9, 2.9) };
             window.paint_quad(fill(boxed(origin, x - w / 2.0, middle - h / 2.0, w, h), faded(ink, fill_left * (1.0 - gone))).corner_radii(px(1.0)));
         }
