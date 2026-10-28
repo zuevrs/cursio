@@ -35,6 +35,11 @@
 //! ctlinto settings-body NAME   the control NAME brought to the middle of the panel HOLDER by its wheel, looked at again after each frame
 //!                     (a page stops at its ends): a script no longer counts the notches that a new row above or below the control moves,
 //!                     and `ctl NAME` after it taps where the box is now
+//! waitctl NAME [MS]   wait until a frame has drawn the control NAME, and no longer than MS (10000 when left out): it looks every 50 ms and draws a
+//!                     frame between the looks, so a control that comes only after something has started (a Thread's chip, after its agent is up)
+//!                     is pressed in the look that has it, on a quiet machine and on a busy one, and no `wait` has to guess the time. When the time
+//!                     is out it says `cursio: gave up waiting for the control NAME` on stderr, adds a line to the census of
+//!                     `CURSIO_SCRIPT_WAITS_LOG` and goes on, as `wait_for` does (`CURSIO_SCRIPT_STRICT` ends the run there)
 //! controls /tmp/c.txt [fresh]   the controls that were drawn, each with where it was LAST drawn. A control that is gone (the rows of a list that was put
 //!                     away, a card that was closed) stays in the file until a frame draws its name again: the registry is told what is drawn and
 //!                     never what is gone, and a script that wants to know that something is NOT there asks with `fresh`, which forgets what the
@@ -1088,6 +1093,36 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                     }
                     settle(&window, cx).await;
                 }
+                // `waitctl NAME [MS]`: until a frame has drawn the control, looking every 50 ms and drawing a frame between the looks (`waitctl.rs`).
+                // The give-up is one line on stderr and a line of the census, and the script goes on, as it does after a `wait_for` that gave up.
+                #[cfg(feature = "offscreen")]
+                "waitctl" => match waitctl::parse(rest) {
+                    Ok((name, limit)) => {
+                        let began = std::time::Instant::now();
+                        loop {
+                            draw_now(&window, cx);
+                            match waitctl::verdict(waitctl::is_drawn(&name), began.elapsed(), limit) {
+                                Waited::Found => break,
+                                Waited::Out => {
+                                    eprintln!("{}", waitctl::gave_up(&name, limit, &waitctl::drawn_names()));
+                                    strict::note_give_up(&path, &Wait { kind: "control".to_string(), limit, text: name.clone() }, began.elapsed());
+                                    if strict::is_strict() {
+                                        strict::end_the_run(&path, &format!("control gave up after {} ms: {name:?}", limit.as_millis()));
+                                    }
+                                    break;
+                                }
+                                Waited::Keep => cx.background_executor().timer(waitctl::LOOK_EVERY).await,
+                            }
+                        }
+                        settle(&window, cx).await;
+                    }
+                    Err(why) => {
+                        eprintln!("cursio: waitctl: {why}");
+                        if strict::is_strict() {
+                            strict::end_the_run(&path, &format!("a waitctl that cannot be read: {why}"));
+                        }
+                    }
+                },
                 #[cfg(feature = "offscreen")]
                 "controls" => {
                     let (path, fresh) = controls_request(rest);
@@ -3316,3 +3351,5 @@ mod waits_tests;
 mod strict;
 #[cfg(test)]
 mod controls_tests;
+#[cfg(feature = "offscreen")]
+mod waitctl;
