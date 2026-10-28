@@ -3,7 +3,7 @@
 //! met the fault. The window is a stand-in (`quiet_workspace`, `tab_of`): nothing is spawned, and the checks are the walk's own (`sound`).
 
 use super::door_tests::{quiet_workspace, tab_of};
-use super::model_walk_tests::{Step, replay, sound};
+use super::model_walk_tests::{FOREIGN_SERVER, Step, replay, replay_and_close, restored_workspace, saved_float, saved_tab, sound};
 use super::popover_kit::window;
 use super::*;
 use gpui_kit::test::TestWindowExt as _;
@@ -82,5 +82,38 @@ fn parking_the_float_that_has_the_keyboard_in_a_zoomed_tab_puts_the_keyboard_in_
     let (_guard, handle, view) = a_zoomed_tab_with_a_float_that_has_the_keyboard(cx);
     does(cx, handle, &view, |ws, window, cx| ws.run_command(Command::ParkPane, window, cx));
     let faults = view.read_with(cx, |ws, _| sound(ws));
+    assert!(faults.is_empty(), "{}", said(&faults));
+}
+
+/// Seed 2 from its step 33, and seeds 3, 11 and 17 at their ends: the Files panel drew its tree and the window was closed, and the window
+/// (with every pane in it) stayed alive for good. The tree keeps the closure that draws its rows, and the closure of a click and the one of
+/// the menu held the window itself, so the window, the tree and the closures were a ring that nothing broke. They hold it weakly now.
+#[gpui_kit::test]
+fn a_window_whose_files_were_drawn_is_let_go_of_when_it_closes(cx: &mut TestAppContext) {
+    use crate::palette::Command;
+    let steps = [Step::Command(Command::SplitRight), Step::Cd { pane: 0, folder: 0 }, Step::Command(Command::Files), Step::Wait(1_000)];
+    let left = replay_and_close(cx, 9100, &steps);
+    assert!(left.is_empty(), "{left}");
+}
+
+/// The hostile layouts of the walk (`a_layout_that_a_hand_or_a_bug_wrote_restores_into_a_sound_window`): a saved tab that names six floats, as a
+/// file written by hand does, or by a version that let a tab keep more, came back with six floats over the tab, and a tab keeps three
+/// (`MAX_FLOATS`: the pop-out refuses the fourth). The first three stay over the tab now and the panes of the others are put in the pile.
+#[gpui_kit::test]
+fn a_saved_tab_that_names_more_floats_than_a_tab_keeps_gets_the_most_it_keeps_and_the_rest_go_to_the_pile(cx: &mut TestAppContext) {
+    use crate::config::{AxisState, NodeState, TabState};
+    let leaf = |pane: u32| NodeState::Leaf { pane, cwd: None };
+    let root = NodeState::Split { axis: AxisState::Columns, ratio: 0.5, first: Box::new(leaf(1)), second: Box::new(leaf(2)) };
+    let floats = (10..16).map(|pane| saved_float(pane, "top-left")).collect();
+    let state = crate::config::State { server_id: FOREIGN_SERVER, tabs: vec![TabState { floats, ..saved_tab(root, 1) }], ..Default::default() };
+    let (_guard, handle, _view) = window(cx, |window, cx| quiet_workspace(window, cx));
+    let (floating, parked, faults) = cx
+        .update_window(handle, |_, window, cx| {
+            let restored = cx.new(|cx| restored_workspace(&state, window, cx));
+            let ws = restored.read(cx);
+            (ws.float.of(ws.tabs[0].id).len(), ws.parked_panes.len(), sound(ws))
+        })
+        .expect("the window is open");
+    assert_eq!((floating, parked), (float::MAX_FLOATS, 3), "the floats over the tab and the panes in the pile");
     assert!(faults.is_empty(), "{}", said(&faults));
 }
