@@ -289,7 +289,9 @@ pub struct Terminal {
     /// (see `chat`): `None` when no such program runs there.
     chat: Option<ChatLog>,
     /// The note of a switch of agent that this Thread was saved with (`SavedAgent.seam`), until its log is made: the log is made when the
-    /// agent first speaks, and takes the note then (`ChatLog::seam`). Nothing else sets it.
+    /// agent first speaks, and takes the note then (`ChatLog::seam`). It is set where a pane is made for a Thread that went on with another agent: a
+    /// window that is opened again, a tab that is brought back (`ClosedTab::seam`) and the switch between the Thread and the agent's own screen,
+    /// whose pane keeps it for the Thread that comes back (`carry_on::seam_of_terminal`). Nothing else sets it.
     pub pending_seam: Option<String>,
     /// What this window knows of who tells it the conversation: whether
     /// the program speaks, and whether what was heard is all of it (the
