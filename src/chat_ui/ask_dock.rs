@@ -860,6 +860,53 @@ impl ChatView {
         true
     }
 
+    /// What a banner of the system may say whole of the ask that waits, when it is ask number `number` and a permission that a banner can be
+    /// answered for: the one line of what a yes would allow (`notify_actions::allows_line`). None for another ask, for none, for one whose
+    /// answer went a moment ago, and for every ask that has more to it than a line (a change to read, pictures, a plan, a question).
+    pub fn banner_line(&self, number: u64, cx: &App) -> Option<String> {
+        use crate::workspace::notify_actions::{Permission, allows_line};
+        let (ask, ix) = self.ask_now(cx)?;
+        if ask.id != number || self.ask.draft.sent {
+            return None;
+        }
+        let spec = self.ask_spec(&ask, ix, cx);
+        let buttons = ask.what == AskKind::Permission
+            && ask.shape.head.is_none()
+            && !spec.permission_list
+            && matches!(spec.foot, Foot::Permit { reject: Some(_), .. });
+        allows_line(&Permission { question: &spec.question, details: &ask.details, pictures: spec.pictures.len(), buttons })
+    }
+
+    /// A yes or a no that was pressed on a banner of the system, for ask `number`, which said `said` of what it would allow. It is what the
+    /// buttons of this Thread's own card do (`ask_act`: `Allow` once, never `Always`, or `Reject`), so the card goes as if it had been pressed
+    /// here, and it is given only if the Thread asks that very ask in those very words now: another ask, or the same one in other words, is
+    /// not answered, and nothing is said to the agent. A second press while the first is on its way is not sent.
+    pub fn answer_from_banner(
+        &mut self,
+        number: u64,
+        said: &str,
+        allow: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<(), crate::workspace::notify_actions::Declined> {
+        use crate::workspace::notify_actions::Declined;
+        match self.ask_now(cx) {
+            Some((ask, _)) if ask.id == number => {}
+            _ => return Err(Declined::Gone),
+        }
+        if self.ask.draft.sent {
+            return Err(Declined::Answered);
+        }
+        if self.banner_line(number, cx).as_deref() != Some(said) {
+            return Err(Declined::Changed);
+        }
+        self.ask_act(if allow { Act::Allow } else { Act::Reject }, window, cx);
+        match self.ask.draft.failed {
+            Some(why) => Err(Declined::NotSent(why)),
+            None => Ok(()),
+        }
+    }
+
     /// Where the keyboard is, for a test of the window that holds the thread: on the card, whether the keyboard has been used in the card (the
     /// ring is on a button then), and in the field of the message.
     #[cfg(all(test, feature = "offscreen"))]

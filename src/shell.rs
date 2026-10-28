@@ -50,6 +50,7 @@ mod update_cover_tests;
 mod door_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod secure_input_tests;
+mod banner_buttons_tests;
 use point_words::{picture_added_to, picture_on_the_line};
 use watching::{FarJob, Watching};
 
@@ -3109,6 +3110,11 @@ impl Shell {
         }
         out.push_str(&format!("attention: {}\n", self.machines.read(cx).waiting() + self.far_waiting(cx)));
         out.push_str(&format!("withdrawn: {}\nasking: {}\n", self.notifier.withdrawn(), self.asks.count()));
+        // What the last banner of an ask offered, which a script cannot read off the screen of the system.
+        if let Some((buttons, allows)) = self.notifier.last_ask_offer() {
+            let buttons = if buttons.is_empty() { "-".to_string() } else { buttons.join(", ") };
+            out.push_str(&format!("buttons: {buttons}\nallows: {}\n", allows.unwrap_or("-")));
+        }
         // What the Dock icon says whenever the window is away (a scripted window touches no Dock icon, so this is what it would say).
         let dock = notify::dock_label(self.config.dock_badge(), self.asks.count(), false);
         out.push_str(&format!("dock: {}\n", dock.as_deref().unwrap_or("-")));

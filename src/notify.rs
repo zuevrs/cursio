@@ -534,6 +534,9 @@ pub struct Notifier {
     withdrawn: usize,
     /// The person's switch, "Buttons on banners" (`notifications.banner_buttons`): off, every banner is told as it was before buttons.
     buttons: bool,
+    /// The name and the offer of the last banner that was told for an ask, kept for a script: it cannot press a banner of the system, so it
+    /// presses this one through the same function (`Shell::press_banner`) and reads what it offered (`Shell::report`).
+    last_ask: Option<(String, Offer)>,
 }
 
 impl Notifier {
@@ -549,6 +552,7 @@ impl Notifier {
             last: None,
             withdrawn: 0,
             buttons: true,
+            last_ask: None,
         }
     }
 
@@ -658,6 +662,17 @@ impl Notifier {
         self.withdrawn
     }
 
+    /// The name of the last banner that was told for an ask, whether it is still on show or not (a script presses it late on purpose).
+    pub fn last_ask_name(&self) -> Option<&str> {
+        self.last_ask.as_ref().map(|(name, _)| name.as_str())
+    }
+
+    /// What that banner offered: the labels of its buttons in order, and the line a yes would allow when it has one.
+    pub fn last_ask_offer(&self) -> Option<(Vec<&'static str>, Option<&str>)> {
+        let (_, offer) = self.last_ask.as_ref()?;
+        Some((offer.actions.list().iter().map(|action| action.label()).collect(), offer.said.as_deref()))
+    }
+
     /// Tells the system of an ask under the ask's own name (`waiting::Id`). A new ask is a banner, and the notification of the pane
     /// that it takes the place of is taken away. The same ask told again, in other words, is an update under the same name, which the
     /// system shows without a banner and without a sound. Whether anything was told.
@@ -685,7 +700,9 @@ impl Notifier {
         }
         // What is on show is what it was last told with, which is what a press is checked against.
         let said = allows.filter(|_| actions.has(Action::Allow)).map(str::to_string);
-        self.ledger.offer(&name, Offer { actions: actions.clone(), ask_id: Some(id.to_string()), said });
+        let offer = Offer { actions: actions.clone(), ask_id: Some(id.to_string()), said };
+        self.last_ask = Some((name.clone(), offer.clone()));
+        self.ledger.offer(&name, offer);
         if self.system {
             cx.post(SystemNotification {
                 tag: SharedString::from(name),

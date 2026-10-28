@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::waiting::{self, Change, Place, Route};
-use crate::workspace::notify_actions::Command;
+use crate::workspace::notify_actions::{Command, Declined};
 
 impl Shell {
     /// What every agent that waits says it waits for, on every computer: the panes' (what the chat asks, what omp's dialog asks, what the
@@ -79,8 +79,8 @@ impl Shell {
             match change {
                 Change::Raised(id) | Change::Changed(id) if away => {
                     let fresh = matches!(change, Change::Raised(_));
-                    if let Some(note) = self.asks.get(id).map(ask_note) {
-                        self.notifier.ask(id.as_str(), note, fresh, None, cx);
+                    if let Some((note, allows)) = self.asks.get(id).map(|waiting| self.banner_of(waiting, cx)) {
+                        self.notifier.ask(id.as_str(), note, fresh, allows.as_deref(), cx);
                     }
                 }
                 Change::Removed { id, .. } => self.notifier.withdraw_ask(id.as_str(), cx),
@@ -98,7 +98,62 @@ impl Shell {
         };
         match Command::of(&response) {
             Some(Command::Open { machine, pane }) => self.reveal_pane(&machine, pane, window, cx),
+            Some(Command::Answer { ask_id, said, allow }) => self.answer_from_banner(&ask_id, &said, allow, window, cx),
             None => {}
+        }
+    }
+
+    /// What a script does for a press on the system's banner, which it cannot make: the last banner that was told for an ask is pressed on
+    /// `button` (`allow`, `deny`, `open`; `click` is the banner's own body) through the function that the system's callback calls. A banner
+    /// that is no longer on show is as dead to this as it is to a hand. Whether there was a banner to press.
+    pub fn press_banner(&mut self, button: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(name) = self.notifier.last_ask_name().map(str::to_string) else {
+            return false;
+        };
+        self.banner_pressed(&name, (button != "click").then_some(button), window, cx);
+        true
+    }
+
+    /// What the system is told of an ask, and the one line that a yes from its banner would allow, when the ask is a permission of a Thread
+    /// that a banner can be answered for (`Workspace::banner_line`). The body of such a banner says that line whole, so that `Allow` is never
+    /// pressed for what the banner does not show: it is the words that were always told when they say it already, and the line under the
+    /// word of the ask when they do not. Every other ask, and every ask while the buttons are off, is told as it always was.
+    fn banner_of(&self, waiting: &waiting::Waiting, cx: &App) -> (notify::Note, Option<String>) {
+        let mut note = ask_note(waiting);
+        if !self.config.notifications.banner_buttons || waiting.kind != waiting::Kind::Permission {
+            return (note, None);
+        }
+        let Route::Acp { pane, ask } = &waiting.route else {
+            return (note, None);
+        };
+        let Some(line) = self.workspace_of(&pane.0).and_then(|workspace| workspace.read(cx).banner_line(pane.1, *ask, cx)) else {
+            return (note, None);
+        };
+        if !note.body.contains(&line) {
+            note.body = format!("{}: {line}", waiting.kind.word());
+        }
+        (note, Some(line))
+    }
+
+    /// A yes or a no that was pressed on a banner, for the ask that the queue names `ask_id` and the banner said `said` of. The Thread gives
+    /// it as its own answer if it asks that very ask in those very words (`Workspace::answer_from_banner`); an ask that the queue does not hold
+    /// any more is told in a line of the window, and a pane that is gone, or a computer that is not open, has nothing to answer: the press is
+    /// dropped. The queue is put in order after an answer, so that the banner of an ask that is answered goes at once.
+    fn answer_from_banner(&mut self, ask_id: &str, said: &str, allow: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let held = self.asks.ordered().into_iter().find(|waiting| waiting.id.as_str() == ask_id).map(|waiting| waiting.route.clone());
+        let Some(route) = held else {
+            self.local().update(cx, |workspace, cx| workspace.tell(Declined::Gone.words().to_string(), cx));
+            return;
+        };
+        let Route::Acp { pane, ask } = route else {
+            return;
+        };
+        let Some(workspace) = self.workspace_of(&pane.0) else {
+            return;
+        };
+        let answered = workspace.update(cx, |workspace, cx| workspace.answer_from_banner(pane.1, ask, said, allow, window, cx)).is_ok();
+        if answered {
+            self.sync_asks(window, cx);
         }
     }
 

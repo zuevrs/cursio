@@ -250,3 +250,28 @@ fn the_response_is_given_back_whole_a_press_does_not_depend_on_what_was_told_aft
     // What was given is its own: it says what the banner said, though the banner is gone now.
     assert_eq!((response.action, response.ask_id.as_deref(), response.said.as_deref()), (Action::Allow, Some(":1#1"), Some(line)));
 }
+
+#[test]
+fn the_last_banner_of_an_ask_is_kept_by_name_with_what_it_offered_for_a_script_that_cannot_press_a_banner_of_the_system() {
+    // A script's notifier tells the system nothing (`Notifier::new(false)`), and still keeps what a banner would have offered.
+    let mut notifier = Notifier::new(false);
+    let mut recorder = Recorder::default();
+    assert_eq!((notifier.last_ask_name(), notifier.last_ask_offer()), (None, None));
+    let line = "Run `ls`";
+    let body = format!("Permission: {line}");
+    assert!(notifier.ask(&id(6, 1), waiting(6, &body), true, Some(line), &mut recorder));
+    assert!(recorder.posted.is_empty(), "nothing went to the system");
+    assert_eq!(notifier.last_ask_name(), Some("cursio::6#1"));
+    assert_eq!(notifier.last_ask_offer(), Some((vec!["Allow", "Deny", "Open"], Some(line))));
+    // The name is kept when the banner is taken away: the script presses it late on purpose, and a late press is refused.
+    notifier.withdraw_ask(&id(6, 1), &mut recorder);
+    assert_eq!(notifier.last_ask_name(), Some("cursio::6#1"));
+    assert_eq!(notifier.respond("cursio::6#1", Some("allow")), None);
+    // An ask that has the way to the pane only offers that; with the switch off it offers nothing, and says so.
+    assert!(notifier.ask(&id(7, 1), waiting(7, "Question: Which mode?"), true, None, &mut recorder));
+    assert_eq!(notifier.last_ask_offer(), Some((vec!["Open"], None)));
+    notifier.set_buttons(false);
+    assert!(notifier.ask(&id(8, 1), waiting(8, &body), true, Some(line), &mut recorder));
+    assert_eq!(notifier.last_ask_offer(), Some((Vec::new(), None)));
+    assert_eq!(notifier.last_ask_name(), Some("cursio::8#1"));
+}

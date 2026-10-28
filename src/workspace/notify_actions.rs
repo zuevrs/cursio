@@ -2,27 +2,166 @@
 //! (`notify::Notifier::respond` checks it is one of ours and still on show) and this turns it into a `Command` that the shell does:
 //! the pure half, with no window in it, so that what a button may ask is a table that tests read.
 //!
+//! `Open` is what a click on the banner does. `Allow` and `Deny` are the Thread's own `Allow` and `Reject` (`ChatView::answer_from_banner`
+//! calls what the buttons of its card call, so the card goes as if it were pressed in the window), and only for what a banner can say
+//! whole: a permission whose command and path are one short line (`allows_line`), and only for THAT ask: the yes carries the ask's number
+//! and the line the banner said, and the Thread compares both with what it asks now before it says anything to the agent.
+//!
 //! The banners themselves are told by `shell/asking.rs`; a script cannot press a banner of the system, so it calls the same function the
 //! system's callback calls (`Shell::banner_pressed`, the script step `banner`).
 
+use super::*;
+use crate::chat::Detail;
 use crate::notify::{self, Action, Response};
+use gpui_kit::App;
 
 /// What the window is asked to do for a press.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Command {
     /// The pane that the banner is about comes to the front, and the window with it: what a click on the banner does (`Shell::reveal_pane`).
     Open { machine: Option<String>, pane: u32 },
+    /// A yes or a no for the ask that the banner was told for (`ask_id` is the queue's name for it), which said `said` of what it would allow.
+    Answer { ask_id: String, said: String, allow: bool },
 }
 
 impl Command {
-    /// The command for a response. None for a banner whose name is no pane's, and for a button that the window has no command for.
+    /// The command for a response. None for a banner whose name is no pane's, and for a yes or a no that does not say which ask it is for
+    /// and what the banner said of it: such a press cannot be checked, so it is not given.
     pub(crate) fn of(response: &Response) -> Option<Command> {
         let (machine, pane) = notify::untag(&response.tag)?;
         match response.action {
             Action::Open => Some(Command::Open { machine, pane }),
-            // No banner offers these yet: the window cannot answer for one (`Notifier::ask` is told no line to allow).
-            Action::Allow | Action::Deny => None,
+            Action::Allow | Action::Deny => Some(Command::Answer {
+                ask_id: response.ask_id.clone().filter(|id| !id.is_empty())?,
+                said: response.said.clone().filter(|said| !said.is_empty())?,
+                allow: response.action == Action::Allow,
+            }),
         }
+    }
+}
+
+/// Why a yes or a no from a banner was not given to the Thread. The window says it in a line of its own (`words`), and nothing was said to the
+/// agent.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Declined {
+    /// The Thread asks nothing now, or asks another ask: this one was answered here, or the agent let it go.
+    Gone,
+    /// It is the same ask in other words than the banner said, or no longer one that a banner can be answered for: a yes would be for what
+    /// the person did not see.
+    Changed,
+    /// An answer went a moment ago and the agent has not taken it yet: a second one is not sent.
+    Answered,
+    /// The answer could not go (the agent's computer is being reached again, a sign-in goes on): the card says why, and it is still asked.
+    NotSent(&'static str),
+}
+
+impl Declined {
+    pub(crate) fn words(self) -> &'static str {
+        match self {
+            Declined::Gone => "That is not asked any more",
+            Declined::Changed => "That ask changed. Open it to see",
+            Declined::Answered => "Already answered",
+            Declined::NotSent(why) => why,
+        }
+    }
+}
+
+/// A permission as a banner has to see it: the card's own words for it, and what the card shows under them.
+pub(crate) struct Permission<'a> {
+    /// What the card asks, as it says it: `Run `cargo test`?`, `Edit src/main.rs?`, `cargo test?`.
+    pub question: &'a str,
+    /// What the card shows in its block under the question.
+    pub details: &'a [Detail],
+    /// How many pictures go with the call (the card has a well for them; a banner has none).
+    pub pictures: usize,
+    /// The card is the buttons of a permission, with the agent's own yes and no (a permission and not the select of an extension, nor a list
+    /// of offers that could not be told as buttons).
+    pub buttons: bool,
+}
+
+/// The one line that a banner says of what a yes would allow, when it can say all of it: the card's question without its question mark, with
+/// the command and the files of the card's block added where the question does not already say them. None when there is more to it than a
+/// line (a change to read, a command of several lines or past the bound, pictures, words that the card itself cut) or when there is no yes and
+/// no no to press: a yes is never pressed for what the banner does not show.
+pub(crate) fn allows_line(permission: &Permission<'_>) -> Option<String> {
+    if !permission.buttons || permission.pictures > 0 {
+        return None;
+    }
+    let question = permission.question.trim();
+    let said = question.strip_suffix('?').unwrap_or(question).trim();
+    // The card keeps a question to one line and cuts it with an ellipsis: what is cut is not what was asked.
+    if said.is_empty() || said.contains('\u{2026}') || said.contains(['\n', '\r']) {
+        return None;
+    }
+    let mut command = None;
+    let mut files: Vec<&str> = Vec::new();
+    for (at, detail) in permission.details.iter().enumerate() {
+        match detail {
+            // The first line of the block is the command, and a command of two lines is more than a line.
+            Detail::Output(line) if at == 0 => command = Some(line.strip_prefix("$ ")?.trim()),
+            Detail::File(path) => files.push(path.trim()),
+            // A change to read, lines the agent printed, lines left out: the card shows what a banner cannot.
+            _ => return None,
+        }
+    }
+    let command = command.filter(|command| !command.is_empty());
+    // A question that says nothing of what is asked, over a block that says nothing either, has nothing to say yes to.
+    if command.is_none() && files.is_empty() && said == "Allow this tool call" {
+        return None;
+    }
+    let mut more: Vec<String> = Vec::new();
+    if let Some(command) = command.filter(|command| !said.contains(command)) {
+        more.push(format!("`{command}`"));
+    }
+    more.extend(files.into_iter().filter(|path| !path.is_empty() && !said.contains(path)).map(str::to_string));
+    let line = if more.is_empty() { said.to_string() } else { format!("{said}: {}", more.join(", ")) };
+    notify::fits_a_banner(&line).then_some(line)
+}
+
+impl Workspace {
+    /// What a banner may say whole of the permission that the Thread of `pane` waits on, when it is ask `ask`: none when the pane has no
+    /// Thread, when it asks something else now, or when it asks something that a banner cannot be answered for (`ChatView::banner_line`).
+    pub(crate) fn banner_line(&self, pane: PaneId, ask: u64, cx: &App) -> Option<String> {
+        let chat = self.panes.get(&pane)?.chat.clone()?;
+        chat.read(cx).banner_line(ask, cx)
+    }
+
+    /// A yes or a no that was pressed on a banner, for ask `ask` of the Thread of `pane`, which said `said` of what it would allow. It is the
+    /// Thread's own answer, given only if the Thread asks that very ask in those very words. A press that is not given is said in a line of
+    /// the window, except for a pane that is gone, which has nothing to say it to.
+    pub(crate) fn answer_from_banner(&mut self, pane: PaneId, ask: u64, said: &str, allow: bool, window: &mut Window, cx: &mut Context<Self>) -> Result<(), Declined> {
+        let Some(chat) = self.panes.get(&pane).and_then(|pane| pane.chat.clone()) else {
+            return Err(Declined::Gone);
+        };
+        let outcome = chat.update(cx, |view, cx| view.answer_from_banner(ask, said, allow, window, cx));
+        if let Err(declined) = outcome {
+            self.notice(declined.words(), true, cx);
+        }
+        outcome
+    }
+}
+
+/// What the tests of the shell need of a window, which only a test of the window can reach (`shell/banner_buttons_tests.rs`).
+#[cfg(all(test, feature = "offscreen"))]
+impl Workspace {
+    /// A stand-in pane `id` in a tab of its own, which no server knows (`door_tests::tab_of`), whose program has told what an agent tells.
+    pub(crate) fn thread_for_test(&mut self, id: PaneId, events: &[crate::chat::Event], window: &mut Window, cx: &mut Context<Self>) {
+        super::door_tests::tab_of(self, &[id], "thread", window, cx);
+        let terminal = self.panes[&id].terminal.clone();
+        terminal.update(cx, |terminal, cx| {
+            terminal.hears(events, cx);
+            cx.notify();
+        });
+    }
+
+    /// The pane that has the keyboard in the tab in front.
+    pub(crate) fn front_pane_for_test(&self) -> Option<PaneId> {
+        self.tabs.get(self.active).map(|tab| tab.focused)
+    }
+
+    /// The line at the foot of the window, if one is up.
+    pub(crate) fn notice_text_for_test(&self) -> Option<String> {
+        self.notices.shown().map(|notice| notice.text.clone())
     }
 }
 
@@ -32,6 +171,14 @@ mod tests {
 
     fn pressed(tag: &str, action: Action) -> Response {
         Response { tag: tag.to_string(), action, ask_id: None, said: None }
+    }
+
+    fn out(text: &str) -> Detail {
+        Detail::Output(text.to_string())
+    }
+
+    fn line(question: &str, details: &[Detail]) -> Option<String> {
+        allows_line(&Permission { question, details, pictures: 0, buttons: true })
     }
 
     #[test]
@@ -47,8 +194,130 @@ mod tests {
 
     #[test]
     fn a_banner_that_is_no_pane_s_asks_nothing() {
-        assert_eq!(Command::of(&pressed("other:1", Action::Open)), None);
-        assert_eq!(Command::of(&pressed("cursio:x:y", Action::Open)), None);
-        assert_eq!(Command::of(&pressed("", Action::Open)), None);
+        for action in [Action::Open, Action::Allow, Action::Deny] {
+            assert_eq!(Command::of(&Response { ask_id: Some(":1#1".into()), said: Some("Run `ls`".into()), ..pressed("other:1", action) }), None);
+            assert_eq!(Command::of(&Response { ask_id: Some(":1#1".into()), said: Some("Run `ls`".into()), ..pressed("cursio:x:y", action) }), None);
+            assert_eq!(Command::of(&Response { ask_id: Some(":1#1".into()), said: Some("Run `ls`".into()), ..pressed("", action) }), None);
+        }
+    }
+
+    #[test]
+    fn a_yes_and_a_no_are_for_the_ask_and_the_words_the_banner_had_and_never_without_them() {
+        let with = |action, ask_id: Option<&str>, said: Option<&str>| {
+            Command::of(&Response { tag: "cursio::3#9".to_string(), action, ask_id: ask_id.map(str::to_string), said: said.map(str::to_string) })
+        };
+        let answer = |allow| Command::Answer { ask_id: ":3#7".to_string(), said: "Run `ls`".to_string(), allow };
+        assert_eq!(with(Action::Allow, Some(":3#7"), Some("Run `ls`")), Some(answer(true)));
+        assert_eq!(with(Action::Deny, Some(":3#7"), Some("Run `ls`")), Some(answer(false)));
+        // What cannot be checked is not given.
+        for (ask_id, said) in [(None, Some("Run `ls`")), (Some(":3#7"), None), (None, None), (Some(""), Some("Run `ls`")), (Some(":3#7"), Some(""))] {
+            assert_eq!(with(Action::Allow, ask_id, said), None, "{ask_id:?} {said:?}");
+            assert_eq!(with(Action::Deny, ask_id, said), None, "{ask_id:?} {said:?}");
+        }
+        // The way to the pane needs neither.
+        assert_eq!(with(Action::Open, None, None), Some(Command::Open { machine: None, pane: 3 }));
+    }
+
+    #[test]
+    fn a_command_is_said_as_the_card_says_it_and_added_where_the_card_says_it_only_in_its_block() {
+        // The agent titled the call with the command: the card's question is the command.
+        assert_eq!(line("Run `cargo test`?", &[out("$ cargo test")]).as_deref(), Some("Run `cargo test`"));
+        // Its own words that already say the command are not said twice.
+        assert_eq!(line("Run cargo test?", &[out("$ cargo test")]).as_deref(), Some("Run cargo test"));
+        // Words that do not say it: the command is added, so that a yes is never for what the banner does not show.
+        assert_eq!(line("Bash?", &[out("$ cargo test --release")]).as_deref(), Some("Bash: `cargo test --release`"));
+        assert_eq!(line("cargo test?", &[out("$ cargo test --release")]).as_deref(), Some("cargo test: `cargo test --release`"));
+        // A call with a command and nothing else to read is what a banner says whole.
+        assert_eq!(line("Run `ls`", &[out("$ ls")]).as_deref(), Some("Run `ls`"));
+    }
+
+    #[test]
+    fn a_path_is_said_where_the_card_says_it_only_in_its_block_and_a_change_to_read_is_not_a_line() {
+        assert_eq!(line("Edit src/main.rs?", &[Detail::File("src/main.rs".into())]).as_deref(), Some("Edit src/main.rs"));
+        assert_eq!(line("Read?", &[Detail::File("src/main.rs".into())]).as_deref(), Some("Read: src/main.rs"));
+        assert_eq!(line("Read?", &[Detail::File("a.rs".into()), Detail::File("b.rs".into())]).as_deref(), Some("Read: a.rs, b.rs"));
+        // A change: the card shows the lines; the banner would say yes to what it does not show.
+        for lines in [
+            vec![Detail::File("src/main.rs".into()), Detail::Removed("old".into()), Detail::Added("new".into())],
+            vec![Detail::File("src/main.rs".into()), Detail::Same("same".into())],
+            vec![Detail::File("src/main.rs".into()), Detail::Skip(4)],
+            vec![Detail::File("src/main.rs".into()), Detail::More(2)],
+            vec![Detail::File("src/main.rs".into()), Detail::Left(2)],
+            vec![Detail::File("src/main.rs".into()), Detail::Exit(1)],
+        ] {
+            assert_eq!(line("Edit src/main.rs?", &lines), None, "{lines:?}");
+        }
+    }
+
+    #[test]
+    fn more_than_one_line_of_command_or_words_of_the_agent_under_the_command_is_not_a_line() {
+        assert_eq!(line("Run `a`?", &[out("$ a"), out("b")]), None, "a command of two lines");
+        assert_eq!(line("Run `a`?", &[out("$ a"), out("Runs a to see")]), None, "words of the agent under the command");
+        assert_eq!(line("Run `a`?", &[out("not a command")]), None, "lines that are not a command");
+        assert_eq!(line("Run `a`?", &[Detail::File("x".into()), out("$ a")]), None, "a command that is not the first line of the block");
+        // Nothing to say yes to: the card asks in no words and its block is empty.
+        assert_eq!(line("Allow this tool call?", &[]), None);
+        assert_eq!(line("", &[out("$ ls")]).as_deref(), None);
+        // The card's own question that was cut, with its ellipsis, is not what was asked.
+        assert_eq!(line("Run `a very long command\u{2026}`?", &[out("$ a very long command that goes on")]), None);
+    }
+
+    #[test]
+    fn a_line_that_is_longer_than_eighty_characters_is_not_one_and_eighty_is() {
+        let command = |count: usize| "x".repeat(count);
+        let ask = |count: usize| {
+            let said = format!("Run `{}`?", command(count));
+            let block = [out(&format!("$ {}", command(count)))];
+            line(&said, &block)
+        };
+        // `Run `` and the closing backtick are 6 characters.
+        assert_eq!(ask(74).map(|line| line.chars().count()), Some(80));
+        assert_eq!(ask(75), None);
+        // The bound holds for the line with the command added, not for the command alone: `Bash: ` and the two backticks are 8.
+        let added = |count: usize| line("Bash?", &[out(&format!("$ {}", command(count)))]);
+        assert_eq!(added(72).map(|line| line.chars().count()), Some(80));
+        assert_eq!(added(73), None);
+        // A command that would not do alone is not made to by what is said round it, and one that does is not undone by being short.
+        assert_eq!(added(200), None);
+    }
+
+    #[test]
+    fn pictures_and_a_card_that_is_not_the_buttons_of_a_permission_are_not_a_line() {
+        let block = [out("$ ls")];
+        assert_eq!(allows_line(&Permission { question: "Run `ls`?", details: &block, pictures: 1, buttons: true }), None);
+        assert_eq!(allows_line(&Permission { question: "Run `ls`?", details: &block, pictures: 0, buttons: false }), None);
+        assert_eq!(allows_line(&Permission { question: "Run `ls`?", details: &block, pictures: 0, buttons: true }).as_deref(), Some("Run `ls`"));
+    }
+
+    #[test]
+    fn the_line_always_fits_a_banner_and_says_the_whole_of_what_the_card_shows() {
+        // Whatever the card's block holds, a line that is given says every command and every path of it, in one line.
+        let cases: Vec<(&str, Vec<Detail>)> = vec![
+            ("Run `ls -la`?", vec![out("$ ls -la")]),
+            ("Bash?", vec![out("$ git status --short")]),
+            ("Edit a.rs?", vec![Detail::File("a.rs".into())]),
+            ("Fetch?", vec![Detail::File("https://example.com/x".into())]),
+        ];
+        for (question, details) in cases {
+            let said = line(question, &details).unwrap_or_else(|| panic!("{question}"));
+            assert!(notify::fits_a_banner(&said), "{said}");
+            for detail in &details {
+                match detail {
+                    Detail::Output(text) => assert!(said.contains(text.trim_start_matches("$ ")), "{said} says {text}"),
+                    Detail::File(path) => assert!(said.contains(path.as_str()), "{said} says {path}"),
+                    _ => unreachable!(),
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_words_of_a_decline_are_a_line_each_and_the_window_says_why_nothing_was_sent() {
+        for declined in [Declined::Gone, Declined::Changed, Declined::Answered, Declined::NotSent("Not sent: reconnecting")] {
+            let words = declined.words();
+            assert!(!words.is_empty() && !words.contains('\n'), "{declined:?}");
+        }
+        assert_eq!(Declined::NotSent("Not sent: signing in").words(), "Not sent: signing in");
+        assert_ne!(Declined::Gone.words(), Declined::Changed.words());
     }
 }
