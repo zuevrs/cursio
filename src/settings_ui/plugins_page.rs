@@ -1,5 +1,6 @@
 //! The Plugins page of the settings: small programs that add commands, chips and tabs to Cursio, a card for each, and the
-//! way to turn one on (which only a person can do: an agent can write a plugin, but not enable it).
+//! way to turn one on (an agent can write a plugin, and Cursio's own commands keep it from turning one on; it runs as you, so the
+//! card still says to turn on only what you trust).
 //!
 //! The page keeps what the window last said of the plugins and asks for nothing itself: a click is a `SettingsEvent::Plugin` that
 //! the window turns into a request, and what changes comes back as the next list. Turning a plugin on opens a card that says what
@@ -369,7 +370,7 @@ impl SettingsView {
                     .text_size(px(12.0))
                     .line_height(px(17.0))
                     .text_color(theme.text_dim)
-                    .child("Only you can turn a plugin on: an agent can write one, but not enable it."),
+                    .child("An agent can write a plugin, but Cursio\u{2019}s own commands keep it from turning one on."),
             )
             .child(div().flex().items_center().justify_end().gap(px(controls::SM)).child(cancel).child(turn_on))
     }
