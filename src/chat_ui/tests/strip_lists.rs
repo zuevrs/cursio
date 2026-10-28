@@ -123,7 +123,7 @@ fn op(rng: &mut Rng, log: &ChatLog) -> Op {
         91..=92 => Event::Truncated { keep: rng.below(len + 2) },
         93 => Event::QueueMoved { from: rng.below(queued + 1), to: rng.below(queued + 1) },
         94 => return Op::Put(Item::Note { text: "what the window said".to_string(), bad: false }),
-        95 => return Op::Put(Item::Undone { turn: 1, again: false, words: "Undid it".to_string(), root: String::new(), around: None }),
+        95 => return Op::Put(Item::Undone { turn: 1, scope: String::new(), again: false, words: "Undid it".to_string(), root: String::new(), around: None }),
         96 => return Op::Spent(rng.below(len + 1)),
         97 => return Op::Spent(ChatLog::UNQUEUE_TAG + rng.below(queued + 1)),
         98 => return Op::Spent(ChatLog::QUEUE_SWAP_TAG + ((rng.below(queued + 1) << 12) | rng.below(queued + 1))),

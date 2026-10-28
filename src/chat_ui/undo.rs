@@ -54,9 +54,11 @@ fn idle_for_undo(local: bool, working: bool, turn_working: bool, asked: bool) ->
     local && !working && !turn_working && !asked
 }
 
-/// Whether the turn was put back already. It is put back once: its line says what was done, below it, and offers nothing more.
-fn put_back(items: &[Item], turn: u32) -> bool {
-    items.iter().any(|item| matches!(item, Item::Undone { turn: n, .. } if *n == turn))
+/// Whether the turn was put back already. It is put back once: its line says what was done, below it, and offers nothing more. A turn is its
+/// number in its scope: a Thread that went on with another agent holds the turns of two sessions, and the first turn of the new one is not the
+/// first turn of the old one, whose undo said so under its own scope.
+fn put_back(items: &[Item], turn: u32, scope: &str) -> bool {
+    items.iter().any(|item| matches!(item, Item::Undone { turn: n, scope: s, .. } if *n == turn && s == scope))
 }
 
 /// One answer for the rows and their buttons, so that an undo that a click began is refused again at the moment it would write.
@@ -126,7 +128,7 @@ pub(super) fn footer_undone_in(this: &ChatView, footer_ix: usize, cx: &App) -> b
         return true;
     }
     this.terminal.read(cx).chat().is_some_and(|log| {
-        matches!(log.items.get(footer_ix + 1), Some(Item::Checkpoint { turn, .. }) if put_back(&log.items, *turn))
+        matches!(log.items.get(footer_ix + 1), Some(Item::Checkpoint { turn, scope, .. }) if put_back(&log.items, *turn, scope))
     })
 }
 
@@ -142,7 +144,7 @@ fn footer_line_for(items: &[Item], footer_ix: usize, state: chat_tools::HunkStat
     let Some(Item::Checkpoint { turn, scope, root, .. }) = items.get(footer_ix + 1) else {
         return None;
     };
-    if put_back(items, *turn) {
+    if put_back(items, *turn, scope) {
         return None;
     }
     let going = undo.filter(|going| going.turn.n == *turn && going.turn.scope == *scope && going.turn.root == Path::new(root.as_str()))?;
@@ -173,7 +175,7 @@ pub(super) fn checkpoint_row(ix: usize, turn: Turn, files: usize, theme: Theme, 
         .read_with(cx, |this, cx| {
             let log = this.terminal.read(cx).chat();
             let last = log.is_some_and(|log| log.items.iter().rposition(|item| matches!(item, Item::Checkpoint { .. })) == Some(ix));
-            let undone = log.is_some_and(|log| put_back(&log.items, turn.n));
+            let undone = log.is_some_and(|log| put_back(&log.items, turn.n, &turn.scope));
             (last, !may_undo(this, cx) || undone, this.local, this.undo.as_ref().filter(|going| going.turn == turn).map(Undoing::line))
         })
         .unwrap_or((false, true, false, None));
@@ -255,7 +257,7 @@ impl ChatView {
     }
 
     fn begin_undo(&mut self, turn: Turn, cx: &mut Context<Self>) {
-        if !may_undo(self, cx) || self.terminal.read(cx).chat().is_some_and(|log| put_back(&log.items, turn.n)) {
+        if !may_undo(self, cx) || self.terminal.read(cx).chat().is_some_and(|log| put_back(&log.items, turn.n, &turn.scope)) {
             return;
         }
         let previous = self.undo.as_ref().map(|going| going.turn.clone());
@@ -282,7 +284,7 @@ impl ChatView {
         }
         let log = self.terminal.read(cx).chat()?;
         let (at, turn) = kept::last_kept(&log.items)?;
-        if put_back(&log.items, turn.n) {
+        if put_back(&log.items, turn.n, &turn.scope) {
             return None;
         }
         if at > 0
@@ -372,7 +374,7 @@ impl ChatView {
         }
         let Some(going) = self.undo.as_ref() else { return };
         if self.terminal.read(cx).chat().is_some_and(|log| {
-            put_back(&log.items, going.turn.n)
+            put_back(&log.items, going.turn.n, &going.turn.scope)
                 || log
                     .items
                     .iter()
@@ -422,7 +424,7 @@ impl ChatView {
                 }) {
                     self.kept_turns.insert(footer_ix, chat_tools::HunkState::Rejected);
                 }
-                let said = Item::Undone { turn: turn.n, again: false, words: kept::restored_words(&report), root: turn.root.to_string_lossy().into_owned(), around: None };
+                let said = Item::Undone { turn: turn.n, scope: turn.scope.clone(), again: false, words: kept::restored_words(&report), root: turn.root.to_string_lossy().into_owned(), around: None };
                 self.terminal.update(cx, |terminal, cx| terminal.chat_put(said, cx));
             }
             Err(error) => self.undo_failed(id, error),
@@ -431,6 +433,9 @@ impl ChatView {
         cx.notify();
     }
 }
+
+#[cfg(test)]
+mod scope_tests;
 
 #[cfg(test)]
 mod tests {
@@ -448,12 +453,12 @@ mod tests {
     #[test]
     fn a_turn_that_was_put_back_is_not_offered_again_and_the_turns_around_it_are() {
         let kept = |turn: u32| Item::Checkpoint { turn, scope: "s".into(), root: "/r".into(), files: 3 };
-        let undone = |turn: u32| Item::Undone { turn, again: false, words: "3 files restored".into(), root: "/r".into(), around: None };
+        let undone = |turn: u32| Item::Undone { turn, scope: "s".into(), again: false, words: "3 files restored".into(), root: "/r".into(), around: None };
         let items = vec![kept(1), kept(2), undone(1)];
-        assert!(put_back(&items, 1), "the turn that was undone");
-        assert!(!put_back(&items, 2), "the one after it was not");
-        assert!(!put_back(&[kept(1)], 1), "a kept turn that nobody undid");
-        assert!(!put_back(&[], 1));
+        assert!(put_back(&items, 1, "s"), "the turn that was undone");
+        assert!(!put_back(&items, 2, "s"), "the one after it was not");
+        assert!(!put_back(&[kept(1)], 1, "s"), "a kept turn that nobody undid");
+        assert!(!put_back(&[], 1, "s"));
     }
 
     #[test]
@@ -509,7 +514,7 @@ mod tests {
         let undone_items = vec![
             Item::Footer { how: chat::How::Fine, words: "done".into(), secs: 1 },
             kept_cp,
-            Item::Undone { turn: 1, again: false, words: "1 file restored".into(), root: "/r".into(), around: None },
+            Item::Undone { turn: 1, scope: "chat-s".into(), again: false, words: "1 file restored".into(), root: "/r".into(), around: None },
         ];
         assert!(
             footer_line_for(&undone_items, 0, chat_tools::HunkState::Pending, active.as_ref()).is_none(),

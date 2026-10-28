@@ -454,6 +454,7 @@ impl ChatView {
             if let Ok(report) = crate::chat_checkpoint::undo(&turn.root, &reading.start, &reading.end, &[]) {
                 let said = Item::Undone {
                     turn: turn.n,
+                    scope: turn.scope.clone(),
                     again: false,
                     words: crate::chat_checkpoint::restored_words(&report),
                     root: turn.root.to_string_lossy().into_owned(),

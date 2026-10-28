@@ -116,6 +116,7 @@ mod keyboard;
 mod new_room;
 mod new_room_glide;
 mod silent_start;
+mod undo_scopes;
 mod undo_turns;
 mod edits_card_undo;
 mod suggested_files;
