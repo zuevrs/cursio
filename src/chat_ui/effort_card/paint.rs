@@ -157,19 +157,31 @@ fn reveal(x: f32, front: f32) -> f32 {
     u * u * (3.0 - 2.0 * u)
 }
 
-/// How much of its light a cell at the far end of the track keeps against one at the handle, for the kinds that the video does not show (see `grid`).
-const FALL_FAR: f32 = 0.70;
+/// How much of its light a cell has at each end of the track, as a gain that goes straight from the far end (the first number, the left) to the handle (the
+/// second): `(far, near)`. The kinds that the video does not show keep 0.70 at the far end and a gain of 1 at the handle (see `grid`).
+pub(super) const FALL_FAR: (f32, f32) = (0.70, 1.0);
 
-/// The same for the kinds whose video windows fall off to the left: Ultrathink's near third of the track is lit 1.66 times as much as its far third and Comet's
-/// 2.16 times (`measure2.tsv` of `build73_effort_signatures`, the mean light of a third of the crop at 1.1 s), so the creatures of Critters and Comet's grid
-/// keep less of their light at the far end. What the lab measures moves by less than the gain does (Claude 1.18 to 1.32, dsh 1.32 to 1.41): the still frame's
-/// light is mostly the handle's glow and the ground, and which cells are lit is the engine's. Starfall's and Eureka's windows are flat (1.02, 1.03), so
-/// they have no fall-off (a gain of 1); the five kinds without a window take `FALL_FAR`.
-fn fall_far(kind: Show) -> f32 {
+/// The same for the four kinds whose video windows are measured (`build86_effort_like_the_video`, e4; the mean light of the near third of the crop against the far
+/// third, the same function for the video's frames and ours, over eleven frames of +1.0 to +2.0 s after the landing). The first pass (build73) gave only the far
+/// end a gain and that moved the ratio by less than the gain did, because what is near the handle is lit by the show itself (a comet's head, a creature, the
+/// streaks and rings that begin at the handle) and by the handle's own glow, so a gain at the near end is the other lever:
+///
+/// | look (kind) | video | before | now | gains `(far, near)` |
+/// |---|---|---|---|---|
+/// | Claude (Critters) | 1.58 | 1.86 | 1.64 | `(1.0, 0.7)` |
+/// | dsh (Comet) | 2.23 | 1.37 | 2.13 | `(0.0, 2.6)` |
+/// | Gemini (Starfall) | 1.08 | 1.53 | 1.15 | `(1.3, 0.25)` |
+/// | Cursor (Pulse) | 1.06 | 1.58 | 1.13 | `(1.6, 0.15)` |
+///
+/// Comet's near end is raised and its far end taken to nothing (its video window is the most uneven); Starfall's and Pulse's figures all begin at the handle
+/// while the video's windows are flat, so their near light is held to a quarter and a seventh. A gain over 1 only brightens a cell that was dim: a cell is
+/// never over its hottest colour (`Colours::cell` clamps).
+pub(super) fn fall_of(kind: Show) -> (f32, f32) {
     match kind {
-        Show::Critters => 0.47,
-        Show::Comet => 0.33,
-        Show::Starfall | Show::Pulse => 1.0,
+        Show::Critters => (1.0, 0.7),
+        Show::Comet => (0.0, 2.6),
+        Show::Starfall => (1.3, 0.25),
+        Show::Pulse => (1.6, 0.15),
         _ => FALL_FAR,
     }
 }
@@ -177,16 +189,16 @@ fn fall_far(kind: Show) -> f32 {
 /// The grid of the show in `bounds`, which is the whole track: a cell for each light of `cells`, and over them the light that the hot cells give
 /// to what is round them (the window's own blurred shadow of a box, two layers of it for each cell that glows, kept inside the track). The ground
 /// the cells are lit on is the track's own (`paint` lays it first), and a sweep that has brought in only some of the grid clips this with a content mask.
-/// `fall` is how much of its light the far end keeps (`fall_far`).
-fn grid(cells: &engine::Cells, c: &Colours, bounds: Bounds<Pixels>, front: f32, rainbow: Option<f32>, fall: f32, window: &mut Window) {
+/// `fall` is the gain of the light at the far end and at the handle (`fall_of`).
+fn grid(cells: &engine::Cells, c: &Colours, bounds: Bounds<Pixels>, front: f32, rainbow: Option<f32>, fall: (f32, f32), window: &mut Window) {
     let origin = bounds.origin;
     let (width, height) = (f32::from(bounds.size.width), f32::from(bounds.size.height));
     // The cells: a grid centred in the track, its rows centred in the height.
     let top = height / 2.0 - ROWS as f32 * PITCH / 2.0 + (PITCH - CELL) / 2.0;
     let left = (width - cells.cols as f32 * PITCH) / 2.0 + (PITCH - CELL) / 2.0;
-    // The video's grid is dimmer towards the far end of the track, by a different amount for each look (`fall_far`): a gain of `fall` at the far end and 1
-    // at the handle.
-    let lit = |col: usize, row: usize| cells.at(col, row) * (fall + (1.0 - fall) * (col as f32 + 1.0) / cells.cols as f32);
+    // The video's grid is brighter or dimmer towards the far end of the track by a different amount for each look (`fall_of`): the gain goes straight from
+    // `fall.0` at the far end to `fall.1` at the handle.
+    let lit = |col: usize, row: usize| cells.at(col, row) * (fall.0 + (fall.1 - fall.0) * (col as f32 + 1.0) / cells.cols as f32);
     let colour = |col: usize, row: usize| match rainbow {
         Some(t) => c.cell_rainbow(lit(col, row), name::grid_hue(col, t)),
         None => c.cell(lit(col, row)),
@@ -541,7 +553,7 @@ fn paint(track: &Track, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut Ap
 
     // The grid: all of the track at rest, and from the front of a sweep to the handle's end while one runs.
     if let (Some(cells), true) = (&cells, cover > 0.0) {
-        grid(cells, c, bounds, front, track.show.filter(|show| show.rainbow).map(|show| show.t), track.show.map_or(FALL_FAR, |show| fall_far(show.kind)), window);
+        grid(cells, c, bounds, front, track.show.filter(|show| show.rainbow).map(|show| show.t), track.show.map_or(FALL_FAR, |show| fall_of(show.kind)), window);
         if cover < 1.0 {
             front_of_sweep(c, bounds, cover, window);
         }
