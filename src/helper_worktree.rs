@@ -512,6 +512,9 @@ impl Placed {
     }
 }
 
+/// What a command looks at before it wants a Worktree for a helper: the start line goes in, and the words of a refusal come out.
+type Before<'a> = Box<dyn Fn(&str) -> Result<(), String> + 'a>;
+
 /// What a command that starts helpers knows when it asks where they go: who started them, `--same-folder`, whether they are for another
 /// Computer, the Folder they are started in, and what to look at before anything is made (`before`: the caps and the power of the Manager,
 /// which a command line asks of the server's own rules, so that a refused helper leaves no Worktree). The Folder is looked at once, however many
@@ -523,7 +526,7 @@ pub struct Placer<'a> {
     folder: PathBuf,
     looked: OnceCell<Looked>,
     config: &'a Config,
-    before: Box<dyn Fn(&str) -> Result<(), String> + 'a>,
+    before: Before<'a>,
 }
 
 impl<'a> Placer<'a> {
