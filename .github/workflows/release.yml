@@ -106,7 +106,17 @@ jobs:
         shell: bash
         # With the default Xcode (16.4, SDK 15.5). [profile.release] has incremental = true and the cache action turns it off, so this is
         # the same source as the one the Mac mini tests but not the same machine code: the usual way of a release.
-        run: cargo build --locked --release
+        # ONE flag, for the three programs (the app, and the two for Linux computers that bundle.sh builds in a later step, which sees it
+        # because it is written to GITHUB_ENV too: a build that saw another RUSTFLAGS would be another build for cargo, and the app that is
+        # bundled would be the one made without it). A program carries the path of every file of every library that it was built from, and
+        # without the flag that path begins with the build account's home folder; with it, with /cargo. Cursio's own paths are relative.
+        # It is another build for cargo, so the first run after it compiles every crate again (docs/RELEASE.md says so).
+        run: |
+          set -euo pipefail
+          flags="--remap-path-prefix=$HOME/.cargo=/cargo"
+          export RUSTFLAGS="$flags"
+          echo "RUSTFLAGS=$flags" >> "$GITHUB_ENV"
+          cargo build --locked --release
 
       - name: Pick Xcode 26 for the icon
         shell: bash
