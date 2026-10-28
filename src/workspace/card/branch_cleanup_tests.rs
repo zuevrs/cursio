@@ -1,7 +1,7 @@
 //! What the sheet `Clean up branches` says, as plain functions: which rows, which ticks, what the button reads, and the second question.
 
 use super::*;
-use crate::gitops::branches::{Candidate, Kept, LeftAlone, Why};
+use crate::gitops::branches::{Candidate, Cleanup, Kept, LeftAlone, Why};
 
 const NOW: i64 = 1_800_000_000;
 const DAY: i64 = 86_400;
@@ -162,4 +162,30 @@ fn the_line_after_undo_says_what_came_back_and_what_kept_its_name() {
     assert_eq!(restored_words(&some), "Brought back 1 branch. b stayed as it is: the name is in use again");
     let more = Restored { batch: "1".to_string(), restored: Vec::new(), taken: vec!["b".to_string(), "c".to_string()] };
     assert_eq!(restored_words(&more), "Brought back 0 branches. b, c stayed as they are: the name is in use again");
+}
+
+// ---- how a Worktree's folder is written -----------------------------------------------------------------------------------------------------
+
+#[test]
+fn the_folder_of_a_worktree_is_written_from_the_home_folder_and_one_elsewhere_whole() {
+    let found = Cleanup {
+        default: Some("main".to_string()),
+        candidates: Vec::new(),
+        left_alone: vec![
+            LeftAlone { name: "fix-parser".to_string(), why: Why::Worktree, path: Some("/Users/me/projects/alpha-worktrees/fix-parser".to_string()) },
+            LeftAlone { name: "elsewhere".to_string(), why: Why::Worktree, path: Some("/srv/work/elsewhere".to_string()) },
+            LeftAlone { name: "main".to_string(), why: Why::Default, path: None },
+        ],
+    };
+    let said = super::home_as_tilde(found.clone(), Some(std::path::Path::new("/Users/me")));
+    let line = crate::gitops::branches::left_alone_line(&said.left_alone).expect("something is left alone");
+    assert_eq!(
+        line,
+        "left alone: fix-parser (checked out in ~/projects/alpha-worktrees/fix-parser), elsewhere (checked out in /srv/work/elsewhere), main (the default branch)"
+    );
+    // A home folder that is not known leaves every folder as git wrote it; the data of the command line is never changed by this.
+    assert_eq!(super::home_as_tilde(found.clone(), None), found);
+    // A folder that only begins with the same letters as the home folder is not under it.
+    let near = Cleanup { left_alone: vec![LeftAlone { name: "a".to_string(), why: Why::Worktree, path: Some("/Users/mee/a".to_string()) }], ..Cleanup::default() };
+    assert_eq!(super::home_as_tilde(near.clone(), Some(std::path::Path::new("/Users/me"))), near);
 }

@@ -61,7 +61,7 @@ impl CleanSheet {
 /// Asks git what can be cleaned up in `root`: the one question of the sheet, on the thread that waits for it.
 fn cleanup_read(place: &ship::Place, root: &Path) -> Result<Cleanup, String> {
     let said = ship::ask(place, root, &ship::Do::Cleanup).map_err(|error| error.to_string())?;
-    ship::field::<Cleanup>(&said, "cleanup").ok_or_else(|| "what git said could not be read".to_string())
+    ship::field::<Cleanup>(&said, "cleanup").map(|found| model::home_as_tilde(found, crate::procinfo::home().as_deref())).ok_or_else(|| "what git said could not be read".to_string())
 }
 
 impl Workspace {
