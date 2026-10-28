@@ -58,9 +58,10 @@ impl Store {
     }
 
     /// Writes the file whole, through a link where it is one, without waiting for the disk: it is the window's own thread that writes it.
+    /// The failure comes back as the system gave it, so that `io_words::why` can say a full or a read-only disk in its words.
     pub(super) fn write(&self, path: &Path) -> std::io::Result<()> {
         let bytes = serde_json::to_vec_pretty(self).map_err(std::io::Error::other)?;
-        atomic_file::write_quick(path, &bytes, atomic_file::PRIVATE).map_err(|error| std::io::Error::other(error.to_string()))
+        atomic_file::write_quick(path, &bytes, atomic_file::PRIVATE)
     }
 }
 
@@ -87,3 +88,6 @@ pub(super) fn save(url: &str, record: &Record) -> std::io::Result<()> {
 #[cfg(test)]
 #[path = "store_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+mod disk_failure_tests;

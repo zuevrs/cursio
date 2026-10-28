@@ -5948,6 +5948,11 @@ mod doors_tests;
 #[path = "server_unwaited_tests.rs"]
 mod unwaited_tests;
 
+/// The scrollback that is kept on disk against a folder that refuses it: no panic, no write every second, the next change is saved whole.
+#[cfg(test)]
+#[path = "server_disk_failure_tests.rs"]
+mod disk_failure_tests;
+
 fn start_daemon() -> std::io::Result<()> {
     use std::os::unix::process::CommandExt as _;
     use std::process::{Command, Stdio};
