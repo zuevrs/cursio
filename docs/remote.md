@@ -23,6 +23,14 @@ each computer of the config, whether it can be reached and which Cursio it has.
 cursio doctor --machines
 ```
 
+From a terminal, `cursio machine update NAME` does the same for one computer of the config: it compares the build and the kind of
+computer with the ones there, sends the program only when they differ, and switches it in one step. `--json` says what was sent and
+whether the other side was up to date already.
+
+```sh
+cursio machine update devbox
+```
+
 ## Adding one
 
 Settings, Computers, or by hand in `config.toml`:
