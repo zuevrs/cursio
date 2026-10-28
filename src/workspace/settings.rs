@@ -104,6 +104,7 @@ impl Workspace {
                 .map(|id| tab_state(&Tab { id: 0, root: Node::Leaf(*id), focused: *id, name: None, kept_with: None, pinned: false, zoomed: None }))
                 .collect(),
             locked: self.locked_saved(),
+            viewed: card::viewed::saved(),
         }
     }
 
