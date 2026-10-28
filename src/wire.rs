@@ -189,6 +189,17 @@ pub fn is_turning(c: char) -> bool {
     matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
 }
 
+/// `text` without the characters that turn a line round (`is_turning`): what somebody else wrote and a person is shown (an agent's command
+/// in a card, an address, the label of a choice, what a web page says) reads from the left as it is, and is not more than that (CVE-2021-42574).
+/// What has none of them is the same text, not a copy of it.
+pub fn without_turning(text: &str) -> std::borrow::Cow<'_, str> {
+    if text.chars().any(is_turning) {
+        std::borrow::Cow::Owned(text.chars().filter(|c| !is_turning(*c)).collect())
+    } else {
+        std::borrow::Cow::Borrowed(text)
+    }
+}
+
 /// Text as it is kept: one line, without control characters or characters that turn it round, short.
 pub fn tidy(text: &str, most: usize) -> Option<String> {
     let flat: String = text
