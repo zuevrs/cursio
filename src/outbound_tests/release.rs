@@ -1,0 +1,425 @@
+//! Item t6 of the audit: the release and the repository's supply chain. Who can send something here: anyone who reads the public
+//! repository, anyone who opens a pull request (a fork included), and a stranger's crate or action that is added by a careless line.
+//!
+//! These tests read the workflows, the release scripts, `bundle.sh`, `deny.toml` and `Cargo.lock` as text (no YAML crate is a dependency,
+//! and the shape of the files is simple enough that a line reader of eighty lines is the whole parser), and pin what the audit found true:
+//! a run for a pull request reaches no secret, the token writes in one job only, no event's text is pasted into a shell, an action is one of
+//! six, the app is made of five named files, the entitlements ask for the microphone alone. A line of the files that moves any of this is a
+//! new fact for the owner to look at, not a quiet edit.
+
+use std::collections::BTreeSet;
+use std::path::Path;
+
+use super::programs::sources;
+
+fn read(rel: &str) -> String {
+    std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join(rel)).unwrap_or_else(|why| panic!("{rel} was not read: {why}"))
+}
+
+const CI: &str = ".github/workflows/ci.yml";
+const RELEASE: &str = ".github/workflows/release.yml";
+const WORKFLOWS: &[&str] = &[CI, RELEASE];
+
+fn indent(line: &str) -> usize {
+    line.len() - line.trim_start().len()
+}
+
+/// The lines of a file with their numbers (from 1), the lines that are only a comment taken out.
+fn code_lines(text: &str) -> Vec<(usize, &str)> {
+    text.lines().enumerate().map(|(at, line)| (at + 1, line)).filter(|(_, line)| !line.trim_start().starts_with('#')).collect()
+}
+
+/// One step of a job: its lines from the `- ` that begins it to the line before the next line that is no deeper than that dash.
+/// The dash line is shown with the dash taken out, so that every key of the step stands at `dash + 2`.
+struct Step {
+    first: usize,
+    last: usize,
+    dash: usize,
+    lines: Vec<String>,
+}
+
+fn steps(text: &str) -> Vec<Step> {
+    let lines = code_lines(text);
+    let mut out: Vec<Step> = Vec::new();
+    let mut open: Option<Step> = None;
+    for (number, line) in lines {
+        let trimmed = line.trim_start();
+        let begins = trimmed
+            .strip_prefix("- ")
+            .is_some_and(|rest| ["name:", "uses:", "run:", "id:", "if:", "env:", "with:", "shell:"].iter().any(|key| rest.starts_with(key)));
+        if let Some(step) = open.as_mut() {
+            if !trimmed.is_empty() && indent(line) <= step.dash {
+                out.push(open.take().unwrap());
+            } else {
+                step.last = number;
+                step.lines.push(line.to_string());
+                continue;
+            }
+        }
+        if begins {
+            let dash = indent(line);
+            let shown = format!("{}  {}", " ".repeat(dash), &trimmed[2..]);
+            open = Some(Step { first: number, last: number, dash, lines: vec![shown] });
+        }
+    }
+    out.extend(open);
+    out
+}
+
+impl Step {
+    fn text(&self) -> String {
+        self.lines.join("\n")
+    }
+
+    /// The value of a key that stands at the step's own depth: the rest of its line and, for a block, the lines under it.
+    fn value_of(&self, key: &str) -> Option<String> {
+        let key_indent = self.dash + 2;
+        let mut found = None::<String>;
+        for line in &self.lines {
+            if line.trim().is_empty() {
+                if let Some(value) = found.as_mut() {
+                    value.push('\n');
+                }
+                continue;
+            }
+            if indent(line) == key_indent {
+                if found.is_some() {
+                    break;
+                }
+                if let Some(rest) = line.trim_start().strip_prefix(key).and_then(|rest| rest.strip_prefix(':')) {
+                    found = Some(format!("{}\n", rest.trim()));
+                    continue;
+                }
+            } else if indent(line) > key_indent {
+                if let Some(value) = found.as_mut() {
+                    value.push_str(line);
+                    value.push('\n');
+                }
+            }
+        }
+        found
+    }
+}
+
+fn step_at(all: &[Step], number: usize) -> Option<&Step> {
+    all.iter().find(|step| step.first <= number && number <= step.last)
+}
+
+/// A workflow's steps must be read in whole, or every test below would pass over nothing.
+#[test]
+fn the_reader_of_the_workflows_finds_every_step() {
+    let ci = steps(&read(CI));
+    let release = steps(&read(RELEASE));
+    assert_eq!(ci.len(), 12, "ci.yml has twelve steps (five, five and two); the reader found {}", ci.len());
+    assert_eq!(release.len(), 20, "release.yml has twenty steps (eighteen and two); the reader found {}", release.len());
+    let runs = ci.iter().chain(&release).filter(|step| step.value_of("run").is_some()).count();
+    assert_eq!(runs, 19, "four steps of ci.yml and fifteen of release.yml have a `run:`; the reader found {runs}");
+}
+
+/// `actions/checkout` leaves the run's token in `.git/config` unless it is told not to, and every later step (cargo runs the `build.rs`
+/// of all 800 crates) can read it. The token is read-only here and ends with the run, so the harm is small; the cure is one line, and the
+/// release job already has it. Red on the three checkouts of `ci.yml` before t6 mended them.
+#[test]
+fn every_checkout_leaves_no_token_in_the_checked_out_folder() {
+    let mut seen = 0;
+    let mut kept = Vec::new();
+    for file in WORKFLOWS {
+        for step in steps(&read(file)) {
+            if step.value_of("uses").is_some_and(|uses| uses.starts_with("actions/checkout@")) {
+                seen += 1;
+                if !step.text().contains("persist-credentials: false") {
+                    kept.push(format!("{file}:{}", step.first));
+                }
+            }
+        }
+    }
+    assert_eq!(seen, 4, "the workflows have four checkouts (three in ci.yml, one in release.yml)");
+    assert!(kept.is_empty(), "these checkouts keep the token of the run in the folder for every later step: {kept:?}");
+}
+
+/// A trigger that runs on a stranger's words (a comment, an issue) or with the rights of the base repository on a pull request's code is the
+/// classic way into a repository's secrets. None is used; a pull request runs as `pull_request`, with a read-only token and no secret
+/// when it comes from a fork.
+#[test]
+fn no_workflow_starts_on_a_trigger_that_runs_a_stranger_s_words_or_code_with_the_rights_of_the_repository() {
+    let dangerous = [
+        "pull_request_target", "workflow_run", "issue_comment", "issues", "discussion", "discussion_comment", "pull_request_review",
+        "pull_request_review_comment", "repository_dispatch", "fork", "watch",
+    ];
+    for file in WORKFLOWS {
+        let text = read(file);
+        let events: Vec<String> = code_lines(&text)
+            .into_iter()
+            .skip_while(|(_, line)| !line.starts_with("on:"))
+            .skip(1)
+            .take_while(|(_, line)| line.starts_with(' ') || line.is_empty())
+            .filter(|(_, line)| indent(line) == 2)
+            .map(|(_, line)| line.trim().trim_end_matches(':').to_string())
+            .collect();
+        assert!(events.iter().any(|event| event == "pull_request" || event == "push"), "{file}: the `on:` block was not read: {events:?}");
+        for event in &events {
+            assert!(!dangerous.contains(&event.as_str()), "{file} starts on `{event}`: it runs on words or code of a stranger with the repository's rights");
+        }
+    }
+}
+
+/// Text that an event carries (a branch's name, a pull request's title) pasted into a shell with `${{ }}` is code that the sender wrote. Every
+/// workflow here gives what it needs through `env:` and reads it as `"$NAME"`; this pins that no `run:` has an expression in it.
+#[test]
+fn a_run_step_reads_what_an_event_says_through_env_and_never_inline() {
+    let mut inline = Vec::new();
+    for file in WORKFLOWS {
+        for step in steps(&read(file)) {
+            if let Some(run) = step.value_of("run") {
+                if run.contains("${{") {
+                    inline.push(format!("{file}:{}", step.first));
+                }
+            }
+        }
+    }
+    assert!(inline.is_empty(), "these `run:` blocks have an expression of the workflow in them (give it through `env:`): {inline:?}");
+}
+
+/// The token reads and nothing more at the top of each file; the one job that makes the DRAFT release writes (`contents` only) and runs
+/// nothing but `gh`. Another write right, or a write at the top, is a wider token for every step of every run, builds of a fork's pull request included.
+#[test]
+fn the_token_reads_everything_and_writes_in_the_one_job_that_makes_the_draft() {
+    let mut writes = Vec::new();
+    for file in WORKFLOWS {
+        let text = read(file);
+        assert!(text.contains("\npermissions:\n  contents: read\n"), "{file} has no top `permissions:` with `contents: read` alone");
+        for (number, line) in code_lines(&text) {
+            let line = line.trim();
+            if line.ends_with(": write") || line.contains("write-all") || line.starts_with("id-token:") {
+                writes.push(format!("{file}:{number} {line}"));
+            }
+        }
+    }
+    assert_eq!(writes.len(), 1, "the only right to write is `contents: write` of the draft job: {writes:?}");
+    assert!(writes[0].starts_with(RELEASE) && writes[0].ends_with("contents: write"), "{writes:?}");
+    let release = read(RELEASE);
+    let draft_job = release.split("\n  draft:\n").nth(1).expect("the draft job");
+    assert!(draft_job.contains("    permissions:\n      contents: write\n"), "the write right is in the draft job");
+    assert!(!draft_job.contains("actions/checkout"), "the job that may write checks out nothing: it runs no code of the repository");
+    assert!(!draft_job.contains("cargo ") && !draft_job.contains("bundle.sh") && !draft_job.contains("sh release/"), "the job that may write builds and runs nothing but `gh`");
+}
+
+/// A pull request, from a fork or not, never signs: `SIGN` is false for it, and a secret is named only on a step that needs `SIGN` (or what only
+/// a signed run sets), plus the two booleans at the top of the job that say which secrets exist. `ci.yml` names none.
+#[test]
+fn a_secret_is_read_only_by_steps_that_a_pull_request_never_reaches() {
+    assert!(!read(CI).contains("secrets."), "ci.yml names a secret");
+    let text = read(RELEASE);
+    let all = steps(&text);
+    let mut named = 0;
+    for (number, line) in code_lines(&text) {
+        if !line.contains("secrets.") {
+            continue;
+        }
+        named += 1;
+        match step_at(&all, number) {
+            Some(step) => {
+                let body = step.text();
+                assert!(
+                    body.contains("env.SIGN == 'true'") || body.contains("env.NOTARIZED == 'true'"),
+                    "release.yml:{number} names a secret in a step that is not tied to `SIGN`: {}",
+                    line.trim()
+                );
+            }
+            None => {
+                let line = line.trim();
+                assert!(line.starts_with("SECRETS_SET:") || line.starts_with("SIGN:"), "release.yml:{number}: a secret outside a step: {line}");
+                if line.starts_with("SIGN:") {
+                    assert!(line.contains("github.event_name != 'pull_request'"), "SIGN is not false for a pull request: {line}");
+                }
+            }
+        }
+    }
+    assert!(named >= 12, "the reader found only {named} lines that name a secret");
+    let draft_job = text.split("\n  draft:\n").nth(1).expect("the draft job");
+    assert!(!draft_job.contains("secrets."), "the draft job uses the run's own token alone");
+}
+
+/// The actions a workflow may run. Two are GitHub's own (`actions/`), four are another person's: each of those four is a place where a
+/// maintainer's account decides what runs here, so a seventh has to be read first, and the table of them (file, line, ref today) is in the
+/// audit's report. Docker images and local actions are not used.
+const ACTIONS: &[&str] = &[
+    "actions/checkout", "actions/upload-artifact", "actions/download-artifact", "dtolnay/rust-toolchain", "Swatinem/rust-cache",
+    "EmbarkStudios/cargo-deny-action",
+];
+
+#[test]
+fn the_actions_that_the_workflows_use_are_these_six_and_no_others() {
+    let mut used = BTreeSet::new();
+    let mut count = 0;
+    for file in WORKFLOWS {
+        for step in steps(&read(file)) {
+            if let Some(uses) = step.value_of("uses") {
+                count += 1;
+                let (name, version) = uses.trim().split_once('@').unwrap_or_else(|| panic!("{file}:{}: `{}` has no ref", step.first, uses.trim()));
+                assert!(!version.is_empty(), "{file}:{}: no ref", step.first);
+                assert!(ACTIONS.contains(&name), "{file}:{} runs `{name}`, an action that the audit did not read: add it to ACTIONS and to the table of the report", step.first);
+                used.insert(name.to_string());
+            }
+        }
+    }
+    assert_eq!(count, 13, "the workflows have thirteen `uses:` lines");
+    assert_eq!(used.len(), ACTIONS.len(), "every action of the list is used: {used:?}");
+    let dependabot = read(".github/dependabot.yml");
+    assert!(dependabot.contains("package-ecosystem: github-actions"), "dependabot does not update the steps of the workflows");
+    assert!(dependabot.contains("package-ecosystem: cargo"), "dependabot does not update the libraries");
+}
+
+/// The release looks at its tag before a compiler is fetched, and a tag is the only thing that makes a draft: the version of `Cargo.toml`
+/// is read by the same line as `bundle.sh` reads it.
+#[test]
+fn the_release_checks_its_tag_before_a_compiler_is_fetched() {
+    let text = read(RELEASE);
+    let body: String = code_lines(&text).iter().map(|(_, line)| format!("{line}\n")).collect();
+    let check = body.find("bash release/check_tag.sh").expect("the tag is checked");
+    let compiler = body.find("uses: dtolnay/rust-toolchain").expect("the compiler is fetched");
+    assert!(check < compiler, "the tag is checked after the compiler is fetched");
+    assert!(body.contains("--verify-tag"), "the draft is made without `--verify-tag`");
+    assert!(body.contains("--draft"), "the release is not a draft");
+    assert!(!body.contains("gh release create") || !body.contains("--latest"), "a release made here must not take the place of the latest");
+}
+
+/// Every `cargo` of a workflow keeps to the lock file: a dependency that moved between the commit and the run would be built unseen.
+#[test]
+fn cargo_is_run_with_the_lock_in_every_workflow() {
+    let mut seen = 0;
+    for file in WORKFLOWS {
+        for (number, line) in code_lines(&read(file)) {
+            if ["cargo build", "cargo test", "cargo clippy", "cargo check", "cargo run", "cargo install", "cargo metadata"].iter().any(|word| line.contains(word)) {
+                seen += 1;
+                assert!(line.contains("--locked"), "{file}:{number} runs cargo without `--locked`: {}", line.trim());
+            }
+        }
+    }
+    assert_eq!(seen, 5, "the workflows run cargo five times (clippy and test twice in ci.yml, build in release.yml): {seen}");
+}
+
+/// What is copied into the app, named one by one: the program, two icons, the compiled icon, the two programs for Linux computers. A copy of a
+/// folder or of a pattern would put a `.git`, a `.par` or a fixture in the dmg without a line that says so; this fails when one is added.
+#[test]
+fn the_app_is_made_of_named_files_alone() {
+    let copies = |text: &str, word: &str| -> BTreeSet<String> {
+        code_lines(text).into_iter().map(|(_, line)| line.trim().to_string()).filter(|line| line.starts_with(word)).collect()
+    };
+    let bundle = read("bundle.sh");
+    let expected: BTreeSet<String> = [
+        r#"cp "$target/release/cursio" "$app/Contents/MacOS/cursio""#,
+        r#"cp icon/AppIcon.icns "$app/Contents/Resources/AppIcon.icns""#,
+        r#"cp icon/AppIconDark.icns "$app/Contents/Resources/AppIconDark.icns""#,
+        r#"cp "$target/linux/$triple/release/cursio" "$app/Contents/Resources/remote/cursio-linux-$arch""#,
+        r#"cp "$compiled/Assets.car" "$app/Contents/Resources/Assets.car""#,
+    ]
+    .iter()
+    .map(|line| line.to_string())
+    .collect();
+    assert_eq!(copies(&bundle, "cp "), expected, "bundle.sh copies something else into the app");
+    for word in ["ditto", "rsync", "tar ", "zip ", "cp -", "mv ", "ln "] {
+        assert!(copies(&bundle, word).is_empty(), "bundle.sh uses `{word}`: a copy that is not a named file");
+    }
+    let dmg = read("release/make_dmg.sh");
+    let staged: BTreeSet<String> =
+        [r#"cp "$DMG_EXTRA" "$stage/""#, r#"cp "$icon" "$stage/.VolumeIcon.icns""#].iter().map(|line| line.to_string()).collect();
+    assert_eq!(copies(&dmg, "cp "), staged, "make_dmg.sh puts something else beside the app");
+    let dittoed = copies(&dmg, "ditto");
+    assert_eq!(dittoed.len(), 2, "make_dmg.sh copies the app and the stage, nothing more: {dittoed:?}");
+    let release = read(RELEASE);
+    let release_copies = copies(&release, "cp ");
+    assert_eq!(release_copies.len(), 2, "release.yml puts the licences and INSTALL.md in, nothing more: {release_copies:?}");
+    assert!(release_copies.iter().all(|line| line.contains("THIRD-PARTY-LICENSES.txt") || line.contains("docs/INSTALL.md")), "{release_copies:?}");
+}
+
+/// The keys between the first `<dict>` and its `</dict>`, the comment of the file left out.
+fn plist_keys(text: &str) -> Vec<String> {
+    let mut without = String::new();
+    let mut rest = text;
+    while let Some(start) = rest.find("<!--") {
+        without.push_str(&rest[..start]);
+        rest = &rest[start..];
+        match rest.find("-->") {
+            Some(end) => rest = &rest[end + 3..],
+            None => rest = "",
+        }
+    }
+    without.push_str(rest);
+    without
+        .split("<key>")
+        .skip(1)
+        .filter_map(|part| part.split_once("</key>").map(|(key, _)| key.trim().to_string()))
+        .collect()
+}
+
+/// Each entitlement is a power that a signed app has even when a person never agrees to it; Cursio's is the microphone (dictation). None of the
+/// ones that let code be loaded or made at run time, or that drive other programs, is here, and the code names no service that needs one.
+#[test]
+fn the_entitlements_ask_for_the_microphone_alone_and_the_plist_for_nothing_the_code_does_not_use() {
+    assert_eq!(plist_keys(&read("release/Cursio.entitlements")), ["com.apple.security.device.audio-input"], "the entitlements are not the microphone alone");
+    let bundle = read("bundle.sh");
+    let heredoc = bundle.split("<<PLIST").nth(1).and_then(|rest| rest.split("\nPLIST\n").next()).expect("the Info.plist of bundle.sh");
+    let keys = plist_keys(heredoc);
+    for need in ["NSMicrophoneUsageDescription", "NSSpeechRecognitionUsageDescription", "LSMinimumSystemVersion", "CFBundleIdentifier"] {
+        assert!(keys.iter().any(|key| key == need), "Info.plist lacks {need}: {keys:?}");
+    }
+    for never in [
+        "NSAppTransportSecurity", "NSAllowsArbitraryLoads", "NSAppleEventsUsageDescription", "NSCameraUsageDescription", "NSContactsUsageDescription",
+        "NSCalendarsUsageDescription", "NSPhotoLibraryUsageDescription", "NSLocationUsageDescription", "NSBluetoothAlwaysUsageDescription",
+        "NSRemindersUsageDescription", "NSSystemAdministrationUsageDescription", "com.apple.security.get-task-allow",
+    ] {
+        assert!(!keys.iter().any(|key| key == never), "Info.plist has {never}");
+    }
+    // The services whose use would need another entitlement or another usage string. The microphone (AVCaptureDevice for audio) and speech
+    // recognition are the two the plist has; accessibility is a question that the system asks without either.
+    let words = [
+        "NSAppleScript", "OSAScript", "osascript", "NSAppleEventDescriptor", "CLLocationManager", "CNContactStore", "EKEventStore",
+        "PHPhotoLibrary", "CBCentralManager", "dlopen", "libloading", "MAP_JIT", "PROT_EXEC", "mprotect", "SCStream", "ScreenCaptureKit",
+        "CGWindowListCreateImage", "CGDisplayCreateImage", "AVMediaTypeVideo",
+    ];
+    let mut found = Vec::new();
+    for (rel, text) in sources() {
+        for word in words {
+            if text.contains(word) {
+                found.push(format!("{rel}: {word}"));
+            }
+        }
+    }
+    assert!(found.is_empty(), "the code names a service that the entitlements and the plist do not cover (read the file `release/Cursio.entitlements` first): {found:?}");
+}
+
+/// `cargo deny` runs on CI only (the Dependencies job); these are the facts of its files that no run of it can lose quietly: nothing is
+/// built from a git address or another registry, every crate has its checksum, nothing is a wildcard, a yanked crate fails, and every advisory
+/// that is let through says why.
+#[test]
+fn the_dependencies_come_from_crates_io_alone_with_checksums_and_no_wildcard() {
+    let lock = read("Cargo.lock");
+    let packages = lock.matches("[[package]]").count();
+    let checksums = lock.lines().filter(|line| line.starts_with("checksum = ")).count();
+    assert!(packages > 700, "Cargo.lock was not read: {packages} packages");
+    assert_eq!(checksums, packages - 1, "every crate but cursio itself has a checksum in the lock");
+    let sources: BTreeSet<&str> = lock.lines().filter_map(|line| line.strip_prefix("source = ")).collect();
+    assert_eq!(sources, BTreeSet::from([r#""registry+https://github.com/rust-lang/crates.io-index""#]), "the lock names a source other than crates.io");
+
+    let manifest = read("Cargo.toml");
+    for (number, line) in manifest.lines().enumerate() {
+        let line = line.trim();
+        assert!(!line.contains("= \"*\"") && !line.contains("version = \"*\""), "Cargo.toml:{} has a wildcard version: {line}", number + 1);
+        assert!(!line.starts_with("git =") && !line.contains(", git =") && !line.contains("{ git ="), "Cargo.toml:{} names a git dependency", number + 1);
+    }
+
+    let deny = read("deny.toml");
+    for need in [
+        "wildcards = \"deny\"", "yanked = \"deny\"", "unknown-registry = \"deny\"", "unknown-git = \"deny\"", "allow-git = []",
+        "allow-registry = [\"https://github.com/rust-lang/crates.io-index\"]",
+    ] {
+        assert!(deny.contains(need), "deny.toml no longer says `{need}`");
+    }
+    let ignored = deny.matches("{ id = \"RUSTSEC-").count();
+    let reasons = deny.matches(", reason = \"").count();
+    assert!(ignored > 0 && ignored == reasons, "{ignored} advisories are let through and {reasons} say why");
+    for target in ["aarch64-apple-darwin", "x86_64-apple-darwin", "x86_64-unknown-linux-musl", "aarch64-unknown-linux-musl"] {
+        assert!(deny.contains(target), "deny.toml does not look at what is shipped for {target}");
+    }
+}

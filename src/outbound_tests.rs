@@ -9,4 +9,5 @@ mod hosts;
 mod plugins;
 mod places;
 mod programs;
+mod release;
 mod shipping;
