@@ -404,8 +404,8 @@ fn parse_bash(bytes: &[u8]) -> Vec<String> {
             // `#1700000000`, which a bash set to keep times writes before each
             // command.
             .filter(|line| {
-                !line.trim().is_empty()
-                    && !(line.len() >= 10 && line.starts_with('#') && line[1..].bytes().all(|byte| byte.is_ascii_digit()))
+                let stamp = line.len() >= 10 && line.starts_with('#') && line[1..].bytes().all(|byte| byte.is_ascii_digit());
+                !(stamp || line.trim().is_empty())
             })
             .map(str::to_string)
             .collect(),
