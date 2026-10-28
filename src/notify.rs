@@ -27,6 +27,8 @@ pub enum Kind {
     Waiting,
     /// A coding agent stopped because something went wrong.
     Failed,
+    /// A Thread that stopped for its agent's limit can go on: the limit has reset (`workspace::limit_resume`).
+    Reset,
 }
 
 impl Kind {
@@ -37,6 +39,7 @@ impl Kind {
             Kind::Finished => "finished",
             Kind::Waiting => "waiting",
             Kind::Failed => "failed",
+            Kind::Reset => "limit-reset",
         }
     }
 }
@@ -90,10 +93,12 @@ pub enum Action {
     Allow,
     /// Answers it with no.
     Deny,
+    /// Says `continue` to the Thread whose limit has reset, as the person's own Send would, and brings nothing to the front.
+    Continue,
 }
 
 impl Action {
-    const EVERY: [Action; 3] = [Action::Open, Action::Allow, Action::Deny];
+    const EVERY: [Action; 4] = [Action::Open, Action::Allow, Action::Deny, Action::Continue];
 
     /// What comes back with a press: one word for each button, the same on every banner.
     pub fn id(self) -> &'static str {
@@ -101,6 +106,7 @@ impl Action {
             Action::Open => "open",
             Action::Allow => "allow",
             Action::Deny => "deny",
+            Action::Continue => "continue",
         }
     }
 
@@ -110,6 +116,7 @@ impl Action {
             Action::Open => "Open",
             Action::Allow => "Allow",
             Action::Deny => "Deny",
+            Action::Continue => "Continue",
         }
     }
 
@@ -166,6 +173,12 @@ impl Actions {
         }
     }
 
+    /// The buttons of the banner that says a limit has reset: `Continue` and `Open`, and none when the person's switch is off (a banner
+    /// that is only its words, as every banner was before buttons).
+    pub fn for_limit_reset(on: bool) -> Actions {
+        if on { Actions(vec![Action::Continue, Action::Open]) } else { Actions::default() }
+    }
+
     pub fn list(&self) -> &[Action] {
         &self.0
     }
@@ -192,6 +205,9 @@ pub struct Response {
     /// The line the banner said it would allow when it was told: a yes is for THAT, and the window checks that it is still what the
     /// pane asks before it says it.
     pub said: Option<String>,
+    /// The Thread (its session's id) that a banner of a limit's reset was told for: `Continue` is for THAT conversation, and the window
+    /// checks that the pane still holds it before it says anything.
+    pub thread: Option<String>,
 }
 
 /// What a banner on show offers, kept for the press to be checked against.
@@ -200,6 +216,7 @@ struct Offer {
     actions: Actions,
     ask_id: Option<String>,
     said: Option<String>,
+    thread: Option<String>,
 }
 
 /// Where a banner is told to and taken back from: the system through GPUI, or a recorder in a test.
@@ -508,6 +525,12 @@ impl Ledger {
         untag(name).is_some_and(|(machine, pane)| self.shows_ask(&tag(machine.as_deref(), pane), name))
     }
 
+    /// The buttons of this banner are used up: a press on one of them asks nothing of the window any more (the banner itself still brings
+    /// its pane up).
+    fn spend(&mut self, name: &str) {
+        self.offers.remove(name);
+    }
+
     /// A press of a button that acts: the response to give, when the banner is still on show and has that button. A banner that was taken
     /// away, or told again without the button, is not pressed.
     fn press(&self, name: &str, action: Action) -> Option<Response> {
@@ -515,7 +538,13 @@ impl Ledger {
             return None;
         }
         let offer = self.offers.get(name).filter(|offer| offer.actions.has(action))?;
-        Some(Response { tag: name.to_string(), action, ask_id: offer.ask_id.clone(), said: offer.said.clone() })
+        Some(Response {
+            tag: name.to_string(),
+            action,
+            ask_id: offer.ask_id.clone(),
+            said: offer.said.clone(),
+            thread: offer.thread.clone(),
+        })
     }
 }
 
@@ -534,9 +563,10 @@ pub struct Notifier {
     withdrawn: usize,
     /// The person's switch, "Buttons on banners" (`notifications.banner_buttons`): off, every banner is told as it was before buttons.
     buttons: bool,
-    /// The name and the offer of the last banner that was told for an ask, kept for a script: it cannot press a banner of the system, so it
-    /// presses this one through the same function (`Shell::press_banner`) and reads what it offered (`Shell::report`).
-    last_ask: Option<(String, Offer)>,
+    /// The name and the offer of the last banner that was told with the chance of buttons (an ask's, or a limit's reset), kept for a
+    /// script: it cannot press a banner of the system, so it presses this one through the same function (`Shell::press_banner`) and
+    /// reads what it offered (`Shell::report`).
+    last_banner: Option<(String, Offer)>,
 }
 
 impl Notifier {
@@ -552,7 +582,7 @@ impl Notifier {
             last: None,
             withdrawn: 0,
             buttons: true,
-            last_ask: None,
+            last_banner: None,
         }
     }
 
@@ -572,9 +602,15 @@ impl Notifier {
             Some(id) => Action::of_id(id)?,
         };
         match action {
-            Action::Open => Some(Response { tag: name.to_string(), action, ask_id: None, said: None }),
+            Action::Open => Some(Response { tag: name.to_string(), action, ask_id: None, said: None, thread: None }),
             _ => self.ledger.press(name, action),
         }
+    }
+
+    /// What a button of this banner did cannot be done twice: it is used up, and the system has taken the banner away with the press. The
+    /// banner's own click still brings its pane up.
+    pub fn spend(&mut self, name: &str) {
+        self.ledger.spend(name);
     }
 
     /// Bounces the Dock icon once when an agent is waiting or has failed while Cursio is in the background, rate-limited by
@@ -598,6 +634,19 @@ impl Notifier {
     /// Says it, unless this pane said something a moment ago. Whether it
     /// was said.
     pub fn deliver(&mut self, note: Note, cx: &mut dyn Poster) -> bool {
+        let actions = Actions::for_note(note.kind, None, self.buttons);
+        self.deliver_with(note, actions, None, cx)
+    }
+
+    /// Says that a Thread's limit has reset, with `Continue` and `Open` (or as plain words, when the person has switched the buttons off).
+    /// `thread` is the id of the conversation the banner is about: the press carries it back, so that `Continue` is never said to a pane
+    /// that holds another one by then. Whether it was said.
+    pub fn limit_reset(&mut self, note: Note, thread: &str, cx: &mut dyn Poster) -> bool {
+        let actions = Actions::for_limit_reset(self.buttons);
+        self.deliver_with(note, actions, Some(thread.to_string()), cx)
+    }
+
+    fn deliver_with(&mut self, note: Note, actions: Actions, thread: Option<String>, cx: &mut dyn Poster) -> bool {
         let tag = note.tag();
         let now = Instant::now();
         if self
@@ -610,17 +659,30 @@ impl Notifier {
         self.recent.insert(tag.clone(), now);
         self.bounce_if_needed(note.kind);
         self.record(&note);
-        if self.system {
+        // A banner with buttons, or one of a Thread's (which a click can still bring up), is on the ledger whether the system is told or not,
+        // so that a script, which has no banner to press, presses it through the same door (`Shell::press_banner`); any other without
+        // buttons is on it only while the system shows it.
+        let tracked = !actions.list().is_empty() || thread.is_some();
+        if self.system || tracked {
             let (name, before) = self.ledger.post(&tag);
-            if let Some(before) = before {
+            if let Some(before) = before
+                && self.system
+            {
                 cx.dismiss(&before);
             }
-            cx.post(SystemNotification {
-                tag: SharedString::from(name),
-                title: SharedString::from(note.title.clone()),
-                body: SharedString::from(note.body.clone()),
-                actions: Actions::for_note(note.kind, None, self.buttons).for_system(),
-            });
+            if tracked {
+                let offer = Offer { actions: actions.clone(), ask_id: None, said: None, thread };
+                self.last_banner = Some((name.clone(), offer.clone()));
+                self.ledger.offer(&name, offer);
+            }
+            if self.system {
+                cx.post(SystemNotification {
+                    tag: SharedString::from(name),
+                    title: SharedString::from(note.title.clone()),
+                    body: SharedString::from(note.body.clone()),
+                    actions: actions.for_system(),
+                });
+            }
         }
         self.count += 1;
         self.last = Some(note);
@@ -645,7 +707,9 @@ impl Notifier {
     /// The user is back: what was said while they were away is out of date.
     pub fn retract(&mut self, cx: &mut dyn Poster) {
         for name in self.ledger.clear() {
-            cx.dismiss(&name);
+            if self.system {
+                cx.dismiss(&name);
+            }
         }
     }
 
@@ -662,14 +726,15 @@ impl Notifier {
         self.withdrawn
     }
 
-    /// The name of the last banner that was told for an ask, whether it is still on show or not (a script presses it late on purpose).
-    pub fn last_ask_name(&self) -> Option<&str> {
-        self.last_ask.as_ref().map(|(name, _)| name.as_str())
+    /// The name of the last banner that was told with the chance of buttons (an ask's, or a limit's reset), whether it is still on show or
+    /// not (a script presses it late on purpose).
+    pub fn last_banner_name(&self) -> Option<&str> {
+        self.last_banner.as_ref().map(|(name, _)| name.as_str())
     }
 
     /// What that banner offered: the labels of its buttons in order, and the line a yes would allow when it has one.
-    pub fn last_ask_offer(&self) -> Option<(Vec<&'static str>, Option<&str>)> {
-        let (_, offer) = self.last_ask.as_ref()?;
+    pub fn last_banner_offer(&self) -> Option<(Vec<&'static str>, Option<&str>)> {
+        let (_, offer) = self.last_banner.as_ref()?;
         Some((offer.actions.list().iter().map(|action| action.label()).collect(), offer.said.as_deref()))
     }
 
@@ -700,8 +765,8 @@ impl Notifier {
         }
         // What is on show is what it was last told with, which is what a press is checked against.
         let said = allows.filter(|_| actions.has(Action::Allow)).map(str::to_string);
-        let offer = Offer { actions: actions.clone(), ask_id: Some(id.to_string()), said };
-        self.last_ask = Some((name.clone(), offer.clone()));
+        let offer = Offer { actions: actions.clone(), ask_id: Some(id.to_string()), said, thread: None };
+        self.last_banner = Some((name.clone(), offer.clone()));
         self.ledger.offer(&name, offer);
         if self.system {
             cx.post(SystemNotification {
@@ -1153,3 +1218,5 @@ mod tests {
 
 #[cfg(test)]
 mod buttons_tests;
+#[cfg(test)]
+mod limit_buttons_tests;

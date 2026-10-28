@@ -115,7 +115,7 @@ type Offer = (Vec<&'static str>, Option<String>);
 /// The buttons and the line of the last banner of an ask, and the words it was told in.
 fn last(cx: &mut TestAppContext, o: &Opened) -> (Option<Offer>, Option<String>) {
     o.shell.read_with(cx, |shell, _| {
-        (shell.notifier.last_ask_offer().map(|(buttons, said)| (buttons, said.map(str::to_string))), shell.notifier.last().map(|note| note.body.clone()))
+        (shell.notifier.last_banner_offer().map(|(buttons, said)| (buttons, said.map(str::to_string))), shell.notifier.last().map(|note| note.body.clone()))
     })
 }
 

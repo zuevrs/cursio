@@ -226,3 +226,4 @@ mod ask_attach;
 mod at_thread;
 mod side;
 mod banner_answer;
+mod banner_continue;

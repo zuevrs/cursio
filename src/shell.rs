@@ -51,6 +51,8 @@ mod door_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod secure_input_tests;
 mod banner_buttons_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod limit_reset_tests;
 use point_words::{picture_added_to, picture_on_the_line};
 use watching::{FarJob, Watching};
 
@@ -903,6 +905,10 @@ impl Shell {
                 }
             }
             WorkspaceEvent::BoardAnswer { pane, option, label } => self.answer_from_board(source, *pane, *option, label, window, cx),
+            WorkspaceEvent::LimitReset { note, thread } => {
+                self.notifier.set_buttons(self.config.notifications.banner_buttons);
+                self.notifier.limit_reset(note.clone(), thread, cx);
+            }
         }
     }
 
@@ -3110,8 +3116,8 @@ impl Shell {
         }
         out.push_str(&format!("attention: {}\n", self.machines.read(cx).waiting() + self.far_waiting(cx)));
         out.push_str(&format!("withdrawn: {}\nasking: {}\n", self.notifier.withdrawn(), self.asks.count()));
-        // What the last banner of an ask offered, which a script cannot read off the screen of the system.
-        if let Some((buttons, allows)) = self.notifier.last_ask_offer() {
+        // What the last banner with buttons offered (an ask's, or a limit's reset), which a script cannot read off the screen of the system.
+        if let Some((buttons, allows)) = self.notifier.last_banner_offer() {
             let buttons = if buttons.is_empty() { "-".to_string() } else { buttons.join(", ") };
             out.push_str(&format!("buttons: {buttons}\nallows: {}\n", allows.unwrap_or("-")));
         }

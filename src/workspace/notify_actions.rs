@@ -22,6 +22,8 @@ pub(crate) enum Command {
     Open { machine: Option<String>, pane: u32 },
     /// A yes or a no for the ask that the banner was told for (`ask_id` is the queue's name for it), which said `said` of what it would allow.
     Answer { ask_id: String, said: String, allow: bool },
+    /// `Continue` on the banner of a limit's reset: the word `continue` to the Thread of `pane`, if it still holds the conversation `thread`.
+    Continue { machine: Option<String>, pane: u32, thread: String },
 }
 
 impl Command {
@@ -36,6 +38,7 @@ impl Command {
                 said: response.said.clone().filter(|said| !said.is_empty())?,
                 allow: response.action == Action::Allow,
             }),
+            Action::Continue => Some(Command::Continue { machine, pane, thread: response.thread.clone().filter(|thread| !thread.is_empty())? }),
         }
     }
 }
@@ -53,6 +56,8 @@ pub(crate) enum Declined {
     Answered,
     /// The answer could not go (the agent's computer is being reached again, a sign-in goes on): the card says why, and it is still asked.
     NotSent(&'static str),
+    /// The Thread that a banner of a limit's reset was told for has gone on since, or holds another conversation now: `continue` is not said.
+    Moved,
 }
 
 impl Declined {
@@ -62,6 +67,7 @@ impl Declined {
             Declined::Changed => "That ask changed. Open it to see",
             Declined::Answered => "Already answered",
             Declined::NotSent(why) => why,
+            Declined::Moved => "That Thread has gone on since",
         }
     }
 }
@@ -139,6 +145,21 @@ impl Workspace {
         }
         outcome
     }
+
+    /// `Continue` that was pressed on the banner of a limit's reset, for the Thread of `pane`, which held the conversation `thread` when the
+    /// banner was told: the Thread says `continue` to its agent if it holds it still and has nothing else to do (`ChatView::continue_from_banner`).
+    /// A press that is not given is said in a line of the window, except for a pane that is gone, which has nothing to say it to. The window
+    /// is not brought forward and nothing takes the keyboard.
+    pub(crate) fn continue_from_banner(&mut self, pane: PaneId, thread: &str, cx: &mut Context<Self>) -> Result<(), Declined> {
+        let Some(chat) = self.panes.get(&pane).and_then(|pane| pane.chat.clone()) else {
+            return Err(Declined::Gone);
+        };
+        let outcome = chat.update(cx, |view, cx| view.continue_from_banner(thread, cx));
+        if let Err(declined) = outcome {
+            self.notice(declined.words(), true, cx);
+        }
+        outcome
+    }
 }
 
 /// What the tests of the shell need of a window, which only a test of the window can reach (`shell/banner_buttons_tests.rs`).
@@ -170,7 +191,7 @@ mod tests {
     use super::*;
 
     fn pressed(tag: &str, action: Action) -> Response {
-        Response { tag: tag.to_string(), action, ask_id: None, said: None }
+        Response { tag: tag.to_string(), action, ask_id: None, said: None, thread: None }
     }
 
     fn out(text: &str) -> Detail {
@@ -194,17 +215,34 @@ mod tests {
 
     #[test]
     fn a_banner_that_is_no_pane_s_asks_nothing() {
-        for action in [Action::Open, Action::Allow, Action::Deny] {
-            assert_eq!(Command::of(&Response { ask_id: Some(":1#1".into()), said: Some("Run `ls`".into()), ..pressed("other:1", action) }), None);
-            assert_eq!(Command::of(&Response { ask_id: Some(":1#1".into()), said: Some("Run `ls`".into()), ..pressed("cursio:x:y", action) }), None);
-            assert_eq!(Command::of(&Response { ask_id: Some(":1#1".into()), said: Some("Run `ls`".into()), ..pressed("", action) }), None);
+        for action in [Action::Open, Action::Allow, Action::Deny, Action::Continue] {
+            let full = |tag: &str| Response { ask_id: Some(":1#1".into()), said: Some("Run `ls`".into()), thread: Some("s-1".into()), ..pressed(tag, action) };
+            assert_eq!(Command::of(&full("other:1")), None);
+            assert_eq!(Command::of(&full("cursio:x:y")), None);
+            assert_eq!(Command::of(&full("")), None);
         }
+    }
+
+    #[test]
+    fn continue_is_for_the_conversation_the_banner_was_told_for_and_never_without_it() {
+        let with = |thread: Option<&str>| {
+            Command::of(&Response { tag: "cursio:devbox:12#5".to_string(), thread: thread.map(str::to_string), ..pressed("", Action::Continue) })
+        };
+        assert_eq!(
+            with(Some("s-1")),
+            Some(Command::Continue { machine: Some("devbox".to_string()), pane: 12, thread: "s-1".to_string() })
+        );
+        // A press that does not say which conversation it is for cannot be checked against the pane, so it is not given.
+        assert_eq!(with(None), None);
+        assert_eq!(with(Some("")), None);
+        // The words that the window says when a Thread has gone on are one line, and a plain one.
+        assert_eq!(Declined::Moved.words(), "That Thread has gone on since");
     }
 
     #[test]
     fn a_yes_and_a_no_are_for_the_ask_and_the_words_the_banner_had_and_never_without_them() {
         let with = |action, ask_id: Option<&str>, said: Option<&str>| {
-            Command::of(&Response { tag: "cursio::3#9".to_string(), action, ask_id: ask_id.map(str::to_string), said: said.map(str::to_string) })
+            Command::of(&Response { tag: "cursio::3#9".to_string(), action, ask_id: ask_id.map(str::to_string), said: said.map(str::to_string), thread: None })
         };
         let answer = |allow| Command::Answer { ask_id: ":3#7".to_string(), said: "Run `ls`".to_string(), allow };
         assert_eq!(with(Action::Allow, Some(":3#7"), Some("Run `ls`")), Some(answer(true)));

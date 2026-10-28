@@ -11,7 +11,10 @@ fn can_go(cx: &mut TestAppContext, view: &Entity<SettingsView>) -> f32 {
 
 #[gpui_kit::test]
 fn a_page_whose_rows_all_fit_has_nothing_to_scroll_at_640_900_and_1000_points(cx: &mut TestAppContext) {
-    for page in [Page::Computers, Page::Schedules, Page::Rail, Page::Notifications, Page::Dictation, Page::Projects, Page::Plugins] {
+    // Notifications is not in this list since it has nine rows (the two of the banners' buttons, `Buttons on banners` and `Tell me when a
+    // limit resets`, are what the seven of before were not): the body of 476 points that a window of 640 has no longer holds them, so the
+    // page is measured in the next test, which says where it fits and where it goes down, and by how much.
+    for page in [Page::Computers, Page::Schedules, Page::Rail, Page::Dictation, Page::Projects, Page::Plugins] {
         for width in [640.0, 900.0, 1000.0] {
             let (_guard, handle, view) = settings_window(cx, page, &Config::default());
             let boxes = narrow(cx, handle, width, 900.0);
@@ -21,6 +24,27 @@ fn a_page_whose_rows_all_fit_has_nothing_to_scroll_at_640_900_and_1000_points(cx
             assert!(over < 0.5, "the {page:?} page fits a body of {body:?} at {width}, and yet it goes {over} points down");
         }
     }
+}
+
+#[gpui_kit::test]
+fn the_notifications_page_fits_from_900_points_and_at_640_goes_down_by_the_two_rows_that_do_not_fit(cx: &mut TestAppContext) {
+    let mut head_gap = Vec::new();
+    for width in [900.0, 1000.0] {
+        let (_guard, handle, view) = settings_window(cx, Page::Notifications, &Config::default());
+        let boxes = narrow(cx, handle, width, 900.0);
+        let over = can_go(cx, &view);
+        assert!(over < 0.5, "the Notifications page fits a body of {:?} at {width}, and yet it goes {over} points down", boxes.at("settings-body"));
+        head_gap.push(boxes.at("settings-row-banners").y - boxes.at("settings-body").y);
+    }
+    // At 640 the row of the pages takes two lines and the body is 476 points: the page goes down by what does not fit, which is no more than
+    // the two rows that were added to it (116), and its first row stays as far under the head as where the page fits, so this is no stray
+    // offset such as P3-5 was.
+    let (_guard, handle, view) = settings_window(cx, Page::Notifications, &Config::default());
+    let boxes = narrow(cx, handle, 640.0, 900.0);
+    let (body, first) = (boxes.at("settings-body"), boxes.at("settings-row-banners"));
+    let over = can_go(cx, &view);
+    assert!(over > 20.0 && over <= 120.0, "the page of {body:?} goes {over} points down");
+    assert!(same(first.y - body.y, head_gap[0]), "the first row {first:?} is {} under the head of {body:?}, and {} where the page fits", first.y - body.y, head_gap[0]);
 }
 
 #[gpui_kit::test]

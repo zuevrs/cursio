@@ -750,6 +750,9 @@ pub struct NotificationConfig {
     /// The banner of an agent that waits has buttons: `Open`, and `Allow` and `Deny` where its ask is a short permission
     /// (`notify::Actions`). Off, every banner is told as it was before there were buttons.
     pub banner_buttons: bool,
+    /// A Thread that stopped because its agent's limit was reached is told of when the limit resets (`workspace::limit_resume`): one
+    /// banner at the reset, with `Continue` and `Open`. Off, nothing is kept of such a stop and no banner of the kind is told.
+    pub limit_reset: bool,
 }
 
 impl Default for NotificationConfig {
@@ -761,6 +764,7 @@ impl Default for NotificationConfig {
             finished_after: 10,
             agent_idle: 10,
             banner_buttons: true,
+            limit_reset: true,
         }
     }
 }
@@ -2350,6 +2354,9 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # The banner of an agent that waits has buttons: Open, and Allow and Deny
 # when what it asks is short enough for the banner to say whole.
 # banner_buttons = true
+# A Thread that stopped because its agent's limit was reached is told of once,
+# when the limit resets, with the buttons Continue and Open.
+# limit_reset = true
 
 # Dictation. Hold the key, say what you want, let go: the words are typed
 # into the pane you were in, from any app, even with the window hidden. They
@@ -3108,6 +3115,10 @@ pub struct State {
     /// everything else in the file: a layout is never lost for a tick.
     #[serde(default, skip_serializing_if = "Vec::is_empty", deserialize_with = "viewed_ticks")]
     pub viewed: Vec<ViewedTick>,
+    /// The Threads that stopped for their agent's limit and are waited for until it resets (`workspace::limit_resume`): kept so that a
+    /// window that is closed and opened again still tells of them. A reset that passed while it was closed is not told at the start.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub limit_waits: Vec<LimitWait>,
 }
 
 /// The ticks of a layout, as they are held and written again at once (`State::load_from` writes what it read before the window has
@@ -3137,6 +3148,22 @@ where
     }
     newest.reverse();
     Ok(newest)
+}
+
+/// A Thread that stopped for its agent's limit, and when the limit resets.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct LimitWait {
+    /// The conversation's own id (its session), which is the same after the window has been closed and opened again; a pane's number is not.
+    pub thread: String,
+    /// What the Thread was called when it stopped, for a banner told after the pane's own name cannot be read.
+    pub name: String,
+    /// When the limit resets, in Unix seconds.
+    pub resets_at: i64,
+    /// Where in the Thread's rows its stop is, in this run only: the Thread that was read again from the agent has no such row, and a
+    /// Thread that has gone on since (a row after it) is not told of.
+    #[serde(skip)]
+    pub row: Option<usize>,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -4140,6 +4167,49 @@ mod tests {
     }
 
     #[test]
+    fn the_end_of_a_limit_is_told_unless_the_file_turns_it_off_and_it_is_a_switch_of_its_own() {
+        assert!(Config::parse("").unwrap().notifications.limit_reset);
+        assert!(Config::parse("[notifications]\nbell = false\n").unwrap().notifications.limit_reset);
+        let config = Config::parse("[notifications]\nlimit_reset = false\n").unwrap();
+        assert!(!config.notifications.limit_reset);
+        // It does not take the buttons of the other banners with it, and touches nothing else of the table.
+        assert!(config.notifications.banner_buttons);
+        assert_eq!(config.notifications, NotificationConfig { limit_reset: false, ..NotificationConfig::default() });
+        let config = Config::parse("[notifications]\nbanner_buttons = false\n").unwrap();
+        assert!(config.notifications.limit_reset);
+        // The sample file says the key, and says it as it stands: on.
+        assert!(TEMPLATE.contains("# limit_reset = true"));
+        let sample = TEMPLATE.replace("# [notifications]", "[notifications]").replace("# limit_reset = true", "limit_reset = true");
+        assert!(Config::parse(&sample).unwrap().notifications.limit_reset);
+    }
+
+    #[test]
+    fn the_threads_that_wait_for_a_limit_are_kept_in_the_layout_and_an_older_layout_has_none() {
+        // Nothing waited for, nothing written: a layout of a person who never meets a limit is as it was.
+        let none = serde_json::to_string(&State::default()).unwrap();
+        assert!(!none.contains("limit_waits"), "{none}");
+        let kept = State {
+            limit_waits: vec![
+                LimitWait { thread: "s-1".into(), name: "Fix the build".into(), resets_at: 1_790_000_000, row: Some(14) },
+                LimitWait { thread: "s-2".into(), name: "Claude".into(), resets_at: 1_790_003_600, row: None },
+            ],
+            ..State::default()
+        };
+        let text = serde_json::to_string(&kept).unwrap();
+        let back: State = serde_json::from_str(&text).unwrap();
+        // What comes back is the id, the name and the time; the row of this run's Thread is not a fact of the file.
+        assert_eq!(back.limit_waits.len(), 2);
+        assert_eq!(back.limit_waits[0], LimitWait { thread: "s-1".into(), name: "Fix the build".into(), resets_at: 1_790_000_000, row: None });
+        assert_eq!(back.limit_waits[1].thread, "s-2");
+        assert!(!text.contains("\"row\""), "{text}");
+        // A layout written before the key was there reads as none, and a word of it the file has that this build does not know is let go.
+        let older: State = serde_json::from_str(r#"{"active":1,"tabs":[]}"#).unwrap();
+        assert!(older.limit_waits.is_empty());
+        let odd: State = serde_json::from_str(r#"{"limit_waits":[{"thread":"s-9","resets_at":5,"colour":"red"}]}"#).unwrap();
+        assert_eq!(odd.limit_waits, vec![LimitWait { thread: "s-9".into(), name: String::new(), resets_at: 5, row: None }]);
+    }
+
+    #[test]
     fn dictation_is_on_and_held_by_default_and_can_be_told_otherwise() {
         let config = Config::parse("").unwrap();
         assert!(config.voice.enabled);
@@ -4627,6 +4697,7 @@ mod tests {
             }],
             locked: vec!["/Users/me/code/app".into()],
             viewed: vec![ViewedTick { folder: "/Users/me/code/app".into(), path: "src/main.rs".into(), print: "00ff00ff00ff00ff".into() }],
+            limit_waits: vec![LimitWait { thread: "5f2c".into(), name: "build".into(), resets_at: 1_790_000_000, row: None }],
         };
         let text = serde_json::to_string(&state).unwrap();
         assert_eq!(serde_json::from_str::<State>(&text).unwrap(), state);
@@ -4637,6 +4708,7 @@ mod tests {
         assert!(!serde_json::to_string(&State { viewed: Vec::new(), ..state.clone() }).unwrap().contains("viewed"));
         assert!(text.contains(r#""parents":{"1":2}"#), "{text}");
         assert!(text.contains(r#""parked":[{"root":{"leaf":{"pane":3"#), "{text}");
+        assert!(text.contains(r#""limit_waits":[{"thread":"5f2c","name":"build","resets_at":1790000000}]"#), "{text}");
         assert!(!serde_json::to_string(&State { parents: Default::default(), ..state.clone() }).unwrap().contains("parents"));
         assert!(serde_json::from_str::<State>(r#"{"server_id":7,"active":0,"tabs":[]}"#).unwrap().parents.is_empty());
         // The fold of the Sessions section is written when it is folded, whether or not the section is open, and not at all when
