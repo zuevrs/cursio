@@ -470,11 +470,8 @@ pub(super) fn start_agent_in(start: &Start, tx: &mpsc::Sender<Ev>, backlog: &Arc
         }
     }
     let steer_sock = crate::codex_bridge::is_codex_adapter(command).then(|| {
-        // None where there is no folder of this user's alone to put the socket in: no side channel then, and no variable for the relay.
         let sock = crate::codex_bridge::steer_socket_for_child();
-        if let Some(sock) = &sock {
-            cmd.env(crate::codex_bridge::STEER_SOCK_ENV, sock);
-        }
+        cmd.env(crate::codex_bridge::STEER_SOCK_ENV, &sock);
         if command.iter().any(|w| w.contains("@agentclientprotocol/codex-acp"))
             && std::env::var_os("CODEX_PATH").is_none()
             && let Ok(exe) = std::env::current_exe()
@@ -483,8 +480,7 @@ pub(super) fn start_agent_in(start: &Start, tx: &mpsc::Sender<Ev>, backlog: &Arc
             cmd.env("CURSIO_CODEX", crate::codex_bridge::codex_program()).env("CODEX_PATH", exe);
         }
         sock
-    })
-    .flatten();
+    });
     // A fork in another thread while a stand-in script was being written can hold the script's write count open for a moment, and
     // `execve` then says ETXTBSY (only in the multi-threaded test binary, in practice). The crate's one bounded retry of such
     // errors waits it out; it is far under what a person notices, and the same in a test and in a window.

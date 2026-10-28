@@ -80,7 +80,7 @@ fn what_the_server_and_cursio_acp_noted_is_joined_to_the_marks_of_the_window_whe
     let unix = all.get(&7).unwrap().clock.press_unix_ms();
     all.insert(pane, going(Way::ToThread, pressed, true));
     switch_timeline::notes(pane, &[(Stage::ShellUp, unix + 1_500), (Stage::LineTyped, unix + 1_510), (Stage::AcpStarted, unix + 1_700)]);
-    switch_timeline::notes(pane, &[(Stage::Initialized, unix + 3_700), (Stage::AcpStarted, unix - 9_000)]);
+    switch_timeline::notes(pane, &[(Stage::Initialized, unix + 3_700), (Stage::AcpStarted, unix.saturating_sub(9_000))]);
     switch_timeline::note_how(pane, "npx");
     let record = advance(&mut all, pane, Some(Seen { rows: true, ready: true, screen_up: false }), after(pressed, 3_900)).expect("ready");
     assert_eq!(ms_of(&record, Stage::ShellUp), Some(1_500));

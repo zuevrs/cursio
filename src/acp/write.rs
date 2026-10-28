@@ -1,6 +1,6 @@
 use super::cli::{Agent, Backlog, MOST_QUEUED, end_group, start_agent};
 use super::*;
-use std::sync::atomic::{AtomicBool, AtomicU64};
+use std::sync::atomic::AtomicBool;
 
 // ---- asking an agent for words ---------------------------------------------------------------
 //
@@ -283,10 +283,9 @@ struct Folder(PathBuf);
 
 impl Folder {
     fn new() -> Result<Folder, String> {
-        static MADE: AtomicU64 = AtomicU64::new(0);
-        let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|time| time.as_nanos()).unwrap_or(0);
-        let path = std::env::temp_dir().join(format!("cursio-write-{}-{stamp}-{}", std::process::id(), MADE.fetch_add(1, Ordering::Relaxed)));
-        std::fs::create_dir_all(&path).map_err(|error| format!("cannot make a folder to ask in: {}", crate::io_words::why(&error)))?;
+        // Made new by `mkdir` with mode 0700 and never by a name that anyone could make first: the temporary folder is anyone's (fix103).
+        let path = crate::atomic_file::fresh_private_folder(&std::env::temp_dir(), "cursio-write")
+            .map_err(|error| format!("cannot make a folder to ask in: {}", crate::io_words::why(&error)))?;
         Ok(Folder(path))
     }
 }
