@@ -10,6 +10,8 @@ What counts as a security problem for this program: Cursio starts programs and a
 
 What turning a plugin on pins: a plugin is a program that runs with your account's access, and Cursio's own commands keep an agent from turning one on (`cursio plugin enable` refuses in an agent pane and asks for a terminal, and the window asks on a card of its own). An agent runs as you, so that is a guard and not a wall: it can reach every file and socket that you can, and you should turn on only plugins that you wrote or trust. The approval keeps the hash of its `plugin.toml` and of the files that its `run` line names inside its folder (not what those files load). A change of either, by an update, an edit or a new build, makes the plugin `Needs approval` until you turn it on again. An approval that was written before the files were pinned holds the manifest's hash only and is not asked for again: Cursio takes the files as they are at its first look after the upgrade (trust on first use), and does the same at the first look after the build for a plugin that was not built when you turned it on. What an agent changed before that look is trusted.
 
+What Cursio keeps of your files: Undo all takes a turn back from checkpoints, the files of a project as they were at the start and the end of each turn. In a folder with no git they are copied into Cursio's own data folder (a folder that only your account can open), secrets included, so that Undo all can put a `.env` back, and a copy stays for as many turns as the store keeps, also after you delete the file (`checkpoints = false` in the config turns this off).
+
 ## Known limits
 
 These are known, and they are how Cursio works today. Each one says what you can do about it.
