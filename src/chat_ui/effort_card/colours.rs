@@ -193,7 +193,8 @@ pub fn colours(theme: &Theme, look: &EffortLook, place: f32) -> Colours {
     let (first, second) = if dark { (pale, deep) } else { (deep, pale) };
     let reads = |ink: Hsla, on: Hsla| theme::contrast(ink, on) >= SEEN + SEEN_SLACK;
     // A creature is the look's own colour wherever it stands, its eyes the same colour taken nearly to black (build86 e1): it has no tone picked for the fill.
-    let (body, eye) = (base, theme::mix(base, black, 0.84));
+    let body = base;
+    let eye = theme::readable(theme::mix(base, black, 0.84), body, EYES_ON_BODY + SEEN_SLACK);
     let (mark_on_fill, plate) = if creature {
         (body, None)
     } else if reads(first, fill_to) {

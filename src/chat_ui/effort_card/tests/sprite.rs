@@ -146,21 +146,34 @@ fn a_copy_of_the_smear_is_moved_by_whole_pixels_as_the_figure_is() {
 }
 
 #[test]
-fn a_handle_that_goes_slowly_leaves_no_smear_and_a_fast_one_the_longest_that_is_still_the_creature() {
+fn a_handle_that_goes_slowly_leaves_no_smear_and_a_flick_the_longest_that_is_still_the_creature() {
     assert!(smear(0.0).is_empty() && smear(drag::TRAIL_FROM).is_empty() && smear(-drag::TRAIL_FROM).is_empty(), "slow: whole");
-    let most = smear(drag::TRAIL_FULL);
-    let reach = most.first().expect("a fast handle is smeared").back;
+    let most = smear(10_000.0);
+    let reach = most.first().expect("a flick is smeared").back;
     assert!(reach <= SMEAR_MOST && reach > SMEAR_MOST - SMEAR_SPACING, "the farthest copy is {reach} cells back");
     // The figure and its smear are at most 2.2 times as long as the figure is (the video's longest is about that).
     let figure = f32::from(CREATURE.cols);
     assert!((figure + reach) / figure <= 2.2 + 1e-3, "{}", (figure + reach) / figure);
-    assert!(smear(10_000.0) == most, "a flick does not make a longer smear than the longest");
-    assert!(smear(-drag::TRAIL_FULL) == most, "either way");
+    assert!(smear(100_000.0) == most, "a faster flick does not make a longer smear than the longest");
+    assert!(smear(-10_000.0) == most, "either way");
+}
+
+#[test]
+fn the_smear_of_a_drag_is_what_the_handle_covers_in_the_videos_thirteen_milliseconds_a_few_cells_not_the_longest() {
+    // A hand's drag of 800 points a second covers 10.4 points in 13 ms, 6.3 cells of 1.64: the figure and its smear are 1.4 times its own length, where the
+    // video's drag frames are 1.15 to 1.3 and its flick 2.2.
+    for speed in [400.0_f32, 800.0, 1200.0, 2400.0] {
+        let wanted = speed * SMEAR_SECONDS / CELL_POINTS;
+        let reach = smear(speed).first().expect("a drag is smeared").back;
+        assert!(reach <= wanted && reach > wanted - SMEAR_SPACING, "{speed} points a second: the farthest copy is {reach} cells back, the pace covers {wanted}");
+    }
+    let drag_at_800 = smear(800.0).first().expect("smeared").back;
+    assert!((16.0 + drag_at_800) / 16.0 < 1.6, "a hand's drag does not make the creature twice its length: {drag_at_800} cells");
 }
 
 #[test]
 fn the_copies_are_one_and_three_tenths_of_a_cell_apart_the_farthest_first_and_each_further_is_fainter() {
-    for speed in [300.0_f32, 450.0, 600.0] {
+    for speed in [300.0_f32, 600.0, 1200.0] {
         let all = smear(speed);
         assert!(!all.is_empty(), "{speed}");
         for pair in all.windows(2) {
@@ -176,8 +189,8 @@ fn the_copies_are_one_and_three_tenths_of_a_cell_apart_the_farthest_first_and_ea
 #[test]
 fn the_smear_grows_with_the_speed_and_never_shrinks_as_a_handle_speeds_up() {
     let mut last = 0usize;
-    for k in 0..=60 {
-        let speed = k as f32 * 10.0;
+    for k in 0..=80 {
+        let speed = k as f32 * 40.0;
         let count = smear(speed).len();
         assert!(count >= last, "{speed}: {count} copies after {last}");
         last = count;
