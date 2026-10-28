@@ -22,6 +22,8 @@ pub mod threads;
 mod command_words_tests;
 #[cfg(test)]
 mod stop_tests;
+#[cfg(test)]
+mod text_folding_tests;
 
 pub const USAGE: &str = "\
 usage: cursio project [--pane PANE] [--json] [--machine NAME] VERB ...

@@ -63,6 +63,14 @@ fn a_tab_is_named_by_its_whole_name_or_the_beginning_of_it_folded_as_a_whole() {
 }
 
 #[test]
+fn a_tab_that_is_the_beginning_of_another_is_found_whole_in_any_alphabet_by_the_command_line() {
+    // The tool of an agent (`mcp::tab_panes_meant`) compares the whole name with `eq_ignore_ascii_case` and refuses this: its test says so.
+    let tab = |tab: u32, name: &str| TabSummary { tab, name: Some(name.into()), panes: vec![tab + 3], folder: None };
+    let tabs = [tab(1, "\u{419}\u{43e}\u{434}"), tab(2, "\u{419}\u{43e}\u{434}\u{43b}\u{44c}")];
+    assert_eq!(find_tab(&tabs, "\u{439}\u{43e}\u{434}").map(|found| found.tab), Ok(1));
+}
+
+#[test]
 fn ten_thousand_panes_are_looked_through_in_a_bounded_time() {
     let panes: Vec<PaneInfo> = pairs::entries(10_000)
         .into_iter()

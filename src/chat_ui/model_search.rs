@@ -172,6 +172,9 @@ fn field_item(field: &Entity<Field>, live: LiveTheme) -> PopupMenuItem {
 }
 
 #[cfg(test)]
+mod text_folding_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use chat_options::{LevelRow, ModelControl, ModelRow};
