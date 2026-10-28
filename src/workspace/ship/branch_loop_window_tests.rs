@@ -221,3 +221,32 @@ fn the_loop_asks_the_panels_own_poll_to_look_again_for_it_is_the_panel_that_asks
     assert!(cx.update(|cx| scene.workspace.read(cx).files.card.ship.prs.reading.is_some()), "a look at GitHub is out now, not in a minute");
     let _ = fs::remove_dir_all(&repo);
 }
+
+/// Where the keyboard is: the name of the stop of the Tab key that has it (none for the Thread's field), and whether anything has it at all.
+fn keyboard_of(cx: &mut TestAppContext, scene: &Scene) -> (Option<String>, bool) {
+    cx.update_window(scene.handle, |_, window, cx| (crate::controls::stop_here(window), window.focused(cx).is_some())).expect("the window is open")
+}
+
+#[gpui_kit::test]
+fn a_press_on_a_switch_does_not_move_the_keyboard_from_the_thread_for_the_switch_would_hold_it_and_lose_it_when_a_merge_makes_it_inert(cx: &mut TestAppContext) {
+    let (gh, repo) = (StandIn::new("loop-keys"), project("loop-keys", false));
+    says(&gh, 7, "OPEN");
+    let (scene, _) = open_view(cx, (1280.0, 800.0), &repo, 7, PrState::Open);
+    // The keyboard is with the Thread, as it is for a person who has been typing in it.
+    cx.update_window(scene.handle, |_, window, cx| scene.workspace.update(cx, |ws, cx| ws.focus_current(window, cx))).expect("the window is open");
+    frame(cx, &scene);
+    let before = keyboard_of(cx, &scene);
+    assert!(before.1 && before.0.as_deref() != Some("changes-list"), "the Thread has the keyboard: {before:?}");
+
+    // The Switch of the library is a stop of its own and takes the keyboard when it is pressed (it stands in the list of the Changes card,
+    // so that was the answer of `stop_here`). A merge that the loop makes draws the switches inert, and a keyboard that stood on one is then
+    // nowhere: no key of the window (a new tab, the palette) answers until the pointer has pressed in a pane (found by the first run of
+    // `pr_loop_gui.sh`). So a press leaves the keyboard where it was.
+    for name in ["branch-loop-fix", "branch-loop-merge"] {
+        press(cx, &scene, name);
+        frame(cx, &scene);
+        assert_eq!(keyboard_of(cx, &scene), before, "a press on {name} does not move the keyboard");
+    }
+    let _ = fs::remove_dir_all(&repo);
+}
+
