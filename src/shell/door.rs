@@ -20,7 +20,7 @@ impl Shell {
 
     /// A folder to open as a tab, or a file to show, in this Mac's window.
     pub fn open_path_asked(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) -> Said {
-        self.to_this_mac(window, cx);
+        self.show_this_mac(window, cx);
         self.local().update(cx, |workspace, cx| workspace.open_from_outside(path, window, cx))
     }
 
@@ -36,13 +36,13 @@ impl Shell {
     pub fn go_to_pane_asked(&mut self, pane: u32, window: &mut Window, cx: &mut Context<Self>) -> Said {
         let said = self.local().update(cx, |workspace, cx| workspace.go_to_pane(pane, window, cx));
         if said == Said::Went {
-            self.to_this_mac(window, cx);
+            self.show_this_mac(window, cx);
         }
         said
     }
 
     /// The window comes to the user with this Mac in it: the folders and the panes that are asked for are this Mac's.
-    fn to_this_mac(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn show_this_mac(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.show(window, cx);
         if self.active != 0 {
             self.select(0, window, cx);
