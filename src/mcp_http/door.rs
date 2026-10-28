@@ -1,0 +1,311 @@
+//! The door itself: a listener on the loopback address for one Thread, and what is done with each connection that knocks.
+//!
+//! Each connection is one request and one answer (`wire::respond` ends it), read on a thread of its own, so that a tool that waits (a pane
+//! that is waited for, a question that a person is asked) holds one connection and nothing else. The tools are the ones `cursio mcp` serves:
+//! the message goes to `mcp::Server::answer`, the same function that serves the stdio server, so every refusal that holds there holds here.
+
+use std::collections::HashMap;
+use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, mpsc};
+use std::time::{Duration, Instant};
+
+use serde_json::{Value, json};
+
+use super::wire::{self, Refused};
+use crate::mcp::{Cancel, Options, Runner, Server, Spawner};
+
+/// The path that the tools are served at.
+pub const PATH: &str = "/mcp";
+
+/// How long a client has to send the whole of a request: a connection that is slower is cut.
+pub const READ_WITHIN: Duration = Duration::from_secs(10);
+
+/// The most that a body may be: a request of more is told so and its body is not read.
+pub const MOST_BODY: usize = 1 << 20;
+
+/// How many connections a door serves at once.
+pub const MOST_LIVE: usize = 32;
+
+/// How often a call that waits looks whether the door was closed and whether the client is still there.
+const LOOK_EVERY: Duration = Duration::from_millis(100);
+
+/// The bounds of a door. The usual ones are the constants above; a test that waits for a slow client does not wait ten seconds.
+#[derive(Clone, Copy, Debug)]
+pub struct Limits {
+    pub read_within: Duration,
+    pub most_body: usize,
+    pub most_live: usize,
+}
+
+impl Default for Limits {
+    fn default() -> Limits {
+        Limits { read_within: READ_WITHIN, most_body: MOST_BODY, most_live: MOST_LIVE }
+    }
+}
+
+/// What a door is asked to be.
+#[derive(Clone, Debug, Default)]
+pub struct Wish {
+    /// What `cursio mcp` is given on its command line to say which tools (`ToolScope::serve_args`, without its first word).
+    pub args: Vec<String>,
+    /// The pane that the Thread is in, whose own panes the tools never work (`Server::in_pane`): none, for the pane the environment says.
+    pub pane: Option<u32>,
+}
+
+/// What the listener, the connections and the door's owner share.
+struct Shared {
+    server: Server,
+    address: SocketAddr,
+    limits: Limits,
+    closed: AtomicBool,
+    /// How many connections are being served.
+    live: AtomicUsize,
+    /// The calls that are being worked on, by the id the client gave each, to take back one that the client cancels.
+    working: Mutex<HashMap<String, Cancel>>,
+}
+
+fn locked<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+impl Shared {
+    fn is_closed(&self) -> bool {
+        self.closed.load(Ordering::SeqCst)
+    }
+
+    /// Shuts the door: the listener stops, and what is being worked on is taken back.
+    fn close(&self) {
+        if self.closed.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        for cancel in locked(&self.working).values() {
+            cancel.store(true, Ordering::SeqCst);
+        }
+        // The thread that listens is in `accept`: a knock of our own wakes it, and it sees that the door is shut and lets go of the port.
+        let _ = TcpStream::connect_timeout(&self.address, Duration::from_millis(500));
+    }
+
+    /// Takes back the call that the client named by its id, if it is being worked on.
+    fn take_back(&self, id: &Value) {
+        if let Some(cancel) = locked(&self.working).get(&id.to_string()) {
+            cancel.store(true, Ordering::SeqCst);
+        }
+    }
+}
+
+/// The door of one Thread: open from `open` until it is dropped or closed, which is when the Thread, or its agent's process, ends.
+pub struct Door {
+    shared: Arc<Shared>,
+}
+
+impl std::fmt::Debug for Door {
+    /// Where it is, and nothing of its key.
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(out, "Door({})", self.shared.address)
+    }
+}
+
+impl Door {
+    /// Where the tools are, as an address that a client is told: the loopback address, the port that was picked, the path.
+    pub fn url(&self) -> String {
+        format!("http://{}{PATH}", self.shared.address)
+    }
+
+    /// The server as the request that begins a session names it (ACP's `McpServerHttp`).
+    pub fn entry(&self, name: &str) -> Value {
+        json!({"type": "http", "name": name, "url": self.url(), "headers": []})
+    }
+
+    /// Whether the door has been shut.
+    pub fn is_closed(&self) -> bool {
+        self.shared.is_closed()
+    }
+
+    /// Shuts the door now: what is being worked on is taken back, and the port is let go of in a moment.
+    pub fn close(&self) {
+        self.shared.close();
+    }
+
+    #[cfg(test)]
+    pub(crate) fn address(&self) -> SocketAddr {
+        self.shared.address
+    }
+}
+
+impl Drop for Door {
+    fn drop(&mut self) {
+        self.shared.close();
+    }
+}
+
+/// Opens a door for a Thread, with the tools of `cursio mcp` as this program runs them.
+pub fn open(wish: Wish) -> Result<Door, String> {
+    open_with(wish, Box::new(Spawner::new()?), Limits::default())
+}
+
+/// The same with a runner of the caller's and bounds of its own.
+pub(crate) fn open_with(wish: Wish, runner: Box<dyn Runner>, limits: Limits) -> Result<Door, String> {
+    let options = Options::parse(&wish.args)?;
+    // Loopback only: never `0.0.0.0` and never `::`, whatever the computer is connected to. The port is the system's pick.
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).map_err(|error| crate::io_words::why(&error))?;
+    let address = listener.local_addr().map_err(|error| crate::io_words::why(&error))?;
+    let server = Server::new(&options, runner).in_pane(wish.pane);
+    let shared = Arc::new(Shared {
+        server,
+        address,
+        limits,
+        closed: AtomicBool::new(false),
+        live: AtomicUsize::new(0),
+        working: Mutex::new(HashMap::new()),
+    });
+    let listening = Arc::clone(&shared);
+    std::thread::Builder::new()
+        .name("mcp-http".to_string())
+        .spawn(move || listen(&listener, &listening))
+        .map_err(|error| crate::io_words::why(&error))?;
+    Ok(Door { shared })
+}
+
+/// Takes the connections that knock, until the door is shut.
+fn listen(listener: &TcpListener, shared: &Arc<Shared>) {
+    for knock in listener.incoming() {
+        if shared.is_closed() {
+            return;
+        }
+        let Ok(mut stream) = knock else {
+            // Out of descriptors, say: not a reason to spin.
+            std::thread::sleep(Duration::from_millis(50));
+            continue;
+        };
+        if shared.live.fetch_add(1, Ordering::SeqCst) >= shared.limits.most_live {
+            shared.live.fetch_sub(1, Ordering::SeqCst);
+            wire::respond(&mut stream, 503, None, &[], b"");
+            continue;
+        }
+        let serving = Arc::clone(shared);
+        let spawned = std::thread::Builder::new().name("mcp-http-connection".to_string()).spawn(move || {
+            serve(stream, &serving);
+            serving.live.fetch_sub(1, Ordering::SeqCst);
+        });
+        if spawned.is_err() {
+            shared.live.fetch_sub(1, Ordering::SeqCst);
+        }
+    }
+}
+
+/// What a request is answered with when it was not read.
+fn say_refused(stream: &mut TcpStream, refused: &Refused) {
+    let status = match refused {
+        Refused::Slow => 408,
+        Refused::TooBig => 413,
+        Refused::HeadTooBig => 431,
+        Refused::Bad(_) => 400,
+        Refused::Gone => return,
+    };
+    wire::respond(stream, status, None, &[], b"");
+}
+
+/// One connection: the head is read, then the body, then the one message is answered.
+fn serve(mut stream: TcpStream, shared: &Shared) {
+    let _ = stream.set_nodelay(true);
+    let deadline = Instant::now() + shared.limits.read_within;
+    let incoming = match wire::read_head(&mut stream, deadline) {
+        Ok(incoming) => incoming,
+        Err(refused) => return say_refused(&mut stream, &refused),
+    };
+    if incoming.head.target != PATH {
+        return wire::respond(&mut stream, 404, None, &[], b"");
+    }
+    // The tools are asked for by POST. A GET would open a stream that the server speaks on its own; this one never does.
+    if incoming.head.method != "POST" {
+        return wire::respond(&mut stream, 405, None, &[("Allow", "POST")], b"");
+    }
+    let body = match incoming.body(shared.limits.most_body) {
+        Ok(body) => body,
+        Err(refused) => return say_refused(&mut stream, &refused),
+    };
+    let message: Value = match serde_json::from_slice(&body) {
+        Ok(message) => message,
+        Err(_) => {
+            let said = json!({"jsonrpc": "2.0", "id": null, "error": {"code": -32700, "message": "not JSON"}});
+            return wire::respond(&mut stream, 400, Some("application/json"), &[], said.to_string().as_bytes());
+        }
+    };
+    match answers(shared, &stream, &message) {
+        Some(answer) => wire::respond(&mut stream, 200, Some("application/json"), &[], answer.to_string().as_bytes()),
+        // What was only told to the server, or answered an answer of its own: accepted, with nothing to say.
+        None => wire::respond(&mut stream, 202, None, &[], b""),
+    }
+}
+
+/// The answer to a message, or to each of a batch of them; none when there is nothing to answer.
+fn answers(shared: &Shared, stream: &TcpStream, message: &Value) -> Option<Value> {
+    match message {
+        Value::Array(batch) if !batch.is_empty() => {
+            let said: Vec<Value> = batch.iter().filter_map(|one| answer(shared, stream, one)).collect();
+            (!said.is_empty()).then_some(Value::Array(said))
+        }
+        Value::Array(_) => Some(json!({"jsonrpc": "2.0", "id": null, "error": {"code": -32600, "message": "not a request"}})),
+        one => answer(shared, stream, one),
+    }
+}
+
+/// The answer to one message. A request is worked on while the connection is looked at: a client that goes away, and a door that is
+/// shut, take back what is being done for it.
+fn answer(shared: &Shared, stream: &TcpStream, message: &Value) -> Option<Value> {
+    let method = message.get("method").and_then(Value::as_str);
+    let id = message.get("id").filter(|id| !id.is_null());
+    let Some(id) = id.filter(|_| method.is_some()) else {
+        // What the server is told and not asked, and what answers the server: the one that the client takes back is the one it names.
+        if method == Some("notifications/cancelled")
+            && let Some(wanted) = message.pointer("/params/requestId")
+        {
+            shared.take_back(wanted);
+        }
+        return shared.server.answer(message, &Cancel::default());
+    };
+    let cancel = Cancel::default();
+    locked(&shared.working).insert(id.to_string(), Arc::clone(&cancel));
+    if shared.is_closed() {
+        cancel.store(true, Ordering::SeqCst);
+    }
+    let said = std::thread::scope(|scope| {
+        let (done, wait) = mpsc::channel();
+        let (server, taken_back) = (&shared.server, &cancel);
+        scope.spawn(move || {
+            let _ = done.send(server.answer(message, taken_back));
+        });
+        loop {
+            match wait.recv_timeout(LOOK_EVERY) {
+                Ok(said) => break said,
+                Err(mpsc::RecvTimeoutError::Timeout) => {
+                    if shared.is_closed() || gone(stream) {
+                        cancel.store(true, Ordering::SeqCst);
+                    }
+                }
+                Err(mpsc::RecvTimeoutError::Disconnected) => break None,
+            }
+        }
+    });
+    let mut working = locked(&shared.working);
+    if working.get(&id.to_string()).is_some_and(|ours| Arc::ptr_eq(ours, &cancel)) {
+        working.remove(&id.to_string());
+    }
+    said
+}
+
+/// Whether the client has hung up: its end of the connection says it will send no more (nothing is read from it here).
+fn gone(stream: &TcpStream) -> bool {
+    if stream.set_nonblocking(true).is_err() {
+        return true;
+    }
+    let mut one = [0_u8; 1];
+    let hung_up = match stream.peek(&mut one) {
+        Ok(0) => true,
+        Ok(_) => false,
+        Err(error) => !matches!(error.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::Interrupted),
+    };
+    let _ = stream.set_nonblocking(false);
+    hung_up
+}
