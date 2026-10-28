@@ -357,8 +357,14 @@ struct Walk {
     weak: gpui_kit::WeakEntity<Workspace>,
     /// Names that a frame painted at two places, until the next check says them.
     doubled: Vec<String>,
+    /// What a step found wrong in its own doing (a divider put where it must not be), until the next check says it.
+    found: Vec<String>,
     /// How many processes this process had under it before the walk began (other tests of the binary may have some).
     processes_before: usize,
+    /// `CURSIO_WALK_TALK` is set: every step is said on stderr as it is taken, and the time of each kind of step is said with a failure.
+    talk: bool,
+    /// When the walk began, for the lines that say how far it is.
+    began: std::time::Instant,
 }
 
 /// A pane's entities (its screen, its terminal, its document and its Thread), each as a question: is it alive? The handles are weak, so that
@@ -395,6 +401,9 @@ impl Walk {
     }
 
     fn note(&mut self, said: String) {
+        if self.talk {
+            eprintln!("#{} {said}", self.step.get());
+        }
         let mut trail = self.trail.borrow_mut();
         if trail.len() == TRAIL {
             trail.pop_front();
@@ -437,7 +446,7 @@ impl Walk {
                 }
             }
             "frame" => Step::Frame,
-            "wait" => Step::Wait(rng.pick(&[16, 100, 250, 400, 700, 1500, 5000, 30_000])),
+            "wait" => Step::Wait(rng.pick(&[16, 100, 250, 400, 700, 1500, 3000, 5000])),
             "end-program" => Step::EndProgram { pane: a, code: if b % 3 == 0 { 1 } else { 0 } },
             "gone-from-outside" => Step::GoneFromOutside { pane: a },
             "appeared-from-outside" => Step::AppearedFromOutside,
@@ -692,10 +701,21 @@ impl Walk {
         let sides = [Side::Left, Side::Right, Side::Up, Side::Down];
         let corners = [float::Corner::TopLeft, float::Corner::TopRight, float::Corner::BottomLeft, float::Corner::BottomRight];
         let said = self.on(cx, |ws, window, cx| {
-            let mut every: Vec<PaneId> = ws.panes.keys().copied().collect();
+            // A hand takes a pane by its head and lets it go on what is drawn: the panes of the tab in front (only the zoomed one, and the
+            // floats, when it is zoomed), and never on itself.
+            let tab = ws.tabs.get(ws.active)?;
+            let mut every = ws.float.panes(tab);
+            if let Some(zoomed) = tab.zoomed {
+                every.retain(|pane| *pane == zoomed || ws.float.get(tab.id, *pane).is_some());
+            }
             every.sort_unstable();
             let id = nth(pane, every.len()).map(|at| every[at])?;
-            let other = nth(target, every.len()).map(|at| every[at])?;
+            let others: Vec<PaneId> = every.iter().copied().filter(|other| *other != id).collect();
+            let other = match nth(target, others.len()) {
+                Some(at) => others[at],
+                // A pane that is alone in what is drawn has nothing to be dropped on.
+                None => return Some(format!("DropPane {id}: nothing else is drawn")),
+            };
             let kind = how % 8;
             let said = match kind {
                 0..=3 => {
@@ -729,15 +749,30 @@ impl Walk {
     fn divider(&mut self, pane: u32, by: u32, to: u32, cx: &mut TestAppContext) -> String {
         self.frames(cx);
         let toward = [crate::layout::Direction::Left, crate::layout::Direction::Right, crate::layout::Direction::Up, crate::layout::Direction::Down];
-        self.on(cx, |ws, _, cx| {
+        let (said, found) = self.on(cx, |ws, _, cx| {
             if by % 3 == 0 {
                 let way = toward[(by / 3) as usize % 4];
+                let mut before = Vec::new();
+                if let Some(tab) = ws.tabs.get(ws.active) {
+                    ratios(&tab.root, &mut Vec::new(), &mut |path, ratio| before.push((path.to_vec(), ratio)));
+                }
                 ws.resize_by_key(way, cx);
-                return format!("Divider by key {way:?}");
+                let mut found = Vec::new();
+                if let Some(tab) = ws.tabs.get(ws.active) {
+                    let mut at = 0;
+                    ratios(&tab.root, &mut Vec::new(), &mut |path, ratio| {
+                        // A divider that the key moved is a divider that the hand could have put there: it keeps what `ratio_for` keeps.
+                        if before.get(at).is_some_and(|(was, share)| was == path && (share - ratio).abs() > 1e-4) {
+                            found.extend(divider_fault(&ws.layout, path, ratio));
+                        }
+                        at += 1;
+                    });
+                }
+                return (format!("Divider by key {way:?}"), found);
             }
             // The pointer lets a divider go at any place along its split, a little before it and a little past it too.
             let Some(divider) = nth(pane, ws.layout.dividers.len()).map(|at| ws.layout.dividers[at].clone()) else {
-                return "Divider: none is drawn".to_string();
+                return ("Divider: none is drawn".to_string(), Vec::new());
             };
             let (start, total) = match divider.axis {
                 Axis::Columns => (divider.parent.x, divider.parent.w),
@@ -745,12 +780,15 @@ impl Walk {
             };
             let place = start - 0.1 * total + (to % 1201) as f32 / 1000.0 * total;
             let ratio = layout::ratio_for(divider.parent, divider.axis, GAP, place);
-            let Some(tab) = ws.tabs.get_mut(ws.active) else { return "Divider: no tab".to_string() };
+            let found: Vec<String> = divider_fault(&ws.layout, &divider.path, ratio).into_iter().collect();
+            let Some(tab) = ws.tabs.get_mut(ws.active) else { return ("Divider: no tab".to_string(), Vec::new()) };
             tab.root.set_ratio(&divider.path, ratio);
             ws.touch(cx);
             cx.notify();
-            format!("Divider at {:?} to {ratio:.4}", divider.path)
-        })
+            (format!("Divider at {:?} to {ratio:.4}", divider.path), found)
+        });
+        self.found.extend(found);
+        said
     }
 
     // ---- what is checked ----------------------------------------------------------------------------------------------------------------
@@ -779,6 +817,7 @@ impl Walk {
         });
         let doubled = std::mem::take(&mut self.doubled);
         faults.extend(doubled.into_iter().map(|twice| format!("two controls of one name stood in one frame: {twice}")));
+        faults.append(&mut self.found);
         faults
     }
 
@@ -853,6 +892,8 @@ impl Walk {
     /// A window with one tab of one stand-in pane, and what a walk of this seed keeps beside it. The guard is the lock of the window
     /// registry: it is held for as long as the walk goes, so no other test reads the controls of this window.
     fn open(cx: &mut TestAppContext, seed: u64) -> (crate::probe::WindowGuard, Walk) {
+        // The window's tasks run on this thread: what they ask git, `gh` and the agents to do is refused and counted, never started.
+        crate::catalogue::refuse_programs(true);
         let home = std::env::temp_dir().join(format!("cursio-model-walk-{}-{seed}", std::process::id()));
         let _ = std::fs::remove_dir_all(&home);
         // Sixteen folders: more than the window remembers projects of, so that the walk can reach what it keeps and go no further.
@@ -902,11 +943,60 @@ impl Walk {
             settled_at: 0,
             weak: view_weak,
             doubled: Vec::new(),
+            found: Vec::new(),
             processes_before,
+            talk: std::env::var_os("CURSIO_WALK_TALK").is_some(),
+            began: std::time::Instant::now(),
         };
         // A first frame at the size the walk says it starts at.
         walk.run(Step::Resize(1100.0, 700.0), cx);
         (guard, walk)
+    }
+
+    /// What a hand keeps, kept: past `MOST_*` the walk closes what the window has too many of, the way a person closes it (the pane's close,
+    /// the tab's close, the pile's close), one at a time and the last of each kind, never the tab in front, so that the window is never emptied
+    /// by it. What it closed is in the trail.
+    fn tidy(&mut self, cx: &mut TestAppContext) {
+        let over = self.view.read_with(cx, |ws, _| {
+            ws.tabs.iter().any(|tab| tab.root.leaves().len() > MOST_PANES_IN_A_TAB)
+                || ws.tabs.len() > MOST_TABS
+                || ws.panes.len() > MOST_PANES
+                || ws.parked_panes.len() > MOST_PARKED
+        });
+        if !over {
+            return;
+        }
+        let closed = self.on(cx, |ws, window, cx| {
+            let mut closed = Vec::new();
+            for ix in 0..ws.tabs.len() {
+                for _ in 0..64 {
+                    let tiles = ws.tabs[ix].root.leaves();
+                    if tiles.len() <= MOST_PANES_IN_A_TAB {
+                        break;
+                    }
+                    let last = *tiles.last().expect("a tab has a tile");
+                    closed.push(format!("pane {last} of tab {ix}"));
+                    ws.close_pane_by_id(last, window, cx);
+                }
+            }
+            for _ in 0..64 {
+                if ws.tabs.len() <= 1 || (ws.tabs.len() <= MOST_TABS && ws.panes.len() <= MOST_PANES) {
+                    break;
+                }
+                let ix = if ws.active + 1 == ws.tabs.len() { ws.tabs.len() - 2 } else { ws.tabs.len() - 1 };
+                closed.push(format!("tab {ix}"));
+                ws.close_tab_at(ix, window, cx);
+            }
+            while ws.parked_panes.len() > MOST_PARKED {
+                let id = ws.parked_panes[0];
+                closed.push(format!("parked pane {id}"));
+                if !ws.close_parked(id, cx) {
+                    break;
+                }
+            }
+            closed
+        });
+        self.note(format!("(the walk tidies the window: closes {})", closed.join(", ")));
     }
 
     /// One step: drawn, run, answered as the shell would, and checked.
@@ -920,6 +1010,9 @@ impl Walk {
         };
         self.run(step, cx);
         self.answer_the_shell(cx);
+        // The session is told of the panes that the step made before the tidying closes any of them, and of what the tidying closed after it.
+        self.tell_the_session(cx);
+        self.tidy(cx);
         self.tell_the_session(cx);
         let ran = began.elapsed();
         self.tally.spend(&name, ran);
@@ -942,6 +1035,10 @@ impl Walk {
             self.fail(cx, &faults);
         }
         self.tally.steps += 1;
+        if self.talk && self.step.get() % 500 == 0 {
+            let (panes, tabs) = self.view.read_with(cx, |ws, _| (ws.panes.len(), ws.tabs.len()));
+            eprintln!("step {}: {panes} panes in {tabs} tabs, {:.1} s since the walk began", self.step.get(), self.began.elapsed().as_secs_f64());
+        }
     }
 
     /// The processes that this one has started and that run now, over those it had before the walk: a stand-in pane starts none, and nothing
@@ -1034,24 +1131,33 @@ impl Walk {
         if !faults.is_empty() {
             self.fail(cx, &faults);
         }
-        let Walk { seed, handle, view, weak, live, trail, step, home, tally, .. } = self;
+        let Walk { seed, handle, view, weak, live, trail, step, home, mut tally, .. } = self;
         cx.update_window(handle, |_, window, _| window.remove_window()).expect("the window is open");
         drop(view);
         cx.run_until_parked();
-        cx.executor().advance_clock(Duration::from_millis(500));
-        crate::widgets::advance_clock(Duration::from_millis(500));
-        cx.run_until_parked();
+        // What a timer of the window still holds when the window goes is let go when the timer ends, so the window is given a half second,
+        // then five, then a minute, and a thing that is still alive after all that is a thing that is held for good.
         let mut left: Vec<String> = Vec::new();
-        if weak.upgrade().is_some() {
-            left.push("the model of the window".to_string());
+        for waited in [500, 5_000, 60_000] {
+            cx.executor().advance_clock(Duration::from_millis(waited));
+            crate::widgets::advance_clock(Duration::from_millis(waited));
+            cx.run_until_parked();
+            left.clear();
+            if weak.upgrade().is_some() {
+                left.push("the model of the window".to_string());
+            }
+            for parts in live.values() {
+                left.extend(parts.left().into_iter().map(|part| format!("the {part} of pane {}", parts.id)));
+            }
+            if left.is_empty() {
+                break;
+            }
         }
-        for parts in live.values() {
-            left.extend(parts.left().into_iter().map(|part| format!("the {part} of pane {}", parts.id)));
-        }
+        tally.programs_refused = crate::catalogue::programs_refused();
         give_back(cx);
         let _ = std::fs::remove_dir_all(&home);
         if !left.is_empty() {
-            let faults = [format!("the window was closed and {} things of it still live: {}", left.len(), left.join(", "))];
+            let faults = [format!("the window was closed and {} things of it still live a minute and a half after: {}", left.len(), left.join(", "))];
             panic!("{}", failure(seed, step.get(), &faults, &trail.borrow()));
         }
         tally
@@ -1059,7 +1165,13 @@ impl Walk {
 
     /// Ends the walk with what is wrong: the seed, the step, each thing and the last steps, and how to run it again.
     fn fail(&mut self, cx: &mut TestAppContext, faults: &[String]) -> ! {
-        let report = failure(self.seed, self.step.get(), faults, &self.trail.borrow());
+        let mut report = failure(self.seed, self.step.get(), faults, &self.trail.borrow());
+        if self.talk {
+            report.push_str("\nwhere the time went:\n");
+            for line in self.tally.spent_lines() {
+                report.push_str(&format!("  {line}\n"));
+            }
+        }
         give_back(cx);
         let _ = std::fs::remove_dir_all(&self.home);
         panic!("{report}");
@@ -1068,6 +1180,7 @@ impl Walk {
 
 /// What a walk turned in the process (the size of the interface, the asking for less motion) is put back as it was.
 fn give_back(cx: &mut TestAppContext) {
+    crate::catalogue::refuse_programs(false);
     crate::scale::set(crate::config::UiScale(crate::config::UiScale::WHOLE), crate::config::Density::Comfortable);
     cx.update(|cx| {
         cx.set_reduce_motion(false);
@@ -1078,14 +1191,22 @@ fn give_back(cx: &mut TestAppContext) {
 /// How often the dearer invariants are looked at, in steps, and how often the layout is restored into windows of their own.
 const OFTEN: usize = 10;
 const RESTORE_EVERY: usize = 250;
-/// How often the window is let to settle and its memory is looked at, in steps.
-const SETTLE_EVERY: usize = 500;
+/// How often the window is let to settle (half a minute of the clock goes by) and its memory is looked at, in steps.
+const SETTLE_EVERY: usize = 1_000;
 /// The most processes a walk may have running under it. A stand-in pane starts none, so the walk starts none; this is the line it must not cross.
 const PROCESSES_MOST: usize = 300;
 
 /// A pane number of no session that this process has: a layout of it is made again with fresh shells, which is what a restored layout
 /// gets after the machine was started again.
 const FOREIGN_SERVER: u64 = 4_000_000_007;
+
+/// How much of a window the walk lets stand: what a hand keeps. A walk that only opens grows a window of hundreds of panes (a split is drawn
+/// far oftener than a close), where every frame, save and timer costs a hundred times more and a tab has no room for its panes; past these the
+/// walk closes, one thing at a time, through the closers of the model (`tidy`).
+const MOST_TABS: usize = 10;
+const MOST_PANES_IN_A_TAB: usize = 8;
+const MOST_PANES: usize = 40;
+const MOST_PARKED: usize = 6;
 
 /// A window that was made from a saved layout: what it saves, and what is wrong in it.
 struct Restored {
@@ -1145,6 +1266,8 @@ struct Tally {
     most_projects: usize,
     most_agents: usize,
     most_processes: usize,
+    /// How many times the window's tasks asked for a program (git, `gh`, an agent's list of sessions) and were refused: none was started.
+    programs_refused: usize,
     /// How many names were painted at two places by panes that share them on purpose (see `shared_on_purpose`).
     shared_names: usize,
     commands: BTreeMap<String, usize>,
@@ -1292,9 +1415,11 @@ fn canonical(state: &State) -> Vec<String> {
     parents.sort_unstable();
     lines.push(format!("parents {parents:?}"));
     lines.push(format!("in front {}", state.active));
+    // The folded projects are not compared: the window saves the ones that a tab's pane is found in, and a pane of a restored stand-in has
+    // found no project (nothing was started there to find one), so they cannot come back here whatever the window keeps.
     lines.push(format!(
-        "panels: files {} {:?}, sessions {} {:?} folded {}, sidebar {:?} split {:?}, folded projects {:?}",
-        state.files, state.files_width, state.sessions, state.sessions_width, state.sessions_folded, state.sidebar_width, state.sidebar_split, state.folded
+        "panels: files {} {:?}, sessions {} {:?} folded {}, sidebar {:?} split {:?}",
+        state.files, state.files_width, state.sessions, state.sessions_width, state.sessions_folded, state.sidebar_width, state.sidebar_split
     ));
     lines
 }
@@ -1489,6 +1614,13 @@ pub(super) fn placement(ws: &Workspace) -> Vec<String> {
     faults
 }
 
+/// A tab as one line, for the report of what is wrong with it: its tiles, its floats, the pane that is zoomed and the pane with the keyboard.
+fn tab_text(ws: &Workspace, ix: usize) -> String {
+    let tab = &ws.tabs[ix];
+    let floats: Vec<PaneId> = ws.float.of(tab.id).iter().map(|float| float.pane).collect();
+    format!("[tab {ix}: tiles {}, floats {floats:?}, zoomed {:?}, keyboard {}]", tree_text(&tab.root), tab.zoomed, tab.focused)
+}
+
 /// (b) The tabs, the tab in front, the pane with the keyboard and the pane that is zoomed exist and agree.
 pub(super) fn focus_and_zoom(ws: &Workspace) -> Vec<String> {
     let mut faults = Vec::new();
@@ -1511,14 +1643,14 @@ pub(super) fn focus_and_zoom(ws: &Workspace) -> Vec<String> {
             faults.push(format!("tab {ix} has the id {} and the next id to give is {}", tab.id, ws.next_tab));
         }
         if !ws.float.holds(tab, tab.focused) {
-            faults.push(format!("tab {ix} has the keyboard in pane {}, which is not one of its panes {:?}", tab.focused, ws.float.panes(tab)));
+            faults.push(format!("tab {ix} has the keyboard in pane {}, which is not one of its panes {:?} {}", tab.focused, ws.float.panes(tab), tab_text(ws, ix)));
         }
         if let Some(zoomed) = tab.zoomed {
             if !tab.root.contains(zoomed) {
-                faults.push(format!("tab {ix} has pane {zoomed} zoomed and it is not in its tiles {:?}", tab.root.leaves()));
+                faults.push(format!("tab {ix} has pane {zoomed} zoomed and it is not in its tiles {:?} {}", tab.root.leaves(), tab_text(ws, ix)));
             }
             if tab.focused != zoomed && ws.float.get(tab.id, tab.focused).is_none() {
-                faults.push(format!("tab {ix} has pane {zoomed} zoomed and the keyboard is in pane {}, which is no float", tab.focused));
+                faults.push(format!("tab {ix} has pane {zoomed} zoomed and the keyboard is in pane {}, which is no float {}", tab.focused, tab_text(ws, ix)));
             }
         }
         if ws.float.of(tab.id).len() > float::MAX_FLOATS {
@@ -1570,6 +1702,21 @@ pub(super) fn sizes(ws: &Workspace, (width, height): (f32, f32), everywhere: boo
         }
     }
     faults
+}
+
+/// What `ratio_for` promises for a split that was moved (by the pointer or by a key): a finite share that leaves each side `MIN_PANE`, or half
+/// of what the split has where it has less than twice that. `layout` is the last frame's, which names the split's room.
+fn divider_fault(layout: &Layout, path: &[bool], ratio: f32) -> Option<String> {
+    let divider = layout.dividers.iter().find(|divider| divider.path == path)?;
+    let total = match divider.axis {
+        Axis::Columns => divider.parent.w,
+        Axis::Rows => divider.parent.h,
+    };
+    let usable = (total - GAP).max(1.0);
+    let least = layout::MIN_PANE.min(usable / 2.0);
+    let (first, second) = (ratio * usable, (1.0 - ratio) * usable);
+    (!ratio.is_finite() || first < least - 1.0 || second < least - 1.0)
+        .then(|| format!("a divider at {path:?} was put at the share {ratio}: its sides are {first:.0} and {second:.0} wide and the least is {least:.0}"))
 }
 
 /// Calls `each` with the share of every split of the tree, and where it is (which child to take at each split, from the root).

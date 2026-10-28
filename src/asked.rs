@@ -450,6 +450,10 @@ pub fn command_for(exe: &Path, root: &Path, argv: &[String]) -> Command {
 /// Runs the command, and ends it when it takes longer than `within`: `cursio acp --list` is told to end (it ends the agent,
 /// which it started in a group of its own), and what is still there a moment later is killed.
 fn run_list(mut command: Command, within: Duration) -> Result<Vec<Listed>, String> {
+    #[cfg(all(test, feature = "offscreen"))]
+    if crate::catalogue::refused_here() {
+        return Err("cannot run it: not found".to_string());
+    }
     command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).process_group(0);
     let mut child = command.spawn().map_err(|error| format!("cannot run it: {}", crate::io_words::why(&error)))?;
     let pid = child.id() as i32;

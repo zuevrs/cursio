@@ -423,11 +423,12 @@ impl Workspace {
     }
 
     /// The float `id` of the tab at `ix` stops being one without joining the tree (it is going to the pile, or to be closed): the pane it
-    /// floated over, which the keyboard goes back to. None for a pane that was not a float.
+    /// floated over, which the keyboard goes back to, or the zoomed pane when the tab is zoomed (that tab draws no other tile, and the keyboard
+    /// is never in a pane that is not drawn). None for a pane that was not a float.
     pub(super) fn float_left(&mut self, ix: usize, id: PaneId) -> Option<PaneId> {
         let tab = self.tabs.get(ix)?;
         let float = self.float.get(tab.id, id).copied()?;
-        let owner = self.float.owner(tab, &float);
+        let owner = layout::keep_zoom(tab.zoomed, &tab.root).unwrap_or_else(|| self.float.owner(tab, &float));
         let tab_id = tab.id;
         self.float.take(tab_id, id);
         Some(owner)

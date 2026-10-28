@@ -260,7 +260,8 @@ impl Workspace {
         // A float is in no tree: closing it takes it from the tab's floats, and the keyboard goes back to the pane it floated over.
         if let Some(float) = self.float.get(self.tabs[ix].id, id).copied() {
             let tab = &self.tabs[ix];
-            let owner = self.float.owner(tab, &float);
+            // A zoomed tab draws the zoomed pane and the floats over it, and no other tile: the keyboard goes back to a pane that is drawn.
+            let owner = layout::keep_zoom(tab.zoomed, &tab.root).unwrap_or_else(|| self.float.owner(tab, &float));
             let tab_id = tab.id;
             self.float.take(tab_id, id);
             self.tabs[ix].focused = if self.tabs[ix].focused == id { owner } else { self.tabs[ix].focused };
