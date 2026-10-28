@@ -470,6 +470,7 @@ impl Workspace {
     /// waiting for an answer.
     fn look_for_quiet(&mut self, window: &Window, cx: &mut Context<Self>) {
         self.look_for_quiet_elsewhere(cx);
+        self.keep_awake(cx);
         self.tune_history(cx);
         self.let_idle_threads_sleep(window, cx);
         self.look_for_unknown_agents(cx);

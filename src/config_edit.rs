@@ -320,6 +320,8 @@ pub enum Pick {
     /// Whether a Thread sends a turn again by itself when the service failed it before the agent did anything (`retry_failed_turns`: on unless
     /// the file says not).
     RetryTurns(bool),
+    /// Whether the Mac's idle sleep is stopped while an agent works (`keep_awake`: `off` or `while_working`).
+    KeepAwake(config::KeepAwake),
 }
 
 /// A number as it is written in the file: what was clicked to, and not the
@@ -561,6 +563,7 @@ impl Pick {
             Pick::NotifyButtons(on) => one("notifications", "banner_buttons", Setting::Bool(*on)),
             Pick::NotifyLimitReset(on) => one("notifications", "limit_reset", Setting::Bool(*on)),
             Pick::RetryTurns(on) => one("", "retry_failed_turns", Setting::Bool(*on)),
+            Pick::KeepAwake(keep) => one("", "keep_awake", Setting::Text(keep.word().to_string())),
         }
     }
 }

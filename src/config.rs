@@ -1810,6 +1810,9 @@ pub struct Config {
     /// message by what it says (`search_threads_mb()` is the answer; the file's own word is kept so that a default is not written out).
     /// `0` is off: no index is built and the one that was is taken away.
     pub search_threads_mb: Option<u32>,
+    /// Whether the Mac may go to sleep by itself while an agent works in the window (`keep_awake`: `off` unless the file says
+    /// `while_working`). The window's own hold is `workspace/awake.rs`; Settings, Appearance has the choice.
+    pub keep_awake: KeepAwake,
 }
 
 /// What `reduce_motion` says: the system's own switch (`auto`), or Cursio's word over it.
@@ -1823,6 +1826,32 @@ pub enum ReduceMotion {
     On,
     /// The usual motion, whatever the system says.
     Off,
+}
+
+/// Whether the Mac's idle sleep is stopped while an agent works: `off` (the default) leaves it to the system, `while_working` holds it from
+/// the first agent at work until 20 seconds after the last one stopped. The display is not held awake, and closing the lid still sleeps
+/// the Mac.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum KeepAwake {
+    #[default]
+    Off,
+    WhileWorking,
+}
+
+impl KeepAwake {
+    /// The word the file has for it.
+    pub fn word(self) -> &'static str {
+        match self {
+            KeepAwake::Off => "off",
+            KeepAwake::WhileWorking => "while_working",
+        }
+    }
+
+    /// Whether the hold is wanted at all.
+    pub fn while_working(self) -> bool {
+        self == KeepAwake::WhileWorking
+    }
 }
 
 /// What a window does with a tab that an agent opened or asked for: goes to it, or tells the person and leaves the choice to him.
@@ -1910,6 +1939,7 @@ impl Default for Config {
             auto_secure_input: true,
             secure_input_indication: true,
             search_threads_mb: None,
+            keep_awake: KeepAwake::Off,
         }
     }
 }
@@ -2649,6 +2679,10 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # megabytes that file may take: the oldest Threads fall out when it is full. 0 builds no index and takes
 # the one that was away; Settings, Agents has the same switch.
 # search_threads_mb = 64
+# Whether the Mac may go to sleep by itself while an agent works. "off" leaves it to macOS; "while_working" stops the Mac's idle sleep
+# for as long as any agent is working in the window and for 20 seconds after the last one stops. The display is not kept awake, and
+# closing the lid still puts the Mac to sleep. Settings, Appearance has the same choice.
+# keep_awake = "off"
 
 # The editor that "Open in Editor" uses (the palette, the menu of Files, the head of a file that
 # is read in Cursio): cursor, zed or vscode. A project on another computer is opened over ssh.
@@ -5304,3 +5338,4 @@ mod new_tab_tests;
 mod search_threads_tests;
 mod retry_turns_tests;
 mod thread_sleep_tests;
+mod keep_awake_tests;

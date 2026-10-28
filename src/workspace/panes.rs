@@ -216,6 +216,7 @@ impl Workspace {
             secure_on: false,
             limit_waits: limit_resume::Waits::load(&state.limit_waits, crate::limits::now()),
             idle: asleep_watch::Idle::default(),
+            awake: awake::Awake::default(),
         };
         workspace.restore(&state, window, cx);
         workspace.start_listening(window, cx);

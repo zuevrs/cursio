@@ -200,6 +200,26 @@ impl Awake {
     }
 }
 
+impl Workspace {
+    /// One beat of the window (`look_for_quiet`): tells the hold how many agents are at work now. With the setting off and nothing held
+    /// there is nothing to look at, so the default costs a beat nothing.
+    pub(super) fn keep_awake(&mut self, cx: &mut Context<Self>) {
+        self.keep_awake_at(Instant::now(), cx);
+    }
+
+    /// The same at a given time, for a test that walks past the tail.
+    fn keep_awake_at(&mut self, now: Instant, cx: &mut Context<Self>) {
+        let wanted = self.config.keep_awake.while_working();
+        if !wanted && !self.awake.holds() {
+            return;
+        }
+        // What works is the one fact the rail's count and the dot of a tab are made of: the `Look::Working` of `agents`. A muted agent
+        // works too (the rail counts it as quiet for the person's sake, and the Mac's sleep is not for the person's sake).
+        let working = self.agents(cx).iter().filter(|agent| agent.look == rail::Look::Working).count();
+        self.awake.tell_here(working, now, wanted, cx);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -409,5 +429,184 @@ mod tests {
         let moves = trail.moves();
         assert_eq!(moves.len(), KEPT);
         assert_eq!(moves.last(), Some(&Move::LetGo), "the latest is kept");
+    }
+}
+
+#[cfg(all(test, feature = "offscreen"))]
+mod window_tests {
+    //! The window's side: the beat of the window counts the agents at work, the setting of the config is read at every beat, and a
+    //! window that closes lets the hold go. The door is the window's own `Trail`: nothing is ever held on the Mac that runs the test.
+
+    use super::super::door_tests::{quiet_workspace, tab_of};
+    use super::super::popover_kit::window;
+    use super::*;
+    use crate::config::{Config, KeepAwake};
+    use crate::wire::{AgentState, PaneStatus};
+    use gpui_kit::{AnyWindowHandle, TestAppContext};
+
+    fn status_of(state: AgentState) -> PaneStatus {
+        PaneStatus {
+            state,
+            message: None,
+            serial: 1,
+            task: None,
+            activity: None,
+            agent: Some("Claude Code".to_string()),
+            subagents: Vec::new(),
+            session: None,
+            doing: None,
+        }
+    }
+
+    fn at(start: Instant, seconds: f64) -> Instant {
+        start + Duration::from_secs_f64(seconds)
+    }
+
+    /// A window with two agents in two tabs (`claude` in pane 1 and `codex` in pane 2) and nothing at work.
+    fn two_agents(cx: &mut TestAppContext) -> (crate::probe::WindowGuard, AnyWindowHandle, gpui_kit::Entity<Workspace>) {
+        window(cx, |window, cx| {
+            let mut ws = quiet_workspace(window, cx);
+            tab_of(&mut ws, &[1], "one", window, cx);
+            tab_of(&mut ws, &[2], "two", window, cx);
+            for (id, program) in [(1, "claude"), (2, "codex")] {
+                ws.panes[&id].terminal.update(cx, |term, _| term.process = Some(program.to_string()));
+            }
+            ws
+        })
+    }
+
+    fn say(cx: &mut TestAppContext, workspace: &gpui_kit::Entity<Workspace>, pane: PaneId, state: Option<AgentState>) {
+        cx.update(|cx| workspace.read(cx).panes[&pane].terminal.clone().update(cx, |term, _| term.status = state.map(status_of)));
+    }
+
+    fn choose(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &gpui_kit::Entity<Workspace>, keep_awake: KeepAwake) {
+        cx.update_window(handle, |_, _, cx| {
+            workspace.update(cx, |ws, cx| ws.apply_config(&Config { keep_awake, ..Config::default() }, cx))
+        })
+        .unwrap();
+    }
+
+    fn beat(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &gpui_kit::Entity<Workspace>, start: Instant, seconds: f64) {
+        cx.update_window(handle, |_, _, cx| workspace.update(cx, |ws, cx| ws.keep_awake_at(at(start, seconds), cx))).unwrap();
+    }
+
+    fn moves(cx: &mut TestAppContext, workspace: &gpui_kit::Entity<Workspace>) -> Vec<Move> {
+        workspace.read_with(cx, |ws, _| ws.awake.moves())
+    }
+
+    #[gpui_kit::test]
+    fn the_window_holds_while_an_agent_works_and_lets_go_a_tail_after_the_last_one_stopped(cx: &mut TestAppContext) {
+        let (_guard, handle, workspace) = two_agents(cx);
+        let start = Instant::now();
+        choose(cx, handle, &workspace, KeepAwake::WhileWorking);
+        beat(cx, handle, &workspace, start, 0.0);
+        assert_eq!(moves(cx, &workspace), [], "nothing works: nothing is held");
+
+        say(cx, &workspace, 1, Some(AgentState::Working));
+        say(cx, &workspace, 2, Some(AgentState::Working));
+        // What counts as at work is the fact that the rail's count is made of.
+        let (mine, rail_says) = workspace.read_with(cx, |ws, cx| {
+            let agents = ws.agents(cx);
+            (agents.iter().filter(|agent| agent.look == rail::Look::Working).count(), rail::Tally::of(&ws.rail_agents(cx)).working)
+        });
+        assert_eq!((mine, rail_says), (2, 2), "two agents at work, as the rail counts them");
+        beat(cx, handle, &workspace, start, 1.0);
+        assert_eq!(moves(cx, &workspace), [Move::Took], "one hold for the two");
+        assert!(workspace.read_with(cx, |ws, _| ws.awake.holds()));
+
+        // One of them is done, the other works on.
+        say(cx, &workspace, 1, Some(AgentState::Done));
+        beat(cx, handle, &workspace, start, 2.0);
+        assert_eq!(moves(cx, &workspace), [Move::Took], "one at work is enough to keep the hold");
+
+        // The last one stops: the hold goes a tail after, and not before.
+        say(cx, &workspace, 2, Some(AgentState::Done));
+        beat(cx, handle, &workspace, start, 10.0);
+        beat(cx, handle, &workspace, start, 10.0 + TAIL.as_secs_f64() - 0.5);
+        assert_eq!(moves(cx, &workspace), [Move::Took], "the tail has not run out");
+        beat(cx, handle, &workspace, start, 10.0 + TAIL.as_secs_f64());
+        assert_eq!(moves(cx, &workspace), [Move::Took, Move::LetGo], "the tail ran out");
+        assert!(!workspace.read_with(cx, |ws, _| ws.awake.holds()));
+
+        // The next work holds again.
+        say(cx, &workspace, 2, Some(AgentState::Working));
+        beat(cx, handle, &workspace, start, 40.0);
+        assert_eq!(moves(cx, &workspace), [Move::Took, Move::LetGo, Move::Took]);
+    }
+
+    #[gpui_kit::test]
+    fn an_agent_that_waits_for_the_person_or_failed_is_not_at_work_and_a_flap_keeps_the_one_hold(cx: &mut TestAppContext) {
+        let (_guard, handle, workspace) = two_agents(cx);
+        let start = Instant::now();
+        choose(cx, handle, &workspace, KeepAwake::WhileWorking);
+        say(cx, &workspace, 1, Some(AgentState::Waiting));
+        say(cx, &workspace, 2, Some(AgentState::Error));
+        beat(cx, handle, &workspace, start, 0.0);
+        assert_eq!(moves(cx, &workspace), [], "an ask and a failure are not work");
+
+        say(cx, &workspace, 1, Some(AgentState::Working));
+        beat(cx, handle, &workspace, start, 1.0);
+        say(cx, &workspace, 1, Some(AgentState::Waiting));
+        beat(cx, handle, &workspace, start, 5.0);
+        say(cx, &workspace, 1, Some(AgentState::Working));
+        beat(cx, handle, &workspace, start, 12.0);
+        beat(cx, handle, &workspace, start, 60.0);
+        assert_eq!(moves(cx, &workspace), [Move::Took], "a turn that stops for an ask and goes on is one hold, not a hold and a drop");
+    }
+
+    #[gpui_kit::test]
+    fn with_the_setting_off_nothing_is_held_and_turning_it_off_lets_go_at_the_next_beat(cx: &mut TestAppContext) {
+        let (_guard, handle, workspace) = two_agents(cx);
+        let start = Instant::now();
+        say(cx, &workspace, 1, Some(AgentState::Working));
+        for second in 0..5 {
+            beat(cx, handle, &workspace, start, f64::from(second));
+        }
+        assert_eq!(moves(cx, &workspace), [], "off is the default, and an agent at work holds nothing");
+
+        choose(cx, handle, &workspace, KeepAwake::WhileWorking);
+        beat(cx, handle, &workspace, start, 6.0);
+        assert_eq!(moves(cx, &workspace), [Move::Took]);
+
+        choose(cx, handle, &workspace, KeepAwake::Off);
+        beat(cx, handle, &workspace, start, 7.0);
+        assert_eq!(moves(cx, &workspace), [Move::Took, Move::LetGo], "off lets go at once, with an agent still at work");
+        beat(cx, handle, &workspace, start, 8.0);
+        assert_eq!(moves(cx, &workspace), [Move::Took, Move::LetGo], "and stays off");
+    }
+
+    #[gpui_kit::test]
+    fn an_agent_that_is_muted_on_the_rail_still_holds_the_mac_awake(cx: &mut TestAppContext) {
+        let (_guard, handle, workspace) = two_agents(cx);
+        let start = Instant::now();
+        choose(cx, handle, &workspace, KeepAwake::WhileWorking);
+        say(cx, &workspace, 1, Some(AgentState::Working));
+        let key = workspace.read_with(cx, |ws, cx| ws.agents(cx).iter().find(|agent| agent.look == rail::Look::Working).map(|agent| agent.key.clone()));
+        let key = key.expect("the agent at work");
+        rail::set_muted(&key, true);
+        let rail_says = workspace.read_with(cx, |ws, cx| rail::Tally::of(&ws.rail_agents(cx)).working);
+        beat(cx, handle, &workspace, start, 0.0);
+        rail::set_muted(&key, false);
+        assert_eq!(rail_says, 0, "the rail leaves a muted agent out of its count of work");
+        assert_eq!(moves(cx, &workspace), [Move::Took], "the work goes on and the Mac is held: muting is for the person's attention");
+    }
+
+    #[gpui_kit::test]
+    fn closing_the_window_lets_the_hold_go(cx: &mut TestAppContext) {
+        let (guard, handle, workspace) = two_agents(cx);
+        let start = Instant::now();
+        choose(cx, handle, &workspace, KeepAwake::WhileWorking);
+        say(cx, &workspace, 1, Some(AgentState::Working));
+        beat(cx, handle, &workspace, start, 0.0);
+        let trail = workspace.read_with(cx, |ws, _| ws.awake.trail.clone()).expect("a window of a test is given a trail");
+        assert_eq!(trail.moves(), [Move::Took]);
+
+        cx.update_window(handle, |_, window, _| window.remove_window()).unwrap();
+        drop(workspace);
+        // An entity whose last handle was dropped is released at the next update of the app, and the window is taken away with it.
+        assert_eq!(cx.update(|cx| cx.windows().len()), 0, "the window is gone");
+        cx.run_until_parked();
+        assert_eq!(trail.moves(), [Move::Took, Move::LetGo], "the window went and the hold with it, with an agent still at work");
+        drop(guard);
     }
 }
