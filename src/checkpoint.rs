@@ -1076,19 +1076,15 @@ fn raw_diff(git: &Git, a: &str, b: &str, renames: bool) -> Result<Vec<FileChange
 
 /// Paths that were in tree `a` and are missing from tree `b` only because an ignore rule in `b` covers them.
 fn newly_ignored_between(repo: &Repo, a: &str, b: &str) -> Result<Vec<Vec<u8>>> {
-    static NEXT: AtomicU32 = AtomicU32::new(0);
     let git = repo.git();
     let changes = raw_diff(&git, a, b, false)?;
     if !changes.iter().any(|change| change.kind == ChangeKind::Deleted) {
         return Ok(Vec::new());
     }
-    let scratch = std::env::temp_dir().join(format!(
-        "cursio-ignore-{}-{}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
-    let _ = std::fs::remove_dir_all(&scratch);
-    std::fs::create_dir_all(&scratch).map_err(|error| Error::Git(format!("ignore worktree: {}", crate::io_words::why(&error))))?;
+    // New and for this person alone: a name that is taken (a folder or a link that someone made first in a temporary folder that is
+    // anyone's) is never the one used, for `checkout-index -f` below puts the ignore files of the checkpoint into it.
+    let scratch = crate::atomic_file::fresh_private_folder(&std::env::temp_dir(), "cursio-ignore")
+        .map_err(|error| Error::Git(format!("ignore worktree: {}", crate::io_words::why(&error))))?;
     struct Clean(PathBuf);
     impl Drop for Clean {
         fn drop(&mut self) {

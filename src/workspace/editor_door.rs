@@ -151,10 +151,9 @@ pub(super) fn scrollback_place(folder: &Path, pane: PaneId, text: &str) -> std::
     if text.is_empty() {
         return Ok(None);
     }
-    {
-        use std::os::unix::fs::DirBuilderExt as _;
-        std::fs::DirBuilder::new().recursive(true).mode(0o700).create(folder)?;
-    }
+    // A folder that someone else made first (the temporary folder is `/tmp`, anyone's, where `TMPDIR` says so) is not written in: the file
+    // that is put in it is put through a link that they left under its name, and the text of a terminal is what is in it.
+    crate::atomic_file::private_folder(folder)?;
     let path = scrollback_file(folder, pane);
     crate::atomic_file::write(&path, text.as_bytes(), crate::atomic_file::PRIVATE)?;
     Ok(Some(Place { path, line: u32::try_from(text.lines().count()).ok(), there: None }))

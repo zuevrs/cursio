@@ -94,6 +94,8 @@ mod proc_card_calm_window_tests;
 mod door_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod scrollback_door_tests;
+#[cfg(test)]
+mod scrollback_folder_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod menus_dead_ends_tests;
 #[cfg(all(test, feature = "offscreen"))]

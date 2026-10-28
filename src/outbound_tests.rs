@@ -6,4 +6,5 @@
 //! stand-in that the test wrote itself.
 
 mod plugins;
+mod places;
 mod programs;

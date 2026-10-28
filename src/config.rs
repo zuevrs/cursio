@@ -16,9 +16,29 @@ const MOST_ACP: usize = 64;
 // ---- paths ---------------------------------------------------------------
 
 fn home() -> PathBuf {
-    std::env::var_os("HOME")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("/tmp"))
+    home_of(std::env::var_os("HOME"))
+}
+
+/// `var` (the `HOME` of the environment) when it is set and not empty, else the home that the password file gives this user, else a
+/// folder that nobody can write in. It was `/tmp` once, which is anyone's: a program that is started with no `HOME` (cron, a harness
+/// that clears the environment) then read its configuration, which names the programs that Cursio starts, from `/tmp/.config/cursio`
+/// and kept its socket and its state in `/tmp`, places that another account can fill. An empty `HOME` was the folder that the program
+/// ran in, which for an agent's tool is a cloned project.
+pub(crate) fn home_of(var: Option<std::ffi::OsString>) -> PathBuf {
+    var.filter(|home| !home.is_empty()).map(PathBuf::from).or_else(passwd_home).unwrap_or_else(|| PathBuf::from("/var/empty"))
+}
+
+/// The home of this user in the password file, when it has one.
+fn passwd_home() -> Option<PathBuf> {
+    // SAFETY: getpwuid returns a pointer into static storage, or null; the text is copied before anything else is called.
+    unsafe {
+        let entry = libc::getpwuid(libc::getuid());
+        if entry.is_null() || (*entry).pw_dir.is_null() {
+            return None;
+        }
+        let dir = std::ffi::CStr::from_ptr((*entry).pw_dir).to_str().ok()?;
+        (!dir.is_empty()).then(|| PathBuf::from(dir))
+    }
 }
 
 /// Where the session server keeps its socket, and where the layout is saved.

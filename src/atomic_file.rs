@@ -32,6 +32,8 @@ mod aside_tests;
 mod piece_tests;
 #[cfg(test)]
 mod copy_tests;
+mod private;
+pub use private::{append_private, fresh_private_folder, private_folder};
 
 /// Who may use a file that is made.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

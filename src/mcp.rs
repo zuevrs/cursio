@@ -3008,7 +3008,13 @@ struct Log(Mutex<std::fs::File>);
 impl Log {
     fn from_env() -> Option<Log> {
         let path = std::env::var_os("CURSIO_MCP_LOG").filter(|path| !path.is_empty())?;
-        let file = std::fs::OpenOptions::new().create(true).append(true).open(path).ok()?;
+        Log::open(Path::new(&path))
+    }
+
+    /// The log at `path`, made for the person alone where it is not there: it holds every line that the agent and the tools said, and
+    /// that is what the panes show (a token that was typed, a path, a name).
+    fn open(path: &Path) -> Option<Log> {
+        let file = crate::atomic_file::append_private(path).ok()?;
         Some(Log(Mutex::new(file)))
     }
 
@@ -3247,6 +3253,7 @@ mod tests {
     mod old_words;
     mod helper_words;
     mod power_mode_words;
+    mod log_mode;
 
     fn words(items: &[&str]) -> Vec<String> {
         items.iter().map(|item| item.to_string()).collect()

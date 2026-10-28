@@ -1,0 +1,192 @@
+//! `t3` of the audit: what Cursio keeps, in which modes and in which places.
+//!
+//! The census itself (every place that a file or a folder is made, and in what mode) is in the report of the pack. What is pinned here are
+//! the facts that a later change could break without a red anywhere: a socket that carries what the person typed is spoken to only when it
+//! is the person's own, in a folder that is the person's alone; the program has a home even when the environment has none; and the temporary
+//! folder, which is anyone's where `TMPDIR` names `/tmp`, is used in the places that were looked at and in no other.
+
+use std::io::{BufRead as _, BufReader, Write as _};
+use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _};
+use std::os::unix::net::UnixListener;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use crate::codex_bridge::send_steer_via_socket;
+
+/// A folder of one test's own under `/tmp`, with a name that is short: the path of a socket is cut at about a hundred bytes by the system,
+/// and the temporary folder of a Mac is half of that already (`$TMPDIR` is under `/var/folders`). It is the person's alone, and is taken away
+/// with the test.
+struct Short(PathBuf);
+
+impl Short {
+    fn new(tag: &str) -> Short {
+        use std::os::unix::fs::DirBuilderExt as _;
+        static MADE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        let path = PathBuf::from("/tmp").join(format!("ob{tag}-{}-{}", std::process::id(), MADE.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
+        std::fs::DirBuilder::new().mode(0o700).create(&path).expect("a short folder in /tmp");
+        Short(path)
+    }
+}
+
+impl std::ops::Deref for Short {
+    type Target = Path;
+
+    fn deref(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for Short {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn mode_of(path: &Path) -> u32 {
+    std::fs::symlink_metadata(path).unwrap().permissions().mode() & 0o7777
+}
+
+fn uid() -> u32 {
+    // SAFETY: getuid cannot fail.
+    unsafe { libc::getuid() }
+}
+
+/// A listener at `socket` that answers one line with `reply` and gives the line it was told (None when nobody came within a moment).
+fn answering_once(socket: &Path, reply: &'static str) -> std::thread::JoinHandle<Option<String>> {
+    let listener = UnixListener::bind(socket).expect("a socket can be made in a test's folder");
+    listener.set_nonblocking(true).unwrap();
+    std::thread::spawn(move || {
+        let until = std::time::Instant::now() + Duration::from_millis(600);
+        loop {
+            match listener.accept() {
+                Ok((stream, _)) => {
+                    stream.set_nonblocking(false).unwrap();
+                    let mut told = String::new();
+                    let mut reader = BufReader::new(stream.try_clone().unwrap());
+                    reader.read_line(&mut told).ok()?;
+                    let mut stream = stream;
+                    let _ = writeln!(stream, "{reply}");
+                    return Some(told.trim().to_string());
+                }
+                Err(_) if std::time::Instant::now() < until => std::thread::sleep(Duration::from_millis(5)),
+                Err(_) => return None,
+            }
+        }
+    })
+}
+
+const LINE: &str = r#"{"jsonrpc":"2.0","id":9,"method":"turn/steer","params":{"input":[{"type":"text","text":"what the person typed"}]}}"#;
+
+/// The side channel of a relay carries what the person types to steer the agent. Its name is the number of a process and a count: anyone
+/// can work it out, and `/tmp` is anyone's, so a socket that another account made first, in a place that they can write in, must not be
+/// the one that the line goes to.
+#[test]
+fn a_steering_line_is_not_sent_to_a_socket_in_a_folder_that_others_can_write_in() {
+    let root = Short::new("a");
+    let shared = root.join("shared");
+    std::fs::create_dir(&shared).unwrap();
+    std::fs::set_permissions(&shared, std::fs::Permissions::from_mode(0o1777)).unwrap();
+    let socket = shared.join("s-1.sock");
+    let listener = answering_once(&socket, r#"{"id":9,"result":{}}"#);
+    let reply = send_steer_via_socket(&socket, LINE);
+    assert_eq!(reply, None, "a socket in a folder that others can write in is not spoken to");
+    assert_eq!(listener.join().unwrap(), None, "and nothing was told to whoever listens there");
+}
+
+#[test]
+fn a_steering_line_goes_to_a_socket_that_is_the_persons_own_in_a_folder_that_is_theirs_alone() {
+    let root = Short::new("b");
+    let folder = root.join("own");
+    crate::atomic_file::private_folder(&folder).unwrap();
+    let socket = folder.join("1-1.sock");
+    let listener = answering_once(&socket, r#"{"id":9,"result":{"turnId":"t"}}"#);
+    let reply = send_steer_via_socket(&socket, LINE).expect("the side channel of this user's own relay works");
+    assert!(reply.contains("\"turnId\":\"t\""), "{reply}");
+    assert_eq!(listener.join().unwrap().as_deref(), Some(LINE), "the whole line was told, once");
+}
+
+// The socket of a relay in a folder of the person's alone, what is not sent to another user's socket or to a folder that others can enter, and a
+// folder that someone made first, are pinned where the code is (`codex_bridge::doors_tests`, `peer::tests`: fix102 s1 made the same mend first and
+// its look at who is connected is the stronger).
+
+// ---- a home that the environment does not give ------------------------------------------------------------------------
+
+/// A program that is started with no `HOME` (cron, a harness that clears the environment) had `/tmp` for a home, and so read the
+/// configuration, which names the programs that Cursio starts, from `/tmp/.config/cursio`, and kept its socket and its state in
+/// `/tmp`: places that another account can fill. An empty `HOME` was the folder that the program ran in.
+#[test]
+fn a_program_with_no_home_in_its_environment_has_the_home_of_the_password_file_and_never_the_shared_folder() {
+    use std::ffi::OsString;
+    let given = crate::config::home_of(Some(OsString::from("/Users/someone")));
+    assert_eq!(given, PathBuf::from("/Users/someone"), "a `HOME` that is set is the home");
+    for none in [None, Some(OsString::new())] {
+        let home = crate::config::home_of(none.clone());
+        assert!(home.is_absolute(), "{none:?}: {home:?}");
+        assert_ne!(home, PathBuf::from("/tmp"), "{none:?}: the shared folder is no one's home");
+        assert!(!home.starts_with("/tmp"), "{none:?}: {home:?}");
+        assert!(!home.as_os_str().is_empty(), "{none:?}: an empty home is the folder that the program runs in");
+    }
+}
+
+// ---- the temporary folder: where it is used -----------------------------------------------------------------------------
+
+/// Every place in the product that names the temporary folder (`temp_dir()`) or `/tmp`, with the lines that do (the lines of tests are not
+/// counted), and why each is safe. The temporary folder of a Mac is the person's own, but `TMPDIR` may say `/tmp`, which is anyone's, and a
+/// name that is made of a process number is a name that another account can make first. A NEW use is a reason to read this item again: it
+/// takes a row, with the way that it keeps a folder or a file that someone else made from being the one that it writes in.
+const TEMP_PLACES: &[(&str, usize, &str)] = &[
+    ("acp/transcript.rs", 1, "the pictures of a Thread: the folder is looked at for its owner and its mode before a file is made in it"),
+    ("browser.rs", 1, "a picture of a page: a folder for the user's uid, looked at for its owner and its mode, and files made with create_new and 0600"),
+    ("browser/viewer.rs", 1, "the diagnostic log that CURSIO_LOG=1 asks for: made 0600 through atomic_file::append_private"),
+    ("chat.rs", 1, "what an @ mention read: written through chat_ui's keep_file, which refuses a folder that is not the user's alone"),
+    ("chat_ui.rs", 2, "pasted pictures and what an @ mention read: keep_file refuses a folder that is not the user's alone, and writes by create_new 0600"),
+    ("checkpoint.rs", 1, "the folder that the ignore files of a checkpoint are put in: atomic_file::fresh_private_folder, new by mkdir 0700"),
+    ("codex_bridge.rs", 2, "the folder of the side-channel sockets of the relays (atomic_file::private_folder, then the owner of the socket is looked at), and Codex's own daemon folder, whose socket is looked at by check_socket"),
+    ("gitops/probe.rs", 2, "the quarantine of a probe is made by mkdir 0700 and a taken name is skipped; the sweep takes away only what it made"),
+    ("mcp.rs", 1, "the picture that a tool takes: create_new 0600 (browser::save_shot_to), a link under the name is not followed"),
+    ("screen.rs", 1, "the default file of `cursio screen shot`, which runs only on a Mac, where the temporary folder is the person's own"),
+    ("typeahead/rank.rs", 1, "a list of places that are not offered as a project, not a use"),
+    ("workspace/editor_door.rs", 1, "the scrollback file of a pane: atomic_file::private_folder refuses a folder that is not the user's alone"),
+    ("worktree.rs", 1, "the log of a setup that has no git folder: a random name made by create_new 0600 (private_log_in)"),
+];
+
+#[test]
+fn the_temporary_folder_is_used_in_the_places_that_were_looked_at_and_in_no_other() {
+    let mut seen: std::collections::BTreeMap<String, usize> = std::collections::BTreeMap::new();
+    for (rel, text) in super::programs::sources() {
+        for line in text.lines() {
+            let code = line.trim_start();
+            if code.starts_with("//") {
+                continue;
+            }
+            if code.contains("temp_dir()") || code.contains("\"/tmp") {
+                *seen.entry(rel.clone()).or_default() += 1;
+            }
+        }
+    }
+    let table: std::collections::BTreeMap<&str, usize> = TEMP_PLACES.iter().map(|(file, count, _)| (*file, *count)).collect();
+    let mut wrong = Vec::new();
+    for (file, count) in &seen {
+        match table.get(file.as_str()) {
+            None => wrong.push(format!("{file}: {count} use(s) of the temporary folder, and no row in TEMP_PLACES says why they are safe")),
+            Some(listed) if listed != count => wrong.push(format!("{file}: {count} use(s), and TEMP_PLACES lists {listed}")),
+            Some(_) => {}
+        }
+    }
+    for (file, count) in &table {
+        if !seen.contains_key(*file) {
+            wrong.push(format!("{file}: TEMP_PLACES lists {count} use(s) and there are none: take the row out"));
+        }
+    }
+    assert!(wrong.is_empty(), "the places of the temporary folder have changed:\n{}", wrong.join("\n"));
+}
+
+/// The folder that `checkout-index -f` puts the ignore files of a checkpoint into was `cursio-ignore-PID-N` in the temporary folder, taken away
+/// and made again by name: a folder or a link that another account had made under that name first was the one that was used. It is made new
+/// now, by `mkdir` with mode 0700 (`atomic_file::fresh_private_folder`, whose own tests lay taken names in its way).
+#[test]
+fn the_folder_for_the_ignore_files_of_a_checkpoint_is_made_new_and_never_taken_by_its_name() {
+    let (_, text) = super::programs::sources().into_iter().find(|(rel, _)| rel == "checkpoint.rs").expect("the checkpoint's source");
+    assert!(text.contains("fresh_private_folder(&std::env::temp_dir(), \"cursio-ignore\")"), "the scratch folder is made by the one function that makes it new");
+    assert!(!text.contains("remove_dir_all(&scratch)") && !text.contains("create_dir_all(&scratch)"), "and not taken away and made again by its name");
+}

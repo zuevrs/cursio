@@ -177,7 +177,8 @@ pub(crate) fn cursio_log(line: impl AsRef<str>) {
     }
     let clean = line.as_ref().replace(['\r', '\n'], " | ");
     let path = std::env::temp_dir().join("cursio.log");
-    if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+    // For the person alone: a line may hold an address that was opened or a page's own words.
+    if let Ok(mut file) = crate::atomic_file::append_private(&path) {
         use std::io::Write as _;
         let ms = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)

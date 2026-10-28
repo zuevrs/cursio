@@ -471,6 +471,10 @@ pub fn is_codex_adapter(command: &[String]) -> bool {
 /// one that anyone can work out and make first, so that what a person typed to steer a Thread would be taken to their socket.
 pub fn steer_socket_for_child() -> PathBuf {
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    // SAFETY: getuid cannot fail.
+    let uid = unsafe { libc::getuid() };
+    let folder = base.join(format!("cursio-steer-{uid}"));
+    crate::atomic_file::private_folder(&folder).ok()?;
     let n = NEXT.fetch_add(1, Ordering::Relaxed);
     // SAFETY: geteuid cannot fail.
     let uid = unsafe { libc::geteuid() };
@@ -592,6 +596,24 @@ fn connects_within(socket: &Path, within: Duration) -> io::Result<()> {
     rx.recv_timeout(within).unwrap_or_else(|_| Err(io::ErrorKind::TimedOut.into()))
 }
 
+/// Why this socket is not one that only `uid` could have made, in one plain line, or nothing when it is: it is a socket, it is
+/// `uid`'s, and it lies in a folder that is `uid`'s (or root's) and that no one else can write in. The shared server's socket is spoken to
+/// only when this says nothing (the side channel of a relay asks `peer::own_socket`, the same look and a look at who is connected).
+fn not_this_users_socket(place: &Path, meta: &std::fs::Metadata, uid: u32) -> Option<String> {
+    let shown = place.display();
+    if !meta.file_type().is_socket() {
+        return Some(format!("{shown} is not a socket (a file that was left)"));
+    }
+    let parent = place.parent().and_then(|parent| std::fs::metadata(parent).ok());
+    if meta.uid() != uid {
+        return Some(format!("{shown} is not this user's"));
+    }
+    if !parent.is_some_and(|parent| (parent.uid() == uid || parent.uid() == 0) && parent.mode() & 0o022 == 0) {
+        return Some(format!("{shown} is in a folder that others could put a socket in"));
+    }
+    None
+}
+
 /// Whether this place has a socket that this user's server listens on. The socket has to be this user's, in a folder
 /// that is this user's (or root's) and that no one else can write in: `/tmp` is anyone's, and the name of the socket
 /// can be worked out by anyone, so a socket that someone else left there is not spoken to (Codex's own server
@@ -603,17 +625,9 @@ fn check_socket(place: &Path, within: Duration) -> Result<(), Missing> {
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Err(Missing::Nothing),
         Err(error) => return Err(Missing::Because(format!("{shown}: {error}"))),
     };
-    if !meta.file_type().is_socket() {
-        return Err(Missing::Because(format!("{shown} is not a socket (a file that was left)")));
-    }
     // SAFETY: getuid cannot fail.
-    let uid = unsafe { libc::getuid() };
-    let parent = place.parent().and_then(|parent| std::fs::metadata(parent).ok());
-    if meta.uid() != uid {
-        return Err(Missing::Because(format!("{shown} is not this user's")));
-    }
-    if !parent.is_some_and(|parent| (parent.uid() == uid || parent.uid() == 0) && parent.mode() & 0o022 == 0) {
-        return Err(Missing::Because(format!("{shown} is in a folder that others could put a socket in")));
+    if let Some(why) = not_this_users_socket(place, &meta, unsafe { libc::getuid() }) {
+        return Err(Missing::Because(why));
     }
     match connects_within(place, within) {
         Ok(()) => Ok(()),
