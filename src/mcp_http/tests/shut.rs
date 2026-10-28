@@ -160,7 +160,7 @@ fn what_is_asked_of_the_door_is_not_looked_at_for_one_that_may_not_ask_it() {
     // Nor is the size of a body that nobody may send.
     let huge = format!("POST /mcp HTTP/1.1\r\nHost: {}\r\nContent-Length: 50000000\r\n\r\n", host_of(&door));
     assert_eq!(raw(&door, huge.as_bytes()).status, 401);
-    let strange = format!("POST /mcp HTTP/1.1\r\nHost: evil.example\r\nTransfer-Encoding: chunked\r\n\r\nzz\r\n");
+    let strange = "POST /mcp HTTP/1.1\r\nHost: evil.example\r\nTransfer-Encoding: chunked\r\n\r\nzz\r\n";
     assert_eq!(raw(&door, strange.as_bytes()).status, 403);
     assert!(runner.calls().is_empty());
 }
@@ -193,7 +193,7 @@ fn a_body_of_more_than_a_mebibyte_gets_413_and_one_of_exactly_that_is_taken() {
     assert_eq!(raw(&door, head.as_bytes()).status, 413);
     assert!(began.elapsed() < Duration::from_secs(3));
     for length in ["99999999999999999999999999", "18446744073709551616"] {
-        let head = request("POST", "/mcp", &with_key(&door), "").iter().copied().collect::<Vec<u8>>();
+        let head = request("POST", "/mcp", &with_key(&door), "");
         let head = String::from_utf8(head).unwrap().replace("Content-Length: 0", &format!("Content-Length: {length}"));
         assert_eq!(raw(&door, head.as_bytes()).status, 413, "{length}");
     }
