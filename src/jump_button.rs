@@ -35,6 +35,39 @@ pub const LANE: f32 = 16.0;
 pub const BOTTOM: f32 = EDGE;
 pub const RIGHT: f32 = LANE + EDGE;
 
+#[cfg(test)]
+thread_local! {
+    static RIGHT_IN_TEST: std::cell::Cell<Option<f32>> = const { std::cell::Cell::new(None) };
+}
+
+/// How far from the right edge the button stands: `RIGHT`, except where a test has moved it (`stand_at_in_test`).
+fn right() -> f32 {
+    #[cfg(test)]
+    if let Some(right) = RIGHT_IN_TEST.with(std::cell::Cell::get) {
+        return right;
+    }
+    RIGHT
+}
+
+/// What puts the button back where it stands when it is dropped.
+#[cfg(test)]
+pub(crate) struct Moved;
+
+#[cfg(test)]
+impl Drop for Moved {
+    fn drop(&mut self) {
+        RIGHT_IN_TEST.with(|cell| cell.set(None));
+    }
+}
+
+/// Puts the button `right` points from the right edge of the pane, for the test that holds the returned guard: the way for a hostile test to
+/// make a button that sits on the scroll lane, which the real one never does.
+#[cfg(test)]
+pub(crate) fn stand_at_in_test(right: f32) -> Moved {
+    RIGHT_IN_TEST.with(|cell| cell.set(Some(right)));
+    Moved
+}
+
 /// The least width of a pane that has it: in a narrower one the button, the lane and the text would crowd one another.
 pub const NARROWEST: f32 = 200.0;
 
@@ -74,11 +107,12 @@ pub fn button(theme: &Theme, on_press: impl Fn(&MouseDownEvent, &mut Window, &mu
     let accent = theme.accent;
     // The one recipe of the window's hover and press for a fill that is given; the border does not change when it is pointed at.
     let (hover, pressed) = (crate::design::hover_over(theme, accent), crate::design::pressed_over(theme, accent));
+    let right = right();
     let face = div()
         .id(NAME)
         .absolute()
         .size(px(SIZE))
-        .right(px(RIGHT))
+        .right(px(right))
         .bottom(px(BOTTOM))
         .flex()
         .items_center()
@@ -94,12 +128,12 @@ pub fn button(theme: &Theme, on_press: impl Fn(&MouseDownEvent, &mut Window, &mu
         .tooltip(widgets::tip_for_icon(WORDS, None, *theme))
         .child(svg().path(ARROW).size(px(crate::controls::ICON)).flex_none().text_color(theme.on_fill));
     let face = probe::named(face, || NAME.to_string());
-    widgets::eased(widgets::moves(), face, "pane-jump-bottom-arrival", ARRIVE.time, |face, done| {
+    widgets::eased(widgets::moves(), face, "pane-jump-bottom-arrival", ARRIVE.time, move |face, done| {
         let at = arrival(done);
         let size = SIZE * at.scale;
         // It grows from its own middle: what it has not yet of its size is left at its edges.
         let left_out = (SIZE - size) / 2.0;
-        face.size(px(size)).right(px(RIGHT + left_out)).bottom(px(BOTTOM - at.below + left_out)).opacity(at.clear)
+        face.size(px(size)).right(px(right + left_out)).bottom(px(BOTTOM - at.below + left_out)).opacity(at.clear)
     })
 }
 
