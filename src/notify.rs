@@ -7,7 +7,7 @@
 //! done, or waiting for an answer. Only while the window is not in front: in
 //! the window, a dot on the tab says it.
 
-use gpui_kit::{App, SharedString, SystemNotification};
+use gpui_kit::{App, Context, SharedString, SystemNotification, SystemNotificationAction};
 use std::collections::HashMap;
 use std::io::Write as _;
 use std::path::PathBuf;
@@ -75,6 +75,157 @@ pub fn untag(tag: &str) -> Option<(Option<String>, u32)> {
     let (machine, pane) = rest.rsplit_once(':')?;
     let machine = (!machine.is_empty()).then(|| machine.to_string());
     Some((machine, pane.parse().ok()?))
+}
+
+// ---- the buttons of a banner ----------------------------------------------------------------------------------------------
+
+/// A button that a banner offers. What the system is told of one is its id and its label. The id is the same on every banner (the system
+/// keeps one category for each list of buttons, and a list that differs in an id only makes another), so it never names an ask or a pane:
+/// those are in the banner's own name, which comes back with the press.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Action {
+    /// The pane comes to the front, as a click on the banner does (a press of a button does not bring the app forward by itself).
+    Open,
+    /// Answers the permission that the banner shows with yes, once: never `always`.
+    Allow,
+    /// Answers it with no.
+    Deny,
+}
+
+impl Action {
+    const EVERY: [Action; 3] = [Action::Open, Action::Allow, Action::Deny];
+
+    /// What comes back with a press: one word for each button, the same on every banner.
+    pub fn id(self) -> &'static str {
+        match self {
+            Action::Open => "open",
+            Action::Allow => "allow",
+            Action::Deny => "deny",
+        }
+    }
+
+    /// The words on the button.
+    pub fn label(self) -> &'static str {
+        match self {
+            Action::Open => "Open",
+            Action::Allow => "Allow",
+            Action::Deny => "Deny",
+        }
+    }
+
+    /// The button that an id on a press stands for; none for an id that no list of ours has.
+    pub fn of_id(id: &str) -> Option<Action> {
+        Action::EVERY.into_iter().find(|action| action.id() == id)
+    }
+
+    fn for_system(self) -> SystemNotificationAction {
+        SystemNotificationAction { id: SharedString::from(self.id()), label: SharedString::from(self.label()) }
+    }
+}
+
+/// The most characters of the one line that a banner says of what its Allow says yes to: `Run `cargo test``, `Edit src/main.rs`. The
+/// Thread's own card cuts a command at 70 characters and puts the rest of what it asks in a block under the question; a banner has no
+/// such block, and a yes is never to be pressed for what the banner does not show whole. So a permission that takes more than this, or
+/// more than a line, is `Open` only.
+pub const ALLOWS_MOST: usize = 80;
+
+/// Whether this line is what a banner can say whole of what a yes would be for: something, on one line, within `ALLOWS_MOST`.
+pub fn fits_a_banner(line: &str) -> bool {
+    let line = line.trim();
+    !line.is_empty() && line.chars().count() <= ALLOWS_MOST && !line.contains(['\n', '\r'])
+}
+
+/// What a banner knows of the ask it is told for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AskFacts<'a> {
+    /// The queue's name for the ask (`waiting::Id`), which the banner is named by.
+    pub id: &'a str,
+    /// The one line that a yes would be given to, for an ask that can be answered from a banner at all (a permission in a Thread, with a
+    /// yes and a no to press): none for every other ask, a question and a plan among them.
+    pub allows: Option<&'a str>,
+}
+
+/// The buttons of one banner, in the order they are told to the system. The same facts always give the same list, so a banner that is
+/// updated keeps its category.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Actions(Vec<Action>);
+
+impl Actions {
+    /// Which buttons a note of this kind has, for the ask it was told for when it is one (`on` is the person's switch, "Buttons on banners"):
+    ///
+    /// - switched off, or a note that is not about an ask of a pane (the bell, a program's own words, a command that ended, an agent
+    ///   that failed or ended, an agent outside Cursio): none, exactly as banners were;
+    /// - an agent that waits: `Open`, and before it `Allow` and `Deny` when its ask is one that a banner can say whole (`fits_a_banner`).
+    pub fn for_note(kind: Kind, ask: Option<AskFacts<'_>>, on: bool) -> Actions {
+        let Some(ask) = ask.filter(|_| on && kind == Kind::Waiting) else {
+            return Actions::default();
+        };
+        match ask.allows {
+            Some(line) if fits_a_banner(line) => Actions(vec![Action::Allow, Action::Deny, Action::Open]),
+            _ => Actions(vec![Action::Open]),
+        }
+    }
+
+    pub fn list(&self) -> &[Action] {
+        &self.0
+    }
+
+    pub fn has(&self, action: Action) -> bool {
+        self.0.contains(&action)
+    }
+
+    fn for_system(&self) -> Vec<SystemNotificationAction> {
+        self.0.iter().map(|action| action.for_system()).collect()
+    }
+}
+
+/// A press on a banner that is one of ours and, for a button that acts, still on show with that button: what the window is asked to do
+/// (`workspace::notify_actions`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Response {
+    /// The banner's name; the pane it is about is in it (`untag`).
+    pub tag: String,
+    /// The button that was pressed. A click on the banner itself is `Open`.
+    pub action: Action,
+    /// The queue's name for the ask that the banner was told for, when it is one of an ask.
+    pub ask_id: Option<String>,
+    /// The line the banner said it would allow when it was told: a yes is for THAT, and the window checks that it is still what the
+    /// pane asks before it says it.
+    pub said: Option<String>,
+}
+
+/// What a banner on show offers, kept for the press to be checked against.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Offer {
+    actions: Actions,
+    ask_id: Option<String>,
+    said: Option<String>,
+}
+
+/// Where a banner is told to and taken back from: the system through GPUI, or a recorder in a test.
+pub trait Poster {
+    fn post(&mut self, notification: SystemNotification);
+    fn dismiss(&mut self, name: &str);
+}
+
+impl Poster for App {
+    fn post(&mut self, notification: SystemNotification) {
+        self.show_system_notification(notification);
+    }
+
+    fn dismiss(&mut self, name: &str) {
+        self.dismiss_system_notification(name);
+    }
+}
+
+impl<T: 'static> Poster for Context<'_, T> {
+    fn post(&mut self, notification: SystemNotification) {
+        self.show_system_notification(notification);
+    }
+
+    fn dismiss(&mut self, name: &str) {
+        self.dismiss_system_notification(name);
+    }
 }
 
 /// The number on the Dock icon for this many asks: nothing for none, the number itself up to 99, and `99+` past that (a badge has no room
@@ -281,6 +432,8 @@ struct Ledger {
     serial: u64,
     /// For each pane, the name of the notification on show.
     on_show: HashMap<String, String>,
+    /// For each name that has buttons, what it offered when it was told: a press is checked against it.
+    offers: HashMap<String, Offer>,
 }
 
 impl Ledger {
@@ -295,6 +448,7 @@ impl Ledger {
         Ledger {
             serial,
             on_show: HashMap::new(),
+            offers: HashMap::new(),
         }
     }
 
@@ -304,18 +458,26 @@ impl Ledger {
         self.serial += 1;
         let name = format!("{tag}#{}", self.serial);
         let before = self.on_show.insert(tag.to_string(), name.clone());
+        if let Some(before) = &before {
+            self.offers.remove(before);
+        }
         (name, before)
     }
 
     /// Every name on show, which are no longer.
     fn clear(&mut self) -> Vec<String> {
+        self.offers.clear();
         self.on_show.drain().map(|(_, name)| name).collect()
     }
 
     /// An ask is told under its own name: it is on show for its pane from now on, and the notification it takes the place of is
     /// the one to take away (none, when it is the same).
     fn raise_ask(&mut self, tag: &str, name: &str) -> Option<String> {
-        self.on_show.insert(tag.to_string(), name.to_string()).filter(|before| before != name)
+        let before = self.on_show.insert(tag.to_string(), name.to_string()).filter(|before| before != name);
+        if let Some(before) = &before {
+            self.offers.remove(before);
+        }
+        before
     }
 
     /// Whether this ask is the one on show for its pane.
@@ -325,9 +487,35 @@ impl Ledger {
 
     /// An ask is not asked any more; whether it was on show.
     fn lower_ask(&mut self, name: &str) -> bool {
+        self.offers.remove(name);
         let before = self.on_show.len();
         self.on_show.retain(|_, shown| shown != name);
         self.on_show.len() != before
+    }
+
+    /// What the banner of this name offers from now on: what it offered before is replaced (an ask told again in other words is told
+    /// under its name once more), and a banner that offers nothing is not kept.
+    fn offer(&mut self, name: &str, offer: Offer) {
+        if offer.actions.list().is_empty() {
+            self.offers.remove(name);
+        } else {
+            self.offers.insert(name.to_string(), offer);
+        }
+    }
+
+    /// Whether the notification of this name is the one on show for the pane that its name is about.
+    fn is_on_show(&self, name: &str) -> bool {
+        untag(name).is_some_and(|(machine, pane)| self.shows_ask(&tag(machine.as_deref(), pane), name))
+    }
+
+    /// A press of a button that acts: the response to give, when the banner is still on show and has that button. A banner that was taken
+    /// away, or told again without the button, is not pressed.
+    fn press(&self, name: &str, action: Action) -> Option<Response> {
+        if !self.is_on_show(name) {
+            return None;
+        }
+        let offer = self.offers.get(name).filter(|offer| offer.actions.has(action))?;
+        Some(Response { tag: name.to_string(), action, ask_id: offer.ask_id.clone(), said: offer.said.clone() })
     }
 }
 
@@ -344,6 +532,8 @@ pub struct Notifier {
     count: usize,
     last: Option<Note>,
     withdrawn: usize,
+    /// The person's switch, "Buttons on banners" (`notifications.banner_buttons`): off, every banner is told as it was before buttons.
+    buttons: bool,
 }
 
 impl Notifier {
@@ -358,6 +548,28 @@ impl Notifier {
             count: 0,
             last: None,
             withdrawn: 0,
+            buttons: true,
+        }
+    }
+
+    /// Whether the banners that are told from now on have buttons. What is on show keeps what it was told with.
+    pub fn set_buttons(&mut self, on: bool) {
+        self.buttons = on;
+    }
+
+    /// What a press on a banner asks of the window, for the banner of this name and the id that the system gave back (none for a click on
+    /// the banner itself). A click, and the button `Open`, always bring the pane to the front, whatever became of the banner: a pane
+    /// is never lost for being clicked late. A button that acts is taken only while the banner is on show with it: a press on one that was
+    /// taken away (the ask was answered, the person came back), or told again without it, asks nothing of the window. An id that no list of
+    /// ours has asks nothing either.
+    pub fn respond(&self, name: &str, action_id: Option<&str>) -> Option<Response> {
+        let action = match action_id {
+            None => Action::Open,
+            Some(id) => Action::of_id(id)?,
+        };
+        match action {
+            Action::Open => Some(Response { tag: name.to_string(), action, ask_id: None, said: None }),
+            _ => self.ledger.press(name, action),
         }
     }
 
@@ -381,7 +593,7 @@ impl Notifier {
 
     /// Says it, unless this pane said something a moment ago. Whether it
     /// was said.
-    pub fn deliver(&mut self, note: Note, cx: &mut App) -> bool {
+    pub fn deliver(&mut self, note: Note, cx: &mut dyn Poster) -> bool {
         let tag = note.tag();
         let now = Instant::now();
         if self
@@ -397,13 +609,13 @@ impl Notifier {
         if self.system {
             let (name, before) = self.ledger.post(&tag);
             if let Some(before) = before {
-                cx.dismiss_system_notification(&before);
+                cx.dismiss(&before);
             }
-            cx.show_system_notification(SystemNotification {
+            cx.post(SystemNotification {
                 tag: SharedString::from(name),
                 title: SharedString::from(note.title.clone()),
                 body: SharedString::from(note.body.clone()),
-                actions: Vec::new(),
+                actions: Actions::for_note(note.kind, None, self.buttons).for_system(),
             });
         }
         self.count += 1;
@@ -413,7 +625,7 @@ impl Notifier {
 
     /// Something about Cursio itself, which the user cannot see anywhere else:
     /// said whether the window is in front or not.
-    pub fn announce(&mut self, title: &str, body: &str, cx: &mut App) -> bool {
+    pub fn announce(&mut self, title: &str, body: &str, cx: &mut dyn Poster) -> bool {
         self.deliver(
             Note {
                 machine: None,
@@ -427,9 +639,9 @@ impl Notifier {
     }
 
     /// The user is back: what was said while they were away is out of date.
-    pub fn retract(&mut self, cx: &mut App) {
+    pub fn retract(&mut self, cx: &mut dyn Poster) {
         for name in self.ledger.clear() {
-            cx.dismiss_system_notification(&name);
+            cx.dismiss(&name);
         }
     }
 
@@ -449,13 +661,18 @@ impl Notifier {
     /// Tells the system of an ask under the ask's own name (`waiting::Id`). A new ask is a banner, and the notification of the pane
     /// that it takes the place of is taken away. The same ask told again, in other words, is an update under the same name, which the
     /// system shows without a banner and without a sound. Whether anything was told.
-    pub fn ask(&mut self, id: &str, note: Note, fresh: bool, cx: &mut App) -> bool {
+    ///
+    /// `allows` is the one line that a yes would be given to, when the ask is one that a banner can be answered for (see `AskFacts`): the
+    /// banner has `Allow` and `Deny` only when its own words say that line whole, so a banner whose body lacks it has `Open` only.
+    pub fn ask(&mut self, id: &str, note: Note, fresh: bool, allows: Option<&str>, cx: &mut dyn Poster) -> bool {
         let (tag, name) = (note.tag(), format!("cursio:{id}"));
+        let allows = allows.filter(|line| note.body.contains(*line));
+        let actions = Actions::for_note(note.kind, Some(AskFacts { id, allows }), self.buttons);
         if fresh {
             if let Some(before) = self.ledger.raise_ask(&tag, &name)
                 && self.system
             {
-                cx.dismiss_system_notification(&before);
+                cx.dismiss(&before);
             }
             self.bounce_if_needed(note.kind);
             self.count += 1;
@@ -466,12 +683,15 @@ impl Notifier {
             }
             self.record_as("update", &note);
         }
+        // What is on show is what it was last told with, which is what a press is checked against.
+        let said = allows.filter(|_| actions.has(Action::Allow)).map(str::to_string);
+        self.ledger.offer(&name, Offer { actions: actions.clone(), ask_id: Some(id.to_string()), said });
         if self.system {
-            cx.show_system_notification(SystemNotification {
+            cx.post(SystemNotification {
                 tag: SharedString::from(name),
                 title: SharedString::from(note.title.clone()),
                 body: SharedString::from(note.body.clone()),
-                actions: Vec::new(),
+                actions: actions.for_system(),
             });
         }
         self.last = Some(note);
@@ -479,7 +699,7 @@ impl Notifier {
     }
 
     /// An ask is not asked any more (it was answered, or the agent gave it up): what told of it is taken away.
-    pub fn withdraw_ask(&mut self, id: &str, cx: &mut App) {
+    pub fn withdraw_ask(&mut self, id: &str, cx: &mut dyn Poster) {
         let name = format!("cursio:{id}");
         if !self.ledger.lower_ask(&name) {
             return;
@@ -490,7 +710,7 @@ impl Notifier {
             self.record_as("withdrawn", &note);
         }
         if self.system {
-            cx.dismiss_system_notification(&name);
+            cx.dismiss(&name);
         }
     }
 
@@ -913,3 +1133,6 @@ mod tests {
         });
     }
 }
+
+#[cfg(test)]
+mod buttons_tests;

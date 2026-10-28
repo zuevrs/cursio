@@ -231,6 +231,7 @@ mod restart;
 #[cfg(all(test, feature = "offscreen"))]
 mod restart_tests;
 mod side_doors_tests;
+pub(crate) mod notify_actions;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
