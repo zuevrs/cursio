@@ -39,6 +39,6 @@ fn a_head_stands_over_the_threads_of_an_at_even_when_they_are_the_only_part_and_
 fn the_parts_of_the_slash_menu_keep_their_rule_a_head_only_where_there_is_more_than_one_part() {
     let one = |name: &str| Offer::Command(Command { name: name.into(), about: String::new(), hint: None });
     assert!(!Section::parted(&[one("compact"), one("review")]), "one part has none");
-    let away = Offer::TerminalOnly(Away { name: "login", terminal: false });
+    let away = Offer::TerminalOnly(Away { name: "login", terminal: false, door: "" });
     assert!(Section::parted(&[one("compact"), away]), "two parts have a head each");
 }
