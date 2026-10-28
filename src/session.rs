@@ -381,15 +381,21 @@ impl Sink {
         let mut parser = lock(&self.parser);
         *parser = Processor::new();
         *lock(&self.taps) = osc::Taps::default();
+        // The screen is let go of between the pieces, as `feed` does (`FEED_PIECE`). The first goes in under the lock that sets the size, so a
+        // picture of the usual size is put in whole, as it was.
+        let mut pieces = bytes.chunks(FEED_PIECE);
         {
             let mut term = self.term.lock();
             let (cols, rows) = (cols.clamp(1, MOST_COLS) as usize, rows.clamp(1, MOST_ROWS) as usize);
             if term.columns() != cols || term.screen_lines() != rows {
                 term.resize(GridSize { cols, rows });
             }
-            parser.advance(&mut *term, bytes);
-            self.found.changed();
+            parser.advance(&mut *term, pieces.next().unwrap_or_default());
         }
+        for piece in pieces {
+            parser.advance(&mut *self.term.lock(), piece);
+        }
+        self.found.changed();
         self.proxy.wake();
     }
 
