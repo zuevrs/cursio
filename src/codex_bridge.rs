@@ -772,20 +772,39 @@ pub fn command(args: &[String]) -> i32 {
             return 2;
         }
     };
-    let mut run = Command::new(&adapter[0]);
-    run.args(&adapter[1..]);
+    // What is added to the adapter's environment, whichever way it is run.
+    let mut env: Vec<(&str, std::ffi::OsString)> = Vec::new();
     if let Some(id) = resume {
         match (daemon_holds(&Target::here(), &id), std::env::current_exe()) {
             (Ok(Some(socket)), Ok(this)) => {
                 eprintln!("cursio: codex-bridge: the shared Codex server has {id} loaded: the chat joins it");
                 // The relay goes to the socket that was found, and to no other.
-                run.env("CURSIO_CODEX", codex_program()).env("CURSIO_CODEX_SOCK", socket).env("CODEX_PATH", this);
+                env.push(("CURSIO_CODEX", codex_program().into()));
+                env.push(("CURSIO_CODEX_SOCK", socket.into_os_string()));
+                env.push(("CODEX_PATH", this.into_os_string()));
             }
             (Ok(_), _) => {}
             (Err(why), _) => eprintln!("cursio: codex-bridge: not asking the shared Codex server ({why})"),
         }
     }
-    let error = run.exec();
+    let make = |argv: &[String], bin_dir: Option<&Path>| {
+        let mut run = Command::new(&argv[0]);
+        run.args(&argv[1..]);
+        for (name, value) in &env {
+            run.env(name, value);
+        }
+        if let Some(joined) = bin_dir.and_then(crate::adapters::path_with) {
+            run.env("PATH", joined);
+        }
+        run
+    };
+    // The adapter that is installed on this computer is started from its folder, as `node FILE`: `npx` asks the registry at every start
+    // (`adapters`, fix105). `exec` comes back only when it could not run it, and the line that was given is run then.
+    if let crate::adapters::Start::Direct { argv, bin_dir, .. } = crate::adapters::start_of(&adapter) {
+        let error = make(&argv, Some(&bin_dir)).exec();
+        eprintln!("cursio: codex-bridge: the installed adapter did not start ({}): running the line that was given", crate::io_words::why(&error));
+    }
+    let error = make(&adapter, None).exec();
     eprintln!("cursio: codex-bridge: cannot run {}: {error}", adapter[0]);
     if error.kind() == io::ErrorKind::NotFound { 127 } else { 126 }
 }

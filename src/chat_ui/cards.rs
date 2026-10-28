@@ -68,8 +68,8 @@ pub(super) fn short(value: &str, most: usize) -> String {
 /// that it does not jump when the agent is up): that it is on its way up, in one quiet line. When the agent has said nothing for
 /// `silent_after`, one more quiet line stands under that one with what is known of why (`silent_words`); the spinner stays, and the line goes
 /// with the first word of the agent, as the first line does. It is not a state of the Thread: nothing in it gives up on the agent.
-pub(super) fn starting_view(who: &str, command: Option<&str>, local: bool, theme: Theme) -> AnyElement {
-    Starting { who: who.to_string(), command: command.map(str::to_string), local, theme }.into_any_element()
+pub(super) fn starting_view(who: &str, command: Option<&str>, local: bool, theme: Theme, preparing: Option<u32>) -> AnyElement {
+    Starting { who: who.to_string(), command: command.map(str::to_string), local, theme, preparing }.into_any_element()
 }
 
 /// What stands under the field of a Thread that has no agent (`ChatLog::agentless`): the one sentence that says none was found and where to
@@ -91,8 +91,19 @@ pub(super) fn agentless_view(machine: Option<&str>, theme: Theme) -> AnyElement 
 
 /// The words of the line that says the agent is starting, wherever a Thread draws it: the empty room under a field that stands in the middle
 /// (`Starting`), and the pill over a field that stands at the foot (`ChatView::edge`, b50). One place for them, so that the line is the same.
+#[cfg(test)]
 pub(super) fn starting_words(who: &str) -> String {
-    format!("Starting {}\u{2026}", if who.is_empty() { "the agent" } else { who })
+    starting_words_for(who, None)
+}
+
+/// The same line with what the start is waiting for named (fix105, `w8`): while the agent's adapter is put on this computer for the first
+/// time (`Event::Preparing`) it says so, with the seconds that have gone by, and no longer than that; any other wait is `Starting`.
+pub(super) fn starting_words_for(who: &str, preparing: Option<u32>) -> String {
+    let who = if who.is_empty() { "the agent" } else { who };
+    match preparing {
+        Some(secs) => format!("Getting {who} ready (first time only)\u{2026} {secs}s"),
+        None => format!("Starting {who}\u{2026}"),
+    }
 }
 
 /// How long an agent that is starting may say nothing before the line under `Starting` says what is known of why.
@@ -157,6 +168,8 @@ struct Starting {
     command: Option<String>,
     local: bool,
     theme: Theme,
+    /// The seconds that the first-time install of the agent's adapter has taken, while it is going on (`ChatLog::preparing`).
+    preparing: Option<u32>,
 }
 
 /// A run of frames that the line of the start was drawn in (a keyed state lasts as long as the frames follow each other, and the line is not
@@ -177,7 +190,7 @@ impl RenderOnce for Starting {
                 .text_size(px(THREAD_ROW))
                 .text_color(dim(theme))
                 .child(widgets::spinner(crate::controls::ICON_SMALL, theme.working(), "chat-starting"))
-                .child(SharedString::from(starting_words(&self.who))),
+                .child(SharedString::from(starting_words_for(&self.who, self.preparing))),
             || "chat-starting".to_string(),
         );
         if steady() {

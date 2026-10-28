@@ -1,0 +1,825 @@
+//! The npm adapters that Claude Code, Codex and pi speak ACP through, installed once and started as `node FILE` (fix105, `w2`).
+//!
+//! `npx -y PACKAGE` asks the registry every time it starts, and may fetch a new release first: 3.5 to 10 s before the adapter says a
+//! word, where the same adapter started as `node FILE` took 0.8 to 1.8 s (real adapters, `initialize` alone, `.par/ref/adapter_init_probe.py`).
+//! So each adapter is put on this computer once, beside the other files of Cursio, and started from there. A newer one is looked
+//! for in the background, at most once a day, and is taken on the NEXT start. Whatever is not as expected (no node, no npm, an install that
+//! failed, an adapter command of the person's own) leaves today's `npx` line to run: nothing here ever stops a Thread from starting.
+//!
+//! Under `<Cursio home>/adapters/`:
+//!   `claude-1.2.3/`            an install that is whole: `node_modules/PACKAGE/...`. npm works in `.claude-installing-PID-N/` and one
+//!                              `rename` gives the folder its name, so a folder that has a name is whole and the other is never used
+//!   `claude.current`           the folder that starts (a line of text, written whole by `atomic_file`)
+//!   `claude.next`              a newer folder that is installed and has not answered `initialize` yet: the next start tries it, and
+//!                              when it answers it becomes `current` (`proved`); the old folder is kept a day for what still runs from it
+//!   `claude.skip`              a folder that ended before it answered: it is not installed again
+//!   `claude.checked`           when a newer one was last looked for (seconds)
+//!   `claude.lock`              who is installing it (a process and a time), so that two windows do not do it twice
+//!
+//! Which agents go through a package is in the cards of `vendors` (`default_acp_command` that begins with `npx -y`): Claude Code, Codex
+//! and pi. The others start their own program (`omp acp`, `gemini --acp`, `cursor-agent acp`, `opencode acp`, ...) and have nothing to install.
+
+use crate::{atomic_file, config, vendors};
+use serde::Serialize;
+use std::ffi::{OsStr, OsString};
+use std::fs::{self, OpenOptions};
+use std::io::{self, Write};
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+use std::os::unix::process::CommandExt;
+use std::path::{Component, Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+/// A newer adapter is looked for at most this often.
+pub const LOOK_EVERY: Duration = Duration::from_secs(24 * 3600);
+
+/// How long the old folder is kept after a newer one has taken its place: an adapter that still runs from it may read one more file.
+pub const KEEP_OLD_FOR: Duration = Duration::from_secs(24 * 3600);
+
+/// An install that takes longer than this is given up on (npm waits for a bad network a long time).
+const INSTALL_WITHIN: Duration = Duration::from_secs(180);
+
+/// A look at the registry that takes longer than this is given up on.
+const LOOK_WITHIN: Duration = Duration::from_secs(30);
+
+/// A lock older than this is a crashed install's: the install itself is given up on after `INSTALL_WITHIN`.
+const LOCK_STALE_AFTER: Duration = Duration::from_secs(300);
+
+/// How long a start waits for another start that is installing the same adapter.
+const LOCK_WAIT: Duration = Duration::from_secs(190);
+
+/// A folder of an install under way that is older than this was left by a crash.
+const LEFTOVER_AFTER: Duration = Duration::from_secs(3600);
+
+/// How often the end of what is waited for is looked at.
+const LOOK_EVERY_MS: u64 = 40;
+
+/// How often `progress` is told the time that went by.
+const TELL_EVERY: Duration = Duration::from_millis(250);
+
+/// Where the adapters are kept.
+pub fn home() -> PathBuf {
+    config::data_dir().join("adapters")
+}
+
+/// What a start asks of this computer, so that a test gives its own: the folder of the adapters and the places a program is looked for.
+#[derive(Clone, Debug)]
+pub struct Where {
+    pub home: PathBuf,
+    pub path: OsString,
+}
+
+impl Where {
+    pub fn here() -> Where {
+        Where { home: home(), path: std::env::var_os("PATH").unwrap_or_default() }
+    }
+}
+
+/// Whether the person (or a script) turned the direct start off: `CURSIO_ADAPTERS=npx`.
+pub fn off() -> bool {
+    off_by(std::env::var("CURSIO_ADAPTERS").ok().as_deref())
+}
+
+pub(crate) fn off_by(value: Option<&str>) -> bool {
+    value.is_some_and(|word| word.trim().eq_ignore_ascii_case("npx"))
+}
+
+/// One agent that speaks ACP through an npm package.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Adapter {
+    /// The card's key: `claude`, `codex`, `pi`.
+    pub name: &'static str,
+    /// What the Thread calls the agent.
+    pub display: &'static str,
+    /// The npm package, with its scope.
+    pub package: String,
+}
+
+/// The adapters that the cards run through a package.
+pub fn known() -> Vec<Adapter> {
+    vendors::VendorId::ALL
+        .iter()
+        .filter_map(|id| {
+            let spec = id.spec();
+            let words: Vec<String> = spec.default_acp_command?.split_whitespace().map(str::to_string).collect();
+            let (package, _) = launcher(&words)?;
+            Some(Adapter { name: spec.key, display: spec.display_name, package })
+        })
+        .collect()
+}
+
+/// `npx -y PACKAGE ARGS...` taken apart: the package, and what follows it. Any other flag of npx, or any other program, is not this.
+fn launcher(command: &[String]) -> Option<(String, Vec<String>)> {
+    let program = Path::new(command.first()?).file_name()?.to_str()?;
+    if program != "npx" {
+        return None;
+    }
+    let mut words = command[1..].iter();
+    let mut package = None;
+    for word in words.by_ref() {
+        match word.as_str() {
+            "-y" | "--yes" => {}
+            flag if flag.starts_with('-') => return None,
+            name => {
+                package = Some(name.to_string());
+                break;
+            }
+        }
+    }
+    Some((package?, words.cloned().collect()))
+}
+
+/// The adapter that a command line runs through `npx`, and the arguments it is given. A package with a version of its own
+/// (`PACKAGE@0.3.1`) is the person's choice and stays npx's; `@latest` is the same as none.
+pub fn adapter_for(command: &[String]) -> Option<(Adapter, Vec<String>)> {
+    let (spec, args) = launcher(command)?;
+    let package = spec.strip_suffix("@latest").unwrap_or(&spec);
+    known().into_iter().find(|adapter| adapter.package == package).map(|adapter| (adapter, args))
+}
+
+/// The words of a failure, to be said as they are.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Failed(pub String);
+
+impl std::fmt::Display for Failed {
+    fn fmt(&self, to: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        to.write_str(&self.0)
+    }
+}
+
+impl From<io::Error> for Failed {
+    fn from(error: io::Error) -> Failed {
+        Failed(crate::io_words::why(&error))
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------------
+// Where a program is, and what a folder holds.
+
+fn is_program(path: &Path) -> bool {
+    fs::metadata(path).is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
+}
+
+/// The first place of `path` that has a program of this name. Only the folders named from the root are looked in (`agents::path_dirs`,
+/// fix102 s7): `node` is never taken from the folder a project's own file adds relative to the process.
+pub fn find_in(path: &OsStr, name: &str) -> Option<PathBuf> {
+    crate::agents::path_dirs(path).into_iter().map(|dir| dir.join(name)).find(|candidate| is_program(candidate))
+}
+
+/// The node and the npm that the `npx` of these places belongs to. An npm is the one that stands in the same folder as the `npx` that
+/// would have run: a stand-in `npx` that someone put first (a test, a person's own wrapper) has none beside it, and then nothing is
+/// installed and what they put first runs, as it did.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Tools {
+    pub node: PathBuf,
+    pub npm: PathBuf,
+}
+
+pub fn tools_in(path: &OsStr) -> Result<Tools, Failed> {
+    let npx = find_in(path, "npx").ok_or_else(|| Failed("npx was not found".into()))?;
+    let dir = npx.parent().ok_or_else(|| Failed("npx has no folder".into()))?;
+    let npm = dir.join("npm");
+    if !is_program(&npm) {
+        return Err(Failed("npm was not found beside npx".into()));
+    }
+    let node = Some(dir.join("node")).filter(|node| is_program(node)).or_else(|| find_in(path, "node")).ok_or_else(|| Failed("node was not found".into()))?;
+    Ok(Tools { node, npm })
+}
+
+/// A name of a folder of this adapter: `NAME-VERSION`, and no path in it.
+fn is_folder_name(folder: &str, name: &str) -> bool {
+    folder
+        .strip_prefix(name)
+        .and_then(|rest| rest.strip_prefix('-'))
+        .is_some_and(|version| !version.is_empty() && version.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '+' | '_')))
+}
+
+fn package_root(folder: &Path, package: &str) -> PathBuf {
+    package.split('/').fold(folder.join("node_modules"), |path, part| path.join(part))
+}
+
+fn package_json(folder: &Path, package: &str) -> Option<serde_json::Value> {
+    serde_json::from_str(&fs::read_to_string(package_root(folder, package).join("package.json")).ok()?).ok()
+}
+
+/// The file that the package's own `bin` names, when it is whole in `folder`: a string, or the entry of the package's short name (else the
+/// first). A file that leaves the package (`..`, an absolute path) is not taken.
+pub fn bin_of(folder: &Path, package: &str) -> Option<PathBuf> {
+    let json = package_json(folder, package)?;
+    let file = match json.get("bin")? {
+        serde_json::Value::String(file) => file.clone(),
+        serde_json::Value::Object(map) => {
+            let short = package.rsplit('/').next().unwrap_or(package);
+            map.get(short).or_else(|| map.values().next())?.as_str()?.to_string()
+        }
+        _ => return None,
+    };
+    if !Path::new(&file).components().all(|part| matches!(part, Component::Normal(_) | Component::CurDir)) {
+        return None;
+    }
+    let path = package_root(folder, package).join(file);
+    path.is_file().then_some(path)
+}
+
+/// The version that the package says it is, as a word that can stand in a folder's name.
+fn version_of(folder: &Path, package: &str) -> Option<String> {
+    let version = package_json(folder, package)?.get("version")?.as_str()?.to_string();
+    (!version.is_empty() && version.len() <= 40 && version.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '+' | '_'))).then_some(version)
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------------
+// The pointers.
+
+fn pointer(home: &Path, name: &str, kind: &str) -> PathBuf {
+    home.join(format!("{name}.{kind}"))
+}
+
+fn read_folder(home: &Path, name: &str, kind: &str) -> Option<String> {
+    let text = fs::read_to_string(pointer(home, name, kind)).ok()?;
+    let folder = text.trim();
+    is_folder_name(folder, name).then(|| folder.to_string())
+}
+
+fn write_pointer(home: &Path, name: &str, kind: &str, text: &str) -> io::Result<()> {
+    atomic_file::write(&pointer(home, name, kind), format!("{text}\n").as_bytes(), atomic_file::PRIVATE)
+}
+
+fn remove_pointer(home: &Path, name: &str, kind: &str) {
+    let _ = fs::remove_file(pointer(home, name, kind));
+}
+
+fn unix_secs(at: SystemTime) -> u64 {
+    at.duration_since(UNIX_EPOCH).map_or(0, |since| since.as_secs())
+}
+
+/// The folder that is to start: a newer one that has not been tried yet (`trial`), else the one that has been. A folder that is not whole
+/// is none.
+fn chosen(home: &Path, adapter: &Adapter) -> Option<(String, bool)> {
+    let whole = |folder: &String| bin_of(&home.join(folder), &adapter.package).is_some();
+    let skipped = read_folder(home, adapter.name, "skip");
+    if let Some(next) = read_folder(home, adapter.name, "next").filter(|next| whole(next) && skipped.as_ref() != Some(next)) {
+        return Some((next, true));
+    }
+    read_folder(home, adapter.name, "current").filter(whole).map(|current| (current, false))
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------------
+// The start.
+
+/// The folder an adapter is started from.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct InUse {
+    pub adapter: Adapter,
+    pub folder: String,
+    /// A newer one that has not answered `initialize` yet.
+    pub trial: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Start {
+    /// `node FILE ARGS`, from an install that is whole; `bin_dir` is what the adapter's own programs are looked for in.
+    Direct { in_use: InUse, argv: Vec<String>, bin_dir: PathBuf },
+    /// As given. `why` is a line for the person where a direct start could have been and was not.
+    AsGiven { why: Option<String> },
+}
+
+/// The value of `PATH` for an adapter that starts from its folder: the folder's own programs first, as `npx` makes it for the package it runs.
+pub fn path_with(bin_dir: &Path) -> Option<OsString> {
+    let old = std::env::var_os("PATH").unwrap_or_default();
+    let places = std::iter::once(bin_dir.to_path_buf()).chain(crate::agents::path_dirs(&old));
+    std::env::join_paths(places).ok()
+}
+
+/// How a command line is to be started now. Nothing is installed here and nothing is waited for.
+pub fn start_of(command: &[String]) -> Start {
+    start_in(&Where::here(), command)
+}
+
+pub fn start_in(w: &Where, command: &[String]) -> Start {
+    let as_given = Start::AsGiven { why: None };
+    let Some((adapter, args)) = adapter_for(command) else { return as_given };
+    if off() {
+        return as_given;
+    }
+    let Some((folder, trial)) = chosen(&w.home, &adapter) else { return as_given };
+    let Some(node) = tools_in(&w.path).map(|tools| tools.node).ok().or_else(|| find_in(&w.path, "node")) else {
+        return Start::AsGiven { why: Some(format!("{} starts through npx: node was not found", adapter.display)) };
+    };
+    let root = w.home.join(&folder);
+    let Some(bin) = bin_of(&root, &adapter.package) else { return as_given };
+    let mut argv = vec![node.to_string_lossy().into_owned(), bin.to_string_lossy().into_owned()];
+    argv.extend(args);
+    Start::Direct { in_use: InUse { adapter, folder, trial }, argv, bin_dir: root.join("node_modules").join(".bin") }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------------
+// Running npm.
+
+static COUNT: AtomicU64 = AtomicU64::new(0);
+
+struct Ran {
+    out: String,
+    err: String,
+    ok: bool,
+}
+
+/// Runs a program of the npm kind in its own group and waits for it: `progress` is told the time that has gone by, and the program is
+/// ended when it takes longer than `within`.
+fn run_tool(program: &Path, args: &[&OsStr], home: &Path, within: Duration, progress: &mut dyn FnMut(Duration)) -> Result<Ran, Failed> {
+    let stem = format!(".npm-{}-{}", std::process::id(), COUNT.fetch_add(1, Ordering::Relaxed));
+    let (out_file, err_file) = (home.join(format!("{stem}.out")), home.join(format!("{stem}.err")));
+    let result = (|| {
+        let mut child = Command::new(program)
+            .args(args)
+            .env("npm_config_update_notifier", "false")
+            .env("npm_config_fund", "false")
+            .stdin(Stdio::null())
+            .stdout(Stdio::from(fs::File::create(&out_file)?))
+            .stderr(Stdio::from(fs::File::create(&err_file)?))
+            .process_group(0)
+            .spawn()?;
+        let (begun, mut told) = (Instant::now(), Instant::now());
+        let status = loop {
+            if let Some(status) = child.try_wait()? {
+                break status;
+            }
+            if begun.elapsed() > within {
+                // SAFETY: the group is the one this made for the program.
+                unsafe { libc::kill(-(child.id() as i32), libc::SIGKILL) };
+                let _ = child.wait();
+                return Err(Failed("it took too long".into()));
+            }
+            if told.elapsed() >= TELL_EVERY {
+                told = Instant::now();
+                progress(begun.elapsed());
+            }
+            std::thread::sleep(Duration::from_millis(LOOK_EVERY_MS));
+        };
+        Ok(Ran {
+            out: fs::read_to_string(&out_file).unwrap_or_default(),
+            err: fs::read_to_string(&err_file).unwrap_or_default(),
+            ok: status.success(),
+        })
+    })();
+    let _ = fs::remove_file(&out_file);
+    let _ = fs::remove_file(&err_file);
+    result
+}
+
+/// What npm said last, in a line a person can read: its own last line of the error, cut.
+fn last_line(text: &str) -> String {
+    let line = text.lines().rev().map(str::trim).find(|line| !line.is_empty()).unwrap_or("it ended with no words");
+    crate::graphemes::head(line, 160).to_string()
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------------
+// The lock.
+
+/// One install of one adapter at a time over all the windows: a file made by `create_new`, with the process and the time in it.
+struct Lock {
+    path: PathBuf,
+}
+
+impl Lock {
+    fn take(home: &Path, name: &str, progress: &mut dyn FnMut(Duration)) -> Result<Lock, Failed> {
+        let path = pointer(home, name, "lock");
+        let (begun, mut told) = (Instant::now(), Instant::now());
+        loop {
+            match OpenOptions::new().write(true).create_new(true).mode(0o600).open(&path) {
+                Ok(mut file) => {
+                    let _ = write!(file, "{} {}", std::process::id(), unix_secs(SystemTime::now()));
+                    return Ok(Lock { path });
+                }
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+                    if Lock::is_stale(&path) {
+                        let _ = fs::remove_file(&path);
+                        continue;
+                    }
+                    if begun.elapsed() > LOCK_WAIT {
+                        return Err(Failed("another start is still installing it".into()));
+                    }
+                    if told.elapsed() >= TELL_EVERY {
+                        told = Instant::now();
+                        progress(begun.elapsed());
+                    }
+                    std::thread::sleep(Duration::from_millis(LOOK_EVERY_MS));
+                }
+                Err(error) => return Err(error.into()),
+            }
+        }
+    }
+
+    /// A lock of a process that is gone, or one that is older than any install is allowed to be. A lock that has no words yet is being
+    /// written: it is given a few seconds.
+    fn is_stale(path: &Path) -> bool {
+        let text = fs::read_to_string(path).unwrap_or_default();
+        let mut words = text.split_whitespace();
+        let (pid, at) = (words.next().and_then(|w| w.parse::<i32>().ok()), words.next().and_then(|w| w.parse::<u64>().ok()));
+        match (pid, at) {
+            (Some(pid), Some(at)) => {
+                // SAFETY: signal 0 only asks whether the process is there.
+                let gone = unsafe { libc::kill(pid, 0) } != 0 && io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH);
+                gone || unix_secs(SystemTime::now()).saturating_sub(at) > LOCK_STALE_AFTER.as_secs()
+            }
+            _ => fs::metadata(path).and_then(|meta| meta.modified()).ok().and_then(|at| at.elapsed().ok()).is_some_and(|age| age > Duration::from_secs(5)),
+        }
+    }
+}
+
+impl Drop for Lock {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.path);
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------------
+// Installing.
+
+/// Puts one package under its own name: npm works in a folder of its own that nothing uses, and one `rename` gives it the name
+/// `NAME-VERSION` when it is whole. Returns the folder's name.
+fn install_package(w: &Where, tools: &Tools, adapter: &Adapter, spec: &str, progress: &mut dyn FnMut(Duration)) -> Result<String, Failed> {
+    fs::create_dir_all(&w.home)?;
+    let temp = w.home.join(format!(".{}-installing-{}-{}", adapter.name, std::process::id(), COUNT.fetch_add(1, Ordering::Relaxed)));
+    let _ = fs::remove_dir_all(&temp);
+    fs::create_dir_all(&temp)?;
+    let result = (|| {
+        let ran = run_tool(
+            &tools.npm,
+            &[OsStr::new("install"), OsStr::new("--prefix"), temp.as_os_str(), OsStr::new("--no-audit"), OsStr::new("--no-fund"), OsStr::new("--ignore-scripts"), OsStr::new(spec)],
+            &w.home,
+            INSTALL_WITHIN,
+            progress,
+        )?;
+        if !ran.ok {
+            return Err(Failed(format!("npm could not install {}: {}", adapter.package, last_line(&ran.err))));
+        }
+        let version = version_of(&temp, &adapter.package).ok_or_else(|| Failed(format!("npm finished and {} is not whole", adapter.package)))?;
+        bin_of(&temp, &adapter.package).ok_or_else(|| Failed(format!("npm finished and {} has no program to start", adapter.package)))?;
+        let folder = format!("{}-{}", adapter.name, version);
+        let target = w.home.join(&folder);
+        if bin_of(&target, &adapter.package).is_none() {
+            let _ = fs::remove_dir_all(&target);
+            fs::rename(&temp, &target)?;
+        }
+        Ok(folder)
+    })();
+    let _ = fs::remove_dir_all(&temp);
+    result
+}
+
+/// An adapter that is ready to start: the folder, installing it first when there is none. It waits for another start that is doing the
+/// same, and `progress` is told how long it has waited.
+pub fn ensure(w: &Where, adapter: &Adapter, progress: &mut dyn FnMut(Duration)) -> Result<String, Failed> {
+    if let Some((folder, _)) = chosen(&w.home, adapter) {
+        return Ok(folder);
+    }
+    // What was installed and did not start is not installed again by a start: only the look for a newer one does it.
+    if read_folder(&w.home, adapter.name, "skip").is_some() {
+        return Err(Failed(format!("the {} adapter that was installed did not start", adapter.display)));
+    }
+    let tools = tools_in(&w.path)?;
+    fs::create_dir_all(&w.home)?;
+    // From here a person waits: the Thread says so at once, and then at every quarter of a second that goes by.
+    progress(Duration::ZERO);
+    let _lock = Lock::take(&w.home, adapter.name, progress)?;
+    if let Some((folder, _)) = chosen(&w.home, adapter) {
+        return Ok(folder);
+    }
+    tidy(&w.home, adapter);
+    let folder = install_package(w, &tools, adapter, &format!("{}@latest", adapter.package), progress)?;
+    write_pointer(&w.home, adapter.name, "current", &folder)?;
+    Ok(folder)
+}
+
+/// What a look for a newer adapter came to.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Looked {
+    /// Looked less than a day ago.
+    NotDue,
+    /// What there is, is the newest (or the newest is one that did not start).
+    UpToDate,
+    /// A newer one is installed beside the old: the next start tries it.
+    Installed(String),
+}
+
+/// Looks for a newer adapter, at most once a day unless `force`, and installs it beside the old: `next` is what the next start tries.
+/// Where nothing is installed yet it is the first install.
+pub fn update(w: &Where, adapter: &Adapter, now: SystemTime, force: bool, progress: &mut dyn FnMut(Duration)) -> Result<Looked, Failed> {
+    let checked = fs::read_to_string(pointer(&w.home, adapter.name, "checked")).ok().and_then(|text| text.trim().parse::<u64>().ok());
+    if !force && checked.is_some_and(|at| unix_secs(now).saturating_sub(at) < LOOK_EVERY.as_secs()) {
+        return Ok(Looked::NotDue);
+    }
+    let tools = tools_in(&w.path)?;
+    fs::create_dir_all(&w.home)?;
+    // Said before the look: a network that is down is not asked again at every start of the day.
+    write_pointer(&w.home, adapter.name, "checked", &unix_secs(now).to_string())?;
+    let ran = run_tool(&tools.npm, &[OsStr::new("view"), OsStr::new(&adapter.package), OsStr::new("version")], &w.home, LOOK_WITHIN, progress)?;
+    if !ran.ok {
+        return Err(Failed(format!("npm could not look for {}: {}", adapter.package, last_line(&ran.err))));
+    }
+    let latest = ran.out.trim().to_string();
+    let wanted = format!("{}-{}", adapter.name, latest);
+    if !is_folder_name(&wanted, adapter.name) {
+        return Err(Failed(format!("npm said a version of {} that is not one", adapter.package)));
+    }
+    let have = |kind: &str| read_folder(&w.home, adapter.name, kind).as_deref() == Some(wanted.as_str());
+    if have("current") || have("next") || have("skip") {
+        return Ok(Looked::UpToDate);
+    }
+    let _lock = Lock::take(&w.home, adapter.name, progress)?;
+    tidy(&w.home, adapter);
+    let folder = install_package(w, &tools, adapter, &format!("{}@{}", adapter.package, latest), progress)?;
+    let kind = if chosen(&w.home, adapter).is_some() { "next" } else { "current" };
+    write_pointer(&w.home, adapter.name, kind, &folder)?;
+    Ok(Looked::Installed(folder))
+}
+
+/// Looks for a newer one in the background, once a day, and says nothing: a person has no use for what it could not do.
+pub fn look_in_background(adapter: Adapter) {
+    std::thread::spawn(move || {
+        let _ = update(&Where::here(), &adapter, SystemTime::now(), false, &mut |_| {});
+    });
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------------
+// What a start proved.
+
+/// The adapter that started from `folder` answered `initialize`: a newer one that was on trial is now the one that starts, and the old
+/// folder is kept a day for what still runs from it.
+pub fn proved(w: &Where, adapter: &Adapter, folder: &str) {
+    if read_folder(&w.home, adapter.name, "next").as_deref() == Some(folder) {
+        let old = read_folder(&w.home, adapter.name, "current");
+        if write_pointer(&w.home, adapter.name, "current", folder).is_ok() {
+            remove_pointer(&w.home, adapter.name, "next");
+            remove_pointer(&w.home, adapter.name, "skip");
+            // The day of the old folder is counted from now, not from the day it was installed (`tidy_at` goes by the folder's time).
+            if let Some(old) = old.filter(|old| old != folder) {
+                let _ = fs::File::open(w.home.join(old)).and_then(|dir| dir.set_modified(SystemTime::now()));
+            }
+        }
+    }
+    forget_said(w, adapter);
+}
+
+/// The adapter that started from `folder` ended before it answered: that folder is not used again and not installed again, and the
+/// old one that works is what starts. A start that has no other folder has the `npx` line.
+pub fn distrust(w: &Where, adapter: &Adapter, folder: &str) {
+    let (next, current) = (read_folder(&w.home, adapter.name, "next"), read_folder(&w.home, adapter.name, "current"));
+    if next.as_deref() == Some(folder) {
+        remove_pointer(&w.home, adapter.name, "next");
+    } else if current.as_deref() == Some(folder) {
+        remove_pointer(&w.home, adapter.name, "current");
+    } else {
+        return;
+    }
+    let _ = write_pointer(&w.home, adapter.name, "skip", folder);
+    if is_folder_name(folder, adapter.name) {
+        let _ = fs::remove_dir_all(w.home.join(folder));
+    }
+}
+
+/// Takes away what is left of installs that crashed, and the old folders whose day is over.
+fn tidy(home: &Path, adapter: &Adapter) {
+    tidy_at(home, adapter, SystemTime::now());
+}
+
+pub(crate) fn tidy_at(home: &Path, adapter: &Adapter, now: SystemTime) {
+    let Ok(entries) = fs::read_dir(home) else { return };
+    let (current, next) = (read_folder(home, adapter.name, "current"), read_folder(home, adapter.name, "next"));
+    let age = |path: &Path| fs::metadata(path).and_then(|meta| meta.modified()).ok().and_then(|at| now.duration_since(at).ok()).unwrap_or_default();
+    for entry in entries.flatten() {
+        let (path, name) = (entry.path(), entry.file_name().to_string_lossy().into_owned());
+        if name.starts_with(&format!(".{}-installing-", adapter.name)) {
+            if age(&path) > LEFTOVER_AFTER {
+                let _ = fs::remove_dir_all(&path);
+            }
+        } else if is_folder_name(&name, adapter.name) && path.is_dir() && current.as_deref() != Some(&name) && next.as_deref() != Some(&name) && age(&path) > KEEP_OLD_FOR {
+            let _ = fs::remove_dir_all(&path);
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------------
+// A start that makes the adapter ready.
+
+/// What a start found.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Ready {
+    /// Started directly from this folder.
+    Direct(InUse),
+    /// Through `npx`; `why` is for the person where a direct start was not possible.
+    Npx { why: Option<String> },
+    /// Not an adapter from a package: the program is the agent's own.
+    Own,
+}
+
+impl Ready {
+    /// How the adapter is said to be started in the clock of the switch (`switch_timeline`): `direct`, or `npx` for an agent that has a
+    /// package; an agent that starts its own program has none to say.
+    pub fn how(&self) -> Option<&'static str> {
+        match self {
+            Ready::Direct(_) => Some("direct"),
+            Ready::Npx { .. } => Some("npx"),
+            Ready::Own => None,
+        }
+    }
+}
+
+/// Makes the adapter of this command ready, waiting for the first install when there is none (`progress` is told how long). Anything that
+/// goes wrong leaves the `npx` line.
+pub fn make_ready(command: &[String], progress: &mut dyn FnMut(&Adapter, Duration)) -> Ready {
+    make_ready_in(&Where::here(), command, progress)
+}
+
+pub fn make_ready_in(w: &Where, command: &[String], progress: &mut dyn FnMut(&Adapter, Duration)) -> Ready {
+    let Some((adapter, _)) = adapter_for(command) else { return Ready::Own };
+    match start_in(w, command) {
+        Start::Direct { in_use, .. } => return Ready::Direct(in_use),
+        Start::AsGiven { why: Some(why) } => return Ready::Npx { why: Some(why) },
+        Start::AsGiven { why: None } => {}
+    }
+    if off() {
+        return Ready::Npx { why: None };
+    }
+    // A stand-in `npx` that someone put first has no npm beside it: it runs, and nothing is installed.
+    if tools_in(&w.path).is_err() {
+        return Ready::Npx { why: None };
+    }
+    match ensure(w, &adapter, &mut |waited| progress(&adapter, waited)) {
+        Ok(_) => match start_in(w, command) {
+            Start::Direct { in_use, .. } => Ready::Direct(in_use),
+            Start::AsGiven { why } => Ready::Npx { why },
+        },
+        Err(failed) => Ready::Npx { why: Some(format!("{} starts through npx: {}", adapter.display, failed.0)) },
+    }
+}
+
+/// Says a reason once: the same words are not said again until something else has been said (or the direct start worked and the words
+/// were forgotten by `proved`).
+pub fn said_once(w: &Where, adapter: &Adapter, why: &str) -> bool {
+    let file = pointer(&w.home, adapter.name, "said");
+    if fs::read_to_string(&file).ok().is_some_and(|text| text.trim() == why) {
+        return false;
+    }
+    let _ = fs::create_dir_all(&w.home);
+    let _ = atomic_file::write(&file, why.as_bytes(), atomic_file::PRIVATE);
+    true
+}
+
+pub fn forget_said(w: &Where, adapter: &Adapter) {
+    remove_pointer(&w.home, adapter.name, "said");
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------------
+// `cursio adapters`.
+
+#[derive(Debug, Serialize, PartialEq, Eq)]
+pub struct Row {
+    pub name: &'static str,
+    pub package: String,
+    pub current: Option<String>,
+    pub next: Option<String>,
+    pub skipped: Option<String>,
+    pub checked: Option<u64>,
+    pub program: Option<String>,
+}
+
+fn version_in_folder(folder: &str, name: &str) -> String {
+    folder.strip_prefix(name).and_then(|rest| rest.strip_prefix('-')).unwrap_or(folder).to_string()
+}
+
+pub fn rows(w: &Where) -> Vec<Row> {
+    known()
+        .into_iter()
+        .map(|adapter| {
+            let kind = |kind: &str| read_folder(&w.home, adapter.name, kind);
+            let program = chosen(&w.home, &adapter).and_then(|(folder, _)| bin_of(&w.home.join(folder), &adapter.package)).map(|file| file.to_string_lossy().into_owned());
+            Row {
+                name: adapter.name,
+                package: adapter.package.clone(),
+                current: kind("current"),
+                next: kind("next"),
+                skipped: kind("skip"),
+                checked: fs::read_to_string(pointer(&w.home, adapter.name, "checked")).ok().and_then(|text| text.trim().parse().ok()),
+                program,
+            }
+        })
+        .collect()
+}
+
+/// The table that `cursio adapters list` prints.
+pub fn table(rows: &[Row], now: SystemTime) -> String {
+    let mut text = format!("{:<8} {:<40} {:<10} {:<10} {}\n", "agent", "package", "installed", "newer", "looked for a newer one");
+    for row in rows {
+        let version = |folder: &Option<String>| folder.as_deref().map_or("-".to_string(), |folder| version_in_folder(folder, row.name));
+        let looked = row.checked.map_or("never".to_string(), |at| {
+            let hours = unix_secs(now).saturating_sub(at) / 3600;
+            if hours == 0 { "less than an hour ago".to_string() } else { format!("{hours} h ago") }
+        });
+        text.push_str(&format!("{:<8} {:<40} {:<10} {:<10} {}\n", row.name, row.package, version(&row.current), version(&row.next), looked));
+    }
+    text
+}
+
+const USAGE: &str = "\
+cursio adapters: the adapters that Claude Code, Codex and pi speak ACP through, kept on this computer
+
+  cursio adapters list [--json]       what is installed, and when a newer one was looked for
+  cursio adapters install [NAME]      installs the adapter (all of them with no name), once
+  cursio adapters update [NAME]       looks for a newer one now and installs it beside the old: the next start takes it
+  cursio adapters path NAME           the file that is started (node FILE), and exit 1 where none is installed
+
+An agent that starts its own program (omp, Gemini, Cursor Agent, OpenCode) has none. CURSIO_ADAPTERS=npx keeps the npx line.
+";
+
+fn chosen_adapters(name: Option<&String>) -> Result<Vec<Adapter>, String> {
+    let all = known();
+    match name {
+        None => Ok(all),
+        Some(name) => all.into_iter().find(|adapter| adapter.name == name.as_str()).map(|adapter| vec![adapter]).ok_or_else(|| {
+            format!("cursio adapters: no adapter is called {name} (they are {})", known().iter().map(|adapter| adapter.name).collect::<Vec<_>>().join(", "))
+        }),
+    }
+}
+
+/// `cursio adapters ...`; the exit code.
+pub fn command(args: &[String]) -> i32 {
+    let w = Where::here();
+    let json = args.iter().any(|arg| arg == "--json");
+    let words: Vec<&String> = args.iter().filter(|arg| !arg.starts_with("--")).collect();
+    let (verb, name) = (words.first().map(|word| word.as_str()), words.get(1).copied());
+    let say_progress = |adapter: &Adapter, what: &str| eprintln!("cursio adapters: {what} {}", adapter.display);
+    match verb {
+        None | Some("list") => {
+            let rows = rows(&w);
+            if json {
+                println!("{}", serde_json::to_string_pretty(&rows).unwrap_or_default());
+            } else {
+                print!("{}", table(&rows, SystemTime::now()));
+            }
+            0
+        }
+        Some("install") | Some("update") => {
+            let adapters = match chosen_adapters(name) {
+                Ok(adapters) => adapters,
+                Err(words) => {
+                    eprintln!("{words}");
+                    return 2;
+                }
+            };
+            let mut code = 0;
+            for adapter in adapters {
+                say_progress(&adapter, if verb == Some("install") { "installing" } else { "looking for a newer" });
+                let done = if verb == Some("install") {
+                    ensure(&w, &adapter, &mut |_| {}).map(|folder| format!("{} is in {folder}", adapter.display))
+                } else {
+                    update(&w, &adapter, SystemTime::now(), true, &mut |_| {}).map(|looked| match looked {
+                        Looked::Installed(folder) => format!("{}: {folder} is installed; the next start takes it", adapter.display),
+                        _ => format!("{} is up to date", adapter.display),
+                    })
+                };
+                match done {
+                    Ok(line) => println!("{line}"),
+                    Err(failed) => {
+                        eprintln!("cursio adapters: {}: {}", adapter.display, failed.0);
+                        code = 1;
+                    }
+                }
+            }
+            code
+        }
+        Some("path") => match chosen_adapters(name) {
+            Ok(adapters) if name.is_some() => match rows(&w).into_iter().find(|row| row.name == adapters[0].name).and_then(|row| row.program) {
+                Some(program) => {
+                    println!("{program}");
+                    0
+                }
+                None => {
+                    eprintln!("cursio adapters: {} is not installed", adapters[0].display);
+                    1
+                }
+            },
+            Ok(_) => {
+                eprintln!("cursio adapters path: which one? ({})", known().iter().map(|adapter| adapter.name).collect::<Vec<_>>().join(", "));
+                2
+            }
+            Err(words) => {
+                eprintln!("{words}");
+                2
+            }
+        },
+        Some("help") => {
+            print!("{USAGE}");
+            0
+        }
+        Some(other) => {
+            eprintln!("cursio adapters: unknown word {other}\n\n{USAGE}");
+            2
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "adapters_tests.rs"]
+mod tests;
