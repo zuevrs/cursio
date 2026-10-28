@@ -312,3 +312,27 @@ fn a_session_that_holds_less_than_the_rows_say_ends_the_preview_and_shows_what_t
     assert_eq!(items, 0, "the file was longer than what the agent says it has: the rows are not what it will tell");
     assert!(cx.update(|cx| view.read(cx).states.read(cx).hides_the_list(cx)), "the card of the load is over the room again, and what the list holds is not seen");
 }
+
+/// A session of twenty thousand updates takes the place of the rows in a few milliseconds of the window's own work (13 ms of CPU time in this
+/// test, which is built without optimisation, and the app's is far less), so what the clock's stage `replay_quiet` to `swap_done` shows (a frame
+/// or two, and the pipe) is not this work. The time is the thread's CPU time, so a loaded machine does not count; the bound is ten times what was seen.
+#[gpui_kit::test]
+fn the_swap_of_a_session_of_twenty_thousand_updates_costs_the_window_a_few_milliseconds(cx: &mut TestAppContext) {
+    use crate::testkit::mutate::thread_cpu_time;
+    let _clock = widgets::step_clock_in_test();
+    let (_guard, handle, terminal, view) = omp_window(cx, Begins::Asked("s-1"), vec![Event::Reset, hello(false, Some("s-1")), preview_of(9992..10_000)]);
+    size_to(cx, handle, 1000.0, 700.0);
+    hear(cx, &terminal, &view, vec![Event::Loading { total: 20_000 }]);
+    hear(cx, &terminal, &view, replay_of(0..10_000));
+    settle(cx, handle);
+    let began = thread_cpu_time();
+    hear(cx, &terminal, &view, up());
+    let swap = thread_cpu_time().saturating_sub(began);
+    let began = thread_cpu_time();
+    settle(cx, handle);
+    let frames = thread_cpu_time().saturating_sub(began);
+    assert_eq!(cx.update(|cx| terminal.read(cx).chat().unwrap().items.len()), 20_000, "the agent's twenty thousand updates are the Thread");
+    assert!(cx.update(|cx| view.read(cx).list.read(cx).is_following_tail()), "and the list goes on following the end");
+    assert!(swap < std::time::Duration::from_millis(150), "the swap took {swap:?} of the window's own time");
+    assert!(frames < std::time::Duration::from_millis(150), "the four frames after it took {frames:?}");
+}
