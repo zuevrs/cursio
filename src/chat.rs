@@ -1294,8 +1294,9 @@ pub struct ChatLog {
     /// How many times the first rows were replaced whole (the preview, by the session's own replay, or taken away). A window that has
     /// drawn the rows builds its list again from the top when this is not what it saw last (`ChatView::sync`).
     pub swaps: u64,
-    /// Where each row that the last replacement took away stands now among the rows that came in its place, by what it says, found from the
-    /// end (`swapped_to`): the person who had scrolled up in the preview is shown the same place after it.
+    /// Where each row that the last replacement took away (the preview's, and what stood after them) stands now among the rows that came in
+    /// its place: the preview's by what they say, found from the end (`align_rows`), the rest where they went. The window keeps the rows that
+    /// both lists have as they are (`ChatView::rebuild_after_swap`), so that a person who had scrolled up is shown the same place after it.
     pub swapped: Vec<Option<usize>>,
     /// What `tool_mut` has looked through (see `Scans`).
     pub(crate) scans: Scans,
@@ -2052,6 +2053,9 @@ impl ChatLog {
         let after = self.items.split_off(rows.min(self.items.len()));
         let shown = std::mem::take(&mut self.items);
         self.swapped = align_rows(&shown, &behind.items);
+        // What stood after the rows (the window's own notes) stands after the new ones, each where it was.
+        let told = behind.items.len();
+        self.swapped.extend((0..after.len()).map(|at| Some(told + at)));
         self.items = behind.items;
         self.items.extend(after);
         self.history = 0;

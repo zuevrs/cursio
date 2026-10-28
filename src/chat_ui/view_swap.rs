@@ -2,28 +2,59 @@
 //! agent starts, and give way to the session as the agent tells it, whole and at once (`chat::ChatLog::end_preview`).
 //!
 //! When the rows are replaced, everything that is made of the rows is made again, as a Thread that is begun over a conversation that is there
-//! already makes it (`ChatView::new`), and the list is built again from the top, at its end: the rows that the preview and the session say
-//! alike at the end (the last exchange) stand where they stood, so that nothing moves, and no row is drawn twice. A reader who had gone up
-//! into the preview is taken to the message they were at, found among the new rows by what it says (`ChatLog::after_swap`) and gone to as a
+//! already makes it (`ChatView::new`). The list is not: the rows that the preview and the session say alike (found by what they say, from the end,
+//! `ChatLog::swapped`) stay in it as they are, and only what lies between them is replaced (`splice_between`), so that the row at the top of a
+//! reader who had gone up, and the end of a reader who had not, stand where they stood, and no row is drawn twice. Where no row is the same
+//! (the file was not the session) the list is made again at its end, and a reader is taken to the message they were at by what it says, as a
 //! place that was kept over a trip to the agent's own screen is (`reading_place::come_back`).
 //!
 //! While the preview stands the field says who it connects to, and a quiet way back to the Terminal is offered after a while, as the card of
 //! a start offers it (`workspace::switch_cover::OFFERS_BACK_AFTER`): the card is not up, so its button is not there.
 
 use super::*;
+use std::ops::Range;
 
 /// How long a preview may stand before the way back to the Terminal is offered in the line of the field, as the card of a start offers it.
 pub(super) const OFFERS_BACK_AFTER: Duration = Duration::from_secs(3);
 
+/// The list of rows is made the new one by replacing only what lies between the rows that both lists have: `pairs` are those rows, in the old list
+/// and in the new one, in order and of the same number. Whether the list has the `new_count` rows that it is to have when this is done.
+fn splice_between(
+    list: &mut MessageScrollerState,
+    pairs: &[(Range<usize>, Range<usize>)],
+    old_count: usize,
+    new_count: usize,
+    cx: &mut Context<MessageScrollerState>,
+) -> bool {
+    // From the end, so that the places of the rows that are not yet looked at are the same in the old list as before.
+    let (mut old_end, mut new_end) = (old_count, new_count);
+    for (old, new) in pairs.iter().rev() {
+        if (old.end < old_end || new.end < new_end) && !list.splice(old.end..old_end, new_end - new.end, cx) {
+            return false;
+        }
+        (old_end, new_end) = (old.start, new.start);
+    }
+    if (old_end > 0 || new_end > 0) && !list.splice(0..old_end, new_end, cx) {
+        return false;
+    }
+    list.item_count() == new_count
+}
+
 impl ChatView {
     /// The rows that were shown were replaced whole: the list is made again over the conversation as it is now.
     pub(super) fn rebuild_after_swap(&mut self, cx: &mut Context<Self>) {
-        // The message the reader was at, if they had gone up from the end, is looked for among the rows that came, and gone to by `come_back_now`
-        // once the agent is up (it is, when the rows are replaced for good). A place that the window kept for this session is the older wish.
+        // Where the rows that the old list has and the new one will have stand in the old one: looked at before anything is replaced.
+        let old_count = self.list.read(cx).item_count();
+        let kept: Vec<(usize, Range<usize>)> = self
+            .terminal
+            .read(cx)
+            .chat()
+            .map(|log| log.swapped.iter().enumerate().filter_map(|(old, new)| Some((new.to_owned()?, self.list_rows_of(old)?))).collect())
+            .unwrap_or_default();
+        // The message the reader was at, if they had gone up from the end, for a list that has to be made again: it is looked for among the rows
+        // that came, and gone to by `come_back_now` once the agent is up (it is, when the rows are replaced for good). A place that the window
+        // kept for this session is the older wish.
         let place = self.reading_place(cx).and_then(|at| self.terminal.read(cx).chat().and_then(|log| log.after_swap(at)));
-        if self.come_back.is_none() {
-            self.come_back = place;
-        }
         let Some(log) = self.terminal.read(cx).chat() else { return };
         let from = chat_msgs::first_from(&log.items);
         let heads = log.voice_starts();
@@ -76,7 +107,20 @@ impl ChatView {
         self.arrived.clear();
         self.unread = 0;
         let count = self.rows.len() + usize::from(from > 0);
+        let mut pairs: Vec<(Range<usize>, Range<usize>)> = Vec::new();
+        for (item, old) in kept {
+            let Some(new) = self.list_rows_of(item) else { continue };
+            if old.len() == new.len() && pairs.last().is_none_or(|(before, after)| before.end <= old.start && after.end <= new.start) {
+                pairs.push((old, new));
+            }
+        }
+        if !pairs.is_empty() && self.list.update(cx, |list, cx| splice_between(list, &pairs, old_count, count, cx)) {
+            return;
+        }
         self.list.update(cx, |list, cx| list.reset(count, cx));
+        if self.come_back.is_none() {
+            self.come_back = place;
+        }
     }
 
     /// Notes when the rows of a preview first stood (on the clock of the motion, which a test moves), and asks to be drawn again when `OFFERS_BACK_AFTER`
