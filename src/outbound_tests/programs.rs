@@ -1,0 +1,284 @@
+//! `t1` of the audit: the programs Cursio starts, and what outside data reaches their arguments and their environment.
+//!
+//! The census itself (every start outside the tests, and what reaches it) is in the report of the pack; what is pinned here are the
+//! facts that a later change could break without a red anywhere: a file name is never a pattern for git, a poll of a project runs no program that
+//! the project's own git config names, and the places that start git all keep a prompt away from a person who is not there.
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use crate::testkit::scratch::Scratch;
+
+/// A repository in a temporary folder of its own, with `a.txt` and what `names` lists committed, and nothing in it of the person's config.
+/// None where there is no git (a test then says so and ends).
+fn repo(name: &str, names: &[&str]) -> Option<(Scratch, PathBuf)> {
+    let git = crate::disk::git()?;
+    let scratch = Scratch::new(name);
+    let root = scratch.create().to_path_buf();
+    let run = |args: &[&str]| {
+        let mut command = Command::new(&git);
+        crate::testkit::git::hermetic(&mut command);
+        let out = command
+            .args(["-c", "user.name=Cursio", "-c", "user.email=c@example.invalid", "-c", "init.defaultBranch=main"])
+            .args(args)
+            .current_dir(&root)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+    };
+    run(&["init", "-q"]);
+    std::fs::write(root.join("a.txt"), "one\n").unwrap();
+    for file in names {
+        std::fs::write(root.join(file), "star\n").unwrap();
+    }
+    run(&["add", "-A"]);
+    run(&["commit", "-q", "-m", "first"]);
+    Some((scratch, root))
+}
+
+/// The same git, asked something of the repository, for the setup of a test.
+fn git_in(root: &Path, args: &[&str]) {
+    let git = crate::disk::git().expect("a repository was made, so git is there");
+    let mut command = Command::new(git);
+    crate::testkit::git::hermetic(&mut command);
+    let out = command.args(args).current_dir(root).output().unwrap();
+    assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+}
+
+// ---- a file's name is a name, never a pattern -----------------------------------------------------------------------
+
+/// What the Changes panel shows for a file is what git says of THAT file. A file called `*.txt`, `:(top)a.txt` or `:(bogus)x` is a file of
+/// a repository like another (the names of a repository that was cloned are not the person's), and git reads such a word after `--` as a
+/// pathspec with a pattern or with magic in it: the diff of another file was shown under its name, and a name that git calls a bad
+/// pathspec made the panel say an error for a file that is only called so.
+#[test]
+fn the_diff_of_a_file_is_the_diff_of_that_file_whatever_its_name_looks_like_to_git() {
+    let names = ["*.txt", ":(top)a.txt", ":(bogus)x"];
+    let Some((_guard, root)) = repo("outbound-pathspec", &names) else {
+        println!("SKIPPED: git is not here");
+        return;
+    };
+    std::fs::write(root.join("a.txt"), "two\n").unwrap();
+    for name in names {
+        // Nothing of THIS file changed: its diff is empty, and it is no error.
+        match crate::disk::diff_of(&root, name) {
+            Ok(text) => assert!(text.trim().is_empty(), "{name:?} was shown the diff of another file:\n{text}"),
+            Err(error) => panic!("{name:?} is a file like another and git was asked of it as of a pattern: {error}"),
+        }
+        // And a change of exactly that file is the one that is shown.
+        std::fs::write(root.join(name), "changed\n").unwrap();
+        let text = crate::disk::diff_of(&root, name).unwrap_or_else(|error| panic!("{name:?}: {error}"));
+        assert!(text.contains("+changed") && !text.contains("+two"), "{name:?}:\n{text}");
+        std::fs::write(root.join(name), "star\n").unwrap();
+    }
+    assert!(crate::disk::diff_of(&root, "a.txt").unwrap().contains("+two"));
+}
+
+/// A name that goes out of the project, or is no name, is refused before git is asked.
+#[test]
+fn a_path_that_leaves_the_project_is_not_asked_of_git() {
+    let Some((_guard, root)) = repo("outbound-inside", &[]) else {
+        println!("SKIPPED: git is not here");
+        return;
+    };
+    for name in ["../a.txt", "/etc/passwd", "", "a/../../b", "sub/../../x"] {
+        assert!(crate::disk::diff_of(&root, name).is_err(), "{name:?} was asked of git");
+    }
+}
+
+// ---- a poll runs no program that the project's git config names -----------------------------------------------------
+
+/// What a repository's own config can make git run while it only looks: a program for what the file system says (`core.fsmonitor`), one
+/// that draws a diff (`diff.external`) and one that turns a file to text first (`diff.NAME.textconv`). Each is `touch`, and `touch` leaves
+/// a trace: the file `2` (its first argument is the version of the protocol), the file `100644` (the mode that git names in the call of an
+/// external diff) and a newer time on `a.txt` (the textconv is given the file).
+struct Traps {
+    root: PathBuf,
+    old: std::time::SystemTime,
+}
+
+impl Traps {
+    fn set(root: &Path) -> Traps {
+        let touch = ["/usr/bin/touch", "/bin/touch"].into_iter().find(|path| Path::new(path).is_file()).expect("touch");
+        git_in(root, &["config", "core.fsmonitor", touch]);
+        git_in(root, &["config", "diff.external", touch]);
+        git_in(root, &["config", "diff.trap.textconv", touch]);
+        std::fs::write(root.join(".gitattributes"), "*.txt diff=trap\n").unwrap();
+        std::fs::write(root.join("a.txt"), "two\n").unwrap();
+        let old = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000_000);
+        let traps = Traps { root: root.to_path_buf(), old };
+        traps.rewind();
+        traps
+    }
+
+    fn rewind(&self) {
+        let file = std::fs::OpenOptions::new().write(true).open(self.root.join("a.txt")).unwrap();
+        file.set_modified(self.old).unwrap();
+    }
+
+    /// What a program of the config left, and the traps set again.
+    fn sprung(&self) -> Vec<&'static str> {
+        let mut found = Vec::new();
+        for (file, what) in [("2", "core.fsmonitor"), ("100644", "diff.external")] {
+            if self.root.join(file).exists() {
+                found.push(what);
+                let _ = std::fs::remove_file(self.root.join(file));
+            }
+        }
+        let modified = std::fs::metadata(self.root.join("a.txt")).and_then(|meta| meta.modified()).unwrap();
+        if modified != self.old {
+            found.push("a program of the config touched the file (diff.external or the textconv)");
+            self.rewind();
+        }
+        found
+    }
+}
+
+/// Every look that Cursio takes at a project by itself (the Changes panel, the branch chip, the checkpoint of a turn, the state of a task)
+/// asks git for it so that a config of the project cannot run a program of its own then. A person who clones a project does not get its
+/// `.git/config`, but a folder that came as an archive, a copy or a tool's output has one, and a poll must not be what runs it.
+#[test]
+fn the_polls_of_a_project_start_no_program_that_its_own_git_config_names() {
+    let Some((_guard, root)) = repo("outbound-config", &[]) else {
+        println!("SKIPPED: git is not here");
+        return;
+    };
+    let traps = Traps::set(&root);
+    let mut sprung: Vec<String> = Vec::new();
+    let mut check = |name: &str| {
+        for what in traps.sprung() {
+            sprung.push(format!("{name}: {what}"));
+        }
+    };
+
+    let _ = crate::disk::status(&root);
+    check("disk::status");
+    let _ = crate::disk::numstat(&root);
+    check("disk::numstat");
+    let _ = crate::disk::diff_of(&root, "a.txt");
+    check("disk::diff_of");
+    let _ = crate::gitops::status(&root);
+    check("gitops::status");
+    let _ = crate::gitops::diff_all(&root, Some("a.txt"), crate::gitops::Scope::Unstaged);
+    check("gitops::diff_all (Unstaged)");
+    let _ = crate::gitops::diff_all(&root, None, crate::gitops::Scope::BranchBase);
+    check("gitops::diff_all (BranchBase)");
+    let _ = crate::gitops::hunks(&root, "a.txt", crate::gitops::Scope::Unstaged);
+    check("gitops::hunks");
+    let _ = crate::gitops::branch_changes(&root);
+    check("gitops::branch_changes");
+    let _ = crate::gitops::branches(&root);
+    check("gitops::branches");
+    let _ = crate::gitops::log(&root, 3);
+    check("gitops::log");
+    if let Ok(entries) = crate::worktree::list(&root)
+        && let Some(main) = entries.first()
+    {
+        check("worktree::list");
+        let _ = crate::worktree::state_of(main, main);
+        check("worktree::state_of");
+    }
+    let _ = crate::checkpoint::snapshot_with(&root, "chat-outbound", "t1", &crate::checkpoint::Limits::default());
+    check("checkpoint::snapshot_with");
+    assert!(sprung.is_empty(), "a program that the project's own git config names was run:\n{}", sprung.join("\n"));
+}
+
+// ---- what the source says ---------------------------------------------------------------------------------------------
+
+/// The text of `src/` that is not a test: every `.rs` file of it without what is behind `#[cfg(test)]` (a module that is declared in
+/// another file is a file of its own, and a test file is left out by its name).
+fn sources() -> Vec<(String, String)> {
+    fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
+        let Ok(entries) = std::fs::read_dir(dir) else { return };
+        let mut paths: Vec<PathBuf> = entries.filter_map(|entry| entry.ok().map(|entry| entry.path())).collect();
+        paths.sort();
+        for path in paths {
+            if path.is_dir() {
+                walk(&path, out);
+            } else if path.extension().is_some_and(|extension| extension == "rs") {
+                out.push(path);
+            }
+        }
+    }
+    let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut files = Vec::new();
+    walk(&base, &mut files);
+    let mut found = Vec::new();
+    for path in files {
+        let rel = path.strip_prefix(&base).unwrap().to_string_lossy().into_owned();
+        let name = rel.rsplit('/').next().unwrap_or(&rel);
+        let is_test = rel.starts_with("testkit/")
+            || rel.starts_with("outbound_tests")
+            || rel.contains("/tests/")
+            || rel.contains("/window_tests/")
+            || rel.starts_with("tests/")
+            || name.ends_with("_tests.rs")
+            || name.ends_with("_test.rs")
+            || name == "tests.rs"
+            || name == "harness.rs"
+            || name.contains("fixture");
+        if is_test {
+            continue;
+        }
+        let text = std::fs::read_to_string(&path).unwrap_or_default();
+        let lines: Vec<&str> = text.lines().collect();
+        // The first `#[cfg(test)]` that is followed by a module with a body: all that is after it is the tests of the file.
+        let cut = lines
+            .iter()
+            .enumerate()
+            .find(|(at, line)| {
+                line.trim() == "#[cfg(test)]"
+                    && lines[*at + 1..].iter().map(|next| next.trim()).find(|next| !next.starts_with("#[")).is_some_and(|next| next.starts_with("mod ") && next.ends_with('{'))
+            })
+            .map_or(lines.len(), |(at, _)| at);
+        found.push((rel, lines[..cut].join("\n")));
+    }
+    found
+}
+
+/// The window starts no AppleScript: a title or a name that an agent chose is never put into the text of a script, because there is none.
+/// A new `osascript` (or the Foundation way to the same thing) is a reason to read this item again, and is not added by this test going quiet.
+#[test]
+fn nothing_in_the_product_runs_applescript() {
+    let mut found = Vec::new();
+    for (rel, text) in sources() {
+        for (number, line) in text.lines().enumerate() {
+            let lower = line.to_ascii_lowercase();
+            let code = line.trim_start();
+            if (lower.contains("osascript") || lower.contains("nsapplescript")) && !code.starts_with("//") {
+                found.push(format!("{rel}:{}: {}", number + 1, line.trim()));
+            }
+        }
+    }
+    assert!(found.is_empty(), "AppleScript is run, and the text that goes into it must be quoted by the item's rule (an argument of the script, never a splice):\n{}", found.join("\n"));
+}
+
+/// Git is asked by five places and by the `gitops` runner. Each that finds git itself keeps a prompt from a person who is not there
+/// (`GIT_TERMINAL_PROMPT=0`; the `gitops` runner also leads a session of its own, so that neither git nor ssh has a terminal to ask on):
+/// a file that starts git and says nothing of it would hold a poll on a password.
+#[test]
+fn every_place_that_finds_git_keeps_it_from_asking_a_person() {
+    let mut finders = Vec::new();
+    for (rel, text) in sources() {
+        let finds = text.lines().any(|line| {
+            let code = line.trim_start();
+            !code.starts_with("//")
+                && (code.contains("disk::git()") || code.contains("Command::new(\"git\")") || code.contains("pub fn git() -> Option<PathBuf>"))
+        });
+        if finds {
+            finders.push((rel, text));
+        }
+    }
+    let names: Vec<&str> = finders.iter().map(|(rel, _)| rel.as_str()).collect();
+    // The ones known on the day of the audit: a new one is read before it is added here.
+    for known in ["checkpoint.rs", "disk.rs", "gitops.rs", "gitops/overlap.rs", "gitops/probe.rs", "plugin_install.rs", "worktree.rs"] {
+        assert!(names.contains(&known), "{known} no longer finds git itself: read this test's list again ({names:?})");
+    }
+    for (rel, text) in &finders {
+        let guarded = text.contains("GIT_TERMINAL_PROMPT");
+        // These two go through `gitops::run`, which sets it for every program it runs.
+        let through_the_runner = matches!(rel.as_str(), "gitops/overlap.rs" | "gitops/probe.rs") && text.contains("run(");
+        assert!(guarded || through_the_runner, "{rel} starts git and does not keep a prompt away from the person");
+    }
+    assert_eq!(names.len(), 7, "a new file that starts git: say whether it can wait for a password, then add it above ({names:?})");
+}
