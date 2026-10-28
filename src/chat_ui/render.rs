@@ -84,6 +84,8 @@ impl Render for ChatView {
         // The one line after the last row of a Thread at work: its box, its verb and what it says are drawn again in each frame (`live_line`).
         forget_named("chat-live-");
         forget_named("chat-new-line");
+        // The card of a side (`side`), which is drawn over the pane while one is open: all its names begin with this.
+        forget_named("chat-side");
         // The row over the field of the empty Thread (`newroom`): its words and its door are drawn only while the field stands in the middle.
         for name in ["chat-new-agent", "chat-new-folder", "chat-new-where", "chat-starting"] {
             forget_named(name);
@@ -811,7 +813,8 @@ impl Render for ChatView {
                 .children(self.msg_menu_layer(cx))
                 .children(self.omp_sheet.as_ref().map(|open| open.sheet.clone()))
                 .children(self.agent_sheet.as_ref().map(|open| open.sheet.clone()))
-                .children(self.picker_sheet.as_ref().map(|open| open.sheet.clone())),
+                .children(self.picker_sheet.as_ref().map(|open| open.sheet.clone()))
+                .children(self.side_card()),
             || "chat".to_string(),
         )
     }

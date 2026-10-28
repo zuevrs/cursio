@@ -506,6 +506,11 @@ pub(crate) fn bind_keys(cx: &mut gpui_kit::App) {
     for keys in ["tab", "shift-tab"] {
         bindings.push(KeyBinding::new(keys, gpui_kit::NoAction, Some("PickerSheet")));
     }
+    // The card of a side keeps Tab for its two stops, the field and the close button: the root would take the keyboard out of the card to the
+    // stops behind it (`chat_ui/side`).
+    for keys in ["tab", "shift-tab"] {
+        bindings.push(KeyBinding::new(keys, gpui_kit::NoAction, Some("SideCard")));
+    }
     bindings.extend(field_keys());
     cx.bind_keys(bindings);
 }

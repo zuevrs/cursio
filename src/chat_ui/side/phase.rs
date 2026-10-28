@@ -107,3 +107,16 @@ pub(crate) fn step(now: &Phase, seen: &Seen) -> Phase {
 pub(crate) fn refusal(log: &ChatLog) -> Option<Input> {
     log.asked().map(|ask| Input::Answer { ask: ask.id, choice: None })
 }
+
+/// A reason as a sentence for the card to say: the first letter a capital and a full stop at the end, whichever way it was worded (the engine's
+/// are sentences already, the phase's own are not).
+pub(crate) fn sentence(why: &str) -> String {
+    let why = why.trim();
+    let mut chars = why.chars();
+    let Some(first) = chars.next() else { return String::new() };
+    let mut words: String = first.to_uppercase().chain(chars).collect();
+    if !words.ends_with(['.', '!', '?']) {
+        words.push('.');
+    }
+    words
+}

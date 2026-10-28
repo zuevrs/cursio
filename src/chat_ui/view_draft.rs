@@ -79,6 +79,7 @@ impl ChatView {
         if changed && let Some(menu) = &self.msg_menu {
             menu.popup.update(cx, |_, cx| cx.emit(gpui_kit::DismissEvent));
         }
+        self.side_retheme(theme, cx);
         cx.notify();
     }
 

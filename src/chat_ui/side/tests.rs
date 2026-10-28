@@ -24,7 +24,7 @@ fn thread_log(who: &str) -> ChatLog {
 }
 
 fn offered(log: &ChatLog, command: Option<&str>, session: Option<&str>) -> Result<Plan, Why> {
-    offer(&Thread { log: Some(log), command, session })
+    offer(&Thread { log: Some(log), command, session, local: true, pane: true })
 }
 
 #[test]
@@ -56,7 +56,11 @@ fn a_thread_that_cannot_be_asked_beside_says_why_in_the_order_a_person_would_mee
     let log = thread_log("claude");
     assert!(offered(&log, Some(&command), Some("s1")).is_ok());
     // No Thread at all: a Terminal pane.
-    assert_eq!(offer(&Thread { log: None, command: Some(&command), session: Some("s1") }).err(), Some(Why::NoThread));
+    assert_eq!(offer(&Thread { log: None, command: Some(&command), session: Some("s1"), local: true, pane: true }).err(), Some(Why::NoThread));
+    // An agent on another computer, and a window that cannot start the pane.
+    let thread = Thread { log: Some(&log), command: Some(&command), session: Some("s1"), local: false, pane: true };
+    assert_eq!(offer(&thread).err(), Some(Why::Far));
+    assert_eq!(offer(&Thread { local: true, pane: false, ..thread }).err(), Some(Why::NoPane));
     // Starting, and a session that is still being told again.
     let mut starting = ChatLog::default();
     starting.apply(Event::Hello { who: "claude".into(), cwd: "/work".into(), ready: false, session: None });
@@ -99,7 +103,19 @@ fn a_thread_that_cannot_be_asked_beside_says_why_in_the_order_a_person_would_mee
 fn why_it_is_not_offered_is_said_in_plain_words_that_name_the_agent() {
     assert_eq!(Why::NoWay.words("Pi"), "Pi has no mode in which it only reads");
     assert_eq!(Why::CannotFork.words("  "), "this agent did not say it can fork a session");
-    for why in [Why::NoThread, Why::Loading, Why::Ended, Why::DidNotOpen, Why::NothingSaid, Why::CannotFork, Why::NoWay, Why::NoSession, Why::NoLine] {
+    for why in [
+        Why::NoThread,
+        Why::Loading,
+        Why::Ended,
+        Why::DidNotOpen,
+        Why::NothingSaid,
+        Why::CannotFork,
+        Why::NoWay,
+        Why::NoSession,
+        Why::NoLine,
+        Why::Far,
+        Why::NoPane,
+    ] {
         let words = why.words("Codex");
         let first = words.chars().next().expect("some words");
         assert!(!words.ends_with('.') && (first.is_lowercase() || words.starts_with("Codex")), "{why:?}: {words}");
