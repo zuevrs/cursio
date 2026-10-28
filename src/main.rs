@@ -840,6 +840,9 @@ mod outbound_tests;
 mod cli_contract_tests;
 
 #[cfg(test)]
+mod words_insiders_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use std::collections::{BTreeMap, BTreeSet};
