@@ -96,14 +96,15 @@ impl Workspace {
         };
         let alone = self.float.panes(&self.tabs[from]).len() == 1;
         moves.zoom = self.zoom_state(id).map(|zoomed| {
-            let (label, key) = if zoomed { ("Unzoom pane", "unzoom") } else { ("Zoom pane", "zoom") };
-            MenuLine::new(label, key, "⇧⌘↩", menus::LineDo::Pane(PaneDo::Zoom))
+            let (label, key, icon) = if zoomed { ("Unzoom pane", "unzoom", assets::MINIMIZE) } else { ("Zoom pane", "zoom", assets::MAXIMIZE) };
+            MenuLine::new(label, key, "⇧⌘↩", menus::LineDo::Pane(PaneDo::Zoom)).with_icon(icon)
         });
         let hand = self.float_hand(id);
+        let (float_key, float_icon) = if hand == float::Hand::Return { ("float-return", assets::PIP_BACK) } else { ("float", assets::PIP) };
         moves.float = Some(MenuLine {
             enabled: hand.why_not().is_none(),
             why_not: hand.why_not(),
-            ..MenuLine::new(hand.words(), if hand == float::Hand::Return { "float-return" } else { "float" }, "\u{2303}\u{2318}P", menus::LineDo::Pane(PaneDo::Float))
+            ..MenuLine::new(hand.words(), float_key, "\u{2303}\u{2318}P", menus::LineDo::Pane(PaneDo::Float)).with_icon(float_icon)
         });
         let others: Vec<(usize, u64)> = self
             .tabs
@@ -121,7 +122,7 @@ impl Workspace {
             moves.tabs.push(MenuLine { note, ..MenuLine::new(name, format!("move-{ix}"), "", menus::LineDo::Pane(PaneDo::MoveTo(tab))) });
         }
         if !alone {
-            moves.break_out = Some(MenuLine::new("Break pane out to a tab", "break-out", "", menus::LineDo::Pane(PaneDo::BreakOut)));
+            moves.break_out = Some(MenuLine::new("Break pane out to a tab", "break-out", "", menus::LineDo::Pane(PaneDo::BreakOut)).with_icon(assets::OPEN));
         }
         moves
     }

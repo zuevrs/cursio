@@ -155,6 +155,8 @@ pub const PASTE: &str = "cursio/paste.svg";
 pub const COPY: &str = "cursio/copy.svg";
 /// An eraser (Lucide's eraser): the line that clears the screen and the scrollback.
 pub const ERASER: &str = "cursio/eraser.svg";
+/// Nothing drawn, in the place of an icon: a menu in which some lines have a picture keeps the words of the others under theirs.
+pub const BLANK: &str = "cursio/blank.svg";
 
 const ICONS: &[(&str, &str)] = &[
     icon!(
@@ -443,6 +445,8 @@ const ICONS: &[(&str, &str)] = &[
         "eraser",
         r#"<path d="M21 21H8a2 2 0 0 1-1.42-.587l-3.994-3.999a2 2 0 0 1 0-2.828l10-10a2 2 0 0 1 2.829 0l5.999 6a2 2 0 0 1 0 2.828L12.834 21"/><path d="m5.082 11.09 8.828 8.828"/>"#
     ),
+    // Nothing: the frame of an icon with no shape in it (see `BLANK`).
+    icon!("blank", ""),
 ];
 
 /// What the programs that agents are look like, to tell them apart by.

@@ -221,6 +221,8 @@ mod float_hand_tests;
 mod float_frame_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod float_lives_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod pane_menu_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
@@ -857,6 +859,12 @@ enum PaneDo {
     BreakOut,
     /// The pane popped out of the split as a float, or a float put back (`float`): one hand for every door.
     Float,
+    /// What Command-F does, with the keyboard in this pane: the find bar of its screen.
+    Find,
+    /// The pane's screen and what has scrolled off above it, as a file in the chosen editor (`Open scrollback in editor`).
+    OpenScrollback,
+    /// The pane closed as the key closes it (a pane where an agent works, or the last one of a pinned tab, asks first).
+    Close,
 }
 
 /// An agent that something can be put on the line of: where it is, and how it looks.

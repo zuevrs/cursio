@@ -19,31 +19,33 @@ fn lines(keys: &[&str]) -> Vec<MenuLine> {
 
 #[test]
 fn the_menu_of_a_thread_has_no_select_all() {
+    // Mended in build81 (f5) to the new fact: the menu is the picture's list for both kinds of pane (the pane's lines, the screen's, Close), the
+    // Thread keeps the ones that apply to it, and `clear` has moved from the group of Paste to the group of the screen's lines.
+    let pane = vec!["split-right", "split-down", "float", "zoom", "move"];
+    let screen = vec!["find", "open-scrollback", "clear"];
     let cases = [
         // (shows_chat, selected, kind, expected_screen_keys)
-        (true, false, PaneMenuKind::Screen, vec![vec!["paste"], vec!["float", "move"]]),
-        (true, true, PaneMenuKind::Screen, vec![vec!["copy", "ask"], vec!["paste"], vec!["float", "move"]]),
-        (false, false, PaneMenuKind::Screen, vec![vec!["paste", "select-all", "clear"], vec!["float", "move"]]),
-        (false, true, PaneMenuKind::Screen, vec![vec!["copy", "ask"], vec!["paste", "select-all", "clear"], vec!["float", "move"]]),
+        (true, false, PaneMenuKind::Screen, vec![vec!["paste"], pane.clone(), vec!["close"]]),
+        (true, true, PaneMenuKind::Screen, vec![vec!["copy", "ask"], vec!["paste"], pane.clone(), vec!["close"]]),
+        (false, false, PaneMenuKind::Screen, vec![vec!["paste", "select-all"], pane.clone(), screen.clone(), vec!["close"]]),
+        (false, true, PaneMenuKind::Screen, vec![vec!["copy", "ask"], vec!["paste", "select-all"], pane.clone(), screen.clone(), vec!["close"]]),
         (
             true,
             false,
             PaneMenuKind::Head,
             vec![
                 vec!["paste"],
-                vec!["zoom", "float", "move", "break-out", "form-screen", "processes"],
+                pane.clone(),
+                vec!["break-out", "form-screen", "processes"],
                 vec!["copy-session-id", "fork", "manager-make"],
+                vec!["close"],
             ],
         ),
         (
             false,
             false,
             PaneMenuKind::Head,
-            vec![
-                vec!["paste", "select-all", "clear"],
-                vec!["zoom", "float", "move", "break-out", "services", "processes"],
-                vec!["manager-make"],
-            ],
+            vec![vec!["paste", "select-all"], pane.clone(), screen.clone(), vec!["break-out", "services", "processes"], vec!["manager-make"], vec!["close"]],
         ),
     ];
 
@@ -68,6 +70,8 @@ fn the_menu_of_a_thread_has_no_select_all() {
             head,
             carry: if shows_chat { lines(&["fork"]) } else { Vec::new() },
             managers: lines(&["manager-make"]),
+            scrollback: Some(line("open-scrollback")),
+            close: Some(line("close")),
         };
         let menu = pane_menu_lines(kind, facts);
         assert_eq!(menu.keys(), expected, "shows_chat={shows_chat} selected={selected} kind={kind:?}");
@@ -113,7 +117,7 @@ fn the_head_menu_of_a_thread_and_a_terminal_has_menu_pitch_within_each_group_and
     let at = gpui_kit::point(gpui_kit::px(300.0), gpui_kit::px(200.0));
     let near = |a: f32, b: f32| (a - b).abs() <= 0.5;
 
-    // 1. Thread pane (82): head menu has Paste | Zoom, Move to, Break out | Copy session ID, Fork, Hand off, Make Manager.
+    // 1. Thread pane (82): head menu has Paste | Split, Picture in picture, Zoom, Move to | Break out | Copy session ID, Fork, Make Manager | Close.
     let thread_groups = cx
         .update_window(handle, |_, window, cx| {
             workspace.update(cx, |ws, cx| {
