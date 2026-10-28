@@ -10,6 +10,7 @@
 
 use crate::chat_ui::{BranchChip, BranchTone};
 use crate::gitops::{self, Graph, Hold, Lane, Pr, PrState, Probe, Summary};
+use crate::workspace::pr_loop::{self, LoopView, Which};
 
 pub(in crate::workspace) type Tone = BranchTone;
 
@@ -146,6 +147,9 @@ pub(in crate::workspace) struct Plan {
     /// One line about the checks, only where something is not green.
     pub checks: Option<String>,
     pub foot: Option<Foot>,
+    /// The two switches of the pull request that looks after itself and the one line under them: only where the pull request is open and
+    /// the window can merge (`loop_section`). The window puts it in (`branch_plan_of`): the plan is made from what GitHub said.
+    pub looking: Option<LoopSection>,
     /// What the whole state comes to: the colour of the chip in the head of the panel.
     pub tone: Tone,
 }
@@ -389,6 +393,7 @@ fn with_pull_request(pr: &Pr, graph: Option<&Graph>, probe: Option<&Result<Probe
         earlier: graph.and_then(earlier_said),
         checks: checks_line(pr),
         foot,
+        looking: None,
         tone: pr_tone(pr),
     }
 }
@@ -421,6 +426,7 @@ fn without_pull_request(graph: &Graph, probe: Option<&Result<Probe, gitops::Erro
         earlier: earlier_said(graph),
         checks: None,
         foot,
+        looking: None,
         tone: Tone::Quiet,
     }
 }
@@ -448,6 +454,58 @@ pub(in crate::workspace) fn plan(facts: &Facts, problem: Option<&str>) -> Option
     }
 }
 
+// ---- the pull request that looks after itself -----------------------------------------------
+
+/// How tall one switch of the loop is: its name and the switch on a line of 20 points, and under them what it does in as many as two lines of
+/// 14 (the panel's 244 points leave about 228 for those words, which is what the words of the cap need), with 2 between and 1 over and under.
+pub(in crate::workspace) const LOOP_ROW: f32 = 52.0;
+
+/// One switch of the loop: its name, the one line of words that says what it does and the cap, and whether it is on.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(in crate::workspace) struct LoopSwitch {
+    pub which: Which,
+    pub label: &'static str,
+    pub hint: String,
+    pub on: bool,
+    /// Whether it can be pressed: only while the pull request is open.
+    pub enabled: bool,
+}
+
+/// The section under the checks line: the two switches, and, where the loop has something to say, ONE line with the dot of how it stands.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(in crate::workspace) struct LoopSection {
+    pub fix: LoopSwitch,
+    pub merge: LoopSwitch,
+    pub line: Option<pr_loop::Line>,
+}
+
+/// The section for what the loop keeps of this pull request. Both switches are off until the person turns them on, for this pull request
+/// only: the next one starts with both off. `open` is whether the pull request is open: where it is not, the switches stay as they were left
+/// and cannot be pressed, and the section is there only for the line that says how it ended.
+pub(in crate::workspace) fn loop_section(view: &LoopView, open: bool) -> LoopSection {
+    LoopSection {
+        fix: LoopSwitch {
+            which: Which::Fix,
+            label: "Fix failing checks and comments",
+            hint: format!("Asks the agent to fix red checks and new comments, {} tries at most", pr_loop::MOST_TRIES),
+            on: view.switches.fix,
+            enabled: open,
+        },
+        merge: LoopSwitch {
+            which: Which::Merge,
+            label: "Merge when green",
+            hint: "Squash-merges once every check has passed and nothing is open".to_string(),
+            on: view.switches.merge,
+            enabled: open,
+        },
+        line: view.line.clone(),
+    }
+}
+
+#[cfg(test)]
+#[path = "branch_loop_tests.rs"]
+mod loop_tests;
+
 /// The room the panel's block keeps below its last part.
 const GAP: f32 = 8.0;
 
@@ -463,6 +521,7 @@ fn parts(plan: &Plan) -> f32 {
         + plan.rows.len() as f32 * ROW
         + if plan.earlier.is_some() { LINE } else { 0.0 }
         + if plan.checks.is_some() { LINE } else { 0.0 }
+        + plan.looking.as_ref().map_or(0.0, |section| 2.0 * LOOP_ROW + if section.line.is_some() { LINE } else { 0.0 })
         + if plan.foot.is_some() { FOOT } else { 0.0 }
 }
 
