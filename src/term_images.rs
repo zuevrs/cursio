@@ -185,11 +185,35 @@ pub struct ImageStore {
     next_id: u32,
     next_placement_id: u32,
     pending_kitty: Option<PendingKitty>,
+    /// What the window drew of the images that have left the store, until it takes them (`take_retired`): there are never more than
+    /// the images that were drawn between two frames, which are at most `MAX_IMAGES` and the ones they replaced.
+    #[cfg(feature = "gui")]
+    retired: Vec<Arc<gpui_kit::RenderImage>>,
 }
 
 impl ImageStore {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Notes what a removed image was drawn as. GPUI keeps the texture of every picture it has drawn until it is told to drop it, so an
+    /// image that leaves the store (pushed out by the next, replaced, deleted or cleared) would otherwise keep its pixels on the
+    /// graphics card for as long as the window lives: a program that sends a picture after picture fills it without an end. An image
+    /// that was never drawn has no texture, and is just let go.
+    fn retire(&mut self, image: StoredImage) {
+        #[cfg(feature = "gui")]
+        if let Some(Some(drawn)) = image.render_cache.get() {
+            self.retired.push(drawn.clone());
+        }
+        #[cfg(not(feature = "gui"))]
+        drop(image);
+    }
+
+    /// The pictures of the images that have left the store since the last call: the window drops their textures
+    /// (`App::drop_image`) at the next frame.
+    #[cfg(feature = "gui")]
+    pub fn take_retired(&mut self) -> Vec<Arc<gpui_kit::RenderImage>> {
+        std::mem::take(&mut self.retired)
     }
 
     pub fn len(&self) -> usize {
@@ -281,6 +305,7 @@ impl ImageStore {
         if let Some(pos) = self.images.iter().position(|img| img.id == assigned_id) {
             let removed = self.images.remove(pos);
             self.total_bytes = self.total_bytes.saturating_sub(removed.byte_len);
+            self.retire(removed);
         }
 
         // Evict least-recently-used images until both count and byte caps fit the new image.
@@ -291,6 +316,7 @@ impl ImageStore {
             let evicted = self.images.remove(lru_idx);
             self.total_bytes = self.total_bytes.saturating_sub(evicted.byte_len);
             self.placements.retain(|p| p.image_id != evicted.id);
+            self.retire(evicted);
         }
 
         if self.images.len() >= MAX_IMAGES || self.total_bytes + byte_len > MAX_BYTES {
@@ -363,6 +389,7 @@ impl ImageStore {
                 if let Some(pos) = self.images.iter().position(|img| img.id == id) {
                     let removed = self.images.remove(pos);
                     self.total_bytes = self.total_bytes.saturating_sub(removed.byte_len);
+                    self.retire(removed);
                 }
                 self.placements.retain(|p| p.image_id != id);
                 if self.pending_kitty.as_ref().and_then(|p| p.id) == Some(id) {
@@ -384,7 +411,9 @@ impl ImageStore {
     }
 
     pub fn clear(&mut self) {
-        self.images.clear();
+        for image in std::mem::take(&mut self.images) {
+            self.retire(image);
+        }
         self.placements.clear();
         self.total_bytes = 0;
         self.pending_kitty = None;
@@ -1449,3 +1478,7 @@ mod tests {
         assert_eq!(crc32(b"1234", b"56789"), 0xcbf4_3926);
     }
 }
+
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "term_images_retire_tests.rs"]
+mod retire_tests;

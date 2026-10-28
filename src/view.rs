@@ -2864,7 +2864,7 @@ impl TerminalView {
     }
 
     /// Renders inline terminal images (Kitty graphics `ESC _ G` and iTerm2 `OSC 1337`) anchored to their grid cells.
-    fn images_view(&self, cx: &mut Context<Self>) -> Vec<gpui_kit::AnyElement> {
+    fn images_view(&self, window: &mut Window, cx: &mut Context<Self>) -> Vec<gpui_kit::AnyElement> {
         probe::forget_named("term-image-");
         let cell_w = f32::from(self.geometry.cell.width);
         let cell_h = f32::from(self.geometry.cell.height);
@@ -2882,7 +2882,12 @@ impl TerminalView {
                 terminal.images.clone(),
             )
         };
-        let store = images_arc.lock().unwrap_or_else(|e| e.into_inner());
+        let mut store = images_arc.lock().unwrap_or_else(|e| e.into_inner());
+        // The textures of the pictures that left the store since the last frame go back to the window: GPUI holds one for every picture
+        // it has drawn until told to drop it.
+        for drawn in store.take_retired() {
+            cx.drop_image(drawn, Some(&mut *window));
+        }
         let placements = store.placements().to_vec();
         if placements.is_empty() {
             return Vec::new();
@@ -2940,7 +2945,7 @@ impl TerminalView {
 impl Render for TerminalView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme;
-        let images = self.images_view(cx);
+        let images = self.images_view(window, cx);
         let blocks = self.blocks_view(cx);
         let folds = self.fold_rows_view(cx);
         // The list of a block goes with the block (it scrolled out of view, or the screen was cleared).
