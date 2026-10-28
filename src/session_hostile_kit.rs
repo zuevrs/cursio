@@ -1,0 +1,464 @@
+//! The far ends of the hostile tests of a Computer's wire (`night_computer_wire_hostile`): a stand-in for ssh that does one hostile thing
+//! to the line before the far end speaks, a far end that a test writes byte by byte, and a real server of this build behind a filter that
+//! does one hostile thing to what it says. Nothing here starts a real agent, a program in a pane or a person's shell: the stand-in is a
+//! small script of `sh`, and the real server has no pane (a pane is a pseudo-terminal, and the tests that open one are not run here).
+
+use super::*;
+use crate::config::MachineConfig;
+use alacritty_terminal::term::Config;
+use futures::channel::mpsc::{UnboundedReceiver, unbounded};
+use std::io::Read as _;
+use std::io::Write as _;
+use std::sync::atomic::AtomicUsize;
+use crate::testkit::scratch::Scratch;
+use crate::testkit::stage;
+use std::path::{Path, PathBuf};
+
+/// The computer of every test here, as the config would name it.
+pub(super) fn machine() -> MachineConfig {
+    MachineConfig { name: "devbox".into(), host: "me@devbox.example.com".into(), command: None, ssh_args: Vec::new(), watch: false }
+}
+
+/// What the person's window knows of a pane that the server runs.
+pub(super) fn info(id: u32) -> PaneInfo {
+    crate::wire::pane_info_for_test(id)
+}
+
+/// What a server of this build says first, as bytes on the wire: its number, and the panes it runs.
+pub(super) fn welcome_bytes(server_id: u64, panes: Vec<PaneInfo>) -> Vec<u8> {
+    wire::control(&Reply::Welcome {
+        version: wire::VERSION,
+        server_id,
+        pid: 1,
+        panes,
+        chat_tokens: true,
+        parent_panes: Vec::new(),
+        plugins: false,
+        manager: true,
+        wake: None,
+        park: true,
+        reads: wire::reads(),
+    })
+}
+
+/// The line that a far end says when it is ready, and what follows it: a welcome, and then nothing, with the line held open (what a
+/// server that has nothing to say does). `$D` is the folder of the stand-in.
+pub(super) const READY_THEN_WELCOME: &str = "printf 'cursio-stdio-ready 2\\n'; cat \"$D/welcome.bin\"; exec cat >/dev/null";
+
+/// The number of this try of the stand-in, in `$n` (one for the first, a file in `$D` keeps the count): a stand-in that is not the same on
+/// each try, as a computer that is mended meanwhile is not.
+pub(super) const TRY: &str = "n=$(cat \"$D/n\" 2>/dev/null || echo 0); n=$((n+1)); echo $n > \"$D/n\"";
+
+/// Whether the process `pid` is still there (`kill` with no signal).
+pub(super) fn alive(pid: i32) -> bool {
+    // SAFETY: signal 0 only asks whether the process exists; nothing is sent.
+    unsafe { libc::kill(pid, 0) == 0 }
+}
+
+/// A stand-in for ssh: a script in a folder of its own, put there whole (`stage::executable`), and what it reads there (the welcome
+/// of the server it pretends to be).
+pub(super) struct StandIn {
+    dir: Scratch,
+    program: PathBuf,
+}
+
+impl StandIn {
+    /// The script `body`, run as `sh` runs a file, for a server that has the number `server_id` and runs `panes`. It is given the folder as
+    /// `$D` and its own process number is written to `$D/pid` first (a test looks that a ghost of it is not left).
+    pub(super) fn new(name: &str, server_id: u64, panes: Vec<PaneInfo>, body: &str) -> StandIn {
+        let dir = Scratch::new(&format!("hostile-{name}"));
+        let folder = dir.create().to_path_buf();
+        std::fs::write(folder.join("welcome.bin"), welcome_bytes(server_id, panes)).expect("the welcome is written");
+        let script = format!("#!/bin/sh\nD='{}'\necho $$ > \"$D/pid.tmp\"; mv \"$D/pid.tmp\" \"$D/pid\"\n{body}\n", folder.display());
+        let program = stage::executable(&folder.join("ssh"), script);
+        StandIn { dir, program }
+    }
+
+    /// A stand-in for a far end that says `before` first, and is then the server (see `READY_THEN_WELCOME`).
+    pub(super) fn after(name: &str, before: &str) -> StandIn {
+        StandIn::new(name, 7, vec![info(7)], &format!("{before}\n{READY_THEN_WELCOME}"))
+    }
+
+    pub(super) fn program(&self) -> &str {
+        self.program.to_str().expect("a path of text")
+    }
+
+    pub(super) fn folder(&self) -> &Path {
+        self.dir.path()
+    }
+
+    /// How many times it was started (the file of `TRY`).
+    pub(super) fn tries(&self) -> usize {
+        std::fs::read_to_string(self.folder().join("n")).ok().and_then(|text| text.trim().parse().ok()).unwrap_or(0)
+    }
+
+    /// The process number of its last start, if it began.
+    pub(super) fn pid(&self) -> Option<i32> {
+        std::fs::read_to_string(self.folder().join("pid")).ok().and_then(|text| text.trim().parse().ok())
+    }
+
+    /// A file in the stand-in's folder (a text for the script to say), as bytes.
+    pub(super) fn put(&self, name: &str, bytes: impl AsRef<[u8]>) {
+        std::fs::write(self.folder().join(name), bytes).expect("the file is written");
+    }
+
+    /// The way a window reaches a computer through it: ssh's own arguments, the wait for the ready line that the window gives, how long a
+    /// server found has to answer the greeting, and what is looked for again and again on the pace given.
+    pub(super) fn reach(&self, ready_within: Duration, greeting: Duration, pace: Pace) -> Reach {
+        let connect = crate::remote::connector_through(self.program(), &machine(), ready_within);
+        Reach { existing: connect.clone(), start: connect, give_up: GIVE_UP_REMOTE, greeting, pace, host: machine().host }
+    }
+
+    /// The first connection, as `Session::remote` makes it (without the system's `tailscale` that it asks after a failure).
+    pub(super) fn session(&self, ready_within: Duration, pace: Pace) -> std::io::Result<Closing> {
+        self.session_greeted(ready_within, GREETING_REMOTE, pace)
+    }
+
+    pub(super) fn session_greeted(&self, ready_within: Duration, greeting: Duration, pace: Pace) -> std::io::Result<Closing> {
+        let reach = self.reach(ready_within, greeting, pace);
+        let stream = (reach.start)()?;
+        Session::over(stream, true, Some(reach)).map(Closing)
+    }
+}
+
+/// A session that is closed when the test ends, a pass or a failure alike: a far one looks for its computer for ever otherwise.
+pub(super) struct Closing(pub Session);
+
+impl std::ops::Deref for Closing {
+    type Target = Session;
+
+    fn deref(&self) -> &Session {
+        &self.0
+    }
+}
+
+impl Drop for Closing {
+    fn drop(&mut self) {
+        self.0.close();
+    }
+}
+
+/// A far end that a test writes: every connection runs `play(number, what it says, what it hears)`, after the window's hello has been
+/// read. The number is the connection's, from 0.
+pub(super) struct Scripted {
+    pub connect: Connector,
+    pub connects: Arc<AtomicUsize>,
+}
+
+type Play = dyn Fn(usize, UnixStream, BufReader<UnixStream>) + Send + Sync;
+
+pub(super) fn scripted(play: impl Fn(usize, UnixStream, BufReader<UnixStream>) + Send + Sync + 'static) -> Scripted {
+    let connects = Arc::new(AtomicUsize::new(0));
+    let play: Arc<Play> = Arc::new(play);
+    let connect: Connector = {
+        let connects = connects.clone();
+        Arc::new(move || {
+            let (window, server) = UnixStream::pair()?;
+            let number = connects.fetch_add(1, Ordering::SeqCst);
+            let play = play.clone();
+            std::thread::Builder::new().name("a scripted far end".into()).spawn(move || {
+                let write = server.try_clone().expect("the far end's side twice");
+                let mut read = BufReader::new(server);
+                // A window's first word is its hello; what is said back is the test's.
+                if wire::read_raw(&mut read).is_err() {
+                    return;
+                }
+                play(number, write, read);
+            })?;
+            Ok(window)
+        })
+    };
+    Scripted { connect, connects }
+}
+
+impl Scripted {
+    /// A session on a computer across the network that is asked after when it has been quiet for `quiet` and cut when it has not answered
+    /// within `answer`.
+    pub(super) fn session(&self, quiet: Duration, answer: Duration) -> Closing {
+        self.try_session(quiet, answer, GREETING_REMOTE).expect("a welcome was said")
+    }
+
+    pub(super) fn try_session(&self, quiet: Duration, answer: Duration, greeting: Duration) -> std::io::Result<Closing> {
+        let reach = Reach {
+            existing: self.connect.clone(),
+            start: self.connect.clone(),
+            give_up: GIVE_UP_REMOTE,
+            greeting,
+            pace: Pace::Far { quiet, answer },
+            host: machine().host,
+        };
+        let stream = (self.connect)()?;
+        Session::over(stream, true, Some(reach)).map(Closing)
+    }
+}
+
+/// What is done to the bytes that a real server says, on their way to the window.
+#[derive(Clone, Debug)]
+pub(super) enum Filter {
+    /// What the server says, as it says it.
+    Straight,
+    /// One byte at a time: a line that is a slow loris, a whole conversation of it.
+    OneByte,
+    /// Whatever arrives within a moment of each other is written together: several frames in one read.
+    Glued,
+    /// The window is hung up on after this many bytes: a line that drops in the middle of a frame.
+    CutAfter(usize),
+}
+
+/// A real server of this build with no pane, and a way to a window that goes through a `Filter` that a test can change.
+pub(super) struct RealFar {
+    server: Arc<crate::server::Server>,
+    standing: Arc<Mutex<Filter>>,
+    next: Arc<Mutex<Option<Filter>>>,
+    /// While it is set, nothing that the server says is passed on, and all of it is when it is let go: a line that is silent for a while.
+    pub valve: Arc<AtomicBool>,
+    pub connect: Connector,
+    pub connects: Arc<AtomicUsize>,
+    ends: Arc<Mutex<Vec<UnixStream>>>,
+}
+
+impl RealFar {
+    pub(super) fn new(filter: Filter) -> RealFar {
+        let server = crate::server::Server::new(false);
+        let standing = Arc::new(Mutex::new(filter));
+        let next: Arc<Mutex<Option<Filter>>> = Arc::default();
+        let valve = Arc::new(AtomicBool::new(false));
+        let connects = Arc::new(AtomicUsize::new(0));
+        let ends: Arc<Mutex<Vec<UnixStream>>> = Arc::default();
+        let connect: Connector = {
+            let (server, standing, next, valve, connects, ends) =
+                (server.clone(), standing.clone(), next.clone(), valve.clone(), connects.clone(), ends.clone());
+            Arc::new(move || {
+                let (window, line_window) = UnixStream::pair()?;
+                let (line_server, serving) = UnixStream::pair()?;
+                connects.fetch_add(1, Ordering::SeqCst);
+                {
+                    let mut kept = lock(&ends);
+                    kept.push(line_window.try_clone()?);
+                    kept.push(line_server.try_clone()?);
+                }
+                let served = server.clone();
+                std::thread::Builder::new().name("a real server serves".into()).spawn(move || served.serve(serving))?;
+                let (down_from, down_to) = (line_server.try_clone()?, line_window.try_clone()?);
+                let filter = lock(&next).take().unwrap_or_else(|| lock(&standing).clone());
+                let valve = valve.clone();
+                std::thread::Builder::new().name("the line, down".into()).spawn(move || pass_down(down_from, down_to, filter, valve))?;
+                std::thread::Builder::new().name("the line, up".into()).spawn(move || {
+                    let (mut from, mut to) = (line_window, line_server);
+                    let _ = std::io::copy(&mut from, &mut to);
+                    let _ = to.shutdown(std::net::Shutdown::Both);
+                })?;
+                Ok(window)
+            })
+        };
+        RealFar { server, standing, next, valve, connect, connects, ends }
+    }
+
+    /// From the next connection on, the line is filtered like this.
+    pub(super) fn filter(&self, filter: Filter) {
+        *lock(&self.standing) = filter;
+    }
+
+    /// The next connection alone is filtered like this; the ones after it as they were.
+    pub(super) fn once(&self, filter: Filter) {
+        *lock(&self.next) = Some(filter);
+    }
+
+    /// Nothing is passed from the server to the window while this is on.
+    pub(super) fn silent(&self, on: bool) {
+        self.valve.store(on, Ordering::SeqCst);
+    }
+
+    /// The server's own number.
+    pub(super) fn server(&self) -> &Arc<crate::server::Server> {
+        &self.server
+    }
+
+    /// A session on it as a computer across the network.
+    pub(super) fn session(&self, quiet: Duration, answer: Duration) -> std::io::Result<Closing> {
+        let reach = Reach {
+            existing: self.connect.clone(),
+            start: self.connect.clone(),
+            give_up: GIVE_UP_REMOTE,
+            greeting: GREETING_REMOTE,
+            pace: Pace::Far { quiet, answer },
+            host: machine().host,
+        };
+        let stream = (self.connect)()?;
+        Session::over(stream, true, Some(reach)).map(Closing)
+    }
+
+    /// The line goes down on every connection that is open now.
+    pub(super) fn hang_up(&self) {
+        for end in lock(&self.ends).drain(..) {
+            let _ = end.shutdown(std::net::Shutdown::Both);
+        }
+    }
+}
+
+impl Drop for RealFar {
+    fn drop(&mut self) {
+        self.valve.store(false, Ordering::SeqCst);
+        self.hang_up();
+    }
+}
+
+/// What the line does to what the server says, until either end is gone. What the server says is read as it comes and written when the
+/// filter lets it: a moment of looking in between, so that a valve that is let go is noticed whether or not the server says more.
+fn pass_down(mut from: UnixStream, mut to: UnixStream, filter: Filter, valve: Arc<AtomicBool>) {
+    let mut buffer = [0_u8; 4096];
+    let mut passed = 0_usize;
+    let mut queue: Vec<u8> = Vec::new();
+    let _ = from.set_read_timeout(Some(Duration::from_millis(15)));
+    loop {
+        let idle = match from.read(&mut buffer) {
+            Ok(0) => break,
+            Ok(read) => {
+                queue.extend_from_slice(&buffer[..read]);
+                false
+            }
+            Err(error) if matches!(error.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => true,
+            Err(_) => break,
+        };
+        if queue.is_empty() || valve.load(Ordering::SeqCst) {
+            continue;
+        }
+        let written = match &filter {
+            Filter::Straight => to.write_all(&std::mem::take(&mut queue)),
+            Filter::OneByte => std::mem::take(&mut queue).iter().try_for_each(|byte| {
+                std::thread::sleep(Duration::from_micros(40));
+                to.write_all(&[*byte])
+            }),
+            Filter::Glued => {
+                if idle || queue.len() > 64 * 1024 {
+                    to.write_all(&std::mem::take(&mut queue))
+                } else {
+                    Ok(())
+                }
+            }
+            Filter::CutAfter(most) => {
+                let piece: Vec<u8> = std::mem::take(&mut queue);
+                let room = most.saturating_sub(passed);
+                let now = &piece[..piece.len().min(room)];
+                passed += now.len();
+                let result = to.write_all(now);
+                if passed >= *most {
+                    let _ = to.shutdown(std::net::Shutdown::Both);
+                    let _ = from.shutdown(std::net::Shutdown::Both);
+                    return;
+                }
+                result
+            }
+        };
+        if written.is_err() {
+            break;
+        }
+    }
+    let _ = to.shutdown(std::net::Shutdown::Both);
+}
+
+/// The most that a window's own thread waits for in any of its calls on a session (it asks what the link is, types, asks for something and
+/// asks whether the computer answers), over `rounds` rounds of them all. Measured on the wall clock, because a wait that hangs uses no CPU.
+pub(super) fn longest_call(session: &Session, rounds: usize) -> Duration {
+    let mut longest = Duration::ZERO;
+    let mut timed = |call: &dyn Fn()| {
+        let began = Instant::now();
+        call();
+        longest = longest.max(began.elapsed());
+    };
+    for _ in 0..rounds {
+        timed(&|| drop(session.condition()));
+        timed(&|| drop(session.is_quiet()));
+        timed(&|| drop(session.round_trip()));
+        timed(&|| drop(session.input(1, b"x")));
+        timed(&|| session.request(&Request::List));
+        timed(&|| drop(session.server_id()));
+    }
+    longest
+}
+
+/// The same measured five times and the smallest taken: one long call that a loaded machine made (a thread that was not run for a
+/// while) is not a call that hangs, and a call that hangs is long every time.
+pub(super) fn longest_call_least(session: &Session) -> Duration {
+    (0..5).map(|_| longest_call(session, 50)).min().unwrap_or_default()
+}
+
+/// Waits until `done` says so, for as long as `wait`, and in the meantime makes every call that a window's own thread makes on a
+/// session, over and over: whether `done` came, and the longest that any one of those calls took.
+pub(super) fn watch_calls(session: &Session, wait: Duration, mut done: impl FnMut() -> bool) -> (bool, Duration) {
+    let until = Instant::now() + wait;
+    let mut longest = Duration::ZERO;
+    loop {
+        longest = longest.max(longest_call(session, 1));
+        if done() {
+            return (true, longest);
+        }
+        if Instant::now() >= until {
+            return (false, longest);
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+/// When the session last heard a whole frame from its server.
+pub(super) fn heard_at(session: &Session) -> Instant {
+    lock(&session.shared.pulse).heard
+}
+
+/// Waits until `done` says so, for as long as `wait`. Whether it did.
+pub(super) fn within(wait: Duration, mut done: impl FnMut() -> bool) -> bool {
+    let until = Instant::now() + wait;
+    loop {
+        if done() {
+            return true;
+        }
+        if Instant::now() >= until {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+/// The links that were told, in their order.
+pub(super) fn links(news: &mut UnboundedReceiver<News>) -> Vec<Condition> {
+    std::iter::from_fn(|| news.try_recv().ok())
+        .filter_map(|item| match item {
+            News::Link(condition) => Some(condition),
+            _ => None,
+        })
+        .collect()
+}
+
+/// A pane of the window that a session feeds: the sink, and what it is told.
+pub(super) fn pane_of(session: &Session, pane: u32) -> (Arc<Sink>, UnboundedReceiver<Incoming>) {
+    let (tx, rx) = unbounded();
+    let proxy = Proxy::new(tx, Arc::new(AtomicBool::new(false)));
+    let term = Term::new(Config::default(), &GridSize { cols: 80, rows: 24 }, proxy.clone());
+    let sink = Sink::new(Arc::new(FairMutex::new(term)), proxy);
+    session.register(pane, sink.clone());
+    (sink, rx)
+}
+
+/// What the pane has been told of its connection so far, in its order: `reconnecting`, `reconnected`, `lost`.
+pub(super) fn told(rx: &mut UnboundedReceiver<Incoming>) -> Vec<&'static str> {
+    std::iter::from_fn(|| rx.try_recv().ok())
+        .filter_map(|item| match item {
+            Incoming::Reconnecting => Some("reconnecting"),
+            Incoming::Reconnected => Some("reconnected"),
+            Incoming::Lost => Some("lost"),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The text of the first rows of a pane's screen.
+pub(super) fn screen_of(sink: &Sink) -> String {
+    use alacritty_terminal::index::{Column, Line};
+    let term = sink.term.lock();
+    (0..term.screen_lines() as i32)
+        .map(|line| (0..term.columns()).map(|column| term.grid()[Line(line)][Column(column)].c).collect::<String>().trim_end().to_string())
+        .collect::<Vec<_>>()
+        .join("\n")
+        .trim_end()
+        .to_string()
+}
