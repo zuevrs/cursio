@@ -471,6 +471,19 @@ pub(in crate::workspace) struct LoopSwitch {
     pub enabled: bool,
 }
 
+/// How many characters of the loop's line one row holds before the words need a second line: in the panel (244 points: the dot, a gap and 11.5
+/// points of type leave room for about this many) and in the card of the popover (360 points). The words of a refusal are the long ones, and
+/// they are what the person must read; a line is cut with an ellipsis only after its second row.
+pub(in crate::workspace) const LOOP_LINE_PANEL: usize = 34;
+pub(in crate::workspace) const LOOP_LINE_CARD: usize = 50;
+
+/// How tall the loop's line is: one row of 14 points between 4 and 4 above and below it, or two rows of 14 for words that are longer than the
+/// place holds in one (`in_card` is the popover's card).
+pub(in crate::workspace) fn loop_line_height(words: &str, in_card: bool) -> f32 {
+    let one = if in_card { LOOP_LINE_CARD } else { LOOP_LINE_PANEL };
+    if words.chars().count() > one { 36.0 } else { 22.0 }
+}
+
 /// The section under the checks line: the two switches, and, where the loop has something to say, ONE line with the dot of how it stands.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(in crate::workspace) struct LoopSection {
@@ -511,7 +524,7 @@ const GAP: f32 = 8.0;
 
 /// How tall the block's parts are, in points, without the room below them: every part has one fixed height and every line is cut with an
 /// ellipsis, so this is a sum and not a measure.
-fn parts(plan: &Plan) -> f32 {
+fn parts(plan: &Plan, in_card: bool) -> f32 {
     const HEAD: f32 = 28.0;
     const VERDICT: f32 = 24.0;
     const ROW: f32 = 24.0;
@@ -521,20 +534,22 @@ fn parts(plan: &Plan) -> f32 {
         + plan.rows.len() as f32 * ROW
         + if plan.earlier.is_some() { LINE } else { 0.0 }
         + if plan.checks.is_some() { LINE } else { 0.0 }
-        + plan.looking.as_ref().map_or(0.0, |section| 2.0 * LOOP_ROW + if section.line.is_some() { LINE } else { 0.0 })
+        + plan.looking.as_ref().map_or(0.0, |section| {
+            2.0 * LOOP_ROW + section.line.as_ref().map_or(0.0, |line| loop_line_height(&line.words, in_card))
+        })
         + if plan.foot.is_some() { FOOT } else { 0.0 }
 }
 
 /// How tall the block is drawn in the panel, for the rows of a list under it that stand at a place it must account for: its parts and the
 /// gap below them.
 pub(in crate::workspace) fn height(plan: &Plan) -> f32 {
-    parts(plan) + GAP
+    parts(plan, false) + GAP
 }
 
 /// How tall the card of the popover is: the block's parts with the room of a card (`design::card::PAD`) above and below them, which is in
 /// place of the gap that the panel's block keeps at its foot.
 pub(in crate::workspace) fn card_height(plan: &Plan) -> f32 {
-    parts(plan) + 2.0 * crate::design::card::PAD
+    parts(plan, true) + 2.0 * crate::design::card::PAD
 }
 
 // ---- the line under the view ------------------------------------------------------------------

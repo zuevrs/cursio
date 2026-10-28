@@ -544,7 +544,17 @@ impl Workspace {
                     looking.step = Some(Step::Stop(Reason::Merged));
                     looking.timer = None;
                 }
+                // GitHub has just said it squashed the pull request: the chip and the Branch view say so at once (the foot that offers the merge
+                // must not stand there for the 15 seconds that two looks are apart), and the look that follows confirms it.
+                if let Some(Ok(Some(pr))) = self.files.card.ship.folders.get_mut(root).and_then(|folder| folder.pr.as_mut()) {
+                    pr.state = PrState::Merged;
+                }
                 self.branch_nudge(root, cx);
+                // The panel that stands on this folder asks about its pull request now, as it does when a merge from the Board ends: it keeps
+                // its own look, and would keep the old words until the next quiet one (two minutes on).
+                if self.files.tree.as_ref().is_some_and(|tree| tree.root() == root) {
+                    self.ship_pr_changed(cx);
+                }
             }
             Err(error) if passes_by_itself(&error) => self.loop_stand(root, Step::Wait(Waiting::Checks), cx),
             Err(error) => {
