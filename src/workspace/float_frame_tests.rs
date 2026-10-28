@@ -214,6 +214,10 @@ fn the_pane_under_a_float_wears_a_ring_only_while_the_float_has_the_keyboard(cx:
 
 #[gpui_kit::test]
 fn a_float_turns_see_through_over_the_cursor_of_the_pane_under_it_while_keys_are_typed_and_is_clear_after_a_moment(cx: &mut TestAppContext) {
+    // The motion clock is pinned and moves only by what this test advances it by. The float reads `widgets::now()` for the last key, and on the
+    // wall's clock the 200 ms that are left between the 1.3 s waited and the 1.5 s of the see-through are the test thread's own: a machine that
+    // did not run it for that long between a key and a look (a load of 100 does) found the float clear where it should still be see-through.
+    let _clock = crate::widgets::step_clock_in_test();
     let (_guard, handle, view) = open(cx, &[&[1, 2, 3], &[4]]);
     sized(cx, handle, 1000.0);
     run(cx, handle, &view, |ws, window, cx| {
