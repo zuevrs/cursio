@@ -1,0 +1,260 @@
+//! Cursio's tools for an agent that takes tool servers at an address and no program (`dsh --profile acp`, build88 h3).
+//!
+//! The protocol's baseline is a tool server that the agent starts itself (`cursio mcp`, named in `session/new`). An agent that says
+//! `mcpCapabilities.http` may take one at an address instead, and dsh takes no other: a program in its request ends in an error that names
+//! `mcpServers`, and the Thread had no tools and said `No tools`. For such an agent the engine opens ONE door for the Thread (`mcp_http`) and
+//! names its address and its key in the request, in place of the program. The door lives while the agent's process does: the engine drops it
+//! when the agent ends or is begun again, and the program ending takes it with it.
+//!
+//! Which way a session is given its tools is decided here, from the card of the agent and from what it said:
+//! - the card says `Stdio` (every card but dsh's): a program, whatever the agent says. Nothing of such an agent changes.
+//! - the card says `Http` and the agent says it takes an address: the door.
+//! - no card, a program that was refused by an agent that said it takes an address: the door, asked for once.
+
+use super::*;
+use crate::vendors::{ToolsDoor, VendorSpec};
+
+/// What the engine knows of the way its tools are given, and the door itself.
+#[derive(Default)]
+pub(super) struct Doorway {
+    /// The door of this Thread, while the agent's process lives.
+    door: Option<crate::mcp_http::Door>,
+    /// The agent said in `initialize` that it takes a tool server at an address.
+    takes_an_address: bool,
+    /// The tools are given as an address: the card says so, or a program was refused by an agent that takes an address.
+    by_door: bool,
+    /// What is left out for an agent that takes an address only was said (once for the process).
+    left_out_said: bool,
+    /// Why the door could not be opened, where it could not: the footer says it in place of the usual reason of `No tools`.
+    could_not: Option<String>,
+}
+
+impl Doorway {
+    /// What `initialize` said of the agent (`agentCapabilities`) and what its card says: the way the first request is made.
+    pub(super) fn learn(&mut self, capabilities: &Value, card: Option<&VendorSpec>) {
+        self.takes_an_address = capabilities.get("mcpCapabilities").and_then(|said| said.get("http")).and_then(Value::as_bool).unwrap_or(false);
+        self.by_door = self.takes_an_address && card.is_some_and(|card| card.tools_door == ToolsDoor::Http);
+    }
+
+    /// Lets go of the door: the agent's process is over, or is begun again, or the agent said no to what it was given.
+    pub(super) fn shut(&mut self) {
+        self.door = None;
+    }
+
+    /// Forgets what the old process said: the one that is begun again says it anew.
+    pub(super) fn forget(&mut self) {
+        *self = Doorway { left_out_said: self.left_out_said, ..Doorway::default() };
+    }
+
+    /// Whether a door is open now.
+    pub(super) fn is_open(&self) -> bool {
+        self.door.as_ref().is_some_and(|door| !door.is_closed())
+    }
+}
+
+impl Engine {
+    /// Cursio's own tool server of the Thread, which is the one the level of tools asked for: none where the Thread has no tools.
+    fn own_server(&self) -> Option<&McpServerSpec> {
+        self.opts.mcp_servers.iter().find(|server| server.name == crate::mcp_setup::NAME)
+    }
+
+    /// Whether the tools of this session are told as an address.
+    pub(super) fn tools_by_door(&self) -> bool {
+        self.doorway.by_door
+    }
+
+    /// Whether the door of the Thread is open now.
+    pub(super) fn doorway_is_open(&self) -> bool {
+        self.doorway.is_open()
+    }
+
+    /// An agent that refused the program and said it takes an address is asked again that way, once. False for the one that was asked that way
+    /// already, for the one that said nothing of an address and for a Thread that has no tools of its own to give.
+    pub(super) fn door_instead(&mut self) -> bool {
+        if self.doorway.by_door || !self.doorway.takes_an_address || self.own_server().is_none() {
+            return false;
+        }
+        self.doorway.by_door = true;
+        true
+    }
+
+    /// The tool servers of a request that begins a session, when they are told as an address: Cursio's own with the door's address and key,
+    /// and nothing else (what is not Cursio's is a program, and the agent starts none). `[]` where the Thread has no tools of its own, and
+    /// where the door could not be opened (the footer says why).
+    pub(super) fn door_servers(&mut self) -> Value {
+        self.say_left_out(false);
+        let Some(own) = self.own_server().cloned() else {
+            return json!([]);
+        };
+        if !self.doorway.is_open() {
+            // What `cursio mcp` is given after its own name says which tools; the pane is the one the Thread is in.
+            let args = own.args.split_first().map(|(_, flags)| flags.to_vec()).unwrap_or_default();
+            let pane = own.env.iter().find(|(name, _)| name == "CURSIO_PANE").and_then(|(_, value)| value.parse().ok());
+            match crate::mcp_http::open(crate::mcp_http::Wish { args, pane }) {
+                Ok(door) => {
+                    self.doorway.door = Some(door);
+                    self.doorway.could_not = None;
+                }
+                Err(why) => {
+                    self.doorway.could_not = Some(why);
+                    self.servers_refused = true;
+                    return json!([]);
+                }
+            }
+        }
+        match self.doorway.door.as_ref() {
+            Some(door) => json!([door.entry(crate::mcp_setup::NAME)]),
+            None => json!([]),
+        }
+    }
+
+    /// Says, once, what an agent that takes an address only is not given: the programs of the person's library and the ones that the folder
+    /// names. They are programs, and it starts none: only Cursio's own tools reach it, through the door.
+    pub(super) fn say_left_out(&mut self, folder_programs: bool) {
+        if self.doorway.left_out_said {
+            return;
+        }
+        let others: Vec<&str> = self.opts.mcp_servers.iter().filter(|server| server.name != crate::mcp_setup::NAME).map(|server| server.name.as_str()).collect();
+        let words = match (others.as_slice(), folder_programs) {
+            ([], false) => return,
+            ([], true) => format!(
+                "{} takes tool servers at an address only, so the programs that this folder names are left out: only Cursio's own tools are given to it.",
+                self.who
+            ),
+            (names, _) => format!(
+                "{} takes tool servers at an address only, so {} left out: only Cursio's own tools are given to it.",
+                self.who,
+                left_out_names(names)
+            ),
+        };
+        self.doorway.left_out_said = true;
+        self.skipped_mcp_notes.push(words);
+    }
+
+    /// What the footer says of a Thread whose agent takes its tools through the door, when the door is open: the word, why, and that there is
+    /// nothing to do about it. The level is the one the person set.
+    pub(super) fn door_state(&self) -> Option<chat::Quiet> {
+        if !self.doorway.is_open() {
+            return None;
+        }
+        let level = match self.opts.tools {
+            crate::config::ChatTools::None => "on",
+            level => level.word(),
+        };
+        Some(chat::Quiet {
+            word: format!("Tools: {level}"),
+            reason: format!(
+                "{} takes tools over HTTP, so Cursio gives it its tools ({level}) through a door that only this Thread has, on this computer.",
+                self.who
+            ),
+            what_to_do: "Nothing to do: the Tools page of Settings sets which tools.".to_string(),
+            details: String::new(),
+        })
+    }
+
+    /// The footer's word when the door could not be opened.
+    pub(super) fn no_door_state(&self, why: &str) -> chat::Quiet {
+        chat::Quiet {
+            word: "No tools".to_string(),
+            reason: format!("Cursio could not open a door for its tools to {}: {why}.", self.who),
+            what_to_do: "Start a new Thread to try again.".to_string(),
+            details: String::new(),
+        }
+    }
+
+    /// The one line on the screen that says the door is open (a Terminal form has no footer to say it).
+    pub(super) fn door_words(&self) -> String {
+        let level = match self.opts.tools {
+            crate::config::ChatTools::None => "on",
+            level => level.word(),
+        };
+        format!("{} takes tools over HTTP: Cursio's tools ({level}) reach it through a door of this Thread, on this computer only", self.who)
+    }
+
+    /// What the footer says about the tools of the Thread, and under which word: `No tools` for an agent that takes none (or for a door that
+    /// would not open), `Tools: LEVEL` for one that takes them through the door, and nothing for the rest (where tools are on, as every agent
+    /// has them, nothing is said).
+    pub(super) fn tools_quiet(&self) -> Option<(chat::QuietKey, chat::Quiet)> {
+        if self.servers_refused && !self.pi_has_extension_tools() {
+            let quiet = match self.doorway.could_not.as_deref() {
+                Some(why) => self.no_door_state(why),
+                None => super::session::tools_state(&self.who),
+            };
+            return Some((chat::QuietKey::Tools, quiet));
+        }
+        self.door_state().map(|quiet| (chat::QuietKey::ToolsHttp, quiet))
+    }
+}
+
+/// `db`, `db and docs`, `db, docs and git`, with the verb that goes after them.
+fn left_out_names(names: &[&str]) -> String {
+    match names {
+        [one] => format!("{one} is"),
+        [first @ .., last] => format!("{} and {last} are", first.join(", ")),
+        [] => String::new(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn engine() -> Engine {
+        Engine::new(Options {
+            command: vec!["dsh".into(), "--profile".into(), "acp".into()],
+            cwd: PathBuf::from("/work/project"),
+            approve: Approve::Ask,
+            prompt: None,
+            once: false,
+            auth: None,
+            name: None,
+            thoughts: false,
+            interactive: true,
+            color: false,
+            width: 80,
+            chat: true,
+            resume: None,
+            fork: None,
+            list: false,
+            tools: crate::config::ChatTools::Panes,
+            mcp_servers: Vec::new(),
+            folder_tools: None,
+            checkpoints: None,
+            omp_rpc: false,
+        })
+    }
+
+    #[test]
+    fn a_door_that_would_not_open_is_said_in_place_of_the_words_of_an_agent_that_takes_none() {
+        let quiet = engine().no_door_state("the system gave no random numbers");
+        assert_eq!(quiet.word, "No tools");
+        assert!(quiet.reason.contains("the system gave no random numbers"), "{quiet:?}");
+        assert!(!quiet.reason.contains("does not take tools"), "{quiet:?}");
+    }
+
+    #[test]
+    fn what_is_left_out_is_named_in_one_breath() {
+        assert_eq!(left_out_names(&["db"]), "db is");
+        assert_eq!(left_out_names(&["db", "docs"]), "db and docs are");
+        assert_eq!(left_out_names(&["db", "docs", "git"]), "db, docs and git are");
+    }
+
+    #[test]
+    fn a_wish_for_a_door_is_the_servers_flags_and_pane_and_the_door_that_opens_shuts_with_the_way() {
+        let mut engine = engine();
+        engine.opts.mcp_servers = vec![McpServerSpec {
+            name: "cursio".into(),
+            command: "/opt/cursio/cursio".into(),
+            args: vec!["mcp".into(), "--read-only".into()],
+            env: vec![("CURSIO_PANE".into(), "7".into())],
+        }];
+        engine.doorway.by_door = true;
+        let servers = engine.door_servers();
+        assert_eq!(servers.as_array().map(Vec::len), Some(1), "{servers}");
+        assert!(engine.doorway_is_open());
+        // Asked again, it is the same door and the same key.
+        assert_eq!(engine.door_servers(), servers);
+        engine.doorway.shut();
+        assert!(!engine.doorway_is_open());
+    }
+}

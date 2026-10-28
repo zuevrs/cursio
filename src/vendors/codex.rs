@@ -99,6 +99,8 @@ pub const SPEC: VendorSpec = VendorSpec {
     // path). Right after a let-go the daemon may hold the session for about a minute: the wake waits it out as any resume does
     // (`held_by_another`).
     wake: super::wake::Wake::Load,
+    tools_door: super::ToolsDoor::Stdio,
+    lacks_question_tool: false,
 };
 
 /// What the words of a Codex start line mean for its power (`power`). Codex is at least `Safe`: its `read-only` mode "asks before edits or

@@ -615,6 +615,9 @@ pub enum QuietKey {
     Undo,
     /// The agent takes none of Cursio's tools.
     Tools,
+    /// The agent takes Cursio's tools over HTTP, through a door of the Thread (`mcp_http`): said because it is not the way of every agent
+    /// (where tools are on in the ordinary way nothing is said), and so that the Thread is known to have them.
+    ToolsHttp,
 }
 
 /// What the engine says it is doing while it stops a turn (`Working.doing`): a window shows its Stop as `Stopping` for as long as the agent

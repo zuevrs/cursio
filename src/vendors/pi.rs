@@ -86,6 +86,8 @@ pub const SPEC: VendorSpec = VendorSpec {
     side: super::side::NO_SIDE,
     // Not with certainty: pi-acp does not say it loads a session.
     wake: super::wake::Wake::Never("pi-acp says `loadSession: false` (traces/pi), and `pi --resume` was never tried on a real pi"),
+    tools_door: super::ToolsDoor::Stdio,
+    lacks_question_tool: false,
 };
 
 /// pi "has no approval step: it runs a tool call without asking" (the note of the card's own sheet below), so it is `Full` whatever it is

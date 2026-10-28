@@ -77,6 +77,8 @@ pub const SPEC: VendorSpec = VendorSpec {
     side: super::side::NO_SIDE,
     // Not with certainty: nothing recorded says Grok loads a session.
     wake: super::wake::Wake::Never("nobody has looked at whether `grok agent stdio` goes back to a session"),
+    tools_door: super::ToolsDoor::Stdio,
+    lacks_question_tool: false,
 };
 
 impl VendorHooks for GrokHooks {

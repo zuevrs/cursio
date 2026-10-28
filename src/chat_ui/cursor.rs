@@ -1567,7 +1567,7 @@ impl ChatView {
         if !items.contains(&super::strip::StripItem::Tools) {
             forget_named("chat-footer-tools");
         }
-        for key in [chat::QuietKey::Undo, chat::QuietKey::Tools] {
+        for key in [chat::QuietKey::Undo, chat::QuietKey::Tools, chat::QuietKey::ToolsHttp] {
             if !items.contains(&super::strip::StripItem::Quiet(key)) {
                 forget_named(&super::view_strips::quiet_name(key));
             }
