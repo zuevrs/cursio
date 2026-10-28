@@ -12,6 +12,7 @@ The tables of Cursio: its command line, its settings, its shortcuts, and how its
 | `cursio hooks` | how to have Claude Code, Codex, Gemini CLI, Cursor Agent, Grok, pi or OpenCode say it by themselves |
 | `cursio statusline` | what the status line of Claude Code runs: reads what Claude Code says on standard input, keeps the limits, prints a short line |
 | `cursio acp` | talk with an agent that speaks the Agent Client Protocol |
+| `cursio adapters` | the adapters that Claude Code, Codex and pi speak through, kept on this computer and started without `npx`: list them, install, update, and the path of one |
 | `cursio doctor` | what is set up for Cursio and what is not, and what to run for the rest |
 | `cursio browser` | a browser of its own for agents |
 | `cursio mcp` | Cursio's panes and browser as tools for any agent that speaks the Model Context Protocol |
