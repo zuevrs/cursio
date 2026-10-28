@@ -961,7 +961,7 @@ pub fn read_rows(product: Product, path: &Path, folder: &str, keep: usize) -> Op
         let mut one = Builder::new();
         line_of(product, value, &mut one);
         let brief = one.finish(origin.clone(), &[]);
-        let made = [(!brief.goal.is_empty()).then(|| Row::Person(brief.goal)), (!brief.last.is_empty()).then(|| Row::Agent(brief.last))]
+        let made = [(!brief.goal.is_empty()).then_some(Row::Person(brief.goal)), (!brief.last.is_empty()).then_some(Row::Agent(brief.last))]
             .into_iter()
             .flatten()
             .chain(brief.touched.into_iter().map(Row::Edited));
