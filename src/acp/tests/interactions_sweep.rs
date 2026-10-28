@@ -6,7 +6,8 @@
 //! - the Thread is never stuck: the message goes to the agent (or the program has ended, which the window answers with its own band);
 //! - nothing is said twice: no message goes to the agent more than once;
 //! - nothing stale is drawn: no question that nothing holds, no countdown that nothing counts, no work or question in a Thread whose program
-//!   is gone, and once the Thread has gone on, nothing waits, works, queues or is over.
+//!   is gone, and once the Thread has gone on, nothing waits, works or queues.
+//!
 //! No agent runs; `Talk` speaks for it, and the stand-in answers each request by its method.
 
 use super::*;
@@ -52,6 +53,8 @@ struct Rig {
     talk: Talk,
     log: ChatLog,
     profiles: Option<Profiles>,
+    /// The requests that the builder answered by hand: the stand-in does not answer them again when the Thread goes on.
+    answered: HashSet<u64>,
 }
 
 impl Rig {
@@ -60,7 +63,7 @@ impl Rig {
     }
 
     fn with(talk: Talk, profiles: Option<Profiles>) -> Rig {
-        let mut rig = Rig { talk, log: ChatLog::default(), profiles };
+        let mut rig = Rig { talk, log: ChatLog::default(), profiles, answered: HashSet::new() };
         rig.listen();
         rig
     }
@@ -202,7 +205,28 @@ fn restarting_for_an_account() -> Rig {
     Rig::with(talk, Some(profiles))
 }
 
-const STATES: &[(&str, fn() -> Rig)] = &[
+/// How a state is brought about, and what happens to the Thread in a cell.
+type Built = fn() -> Rig;
+type Happens = fn(&mut Talk);
+
+/// The session was refused for want of a sign-in and the ways to sign in are asked of the person (`What::SignIn`, in the engine's `asks`).
+fn asked_how_to_sign_in() -> Rig {
+    let mut talk = Talk::new(chatty());
+    talk.engine.tries_again_by(on, None);
+    talk.ev(Ev::Start);
+    talk.hears(json!({"jsonrpc": "2.0", "id": 1, "result": {
+        "protocolVersion": 1,
+        "agentInfo": {"name": "gemini", "title": "Gemini CLI"},
+        "authMethods": [{"id": "oauth", "name": "Log in with Google"}, {"id": "key", "name": "API key"}],
+    }}));
+    talk.hears(json!({"jsonrpc": "2.0", "id": 2, "error": {"code": -32000, "message": "API key is missing"}}));
+    assert!(!talk.asks_is_empty(), "the ways to sign in are asked");
+    let mut rig = Rig::new(talk);
+    rig.answered.extend([1, 2]);
+    rig
+}
+
+const STATES: &[(&str, Built)] = &[
     ("starting", starting),
     ("opening the session", opening),
     ("waiting for a message", waiting),
@@ -215,6 +239,7 @@ const STATES: &[(&str, fn() -> Rig)] = &[
     ("asleep", asleep),
     ("waking", waking),
     ("the agent is begun again for another account", restarting_for_an_account),
+    ("asked how to sign in", asked_how_to_sign_in),
 ];
 
 // ---- the events
@@ -311,7 +336,7 @@ fn probe(talk: &mut Talk) {
     say(talk, "probe");
 }
 
-const EVENTS: &[(&str, fn(&mut Talk))] = &[
+const EVENTS: &[(&str, Happens)] = &[
     ("Stop", stop),
     ("Send", send),
     ("Send now", send_now),
@@ -459,7 +484,7 @@ fn stop_is_on_its_way(talk: &Talk) -> bool {
 /// What a person does to go on from where the Thread is: Stop, the agent finishes what it owes, a while goes by, and a message is sent.
 /// What went wrong with that, if anything.
 fn goes_on(rig: &mut Rig, said: &str) -> Vec<String> {
-    let mut answered = HashSet::new();
+    let mut answered = std::mem::take(&mut rig.answered);
     let mut restarted = 0;
     if ended(rig) {
         return stale(rig);
@@ -532,18 +557,24 @@ fn every_state_against_every_event_leaves_a_thread_that_can_go_on_and_says_nothi
     assert!(problems.is_empty(), "{} findings:\n{}", problems.len(), problems.join("\n"));
 }
 
+/// Whether the agent has been told of the report that `a_helper_reports` makes.
+fn report_told(talk: &Talk) -> bool {
+    talk.sent.iter().any(|value| value["method"] == "session/prompt" && value.to_string().contains("pane 5"))
+}
+
 /// What the report of a helper does in each state, once with the person going on as they would (answering what waits for them, a while
-/// passing) and once with a Stop: whether the agent is told of it. `REPORT` lines are the audit's list; only the first way is asserted, for what
-/// a Stop gives up is the person's word (`Stop`: what waited for its turn is not wanted after it).
+/// passing) and once with a Stop: whether the agent is told of it, by itself (`told`), when the first turn ends (`told after a message`: a
+/// report that was held for a question that is gone waits for the end of a turn) or never (`NOT TOLD`). `REPORT` lines are the audit's list;
+/// only the first way is asserted, for what a Stop gives up is the person's word (`Stop`: what waited for its turn is not wanted after it).
 #[test]
-fn the_report_of_a_helper_reaches_the_agent_from_every_state_when_the_thread_goes_on_by_itself() {
+fn the_report_of_a_helper_reaches_the_agent_from_every_state_when_the_thread_goes_on() {
     let mut lost = Vec::new();
     for (state, build) in STATES {
         let mut results = Vec::new();
         for stops in [false, true] {
             let mut rig = build();
             a_helper_reports(&mut rig.talk);
-            let (mut answered, mut restarted) = (HashSet::new(), 0);
+            let (mut answered, mut restarted) = (std::mem::take(&mut rig.answered), 0);
             if stops && !ended(&mut rig) && !stop_is_on_its_way(&rig.talk) {
                 stop(&mut rig.talk);
             }
@@ -556,9 +587,16 @@ fn the_report_of_a_helper_reaches_the_agent_from_every_state_when_the_thread_goe
                 step(&mut rig.talk);
             }
             serve(&mut rig, &mut answered, &mut restarted);
-            let ended = ended(&mut rig);
-            let reached = rig.talk.sent.iter().any(|value| value["method"] == "session/prompt" && value.to_string().contains("pane 5"));
-            results.push(if reached { "told" } else if ended { "ended" } else { "NOT TOLD" });
+            let mut how = if report_told(&rig.talk) { "told" } else if ended(&mut rig) { "ended" } else { "" };
+            if how.is_empty() {
+                // A message and the end of its turn: where a report is held, that is when it is let go.
+                for step in [probe, time_passes, time_passes] {
+                    step(&mut rig.talk);
+                    serve(&mut rig, &mut answered, &mut restarted);
+                }
+                how = if report_told(&rig.talk) { "told after a message" } else if ended(&mut rig) { "ended" } else { "NOT TOLD" };
+            }
+            results.push(how);
         }
         println!("REPORT | {state} | goes on: {} | after Stop: {}", results[0], results[1]);
         if results[0] == "NOT TOLD" {
