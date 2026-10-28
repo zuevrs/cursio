@@ -392,7 +392,7 @@ impl Gathered {
     /// The same, with the PATH of this process: what `cursio doctor` uses, as it runs in the person's shell and so has the PATH that
     /// shell has (no second shell is started to ask).
     pub fn with_own_path(mut self) -> Gathered {
-        self.path = std::env::var_os("PATH").map(|path| std::env::split_paths(&path).filter(|dir| dir.is_absolute()).collect());
+        self.path = std::env::var_os("PATH").map(|path| crate::agents::path_dirs(&path));
         self
     }
 

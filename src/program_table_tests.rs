@@ -33,6 +33,7 @@ const SOURCES: [(&str, &str); 11] = [
 const PROGRAMS: &[(&str, usize, &str, &str)] = &[
     ("src/acp/cli.rs", 2, "find", "`start_agent_in` starts the agent's own command line and `run_login_within` its sign-in line: the first word of each goes through `agents::on_path`"),
     ("src/acp/omp_rpc.rs", 1, "named", "`StdioMcpClient::spawn` starts a tool server by the `command` of its own entry in the session's list (the folder's, once it was allowed, and the Library's)"),
+    ("src/adapters.rs", 1, "find", "`run_tool` runs the `npm` that stands beside the `npx` that `find_in` found in a folder of the PATH named from the root (`tools_in`), to install an adapter's package or ask what version it is"),
     ("src/agents.rs", 1, "shell", "`login_shell_output` runs the person's login shell, as its callers chose it from `$SHELL`, with a small script of their own: which agents it finds, what `codex --help` says, its `fpath`"),
     ("src/asked.rs", 1, "own", "`command_for` runs this program (`Place::exe` is `current_exe`) to ask an agent which sessions it has"),
     ("src/browser.rs", 2, "browser+own", "`launch` starts the Chromium browser that was found, and `ensure` starts this program as the host of the browser"),
@@ -42,6 +43,7 @@ const PROGRAMS: &[(&str, usize, &str, &str)] = &[
     ("src/codex_bridge.rs", 3, "named+find", "`proxy_command` runs `codex_program()` (what `CURSIO_CODEX` or `CODEX_PATH` says, else `codex` in the PATH's folders named from the root), `command` the adapter that follows `--`, and `relay` the same `codex_program()`"),
     ("src/complete.rs", 3, "shell+find", "the three askers run the zsh or fish that `$SHELL` is, else one at a way from the root or in a PATH folder named from the root, and the aliases asker the shell that its caller found"),
     ("src/config.rs", 1, "root+find", "`open_settings` runs `/usr/bin/open` on a Mac and `agents::on_path(\"xdg-open\")` elsewhere"),
+    ("src/control/open.rs", 1, "root", "`open_app` runs `/usr/bin/open -a` on the Cursio.app that this copy of `cursio` stands in, when a bare `cursio` or `cursio .` finds no window open"),
     ("src/disk.rs", 1, "git", "`ask_git` runs `disk::git()`, the git that was found, with the arguments that its callers give"),
     ("src/editor.rs", 1, "editor", "`spawn` runs the launcher that `editor::detect` found, in the editor's app or in a PATH folder named from the root"),
     ("src/files.rs", 1, "root", "`open` runs `/usr/bin/open` to open a file or show it in the Finder"),
