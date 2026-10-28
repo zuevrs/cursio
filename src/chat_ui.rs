@@ -1011,6 +1011,9 @@ pub struct ChatView {
     /// Whether this window asked the agent to stop the turn that runs (`stop`): the button at the right end of the bar is `Stopping` (its
     /// square quieter) and does not ask again until the turn is over. Another window's or the key's stop is told by the agent (`stopping`).
     stop_asked: bool,
+    /// The failed turn that `Try again` said once (the row of its footer) and how many rows the conversation had then: the button stays drawn
+    /// until the agent takes the message up, and a second press before that is the same press (`retry`).
+    retry_said: Option<(usize, usize)>,
     /// How wide the list last drew a note, in points (0 until it has drawn one): what the cut of a note's line is measured against (`notes`).
     note_room: std::rc::Rc<std::cell::Cell<f32>>,
     /// Whether the thoughts of the agent have rows (the switch `Show thinking` of the settings: `view_thoughts`).
@@ -1472,6 +1475,7 @@ impl ChatView {
             dropped_queue_seq: 0,
             rail,
             stop_asked: false,
+            retry_said: None,
             note_room: Default::default(),
             thought_rows,
             history,

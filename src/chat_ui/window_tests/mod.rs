@@ -231,5 +231,9 @@ mod banner_answer;
 mod banner_continue;
 mod retrying_line;
 mod carry_account;
+<<<<<<< HEAD
 mod switch_account_computer;
 mod side_fit;
+=======
+mod interactions_over;
+>>>>>>> 1475fad0 (Try again says its message once when it is pressed twice before the agent has taken the first up; window tests of the Thread's states against its events)
