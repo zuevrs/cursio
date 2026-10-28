@@ -93,6 +93,8 @@ pub const FILE_LOCK: &str = "cursio/file-lock.svg";
 pub const LOCK: &str = FILE_LOCK;
 /// A page with a grid on it (Lucide's file-spreadsheet): a file of rows and columns, in the Files tree and on the pill that shows a text as a table.
 pub const FILE_TABLE: &str = "cursio/file-table.svg";
+/// Pages one over the other (Lucide's file-stack): a PDF, in the Files tree.
+pub const FILE_PDF: &str = "cursio/file-pdf.svg";
 pub const CHEVRONS_UP: &str = "cursio/chevrons-up.svg";
 pub const CHEVRONS_DOWN: &str = "cursio/chevrons-down.svg";
 /// The Control sign of a key chip (`controls::chord`): the Mac's own sign, U+2303, is a small caret in every font there is, San Francisco's too,
@@ -366,6 +368,11 @@ const ICONS: &[(&str, &str)] = &[
     icon!(
         "file-table",
         r#"<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M8 13h2"/><path d="M14 13h2"/><path d="M8 17h2"/><path d="M14 17h2"/>"#
+    ),
+    // Pages one over the other: a PDF.
+    icon!(
+        "file-pdf",
+        r#"<path d="M11 21a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1"/><path d="M16 16a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1"/><path d="M21 6a2 2 0 0 0-.586-1.414l-2-2A2 2 0 0 0 17 2h-3a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1z"/>"#
     ),
     // Two chevrons up or down: fold or unfold all of a list.
     icon!("chevrons-up", r#"<path d="m17 11-5-5-5 5"/><path d="m17 18-5-5-5 5"/>"#),
