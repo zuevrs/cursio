@@ -90,3 +90,21 @@ fn a_preview_that_is_switched_off_is_not_read_even_for_an_agent_whose_file_is_re
     let claude = Options { command: vec!["claude-agent-acp".into()], resume: Some("s-1".into()), ..chatty() };
     assert!(preview::begin_unless(&claude, Some(&key), true).is_none(), "CURSIO_NO_PREVIEW=1 is the way the Thread went back before the preview was");
 }
+
+#[test]
+fn the_agent_is_known_by_its_command_or_by_the_name_the_pane_is_given() {
+    use crate::sessions::Product;
+    let of = |command: &[&str], name: Option<&str>| {
+        preview::product_of(&Options { command: command.iter().map(|word| word.to_string()).collect(), name: name.map(str::to_string), ..chatty() })
+    };
+    assert_eq!(of(&["npx", "-y", "@zed-industries/claude-agent-acp"], None), Some(Product::Claude));
+    assert_eq!(of(&["codex-acp"], None), Some(Product::Codex));
+    assert_eq!(of(&["omp", "acp"], None), Some(Product::Omp));
+    // A wrapper that says nothing of the agent is known by the name that the pane is called.
+    assert_eq!(of(&["sh", "-c", "sleep 1; exec agent"], Some("Claude Code")), Some(Product::Claude));
+    assert_eq!(of(&["sh", "-c", "sleep 1; exec agent"], Some("omp")), Some(Product::Omp));
+    assert_eq!(of(&["sh", "-c", "sleep 1; exec agent"], None), None);
+    // The agents whose sessions only they can read have none, however they are named.
+    assert_eq!(of(&["sh", "-c", "sleep 1; exec agent"], Some("Cursor Agent")), None);
+    assert_eq!(of(&["sh", "-c", "sleep 1; exec agent"], Some("Gemini CLI")), None);
+}

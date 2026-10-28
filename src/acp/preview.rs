@@ -58,6 +58,13 @@ fn switched_off() -> bool {
     std::env::var_os("CURSIO_NO_PREVIEW").is_some_and(|value| value == "1")
 }
 
+/// The agent whose file is to be read: the one that the command runs, or that the pane is called (`--name`, where the command is a wrapper that
+/// says nothing of it), when Cursio reads its files.
+pub(super) fn product_of(options: &Options) -> Option<crate::sessions::Product> {
+    let who = options.name.as_deref().unwrap_or_default();
+    crate::accounts::product_for_command(&options.command, who).filter(|product| crate::sessions::tail::has_preview(*product))
+}
+
 /// Reads the session's file and tells the window the preview, on a thread of its own, when this start goes back to a session of an agent whose
 /// file is read and the pane is a Thread (it has a key). None where there is nothing to read the file of: the gate is what the engine is given.
 pub fn begin(options: &Options, key: Option<&chat::Token>) -> Option<Arc<Gate>> {
@@ -70,10 +77,7 @@ pub(super) fn begin_unless(options: &Options, key: Option<&chat::Token>, off: bo
     if options.fork.is_some() || options.side.is_some() || options.once || off {
         return None;
     }
-    let product = crate::accounts::product_for_command(&options.command, "")?;
-    if !crate::sessions::tail::has_preview(product) {
-        return None;
-    }
+    let product = product_of(options)?;
     let gate = Arc::new(Gate::default());
     let (cwd, mine) = (options.cwd.clone(), gate.clone());
     std::thread::Builder::new()
