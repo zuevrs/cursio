@@ -1430,6 +1430,8 @@ mod hostile_tests;
 #[cfg(test)]
 mod kept_tests;
 #[cfg(test)]
+mod front_tests;
+#[cfg(test)]
 mod access_tests {
     use super::*;
 
