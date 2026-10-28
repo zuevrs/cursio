@@ -1151,11 +1151,8 @@ mod tests {
     /// A server that is only listening: it keeps what it is told, and says it is done with it.
     fn listening(name: &str) -> Option<(PathBuf, std::sync::mpsc::Receiver<Request>)> {
         use std::io::Write as _;
-        static NEXT_ID: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-        let n = NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let dir = std::env::temp_dir().join(format!("cursio-hook-{name}-{}-{n}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        // `cursio-hook-NAME-PID-N` under the temporary folder, or a short folder in `/tmp` where the socket would not bind under it.
+        let dir = crate::testkit::scratch::socket_folder(&format!("hook-{name}"), "cursio.sock");
         let path = dir.join("cursio.sock");
         let listener = match std::os::unix::net::UnixListener::bind(&path) {
             Ok(listener) => listener,
@@ -1226,9 +1223,7 @@ mod tests {
 
     #[test]
     fn a_hook_that_finds_no_server_says_nothing_and_fails_not() {
-        let dir = std::env::temp_dir().join(format!("cursio-hook-none-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::testkit::scratch::socket_folder("hook-none", "stale.sock");
         // Nothing there, a file, a folder: none is a socket, which one `stat` says.
         assert_eq!(socket_at(dir.join("cursio.sock")), None);
         std::fs::write(dir.join("file.sock"), b"x").unwrap();

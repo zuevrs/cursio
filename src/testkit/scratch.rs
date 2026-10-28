@@ -28,12 +28,39 @@ pub struct Scratch {
     path: PathBuf,
 }
 
+/// The most bytes of a path at which a test binds a Unix socket. The system takes 103 of them on a Mac and 107 on Linux (`sun_path`) and refuses
+/// a longer one ("path must be shorter than SUN_LEN"), so a test that puts its socket under a long temporary folder (a runner's, or a gate's that
+/// names its run in it) fails for the length of the place it runs in and not for what it tests. On a Mac `$TMPDIR` is 49 bytes of itself, which
+/// left the longest of the socket tests of `server.rs` two bytes to spare. 90 is a margin of 13 for what a test adds after its folder.
+pub const SOCKET_ROOM: usize = 90;
+
 impl Scratch {
     /// The place, and nothing on the disk yet (a test that wants the code under test to make the folder itself leaves it so).
     pub fn new(name: &str) -> Scratch {
+        Scratch::new_in(&std::env::temp_dir(), name)
+    }
+
+    /// The same under a temporary folder that is given, which `new` takes from the system (a test of what happens under a long one gives it).
+    pub fn new_in(base: &Path, name: &str) -> Scratch {
         static COUNT: AtomicUsize = AtomicUsize::new(0);
-        let path = std::env::temp_dir().join(format!("cursio-{name}-{}-{}", std::process::id(), COUNT.fetch_add(1, Ordering::Relaxed)));
+        let path = base.join(format!("cursio-{name}-{}-{}", std::process::id(), COUNT.fetch_add(1, Ordering::Relaxed)));
         Scratch { path }
+    }
+
+    /// A place that the test names itself (it is taken away when this is dropped, as the others are).
+    pub fn at(path: PathBuf) -> Scratch {
+        Scratch { path }
+    }
+
+    /// The place for a test that binds a socket called `socket` in it: `cursio-NAME-PID-N` under `base` when `socket` in it is within
+    /// `SOCKET_ROOM` bytes, and `/tmp/cursio-t-PID-N` when it is not (a path that does not depend on what the temporary folder is, and does not
+    /// carry the test's name: a person who looks for what a failed run left finds it by its process and its number).
+    pub fn for_socket_in(base: &Path, name: &str, socket: &str) -> Scratch {
+        let roomy = Scratch::new_in(base, name);
+        if roomy.path.join(socket).as_os_str().len() <= SOCKET_ROOM {
+            return roomy;
+        }
+        Scratch::new_in(Path::new("/tmp"), "t")
     }
 
     /// The folder, made, and the user's alone.
@@ -103,6 +130,24 @@ thread_local! {
 pub fn fresh(name: &str) -> PathBuf {
     FRESH.with(|kept| {
         let scratch = Scratch::new(name);
+        let path = scratch.create().to_path_buf();
+        kept.borrow_mut().push(scratch);
+        path
+    })
+}
+
+/// A new empty folder for a test that binds a socket called `socket` in it, removed when the thread of the test ends, as `fresh` does:
+/// `cursio-NAME-PID-N` under the temporary folder, or `/tmp/cursio-t-PID-N` where that would put the socket past `SOCKET_ROOM` bytes
+/// (`Scratch::for_socket_in`). A test names the socket it will bind so that the longest name it uses is the one that is measured.
+pub fn socket_folder(name: &str, socket: &str) -> PathBuf {
+    socket_folder_in(&std::env::temp_dir(), name, socket)
+}
+
+/// `socket_folder` under a temporary folder that is given, so that a test can ask what happens under a long one without changing the
+/// process's `TMPDIR`, which every test of the process reads.
+pub fn socket_folder_in(base: &Path, name: &str, socket: &str) -> PathBuf {
+    FRESH.with(|kept| {
+        let scratch = Scratch::for_socket_in(base, name, socket);
         let path = scratch.create().to_path_buf();
         kept.borrow_mut().push(scratch);
         path
@@ -234,6 +279,35 @@ mod tests {
         assert_eq!(again, process_dir("scratch-process"), "the process's folder is the same for every thread");
         assert!(again.parent().unwrap().is_dir() && !again.exists(), "the root is made and the place is the caller's to make");
         assert!(again.parent().unwrap().ends_with(format!("cursio-tests-{}", std::process::id())));
+    }
+
+    #[test]
+    fn a_folder_for_a_socket_stays_under_the_temporary_folder_while_the_socket_fits_and_goes_to_tmp_when_it_does_not() {
+        let (short, long) = (PathBuf::from("/tmp").join("s".repeat(10)), PathBuf::from("/tmp").join("l".repeat(65)));
+        let near = Scratch::for_socket_in(&short, "scratch-socket", "cursio.sock");
+        assert!(near.path().starts_with(&short), "{:?}", near.path());
+        // Past the room: the folder is the short one in /tmp, with no name of the test in it, and the long folder is not made.
+        for (base, name, socket, why) in [
+            (long.clone(), "scratch-socket".to_string(), "cursio.sock".to_string(), "a temporary folder of 70 bytes"),
+            (short.clone(), "scratch-socket".to_string(), "n".repeat(SOCKET_ROOM), "a socket whose name is long itself"),
+            (short.clone(), "m".repeat(SOCKET_ROOM), "cursio.sock".to_string(), "a test whose name is long"),
+        ] {
+            let far = Scratch::for_socket_in(&base, &name, &socket);
+            let said = far.path().to_string_lossy().into_owned();
+            assert!(said.starts_with("/tmp/cursio-t-") && far.path().components().count() == 3, "{why}: {said}");
+            assert!(!long.exists() && !far.path().exists(), "{why}: nothing is made until it is asked");
+        }
+        // What the thread asks for is made, is within the room, and goes with the thread as `fresh` does.
+        let (made, within) = std::thread::spawn(|| {
+            let made = socket_folder_in(&PathBuf::from("/tmp").join("l".repeat(65)), "scratch-socket", "cursio.sock");
+            assert!(made.is_dir());
+            (made.clone(), made.join("cursio.sock").as_os_str().len() <= SOCKET_ROOM)
+        })
+        .join()
+        .unwrap();
+        assert!(within && !made.exists(), "{made:?}: within the room, and gone with the thread");
+        let here = socket_folder("scratch-socket", "cursio.sock");
+        assert!(here.is_dir() && here.join("cursio.sock").as_os_str().len() <= SOCKET_ROOM, "{here:?}");
     }
 
     /// Set in the process that the test below starts: it makes what lives until the end of a process and ends.
