@@ -119,7 +119,7 @@ impl Workspace {
     pub(in crate::workspace) fn branch_wanted(&self) -> Vec<(PathBuf, Option<String>)> {
         let mut found: Vec<(PathBuf, Option<String>)> = Vec::new();
         if let Some(tab) = self.tabs.get(self.active) {
-            for id in tab.root.leaves() {
+            for id in self.float.panes(tab) {
                 let Some(pane) = self.panes.get(&id).filter(|pane| pane.chat.is_some() && pane.chat_shown) else { continue };
                 let Some(project) = pane.project.as_ref().filter(|project| project.kind == projects::Kind::Git) else { continue };
                 if !found.iter().any(|(root, _)| root.as_path() == project.worktree()) {

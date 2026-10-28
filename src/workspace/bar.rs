@@ -131,11 +131,11 @@ impl Workspace {
         let asking: usize = members
             .iter()
             .filter_map(|ix| self.tabs.get(*ix))
-            .map(|tab| tab.root.leaves().iter().filter(|pane| wants(pane)).count())
+            .map(|tab| self.float.panes(tab).iter().filter(|pane| wants(pane)).count())
             .sum();
         // What the agents in the tabs do, that the chip would otherwise hide: one at work, one that stopped with an error.
         let (mut working, mut failed) = (0, 0);
-        for pane in members.iter().filter_map(|ix| self.tabs.get(*ix)).flat_map(|tab| tab.root.leaves()) {
+        for pane in members.iter().filter_map(|ix| self.tabs.get(*ix)).flat_map(|tab| self.float.panes(tab)) {
             let state = self.panes.get(&pane).and_then(|pane| pane.terminal.read(cx).status.as_ref().map(|status| status.state));
             match state {
                 Some(AgentState::Working) => working += 1,
@@ -294,7 +294,7 @@ impl Workspace {
                     from: ix,
                     label: SharedString::from(name.clone()),
                 };
-                let leaves = tab.root.leaves();
+                let leaves = self.float.panes(tab);
                 let started_by = self.tab_started_by(ix, cx);
                 // Each pane has a tile, which says what it is. The pane that is in front of the tab has the one in front, and the
                 // others lie behind it, a little of each showing, as cards in a hand do.
@@ -1007,7 +1007,7 @@ impl Workspace {
     /// any pane it has.
     pub(super) fn tab_project(&self, tab: &Tab) -> Option<&Found> {
         let of = |id: &PaneId| self.panes.get(id).and_then(|pane| pane.project.as_ref());
-        of(&tab.focused).or_else(|| tab.root.leaves().iter().find_map(of))
+        of(&self.float.lead(tab)).or_else(|| self.float.panes(tab).iter().find_map(of))
     }
 
     /// The folder of the project a tab is grouped under: the one it was kept with, or else the one it is in.
@@ -1152,7 +1152,7 @@ impl Workspace {
             let agent = agents.iter().find(|agent| agent.key == (self.machine.clone(), id))?;
             tabs::non_empty(agent.task.as_deref())
         };
-        std::iter::once(tab.focused).chain(tab.root.leaves()).find_map(task_of).map(str::to_string)
+        std::iter::once(tab.focused).chain(self.float.panes(tab)).find_map(task_of).map(str::to_string)
     }
 
     /// The colour (an index into `mark::TINTS`) of the project each tab is in.

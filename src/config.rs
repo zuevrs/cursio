@@ -2769,6 +2769,37 @@ pub struct TabState {
     /// carry each on where it was.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub agents: std::collections::BTreeMap<u32, SavedAgent>,
+    /// The panes that float over the tab (`workspace/float`): panes of the tab that are in no tree, each in a corner. Written as `floats`;
+    /// a layout from before panes could float has none, and none of its panes floats.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub floats: Vec<FloatState>,
+}
+
+/// A pane that floats over its tab, as it is saved: which pane, the folder it was in (so that a fresh session server starts it there), the
+/// corner it stands in, the share of the tab it was resized to, the pane it floats over and the place it popped out of.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct FloatState {
+    pub pane: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cwd: Option<String>,
+    /// `top-left`, `top-right`, `bottom-left` or `bottom-right`; a word that is none of them reads as `bottom-right`.
+    #[serde(default)]
+    pub corner: String,
+    /// The share of the tab's width and height it takes, once it was resized by hand.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<(f32, f32)>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub home: Option<FloatHome>,
+}
+
+/// Where a float popped out of: the pane it stood beside, on which side (`left`, `right`, `up`, `down`), and the corner it was given.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct FloatHome {
+    pub beside: u32,
+    pub side: String,
+    pub corner: String,
 }
 
 /// What an agent pane had in it when the layout was saved, so that a new session server after a restart or a crash can
@@ -3328,6 +3359,10 @@ fn read_what_can_be_read(text: &str) -> Option<State> {
         for tab in tabs.iter_mut() {
             if let Some(Value::Object(agents)) = tab.get_mut("agents") {
                 agents.retain(|_, agent| serde_json::from_value::<SavedAgent>(agent.clone()).is_ok());
+            }
+            // A float that is not understood is one pane that is not floating, not a tab that is lost.
+            if let Some(Value::Array(floats)) = tab.get_mut("floats") {
+                floats.retain(|float| serde_json::from_value::<FloatState>(float.clone()).is_ok());
             }
         }
         let readable: Vec<bool> = tabs.iter().map(|tab| serde_json::from_value::<TabState>(tab.clone()).is_ok()).collect();
@@ -4410,6 +4445,7 @@ mod tests {
                 zoomed: Some(2),
                 managers: vec![2],
                 agents: std::collections::BTreeMap::new(),
+                floats: Vec::new(),
             }],
             appearance: Some("dark".into()),
             font_size: Some(15.0),
@@ -4469,6 +4505,7 @@ mod tests {
                 zoomed: None,
                 managers: Vec::new(),
                 agents: std::collections::BTreeMap::new(),
+                floats: Vec::new(),
             }],
             locked: vec!["/Users/me/code/app".into()],
         };
@@ -4899,6 +4936,7 @@ mod tests {
                 zoomed: None,
                 managers: Vec::new(),
                 agents: std::collections::BTreeMap::new(),
+                floats: Vec::new(),
             }],
             closed_tabs: vec![ClosedTab {
                 title: "old".into(),

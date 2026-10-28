@@ -61,7 +61,7 @@ impl Workspace {
             },
             look: agent.look,
         };
-        let leaves = tab.root.leaves();
+        let leaves = self.float.panes(tab);
         let at = leaves.iter().position(|id| *id == tab.focused).unwrap_or(0);
         let mut out: Vec<Recipient> = (0..leaves.len())
             .filter_map(|step| {
@@ -69,7 +69,7 @@ impl Workspace {
                 agents.iter().find(|agent| agent.key.1 == id).map(&choice)
             })
             .collect();
-        let mut others: Vec<&rail::Agent> = agents.iter().filter(|agent| !tab.root.contains(agent.key.1)).collect();
+        let mut others: Vec<&rail::Agent> = agents.iter().filter(|agent| !self.float.holds(tab, agent.key.1)).collect();
         others.sort_by_key(|agent| (agent.look != rail::Look::Waiting, agent.for_secs));
         out.extend(others.into_iter().map(choice));
         out
@@ -380,7 +380,7 @@ impl Workspace {
     /// The agent nearest to `from` in the tab it is in: an agent, or a pane that shows a conversation, the one on the right when two
     /// are as near.
     fn agent_near(&self, from: PaneId, cx: &gpui_kit::App) -> Option<PaneId> {
-        let leaves = self.tabs.iter().find(|tab| tab.root.contains(from))?.root.leaves();
+        let leaves = self.float.panes(self.tabs.iter().find(|tab| self.float.holds(tab, from))?);
         let mut candidates: Vec<PaneId> = self.agents(cx).into_iter().map(|agent| agent.key.1).collect();
         for (&id, pane) in &self.panes {
             if pane.chat.is_some() && !candidates.contains(&id) {

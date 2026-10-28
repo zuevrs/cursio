@@ -214,7 +214,7 @@ impl Workspace {
     /// that began helpers that are over (`Session::closed_helpers`), the newest of them, from every Manager of the head's tab, newest first.
     pub(in crate::workspace::overview) fn closed_block(&self, ix: usize, laid: &Laid) -> Option<Block> {
         let head = carried_by(ix, laid)?;
-        let panes = self.tabs.get(head)?.root.leaves();
+        let panes = self.float.panes(self.tabs.get(head)?);
         let now = Instant::now();
         let backs = self.overview.as_ref().map(|overview| &overview.board.backs);
         let told = panes.into_iter().filter(|&pane| self.session.is_manager(pane)).map(|pane| (pane, self.session.closed_helpers(pane))).collect();

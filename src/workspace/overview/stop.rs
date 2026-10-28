@@ -165,7 +165,7 @@ impl Workspace {
             return Vec::new();
         };
         let members: Vec<Member> = self
-            .badges(&tab.root.leaves(), agents)
+            .badges(&self.float.panes(tab), agents)
             .iter()
             .map(|badge| Member { pane: badge.pane, look: badge.look, began_by: self.session.parent_pane(badge.pane) })
             .collect();

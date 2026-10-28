@@ -189,6 +189,7 @@ fn card(pane: u32) -> TabState {
         zoomed: None,
         managers: Vec::new(),
         agents: Default::default(),
+        floats: Vec::new(),
     }
 }
 

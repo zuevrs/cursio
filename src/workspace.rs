@@ -212,6 +212,9 @@ mod agent_door_tip_tests;
 mod agent_list_fit_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod agent_switch_refusals_tests;
+mod float;
+#[cfg(all(test, feature = "offscreen"))]
+mod float_window_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
@@ -1130,6 +1133,8 @@ pub struct Workspace {
     parked_panes: Vec<PaneId>,
     /// What the window knows of the pile and the hand besides which panes are parked.
     park: park::Park,
+    /// The panes that float over their tab, by the tab (`float`): each is in `panes` and in no tree.
+    float: float::Floats,
     /// Where the keyboard is when no tab is open (`empty_window.rs`): the window itself, which hears Cmd-T and the palette's key.
     empty_focus: FocusHandle,
     _subscriptions: Vec<Subscription>,

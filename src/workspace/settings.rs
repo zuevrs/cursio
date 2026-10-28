@@ -31,14 +31,15 @@ impl Workspace {
             kept_with: tab.kept_with.as_ref().map(|root| root.to_string_lossy().into_owned()),
             pinned: tab.pinned,
             zoomed: layout::keep_zoom(tab.zoomed, &tab.root),
-            marks: tab
-                .root
-                .leaves()
+            marks: self
+                .float
+                .panes(tab)
                 .into_iter()
                 .filter_map(|id| Some((id, self.panes.get(&id)?.mark.text()?)))
                 .collect(),
-            managers: tab.root.leaves().into_iter().filter(|id| self.session.is_manager(*id)).collect(),
+            managers: self.float.panes(tab).into_iter().filter(|id| self.session.is_manager(*id)).collect(),
             agents: self.tab_saved_agents(tab, cx),
+            floats: self.float.of(tab.id).iter().map(|float| float::to_state(float, cwd_of(float.pane))).collect(),
         };
         State {
             version: 0,

@@ -111,7 +111,7 @@ impl Workspace {
     /// Whether `Opt-Cmd-Q` may end the sessions now. When any pane has a working or waiting agent, the first press
     /// asks for confirmation and says no; the second press after the reading pause says yes.
     pub fn confirm_quit_and_end(&mut self, cx: &mut Context<Self>) -> bool {
-        let panes: Vec<PaneId> = self.tabs.iter().flat_map(|tab| tab.root.leaves()).chain(self.parked_panes.iter().copied()).collect();
+        let panes: Vec<PaneId> = self.tabs.iter().flat_map(|tab| self.float.panes(tab)).chain(self.parked_panes.iter().copied()).collect();
         let busy = self.busy_in(&panes, cx).len();
         if let Some(words) = quit_and_end_asks(busy) {
             if !self.closing_pinned.press(QUIT_CONFIRM_KEY, Instant::now(), false) {
@@ -207,7 +207,8 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(target) = self.tabs.get(self.active).map(|tab| tab.focused) else {
+        // A float is in no tree, so a split from it is the split of the pane it floats over.
+        let Some(target) = self.tabs.get(self.active).map(|tab| self.float.lead(tab)) else {
             return;
         };
         let cwd = self.current_directory(cx);
@@ -226,10 +227,10 @@ impl Workspace {
     /// `close_pane_by_id`). The last pane of a pinned tab, or of a tab of a locked project, is the tab, and a pane where an agent works
     /// or waits asks first.
     pub(super) fn request_close_pane(&mut self, id: PaneId, repeated: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(ix) = self.tabs.iter().position(|tab| tab.root.contains(id)) else {
+        let Some(ix) = self.tabs.iter().position(|tab| self.float.holds(tab, id)) else {
             return;
         };
-        let panes = self.tabs[ix].root.leaves().len();
+        let panes = self.float.panes(&self.tabs[ix]).len();
         let tab_id = self.tabs[ix].id;
         let held = self.held_of(&self.tabs[ix]);
         let busy = self.busy_in(&[id], cx);
@@ -251,11 +252,26 @@ impl Workspace {
     }
 
     pub(super) fn close_pane_by_id(&mut self, id: PaneId, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(ix) = self.tabs.iter().position(|tab| tab.root.contains(id)) else {
+        let Some(ix) = self.tabs.iter().position(|tab| self.float.holds(tab, id)) else {
             // A parked pane has no tab: closing it ends its program and takes its card away.
             self.close_parked(id, cx);
             return;
         };
+        // A float is in no tree: closing it takes it from the tab's floats, and the keyboard goes back to the pane it floated over.
+        if let Some(float) = self.float.get(self.tabs[ix].id, id).copied() {
+            let tab = &self.tabs[ix];
+            let owner = self.float.owner(tab, &float);
+            let tab_id = tab.id;
+            self.float.take(tab_id, id);
+            self.tabs[ix].focused = if self.tabs[ix].focused == id { owner } else { self.tabs[ix].focused };
+            self.drop_pane(id, cx);
+            self.focus_current(window, cx);
+            self.touch(cx);
+            cx.notify();
+            return;
+        }
+        // The last tiled pane of a tab that has floats cannot leave it empty: the first float docks beside it first, and the tab goes on.
+        self.dock_beside_last(ix, id);
         let order = self.tabs[ix].root.leaves();
         let position = order.iter().position(|pane| *pane == id).unwrap_or(0);
         let root = std::mem::replace(&mut self.tabs[ix].root, Node::Leaf(id));
@@ -281,6 +297,7 @@ impl Workspace {
                 self.note_closing(ix, cx);
                 let removed = self.tabs.remove(ix);
                 self.browser.open_tabs.remove(&removed.id);
+                self.float.forget_tab(removed.id);
                 if self.tabs.is_empty() {
                     self.drop_pane(id, cx);
                     cx.emit(WorkspaceEvent::Emptied);
@@ -304,7 +321,10 @@ impl Workspace {
         self.note_closing(ix, cx);
         let tab = self.tabs.remove(ix);
         self.browser.open_tabs.remove(&tab.id);
-        for pane in tab.root.leaves() {
+        // Every pane of the tab ends with it: the floats too, which are in no tree.
+        let panes = self.float.panes(&tab);
+        self.float.forget_tab(tab.id);
+        for pane in panes {
             self.drop_pane(pane, cx);
         }
         if self.tabs.is_empty() {
@@ -355,11 +375,14 @@ impl Workspace {
         let Some(tab) = self.tabs.get(self.active) else {
             return;
         };
-        // The keyboard stays in the pane that is zoomed: the others are not there to step to.
-        if tab.zoomed.is_some() {
+        // The keyboard stays in the pane that is zoomed: the others are not there to step to, but the floats over it are.
+        let mut order = self.float.panes(tab);
+        if let Some(zoomed) = tab.zoomed {
+            order.retain(|pane| *pane == zoomed || self.float.get(tab.id, *pane).is_some());
+        }
+        if order.len() < 2 && tab.zoomed.is_some() {
             return;
         }
-        let order = tab.root.leaves();
         let current = order.iter().position(|pane| *pane == tab.focused).unwrap_or(0) as isize;
         let next = (current + delta).rem_euclid(order.len() as isize) as usize;
         self.focus_pane(order[next], window, cx);
@@ -369,7 +392,11 @@ impl Workspace {
         let Some(tab) = self.tabs.get(self.active) else {
             return;
         };
-        if let Some(next) = layout::neighbour(&self.layout, tab.focused, direction) {
+        // A float is in no tree and has no neighbours: a key that points away from it goes to the pane it floats over.
+        if let Some(float) = self.float.get(tab.id, tab.focused) {
+            let owner = self.float.owner(tab, float);
+            self.focus_pane(owner, window, cx);
+        } else if let Some(next) = layout::neighbour(&self.layout, tab.focused, direction) {
             self.focus_pane(next, window, cx);
         }
     }
@@ -382,9 +409,11 @@ impl Workspace {
         let Some(tab) = self.tabs.get(ix) else {
             return Default::default();
         };
+        // The pane that names the tab is the one in front, or the one a float floats over while the float has the keyboard: focusing a float
+        // never renames its tab.
         let running = self
             .panes
-            .get(&tab.focused)
+            .get(&self.float.lead(tab))
             .map(|pane| {
                 let terminal = pane.terminal.read(cx);
                 // A pane that is switched keeps the name it had until the other form has drawn (`switch_cover`).
@@ -613,7 +642,7 @@ impl Workspace {
         };
         let id = tab.id;
         let held = self.held_of(tab);
-        let leaves = tab.root.leaves();
+        let leaves = self.float.panes(tab);
         let busy = self.busy_in(&leaves, cx);
         let started_busy = self.busy_children_of(&leaves, cx);
         let borrowed: Vec<(Busy, &str)> = busy.iter().map(|(state, who)| (*state, who.as_str())).collect();
@@ -644,7 +673,7 @@ impl Workspace {
         let panes: Vec<PaneId> = doomed
             .iter()
             .filter_map(|id| self.tabs.iter().find(|tab| tab.id == *id))
-            .flat_map(|tab| tab.root.leaves())
+            .flat_map(|tab| self.float.panes(tab))
             .collect();
         let busy = self.busy_in(&panes, cx);
         let borrowed: Vec<(Busy, &str)> = busy.iter().map(|(state, who)| (*state, who.as_str())).collect();

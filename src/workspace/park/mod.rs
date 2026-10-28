@@ -81,6 +81,12 @@ impl Workspace {
         let Some(ix) = self.tab_of_pane(id) else {
             return false;
         };
+        // A float is in no tree: parking it only ends its floating, and the keyboard goes back to the pane it floated over. The last tiled
+        // pane of a tab that has floats docks the first float first, so that the tab goes on.
+        let floated_over = self.float_left(ix, id);
+        if floated_over.is_none() {
+            self.dock_beside_last(ix, id);
+        }
         let order = self.tabs[ix].root.leaves();
         let root = std::mem::replace(&mut self.tabs[ix].root, Node::Leaf(id));
         let mut fresh_tab = false;
@@ -91,12 +97,16 @@ impl Workspace {
                 tab.zoomed = layout::keep_zoom(tab.zoomed, &tab.root);
                 if tab.focused == id {
                     let remaining = tab.root.leaves();
-                    tab.focused = move_pane::focus_after(&order, id, &remaining).unwrap_or(remaining[0]);
+                    tab.focused = floated_over
+                        .filter(|owner| remaining.contains(owner))
+                        .or_else(|| move_pane::focus_after(&order, id, &remaining))
+                        .unwrap_or(remaining[0]);
                 }
             }
             None => {
                 let removed = self.tabs.remove(ix);
                 self.browser.open_tabs.remove(&removed.id);
+                self.float.forget_tab(removed.id);
                 if self.tabs.is_empty() {
                     fresh_tab = true;
                 } else if self.active > ix || self.active >= self.tabs.len() {
@@ -121,7 +131,7 @@ impl Workspace {
     /// The parked pane `id` is dealt into the tab in front, to the right of the pane that has the keyboard there, and the keyboard goes
     /// to it: what `unpark` does in Tern, "into the current tab beside its focused block".
     pub(super) fn deal_back(&mut self, id: PaneId, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        match self.tabs.get(self.active).map(|tab| tab.focused) {
+        match self.tabs.get(self.active).map(|tab| self.float.lead(tab)) {
             Some(target) => self.deal_parked(id, Some(self.active), Place::Beside(target, Side::Right), window, cx),
             None => self.deal_parked(id, None, Place::Alone, window, cx),
         }

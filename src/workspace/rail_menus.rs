@@ -19,7 +19,7 @@ impl Workspace {
         let tint = widgets::Tint { rgb: mark.tint_rgb().unwrap_or_else(|| mark::auto_rgb(&kind)), chosen: !mark.is_empty() };
         // The name of its tab, as it stands in the field: the field is the menu's own, so it is the same each frame.
         let name_field = menu.name.clone();
-        let tab_named = self.tabs.iter().any(|tab| tab.root.contains(id) && tab.name.is_some());
+        let tab_named = self.tabs.iter().any(|tab| self.float.holds(tab, id) && tab.name.is_some());
         let preview = widgets::disc(
             34.0,
             tint,

@@ -60,7 +60,7 @@ impl Workspace {
     /// A pane that is alone in its tab is called what its tab is called, which the person can change.
     pub(super) fn own_name(&self, id: PaneId) -> Option<&str> {
         let name = tabs::non_empty(self.panes.get(&id)?.own_name.as_deref())?;
-        let shared = self.tabs.iter().find(|tab| tab.root.contains(id)).is_some_and(|tab| tab.root.leaves().len() > 1);
+        let shared = self.tabs.iter().find(|tab| self.float.holds(tab, id)).is_some_and(|tab| self.float.panes(tab).len() > 1);
         shared.then_some(name)
     }
 
@@ -429,6 +429,7 @@ mod window_tests {
                     zoomed: None,
                     managers: Vec::new(),
                     agents: Default::default(),
+                    floats: Vec::new(),
                 }],
                 ..State::default()
             }

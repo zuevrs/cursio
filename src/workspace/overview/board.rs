@@ -973,7 +973,7 @@ impl Workspace {
     /// The pane to go to for the question of a card: the one that asks, else the one that failed, else the one in front.
     fn board_asking_pane(&self, ix: usize, agents: &[rail::Agent]) -> Option<PaneId> {
         let tab = self.tabs.get(ix)?;
-        let badges = self.badges(&tab.root.leaves(), agents);
+        let badges = self.badges(&self.float.panes(tab), agents);
         [rail::Look::Waiting, rail::Look::Error]
             .into_iter()
             .find_map(|look| badges.iter().find(|badge| badge.look == look).map(|badge| badge.pane))
@@ -1049,7 +1049,7 @@ impl Workspace {
     /// (`Some`: the answer is held for a moment, or it was not typed and why), or that the note is done with (`None`: it was sent, and the
     /// card goes where the agent's state puts it).
     pub fn board_told(&mut self, pane: PaneId, words: Option<String>, cx: &mut Context<Self>) {
-        let Some(tab) = self.tabs.iter().find(|tab| tab.root.contains(pane)).map(|tab| tab.id) else {
+        let Some(tab) = self.tabs.iter().find(|tab| self.float.holds(tab, pane)).map(|tab| tab.id) else {
             return;
         };
         match words {

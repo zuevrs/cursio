@@ -387,7 +387,7 @@ impl Workspace {
 
     /// The Manager in a tab that could lead the carried agent: the pane that has the keyboard first, then the others as they lie.
     fn lead_in(&self, row: &Tab) -> Option<PaneId> {
-        std::iter::once(row.focused).chain(row.root.leaves()).find(|pane| self.session.is_manager(*pane))
+        std::iter::once(row.focused).chain(self.float.panes(row)).find(|pane| self.session.is_manager(*pane))
     }
 
     /// The names that the pill and the notes call two panes by.
@@ -492,7 +492,7 @@ impl Workspace {
             (Target::Other, None)
         } else if let Some(lead) = self.lead_in(row) {
             (target(lead, true), self.hook_block(child, lead, cx))
-        } else if let Some(plain) = std::iter::once(row.focused).chain(row.root.leaves()).find(|pane| self.can_make_manager(*pane, cx)) {
+        } else if let Some(plain) = std::iter::once(row.focused).chain(self.float.panes(row)).find(|pane| self.can_make_manager(*pane, cx)) {
             (target(plain, false), self.hook_block(child, plain, cx))
         } else {
             (Target::Other, None)
@@ -639,7 +639,7 @@ impl Workspace {
         }
         if !ours
             && pane >= crate::wire::LAUNCHED_FROM
-            && self.tabs.iter().any(|tab| !tab.pinned && matches!(tab.root, Node::Leaf(only) if only == pane))
+            && self.tabs.iter().any(|tab| !tab.pinned && self.float.panes(tab) == [pane])
             && let Some(manager) = self.session.parent_pane(pane)
         {
             self.stand_beside(pane, manager, window, cx);
@@ -676,7 +676,7 @@ impl Workspace {
         let Some(from) = self.tab_of_pane(pane) else { return };
         let (lead_tab, in_front) = (self.tabs[into].id, self.tabs.get(self.active).map(|tab| tab.id));
         let zoomed = self.tabs[into].zoomed;
-        let alone = self.tabs[from].root.leaves().len() == 1;
+        let alone = self.float.panes(&self.tabs[from]).len() == 1;
         let side = match axis {
             Axis::Columns => Side::Right,
             Axis::Rows => Side::Down,

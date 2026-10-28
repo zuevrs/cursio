@@ -230,7 +230,8 @@ impl Workspace {
         // (asks, where its project first has a tab, the row)
         let mut rows: Vec<(bool, usize, Entry)> = Vec::new();
         for (index, tab) in self.tabs.iter().enumerate() {
-            let Some(pane) = self.panes.get(&tab.focused) else {
+            // A tab is named by the pane it is in front with, or the one a float over it floats over: focusing a float never renames it.
+            let Some(pane) = self.panes.get(&self.float.lead(tab)) else {
                 continue;
             };
             let terminal = pane.terminal.read(cx);
@@ -252,7 +253,7 @@ impl Workspace {
                 }
                 _ => terminal.short_dir(),
             };
-            let badges = self.badges(&tab.root.leaves(), &agents);
+            let badges = self.badges(&self.float.panes(tab), &agents);
             // What is asked of the user, then what failed, then what is at work.
             let wants = badges
                 .iter()
@@ -497,9 +498,9 @@ impl Workspace {
                     Command::ReopenClosedTab | Command::ReopenClosedTabs => !self.closed.is_empty(),
                     Command::ForwardPort | Command::UpdateThere | Command::SendFile | Command::FetchFile => self.machine.is_some(),
                     // Zoom needs a tab with company; Unzoom a pane that is zoomed; a pane breaks out of a tab that has others.
-                    Command::ZoomPane => front.is_some_and(|tab| tab.zoomed.is_none() && tab.root.leaves().len() > 1),
+                    Command::ZoomPane => front.is_some_and(|tab| tab.zoomed.is_none() && tab.root.zoomable(self.float.lead(tab))),
                     Command::UnzoomPane => front.is_some_and(|tab| tab.zoomed.is_some()),
-                    Command::BreakPaneOut => front.is_some_and(|tab| tab.root.leaves().len() > 1),
+                    Command::BreakPaneOut => front.is_some_and(|tab| self.float.panes(tab).len() > 1),
                     Command::UndoLastTurn => self.turn_to_undo(cx).is_some(),
                     // Only where the agent in the pane has a hand-off door (a session and another agent to take it).
                     Command::HandOff => front.is_some_and(|tab| self.has_door(tab.focused, cx)),

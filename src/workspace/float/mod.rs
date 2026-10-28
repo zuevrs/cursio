@@ -1,0 +1,317 @@
+//! Floating panes (`build81`, Tern 0.9.5's picture in picture): a pane that leaves its tab's split and stands over the others in a corner,
+//! in its own frame, and still runs, takes keys and has its place in the tab.
+//!
+//! A float is in no tree: `Node::remove` took its leaf out as the park does, so the tiled panes share the whole room, but the pane stays in
+//! `Workspace::panes` with its program, name and colour, and in the tab by what this module keeps. The floats of a tab are kept here, by the
+//! tab's id, and not as a field of `Tab`: about twenty `Tab { .. }` literals (most in other workers' tests) would each need the new field.
+//! Every place that asked a tab "which panes are yours" through `tab.root.leaves()` or `tab.root.contains(id)` now asks `Floats::panes` or
+//! `Floats::holds` when it means EVERY pane (the agents in the tab, the programs to end with it, where a pane is, what names the tab) and keeps
+//! the tree only where it means the tiled ones (geometry: the layout, the dividers, a split, the zoom, a drop beside a pane). The table of
+//! which is which, file by file, is in the report of `build81_pip_and_pane_menu`.
+//!
+//! `model.rs` is the arithmetic (corners, sizes, where a float goes back to) and pinned in its own tests; this file is what the window holds.
+
+mod model;
+mod state;
+
+use super::*;
+use crate::layout::Place;
+pub(super) use model::{Corner, Float, Grip, Home, MAX_FLOATS, Size};
+pub(super) use state::{from_state, to_state};
+
+/// What the window holds of floats: the floats of each tab, in the order they popped out.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(super) struct Floats {
+    by_tab: HashMap<u64, Vec<Float>>,
+}
+
+impl Floats {
+    /// The floats of a tab, first popped out first. None for a tab that has none.
+    pub(super) fn of(&self, tab: u64) -> &[Float] {
+        self.by_tab.get(&tab).map(Vec::as_slice).unwrap_or(&[])
+    }
+
+    /// The float that is the pane `pane` of the tab `tab`.
+    pub(super) fn get(&self, tab: u64, pane: PaneId) -> Option<&Float> {
+        self.of(tab).iter().find(|float| float.pane == pane)
+    }
+
+    pub(super) fn get_mut(&mut self, tab: u64, pane: PaneId) -> Option<&mut Float> {
+        self.by_tab.get_mut(&tab)?.iter_mut().find(|float| float.pane == pane)
+    }
+
+    /// Whether no tab has a float.
+    pub(super) fn is_empty(&self) -> bool {
+        self.by_tab.values().all(Vec::is_empty)
+    }
+
+    /// The id of the tab that has `pane` as a float.
+    pub(super) fn tab_of(&self, pane: PaneId) -> Option<u64> {
+        self.by_tab.iter().find(|(_, floats)| floats.iter().any(|float| float.pane == pane)).map(|(tab, _)| *tab)
+    }
+
+    /// Whether `pane` is a float, in any tab.
+    pub(super) fn is_float(&self, pane: PaneId) -> bool {
+        self.tab_of(pane).is_some()
+    }
+
+    /// Every float of the window, with the id of its tab.
+    pub(super) fn all(&self) -> impl Iterator<Item = (u64, &Float)> {
+        self.by_tab.iter().flat_map(|(tab, floats)| floats.iter().map(move |float| (*tab, float)))
+    }
+
+    /// A pane popped out: it is the newest float of its tab.
+    pub(super) fn add(&mut self, tab: u64, float: Float) {
+        let floats = self.by_tab.entry(tab).or_default();
+        floats.retain(|other| other.pane != float.pane);
+        floats.push(float);
+    }
+
+    /// A float stops being one (it was returned, closed, parked or moved): what was known of it.
+    pub(super) fn take(&mut self, tab: u64, pane: PaneId) -> Option<Float> {
+        let floats = self.by_tab.get_mut(&tab)?;
+        let at = floats.iter().position(|float| float.pane == pane)?;
+        let float = floats.remove(at);
+        if floats.is_empty() {
+            self.by_tab.remove(&tab);
+        }
+        Some(float)
+    }
+
+    /// The tab ended: all its floats, which the caller ends with it.
+    pub(super) fn forget_tab(&mut self, tab: u64) -> Vec<Float> {
+        self.by_tab.remove(&tab).unwrap_or_default()
+    }
+
+    /// A float whose pane was given another id (a pane that changed form): the same float for the new id.
+    pub(super) fn replace(&mut self, tab: u64, old: PaneId, new: PaneId) {
+        for float in self.by_tab.get_mut(&tab).into_iter().flatten() {
+            if float.pane == old {
+                float.pane = new;
+            }
+            if float.owner == old {
+                float.owner = new;
+            }
+            if let Some(home) = float.home.as_mut().filter(|home| home.beside == old) {
+                home.beside = new;
+            }
+        }
+    }
+
+    /// EVERY pane of `tab`: the tiled ones in the order of the tree, then its floats in the order they popped out. This is what "the panes of
+    /// the tab" means for what runs, what is named and what is counted; `tab.root.leaves()` is the panes that share the room.
+    pub(super) fn panes(&self, tab: &Tab) -> Vec<PaneId> {
+        let mut panes = tab.root.leaves();
+        panes.extend(self.of(tab.id).iter().map(|float| float.pane));
+        panes
+    }
+
+    /// Whether `id` is a pane of `tab`, tiled or floating.
+    pub(super) fn holds(&self, tab: &Tab, id: PaneId) -> bool {
+        tab.root.contains(id) || self.get(tab.id, id).is_some()
+    }
+
+    /// The tiled pane that gives `tab` its name, picture and place in the lists: the focused pane, or when a float has the keyboard the pane it
+    /// floats over. Focusing a float never renames its tab (Tern 0.9.4).
+    pub(super) fn lead(&self, tab: &Tab) -> PaneId {
+        match self.get(tab.id, tab.focused) {
+            Some(float) => self.owner(tab, float),
+            None => tab.focused,
+        }
+    }
+
+    /// The tiled pane that `float` is over: the one it was said to float over while that is still tiled, else the first tiled pane.
+    pub(super) fn owner(&self, tab: &Tab, float: &Float) -> PaneId {
+        if tab.root.contains(float.owner) { float.owner } else { tab.root.leaves().first().copied().unwrap_or(float.pane) }
+    }
+
+    /// The floats of `tab` as the layout of a tab that is too narrow for them has them: docked, each beside its owner on the side it would
+    /// return to, in a tree that is made for the layout only (the tab's own tree is not touched, and the floats come back to their corners
+    /// when the tab is wide again).
+    pub(super) fn docked_tree(&self, tab: &Tab, area: Rect) -> Node {
+        let mut tree = tab.root.clone();
+        let mut tiled = tab.root.leaves();
+        for float in self.of(tab.id) {
+            let owner = self.owner(tab, float);
+            let under = tree.layout(area, GAP).rect_of(owner);
+            let place = model::return_place(float, &tiled, Some((owner, under)));
+            if let Some(Place::Beside(target, side)) = place {
+                tree = tree.insert_leaf(target, float.pane, side, 0.5);
+                tiled.push(float.pane);
+            }
+        }
+        tree
+    }
+}
+
+/// What the pane `id` may do about floating, for the line of a menu, the button of a head and the palette: it can pop out, it is a float
+/// and can be returned to the split, or it can do neither and the line says why.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Hand {
+    PopOut,
+    Return,
+    Cannot(&'static str),
+}
+
+impl Hand {
+    /// The words of the line: the same line is `Picture in picture` for a tiled pane and `Return to split` for a float.
+    pub(super) fn words(self) -> &'static str {
+        match self {
+            Hand::Return => "Return to split",
+            Hand::PopOut | Hand::Cannot(_) => "Picture in picture",
+        }
+    }
+
+    /// Why the line is greyed, if it is.
+    pub(super) fn why_not(self) -> Option<&'static str> {
+        match self {
+            Hand::Cannot(why) => Some(why),
+            _ => None,
+        }
+    }
+}
+
+/// Why a pane cannot pop out of a tab that has `tiled` tiled panes and `floats` floats, if it cannot: the last tiled pane is the tab's split, and a
+/// tab keeps three floats at most.
+pub(super) fn refusal(tiled: usize, floats: usize) -> Option<&'static str> {
+    if tiled < 2 {
+        Some("A tab keeps one pane in its split")
+    } else if floats >= MAX_FLOATS {
+        Some("A tab keeps three floating panes at most")
+    } else {
+        None
+    }
+}
+
+impl Workspace {
+    /// What the pane `id` may do about floating (`Hand`).
+    pub(super) fn float_hand(&self, id: PaneId) -> Hand {
+        let Some(tab) = self.tab_of_pane(id).and_then(|ix| self.tabs.get(ix)) else {
+            return Hand::Cannot("Deal the pane into a tab first");
+        };
+        if self.float.get(tab.id, id).is_some() {
+            return Hand::Return;
+        }
+        match refusal(tab.root.leaves().len(), self.float.of(tab.id).len()) {
+            Some(why) => Hand::Cannot(why),
+            None => Hand::PopOut,
+        }
+    }
+
+    /// The pane `id` pops out of its tab's split into the first free corner, and keeps the keyboard if it had it. Whether it did.
+    pub(super) fn pop_out(&mut self, id: PaneId, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        match self.float_hand(id) {
+            Hand::PopOut => {}
+            Hand::Cannot(why) => {
+                self.say_here(why.to_string(), true, cx);
+                return false;
+            }
+            Hand::Return => return false,
+        }
+        let Some(ix) = self.tab_of_pane(id) else { return false };
+        let tab = &self.tabs[ix];
+        let tab_id = tab.id;
+        let taken: Vec<Corner> = self.float.of(tab_id).iter().map(|float| float.corner).collect();
+        let corner = model::free_corner(&taken);
+        let home = model::home_of(&tab.root, id).map(|(beside, side)| Home { beside, side, corner });
+        let order = tab.root.leaves();
+        let root = std::mem::replace(&mut self.tabs[ix].root, Node::Leaf(id));
+        let Some(rest) = root.remove(id) else {
+            self.tabs[ix].root = Node::Leaf(id);
+            return false;
+        };
+        let tab = &mut self.tabs[ix];
+        tab.root = rest;
+        tab.zoomed = layout::keep_zoom(tab.zoomed, &tab.root);
+        let remaining = tab.root.leaves();
+        // The pane that grew into its place is the one it floats over; where it stood beside nobody, the one that was after it.
+        let owner = home
+            .map(|home| home.beside)
+            .filter(|beside| remaining.contains(beside))
+            .or_else(|| move_pane::focus_after(&order, id, &remaining))
+            .unwrap_or(remaining[0]);
+        let had_the_keyboard = tab.focused == id;
+        self.float.add(tab_id, Float { pane: id, corner, size: None, owner, home });
+        if had_the_keyboard {
+            self.tabs[ix].focused = id;
+        }
+        self.after_float(window, cx);
+        true
+    }
+
+    /// The float `id` goes back into its tab's split (`model::return_place`) and keeps the keyboard. Whether it did.
+    pub(super) fn return_to_split(&mut self, id: PaneId, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(ix) = self.tab_of_pane(id) else { return false };
+        if !self.dock_float(ix, id) {
+            return false;
+        }
+        self.tabs[ix].focused = id;
+        self.after_float(window, cx);
+        true
+    }
+
+    /// The one hand for every door (the key, the head's button, the line of the menu, the palette): the pane pops out when it is tiled and
+    /// returns when it is a float. A pane that cannot do either says why.
+    pub(super) fn toggle_float(&mut self, id: PaneId, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        match self.float_hand(id) {
+            Hand::Return => self.return_to_split(id, window, cx),
+            _ => self.pop_out(id, window, cx),
+        }
+    }
+
+    /// The same for the pane that has the keyboard.
+    pub(super) fn toggle_float_focused(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(id) = self.tabs.get(self.active).map(|tab| tab.focused) {
+            self.toggle_float(id, window, cx);
+        }
+    }
+
+    fn after_float(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.focus_current(window, cx);
+        self.touch(cx);
+        cx.notify();
+    }
+
+    /// The float `id` of the tab at `ix` joins the tab's tree, beside the pane it floats over on the side it would go back to
+    /// (`model::return_place`). The tab shows all its panes again when it was zoomed, as it does for a pane that is split in. Whether the pane
+    /// was a float.
+    pub(super) fn dock_float(&mut self, ix: usize, id: PaneId) -> bool {
+        let Some(tab) = self.tabs.get(ix) else { return false };
+        let Some(float) = self.float.get(tab.id, id).copied() else { return false };
+        let tiled = tab.root.leaves();
+        let owner = self.float.owner(tab, &float);
+        // The box of the pane under it is known for the tab in front only: another tab splits across.
+        let rect = (ix == self.active).then(|| self.layout.rect_of(owner)).flatten();
+        let Some(Place::Beside(target, side)) = model::return_place(&float, &tiled, Some((owner, rect))) else {
+            return false;
+        };
+        let tab = &mut self.tabs[ix];
+        tab.root = std::mem::replace(&mut tab.root, Node::Leaf(id)).insert_leaf(target, id, side, 0.5);
+        tab.zoomed = None;
+        let tab_id = tab.id;
+        self.float.take(tab_id, id);
+        true
+    }
+
+    /// The pane `leaving` is the last tiled pane of the tab at `ix`, and the tab has floats: the first float docks beside it, so that the
+    /// tab still has a tree when `leaving` is gone (closed, parked or moved away) and goes on with what floated.
+    pub(super) fn dock_beside_last(&mut self, ix: usize, leaving: PaneId) {
+        let Some(tab) = self.tabs.get(ix) else { return };
+        if tab.root.leaves() != [leaving] {
+            return;
+        }
+        let Some(first) = self.float.of(tab.id).first().map(|float| float.pane) else { return };
+        self.dock_float(ix, first);
+    }
+
+    /// The float `id` of the tab at `ix` stops being one without joining the tree (it is going to the pile, or to be closed): the pane it
+    /// floated over, which the keyboard goes back to. None for a pane that was not a float.
+    pub(super) fn float_left(&mut self, ix: usize, id: PaneId) -> Option<PaneId> {
+        let tab = self.tabs.get(ix)?;
+        let float = self.float.get(tab.id, id).copied()?;
+        let owner = self.float.owner(tab, &float);
+        let tab_id = tab.id;
+        self.float.take(tab_id, id);
+        Some(owner)
+    }
+}

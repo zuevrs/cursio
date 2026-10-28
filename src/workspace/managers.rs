@@ -167,7 +167,7 @@ impl Workspace {
         let given = self
             .tabs
             .iter()
-            .find(|tab| tab.root.leaves().contains(&who.pane))
+            .find(|tab| self.float.holds(tab, who.pane))
             .and_then(|tab| tabs::non_empty(tab.name.as_deref()).map(str::to_string));
         let folder = self.panes.get(&who.pane).and_then(|pane| pane.terminal.read(cx).folder());
         match manager_label(given.as_deref(), &who.name, folder.as_deref()) {

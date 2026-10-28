@@ -579,7 +579,7 @@ impl Workspace {
     /// Saves the agents of all leaves in `tab` for `TabState.agents`.
     pub(super) fn tab_saved_agents(&self, tab: &Tab, cx: &gpui_kit::App) -> BTreeMap<u32, SavedAgent> {
         let mut agents = BTreeMap::new();
-        for id in tab.root.leaves() {
+        for id in self.float.panes(tab) {
             if let Some(saved) = self.saved_agent_for(id, cx) {
                 agents.insert(id, saved);
             }
@@ -610,9 +610,9 @@ impl Workspace {
     fn start_pending_carry_on_stagger(&mut self, cx: &mut Context<Self>) {
         let mut tab_panes: Vec<(Option<PaneId>, Vec<PaneId>)> = Vec::with_capacity(self.tabs.len());
         for tab in &self.tabs {
-            let resuming: Vec<PaneId> = tab
-                .root
-                .leaves()
+            let resuming: Vec<PaneId> = self
+                .float
+                .panes(tab)
                 .into_iter()
                 .filter(|id| {
                     self.panes
@@ -670,7 +670,7 @@ impl Workspace {
         let entries: Vec<(PaneId, SavedAgent)> = self
             .tabs
             .iter()
-            .flat_map(|tab| tab.root.leaves())
+            .flat_map(|tab| self.float.panes(tab))
             .filter_map(|id| {
                 let saved = self.pending_carry_on.remove(&id)?;
                 Some((id, saved))
@@ -957,6 +957,7 @@ mod tests {
                 marks: BTreeMap::from([(10, "coral".to_string())]),
                 managers: vec![10],
                 agents,
+                floats: Vec::new(),
             }],
             ..State::default()
         };
