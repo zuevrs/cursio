@@ -26,6 +26,29 @@ pub(super) const SAME_FOR_EVERY_PROJECT: &str = "Same for every project";
 /// What the link that takes a project's own setting away says.
 pub(super) const RESET_TO_GENERAL: &str = "Reset to general";
 
+/// How a row that `This project` dims is drawn, as data: the ink of each part of its words and how much of that ink is left (1.0 is the ink as
+/// the theme has it), and how much is left of its control. `row_line` draws the row from this and `tests/dimmed_rows.rs` reads what the words
+/// come to on the card from the same numbers, so that a number cannot change in one and not in the other (fix113 p3, b311).
+#[derive(Clone, Copy)]
+pub(super) struct Dimmed {
+    /// The title, the words under it (`detail` is the ink the row gave them), and `Same for every project`.
+    pub(super) title: (Hsla, f32),
+    pub(super) detail: (Hsla, f32),
+    pub(super) note: (Hsla, f32),
+    /// The switch or the choice at the end of the row.
+    pub(super) control: f32,
+}
+
+/// The dim of a row: its words step down one ink each and keep it whole, and only the control is faded. The title takes the ink that the words under
+/// a title have, those take the faint one, and so does `Same for every project`. A row drawn at 55 per cent as a whole came to 5.33, 3.10 and 2.58 to 1
+/// on the card in Cursio Dark and to 3.68, 2.51 and 2.20 in Cursio Light, and was as low in most other schemes: words that a person is meant to read
+/// ("Same for every project" is what says why the switch does nothing there) under the 4.5 to 1 of `theme/contrast_tests.rs`. A state word under the
+/// title (an ink that is not the ordinary `text_dim`) is not a quiet one and keeps its ink, which the theme already makes readable.
+pub(super) fn dimmed(theme: &Theme, detail: Hsla) -> Dimmed {
+    let detail = if detail == theme.text_dim { theme.text_faint } else { detail };
+    Dimmed { title: (theme.text_dim, 1.0), detail: (detail, 1.0), note: (theme.text_faint, 1.0), control: 0.55 }
+}
+
 /// The project of the front tab when the settings were opened: where its table is written, and what the choice calls it.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Front {

@@ -16,3 +16,4 @@ mod account_row;
 mod cursor_rows;
 mod project_choice;
 mod scroll_rows;
+mod dimmed_rows;
