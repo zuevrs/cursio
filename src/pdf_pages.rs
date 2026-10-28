@@ -221,12 +221,12 @@ pub const CAN_DRAW: bool = cfg!(all(feature = "gui", target_os = "macos"));
 
 #[cfg(all(feature = "gui", target_os = "macos"))]
 pub use system::Pdf;
-#[cfg(not(all(feature = "gui", target_os = "macos")))]
+#[cfg(all(feature = "gui", not(target_os = "macos")))]
 pub use stand_in::Pdf;
 
-/// What stands where there is no CoreGraphics: a `Pdf` that nothing makes (`CAN_DRAW` is false, so the viewer never asks), so that the code that holds one
-/// is the same on every system.
-#[cfg(not(all(feature = "gui", target_os = "macos")))]
+/// What stands where there is a window and no CoreGraphics: a `Pdf` that nothing makes (`CAN_DRAW` is false, so the viewer never asks), so that the code
+/// that holds one is the same on every system. A build with no window has no viewer, so it has no `Pdf` at all (a name that nothing uses is a warning there).
+#[cfg(all(feature = "gui", not(target_os = "macos")))]
 mod stand_in {
     use super::{Bitmap, PageSize, Trouble};
     use std::sync::Arc;
@@ -483,7 +483,7 @@ mod tests {
 
     #[test]
     fn the_pages_that_are_wanted_are_those_near_the_view() {
-        let column = Layout::of(&sizes(&vec![(612.0, 792.0); 10]), 612.0, 1.0);
+        let column = Layout::of(&sizes(&[(612.0, 792.0); 10]), 612.0, 1.0);
         // The first screen: page 0 is in view and page 1 begins inside a quarter of the view below it.
         assert_eq!(column.wanted(0.0, 700.0), 0..2);
         // 300 points into page 3, a view of 700: page 3, and page 4 that begins inside the view. Page 2 ended more than a quarter of a view above it.
@@ -497,7 +497,7 @@ mod tests {
 
     #[test]
     fn the_foot_names_the_page_that_holds_the_middle_of_the_view() {
-        let column = Layout::of(&sizes(&vec![(612.0, 792.0); 4]), 612.0, 1.0);
+        let column = Layout::of(&sizes(&[(612.0, 792.0); 4]), 612.0, 1.0);
         assert_eq!(column.current(0.0, 700.0), 0);
         assert_eq!(column.current(column.tops[1] - 300.0, 700.0), 1, "the middle of the view is in the second page");
         assert_eq!(column.current(column.tops[1] - 400.0, 700.0), 0, "the middle is still in the first");
