@@ -169,7 +169,7 @@ fn what_is_typed_narrows_the_offers_by_name_then_by_agent_and_at_most_thirty_are
     // Thirty at most, the newest.
     let many: Vec<Thread> = (0..45).map(|n| thread(&format!("t{n:02}"), &format!("Thread number {n}"), &root, n + 1)).collect();
     let mut many = many;
-    many.sort_by(|a, b| b.at.cmp(&a.at));
+    many.sort_by_key(|one| std::cmp::Reverse(one.at));
     let found = offers(&many, "", OFFERED_MOST);
     assert_eq!(found.len(), 30);
     assert_eq!((found[0].id.as_str(), found[29].id.as_str()), ("t00", "t29"));

@@ -236,9 +236,12 @@ pub fn tip_in(words: &str) -> Option<String> {
 /// it could be read.
 const HEAD_READ: usize = 1_024;
 
+/// What the card of a sent block says: its label and, where there is one, its tip. None where the file is no block of this window's.
+type SentWords = Option<(String, Option<String>)>;
+
 thread_local! {
     /// What the card of a block that was SENT says (its label and its tip), by the block's file, so that a frame never reads a file twice.
-    static SENT: std::cell::RefCell<std::collections::HashMap<String, Option<(String, Option<String>)>>> = Default::default();
+    static SENT: std::cell::RefCell<std::collections::HashMap<String, SentWords>> = Default::default();
 }
 
 /// What the card of a Thread's block says once the message is sent: `Thread: NAME`, and what the chip said when it was rested on, read from
