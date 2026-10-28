@@ -9,26 +9,26 @@ use crate::chat_ui::side::{Made, Maker};
 use std::cell::RefCell;
 use std::rc::Rc;
 
-type Boxes = std::collections::BTreeMap<String, (f32, f32, f32, f32)>;
+pub(super) type Boxes = std::collections::BTreeMap<String, (f32, f32, f32, f32)>;
 
 /// What the stand-in way of starting a pane was asked, and the pane it made.
 #[derive(Default)]
-struct Standing {
+pub(super) struct Standing {
     lines: Vec<String>,
     side: Option<Entity<Terminal>>,
 }
 
-fn message(text: &str) -> Event {
+pub(super) fn message(text: &str) -> Event {
     Event::User { text: text.into(), queued: false, files: Vec::new() }
 }
 
-fn hello(session: &str) -> Vec<Event> {
+pub(super) fn hello(session: &str) -> Vec<Event> {
     vec![Event::Reset, Event::Hello { who: "Claude".into(), cwd: "/w".into(), ready: true, session: Some(session.into()) }]
 }
 
 /// A Thread whose agent can fork (or says it cannot, with `forkable` false) and has been asked something and answered, in a window that has a
 /// way to start a side, which makes a stand-in pane and keeps what it was asked.
-fn thread(cx: &mut TestAppContext, forkable: bool) -> (WindowGuard, AnyWindowHandle, Entity<Terminal>, Entity<ChatView>, Rc<RefCell<Standing>>) {
+pub(super) fn thread(cx: &mut TestAppContext, forkable: bool) -> (WindowGuard, AnyWindowHandle, Entity<Terminal>, Entity<ChatView>, Rc<RefCell<Standing>>) {
     let said = vec![
         Event::Forkable { can: forkable },
         message("what does main do?"),
@@ -57,7 +57,7 @@ fn thread(cx: &mut TestAppContext, forkable: bool) -> (WindowGuard, AnyWindowHan
 }
 
 /// The window drawn a few frames at `width` by `height`, and the boxes that the last of them named.
-fn drawn(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<ChatView>, width: f32, height: f32) -> Boxes {
+pub(super) fn drawn(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<ChatView>, width: f32, height: f32) -> Boxes {
     cx.update_window(handle, |_, window, cx| {
         window.resize(gpui_kit::size(px(width), px(height)));
         window.bounds_changed(cx);
@@ -74,11 +74,11 @@ fn drawn(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<ChatVie
 }
 
 /// `Ask on the side`, as the doors do it: whether anything was done.
-fn open(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<ChatView>) -> bool {
+pub(super) fn open(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<ChatView>) -> bool {
     cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.ask_on_the_side(window, cx))).expect("the window is open")
 }
 
-fn side_hears(cx: &mut TestAppContext, standing: &Rc<RefCell<Standing>>, told: Vec<Event>) {
+pub(super) fn side_hears(cx: &mut TestAppContext, standing: &Rc<RefCell<Standing>>, told: Vec<Event>) {
     let side = standing.borrow().side.clone().expect("the side's pane was made");
     // The pane tells the window that it changed after what it read, as it does outside a test (`hears` only says what kind of thing it was).
     cx.update(|cx| {
