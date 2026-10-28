@@ -448,22 +448,26 @@ const ELLIPSE_STEPS: usize = 36;
 const HAIR: f32 = 0.7;
 const MARK_BOX: f32 = 1.35;
 
-/// The rays of the show, each a thin tapered triangle that leaves the edge of the handle, `centre` its middle, and points where the ray says: a
-/// path is a few triangles of the window's own tessellation, which for fourteen of them costs less than the cells do.
+/// How far apart the dots of a ray of the show are, in points, and how much narrower the outermost dot is than the first (`build86_effort_like_the_video`, e7).
+const RAY_STEP: f32 = 4.0;
+const RAY_TAPER: f32 = 0.30;
+/// The widest a dot of a ray is, in points: the detector counts a piece of more than four pixels as an icon and not as a dot, and so does the eye.
+const RAY_DOT_MOST: f32 = 1.1;
+
+/// The rays of the show, each a row of tiny round dots that leaves the edge of the handle, `centre` its middle, and points where the ray says: a dot every
+/// `RAY_STEP` points out to the ray's reach, the first as wide as the ray (at most `RAY_DOT_MOST`) and the last under a third narrower, and fainter as they go.
+/// They were thin tapered triangles until e7: the video's spokes are rows of dashes, and the one detector that reads the video and ours counted each of our
+/// triangles as an icon (nine of fourteen at 0.1 s where the video has two) and a row of dashes as dots, which is what the video's are.
 fn paint_rays(window: &mut Window, centre: Point<Pixels>, list: &[Ray], ink: Hsla) {
     let root = HANDLE / 2.0 + 1.5;
     for ray in list {
         let (sin, cos) = ray.angle.sin_cos();
-        let (nx, ny) = (-sin * ray.width / 2.0, cos * ray.width / 2.0);
-        let (bx, by) = (cos * root, sin * root);
-        let (tx, ty) = (cos * (root + ray.reach), sin * (root + ray.reach));
-        let mut path = PathBuilder::fill();
-        path.move_to(point(centre.x + px(bx + nx), centre.y + px(by + ny)));
-        path.line_to(point(centre.x + px(bx - nx), centre.y + px(by - ny)));
-        path.line_to(point(centre.x + px(tx), centre.y + px(ty)));
-        path.close();
-        if let Ok(built) = path.build() {
-            window.paint_path(built, faded(ink, ray.alpha));
+        let count = ((ray.reach / RAY_STEP).ceil() as usize).max(1);
+        for i in 0..count {
+            let along = i as f32 / count as f32;
+            let (reach, edge) = (root + RAY_STEP * i as f32, ray.width.min(RAY_DOT_MOST) * (1.0 - RAY_TAPER * along));
+            let dot = Bounds::new(at(centre, cos * reach - edge / 2.0, sin * reach - edge / 2.0), size(px(edge), px(edge)));
+            window.paint_quad(fill(dot, faded(ink, ray.alpha * (1.0 - 0.55 * along))).corner_radii(px(edge / 2.0)));
         }
     }
 }

@@ -14,11 +14,11 @@ fn alight(seed: u64, t: f32, landed: bool) -> usize {
 
 #[test]
 fn a_landing_has_the_videos_count_of_icons_at_each_of_its_moments() {
-    // measure2.tsv, "icons alight", Ultrathink (landing at 2.45 s), counted by eye on frames zoomed 4 times: 3 at 0.12 s, 5 at 0.22 and 0.28 s, 7 at
-    // 0.38 s, 8 at 0.52 s and 0.65 s, 7 at 0.78 s, 5 at 0.95 s, 3 at 1.12 s, then 3 or 4 (3, 4, 3 at 1.5, 1.7, 1.9 s). The ranges are the count
-    // of the video, one either way, for every one of five seeds.
+    // MENDED for build86 (e7): the schedule is the one detector's count of the video's window at +0.1, +0.2, +0.3, +0.5, +1.0 and +1.5 s (`measure2.tsv`:
+    // Claude's 3.5, 3.2, 2.0, 2.0, 4.0 and, by eye, 3 to 4), and not the first pass's by-eye counts of a wave of seven. The ranges are the video's count and one
+    // either way, for every one of five seeds; an icon is "alight" from its birth, a few of them are too faint to be counted by the detector as they come or go.
     for seed in SEEDS {
-        for (t, least, most) in [(0.12, 2, 4), (0.28, 3, 6), (0.38, 4, 8), (0.52, 6, 9), (0.65, 6, 9), (0.78, 6, 9), (0.95, 3, 7), (1.12, 1, 4)] {
+        for (t, least, most) in [(0.12, 3, 5), (0.20, 3, 5), (0.30, 1, 5), (0.50, 2, 4), (1.00, 3, 6), (1.50, 3, 5)] {
             let n = alight(seed, t, true);
             assert!((least..=most).contains(&n), "seed {seed}: {n} icons at {t} s, the video has {least} to {most}");
         }
@@ -27,7 +27,8 @@ fn a_landing_has_the_videos_count_of_icons_at_each_of_its_moments() {
 
 #[test]
 fn after_the_wave_three_or_four_are_alight_for_as_long_as_the_show_runs() {
-    // measure2.tsv: from 1.1 s to the handle's leaving at 4.3 s the video shows 3 or 4 at a time (the detector, on 10 frames a second: 2 to 4).
+    // measure2.tsv: from 1.1 s to the handle's leaving at 4.3 s the video shows 3 or 4 at a time (the detector, on 10 frames a second: 2 to 4). The trickle
+    // is one icon each half second living 1.5 to 1.9 s, which is 3.4 at a time on the average.
     for seed in SEEDS {
         let (mut total, mut moments) = (0usize, 0usize);
         for k in 0..2400 {
@@ -52,7 +53,8 @@ fn after_the_wave_three_or_four_are_alight_for_as_long_as_the_show_runs() {
 fn no_more_than_the_most_are_ever_alight_and_each_is_small_near_the_handle_and_drifting_out() {
     // measure2.tsv: 4.4 to 5.6 points tip to tip (the detector's box, through the video's blur), born 15.5 to 21.5 points from the middle of the handle
     // (the tracked ones: 16 to 24, a median of 18) and drifting 3.5 to 7 points a second (5 to 7).
-    let furthest = FIRST_R.1 + DRIFT.1 * TRICKLE_LIFE.1;
+    // MENDED for build86 (e7): the trickle's life is the kind's own now (`Flavour::trickle`), the longest an icon of Ultrathink lives is 1.9 s.
+    let furthest = FIRST_R.1 + DRIFT.1 * ULTRATHINK.trickle.2.1;
     for seed in SEEDS {
         for landed in [true, false] {
             for k in 0..3000 {
@@ -63,7 +65,7 @@ fn no_more_than_the_most_are_ever_alight_and_each_is_small_near_the_handle_and_d
                     let far = icon.dx.hypot(icon.dy);
                     assert!((FIRST_R.0 - 0.01..=furthest + 0.01).contains(&far), "{icon:?} at {t} s is {far} points from the handle");
                     assert!((0.0..=1.0).contains(&icon.alpha) && (0.0..=1.0).contains(&icon.warm), "{icon:?}");
-                    assert!((SIZE.0..=SIZE.1).contains(&icon.size), "{icon:?}");
+                    assert!((ULTRATHINK.size.0..=ULTRATHINK.size.1).contains(&icon.size), "{icon:?}");
                 }
             }
         }
@@ -116,9 +118,13 @@ fn an_icon_comes_up_in_a_tenth_of_a_second_holds_for_nearly_half_its_life_and_fa
             last = now;
         }
     }
-    assert!(WAVE.iter().all(|&(_, life)| (0.55..=1.0).contains(&life)), "a wave icon lives 0.55 to 1.0 s (and a tenth more or less)");
-    assert!(TRICKLE_LIFE.0 >= 1.5 && TRICKLE_LIFE.1 <= 1.9);
-    // The wave is over by 1.3 s: from then on every icon alight is the trickle's, and none is cream.
+    // MENDED for build86 (e7): each kind has its own wave (`Flavour::wave`): the first icons of a landing are short flashes (0.2 to 0.8 s) and the later ones live
+    // as long as the trickle's (1.5 to 1.9 s, the video's tracked ones).
+    for flavour in [ULTRATHINK, COMET, STARFALL, EUREKA] {
+        assert!(flavour.wave.iter().all(|&(born, life)| (0.15..=1.75).contains(&life) && (0.0..=1.5).contains(&born)), "{:?}", flavour.wave);
+    }
+    assert!(ULTRATHINK.trickle.2 .0 >= 1.5 && ULTRATHINK.trickle.2 .1 <= 1.9);
+    // The late icons of the wave are born in the look's tint, and from 1.3 s on every icon alight is the tint's, none is cream.
     for seed in SEEDS {
         for k in 0..100 {
             let t = 1.3 + k as f32 * 0.02;
@@ -153,7 +159,9 @@ fn the_wave_belongs_to_a_landing_that_was_seen_and_never_replays() {
             let t = k as f32 * 0.01;
             assert!(twinklers(seed, t, false, ULTRATHINK).len() <= 6, "seed {seed} at {t} s");
         }
-        assert!(alight(seed, 0.65, true) > alight(seed, 0.65, false), "seed {seed}: the wave is a landing's");
+        // MENDED for build86 (e7): the trickle alone is as many (3 or 4) as the wave is at its busiest, so the wave is told by its cream, not its count.
+        assert!(twinklers(seed, 0.04, true, ULTRATHINK).iter().any(|icon| icon.warm > 0.7), "seed {seed}: a landing's first icon is cream");
+        assert!(twinklers(seed, 0.04, false, ULTRATHINK).iter().all(|icon| icon.warm == 0.0), "seed {seed}: a card opened at the top has no cream icon");
     }
 }
 
@@ -186,7 +194,7 @@ fn every_kind_has_the_grammar_of_the_window_of_the_video_that_it_has_and_ultrath
     let pluses = |flavour: Flavour| {
         let (mut plus, mut all) = (0, 0);
         for seed in 0..40_u64 {
-            for icon in twinklers(seed, 0.6, true, flavour) {
+            for icon in twinklers(seed, 0.12, true, flavour) {
                 all += 1;
                 plus += usize::from(icon.glyph == Glyph::Plus);
             }
@@ -199,12 +207,13 @@ fn every_kind_has_the_grammar_of_the_window_of_the_video_that_it_has_and_ultrath
 
 #[test]
 fn a_landing_throws_the_dotted_rays_of_its_window_and_they_are_gone_in_a_second_and_a_bit() {
-    // measure2.tsv, "dotted rays": 3.0 to 3.1 points between dots; Ultrathink 1 or 2 rays at 0.38 to 0.78 s, Starfall 3 to 5 at 0.28 to 0.78 s,
-    // Eureka 5 to 7 from -0.02 to 0.5 s; each a few dots long and gone within about half a second.
+    // measure2.tsv, "dotted rays": 3.0 to 3.1 points between dots; Eureka 5 to 7 from -0.02 to 0.5 s; each a few dots long and gone within about half a second.
+    // MENDED for build86 (e7): the rays are counted with the dots of the one detector (Claude's window has 3 to 9 dots at 0.2 to 0.5 s that are rays' and specks',
+    // Starfall's has 17 to 24 at 0.2 to 0.5 s, seven rows of seven to nine dots), so Ultrathink throws four short rays (they were two) and Starfall seven (they were five).
     assert!((3.0..=3.1).contains(&RAY_PITCH));
     for seed in SEEDS {
-        assert!((1..=2).contains(&dotted_rays(seed, Some(0.58), ULTRATHINK).len()), "Ultrathink at 0.58 s");
-        assert!((4..=5).contains(&dotted_rays(seed, Some(0.55), STARFALL).len()), "Starfall at 0.55 s");
+        assert!((3..=4).contains(&dotted_rays(seed, Some(0.58), ULTRATHINK).len()), "Ultrathink at 0.58 s");
+        assert!((6..=7).contains(&dotted_rays(seed, Some(0.55), STARFALL).len()), "Starfall at 0.55 s");
         // MENDED for build73 (t1, second look): the detector finds seven rays of Eureka at the most in the video, and ours had two; now seven are born in 0.15 s.
         assert_eq!(dotted_rays(seed, Some(0.35), EUREKA).len(), 7, "Eureka at 0.35 s");
         assert!(dotted_rays(seed, Some(1.3), STARFALL).is_empty() && dotted_rays(seed, Some(1.3), EUREKA).is_empty() && dotted_rays(seed, Some(1.3), ULTRATHINK).is_empty());
@@ -246,18 +255,30 @@ fn the_strokes_of_an_asterisk_are_three_and_one_is_upright_a_plus_has_two_a_cros
 }
 
 #[test]
-fn comets_eight_dotted_rays_stand_out_at_the_peaks_of_the_glow_and_are_all_but_gone_between() {
-    // The video's window of Comet (15.3 to 16.6 s): eight faint rows of three dots at 45 degrees apart, clear at the peaks of the head's glow (16.0 s,
-    // 16.5 s, 16.6 s) and nearly gone at 16.2 s, which is a trough. The breath `1 + 0.1 sin(TAU 0.8 t)` is at its top at 0.3125 s and at its bottom at 0.9375 s.
+fn comets_eight_dotted_rays_come_in_over_the_first_second_as_the_videos_do_and_are_gone_by_two_and_a_third() {
+    // MENDED for build86 (e7): the first pass tied the rays to the breath of the glow (peaks at 0.3125 s and 1.5625 s, `1 + 0.1 sin(TAU 0.8 t)`), and the video's
+    // window of Comet (15.65 s, counted by the one detector at ten frames a second) has its dots at none until 0.3 s, 1 at 0.5 s, 4 at 0.6 s, 7 to 9 at 1.0 s,
+    // 9 at 1.1 and 1.2 s, 4 from 1.5 to 1.8 s, 2 at 1.9 and 2.0 s and none from 2.3 s: a single hump of its own. The rays are that hump, as a share of its most.
+    for (t, share) in [(0.0, 0.0), (0.3, 0.0), (0.5, 0.20), (0.6, 0.44), (0.7, 0.67), (1.0, 0.78), (1.15, 1.0), (1.25, 1.0), (1.5, 0.44), (1.85, 0.44), (2.0, 0.22), (2.3, 0.0), (5.0, 0.0), (3_600.0, 0.0)] {
+        assert!((comet_strength(t) - share).abs() < 0.04, "{} at {t} s, the video's count is {share} of its most", comet_strength(t));
+    }
+    let mut last = 0.0;
+    for k in 0..=60 {
+        let t = 0.3 + k as f32 * 0.01;
+        let now = comet_strength(t);
+        assert!((0.0..=1.0).contains(&now) && (now - last).abs() < 0.07, "the hump is smooth: {last} to {now} at {t} s");
+        last = now;
+    }
     for seed in SEEDS {
-        let (peak, trough) = (comet_dots(seed, 0.3125), comet_dots(seed, 0.9375));
+        let (peak, quiet) = (comet_dots(seed, 1.2), comet_dots(seed, 0.1));
         assert_eq!(peak.len(), COMET_RAYS);
         assert!(peak.iter().all(|ray| ray.dots == COMET_DOTS && (ray.from - COMET_FROM).abs() < 1e-4));
-        let (top, rest) = (peak.iter().map(|ray| ray.alpha).fold(0.0, f32::max), trough.iter().map(|ray| ray.alpha).fold(0.0, f32::max));
+        let (top, rest) = (peak.iter().map(|ray| ray.alpha).fold(0.0, f32::max), quiet.iter().map(|ray| ray.alpha).fold(0.0, f32::max));
         // MENDED for build73 (t1, second look): the video's Comet rays are below the detector's threshold (it counts 2 to 4 round the handle, ours counted 10 to 12
-        // at the first crest), so the peak is 0.28 and not 0.5.
-        assert!(top > 0.18 && top <= COMET_PEAK + 1e-4, "seed {seed}: the rays reach {top} at a peak");
-        assert!(rest < 0.14 && rest > 0.0, "seed {seed}: the rays are {rest} at a trough");
+        // at the first crest), so the peak is 0.28 and not 0.5; build86 (e7) lifts it to 0.37, where the detector counts the video's nine at the top of the hump and
+        // four on its long tail (at 0.32 it counted five at 1.0 s and one at 1.5 s, at 0.42 nine and seven: a dot of a ray is a point wide and the detector wants a contrast of nine).
+        assert!(top > 0.2 && top <= COMET_PEAK + 1e-4, "seed {seed}: the rays reach {top} at the top of the hump");
+        assert!(rest <= COMET_REST + 1e-4 && rest > 0.0, "seed {seed}: the rays are {rest} before it");
         let mut angles: Vec<f32> = peak.iter().map(|ray| ray.angle.rem_euclid(std::f32::consts::TAU)).collect();
         angles.sort_by(|a, b| a.partial_cmp(b).unwrap());
         for pair in angles.windows(2) {
@@ -269,7 +290,7 @@ fn comets_eight_dotted_rays_stand_out_at_the_peaks_of_the_glow_and_are_all_but_g
 #[test]
 fn the_specks_of_a_landing_are_tiny_dots_that_come_in_a_twentieth_of_a_second_and_go_in_half_of_one() {
     // measure2.tsv: the detector finds as many dots as icons in Ultrathink's window, nine in ten in Starfall's and all but all in Eureka's. A speck is
-    // 1.7 points wide, 14 to 26 points from the middle of the handle, lives 0.35 to 0.55 s, never more than `SPECK_MOST` at once and only after a landing.
+    // `DOT` (1.2) points wide, 14 to 26 points from the middle of the handle, lives 0.35 to 0.55 s, never more than `SPECK_MOST` at once and only after a landing.
     for seed in SEEDS {
         for flavour in [ULTRATHINK, COMET, STARFALL, EUREKA] {
             let mut most = 0;
@@ -279,7 +300,8 @@ fn the_specks_of_a_landing_are_tiny_dots_that_come_in_a_twentieth_of_a_second_an
                 most = most.max(list.len());
                 assert!(list.len() <= SPECK_MOST, "seed {seed} at {t} s: {} specks", list.len());
                 for one in &list {
-                    assert!(one.glyph == Glyph::Dot && (one.size - DOT).abs() < 1e-6 && one.warm == 0.0 && (0.0..=1.0).contains(&one.alpha), "{one:?}");
+                    // MENDED for build86 (e7): a speck is born cream (the video's are white-hot for a moment) and settles in `WARM` seconds.
+                    assert!(one.glyph == Glyph::Dot && (one.size - DOT).abs() < 1e-6 && (0.0..=1.0).contains(&one.warm) && (0.0..=1.0).contains(&one.alpha), "{one:?}");
                     let far = one.dx.hypot(one.dy);
                     assert!((FIRST_R.0 - 0.01..=FIRST_R.1 + DRIFT.1 * SPECK_LIFE.1 + 0.01).contains(&far), "{one:?} is {far} points from the handle");
                 }
@@ -288,10 +310,14 @@ fn the_specks_of_a_landing_are_tiny_dots_that_come_in_a_twentieth_of_a_second_an
             assert!(most >= 1, "seed {seed}: {flavour:?} has specks at some moment");
             assert!(specks(seed, -0.1, true, flavour).is_empty() && specks(seed, 3.0, true, flavour).is_empty(), "none before the landing and none after the second and a half");
         }
-        // Ultrathink's window has two or three alight at 0.2 to 1.1 s (the detector's dots), Comet's none before 0.55 s and several at 1.0 s.
-        for t in [0.3_f32, 0.6, 0.9] {
-            assert!((1..=4).contains(&specks(seed, t, true, ULTRATHINK).len()), "seed {seed}: Ultrathink at {t} s");
+        // MENDED for build86 (e7): the detector's dots of Ultrathink's window are 0.5 at 0.1 s, 3 at 0.2, 6.8 at 0.3, 9 at 0.5 and 1 at 1.0, so the specks stand
+        // from 0.14 s, one each 0.0125 s (thirteen alive at 0.3 s and twenty or twenty-one at 0.5 s: most are too faint for the detector, which counts the
+        // brighter half) and are gone by 0.95 s; Comet's window has one or two at a time from 0.15 s (its nine at 1.0 s are the rays').
+        // The counts are `tools/mirror_sparkles.py`'s, the same hash in Python, with one either way for the rounding of a number at the edge of a life.
+        for (t, least, most) in [(0.1_f32, 0, 0), (0.3, 12, 14), (0.5, 19, 22), (0.9, 0, 2)] {
+            let n = specks(seed, t, true, ULTRATHINK).len();
+            assert!((least..=most).contains(&n), "seed {seed}: Ultrathink has {n} specks at {t} s");
         }
-        assert!(specks(seed, 0.4, true, COMET).is_empty() && specks(seed, 1.0, true, COMET).len() >= 3, "seed {seed}: Comet's specks come late");
+        assert!(specks(seed, 0.1, true, COMET).is_empty() && (1..=3).contains(&specks(seed, 1.0, true, COMET).len()), "seed {seed}: Comet's specks come one at a time");
     }
 }
