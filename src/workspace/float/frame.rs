@@ -150,7 +150,8 @@ impl Workspace {
             return Vec::new();
         }
         let memory = window.use_keyed_state("float-snap-memory", cx, |_, _| Memory::default());
-        let now = Instant::now();
+        // The motion clock, as the rest of the float's moves have it (the wall's clock here made a glide that a pinned clock could not step).
+        let now = widgets::now();
         memory.update(cx, |memory, _| memory.look(tab, drawn, now));
         memory.read(cx).running(now)
     }
