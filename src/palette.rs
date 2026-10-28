@@ -292,6 +292,9 @@ pub enum Command {
     PopOutPane,
     /// The float with the keyboard goes back into the split (listed only while the pane with the keyboard is a float).
     ReturnPaneToSplit,
+    /// The shell of the pane with the keyboard is ended and a fresh one starts in the same folder, place and name; what the old one showed stays
+    /// above a quiet line (`workspace/restart.rs`). A program in front of the shell asks first.
+    RestartShell,
 }
 
 impl Command {
@@ -423,6 +426,7 @@ impl Command {
         Command::NewTerminal,
         Command::PopOutPane,
         Command::ReturnPaneToSplit,
+        Command::RestartShell,
     ];
 
     pub fn title(self) -> &'static str {
@@ -554,6 +558,7 @@ impl Command {
             Command::NewTerminal => "New Terminal",
             Command::PopOutPane => "Pop out pane",
             Command::ReturnPaneToSplit => "Return pane to split",
+            Command::RestartShell => "Restart shell",
         }
     }
 
@@ -683,7 +688,8 @@ impl Command {
             | Command::ToggleSecureKeyboardEntry
             | Command::ReleaseNotes
             | Command::FoldLongOutput
-            | Command::PointAtScreen => return None,
+            | Command::PointAtScreen
+            | Command::RestartShell => return None,
             Command::ZoomPane | Command::UnzoomPane => "⇧⌘↩",
             Command::PopOutPane | Command::ReturnPaneToSplit => "⌃⌘P",
             Command::Quit => "⌘Q",
@@ -854,6 +860,7 @@ impl Command {
             Command::NewTerminal => "terminal shell window plain zsh bash fish prompt command line no agent",
             Command::PopOutPane => "pop out float floating picture in picture pip corner window over detach undock hover small",
             Command::ReturnPaneToSplit => "return pane split dock back float floating picture in picture pip corner put back close up",
+            Command::RestartShell => "restart shell reset reload fresh new login zsh bash fish stuck frozen hung kill environment env terminal",
         }
     }
 }
@@ -3664,10 +3671,11 @@ mod tests {
     fn the_command_history_is_a_command_with_a_key() {
         assert!(Command::ALL.contains(&Command::History));
         assert_eq!(Command::History.shortcut(), Some("⌘R"));
-        // Pin Tab and Unpin Tab, Zoom Pane and Unzoom Pane are one key that toggles: the palette shows one of them at a time.
+        // Pin Tab and Unpin Tab, Zoom Pane and Unzoom Pane, Pop out pane and Return pane to split are one key that toggles: the palette shows one of
+        // them at a time. (Mended in build81 to the new fact: f2 made the third pair, Control-Command-P, and this pin was not run with it.)
         let mut keys: Vec<&str> = Command::ALL
             .iter()
-            .filter(|command| !matches!(command, Command::UnpinTab | Command::UnzoomPane))
+            .filter(|command| !matches!(command, Command::UnpinTab | Command::UnzoomPane | Command::ReturnPaneToSplit))
             .filter_map(|command| command.shortcut())
             .collect();
         let count = keys.len();

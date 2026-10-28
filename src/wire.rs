@@ -644,6 +644,11 @@ pub enum Request {
     /// a window that comes up later can say it (`PaneInfo::floating`); it changes nothing about the pane. Answered with `Ok`. Only a server that
     /// said `float` in `Welcome::reads` can read it.
     Float { pane: u32, on: bool },
+    /// Ends the shell of the pane `pane` the way closing a pane does and starts a fresh login shell in the folder the pane was in, as a pane of
+    /// its own (a new number) that takes the old one's place, name, parent and helpers; the old screen and history are kept above a quiet
+    /// mark. Answered with `Restarted`, and told to every window as `Appeared` for the new pane (`PaneInfo::restarted_from`) before `Gone` for the
+    /// old one. A pane that runs an agent or a Thread is refused, in words. Only a server that said `restart` in `Welcome::reads` can read it.
+    Restart { pane: u32 },
 }
 
 /// A request from the command line or a tool to start several programs at once as one tab.
@@ -708,6 +713,7 @@ impl Request {
     pub fn needs_read(&self) -> Option<&'static str> {
         match self {
             Request::Float { .. } => Some(READS_FLOAT),
+            Request::Restart { .. } => Some(READS_RESTART),
             _ => None,
         }
     }
@@ -715,10 +721,12 @@ impl Request {
 
 /// What a server says it reads, in `Welcome::reads`, of the requests that came after the first release (`Request::needs_read`).
 pub const READS_FLOAT: &str = "float";
+/// A server that says this reads `Request::Restart`.
+pub const READS_RESTART: &str = "restart";
 
 /// All of them: what a server of this build says.
 pub fn reads() -> Vec<String> {
-    vec![READS_FLOAT.to_string()]
+    vec![READS_FLOAT.to_string(), READS_RESTART.to_string()]
 }
 
 /// Exact diagnostic signals contributing to a pane's current agent state (`cursio agent explain`).
@@ -876,6 +884,10 @@ pub struct PaneInfo {
     /// says none, and a reader from before ignores the key.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub floating: bool,
+    /// The pane began as the restart of this one (`Request::Restart`): it is told once, in the `Appeared` that comes just before the `Gone` of the old
+    /// pane, so that a window puts it where the old one stood. A pane that is listed afterwards says none. A server from before says none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub restarted_from: Option<u32>,
 }
 
 /// What a test says of a pane when it is not what the test is about: a shell with the process id 1, 80 by 24 with a scrollback of 100,
@@ -904,6 +916,7 @@ pub(crate) fn pane_info_for_test(id: u32) -> PaneInfo {
         parked: false,
         mode: None,
         floating: false,
+        restarted_from: None,
     }
 }
 
@@ -1198,6 +1211,9 @@ pub enum Reply {
         #[serde(default)]
         windows: u32,
     },
+    /// The answer to `Restart`: the shell of `pane` was ended and `into` is the pane that took its place. Said to the caller only; every window is
+    /// told of the new pane as `Appeared` (with `restarted_from`) and of the end of the old one as `Gone`, in that order, before this.
+    Restarted { pane: u32, into: u32 },
 }
 
 fn frame(kind: u8, parts: &[&[u8]]) -> Vec<u8> {
@@ -1759,6 +1775,7 @@ mod tests {
                 ratio: Some(0.4),
             }),
             Request::ShowTab { tab: 4 },
+            Request::Restart { pane: 5 },
         ];
         for request in requests {
             let bytes = control(&request);
@@ -1770,8 +1787,10 @@ mod tests {
         let info = PaneInfo { pid: 9, cols: 100, rows: 30, name: Some("review".into()), ..pane_info_for_test(1 << 20) };
         let replies = [
             Reply::Launched { pane: 7 },
+            Reply::Restarted { pane: 5, into: 9 },
             Reply::Text { pane: 7, text: "$ ls\nfile\n".into() },
             Reply::Appeared(info.clone()),
+            Reply::Appeared(PaneInfo { restarted_from: Some(5), ..info.clone() }),
             Reply::Named { pane: 7, name: None },
             Reply::Gone { pane: 7 },
             Reply::Panes(vec![info]),

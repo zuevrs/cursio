@@ -235,6 +235,9 @@ impl Workspace {
             Command::ReleaseNotes => self.open_release_notes(cx),
             // The key, the head's button, the line of the menu and the palette are one hand (`float`): the pane pops out or goes back.
             Command::PopOutPane | Command::ReturnPaneToSplit => self.toggle_float_focused(window, cx),
+            Command::RestartShell => {
+                self.restart_shell_focused(window, cx);
+            }
         }
     }
 

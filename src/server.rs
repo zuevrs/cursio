@@ -1259,6 +1259,7 @@ impl Pane {
             parked: self.parked.load(Ordering::Acquire),
             mode: inner.mode.clone(),
             floating: self.floating.load(Ordering::Acquire),
+            restarted_from: None,
         }
     }
 
@@ -2428,6 +2429,19 @@ impl Server {
         name: Option<String>,
         check_agent_caps: bool,
     ) -> Result<(), String> {
+        self.start_carrying(client, spec, name, check_agent_caps, None)
+    }
+
+    /// `start_with_caps`, and the new pane's screen is given `carried` (drawn text, see `restart::carried_on`) before its shell can say a word:
+    /// what a restart of a shell keeps of the old screen.
+    fn start_carrying(
+        self: &Arc<Self>,
+        client: Option<&Arc<Client>>,
+        spec: &Spawn,
+        name: Option<String>,
+        check_agent_caps: bool,
+        carried: Option<Vec<u8>>,
+    ) -> Result<(), String> {
         if lock(&self.panes).contains_key(&spec.pane) {
             return Err(format!("pane {} exists", spec.pane));
         }
@@ -2538,11 +2552,12 @@ impl Server {
         }
         // A pane that takes the place of one that ended starts with the lines that one had, and a word that they are
         // over: they come before the shell's own output, which is read only from here on.
-        let revived = spec
-            .revive
-            .filter(|_| self.standalone)
-            .and_then(|old| scrollsave::take(&config::data_dir(), old))
-            .map(|saved| scrollsave::replay(&saved));
+        let revived = carried.or_else(|| {
+            spec.revive
+                .filter(|_| self.standalone)
+                .and_then(|old| scrollsave::take(&config::data_dir(), old))
+                .map(|saved| scrollsave::replay(&saved))
+        });
         if let Some(bytes) = revived {
             let mut guard = lock(&pane.inner);
             let inner = &mut *guard;
@@ -4568,6 +4583,17 @@ impl Server {
                     client.reply(&Reply::Error { pane: Some(pane), message });
                 }
             },
+            Request::Restart { pane } => match self.restart_shell(pane) {
+                Ok(into) => {
+                    client.reply(&Reply::Restarted { pane, into });
+                }
+                // Said with the number of the pane, as the refusals of the other requests about one pane are: a window prints it into that pane
+                // (`Incoming::Problem`), where the person was looking when they asked. It seldom comes: the window greys the line where it can tell.
+                // A number of none would be taken for the answer of a Board's Bring back that waits (`Session::bring_back`).
+                Err(message) => {
+                    client.reply(&Reply::Error { pane: Some(pane), message });
+                }
+            },
             Request::Feed { pane } => {
                 // From now on this window is told each new line of the feeds of managers, as well as this one.
                 client.feeds.store(true, Ordering::Release);
@@ -5812,6 +5838,16 @@ mod power_cap;
 #[path = "server_power_tests.rs"]
 mod power_cap_tests;
 
+/// A shell that is started anew in the place of the pane that held it (`build81`, f6, `Request::Restart`): the folder, the name, the parent and the
+/// helpers of the old pane go to the new one, and what the old one showed stays above a quiet mark.
+#[path = "server_restart.rs"]
+mod restart;
+
+/// What the restart does at the server: the refusals, the carried lines, the order in which the windows are told and what the greeting says.
+#[cfg(test)]
+#[path = "server_restart_tests.rs"]
+mod restart_tests;
+
 /// A Stop that an agent says while a helper of its own is still at work is kept until the last helper ends (b226): the pane is not Done, and
 /// the person is not told it finished, while the work goes on.
 #[path = "server_held.rs"]
@@ -6023,6 +6059,8 @@ pub fn socket() -> PathBuf {
 pub struct Line {
     stream: UnixStream,
     reader: BufReader<UnixStream>,
+    /// What the server said it reads of the later requests (`Welcome::reads`), for a command that is not to send one to a server that cannot.
+    reads: Vec<String>,
 }
 
 /// Whether `reply` is the answer to `request`, rather than news.
@@ -6071,6 +6109,7 @@ fn answers(request: &Request, reply: &Reply) -> bool {
                 Reply::Ok,
             )
             | (Request::Adopt { .. }, Reply::Refused { .. })
+            | (Request::Restart { .. }, Reply::Restarted { .. })
     )
 }
 
@@ -6095,6 +6134,7 @@ impl Line {
         let mut line = Line {
             reader: BufReader::new(stream.try_clone()?),
             stream,
+            reads: Vec::new(),
         };
         line.stream.write_all(&wire::control(&Request::Hello {
             version: wire::VERSION,
@@ -6105,13 +6145,22 @@ impl Line {
         // The welcome, or the refusal of a server of another build.
         loop {
             match wire::read_raw(&mut line.reader)?.into_outgoing()? {
-                wire::Outgoing::Reply(Reply::Welcome { .. }) => return Ok(line),
+                wire::Outgoing::Reply(Reply::Welcome { reads, .. }) => {
+                    line.reads = reads;
+                    return Ok(line);
+                }
                 wire::Outgoing::Reply(Reply::Error { message, .. }) => {
                     return Err(std::io::Error::other(message));
                 }
                 _ => {}
             }
         }
+    }
+
+    /// Whether the server said, in its welcome, that it reads the later request of this word (`Request::needs_read`). One of an older build
+    /// hangs up on a request that it cannot read, so a command asks first and says so in words when the answer is no.
+    pub fn serves(&self, word: &str) -> bool {
+        self.reads.iter().any(|said| said == word)
     }
 
     /// Makes a request and waits for its answer.

@@ -1012,6 +1012,13 @@ impl Session {
         self.note_parent_pane(child, parent);
     }
 
+    /// Makes this session's server say that it reads only the later requests of `words`, as a server from an older build says none: for a test
+    /// that looks at what a window does about a request that its server cannot read.
+    #[cfg(all(test, feature = "offscreen"))]
+    pub fn set_reads_for_test(&self, words: &[&str]) {
+        *lock(&self.shared.reads) = words.iter().map(|word| word.to_string()).collect();
+    }
+
     /// A closed stand-in session with `server_id` and `panes` already running on it, for testing `Workspace::restore`.
     #[cfg(all(test, feature = "offscreen"))]
     pub fn from_panes_for_test(server_id: u64, panes: Vec<PaneInfo>) -> Session {
@@ -1189,6 +1196,23 @@ impl Session {
     pub fn set_floating(&self, pane: u32, on: bool) -> bool {
         if self.serves(wire::READS_FLOAT) && !self.link_down() {
             self.request(&Request::Float { pane, on });
+            return true;
+        }
+        false
+    }
+
+    /// Whether `restart_shell` can be sent now: the server says it reads `Request::Restart` and the link is up. A window greys the line, and says why,
+    /// when it is not so.
+    pub fn can_restart(&self) -> bool {
+        self.serves(wire::READS_RESTART) && !self.link_down()
+    }
+
+    /// Asks the server to end the shell of `pane` and start a fresh one in its place (`Request::Restart`). The new pane comes as news (`Appeared`
+    /// with `restarted_from`), so there is nothing to wait for here. Not sent to a server that cannot read it, and never to a link that is being mended
+    /// (typing is refused then, and so is this). True when it was sent.
+    pub fn restart_shell(&self, pane: u32) -> bool {
+        if self.can_restart() {
+            self.request(&Request::Restart { pane });
             return true;
         }
         false
@@ -3623,6 +3647,45 @@ sleep 30
         session.set_floating(220, true);
         let heard = server.heard_within(Duration::from_millis(500));
         assert!(heard.contains(&Heard::Request(1, Request::Float { pane: 220, on: true })), "{heard:?}");
+    }
+
+    #[test]
+    fn a_restart_is_sent_only_to_a_server_that_says_it_reads_it_and_never_to_a_link_that_is_being_mended() {
+        // As the float: the welcome of a server from before has no word for it, and a request that it cannot read would end the conversation.
+        let server = fake(54);
+        server.park.store(false, Ordering::SeqCst);
+        lock(&server.panes).extend([info(230, None)]);
+        let session = server.session(Duration::from_secs(2));
+        let mut pane = sink(&session, 230);
+        assert!(!session.serves(wire::READS_RESTART) && !session.can_restart());
+        assert!(!session.restart_shell(230), "nothing is sent, and the caller is told so");
+        session.request(&Request::List);
+        let heard = server.heard_within(Duration::from_millis(500));
+        assert!(heard.contains(&Heard::Request(0, Request::List)), "{heard:?}");
+        let sent: Vec<_> = heard.iter().filter(|heard| matches!(heard, Heard::Request(_, Request::Restart { .. }))).collect();
+        assert!(sent.is_empty(), "{sent:?}");
+        assert!(!heard.contains(&Heard::Hello(1)), "the server was not hung up on and called back: {heard:?}");
+        // The same server is replaced by one that says it: the word is read again, and the request goes.
+        server.park.store(true, Ordering::SeqCst);
+        server.up.store(false, Ordering::SeqCst);
+        session.sever();
+        server.up.store(true, Ordering::SeqCst);
+        assert_eq!(next(&mut pane), Some("reconnecting"));
+        assert_eq!(next(&mut pane), Some("reconnected"));
+        assert!(session.serves(wire::READS_RESTART) && session.can_restart());
+        assert!(session.restart_shell(230));
+        let heard = server.heard_within(Duration::from_millis(500));
+        assert!(heard.contains(&Heard::Request(1, Request::Restart { pane: 230 })), "{heard:?}");
+        // While the link is being mended nothing is queued for later: a restart that came out of a stale menu would end a shell that the person
+        // no longer meant to end.
+        server.up.store(false, Ordering::SeqCst);
+        session.sever();
+        assert_eq!(next(&mut pane), Some("reconnecting"));
+        assert!(!session.can_restart() && !session.restart_shell(230));
+        server.up.store(true, Ordering::SeqCst);
+        assert_eq!(next(&mut pane), Some("reconnected"));
+        let heard = server.heard_within(Duration::from_millis(500));
+        assert!(!heard.iter().any(|heard| matches!(heard, Heard::Request(_, Request::Restart { .. }))), "never sent late: {heard:?}");
     }
 
     #[test]

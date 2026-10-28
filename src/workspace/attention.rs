@@ -385,6 +385,12 @@ impl Workspace {
             self.session.request(&Request::Close { pane: info.id });
             return;
         }
+        // A shell that the server started anew in the place of a pane that this window holds (`restart`) stands where that pane stood.
+        if let Some(old) = info.restarted_from
+            && self.take_restart(info, old, window, cx)
+        {
+            return;
+        }
         let beside = self.beside_its_parent(info, window);
         let pane = self.attach_pane(info, window, cx);
         if let Some((ix, target, axis)) = beside {

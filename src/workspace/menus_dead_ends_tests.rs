@@ -20,9 +20,10 @@ fn lines(keys: &[&str]) -> Vec<MenuLine> {
 #[test]
 fn the_menu_of_a_thread_has_no_select_all() {
     // Mended in build81 (f5) to the new fact: the menu is the picture's list for both kinds of pane (the pane's lines, the screen's, Close), the
-    // Thread keeps the ones that apply to it, and `clear` has moved from the group of Paste to the group of the screen's lines.
+    // Thread keeps the ones that apply to it, and `clear` has moved from the group of Paste to the group of the screen's lines. f6 adds
+    // `restart` at the end of the screen's lines, for a Terminal only.
     let pane = vec!["split-right", "split-down", "float", "zoom", "move"];
-    let screen = vec!["find", "open-scrollback", "clear"];
+    let screen = vec!["find", "open-scrollback", "clear", "restart"];
     let cases = [
         // (shows_chat, selected, kind, expected_screen_keys)
         (true, false, PaneMenuKind::Screen, vec![vec!["paste"], pane.clone(), vec!["close"]]),
@@ -72,6 +73,7 @@ fn the_menu_of_a_thread_has_no_select_all() {
             managers: lines(&["manager-make"]),
             scrollback: Some(line("open-scrollback")),
             close: Some(line("close")),
+            restart: (!shows_chat).then(|| line("restart")),
         };
         let menu = pane_menu_lines(kind, facts);
         assert_eq!(menu.keys(), expected, "shows_chat={shows_chat} selected={selected} kind={kind:?}");
