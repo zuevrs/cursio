@@ -29,7 +29,7 @@ fn the_find_of_a_thread_folds_the_whole_text_and_finds_what_a_reader_sees_in_it(
         "zero_width_space_in_a_word",
         "no_break_space_typed_as_space",
     ];
-    pairs::run("thread find", &golden, &deviations, in_thread);
+    pairs::run("thread find", golden, &deviations, in_thread);
 }
 
 #[test]

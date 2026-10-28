@@ -123,3 +123,15 @@ fn the_mention_of_a_file_with_nothing_typed_offers_the_nearest_by_the_bytes_of_t
     }
     println!("FOLDING sort | mention of a file | {:?}", first);
 }
+
+#[test]
+fn two_names_that_differ_only_in_case_keep_the_order_they_came_in() {
+    // The key is the small name, so `Йод` and `йод` are equal to it and the order between them is the order of the input: a disk that hands them
+    // over in another order on another day (a case-sensitive volume does) gives another order of rows. Pinned; the report asks for the raw name as
+    // the last tie-break.
+    for pair in [["\u{419}\u{43e}\u{434}", "\u{439}\u{43e}\u{434}"], ["\u{439}\u{43e}\u{434}", "\u{419}\u{43e}\u{434}"]] {
+        let files: Vec<String> = pair.iter().map(|name| name.to_string()).collect();
+        let listed: Vec<String> = crate::project::entries_in(&files, "").into_iter().map(|entry| entry.name).collect();
+        assert_eq!(listed, pair, "ties keep the order of the input");
+    }
+}

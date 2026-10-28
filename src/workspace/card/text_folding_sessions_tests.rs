@@ -40,7 +40,7 @@ fn the_filter_of_the_sessions_folds_the_whole_text_and_finds_it_as_text() {
         "flag_across_two_flags",
         "zero_width_space_in_a_word",
     ];
-    pairs::run("sessions filter", &golden, &deviations, in_a_session_title);
+    pairs::run("sessions filter", golden, &deviations, in_a_session_title);
 }
 
 #[test]

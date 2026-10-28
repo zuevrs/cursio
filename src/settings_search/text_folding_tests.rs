@@ -33,7 +33,7 @@ fn the_search_of_the_settings_folds_each_letter_and_marks_what_it_found_between_
         "flag_across_two_flags",
         "zero_width_space_in_a_word",
     ];
-    pairs::run("settings search", &golden, &deviations, in_settings);
+    pairs::run("settings search", golden, &deviations, in_settings);
 }
 
 #[test]

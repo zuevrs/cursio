@@ -131,3 +131,34 @@ fn the_name_of_a_file_with_a_control_or_an_override_in_it_reaches_the_tree_as_th
         assert!(listed.iter().any(|one| one == name), "{name:?} is given to the tree as the disk has it: {listed:?}");
     }
 }
+
+/// A Persian name with a half-space (U+200C) between its two words, as it is typed.
+const PERSIAN: &str = "\u{645}\u{6cc}\u{200c}\u{62e}\u{648}\u{627}\u{647}\u{645}";
+
+#[test]
+fn the_same_persian_name_is_three_different_texts_in_the_places_that_tidy_a_name() {
+    // Pinned as it is today (the report asks): a pane's name and a session's title keep the half-space, a plugin's line makes it a blank, and a tab's
+    // name takes it out so that the letters join into another word, as it takes the joiners out of a family of emoji.
+    assert_eq!(crate::wire::tidy_name(PERSIAN).as_deref(), Some(PERSIAN));
+    assert_eq!(crate::sessions::title_of(PERSIAN).as_deref(), Some(PERSIAN));
+    assert_eq!(crate::plugin_proto::shown(PERSIAN, 300), PERSIAN.replace('\u{200c}', " "));
+    #[cfg(feature = "gui")]
+    {
+        assert_eq!(crate::tabs::clean_name(PERSIAN), Some(PERSIAN.replace('\u{200c}', "")));
+        let family = "\u{1F468}\u{200d}\u{1F469}\u{200d}\u{1F467}\u{200d}\u{1F466}";
+        assert_eq!(crate::tabs::clean_name(family), Some(family.replace('\u{200d}', "")), "a family of emoji is four people in a tab's name");
+    }
+}
+
+#[test]
+fn the_name_of_a_task_or_an_agent_made_from_decomposed_text_loses_the_letter() {
+    // Pinned as it is today (the report asks): a mark is not `is_alphanumeric()`, so a word ends at it. `й` as one character and as `и` and a breve
+    // are the same word to a reader and two names here.
+    assert_eq!(crate::worktree::name_from_prompt("\u{419}\u{43e}\u{434} \u{43d}\u{43e}\u{432}\u{44b}\u{439}").as_deref(), Some("\u{439}\u{43e}\u{434}-\u{43d}\u{43e}\u{432}\u{44b}\u{439}"));
+    assert_eq!(
+        crate::worktree::name_from_prompt("\u{418}\u{306}\u{43e}\u{434} \u{43d}\u{43e}\u{432}\u{44b}\u{438}\u{306}").as_deref(),
+        Some("\u{438}-\u{43e}\u{434}-\u{43d}\u{43e}\u{432}\u{44b}\u{438}")
+    );
+    assert_eq!(crate::catalogue::slug("\u{419}\u{43e}\u{434}"), "\u{439}\u{43e}\u{434}");
+    assert_eq!(crate::catalogue::slug("\u{418}\u{306}\u{43e}\u{434}"), "\u{438}-\u{43e}\u{434}");
+}

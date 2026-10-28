@@ -42,7 +42,7 @@ fn the_search_of_words_in_threads_folds_on_purpose_and_marks_the_words_it_found(
         "zero_width_space_in_a_word",
         "no_break_space_typed_as_space",
     ];
-    let outcomes = pairs::run("words in threads", &golden, &deviations, in_words);
+    let outcomes = pairs::run("words in threads", golden, &deviations, in_words);
     for (pair, outcome) in pairs::PAIRS.iter().zip(&outcomes) {
         if !outcome.found {
             continue;

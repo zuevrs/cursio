@@ -87,7 +87,7 @@ fn a_title_is_found_by_letters_in_order_with_each_letter_folded_by_itself() {
         "ko_syllable_query_for_jamo",
         "flag_across_two_flags",
     ];
-    let outcomes = pairs::run("palette title", &golden, &deviations, by_title);
+    let outcomes = pairs::run("palette title", golden, &deviations, by_title);
     assert_marks_are_what_was_typed("palette title", &outcomes);
 }
 
@@ -110,7 +110,7 @@ fn a_second_line_is_found_by_the_beginning_of_a_word_with_the_whole_text_folded(
         "zero_width_space_in_a_word",
         "no_break_space_typed_as_space",
     ];
-    pairs::run("palette second line", &golden, &deviations, by_second_line);
+    pairs::run("palette second line", golden, &deviations, by_second_line);
 }
 
 #[test]
@@ -132,7 +132,7 @@ fn the_keywords_of_a_row_are_found_as_its_second_line_is() {
         "zero_width_space_in_a_word",
         "no_break_space_typed_as_space",
     ];
-    let by_words = pairs::run("palette keywords", &golden, &deviations, by_keywords);
+    let by_words = pairs::run("palette keywords", golden, &deviations, by_keywords);
     let by_line = pairs::PAIRS.iter().map(by_second_line).collect::<Vec<_>>();
     for ((pair, words), line) in pairs::PAIRS.iter().zip(&by_words).zip(&by_line) {
         assert_eq!(words.found, line.found, "{}: the keywords and the second line are folded by one function", pair.name);
@@ -154,7 +154,7 @@ fn a_file_is_found_by_its_name_and_by_its_folders_with_each_letter_folded_by_its
         "ko_syllable_query_for_jamo",
         "flag_across_two_flags",
     ];
-    let outcomes = pairs::run("palette file", &golden, &deviations, by_path);
+    let outcomes = pairs::run("palette file", golden, &deviations, by_path);
     assert_marks_are_what_was_typed("palette file", &outcomes);
 }
 
@@ -173,7 +173,7 @@ fn a_command_that_was_run_is_found_by_its_line_with_each_letter_folded_by_itself
         "ko_syllable_query_for_jamo",
         "flag_across_two_flags",
     ];
-    let outcomes = pairs::run("palette command line", &golden, &deviations, by_command_line);
+    let outcomes = pairs::run("palette command line", golden, &deviations, by_command_line);
     assert_marks_are_what_was_typed("palette command line", &outcomes);
 }
 
@@ -198,7 +198,8 @@ fn ten_thousand_rows_files_and_lines_are_looked_through_in_a_bounded_time() {
 fn letters_in_order_through_a_long_text_cost_what_the_text_and_the_query_make_together() {
     // The worst text for `fuzzy` is a long run of the first letter that has the second letter only at its very end: every start finds the
     // second letter after reading to the end. The text of a title or of a path is far shorter than this; a command line pasted whole is not.
-    for len in [1_000usize, 2_000, 4_000] {
+    // The three counts are one sixteenth apart in size, so the three times say whether the cost grows with the square.
+    for len in [4_000usize, 16_000, 64_000] {
         let text = format!("{}s", "i".repeat(len));
         let began = crate::testkit::mutate::thread_cpu_time();
         let found = fuzzy("is", &text);

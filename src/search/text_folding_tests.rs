@@ -75,7 +75,7 @@ fn the_find_of_a_terminal_reads_one_character_for_each_cell_and_marks_whole_cell
         "no_break_space_typed_as_space",
     ];
     let mut changed: Vec<&str> = Vec::new();
-    let outcomes = pairs::run("terminal find", &golden, &deviations, |pair| {
+    let outcomes = pairs::run("terminal find", golden, &deviations, |pair| {
         let (outcome, kept) = on_screen(pair);
         if kept != pair.text {
             println!("FOLDING terminal find | the cells keep | {} | {kept:?}", pair.name);
