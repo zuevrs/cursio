@@ -1,6 +1,6 @@
 use super::*;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 #[test]
 fn a_cold_start_waits_two_milliseconds_at_a_time_not_twenty_five() {
@@ -39,32 +39,29 @@ fn a_cold_start_waits_two_milliseconds_at_a_time_not_twenty_five() {
         Err(error) => panic!("probe bind failed: {error}"),
     }
 
-    let mut elapsed = Duration::MAX;
-    for round in 0..4 {
-        let path = dir.join(format!("s{round}.sock"));
-        let listen_path = path.clone();
-        let ready = std::sync::Arc::new(std::sync::Barrier::new(2));
-        let ready_listener = ready.clone();
-        let handle = std::thread::spawn(move || {
-            ready_listener.wait();
-            std::thread::sleep(Duration::from_millis(10));
-            let listener = UnixListener::bind(&listen_path).unwrap();
-            let _ = listener.accept();
-        });
-        ready.wait();
-        let started = Instant::now();
-        let stream = wait_for_socket(&path).unwrap();
-        elapsed = started.elapsed();
-        drop(stream);
-        handle.join().unwrap();
-        let _ = std::fs::remove_file(&path);
-        if elapsed <= Duration::from_millis(20) {
-            break;
+    // The schedule, counted and not slept: the socket appears once 10 ms of pauses have gone by, and it must be joined by 20 ms of them
+    // (at 25 ms a pause it would be joined at 25). How fast a machine starts a thread has no part in it.
+    let path = dir.join("counted.sock");
+    let (mut waited, mut listener) = (Duration::ZERO, None);
+    let stream = wait_for_socket_with(&path, |pause| {
+        waited += pause;
+        if waited >= Duration::from_millis(10) && listener.is_none() {
+            listener = Some(UnixListener::bind(&path).unwrap());
         }
-    }
+    });
+    drop(stream.expect("the socket that appeared is joined"));
+    assert!(waited >= Duration::from_millis(10) && waited <= Duration::from_millis(20), "a socket appearing after 10 ms was joined after {waited:?} of pauses (expected 10 to 20 ms)");
+
+    // The real wait, with real sleeps: a socket that appears a moment late is joined. No time is measured, the wait's own three seconds
+    // bound it.
+    let path = dir.join("slept.sock");
+    let listen_path = path.clone();
+    let handle = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(10));
+        let listener = UnixListener::bind(&listen_path).unwrap();
+        let _ = listener.accept();
+    });
+    drop(wait_for_socket(&path).expect("a socket that appears after 10 ms is joined"));
+    handle.join().unwrap();
     let _ = std::fs::remove_dir_all(&dir);
-    assert!(
-        elapsed <= Duration::from_millis(20),
-        "socket appearing after 10 ms took {elapsed:?} to join (expected <= 20 ms)",
-    );
 }

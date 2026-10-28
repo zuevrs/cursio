@@ -5730,11 +5730,17 @@ fn connect_pause(attempt: usize) -> Duration {
 }
 
 fn wait_for_socket(path: &std::path::Path) -> std::io::Result<UnixStream> {
+    wait_for_socket_with(path, std::thread::sleep)
+}
+
+/// The wait for the socket, with the sleeping given: a test counts the pauses and sleeps none, so that how soon the socket is joined
+/// is a fact of the schedule (`connect_pause`) and not of how quickly the machine starts a thread.
+fn wait_for_socket_with(path: &std::path::Path, mut sleep: impl FnMut(Duration)) -> std::io::Result<UnixStream> {
     let mut last = None;
     for attempt in 0..CONNECT_LOOKS {
         let pause = connect_pause(attempt);
         if !pause.is_zero() {
-            std::thread::sleep(pause);
+            sleep(pause);
         }
         match UnixStream::connect(path) {
             Ok(stream) => return Ok(stream),
