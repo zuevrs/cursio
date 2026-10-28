@@ -222,6 +222,27 @@ fn the_session_takes_the_place_of_the_rows_whole_and_the_end_of_the_list_stays_w
 }
 
 #[gpui_kit::test]
+fn what_the_person_said_has_its_time_after_the_swap_as_in_a_thread_that_loaded_the_session(cx: &mut TestAppContext) {
+    let _clock = widgets::step_clock_in_test();
+    let (_guard, handle, terminal, view) = omp_window(cx, Begins::Asked("s-1"), vec![Event::Reset, hello(false, Some("s-1")), preview_of(12..20)]);
+    size_to(cx, handle, 1000.0, 560.0);
+    hear(cx, &terminal, &view, vec![Event::Loading { total: 40 }]);
+    hear(cx, &terminal, &view, replay_of(0..20));
+    hear(cx, &terminal, &view, up());
+    settle(cx, handle);
+    let (users, stamped) = cx.update(|cx| {
+        let log = terminal.read(cx).chat().unwrap();
+        let users: Vec<usize> =
+            log.items.iter().enumerate().filter(|(_, item)| matches!(item, Item::User { queued: false, .. })).map(|(at, _)| at).collect();
+        let mut stamped: Vec<usize> = view.read(cx).stamps.keys().copied().collect();
+        stamped.sort_unstable();
+        (users, stamped)
+    });
+    assert_eq!(users.len(), 20, "the twenty things that the person said came with the replay");
+    assert_eq!(stamped, users, "each of them has its time, and nothing else has one (the replay ends no turn): the time shows over a message that is pointed at");
+}
+
+#[gpui_kit::test]
 fn a_reader_who_went_up_into_the_rows_is_at_the_same_message_when_the_session_takes_their_place(cx: &mut TestAppContext) {
     let _clock = widgets::step_clock_in_test();
     let (_guard, handle, terminal, view) = omp_window(cx, Begins::Asked("s-1"), vec![Event::Reset, hello(false, Some("s-1")), preview_of(12..20)]);
