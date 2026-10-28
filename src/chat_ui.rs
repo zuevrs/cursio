@@ -499,6 +499,8 @@ fn offer_icon(offer: &Offer) -> &'static str {
         Offer::Hint(hint) => match hint.word {
             "folder:" => assets::FOLDER,
             "symbol:" => assets::FILE_CODE,
+            // The picture of a Thread's own chip, so the row that lists the Threads is not taken for a web page.
+            "thread:" => assets::CHAT,
             _ => assets::GLOBE,
         },
         Offer::Builtin(_) | Offer::Pick(_) => assets::COMMAND,

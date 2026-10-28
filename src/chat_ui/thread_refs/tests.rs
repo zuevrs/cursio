@@ -347,3 +347,14 @@ fn a_sent_card_is_called_by_the_name_that_its_blocks_first_line_says_and_a_file_
     std::fs::write(&torn, format!("{HEAD}Only a name\n")).unwrap();
     assert_eq!(sent_words(&torn.to_string_lossy()), None);
 }
+
+#[test]
+fn the_row_that_says_the_threads_are_there_wears_the_picture_of_the_chip_and_not_the_globe_of_a_web_page() {
+    use crate::chat_ui::{context::Kind, offer_icon};
+    let row = chat_offer::Offer::Hint(chat_offer::THREAD_HINT);
+    assert_eq!(offer_icon(&row), Kind::Thread.icon(), "the list and the chip it leads to are drawn alike");
+    assert_ne!(offer_icon(&row), crate::assets::GLOBE, "`@url:` is the row with the globe");
+    // The Thread rows themselves wear the mark of their agent, as the Sessions card does.
+    let one = chat_offer::Earlier { product: Product::Claude, id: "x".into(), name: "n".into(), ago: "2d ago".into(), said_only: false };
+    assert_ne!(offer_icon(&chat_offer::Offer::Thread(one)), crate::assets::GLOBE);
+}
