@@ -43,7 +43,9 @@ fn a_tool_names_a_pane_by_its_whole_name_or_the_beginning_of_it_folded_as_a_whol
 #[cfg(feature = "gui")]
 #[test]
 fn a_tool_names_a_tab_by_the_beginning_of_its_name_folded_as_a_whole() {
-    let golden = "YYY--Y---Y--Y--YYY--Y-YYYYYYY--Y--Y---YY-Y-YY---Y-Y-YYYY-YY";
+    // Unlike `cursio tab focus`, which says there is no tab 1, the tool goes on to the names when no tab has the number it was given, so `1` finds
+    // a tab whose name begins with a keycap one (pair 52, a choice: the one letter of this line that differs from the command line's).
+    let golden = "YYY--Y---Y--Y--YYY--Y-YYYYYYY--Y--Y---YY-Y-YY---Y-YYYYYY-YY";
     let deviations = [
         "ru_short_i_two_in_text",
         "ru_short_i_two_in_query",
