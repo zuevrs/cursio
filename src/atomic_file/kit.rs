@@ -11,9 +11,70 @@ thread_local! {
     pub(super) static SYNCED: Cell<usize> = const { Cell::new(0) };
 }
 
+thread_local! {
+    /// The error number that the next rename of a write on this thread fails with, once (`atomic_file::take_place`): a test of what a
+    /// write does when the system refuses the last step, which a plain disk never does.
+    pub(super) static RENAME_FAILS: Cell<Option<i32>> = const { Cell::new(None) };
+}
+
 /// How many writes on this thread have waited for the disk so far: a test reads it before and after, and the difference is its own.
 pub fn synced_here() -> usize {
     SYNCED.with(Cell::get)
+}
+
+/// The variable that tells this test binary it was started by `run_child` for one test, and names the folder that the test works in.
+const CHILD: &str = "CURSIO_DISK_FAILURE_CHILD";
+
+/// The folder that this process works in when it is the child of `run_child`, and None in the process of the test run itself: a test
+/// that needs a limit of the whole process (a size limit, a signal) says `if let Some(dir) = child_folder() { ...; return; }` first.
+pub fn child_folder() -> Option<PathBuf> {
+    std::env::var_os(CHILD).map(PathBuf::from)
+}
+
+/// What a child process came to.
+pub struct Ended {
+    pub success: bool,
+    /// The signal that ended it (`SIGKILL` for a crash made on purpose), None where it ended by itself.
+    pub signal: Option<i32>,
+    pub stdout: String,
+    pub stderr: String,
+}
+
+/// Runs the test with the whole path `test` again, alone, as a child process of this test binary that has `folder` for its folder
+/// (`child_folder`). A size limit (`RLIMIT_FSIZE`) and a signal belong to the whole process, so the cases that need one run in a
+/// process of their own and no other test meets it. `test` is the path that the test run prints, `atomic_file::disk_failure_tests::x`.
+pub fn run_child(test: &str, folder: &Path) -> Ended {
+    use std::os::unix::process::ExitStatusExt as _;
+    let exe = std::env::current_exe().expect("the test binary");
+    let out = std::process::Command::new(exe)
+        .args([test, "--exact", "--nocapture", "--test-threads=1"])
+        .env(CHILD, folder)
+        .output()
+        .expect("the child starts");
+    Ended {
+        success: out.status.success(),
+        signal: out.status.signal(),
+        stdout: String::from_utf8_lossy(&out.stdout).into_owned(),
+        stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
+    }
+}
+
+/// `run_child` for a test that must pass in the child: told with what the child printed when it does not, and when it ran nothing.
+pub fn run_child_to_pass(test: &str, folder: &Path) {
+    let ended = run_child(test, folder);
+    assert!(ended.success, "the child failed:\n{}\n{}", ended.stdout, ended.stderr);
+    assert!(ended.stdout.contains("1 passed"), "the child did not run the test: {}", ended.stdout);
+}
+
+/// Makes a write that is more than `limit` bytes fail with the system's own error (`EFBIG`), as a full disk fails it, and not with the
+/// signal that ends the process (`SIGXFSZ` is let go of). For the whole process: only in a child (`run_child`).
+pub fn limit_files_to(limit: u64) {
+    // SAFETY: `signal` and `setrlimit` are given plain values; the child that calls this ends with its test.
+    unsafe {
+        libc::signal(libc::SIGXFSZ, libc::SIG_IGN);
+        let both = libc::rlimit { rlim_cur: limit as libc::rlim_t, rlim_max: limit as libc::rlim_t };
+        assert_eq!(libc::setrlimit(libc::RLIMIT_FSIZE, &both), 0, "the limit is set");
+    }
 }
 
 /// A folder for the test's own files, empty.

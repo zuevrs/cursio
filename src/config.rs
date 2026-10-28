@@ -3618,6 +3618,9 @@ fn write_state_file(
     let target = crate::atomic_file::resolved(path)?;
     let parent = target.parent().unwrap_or_else(|| std::path::Path::new("."));
     std::fs::DirBuilder::new().recursive(true).mode(0o700).create(parent)?;
+    // The pieces that a crash cut off carry the number of a process that is gone, so no save makes the same name again: the first
+    // save of this run takes them away (`atomic_file::clean_after_crashes`).
+    crate::atomic_file::clean_after_crashes(parent);
     let wake_map = {
         let mut map = disk_wake_map(path);
         if let Some(in_mem) = wake_store()
