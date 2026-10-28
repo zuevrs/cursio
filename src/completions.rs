@@ -555,6 +555,20 @@ fn has_line(text: &str, line: &str) -> bool {
     text.lines().any(|have| have.trim() == line)
 }
 
+/// Adds `bytes` to the end of a file that is open for appending, or nothing: a write that the disk cuts half way (a full disk, a size
+/// limit) is cut back to the length that the file had, because half of a line in the person's own rc file is a syntax error in every
+/// shell that they open. `write` is what puts the bytes in (a test makes it fail half way, which a disk does not do on demand).
+fn append_whole(
+    file: &mut std::fs::File,
+    bytes: &[u8],
+    write: &mut dyn FnMut(&mut std::fs::File, &[u8]) -> std::io::Result<()>,
+) -> std::io::Result<()> {
+    let before = file.metadata()?.len();
+    write(file, bytes).inspect_err(|_| {
+        let _ = file.set_len(before);
+    })
+}
+
 /// What is said and done to put the script in place: the file is written, and if the shell has to be told where to look,
 /// the lines are said first and added to its rc file only after a yes (or `yes`). Says what it did.
 pub fn put_in_place(
@@ -566,9 +580,11 @@ pub fn put_in_place(
 ) -> Result<(), String> {
     let to = |error: std::io::Error| crate::io_words::why(&error);
     if let Some(dir) = plan.file.parent() {
-        std::fs::create_dir_all(dir).map_err(|error| format!("{}: {}", dir.display(), crate::io_words::why(&error)))?;
+        std::fs::create_dir_all(dir).map_err(|error| crate::io_words::cannot("make", dir.display(), &error))?;
     }
-    std::fs::write(&plan.file, script(shell)).map_err(|error| format!("{}: {}", plan.file.display(), crate::io_words::why(&error)))?;
+    // Whole or not at all: the shell reads this file every time it starts, and half of a script is an error in every window.
+    crate::atomic_file::write(&plan.file, script(shell).as_bytes(), crate::atomic_file::Mode::Usual)
+        .map_err(|error| crate::io_words::cannot("write", plan.file.display(), &error))?;
     writeln!(out, "Wrote the {} completions to {}", shell.word(), plan.file.display()).map_err(to)?;
     let Some(rc) = &plan.rc else {
         writeln!(out, "{} looks there by itself: open a new terminal to use them.", shell.word()).map_err(to)?;
@@ -579,7 +595,7 @@ pub fn put_in_place(
     let old = match std::fs::read(&rc.file) {
         Ok(bytes) => bytes,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Vec::new(),
-        Err(error) => return Err(format!("{}: {}", rc.file.display(), crate::io_words::why(&error))),
+        Err(error) => return Err(crate::io_words::cannot("read", rc.file.display(), &error)),
     };
     let seen = String::from_utf8_lossy(&old);
     if rc.lines.iter().all(|line| has_line(&seen, line)) {
@@ -614,9 +630,9 @@ pub fn put_in_place(
         added.push_str(line);
         added.push('\n');
     }
-    let wrote = |error: std::io::Error| format!("{}: {}", rc.file.display(), crate::io_words::why(&error));
+    let wrote = |error: std::io::Error| crate::io_words::cannot("write", rc.file.display(), &error);
     let mut file = std::fs::OpenOptions::new().append(true).create(true).open(&rc.file).map_err(wrote)?;
-    file.write_all(added.as_bytes()).map_err(wrote)?;
+    append_whole(&mut file, added.as_bytes(), &mut |file, bytes| file.write_all(bytes)).map_err(wrote)?;
     writeln!(out, "Added to {}: open a new terminal to use the completions.", rc.file.display()).map_err(to)?;
     Ok(())
 }
@@ -692,6 +708,8 @@ pub fn command(args: &[String]) -> i32 {
 
 #[cfg(test)]
 mod new_verbs_tests;
+#[cfg(test)]
+mod disk_failure_tests;
 
 #[cfg(test)]
 mod tests {
@@ -843,11 +861,11 @@ mod tests {
         put_in_place(Shell::Zsh, &plan, true, &mut "".as_bytes(), &mut said).unwrap();
         assert!(String::from_utf8(said).unwrap().contains("already has the lines"));
         assert_eq!(std::fs::read(home.join(".zshrc")).unwrap(), rc);
-        // What cannot be read (here, a folder where the file should be) is said, and nothing is made of it.
+        // What cannot be read (here, a folder where the file should be) is said, and nothing is made of it. The words are `io_words`'
+        // (it said `Is a directory (os error 21)` before: the system's own text, with the number, as the other lines had been mended).
         let folder = Plan { rc: Some(RcLines { file: home.join("comp"), lines: vec!["x".into()] }), ..plan };
         let error = put_in_place(Shell::Zsh, &folder, true, &mut "".as_bytes(), &mut Vec::new()).unwrap_err();
-        // The words are `io_words::why`'s since the audit `night_cli_contract`; the line said `Is a directory (os error 21)`.
-        assert!(error.ends_with(": it is a folder, not a file"), "{error}");
+        assert_eq!(error, format!("cannot read {}: it is a folder, not a file", home.join("comp").display()));
         assert!(home.join("comp").is_dir(), "the folder is as it was");
         let _ = std::fs::remove_dir_all(home);
     }
