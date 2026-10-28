@@ -39,7 +39,7 @@ fn the_logs_of_a_report_are_hashed_by_name_and_the_ones_nobody_read_are_marked_s
         ],
         "more": ["extra"],
     } });
-    let ci = ci_of(&value, Instant::now()).unwrap();
+    let ci = ci_of(&value, Instant::now(), Vec::new()).unwrap();
     assert_eq!(ci.names, vec!["build".to_string(), "extra".to_string(), "lint".to_string()], "sorted, and the ones past the bound are named");
     assert_eq!(ci.logs.iter().find(|(name, _)| name == "build").map(|(_, hash)| *hash), Some(log_hash("error: boom\n2026-10-26T00:46:07Z done")));
     assert_eq!(ci.logs.iter().find(|(name, _)| name == "lint").map(|(_, hash)| *hash), Some(UNREAD));
@@ -50,10 +50,10 @@ fn the_logs_of_a_report_are_hashed_by_name_and_the_ones_nobody_read_are_marked_s
 #[test]
 fn a_report_with_nothing_failed_or_no_pull_request_is_nothing_to_send() {
     let none = json!({ "ci": { "pull": pull_json(), "failed": [], "more": [] } });
-    assert_eq!(ci_of(&none, Instant::now()), None);
-    assert_eq!(ci_of(&json!({ "ci": null }), Instant::now()), None);
-    assert_eq!(ci_of(&json!({}), Instant::now()), None);
-    assert_eq!(ci_of(&json!({ "ci": "not a report" }), Instant::now()), None);
+    assert_eq!(ci_of(&none, Instant::now(), Vec::new()), None);
+    assert_eq!(ci_of(&json!({ "ci": null }), Instant::now(), Vec::new()), None);
+    assert_eq!(ci_of(&json!({}), Instant::now(), Vec::new()), None);
+    assert_eq!(ci_of(&json!({ "ci": "not a report" }), Instant::now(), Vec::new()), None);
 }
 
 #[test]
@@ -107,9 +107,25 @@ fn approval_is_spelled_as_it_is() {
 }
 
 #[test]
+fn what_was_read_of_a_run_is_not_what_is_known_of_the_next_run_of_the_same_check() {
+    let value = json!({ "ci": { "pull": pull_json(), "failed": [{ "name": "build", "log": "error: boom" }], "more": [] } });
+    let first = vec![("build".to_string(), Some("https://ci.example/o/r/runs/301".to_string()))];
+    let ci = ci_of(&value, Instant::now(), first.clone()).unwrap();
+    assert_eq!(logs_of(Some(&ci), &first), vec![("build".to_string(), log_hash("error: boom"))], "the very run that was read: its log stands");
+    // The agent pushed and `build` is red again, in a NEW run: same name, another link. Its log is not the one that was read.
+    let next = vec![("build".to_string(), Some("https://ci.example/o/r/runs/302".to_string()))];
+    assert_eq!(logs_of(Some(&ci), &next), Vec::new(), "so it is asked for, and nothing is judged by the log of the run before");
+    assert_eq!(logs_of(None, &first), Vec::new(), "nothing read, nothing known");
+    // A pull request's red checks carry their links, so the two runs above are told apart by the pull request alone.
+    let mut run = check("build", CheckState::Failed);
+    run.url = Some("https://ci.example/o/r/runs/302".to_string());
+    assert_eq!(red_runs(&pull(vec![run, check("lint", CheckState::Passed)])), next);
+}
+
+#[test]
 fn the_red_checks_and_whether_the_picture_is_settled_come_from_the_states() {
     let pr = pull(vec![check("test", CheckState::Failed), check("build", CheckState::Failed), check("lint", CheckState::Passed)]);
-    assert_eq!(red_names(&pr), vec!["build".to_string(), "test".to_string()], "sorted: it is compared with the sorted names of a report");
+    assert_eq!(red_runs(&pr), vec![("build".to_string(), None), ("test".to_string(), None)], "sorted, each with the link of its run");
     assert!(!settled(&pr));
     for state in [CheckState::Pending, CheckState::Cancelled, CheckState::Unknown] {
         assert!(!settled(&pull(vec![check("a", CheckState::Passed), check("b", state)])), "{state:?}");

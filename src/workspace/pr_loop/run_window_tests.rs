@@ -251,12 +251,14 @@ fn read_red(cx: &mut TestAppContext, scene: &Scene, root: &Path, pr: &Pr, log: &
     cx.update(|cx| {
         scene.workspace.update(cx, |ws, _| {
             ws.loop_load(root, pr);
-            let names = red_names(pr);
+            let runs = red_runs(pr);
+            let names: Vec<String> = runs.iter().map(|(name, _)| name.clone()).collect();
             let looking = ws.loop_mut(root).expect("the folder is followed");
             looking.ci = Some(Ci {
                 at: Instant::now(),
                 logs: names.iter().map(|name| (name.clone(), log_hash(log))).collect(),
                 names,
+                runs,
                 text: "A check failed: build\n\nIts log:\nerror: it broke\n".to_string(),
             });
             looking.ci_tried = Some(Instant::now());
@@ -402,5 +404,40 @@ fn a_merge_that_the_rules_of_the_repository_refuse_says_what_they_said_and_is_no
     assert!(line.starts_with("Stopped: GitHub did not merge it (") && line.contains("base branch policy"), "{line}");
     assert!(!line.contains("gh said"), "the words are the rules' own, not the program's: {line}");
     assert_eq!(gh.merges().len(), 1, "GitHub is not asked to merge again: {:?}", gh.calls());
+    let _ = fs::remove_dir_all(&repo);
+}
+
+#[gpui_kit::test]
+fn a_check_that_fails_again_in_a_new_run_is_read_again_and_not_judged_by_the_log_of_the_run_before(cx: &mut TestAppContext) {
+    let (gh, repo) = (StandIn::new("rerun"), project("rerun"));
+    let scene = scene(cx, &repo, true);
+    let first = pr(number_of(6), vec![check("build", CheckState::Failed)]);
+    let root = tell(cx, &scene, first.clone());
+    read_red(cx, &scene, &root, &first, "error: it broke");
+    // The loop has asked once, for this run and this log.
+    let run_before = first.checks.items[0].url.clone();
+    cx.update(|cx| {
+        scene.workspace.update(cx, |ws, _| {
+            let looking = ws.loop_mut(&root).expect("the folder is followed");
+            looking.record.switches.fix = true;
+            looking.record.tries.asked_fix(vec![Sent { name: "build".into(), url: run_before, log: log_hash("error: it broke") }]);
+        })
+    });
+    // The agent pushed, and `build` is red again in a NEW run: the same name and another link.
+    let mut again = first.clone();
+    again.checks.items[0].url = Some("https://github.com/o/r/actions/runs/2/job/build".into());
+    cx.update(|cx| {
+        scene.workspace.update(cx, |ws, cx| {
+            ws.files.card.ship.folders.get_mut(&root).expect("the folder is followed").pr = Some(Ok(Some(again)));
+            ws.loop_look(&root, cx);
+        })
+    });
+
+    // Its log was never read, so nothing is said of it yet: the loop does not stop for "the same failure" by the log of the run before.
+    let record = record_of(cx, &scene, &root);
+    assert_eq!(record.fix_stop, None, "judged by the log of the run before: {:?}", record.fix_stop);
+    let line = said(&view_of_loop(cx, &scene, &root));
+    assert!(line.starts_with("Looking after it: try 1 of 3, reading"), "{line}");
+    assert!(gh.merges().is_empty(), "fixing is not merging");
     let _ = fs::remove_dir_all(&repo);
 }
