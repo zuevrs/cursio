@@ -8,7 +8,7 @@
 //! are never touched: staging a piece, a comment on a line and the markers along the edge go on as they were.
 
 use super::*;
-use crate::gitops::context::{self, Expansion, Gap, MOST_LINES, MOST_OPEN, Row, Shown, Wide, Why};
+use crate::gitops::context::{self, Expansion, Gap, MOST_LINES, Row, Shown, Wide, Why};
 
 /// How tall the row that opens more lines is.
 const ROW: f32 = 26.0;
@@ -416,6 +416,6 @@ mod tests {
     #[test]
     fn what_the_reasons_say_names_the_numbers_that_the_core_holds() {
         assert!(TOO_LONG.contains("5,000") && MOST_LINES == 5000);
-        assert!(FULL.contains("600") && MOST_OPEN == 600);
+        assert!(FULL.contains("600") && context::MOST_OPEN == 600);
     }
 }
