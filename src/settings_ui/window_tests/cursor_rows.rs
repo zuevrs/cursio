@@ -5,7 +5,7 @@ use super::*;
 use crate::config::{CursorBlink, CursorShapeSetting};
 
 /// The page taken down so that the control `name` is in the window of the body, as a script would scroll, and drawn again.
-fn into_view(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, name: &str) -> Drawn {
+pub(super) fn into_view(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, name: &str) -> Drawn {
     let first = drawn(cx, handle);
     let (body, at) = (first.at("settings-body"), first.at(name));
     cx.update_window(handle, |_, _, cx| {
@@ -66,8 +66,13 @@ fn the_terminal_page_has_a_row_each_for_the_shape_the_blink_and_the_fade_and_a_p
 
 /// How clear the switch of the fade is drawn: the most opaque fill that the window was given inside its box.
 fn how_clear_the_fade_switch_is(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>) -> f32 {
-    let boxes = into_view(cx, handle, view, "cursor-fade");
-    let spot = boxes.at("cursor-fade");
+    how_clear(cx, handle, view, "cursor-fade")
+}
+
+/// How clear the control `name` is drawn: the most opaque fill that the window was given inside its box (a control that does nothing yet is dim).
+pub(super) fn how_clear(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, name: &str) -> f32 {
+    let boxes = into_view(cx, handle, view, name);
+    let spot = boxes.at(name);
     cx.update_window(handle, |_, window, _| {
         let scale = window.scale_factor();
         window

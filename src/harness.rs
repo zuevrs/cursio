@@ -18,7 +18,8 @@
 //! drag 100 200 300 200   a drag with the left button; add `alt` to hold ⌥ (it takes a rectangle), or `shift`
 //! hold 100 200 300 200   the same drag, not let go: it is held there (`key escape` lets go, `click` drops it)
 //! dclick 100 200 [triple]   a double click, or a triple one
-//! scroll 400 300 -5   wheel at a point; positive is up
+//! scroll 400 300 -5   wheel at a point; positive is up; add `alt`, `shift`, `ctrl` or `cmd` to hold that key
+//! scrollpx 400 300 7  a trackpad's own points at a point (not notches); the same keys, and `begin` or `end` for the phase of the hand
 //! settingsfield port-here 3000   type in a field under a computer in the settings (replacing what was in it)
 //! ctl theme-1 [first] tap the control that has this name (an offscreen build;
 //!                     `controls /tmp/c.txt` lists them, with where they are;
@@ -847,13 +848,33 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                     if at.len() >= 3 {
                         let position = point(px(at[0]), px(at[1]));
                         let lines = at[2];
+                        let held = held_keys(rest);
                         let _ = window.update(cx, |_, window, cx| {
                             window.dispatch_event(
                                 PlatformInput::ScrollWheel(ScrollWheelEvent {
                                     position,
                                     delta: ScrollDelta::Lines(Point { x: 0.0, y: lines }),
-                                    modifiers: Modifiers::none(),
+                                    modifiers: held,
                                     touch_phase: TouchPhase::Moved,
+                                }),
+                                cx,
+                            );
+                        });
+                    }
+                }
+                // The wheel of a trackpad: the hand's own points, not notches (`scrollpx 400 220 7 [alt] [begin|end]`; positive is up).
+                "scrollpx" => {
+                    let at = numbers(rest);
+                    if at.len() >= 3 {
+                        let position = point(px(at[0]), px(at[1]));
+                        let (held, phase) = (held_keys(rest), touch_phase_of(rest));
+                        let _ = window.update(cx, |_, window, cx| {
+                            window.dispatch_event(
+                                PlatformInput::ScrollWheel(ScrollWheelEvent {
+                                    position,
+                                    delta: ScrollDelta::Pixels(Point { x: px(0.0), y: px(at[2]) }),
+                                    modifiers: held,
+                                    touch_phase: phase,
                                 }),
                                 cx,
                             );
@@ -2808,6 +2829,17 @@ fn held_keys(text: &str) -> Modifiers {
         }
     }
     modifiers
+}
+
+/// The phase of a hand that a step names (`begin`, `end`): a move when it names neither.
+fn touch_phase_of(text: &str) -> TouchPhase {
+    text.split_whitespace()
+        .find_map(|word| match word {
+            "begin" => Some(TouchPhase::Started),
+            "end" => Some(TouchPhase::Ended),
+            _ => None,
+        })
+        .unwrap_or(TouchPhase::Moved)
 }
 
 fn numbers(text: &str) -> Vec<f32> {

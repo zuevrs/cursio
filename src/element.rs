@@ -463,7 +463,7 @@ impl Element for TerminalElement {
         window: &mut Window,
         cx: &mut App,
     ) -> Self::PrepaintState {
-        let (terminal, theme, font_size, family, marked_text, look, min_contrast, cursor_keys) = {
+        let (terminal, theme, font_size, family, marked_text, look, min_contrast, cursor_keys, shift) = {
             let view = self.view.read(cx);
             (
                 view.terminal.clone(),
@@ -474,6 +474,7 @@ impl Element for TerminalElement {
                 view.look.clone(),
                 view.min_contrast,
                 view.cursor.keys,
+                view.shift(),
             )
         };
         let palette = theme.term;
@@ -515,16 +516,20 @@ impl Element for TerminalElement {
             view.geometry = Geometry {
                 bounds,
                 cell: size(px(cell_w), px(cell_h)),
+                shift,
             };
             // The scrollbar is made of rows, and these are what it measures them in.
             view.bar.measured(cell_h, f32::from(bounds.size.height));
         });
 
         let origin = bounds.origin;
+        // A pane that scrolls by the pixel draws every row `shift` points lower than its line (`view::smooth`), and, when it has
+        // one above to show in the strip that opens at the top, the row after the last (`row == rows`) as the one above the first.
         let cell_at = |row: usize, col: usize| -> Point<Pixels> {
+            let line = if row >= rows { -cell_h } else { row as f32 * cell_h };
             point(
                 origin.x + px(col as f32 * cell_w),
-                origin.y + px(row as f32 * cell_h),
+                origin.y + px(line + shift),
             )
         };
 
@@ -569,17 +574,36 @@ impl Element for TerminalElement {
             let default_bg = to_hsla(palette.bg);
             let mut last_contrast: Option<(Hsla, Hsla, Hsla)> = None;
             let mut last_custom_ul: Option<(usize, usize, usize, UnderlineKind, Hsla)> = None;
+            // A pane that is shifted down shows the part of the row above its first that the shift opens, when the history has one:
+            // its cells come first, on a row of their own after the last (`cell_at`).
+            let above = shift > 0.0 && fold.is_none() && term.grid().history_size() > content.display_offset;
+            if above {
+                builds.push(RowBuild::new(cols));
+            }
+            let top_row: Vec<(i32, Indexed<&Cell>)> = if above {
+                (0..cols)
+                    .map(|column| {
+                        let point = GridPoint::new(Line(-display_offset - 1), Column(column));
+                        (-1, Indexed { point, cell: &term.grid()[point] })
+                    })
+                    .collect()
+            } else {
+                Vec::new()
+            };
             // Each cell with the row it is drawn on: the lines of the screen one for one, or the rows that the folds leave.
             let cells: Box<dyn Iterator<Item = (i32, Indexed<&Cell>)> + '_> = match &fold {
                 Some(screen) => Box::new(folded_cells(term.grid(), screen)),
-                None => Box::new(content.display_iter.map(move |indexed| (indexed.point.line.0 + display_offset, indexed))),
+                None => Box::new(top_row.into_iter().chain(content.display_iter.map(move |indexed| (indexed.point.line.0 + display_offset, indexed)))),
             };
             for (row_signed, indexed) in cells {
                 let col = indexed.point.column.0;
-                if row_signed < 0 || row_signed as usize >= rows || col >= cols {
+                let on_top = above && row_signed == -1;
+                if (row_signed < 0 && !on_top) || (row_signed >= 0 && row_signed as usize >= rows) || col >= cols {
                     continue;
                 }
-                let row = row_signed as usize;
+                let row = if on_top { rows } else { row_signed as usize };
+                // The cursor is never on the row above the pane.
+                let row_signed = if on_top { i32::MIN } else { row_signed };
                 let cell = indexed.cell;
                 let flags = cell.flags;
                 let build = &mut builds[row];

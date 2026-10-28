@@ -41,7 +41,7 @@ use gpui_kit::{
     AppContext as _, App, Bounds, BoxShadow, ClipboardItem, Context, DismissEvent, Entity, EventEmitter, ExternalPaths,
     FocusHandle, Focusable as _, FontWeight, Hsla, InteractiveElement, IntoElement, KeyDownEvent, KeyUpEvent,
     ModifiersChangedEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, Pixels, Point,
-    Render, ScrollWheelEvent, SharedString, Size, StatefulInteractiveElement as _, Styled, Subscription, Task,
+    Render, ScrollDelta, ScrollWheelEvent, SharedString, Size, StatefulInteractiveElement as _, Styled, Subscription, Task,
     UTF16Selection, Window, div, point, px, size,
 };
 use std::cell::Cell;
@@ -50,6 +50,8 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+
+mod smooth;
 
 /// How often the history scrolls while a selection is dragged past the edge of the pane.
 const DRAG_SCROLL: Duration = Duration::from_millis(16);
@@ -124,6 +126,8 @@ const MOST_LINES_A_TICK: i32 = 40;
 pub struct Geometry {
     pub bounds: Bounds<Pixels>,
     pub cell: Size<Pixels>,
+    /// How far below its line the rows were drawn (`smooth`): nothing for a pane that moves by whole rows.
+    pub shift: f32,
 }
 
 /// A terminal as the library's scrollbar sees it: a long page of rows, of
@@ -328,11 +332,16 @@ pub struct TerminalView {
     scroll_remainder: f32,
     /// `[terminal] scroll_speed`: the factor of what one event of the wheel scrolls (1 is as it has always been).
     pub wheel_speed: f32,
-    /// `[terminal] smooth_scroll`: whether the steps of a wheel with notches are spread over a few frames.
+    /// `[terminal] smooth_scroll`: whether the pane moves by the pixel under a trackpad, and glides the steps of a wheel with notches over a few frames.
     pub smooth_scroll: bool,
     /// Lines of eased steps that have not moved yet (positive is up into the history) and the timer that moves them.
     eased: i32,
     easing: Option<Task<()>>,
+    /// How far below its row the pane draws its rows, and what is left of the moves that change it (`smooth`): at rest nothing.
+    smooth: smooth::Smooth,
+    /// How many frames `advance_smooth` has asked for: the tests' proof that a pane at rest asks for none, whatever else in the window does.
+    #[cfg(test)]
+    smooth_asks: u32,
     /// When the selection was last copied: its cells flash for a moment (`copy_flash`).
     pub(crate) copy_flash: crate::copy_flash::Flash,
     _subscriptions: Vec<Subscription>,
@@ -433,6 +442,9 @@ impl TerminalView {
             smooth_scroll: false,
             eased: 0,
             easing: None,
+            smooth: smooth::Smooth::default(),
+            #[cfg(test)]
+            smooth_asks: 0,
             copy_flash: crate::copy_flash::Flash::default(),
             _subscriptions: subscriptions,
         }
@@ -690,7 +702,8 @@ impl TerminalView {
     fn cell_at(&self, position: Point<Pixels>, cx: &App) -> (usize, usize) {
         let (cols, rows) = self.terminal.read(cx).size();
         let relative_x = f32::from(position.x - self.geometry.bounds.origin.x);
-        let relative_y = f32::from(position.y - self.geometry.bounds.origin.y);
+        // The rows of a pane that was drawn shifted (`smooth`) are that much lower.
+        let relative_y = f32::from(position.y - self.geometry.bounds.origin.y) - self.geometry.shift;
         let cell_w = f32::from(self.geometry.cell.width).max(1.0);
         let cell_h = f32::from(self.geometry.cell.height).max(1.0);
         let col = (relative_x / cell_w).floor().max(0.0) as usize;
@@ -705,7 +718,11 @@ impl TerminalView {
     /// pointer is in, which decides whether a selection includes that cell.
     fn grid_point(&self, position: Point<Pixels>, cx: &App) -> (GridPoint, Side) {
         let (col, row) = self.cell_at(position, cx);
-        let offset = self.terminal.read(cx).term.lock().grid().display_offset() as i32;
+        let (offset, history) = {
+            let terminal = self.terminal.read(cx);
+            let term = terminal.term.lock();
+            (term.grid().display_offset() as i32, term.grid().history_size() as i32)
+        };
         let cell_w = f32::from(self.geometry.cell.width).max(1.0);
         let into_cell =
             f32::from(position.x - self.geometry.bounds.origin.x) - col as f32 * cell_w;
@@ -714,10 +731,13 @@ impl TerminalView {
         } else {
             Side::Left
         };
-        (
-            GridPoint::new(Line(self.line_on_row(row, offset)), Column(col)),
-            side,
-        )
+        // The strip that a pane drawn shifted opens at its top is the row above the first, when the history has one.
+        let in_the_strip = self.geometry.shift > 0.0
+            && self.fold.is_none()
+            && history > offset
+            && f32::from(position.y - self.geometry.bounds.origin.y) < self.geometry.shift;
+        let line = if in_the_strip { -offset - 1 } else { self.line_on_row(row, offset) };
+        (GridPoint::new(Line(line), Column(col)), side)
     }
 
     /// Where on the grid the input method's `range` of what it composes is: the row, the column and how many cells
@@ -828,6 +848,8 @@ impl TerminalView {
         if self.block_menu.is_some() {
             return;
         }
+        // A key brings the pane to its rows: typing takes it to the live screen, and what is typed is not to land between two rows.
+        self.settle_smooth(cx);
         if self.pending_paste.is_some() {
             let keystroke = &event.keystroke;
             let modifiers = &keystroke.modifiers;
@@ -1832,12 +1854,119 @@ impl TerminalView {
         cx.notify();
     }
 
+    /// How far below its row the pane draws its rows (`smooth`), in points: nothing for a pane that moves by whole rows.
+    pub fn shift(&self) -> f32 {
+        self.smooth.drawn()
+    }
+
+    /// What `[terminal]` says about scrolling: how far a turn of the wheel goes, whether a pane moves by the pixel, and whether a
+    /// trackpad may pull it past the ends of its history. What was in motion goes to whole rows at once when the way is changed.
+    pub fn set_scrolling(&mut self, speed: f32, smooth: bool, overscroll: bool) {
+        if self.smooth_scroll != smooth || self.smooth.elastic != overscroll {
+            self.smooth.reset();
+        }
+        self.wheel_speed = speed;
+        self.smooth_scroll = smooth;
+        self.smooth.elastic = overscroll;
+    }
+
+    /// Whether the wheel moves this pane by the pixel: `smooth_scroll` is on and the window wants motion, no program has the mouse
+    /// or a screen of its own, and no block is folded (a pane with a fold is not the lines of the grid one for one, and moves by rows).
+    fn moves_by_the_pixel(&self, mode: TermMode, reported: bool, cx: &App) -> bool {
+        self.smooth_scroll
+            && widgets::moves()
+            && !reported
+            && !mode.contains(TermMode::ALT_SCREEN)
+            && self.geometry.cell.height >= px(1.0)
+            && self.terminal.read(cx).shown_folds().is_empty()
+    }
+
+    /// How many rows of the history lie each way beyond what the pane shows.
+    fn smooth_room(&self, cx: &App) -> smooth::Room {
+        let terminal = self.terminal.read(cx);
+        let term = terminal.term.lock();
+        let (offset, history) = (term.grid().display_offset(), term.grid().history_size());
+        smooth::Room { back: history.saturating_sub(offset), forward: offset }
+    }
+
+    /// An event of the wheel for a pane that moves by the pixel: a trackpad's points move it as they are, and the steps of a wheel that
+    /// has notches are whole rows, owed and paid over the frames that follow (`advance_smooth`).
+    fn scroll_by_the_pixel(&mut self, event: &ScrollWheelEvent, cell_h: f32, cx: &mut Context<Self>) {
+        let now = widgets::now();
+        match event.delta {
+            ScrollDelta::Lines(_) => {
+                // A speed under 1 takes several notches for a row, as it does where rows are whole.
+                self.scroll_remainder += wheel::lines(event.delta, cell_h, self.wheel_speed, event.modifiers.alt);
+                let whole = self.scroll_remainder.trunc();
+                self.scroll_remainder -= whole;
+                if whole != 0.0 {
+                    self.smooth.glide(whole * cell_h, now);
+                }
+            }
+            ScrollDelta::Pixels(_) => {
+                let by = wheel::pixels(event.delta, cell_h, self.wheel_speed, event.modifiers.alt);
+                let rows = self.smooth.push(by, now, cell_h, self.smooth_room(cx));
+                if rows != 0 {
+                    self.terminal.read(cx).scroll_rows(rows);
+                }
+            }
+        }
+        cx.notify();
+    }
+
+    /// Back to whole rows at once, as a key or a paste brings the pane to the live screen.
+    fn settle_smooth(&mut self, cx: &mut Context<Self>) {
+        if self.smooth.active() {
+            self.smooth.reset();
+            cx.notify();
+        }
+    }
+
+    /// Works the pixel's way out for the frame that is being made: pays what a wheel's steps owe, settles on a row when a hand is
+    /// still, and asks for the next frame while any of it is going on (and for no other reason).
+    fn advance_smooth(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.smooth.active() {
+            return;
+        }
+        let cell_h = f32::from(self.geometry.cell.height);
+        if !self.smooth_scroll
+            || !widgets::moves()
+            || cell_h < 1.0
+            || self.mode(cx).contains(TermMode::ALT_SCREEN)
+            || !self.terminal.read(cx).shown_folds().is_empty()
+        {
+            self.smooth.reset();
+            return;
+        }
+        let rows = self.smooth.advance(widgets::now(), cell_h, self.smooth_room(cx));
+        if rows != 0 {
+            self.terminal.read(cx).scroll_rows(rows);
+        }
+        if self.smooth.active() {
+            #[cfg(test)]
+            {
+                self.smooth_asks += 1;
+            }
+            window.request_animation_frame();
+        }
+    }
+
     fn scroll_wheel(&mut self, event: &ScrollWheelEvent, _window: &mut Window, cx: &mut Context<Self>) {
         let cell_h = f32::from(self.geometry.cell.height).max(1.0);
         let mode = self.mode(cx);
         // A program that asked for the mouse is told of the wheel and decides for itself what it does: Option goes to it as the
         // modifier it is. Where the pane scrolls (its history, or the arrows of a program like less) Option makes it faster.
         let reported = mode.intersects(TermMode::MOUSE_MODE) && !event.modifiers.shift;
+        if self.moves_by_the_pixel(mode, reported, cx) {
+            self.scroll_by_the_pixel(event, cell_h, cx);
+            cx.stop_propagation();
+            return;
+        }
+        // What the pixel's way had in hand is over: a program took the mouse or its own screen, or a block was folded.
+        if self.smooth.active() {
+            self.smooth.reset();
+            cx.notify();
+        }
         let lines = wheel::lines(event.delta, cell_h, self.wheel_speed, event.modifiers.alt && !reported);
         self.scroll_remainder += lines;
         let whole = self.scroll_remainder.trunc();
@@ -1976,6 +2105,7 @@ impl TerminalView {
     }
 
     pub fn paste_text(&mut self, cx: &mut Context<Self>) {
+        self.settle_smooth(cx);
         if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
             self.paste_string(&text, cx);
         }
@@ -2945,6 +3075,9 @@ impl TerminalView {
 impl Render for TerminalView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme;
+        // A pane that moves by the pixel works out where its rows are before anything that stands on them is laid.
+        self.advance_smooth(window, cx);
+        let shift = self.smooth.drawn();
         let images = self.images_view(window, cx);
         let blocks = self.blocks_view(cx);
         let folds = self.fold_rows_view(cx);
@@ -2954,7 +3087,7 @@ impl Render for TerminalView {
             window.focus(&self.focus, cx);
         }
         let tsp_cards = self.tsp_cards_view(cx);
-        div()
+        let root = div()
             .size_full()
             .relative()
             .key_context("Terminal")
@@ -2988,15 +3121,17 @@ impl Render for TerminalView {
             .on_mouse_down(MouseButton::Right, cx.listener(Self::mouse_down))
             .on_scroll_wheel(cx.listener(Self::scroll_wheel))
             .on_drop(cx.listener(Self::drop_paths))
-            .child(TerminalElement::new(cx.entity(), self.focus.clone()))
-            // Inline terminal images (Kitty graphics `ESC _ G` and iTerm2 `OSC 1337`).
-            .children(images)
-            // The strip of ticks at the left edge, and the chips of a block, for a shell that says where its commands are.
-            .children(blocks)
-            // The row that stands for the rows of a folded block that are left out.
-            .children(folds)
-            // Collapsible native header strips/cards for active TSP nodes anchored to terminal rows.
-            .children(tsp_cards)
+            .child(TerminalElement::new(cx.entity(), self.focus.clone()));
+        // What stands on rows of the pane: inline terminal images (Kitty graphics `ESC _ G` and iTerm2 `OSC 1337`), the strip of ticks
+        // at the left edge and the chips of a block for a shell that says where its commands are, the row that stands for the rows of
+        // a folded block that are left out, and the header strips of active TSP nodes. A pane drawn shifted (`smooth`) has them in a
+        // layer that is that much lower, so each stands where its row is; a pane at rest has them where they always were.
+        let root = if shift == 0.0 {
+            root.children(images).children(blocks).children(folds).children(tsp_cards)
+        } else {
+            root.child(div().absolute().top(px(shift)).left(px(0.0)).size_full().children(images).children(blocks).children(folds).children(tsp_cards))
+        };
+        root
             // The history, when there is one to scroll: it shows while it is
             // scrolled, and it is taken hold of where it is shown.
             .vertical_scrollbar(&self.bar)
@@ -3101,6 +3236,7 @@ impl gpui_kit::EntityInputHandler for TerminalView {
         // What was composed is over, whether this is it or something else.
         self.marked_text = None;
         if !text.is_empty() {
+            self.settle_smooth(cx);
             self.narrow_list(text);
             self.note_text(text, cx);
             // Typed as it is, once, as UTF-8: it is not a paste, and the program is told of no brackets.
@@ -3565,6 +3701,8 @@ mod hostile_tests;
 mod long_fold_look_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod wheel_window_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod smooth_window_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod long_fold_window_tests;
 #[cfg(all(test, feature = "offscreen"))]

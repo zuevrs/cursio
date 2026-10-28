@@ -263,6 +263,7 @@ impl Workspace {
             || new.terminal.paste_confirm != old.terminal.paste_confirm
             || new.terminal.scroll_speed != old.terminal.scroll_speed
             || new.terminal.smooth_scroll != old.terminal.smooth_scroll
+            || new.terminal.overscroll != old.terminal.overscroll
         {
             let (option_as_meta, copy_on_select, min_contrast, paste_confirm) = (
                 new.terminal.option_as_meta,
@@ -270,15 +271,14 @@ impl Workspace {
                 new.terminal.terminal_min_contrast,
                 new.terminal.paste_confirm,
             );
-            let (wheel_speed, smooth_scroll) = (new.terminal.scroll_speed, new.terminal.smooth_scroll);
+            let (wheel_speed, smooth_scroll, overscroll) = (new.terminal.scroll_speed, new.terminal.smooth_scroll, new.terminal.overscroll);
             for pane in self.panes.values() {
                 pane.view.update(cx, |view, cx| {
                     view.option_as_meta = option_as_meta;
                     view.copy_on_select = copy_on_select;
                     view.min_contrast = min_contrast;
                     view.paste_confirm = paste_confirm;
-                    view.wheel_speed = wheel_speed;
-                    view.smooth_scroll = smooth_scroll;
+                    view.set_scrolling(wheel_speed, smooth_scroll, overscroll);
                     cx.notify();
                 });
             }

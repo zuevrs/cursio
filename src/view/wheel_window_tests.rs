@@ -11,14 +11,14 @@ use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, Modifiers, PlatformInput, ScrollDelta, TestAppContext, TouchPhase};
 
 /// A window of one pane, with more lines of history than any of these tests scrolls through.
-struct Pane {
-    handle: AnyWindowHandle,
-    terminal: Entity<Terminal>,
-    view: Entity<TerminalView>,
+pub(super) struct Pane {
+    pub(super) handle: AnyWindowHandle,
+    pub(super) terminal: Entity<Terminal>,
+    pub(super) view: Entity<TerminalView>,
 }
 
 impl Pane {
-    fn open(cx: &mut TestAppContext, id: u32) -> Pane {
+    pub(super) fn open(cx: &mut TestAppContext, id: u32) -> Pane {
         let session = Session::connect(false).expect("a server inside the test");
         session.close();
         let info = PaneInfo { scrollback: 1000, ..pane_info_for_test(id) };
@@ -45,7 +45,7 @@ impl Pane {
     }
 
     /// Two frames are drawn, so that what the first one laid out is where the second finds it.
-    fn draw(&self, cx: &mut TestAppContext) {
+    pub(super) fn draw(&self, cx: &mut TestAppContext) {
         cx.update_window(self.handle, |_, window, cx| {
             window.render_frame(cx);
             window.render_frame(cx);
@@ -54,12 +54,12 @@ impl Pane {
     }
 
     /// How many lines the pane is scrolled up into its history.
-    fn up(&self, cx: &mut TestAppContext) -> usize {
+    pub(super) fn up(&self, cx: &mut TestAppContext) -> usize {
         cx.update(|cx| self.terminal.read(cx).term.lock().grid().display_offset())
     }
 
     /// What `scroll_speed` and `smooth_scroll` say, as a pane is given them.
-    fn set(&self, cx: &mut TestAppContext, speed: f32, smooth: bool) {
+    pub(super) fn set(&self, cx: &mut TestAppContext, speed: f32, smooth: bool) {
         cx.update(|cx| {
             self.view.update(cx, |view, _| {
                 view.wheel_speed = speed;
@@ -69,14 +69,14 @@ impl Pane {
     }
 
     /// The height of a row of the pane, in points.
-    fn row(&self, cx: &mut TestAppContext) -> f32 {
+    pub(super) fn row(&self, cx: &mut TestAppContext) -> f32 {
         let row = cx.update(|cx| f32::from(self.view.read(cx).geometry.cell.height));
         assert!(row > 1.0, "the pane has rows ({row})");
         row
     }
 
     /// One event of the wheel over the pane, and the frame drawn for it.
-    fn wheel(&self, cx: &mut TestAppContext, delta: ScrollDelta, modifiers: Modifiers) {
+    pub(super) fn wheel(&self, cx: &mut TestAppContext, delta: ScrollDelta, modifiers: Modifiers) {
         cx.update_window(self.handle, |_, window, cx| {
             window.dispatch_event(
                 PlatformInput::ScrollWheel(ScrollWheelEvent { position: point(px(200.0), px(200.0)), delta, modifiers, touch_phase: TouchPhase::Moved }),
@@ -87,26 +87,26 @@ impl Pane {
         .expect("the window is open");
     }
 
-    fn notches(&self, cx: &mut TestAppContext, lines: f32, modifiers: Modifiers) {
+    pub(super) fn notches(&self, cx: &mut TestAppContext, lines: f32, modifiers: Modifiers) {
         self.wheel(cx, ScrollDelta::Lines(point(0.0, lines)), modifiers);
     }
 
     /// A trackpad that moves by this many rows of points.
-    fn rows(&self, cx: &mut TestAppContext, rows: f32) {
+    pub(super) fn rows(&self, cx: &mut TestAppContext, rows: f32) {
         let row = self.row(cx);
         // A power of two of rows, so that the rows come out whole.
         self.wheel(cx, ScrollDelta::Pixels(point(px(0.0), px(row * rows))), Modifiers::none());
     }
 
     /// Time goes by for the window's clock, the timers of the view and the widgets' own.
-    fn wait(&self, cx: &mut TestAppContext, time: Duration) {
+    pub(super) fn wait(&self, cx: &mut TestAppContext, time: Duration) {
         cx.executor().advance_clock(time);
         crate::widgets::advance_clock(time);
         cx.run_until_parked();
     }
 }
 
-fn option() -> Modifiers {
+pub(super) fn option() -> Modifiers {
     Modifiers { alt: true, ..Modifiers::none() }
 }
 
@@ -114,7 +114,7 @@ fn option() -> Modifiers {
 /// widgets then say. The flag is the process's: a test that turns it takes the window lock first (the one the other window tests share,
 /// so that none of them reads the flag while it is turned), and a test of a window that does not take it may still turn the flag for a
 /// moment, so a test that needs it either way asks again until the answer is the one it needs, for as long as it takes.
-fn motion(cx: &mut TestAppContext, wanted: bool) -> bool {
+pub(super) fn motion(cx: &mut TestAppContext, wanted: bool) -> bool {
     cx.update(|cx| {
         cx.set_reduce_motion(!wanted);
         crate::widgets::follow_the_system(cx);
@@ -177,7 +177,10 @@ fn option_held_on_the_wheel_scrolls_five_times_as_far_and_meets_the_speed(cx: &m
 }
 
 #[gpui_kit::test]
-fn an_eased_step_begins_at_once_and_comes_to_the_same_line_in_a_few_frames(cx: &mut TestAppContext) {
+fn a_step_of_a_notched_wheel_glides_and_comes_to_the_line_it_was_asked_for(cx: &mut TestAppContext) {
+    // `smooth_scroll` moves a pane by the pixel (`view::smooth`): the first frame of a step pays a little of it, the frames after it pay
+    // the rest, and the pane ends on a whole line. (Before `build82_terminal_feel` the step was spread over whole lines by a timer, three
+    // lines, then two, then two, then one, then one: that is what `wheel::ease_step` still does for a pane with a fold in it.)
     let _guard = crate::probe::lock_window();
     for attempt in 0..40 {
         let pane = Pane::open(cx, 940 + attempt);
@@ -189,27 +192,35 @@ fn an_eased_step_begins_at_once_and_comes_to_the_same_line_in_a_few_frames(cx: &
             std::thread::sleep(Duration::from_millis(25));
             continue;
         }
-        assert_eq!(pane.up(cx), 3, "a third of the step is moved the moment the wheel turns, not the whole of it");
-        let mut seen = vec![3];
-        for _ in 0..8 {
+        assert!(pane.up(cx) < 9, "the step is not taken whole: {}", pane.up(cx));
+        let mut seen = vec![pane.up(cx)];
+        let mut frames = 0;
+        while cx.update(|cx| pane.view.read(cx).smooth.active()) {
             pane.wait(cx, Duration::from_millis(16));
-            let now = pane.up(cx);
-            if seen.last() != Some(&now) {
-                seen.push(now);
-            }
+            pane.draw(cx);
+            seen.push(pane.up(cx));
+            frames += 1;
+            assert!(frames < 60, "the step does not end: {seen:?}");
         }
-        assert_eq!(seen, [3, 5, 7, 8, 9], "a third of what is left, a line at least, and it ends at the line it was asked for");
-        assert!(cx.update(|cx| pane.view.read(cx).easing.is_none()), "the timer is let go of when the step is done");
+        assert!(seen.windows(2).all(|pair| pair[0] <= pair[1]), "the pane only goes the way it was asked: {seen:?}");
+        assert_eq!(pane.up(cx), 9, "it ends at the line it was asked for: {seen:?}");
+        assert_eq!(cx.update(|cx| pane.view.read(cx).shift()), 0.0, "and on the line itself");
+        assert!(seen.len() > 3, "over several frames: {seen:?}");
         // A step that comes while an earlier one is still moving is added to it, and the line that is reached is the same.
         pane.notches(cx, 6.0, Modifiers::none());
         pane.notches(cx, -3.0, Modifiers::none());
-        for _ in 0..12 {
+        for _ in 0..40 {
             pane.wait(cx, Duration::from_millis(16));
+            pane.draw(cx);
         }
         assert_eq!(pane.up(cx), 12, "nine, and six, and three back");
-        // A trackpad is the hand's own motion, and is never eased.
+        // A trackpad moves it by the point, and when it is still the pane is on a line: four rows of points are four lines.
         pane.rows(cx, 4.0);
-        assert_eq!(pane.up(cx), 16, "four rows of points are four lines, at once");
+        for _ in 0..30 {
+            pane.wait(cx, Duration::from_millis(16));
+            pane.draw(cx);
+        }
+        assert_eq!(pane.up(cx), 16);
         return;
     }
     panic!("the system's motion would not stay on for this test");
@@ -228,7 +239,7 @@ fn smooth_scroll_takes_whole_steps_where_less_motion_is_asked_for(cx: &mut TestA
             continue;
         }
         assert_eq!(pane.up(cx), 9, "less motion: the whole step, the moment the wheel turns");
-        assert!(cx.update(|cx| pane.view.read(cx).easing.is_none()), "and no timer");
+        assert!(cx.update(|cx| pane.view.read(cx).easing.is_none() && !pane.view.read(cx).smooth.active()), "and no timer, and nothing in the air");
         motion(cx, true);
         return;
     }

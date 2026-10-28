@@ -2,9 +2,10 @@
 //! down for more), and how the step of a notched wheel is spread over the next few frames (`[terminal] smooth_scroll`).
 //! `TerminalView::scroll_wheel` calls these; they are plain arithmetic so that a test reads them on events.
 //!
-//! Tern has the same three (its `scroll_speed`, `smooth_scroll`, and Option on the wheel for faster scrollback). Tern's
-//! smooth scrolling moves the terminal by pixels; a pane here moves by whole rows, so what it does by pixels is done here
-//! by easing the steps of a notched wheel, and a trackpad (which says points, and moves a little at a time) stays direct.
+//! Tern has the same three (its `scroll_speed`, `smooth_scroll`, and Option on the wheel for faster scrollback). With
+//! `smooth_scroll` a pane moves by the pixel (`view::smooth`: `pixels` is what an event asks for in points, and the steps of a
+//! notched wheel glide); where it cannot (a folded block, a window asked for less motion) the steps of a notched wheel are
+//! still eased in whole rows (`eases`, `ease_step`) and a trackpad stays direct.
 
 use gpui_kit::ScrollDelta;
 use std::time::Duration;
@@ -26,6 +27,17 @@ pub fn lines(delta: ScrollDelta, cell_height: f32, speed: f32, fast: bool) -> f3
         ScrollDelta::Pixels(by) => f32::from(by.y) / cell_height.max(1.0),
     };
     distance * speed * if fast { FAST } else { 1.0 }
+}
+
+/// What one wheel event asks for in points, for a pane that scrolls by the pixel: a trackpad's points as they are, a notch as the
+/// height of a row, each times `speed` and `FAST` with `fast` (the factors of `lines`, so that the two never disagree about how far
+/// a turn goes). Positive is back into the history.
+pub fn pixels(delta: ScrollDelta, cell_height: f32, speed: f32, fast: bool) -> f32 {
+    let factor = speed * if fast { FAST } else { 1.0 };
+    match delta {
+        ScrollDelta::Lines(by) => by.y * cell_height.max(1.0) * factor,
+        ScrollDelta::Pixels(by) => f32::from(by.y) * factor,
+    }
 }
 
 /// Whether the step that an event asks for is eased: only a notched wheel's (a trackpad is the hand's own motion, and
@@ -81,6 +93,27 @@ mod tests {
         assert_eq!(lines(notches(-1.0), 17.0, 1.0, true), -FAST);
         assert_eq!(lines(points(17.0), 17.0, 2.0, true), 2.0 * FAST);
         assert_eq!(FAST, 5.0);
+    }
+
+    #[test]
+    fn points_are_what_an_event_asks_for_by_the_pixel_with_the_same_factors_as_lines() {
+        // A trackpad's points are points, to the last bit, at a speed of 1.
+        for by in [0.0, 1.0, -1.0, 3.5, -17.25, 400.0] {
+            assert_eq!(pixels(points(by), 17.0, 1.0, false).to_bits(), by.to_bits(), "{by} points");
+        }
+        // A notch is a row of points.
+        assert_eq!(pixels(notches(1.0), 17.0, 1.0, false), 17.0);
+        assert_eq!(pixels(notches(-3.0), 17.0, 1.0, false), -51.0);
+        assert_eq!(pixels(notches(2.0), 17.0, 2.0, true), 2.0 * 17.0 * 2.0 * FAST);
+        // Whatever the event and the factors, it is the distance in lines times a row, give or take the last bit of a float.
+        for delta in [notches(1.0), notches(-2.5), points(34.0), points(-8.5)] {
+            for (speed, fast) in [(1.0, false), (0.25, false), (4.0, true), (5.0, false)] {
+                let by_lines = lines(delta, 17.0, speed, fast) * 17.0;
+                assert!((pixels(delta, 17.0, speed, fast) - by_lines).abs() < 1e-3, "{delta:?} at {speed}");
+            }
+        }
+        // A row that is told to be nothing is still a row of a point.
+        assert_eq!(pixels(notches(2.0), 0.0, 1.0, false), 2.0);
     }
 
     #[test]

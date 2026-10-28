@@ -243,6 +243,7 @@ pub(super) fn a_few_schedules() -> Config {
 }
 mod account_row;
 mod cursor_rows;
+mod scroll_rows;
 mod secure_input_rows;
 mod plugin_fields;
 mod secure_limits;

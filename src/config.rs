@@ -551,8 +551,10 @@ pub struct TerminalConfig {
     /// How far one turn of the mouse wheel scrolls a pane, as a factor of what it has always done: 1 is that, 2 is twice as far, 0.5
     /// half as far. It is held to `SCROLL_SPEED_RANGE`. Option held on the wheel scrolls five times as far again (`wheel`).
     pub scroll_speed: f32,
-    /// Whether the steps of a mouse wheel that has notches are spread over a few frames and not taken at once. A trackpad is always
-    /// direct, and a window that is asked for less motion (`widgets::moves`) takes whole steps.
+    /// Whether a pane scrolls by the pixel and not a whole row at a time: a trackpad follows the fingers to the point and settles on a
+    /// row within 150 ms of the last of them, and a mouse wheel that has notches glides over about 120 ms to each step. A program that
+    /// has the mouse, or its own screen, still gets whole rows, and a window that is asked for less motion (`widgets::moves`) scrolls whole
+    /// rows too. Off, a pane moves a row at a time as it always did (`wheel`, `view::smooth`).
     pub smooth_scroll: bool,
     /// For a PC keyboard on a Mac whose Control and Command the system has swapped (Karabiner): takes the swap back inside Cursio, for what
     /// a pane is sent and for the shortcuts of the window (`swap_keys`). It is read once, when Cursio starts.
@@ -563,6 +565,9 @@ pub struct TerminalConfig {
     pub cursor_blink: CursorBlink,
     /// Whether a cursor that blinks fades (in over 100 ms, out over 250 ms) and does not switch. It does nothing where the cursor does not blink.
     pub cursor_fade: bool,
+    /// Whether a trackpad may pull a pane a little past the top of its history and past the live screen (24 points at the most), which
+    /// springs back within 250 ms of the fingers' lifting. It needs `smooth_scroll`, and a program's own screen is never pulled.
+    pub overscroll: bool,
 }
 
 /// The least and the most that `scroll_speed` may be: a quarter of what the wheel scrolls, to five times as much (Tern's 25 to 500 per cent).
@@ -571,6 +576,18 @@ pub const SCROLL_SPEED_RANGE: (f32, f32) = (0.25, 5.0);
 /// `scroll_speed` as the wheel can use it: held to `SCROLL_SPEED_RANGE`, and the usual 1 for what is not a number (`inf` and `nan` are numbers in TOML).
 pub fn scroll_speed_of(asked: f32) -> f32 {
     if asked.is_finite() { asked.clamp(SCROLL_SPEED_RANGE.0, SCROLL_SPEED_RANGE.1) } else { 1.0 }
+}
+
+/// The five steps that Settings offers for `scroll_speed`, with their names: a quarter, a half, as it always was, twice and four times.
+/// The file may say any number in `SCROLL_SPEED_RANGE`; the page lights the step nearest to it (`scroll_speed_step`).
+pub const SCROLL_SPEED_STEPS: [(&str, f32); 5] = [("Slowest", 0.25), ("Slow", 0.5), ("Normal", 1.0), ("Fast", 2.0), ("Fastest", 4.0)];
+
+/// The step of `SCROLL_SPEED_STEPS` that a `scroll_speed` is nearest to, by its ratio: 1.4 is nearer to 1 than to 2 (1.4 over 1 is less
+/// than 2 over 1.4), 3 is nearer to 4 than to 2.
+pub fn scroll_speed_step(speed: f32) -> f32 {
+    let speed = scroll_speed_of(speed);
+    let ratio = |step: f32| (speed / step).max(step / speed);
+    SCROLL_SPEED_STEPS.iter().map(|(_, step)| *step).min_by(|a, b| ratio(*a).total_cmp(&ratio(*b))).unwrap_or(1.0)
 }
 
 impl Default for TerminalConfig {
@@ -598,6 +615,7 @@ impl Default for TerminalConfig {
             cursor_shape: CursorShapeSetting::Auto,
             cursor_blink: CursorBlink::Off,
             cursor_fade: true,
+            overscroll: false,
         }
     }
 }
@@ -2387,8 +2405,10 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # always was, 2 is twice as far, 0.5 half as far (from 0.25 to 5). Option held
 # on the wheel scrolls five times as far again.
 # scroll_speed = 1.0
-# Whether the steps of a mouse wheel that has notches are eased over a few
-# frames and not taken at once. A trackpad is always direct.
+# Whether a pane scrolls by the pixel and not a row at a time: a trackpad follows
+# the fingers and settles on a row when they stop, a wheel that has notches glides
+# over about a tenth of a second to each step. A program that has the mouse or its
+# own screen still gets whole rows, and so does a window asked for less motion.
 # smooth_scroll = false
 # The shape of the cursor of a pane. "auto" is what the program asks for (a shell may ask for a bar at its prompt and an
 # editor for a block). "block", "rounded" (a block with soft corners), "bar" and "underline" stay, whatever the program asks.
@@ -2401,6 +2421,10 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # Whether a cursor that blinks fades, in over a tenth of a second and out over a quarter, and does not switch. It does nothing while
 # cursor_blink is "off".
 # cursor_fade = true
+# Whether a trackpad may pull a pane a little past the top of its history and past
+# the live screen (24 points at the most) and let it spring back. It needs the
+# smooth scrolling above, and a program's own screen is never pulled.
+# overscroll = false
 
 # [window]
 # width = 1180
