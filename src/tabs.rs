@@ -1403,3 +1403,6 @@ mod tests {
         assert_eq!(shown_in_strip(&many, 1, 250.0, 1.0), vec![0, 1]);
     }
 }
+
+#[cfg(test)]
+mod text_folding_tests;

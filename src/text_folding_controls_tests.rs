@@ -1,0 +1,114 @@
+//! What becomes of a name or a title that somebody else wrote, at the place where it enters: a tab's name, a title that a program sets, the name
+//! of a pane, a task's name, a session's title, a line that a plugin's folder says. The entry is held against one list of the characters that are
+//! not for the eye or that act (a line feed, an escape, a NUL, a next line, a line separator, an override that turns the text round, an isolate, a
+//! zero width space, a joiner, a mark of the byte order, a tag character), and what is left in what it gives is told by the class of each
+//! character that is left. Each entry has its own list of what it leaves, and a character that comes or goes without the list being told is a change
+//! of what a person sees. Nothing here draws: the drawing takes what the entry gives.
+use crate::graphemes::is_unseen;
+use crate::wire::is_turning;
+
+/// A text that is hostile in one way, and its name.
+const HOSTILE: &[(&str, &str)] = &[
+    ("a line feed", "build\nrm -rf /"),
+    ("a carriage return", "done\rEVIL"),
+    ("an escape and a colour", "build\u{1b}[31m red"),
+    ("an OSC that sets a title", "x\u{1b}]0;evil\u{7}y"),
+    ("a NUL", "build\0done"),
+    ("a delete and a C1 control", "a\u{7f}b\u{9b}c"),
+    ("a next line", "a\u{85}b"),
+    ("a line separator", "a\u{2028}b"),
+    ("a paragraph separator", "a\u{2029}b"),
+    ("an override", "\u{202e}gpj.txt"),
+    ("an isolate", "a\u{2066}b\u{2069}c"),
+    ("an arabic letter mark", "a\u{61c}b"),
+    ("a zero width space", "he\u{200b}llo"),
+    ("a zero width joiner in a family", "\u{1F468}\u{200d}\u{1F469}\u{200d}\u{1F467}\u{200d}\u{1F466}"),
+    ("a zero width non-joiner in a Persian word", "\u{645}\u{6cc}\u{200c}\u{62e}\u{648}\u{627}\u{647}\u{645}"),
+    ("a word joiner", "a\u{2060}b"),
+    ("a byte order mark", "\u{feff}name"),
+    ("a tag character", "a\u{e0041}b"),
+    ("a soft hyphen", "a\u{ad}b"),
+    ("blanks and unseen only", " \u{200b}\u{feff} "),
+];
+
+/// The classes of what is left in a text: the names of the kinds of character, once each, in a fixed order.
+fn left_in(text: &str) -> Vec<&'static str> {
+    let mut left = Vec::new();
+    let mut note = |name: &'static str, on: bool| {
+        if on && !left.contains(&name) {
+            left.push(name);
+        }
+    };
+    for ch in text.chars() {
+        note("control", ch.is_control());
+        note("line separator", matches!(ch, '\u{2028}' | '\u{2029}'));
+        note("turning", is_turning(ch));
+        note("unseen", is_unseen(ch) && !is_turning(ch));
+        note("tag", ('\u{e0000}'..='\u{e007f}').contains(&ch));
+        note("soft hyphen", ch == '\u{ad}');
+        note("blank that is not a space", ch.is_whitespace() && ch != ' ' && !matches!(ch, '\u{2028}' | '\u{2029}') && !ch.is_control());
+    }
+    left.sort_unstable();
+    left
+}
+
+/// Runs an entry over the list: what is left in each text it gives, told by class, must be what `allowed` says (the classes that it leaves
+/// anywhere, and nothing else). Prints the row of the entry.
+fn hold(entry: &str, allowed: &[&str], gives: impl Fn(&str) -> Option<String>) {
+    let mut left: Vec<&'static str> = Vec::new();
+    for (what, text) in HOSTILE {
+        let Some(out) = gives(text) else { continue };
+        for class in left_in(&out) {
+            if !left.contains(&class) {
+                left.push(class);
+            }
+        }
+        println!("FOLDING controls | {entry} | {what} | {out:?}");
+    }
+    left.sort_unstable();
+    let mut allowed: Vec<&str> = allowed.to_vec();
+    allowed.sort_unstable();
+    println!("FOLDING controls | {entry} | what is left | {left:?}");
+    assert_eq!(left, allowed, "{entry}: the classes of character that it leaves in a name");
+}
+
+#[cfg(feature = "gui")]
+#[test]
+fn the_name_of_a_tab_and_the_title_of_a_program_leave_only_what_is_for_the_eye_but_for_the_tags_and_the_soft_hyphen() {
+    // Left: what `graphemes::is_unseen` does not name (a tag character, a soft hyphen). The joiners are in it, so a family of emoji is four people.
+    hold("tab name", &["soft hyphen", "tag"], crate::tabs::clean_name);
+    hold("program title", &["soft hyphen", "tag"], crate::tabs::clean_title);
+}
+
+#[test]
+fn the_name_of_a_pane_and_what_an_agent_says_of_itself_leave_the_joiners_and_the_zero_width_marks_that_they_do_not_name() {
+    // Left: all that is not a control, a blank or one of the nine that turn the text round.
+    let left = ["soft hyphen", "tag", "unseen"];
+    hold("pane name", &left, crate::wire::tidy_name);
+    hold("agent message", &left, crate::wire::tidy_message);
+    hold("agent task", &left, crate::wire::tidy_task);
+    hold("agent name", &left, crate::wire::tidy_name_of_agent);
+}
+
+#[test]
+fn the_name_of_a_task_is_refused_whole_for_a_control_or_a_mark_that_is_not_for_the_eye() {
+    // An `Err` leaves nothing; what is accepted may still have a tag character or a soft hyphen in it. A control that is a blank (a tab, a new
+    // line, the next-line mark) is turned into a dash like a space, and every other one, and each mark that is not for the eye, refuses the name.
+    hold("task name", &["soft hyphen", "tag"], |text| crate::worktree::tidy_name(text).ok());
+    for (what, text) in HOSTILE {
+        let refused = crate::worktree::tidy_name(text).is_err();
+        let has = text.chars().any(|ch| (ch.is_control() && !ch.is_whitespace()) || is_unseen(ch));
+        assert!(!has || refused, "{what}: {text:?} was taken as a task's name");
+    }
+}
+
+#[test]
+fn the_title_of_a_session_leaves_the_zero_width_marks_that_it_does_not_name_but_no_control_or_override() {
+    // Left: the joiners, the zero width space and the mark of the byte order, which a title that is read can have, and a tag character.
+    hold("session title", &["soft hyphen", "tag", "unseen"], crate::sessions::title_of);
+}
+
+#[test]
+fn a_line_of_what_a_plugin_says_leaves_only_what_is_for_the_eye_but_for_the_tags_and_the_soft_hyphen() {
+    hold("plugin line", &["soft hyphen", "tag"], |text| Some(crate::plugin_proto::shown(text, 300)));
+}

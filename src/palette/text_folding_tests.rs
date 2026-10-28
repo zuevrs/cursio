@@ -1,0 +1,147 @@
+//! What the one search (⌘P, ⇧⌘O, ⇧⌘S, the prefixes) does with the words of other alphabets: a title is found by letters in order (`fuzzy`), a
+//! second line and the keywords by the beginning of a word (`loose`), a file by its name and its folders, a command that was run by its line.
+//! Each is held against the table of `testkit::text_folding_pairs`: what is found, the marks lie between characters of the text that was
+//! given and are the letters that were typed, nothing panics, and ten thousand entries are looked through in a bounded time of CPU.
+//!
+//! The title, the files and the lines fold a letter by letter (`lower`: the first character of `char::to_lowercase`, so `İ` is `i` and a capital
+//! sigma is `σ` wherever it stands); the second line and the keywords fold the whole text (`str::to_lowercase`: `İ` is `i` and a dot, and a sigma
+//! that ends a word is `ς`). `ё` is never `е` and a letter with a mark is never the letter apart from it: the search does not normalise.
+use super::*;
+use crate::testkit::text_folding_pairs::{self as pairs, Outcome, Pair};
+
+/// The letters that were typed, as `fuzzy` holds them: no white space, each folded by itself.
+fn typed(query: &str) -> String {
+    query.chars().filter(|ch| !ch.is_whitespace()).map(lower).collect()
+}
+
+fn one_title<'a>(pair: &'a Pair) -> impl Iterator<Item = goto::Cand<'a>> {
+    std::iter::once(goto::Cand { title: pair.text, detail: "", keywords: "" })
+}
+
+/// The title of a row, as the palette ranks and marks it.
+fn by_title(pair: &Pair) -> Outcome {
+    match goto::rank(pair.query, one_title(pair), 10).best.first() {
+        Some(found) if found.in_title => Outcome::found(highlight_ranges(pair.text, &title_marks(pair.query, pair.text))),
+        Some(_) => Outcome::found(Vec::new()),
+        None => Outcome::not_found(),
+    }
+}
+
+/// The quieter second line of a row: it is found, and never marked.
+fn by_second_line(pair: &Pair) -> Outcome {
+    let cands = std::iter::once(goto::Cand { title: "", detail: pair.text, keywords: "" });
+    if goto::rank(pair.query, cands, 10).best.is_empty() { Outcome::not_found() } else { Outcome::found(Vec::new()) }
+}
+
+/// The other words that a row can be found by.
+fn by_keywords(pair: &Pair) -> Outcome {
+    let cands = std::iter::once(goto::Cand { title: "", detail: "", keywords: pair.text });
+    if goto::rank(pair.query, cands, 10).best.is_empty() { Outcome::not_found() } else { Outcome::found(Vec::new()) }
+}
+
+/// A file in a folder: the marks of the folders and of the name, as byte ranges of the whole path.
+fn by_path(pair: &Pair) -> Outcome {
+    let rel = format!("docs/{}", pair.text);
+    let ranked = goto::rank_paths(pair.query, std::slice::from_ref(&rel), 10);
+    let Some(found) = ranked.best.first() else { return Outcome::not_found() };
+    let (in_name, in_dir) = path_marks(pair.query, &rel, found.in_title);
+    let cut = rel.rfind('/').map_or(0, |slash| slash + 1);
+    let (dir, name) = rel.split_at(cut);
+    let mut ranges = highlight_ranges(dir, &in_dir);
+    ranges.extend(highlight_ranges(name, &in_name).into_iter().map(|range| range.start + cut..range.end + cut));
+    Outcome::found_in(rel, ranges)
+}
+
+/// A command that was run, newest first: its line is its title.
+fn by_command_line(pair: &Pair) -> Outcome {
+    let lines = [pair.text.to_string()];
+    if goto::rank_lines(pair.query, &lines, 10).best.is_empty() {
+        return Outcome::not_found();
+    }
+    Outcome::found(highlight_ranges(pair.text, &title_marks(pair.query, pair.text)))
+}
+
+/// The marked letters are the letters that were typed, said as the search folds them.
+fn assert_marks_are_what_was_typed(surface: &str, outcomes: &[Outcome]) {
+    for (pair, outcome) in pairs::PAIRS.iter().zip(outcomes) {
+        if !outcome.marked.is_empty() {
+            let shown = outcome.shown.as_deref().unwrap_or(pair.text);
+            let marked: String = outcome.marked.iter().map(|range| &shown[range.clone()]).collect();
+            assert_eq!(marked.chars().map(lower).collect::<String>(), typed(pair.query), "{surface}: {}: the marks are not the letters that were typed", pair.name);
+        }
+    }
+}
+
+#[test]
+fn a_title_is_found_by_letters_in_order_with_each_letter_folded_by_itself() {
+    let golden = "Y".repeat(pairs::PAIRS.len());
+    let deviations = [];
+    let outcomes = pairs::run("palette title", &golden, &deviations, by_title);
+    assert_marks_are_what_was_typed("palette title", &outcomes);
+}
+
+#[test]
+fn a_second_line_is_found_by_the_beginning_of_a_word_with_the_whole_text_folded() {
+    let golden = "Y".repeat(pairs::PAIRS.len());
+    let deviations = [];
+    pairs::run("palette second line", &golden, &deviations, by_second_line);
+}
+
+#[test]
+fn the_keywords_of_a_row_are_found_as_its_second_line_is() {
+    let golden = "Y".repeat(pairs::PAIRS.len());
+    let deviations = [];
+    let by_words = pairs::run("palette keywords", &golden, &deviations, by_keywords);
+    let by_line = pairs::PAIRS.iter().map(by_second_line).collect::<Vec<_>>();
+    for ((pair, words), line) in pairs::PAIRS.iter().zip(&by_words).zip(&by_line) {
+        assert_eq!(words.found, line.found, "{}: the keywords and the second line are folded by one function", pair.name);
+    }
+}
+
+#[test]
+fn a_file_is_found_by_its_name_and_by_its_folders_with_each_letter_folded_by_itself() {
+    let golden = "Y".repeat(pairs::PAIRS.len());
+    let deviations = [];
+    let outcomes = pairs::run("palette file", &golden, &deviations, by_path);
+    assert_marks_are_what_was_typed("palette file", &outcomes);
+}
+
+#[test]
+fn a_command_that_was_run_is_found_by_its_line_with_each_letter_folded_by_itself() {
+    let golden = "Y".repeat(pairs::PAIRS.len());
+    let deviations = [];
+    let outcomes = pairs::run("palette command line", &golden, &deviations, by_command_line);
+    assert_marks_are_what_was_typed("palette command line", &outcomes);
+}
+
+#[test]
+fn ten_thousand_rows_files_and_lines_are_looked_through_in_a_bounded_time() {
+    let texts = pairs::entries(10_000);
+    let paths: Vec<String> = texts.iter().enumerate().map(|(n, text)| format!("src/{}/{text}", n % 40)).collect();
+    pairs::within("palette", 10, || {
+        for query in pairs::QUERIES {
+            let cands = texts.iter().map(|text| goto::Cand { title: text, detail: text, keywords: text });
+            let ranked = goto::rank(query, cands, 24);
+            assert!(ranked.best.len() <= 24, "{query:?}");
+            let ranked = goto::rank_paths(query, &paths, 24);
+            assert!(ranked.best.len() <= 24, "{query:?}");
+            let ranked = goto::rank_lines(query, &texts, 24);
+            assert!(ranked.best.len() <= 24, "{query:?}");
+        }
+    });
+}
+
+#[test]
+fn letters_in_order_through_a_long_text_cost_what_the_text_and_the_query_make_together() {
+    // The worst text for `fuzzy` is a long run of the first letter that has the second letter only at its very end: every start finds the
+    // second letter after reading to the end. The text of a title or of a path is far shorter than this; a command line pasted whole is not.
+    for len in [1_000usize, 2_000, 4_000] {
+        let text = format!("{}s", "i".repeat(len));
+        let began = crate::testkit::mutate::thread_cpu_time();
+        let found = fuzzy("is", &text);
+        let spent = crate::testkit::mutate::thread_cpu_time().saturating_sub(began);
+        println!("FOLDING palette long text | {len} letters | {} ms of CPU", spent.as_millis());
+        assert!(found.is_some(), "{len}");
+        assert!(spent < std::time::Duration::from_secs(20), "{len} letters took {spent:?} of CPU");
+    }
+}

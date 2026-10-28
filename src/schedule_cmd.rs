@@ -348,3 +348,5 @@ mod tests {
         assert!(lines[2].starts_with("Sun 2025-10-12 09:00 +03:00"), "{lines:?}");
     }
 }
+#[cfg(test)]
+mod text_folding_tests;

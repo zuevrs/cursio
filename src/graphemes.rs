@@ -130,6 +130,8 @@ pub fn is_unseen(ch: char) -> bool {
 
 #[cfg(test)]
 mod middle_tests;
+#[cfg(test)]
+mod text_folding_tests;
 
 #[cfg(test)]
 mod tests {

@@ -3079,3 +3079,7 @@ mod tests {
         assert_eq!(place_of(&config, Some("gone")).err(), Some("gone is not in the config any more, so git cannot be asked there.".to_string()));
     }
 }
+
+#[cfg(test)]
+#[path = "text_folding_branches_tests.rs"]
+mod text_folding_branches_tests;

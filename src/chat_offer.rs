@@ -1182,6 +1182,8 @@ mod dsh_screen_tests;
 #[cfg(test)]
 mod hostile_tests;
 #[cfg(test)]
+mod text_folding_tests;
+#[cfg(test)]
 mod omp_screen_tests;
 #[cfg(test)]
 mod omp_window_tests;

@@ -4407,3 +4407,6 @@ mod cluster_cut_tests;
 #[cfg(test)]
 #[path = "rail/gone_tests.rs"]
 mod gone_tests;
+#[cfg(test)]
+#[path = "rail/text_folding_tests.rs"]
+mod text_folding_tests;
