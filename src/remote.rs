@@ -1260,22 +1260,66 @@ mod tests {
         assert_eq!((done.code, done.stdout.as_str()), (0, "fine\n"));
     }
 
+    /// How long a call that is to end a far end may take to come back before the test says that it holds it: a far end that stays
+    /// for an hour (`stays`) is only freed by the call that ends it, so this is the time the call has to come back in at the worst,
+    /// and not the time it takes (milliseconds). The system holds back the first run of each program, one at a time over the whole
+    /// Mac, and a gate that starts hundreds of them at once stretches that by seconds: a bound of the order of the time a call
+    /// takes (it was 20 s for the three of them) is the one that failed there.
+    const ENDS_WITHIN: Duration = Duration::from_secs(120);
+
+    /// A stand-in for ssh that says its pid in a file of the folder first, then runs `flood`, then stays an hour: nothing but the
+    /// call that ends it lets it go, and the pid says afterwards whether that call did.
+    fn stays(folder: &Path, name: &str, flood: &str) -> (Fake, std::path::PathBuf) {
+        let pid_file = folder.join(format!("{name}.pid"));
+        (Fake::new(name, &format!("echo $$ > '{}'; {flood}; exec sleep 3600", pid_file.display())), pid_file)
+    }
+
+    /// Whether the stand-in whose pid is in `pid_file` is gone, and not only ended (a call that ended it has taken it too).
+    fn gone(pid_file: &Path) -> bool {
+        let pid: i32 = std::fs::read_to_string(pid_file).unwrap().trim().parse().unwrap();
+        unsafe { libc::kill(pid, 0) != 0 }
+    }
+
+    /// What `call` gives back, waited for at most `ENDS_WITHIN`: a call that is still holding the stand-in then is let go of
+    /// (the stand-in is ended, so that the call and the test can end) and told as a failure.
+    fn comes_back<T: Send>(pid_file: &Path, call: impl FnOnce() -> T + Send) -> T {
+        std::thread::scope(|scope| {
+            let (said, back) = mpsc::channel::<()>();
+            let calling = scope.spawn(move || {
+                let result = call();
+                let _ = said.send(());
+                result
+            });
+            if let Err(mpsc::RecvTimeoutError::Timeout) = back.recv_timeout(ENDS_WITHIN) {
+                if let Ok(pid) = std::fs::read_to_string(pid_file).map(|text| text.trim().parse::<i32>().unwrap_or(0)) {
+                    unsafe { libc::kill(pid, libc::SIGKILL) };
+                }
+                let _ = calling.join();
+                panic!("the call was still waiting for a far end that stays after {ENDS_WITHIN:?}: it holds it");
+            }
+            calling.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+        })
+    }
+
     #[test]
     fn a_far_end_that_prints_more_than_an_answer_can_be_is_ended_and_not_held() {
-        // Some megabytes of text, and then it stays for half a minute: what waits for its end waits that long.
-        let began = std::time::Instant::now();
-        let fake = Fake::new("ssh-flood-out", "head -c 6000000 /dev/zero | tr '\\0' x; exec sleep 30");
-        let error = exec_with(fake.program(), &machine(), &["ps".to_string()], false).unwrap_err();
+        // Some megabytes of text, and then it stays for an hour: what waits for its end waits for that. So the test is told by the
+        // calls coming back at all and by the far end being gone when they have, and never by how long they took.
+        let folder = crate::testkit::scratch::fresh("remote-flood");
+        let (fake, pid_file) = stays(&folder, "ssh-flood-out", "head -c 6000000 /dev/zero | tr '\\0' x");
+        let error = comes_back(&pid_file, || exec_with(fake.program(), &machine(), &["ps".to_string()], false)).unwrap_err();
         assert!(error.to_string().contains("said more than"), "{error}");
+        assert!(gone(&pid_file), "the far end that printed too much was left running");
         // Its error output is bounded the same way.
-        let fake = Fake::new("ssh-flood-err", "head -c 3000000 /dev/zero | tr '\\0' x >&2; exec sleep 30");
-        let error = exec_with(fake.program(), &machine(), &["ps".to_string()], false).unwrap_err();
+        let (fake, pid_file) = stays(&folder, "ssh-flood-err", "head -c 3000000 /dev/zero | tr '\\0' x >&2");
+        let error = comes_back(&pid_file, || exec_with(fake.program(), &machine(), &["ps".to_string()], false)).unwrap_err();
         assert!(error.to_string().contains("said more than"), "{error}");
+        assert!(gone(&pid_file), "the far end that printed too much to its error output was left running");
         // A history is asked for so many bytes: a far end that says far more than that is ended too.
-        let fake = Fake::new("ssh-flood-history", "head -c 300000 /dev/zero | tr '\\0' x; exec sleep 30");
-        let error = history_with(fake.program(), &machine(), 1000).unwrap_err();
+        let (fake, pid_file) = stays(&folder, "ssh-flood-history", "head -c 300000 /dev/zero | tr '\\0' x");
+        let error = comes_back(&pid_file, || history_with(fake.program(), &machine(), 1000)).unwrap_err();
         assert!(error.contains("said more than"), "{error}");
-        assert!(began.elapsed() < Duration::from_secs(20), "it was waited for: {:?}", began.elapsed());
+        assert!(gone(&pid_file), "the far end that printed too much for a history was left running");
         // What is within the bounds is as it was.
         let fake = Fake::new("ssh-not-too-much", "head -c 3000000 /dev/zero | tr '\\0' x; echo oops >&2");
         let done = exec_with(fake.program(), &machine(), &["ps".to_string()], false).unwrap();

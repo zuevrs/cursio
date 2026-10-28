@@ -400,13 +400,17 @@ fn a_config_that_is_deep_or_long_is_refused_or_read_and_does_not_end_the_program
     ];
     for (what, build) in cases {
         let text = build();
+        // What it costs is the work of the reading thread, which is that thread's CPU clock and not the wall's: a load of 100 gives a thread a
+        // tenth of a core, and a read that costs a second of work then takes ten of the wall's time. The text is in memory and nothing in the
+        // read waits for anything, so the wall time is only told when the CPU bound is broken.
         let handle = std::thread::Builder::new().name(what.into()).stack_size(8 << 20).spawn(move || {
-            let begun = std::time::Instant::now();
+            let wall_begun = std::time::Instant::now();
+            let cpu_begun = mutate::thread_cpu_time();
             read_config(&text);
-            begun.elapsed()
+            (mutate::thread_cpu_time().saturating_sub(cpu_begun), wall_begun.elapsed())
         });
-        let took = handle.unwrap().join().unwrap_or_else(|_| panic!("{what}: it panicked"));
-        assert!(took < mutate::LIMIT * 2, "{what}: {took:?}");
+        let (cpu, wall) = handle.unwrap().join().unwrap_or_else(|_| panic!("{what}: it panicked"));
+        assert!(cpu < mutate::LIMIT * 2, "{what}: {cpu:?} of CPU time (wall {wall:?})");
     }
 }
 

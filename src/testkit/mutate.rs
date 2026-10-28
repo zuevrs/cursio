@@ -174,6 +174,14 @@ pub fn within<T>(what: &str, times: u32, work: impl FnOnce() -> T) -> T {
     within_limits(what, LIMIT * times, WALL_LIMIT, work)
 }
 
+/// `within` for work that cannot block (a reader of bytes that are in memory): only the thread's CPU time is bounded. A wall bound on work
+/// that is all CPU is the scheduler's and not the work's: a load of 100 on ten cores gives such a thread a tenth of a core, and work of five
+/// seconds of CPU then takes most of the minute that `WALL_LIMIT` is. A call that can wait on something (a program, a socket) keeps
+/// `within`, whose wall bound is for the input that blocks for ever.
+pub fn within_cpu<T>(what: &str, times: u32, work: impl FnOnce() -> T) -> T {
+    within_limits(what, LIMIT * times, Duration::MAX, work)
+}
+
 fn within_limits<T>(what: &str, cpu_limit: Duration, wall_limit: Duration, work: impl FnOnce() -> T) -> T {
     let cpu_begun = thread_cpu_time();
     let wall_begun = Instant::now();
@@ -377,6 +385,16 @@ mod tests {
             std::thread::sleep(Duration::from_millis(45));
         });
         assert_eq!(given, 1);
+
+        // Work that is bounded by the CPU only is not refused for the time that it waited, however long, and is for the time that it worked.
+        assert_eq!(within_limits("a wait", Duration::from_millis(60), Duration::MAX, || {
+            std::thread::sleep(Duration::from_millis(90));
+            7
+        }), 7);
+        assert_eq!(within_cpu("quick work", 2, || 5), 5);
+        let err = catch_unwind(|| within_limits("slow work", Duration::from_millis(30), Duration::MAX, || spin_cpu(Duration::from_millis(45))))
+            .expect_err("work over the CPU bound is refused whatever the wall bound is");
+        assert!(err.downcast_ref::<String>().is_some_and(|said| said.contains("slow work took ") && said.contains("of CPU time")), "{err:?}");
 
         // The second (wall-clock) bound catches an input that sleeps at or over the wall limit.
         let wall_bound = Duration::from_millis(40);
