@@ -124,7 +124,7 @@ impl Fit {
     /// The list was drawn `height` points tall, in a card that was asked to be what the render asked: whether that is not what the paint before saw.
     pub(in crate::chat_ui) fn viewport_seen(&self, height: f32) -> bool {
         let Some(asked) = self.asked.get() else { return false };
-        let chrome = (height >= 1.0).then(|| asked - height);
+        let chrome = (height >= 1.0).then_some(asked - height);
         self.painting().chrome = chrome;
         match (chrome, self.before.borrow().chrome) {
             (Some(now), Some(was)) => (now - was).abs() > SAME,
