@@ -174,7 +174,7 @@ fn a_thread_that_is_chosen_is_a_chip_over_the_field_and_a_block_that_goes_along_
         let pill = view.files[0].pill.clone().expect("a chip");
         assert_eq!((pill.kind, pill.label.as_str()), (context::Kind::Thread, "Thread: Fix the login bug"));
         let tip = pill.tip.expect("a chip of a Thread says what goes along");
-        assert!(tip.starts_with("Claude Code, ") && tip.ends_with("its first message, its last answer and the files it changed go along"), "{tip}");
+        assert!(tip.starts_with("Fix the login bug \u{b7} Claude Code, ") && tip.ends_with("its first message, its last answer and the files it changed go along"), "{tip}");
         assert!(view.files[0].path.contains("cursio-context/thread-"), "{}", view.files[0].path);
         assert!(view.mentions.reading.is_empty(), "nothing is waited for any more");
         assert!(notes(&terminal, cx).is_empty(), "nothing went wrong: {:?}", notes(&terminal, cx));
@@ -217,7 +217,10 @@ fn a_thread_that_only_its_name_is_known_of_goes_along_as_its_name_and_its_chip_s
     cx.update(|cx| {
         let pill = view.read(cx).files[0].pill.clone().expect("a chip");
         assert_eq!(pill.label, "Thread: What Cursor Agent said it has");
-        assert_eq!(pill.tip.as_deref(), Some("Cursor Agent keeps this Thread where Cursio cannot read it: only its name goes along"));
+        assert_eq!(
+            pill.tip.as_deref(),
+            Some("What Cursor Agent said it has \u{b7} Cursor Agent keeps this Thread where Cursio cannot read it: only its name goes along")
+        );
     });
     let block = block_of(cx, &view, 0);
     assert!(block.contains("Cursor Agent keeps this Thread where Cursio cannot read it") && block.contains("Its session id: c1"), "{block}");

@@ -2129,7 +2129,13 @@ pub(super) fn file_chip(card: Attachment, id: (&'static str, usize)) -> gpui_kit
 pub(super) fn file_card(path: &str, called: Option<&str>, size: Option<u64>, lines: Option<usize>, id: (&'static str, usize), theme: Theme) -> Attachment {
     // What a mention read for a message that was sent is still a pill of its kind, under the message, and not a file with a made-up name.
     if let Some(kind) = context::kind_of_file(path, &context_dir()) {
-        let pill = context::Pill { kind, label: kind.title().to_string(), tip: None };
+        let mut pill = context::Pill { kind, label: kind.title().to_string(), tip: None };
+        // An earlier Thread that was sent is still called by its name, which its block's first line says.
+        if kind == context::Kind::Thread
+            && let Some((label, tip)) = super::thread_refs::sent_words(path)
+        {
+            pill = context::Pill { kind, label, tip };
+        }
         // A text that was pasted says its first lines when it is rested on (a path of the temporary folder says nothing to a person), and
         // under its name its lines and its size.
         if kind == context::Kind::Paste {
@@ -2148,6 +2154,9 @@ pub(super) fn file_card(path: &str, called: Option<&str>, size: Option<u64>, lin
 /// What an `@` mention read for the message (the changes, the terminal, a folder, a page, a symbol), as a card like a file's: the
 /// picture of its kind, its name, and what it weighs. It is the file that was written for it that goes along.
 pub(super) fn context_card(pill: &context::Pill, path: &str, size: Option<u64>, lines: Option<usize>, id: (&'static str, usize), theme: Theme) -> Attachment {
+    // The lines and the size of an earlier Thread's block mean nothing to a person (the block is made, not written): the card says its name and
+    // what it is, and the badge that would take room from the name is not there.
+    let (size, lines) = if pill.kind == context::Kind::Thread { (None, None) } else { (size, lines) };
     let media = AttachmentMedia::new().child(glyph(pill.kind.icon(), crate::controls::ICON, theme.text_dim));
     attachment_card(pill.label.clone(), context_tip(pill, path), media, kind_under(pill), size, lines, id, theme)
 }
