@@ -402,7 +402,7 @@ impl Feed {
 /// other agents, and that it starts an agent only when it is asked to. One line, so that any program takes it as one piece, and it does
 /// not end with Enter: the person reads it first.
 pub fn brief_words() -> String {
-    "You lead the agents you start from this pane. Read how with `cursio --skill`. Give helpers that write files at the same time a Worktree each (`worktree_new` / `cursio worktree new`: a Task each on the Board, with its own diff); helpers that only read do not need one. To wait for a pull request's checks, call `checks` with `wait`. Start an agent only when I ask you to.".to_string()
+    "You lead the agents you start from this pane. Read how with `cursio --skill`. A helper you start that may write files gets a Worktree of its own (a Task on the Board, with its own diff; `--same-folder` keeps it in this Folder); one that only reads shares it. To wait for a pull request's checks, call `checks` with `wait`. Start an agent only when I ask you to.".to_string()
 }
 
 #[cfg(test)]
@@ -417,13 +417,16 @@ mod tests {
         assert_eq!(
             words,
             // Mended to the new fact (build63 p2): one sentence is new, `To wait for a pull request's checks, call `checks` with `wait`.`;
-            // the rest is as it was, and the brief is still under the 400 characters that are asserted below.
-            "You lead the agents you start from this pane. Read how with `cursio --skill`. Give helpers that write files at the same time a Worktree each (`worktree_new` / `cursio worktree new`: a Task each on the Board, with its own diff); helpers that only read do not need one. To wait for a pull request's checks, call `checks` with `wait`. Start an agent only when I ask you to."
+            // and (build44 p3) the Worktree sentence says what a helper that may write gets without being asked. The brief is still under the
+            // 400 characters that are asserted below.
+            "You lead the agents you start from this pane. Read how with `cursio --skill`. A helper you start that may write files gets a Worktree of its own (a Task on the Board, with its own diff; `--same-folder` keeps it in this Folder); one that only reads shares it. To wait for a pull request's checks, call `checks` with `wait`. Start an agent only when I ask you to."
         );
         // One piece for any program, which asks for the person's Enter, and says that nothing starts by itself.
         assert!(!words.contains('\n') && !words.ends_with('\n'), "{words}");
         assert!(words.contains("only when I ask you to"), "{words}");
-        assert!(words.contains("Worktree") && words.contains("only read do not need one"), "{words}");
+        // build44_helpers_apart mended this pin to the NEW fact: Cursio gives a helper that may write a Worktree of its own, so the brief says
+        // that and no longer tells the Manager to make one.
+        assert!(words.contains("gets a Worktree of its own") && words.contains("one that only reads shares it"), "{words}");
         assert!(words.chars().count() < 400, "short enough to read before sending: {}", words.chars().count());
     }
 

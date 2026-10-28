@@ -227,7 +227,7 @@ pub fn look_repo(folder: &Path) -> Looked {
                 return no(Repo::No(error));
             }
             if worktree::ask_within(folder, &["rev-parse", "--is-bare-repository"], QUICK).is_ok_and(|said| said == "true") {
-                return no(Repo::No(format!("{} is a bare repository, which has no files of its own", folder.display())));
+                return no(Repo::No(format!("{} is a bare git repository, which has no files of its own", folder.display())));
             }
             return no(Repo::Unreadable(error));
         }
@@ -460,6 +460,11 @@ impl Placed {
             Placed::Own(made) => Some(&made.name),
             Placed::Shares(_) => None,
         }
+    }
+
+    /// The name the start gives the pane: the one the Manager gave it, else its Worktree's.
+    pub fn named(&self, given: Option<String>) -> Option<String> {
+        given.or_else(|| self.name().map(str::to_string))
     }
 
     /// What the answer says of the helper in pane `pane`, as notes: where its Worktree is, or why it shares the Folder when that is news.

@@ -241,6 +241,11 @@ fn a_command_that_starts_several_helpers_judges_every_one_before_it_makes_any() 
     let shares = placer.make(reads, &Called::default()).unwrap();
     assert_eq!(shares.name(), None);
     assert_eq!(shares.start_in(), None);
+    // The pane is called what the Manager called it, else its Worktree (the Manager's bar and the Board say that name), else as it was.
+    assert_eq!(made.named(Some("lead".to_string())).as_deref(), Some("lead"));
+    assert_eq!(made.named(None).as_deref(), Some("one"));
+    assert_eq!(shares.named(None), None);
+    assert_eq!(shares.named(Some("lead".to_string())).as_deref(), Some("lead"));
     let _ = fs::remove_dir_all(&dir);
 }
 
