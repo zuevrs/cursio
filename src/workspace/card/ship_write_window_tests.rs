@@ -338,7 +338,7 @@ fn a_failure_is_one_line_the_field_is_as_it_was_and_the_button_is_write_again(cx
     assert_eq!(text(cx, &view), "my own words", "the field is as it was");
     let said = view.read_with(cx, |ws, _| ws.files.card.ship.write.failed.clone()).expect("the failure is kept");
     assert_eq!(said.0, Aim::Commit);
-    assert!(said.1.starts_with("Could not write the message: the agent ended (exit code 2) before it answered"), "{}", said.1);
+    assert!(said.1.starts_with("The message was not written: the agent ended (exit code 2) before it answered"), "{}", said.1);
     assert!(!said.1.contains('\n') && !said.1.ends_with('.'), "{}", said.1);
 
     // Typing in the box is the person going on: the line is gone.
@@ -348,7 +348,7 @@ fn a_failure_is_one_line_the_field_is_as_it_was_and_the_button_is_write_again(cx
     assert!(!names(cx, handle).contains(&"ship-write-failed".to_string()), "a change of the text takes the line away");
 
     // And so is a second press: it begins again and the old line does not stay.
-    view.update(cx, |ws, _| ws.files.card.ship.write.failed = Some((Aim::Commit, "Could not write the message: it was stopped".to_string())));
+    view.update(cx, |ws, _| ws.files.card.ship.write.failed = Some((Aim::Commit, "The message was not written: it was stopped".to_string())));
     press(cx, handle, &view);
     assert_eq!(view.read_with(cx, |ws, _| ws.files.card.ship.write.failed.clone()), None, "a press clears what the last try said");
     click(cx, handle, "ship-", "ship-write-cancel");
@@ -563,7 +563,7 @@ fn a_failure_in_the_sheet_is_one_line_the_title_and_the_description_are_as_they_
     assert_eq!(sheet_words(cx, &view), before);
     let said = view.read_with(cx, |ws, _| ws.files.card.ship.write.failed.clone()).expect("the failure is kept");
     assert_eq!(said.0, Aim::PullRequest);
-    assert!(said.1.starts_with("Could not write the title and text: the agent ended (exit code 2) before it answered"), "{}", said.1);
+    assert!(said.1.starts_with("The title and text were not written: the agent ended (exit code 2) before it answered"), "{}", said.1);
     // Putting the sheet away takes the line with it: the next sheet does not begin with it.
     cx.update_window(handle, |_, window, cx| view.update(cx, |ws, cx| ws.ship_close_sheet(window, cx))).expect("the window is open");
     assert_eq!(view.read_with(cx, |ws, _| ws.files.card.ship.write.failed.clone()), None);
@@ -585,7 +585,7 @@ fn a_branch_that_adds_nothing_says_so_in_one_line_and_the_agent_is_not_asked(cx:
     cx.run_until_parked();
     settle(cx, handle);
     let said = view.read_with(cx, |ws, _| ws.files.card.ship.write.failed.clone()).expect("the failure is kept");
-    assert_eq!(said.1, "Could not write the title and text: this branch adds nothing to main");
+    assert_eq!(said.1, "The title and text were not written: this branch adds nothing to main");
     assert!(!log.exists(), "there was nothing to write from, so the agent was not asked");
 }
 
