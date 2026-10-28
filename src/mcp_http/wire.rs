@@ -23,6 +23,12 @@ const MOST_TRAILERS: usize = 16;
 /// How long the answer may take to be written: a client that does not read what it asked for is let go of.
 const WRITE_WITHIN: Duration = Duration::from_secs(10);
 
+/// How long, and how much, an answered connection is read from before it is closed. A socket that is closed with bytes in it that nobody read
+/// is closed with a reset, and a reset can take the answer away from the client that was still sending (a body that was refused by its length
+/// is the case): so the client is given the time to read the answer and to stop.
+const LINGER: Duration = Duration::from_secs(1);
+const LINGER_BYTES: usize = 3 << 20;
+
 /// The head of a request: what it asks for and the headers it came with.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub(super) struct Head {
@@ -312,5 +318,25 @@ pub(super) fn respond(stream: &mut TcpStream, status: u16, content_type: Option<
     let _ = stream.write_all(head.as_bytes());
     let _ = stream.write_all(body);
     let _ = stream.flush();
+    let _ = stream.shutdown(Shutdown::Write);
+    let_go(stream);
+}
+
+/// Reads what the client is still sending, and throws it away, until it ends its side, or `LINGER` or `LINGER_BYTES` is used up; then closes.
+fn let_go(stream: &mut TcpStream) {
+    let ends = Instant::now() + LINGER;
+    let (mut left, mut sink) = (LINGER_BYTES, [0u8; 8192]);
+    while let Some(wait) = ends.checked_duration_since(Instant::now()).filter(|wait| !wait.is_zero()) {
+        let _ = stream.set_read_timeout(Some(wait));
+        match stream.read(&mut sink) {
+            Ok(0) | Err(_) => break,
+            Ok(count) => {
+                left = left.saturating_sub(count);
+                if left == 0 {
+                    break;
+                }
+            }
+        }
+    }
     let _ = stream.shutdown(Shutdown::Both);
 }
