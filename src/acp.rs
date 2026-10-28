@@ -37,6 +37,7 @@ mod tools;
 mod trace_tests;
 mod transcript;
 mod wire;
+#[cfg(feature = "gui")]
 mod write;
 
 use std::collections::{HashMap, VecDeque};
@@ -74,6 +75,7 @@ pub(crate) use self::wire::parse;
 #[cfg(all(test, feature = "gui"))]
 pub(crate) use self::wire::usage_of;
 pub use self::transcript::{Detail, Step, StepStatus};
+#[cfg(feature = "gui")]
 pub use self::write::write_within;
 
 use self::ask::*;

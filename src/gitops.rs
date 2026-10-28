@@ -60,6 +60,9 @@ pub mod wait;
 mod wait_tests;
 #[cfg(test)]
 mod program_doors_tests;
+/// What a branch adds to the one it goes into, for the window's "Write it for me" (a window is what asks; the headless server has no use for it).
+#[cfg(feature = "gui")]
+mod range;
 pub use cli::command;
 pub use graph::{Graph, Lane, graph};
 pub use probe::{Probe, probe};
@@ -77,6 +80,8 @@ pub use report::{failed_ci_report, pr_review_comments};
 /// computer is read by the Cursio there, and what it printed is `CiReport` and `ReviewReport` again (`received` makes them safe).
 #[cfg(feature = "gui")]
 pub use report::{CiReport, ReviewReport, Told, failed_ci_told, pr_review_told, told_ci, told_review};
+#[cfg(feature = "gui")]
+pub use range::{base_subjects, branch_commits, branch_diff};
 
 /// A commit's name: its hash, in full.
 pub type Oid = String;

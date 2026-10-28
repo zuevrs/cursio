@@ -1875,6 +1875,13 @@ impl Workspace {
             return;
         }
         if ship.sheet.take().is_some() {
+            // What is being written for the sheet is not wanted when it is shut, and what it said of the last try goes with it.
+            if ship.write.running() == Some(super::ship_text::Aim::PullRequest) {
+                ship.write.cancel();
+            }
+            if ship.write.failed.as_ref().is_some_and(|(aim, _)| *aim == super::ship_text::Aim::PullRequest) {
+                ship.write.failed = None;
+            }
             probe::forget_named("ship-sheet");
             self.focus_current(window, cx);
             cx.notify();
@@ -2195,6 +2202,10 @@ impl Workspace {
                 None => "ready".to_string(),
             },
         ));
+        out.push_str(&format!("ship write: {}\n", ship.write.said()));
+        if !text.trim().is_empty() {
+            out.push_str(&format!("ship message: {}\n", crate::graphemes::head(&text.trim().replace('\n', "\\n"), 400)));
+        }
         match &ship.author {
             Some((_, Ok(who))) => out.push_str(&format!("ship author: {who}\n")),
             Some((_, Err(error))) => out.push_str(&format!("ship author: not known: {}\n", explain(error).0)),
@@ -2284,6 +2295,10 @@ impl Workspace {
                 sheet.bases.get(sheet.base).map_or("default", String::as_str),
                 if sheet.draft { "yes" } else { "no" },
             ));
+            let body = sheet.body.read(cx).value().to_string();
+            if !body.trim().is_empty() {
+                out.push_str(&format!("ship sheet body: {}\n", crate::graphemes::head(&body.trim().replace('\n', "\\n"), 400)));
+            }
         }
     }
 }
