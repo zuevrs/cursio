@@ -352,6 +352,9 @@ typed callbacks, host calls, and declarative `tsp` surface builders.
    - Or run `cursio plugin dev <id>` to watch `src/`, `Cargo.toml`, and `plugin.toml`, rebuild on
      every save, and reload automatically when enabled.
    - Read runtime logs with `cursio plugin logs <id>` and check health with `cursio plugin doctor`.
+   - A plugin that the person turned on stops with **Needs approval** when its `plugin.toml` or the
+     program that `run` names changes, and a build changes the program. `reload` says so; ask the
+     person to turn it on again (step 5).
 5. **Ask the person to turn it on**:
    **Only a person** can enable or approve a plugin — either in **Settings -> Plugins** in the
    Cursio window or by running `cursio plugin enable <id>` in their own terminal outside any

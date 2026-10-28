@@ -355,7 +355,7 @@ impl SettingsView {
                     .child(SharedString::from(format!("Turn on \u{201c}{name}\u{201d}?"))),
             )
             .when(changed, |card| {
-                card.child(div().text_size(px(12.5)).text_color(theme.warn).child("Its manifest changed since you turned it on."))
+                card.child(div().text_size(px(12.5)).text_color(theme.warn).child("Its manifest or its program changed since you turned it on."))
             })
             .child(
                 div()
@@ -516,7 +516,7 @@ impl SettingsView {
         }
         if matches!(plugin.status, PluginStatus::NeedsApproval) {
             card = card.child(
-                div().pl(px(44.0)).text_size(px(12.0)).text_color(theme.warn).child("Its manifest changed since you turned it on. Turn it on again to approve the change."),
+                div().pl(px(44.0)).text_size(px(12.0)).text_color(theme.warn).child("Its manifest or its program changed since you turned it on (a new build changes the program). Turn it on again to approve the change."),
             );
         }
         if let Some(under) = under {

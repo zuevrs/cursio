@@ -710,11 +710,17 @@ pub fn run_dev_loop(
                     ) {
                         Ok(outcome) => {
                             let mut reloaded = false;
+                            let mut needs_approval = false;
                             if outcome.status.ok {
                                 let (cfg, _) = crate::config::Config::load();
                                 let approvals = plugin_host::ApprovalStore::load(data_dir);
-                                if cfg.enabled_plugins_set().contains(id)
-                                    && approvals.is_approved(id, disc.manifest_sha256.as_deref())
+                                // The program that the build has just written is what an approval is asked about, not the one of the look before it.
+                                let built = plugin_host::discover_one(id, plugin_dir);
+                                let enabled = cfg.enabled_plugins_set().contains(id);
+                                let approved = approvals.is_approved(id, built.manifest_sha256.as_deref(), built.run_sha256.as_deref());
+                                needs_approval = enabled && !approved;
+                                if enabled
+                                    && approved
                                     && let Ok(mut line) = crate::server::Line::open(false)
                                     && let Ok(crate::wire::Reply::Plugins { .. }) =
                                         line.call(&crate::wire::Request::PluginReload {
@@ -725,6 +731,9 @@ pub fn run_dev_loop(
                                 }
                             }
                             print!("{}", format_dev_output(&outcome, reloaded));
+                            if needs_approval {
+                                println!("needs approval: its plugin.toml or the program that it runs changed (`cursio plugin enable {id}` in your terminal turns it on again)");
+                            }
                             let _ = std::io::stdout().flush();
                         }
                         Err(err) => {
