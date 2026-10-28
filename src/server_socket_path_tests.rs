@@ -59,9 +59,10 @@ fn a_socket_path_that_does_not_fit_is_told_in_one_plain_line_and_one_that_fits_i
 
 #[test]
 fn the_socket_of_a_folder_that_is_short_is_where_it_always_was() {
-    // The mend of a path that is too long must not move anyone else's: the data folder and `cursio.sock`, as before.
+    // The mend of a path that is too long must not move anyone else's: the data folder and `cursio.sock`, as before. (How long the folder is
+    // is the temporary folder's and not this test's: it lies in it, and a gate whose temporary folder is long has a long one. What it must
+    // not be is moved, which the equality says, and a socket that does fit is bound where it is by the test above.)
     assert_eq!(config::socket_path(), config::data_dir().join("cursio.sock"));
-    assert!(config::socket_path().as_os_str().len() < 104, "the folder of a test is short");
 }
 
 #[test]

@@ -6579,11 +6579,53 @@ mod tests {
         }
     }
 
+    /// A new empty folder for a test that listens on a socket in it (`serve_in` binds `cursio.sock` there), taken away when the test's thread
+    /// ends, a pass or not: `cursio-NAME-PID-N` under the temporary folder, or `/tmp/cursio-t-PID-N` where that would put the socket past
+    /// `SOCKET_ROOM` (90) bytes. It was `cursio-test-NAME-PID` under the temporary folder always, which on a Mac (a `$TMPDIR` of 49 bytes) left
+    /// the longest of these tests two bytes of the 103 that the system takes, and under a longer one (a runner's, or a gate that names its run in
+    /// it) made six of them fail in `bind` ("path must be shorter than SUN_LEN") whatever they were about (r117, the headless gate; b370).
     fn folder(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("cursio-test-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        dir
+        crate::testkit::scratch::socket_folder(name, "cursio.sock")
+    }
+
+    /// Set in the process that the test below starts again, with a `$TMPDIR` of 70 bytes.
+    const LONG_TMPDIR_CHILD: &str = "CURSIO_SERVER_LONG_TMPDIR_CHILD";
+    const LONG_TMPDIR_TEST: &str = "server::tests::a_server_listens_and_answers_when_the_temporary_folder_is_70_bytes_long";
+
+    #[test]
+    fn a_server_listens_and_answers_when_the_temporary_folder_is_70_bytes_long() {
+        if std::env::var_os(LONG_TMPDIR_CHILD).is_some() {
+            // The child: `temp_dir()` is the long one, and `folder` is asked as every test of this module asks it, with the longest name there is.
+            assert_eq!(std::env::temp_dir().as_os_str().len(), 70);
+            let dir = folder("plugin-typing-and-caps");
+            assert!(dir.to_string_lossy().starts_with("/tmp/cursio-t-"), "the folder was not moved to a short one: {dir:?}");
+            let Some(path) = serve_in(&dir) else { return };
+            assert!(path.as_os_str().len() <= crate::testkit::scratch::SOCKET_ROOM, "{path:?}");
+            assert!(matches!(ask_at(&path, Request::List), Some(Reply::Panes(_))), "the server answers on the socket in the short folder");
+            return;
+        }
+        // With a name, a process id and `/cursio.sock` after 70 bytes the socket's path is past the 103 that the system takes, and `bind` refuses it:
+        // what the headless gate of r117 saw in six of these tests. The folder is moved, and the test goes on as it does anywhere else.
+        let stem = format!("/tmp/cursio-long-tmp-{}-", std::process::id());
+        let long = crate::testkit::scratch::Scratch::at(PathBuf::from(format!("{stem}{}", "t".repeat(70 - stem.len()))));
+        assert_eq!(long.path().as_os_str().len(), 70);
+        let mut command = std::process::Command::new(std::env::current_exe().unwrap());
+        command
+            .args(["--test-threads", "1", "--exact", LONG_TMPDIR_TEST])
+            .env(LONG_TMPDIR_CHILD, "1")
+            .env("TMPDIR", long.create())
+            .env_remove("CURSIO_KEEP_SCRATCH")
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped());
+        let child = crate::catalogue::spawn_until(&mut command, Instant::now() + Duration::from_secs(10)).expect("this test binary starts again");
+        let child_id = child.id();
+        let out = child.wait_with_output().unwrap();
+        let said = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+        assert!(out.status.success() && said.contains("1 passed; 0 failed"), "the child did not pass under a temporary folder of 70 bytes:\n{said}");
+        let kept = format!("cursio-t-{child_id}-");
+        let left: Vec<_> = std::fs::read_dir("/tmp").unwrap().flatten().filter(|entry| entry.file_name().to_string_lossy().starts_with(&kept)).collect();
+        assert!(left.is_empty(), "the child's folder in /tmp went with its test: {left:?}");
     }
 
     #[test]
