@@ -43,6 +43,10 @@ pub(super) struct Seen {
     pub(super) rows: bool,
     /// The agent of the Thread can be talked to.
     pub(super) ready: bool,
+    /// The rows that stand are the preview read from the agent's file (`ChatLog::previewing`).
+    pub(super) preview: bool,
+    /// The replay took the place of the preview, or the preview was taken away (`ChatLog::swaps`).
+    pub(super) swapped: bool,
     /// The agent's own screen is up (`switch_cover::screen_is_up`).
     pub(super) screen_up: bool,
 }
@@ -89,6 +93,13 @@ fn advance(going: &mut HashMap<PaneId, Going>, id: PaneId, seen: Option<Seen>, n
         if let Some(seen) = seen {
             if seen.rows && way != Way::ToTerminal {
                 this.clock.mark(Stage::FirstRow, ms);
+            }
+            if (seen.preview || seen.swapped) && way != Way::ToTerminal {
+                // A look that comes after the swap and never saw the rows stand says the preview was there at least that long.
+                this.clock.mark(Stage::PreviewShown, ms);
+            }
+            if seen.swapped && way != Way::ToTerminal {
+                this.clock.mark(Stage::SwapDone, ms);
             }
             if seen.ready && way != Way::ToTerminal {
                 this.clock.mark(Stage::ComposerReady, ms);
@@ -158,12 +169,13 @@ impl Workspace {
     fn look_at_start(&mut self, id: PaneId, cx: &mut Context<Self>) -> bool {
         let seen = self.panes.get(&id).map(|pane| {
             let terminal = pane.terminal.read(cx);
-            let (rows, ready) = terminal.chat().map_or((false, false), |log| (!log.items.is_empty(), log.ready));
+            let (rows, ready, preview, swapped) =
+                terminal.chat().map_or((false, false, false, false), |log| (!log.items.is_empty(), log.ready, log.previewing(), log.swaps > 0));
             let mode = terminal.mode();
             let ran = terminal.program_began().elapsed().unwrap_or_default();
             let screen_up =
                 switch_cover::screen_is_up(mode.contains(TermMode::ALT_SCREEN), !mode.contains(TermMode::SHOW_CURSOR), terminal.process.as_deref(), ran);
-            Seen { rows, ready, screen_up }
+            Seen { rows, ready, preview, swapped, screen_up }
         });
         let gone = seen.is_none();
         let kept = GOING.with(|all| advance(&mut all.borrow_mut(), id, seen, Instant::now()));
@@ -182,3 +194,7 @@ impl Workspace {
 #[cfg(test)]
 #[path = "switch_timeline_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "switch_preview_tests.rs"]
+mod preview_tests;
