@@ -558,7 +558,8 @@ fn an_answer_of_the_wrong_shape_to_initialize_and_to_the_session_is_the_end_in_w
         talk.ev(Ev::Start);
         talk.hears(json!({"jsonrpc": "2.0", "id": 1, "result": result}));
         assert_eq!(talk.exit, Some(1), "{result}");
-        assert!(said(&talk).contains("the protocol"), "{result}: {}", said(&talk));
+        // fix125: the failure names the Agent Client Protocol, which a person looks up by its name; `the protocol` alone is the code's word.
+        assert!(said(&talk).contains("the Agent Client Protocol"), "{result}: {}", said(&talk));
     }
     // A session that has no id, or one that is not a word.
     for result in [json!(null), json!([]), json!({}), json!({"sessionId": 7}), json!({"sessionId": ["a"]})] {

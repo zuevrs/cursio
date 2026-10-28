@@ -171,7 +171,8 @@ fn an_agent_that_will_not_start_or_wants_signing_in_says_so_in_one_line() {
     let mut scribe = Scribe::new("/tmp/x", "q");
     scribe.begin();
     scribe.hear(heard(json!({"jsonrpc": "2.0", "id": 1, "result": {"protocolVersion": 7}})));
-    assert_eq!(scribe.finish(), Err("the agent speaks version 7 of the protocol; this speaks 1".to_string()));
+    // fix125: the name that a person looks up (`protocol` alone is the code's word), and Cursio for `this`.
+    assert_eq!(scribe.finish(), Err("the agent speaks version 7 of the Agent Client Protocol; Cursio speaks 1".to_string()));
 
     let mut scribe = Scribe::new("/tmp/x", "q");
     scribe.begin();
