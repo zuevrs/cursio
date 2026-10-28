@@ -30,6 +30,8 @@ pub(super) struct Floats {
     /// see-through. Cells, because the frame that draws a float only reads the window.
     typed: std::cell::Cell<Option<Instant>>,
     repaint: std::cell::Cell<Option<Instant>>,
+    /// The panes that the server has been told float (`Request::Float`), so that it is told what changed and nothing twice.
+    told: std::collections::BTreeSet<PaneId>,
 }
 
 impl Floats {
@@ -47,19 +49,15 @@ impl Floats {
         self.by_tab.get_mut(&tab)?.iter_mut().find(|float| float.pane == pane)
     }
 
+    /// The panes that the server has been told float.
+    #[cfg(test)]
+    pub(super) fn told(&self) -> &std::collections::BTreeSet<PaneId> {
+        &self.told
+    }
+
     /// Whether no tab has a float.
     pub(super) fn is_empty(&self) -> bool {
         self.by_tab.values().all(Vec::is_empty)
-    }
-
-    /// The id of the tab that has `pane` as a float.
-    pub(super) fn tab_of(&self, pane: PaneId) -> Option<u64> {
-        self.by_tab.iter().find(|(_, floats)| floats.iter().any(|float| float.pane == pane)).map(|(tab, _)| *tab)
-    }
-
-    /// Whether `pane` is a float, in any tab.
-    pub(super) fn is_float(&self, pane: PaneId) -> bool {
-        self.tab_of(pane).is_some()
     }
 
     /// Every float of the window, with the id of its tab.
@@ -196,6 +194,49 @@ pub(super) fn refusal(tiled: usize, floats: usize) -> Option<&'static str> {
 }
 
 impl Workspace {
+    /// Tells the server which panes float, as far as it has not been told (`Request::Float`): the word it keeps for `cursio ps` and for a
+    /// window that comes up later. A word that was not sent (the link is down, or the server is of a build from before it) is sent at the next
+    /// change of the arrangement, and a pane that is gone is not asked about.
+    pub(super) fn tell_floats(&mut self) {
+        let now: std::collections::BTreeSet<PaneId> = self.float.all().map(|(_, float)| float.pane).collect();
+        if now == self.float.told {
+            return;
+        }
+        let mut told = self.float.told.clone();
+        for &pane in now.difference(&self.float.told) {
+            if self.session.set_floating(pane, true) {
+                told.insert(pane);
+            }
+        }
+        for &pane in self.float.told.difference(&now) {
+            if !self.panes.contains_key(&pane) || self.session.set_floating(pane, false) {
+                told.remove(&pane);
+            }
+        }
+        self.float.told = told;
+    }
+
+    /// What the harness is told of the floats of each tab that has any: how many of how many, and for each where it sits, what it floats over
+    /// and how big it is (the `floats:` lines of `describe`). Nothing for a window that has none, so that what a script reads is what it was.
+    pub(super) fn float_report(&self) -> String {
+        let mut out = String::new();
+        for (ix, tab) in self.tabs.iter().enumerate() {
+            let floats = self.float.of(tab.id);
+            if floats.is_empty() {
+                continue;
+            }
+            out.push_str(&format!("floats: tab {ix}: {} of {MAX_FLOATS}\n", floats.len()));
+            for float in floats {
+                let size = match float.size {
+                    None => "default size".to_string(),
+                    Some(size) => format!("size {:.0}x{:.0}%", size.w * 100.0, size.h * 100.0),
+                };
+                out.push_str(&format!("  float pane {} at {} over pane {}, {size}\n", float.pane, float.corner.word(), self.float.owner(tab, float)));
+            }
+        }
+        out
+    }
+
     /// What the pane `id` may do about floating (`Hand`).
     pub(super) fn float_hand(&self, id: PaneId) -> Hand {
         let Some(tab) = self.tab_of_pane(id).and_then(|ix| self.tabs.get(ix)) else {

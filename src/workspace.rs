@@ -219,6 +219,8 @@ mod float_window_tests;
 mod float_hand_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod float_frame_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod float_lives_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};

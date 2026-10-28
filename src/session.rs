@@ -598,6 +598,9 @@ struct Shared {
     /// Whether the server reads `Request::Park` (`Reply::Welcome::park`): not one from an older Cursio, which hangs up on a connection that
     /// sends one it cannot read. It is sent to no server that did not say it does.
     park: AtomicBool,
+    /// The words of the later requests that the server reads (`Reply::Welcome::reads`): `float`. A request that came after the first release is
+    /// sent to no server that did not say its word.
+    reads: Mutex<Vec<String>>,
     /// Maps a child pane to its `parent_pane` when spawned as a subagent.
     parent_panes: Mutex<HashMap<u32, u32>>,
     /// The whole minutes that a helper at work has shown nothing, from the limit of 15, as the server says (`Reply::Info::quiet`): the cards
@@ -653,6 +656,8 @@ struct Open {
     manager: bool,
     /// What the server said of reading `Request::Park` (`Reply::Welcome::park`).
     park: bool,
+    /// What the server said of the later requests that it reads (`Reply::Welcome::reads`).
+    reads: Vec<String>,
     /// The server's main network interface MAC and broadcast address (`Reply::Welcome::wake`).
     wake: Option<crate::wake::WakeInfo>,
 }
@@ -675,10 +680,10 @@ fn greet(stream: UnixStream, wait: Duration) -> std::io::Result<Open> {
         native: cfg!(feature = "gui") && crate::config::Config::load().0.tsp_native,
         tabs: true,
     }))?;
-    let (server_id, panes, chat_tokens, parent_panes, plugins, manager, park, wake) = match wire::read_raw(&mut reader)?.into_outgoing()? {
+    let (server_id, panes, chat_tokens, parent_panes, plugins, manager, park, reads, wake) = match wire::read_raw(&mut reader)?.into_outgoing()? {
         Outgoing::Reply(Reply::Welcome {
-            server_id, panes, chat_tokens, parent_panes, plugins, manager, park, wake, ..
-        }) => (server_id, panes, chat_tokens, parent_panes, plugins, manager, park, wake),
+            server_id, panes, chat_tokens, parent_panes, plugins, manager, park, reads, wake, ..
+        }) => (server_id, panes, chat_tokens, parent_panes, plugins, manager, park, reads, wake),
         Outgoing::Reply(Reply::Error { message, .. }) => {
             return Err(std::io::Error::other(message));
         }
@@ -707,6 +712,7 @@ fn greet(stream: UnixStream, wait: Duration) -> std::io::Result<Open> {
         plugins,
         manager,
         park,
+        reads,
         wake,
     })
 }
@@ -819,6 +825,7 @@ impl Session {
             chat_tokens: AtomicBool::new(open.chat_tokens),
             manager: AtomicBool::new(open.manager),
             park: AtomicBool::new(open.park),
+            reads: Mutex::new(open.reads.clone()),
             parent_panes: Mutex::new(parent_panes),
             quiet_panes: Mutex::new(HashMap::new()),
             same_file_panes: Mutex::new(HashMap::new()),
@@ -965,6 +972,10 @@ impl Session {
         if request.needs_park() && !self.serves_park() {
             return;
         }
+        // Nor does one read what came after the first release and that it did not say (`Welcome::reads`).
+        if request.needs_read().is_some_and(|word| !self.serves(word)) {
+            return;
+        }
         let fate = match request {
             Request::Spawn(spawn) => Fate::Start(spawn.pane),
             Request::Close { .. }
@@ -1038,6 +1049,7 @@ impl Session {
                 chat_tokens: AtomicBool::new(true),
                 manager: AtomicBool::new(true),
                 park: AtomicBool::new(true),
+                reads: Mutex::new(wire::reads()),
                 parent_panes: Mutex::new(parent_panes),
                 quiet_panes: Mutex::new(HashMap::new()),
                 same_file_panes: Mutex::new(HashMap::new()),
@@ -1165,6 +1177,21 @@ impl Session {
         if self.serves_park() && !self.link_down() {
             self.request(&Request::Park { pane, on });
         }
+    }
+
+    /// Whether the server says that it reads the later request of this word (`Reply::Welcome::reads`), as it said when this window met it.
+    pub fn serves(&self, word: &str) -> bool {
+        lock(&self.shared.reads).iter().any(|said| said == word)
+    }
+
+    /// Tells the server that the pane floats over its tab, or no more: the word it keeps for `cursio ps` and for a window that comes up later.
+    /// Not sent to a server that cannot read it, and not kept for a link that is being mended (the window tells it again when it comes back).
+    pub fn set_floating(&self, pane: u32, on: bool) -> bool {
+        if self.serves(wire::READS_FLOAT) && !self.link_down() {
+            self.request(&Request::Float { pane, on });
+            return true;
+        }
+        false
     }
 
     /// What the panes that the manager in `pane` started did lately, newest first, as the server told it (the last 50, from the moment
@@ -1351,6 +1378,7 @@ impl Session {
         self.shared.plugins.store(open.plugins, Ordering::Release);
         self.shared.manager.store(open.manager, Ordering::Release);
         self.shared.park.store(open.park, Ordering::Release);
+        *lock(&self.shared.reads) = open.reads.clone();
         *lock(&self.shared.stream) = Some(open.stream);
         if let Some(colors) = lock(&self.shared.palette).clone() {
             let _ = open.writer.send(wire::control(&Request::Palette { colors }));
@@ -1647,6 +1675,7 @@ fn resume(shared: &Arc<Shared>, open: Open) -> BufReader<UnixStream> {
         plugins,
         manager,
         park,
+        reads,
         wake,
     } = open;
     if let Some(name) = lock(&shared.machine).clone() {
@@ -1662,6 +1691,7 @@ fn resume(shared: &Arc<Shared>, open: Open) -> BufReader<UnixStream> {
     shared.plugins.store(plugins, Ordering::Release);
     shared.manager.store(manager, Ordering::Release);
     shared.park.store(park, Ordering::Release);
+    *lock(&shared.reads) = reads;
     // What a server that hosts no plugins (an older one came up in the place of the one that went) has to show of them is nothing.
     if !plugins && !std::mem::take(&mut *lock(&shared.plugin_list)).is_empty() {
         bring_news(shared, News::Plugins(Vec::new()));
@@ -2143,6 +2173,7 @@ mod tests {
                         manager: manager.load(Ordering::SeqCst),
                         wake: None,
                         park: park.load(Ordering::SeqCst),
+                        reads: if park.load(Ordering::SeqCst) { wire::reads() } else { Vec::new() },
                     };
                     let _ = write.write_all(&wire::control(&welcome));
                     while let Ok(raw) = wire::read_raw(&mut read) {
@@ -3561,6 +3592,37 @@ sleep 30
         session.set_parked(210, true);
         let heard = server.heard_within(Duration::from_millis(500));
         assert!(heard.contains(&Heard::Request(1, Request::Park { pane: 210, on: true })), "{heard:?}");
+    }
+
+    #[test]
+    fn a_server_that_does_not_say_it_reads_float_is_sent_none_until_it_is_one_that_does() {
+        // The welcome of a server from before the floating panes has no `reads`: a request that it cannot read would end the conversation, and
+        // a window that mends the link and sends it again would be in a loop. `cursio ps` of such a server does not say what floats.
+        let server = fake(53);
+        server.park.store(false, Ordering::SeqCst);
+        lock(&server.panes).extend([info(220, None)]);
+        let session = server.session(Duration::from_secs(2));
+        let mut pane = sink(&session, 220);
+        assert!(!session.serves(wire::READS_FLOAT));
+        session.set_floating(220, true);
+        session.request(&Request::Float { pane: 220, on: true });
+        session.request(&Request::List);
+        let heard = server.heard_within(Duration::from_millis(500));
+        assert!(heard.contains(&Heard::Request(0, Request::List)), "{heard:?}");
+        let sent: Vec<_> = heard.iter().filter(|heard| matches!(heard, Heard::Request(_, request) if request.needs_read().is_some())).collect();
+        assert!(sent.is_empty(), "{sent:?}");
+        assert!(!heard.contains(&Heard::Hello(1)), "the server was not hung up on and called back: {heard:?}");
+        // The same server is replaced by one that says it: the word is read again, and the request goes.
+        server.park.store(true, Ordering::SeqCst);
+        server.up.store(false, Ordering::SeqCst);
+        session.sever();
+        server.up.store(true, Ordering::SeqCst);
+        assert_eq!(next(&mut pane), Some("reconnecting"));
+        assert_eq!(next(&mut pane), Some("reconnected"));
+        assert!(session.serves(wire::READS_FLOAT));
+        session.set_floating(220, true);
+        let heard = server.heard_within(Duration::from_millis(500));
+        assert!(heard.contains(&Heard::Request(1, Request::Float { pane: 220, on: true })), "{heard:?}");
     }
 
     #[test]
