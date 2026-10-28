@@ -358,3 +358,126 @@ fn a_pane_that_went_with_an_old_server_is_not_asked_for_again_from_the_new_one_a
     assert_eq!(told(&mut pane), Vec::<&str>::new(), "a pane that was lost hears nothing of the mends that come after");
 }
 
+/// What a far end heard, as a line each, with the number of the connection that said it.
+type Heard = Arc<Mutex<Vec<(usize, String)>>>;
+
+fn said_by(heard: &Heard) -> Vec<(usize, String)> {
+    lock(heard).clone()
+}
+
+/// A far end that welcomes each connection with the server id that `server` gives for its number (a connection after the first only once
+/// `late` has passed, so that the window is mending for that long), and keeps every word it hears as a line.
+fn listening_far(server: impl Fn(usize) -> u64 + Send + Sync + 'static, late: Duration) -> (Scripted, Heard) {
+    let heard: Heard = Arc::default();
+    let far = scripted({
+        let heard = heard.clone();
+        move |number, mut write, mut read| {
+            if number > 0 {
+                std::thread::sleep(late);
+            }
+            if std::io::Write::write_all(&mut write, &welcome_bytes(server(number), Vec::new())).is_err() {
+                return;
+            }
+            while let Ok(raw) = wire::read_raw(&mut read) {
+                match raw.into_incoming() {
+                    Ok(wire::Incoming::Request(request)) => lock(&heard).push((number, format!("{request:?}"))),
+                    Ok(wire::Incoming::Input { pane, data }) => lock(&heard).push((number, format!("input {pane} {}", String::from_utf8_lossy(&data)))),
+                    Err(_) => {}
+                }
+            }
+        }
+    });
+    (far, heard)
+}
+
+/// Types `mark` into a pane that the window has registered, and waits until the far end has heard it: a window's words go out in the order
+/// they were said, so what was said before it has been heard too.
+fn flushed(session: &Session, heard: &Heard, number: usize, mark: &str) {
+    let (_sink, _pane) = pane_of(session, 99);
+    assert!(session.input(99, mark.as_bytes()), "the mark was not sent");
+    let line = format!("input 99 {mark}");
+    assert!(within(Duration::from_secs(5), || said_by(heard).contains(&(number, line.clone()))), "the far end did not hear {mark:?}: {:?}", said_by(heard));
+}
+
+#[test]
+fn a_pane_that_went_with_an_old_server_is_not_typed_into_sized_or_ended_at_the_new_one() {
+    // The far computer was started again: the server that came up numbers its own panes from the first, so pane 3 there may be another's.
+    // The window still shows its old pane 3 (veiled, lost): what a person types into it, the size that it is given when the window changes
+    // and the end that is meant for it when its tab is closed are for nobody. A pane that this server has takes all of it as before.
+    let (far, heard) = listening_far(|number| if number == 0 { 7 } else { 8 }, Duration::ZERO);
+    let session = far.session(Duration::from_secs(60), Duration::from_secs(60));
+    let (_sink, mut pane) = pane_of(&session, 3);
+    assert!(session.input(3, b"before\n"), "a pane of the server that is there is typed into");
+    session.sever();
+    assert!(within(Duration::from_secs(8), || far.connects.load(Ordering::SeqCst) == 2 && session.condition() == Condition::Up), "{:?}", session.condition());
+    assert_eq!(told(&mut pane), vec!["reconnecting", "lost"]);
+    assert!(!session.input(3, b"typed into a pane that is gone\n"), "the keys of a pane that is gone were sent to the new server");
+    session.request(&Request::Resize { pane: 3, cols: 100, rows: 40, cell_w: 8, cell_h: 16 });
+    session.request(&Request::Close { pane: 3 });
+    session.request(&Request::CloseSubtree { pane: 3 });
+    session.request(&Request::Detach { pane: 3 });
+    // A pane of this server has the number too, later: it is a pane of the new server, and is typed into and sized.
+    let (_sink_again, _pane_again) = pane_of(&session, 3);
+    assert!(session.input(3, b"after\n"), "a pane that registered under the number is a pane of the new server");
+    session.request(&Request::Resize { pane: 3, cols: 90, rows: 30, cell_w: 8, cell_h: 16 });
+    flushed(&session, &heard, 1, "mark");
+    let said: Vec<String> = said_by(&heard).into_iter().filter(|(number, _)| *number == 1).map(|(_, line)| line).collect();
+    let about_three = |line: &str| line.starts_with("input 3 ") || line.contains("pane: 3");
+    let legitimate = |line: &str| line == "input 3 after
+" || (line.contains("Resize") && line.contains("cols: 90"));
+    let wrong: Vec<&String> = said.iter().filter(|line| about_three(line) && !legitimate(line)).collect();
+    assert!(wrong.is_empty(), "words for a pane that went with the old server reached the new one: {wrong:?}");
+    assert!(said.iter().any(|line| line == "input 3 after
+") && said.iter().any(|line| line.contains("cols: 90")), "{said:?}");
+}
+
+#[test]
+fn what_waited_for_the_line_about_a_pane_is_said_to_the_server_that_has_the_pane_and_not_to_one_that_has_not() {
+    // A tab is closed while the computer is being called back, and its end waits for the line (a program that was ended is ended once the line
+    // is there again). The server that is there when it is back is the same one, which has the pane: it hears it. When it is another that came
+    // in the place of the old one, the number is another pane's there, and the end that waited is for nobody.
+    for same in [true, false] {
+        let (far, heard) = listening_far(move |number| if number == 0 || same { 7 } else { 8 }, Duration::from_millis(1500));
+        let session = far.session(Duration::from_secs(60), Duration::from_secs(60));
+        let (_sink, _pane) = pane_of(&session, 3);
+        session.sever();
+        assert!(within(Duration::from_secs(5), || matches!(session.condition(), Condition::Mending { .. })), "{:?}", session.condition());
+        session.request(&Request::Close { pane: 3 });
+        assert!(within(Duration::from_secs(10), || far.connects.load(Ordering::SeqCst) == 2 && session.condition() == Condition::Up), "{:?}", session.condition());
+        flushed(&session, &heard, 1, "mark");
+        let heard_the_end = said_by(&heard).iter().any(|(number, line)| *number == 1 && line.contains("Close"));
+        assert_eq!(heard_the_end, same, "same server: {same}, {:?}", said_by(&heard));
+    }
+}
+
+#[test]
+fn what_a_server_said_of_its_panes_is_not_shown_for_the_panes_of_the_one_that_came_in_its_place() {
+    // The server's words of a pane are by its number (`Reply::Info`): that a helper has been quiet, that two share a file, the helpers of a
+    // manager that are over. Another server numbers its own panes, and what the old one said is no fact of those. The same server that is
+    // found again keeps what it said: nothing says it is not so.
+    for same in [true, false] {
+        let (far, _heard) = listening_far(move |number| if number == 0 || same { 7 } else { 8 }, Duration::ZERO);
+        let session = far.session(Duration::from_secs(60), Duration::from_secs(60));
+        session.set_quiet_for_test(3, Some(5));
+        session.set_same_file_for_test(3, Some(wire::SameFile { name: "helper".into(), path: "src/lib.rs".into() }));
+        session.set_closed_for_test(
+            3,
+            vec![wire::Closed {
+                id: 1,
+                name: "writer".into(),
+                agent: None,
+                how: crate::lineage::End::Done,
+                at: 1_000,
+                told_at: 1_300,
+                said: None,
+                folder: None,
+                way: None,
+                no_way: None,
+            }],
+        );
+        session.sever();
+        assert!(within(Duration::from_secs(8), || far.connects.load(Ordering::SeqCst) == 2 && session.condition() == Condition::Up), "{:?}", session.condition());
+        let shown = (session.quiet_minutes(3).is_some(), session.same_file(3).is_some(), !session.closed_helpers(3).is_empty());
+        assert_eq!(shown, (same, same, same), "same server: {same}");
+    }
+}

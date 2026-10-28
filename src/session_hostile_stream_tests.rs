@@ -434,3 +434,25 @@ fn a_line_that_drops_in_the_middle_of_a_frame_is_mended_like_any_other_cut() {
     assert!(seen.len() <= 4, "told more often than the cuts were: {seen:?}");
 }
 
+#[test]
+fn a_snapshot_of_many_megabytes_does_not_hold_the_screen_for_the_whole_of_it() {
+    // The picture that a server gives a pane that attaches is put in as a frame of output is: a snapshot of tens of megabytes (a very long
+    // history, or a far end that means harm) is no stop of the window for as long as its parse, either.
+    let session = Session::from_panes_for_test(7, vec![info(7)]);
+    let (sink, _pane) = pane_of(&session, 7);
+    let line: &[u8] = b"\x1b[31mred\x1b[0m \x1b[1;32mgreen\x1b[0m the quick brown fox jumps over the lazy dog 0123456789 \x1b[44mblue\x1b[0m\r\n";
+    let snapshot: Vec<u8> = line.iter().copied().cycle().take(48 << 20).collect();
+    let feeder = {
+        let sink = sink.clone();
+        std::thread::spawn(move || sink.restore(80, 24, &snapshot))
+    };
+    let mut longest = Duration::ZERO;
+    while !feeder.is_finished() {
+        let began = Instant::now();
+        drop(sink.term.lock());
+        longest = longest.max(began.elapsed());
+        std::thread::sleep(Duration::from_micros(200));
+    }
+    feeder.join().expect("the pane's parser did not panic");
+    assert!(longest < Duration::from_millis(50), "the screen was held for {longest:?} by one snapshot");
+}
