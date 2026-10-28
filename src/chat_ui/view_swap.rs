@@ -4,9 +4,10 @@
 //! When the rows are replaced, everything that is made of the rows is made again, as a Thread that is begun over a conversation that is there
 //! already makes it (`ChatView::new`). The list is not: the rows that the preview and the session say alike (found by what they say, from the end,
 //! `ChatLog::swapped`) stay in it as they are, and only what lies between them is replaced (`splice_between`), so that the row at the top of a
-//! reader who had gone up, and the end of a reader who had not, stand where they stood, and no row is drawn twice. Where no row is the same
-//! (the file was not the session) the list is made again at its end, and a reader is taken to the message they were at by what it says, as a
-//! place that was kept over a trip to the agent's own screen is (`reading_place::come_back`).
+//! reader who had gone up stands where they stood, and no row is drawn twice. A reader at the end has the list made again at its end, which is
+//! where they stay (and is what a Thread that loaded the session has). Where no row is the same (the file was not the session) the list is made
+//! again too, and a reader who had gone up is taken to the message they were at by what it says, as a place that was kept over a trip to the
+//! agent's own screen is (`reading_place::come_back`).
 //!
 //! While the preview stands the field says who it connects to, and a quiet way back to the Terminal is offered after a while, as the card of
 //! a start offers it (`workspace::switch_cover::OFFERS_BACK_AFTER`): the card is not up, so its button is not there.
@@ -117,7 +118,11 @@ impl ChatView {
                 pairs.push((old, new));
             }
         }
-        if !pairs.is_empty() && self.list.update(cx, |list, cx| splice_between(list, &pairs, old_count, count, cx)) {
+        // A reader at the end stays at the end whatever lies above, so for them the list is made again, as a Thread that loaded the session has it:
+        // the rows are measured afresh and the Thread is the one that a start with no preview ends with. A reader who had gone up has the rows that
+        // both lists have kept in place.
+        let at_the_end = self.list.read(cx).is_following_tail();
+        if !at_the_end && !pairs.is_empty() && self.list.update(cx, |list, cx| splice_between(list, &pairs, old_count, count, cx)) {
             return;
         }
         self.list.update(cx, |list, cx| list.reset(count, cx));
