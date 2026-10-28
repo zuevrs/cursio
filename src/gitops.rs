@@ -25,6 +25,10 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 mod cli;
+/// The unchanged lines around the changes of a file (`Show 20 more lines`): the stretches between the pieces of a diff and what is opened.
+pub mod context;
+#[cfg(test)]
+mod context_tests;
 mod gh;
 mod graph;
 #[cfg(test)]
@@ -1073,6 +1077,9 @@ pub enum Scope {
     Staged,
     /// What differs in the working tree since the merge-base with the default/base branch (`git merge-base <base> HEAD`).
     BranchBase,
+    /// What differs from the last commit, whether it is staged or not (`git diff HEAD`): the whole change of a file that is opened with no
+    /// part of it asked for. Only the window's own reading of a file uses it; the command line has no word for it.
+    Head,
 }
 
 /// The files that changed between the branch's merge-base with the trunk/base branch and the working tree.
@@ -1231,11 +1238,20 @@ pub fn diff_text(root: &Path, path: &str, scope: Scope) -> Result<String, Error>
 /// What git writes for the whole project, or with a `path` for that one, in a scope: for a person or an agent to read.
 /// A file that git does not track yet is not in a diff (`status` lists it).
 pub fn diff_all(root: &Path, path: Option<&str>, scope: Scope) -> Result<String, Error> {
+    diff_in(root, path, scope, context::USUAL)
+}
+
+/// `diff_all` with `lines` of context on each side of a change in place of git's three: `cursio git diff --context N`. With as many lines as the
+/// file has, the whole file is one piece (see `context`).
+pub fn diff_in(root: &Path, path: Option<&str>, scope: Scope, lines: usize) -> Result<String, Error> {
     let spec = path.map(spec).transpose()?;
     let base_oid = if scope == Scope::BranchBase { Some(base_merge_oid(root)?.1) } else { None };
-    let mut args = vec!["diff", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", "--unified=3"];
+    let unified = format!("--unified={lines}");
+    let mut args = vec!["diff", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", unified.as_str()];
     if scope == Scope::Staged {
         args.push("--cached");
+    } else if scope == Scope::Head {
+        args.push("HEAD");
     } else if let Some(oid) = &base_oid {
         args.push(oid);
     }
