@@ -69,6 +69,8 @@ pub enum Stage {
 }
 
 impl Stage {
+    /// Every stage in the order a start goes through them (the tests pin that order and the one word of each).
+    #[cfg(test)]
     pub const ALL: [Stage; 14] = [
         Stage::Press,
         Stage::Decided,
@@ -208,7 +210,8 @@ impl Record {
             .collect()
     }
 
-    /// The milliseconds of a stage since the press, when it came.
+    /// The milliseconds of a stage since the press, when it came (the tests read a record by stage).
+    #[cfg(test)]
     pub fn ms_of(&self, stage: Stage) -> Option<u64> {
         self.marks.iter().find(|mark| mark.stage == stage).map(|mark| mark.ms)
     }
@@ -244,7 +247,8 @@ impl Clock {
         self.way
     }
 
-    /// The press as a time of the clock of the computer, for `external`.
+    /// The press as a time of the clock of the computer, for `external` (the tests of the window feed it times of their own).
+    #[cfg(test)]
     pub fn press_unix_ms(&self) -> u64 {
         self.press_unix_ms
     }

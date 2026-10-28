@@ -101,11 +101,10 @@ impl Stages {
                 self.mark(Stage::FirstUpdate, at);
                 self.last_update = Some(at);
             }
-            Ev::Tick => {
-                if self.replaying && self.last_update.is_some_and(|last| at.saturating_sub(last) >= QUIET_AFTER) {
+            Ev::Tick
+                if self.replaying && self.last_update.is_some_and(|last| at.saturating_sub(last) >= QUIET_AFTER) => {
                     self.replay_over();
                 }
-            }
             _ => {}
         }
     }
