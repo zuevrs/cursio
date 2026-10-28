@@ -17,6 +17,8 @@
 //! A file of the person's that a writer is about to replace or take away (an agent's settings, the patch file of dsh) is kept first in
 //! the same way: `keep_copy` makes the copy, with the mode that the file has and on the disk, and the writer goes on only when it returns.
 
+#[cfg(test)]
+use std::cell::Cell;
 use std::fs::{DirBuilder, File, OpenOptions, Permissions};
 use std::io::{Error, ErrorKind, Read as _, Result, Write as _};
 use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _, PermissionsExt as _};
@@ -32,6 +34,8 @@ mod aside_tests;
 mod piece_tests;
 #[cfg(test)]
 mod copy_tests;
+#[cfg(test)]
+mod disk_failure_tests;
 mod private;
 pub use private::{append_private, fresh_private_folder, make_private_folders};
 // Only the window's editor door and the tests ask it: the headless server makes its folders through `peer::private_folder`.
@@ -107,23 +111,72 @@ fn put(path: &Path, mode: Mode, to_disk: bool, fill: impl FnOnce(&mut File) -> R
         return Err(Error::from_raw_os_error(libc::EISDIR));
     }
     let folder = target.parent().filter(|folder| !folder.as_os_str().is_empty()).unwrap_or(Path::new("."));
-    DirBuilder::new().recursive(true).mode(0o700).create(folder)?;
+    make_folder(folder)?;
+    clean_after_crashes(folder);
     let staging = staging_beside(&target);
-    let written = stage(&staging, mode, to_disk, fill).and_then(|()| std::fs::rename(&staging, &target));
+    let written = stage(&staging, mode, to_disk, fill).and_then(|()| take_place(&staging, &target));
     if written.is_err() {
         let _ = std::fs::remove_file(&staging);
     }
     written
 }
 
+/// The folder of a file, made for the person alone with the folders above it where they are not there. A path that is there and is not
+/// a folder is told as that: the system's own words for it (`mkdir` of a file's name) are `it is there already`, which is the matter
+/// the other way round, and the person would look for a file that is not wanted. A link that leads nowhere is not there.
+fn make_folder(folder: &Path) -> Result<()> {
+    DirBuilder::new().recursive(true).mode(0o700).create(folder).map_err(|error| {
+        if error.kind() != ErrorKind::AlreadyExists {
+            return error;
+        }
+        // The first part of the path that is there at all (`mkdir` said so) is a file, or a link to nothing.
+        let stuck = folder.ancestors().find(|at| std::fs::symlink_metadata(at).is_ok()).unwrap_or(folder);
+        Error::from_raw_os_error(if std::fs::metadata(stuck).is_err() { libc::ENOENT } else { libc::ENOTDIR })
+    })
+}
+
+/// The rename that puts the new file where the old one is. A test makes it fail with the error of a system call (`kit::RENAME_FAILS`:
+/// `EXDEV`, which a rename beside the file cannot meet on a disk of this Mac but a union or a network file system gives).
+fn take_place(staging: &Path, target: &Path) -> Result<()> {
+    #[cfg(test)]
+    if let Some(code) = kit::RENAME_FAILS.with(Cell::take) {
+        return Err(Error::from_raw_os_error(code));
+    }
+    std::fs::rename(staging, target)
+}
+
+/// The longest name that a file has on the disks that Cursio meets (APFS and ext4 both give 255 bytes).
+const NAME_MAX: usize = 255;
+
 /// A name of its own beside `target` for each write (the process and the write in it): two windows, or a window and a command, that
-/// write the same file at the same moment would share a name that both write and one puts in place, the other failing.
+/// write the same file at the same moment would share a name that both write and one puts in place, the other failing. A name of a
+/// file that is already too long for the piece to carry its own is cut at a whole letter (`piece_stem`): the piece is only ever
+/// renamed, and the file that a person named with 250 letters is written as a file of 20 letters is.
 fn staging_beside(target: &Path) -> PathBuf {
     use std::sync::atomic::{AtomicU64, Ordering};
     static NEXT: AtomicU64 = AtomicU64::new(0);
-    let mut name = target.file_name().unwrap_or_default().to_os_string();
-    name.push(piece_suffix(std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
+    let file = target.file_name().unwrap_or_default();
+    let suffix = piece_suffix(std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed));
+    let mut name = match file.to_str() {
+        Some(text) => std::ffi::OsString::from(piece_stem(text, suffix.len())),
+        None => file.to_os_string(),
+    };
+    name.push(suffix);
     target.with_file_name(name)
+}
+
+/// The head of a file's name that the name of its piece keeps: all of it where the piece's name fits (`suffix_len` more bytes), and
+/// else as many whole letters as leave room for them. A name cut in the middle of a letter is no name for APFS.
+fn piece_stem(file: &str, suffix_len: usize) -> &str {
+    let room = NAME_MAX.saturating_sub(suffix_len);
+    if file.len() <= room {
+        return file;
+    }
+    let mut end = room;
+    while !file.is_char_boundary(end) {
+        end -= 1;
+    }
+    &file[..end]
 }
 
 /// What a write adds to the name of its file for the piece that it makes first: a dot, the number of the process, a dash, the piece's
@@ -132,15 +185,53 @@ fn piece_suffix(process: u32, n: u64) -> String {
     format!(".{process}-{n}.part")
 }
 
-/// Whether `name` is the name of a piece that a write of the file called `file` made, and that a crash may have left: the file's name
-/// and then what `piece_suffix` makes of two numbers, and nothing else. Whatever cleans up after a crash (`scrollsave::prune`) names
-/// no more than this.
-pub(crate) fn is_piece_of(name: &str, file: &str) -> bool {
-    let Some(rest) = name.strip_prefix(file).and_then(|rest| rest.strip_prefix('.')).and_then(|rest| rest.strip_suffix(".part")) else {
-        return false;
-    };
+/// A piece's name taken apart: what it keeps of its file's name, and the number of the process that made it. None for a name that
+/// is not what `piece_suffix` makes after a name (`ending` is `.part` for the writers of this module; the state's own writer says
+/// `.tmp`, which has the same two numbers).
+fn split_piece<'a>(name: &'a str, ending: &str) -> Option<(&'a str, &'a str)> {
     let digits = |text: &str| !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit());
-    !file.is_empty() && rest.split_once('-').is_some_and(|(process, n)| digits(process) && digits(n))
+    let (rest, n) = name.strip_suffix(ending)?.rsplit_once('-')?;
+    let (stem, process) = rest.rsplit_once('.')?;
+    (digits(process) && digits(n) && !stem.is_empty()).then_some((stem, process))
+}
+
+/// Whether `name` is the name of a piece that a write of the file called `file` made, and that a crash may have left: the file's name
+/// (or its head, where the name is too long for a piece to carry it: `piece_stem`) and then what `piece_suffix` makes of two numbers,
+/// and nothing else. Whatever cleans up after a crash (`scrollsave::prune`) names no more than this.
+pub(crate) fn is_piece_of(name: &str, file: &str) -> bool {
+    !file.is_empty() && split_piece(name, ".part").is_some_and(|(stem, _)| stem == piece_stem(file, name.len() - stem.len()))
+}
+
+/// What a crash leaves: the piece of a write that was cut off with its process (`kill -9`, a power cut). The piece's name has the number
+/// of a process that nothing carries now, so no write that comes makes the same name and nothing would ever take it away, and each
+/// crash is a piece for good. The first write into a folder in each process looks through the folder once (at most `LOOK_AT` names, so
+/// that a folder of thousands of files does not cost the window's thread more than a few milliseconds) and takes away the pieces of
+/// processes that are gone: the ones of this process, and of any that still runs (a second window writes now), stay. What a person
+/// reads is never a piece: no reader names one. `.tmp` is the ending of the state's own writer, which names its pieces the same way.
+pub(crate) fn clean_after_crashes(folder: &Path) {
+    use std::collections::BTreeSet;
+    use std::sync::Mutex;
+    const LOOK_AT: usize = 5_000;
+    static LOOKED_AT: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
+    let first = LOOKED_AT.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).insert(folder.to_path_buf());
+    if !first {
+        return;
+    }
+    let Ok(entries) = std::fs::read_dir(folder) else { return };
+    for entry in entries.flatten().take(LOOK_AT) {
+        let Some(name) = entry.file_name().to_str().map(str::to_owned) else { continue };
+        let Some((_, process)) = split_piece(&name, ".part").or_else(|| split_piece(&name, ".tmp")) else { continue };
+        if process.parse::<u32>().is_ok_and(|process| process != std::process::id() && !is_running(process)) {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
+}
+
+/// Whether a process of that number is there (it may be another account's: that is there too). A number that no process has is one.
+fn is_running(process: u32) -> bool {
+    let Ok(process) = i32::try_from(process) else { return true };
+    // SAFETY: signal 0 is not sent, it only asks whether the process could be.
+    unsafe { libc::kill(process, 0) == 0 || Error::last_os_error().raw_os_error() != Some(libc::ESRCH) }
 }
 
 /// The new file, with its bytes and its mode from the first moment (one made with the usual mode and changed after is readable by
