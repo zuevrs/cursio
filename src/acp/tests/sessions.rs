@@ -1170,64 +1170,60 @@ fn a_held_session_in_waiting_or_failed_recovers_on_try_again_or_continues_in_a_c
 #[test]
 fn a_stand_in_that_starts_a_grandchild_in_its_own_session_leaves_nothing_of_the_old_agent_alive_when_ended() {
     let lock_file = std::env::temp_dir().join(format!("cursio-setsid-holder-{}", std::process::id()));
-    // One stand-in is started and ended, and how long the ending took is returned. The ending has a second of its own (`end_group`), and a
-    // process that was not run for a while (held still, or starved) makes one call take long and never short, while a call that waits on the
-    // grandchild's pipes takes long every time: so when the first call took the bound, the better of two is what the bound is for.
-    let ended = || {
-        let (tx, rx) = mpsc::channel();
-        let backlog = std::sync::Arc::new(cli::Backlog::new(cli::MOST_QUEUED));
-        let _ = std::fs::remove_file(&lock_file);
-        // The stand-in writes a lock file, starts a grandchild in its own session (`setsid`) that inherits stdout/stderr,
-        // and removes the lock file when ended by SIGTERM (as switching Thread -> Terminal -> Thread ends the first `cursio acp`).
-        let script = format!(
-            "trap 'rm -f \"{}\"; exit 0' TERM; echo $$ > \"{}\"; \
-             python3 -c 'import os, sys, time; os.setsid(); print(os.getpid(), flush=True); time.sleep(30)' & \
-             wait",
-            lock_file.display(),
-            lock_file.display(),
-        );
-        let cmd = vec!["sh".to_string(), "-c".to_string(), script];
-        let agent = cli::start_agent(&cmd, &std::env::temp_dir(), &tx, &backlog).expect("start stand-in");
-        let grandchild_pid: i32 = loop {
-            match rx.recv_timeout(Duration::from_secs(10)) {
-                Ok(Ev::Noise(line)) => {
-                    if let Ok(pid) = line.trim().parse::<i32>() {
-                        break pid;
-                    }
+    let (tx, rx) = mpsc::channel();
+    let backlog = std::sync::Arc::new(cli::Backlog::new(cli::MOST_QUEUED));
+    let _ = std::fs::remove_file(&lock_file);
+    // The stand-in writes a lock file, starts a grandchild in its own session (`setsid`) that inherits stdout/stderr,
+    // and removes the lock file when ended by SIGTERM (as switching Thread -> Terminal -> Thread ends the first `cursio acp`).
+    let script = format!(
+        "trap 'rm -f \"{}\"; exit 0' TERM; echo $$ > \"{}\"; \
+         python3 -c 'import os, sys, time; os.setsid(); print(os.getpid(), flush=True); time.sleep(30)' & \
+         wait",
+        lock_file.display(),
+        lock_file.display(),
+    );
+    let cmd = vec!["sh".to_string(), "-c".to_string(), script];
+    let agent = cli::start_agent(&cmd, &std::env::temp_dir(), &tx, &backlog).expect("start stand-in");
+    // The line is what is waited for, as long as a starved machine needs to start a shell and a python: a stand-in that never says it ends this wait.
+    let said_by = Instant::now() + Duration::from_secs(60);
+    let grandchild_pid: i32 = loop {
+        match rx.recv_timeout(said_by.saturating_duration_since(Instant::now())) {
+            Ok(Ev::Noise(line)) => {
+                if let Ok(pid) = line.trim().parse::<i32>() {
+                    break pid;
                 }
-                Ok(_) => {}
-                Err(_) => panic!("stand-in did not report its setsid grandchild pid"),
             }
-        };
-        assert!(lock_file.exists(), "the first stand-in holds the session lock while running");
-
-        let began = Instant::now();
-        let cli::Agent { pid, to, .. } = agent;
-        drop(to);
-        cli::end_group(pid, &rx);
-        let took = began.elapsed();
-
-        // Clean up the detached grandchild before asserting.
-        unsafe {
-            libc::kill(grandchild_pid, libc::SIGKILL);
+            Ok(_) => {}
+            Err(_) => panic!("stand-in did not report its setsid grandchild pid"),
         }
-        let old_agent_alive = unsafe { libc::kill(pid, 0) } == 0;
-        let still_locked = lock_file.exists();
-        let _ = std::fs::remove_file(&lock_file);
-
-        assert!(!old_agent_alive, "nothing of the old stand-in process group is still alive when the next cursio acp loads the session");
-        assert!(!still_locked, "the first stand-in released its session lock when ended");
-        took
     };
-    let bound = Duration::from_secs(2);
-    let mut took = Duration::MAX;
-    for _ in 0..2 {
-        took = took.min(ended());
-        if took < bound {
-            break;
-        }
+    assert!(lock_file.exists(), "the first stand-in holds the session lock while running");
+
+    let cli::Agent { pid, to, .. } = agent;
+    drop(to);
+    cli::end_group(pid, &rx);
+    // The grandchild sleeps for 30 s in a session of its own, where the signals to the group do not reach it. An ending that waited on its pipes
+    // could only have returned when it did, so that it is still there when `end_group` returns says that nothing was waited on. (This was a bound
+    // of two seconds on how long the ending took, which a machine that did not run the test for that long was enough to break.)
+    let waited_on_the_grandchild = unsafe { libc::kill(grandchild_pid, 0) } != 0;
+    // Clean up the detached grandchild before asserting.
+    unsafe {
+        libc::kill(grandchild_pid, libc::SIGKILL);
     }
-    assert!(took < bound, "ending the first stand-in did not wait on the setsid grandchild's pipes: the better of two took {took:?}");
+    // `end_group` returns when no one of the group can be signalled, and an agent that has ended and is not yet waited for is no one who can be (a
+    // signal to its group says it is not there, and one to the agent says it is: it is a zombie). That it is waited for is the waiter thread's, a
+    // moment after. So it is waited for here, and it is the end of the old agent that is asked about.
+    let waited_for_by = Instant::now() + Duration::from_secs(30);
+    while unsafe { libc::kill(pid, 0) } == 0 && Instant::now() < waited_for_by {
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    let old_agent_alive = unsafe { libc::kill(pid, 0) } == 0 || unsafe { libc::kill(-pid, 0) } == 0;
+    let still_locked = lock_file.exists();
+    let _ = std::fs::remove_file(&lock_file);
+
+    assert!(!waited_on_the_grandchild, "ending the first stand-in did not return before the setsid grandchild was gone: it waited on its pipes");
+    assert!(!old_agent_alive, "nothing of the old stand-in process group is still alive when the next cursio acp loads the session");
+    assert!(!still_locked, "the first stand-in released its session lock when ended");
 }
 
 #[test]
