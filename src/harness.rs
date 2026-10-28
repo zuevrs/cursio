@@ -264,6 +264,12 @@ struct ScriptedPlatform {
     clipboard: ScriptedClipboard,
 }
 
+/// What a scripted run answers when anything asks the platform to keep the Mac awake: a guard, given at once, that does nothing. The real
+/// platform's guard is a real assertion, and a scripted run (a test, the e2e suite, the golden check) must never hold the Mac awake.
+fn no_idle_sleep_guard() -> gpui_kit::Task<gpui_kit::Result<gpui_kit::ActivityGuard>> {
+    gpui_kit::Task::ready(Ok(gpui_kit::ActivityGuard::noop()))
+}
+
 impl ScriptedPlatform {
     fn new(inner: std::rc::Rc<dyn gpui_kit::Platform>) -> Self {
         Self {
@@ -474,8 +480,8 @@ impl gpui_kit::Platform for ScriptedPlatform {
         self.inner.on_thermal_state_change(callback)
     }
 
-    fn prevent_idle_sleep(&self, reason: &str) -> gpui_kit::Task<gpui_kit::Result<gpui_kit::ActivityGuard>> {
-        self.inner.prevent_idle_sleep(reason)
+    fn prevent_idle_sleep(&self, _reason: &str) -> gpui_kit::Task<gpui_kit::Result<gpui_kit::ActivityGuard>> {
+        no_idle_sleep_guard()
     }
 
     fn set_app_identity(&self, identifier: &str, name: &str) {
@@ -3355,3 +3361,5 @@ mod strict;
 mod controls_tests;
 #[cfg(feature = "offscreen")]
 mod waitctl;
+#[cfg(test)]
+mod idle_sleep_tests;
