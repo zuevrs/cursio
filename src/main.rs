@@ -54,6 +54,7 @@ mod hooks;
 mod import;
 mod install;
 mod io_words;
+mod log_tidy;
 #[cfg(test)]
 mod error_words_tests;
 mod library;
