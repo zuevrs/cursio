@@ -4237,3 +4237,23 @@ sleep 30
 #[cfg(test)]
 #[path = "session_burst_tests.rs"]
 mod burst_tests;
+
+/// The far ends of the hostile tests of a Computer's wire, and the tests by topic (`night_computer_wire_hostile`).
+#[cfg(test)]
+#[path = "session_hostile_kit.rs"]
+mod hostile_kit;
+
+/// Text before the first frame, and what ssh and the far end say when the connection is refused.
+#[cfg(test)]
+#[path = "session_hostile_banner_tests.rs"]
+mod hostile_banner_tests;
+
+/// What a window does with a line that turns hostile after the first frame, and with a server of another build.
+#[cfg(test)]
+#[path = "session_hostile_stream_tests.rs"]
+mod hostile_stream_tests;
+
+/// Looking for a computer again and again, a computer that is dead, and the leaks of a thousand sessions.
+#[cfg(test)]
+#[path = "session_hostile_reconnect_tests.rs"]
+mod hostile_reconnect_tests;

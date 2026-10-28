@@ -993,6 +993,15 @@ pub fn connector(machine: &MachineConfig) -> Connector {
     Arc::new(move || connect_with(&program(), &machine, CONNECT))
 }
 
+/// The same through a program of a test's own (a stand-in for ssh) and the time that the far end has to say it is ready. A test
+/// that runs side by side with others cannot set `CURSIO_SSH` (it is the whole process's), and `Session::remote` asks the
+/// system's `tailscale` after a failure, so the session tests of a login that is hostile come here.
+#[cfg(all(test, feature = "gui"))]
+pub(crate) fn connector_through(program: &str, machine: &MachineConfig, timeout: Duration) -> Connector {
+    let (program, machine) = (program.to_string(), machine.clone());
+    Arc::new(move || connect_with(&program, &machine, timeout))
+}
+
 /// Starts ssh, waits for the far end to say it is ready, and returns the
 /// socket that is joined to it.
 fn connect_with(program: &str, machine: &MachineConfig, timeout: Duration) -> io::Result<UnixStream> {
