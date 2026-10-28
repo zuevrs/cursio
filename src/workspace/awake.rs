@@ -609,4 +609,33 @@ mod window_tests {
         assert_eq!(trail.moves(), [Move::Took, Move::LetGo], "the window went and the hold with it, with an agent still at work");
         drop(guard);
     }
+
+    #[gpui_kit::test]
+    fn the_own_beat_of_the_window_is_what_tells_the_hold(cx: &mut TestAppContext) {
+        // The tests above tell the hold themselves (`keep_awake_at`), because `quiet_workspace` takes the window's own beat away. This one
+        // gives the beat back, so that the one line of `look_for_quiet` that calls the hold is under a test as well.
+        let (_guard, handle, workspace) = window(cx, |window, cx| {
+            let mut ws = quiet_workspace(window, cx);
+            tab_of(&mut ws, &[1], "one", window, cx);
+            ws.panes[&1].terminal.update(cx, |term, _| term.process = Some("claude".to_string()));
+            ws.start_listening(window, cx);
+            ws
+        });
+        choose(cx, handle, &workspace, KeepAwake::WhileWorking);
+        say(cx, &workspace, 1, Some(AgentState::Working));
+        assert_eq!(moves(cx, &workspace), [], "nothing is told before the first beat");
+
+        // A beat is a second at most (`start_listening`).
+        cx.executor().advance_clock(Duration::from_millis(1100));
+        cx.run_until_parked();
+        assert_eq!(moves(cx, &workspace), [Move::Took], "the first beat took the hold for the agent at work");
+        cx.executor().advance_clock(Duration::from_millis(1100));
+        cx.run_until_parked();
+        assert_eq!(moves(cx, &workspace), [Move::Took], "and the next one holds on, it does not take it again");
+
+        choose(cx, handle, &workspace, KeepAwake::Off);
+        cx.executor().advance_clock(Duration::from_millis(1100));
+        cx.run_until_parked();
+        assert_eq!(moves(cx, &workspace), [Move::Took, Move::LetGo], "the beat after Off let go, with the agent still at work");
+    }
 }
