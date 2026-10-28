@@ -418,7 +418,9 @@ fn an_ask_that_waits_holds_the_door_back_until_the_agent_hangs_up() {
     assert!(log.asked().is_some() && !log.over);
     assert!(!offered(&log), "the agent waits for an answer that a new session would cut off");
     log.apply(Event::Over);
-    assert!(log.asked().is_some() && log.over);
+    // Mended to the new fact (night_thread_interactions, D1): the end of the program settles the question that waited, as one that nobody
+    // answered, so none is asked any more; it stayed open and live before, which was the fault.
+    assert!(log.asked().is_none() && log.over);
     assert!(offered(&log), "an agent that is gone asks nothing any more: the way on is the summary");
 }
 
