@@ -1,6 +1,7 @@
 Hello who="omp" cwd="/work/project" ready=false session=-
 Forkable can=true
 Takes image=false
+Wakeable can=true
 {"t":"commands","items":[{"name":"modelpreset","about":"Switch model role preset","hint":"preset"},{"name":"smol","about":"Set smol (fast/cheap) model role","hint":"model"},{"name":"slow","about":"Set slow (deep reasoning) model role","hint":"model"},{"name":"role","about":"Set a model role (default, smol, slow, plan, commit)","hint":"role model"}]}
 Hello who="omp 18.6.1" cwd="/work/project" ready=true session="omp-sess-1"
 User queued=false text="subagent"

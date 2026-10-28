@@ -1,6 +1,7 @@
 Hello who="cursor-agent" cwd="/work/project" ready=false session=-
 Forkable can=false
 Takes image=true
+Wakeable can=true
 Hello who="Cursor Agent 0.50.0" cwd="/work/project" ready=true session="cur-sess-1"
 User queued=false text="trace"
 Started

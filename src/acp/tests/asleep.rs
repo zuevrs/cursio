@@ -1,0 +1,268 @@
+//! A Thread that lets its agent go while it is quiet and brings it back at the next message (`g_asleep`): what the engine does when the
+//! window asks it to sleep, while the agent is not there, and at the wake. The agent here is a stand-in that has `session/load`; it is
+//! given the command of an agent whose card says that it comes back (`vendors::wake`), for a command nobody knows is never let go of.
+
+use super::*;
+
+/// A Claude Code Thread: its card says that it comes back from its session.
+fn claude() -> Options {
+    Options { command: vec!["/opt/fake/claude".into(), "--acp".into()], ..chatty() }
+}
+
+fn comes_back() -> Value {
+    json!({"loadSession": true})
+}
+
+fn say(talk: &mut Talk, text: &str) {
+    talk.says(chat::Input::Say { text: text.into(), files: Vec::new() });
+}
+
+/// The id of the prompt that was sent last: what its end is told by.
+fn last_prompt(talk: &Talk) -> u64 {
+    talk.sent.iter().rev().find(|value| value["method"] == "session/prompt").and_then(|value| value["id"].as_u64()).expect("a prompt was sent")
+}
+
+fn ends_turn(talk: &mut Talk) {
+    let id = last_prompt(talk);
+    talk.update(said("hello"));
+    talk.hears(json!({"jsonrpc": "2.0", "id": id, "result": {"stopReason": "end_turn"}}));
+}
+
+/// What the agent says of itself, the same at every start of its program.
+fn who_it_is(id: u64, capabilities: Value) -> Value {
+    json!({"jsonrpc": "2.0", "id": id, "result": {
+        "protocolVersion": 1,
+        "agentInfo": {"name": "fake", "title": "Fake Agent", "version": "1.2"},
+        "agentCapabilities": capabilities,
+        "authMethods": [],
+    }})
+}
+
+/// A Thread with one turn behind it that waits for the next: nothing at work, nothing queued.
+fn waiting_thread(options: Options, capabilities: Value) -> Talk {
+    let mut talk = Talk::new(options);
+    up_with(&mut talk, capabilities);
+    assert_eq!(talk.sent[1]["method"], "session/new");
+    talk.hears(json!({"jsonrpc": "2.0", "id": 2, "result": {"sessionId": "s1"}}));
+    say(&mut talk, "hi");
+    ends_turn(&mut talk);
+    talk
+}
+
+/// The events as a window applies them, one log for what was told.
+fn log_of(told: Vec<chat::Event>) -> chat::ChatLog {
+    let mut log = chat::ChatLog::default();
+    for event in told {
+        log.apply(event);
+    }
+    log
+}
+
+fn fell_asleep(told: &[chat::Event]) -> bool {
+    told.iter().any(|event| matches!(event, chat::Event::Asleep { on: true }))
+}
+
+fn said_rows(log: &chat::ChatLog) -> Vec<String> {
+    log.items.iter().filter_map(|item| if let chat::Item::Said(text) = item { Some(text.clone()) } else { None }).collect()
+}
+
+fn user_rows(log: &chat::ChatLog) -> Vec<String> {
+    log.items.iter().filter_map(|item| if let chat::Item::User { text, .. } = item { Some(text.clone()) } else { None }).collect()
+}
+
+/// Answers the request that begins the start of the agent (who it is) and returns the request for the session that follows it.
+fn loads_session(talk: &mut Talk) -> Value {
+    talk.hears(who_it_is(last_id(talk), comes_back()));
+    let load = talk.sent.last().expect("something was asked").clone();
+    assert_eq!((load["method"].as_str(), load["params"]["sessionId"].as_str()), (Some("session/load"), Some("s1")), "{load}");
+    load
+}
+
+#[test]
+fn an_agent_that_says_it_goes_back_to_a_session_is_told_to_the_window_as_one_that_can_be_let_go_of() {
+    let mut talk = Talk::new(claude());
+    up_with(&mut talk, comes_back());
+    assert!(talk.chat.iter().any(|event| matches!(event, chat::Event::Wakeable { can: true })), "{:?}", talk.chat);
+}
+
+#[test]
+fn an_agent_that_does_not_say_so_or_whose_card_does_not_or_that_nobody_knows_is_told_as_one_that_stays_and_is_never_let_go_of() {
+    let kinds = [
+        ("claude says nothing of going back", claude(), json!({})),
+        ("pi's card does not say that it comes back", Options { command: vec!["/opt/fake/pi".into()], ..chatty() }, comes_back()),
+        ("a program nobody knows", Options { command: vec!["/opt/fake/nobody-knows".into()], ..chatty() }, comes_back()),
+    ];
+    for (why, options, capabilities) in kinds {
+        let mut talk = waiting_thread(options, capabilities);
+        assert!(talk.chat.iter().any(|event| matches!(event, chat::Event::Wakeable { can: false })), "{why}: {:?}", talk.chat);
+        talk.heard();
+        talk.says(chat::Input::Sleep);
+        assert_eq!(talk.sleeps, 0, "{why}");
+        assert!(!fell_asleep(&talk.heard()), "{why}");
+    }
+}
+
+#[test]
+fn a_thread_that_waits_lets_its_agent_go_when_asked_and_keeps_its_rows_and_its_session() {
+    let mut talk = waiting_thread(claude(), comes_back());
+    talk.heard();
+    talk.says(chat::Input::Sleep);
+    assert_eq!(talk.sleeps, 1, "the program is let go of once");
+    let told = talk.heard();
+    assert!(fell_asleep(&told), "{told:?}");
+    assert!(!told.iter().any(|event| matches!(event, chat::Event::Reset | chat::Event::Over)), "the Thread is not begun again: {told:?}");
+    // A second request, or one that came late, changes nothing.
+    talk.says(chat::Input::Sleep);
+    assert_eq!(talk.sleeps, 1);
+}
+
+#[test]
+fn a_thread_with_a_turn_at_work_or_a_command_that_still_runs_is_not_let_go_of() {
+    let mut talk = Talk::new(claude());
+    up_with(&mut talk, comes_back());
+    talk.hears(json!({"jsonrpc": "2.0", "id": 2, "result": {"sessionId": "s1"}}));
+    say(&mut talk, "start the server");
+    talk.says(chat::Input::Sleep);
+    assert_eq!(talk.sleeps, 0, "a turn is at work");
+    talk.update(call("c1", "Run the server", "execute", "in_progress"));
+    let id = last_prompt(&talk);
+    talk.hears(json!({"jsonrpc": "2.0", "id": id, "result": {"stopReason": "end_turn"}}));
+    talk.heard();
+    talk.says(chat::Input::Sleep);
+    assert_eq!(talk.sleeps, 0, "the turn ended and a command of it still runs: its end would cut it short");
+    assert!(!fell_asleep(&talk.heard()));
+}
+
+#[test]
+fn a_message_to_a_thread_that_sleeps_wakes_it_loads_its_session_without_showing_it_twice_and_goes_once_it_is_up() {
+    let mut talk = waiting_thread(claude(), comes_back());
+    let mut all = talk.heard();
+    talk.says(chat::Input::Sleep);
+    all.extend(talk.heard());
+    assert_eq!(talk.sleeps, 1);
+    let asked = talk.sent.len();
+    say(&mut talk, "again");
+    assert_eq!(talk.wakes, ["s1"], "the program is begun again, for the session it had");
+    let told = talk.heard();
+    assert!(told.iter().any(|event| matches!(event, chat::Event::User { text, queued: true, .. } if text == "again")), "{told:?}");
+    assert!(told.iter().any(|event| matches!(event, chat::Event::Hello { ready: false, session: Some(session), .. } if session == "s1")), "{told:?}");
+    assert!(!told.iter().any(|event| matches!(event, chat::Event::Reset)), "{told:?}");
+    all.extend(told);
+    assert_eq!(talk.sent[asked]["method"], "initialize");
+    assert_eq!(talk.sent.len(), asked + 1, "nothing else is asked before the agent has said who it is");
+    let load = loads_session(&mut talk);
+    // The agent tells again what was said in the session; the window has every row of it already.
+    in_session(&mut talk, "s1", user_said("m1", "hi"));
+    in_session(&mut talk, "s1", said("hello"));
+    talk.hears(json!({"jsonrpc": "2.0", "id": load["id"], "result": {}}));
+    let told = talk.heard();
+    assert!(!told.iter().any(|event| matches!(event, chat::Event::Said { .. } | chat::Event::User { queued: false, .. })), "{told:?}");
+    assert!(told.iter().any(|event| matches!(event, chat::Event::Hello { ready: true, .. })), "{told:?}");
+    all.extend(told);
+    assert_eq!(prompts_sent(&talk), ["hi", "again"], "what waited goes when the agent is up, once");
+    let log = log_of(all);
+    assert!(log.ready && !log.asleep && !log.waking, "the Thread is up and awake");
+    assert_eq!(said_rows(&log), ["hello"], "what the agent said is on the screen once");
+    assert_eq!(user_rows(&log), ["hi", "again"]);
+}
+
+#[test]
+fn a_message_typed_while_the_agent_wakes_waits_for_its_turn_and_a_second_request_to_sleep_is_refused() {
+    let mut talk = waiting_thread(claude(), comes_back());
+    talk.says(chat::Input::Sleep);
+    say(&mut talk, "again");
+    // The agent is still starting.
+    say(&mut talk, "and this");
+    talk.says(chat::Input::Sleep);
+    assert_eq!(talk.sleeps, 1, "a Thread that wakes is not let go of again");
+    assert_eq!(prompts_sent(&talk), ["hi"]);
+    let load = loads_session(&mut talk);
+    talk.hears(json!({"jsonrpc": "2.0", "id": load["id"], "result": {}}));
+    assert_eq!(prompts_sent(&talk), ["hi", "again"], "the first that waited goes");
+    ends_turn(&mut talk);
+    assert_eq!(prompts_sent(&talk), ["hi", "again", "and this"], "and the next after its end, not before");
+}
+
+#[test]
+fn an_agent_that_ends_while_it_wakes_leaves_the_thread_its_rows_and_the_card_of_a_session_that_did_not_open() {
+    let mut talk = waiting_thread(claude(), comes_back());
+    let mut all = talk.heard();
+    talk.says(chat::Input::Sleep);
+    say(&mut talk, "again");
+    talk.ev(Ev::Gone(Some(1)));
+    all.extend(talk.heard());
+    let log = log_of(all);
+    // `chat_states::did_not_open`: not up, a session that was asked for, no sign-in, over.
+    assert!(!log.ready && log.session.is_some() && !log.login && log.over, "the Thread is left with the card of a session that did not open");
+    assert!(!log.asleep && !log.waking);
+    assert_eq!(said_rows(&log), ["hello"], "its rows stay under the card");
+    assert_eq!(talk.exit, None, "the program stays for the card's two ways out");
+}
+
+#[test]
+fn what_comes_from_the_agent_that_was_let_go_of_is_not_heard() {
+    let mut talk = waiting_thread(claude(), comes_back());
+    talk.says(chat::Input::Sleep);
+    talk.heard();
+    talk.update(said("late words"));
+    talk.ev(Ev::Noise("a line of the old program".into()));
+    talk.ev(Ev::Gone(Some(0)));
+    let told = talk.heard();
+    assert!(told.is_empty(), "{told:?}");
+    assert_eq!(talk.exit, None, "the end of the program that was let go of is no end of the Thread");
+}
+
+#[test]
+fn a_window_that_comes_after_the_thread_fell_asleep_is_told_that_it_sleeps() {
+    let mut talk = waiting_thread(claude(), comes_back());
+    talk.says(chat::Input::Sleep);
+    talk.heard();
+    talk.says(chat::Input::Resend);
+    let told = talk.heard();
+    assert!(fell_asleep(&told), "{told:?}");
+    assert!(told.iter().any(|event| matches!(event, chat::Event::Wakeable { can: true })), "{told:?}");
+}
+
+#[test]
+fn a_setting_that_was_chosen_while_the_agent_slept_is_asked_of_the_agent_again_when_it_is_back() {
+    let mut talk = Talk::new(claude());
+    up_with(&mut talk, comes_back());
+    let mut session = omps_options();
+    session["sessionId"] = json!("s1");
+    talk.hears(json!({"jsonrpc": "2.0", "id": 2, "result": session}));
+    say(&mut talk, "hi");
+    ends_turn(&mut talk);
+    talk.says(chat::Input::Sleep);
+    assert_eq!(talk.sleeps, 1);
+    let asked = talk.sent.len();
+    talk.says(chat::Input::Set { id: "mode".into(), value: "plan".into() });
+    assert_eq!(talk.sent.len(), asked, "nothing is asked of an agent that is not there");
+    say(&mut talk, "again");
+    let load = loads_session(&mut talk);
+    // The session comes up as the agent keeps it: in the mode it had.
+    talk.hears(json!({"jsonrpc": "2.0", "id": load["id"], "result": omps_options()}));
+    let set = talk.sent.iter().rev().find(|value| value["method"] == "session/set_config_option").expect("asked of the agent again");
+    assert_eq!((set["params"]["configId"].as_str(), set["params"]["value"].as_str()), (Some("mode"), Some("plan")), "{set}");
+}
+
+#[test]
+fn the_log_of_a_thread_keeps_its_quiet_notes_through_a_sleep_and_a_wake_and_describes_where_it_is() {
+    let hello = |ready: bool| chat::Event::Hello { who: "Fake Agent".into(), cwd: "/work".into(), ready, session: Some("s1".into()) };
+    let mut log = log_of(vec![hello(true), chat::Event::Note { text: "Opened in a copy of the folder".into(), bad: false }]);
+    assert_eq!(log.items.len(), 1, "the note is a row");
+    log.apply(chat::Event::Asleep { on: true });
+    assert!(log.asleep && !log.waking && log.ready);
+    assert!(log.describe().contains(&"asleep".to_string()), "{:?}", log.describe());
+    log.apply(chat::Event::Asleep { on: false });
+    log.apply(hello(false));
+    assert!(!log.asleep && log.waking && !log.ready);
+    assert!(log.describe().contains(&"waking".to_string()), "{:?}", log.describe());
+    log.apply(hello(true));
+    assert!(log.ready && !log.waking, "up again");
+    assert_eq!(log.items.len(), 1, "the note of the conversation is not taken for a note of a start that is over");
+    // A Thread that is begun again (`Reset`) is no longer asleep, but it still knows that its agent can come back.
+    log.apply(chat::Event::Wakeable { can: true });
+    log.apply(chat::Event::Asleep { on: true });
+    log.apply(chat::Event::Reset);
+    assert!(!log.asleep && log.can_wake);
+}

@@ -507,6 +507,14 @@ pub enum Event {
         #[serde(default)]
         left: Option<u64>,
     },
+    /// The Thread's agent was let go of because it was quiet (`on: true`: its rows stay, and so does the session's id), or is being brought
+    /// back (`on: false`: the program asks the agent for the session again, and tells `Hello { ready: false }` until it is up). It is a
+    /// state of the Thread and no part of the conversation: a window that comes later is told it again.
+    Asleep { on: bool },
+    /// Whether this agent can be let go of and come back from its session (`session/load` or `session/resume`, which it said when it
+    /// started): without this word a window never asks it to sleep. Like `Forkable`, it is said once for each connection and again to
+    /// a window that comes later.
+    Wakeable { can: bool },
 }
 
 /// One thing that the person asked, in the tree of a session (`Event::Tree`).
@@ -847,6 +855,12 @@ pub enum Input {
     /// The program keeps them for the answer and puts their paths in its words once (`answer_files::fold`); only a question that is asked
     /// alone and keeps its answer takes any, and a file that is gone, too large or one too many is left out with a note that says why.
     Attach { ask: u64, files: Vec<String> },
+    /// Let the agent go: the Thread has been quiet and the agent can come back from its session (`Event::Wakeable`). The program does it only
+    /// where nothing is going on (no turn, no ask, nothing queued, no tool, no helper) and says nothing where it does not: the window asks
+    /// again no sooner than a minute later (`workspace::asleep::ASK_AGAIN`).
+    Sleep,
+    /// Bring the agent back from its session now, as a message does (a press on the chip that says it is asleep).
+    Wake,
 }
 
 /// An event as it is written on the screen, where only a window that knows of
@@ -1242,6 +1256,14 @@ pub struct ChatLog {
     /// The turn that is at work failed in a way that may pass and is sent again by itself (`Event::Retrying`): the working line says which
     /// try of how many and how long is left. The next thing the agent says or does clears it, as it does omp's notice above.
     pub retrying: Option<Retrying>,
+    /// The agent was let go of while the Thread was quiet (`Event::Asleep`): the rows stay, the session's id is kept, and the next message
+    /// brings it back.
+    pub asleep: bool,
+    /// The agent is being brought back from sleep: `ready` is false until it is up, and what it tells again of the session is not shown
+    /// (the rows are here). `Hello { ready: true }` ends it.
+    pub waking: bool,
+    /// The agent said, when it started, that it can come back from its session (`Event::Wakeable`); false until it says so.
+    pub can_wake: bool,
     /// What `tool_mut` has looked through (see `Scans`).
     pub(crate) scans: Scans,
 }
@@ -1454,6 +1476,7 @@ impl ChatLog {
                     can_rewind: self.can_rewind,
                     can_steer_subagents: self.can_steer_subagents,
                     no_images: self.no_images,
+                    can_wake: self.can_wake,
                     ..ChatLog::default()
                 };
             }
@@ -1488,10 +1511,17 @@ impl ChatLog {
                 all.extend(turns);
                 self.tree = Some(Tree { seq, turns: all, complete, error });
             }
+            Event::Wakeable { can } => self.can_wake = can,
+            Event::Asleep { on } => {
+                self.asleep = on;
+                // A wake begins: the window is told `Hello { ready: false }` next, and keeps every row it has.
+                self.waking = !on;
+            }
             Event::Hello { who, cwd, ready, session } => {
                 // What was said about how it goes with starting (that it waits for a session to be let go of) is not of
-                // the conversation once the agent is up; what went wrong (`bad`) and what the window put itself stay.
-                if ready && !self.ready {
+                // the conversation once the agent is up; what went wrong (`bad`) and what the window put itself stay. An agent that was
+                // woken from sleep has no start to forget: every quiet note of the Thread is of the conversation, and stays.
+                if ready && !self.ready && !self.waking {
                     let put_notes = &self.put_notes;
                     let before = self.items.len();
                     // Where the notes stand that go: a run of an earlier voice that was over them is that much shorter.
@@ -1522,6 +1552,7 @@ impl ChatLog {
                 self.preparing = None;
                 if ready {
                     self.loading_total = None;
+                    self.waking = false;
                 }
                 self.session = session;
             }
@@ -1728,6 +1759,7 @@ impl ChatLog {
                 self.over = true;
                 self.working = None;
                 self.login = false;
+                self.waking = false;
                 // Nothing more is told of what was at work, not even of a command that the agent kept after a good end of its turn.
                 self.settle_tools(0, &[]);
             }
@@ -2284,6 +2316,12 @@ impl ChatLog {
         }
         if self.login {
             lines.push("signing in at the terminal".to_string());
+        }
+        if self.asleep {
+            lines.push("asleep".to_string());
+        }
+        if self.waking {
+            lines.push("waking".to_string());
         }
         if self.over {
             lines.push("over".to_string());

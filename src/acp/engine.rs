@@ -6,6 +6,7 @@ mod keep;
 mod swap;
 mod account;
 mod retry;
+mod asleep;
 
 #[cfg(test)]
 pub(crate) use self::session::learned_settings;
@@ -67,6 +68,13 @@ pub enum Out {
     /// Run the agent's program again, with an environment that is read anew (the account in use is the one that is put in it), let go of
     /// the one that runs, and tell how it went (`Ev::Restarted`). What is said to the agent after this goes to the new one.
     Restart,
+    /// Let the agent's program go (the Thread is asleep: `asleep.rs`): it is asked to end and made to, and what it says after is not heard.
+    /// The engine says nothing to it until `Out::Wake`.
+    Sleep,
+    /// Run the agent's program again, for the Thread that was asleep, which is to go back to this session (the Codex adapter is run through
+    /// its bridge for a session that is gone back to, and the bridge wants the session's id): what the engine says to the agent after this,
+    /// in the same list, is said to the new one.
+    Wake { session: String },
 }
 
 /// What a window is told of the conversation, and what is kept of it, to tell
@@ -114,6 +122,9 @@ pub(super) struct Telling {
     pub(super) quiet: Vec<(chat::QuietKey, chat::Event)>,
     /// What the agent says of its models, in the groups that were told (`Event::ModelFacts`): told again as they are.
     pub(super) models: Vec<chat::Event>,
+    /// Whether the agent is let go of, and whether it can come back (`asleep.rs`): states of the Thread, told again to a window that comes later.
+    asleep: Option<chat::Event>,
+    wakeable: Option<chat::Event>,
 }
 
 /// How often a window is told that the program is there, which is how a window that comes later knows that it
@@ -272,6 +283,9 @@ enum Phase {
     Turn(u64),
     /// The agent's own sign-in is run at the terminal, and its end is waited for.
     Login,
+    /// The agent was let go of while the Thread was quiet: there is no program behind it, its session's id is kept, and a message or a
+    /// press on the chip begins it again (`asleep.rs`).
+    Asleep,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -728,6 +742,9 @@ pub struct Engine {
     side_wait: bool,
     /// A turn that failed in a way that may pass is sent again by itself, with a wait before each try (see `retry`).
     again: retry::Again,
+    /// The agent is being brought back from sleep (`asleep.rs`): it is asked for the session that the Thread has, and what it tells of it is not
+    /// shown, for the window has every row.
+    waking: bool,
 }
 
 /// A sign-in that is run at the terminal: what it is called, and what the engine was at when it began (which is what it is
@@ -836,12 +853,17 @@ impl Engine {
             switching: None,
             side_wait: false,
             again: retry::Again::default(),
+            waking: false,
         }
     }
 
     pub fn on(&mut self, ev: Ev, now: Duration) -> Vec<Out> {
         self.now = now;
         let mut out = Vec::new();
+        // The agent was let go of: what is still on its way from it is nothing of the Thread (`asleep.rs`).
+        if self.deaf(&ev) {
+            return out;
+        }
         // A sign of life: the agent's own sign-in is waited for for as long as there are any (see `SIGN_IN_WITHIN`).
         if matches!(self.phase, Phase::Auth(_)) && matches!(ev, Ev::Agent(_) | Ev::Noise(_) | Ev::Log(_) | Ev::Key(_) | Ev::Said(_)) {
             self.since = now;
@@ -882,7 +904,7 @@ impl Engine {
             Ev::Said(line) => self.said(line, Vec::new(), &mut out),
             Ev::InputEnd => {
                 self.input_ended = true;
-                if self.phase == Phase::Idle && self.queue.is_empty() {
+                if matches!(self.phase, Phase::Idle | Phase::Asleep) && self.queue.is_empty() {
                     self.leave(0, &mut out);
                 }
             }
@@ -1029,6 +1051,8 @@ impl Engine {
             chat::Event::Steerable { .. } => self.chat.steerable = Some(event.clone()),
             chat::Event::Goal { .. } => self.chat.goal = Some(event.clone()),
             chat::Event::Takes { .. } => self.chat.takes = Some(event.clone()),
+            chat::Event::Wakeable { .. } => self.chat.wakeable = Some(event.clone()),
+            chat::Event::Asleep { .. } => self.chat.asleep = Some(event.clone()),
             chat::Event::Titled { .. } => self.chat.titled = Some(event.clone()),
             chat::Event::Quiet { key, quiet } => {
                 self.chat.quiet.retain(|(held, _)| held != key);
@@ -1191,6 +1215,12 @@ impl Engine {
         }
         if let Some(takes) = self.chat.takes.clone() {
             out.push(Out::Chat(takes));
+        }
+        if let Some(wakeable) = self.chat.wakeable.clone() {
+            out.push(Out::Chat(wakeable));
+        }
+        if let Some(asleep) = self.chat.asleep.clone() {
+            out.push(Out::Chat(asleep));
         }
         if let Some(titled) = self.chat.titled.clone() {
             out.push(Out::Chat(titled));
@@ -1355,6 +1385,8 @@ impl Engine {
                 }
             }
             chat::Input::Attach { ask, files } => self.keep_answer_files(ask, &files, out),
+            chat::Input::Sleep => self.sleep(out),
+            chat::Input::Wake => self.wake(out),
         }
     }
 

@@ -238,6 +238,9 @@ pub(crate) mod limit_resume;
 #[cfg(all(test, feature = "offscreen"))]
 mod limit_resume_window_tests;
 mod asleep;
+mod asleep_watch;
+#[cfg(all(test, feature = "offscreen"))]
+mod asleep_watch_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
@@ -1193,6 +1196,8 @@ pub struct Workspace {
     secure_on: bool,
     /// The Threads that stopped for their agent's limit, and when each resets (`limit_resume.rs`); kept in the layout file.
     limit_waits: limit_resume::Waits,
+    /// How long each Thread has been quiet, for the one that may let its agent go (`asleep_watch.rs`).
+    idle: asleep_watch::Idle,
 }
 
 /// Where the commands that were run are: in the files of this Mac, or on the
