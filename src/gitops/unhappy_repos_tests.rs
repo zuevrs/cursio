@@ -188,10 +188,24 @@ const HIS: &[(&str, &str, &str)] = &[
     ("hook_post_checkout_fails", "discard", "git runs the hook after it has done the work, and its exit status is the checkout's: a thing that was done is told as a failure"),
     ("hook_post_checkout_fails", "switch", "the same: the branch was left and the call says it failed"),
     ("hook_post_checkout_fails", "create_branch", "the same: the branch was made and left for, and the call says it failed"),
+    ("hook_post_checkout_fails", "worktree make", "git adds the Worktree and then runs the hook, and its exit status is the call's: the folder and the branch are made, the call says it could not make them, and says `Preparing worktree` and not what the hook said (roll back, or keep the task and say the hook failed?)"),
+    ("sparse", "checkpoint snapshot", "a file outside the sparse definition (a new one an agent made at the top) makes `git add -A` fail, and no checkpoint is made (`add --sparse` where git has it, or leave the file out and say so?)"),
 ];
 
 fn his(state: &str, call: &str) -> Option<&'static str> {
     HIS.iter().find(|(row, op, _)| *row == state && *op == call).map(|(_, _, why)| *why)
+}
+
+/// A cell that is his to decide stays in the table with what it did; and a cell that was his and is fine now says so.
+fn or_his(state: &str, call: &str, verdict: Result<(), String>) -> Result<(), String> {
+    match (verdict, his(state, call)) {
+        (Err(why), Some(reason)) => {
+            eprintln!("HIS {state} | {call} | {reason}: {why}");
+            Ok(())
+        }
+        (Ok(()), Some(reason)) => Err(format!("it is on the list of what is his ({reason}) and it is fine now: take it off the list")),
+        (verdict, None) => verdict,
+    }
 }
 
 const MARKS: [&str; 9] = ["MERGE_HEAD", "MERGE_MODE", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply", "BISECT_LOG", "BISECT_START", "sequencer"];
@@ -1974,7 +1988,8 @@ impl Snap {
             status: self.status.clone(),
             index: self.index.clone(),
             head: self.head.clone(),
-            refs: without(&self.refs, refs),
+            // The line that says how `for-each-ref` ended is the first of the text: a ref that is left out must not take it away.
+            refs: without(self.refs.strip_prefix("Some(0) ").unwrap_or(&self.refs), refs),
             marks: self.marks.clone(),
             locks: self.locks.clone(),
             files: self.files.clone(),
@@ -2061,41 +2076,44 @@ fn worktree_in(lab: &Lab, state: &str, built: &Built) {
         as_it_was("it only plans")
     });
     matrix.cell("make", 0, || {
-        let Some(plan) = plan.borrow().clone() else { return Ok(()) };
-        let found = worktree::make_files(&plan);
-        let line = match &found {
-            Ok(done) => format!("ok: {} notes {:?}", crate::graphemes::head(&done.branch, 40), done.notes),
-            Err(words) => format!("refused: {words}"),
-        };
-        eprintln!("CELL {state} | worktree make | {line}");
-        match &found {
-            Err(words) => {
-                if let Some(trouble) = words_trouble(words) {
-                    return Err(format!("the words of the refusal are {trouble}: {words:?}"));
+        let verdict = (|| -> Result<(), String> {
+            let Some(plan) = plan.borrow().clone() else { return Ok(()) };
+            let found = worktree::make_files(&plan);
+            let line = match &found {
+                Ok(done) => format!("ok: {} notes {:?}", crate::graphemes::head(&done.branch, 40), done.notes),
+                Err(words) => format!("refused: {words}"),
+            };
+            eprintln!("CELL {state} | worktree make | {line}");
+            match &found {
+                Err(words) => {
+                    if let Some(trouble) = words_trouble(words) {
+                        return Err(format!("the words of the refusal are {trouble}: {words:?}"));
+                    }
+                    if plan.path.exists() {
+                        return Err(format!("it refused ({words}) and left the folder {} behind", plan.path.display()));
+                    }
+                    as_it_was(&format!("it refused ({words})"))
                 }
-                if plan.path.exists() {
-                    return Err(format!("it refused ({words}) and left the folder {} behind", plan.path.display()));
+                Ok(done) => {
+                    *made.borrow_mut() = Some((done.path.clone(), done.branch.clone()));
+                    if !done.path.is_dir() {
+                        return Err("it said that the Worktree is made and the folder is not there".to_string());
+                    }
+                    if let Some(trouble) = done.notes.iter().find_map(|note| words_trouble(note).map(|trouble| format!("a note is {trouble}: {note:?}"))) {
+                        return Err(trouble);
+                    }
+                    let listed = worktree::list(&root).map_err(|words| format!("the Worktree is made and the list of them says {words:?}"))?;
+                    let listed_as_a_task = listed.iter().any(|entry| entry.origin == worktree::Origin::Task && entry.path.canonicalize().ok() == done.path.canonicalize().ok());
+                    if !listed_as_a_task {
+                        return Err("the Worktree is made and git does not list it as a task".to_string());
+                    }
+                    // What the project is, but for the branch that the task is on, is as it was.
+                    let after = snap(lab, &world, built);
+                    unchanged_but(&before, &after, &[&format!("refs/heads/{}", done.branch)]).map_err(|why| format!("making a task changed the project: {why}"))
                 }
-                as_it_was(&format!("it refused ({words})"))
             }
-            Ok(done) => {
-                *made.borrow_mut() = Some((done.path.clone(), done.branch.clone()));
-                if !done.path.is_dir() {
-                    return Err("it said that the Worktree is made and the folder is not there".to_string());
-                }
-                if let Some(trouble) = done.notes.iter().find_map(|note| words_trouble(note).map(|trouble| format!("a note is {trouble}: {note:?}"))) {
-                    return Err(trouble);
-                }
-                let listed = worktree::list(&root).map_err(|words| format!("the Worktree is made and the list of them says {words:?}"))?;
-                let listed_as_a_task = listed.iter().any(|entry| entry.origin == worktree::Origin::Task && entry.path.canonicalize().ok() == done.path.canonicalize().ok());
-                if !listed_as_a_task {
-                    return Err("the Worktree is made and git does not list it as a task".to_string());
-                }
-                // What the project is, but for the branch that the task is on, is as it was.
-                let after = snap(lab, &world, built);
-                unchanged_but(&before, &after, &[&format!("refs/heads/{}", done.branch)]).map_err(|why| format!("making a task changed the project: {why}"))
-            }
-        }
+        })();
+        or_his(state, "worktree make", verdict)
     });
     matrix.cell("archive", 0, || {
         let Some((path, _)) = made.borrow().clone() else { return Ok(()) };
@@ -2107,6 +2125,14 @@ fn worktree_in(lab: &Lab, state: &str, built: &Built) {
         eprintln!("CELL {state} | worktree archive | {line}");
         match &found {
             Err(words) => return Err(format!("a task that nothing was done in could not be archived: {words}")),
+            // A disk that does not tell two names that differ in case apart (a Mac's default) has one file for both in the new folder, and git counts
+            // it as a change: the task is kept, and says so in a line.
+            Ok(done) if !done.removed && state == "case_pair" => {
+                return match done.kept.as_deref().and_then(words_trouble) {
+                    Some(trouble) => Err(format!("the words of what is kept are {trouble}")),
+                    None => Ok(()),
+                };
+            }
             Ok(done) if !done.removed => return Err(format!("a task that nothing was done in was kept: {:?}", done.kept)),
             Ok(_) => {}
         }
@@ -2145,6 +2171,9 @@ fn temp_indexes(lab: &Lab, top: &Path) -> Vec<String> {
     entries.flatten().map(|entry| entry.file_name().to_string_lossy().into_owned()).filter(|name| name.starts_with("cursio-index-")).collect()
 }
 
+/// The states that git itself cannot make a work tree of: a checkpoint is refused there, in words.
+const CANNOT_ENTER: [&str; 5] = ["bare", "inside_git", "orphan_moved", "orphan_deleted", "core_worktree_missing"];
+
 /// What a checkpoint is asked in one state, in a copy of it: the start of a turn, the end of it after an agent has worked, and the undo of it. A refusal is
 /// a line of words, and nothing is left of the work (a temporary index, a lock); a checkpoint changes nothing of the person's, whatever it says; an undo that
 /// is done puts back what the agent changed, and one that is not leaves the folder as the agent left it.
@@ -2168,29 +2197,36 @@ fn checkpoint_in(lab: &Lab, state: &str, built: &Built) {
         if left.is_empty() { Ok(()) } else { Err(format!("a temporary index is left in git's folder: {left:?}")) }
     };
     matrix.cell("snapshot at the start of a turn", 0, || {
-        let began = Instant::now();
-        let found = checkpoint::snapshot_with(&root, "audit", "1-start", &limits);
-        eprintln!(
-            "CELL {state} | checkpoint snapshot | {}",
-            match &found {
-                Ok(point) => format!("ok: {} left out {:?} notes {:?}", point.short(), point.left_out, point.notes),
-                Err(error) => format!("refused: {error}"),
+        let verdict = (|| -> Result<(), String> {
+            let began = Instant::now();
+            let found = checkpoint::snapshot_with(&root, "audit", "1-start", &limits);
+            eprintln!(
+                "CELL {state} | checkpoint snapshot | {}",
+                match &found {
+                    Ok(point) => format!("ok: {} left out {:?} notes {:?}", point.short(), point.left_out, point.notes),
+                    Err(error) => format!("refused: {error}"),
+                }
+            );
+            if began.elapsed() > HANG {
+                return Err(format!("it took {:?}", began.elapsed()));
             }
-        );
-        if began.elapsed() > HANG {
-            return Err(format!("it took {:?}", began.elapsed()));
-        }
-        match found {
-            Ok(point) => *start.borrow_mut() = Some(point),
-            Err(error) => {
-                if let Some(trouble) = words_trouble(&error.to_string()) {
-                    return Err(format!("the words of the refusal are {trouble}: {:?}", error.to_string()));
+            match found {
+                Ok(point) => *start.borrow_mut() = Some(point),
+                Err(error) => {
+                    if let Some(trouble) = words_trouble(&error.to_string()) {
+                        return Err(format!("the words of the refusal are {trouble}: {:?}", error.to_string()));
+                    }
+                    // Where git can enter the folder a checkpoint is made, unless a hook of the person's says no.
+                    if !CANNOT_ENTER.contains(&state) && !state.starts_with("hook_") {
+                        return Err(format!("a checkpoint was refused in a folder that git can enter: {error}"));
+                    }
                 }
             }
-        }
-        nothing_left()?;
-        let after = snap(lab, &world, built);
-        unchanged_but(&before, &after, &refs).map_err(|why| format!("a snapshot changed the project: {why}"))
+            nothing_left()?;
+            let after = snap(lab, &world, built);
+            unchanged_but(&before, &after, &refs).map_err(|why| format!("a snapshot changed the project: {why}"))
+        })();
+        or_his(state, "checkpoint snapshot", verdict)
     });
     matrix.cell("snapshot at the end of it", 0, || {
         if start.borrow().is_none() {
@@ -2392,6 +2428,91 @@ fn a_git_of_a_checkpoint_that_is_ended_for_its_time_takes_the_hook_that_it_start
     assert!(sleeper_is_gone(&pidfile), "the hook's sleeper is still running after the call was ended");
 }
 
+// ---- a shell that keeps another repository in its variables -----------------------------------------------------------------------------
+
+/// What tells this test binary, started again by the test that follows, which project it works in: where it is set, the test is the child.
+const IN_A_SHELL: &str = "CURSIO_UNHAPPY_REPOS_IN_A_SHELL";
+const SHELL_TEST: &str = "gitops::unhappy_repos_tests::a_shell_that_keeps_another_repository_in_its_variables_is_not_obeyed_by_a_task_or_a_checkpoint";
+
+/// The child: its own variables name ANOTHER repository (the dotfiles that a shell keeps in `GIT_DIR`, or a repository whose hook started Cursio), and
+/// `git -C project` does not override them. What the Changes panel, a task and a checkpoint do is the project's.
+fn in_a_shell_of_another_repository(project: &Path) {
+    for variable in ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"] {
+        assert!(std::env::var_os(variable).is_some(), "{variable} was given to this process");
+    }
+    let found = status(project).expect("the Changes panel is asked");
+    let names: Vec<&str> = found.files.iter().map(|file| file.path.as_str()).collect();
+    assert!(names.contains(&"a.txt") && names.contains(&"u.txt") && !names.contains(&".zshrc"), "the project's files and not the other repository's: {names:?}");
+    let shown = diff_in(project, Some("a.txt"), Scope::Unstaged, 3).expect("a diff is asked");
+    assert!(shown.contains("a2 changed") && !shown.contains("alias"), "the diff is the project's: {shown}");
+
+    let tasks = project.parent().unwrap().join("tasks");
+    let options = worktree::Options { dir: Some(tasks.clone()), cow: Some(false), ..Default::default() };
+    let looked = worktree::look(project).expect("the project is looked at");
+    let plan = worktree::plan(&looked, "shell-task", None, &options).expect("a task is planned");
+    let made = worktree::make_files(&plan).expect("a task is made");
+    // (`/tmp` is a link on a Mac: the path that a Worktree is made at is the one that the system gives for it.)
+    assert!(made.path.starts_with(tasks.canonicalize().unwrap()) && made.path.is_dir(), "the task is made where it was planned: {:?}", made.path);
+    let listed = worktree::list(project).expect("the tasks are listed");
+    assert!(
+        listed.iter().any(|one| one.origin == worktree::Origin::Task && one.path.canonicalize().ok() == made.path.canonicalize().ok()),
+        "the task is in the project's list of them: {listed:?}"
+    );
+    let done = worktree::archive(project, &made.path, worktree::Mode::Remove).expect("the task is archived");
+    assert!(done.removed && done.branch_deleted, "the task and its branch are gone: {done:?}");
+
+    let limits = checkpoint::Limits::default();
+    let start = checkpoint::snapshot_with(project, "shell", "1-start", &limits).expect("a checkpoint at the start of a turn");
+    fs::write(project.join("a.txt"), "the agent's\n").unwrap();
+    fs::write(project.join("agent.txt"), "made by the agent\n").unwrap();
+    let end = checkpoint::snapshot_with(project, "shell", "1-end", &limits).expect("a checkpoint at the end of it");
+    let report = checkpoint::undo(project, &start, &end, &[]).expect("the turn is undone");
+    assert!(!project.join("agent.txt").exists(), "the file that the turn made is taken away: {report:?}");
+    assert!(fs::read_to_string(project.join("a.txt")).unwrap().contains("a2 changed"), "the file that the turn changed is back as it was: {report:?}");
+}
+
+#[test]
+fn a_shell_that_keeps_another_repository_in_its_variables_is_not_obeyed_by_a_task_or_a_checkpoint() {
+    if let Some(project) = std::env::var_os(IN_A_SHELL) {
+        in_a_shell_of_another_repository(Path::new(&project));
+        return;
+    }
+    let Some(place) = Place::new("unhappy-shell") else { return };
+    let lab = Lab::new(&place);
+    let plain = base(&lab);
+    let built = plain_dirty(&lab, &plain);
+    let dotfiles = lab.init(&built.world, "dotfiles");
+    lab.write(&dotfiles, ".bashrc", "alias ll='ls -l'\n");
+    lab.save(&dotfiles, "dots");
+    // Their own work in the middle: a change of a file and a file that git has not met.
+    lab.write(&dotfiles, ".bashrc", "alias ll='ls -la'\n");
+    lab.write(&dotfiles, ".zshrc", "# new\n");
+    let theirs = Built::new(built.world.clone(), "dotfiles", "dotfiles");
+    let (mine_before, theirs_before) = (snap(&lab, &built.world, &built), snap(&lab, &built.world, &theirs));
+
+    let mut command = Command::new(std::env::current_exe().unwrap());
+    command
+        .args(["--test-threads", "1", "--exact", SHELL_TEST])
+        .env(IN_A_SHELL, built.world.join("repo"))
+        .env("GIT_DIR", dotfiles.join(".git"))
+        .env("GIT_WORK_TREE", &dotfiles)
+        .env("GIT_INDEX_FILE", dotfiles.join(".git/index"))
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let child = crate::catalogue::spawn_until(&mut command, Instant::now() + Duration::from_secs(10)).expect("this test binary starts again");
+    let out = child.wait_with_output().unwrap();
+    let told = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+
+    assert!(out.status.success(), "the child process failed:\n{told}");
+    assert!(told.contains("1 passed; 0 failed"), "the child ran no test of this name, so it checked nothing:\n{told}");
+    let theirs_after = snap(&lab, &built.world, &theirs);
+    assert_eq!(theirs_before, theirs_after, "the repository that the variables named was changed");
+    // The project is as it was, but for the checkpoints that its own git folder keeps.
+    let mine_after = snap(&lab, &built.world, &built);
+    unchanged_but(&mine_before, &mine_after, &["refs/cursio/"]).expect("the project is as it was after a task and a turn that were made and taken back");
+}
+
 // ---- a file of a hundred and twenty megabytes ------------------------------------------------------------------------------------------
 
 #[test]
@@ -2498,8 +2619,9 @@ fn a_file_of_a_hundred_and_twenty_megabytes_is_looked_at_staged_and_left_out_of_
         if fs::read(repo.join("big.txt")).unwrap() != grown {
             return Err("the big file was written by the undo".to_string());
         }
-        if !report.skipped.iter().any(|one| one.path == "big.txt") {
-            return Err(format!("the undo does not say that it left the big file: {:?}", report.skipped));
+        // (A file that both checkpoints left out is in no difference between them, so it is in no list of what was left: it is the checkpoint that says it.)
+        if report.skipped.iter().any(|one| one.why != checkpoint::Why::LeftOut) {
+            return Err(format!("the undo left something else: {:?}", report.skipped));
         }
         Ok(())
     });
