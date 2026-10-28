@@ -309,6 +309,7 @@ mod update_check;
 mod lineage;
 #[cfg(feature = "gui")]
 mod cursor_kit;
+mod table_file;
 
 use wire::Request;
 

@@ -91,6 +91,8 @@ pub const FILE_LOCK: &str = "cursio/file-lock.svg";
 /// A padlock, on its own: what says that a project is locked (`workspace/project_lock.rs`), beside its name in the chip and in the sidebar's
 /// group, and before the row that locks it. It is the shape that `FILE_LOCK` is (Lucide's lock): the file's name is only where it came from.
 pub const LOCK: &str = FILE_LOCK;
+/// A page with a grid on it (Lucide's file-spreadsheet): a file of rows and columns, in the Files tree and on the pill that shows a text as a table.
+pub const FILE_TABLE: &str = "cursio/file-table.svg";
 pub const CHEVRONS_UP: &str = "cursio/chevrons-up.svg";
 pub const CHEVRONS_DOWN: &str = "cursio/chevrons-down.svg";
 /// The Control sign of a key chip (`controls::chord`): the Mac's own sign, U+2303, is a small caret in every font there is, San Francisco's too,
@@ -359,6 +361,11 @@ const ICONS: &[(&str, &str)] = &[
     icon!(
         "file-lock",
         r#"<rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>"#
+    ),
+    // A page with a grid on it: a file of rows and columns.
+    icon!(
+        "file-table",
+        r#"<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M8 13h2"/><path d="M14 13h2"/><path d="M8 17h2"/><path d="M14 17h2"/>"#
     ),
     // Two chevrons up or down: fold or unfold all of a list.
     icon!("chevrons-up", r#"<path d="m17 11-5-5-5 5"/><path d="m17 18-5-5-5 5"/>"#),
