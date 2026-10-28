@@ -187,6 +187,7 @@ mod whats_new_tests;
 mod empty_window_keys_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod fold_long_output_tests;
+mod command_line;
 mod project_lock;
 #[cfg(all(test, feature = "offscreen"))]
 mod project_lock_tests;

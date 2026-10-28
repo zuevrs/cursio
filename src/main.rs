@@ -138,6 +138,7 @@ mod adapters;
 mod switch_timeline;
 #[cfg(test)]
 mod program_table_tests;
+mod command_link;
 
 // The window.
 #[cfg(feature = "gui")]

@@ -465,6 +465,8 @@ impl Workspace {
                     Command::NewTask => self.machine.is_none(),
                     // The dialog is this Mac's: a folder of another computer is not one to choose from here.
                     Command::OpenFolder => self.machine.is_none(),
+                    // The link goes into this Mac's folders: a computer's window has no PATH of this Mac to put it on.
+                    Command::InstallCommandLine => self.machine.is_none(),
                     // A pane to put away is the one with the keyboard; the cards are fanned when there are some.
                     Command::ParkPane => front.is_some(),
                     Command::ParkedPanes => !self.parked_panes.is_empty(),

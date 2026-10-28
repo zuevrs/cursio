@@ -295,6 +295,10 @@ pub enum Command {
     /// The shell of the pane with the keyboard is ended and a fresh one starts in the same folder, place and name; what the old one showed stays
     /// above a quiet line (`workspace/restart.rs`). A program in front of the shell asks first.
     RestartShell,
+    /// The `cursio` command linked into a folder of the person's PATH, so that a terminal outside Cursio can run it too (`command_link`):
+    /// the same thing as the button of Settings, Terminal, Command line, with the answer said in the window (this Mac's: not listed for a
+    /// computer).
+    InstallCommandLine,
 }
 
 impl Command {
@@ -427,6 +431,7 @@ impl Command {
         Command::PopOutPane,
         Command::ReturnPaneToSplit,
         Command::RestartShell,
+        Command::InstallCommandLine,
     ];
 
     pub fn title(self) -> &'static str {
@@ -559,6 +564,7 @@ impl Command {
             Command::PopOutPane => "Pop out pane",
             Command::ReturnPaneToSplit => "Return pane to split",
             Command::RestartShell => "Restart shell",
+            Command::InstallCommandLine => "Install the cursio command",
         }
     }
 
@@ -687,6 +693,7 @@ impl Command {
             | Command::OpenGuide
             | Command::ToggleSecureKeyboardEntry
             | Command::ReleaseNotes
+            | Command::InstallCommandLine
             | Command::FoldLongOutput
             | Command::PointAtScreen
             | Command::RestartShell => return None,
@@ -861,6 +868,7 @@ impl Command {
             Command::PopOutPane => "pop out float floating picture in picture pip corner window over detach undock hover small",
             Command::ReturnPaneToSplit => "return pane split dock back float floating picture in picture pip corner put back close up",
             Command::RestartShell => "restart shell reset reload fresh new login zsh bash fish stuck frozen hung kill environment env terminal",
+            Command::InstallCommandLine => "command line cli cursio command path link symlink shell terminal install uninstall repair usr local bin homebrew type",
         }
     }
 }
