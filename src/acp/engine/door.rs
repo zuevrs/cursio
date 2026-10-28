@@ -300,6 +300,39 @@ mod tests {
         }
     }
 
+    /// fix125 (`w7`): an address that the computer will not open is said in the footer with the reason in words that a person can read:
+    /// the cause is `io_words`' and the sentence around it has no `door`, no `HTTP` and no number of the system's.
+    #[test]
+    fn an_address_that_the_computer_refuses_is_said_with_the_reason_in_plain_words() {
+        use crate::mcp_http::{Refusal, refused_for_this_test};
+        for (refusal, why) in [
+            (Refusal::Port, "permission was denied"),
+            (Refusal::RandomNumbers, "this computer gave no random numbers to keep the address private"),
+            (Refusal::Program, "cannot find its own program file: it is not there"),
+        ] {
+            let mut engine = engine();
+            engine.opts.mcp_servers = vec![McpServerSpec {
+                name: "cursio".into(),
+                command: "/opt/cursio/cursio".into(),
+                args: vec!["mcp".into(), "--panes".into()],
+                env: Vec::new(),
+            }];
+            engine.doorway.by_door = true;
+            let refused = refused_for_this_test(refusal);
+            assert_eq!(engine.door_servers(), json!([]), "{refusal:?}");
+            drop(refused);
+            assert!(!engine.doorway_is_open(), "{refusal:?}");
+            let (key, quiet) = engine.tools_quiet().expect("the footer says why there are no tools");
+            assert!(matches!(key, chat::QuietKey::Tools), "{refusal:?}");
+            assert_eq!(quiet.word, "No tools");
+            assert_eq!(quiet.reason, format!("Cursio could not open an address to give its tools to dsh: {why}."), "{refusal:?}");
+            assert_eq!(quiet.what_to_do, "Start a new Thread to try again.");
+            for words in [&quiet.reason, &quiet.what_to_do] {
+                assert!(!words.contains("os error") && !words.to_lowercase().contains("door") && !words.contains("HTTP"), "{refusal:?}: {words}");
+            }
+        }
+    }
+
     #[test]
     fn what_is_left_out_is_named_in_one_breath() {
         assert_eq!(left_out_names(&["db"]), "db is");
