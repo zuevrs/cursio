@@ -83,9 +83,11 @@ fn a_head_with_no_room_for_the_chip_has_none_and_the_tile_says_the_words(cx: &mu
     assert!(drawn(cx, handle, "pane-head-tile-").contains(&"pane-head-tile-1".to_string()));
 }
 
-/// A computer's chip in the bar: a computer that is not the first stands there with its name, its words and its way out, and the strip of
-/// tabs stands after it. The chip was once measured as its padding alone, because the way out's box of 24 with its margins of -4 told the
-/// row it sat in that nothing was in it (r82 found it by the pictures: the name and the words were drawn under the first tab).
+/// A computer's chip in the bar: a computer that is not the first stands there with its name and its way out, and the strip of tabs stands
+/// after it. The chip was once measured as its padding alone, because the way out's box of 24 with its margins of -4 told the row it sat in
+/// that nothing was in it (r82 found it by the pictures: the name and the words were drawn under the first tab). A computer that does not
+/// answer has `No answer` and `Retry now` in it where the bar has room (`WORDS_FROM`), and under that width a dot, with the right side of
+/// the bar still inside the window.
 #[gpui_kit::test]
 fn a_computers_chip_in_the_bar_is_as_wide_as_what_is_in_it(cx: &mut TestAppContext) {
     let (_guard, handle, workspace) = quiet_window(cx, 1000.0);
@@ -100,7 +102,20 @@ fn a_computers_chip_in_the_bar_is_as_wide_as_what_is_in_it(cx: &mut TestAppConte
         });
     });
     cx.run_until_parked();
-    for width in [1000.0, 700.0] {
+    // Once while it does not answer, and once while it is being reached again, whose words are the longest the chip has.
+    for (reconnecting, width) in [(false, 1000.0), (false, 940.0), (false, 700.0), (true, 940.0), (true, 700.0)] {
+        cx.update(|cx| {
+            workspace.update(cx, |workspace, cx| {
+                workspace.machines.update(cx, |machines, cx| {
+                    machines.chips[1].status = if reconnecting { Status::Reconnecting(88) } else { Status::Ready };
+                    machines.set_quiet("box", !reconnecting, cx);
+                    cx.notify();
+                });
+                cx.notify();
+            });
+        });
+        cx.run_until_parked();
+        let words = width >= crate::machines::WORDS_FROM;
         cx.update_window(handle, |_, window, cx| {
             window.resize(gpui_kit::size(gpui_kit::px(width), gpui_kit::px(700.0)));
             window.bounds_changed(cx);
@@ -110,14 +125,22 @@ fn a_computers_chip_in_the_bar_is_as_wide_as_what_is_in_it(cx: &mut TestAppConte
         let chips = spots(cx, handle, "bar-computer-");
         let [x, _, w, h] = *chips.get("bar-computer-1").unwrap_or_else(|| panic!("the chip is drawn at {width}: {:?}", chips.keys().collect::<Vec<_>>()));
         let name = chips["bar-computer-name-1"];
-        let retry = spots(cx, handle, "machine-reconnect-")["machine-reconnect-1"];
         let strip = spots(cx, handle, "tab-strip")["tab-strip"];
+        let more = spots(cx, handle, "bar-more")["bar-more"];
         assert_eq!(h, 24.0, "a chip of the bar's height at {width}");
         assert!(name[2] >= 15.0, "the name has room ('box' is about 22 points) at {width}: {name:?}");
-        // Its picture, name, words, button and way out lie in a row, so it is at least as wide as the words and the button alone.
-        assert!(w >= 150.0, "the chip is as wide as what is in it at {width}: {w}");
-        assert!(retry[0] >= x && retry[0] + retry[2] <= x + w + 0.5, "the button is inside the chip at {width}: {retry:?} in {x} {w}");
         assert!(x + w <= strip[0] + 0.5, "the strip of tabs stands after the chip and not over it at {width}: chip {x} {w}, strip {}", strip[0]);
-        assert!(x + w <= width, "inside the window at {width}");
+        assert!(more[0] + more[2] <= width, "the last button of the bar is inside the window at {width}: {more:?}");
+        let retry = spots(cx, handle, "machine-reconnect-");
+        if words {
+            // Its picture, name, words, button and way out lie in a row, so it is at least as wide as the words and the button alone.
+            assert!(w >= 150.0, "the chip is as wide as what is in it at {width}: {w}");
+            let retry = retry["machine-reconnect-1"];
+            assert!(retry[0] >= x && retry[0] + retry[2] <= x + w + 0.5, "the button is inside the chip at {width}: {retry:?} in {x} {w}");
+        } else {
+            // A picture, a name, a dot and the way out: 89 points, and no button.
+            assert!((70.0..=110.0).contains(&w), "the chip keeps its name and a dot at {width}: {w}");
+            assert!(retry.is_empty(), "no button at {width}: {retry:?}");
+        }
     }
 }

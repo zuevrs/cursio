@@ -785,10 +785,23 @@ pub fn again_button(
         .child(label.into())
 }
 
+/// The width of the window from which the chip of a computer that is not well says so in words (`No answer` and `Retry now`,
+/// `Reconnecting (try 3)` and `Reconnect now`, what a lost one needs). The bar has its left side, the chips, the least of the strip of
+/// tabs and its right side to lay out in one row, and `bar_keeps` takes the right side's buttons away by the room without counting the
+/// chips, so the words are the part that gives way (the way the pane's head gives its chip way): under this width the chip keeps its dot
+/// (`warn` while a computer does not answer or is being reached again, `danger` for one that is lost), and the words are in the head of its
+/// pane and on the Computers page.
+pub const WORDS_FROM: f32 = 940.0;
+
+/// The machines as chips, each with its words (`chips_in`): what the shell's own bar draws, which has the room.
+pub fn chips(machines: &Entity<Machines>, theme: Theme, cx: &App) -> impl IntoElement + use<> {
+    chips_in(machines, theme, true, cx)
+}
+
 /// The machines as chips. With only this Mac there is one, which says whose
 /// shells these are; with more, they are what to click to go from one to
-/// another.
-pub fn chips(machines: &Entity<Machines>, theme: Theme, cx: &App) -> impl IntoElement + use<> {
+/// another. `words` is whether there is room for what a chip says of a computer that is not well (`WORDS_FROM`).
+pub fn chips_in(machines: &Entity<Machines>, theme: Theme, words: bool, cx: &App) -> impl IntoElement + use<> {
     // The button of a computer that is back is not where it was, and a chip that is gone leaves no box behind.
     crate::probe::forget_named("machine-reconnect-");
     crate::probe::forget_named("bar-computer-");
@@ -809,6 +822,8 @@ pub fn chips(machines: &Entity<Machines>, theme: Theme, cx: &App) -> impl IntoEl
                 (Status::Reconnecting(_), _) => Some(widgets::breathing(dot(theme.warn), ("machine-reconnecting", ix))),
                 (Status::Failed | Status::Stuck(_), _) => Some(dot(theme.danger).into_any_element()),
                 (Status::Ready, true) => Some(dot(theme.waiting).into_any_element()),
+                // With no room for its words a computer that does not answer is still told by a dot.
+                (Status::Ready, false) if !words && model.is_quiet(chip.name.as_ref()) => Some(dot(theme.warn).into_any_element()),
                 _ => None,
             };
             // What is wrong, in words, and what can be done about it. A computer that is up and does not answer says so in a word and
@@ -819,6 +834,7 @@ pub fn chips(machines: &Entity<Machines>, theme: Theme, cx: &App) -> impl IntoEl
                 Status::Ready if model.is_quiet(chip.name.as_ref()) => (Some((NO_ANSWER_CHIP.to_string(), theme.warn)), Some(RETRY_NOW)),
                 _ => (None, None),
             };
+            let (said, again) = if words { (said, again) } else { (None, None) };
             let mut row = div()
                 .id(("machine", ix))
                 .group(group.clone())
