@@ -22,6 +22,8 @@ Each tab says whether its agent is working, needs you, has failed or is done, an
 
 A pane is a Terminal, which is the agent's own screen, or a Thread, which Cursio draws: what the agent reads, edits and runs as rows, its questions as cards with Allow and Reject, and at the end of a turn what changed, with Review, Undo all and Keep all. One icon in the pane's head switches between the two (Show Thread, Show Terminal), and the agent goes back to the session it is in, so what was said is there. *New Thread* in the palette (⌥⌘N) starts a Thread.
 
+Undo all works from checkpoints, the files of a project as they were at the start and the end of each turn. In a folder with no git they are copied into Cursio's own data folder, secrets included, so that Undo all can put a `.env` back, and a copy stays for as many turns as the store keeps (`checkpoints = false` in the config turns them off).
+
 ## Orchestrate with a Manager and a Board
 
 An agent you mark as a Manager can start helpers, and the Board shows what needs you, what runs, what is ready to review and what is done.
