@@ -346,7 +346,8 @@ impl ChatView {
             // The rows of a preview stand in the place of the card of the start: the field says who it connects to (`connecting_words`), and the
             // pill is not said twice. The seconds of a first install of the agent are still its own (`Preparing`).
             if log.previewing() && log.preparing.is_none() {
-                return self.way_back(cx);
+                // What stands on the card's top edge is the way back alone, in the pill of the start: the field's own words say the rest.
+                return self.way_back(cx).map(|button| pill.px(px(S1)).child(button).into_any_element());
             }
             if log.items.is_empty() && !chat_states::pill_says_start(covered, wants_middle) {
                 return None;
