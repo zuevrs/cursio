@@ -28,15 +28,20 @@ pub(crate) fn home_of(var: Option<std::ffi::OsString>) -> PathBuf {
     var.filter(|home| !home.is_empty()).map(PathBuf::from).or_else(passwd_home).unwrap_or_else(|| PathBuf::from("/var/empty"))
 }
 
-/// The home of this user in the password file, when it has one.
+/// The home of this user in the password file, when it has one. `getpwuid_r` with a buffer of its own: `getpwuid` answers from one
+/// buffer that every thread shares on Linux, and this is asked from any thread.
 fn passwd_home() -> Option<PathBuf> {
-    // SAFETY: getpwuid returns a pointer into static storage, or null; the text is copied before anything else is called.
+    // SAFETY: `passwd` is a C struct of integers and pointers, for which all zero bytes is a valid value; `getpwuid_r` fills it with text
+    // that lives in `buf`, which outlives the use of the name below, and says through `found` whether there was an entry.
     unsafe {
-        let entry = libc::getpwuid(libc::getuid());
-        if entry.is_null() || (*entry).pw_dir.is_null() {
+        let mut entry: libc::passwd = std::mem::zeroed();
+        let mut found: *mut libc::passwd = std::ptr::null_mut();
+        let mut buf = [0 as libc::c_char; 4096];
+        let said = libc::getpwuid_r(libc::getuid(), &mut entry, buf.as_mut_ptr(), buf.len(), &mut found);
+        if said != 0 || found.is_null() || entry.pw_dir.is_null() {
             return None;
         }
-        let dir = std::ffi::CStr::from_ptr((*entry).pw_dir).to_str().ok()?;
+        let dir = std::ffi::CStr::from_ptr(entry.pw_dir).to_str().ok()?;
         (!dir.is_empty()).then(|| PathBuf::from(dir))
     }
 }
