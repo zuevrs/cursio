@@ -263,14 +263,16 @@ fn the_rows_of_the_pane_menu_and_of_its_list_of_tabs_are_one_pitch_apart_and_the
     cx.update_window(handle, |_, window, cx| workspace.update(cx, |ws, cx| ws.open_pane_menu(61, at, window, cx))).unwrap();
     let spots = super::popover_kit::spots(cx, handle, "pane-menu-");
     let near = |a: f32, b: f32| (a - b).abs() <= 0.5;
-    // Paste, Select all and Clear screen are one group: each row is 30 tall and its top is 32 under the top of the one before (the
+    // Mended in build81 (f5) to the new fact: Paste and Select all are one group, and Find, Open scrollback in editor and Clear screen are
+    // another (the menu is the picture's list). In a group each row is 30 tall and its top is 32 under the top of the one before (the
     // library puts 2 points between its rows and has no setting for it).
-    for name in ["pane-menu-paste", "pane-menu-select-all", "pane-menu-clear"] {
+    for name in ["pane-menu-paste", "pane-menu-select-all", "pane-menu-find", "pane-menu-open-scrollback", "pane-menu-clear"] {
         assert!(near(spots[name][3], controls::MENU_ROW), "{name} is a row high: {:?}", spots[name]);
     }
     let pitch = |from: &str, to: &str| spots[to][1] - spots[from][1];
     assert!(near(pitch("pane-menu-paste", "pane-menu-select-all"), controls::MENU_PITCH), "{spots:?}");
-    assert!(near(pitch("pane-menu-select-all", "pane-menu-clear"), controls::MENU_PITCH), "{spots:?}");
+    assert!(near(pitch("pane-menu-find", "pane-menu-open-scrollback"), controls::MENU_PITCH), "{spots:?}");
+    assert!(near(pitch("pane-menu-open-scrollback", "pane-menu-clear"), controls::MENU_PITCH), "{spots:?}");
     // The list of tabs has the same pitch under its caption, and the caption is a few words and not a row: its words are lower than a
     // row and stand close over the first line they name.
     super::popover_kit::click(cx, handle, "pane-menu-", "pane-menu-move");
@@ -318,6 +320,8 @@ fn the_switch_of_a_head_is_one_button_of_its_size_that_is_named_for_the_place_it
 fn the_right_button_on_the_screen_opens_the_short_menu_and_move_to_opens_a_list_of_tabs(cx: &mut TestAppContext) {
     let (_guard, handle, workspace) = window(cx, |window, cx| {
         let mut ws = quiet_workspace(window, cx);
+        // An editor is named, so the line that reads the scrollback is not greyed whatever this machine has installed.
+        ws.config.editor = Some("zed".to_string());
         tab_of(&mut ws, &[61, 62], "main", window, cx);
         tab_of(&mut ws, &[63], "api", window, cx);
         tab_of(&mut ws, &[64], "api", window, cx);
@@ -326,11 +330,33 @@ fn the_right_button_on_the_screen_opens_the_short_menu_and_move_to_opens_a_list_
     let at = gpui_kit::point(gpui_kit::px(300.0), gpui_kit::px(200.0));
     cx.update_window(handle, |_, window, cx| workspace.update(cx, |ws, cx| ws.open_pane_menu(61, at, window, cx))).unwrap();
     let drawn = super::popover_kit::drawn(cx, handle, "pane-menu-");
-    // `pane-menu-float` is the line that pops the pane out (build81); it stands before Move to.
-    assert_eq!(drawn, ["pane-menu-clear", "pane-menu-float", "pane-menu-move", "pane-menu-paste", "pane-menu-select-all"]);
+    // Mended in build81 (f5) to the new fact: the right button's menu is the picture's list (the text, the pane, the screen, Close), not the
+    // five lines it had; `drawn` is in the order of the names.
+    assert_eq!(
+        drawn,
+        [
+            "pane-menu-clear",
+            "pane-menu-close",
+            "pane-menu-find",
+            "pane-menu-float",
+            "pane-menu-move",
+            "pane-menu-open-scrollback",
+            "pane-menu-paste",
+            "pane-menu-select-all",
+            "pane-menu-split-down",
+            "pane-menu-split-right",
+            "pane-menu-zoom"
+        ]
+    );
     cx.update(|cx| {
         let says = workspace.read(cx).pane_menu.as_ref().map(|menu| menu.says.clone());
-        assert_eq!(says.as_deref(), Some("Paste, Select all, Clear screen, Picture in picture, Move to\u{2026}"));
+        assert_eq!(
+            says.as_deref(),
+            Some(
+                "Paste, Select all, Split right, Split down, Picture in picture, Zoom pane, Move to\u{2026}, Find, Open scrollback in editor, Clear screen, \
+                 Close pane"
+            )
+        );
     });
     // The one line opens the list in the menu's place, under a caption that says what it is for.
     super::popover_kit::click(cx, handle, "pane-menu-", "pane-menu-move");
@@ -352,7 +378,7 @@ fn the_right_button_on_the_screen_opens_the_short_menu_and_move_to_opens_a_list_
     // The head's menu has the whole of it, from the button of the head.
     cx.update_window(handle, |_, window, cx| workspace.update(cx, |ws, cx| ws.open_head_menu(63, at, window, cx))).unwrap();
     let drawn = super::popover_kit::drawn(cx, handle, "pane-menu-");
-    for name in ["pane-menu-paste", "pane-menu-select-all", "pane-menu-clear", "pane-menu-move"] {
+    for name in ["pane-menu-paste", "pane-menu-select-all", "pane-menu-split-right", "pane-menu-find", "pane-menu-clear", "pane-menu-move", "pane-menu-close"] {
         assert!(drawn.contains(&name.to_string()), "{name} is not in the head's menu: {drawn:?}");
     }
 }

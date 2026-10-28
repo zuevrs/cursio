@@ -56,6 +56,7 @@ impl Floats {
     }
 
     /// Whether no tab has a float.
+    #[cfg(test)]
     pub(super) fn is_empty(&self) -> bool {
         self.by_tab.values().all(Vec::is_empty)
     }
