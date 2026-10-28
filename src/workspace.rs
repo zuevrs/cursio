@@ -245,6 +245,7 @@ mod asleep_watch_tests;
 mod carry_summary;
 #[cfg(all(test, feature = "offscreen"))]
 mod carry_summary_tests;
+mod awake;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
