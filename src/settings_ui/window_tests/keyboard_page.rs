@@ -52,7 +52,7 @@ pub(super) fn touch(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Ent
 /// The window with the Keyboard page open, the keys of the app bound (a conflict is found by asking them) and the page given the keyboard.
 pub(super) fn open(cx: &mut TestAppContext, config: &Config) -> (WindowGuard, AnyWindowHandle, Entity<SettingsView>) {
     let (guard, handle, view) = settings_window(cx, Page::Shortcuts, config);
-    cx.update(|cx| crate::app::bind_keys(cx));
+    cx.update(crate::app::bind_keys);
     cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| window.focus(&view.focus, cx))).expect("the window is open");
     drawn(cx, handle);
     (guard, handle, view)

@@ -46,6 +46,7 @@ pub enum Reach {
 }
 
 /// How a chord fires on a layout once its twin is bound: what the audit table says for each chord and layout.
+#[cfg(test)]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Fires {
     AsWritten,
@@ -194,6 +195,7 @@ impl Layout {
     }
 
     /// How a chord fires here once its twin is bound.
+    #[cfg(test)]
     pub fn fires(&self, chord: &Chord) -> Fires {
         if !chord.is_char_key() || !chord.is_command_chord() {
             return Fires::AsWritten;

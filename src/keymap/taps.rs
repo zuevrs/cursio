@@ -107,6 +107,7 @@ impl Taps {
     }
 
     /// The modifier that was tapped once, and is waited on for a second tap at `now`.
+    #[cfg(test)]
     pub fn waiting(&self, now: Instant) -> Option<Tap> {
         self.last.filter(|(_, at)| is_double(*at, now)).map(|(tap, _)| tap)
     }

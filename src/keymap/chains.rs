@@ -116,6 +116,7 @@ pub enum Step {
     Cancel,
 }
 
+#[cfg(test)]
 impl Step {
     /// Whether the press is used up here, so that nothing else hears it.
     pub fn takes(self) -> bool {
@@ -135,7 +136,8 @@ impl Machine {
         self.since.is_some_and(|since| now.saturating_duration_since(since) < HOLD)
     }
 
-    /// When the wait ends, for whoever draws it.
+    /// When the wait ends, for a test that reads it.
+    #[cfg(test)]
     pub fn ends(&self) -> Option<Instant> {
         self.since.map(|since| since + HOLD)
     }
