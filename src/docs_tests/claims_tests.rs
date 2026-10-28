@@ -1,8 +1,9 @@
 //! What the pages say that the code can be asked, held to the code. The audit of the night shift `night_docs_claims_vs_code` read every
-//! statement of the pages against the code and found six kinds that are cheap to hold: a default that the reference gives, an environment
+//! statement of the pages against the code and found seven kinds that are cheap to hold: a default that the reference gives, an environment
 //! variable that a page names, a word of a window that a page quotes (a `Set up hooks` button that was gone was still taught), a step of
-//! a script that a page lists (the list had lost steps), a file or a folder that a page names, and a key of the table of shortcuts. A page
-//! that is mended, or a code that is changed, goes through here.
+//! a script that a page lists (the list had lost steps), a file or a folder that a page names, a key of the table of shortcuts, and a host
+//! that the code asks by itself (the page that says it lists everything that leaves the Mac had left one out). A page that is mended, or a
+//! code that is changed, goes through here.
 
 use super::{code_of, documents, root};
 use crate::config::TEMPLATE;
@@ -330,4 +331,26 @@ fn the_keys_of_the_table_of_shortcuts_are_bound_in_the_code() {
     }
     assert!(checked >= 40, "only {checked} shortcuts were read: the table of the reference, or the way it is read, has changed");
     assert!(unbound.is_empty(), "the table of shortcuts names keys that no `KeyBinding::new` of the code binds: {unbound:?}");
+}
+
+/// The hosts that Cursio's own code asks with no person's word for it, or that a typed phrase goes to (`outbound_tests::hosts::HOSTS` has
+/// each with its reason; the others there are install lines that are shown and never run, homepages of a catalogue, this computer and names
+/// that are written and never fetched). The README says that section 6 of `docs/INSTALL.md` lists everything that leaves the Mac, so a
+/// host of this kind that is added to the code is added there too, and this list says so.
+const HOSTS_ASKED_BY_CURSIO: &[&str] = &["github.com", "registry.npmjs.org", "downloads.claude.ai", "duckduckgo.com"];
+
+#[test]
+fn what_leaves_your_mac_names_the_hosts_that_the_code_asks_by_itself() {
+    let install = read("docs/INSTALL.md");
+    let section = install
+        .split("## 6. What leaves your Mac")
+        .nth(1)
+        .and_then(|rest| rest.split("\n## 7.").next())
+        .expect("section 6 of docs/INSTALL.md, What leaves your Mac");
+    let missing: Vec<&&str> = HOSTS_ASKED_BY_CURSIO.iter().filter(|host| !section.contains(**host)).collect();
+    assert!(missing.is_empty(), "section 6 of docs/INSTALL.md does not name {missing:?}, which the code asks by itself");
+    let table = read("src/outbound_tests/hosts.rs");
+    let gone: Vec<&&str> = HOSTS_ASKED_BY_CURSIO.iter().filter(|host| !table.contains(&format!("(\"{host}\","))).collect();
+    assert!(gone.is_empty(), "the table of hosts of the outbound tests no longer has {gone:?}: take it out of HOSTS_ASKED_BY_CURSIO too");
+    assert!(read("README.md").contains("docs/INSTALL.md#6-what-leaves-your-mac"), "the README no longer sends a reader to section 6 of INSTALL.md");
 }

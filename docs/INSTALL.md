@@ -69,11 +69,11 @@ It does start programs that you already have. They use the network the way they 
 
 - your coding agents: what an agent sends is between you and that agent;
 - `gh`, the GitHub command line program, if you have it and are signed in to it: for a Folder with a GitHub remote, while a Thread of that Folder is shown, Cursio asks `gh` about the pull request of the branch and its checks. It asks every 2 minutes, every 15 seconds while the checks run, and not while the window cannot be seen. It also asks when you make, report on or merge a pull request. That is `gh` talking to GitHub with your own sign-in;
-- `git`, when you push or pull from Cursio;
+- `git`, when you push or pull from Cursio, and when you ask for a plugin by a Git address;
 - `ssh`, for a Computer;
 - `npm` and `node`, for the adapters of Claude Code, Codex and pi (the second thing above);
 - `curl`, when you attach a web address to a message, and for the questions about the newest versions above: the same daily look asks each installed agent's own place (npm, GitHub or the agent's download page) and runs its `--version`, one at a time, and the same switch turns all of it off;
-- a Chromium-based browser, when an agent uses the browser tools.
+- a Chromium-based browser, when an agent uses the browser tools or you use the browser panel. What you type in the panel's address field that is not an address (a phrase, or one word that is no host) is searched for on DuckDuckGo (`duckduckgo.com`); `cursio browser open` and an agent's browser tool never search.
 
 Dictation is recognized on your Mac when the language is installed for it (System Settings, Keyboard, Dictation) and `on_device` in `[voice]` is on, which it is unless you turned it off. If the language is not installed, or you turned it off, macOS may send the audio to Apple's servers for that use.
 
