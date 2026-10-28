@@ -45,13 +45,15 @@ pub(super) struct MenuLine {
     pub enabled: bool,
     /// Why a line that cannot be used is greyed: said when it is rested on.
     pub why_not: Option<&'static str>,
+    /// The bold first line of the tip that says why (`Older Cursio server`); none says the reason alone.
+    pub why_title: &'static str,
     /// What the line also does, in a word or two at its end before its keys, in plain faint words (`closes tab`); none is "".
     pub note: &'static str,
 }
 
 impl MenuLine {
     pub(super) fn new(label: impl Into<String>, key: impl Into<String>, shortcut: &'static str, what: LineDo) -> MenuLine {
-        MenuLine { label: label.into(), key: key.into(), shortcut, what, enabled: true, why_not: None, note: "" }
+        MenuLine { label: label.into(), key: key.into(), shortcut, what, enabled: true, why_not: None, why_title: "", note: "" }
     }
 
     /// The line as `describe` says it: its words, and its note in brackets after them.
@@ -75,6 +77,8 @@ pub(super) struct PaneFacts {
     pub taker: Option<Taker>,
     /// "Zoom pane" or "Unzoom pane".
     pub zoom: Option<MenuLine>,
+    /// "Picture in picture" for a tiled pane, "Return to split" for a float; greyed with its reason where the pane cannot pop out.
+    pub float: Option<MenuLine>,
     /// The tabs the pane can go to, one line each: the list that "Move to…" opens.
     pub tabs: Vec<MenuLine>,
     /// "Break pane out to a tab".
@@ -141,17 +145,17 @@ fn screen_groups(shows_chat: bool, selected: bool, taker: Option<Taker>) -> Vec<
 /// break out, and what its head had no room for), and then what carries its session on and what is said to managers. Nothing is only in
 /// the short one.
 pub(super) fn pane_menu_lines(kind: PaneMenuKind, facts: PaneFacts) -> PaneMenuLines {
-    let PaneFacts { shows_chat, selected, taker, zoom, tabs, break_out, head, carry, managers } = facts;
+    let PaneFacts { shows_chat, selected, taker, zoom, float, tabs, break_out, head, carry, managers } = facts;
     let move_to = || (!tabs.is_empty()).then(|| MenuLine::new("Move to\u{2026}", "move", "", LineDo::Tabs));
     let groups: Vec<Vec<MenuLine>> = match kind {
         PaneMenuKind::Screen => {
             let mut groups = screen_groups(shows_chat, selected, taker);
-            groups.push(move_to().into_iter().collect());
+            groups.push(float.into_iter().chain(move_to()).collect());
             groups
         }
         PaneMenuKind::Head => {
             let mut groups = screen_groups(shows_chat, selected, taker);
-            let mut pane_group: Vec<MenuLine> = zoom.into_iter().chain(move_to()).chain(break_out).collect();
+            let mut pane_group: Vec<MenuLine> = zoom.into_iter().chain(float).chain(move_to()).chain(break_out).collect();
             let mut session_group: Vec<MenuLine> = Vec::new();
             for line in head {
                 if matches!(line.what, LineDo::Head(HeaderMenuDo::CopySessionId(_) | HeaderMenuDo::OmpSettings)) {
@@ -173,7 +177,7 @@ pub(super) fn pane_menu_lines(kind: PaneMenuKind, facts: PaneFacts) -> PaneMenuL
 /// A line of a menu of a pane, as the library draws it: the words, the keys that do the same, and for the line that opens a list a mark
 /// that it does. A line that cannot be used is greyed, takes no click, and says why when it is rested on.
 fn line_item(line: MenuLine, id: PaneId, at: gpui_kit::Point<gpui_kit::Pixels>, this: WeakEntity<Workspace>, theme: Theme) -> PopupMenuItem {
-    let MenuLine { label, key, shortcut, what, enabled, why_not, note } = line;
+    let MenuLine { label, key, shortcut, what, enabled, why_not, why_title, note } = line;
     let opens_list = matches!(what, LineDo::Tabs);
     PopupMenuItem::element(move |_, _| {
         let keys = (!shortcut.is_empty()).then(|| shortcut.into());
@@ -181,7 +185,13 @@ fn line_item(line: MenuLine, id: PaneId, at: gpui_kit::Point<gpui_kit::Pixels>, 
         let row = controls::menu_line(label.clone(), look, enabled, theme)
             .id(SharedString::from(key.clone()))
             .when(opens_list, |row| row.child(div().text_color(theme.text_dim).child("\u{203a}")))
-            .when_some(why_not, |row, why| row.tooltip(widgets::tip_with("Older Cursio server".to_string(), why.to_string(), theme)));
+            .when_some(why_not, |row, why| {
+                if why_title.is_empty() {
+                    row.tooltip(widgets::tip(why, None, None, theme))
+                } else {
+                    row.tooltip(widgets::tip_with(why_title.to_string(), why.to_string(), theme))
+                }
+            });
         let key = key.clone();
         probe::named(row, move || format!("pane-menu-{key}"))
     })
@@ -214,6 +224,7 @@ impl Workspace {
             selected,
             taker: selected.then(|| self.taker_for(id, cx)),
             zoom: moves.zoom,
+            float: moves.float,
             tabs: moves.tabs,
             break_out: moves.break_out,
             head: if kind == PaneMenuKind::Head {
@@ -236,7 +247,12 @@ impl Workspace {
             managers: if kind == PaneMenuKind::Head {
                 self.manager_lines(id, cx)
                     .into_iter()
-                    .map(|ManagerLine { label, key, what, why_not }| MenuLine { why_not, enabled: why_not.is_none(), ..MenuLine::new(label, key, "", LineDo::Manager(what)) })
+                    .map(|ManagerLine { label, key, what, why_not }| MenuLine {
+                        why_not,
+                        why_title: "Older Cursio server",
+                        enabled: why_not.is_none(),
+                        ..MenuLine::new(label, key, "", LineDo::Manager(what))
+                    })
                     .collect()
             } else {
                 Vec::new()
@@ -387,6 +403,9 @@ impl Workspace {
             // Chosen from the menu, a move of the only pane of a tab is the asking for it: the line says the tab goes.
             PaneDo::MoveTo(tab) => self.move_pane_to_tab(pane, tab, true, window, cx),
             PaneDo::BreakOut => self.break_pane_out(pane, window, cx),
+            PaneDo::Float => {
+                self.toggle_float(pane, window, cx);
+            }
         }
         cx.notify();
     }
@@ -823,6 +842,11 @@ mod tests {
         keys.iter().map(|key| line(key)).collect()
     }
 
+    /// The line that pops a pane out, as `Workspace::move_lines` makes it for a pane that can.
+    fn float_line() -> MenuLine {
+        MenuLine::new("Picture in picture", "float", "\u{2303}\u{2318}P", LineDo::Pane(PaneDo::Float))
+    }
+
     /// What is known of a pane in a tab with two other tabs to go to: selected or not, with an agent that can take the words.
     fn terminal_pane(selected: bool, taker: Taker) -> PaneFacts {
         PaneFacts {
@@ -830,6 +854,7 @@ mod tests {
             selected,
             taker: selected.then_some(taker),
             zoom: Some(line("zoom")),
+            float: Some(float_line()),
             tabs: lines(&["move-1", "move-2"]),
             break_out: Some(line("break-out")),
             head: lines(&["services", "processes"]),
@@ -845,6 +870,7 @@ mod tests {
             selected: false,
             taker: None,
             zoom: Some(line("zoom")),
+            float: Some(float_line()),
             tabs: lines(&["move-1"]),
             break_out: Some(line("break-out")),
             head: vec![
@@ -857,31 +883,37 @@ mod tests {
         }
     }
 
-    /// The only pane of its tab: it cannot be zoomed or broken out, and moving it ends the tab.
+    /// The only pane of its tab: it cannot be zoomed or broken out, it cannot pop out (its line is there, greyed), and moving it ends the tab.
     fn lone_pane() -> PaneFacts {
-        PaneFacts { zoom: None, tabs: lines(&["move-1"]), break_out: None, head: lines(&["services"]), ..PaneFacts::default() }
+        let float = MenuLine { enabled: false, why_not: Some("A tab keeps one pane in its split"), ..float_line() };
+        PaneFacts { zoom: None, float: Some(float), tabs: lines(&["move-1"]), break_out: None, head: lines(&["services"]), ..PaneFacts::default() }
     }
 
     #[test]
     fn the_screens_menu_has_five_rows_and_a_move_to() {
         let seen = Taker::Pane(7);
-        // Something is selected: Copy and Ask agent, then Paste, Select all and Clear screen, then the one line that moves the pane.
+        // Something is selected: Copy and Ask agent, then Paste, Select all and Clear screen, then the two lines that move the pane (it pops out,
+        // or goes to another tab).
         let menu = pane_menu_lines(PaneMenuKind::Screen, terminal_pane(true, seen));
-        assert_eq!(menu.keys(), [vec!["copy", "ask"], vec!["paste", "select-all", "clear"], vec!["move"]]);
+        assert_eq!(menu.keys(), [vec!["copy", "ask"], vec!["paste", "select-all", "clear"], vec!["float", "move"]]);
         // Nothing is: Ask agent is not in the menu at all (it is not a row that is grey and teaches the feature), nor is Copy.
         let menu = pane_menu_lines(PaneMenuKind::Screen, terminal_pane(false, seen));
-        assert_eq!(menu.keys(), [vec!["paste", "select-all", "clear"], vec!["move"]]);
+        assert_eq!(menu.keys(), [vec!["paste", "select-all", "clear"], vec!["float", "move"]]);
         // The long menu's lines are not in it: no zoom, no break out, no services, no processes, no manager.
         let all: Vec<&str> = menu.keys().into_iter().flatten().collect();
         for left_out in ["zoom", "break-out", "services", "processes", "manager-make"] {
             assert!(!all.contains(&left_out), "{left_out}");
         }
-        // A window with one tab has nowhere to move a pane to: no Move to line.
+        // A window with one tab has nowhere to move a pane to: no Move to line, and Picture in picture stays.
         let alone = PaneFacts { tabs: Vec::new(), ..terminal_pane(false, seen) };
-        assert_eq!(pane_menu_lines(PaneMenuKind::Screen, alone).keys(), [vec!["paste", "select-all", "clear"]]);
-        // An agent's thread keeps Paste and leaves Select all and Clear screen out; the only terminal pane of a tab has all three.
-        assert_eq!(pane_menu_lines(PaneMenuKind::Screen, thread_pane()).keys(), [vec!["paste"], vec!["move"]]);
-        assert_eq!(pane_menu_lines(PaneMenuKind::Screen, lone_pane()).keys(), [vec!["paste", "select-all", "clear"], vec!["move"]]);
+        assert_eq!(pane_menu_lines(PaneMenuKind::Screen, alone).keys(), [vec!["paste", "select-all", "clear"], vec!["float"]]);
+        // An agent's thread keeps Paste and leaves Select all and Clear screen out; the only terminal pane of a tab has all three, and its
+        // Picture in picture line is there, greyed.
+        assert_eq!(pane_menu_lines(PaneMenuKind::Screen, thread_pane()).keys(), [vec!["paste"], vec!["float", "move"]]);
+        let lone = pane_menu_lines(PaneMenuKind::Screen, lone_pane());
+        assert_eq!(lone.keys(), [vec!["paste", "select-all", "clear"], vec!["float", "move"]]);
+        let greyed = lone.groups.iter().flatten().find(|line| line.key == "float").expect("the line is there");
+        assert!(!greyed.enabled && greyed.why_not == Some("A tab keeps one pane in its split"));
     }
 
     #[test]
@@ -913,7 +945,7 @@ mod tests {
             [
                 vec!["copy", "ask"],
                 vec!["paste", "select-all", "clear"],
-                vec!["zoom", "move", "break-out", "services", "processes"],
+                vec!["zoom", "float", "move", "break-out", "services", "processes"],
                 vec!["manager-make"]
             ]
         );
@@ -923,13 +955,13 @@ mod tests {
             menu.keys(),
             [
                 vec!["paste"],
-                vec!["zoom", "move", "break-out", "form-screen", "processes"],
+                vec!["zoom", "float", "move", "break-out", "form-screen", "processes"],
                 vec!["copy-session-id", "fork", "manager-make", "manager-adopt"]
             ]
         );
-        // The only pane of a tab: no zoom and no break out, and the one line that moves it stands with the pane's other lines.
+        // The only pane of a tab: no zoom and no break out, and the lines that move it stand with the pane's other lines.
         let menu = pane_menu_lines(PaneMenuKind::Head, lone_pane());
-        assert_eq!(menu.keys(), [vec!["paste", "select-all", "clear"], vec!["move", "services"]]);
+        assert_eq!(menu.keys(), [vec!["paste", "select-all", "clear"], vec!["float", "move", "services"]]);
     }
 
     #[test]
@@ -943,8 +975,8 @@ mod tests {
                 assert!(head.contains(key), "{key} is in the screen's menu and not in the head's");
             }
             // Every line the pane has is in the head's menu once.
-            let own = ["zoom", "break-out"].into_iter().filter(|key| head.contains(&key.to_string()));
-            assert_eq!(own.count(), usize::from(facts.zoom.is_some()) + usize::from(facts.break_out.is_some()));
+            let own = ["zoom", "float", "break-out"].into_iter().filter(|key| head.contains(&key.to_string()));
+            assert_eq!(own.count(), usize::from(facts.zoom.is_some()) + usize::from(facts.float.is_some()) + usize::from(facts.break_out.is_some()));
             for line in facts.head.iter().chain(&facts.carry).chain(&facts.managers) {
                 assert_eq!(head.iter().filter(|key| **key == line.key).count(), 1, "{}", line.key);
             }
@@ -956,7 +988,7 @@ mod tests {
         let mut facts = terminal_pane(true, Taker::Nobody);
         facts.tabs.clear();
         let menu = pane_menu_lines(PaneMenuKind::Screen, facts);
-        assert_eq!(menu.says(), "Copy, Ask agent (not now), Paste, Select all, Clear screen");
+        assert_eq!(menu.says(), "Copy, Ask agent (not now), Paste, Select all, Clear screen, Picture in picture");
     }
 
     #[test]

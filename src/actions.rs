@@ -113,6 +113,8 @@ actions!(
         ReleaseNotes,
         // The Shell menu's New Terminal: a tab with a plain shell, whatever `new_tab` says New Tab opens.
         NewTerminal,
+        // The pane that has the keyboard pops out of the split as a float over the others, or a float goes back into it (`workspace/float`).
+        PopOutPane,
     ]
 );
 

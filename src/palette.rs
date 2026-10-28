@@ -287,6 +287,11 @@ pub enum Command {
     UnlockProjectTabs,
     /// A tab with a plain shell, whatever `new_tab` says New tab opens (`workspace/agent_switch.rs`).
     NewTerminal,
+    /// The pane with the keyboard pops out of its split as a float over the others, in a corner of its tab (`workspace/float`: Tern 0.9.5's
+    /// picture in picture). Listed for a pane that is tiled and has company.
+    PopOutPane,
+    /// The float with the keyboard goes back into the split (listed only while the pane with the keyboard is a float).
+    ReturnPaneToSplit,
 }
 
 impl Command {
@@ -416,6 +421,8 @@ impl Command {
         Command::LockProjectTabs,
         Command::UnlockProjectTabs,
         Command::NewTerminal,
+        Command::PopOutPane,
+        Command::ReturnPaneToSplit,
     ];
 
     pub fn title(self) -> &'static str {
@@ -545,6 +552,8 @@ impl Command {
             Command::LockProjectTabs => "Lock project tabs",
             Command::UnlockProjectTabs => "Unlock project tabs",
             Command::NewTerminal => "New Terminal",
+            Command::PopOutPane => "Pop out pane",
+            Command::ReturnPaneToSplit => "Return pane to split",
         }
     }
 
@@ -676,6 +685,7 @@ impl Command {
             | Command::FoldLongOutput
             | Command::PointAtScreen => return None,
             Command::ZoomPane | Command::UnzoomPane => "⇧⌘↩",
+            Command::PopOutPane | Command::ReturnPaneToSplit => "⌃⌘P",
             Command::Quit => "⌘Q",
             Command::QuitAndEnd => "⌥⌘Q",
             Command::ZoomInterfaceIn => "⌥⌘+",
@@ -842,6 +852,8 @@ impl Command {
             Command::LockProjectTabs => "lock project tabs protect keep safe close ask confirm pin fixed anchor padlock",
             Command::UnlockProjectTabs => "unlock project tabs unprotect release free close padlock",
             Command::NewTerminal => "terminal shell window plain zsh bash fish prompt command line no agent",
+            Command::PopOutPane => "pop out float floating picture in picture pip corner window over detach undock hover small",
+            Command::ReturnPaneToSplit => "return pane split dock back float floating picture in picture pip corner put back close up",
         }
     }
 }

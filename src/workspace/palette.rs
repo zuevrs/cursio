@@ -468,6 +468,9 @@ impl Workspace {
                     // A pane to put away is the one with the keyboard; the cards are fanned when there are some.
                     Command::ParkPane => front.is_some(),
                     Command::ParkedPanes => !self.parked_panes.is_empty(),
+                    // A pane pops out where it is tiled and has company, and a float goes back; the one that fits is listed.
+                    Command::PopOutPane => front.is_some_and(|tab| self.float_hand(tab.focused) == float::Hand::PopOut),
+                    Command::ReturnPaneToSplit => front.is_some_and(|tab| self.float_hand(tab.focused) == float::Hand::Return),
                     // A tab moves where there is a place to move it to.
                     Command::MoveTabLeft => self.active > 0,
                     Command::MoveTabRight => self.active + 1 < self.tabs.len(),

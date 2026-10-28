@@ -326,8 +326,12 @@ fn the_right_button_on_the_screen_opens_the_short_menu_and_move_to_opens_a_list_
     let at = gpui_kit::point(gpui_kit::px(300.0), gpui_kit::px(200.0));
     cx.update_window(handle, |_, window, cx| workspace.update(cx, |ws, cx| ws.open_pane_menu(61, at, window, cx))).unwrap();
     let drawn = super::popover_kit::drawn(cx, handle, "pane-menu-");
-    assert_eq!(drawn, ["pane-menu-clear", "pane-menu-move", "pane-menu-paste", "pane-menu-select-all"]);
-    cx.update(|cx| assert_eq!(workspace.read(cx).pane_menu.as_ref().map(|menu| menu.says.clone()).as_deref(), Some("Paste, Select all, Clear screen, Move to\u{2026}")));
+    // `pane-menu-float` is the line that pops the pane out (build81); it stands before Move to.
+    assert_eq!(drawn, ["pane-menu-clear", "pane-menu-float", "pane-menu-move", "pane-menu-paste", "pane-menu-select-all"]);
+    cx.update(|cx| {
+        let says = workspace.read(cx).pane_menu.as_ref().map(|menu| menu.says.clone());
+        assert_eq!(says.as_deref(), Some("Paste, Select all, Clear screen, Picture in picture, Move to\u{2026}"));
+    });
     // The one line opens the list in the menu's place, under a caption that says what it is for.
     super::popover_kit::click(cx, handle, "pane-menu-", "pane-menu-move");
     let drawn = super::popover_kit::drawn(cx, handle, "pane-menu-");
