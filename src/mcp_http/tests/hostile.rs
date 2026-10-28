@@ -1306,7 +1306,7 @@ struct Person {
 }
 
 impl Asker for Person {
-    fn ask(&self, questions: &[Question], cancel: &Cancel) -> Result<Told, String> {
+    fn ask(&self, questions: &[Question], cancel: &Cancel, _hold: Option<Duration>) -> Result<Told, String> {
         self.asked.fetch_add(1, Ordering::SeqCst);
         *self.last.lock().unwrap() = questions.to_vec();
         if self.waits.load(Ordering::SeqCst) {
