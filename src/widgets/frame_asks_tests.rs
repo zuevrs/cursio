@@ -154,6 +154,22 @@ const ROWS: &[Row] = &[
         reason: "the flash fades in a fraction of a second; `left` is 0 after that and nothing asks while the selection only stays",
     },
     Row {
+        file: "src/element.rs",
+        calls: 1,
+        what: "the letters that stand ahead of the host on a pane of another computer (`echo_ahead`, build82)",
+        when: When::Moving,
+        rate: Rate::Refresh,
+        reason: "they stand only until the host prints them: `echo_ahead` takes them back after twice the round trip (0.5 to 3 s) and the frame after is the host's own, so a pane that shows none asks nothing",
+    },
+    Row {
+        file: "src/view.rs",
+        calls: 1,
+        what: "the glide of a pane's scroll by the pixel (`smooth`, build82)",
+        when: When::Moving,
+        rate: Rate::Refresh,
+        reason: "the glide has an end: `smooth.active()` is false once the offset has come to rest (and at once for reduced motion, the alternate screen and a pane with a fold), and a pane at rest asks nothing",
+    },
+    Row {
         file: "src/chat_ui/glide.rs",
         calls: 1,
         what: "the end of the Thread glides while the reader follows it",
@@ -342,7 +358,7 @@ fn the_lint_stops_a_new_call_and_a_row_that_says_too_much_and_a_row_of_a_call_th
     found.remove("src/element.rs");
     *found.get_mut("src/workspace/overview.rs").expect("overview.rs asks") -= 1;
     let said = misses(&found, ROWS);
-    assert!(said.contains("src/element.rs has 1 call(s) in the table and none in the program"), "{said}");
+    assert!(said.contains("src/element.rs has 2 call(s) in the table and none in the program"), "{said}");
     assert!(said.contains("src/workspace/overview.rs asks for a frame 2 time(s) and its rows say 3: the table only gets shorter"), "{said}");
 }
 

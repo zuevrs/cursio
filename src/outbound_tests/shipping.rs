@@ -166,8 +166,11 @@ fn no_product_code_adds_a_remote_or_widens_what_a_push_sends() {
                 }
             }
         }
-        // The push, the task flow and the board never name the refs of the checkpoints.
-        if (rel.starts_with("gitops") || rel.starts_with("worktree") || rel == "workspace/tasks.rs" || rel == "workspace/ship.rs") && text.contains("refs/cursio") {
+        // The push, the task flow and the board never name the refs of the checkpoints. MENDED to the new fact (build85, r115): `gitops/branches.rs`
+        // keeps the tip of a branch that it deletes under `refs/cursio/undo/` so that `restore` brings it back; those are refs of its own, never pushed
+        // (it says no `push`: `pushers` below), and it names no other ref of Cursio's, so the file is let through only while every mention is `refs/cursio/undo`.
+        let own_undo = rel == "gitops/branches.rs" && text.matches("refs/cursio").count() == text.matches("refs/cursio/undo").count();
+        if (rel.starts_with("gitops") || rel.starts_with("worktree") || rel == "workspace/tasks.rs" || rel == "workspace/ship.rs") && text.contains("refs/cursio") && !own_undo {
             found.push(format!("{rel} names refs/cursio"));
         }
     }

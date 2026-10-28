@@ -2346,7 +2346,7 @@ impl SettingsView {
                             div()
                                 .flex()
                                 .flex_wrap()
-                                .items_baseline()
+                                .items_center()
                                 .gap_x(px(controls::SM))
                                 .child(title_box)
                                 .when(dim, |head| {

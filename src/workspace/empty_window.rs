@@ -87,6 +87,8 @@ pub(super) const NOT_HEARD: &[(&str, &str)] = &[
     ("FocusPaneUp", "there is no pane to go to"),
     ("FocusPaneDown", "there is no pane to go to"),
     ("PopOutPane", "there is no pane to pop out"),
+    ("AskOnTheSide", "it asks beside the Thread in front (build48): there is none"),
+    ("NextUnviewed", "it goes to the next file of a review, which is the Changes panel's and that panel is not drawn in this window (build49)"),
 ];
 
 impl Workspace {

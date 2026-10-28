@@ -32,6 +32,9 @@
 //! ctlm overview-card-2   and with the middle one
 //! ctldrag tab-0 tab-3   take one control to another by hand (from the middle of the first to the middle of the second)
 //! ctlscroll body -5   the wheel on a control, as `scroll` is at a point
+//! ctlinto settings-body NAME   the control NAME brought to the middle of the panel HOLDER by its wheel, looked at again after each frame
+//!                     (a page stops at its ends): a script no longer counts the notches that a new row above or below the control moves,
+//!                     and `ctl NAME` after it taps where the box is now
 //! controls /tmp/c.txt [fresh]   the controls that were drawn, each with where it was LAST drawn. A control that is gone (the rows of a list that was put
 //!                     away, a card that was closed) stays in the file until a frame draws its name again: the registry is told what is drawn and
 //!                     never what is gone, and a script that wants to know that something is NOT there asks with `fresh`, which forgets what the
@@ -1050,6 +1053,40 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                         }
                         None => eprintln!("cursio: there is no control called {name:?}"),
                     }
+                }
+                // A control brought to the middle of the panel that holds it (`ctlinto settings-body NAME`). The wheel turns over the holder by
+                // what is lacking and the box is looked at again after a frame, because a page stops at its ends and a notch is not the same
+                // in every panel; it ends when the control is within 20 points of the middle, or the page did not move.
+                #[cfg(feature = "offscreen")]
+                "ctlinto" => {
+                    let mut words = rest.split_whitespace();
+                    let (holder, name) = (words.next().unwrap_or(""), words.next().unwrap_or(""));
+                    let mut last = f32::MAX;
+                    for _ in 0..6 {
+                        settle(&window, cx).await;
+                        let (Some((hx, hy, hw, hh, ..)), Some((_, y))) = (crate::probe::drawn_of(holder), crate::probe::centre(name)) else {
+                            let missing = if crate::probe::drawn_of(holder).is_none() { holder } else { name };
+                            eprintln!("cursio: there is no control called {missing:?}");
+                            break;
+                        };
+                        let lacking = hy + hh / 2.0 - y;
+                        if lacking.abs() < 20.0 || (last - lacking).abs() < 1.0 {
+                            break;
+                        }
+                        last = lacking;
+                        let _ = window.update(cx, |_, window, cx| {
+                            window.dispatch_event(
+                                PlatformInput::ScrollWheel(ScrollWheelEvent {
+                                    position: point(px(hx + hw / 2.0), px(hy + hh / 2.0)),
+                                    delta: ScrollDelta::Lines(Point { x: 0.0, y: lacking / 26.0 }),
+                                    modifiers: Modifiers::none(),
+                                    touch_phase: TouchPhase::Moved,
+                                }),
+                                cx,
+                            );
+                        });
+                    }
+                    settle(&window, cx).await;
                 }
                 #[cfg(feature = "offscreen")]
                 "controls" => {
