@@ -16,9 +16,10 @@ use super::engine::{self, ROWS};
 use super::rays::{self, Ray};
 use super::signatures::{self, Piece, Thing, Tone};
 use super::sparkles::{self, DottedRay, Glyph, Twinkler};
+use super::sprite::{self, Cells};
 use crate::design;
 use crate::theme;
-use crate::vendors::effort_look::{Handle, Show};
+use crate::vendors::effort_look::{Handle, Show, Sprite};
 use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, TAU};
 use gpui_kit::{
     App, Bounds, BorderStyle, BoxShadow, ContentMask, Corners, Hsla, IntoElement, PathBuilder, Pixels, Point, SharedString, Styled, TransformationMatrix, Window, canvas,
@@ -287,7 +288,7 @@ type Segment = ((f32, f32), (f32, f32));
 
 /// One piece of `signatures`, `centre` the middle of the handle it stands off from by its own `x` and `y`: filled squares and dots, thin rings, a
 /// star as one small filled path, strokes as ONE thin path, a hairline as two gradients that fade as they go out, and the agent's own mark again.
-fn paint_thing(window: &mut Window, centre: Point<Pixels>, piece: &Thing, ink: Hsla, logo: Option<&'static str>, cx: &mut App) {
+fn paint_thing(window: &mut Window, centre: Point<Pixels>, piece: &Thing, ink: Hsla, logo: Option<&'static str>, creature: Option<(&Sprite, Hsla)>, cx: &mut App) {
     let (x, y, edge) = (piece.x, piece.y, piece.size);
     let ink = faded(ink, piece.alpha);
     let square = |across: f32| Bounds::new(at(centre, x - across / 2.0, y - across / 2.0), size(px(across), px(across)));
@@ -370,14 +371,50 @@ fn paint_thing(window: &mut Window, centre: Point<Pixels>, piece: &Thing, ink: H
         Piece::Mark => {
             // The mark is drawn in a box that has air round the figure, so the box is bigger than the figure's height that `size` says.
             let across = edge * MARK_BOX;
-            match logo {
-                Some(path) => {
+            match (creature, logo) {
+                // A look whose handle is a picture crawls as the same picture, `edge` points high (a cell is a whole pixel, at least one).
+                (Some((figure, eye)), _) => {
+                    let unit = edge / (sprite::CELL_POINTS * figure.body.len() as f32);
+                    let scale = window.scale_factor();
+                    let cells = sprite::cells(figure, unit, scale, (f32::from(centre.x) + x, f32::from(centre.y) + y));
+                    paint_figure(window, figure, &cells, ink, faded(eye, piece.alpha));
+                }
+                (None, Some(path)) => {
                     let _ = window.paint_svg(square(across), SharedString::from(path), None, TransformationMatrix::unit(), ink, cx);
                 }
-                None => window.paint_quad(fill(square(edge * 0.6), ink).corner_radii(px(edge / 4.0))),
+                (None, None) => window.paint_quad(fill(square(edge * 0.6), ink).corner_radii(px(edge / 4.0))),
             }
         }
     }
+}
+
+/// The rectangle of `rect` (points: x, y, width, height) as bounds.
+fn rect_of(rect: (f32, f32, f32, f32)) -> Bounds<Pixels> {
+    Bounds::new(point(px(rect.0), px(rect.1)), size(px(rect.2), px(rect.3)))
+}
+
+/// A figure of cells where `cells` puts it: the body in `body` and the eyes in `eye`, each a few rectangles of whole pixels (`sprite::blocks`), the body's
+/// without the eyes' cells so that a faint copy has no eye over a body.
+fn paint_figure(window: &mut Window, figure: &Sprite, cells: &Cells, body: Hsla, eye: Hsla) {
+    let solid: Vec<u16> = figure.body.iter().zip(figure.eyes).map(|(set, eyes)| set & !eyes).collect();
+    for block in sprite::blocks(&solid, figure.cols) {
+        window.paint_quad(fill(rect_of(cells.rect(block)), body));
+    }
+    for block in sprite::blocks(figure.eyes, figure.cols) {
+        window.paint_quad(fill(rect_of(cells.rect(block)), eye));
+    }
+}
+
+/// The creature that is the handle (`Handle::Sprite`), its middle at `centre`. Carried at `carried` points a second (the sign is the way) it is drawn
+/// again behind itself, each copy faint and a whole number of pixels further back (`sprite::smear`): its eyes become a row of slits with a pixel between,
+/// its legs a comb and its arm one long bar, and as it slows the copies draw in and it is whole again.
+fn paint_creature(window: &mut Window, figure: &Sprite, centre: Point<Pixels>, body: Hsla, eye: Hsla, carried: f32) {
+    let at_rest = sprite::cells(figure, 1.0, window.scale_factor(), (f32::from(centre.x), f32::from(centre.y)));
+    let way = carried.signum();
+    for ghost in sprite::smear(carried) {
+        paint_figure(window, figure, &at_rest.moved(-way * ghost.back), faded(body, ghost.alpha), faded(eye, ghost.alpha));
+    }
+    paint_figure(window, figure, &at_rest, body, eye);
 }
 
 /// How many segments the tilted ring of an orbit has, how thick a hairline is, and how much bigger than the figure the box of a mark is.
@@ -503,6 +540,7 @@ fn paint(track: &Track, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut Ap
     let round = |across: f32| match track.shape {
         Handle::Disc => px(across / 2.0),
         Handle::Square => px(design::R_SMALL + (across - HANDLE) / 2.0),
+        Handle::Sprite(_) => px(0.0),
     };
     // The handle's size: smaller under a hand and back with a little overshoot, and at the top stop it breathes with the glow.
     let breath = if at_top && track.show.is_some_and(|show| show.alive) { drag::breath_scale(t) } else { 1.0 };
@@ -543,38 +581,44 @@ fn paint(track: &Track, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut Ap
     let ink = theme::mix(theme::mix(c.mark_at(track.place), c.mark_on_ground, ground), c.mark_hot, heat);
     let mark_at = |x: f32, scale: f32| boxed(origin, x - MARK * scale * grown / 2.0, middle - MARK * scale * grown / 2.0, MARK * scale * grown, MARK * scale * grown);
     let mark = |scale: f32| mark_at(handle_x, scale);
-    // A handle carried fast leaves a trail (fading copies of the mark behind it) and thin lines of speed on the side it comes from.
     let carried = track.speed * (width - 2.0 * PAD).max(0.0);
-    if drag::trail_strength(carried) > 0.0 {
-        let way = carried.signum();
-        for copy in drag::trail(carried) {
-            match track.logo {
-                Some(path) => {
-                    let _ = window.paint_svg(mark_at(handle_x - way * copy.back, 1.0), SharedString::from(path), None, TransformationMatrix::unit(), faded(ink, copy.alpha), cx);
+    // A handle that is a picture of cells (Claude's creature) is the figure itself, on whole pixels, smeared behind itself while it is carried fast:
+    // it has no mark to put on a box, no halo of the mark and no speed lines, and it does not grow or shrink under a hand (a cell stays a whole pixel).
+    if let Handle::Sprite(figure) = track.shape {
+        paint_creature(window, figure, at(origin, handle_x, middle), ink, c.eye, carried);
+    } else {
+        // A handle carried fast leaves a trail (fading copies of the mark behind it) and thin lines of speed on the side it comes from.
+        if drag::trail_strength(carried) > 0.0 {
+            let way = carried.signum();
+            for copy in drag::trail(carried) {
+                match track.logo {
+                    Some(path) => {
+                        let _ = window.paint_svg(mark_at(handle_x - way * copy.back, 1.0), SharedString::from(path), None, TransformationMatrix::unit(), faded(ink, copy.alpha), cx);
+                    }
+                    None => window.paint_quad(fill(mark_at(handle_x - way * copy.back, 0.5), faded(ink, copy.alpha)).corner_radii(px(MARK / 4.0))),
                 }
-                None => window.paint_quad(fill(mark_at(handle_x - way * copy.back, 0.5), faded(ink, copy.alpha)).corner_radii(px(MARK / 4.0))),
+            }
+            for line in drag::streaks(carried) {
+                let (near, far) = (handle_x - way * line.from, handle_x - way * (line.from + line.length));
+                let (left, right) = (near.min(far), near.max(far));
+                let (from, to) = if way > 0.0 { (0.0, line.alpha) } else { (line.alpha, 0.0) };
+                let fade = linear_gradient(90.0, linear_color_stop(faded(c.glow, from), 0.0), linear_color_stop(faded(c.glow, to), 1.0));
+                window.paint_quad(fill(boxed(origin, left, middle + line.dy - 0.5, right - left, 1.0), fade));
             }
         }
-        for line in drag::streaks(carried) {
-            let (near, far) = (handle_x - way * line.from, handle_x - way * (line.from + line.length));
-            let (left, right) = (near.min(far), near.max(far));
-            let (from, to) = if way > 0.0 { (0.0, line.alpha) } else { (line.alpha, 0.0) };
-            let fade = linear_gradient(90.0, linear_color_stop(faded(c.glow, from), 0.0), linear_color_stop(faded(c.glow, to), 1.0));
-            window.paint_quad(fill(boxed(origin, left, middle + line.dy - 0.5, right - left, 1.0), fade));
-        }
-    }
-    match track.logo {
-        Some(path) => {
-            // A soft halo of the mark itself: the mark again, bigger and faint, so that its own outline glows and not only the box it stands in.
-            for (scale, alpha) in [(1.6_f32, 0.04_f32), (1.3, 0.08)] {
-                let _ = window.paint_svg(mark(scale), SharedString::from(path), None, TransformationMatrix::unit(), faded(ink, alpha * (0.6 + 0.4 * gain.min(1.5))), cx);
+        match track.logo {
+            Some(path) => {
+                // A soft halo of the mark itself: the mark again, bigger and faint, so that its own outline glows and not only the box it stands in.
+                for (scale, alpha) in [(1.6_f32, 0.04_f32), (1.3, 0.08)] {
+                    let _ = window.paint_svg(mark(scale), SharedString::from(path), None, TransformationMatrix::unit(), faded(ink, alpha * (0.6 + 0.4 * gain.min(1.5))), cx);
+                }
+                // A mark that cannot be drawn (an asset that is not there) leaves the light and the halo, which say nothing wrong.
+                let _ = window.paint_svg(mark(1.0), SharedString::from(path), None, TransformationMatrix::unit(), ink, cx);
             }
-            // A mark that cannot be drawn (an asset that is not there) leaves the light and the halo, which say nothing wrong.
-            let _ = window.paint_svg(mark(1.0), SharedString::from(path), None, TransformationMatrix::unit(), ink, cx);
-        }
-        None => {
-            // An agent with no mark of its own: a bead of the look's colour.
-            window.paint_quad(fill(mark(0.5), ink).corner_radii(px(MARK / 4.0)));
+            None => {
+                // An agent with no mark of its own: a bead of the look's colour.
+                window.paint_quad(fill(mark(0.5), ink).corner_radii(px(MARK / 4.0)));
+            }
         }
     }
 
@@ -622,7 +666,11 @@ fn paint(track: &Track, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut Ap
                 Tone::White => white,
             };
             let piece = Thing { x: piece.x * reach, y: piece.y * reach, alpha: piece.alpha * strength, ..piece };
-            paint_thing(window, centre, &piece, ink, track.logo, cx);
+            let creature = match track.shape {
+                Handle::Sprite(figure) => Some((figure, c.eye)),
+                _ => None,
+            };
+            paint_thing(window, centre, &piece, ink, track.logo, creature, cx);
         }
     }
     if track.halo > 0.0 {

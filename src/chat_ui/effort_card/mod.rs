@@ -24,6 +24,7 @@ mod rays;
 mod rhythm;
 mod signatures;
 mod sparkles;
+mod sprite;
 mod stops;
 
 pub(super) use card::{CardEvent, EffortCard};
@@ -31,7 +32,13 @@ pub(super) use paint::CARD_W;
 #[cfg(test)]
 pub(super) use arrival::{LONGEST as ARRIVAL_LONGEST, SWEEP_IN, SWEEP_OUT};
 #[cfg(test)]
+pub(super) use card::look_of;
+#[cfg(test)]
+pub(super) use colours::colours;
+#[cfg(test)]
 pub(super) use engine::columns_for;
+#[cfg(test)]
+pub(super) use sprite::cell_pixels;
 #[cfg(test)]
 pub(super) use stops::Stops;
 #[cfg(test)]
