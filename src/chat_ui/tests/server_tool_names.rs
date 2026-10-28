@@ -35,3 +35,11 @@ fn the_live_line_says_a_call_of_cursios_tool_from_dsh_as_it_says_a_call_of_any_s
     // And it names the tool that is called.
     assert!(dsh.contains("pane_list"), "{dsh:?}");
 }
+
+#[test]
+fn the_window_reads_the_title_that_dsh_gives_as_a_server_and_a_tool_as_it_reads_any_other() {
+    assert_eq!(crate::chat_tools::server_of("mcp__cursio__pane_list"), Some(("cursio".to_string(), "pane_list".to_string())));
+    assert_eq!(crate::chat_tools::server_of("mcp__github__search_issues"), Some(("github".to_string(), "search_issues".to_string())));
+    // The bare word that the door is called with is no server's tool: the row of it has no server to say.
+    assert_eq!(crate::chat_tools::server_of("pane_list"), None);
+}
