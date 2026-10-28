@@ -330,3 +330,65 @@ fn a_window_that_is_not_there_is_started_once_for_the_tab_and_looked_for_while_i
     bring_forward(&mut fake, 7);
     assert_eq!((fake.started, fake.asked.len()), (0, 1));
 }
+
+// ---- `cursio -e` ------------------------------------------------------------------------------------------------------------------------
+
+#[test]
+fn what_is_typed_is_the_line_or_the_shell_becoming_sh_with_the_line_to_wait_for() {
+    assert_eq!(typed_for("htop", false), "htop\r");
+    assert_eq!(typed_for("npm run dev && echo done", false), "npm run dev && echo done\r");
+    assert_eq!(typed_for("htop", true), "exec sh -c htop\r");
+    assert_eq!(typed_for("ls -la", true), "exec sh -c 'ls -la'\r");
+    assert_eq!(typed_for("echo it's", true), "exec sh -c 'echo it'\\''s'\r");
+}
+
+#[test]
+fn waiting_is_no_way_round_the_cap_on_power() {
+    // The line that is typed to wait names the program inside `sh -c`, which the words of power read through, as they read the line itself.
+    for line in ["claude --dangerously-skip-permissions", "codex --full-auto", "claude", "htop", "FOO=1 claude --dangerously-skip-permissions"] {
+        assert_eq!(power::asked_by(&typed_for(line, true)), power::asked_by(line), "{line}");
+        assert_eq!(power::asked_by(&typed_for(line, false)), power::asked_by(line), "{line}");
+    }
+    assert_eq!(power::asked_by(&typed_for("claude --dangerously-skip-permissions", true)), Level::Full);
+    assert!(!power::asked_by(&typed_for("htop", true)).above(Level::Safe));
+}
+
+#[test]
+fn a_tab_is_named_by_the_program_and_the_plain_words_that_follow_it() {
+    for (line, name) in [
+        ("htop", Some("htop")),
+        ("/usr/bin/htop", Some("htop")),
+        ("npm run dev", Some("npm-run-dev")),
+        ("cargo test --release", Some("cargo-test")),
+        ("ls -la", Some("ls")),
+        ("cd src && make", Some("cd-src")),
+        ("FOO=1 htop", Some("htop")),
+        ("./run.sh now", Some("run.sh-now")),
+        ("", None),
+        ("   ", None),
+        ("123", None),
+    ] {
+        assert_eq!(tab_name_for(line).as_deref(), name, "{line:?}");
+    }
+}
+
+#[test]
+fn a_command_that_is_not_written_whole_is_told_where_its_arguments_go() {
+    let said = run_in_tab(&words(&["ls", "-la"])).unwrap_err();
+    assert!(said.contains("-la is not an option of this command") && said.contains("cursio -e ls -- -la"), "{said}");
+    for none in [words(&[]), words(&["--wait"]), words(&["--", ""])] {
+        assert!(run_in_tab(&none).unwrap_err().contains("-e wants a command"), "{none:?}");
+    }
+    assert!(run_in_tab(&words(&["--timeout", "5", "ls"])).unwrap_err().contains("--timeout goes with --wait"));
+    assert!(run_in_tab(&words(&["--wait", "--timeout", "soon", "ls"])).unwrap_err().contains("--timeout wants a number"));
+    assert!(run_in_tab(&words(&["--name"])).unwrap_err().contains("--name wants a value"));
+}
+
+#[test]
+fn the_new_verbs_are_the_command_lines_own_and_no_tool_of_the_mcp_server() {
+    assert!(run_known("open") && run_known("-e"));
+    // The tools of the MCP server are a list of their own (`mcp_roster_tests` pins it), and an agent that wants a tab has `tab new`: no tool
+    // runs the verbs that bring a tab to a person.
+    let mcp = include_str!("../../mcp.rs");
+    assert!(!mcp.contains("Argv::of(&[\"open\"") && !mcp.contains("Argv::of(&[\"-e\""), "an MCP tool runs a verb that opens a tab for a person");
+}

@@ -1545,6 +1545,7 @@ pub fn run_known(command: &str) -> bool {
             | "skill"
             | "restart"
             | "open"
+            | "-e"
     )
 }
 
@@ -1584,6 +1585,7 @@ pub fn run(command: &str, rest: &[String]) -> Option<i32> {
         "machine" => machine_cmd(rest),
         "restart" => restart(rest),
         "open" => open::open(rest),
+        "-e" => open::run_in_tab(rest),
         _ => return None,
     };
     Some(exit_of(result))
