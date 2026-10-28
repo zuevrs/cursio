@@ -329,3 +329,28 @@ fn mark_all_views_every_listed_file_when_each_change_is_read_and_clear_takes_the
     assert_eq!(told(cx, &view), "");
     assert_eq!(offered(cx, &view), (true, true, false));
 }
+
+#[gpui_kit::test]
+fn a_new_folder_has_no_box_is_not_counted_and_is_passed_by_mark_all_and_the_press(cx: &mut TestAppContext) {
+    // Git lists a new folder as one row (`newdir/`, under the new files): it has no change, so nothing of it can be viewed.
+    let (_guard, handle, view) = window(cx, |window, cx| {
+        let ws = five(window, cx);
+        let read = ws.files.card.ship.read.as_ref().expect("the list is read");
+        let mut files = read.status.files.clone();
+        files.push(File { path: "newdir/".to_string(), from: None, index: None, worktree: None, conflict: None, untracked: true });
+        let mut ws = ws;
+        ws.files.card.ship.read.as_mut().expect("the list is read").status.files = files;
+        ws
+    });
+    let names = spots(cx, handle, "changes-viewed");
+    let boxes = names.keys().filter(|name| name.starts_with("changes-viewed-tick-")).count();
+    assert_eq!(boxes, 5, "the five files have their box and the folder has none: {names:?}");
+    // All five files are viewed: the head says five of five, not five of six, and nothing is left for the key or Mark all.
+    view.update(cx, |ws, _| viewed_at(ws, &PATHS.iter().enumerate().map(|(ix, path)| (*path, 0xc0 + ix as Print)).collect::<Vec<_>>()));
+    spots(cx, handle, "changes-viewed");
+    assert!(told(cx, &view).starts_with("viewed: 5 of 5 viewed, ticks 5: "), "{}", told(cx, &view));
+    assert!(!view.read_with(cx, |ws, _| ws.viewed_can_mark()), "the folder is not a file that is left to view");
+    // A press on a folder (a key that is pressed with its row picked) does nothing: nothing is waiting to be read.
+    view.update(cx, |ws, cx| ws.viewed_toggle("newdir/", Some(gitops::Scope::Unstaged), files::Mark::Untracked, cx));
+    assert!(watching(|watch| watch.pending.is_empty()), "nothing is asked of git for a folder");
+}
