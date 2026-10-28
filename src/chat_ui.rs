@@ -140,6 +140,7 @@ mod view_hit;
 mod view_offers;
 mod view_hunks;
 mod view_strips;
+mod view_swap;
 mod view_thoughts;
 mod history_rail;
 pub(crate) mod reading_place;
@@ -1032,6 +1033,12 @@ pub struct ChatView {
     seek: view_hit::Seek,
     /// A question asked beside this Thread: how the window starts it, and its card while it is open (see `side`).
     side: side::Slot,
+    /// How many times the rows were replaced whole (`ChatLog::swaps`) when the list was last built: a log that has more has its list made
+    /// again from the top (`view_swap`).
+    swaps: u64,
+    /// When this view first saw the rows of a preview, which stand until the agent is up: the quiet way back to the Terminal is offered from
+    /// `OFFERS_BACK_AFTER` on, as the card of a start offers it (`view_swap`).
+    previewed: Option<Instant>,
 }
 
 /// Cached conversation-wide summaries keyed by `ChatLog::told` so per-frame `render` does not scan all items.
@@ -1293,6 +1300,9 @@ impl ChatView {
         let find_field = cx.new(|cx| Field::new("Find in this Thread", theme, 13.0, window, cx));
         let (ask, ask_typing) = ask_dock::AskState::new(theme, window, cx);
         let told_at_first = terminal.read(cx).chat().map_or(0, |log| log.told);
+        let swaps_at_first = terminal.read(cx).chat().map_or(0, |log| log.swaps);
+        // A Thread that is made over rows that stand as a preview counts the wait for the way back from now.
+        let previewed_at_first = terminal.read(cx).chat().is_some_and(|log| log.previewing() && !log.over).then(widgets::now);
         let read_mark = terminal
             .read(cx)
             .chat()
@@ -1330,6 +1340,7 @@ impl ChatView {
             // What the program tells, and what the pane does, change what is shown.
             cx.observe_in(&terminal, window, |this, _, window, cx| {
                 this.sync(cx);
+                this.note_preview(cx);
                 this.come_back_now(cx);
                 this.find_refresh(cx);
                 this.hit_seek(cx);
@@ -1484,6 +1495,8 @@ impl ChatView {
             live: Default::default(),
             seek: Default::default(),
             side: Default::default(),
+            swaps: swaps_at_first,
+            previewed: previewed_at_first,
         };
         if let Some(log) = view.terminal.read(cx).chat() {
             let said: Vec<(String, Vec<String>)> = log

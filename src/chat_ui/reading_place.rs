@@ -87,7 +87,9 @@ impl ChatView {
                 return;
             };
             self.place_asked = true;
-            self.come_back = take(&session);
+            // A place that the rows of a preview left (`rebuild_after_swap`) is not lost to the place the window kept: that is the older wish when
+            // there is one.
+            self.come_back = take(&session).or(self.come_back);
         }
         let Some(item) = self.come_back else {
             return;

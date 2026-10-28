@@ -106,6 +106,21 @@ pub(super) fn starting_words_for(who: &str, preparing: Option<u32>) -> String {
     }
 }
 
+/// What the field says while the agent is not up (build89, `s3`): who it connects to, by the name its card gives it (`Claude`, `Codex`; its own
+/// name where it has no card). The card is found by the agent's own command in the line that began the Thread, as the window finds it for the
+/// clock of a start, and then by what the agent said it is, so `Claude Agent 0.2.1` is `Claude` too. An agent that has not said who it is yet is
+/// named by `--name` in that line, and with nothing to go by it is `the agent`.
+pub(super) fn connecting_words(who: &str, command: Option<&str>) -> String {
+    let said = if who.trim().is_empty() { command.and_then(chat_states::who_of_command).unwrap_or_default() } else { who.to_string() };
+    let said = said.trim();
+    let words: Vec<String> = command.and_then(crate::agents::acp_command_of).map(|line| line.split_whitespace().map(str::to_string).collect()).unwrap_or_default();
+    let name = crate::accounts::product_for_command(&words, said)
+        .map(|product| product.spec().chip_label)
+        .or_else(|| crate::vendors::by_key(said).map(|vendor| vendor.spec().chip_label))
+        .unwrap_or(said);
+    format!("Connecting to {}", if name.is_empty() { "the agent" } else { name })
+}
+
 /// How long an agent that is starting may say nothing before the line under `Starting` says what is known of why.
 const SILENT_AFTER: Duration = Duration::from_secs(20);
 

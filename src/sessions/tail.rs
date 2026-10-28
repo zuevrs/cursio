@@ -1,0 +1,227 @@
+//! The last things that were said in a session, read from the agent's own file the moment a Thread is asked to go back to it
+//! (build89, `s2`), so that the Thread can show them at once while the agent is still starting and has not yet told the rest.
+//!
+//! Only the four agents whose session files Cursio reads have one (`Product::keeps_files`: Claude Code, Codex, omp and pi); for the others
+//! (Cursor Agent and OpenCode say what they have when asked, Gemini CLI, Grok and dsh have no reader) there is nothing to read, and the
+//! Thread shows what it showed before. What is read is the END of the file, whatever its length (`TAIL_BYTES`), and only the words of the
+//! person and of the agent: no tool call and no output of one, no picture, no thought. The last line of a file that an agent is still
+//! writing, or that it was killed in the middle of writing, may be half a line: a line that is not whole JSON is let go of.
+//!
+//! The rows are the text of the lines and nothing else, set down as the replay of the same session sets them down (the agent's own text, the
+//! person's own words, as `handoff::is_added` tells them from what a program added), so that when the replay comes and takes the place of
+//! the preview the last rows are the same words.
+
+use super::*;
+use crate::chat::PreviewRow;
+use crate::handoff::{is_added, words_of};
+
+/// How many exchanges the preview holds: what the person asked, with what the agent said to it, the last of them.
+pub const EXCHANGES: usize = 8;
+
+/// How much of the end of the file is read at the most. A session of a thousand turns is not read from its top; eight exchanges of long
+/// answers fit in a fraction of this.
+const TAIL_BYTES: u64 = 8 << 20;
+
+/// A line that is longer than this is let go of (a tool's output, a picture): it is no one's words.
+const MOST_LINE: usize = 4 << 20;
+
+/// One row is cut here, in characters (a whole answer is rarely more); the cut keeps whole letters (`graphemes::head`).
+const MOST_ROW: usize = 6_000;
+
+/// All the rows together weigh at most this, in bytes of text: the window drops an event of more than `osc::REPORT_LIMIT` (64 KiB) whole,
+/// and tells nobody, so the preview is told as one event that is far under it. The oldest rows go first.
+const MOST_TEXT: usize = 24 * 1024;
+
+/// Whether this agent's session file is read for a preview.
+pub fn has_preview(product: Product) -> bool {
+    matches!(product, Product::Claude | Product::Codex | Product::Omp | Product::Pi)
+}
+
+/// The preview of the session `id` of `product` that was in `cwd`, as the files of this computer say it: none (an empty list, and no error) where
+/// the agent has no reader, the file is not there, is empty, cannot be read, or has nothing said in it.
+pub fn preview_here(product: Product, cwd: &Path, id: &str) -> Vec<PreviewRow> {
+    if !has_preview(product) || !valid_session_id(id) {
+        return Vec::new();
+    }
+    let Some(homes) = Homes::here() else { return Vec::new() };
+    preview_in(&homes, product, cwd, id)
+}
+
+/// The same with the homes of the agents given.
+pub fn preview_in(homes: &Homes, product: Product, cwd: &Path, id: &str) -> Vec<PreviewRow> {
+    if !has_preview(product) {
+        return Vec::new();
+    }
+    let Some(file) = live::past_of(product, homes, cwd, id).and_then(|past| past.file) else { return Vec::new() };
+    last_exchanges(product, &file, EXCHANGES)
+}
+
+/// A file to be read, if it is a regular one: a pipe that is named like a session file is none, and is not waited for.
+fn open_regular(path: &Path) -> Option<File> {
+    use std::os::unix::fs::OpenOptionsExt;
+    let file = std::fs::OpenOptions::new().read(true).custom_flags(libc::O_NONBLOCK).open(path).ok()?;
+    file.metadata().ok()?.is_file().then_some(file)
+}
+
+/// The last `TAIL_BYTES` of the file, and whether that is the whole of it (the first line is then whole too).
+fn tail_of(path: &Path) -> Option<(Vec<u8>, bool)> {
+    let mut file = open_regular(path)?;
+    let len = file.metadata().ok()?.len();
+    let start = len.saturating_sub(TAIL_BYTES);
+    file.seek(SeekFrom::Start(start)).ok()?;
+    let mut bytes = Vec::with_capacity((len - start).min(TAIL_BYTES) as usize);
+    // One byte more than was counted would be a file that grew while it was read: it is not waited for.
+    file.take(TAIL_BYTES).read_to_end(&mut bytes).ok()?;
+    Some((bytes, start == 0))
+}
+
+/// What one line of a session file says, in the words of the agent that wrote it: what the person asked and what the agent said, in the order
+/// they stand in the line. The rules are those of the agent's card for a brief (`VendorSessionStore::handoff_line`), without the cut and the
+/// hiding of secrets that a brief makes: the Thread shows the person their own conversation.
+fn said_in(product: Product, line: &Value, into: &mut Vec<PreviewRow>) {
+    let mut say = |user: bool, text: &str| {
+        if !text.trim().is_empty() {
+            into.push(PreviewRow { user, text: text.trim().to_string() });
+        }
+    };
+    match product {
+        Product::Claude => {
+            if line.get("isSidechain").and_then(Value::as_bool) == Some(true) || line.get("isMeta").and_then(Value::as_bool) == Some(true) {
+                return;
+            }
+            let message = line.get("message").unwrap_or(&Value::Null);
+            match line.get("type").and_then(Value::as_str) {
+                Some("user") => {
+                    let words = words_of(message.get("content").unwrap_or(&Value::Null));
+                    if !words.trim().is_empty() && !is_added(&words) {
+                        say(true, &words);
+                    }
+                }
+                Some("assistant") => {
+                    for part in message.get("content").and_then(Value::as_array).into_iter().flatten() {
+                        if part.get("type").and_then(Value::as_str) == Some("text") {
+                            say(false, part.get("text").and_then(Value::as_str).unwrap_or_default());
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        Product::Codex => {
+            if line.get("type").and_then(Value::as_str) != Some("response_item") {
+                return;
+            }
+            let payload = line.get("payload").unwrap_or(&Value::Null);
+            if payload.get("type").and_then(Value::as_str) != Some("message") {
+                return;
+            }
+            let words = words_of(payload.get("content").unwrap_or(&Value::Null));
+            match payload.get("role").and_then(Value::as_str) {
+                Some("user") if !is_added(&words) => say(true, &words),
+                Some("assistant") => say(false, &words),
+                _ => {}
+            }
+        }
+        // omp and pi write the same lines (pi is where omp comes from).
+        Product::Omp | Product::Pi => {
+            if line.get("type").and_then(Value::as_str) != Some("message") {
+                return;
+            }
+            let message = line.get("message").unwrap_or(&Value::Null);
+            match message.get("role").and_then(Value::as_str) {
+                Some("user") => {
+                    let words = words_of(message.get("content").unwrap_or(&Value::Null));
+                    if !is_added(&words) {
+                        say(true, &words);
+                    }
+                }
+                Some("assistant") => {
+                    for part in message.get("content").and_then(Value::as_array).into_iter().flatten() {
+                        if part.get("type").and_then(Value::as_str) == Some("text") {
+                            say(false, part.get("text").and_then(Value::as_str).unwrap_or_default());
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        Product::Cursor | Product::OpenCode | Product::Gemini | Product::Dsh => {}
+    }
+}
+
+/// The rows of the whole lines of `bytes`, the oldest first. The first line is let go of unless `whole_start` says the bytes begin where the
+/// file does (it may be the end of a longer line), and so is a last line that is not whole JSON (an agent that is writing, or was ended while it
+/// did): a line that is JSON is the same line whether or not it has its end.
+fn rows_in(product: Product, bytes: &[u8], whole_start: bool) -> Vec<PreviewRow> {
+    let mut rows = Vec::new();
+    for (at, line) in bytes.split(|byte| *byte == b'\n').enumerate() {
+        if (at == 0 && !whole_start) || line.is_empty() || line.len() > MOST_LINE {
+            continue;
+        }
+        let Ok(value) = serde_json::from_slice::<Value>(line) else { continue };
+        said_in(product, &value, &mut rows);
+    }
+    rows
+}
+
+/// The last `exchanges` exchanges of what the rows say: from the person's message that is that far from the end, and not from an answer whose
+/// question is not in the bytes that were read. Each row is cut at `MOST_ROW`, and the oldest exchanges go until all the rows weigh no more than
+/// `MOST_TEXT`; what is left begins with the person's words, or is nothing.
+fn last_of(rows: Vec<PreviewRow>, exchanges: usize) -> Vec<PreviewRow> {
+    let mut seen = 0;
+    let mut from = 0;
+    for (at, row) in rows.iter().enumerate().rev() {
+        if row.user {
+            seen += 1;
+            from = at;
+            if seen == exchanges {
+                break;
+            }
+        }
+    }
+    if seen == 0 {
+        return Vec::new();
+    }
+    let mut rows: Vec<PreviewRow> = rows
+        .into_iter()
+        .skip(from)
+        .map(|row| {
+            if row.text.chars().count() > MOST_ROW {
+                PreviewRow { text: format!("{}\u{2026}", crate::graphemes::head(&row.text, MOST_ROW - 1).trim_end()), ..row }
+            } else {
+                row
+            }
+        })
+        .collect();
+    // The oldest exchange goes whole while the rest is too heavy.
+    loop {
+        let weight: usize = rows.iter().map(|row| row.text.len()).sum();
+        if weight <= MOST_TEXT {
+            return rows;
+        }
+        let next = rows.iter().skip(1).position(|row| row.user).map(|at| at + 1);
+        match next {
+            Some(next) => {
+                rows.drain(..next);
+            }
+            // One exchange alone is more than the event may carry: its question is what is left, cut to what fits.
+            None => {
+                rows.truncate(1);
+                if let Some(only) = rows.first_mut() {
+                    only.text = format!("{}\u{2026}", crate::graphemes::head(&only.text, MOST_TEXT / 8).trim_end());
+                }
+                return rows;
+            }
+        }
+    }
+}
+
+/// The last exchanges of the session in `path`, the oldest first; none where the file cannot be read or has nothing said in it.
+pub fn last_exchanges(product: Product, path: &Path, exchanges: usize) -> Vec<PreviewRow> {
+    let Some((bytes, whole_start)) = tail_of(path) else { return Vec::new() };
+    last_of(rows_in(product, &bytes, whole_start), exchanges)
+}
+
+#[cfg(test)]
+#[path = "tail_tests.rs"]
+mod tests;

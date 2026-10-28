@@ -37,6 +37,8 @@ mod digest_tests;
 #[cfg(test)]
 mod dsh_screen_tests;
 mod live;
+// What the last exchanges of a session said, read from the agent's own file at the moment a Thread goes back to it (build89).
+pub mod tail;
 // The window's side of going back to a session: a build with no window has no use for them.
 #[cfg(feature = "gui")]
 pub use live::{Back, back_to, has_content_here, live_here, live_of, past_here, written_here};
