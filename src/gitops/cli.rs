@@ -57,10 +57,12 @@ usage: cursio git [--root DIR | --pane PANE] [--json] [--machine NAME] VERB ...
                               comments on code among them
   author                      who a commit would be by, as git knows it
   message                     the message of the last commit
-  diff [--staged] [--max BYTES] [PATH]
+  diff [--staged] [--context N] [--max BYTES] [PATH]
                               what git says of one file, or of the whole project: what is not staged yet, or with
-                              --staged what is; with --max, cut after the last whole line that fits (a file that git
-                              does not track yet is in `status`, not in a diff)
+                              --staged what is; with --context, N unchanged lines around each change in place of
+                              three (0 to 100000: with as many as the file has, the whole file); with --max, cut
+                              after the last whole line that fits (a file that git does not track yet is in
+                              `status`, not in a diff)
   graph [--base BRANCH]       the commits of this branch and of its base since they parted, the newest first on two lanes: six
                               at most, with how many are after them (the base is the one `base` tells, unless --base names one)
   probe [--base BRANCH]       whether this branch would merge into its base, asked before anyone merges: clean, or the files
@@ -275,6 +277,9 @@ fn early_words(early: &Early, after: &str) -> String {
     };
     format!("{} failed first{after}{with}; {running} ({})", one_line(&early.failed_first), names_told(&early.still_running))
 }
+
+/// The most lines of context that `diff --context` takes: a file has fewer, and the number is for git's `--unified`, which is a count.
+const MOST_CONTEXT: usize = 100_000;
 
 /// How a wait for the checks ended, as lines for a person: one that says it, and under it what the checks say (a branch
 /// that has no pull request has none to say).
@@ -658,6 +663,14 @@ fn execute(args: &[String]) -> Result<Said, Told> {
                 Some(most) => most.parse().map_err(|_| Told::Usage(format!("diff: --max is a number of bytes, not {most}")))?,
                 None => usize::MAX,
             };
+            let context = match line.value("--context")? {
+                Some(lines) => lines
+                    .parse::<usize>()
+                    .ok()
+                    .filter(|lines| *lines <= MOST_CONTEXT)
+                    .ok_or_else(|| Told::Usage(format!("diff: --context is a number of lines from 0 to {MOST_CONTEXT}, not {lines}")))?,
+                None => context::USUAL,
+            };
             let paths = line.rest()?;
             let path = match paths.as_slice() {
                 [] => None,
@@ -671,7 +684,7 @@ fn execute(args: &[String]) -> Result<Said, Told> {
             } else {
                 Scope::Unstaged
             };
-            let (text, whole) = cut_at(diff_all(root, path, scope)?, most);
+            let (text, whole) = cut_at(diff_in(root, path, scope, context)?, most);
             let mut said = said(text.clone(), "diff", text);
             if whole > 0 {
                 said.json["truncated"] = Value::Bool(true);

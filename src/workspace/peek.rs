@@ -1601,7 +1601,8 @@ impl Workspace {
                 Some(gitops::Scope::Staged) => out.push_str("peek part: staged\n"),
                 Some(gitops::Scope::Unstaged) => out.push_str("peek part: not staged\n"),
                 Some(gitops::Scope::BranchBase) => out.push_str("peek part: branch vs base\n"),
-                None => {}
+                // `Head` is how the window reads the whole change of a file opened with no part asked for (see `diff_context`): a file is never held by it.
+                None | Some(gitops::Scope::Head) => {}
             }
             if let Some(kit) = &peek.kit
                 && matches!(peek.state, Looked::Shown(_))
