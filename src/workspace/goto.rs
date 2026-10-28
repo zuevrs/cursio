@@ -62,6 +62,15 @@ pub(super) struct Goto {
     waiting_hits: Vec<(PaneId, session_index::Words, usize)>,
 }
 
+#[cfg(test)]
+impl Goto {
+    /// How many tabs the search remembers having been in front, and how many it may remember: the walk of the window's model looks that
+    /// the first never passes the second.
+    pub(super) fn visited_kept(&self) -> (usize, usize) {
+        (self.visited.len(), VISITED)
+    }
+}
+
 impl Goto {
     pub(super) fn new(saved: &[String]) -> Goto {
         // What was picked lately is kept by a command's title: the commands' titles of today say which a kept one is.
