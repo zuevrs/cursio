@@ -67,9 +67,10 @@ pub(super) enum Why {
     Unknown,
 }
 
+#[cfg(test)]
 impl Why {
-    /// The word of it in a trace and in the tests.
-    pub(super) fn slug(self) -> &'static str {
+    /// The word of it in the tests.
+    fn slug(self) -> &'static str {
         match self {
             Why::Stopped => "stopped",
             Why::Did => "did",
@@ -103,9 +104,11 @@ pub(super) struct Row {
     /// The words, in lower case, that are looked for in what it said, as a word or words of their own.
     pub words: &'static str,
     pub kind: Kind,
-    /// A whole failure as the tree shows it said: `words` is in it, and it is retried.
+    /// A whole failure as the tree shows it said: `words` is in it, and it is retried. Read by the tests, which prove every row.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub sample: &'static str,
     /// The file of the tree where a test has `sample` in it, which is the proof that an agent says it.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub seen: &'static str,
 }
 
@@ -222,10 +225,19 @@ pub(super) fn decide(facts: &Facts) -> Verdict {
     if let Some(why) = never(facts.failure, &text) {
         return Verdict::Never(why);
     }
-    if ROWS.iter().any(|row| row.says(facts.agent, &text)) {
+    if said_by(facts.agent, &text).is_some() {
         return Verdict::Retry(WAITS[facts.tried as usize]);
     }
     Verdict::Never(Why::Unknown)
+}
+
+/// What the service did, by the first row of the table that is in what the failure says: for the line that tells the person why it waits.
+pub(super) fn kind_of(agent: Option<VendorId>, failure: &Failure) -> Option<Kind> {
+    said_by(agent, &words_of(failure))
+}
+
+fn said_by(agent: Option<VendorId>, text: &str) -> Option<Kind> {
+    ROWS.iter().find(|row| row.says(agent, text)).map(|row| row.kind)
 }
 
 /// What a failure says that is never to be asked again, whatever else it says. It is looked for before the table is: a limit that
@@ -365,8 +377,242 @@ fn has(text: &str, phrase: &str) -> bool {
     text.match_indices(phrase).any(|(at, _)| {
         let before = text[..at].chars().next_back();
         let after = text[at + phrase.len()..].chars().next();
-        !(first && before.is_some_and(is_word)) && !(last && after.is_some_and(is_word))
+        let glued_before = first && before.is_some_and(is_word);
+        let glued_after = last && after.is_some_and(is_word);
+        !(glued_before || glued_after)
     })
+}
+
+// ---- the engine: the wait and the new send --------------------------------------------------------------------------------
+
+/// How the waits go: as the table says, or as a test wants them.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Pace {
+    /// 8, 16 and 32 seconds.
+    #[default]
+    Real,
+    /// Each wait lasts this long, and what a window is told is that long in whole seconds (a test of the real thing, quickly).
+    Each(Duration),
+    /// The wait never ends and is told as the table has it, as 8 s for the first, so that a picture of it can be taken at leisure.
+    Held,
+    /// Nothing is sent again, whatever the setting says: for a run of the suite whose stand-in fails a turn on purpose to show its card, and
+    /// whose picture or line would otherwise wait for 8 s first (`CURSIO_RETRY_WAIT_MS=off` in its environment).
+    Off,
+}
+
+impl Pace {
+    /// What the environment of a test says (`CURSIO_RETRY_WAIT_MS`: a number of milliseconds, `hold` or `off`); anything else is the real pace.
+    pub(crate) fn of_env(value: Option<&str>) -> Pace {
+        match value.map(str::trim) {
+            Some("hold") => Pace::Held,
+            Some("off") => Pace::Off,
+            Some(ms) => ms.parse::<u64>().map_or(Pace::Real, |ms| Pace::Each(Duration::from_millis(ms))),
+            None => Pace::Real,
+        }
+    }
+}
+
+/// A failed turn that waits to be sent again.
+pub(super) struct Wait {
+    /// When it is sent: none where the wait is held for a picture (`Pace::Held`).
+    until: Option<Duration>,
+    /// What it failed with: where the wait ends in another way (a Stop, a message, the agent doing something), this is what the turn ends with.
+    failure: Failure,
+    /// The whole seconds that a window was last told were left.
+    told: u64,
+    /// Which try is waited for, from 1.
+    attempt: u32,
+}
+
+/// What an engine keeps to send a turn again: the message, how often it went, whether the agent has done anything since, and the wait.
+#[derive(Default)]
+pub(super) struct Again {
+    /// Asked at each failure whether it is on, so that a change of the setting reaches a Thread that is open. None: never (the engine of
+    /// a program that has no window to say it, and every test that does not ask for it).
+    by: Option<fn() -> bool>,
+    pace: Pace,
+    /// The message of the turn that is at work, to be sent as it was.
+    saying: Option<Saying>,
+    /// How many times it was sent again.
+    tried: u32,
+    /// Whether the agent said or did anything since the last send.
+    did: bool,
+    pub(super) waiting: Option<Wait>,
+}
+
+impl Again {
+    /// A turn is begun: its message is kept, and nothing of an earlier one stays.
+    pub(super) fn begin(&mut self, saying: &Saying) {
+        *self = Again { by: self.by, pace: self.pace, saying: Some(saying.clone()), ..Again::default() };
+    }
+
+    /// The turn is over for good.
+    fn finish(&mut self) {
+        *self = Again { by: self.by, pace: self.pace, ..Again::default() };
+    }
+}
+
+/// The whole seconds that are left of `span`, a part of a second counting for one.
+fn seconds_up(span: Duration) -> u64 {
+    span.as_secs() + u64::from(span.subsec_nanos() > 0)
+}
+
+/// What the agent sends that says it has said or done something. What only says how things are (a setting, the commands it has, a count of
+/// tokens, a title) is not; an answer to what the engine asked is not; and everything else is, also what this table does not know, because
+/// not to know it makes the turn not be sent again, which is the safe side.
+fn is_work(message: &Message) -> bool {
+    let Message::Notice { method, params } = message else {
+        return !matches!(message, Message::Response { .. });
+    };
+    if method != "session/update" {
+        return true;
+    }
+    let kind = params.get("update").and_then(|update| update.get("sessionUpdate")).and_then(Value::as_str);
+    !matches!(
+        kind,
+        Some("config_option_update" | "current_mode_update" | "available_commands_update" | "usage_update" | "session_info_update")
+    )
+}
+
+impl Engine {
+    /// Makes this engine send a turn that failed in a way that may pass again by itself, when `by` says it is on (asked at each failure), at
+    /// the pace that a test asks for in its environment (`Pace::of_env`).
+    pub(crate) fn tries_again_by(&mut self, by: fn() -> bool, pace_word: Option<&str>) {
+        self.again.by = Some(by);
+        self.again.pace = Pace::of_env(pace_word);
+    }
+
+    /// Notes that the agent said or did something in the turn, so that it is not sent again (a word, a thought, a call of a tool, a plan, a
+    /// question; what is done in a child's session too).
+    pub(super) fn note_what_agent_did(&mut self, message: &Message) {
+        if self.again.did || !matches!(self.phase, Phase::Turn(_)) || !is_work(message) {
+            return;
+        }
+        self.again.did = true;
+        // A window that comes late is not told of tries that the agent has gone on after.
+        self.chat.retrying = None;
+    }
+
+    /// What the agent answered to the turn. The answer is given back where the turn is over, and kept where the turn is to be sent
+    /// again: a wait begins, which the window is told, and nothing of the turn ends (no footer, no card, no next message).
+    pub(super) fn try_again(&mut self, result: Result<Value, Failure>, out: &mut Vec<Out>) -> Option<Result<Value, Failure>> {
+        let failure = match result {
+            Err(failure)
+                if self.chat.on && self.again.saying.is_some() && self.again.pace != Pace::Off && self.again.by.is_some_and(|on| on()) =>
+            {
+                failure
+            }
+            other => {
+                self.again.finish();
+                return Some(other);
+            }
+        };
+        let facts = Facts {
+            agent: self.vendor().map(|vendor| vendor.id),
+            failure: &failure,
+            did_something: self.again.did,
+            stopped: self.cancelling.is_some(),
+            tried: self.again.tried,
+        };
+        let Verdict::Retry(after) = decide(&facts) else {
+            self.again.finish();
+            return Some(Err(failure));
+        };
+        let why = match kind_of(facts.agent, &failure) {
+            Some(Kind::Connection) => "the connection failed",
+            _ => "the service failed",
+        };
+        let attempt = self.again.tried + 1;
+        let (until, told) = match self.again.pace {
+            Pace::Real => (Some(self.now + after), after.as_secs()),
+            Pace::Each(each) => (Some(self.now + each), seconds_up(each).max(1)),
+            // (`Off` never gets here: a turn is not waited for where the retry is off, as the guard above says.)
+            Pace::Held | Pace::Off => (None, after.as_secs()),
+        };
+        self.again.waiting = Some(Wait { until, failure, told, attempt });
+        self.window(out, chat::Event::Retrying { attempt, of: TRIES, left: Some(told) });
+        let shown = self.look.dim(&format!("  {why}; trying again in {} ({attempt} of {TRIES}), Ctrl-C stops", crate::elapsed::span_fine(told)));
+        self.note(out, &shown);
+        None
+    }
+
+    /// Time passes: a wait tells a window how long is left when the whole seconds change, and the turn is sent again when it is over.
+    pub(super) fn again_tick(&mut self, out: &mut Vec<Out>) {
+        let Some(wait) = self.again.waiting.as_mut() else { return };
+        let Some(until) = wait.until else { return };
+        if self.now < until {
+            let left = seconds_up(until - self.now);
+            if left != wait.told {
+                wait.told = left;
+                let event = chat::Event::Retrying { attempt: wait.attempt, of: TRIES, left: Some(left) };
+                self.window(out, event);
+            }
+            return;
+        }
+        // The agent did something while it waited: it is alive, and what it has said is not a failure to ask again after.
+        if self.again.did {
+            return self.end_wait(out);
+        }
+        let attempt = wait.attempt;
+        self.again.waiting = None;
+        self.send_again(attempt, out);
+    }
+
+    /// Sends the message of the turn once more, as it was, as a new request of the same turn: no row is added, `Started` is not told (it
+    /// would take the next message out of the queue), and the files were kept at the start of the turn (`keep_start`) and are not kept again.
+    fn send_again(&mut self, attempt: u32, out: &mut Vec<Out>) {
+        let (Some(session), Some(saying)) = (self.session.clone(), self.again.saying.clone()) else {
+            return self.again.finish();
+        };
+        self.again.tried = attempt;
+        self.again.did = false;
+        let id = self.next_id();
+        self.enter(Phase::Turn(id));
+        self.agent_turn_id = None;
+        self.window(out, chat::Event::Retrying { attempt, of: TRIES, left: None });
+        let content = self.prompt_of(&saying);
+        out.push(Out::Agent(request(id, "session/prompt", json!({"sessionId": session, "prompt": content}))));
+    }
+
+    /// The wait ends and the turn ends as it would have ended without it: with the last failure, as today's card says it.
+    fn end_wait(&mut self, out: &mut Vec<Out>) {
+        let Some(wait) = self.again.waiting.take() else { return };
+        self.again.finish();
+        self.turn_ended(Err(wait.failure), out);
+    }
+
+    /// A Stop (the button, the line's own, a key) while a failed turn waits: the wait ends, and what waited for its turn is given back to the
+    /// field, as a Stop of a turn that runs does.
+    pub(super) fn stop_waiting(&mut self, drop_waiting: bool, out: &mut Vec<Out>) {
+        let dropped = if drop_waiting { self.drop_queue_to_composer(out) } else { 0 };
+        self.end_wait(out);
+        self.dropped_note(dropped, out);
+    }
+
+    /// A message that is sent while a failed turn waits ends the wait, and so goes before the try that was to come. What was queued before it
+    /// keeps its place: it is the next in line when the turn ends.
+    pub(super) fn stop_waiting_for_message(&mut self, out: &mut Vec<Out>) {
+        self.end_wait(out);
+    }
+}
+
+/// What the tests of `acp::tests::retry_turns` ask of an engine, which they cannot read from where they are.
+#[cfg(test)]
+impl Engine {
+    /// Whether a failed turn waits to be sent again.
+    pub(crate) fn waits_to_retry(&self) -> bool {
+        self.again.waiting.is_some()
+    }
+
+    /// Whether nothing is at work.
+    pub(crate) fn is_at_rest(&self) -> bool {
+        self.phase == Phase::Idle
+    }
+
+    /// The words of the messages that wait for their turn, in order.
+    pub(crate) fn queued_words(&self) -> Vec<String> {
+        self.queue.iter().map(|saying| saying.text.clone()).collect()
+    }
 }
 
 #[cfg(test)]

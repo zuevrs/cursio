@@ -4,6 +4,8 @@ impl Engine {
     // ---- what the agent sends
 
     pub(super) fn agent(&mut self, message: Message, out: &mut Vec<Out>) {
+        // Whether the agent has said or done anything since the turn was sent: a turn that has is not sent again (`retry`).
+        self.note_what_agent_did(&message);
         match message {
             Message::Response { id, result } => self.answered(&id, result, out),
             Message::Notice { method, params } => match method.as_str() {

@@ -341,6 +341,12 @@ impl Outbox {
     }
 }
 
+/// Whether a turn that fails in a way that may pass is sent again by itself (`engine/retry.rs`), asked at each failure. The switch of the
+/// Settings (`retry_failed_turns`) comes with the next commit; until then it is always on.
+fn retry_is_on() -> bool {
+    true
+}
+
 /// Says a line to the agent; the engine is told when it was not written (the agent does not read), to answer whoever it was for.
 /// Nothing waits here: what the engine says is never held up by an agent.
 pub(super) fn say(to: &Outbox, line: String, tx: &mpsc::Sender<Ev>) {
@@ -978,6 +984,9 @@ fn run(mut options: Options) -> i32 {
     if let Some(product) = account_product(&configured, &own_env) {
         engine.watch_account(accounts.clone(), product, agent.account.clone());
     }
+    // A turn that fails in a way that may pass is sent again by itself (`engine/retry.rs`); `CURSIO_RETRY_WAIT_MS` is for the tests that
+    // watch it (a number of milliseconds for each wait, or `hold` to keep the first wait for a picture).
+    engine.tries_again_by(retry_is_on, std::env::var("CURSIO_RETRY_WAIT_MS").ok().as_deref());
     let mut outs = engine.on(Ev::Start, started.elapsed());
     let mut out_buf = Vec::with_capacity(64 * 1024);
     let code = 'talk: loop {
