@@ -14,6 +14,7 @@ use serde_json::{Value, json};
 
 use super::access::{Access, Key, Verdict};
 use super::wire::{self, Refused};
+use crate::mcp::ask::Asker;
 use crate::mcp::{Cancel, Options, Runner, Server, Spawner};
 
 /// The path that the tools are served at.
@@ -52,6 +53,9 @@ pub struct Wish {
     pub args: Vec<String>,
     /// The pane that the Thread is in, whose own panes the tools never work (`Server::in_pane`): none, for the pane the environment says.
     pub pane: Option<u32>,
+    /// Who the tool that asks the person (`ask_user_question`) puts its questions to: the Thread, for an agent whose card says it has no question
+    /// tool of its own. None for every other: the tool is not listed, and is not one of this door's.
+    pub asker: Option<Arc<dyn Asker>>,
 }
 
 /// What the listener, the connections and the door's owner share.
@@ -162,7 +166,7 @@ pub(crate) fn open_with(wish: Wish, runner: Box<dyn Runner>, limits: Limits) -> 
     // Loopback only: never `0.0.0.0` and never `::`, whatever the computer is connected to. The port is the system's pick.
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).map_err(|error| crate::io_words::why(&error))?;
     let address = listener.local_addr().map_err(|error| crate::io_words::why(&error))?;
-    let server = Server::new(&options, runner).in_pane(wish.pane);
+    let server = Server::new(&options, runner).in_pane(wish.pane).with_asker(wish.asker);
     let shared = Arc::new(Shared {
         server,
         address,

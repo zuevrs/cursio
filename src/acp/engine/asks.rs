@@ -498,7 +498,7 @@ impl Engine {
 
     /// What a window is told of an ask that waits for the user: what it asks, what it offers, what each offer of a permission does, which
     /// of how many questions of a set it is, and how many more asks wait behind it.
-    fn ask_event(&self, pending: &Pending) -> chat::Event {
+    pub(super) fn ask_event(&self, pending: &Pending) -> chat::Event {
         let (offers, mut shape) = match &pending.window {
             Some((offers, shape)) => (offers.clone(), shape.clone()),
             None => (pending.choice.options.clone(), chat::Shape::default()),
@@ -880,7 +880,7 @@ impl Engine {
     }
 
     /// What is done when a question is answered: the next that waits is asked, or the work goes on.
-    fn on_to_the_next_ask(&mut self, out: &mut Vec<Out>) {
+    pub(super) fn on_to_the_next_ask(&mut self, out: &mut Vec<Out>) {
         if self.asks.is_empty() {
             // An ask that comes when no turn is open (a late one, or one that a report held back is let go after) leaves nothing at work: once it
             // is answered the rail goes back to Done, for no end of a turn would take Working away. Inside a turn, or while omp's goal goes on,

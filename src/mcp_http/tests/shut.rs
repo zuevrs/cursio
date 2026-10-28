@@ -13,7 +13,7 @@ use crate::mcp_http::wire::parse_head;
 use crate::mcp_http::{Door, Limits, Wish};
 
 fn wish() -> Wish {
-    Wish { args: vec!["--panes".to_string()], pane: None }
+    Wish { args: vec!["--panes".to_string()], pane: None, asker: None }
 }
 
 /// The key of a door, as the request that begins a session carries it.

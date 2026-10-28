@@ -977,6 +977,8 @@ fn run(mut options: Options) -> i32 {
     }
     let started = Instant::now();
     let mut engine = Engine::new(options);
+    // The door of a Thread that has one puts the questions of Cursio's own question tool to the person through the engine's event channel.
+    engine.listen_for_tools(tx.clone());
     // An agent that has profiles: the engine is told what this one was begun with, and looks at the store when a turn begins.
     let accounts = crate::accounts::accounts_dir();
     let own_env = |name: &str| std::env::var_os(name).is_some();
