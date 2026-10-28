@@ -354,3 +354,44 @@ fn what_leaves_your_mac_names_the_hosts_that_the_code_asks_by_itself() {
     assert!(gone.is_empty(), "the table of hosts of the outbound tests no longer has {gone:?}: take it out of HOSTS_ASKED_BY_CURSIO too");
     assert!(read("README.md").contains("docs/INSTALL.md#6-what-leaves-your-mac"), "the README no longer sends a reader to section 6 of INSTALL.md");
 }
+
+/// SECURITY.md says that the agent's browser tool can open `file:` and `data:` pages, as well as `http`, `https` and `about`. The one function
+/// that the command and the tool take an address through opens those five kinds and no other scheme, so a sixth kind is a new line of that
+/// page (`browser::tests` holds `file:` and `about:`, and that `javascript:` is refused; `data:` had no pin).
+#[test]
+fn the_browser_opens_the_five_kinds_of_address_that_security_md_names_and_no_other() {
+    for opened in ["http://example.com", "https://example.com", "file:///tmp/a.html", "about:blank", "data:text/html,hi"] {
+        assert_eq!(crate::browser::address(opened), Ok(opened.to_string()), "{opened} is a kind of address that SECURITY.md names");
+    }
+    for refused in ["javascript:alert(1)", "chrome://settings", "view-source:https://example.com", "ftp://example.com", "blob:https://example.com/x"] {
+        assert!(crate::browser::address(refused).is_err(), "{refused} is a kind that SECURITY.md does not name, and the browser tool opens it");
+    }
+    assert!(read("SECURITY.md").contains("can open `file:` and `data:` pages"), "the sentence that this test holds is gone from SECURITY.md");
+}
+
+/// README.md and SECURITY.md say that in a folder with no git a `.gitignore` is read (what it lists is not copied) and that `node_modules`,
+/// `target` and a few like them are never copied. The first is how the files are listed, the second is the list that a shadow store is given
+/// (`outbound_tests::what_it_keeps` holds the other half: that the names of secrets are NOT in that list).
+#[test]
+fn the_shadow_store_reads_a_gitignore_and_leaves_out_node_modules_and_target_as_the_pages_say() {
+    let code = read("src/checkpoint.rs");
+    let exclude = code
+        .split("const SHADOW_EXCLUDE: &str = \"\\")
+        .nth(1)
+        .and_then(|rest| rest.split("\";").next())
+        .expect("the list of what a shadow store leaves out was not found");
+    for left_out in ["node_modules/", "target/"] {
+        assert!(exclude.contains(left_out), "the shadow store no longer leaves out `{left_out}`: README.md and SECURITY.md say that it is never copied");
+    }
+    assert!(
+        code.contains("\"ls-files\", \"-z\", \"--cached\", \"--others\", \"--exclude-standard\""),
+        "the files of a folder are no longer listed with the rules of the folder's own `.gitignore`: the pages say that it is read"
+    );
+    for place in ["README.md", "SECURITY.md"] {
+        let text = read(place).split_whitespace().collect::<Vec<_>>().join(" ");
+        assert!(
+            text.contains("unless a `.gitignore` lists them (`node_modules`, `target` and a few like them are never copied)"),
+            "{place} no longer says what the shadow store does not copy"
+        );
+    }
+}
