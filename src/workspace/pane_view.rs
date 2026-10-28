@@ -1660,7 +1660,7 @@ impl Workspace {
         };
         // The body of a pane that is carried is half as clear (its head, which is what is held, is not).
         let lifted = self.drop_look.body_of(id, widgets::now(), widgets::moves());
-        let body = div()
+        let body = probe::named(div(), move || format!("pane-body-{id}"))
             .flex_1()
             .min_h_0()
             .relative()
@@ -1676,7 +1676,8 @@ impl Workspace {
             .children(pane.view.read(cx).find.clone().filter(|_| !shows_chat))
             .children(self.render_pane_hud_overlays(id, rect, focused, shows_chat, dead, cx))
             .when_some(pane.note.as_ref().filter(|n| n.id != u64::MAX), |this, note| {
-                this.child(pane_note(note, theme, cx.reduce_motion()))
+                let foot = note_foot(note, pane.chat.as_ref().filter(|_| shows_chat), cx);
+                this.child(pane_note(note, theme, cx.reduce_motion(), foot, rect.w - 36.0))
             })
             .when_some(banner, |this, (veil, banner)| this.child(veil).child(banner))
             // The sheet of omp's settings, while it is open over omp's own screen (`omp_door`): over the body, under the switch's card.
@@ -1751,6 +1752,7 @@ impl Workspace {
                 text,
                 bad: false,
                 lasts: std::time::Duration::from_secs(60),
+                above_field: false,
             });
             cx.spawn(async move |this, cx| {
                 let _ = this.update(cx, |this, _| {

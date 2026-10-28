@@ -61,7 +61,9 @@ fn the_alt_key_does_not_get_a_thread_at_work_or_a_manager_past_the_line_that_ref
     cx.run_until_parked();
     let before = shape(cx, &ws);
 
-    let at_work = "Alpha is at work: wait for the turn to end, or stop it first";
+    // The new fact of build87 (t4, S7): the line says what to do, which is to stop the agent first and then choose another (it said `wait for the turn to
+    // end, or stop it first`); where it stands is `agent_switch_note_tests`.
+    let at_work = "Alpha is at work. Stop the agent first, then choose another";
     pick(cx, handle, &ws, "beta", false);
     assert_eq!(note_of(cx, &ws), Some((at_work.to_string(), true)), "a click on a row while the agent is at work is refused in this line");
     forget_note(cx, &ws);
@@ -117,7 +119,8 @@ fn the_line_that_refuses_a_choice_stays_long_enough_to_be_read(cx: &mut TestAppC
     });
     cx.run_until_parked();
     pick(cx, handle, &ws, "beta", false);
-    let at_work = "Alpha is at work: wait for the turn to end, or stop it first";
+    // The words of build87 (t4, S7), as over the first of these.
+    let at_work = "Alpha is at work. Stop the agent first, then choose another";
     assert_eq!(note_of(cx, &ws), Some((at_work.to_string(), true)));
     wait(cx, 3);
     assert_eq!(note_of(cx, &ws), Some((at_work.to_string(), true)), "the line that says a Thread is at work is there three seconds later");

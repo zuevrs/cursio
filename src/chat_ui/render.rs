@@ -627,6 +627,8 @@ impl Render for ChatView {
                 // Under the card, with no card of its own: where the session is, what it is given, how full its context is.
                 .children(footer),
         )
+        // How tall the composer is, for the window to put a note over it (`field_room`).
+        .on_children_prepainted(self.foot_listener(middle, lift))
         .flex_none()
         .px(px(S4))
         .pb(px(S2));

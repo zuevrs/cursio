@@ -89,6 +89,9 @@ pub(super) fn agent_for_new_thread<'a>(
 /// What a Thread that is a Manager says when it is asked to go on with another agent: its helpers were started from it and report to it.
 pub(super) const MANAGER_LINE: &str = "This Thread is a Manager and stays with its agent: its helpers report to it. Open a new Thread to work with another agent";
 
+/// What the line that says an agent is at work asks for: a turn that goes on is not cut by a choice, and the Thread's Stop is the one way to end it.
+pub(super) const STOP_FIRST: &str = "Stop the agent first, then choose another";
+
 /// Whether something was said in a conversation: a message of the person's or of the agent's, or something the agent did. A Thread that has only
 /// its notes is empty, and a switch of the agent in it needs no brief.
 pub(super) fn said_something(log: &chat::ChatLog) -> bool {
@@ -311,11 +314,12 @@ impl Workspace {
         }
     }
 
-    /// Says, in the corner of the pane, why a choice of agent or a hand-off did not go on. The line is a sentence of a dozen words and not a quick note
-    /// (`NOTED`, a second, which is for "Copied"): it stays as long as any trouble of the window does (`say_here`), or as long as a settled note when it is
-    /// not a trouble, so that it can be read before it goes.
+    /// Says, in the pane, why a choice of agent or a hand-off did not go on: over the field of a Thread (it is about what the field's row of buttons can
+    /// do, and the corner has it over the lower edge of the mic and Stop; `PaneNote::above_field`), in the corner of any other pane. The line is a
+    /// sentence of a dozen words and not a quick note (`NOTED`, a second, which is for "Copied"): it stays as long as any trouble of the window does
+    /// (`say_here`), or as long as a settled note when it is not a trouble, so that it can be read before it goes.
     pub(super) fn say_why(&mut self, pane: PaneId, text: String, bad: bool, cx: &mut Context<Self>) {
-        self.say_for(pane, text, bad, if bad { TROUBLED } else { SETTLED }, cx);
+        self.say_note(pane, text, bad, if bad { TROUBLED } else { SETTLED }, true, cx);
     }
 
     /// A row of the list of agents was chosen for the Thread in `pane`. Where the agent is not here, its install line is copied and said (nothing is
@@ -353,7 +357,7 @@ impl Workspace {
         }
         if working {
             let at_work = if who.trim().is_empty() { "This agent".to_string() } else { who.trim().to_string() };
-            self.say_why(pane, format!("{at_work} is at work: wait for the turn to end, or stop it first"), true, cx);
+            self.say_why(pane, format!("{at_work} is at work. {STOP_FIRST}"), true, cx);
             return;
         }
         if !said {
@@ -440,7 +444,7 @@ impl Workspace {
         match self.panes.get(&pane).and_then(|held| held.terminal.read(cx).chat()) {
             None => return,
             Some(log) if chat_is_working(log) => {
-                self.say_why(pane, format!("{from_name} is at work: wait for the turn to end, or stop it first"), true, cx);
+                self.say_why(pane, format!("{from_name} is at work. {STOP_FIRST}"), true, cx);
                 return;
             }
             Some(_) => {}
