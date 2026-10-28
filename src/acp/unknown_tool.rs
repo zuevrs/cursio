@@ -1,11 +1,14 @@
 //! A tool that the agent has not got (build88 h7). An agent that is asked to call a tool it does not have answers with the two words `unknown tool`
 //! (dsh does, and it did for `ask_user_question` before Cursio gave it one). A Thread that is gone back to may hold a history that names a tool the
-//! agent no longer has, and the model calls it again; the row then ends with those two words, which tell a person nothing of what is wrong. The row
-//! is given ONE more line, in its own quiet output (a dim line under the two words, as everything a tool printed): which tool it was, and that the
-//! agent does not have it now. Nothing else a tool prints is touched, no call that was answered some other way gets the line, and a call that the
-//! agent only replays from the session's past does not either (the engine asks, `window_draws`): it ended so then, and the tool may be there now.
+//! agent no longer has, and the model calls it again; the row, which is folded, then holds those two words, which tell a person nothing of what is wrong.
+//! The Thread gets ONE quiet note under it: which tool it was, and that the agent does not have it now (once for each tool). Nothing else a tool prints
+//! is touched, no call that was answered some other way gets the note, and a call that the agent only replays from the session's past does not either
+//! (the engine asks, `window_draws`): it ended so then, and the tool may be there now.
 
 use super::Detail;
+
+/// How many tools are told of in one process: a stranger's stream of names is not a list that grows for ever.
+pub(super) const MOST_TOLD: usize = 40;
 
 /// The most letters of a tool's name that the line says: a name is a word or two, and one that is longer is a stranger's text.
 const MOST_NAME: usize = 64;
@@ -86,13 +89,5 @@ mod tests {
         let said = not_a_tool_now(&printed(&["unknown tool"]), &long).expect("a line");
         assert_eq!(said, format!("`{}` is not a tool of this agent now", "n".repeat(63)), "a family of emoji is not cut in its middle");
         assert_eq!(not_a_tool_now(&printed(&["unknown tool"]), "a\u{1b}[2Jb"), None);
-    }
-
-    #[test]
-    fn a_row_that_has_the_line_is_not_given_it_twice() {
-        let mut details = printed(&["unknown tool"]);
-        let said = not_a_tool_now(&details, "ask_user_question").expect("a line");
-        details.push(Detail::Output(said));
-        assert_eq!(not_a_tool_now(&details, "ask_user_question"), None);
     }
 }
