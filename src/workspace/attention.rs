@@ -197,6 +197,8 @@ impl Workspace {
                 Kind::Bell => settings.bell,
                 Kind::Message => settings.programs,
                 Kind::Finished | Kind::Waiting | Kind::Failed => true,
+                // Told by `limit_resume`, which asks for its own switch; it never comes through here.
+                Kind::Reset => settings.limit_reset,
             };
         if wanted && !notify::window_active(window) && !watched {
             let note = self.note(id, kind, title, text, cx);
@@ -243,7 +245,7 @@ impl Workspace {
                 }
                 self.report_attention(cx);
             }
-            Some(Kind::Bell | Kind::Message) => {}
+            Some(Kind::Bell | Kind::Message | Kind::Reset) => {}
         }
         cx.notify();
     }
@@ -473,6 +475,7 @@ impl Workspace {
         if self.look_at_silent_agents(cx) {
             cx.notify();
         }
+        self.look_at_limits(window, cx);
         for id in std::mem::take(&mut self.asked) {
             if self.panes.contains_key(&id) {
                 self.attend(id, Kind::Waiting, None, None, window, cx);

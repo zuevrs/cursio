@@ -99,19 +99,35 @@ impl Shell {
         match Command::of(&response) {
             Some(Command::Open { machine, pane }) => self.reveal_pane(&machine, pane, window, cx),
             Some(Command::Answer { ask_id, said, allow }) => self.answer_from_banner(&ask_id, &said, allow, window, cx),
+            Some(Command::Continue { machine, pane, thread }) => {
+                // Said once: the system takes the banner away with the press, and a late press (a script's) must not say it again.
+                if self.continue_from_banner(&machine, pane, &thread, cx) {
+                    self.notifier.spend(name);
+                }
+            }
             None => {}
         }
     }
 
-    /// What a script does for a press on the system's banner, which it cannot make: the last banner that was told for an ask is pressed on
-    /// `button` (`allow`, `deny`, `open`; `click` is the banner's own body) through the function that the system's callback calls. A banner
-    /// that is no longer on show is as dead to this as it is to a hand. Whether there was a banner to press.
+    /// What a script does for a press on the system's banner, which it cannot make: the last banner that was told with buttons (an ask's, or a
+    /// limit's reset) is pressed on `button` (`allow`, `deny`, `continue`, `open`; `click` is the banner's own body) through the function that
+    /// the system's callback calls. A banner that is no longer on show is as dead to this as it is to a hand. Whether there was a banner to press.
     pub fn press_banner(&mut self, button: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        let Some(name) = self.notifier.last_ask_name().map(str::to_string) else {
+        let Some(name) = self.notifier.last_banner_name().map(str::to_string) else {
             return false;
         };
         self.banner_pressed(&name, (button != "click").then_some(button), window, cx);
         true
+    }
+
+    /// `Continue` on the banner of a limit's reset: the Thread of the pane says `continue` to its agent if it still holds the conversation the
+    /// banner was told for (`Workspace::continue_from_banner`, which says in a line of the window why it did not). A pane that is gone, or a
+    /// computer that is not open, has nothing to say it to: the press is dropped. The window is not brought forward. Whether it was said.
+    fn continue_from_banner(&mut self, machine: &Option<String>, pane: u32, thread: &str, cx: &mut Context<Self>) -> bool {
+        let Some(workspace) = self.workspace_of(machine) else {
+            return false;
+        };
+        workspace.update(cx, |workspace, cx| workspace.continue_from_banner(pane, thread, cx)).is_ok()
     }
 
     /// What the system is told of an ask, and the one line that a yes from its banner would allow, when the ask is a permission of a Thread

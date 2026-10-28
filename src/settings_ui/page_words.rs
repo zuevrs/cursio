@@ -44,3 +44,11 @@ pub(super) const BEHIND_A_COMPUTER_ROW: &str = behind_a_computer_row!();
 /// The words that find the page of the computers (its list and the form that adds one): its own, and what is behind a row.
 pub(super) const COMPUTERS_WORDS: &str =
     concat!("computers machines ssh remote server host install connect add mac mini cpu memory disk load meters ", behind_a_computer_row!());
+
+/// The row of Notifications that gives a banner its buttons (`notifications.banner_buttons`): what the buttons are, and the words that find it.
+pub(super) const BANNER_BUTTONS_ABOUT: &str = "Open, and Allow or Deny for a short permission";
+pub(super) const BANNER_BUTTONS_WORDS: &str = "banner buttons actions allow deny open answer permission ask reply";
+
+/// The row of Notifications that tells a Thread's limit has reset (`notifications.limit_reset`): what the banner is, and the words that find it.
+pub(super) const LIMIT_RESET_ABOUT: &str = "One banner, with Continue, when a Thread that stopped at its agent\u{2019}s limit can go on";
+pub(super) const LIMIT_RESET_WORDS: &str = "limit reset rate usage quota hour week five stopped resume continue go on";

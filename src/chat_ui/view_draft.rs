@@ -961,14 +961,15 @@ impl ChatView {
     }
 
     /// Words and files that were told once are told again, as a new turn at the end of the conversation: nothing before it is rewritten
-    /// (an agent cannot take back what it did). It is what Retry does for a turn that did not end well.
-    pub(super) fn say_again(&mut self, text: String, files: Vec<String>, cx: &mut Context<Self>) {
+    /// (an agent cannot take back what it did). It is what Retry does for a turn that did not end well. Whether it was sent.
+    pub(super) fn say_again(&mut self, text: String, files: Vec<String>, cx: &mut Context<Self>) -> bool {
         if !self.tell(&chat::Input::Say { text: text.clone(), files: files.clone() }, cx) {
-            return;
+            return false;
         }
         self.recall.push(&text, &files);
         self.spoke = true;
         self.list.update(cx, |list, cx| list.scroll_to_end(cx));
+        true
     }
 
     /// Says something to the agent. Whether it was sent: when it was not (the link to the session server is down or being mended,

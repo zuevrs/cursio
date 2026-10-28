@@ -105,6 +105,7 @@ impl Workspace {
                 .collect(),
             locked: self.locked_saved(),
             viewed: card::viewed::saved(),
+            limit_waits: self.limit_waits.saved(),
         }
     }
 

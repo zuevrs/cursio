@@ -309,6 +309,12 @@ pub enum Pick {
     /// Whether the one search finds a message by the words said in the Threads (`search_threads_mb`: on at the default size unless the file
     /// says `0`; off writes `0`, and on writes the default size again).
     SearchThreads(bool),
+    /// Whether the banner of an agent that waits has buttons: Open, and Allow and Deny for a short permission
+    /// (`notifications.banner_buttons`: on unless the file says not).
+    NotifyButtons(bool),
+    /// Whether a Thread that stopped for its agent's limit is told of when the limit resets (`notifications.limit_reset`: on unless the
+    /// file says not).
+    NotifyLimitReset(bool),
 }
 
 /// A number as it is written in the file: what was clicked to, and not the
@@ -546,6 +552,8 @@ impl Pick {
             Pick::SecureKeyboardEntry(on) => one("", "secure_keyboard_entry", Setting::Bool(*on)),
             Pick::AutoSecureInput(on) => one("", "auto_secure_input", Setting::Bool(*on)),
             Pick::SearchThreads(on) => one("", "search_threads_mb", Setting::Int(if *on { i64::from(crate::session_index::DEFAULT_MB) } else { 0 })),
+            Pick::NotifyButtons(on) => one("notifications", "banner_buttons", Setting::Bool(*on)),
+            Pick::NotifyLimitReset(on) => one("notifications", "limit_reset", Setting::Bool(*on)),
         }
     }
 }
@@ -1983,6 +1991,8 @@ mod tests {
             Pick::NotifyPrograms(false),
             Pick::NotifyFinished(30),
             Pick::NotifyQuiet(0),
+            Pick::NotifyButtons(false),
+            Pick::NotifyLimitReset(false),
         ];
         let changes: Vec<Change> = picks.iter().flat_map(Pick::changes).collect();
         let config = Config::parse(&apply("", &changes).unwrap()).unwrap();
@@ -1993,6 +2003,11 @@ mod tests {
         assert!(!config.notifications.bell && !config.notifications.programs);
         assert_eq!(config.notifications.finished_after, 30);
         assert_eq!(config.notifications.agent_idle, 0);
+        // The two switches of the banners are theirs: each is its own key of the same table, and turning on again writes the same key.
+        assert!(!config.notifications.banner_buttons && !config.notifications.limit_reset);
+        let back = apply("", &[Pick::NotifyLimitReset(false).changes(), Pick::NotifyLimitReset(true).changes()].concat()).unwrap();
+        let back = Config::parse(&back).unwrap();
+        assert!(back.notifications.limit_reset && back.notifications.banner_buttons);
     }
 
     #[test]

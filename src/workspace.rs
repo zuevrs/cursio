@@ -234,6 +234,9 @@ mod side_doors_tests;
 pub(crate) mod notify_actions;
 #[cfg(all(test, feature = "offscreen"))]
 mod notify_actions_window_tests;
+pub(crate) mod limit_resume;
+#[cfg(all(test, feature = "offscreen"))]
+mod limit_resume_window_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
@@ -679,6 +682,9 @@ pub enum WorkspaceEvent {
     /// words as the card drew them. The shell answers it as it answers a press on the rail's card (`Shell::answer_from_board`: held for
     /// `[rail] undo` seconds, then typed after the dialog is read again), and tells the card, in its line, when nothing was typed.
     BoardAnswer { pane: PaneId, option: usize, label: String },
+    /// A Thread that stopped for its agent's limit can go on: the limit has reset and nobody is looking at the pane. The banner's words, and the
+    /// id of the conversation it is about (the `Continue` on it is for THAT conversation: `limit_resume`).
+    LimitReset { note: Note, thread: String },
 }
 
 impl EventEmitter<WorkspaceEvent> for Workspace {}
@@ -1184,6 +1190,8 @@ pub struct Workspace {
     /// Whether Secure Keyboard Entry is on now (`secure_input.rs`), as the shell, which holds the ask of the system, last said: the pane that has
     /// the keyboard draws a lock while it is (`Workspace::secure_lock`).
     secure_on: bool,
+    /// The Threads that stopped for their agent's limit, and when each resets (`limit_resume.rs`); kept in the layout file.
+    limit_waits: limit_resume::Waits,
 }
 
 /// Where the commands that were run are: in the files of this Mac, or on the

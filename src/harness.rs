@@ -94,9 +94,10 @@
 //!                     or leave it to the system (`auto`)
 //! notified /tmp/n.txt    what was said to the system, and what waits for a look
 //! reveal              click the last notification
-//! banner allow        press a button of the last banner that was told for an ask: `allow`, `deny` or `open` (`click` is the banner's
-//!                     own body). A script cannot press a banner of the system, so this calls the function that the system's callback
-//!                     calls (`Shell::banner_pressed`); a banner that is no longer on show is dead to it, as to a hand
+//! banner allow        press a button of the last banner that was told with buttons (an ask's, or a limit's reset): `allow`, `deny`,
+//!                     `continue` or `open` (`click` is the banner's own body). A script cannot press a banner of the system, so this
+//!                     calls the function that the system's callback calls (`Shell::banner_pressed`); a banner that is no longer on
+//!                     show is dead to it, as to a hand
 //! rail /tmp/r.txt     what the rail shows: the agents, the card, the windows
 //! railpick 2          click the second circle of the pill
 //! railclick card 200 40   click in a window of the rail (`pill` or `card`)
@@ -144,7 +145,7 @@
 //! commit TEXT         what it does when the word is chosen: TEXT is typed into the program, once
 //! quit
 //! wait_for dump 20000 TEXT   wait until TEXT is in what `dump` writes (or `describe`, `rail`, `tabnames`, `facts`, `chat`,
-//!                     `history`), for at most that many milliseconds, looking every 50: a step that needs something to
+//!                     `history`, `notified`), for at most that many milliseconds, looking every 50: a step that needs something to
 //!                     have happened waits for it and not for a guess. When the time is out it says what it saw, on
 //!                     stderr, and goes on (the check that follows then fails with the file it reads). The one who RUNS
 //!                     a script may set `CURSIO_SCRIPT_STRICT=1`: the run then ends at the first wait that gives up
@@ -2869,7 +2870,7 @@ fn unescape(text: &str) -> String {
 }
 
 /// The reports that a `wait_for` may look at: what the step of the same name writes to a file.
-const REPORTS: &[&str] = &["dump", "describe", "rail", "tabnames", "facts", "chat", "history"];
+const REPORTS: &[&str] = &["dump", "describe", "rail", "tabnames", "facts", "chat", "history", "notified"];
 
 /// What a `wait_for` step asks for.
 #[derive(Debug, PartialEq, Eq)]
@@ -2933,6 +2934,7 @@ fn report_of(kind: &str, shell: &WeakEntity<Shell>, cx: &mut gpui_kit::AsyncApp)
         "facts" => shell.read_with(cx, |shell, cx| shell.workspace().map(|workspace| workspace.read(cx).facts_report(cx))).ok().flatten(),
         "chat" => shell.read_with(cx, |shell, cx| shell.workspace().map(|workspace| workspace.read(cx).chat_report(cx))).ok().flatten(),
         "history" => shell.read_with(cx, |shell, cx| shell.workspace().map(|workspace| workspace.read(cx).history_report(cx))).ok().flatten(),
+        "notified" => shell.read_with(cx, |shell, cx| shell.report(cx)).ok(),
         _ => None,
     }
 }

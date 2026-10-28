@@ -214,6 +214,7 @@ impl Workspace {
             last_window_title: String::new(),
             update: update_notice::Notice::default(),
             secure_on: false,
+            limit_waits: limit_resume::Waits::load(&state.limit_waits, crate::limits::now()),
         };
         workspace.restore(&state, window, cx);
         workspace.start_listening(window, cx);

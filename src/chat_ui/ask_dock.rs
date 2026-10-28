@@ -907,6 +907,27 @@ impl ChatView {
         }
     }
 
+    /// `Continue` on the banner of a limit's reset: the word `continue` goes to the agent as a message of the person's own does (the way
+    /// Retry says a turn again), and nothing takes the keyboard. It is said only if this Thread is still the conversation the banner was told
+    /// for (`thread` is its session) and still stands where the limit left it: its last turn ended in the failure, and nothing is at work,
+    /// asked of the person or waiting. A Thread that has gone on since, or that holds another conversation now, is told nothing and the
+    /// window says so.
+    pub fn continue_from_banner(&mut self, thread: &str, cx: &mut Context<Self>) -> Result<(), crate::workspace::notify_actions::Declined> {
+        use crate::workspace::{limit_resume, notify_actions::Declined};
+        let ready = self
+            .terminal
+            .read(cx)
+            .chat()
+            .is_some_and(|log| log.session.as_deref() == Some(thread) && limit_resume::stands_at(log, None));
+        if !ready {
+            return Err(Declined::Moved);
+        }
+        if self.say_again(limit_resume::CONTINUE.to_string(), Vec::new(), cx) {
+            return Ok(());
+        }
+        Err(Declined::NotSent(if self.terminal.read(cx).signing_in() { "Not sent: signing in" } else { "Not sent: reconnecting" }))
+    }
+
     /// Where the keyboard is, for a test of the window that holds the thread: on the card, whether the keyboard has been used in the card (the
     /// ring is on a button then), and in the field of the message.
     #[cfg(all(test, feature = "offscreen"))]

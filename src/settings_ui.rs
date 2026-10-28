@@ -1155,7 +1155,7 @@ impl SettingsView {
         let searched = self.search.read(cx).text().to_string();
         format!(
             // words-allow: The dump of the settings window that scripts read (describe): its lines are names, and "machines:" is the name a script looks for
-            "settings: open\n  page: {}{}\n  theme: {:?}\n  text size: {}\n  font: {}\n  copy on select: {}\n  option as meta: {}\n  visual bell: {}\n  notifications: {}\n  rail: {:?} on the {:?}, undo {} s\n  agents started outside Cursio: {}\n  agents: {}\n  shortcuts: window {}, dictation {}, agents {}; menu bar icon {}{}\n  dictation: {}, key {:?}, send {}, on this Mac {}, language {}\n  microphone: {}\n  notify: bell {}, programs {}, finished after {} s, quiet for {} s\n  palette: {}\n  region: key {}, talk {}\n  machines: {}\n  commands: suggest {}, history at once {}, history file {:?}\n  tab menu: {}\n{}{}",
+            "settings: open\n  page: {}{}\n  theme: {:?}\n  text size: {}\n  font: {}\n  copy on select: {}\n  option as meta: {}\n  visual bell: {}\n  notifications: {}\n  rail: {:?} on the {:?}, undo {} s\n  agents started outside Cursio: {}\n  agents: {}\n  shortcuts: window {}, dictation {}, agents {}; menu bar icon {}{}\n  dictation: {}, key {:?}, send {}, on this Mac {}, language {}\n  microphone: {}\n  notify: bell {}, programs {}, finished after {} s, quiet for {} s, buttons {}, limit reset {}\n  palette: {}\n  region: key {}, talk {}\n  machines: {}\n  commands: suggest {}, history at once {}, history file {:?}\n  tab menu: {}\n{}{}",
             self.page.name(),
             if searched.is_empty() { String::new() } else { format!("\n  search: {searched:?}") },
             self.chosen,
@@ -1192,6 +1192,8 @@ impl SettingsView {
             config.notifications.programs,
             config.notifications.finished_after,
             config.notifications.agent_idle,
+            config.notifications.banner_buttons,
+            config.notifications.limit_reset,
             if config.agents.is_empty() {
                 "none".to_string()
             } else {
@@ -3156,6 +3158,8 @@ impl SettingsView {
             // How a command that ends is told is this page's: the time it has to run (above) and what the banner adds (here). The Terminal
             // page points here, and has no control of its own for either.
             let told_how = self.switch("notify-commands", self.config.terminal.notify_commands, Pick::NotifyCommands, cx);
+            let told_buttons = self.switch("told-buttons", told.banner_buttons, Pick::NotifyButtons, cx);
+            let told_limit = self.switch("told-limit-reset", told.limit_reset, Pick::NotifyLimitReset, cx);
             items.extend([
                 self.row("Bell", "A program’s bell, while you are elsewhere", "beep sound", told_bell),
                 self.row(
@@ -3177,6 +3181,8 @@ impl SettingsView {
                     "idle waiting silent",
                     told_quiet,
                 ),
+                self.row("Buttons on banners", page_words::BANNER_BUTTONS_ABOUT, page_words::BANNER_BUTTONS_WORDS, told_buttons),
+                self.row("Tell me when a limit resets", page_words::LIMIT_RESET_ABOUT, page_words::LIMIT_RESET_WORDS, told_limit),
             ]);
         }
         items
@@ -3264,6 +3270,8 @@ impl SettingsView {
                             None,
                         ),
                         ("An agent that goes quiet", "Done or waiting, after this long".to_string(), "idle waiting silent", None),
+                        ("Buttons on banners", page_words::BANNER_BUTTONS_ABOUT.to_string(), page_words::BANNER_BUTTONS_WORDS, None),
+                        ("Tell me when a limit resets", page_words::LIMIT_RESET_ABOUT.to_string(), page_words::LIMIT_RESET_WORDS, None),
                     ]);
                 }
                 entries
