@@ -6,7 +6,9 @@ use std::sync::atomic::AtomicBool;
 //
 // `write_within` starts an agent as a chat would, in a folder of its own, says `initialize`, makes a session that has none
 // of Cursio's tools (`mcpServers` is empty, the client does no file and no terminal), asks it ONE thing, and gives back what
-// it said as the answer. The session is the agent's, hidden and thrown away: nothing of the person's Thread is told of it.
+// it said as the answer. The session is the agent's, hidden and thrown away: nothing of the person's Thread is told of it, and
+// it is not left in the agent's own list: an agent that says it can delete a session is asked to, and the files that the four
+// agents which keep them made of it are taken away once the agent has ended (`sessions::one_off`).
 // It is the sibling of `--list` and not a second engine: everything that decides is in `Scribe`, which has no process and no
 // clock, as `Lister` has none.
 //
@@ -21,6 +23,10 @@ const MOST_ANSWER: usize = 64 * 1024;
 /// How the agent is told that nothing is allowed: the one reason it is given for a request that is not the answer.
 const NOT_ASKED: &str = "cursio is asking for words only: it has no tools, files or terminals to give";
 
+/// How long the agent is waited for to say that it has deleted the session, once the answer is whole: the answer is the person's, and it
+/// does not wait for the tidying of an agent that never says.
+const DELETE_WAITS: Duration = Duration::from_secs(2);
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Step {
     /// `initialize` was sent, and is waited for.
@@ -30,6 +36,8 @@ enum Step {
     /// The question was asked, and the answer is being said.
     Prompt(u64),
     Over,
+    /// `session/delete` was sent once the question was done with, and the agent's word to it is waited for.
+    Delete(u64),
 }
 
 /// The conversation of one question, as messages come: what is to be sent in answer, and in the end the answer.
@@ -46,6 +54,8 @@ pub(super) struct Scribe {
     refused: usize,
     /// Why there is no answer.
     why: Option<String>,
+    /// The agent said in `initialize` that it can delete a session (`agentCapabilities.sessionCapabilities.delete`).
+    can_delete: bool,
 }
 
 impl Scribe {
@@ -60,6 +70,7 @@ impl Scribe {
             cut: false,
             refused: 0,
             why: None,
+            can_delete: false,
         }
     }
 
@@ -82,6 +93,21 @@ impl Scribe {
         self.step == Step::Over
     }
 
+    /// Whether the agent is being waited for to say that it has deleted the session.
+    pub(super) fn deleting(&self) -> bool {
+        matches!(self.step, Step::Delete(_))
+    }
+
+    /// The wait for the delete is over without the agent's word (it ended, the time was out, or the person stopped it): the answer is whole
+    /// and stays, for what was asked after it is not a thing to lose it over. Whether it was waiting.
+    fn give_up_deleting(&mut self) -> bool {
+        let deleting = self.deleting();
+        if deleting {
+            self.step = Step::Over;
+        }
+        deleting
+    }
+
     /// How many requests of the agent's were told no.
     #[cfg(test)]
     pub(super) fn refused(&self) -> usize {
@@ -102,6 +128,11 @@ impl Scribe {
                 (Step::Init(want), Some(got)) if want == got => self.initialized(result),
                 (Step::Session(want), Some(got)) if want == got => self.made(result),
                 (Step::Prompt(want), Some(got)) if want == got => self.answered(result),
+                // Whatever it says to the delete, an error too: the answer is whole already, and a session that stays is only left in a list.
+                (Step::Delete(want), Some(got)) if want == got => {
+                    self.step = Step::Over;
+                    Vec::new()
+                }
                 _ => Vec::new(),
             },
         }
@@ -175,6 +206,7 @@ impl Scribe {
                 None => "the agent did not say which version of the protocol it speaks".to_string(),
             });
         }
+        self.can_delete = result.get("agentCapabilities").and_then(|agent| agent.get("sessionCapabilities")).and_then(|sessions| sessions.get("delete")).is_some_and(|delete| !delete.is_null());
         self.ids += 1;
         self.step = Step::Session(self.ids);
         vec![request(self.ids, "session/new", json!({"cwd": self.cwd, "mcpServers": []}))]
@@ -207,7 +239,8 @@ impl Scribe {
                 return self.stop(if wants_signing_in { format!("it wants you signed in: {said}") } else { format!("it could not answer: {said}") });
             }
         };
-        match text(&result, "stopReason") {
+        // However the question ended, the session it was asked in is no use to anyone after it.
+        let _ = match text(&result, "stopReason") {
             Some("end_turn") | None => {
                 self.step = Step::Over;
                 Vec::new()
@@ -217,12 +250,24 @@ impl Scribe {
             Some("cancelled") => self.stop("the agent stopped before it answered".to_string()),
             Some("refusal") => self.stop("the agent refused to answer".to_string()),
             Some(other) => self.stop(format!("the agent stopped: {other}")),
+        };
+        self.then_delete()
+    }
+
+    /// The session is done with: where the agent said that it can delete a session, it is asked to delete this one, and what it says to that
+    /// is waited for a moment (`DELETE_WAITS`). Nothing it says takes anything from the answer.
+    fn then_delete(&mut self) -> Vec<String> {
+        if !self.can_delete || self.session.is_empty() {
+            return Vec::new();
         }
+        self.ids += 1;
+        self.step = Step::Delete(self.ids);
+        vec![request(self.ids, "session/delete", json!({"sessionId": self.session}))]
     }
 
     /// The agent ended before it was done, with this code if it had one, and what it said on its error output.
     pub(super) fn gone(&mut self, code: Option<i32>, log: &[String]) {
-        if self.over() {
+        if self.over() || self.give_up_deleting() {
             return;
         }
         let mut why = match code {
@@ -237,14 +282,14 @@ impl Scribe {
 
     /// No answer in the time there is.
     pub(super) fn timed_out(&mut self, within: Duration) {
-        if !self.over() {
+        if !self.over() && !self.give_up_deleting() {
             self.stop(format!("the agent did not answer in {}", crate::elapsed::span(within.as_secs())));
         }
     }
 
     /// Whoever asked does not want it any more.
     pub(super) fn stopped(&mut self) {
-        if !self.over() {
+        if !self.over() && !self.give_up_deleting() {
             self.stop("it was stopped".to_string());
         }
     }
@@ -284,7 +329,7 @@ struct Folder(PathBuf);
 impl Folder {
     fn new() -> Result<Folder, String> {
         // Made new by `mkdir` with mode 0700 and never by a name that anyone could make first: the temporary folder is anyone's (fix103).
-        let path = crate::atomic_file::fresh_private_folder(&std::env::temp_dir(), "cursio-write")
+        let path = crate::atomic_file::fresh_private_folder(&std::env::temp_dir(), crate::sessions::one_off::FOLDER)
             .map_err(|error| format!("cannot make a folder to ask in: {}", crate::io_words::why(&error)))?;
         Ok(Folder(path))
     }
@@ -300,9 +345,17 @@ impl Drop for Folder {
 /// another thread ends it sooner. The agent is started in a folder of its own, has no tools of Cursio's, is allowed nothing,
 /// and is ended at the end, whatever the end is. It is for a blocking thread: the window asks it from a background one.
 pub fn write_within(command: &[String], ask: &str, within: Duration, cancel: &AtomicBool) -> Result<String, String> {
+    write_within_in(command, ask, within, cancel, crate::sessions::Homes::here().as_ref())
+}
+
+/// `write_within`, told where the agents keep what they remember (`homes`; none where this computer has no home folder): what the agents
+/// that keep their sessions as files made of the question is taken away once the agent has ended, while its folder is still there.
+pub(crate) fn write_within_in(command: &[String], ask: &str, within: Duration, cancel: &AtomicBool, homes: Option<&crate::sessions::Homes>) -> Result<String, String> {
     if command.is_empty() {
         return Err("missing agent command".to_string());
     }
+    // A little before the start, for the clock of a file is not the clock of this thread to the last tick.
+    let began = std::time::SystemTime::now().checked_sub(Duration::from_secs(2)).unwrap_or(std::time::UNIX_EPOCH);
     let mut command = spoken_form(command);
     if !command[0].contains('/')
         && let Some(path) = crate::agents::find(&command[0], &crate::agents::search_dirs())
@@ -332,7 +385,12 @@ pub fn write_within(command: &[String], ask: &str, within: Duration, cancel: &At
     };
     let rest = deadline.saturating_duration_since(Instant::now());
     let cwd = folder.0.to_string_lossy().into_owned();
-    gather(&cwd, ask, agent, &rx, &backlog, rest, cancel)
+    let answer = gather(&cwd, ask, agent, &rx, &backlog, rest, cancel);
+    // The agent has ended, whatever the answer is: its session of this question goes out of its folder (the session is told by this folder).
+    if let Some(homes) = homes {
+        let _ = crate::sessions::one_off::sweep(&folder.0, homes, began);
+    }
+    answer
 }
 
 /// Asks the question of the agent that runs, until it has answered, it has ended, `within` is over or `cancel` is set, and ends it.
@@ -341,7 +399,8 @@ pub fn write_within(command: &[String], ask: &str, within: Duration, cancel: &At
 fn gather(cwd: &str, ask: &str, agent: Agent, rx: &mpsc::Receiver<Ev>, backlog: &Backlog, within: Duration, cancel: &AtomicBool) -> Result<String, String> {
     let mut scribe = Scribe::new(cwd, ask);
     let _ = agent.to.send(scribe.begin());
-    let until = Instant::now() + within;
+    let mut until = Instant::now() + within;
+    let mut squeezed = false;
     let mut said_last: Vec<String> = Vec::new();
     let mut gone = false;
     while !scribe.over() {
@@ -362,6 +421,11 @@ fn gather(cwd: &str, ask: &str, agent: Agent, rx: &mpsc::Receiver<Ev>, backlog: 
             Ok(Ev::Agent(message)) => {
                 for line in scribe.hear(message) {
                     let _ = agent.to.send(line);
+                }
+                // The answer is whole: the agent's tidying of its own list is waited for a moment and no longer.
+                if scribe.deleting() && !squeezed {
+                    squeezed = true;
+                    until = until.min(Instant::now() + DELETE_WAITS);
                 }
             }
             Ok(Ev::Log(line)) => {
@@ -399,3 +463,5 @@ fn gather(cwd: &str, ask: &str, agent: Agent, rx: &mpsc::Receiver<Ev>, backlog: 
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod one_off_tests;

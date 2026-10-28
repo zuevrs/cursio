@@ -52,6 +52,8 @@ pub use everywhere::earlier_everywhere;
 mod prompts;
 #[cfg(feature = "gui")]
 pub use prompts::{MOST_PROMPTS, Prompt, omp_prompts};
+// What "Write for me" leaves in an agent's own list of sessions: how it is told, left out of the lists and swept (`acp::write_within`).
+pub(crate) mod one_off;
 
 pub use cli::command;
 
@@ -762,10 +764,11 @@ pub fn earlier(root: &Path, homes: &Homes, most: usize, now: SystemTime) -> Vec<
 /// (`VendorSpec::asked_sessions`, one of the two ways a product has: its rows come from asking it, with the titles and the ids it
 /// gives). dsh is one. `earlier` keeps dsh's logs for `Spend`, which reads what a session used; as rows of the card they shadowed what
 /// dsh says of the same session with a row named `dsh session`, and with the id of the log's own event, which is not the one that dsh
-/// resumes (the card lost its times and its fold, and `dsh_history_gui.sh` saw `session/resume` asked for another id).
+/// resumes (the card lost its times and its fold, and `dsh_history_gui.sh` saw `session/resume` asked for another id). The one-off sessions of
+/// `Write for me` are left out as well (`one_off`): `earlier` keeps them for `Spend`, which reads what a session used.
 pub fn earlier_listed(root: &Path, homes: &Homes, most: usize, now: SystemTime) -> Vec<Past> {
     let mut all = earlier(root, homes, most, now);
-    all.retain(|past| past.product.spec().asked_sessions.is_none());
+    all.retain(|past| past.product.spec().asked_sessions.is_none() && !one_off::hidden(past));
     all
 }
 
