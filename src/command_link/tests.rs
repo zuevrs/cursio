@@ -141,7 +141,7 @@ fn a_link_that_goes_through_another_name_of_the_same_app_is_right_too() {
     let alias = mac.home.join("Alias.app");
     symlink(mac.home.join("Applications/Cursio.app"), &alias).unwrap();
     symlink(alias.join("Contents/MacOS/cursio"), local.join(COMMAND)).unwrap();
-    assert_eq!(state(&mac.know(&[local.clone()]), &RealDisk), State::Linked { at: local.join(COMMAND) });
+    assert_eq!(state(&mac.know(std::slice::from_ref(&local)), &RealDisk), State::Linked { at: local.join(COMMAND) });
 }
 
 #[test]
@@ -230,7 +230,7 @@ fn a_relative_link_is_read_from_the_folder_it_is_in() {
     let mac = Mac::new("link-relative");
     let local = mac.dir(".local/bin");
     symlink("../../Applications/Cursio.app/Contents/MacOS/cursio", local.join(COMMAND)).unwrap();
-    assert_eq!(state(&mac.know(&[local.clone()]), &RealDisk), State::Linked { at: local.join(COMMAND) });
+    assert_eq!(state(&mac.know(std::slice::from_ref(&local)), &RealDisk), State::Linked { at: local.join(COMMAND) });
 }
 
 #[test]
