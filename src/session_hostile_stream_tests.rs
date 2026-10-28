@@ -7,7 +7,6 @@
 
 use super::hostile_kit::*;
 use super::*;
-use std::io::Write as _;
 
 fn header(kind: u8, len: u32) -> Vec<u8> {
     let mut bytes = vec![kind];
@@ -352,7 +351,7 @@ fn a_server_that_speaks_another_version_is_a_build_that_no_waiting_mends_and_is_
     std::thread::spawn(move || server.serve(serving));
     let mut write = window.try_clone().expect("a clone");
     write.write_all(&wire::control(&Request::Hello { version: wire::VERSION + 1, outside: true, native: false, tabs: true })).expect("hello");
-    let failed = greet_as_if(window).err().expect("a window of another version is not welcome");
+    let failed = greet_as_if(window).expect_err("a window of another version is not welcome");
     let said = crate::remote::explain(&failed.to_string(), "me@devbox.example.com");
     assert_eq!(crate::remote::needs_of(&said), Some(crate::remote::Needs::Build), "{said}");
     assert!(!said.contains("os error"), "{said}");
@@ -403,3 +402,35 @@ fn a_frame_of_many_megabytes_does_not_hold_the_screen_for_the_whole_of_it() {
     feeder.join().expect("the pane's parser did not panic");
     assert!(longest < Duration::from_millis(50), "the screen was held for {longest:?} by one frame");
 }
+
+#[test]
+fn a_line_that_drops_in_the_middle_of_a_frame_is_mended_like_any_other_cut() {
+    // How long the welcome of a real server is, from one connection that is read as far as that.
+    let far = RealFar::new(Filter::Straight);
+    let welcome = {
+        let (window, serving) = UnixStream::pair().expect("a pair");
+        let server = far.server().clone();
+        std::thread::spawn(move || server.serve(serving));
+        let mut write = window.try_clone().expect("a clone");
+        write.write_all(&wire::control(&Request::Hello { version: wire::VERSION, outside: true, native: false, tabs: true })).expect("hello");
+        let mut reader = BufReader::new(window);
+        let mut header = [0_u8; 5];
+        std::io::Read::read_exact(&mut reader, &mut header).expect("the header of the welcome");
+        5 + u32::from_le_bytes([header[1], header[2], header[3], header[4]]) as usize
+    };
+    let session = far.session(Duration::from_secs(5), Duration::from_secs(5)).expect("a real server of this build");
+    let mut news = session.news();
+    // The second connection is cut nine bytes into the first frame that follows the welcome (the answer to what the mend asks), the third is whole.
+    far.once(Filter::CutAfter(welcome + 9));
+    session.sever();
+    let (mended, longest) =
+        watch_calls(&session, Duration::from_secs(10), || far.connects.load(Ordering::SeqCst) >= 3 && session.condition() == Condition::Up);
+    assert!(mended, "the window did not come back from a frame that was cut: {} connections, {:?}", far.connects.load(Ordering::SeqCst), session.condition());
+    assert!(longest < Duration::from_millis(50), "{longest:?}");
+    assert_eq!(far.connects.load(Ordering::SeqCst), 3);
+    let seen = links(&mut news);
+    assert_eq!(seen.first(), Some(&Condition::Mending { tries: 1 }), "{seen:?}");
+    assert_eq!(seen.last(), Some(&Condition::Up), "{seen:?}");
+    assert!(seen.len() <= 4, "told more often than the cuts were: {seen:?}");
+}
+

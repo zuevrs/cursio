@@ -8,7 +8,6 @@ use crate::config::MachineConfig;
 use alacritty_terminal::term::Config;
 use futures::channel::mpsc::{UnboundedReceiver, unbounded};
 use std::io::Read as _;
-use std::io::Write as _;
 use std::sync::atomic::AtomicUsize;
 use crate::testkit::scratch::Scratch;
 use crate::testkit::stage;
@@ -42,8 +41,10 @@ pub(super) fn welcome_bytes(server_id: u64, panes: Vec<PaneInfo>) -> Vec<u8> {
 }
 
 /// The line that a far end says when it is ready, and what follows it: a welcome, and then nothing, with the line held open (what a
-/// server that has nothing to say does). `$D` is the folder of the stand-in.
-pub(super) const READY_THEN_WELCOME: &str = "printf 'cursio-stdio-ready 2\\n'; cat \"$D/welcome.bin\"; exec cat >/dev/null";
+/// server that has nothing to say does). `$D` is the folder of the stand-in. The `cat` that reads what the window says is no `exec`: the
+/// shell keeps its own end of the line while `cat` waits, and `exec cat >/dev/null` closes it at once, so that the window sees the far end
+/// hang up the moment it has said welcome (a race that the first tests lost now and then, as one that is hurried does).
+pub(super) const READY_THEN_WELCOME: &str = "printf 'cursio-stdio-ready 2\\n'; cat \"$D/welcome.bin\"; cat >/dev/null; exit 0";
 
 /// The number of this try of the stand-in, in `$n` (one for the first, a file in `$D` keeps the count): a stand-in that is not the same on
 /// each try, as a computer that is mended meanwhile is not.
@@ -208,7 +209,6 @@ pub(super) enum Filter {
 /// A real server of this build with no pane, and a way to a window that goes through a `Filter` that a test can change.
 pub(super) struct RealFar {
     server: Arc<crate::server::Server>,
-    standing: Arc<Mutex<Filter>>,
     next: Arc<Mutex<Option<Filter>>>,
     /// While it is set, nothing that the server says is passed on, and all of it is when it is let go: a line that is silent for a while.
     pub valve: Arc<AtomicBool>,
@@ -220,14 +220,12 @@ pub(super) struct RealFar {
 impl RealFar {
     pub(super) fn new(filter: Filter) -> RealFar {
         let server = crate::server::Server::new(false);
-        let standing = Arc::new(Mutex::new(filter));
         let next: Arc<Mutex<Option<Filter>>> = Arc::default();
         let valve = Arc::new(AtomicBool::new(false));
         let connects = Arc::new(AtomicUsize::new(0));
         let ends: Arc<Mutex<Vec<UnixStream>>> = Arc::default();
         let connect: Connector = {
-            let (server, standing, next, valve, connects, ends) =
-                (server.clone(), standing.clone(), next.clone(), valve.clone(), connects.clone(), ends.clone());
+            let (server, next, valve, connects, ends) = (server.clone(), next.clone(), valve.clone(), connects.clone(), ends.clone());
             Arc::new(move || {
                 let (window, line_window) = UnixStream::pair()?;
                 let (line_server, serving) = UnixStream::pair()?;
@@ -240,7 +238,7 @@ impl RealFar {
                 let served = server.clone();
                 std::thread::Builder::new().name("a real server serves".into()).spawn(move || served.serve(serving))?;
                 let (down_from, down_to) = (line_server.try_clone()?, line_window.try_clone()?);
-                let filter = lock(&next).take().unwrap_or_else(|| lock(&standing).clone());
+                let filter = lock(&next).take().unwrap_or_else(|| filter.clone());
                 let valve = valve.clone();
                 std::thread::Builder::new().name("the line, down".into()).spawn(move || pass_down(down_from, down_to, filter, valve))?;
                 std::thread::Builder::new().name("the line, up".into()).spawn(move || {
@@ -251,12 +249,7 @@ impl RealFar {
                 Ok(window)
             })
         };
-        RealFar { server, standing, next, valve, connect, connects, ends }
-    }
-
-    /// From the next connection on, the line is filtered like this.
-    pub(super) fn filter(&self, filter: Filter) {
-        *lock(&self.standing) = filter;
+        RealFar { server, next, valve, connect, connects, ends }
     }
 
     /// The next connection alone is filtered like this; the ones after it as they were.
@@ -309,11 +302,13 @@ fn pass_down(mut from: UnixStream, mut to: UnixStream, filter: Filter, valve: Ar
     let mut buffer = [0_u8; 4096];
     let mut passed = 0_usize;
     let mut queue: Vec<u8> = Vec::new();
+    let mut since: Option<Instant> = None;
     let _ = from.set_read_timeout(Some(Duration::from_millis(15)));
     loop {
         let idle = match from.read(&mut buffer) {
             Ok(0) => break,
             Ok(read) => {
+                since.get_or_insert_with(Instant::now);
                 queue.extend_from_slice(&buffer[..read]);
                 false
             }
@@ -330,7 +325,8 @@ fn pass_down(mut from: UnixStream, mut to: UnixStream, filter: Filter, valve: Ar
                 to.write_all(&[*byte])
             }),
             Filter::Glued => {
-                if idle || queue.len() > 64 * 1024 {
+                if idle || queue.len() > 64 * 1024 || since.is_some_and(|at| at.elapsed() >= Duration::from_millis(20)) {
+                    since = None;
                     to.write_all(&std::mem::take(&mut queue))
                 } else {
                     Ok(())
@@ -368,11 +364,11 @@ pub(super) fn longest_call(session: &Session, rounds: usize) -> Duration {
     };
     for _ in 0..rounds {
         timed(&|| drop(session.condition()));
-        timed(&|| drop(session.is_quiet()));
-        timed(&|| drop(session.round_trip()));
-        timed(&|| drop(session.input(1, b"x")));
+        timed(&|| { std::hint::black_box(session.is_quiet()); });
+        timed(&|| { std::hint::black_box(session.round_trip()); });
+        timed(&|| { std::hint::black_box(session.input(1, b"x")); });
         timed(&|| session.request(&Request::List));
-        timed(&|| drop(session.server_id()));
+        timed(&|| { std::hint::black_box(session.server_id()); });
     }
     longest
 }
