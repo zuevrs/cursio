@@ -1115,6 +1115,9 @@ fn others(all: &Shown, name: &str) -> Shown {
     all.iter().filter(|(path, _)| !is_of(path, name)).map(|(path, value)| (path.clone(), *value)).collect()
 }
 
+/// What a call with a file's own name is held to: its answer, what the window was told of the folder before and after it, and the file's name.
+type Expectation<'a> = dyn Fn(Result<(), Error>, &Shown, &Shown, &str) -> Result<(), String> + 'a;
+
 /// A call with a file's own name, on a copy: what it answers and what the window is told of the folder after it, against what it was told before.
 struct OneName<'a> {
     lab: &'a Lab<'a>,
@@ -1123,7 +1126,7 @@ struct OneName<'a> {
 }
 
 impl OneName<'_> {
-    fn cell(&self, matrix: &mut Matrix, label: &str, setup: &dyn Fn(&Path), act: &dyn Fn(&Path) -> Result<(), Error>, expect: &dyn Fn(Result<(), Error>, &Shown, &Shown, &str) -> Result<(), String>) {
+    fn cell(&self, matrix: &mut Matrix, label: &str, setup: &dyn Fn(&Path), act: &dyn Fn(&Path) -> Result<(), Error>, expect: &Expectation<'_>) {
         let copy = self.lab.copy_world(&self.built.world);
         let root = copy.join(&self.built.root);
         setup(&root);
@@ -1132,10 +1135,10 @@ impl OneName<'_> {
             let before = shown(&root)?;
             let answer = act(&root);
             let after = shown(&root)?;
-            if let Err(error) = &answer {
-                if let Some(trouble) = words_trouble(&error.to_string()) {
-                    return Err(format!("the words of the refusal are {trouble}: {error}"));
-                }
+            if let Err(error) = &answer
+                && let Some(trouble) = words_trouble(&error.to_string())
+            {
+                return Err(format!("the words of the refusal are {trouble}: {error}"));
             }
             expect(answer, &before, &after, &name)
         });
@@ -1549,19 +1552,33 @@ fn compare_with_plain(lab: &Lab, config: &str, found: &BTreeMap<&'static str, Sa
     }
 }
 
-#[test]
-fn what_a_person_has_in_their_git_config_does_not_change_what_each_call_does() {
-    let Some(place) = Place::new("unhappy-config") else { return };
+/// Each of the configs that `of` picks, set in turn, against none: every call answers as it does with none, but where the config is meant to change it.
+fn configs_do_not_change_what_each_call_does(name_of_place: &str, of: fn(usize) -> bool) {
+    let Some(place) = Place::new(name_of_place) else { return };
     let lab = Lab::new(&place);
     let plain = base(&lab);
     let built = plain_dirty(&lab, &plain);
     let control = through(&lab, "config_plainest", &built);
-    for (name, more) in CONFIGS {
+    for (index, (name, more)) in CONFIGS.iter().enumerate() {
+        if !of(index) {
+            continue;
+        }
         use_config(&lab, *name != "use_config_only_and_no_name", more);
         let found = through(&lab, &format!("config_{name}"), &built);
         compare_with_plain(&lab, name, &found, &control);
     }
     lab.finish();
+}
+
+// Two tests, each of every other config: all of them in one took two minutes with a compile running beside it, and a test that takes two is a failure at the gate.
+#[test]
+fn what_a_person_has_in_their_git_config_does_not_change_what_each_call_does_first_half() {
+    configs_do_not_change_what_each_call_does("unhappy-config-first", |index| index % 2 == 0);
+}
+
+#[test]
+fn what_a_person_has_in_their_git_config_does_not_change_what_each_call_does_second_half() {
+    configs_do_not_change_what_each_call_does("unhappy-config-second", |index| index % 2 == 1);
 }
 
 // ---- the hooks of a person's ----------------------------------------------------------------------------------------------------
@@ -1768,7 +1785,7 @@ fn a_file_whose_name_begins_with_a_dash_can_be_discarded_and_have_its_hunks_move
     let copy = lab.copy_world(&world).join("repo");
     matrix.cell("discard", 0, || {
         discard(&copy, &[name.to_string()], true).map_err(|error| error.to_string())?;
-        if entry(&copy)? == None && fs::read(copy.join("-dash.txt")).unwrap() == lines(false).into_bytes() { Ok(()) } else { Err(format!("it stands as {:?}", entry(&copy))) }
+        if entry(&copy)?.is_none() && fs::read(copy.join("-dash.txt")).unwrap() == lines(false).into_bytes() { Ok(()) } else { Err(format!("it stands as {:?}", entry(&copy))) }
     });
     let copy = lab.copy_world(&world).join("repo");
     matrix.cell("stage_hunk", 0, || {
@@ -1884,7 +1901,8 @@ fn a_repository_that_git_cannot_enter_is_not_blamed_on_who_the_person_is() {
     let broken = core_worktree_missing(&lab, &plain);
     let root = broken.world.join("repo");
     let mut matrix = Matrix::new("who is committing");
-    let calls: [(&str, Box<dyn Fn() -> Result<(), Error> + '_>); 3] = [
+    type Call<'a> = Box<dyn Fn() -> Result<(), Error> + 'a>;
+    let calls: [(&str, Call<'_>); 3] = [
         ("commit", Box::new(|| commit(&root, "a change", false).map(|_| ()))),
         ("commit_paths", Box::new(|| commit_paths(&root, "a change", &paths(&["a.txt"])).map(|_| ()))),
         ("author", Box::new(|| author(&root).map(|_| ()))),
@@ -1933,14 +1951,14 @@ fn a_push_that_is_stopped_says_what_stopped_it_and_not_only_that_it_was_stopped(
     let own_hook = plain_dirty(&lab, &plain);
     place.hook("pre-push", "echo 'tests failed' >&2\nexit 1");
     matrix.cell("a pre-push hook of the person's", 0, || match push(&own_hook.world.join("repo"), false) {
-        Err(error) if error.to_string().contains("tests failed") && !words_trouble(&error.to_string()).is_some() => Ok(()),
+        Err(error) if error.to_string().contains("tests failed") && words_trouble(&error.to_string()).is_none() => Ok(()),
         other => Err(format!("answered {other:?}")),
     });
     let _ = fs::remove_file(place.dir.join("hooks/pre-push"));
     let declined = plain_dirty(&lab, &plain);
     place.hook("pre-receive", "echo 'this repository is frozen'\nexit 1");
     matrix.cell("a remote whose hook declines the push", 0, || match push(&declined.world.join("repo"), false) {
-        Err(error) if error.to_string().contains("this repository is frozen") && !words_trouble(&error.to_string()).is_some() => Ok(()),
+        Err(error) if error.to_string().contains("this repository is frozen") && words_trouble(&error.to_string()).is_none() => Ok(()),
         other => Err(format!("answered {other:?}")),
     });
     let _ = fs::remove_file(place.dir.join("hooks/pre-receive"));
