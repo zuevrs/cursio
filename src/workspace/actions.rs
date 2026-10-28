@@ -107,6 +107,7 @@ impl Workspace {
             Command::ArchiveTask => self.open_archive_task(window, cx),
             Command::CleanUpBranches => self.open_cleanup_branches(window, cx),
             Command::SessionNote => self.session_note_command(window, cx),
+            Command::ShowMoreLines => self.peek_show_more_command(cx),
             Command::Commit => self.ship_goto_message(window, cx),
             Command::Push => {
                 self.card_open(card::View::Changes, window, cx);

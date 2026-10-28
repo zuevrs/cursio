@@ -1495,7 +1495,7 @@ fn complete_cursio(dir: &Path, home: &Path, args: &[String], word: &str) -> Vec<
             ("commit", "commit staged changes"),
             ("push", "push current branch"),
             ("pull", "pull current branch"),
-            ("branches", "list branches"),
+            ("branches", "list branches, or clean up the ones that are done"),
             ("switch", "switch to a branch or make one"),
             ("log", "show recent commits"),
             ("undo-commit", "take the last commit off the branch"),

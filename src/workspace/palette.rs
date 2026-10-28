@@ -487,6 +487,8 @@ impl Workspace {
                     Command::Commit | Command::Push | Command::CreatePullRequest | Command::StageAll | Command::CleanUpBranches => self.files.tree.is_some(),
                     // A note goes on a session that the pane in front has: its agent has said which (a Thread's, or one that was gone back to).
                     Command::SessionNote => self.focused_session_key(cx).is_some(),
+                    // More lines are opened in a change that is open over the panes and has some to open.
+                    Command::ShowMoreLines => self.peek_can_show_more(),
                     // The asks of the agent about git are offered while they fit the project as the Changes view knows it; handing an
                     // issue over needs a folder to ask GitHub in, and a task is made on this Mac.
                     Command::AskCommit
