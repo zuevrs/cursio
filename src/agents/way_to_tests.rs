@@ -21,7 +21,7 @@ fn a_bare_name_is_the_way_to_the_first_place_that_has_it() {
 fn a_bare_name_that_no_place_has_is_no_program() {
     let scratch = Scratch::new("way-to-none");
     let folder = scratch.create().to_path_buf();
-    assert_eq!(way_to("tool", &[folder.clone()]), None);
+    assert_eq!(way_to("tool", std::slice::from_ref(&folder)), None);
     assert_eq!(way_to("tool", &[]), None);
     assert_eq!(way_to("", &[folder]), None, "an empty name is not one");
 }
