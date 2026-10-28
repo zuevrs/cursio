@@ -24,6 +24,10 @@ use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
+/// The local branches that are of no use any more, and taking them away in one batch that one call brings back (`Clean up branches`).
+pub mod branches;
+#[cfg(test)]
+mod branches_tests;
 mod cli;
 /// The unchanged lines around the changes of a file (`Show 20 more lines`): the stretches between the pieces of a diff and what is opened.
 pub mod context;
@@ -167,6 +171,9 @@ pub enum Error {
     NotItsOwn { number: u64 },
     /// A merge was asked of a pull request that something holds back, and why in a sentence (see `Hold`).
     NotReady { why: String },
+    /// A batch of deleted branches was asked to be brought back and none is kept (see `branches::restore`): it was brought back
+    /// already, or it is more than seven days old, or there was none.
+    NothingToRestore,
 }
 
 impl Error {
@@ -242,6 +249,7 @@ impl std::fmt::Display for Error {
             Error::NoSuchItem { number } => write!(f, "GitHub has no issue or pull request #{number} for this project"),
             Error::NotItsOwn { number } => write!(f, "#{number} is not the pull request of this branch, and only that one is merged from here"),
             Error::NotReady { why } => write!(f, "it is not ready to merge: {why}"),
+            Error::NothingToRestore => write!(f, "there is no deleted branch to bring back: it was brought back already, or it was deleted more than 7 days ago"),
         }
     }
 }
@@ -1078,7 +1086,7 @@ pub enum Scope {
     /// What differs in the working tree since the merge-base with the default/base branch (`git merge-base <base> HEAD`).
     BranchBase,
     /// What differs from the last commit, whether it is staged or not (`git diff HEAD`): the whole change of a file that is opened with no
-    /// part of it asked for. Only the window's own reading of a file uses it; the command line has no word for it.
+    /// part of it asked for (`cursio git diff --head`). No piece of it can be staged alone, so the window holds no file by it.
     Head,
 }
 
