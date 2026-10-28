@@ -368,6 +368,14 @@ impl Workspace {
                 }
                 cx.notify();
             }
+            // The computer has not answered for a few seconds, or has: its chip offers `Retry now` while it does not, and the head of
+            // each of its panes says it quietly (`pane_view::link_chip`).
+            News::Quiet(quiet) => {
+                if let Some(name) = &self.machine {
+                    self.machines.update(cx, |machines, cx| machines.set_quiet(name, quiet, cx));
+                }
+                cx.notify();
+            }
         }
     }
 

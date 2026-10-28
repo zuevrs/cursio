@@ -163,6 +163,9 @@ pub enum News {
     /// The server did not bring a helper back (`Session::bring_back`): its words, for the row of the Board that asked. `id` is the helper's
     /// entry in the Manager's memory (`wire::Closed::id`).
     BackFailed { manager: u32, id: u64, message: String },
+    /// A computer across the network has not answered a question for a few seconds (`true`), or answered again (`false`): the head of its
+    /// panes says so quietly. It is no state of the link: nothing is cut or looked for because of it (`Session::is_quiet`).
+    Quiet(bool),
 }
 
 /// Whether an error from the server is about a plugin: the host starts its errors with a small word that says why, and the rest
@@ -523,11 +526,85 @@ impl Nudge {
 struct Pulse {
     heard: Instant,
     asked: Option<Instant>,
+    /// When a typed key asked the server something (`ask_after_key`) that has had no word back since. It is only for the quiet chip:
+    /// the cut of a connection that is dead (`asked`, `Pace::Far`) does not look at it, so that a key never moves the 25 seconds.
+    probe: Option<Instant>,
 }
 
 impl Pulse {
     fn now() -> Pulse {
-        Pulse { heard: Instant::now(), asked: None }
+        Pulse { heard: Instant::now(), asked: None, probe: None }
+    }
+}
+
+/// How long a question put to a computer may have no answer before its panes say so (`Session::is_quiet`). Three seconds is as long as
+/// a person waits for an echo before they look at the screen to see what is wrong; a pace that waits less for the heartbeat's answer
+/// (a test) waits less for this too.
+const QUIET_AFTER: Duration = Duration::from_secs(3);
+
+/// How long a computer may have said nothing before a key that is typed asks it something: a computer that echoes is heard from at once
+/// and is not asked, one that has been silent for this long and is then typed to has to prove that it is there.
+const KEY_ASKS_AFTER: Duration = Duration::from_millis(800);
+
+/// How often a typed key takes a new measure of the round trip, and for how long one is believed (`Session::round_trip`).
+const ROUND_TRIP_EVERY: Duration = Duration::from_secs(10);
+const ROUND_TRIP_GOOD_FOR: Duration = Duration::from_secs(60);
+
+/// How long an answer to the question that measures the link takes, as it was seen last.
+#[derive(Default)]
+struct Trip {
+    /// When the question was put, while it has no answer: one question measures at a time.
+    asked: Option<Instant>,
+    /// The time an answer took, with each new measure counting for a third of it.
+    smooth: Option<Duration>,
+    /// When it was last measured.
+    at: Option<Instant>,
+}
+
+impl Trip {
+    /// Whether a typed key should take a new measure: none is out, and the last is old (or there is none).
+    fn due(&self, now: Instant) -> bool {
+        self.asked.is_none() && self.at.is_none_or(|at| now.saturating_duration_since(at) >= ROUND_TRIP_EVERY)
+    }
+
+    /// The server answered the question that was put: what it took is a new measure.
+    fn answered(&mut self, now: Instant) {
+        let Some(asked) = self.asked.take() else {
+            return;
+        };
+        let took = now.saturating_duration_since(asked);
+        self.smooth = Some(self.smooth.map_or(took, |old| (old * 2 + took) / 3));
+        self.at = Some(now);
+    }
+
+    /// The measure, while it is fresh.
+    fn fresh(&self, now: Instant) -> Option<Duration> {
+        self.smooth.filter(|_| self.at.is_some_and(|at| now.saturating_duration_since(at) < ROUND_TRIP_GOOD_FOR))
+    }
+}
+
+/// What the window has seen of how a link behaves besides whether it is up: whether the computer answers (`Session::is_quiet`, the chip in
+/// the head of its panes) and how long an answer takes (`Session::round_trip`, which the echo that is shown at once asks).
+struct Feel {
+    /// Whether the window was told that the computer does not answer (`News::Quiet`).
+    quiet: AtomicBool,
+    /// How long a question may have no answer before that is said, and how long the computer may have said nothing before a typed key asks
+    /// it one: from the pace of the link (`Session::over`).
+    waits: Mutex<(Duration, Duration)>,
+    trip: Mutex<Trip>,
+}
+
+impl Default for Feel {
+    fn default() -> Feel {
+        Feel { quiet: AtomicBool::new(false), waits: Mutex::new((QUIET_AFTER, KEY_ASKS_AFTER)), trip: Mutex::new(Trip::default()) }
+    }
+}
+
+impl Feel {
+    /// What a link of this pace waits for: the answer to a question is waited for as long as the heartbeat waits for its own (when that is
+    /// shorter than three seconds), and a silence is tested by a key after a fourth of the time that the heartbeat lets a link be quiet.
+    fn pace(&self, quiet: Duration, answer: Duration) {
+        *lock(&self.waits) = (QUIET_AFTER.min(answer), KEY_ASKS_AFTER.min(quiet / 4));
     }
 }
 
@@ -587,6 +664,8 @@ struct Shared {
     nudge: Nudge,
     /// When the server was last heard, for the one that asks after it.
     pulse: Mutex<Pulse>,
+    /// Whether the computer answers, and how long an answer takes (see `Feel`).
+    feel: Feel,
     /// How many answers to `Request::List` are the ones that were asked for when the conversation was picked up again
     /// (the others are only to see that the server is there).
     lists_wanted: AtomicU32,
@@ -821,6 +900,7 @@ impl Session {
             condition: Mutex::new(Condition::Up),
             nudge: Nudge::default(),
             pulse: Mutex::new(Pulse::now()),
+            feel: Feel::default(),
             lists_wanted: AtomicU32::new(0),
             chat_tokens: AtomicBool::new(open.chat_tokens),
             manager: AtomicBool::new(open.manager),
@@ -855,6 +935,7 @@ impl Session {
             ask_feed(&shared, pane);
         }
         if let Some(Reach { pace: Pace::Far { quiet, answer }, .. }) = &shared.reach {
+            shared.feel.pace(*quiet, *answer);
             watch(&shared, *quiet, *answer)?;
         }
         Ok(Session { shared })
@@ -932,9 +1013,36 @@ impl Session {
     }
 
     /// Tries to reach the server again at once, whatever the pause: for a person who knows that the network is back, or
-    /// that what was wrong is mended.
+    /// that what was wrong is mended. A link that is up and does not answer (`is_quiet`) is cut first, so that the try is a new
+    /// conversation and not a wait for the old one: it is what the line `Retry now` of that computer's chip asks for.
     pub fn reconnect_now(&self) {
+        if self.is_quiet() {
+            cut(&self.shared);
+        }
         self.shared.nudge.ring();
+    }
+
+    /// Whether the computer has not answered a question for a few seconds while the link is still up: a key that was typed asked it
+    /// something and nothing has come back, or the heartbeat's question is late. It ends with the first word from the computer, and is
+    /// never true of a server on this Mac. It changes nothing by itself: the link is cut (and looked for again) only where it always
+    /// was, when the heartbeat's question has had no answer for `Pace::Far`'s `answer`.
+    pub fn is_quiet(&self) -> bool {
+        self.shared.feel.quiet.load(Ordering::Acquire)
+    }
+
+    /// Says that the computer does not answer, or that it does again, as the watch would: for the tests of what shows it.
+    #[cfg(test)]
+    pub fn set_no_answer_for_test(&self, quiet: bool) {
+        say_quiet(&self.shared, quiet);
+    }
+
+    /// How long the computer takes to answer, as the window last measured it (a question put when a key was typed, at most every ten
+    /// seconds, and the heartbeat's own). None for a server on this Mac, and for a measure that is more than a minute old.
+    pub fn round_trip(&self) -> Option<Duration> {
+        if !matches!(self.shared.reach, Some(Reach { pace: Pace::Far { .. }, .. })) {
+            return None;
+        }
+        lock(&self.shared.feel.trip).fresh(Instant::now())
     }
 
     pub fn new_pane_id(&self) -> u32 {
@@ -1052,6 +1160,7 @@ impl Session {
                 condition: Mutex::new(Condition::Up),
                 nudge: Nudge::default(),
                 pulse: Mutex::new(Pulse::now()),
+                feel: Feel::default(),
                 lists_wanted: AtomicU32::new(0),
                 chat_tokens: AtomicBool::new(true),
                 manager: AtomicBool::new(true),
@@ -1414,7 +1523,11 @@ impl Session {
     /// Types into a pane. Says whether it was sent: while the conversation is down it is not, and not kept either
     /// (a key that is said minutes late, to a screen that has moved on, does harm), so what shows the pane has to say so.
     pub fn input(&self, pane: u32, bytes: &[u8]) -> bool {
-        self.send(wire::input(pane, bytes), Fate::Drop)
+        let sent = self.send(wire::input(pane, bytes), Fate::Drop);
+        if sent && matches!(self.shared.reach, Some(Reach { pace: Pace::Far { .. }, .. })) {
+            ask_after_key(&self.shared);
+        }
+        sent
     }
 
     pub fn set_palette(&self, palette: &TermPalette) {
@@ -1512,7 +1625,57 @@ fn tell(shared: &Shared, condition: Condition) {
         }
         *now = condition.clone();
     }
+    // A link that is being mended is told by its own banner: the quiet chip is for one that is up and does not answer.
+    if condition != Condition::Up {
+        say_quiet(shared, false);
+    }
     bring_news(shared, News::Link(condition));
+}
+
+/// Says that the computer does not answer, or that it does again, when that is not what was said last (`News::Quiet`).
+fn say_quiet(shared: &Shared, quiet: bool) {
+    if shared.feel.quiet.swap(quiet, Ordering::AcqRel) != quiet {
+        bring_news(shared, News::Quiet(quiet));
+    }
+}
+
+/// Something came from the server: it is there, and nothing that was asked of it is still waiting on it.
+fn heard(shared: &Shared) {
+    *lock(&shared.pulse) = Pulse::now();
+    if shared.feel.quiet.load(Ordering::Acquire) {
+        say_quiet(shared, false);
+    }
+}
+
+/// Asks the server the one question that every server has understood since the first (the list of its panes, which is no news when it
+/// is not asked for: `lists_wanted`), and takes the time its answer takes. Not again while an earlier one has no answer: that answer will do.
+fn ask_alive(shared: &Shared) {
+    {
+        let mut trip = lock(&shared.feel.trip);
+        if trip.asked.is_some() {
+            return;
+        }
+        trip.asked = Some(Instant::now());
+    }
+    send_on(shared, wire::control(&Request::List), Fate::Drop);
+}
+
+/// A key was sent to a computer across the network. If the computer has been silent for a while, or the last measure of how long it
+/// takes to answer is old, it is asked something now: its answer is the proof that it hears, and what the quiet chip waits for (`watch`).
+/// A computer that is heard from all the time is not asked: it has shown that it is there.
+fn ask_after_key(shared: &Shared) {
+    let now = Instant::now();
+    let waits_for_key = lock(&shared.feel.waits).1;
+    let measure_due = lock(&shared.feel.trip).due(now);
+    {
+        let mut pulse = lock(&shared.pulse);
+        let silent = now.saturating_duration_since(pulse.heard) >= waits_for_key;
+        if pulse.probe.is_some() || !(silent || measure_due) {
+            return;
+        }
+        pulse.probe = Some(now);
+    }
+    ask_alive(shared);
 }
 
 /// Starts the thread that asks a far server whether it is there when it has been quiet for `quiet`, and cuts the
@@ -1521,11 +1684,12 @@ fn tell(shared: &Shared, condition: Condition) {
 /// computer slept, and asks at once.
 fn watch(shared: &Arc<Shared>, quiet: Duration, answer: Duration) -> std::io::Result<()> {
     let shared = shared.clone();
-    let tick = (quiet / 4).clamp(Duration::from_millis(50), Duration::from_secs(1));
     std::thread::Builder::new().name("session watches".into()).spawn(move || {
         let (mut steady, mut wall) = (Instant::now(), SystemTime::now());
         while !shared.closed.load(Ordering::Acquire) {
-            std::thread::sleep(tick);
+            // Often enough to say that the computer does not answer within a quarter of the time that is waited for that.
+            let unanswered = lock(&shared.feel.waits).0;
+            std::thread::sleep((quiet / 4).min(unanswered / 4).clamp(Duration::from_millis(50), Duration::from_secs(1)));
             let (now_steady, now_wall) = (Instant::now(), SystemTime::now());
             let woke = slept(now_wall.duration_since(wall).unwrap_or_default(), now_steady.duration_since(steady));
             (steady, wall) = (now_steady, now_wall);
@@ -1533,27 +1697,35 @@ fn watch(shared: &Arc<Shared>, quiet: Duration, answer: Duration) -> std::io::Re
                 // Whatever was asked before the sleep is not the question now: the server is asked after at once, and
                 // a window that is waiting to try again does not wait on.
                 *lock(&shared.pulse) =
-                    Pulse { heard: now_steady.checked_sub(quiet).unwrap_or(now_steady), asked: None };
+                    Pulse { heard: now_steady.checked_sub(quiet).unwrap_or(now_steady), asked: None, probe: None };
                 shared.nudge.ring();
             }
             if !matches!(*lock(&shared.link), Link::Up(_)) {
                 continue;
             }
             let mut pulse = lock(&shared.pulse);
-            match pulse.asked {
+            // A question that has had no answer for a few seconds is told to the window, whether a key asked it or the heartbeat did; the
+            // cut below looks at the heartbeat's question alone and at its own time, as it always did.
+            let unanswered_now = pulse.probe.or(pulse.asked).is_some_and(|at| at.elapsed() >= unanswered);
+            let beat = match pulse.asked {
                 None if pulse.heard.elapsed() >= quiet => {
                     pulse.asked = Some(Instant::now());
-                    drop(pulse);
-                    // The list is the one question every server has understood since the first; a new kind of
-                    // request would make an older server on the other side hang up.
-                    send_on(&shared, wire::control(&Request::List), Fate::Drop);
+                    Some(true)
                 }
                 Some(at) if at.elapsed() >= answer => {
                     pulse.asked = None;
-                    drop(pulse);
-                    cut(&shared);
+                    Some(false)
                 }
-                _ => {}
+                _ => None,
+            };
+            drop(pulse);
+            say_quiet(&shared, unanswered_now);
+            match beat {
+                // The list is the one question every server has understood since the first; a new kind of
+                // request would make an older server on the other side hang up.
+                Some(true) => ask_alive(&shared),
+                Some(false) => cut(&shared),
+                None => {}
             }
         }
     })?;
@@ -1748,6 +1920,8 @@ fn resume(shared: &Arc<Shared>, open: Open) -> BufReader<UnixStream> {
     *lock(&shared.managers) = managers.iter().copied().collect();
     lock(&shared.feeds).clear();
     *lock(&shared.pulse) = Pulse::now();
+    // A question that was out when the link broke is not answered on the new one.
+    lock(&shared.feel.trip).asked = None;
     let sinks: Vec<(u32, Arc<Sink>)> = lock(&shared.sinks)
         .iter()
         .map(|(id, sink)| (*id, sink.clone()))
@@ -1836,7 +2010,7 @@ fn presses_wait(shared: &Shared) -> bool {
 fn listen_until_broken(shared: &Shared, reader: &mut BufReader<UnixStream>) {
     let sink = |pane: u32| lock(&shared.sinks).get(&pane).cloned();
     while let Ok(frame) = wire::read_raw(reader).and_then(|raw| raw.into_outgoing()) {
-        *lock(&shared.pulse) = Pulse::now();
+        heard(shared);
         match frame {
             Outgoing::Output { pane, data } => {
                 if let Some(sink) = sink(pane) {
@@ -2047,6 +2221,7 @@ fn listen_until_broken(shared: &Shared, reader: &mut BufReader<UnixStream>) {
             // panes that were started while it was down.
             // The answers to the question that only sees that the server is there (see `watch`) are not news.
             Outgoing::Reply(Reply::Panes(panes)) => {
+                lock(&shared.feel.trip).answered(Instant::now());
                 let wanted = shared.lists_wanted.fetch_update(Ordering::AcqRel, Ordering::Acquire, |left| left.checked_sub(1));
                 for info in panes.into_iter().filter(|_| wanted.is_ok()) {
                     if let Some(parent) = info.parent.filter(|&p| p != info.id) {
@@ -2139,6 +2314,8 @@ mod tests {
         panes: Arc<Mutex<Vec<PaneInfo>>>,
         /// It hears, and answers nothing: a connection that the network broke without a word.
         silent: Arc<AtomicBool>,
+        /// How many milliseconds it takes to answer the list of its panes (the question that measures a link): a road that is long.
+        delay: Arc<AtomicU64>,
         /// It says in its welcome that it gives chats keys, as a server of this build does; a test that clears it has the
         /// welcome of an older one.
         tokens: Arc<AtomicBool>,
@@ -2160,6 +2337,7 @@ mod tests {
         let ends: Arc<Mutex<Vec<UnixStream>>> = Arc::default();
         let panes: Arc<Mutex<Vec<PaneInfo>>> = Arc::default();
         let silent = Arc::new(AtomicBool::new(false));
+        let delay = Arc::new(AtomicU64::new(0));
         let tokens = Arc::new(AtomicBool::new(true));
         // A fake says nothing of plugins until a test says it hosts them: the requests that the older tests count stay as they were.
         let plugins = Arc::new(AtomicBool::new(false));
@@ -2168,7 +2346,7 @@ mod tests {
         let count = Arc::new(AtomicUsize::new(0));
         let connect: Connector = {
             let (id, up, ends, panes, silent) = (id.clone(), up.clone(), ends.clone(), panes.clone(), silent.clone());
-            let (tokens, plugins, manager, park) = (tokens.clone(), plugins.clone(), manager.clone(), park.clone());
+            let (tokens, plugins, manager, park, delay) = (tokens.clone(), plugins.clone(), manager.clone(), park.clone(), delay.clone());
             Arc::new(move || {
                 if !up.load(Ordering::SeqCst) {
                     return Err(std::io::ErrorKind::ConnectionRefused.into());
@@ -2179,6 +2357,7 @@ mod tests {
                 let heard = heard_tx.clone();
                 let id = id.load(Ordering::SeqCst);
                 let (panes, silent, tokens, plugins, manager, park) = (panes.clone(), silent.clone(), tokens.clone(), plugins.clone(), manager.clone(), park.clone());
+                let delay = delay.clone();
                 std::thread::spawn(move || {
                     let mut write = server.try_clone().unwrap();
                     let mut read = BufReader::new(server);
@@ -2204,6 +2383,7 @@ mod tests {
                         match raw.into_incoming() {
                             Ok(ToServer::Request(request)) => {
                                 if matches!(request, Request::List) && !silent.load(Ordering::SeqCst) {
+                                    std::thread::sleep(Duration::from_millis(delay.load(Ordering::SeqCst)));
                                     let list = Reply::Panes(lock(&panes).clone());
                                     let _ = write.write_all(&wire::control(&list));
                                 }
@@ -2219,7 +2399,7 @@ mod tests {
                 Ok(window)
             })
         };
-        Fake { connect, heard, id, up, ends, panes, silent, tokens, plugins, manager, park }
+        Fake { connect, heard, id, up, ends, panes, silent, delay, tokens, plugins, manager, park }
     }
 
     fn info(id: u32, name: Option<&str>) -> PaneInfo {
@@ -3866,5 +4046,169 @@ sleep 30
         );
         assert_eq!(session.parent_pane(k1), Some(4));
         assert_eq!(session.parent_pane(k2), Some(4));
+    }
+
+    // ---- a computer that does not answer (the quiet chip), and how long an answer takes ----------------------------------
+
+    /// A session on a far computer that does not look at it by itself (a minute of quiet before the heartbeat) and has the waits of a test: a
+    /// question has no answer for 150 ms before it is said, and a key asks after 100 ms of silence.
+    fn quiet_session(server: &Fake) -> Session {
+        let session = server.far_session(Duration::from_secs(60), Duration::from_secs(60));
+        *lock(&session.shared.feel.waits) = (Duration::from_millis(150), Duration::from_millis(100));
+        session
+    }
+
+    /// How many times the server was asked for the list of its panes, which is the one question that is put to it.
+    fn lists(heard: &[Heard]) -> usize {
+        heard.iter().filter(|item| matches!(item, Heard::Request(_, Request::List))).count()
+    }
+
+    fn inputs(heard: &[Heard]) -> usize {
+        heard.iter().filter(|item| matches!(item, Heard::Input(..))).count()
+    }
+
+    #[test]
+    fn a_key_typed_to_a_silent_computer_asks_it_something_and_the_chip_comes_when_nothing_answers_and_goes_with_the_first_word() {
+        let server = fake(3);
+        let session = quiet_session(&server);
+        let mut news = session.news();
+        server.heard_within(Duration::from_millis(100));
+        // The computer has said nothing for longer than a key waits before it asks, and from now on it answers nothing.
+        std::thread::sleep(Duration::from_millis(150));
+        server.silent.store(true, Ordering::SeqCst);
+        assert!(session.input(5, b"a"));
+        assert!(session.input(5, b"b"));
+        let heard = server.heard_within(Duration::from_millis(300));
+        assert_eq!((lists(&heard), inputs(&heard)), (1, 2), "one question however many keys, and every key sent: {heard:?}");
+        // The question has had no answer for a few moments: the window says so, and nothing else changes.
+        assert_eq!(news_within(&mut news, 1), vec![News::Quiet(true)]);
+        assert!(session.is_quiet());
+        assert_eq!(session.condition(), Condition::Up, "a quiet link is an up link");
+        std::thread::sleep(Duration::from_millis(500));
+        assert!(session.is_quiet(), "and it stays so until something is heard");
+        assert_eq!(session.condition(), Condition::Up, "a key never moves the cut: only the heartbeat's own question does");
+        assert!(!server.heard_within(Duration::from_millis(50)).iter().any(|item| matches!(item, Heard::Hello(_))), "no new conversation is made for it");
+        // The first word from the computer ends it, whatever the word is: nothing is asked again, nothing is resynced.
+        server.say(&Reply::Panes(Vec::new()));
+        assert_eq!(news_within(&mut news, 1), vec![News::Quiet(false)]);
+        assert!(!session.is_quiet());
+        assert!(!server.heard_within(Duration::from_millis(100)).iter().any(|item| matches!(item, Heard::Hello(_) | Heard::Request(_, Request::Attach { .. }))));
+    }
+
+    #[test]
+    fn a_computer_that_has_just_been_heard_is_not_asked_when_a_key_is_typed_and_is_never_called_quiet() {
+        let server = fake(3);
+        let session = quiet_session(&server);
+        *lock(&session.shared.feel.waits) = (Duration::from_millis(150), Duration::from_secs(5));
+        // It was measured a moment ago, and it has been heard from since the window opened.
+        lock(&session.shared.feel.trip).at = Some(Instant::now());
+        server.heard_within(Duration::from_millis(100));
+        for _ in 0..5 {
+            assert!(session.input(5, b"x"));
+        }
+        let heard = server.heard_within(Duration::from_millis(400));
+        assert_eq!((lists(&heard), inputs(&heard)), (0, 5), "{heard:?}");
+        assert!(!session.is_quiet());
+    }
+
+    #[test]
+    fn a_server_on_this_mac_is_never_asked_after_a_key_and_has_no_round_trip() {
+        let server = fake(3);
+        let session = server.session(Duration::from_secs(2));
+        server.heard_within(Duration::from_millis(100));
+        lock(&session.shared.pulse).heard = Instant::now().checked_sub(Duration::from_secs(5)).unwrap();
+        assert!(session.input(5, b"x"));
+        let heard = server.heard_within(Duration::from_millis(300));
+        assert_eq!((lists(&heard), inputs(&heard)), (0, 1), "{heard:?}");
+        assert_eq!(session.round_trip(), None);
+        assert!(!session.is_quiet());
+    }
+
+    #[test]
+    fn the_round_trip_is_what_an_answer_took_and_is_taken_again_when_it_is_old_and_forgotten_when_it_is_older() {
+        let server = fake(3);
+        server.delay.store(120, Ordering::SeqCst);
+        let session = quiet_session(&server);
+        // Only the age of the last measure asks for another here, not the silence of the computer.
+        *lock(&session.shared.feel.waits) = (Duration::from_millis(150), Duration::from_secs(5));
+        assert_eq!(session.round_trip(), None, "nothing is known before a key is typed");
+        server.heard_within(Duration::from_millis(100));
+        assert!(session.input(5, b"a"));
+        let measured = |session: &Session| {
+            let until = Instant::now() + Duration::from_secs(3);
+            while session.round_trip().is_none() && Instant::now() < until {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            session.round_trip()
+        };
+        let took = measured(&session).expect("the answer was timed");
+        assert!(took >= Duration::from_millis(100) && took < Duration::from_millis(900), "{took:?}");
+        assert_eq!(lists(&server.heard_within(Duration::from_millis(200))), 1);
+        // Another key a moment later does not ask again: the measure is fresh.
+        for _ in 0..3 {
+            session.input(5, b"b");
+        }
+        assert_eq!(lists(&server.heard_within(Duration::from_millis(300))), 0);
+        // One that is more than ten seconds old is taken again at the next key, and the new one counts for a third of the answer.
+        let old = Instant::now().checked_sub(Duration::from_secs(11)).unwrap();
+        lock(&session.shared.feel.trip).at = Some(old);
+        session.input(5, b"c");
+        assert_eq!(lists(&server.heard_within(Duration::from_millis(400))), 1);
+        assert!(lock(&session.shared.feel.trip).at.unwrap() > old, "the new answer was timed");
+        assert!(session.round_trip().is_some());
+        // And a measure that is more than a minute old is no longer believed.
+        lock(&session.shared.feel.trip).at = Some(Instant::now().checked_sub(Duration::from_secs(61)).unwrap());
+        assert_eq!(session.round_trip(), None);
+    }
+
+    #[test]
+    fn the_link_is_not_asked_a_second_question_while_one_has_no_answer_and_a_cut_forgets_it() {
+        let server = fake(3);
+        let session = quiet_session(&server);
+        server.heard_within(Duration::from_millis(100));
+        std::thread::sleep(Duration::from_millis(150));
+        server.silent.store(true, Ordering::SeqCst);
+        for _ in 0..4 {
+            session.input(5, b"k");
+            std::thread::sleep(Duration::from_millis(120));
+        }
+        let heard = server.heard_within(Duration::from_millis(100));
+        assert_eq!(lists(&heard), 1, "the question that has no answer is the only one: {heard:?}");
+        assert!(lock(&session.shared.feel.trip).asked.is_some());
+        // The link is cut and picked up again: the question that was out is not answered on the new one, and does not stop a new one.
+        server.silent.store(false, Ordering::SeqCst);
+        session.sever();
+        assert!(server.heard_within(Duration::from_secs(2)).contains(&Heard::Hello(1)));
+        assert!(lock(&session.shared.feel.trip).asked.is_none());
+    }
+
+    #[test]
+    fn retry_now_cuts_a_link_that_does_not_answer_and_picks_it_up_at_once() {
+        let server = fake(3);
+        let session = quiet_session(&server);
+        let mut news = session.news();
+        server.heard_within(Duration::from_millis(100));
+        std::thread::sleep(Duration::from_millis(150));
+        server.silent.store(true, Ordering::SeqCst);
+        session.input(5, b"a");
+        assert_eq!(news_within(&mut news, 1), vec![News::Quiet(true)]);
+        server.silent.store(false, Ordering::SeqCst);
+        session.reconnect_now();
+        // The pulse waits 60 s before it would cut a link by itself, so a new conversation within 2 s is the button's doing.
+        assert!(server.heard_within(Duration::from_secs(2)).contains(&Heard::Hello(1)), "a new conversation, not a wait for the old one");
+        // The chip is gone before the banner of the link that is being mended comes, and the link ends up as it was.
+        let told = news_within(&mut news, 3);
+        assert_eq!(told, vec![News::Quiet(false), News::Link(Condition::Mending { tries: 1 }), News::Link(Condition::Up)]);
+        assert!(!session.is_quiet());
+    }
+
+    #[test]
+    fn retry_now_on_a_link_that_answers_only_wakes_the_wait_and_cuts_nothing() {
+        let server = fake(3);
+        let session = quiet_session(&server);
+        server.heard_within(Duration::from_millis(100));
+        session.reconnect_now();
+        assert!(!server.heard_within(Duration::from_millis(300)).iter().any(|item| matches!(item, Heard::Hello(_))));
+        assert_eq!(session.condition(), Condition::Up);
     }
 }

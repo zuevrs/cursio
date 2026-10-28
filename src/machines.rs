@@ -124,7 +124,14 @@ pub struct Machines {
     pub active: usize,
     /// Every machine of the config, open or not.
     pub known: Vec<Known>,
+    /// The computers that are up and have not answered for a few seconds (`session::News::Quiet`): their chip says so and offers
+    /// `Retry now`. It is no `Status`: a quiet link is a link that is up, and what asks for `Status::Ready` still finds it so.
+    pub quiet: Vec<SharedString>,
 }
+
+/// What the chip of a computer that does not answer says, and what its button is called.
+pub const NO_ANSWER_CHIP: &str = "No answer";
+pub const RETRY_NOW: &str = "Retry now";
 
 impl Machines {
     pub fn new(this_mac: String, known: Vec<Known>) -> Self {
@@ -137,7 +144,26 @@ impl Machines {
             }],
             active: 0,
             known,
+            quiet: Vec::new(),
         }
+    }
+
+    /// Whether the computer called `name` is up and has not answered for a few seconds.
+    pub fn is_quiet(&self, name: &str) -> bool {
+        self.quiet.iter().any(|quiet| quiet.as_ref() == name)
+    }
+
+    /// The computer called `name` has not answered for a few seconds, or has answered again.
+    pub fn set_quiet(&mut self, name: &str, quiet: bool, cx: &mut Context<Self>) {
+        if self.is_quiet(name) == quiet {
+            return;
+        }
+        if quiet {
+            self.quiet.push(SharedString::from(name.to_string()));
+        } else {
+            self.quiet.retain(|held| held.as_ref() != name);
+        }
+        cx.notify();
     }
 
     pub fn position(&self, name: &str) -> Option<usize> {
@@ -236,6 +262,7 @@ impl Machines {
                 if ix == self.active { ">" } else { " " },
                 chip.name,
                 match chip.status {
+                    Status::Ready if self.is_quiet(chip.name.as_ref()) => " [no answer]".to_string(),
                     Status::Ready => String::new(),
                     Status::Connecting => " [connecting]".to_string(),
                     Status::Failed => " [failed]".to_string(),
@@ -783,10 +810,12 @@ pub fn chips(machines: &Entity<Machines>, theme: Theme, cx: &App) -> impl IntoEl
                 (Status::Ready, true) => Some(dot(theme.waiting).into_any_element()),
                 _ => None,
             };
-            // What is wrong, in words, and what can be done about it.
+            // What is wrong, in words, and what can be done about it. A computer that is up and does not answer says so in a word and
+            // offers to cut the link and try again at once: nothing is cut for it, it may only be slow.
             let (said, again) = match chip.status {
                 Status::Reconnecting(tries) => (Some((format!("Reconnecting (try {tries})"), theme.warn)), Some("Reconnect now")),
                 Status::Stuck(short) => (Some((short.to_string(), theme.danger)), Some("Try again")),
+                Status::Ready if model.is_quiet(chip.name.as_ref()) => (Some((NO_ANSWER_CHIP.to_string(), theme.warn)), Some(RETRY_NOW)),
                 _ => (None, None),
             };
             let mut row = div()
@@ -1342,5 +1371,22 @@ mini.local ssh-ed25519 AAAA
             machines.describe(),
             "  machine laptop\n> machine devbox [failed] [attention] (me@devbox)\n"
         );
+    }
+
+    #[test]
+    fn a_computer_that_does_not_answer_says_so_in_its_line_only_while_it_is_up() {
+        let mut machines = Machines::new("laptop".into(), vec![]);
+        machines.chips.push(remote("box", Status::Ready));
+        assert!(!machines.is_quiet("box"));
+        machines.quiet.push("box".into());
+        assert!(machines.is_quiet("box") && !machines.is_quiet("laptop"));
+        assert_eq!(machines.describe(), "> machine laptop\n  machine box [no answer] (box.example.org)\n");
+        // A computer that is being picked up again says that, and not the other: its own banner is the one to read.
+        machines.chips[1].status = Status::Reconnecting(2);
+        assert!(machines.describe().contains("machine box [reconnecting, try 2]") && !machines.describe().contains("no answer"));
+        // And what asks for a computer that is ready still finds it so: a quiet link is an up link.
+        machines.chips[1].status = Status::Ready;
+        assert_eq!(machines.chips[1].status, Status::Ready);
+        assert_eq!((NO_ANSWER_CHIP, RETRY_NOW), ("No answer", "Retry now"));
     }
 }

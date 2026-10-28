@@ -357,6 +357,10 @@ impl Workspace {
                         if self.session.is_manager(id) {
                             link.push_str(" [manager]");
                         }
+                        // The computer has said nothing for a few seconds while a key waits for it (the pane's quiet chip).
+                        if self.session.is_quiet() {
+                            link.push_str(" [no answer]");
+                        }
                         if self.suggestion(id).is_some() {
                             link.push_str(" [looks like an agent]");
                         }
