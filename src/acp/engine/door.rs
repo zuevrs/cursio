@@ -10,6 +10,10 @@
 //! - the card says `Stdio` (every card but dsh's): a program, whatever the agent says. Nothing of such an agent changes.
 //! - the card says `Http` and the agent says it takes an address: the door.
 //! - no card, a program that was refused by an agent that said it takes an address: the door, asked for once.
+//!
+//! `door` and `HTTP` are the code's own words for this. What a person reads of it says `address` (an address of the tools, private to the
+//! Thread, on this computer) and never `door` or `HTTP` (fix125, the owner's word of 2026-10-28): `words_insiders_tests` keeps a visible
+//! string from taking either back.
 
 use super::*;
 use crate::vendors::{ToolsDoor, VendorSpec};
@@ -143,11 +147,11 @@ impl Engine {
         let words = match (others.as_slice(), folder_programs) {
             ([], false) => return,
             ([], true) => format!(
-                "{} takes tool servers at an address only, so the programs that this folder names are left out: only Cursio's own tools are given to it.",
+                "{} takes tools only at an address, so the programs that this folder names are left out: only Cursio's own tools are given to it.",
                 self.who
             ),
             (names, _) => format!(
-                "{} takes tool servers at an address only, so {} left out: only Cursio's own tools are given to it.",
+                "{} takes tools only at an address, so {} left out: only Cursio's own tools are given to it.",
                 self.who,
                 left_out_names(names)
             ),
@@ -169,7 +173,7 @@ impl Engine {
         Some(chat::Quiet {
             word: format!("Tools: {level}"),
             reason: format!(
-                "{} takes tools over HTTP, so Cursio gives it its tools ({level}) through a door that only this Thread has, on this computer.",
+                "{} takes tools at an address, so Cursio gives it its tools ({level}) at a private address of this Thread, on this computer only.",
                 self.who
             ),
             what_to_do: "Nothing to do: the Tools page of Settings sets which tools.".to_string(),
@@ -181,7 +185,7 @@ impl Engine {
     pub(super) fn no_door_state(&self, why: &str) -> chat::Quiet {
         chat::Quiet {
             word: "No tools".to_string(),
-            reason: format!("Cursio could not open a door for its tools to {}: {why}.", self.who),
+            reason: format!("Cursio could not open an address to give its tools to {}: {why}.", self.who),
             what_to_do: "Start a new Thread to try again.".to_string(),
             details: String::new(),
         }
@@ -191,7 +195,7 @@ impl Engine {
     pub(super) fn unreached_state(&self, said: &str) -> chat::Quiet {
         chat::Quiet {
             word: "No tools".to_string(),
-            reason: format!("{} could not reach the door that Cursio opened for its tools, so this Thread has none.", self.who),
+            reason: format!("{} could not reach the address that Cursio opened for its tools, so this Thread has none.", self.who),
             what_to_do: "Start a new Thread to try again.".to_string(),
             details: said.to_string(),
         }
@@ -203,7 +207,7 @@ impl Engine {
             crate::config::ChatTools::None => "on",
             level => level.word(),
         };
-        format!("{} takes tools over HTTP: Cursio's tools ({level}) reach it through a door of this Thread, on this computer only", self.who)
+        format!("{} takes tools at an address: Cursio's tools ({level}) reach it at a private address of this Thread, on this computer only", self.who)
     }
 
     /// What the footer says about the tools of the Thread, and under which word: `No tools` for an agent that takes none (or for a door that
@@ -267,6 +271,33 @@ mod tests {
         assert_eq!(quiet.word, "No tools");
         assert!(quiet.reason.contains("the system gave no random numbers"), "{quiet:?}");
         assert!(!quiet.reason.contains("does not take tools"), "{quiet:?}");
+    }
+
+    /// fix125: the footer, the Terminal's line and the note of what is left out say `address`, in the words that the owner agreed to, and
+    /// never the code's `door` or `HTTP` (a person has never heard of either).
+    #[test]
+    fn what_a_person_reads_of_the_tools_address_is_in_plain_words() {
+        let mut engine = engine();
+        engine.opts.mcp_servers = vec![
+            McpServerSpec { name: "cursio".into(), command: "/opt/cursio/cursio".into(), args: vec!["mcp".into(), "--panes".into()], env: Vec::new() },
+            McpServerSpec { name: "db".into(), command: "/opt/db/server".into(), args: Vec::new(), env: Vec::new() },
+        ];
+        engine.doorway.by_door = true;
+        engine.door_servers();
+        let open = engine.door_state().expect("the address is open");
+        assert_eq!(open.word, "Tools: panes");
+        assert_eq!(open.reason, "dsh takes tools at an address, so Cursio gives it its tools (panes) at a private address of this Thread, on this computer only.");
+        assert_eq!(open.what_to_do, "Nothing to do: the Tools page of Settings sets which tools.");
+        let line = engine.door_words();
+        assert_eq!(line, "dsh takes tools at an address: Cursio's tools (panes) reach it at a private address of this Thread, on this computer only");
+        let unreached = engine.unreached_state("Internal error (could not reach the tool server at its address: connection refused)");
+        assert_eq!(unreached.reason, "dsh could not reach the address that Cursio opened for its tools, so this Thread has none.");
+        let refused = engine.no_door_state("permission was denied");
+        assert_eq!(refused.reason, "Cursio could not open an address to give its tools to dsh: permission was denied.");
+        assert_eq!(engine.skipped_mcp_notes, ["dsh takes tools only at an address, so db is left out: only Cursio's own tools are given to it."]);
+        for words in [&open.word, &open.reason, &open.what_to_do, &line, &unreached.word, &unreached.reason, &refused.reason, &engine.skipped_mcp_notes[0]] {
+            assert!(!words.to_lowercase().contains("door") && !words.contains("HTTP"), "a person reads `address`: {words}");
+        }
     }
 
     #[test]

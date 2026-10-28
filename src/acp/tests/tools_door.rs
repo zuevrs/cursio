@@ -195,12 +195,14 @@ fn the_footer_says_that_dsh_has_its_tools_and_not_that_it_has_none() {
     assert_eq!(log.quiet_of(chat::QuietKey::ToolsHttp).map(|quiet| quiet.word.as_str()), Some("Tools: panes"), "{:?}", log.describe());
     assert!(log.quiet_of(chat::QuietKey::Tools).is_none(), "the Thread is not one that has none: {:?}", log.describe());
     // The screen's one line says it, and never says that dsh takes none.
-    assert!(talk.plain().contains("takes tools over HTTP"), "{}", talk.plain());
+    // fix125: the word is `address` now (it was `HTTP` and a door, words that a person has never met).
+    assert!(talk.plain().contains("takes tools at an address"), "{}", talk.plain());
     assert!(!talk.plain().contains("does not take tools"), "{}", talk.plain());
-    // Plain words: not the address, not the key.
+    // Plain words: not the address, not the key, and none of the code's own words for it.
     let quiet = log.quiet_of(chat::QuietKey::ToolsHttp).unwrap();
     for words in [&quiet.word, &quiet.reason, &quiet.what_to_do, &quiet.details, &talk.plain()] {
         assert!(!words.contains("127.0.0.1") && !words.contains("Bearer"), "{words}");
+        assert!(!words.to_lowercase().contains("door") && !words.contains("HTTP"), "fix125: a person reads `address`, not the code's words: {words}");
     }
 }
 
