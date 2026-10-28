@@ -163,3 +163,65 @@ fn the_light_goes_out_after_a_moment_and_comes_again_with_another_hit(cx: &mut T
     })
     .unwrap();
 }
+
+/// How far below the top of the pane a box begins, as a part of the pane's height.
+fn depth_of(at: (f32, f32, f32, f32), pane: (f32, f32, f32, f32)) -> f32 {
+    (at.1 - pane.1) / pane.3
+}
+
+#[gpui_kit::test]
+fn a_hit_in_the_middle_of_a_long_thread_stands_a_third_of_the_panes_height_below_its_top(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view) = chat_window(cx, true, a_long_thread(41, 20, "zebrafish"));
+    cx.update_window(handle, |_, window, cx| {
+        drawn_boxes(window, cx);
+        let ix = item_that_says(&terminal, "zebrafish", cx);
+        view.update(cx, |view, cx| view.show_hit(Words::parse("zebrafish").unwrap(), 0, cx));
+        let after = drawn_boxes(window, cx);
+        let (hit, pane) = (after[&format!("chat-find-hit-{ix}")], after["chat-transcript"]);
+        let depth = depth_of(hit, pane);
+        assert!((0.25..=0.5).contains(&depth), "the lit message begins {depth} of the pane's height below its top, and a third is wanted: {hit:?} in {pane:?}");
+        assert!(inside(hit, pane), "and it is in sight: {hit:?} in {pane:?}");
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn a_hit_among_the_first_rows_of_a_thread_leaves_the_thread_at_its_top(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view) = chat_window(cx, true, a_long_thread(41, 0, "zebrafish"));
+    cx.update_window(handle, |_, window, cx| {
+        drawn_boxes(window, cx);
+        let ix = item_that_says(&terminal, "zebrafish", cx);
+        view.update(cx, |view, cx| view.show_hit(Words::parse("zebrafish").unwrap(), 0, cx));
+        let after = drawn_boxes(window, cx);
+        let (hit, pane) = (after[&format!("chat-find-hit-{ix}")], after["chat-transcript"]);
+        // The answer of the first turn stands under the question of that turn, which is all there is above it: the Thread is at its top, and
+        // the answer is not pushed down to a third of the pane's height with blank space over the question.
+        let depth = depth_of(hit, pane);
+        assert!(depth > 0.04 && depth < 0.2, "the Thread is at its top, question and all: the answer of the first turn begins {depth} of the pane's height below it ({hit:?} in {pane:?})");
+        assert!(inside(hit, pane), "and the message is in sight: {hit:?} in {pane:?}");
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn the_list_is_taken_down_once_and_the_frames_after_it_leave_the_message_where_it_stands(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view) = chat_window(cx, true, a_long_thread(41, 20, "zebrafish"));
+    cx.update_window(handle, |_, window, cx| {
+        drawn_boxes(window, cx);
+        let ix = item_that_says(&terminal, "zebrafish", cx);
+        let name = format!("chat-find-hit-{ix}");
+        view.update(cx, |view, cx| view.show_hit(Words::parse("zebrafish").unwrap(), 0, cx));
+        let first = drawn_boxes(window, cx)[&name].1;
+        // The aim is spent by the frame that took the list down: the frames that follow (the light is still on) draw the message where it
+        // stands and pull it nowhere.
+        for _ in 0..3 {
+            let again = drawn_boxes(window, cx)[&name].1;
+            assert!((again - first).abs() < 0.5, "the message moved from {first} to {again} with no hit to move it");
+        }
+        // The same message asked for again is taken to the same place, as far down as before.
+        view.update(cx, |view, cx| view.show_hit(Words::parse("zebrafish").unwrap(), 0, cx));
+        let second = drawn_boxes(window, cx)[&name].1;
+        assert!((second - first).abs() < 0.5, "a hit that is asked for again stands where the first stood: {first} and {second}");
+    })
+    .unwrap();
+}
