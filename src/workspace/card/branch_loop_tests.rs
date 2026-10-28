@@ -60,10 +60,28 @@ fn the_section_takes_two_rows_and_a_line_where_there_is_one_and_the_card_is_as_t
     let quiet = plan_with(Some(loop_section(&untouched(), true)));
     assert_eq!(height(&quiet) - height(&bare), 2.0 * LOOP_ROW, "two rows, and no line under them");
     assert_eq!(card_height(&quiet) - card_height(&bare), 2.0 * LOOP_ROW);
-    let said = pr_loop::line(&pr_loop::Step::Wait(pr_loop::Waiting::Checks), &pr_loop::Tries::default());
-    let saying = plan_with(Some(loop_section(&LoopView { switches: Switches { fix: true, merge: true }, line: said }, true)));
+    let short = pr_loop::line(&pr_loop::Step::Stop(Reason::Merged), &pr_loop::Tries::default());
+    let saying = plan_with(Some(loop_section(&LoopView { switches: Switches { fix: true, merge: true }, line: short }, true)));
     assert_eq!(height(&saying) - height(&quiet), 22.0, "the one line is 22 points");
+    assert_eq!(card_height(&saying) - card_height(&quiet), 22.0);
     assert_eq!(LOOP_ROW, 1.0 + 20.0 + 2.0 + 2.0 * 14.0 + 1.0, "a line of the name and the switch, and two of the words under them");
+}
+
+#[test]
+fn words_that_do_not_fit_one_row_are_given_two_and_the_panel_and_the_card_each_count_their_own() {
+    let said = pr_loop::line(&pr_loop::Step::Wait(pr_loop::Waiting::Checks), &pr_loop::Tries::default()).unwrap();
+    assert_eq!(said.words.chars().count(), 40, "the words of the usual line");
+    assert_eq!(loop_line_height(&said.words, false), 36.0, "40 characters are more than the panel's 244 points hold in a row");
+    assert_eq!(loop_line_height(&said.words, true), 22.0, "and fewer than the card's 360");
+    let at = |count: usize, in_card: bool| loop_line_height(&"x".repeat(count), in_card);
+    assert_eq!((at(LOOP_LINE_PANEL, false), at(LOOP_LINE_PANEL + 1, false)), (22.0, 36.0));
+    assert_eq!((at(LOOP_LINE_CARD, true), at(LOOP_LINE_CARD + 1, true)), (22.0, 36.0));
+    let refusal = "Stopped: GitHub did not merge it (GraphQL: Pull request is not mergeable)";
+    assert_eq!((loop_line_height(refusal, false), loop_line_height(refusal, true)), (36.0, 36.0), "a refusal is two rows wherever it stands");
+    let long = plan_with(Some(loop_section(&LoopView { switches: Switches { fix: false, merge: true }, line: Some(said) }, true)));
+    let quiet = plan_with(Some(loop_section(&untouched(), true)));
+    assert_eq!(height(&long) - height(&quiet), 36.0, "the panel adds the two rows");
+    assert_eq!(card_height(&long) - card_height(&quiet), 22.0, "the card has room for the one");
 }
 
 #[test]

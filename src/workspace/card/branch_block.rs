@@ -13,7 +13,7 @@
 use super::*;
 use crate::chat_ui::branch_dot;
 use crate::design::card as anatomy;
-use gpui_kit::component::{Disableable as _, switch::Switch};
+use gpui_kit::component::{Disableable as _, Sizable as _, switch::Switch};
 use crate::workspace::card::branch_view::{self, Mark, Plan, Tone};
 
 const HEAD: f32 = 28.0;
@@ -26,9 +26,11 @@ const TAG_HIGH: f32 = 16.0;
 const TAG_MOST: f32 = 88.0;
 /// The line under the view in the panel's Branch scope: one row, and over it a hairline.
 const BRANCH_LINE: f32 = 32.0;
-/// The switch of the window as it is drawn (the settings and the first screen have the same), and a line of the words under a switch of the
-/// loop that say what it does.
-const SWITCH: (f32, f32) = (36.0, 20.0);
+/// The small switch of the kit, as the loop's rows draw it (28 by 16: beside the full one of 36 the name `Fix failing checks and comments`
+/// no longer fits the panel's 244 points and lost its last word to an ellipsis), the line of a loop row that holds the name and the switch,
+/// and a line of the words under it that say what it does.
+const SWITCH: (f32, f32) = (28.0, 16.0);
+const LOOP_TOP_LINE: f32 = 20.0;
 const LOOP_HINT_LINE: f32 = 14.0;
 
 /// The colour of words that say how a thing stands: the pair that reads as text, and never the colour of a dot.
@@ -188,7 +190,7 @@ impl Workspace {
     /// The two switches of the loop and the one line under them (see `pr_loop`): each switch is a row with its name and the switch on one
     /// line and what it does under them, and the line has the dot of how the loop stands, in the colour of a dot and the words in the colour
     /// of words.
-    fn loop_block(&self, section: &branch_view::LoopSection, root: &Path, edge: f32, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+    fn loop_block(&self, section: &branch_view::LoopSection, root: &Path, edge: f32, in_card: bool, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let switch_row = |row: &branch_view::LoopSwitch, cx: &mut Context<Self>| {
             let (which, at, on, enabled) = (row.which, root.to_path_buf(), row.on, row.enabled);
@@ -207,11 +209,11 @@ impl Workspace {
             let control = probe::named(
                 controls::hit_box(name, SWITCH)
                     .when(enabled, |hit| hit.cursor_pointer().on_click(around))
-                    .child(Switch::new(SharedString::from(format!("{name}-switch"))).checked(on).accessibility_label(row.label).disabled(!enabled).on_click(own)),
+                    .child(Switch::new(SharedString::from(format!("{name}-switch"))).small().checked(on).accessibility_label(row.label).disabled(!enabled).on_click(own)),
                 move || name.to_string(),
             );
-            // Its name and the switch on one line, and what it does under both, as wide as the block is: a name fits beside the switch at the
-            // panel's width, and the words that say the cap need the room under it (two lines at most, cut with an ellipsis).
+            // Its name and the switch on one line, and what it does under both, as wide as the block is: a name fits beside the (small)
+            // switch at the panel's width, and the words that say the cap need the room under it (two lines at most, cut with an ellipsis).
             div()
                 .flex_none()
                 .h(px(branch_view::LOOP_ROW))
@@ -223,11 +225,11 @@ impl Workspace {
                 .child(
                     div()
                         .flex_none()
-                        .h(px(SWITCH.1))
+                        .h(px(LOOP_TOP_LINE))
                         .flex()
                         .items_center()
                         .gap(px(design::SM))
-                        .child(div().flex_1().min_w_0().truncate().text_size(px(11.5)).text_color(theme.text).child(row.label))
+                        .child(div().flex_1().min_w_0().truncate().text_size(px(11.0)).text_color(theme.text).child(row.label))
                         .child(control),
                 )
                 .child(
@@ -247,16 +249,29 @@ impl Workspace {
         let mut column = div().flex_none().flex().flex_col();
         column = column.child(switch_row(&section.fix, cx)).child(switch_row(&section.merge, cx));
         if let Some(line) = section.line.as_ref() {
+            // One row of 14 points between 4 and 4, or two when the words are too long for one (a refusal says what GitHub said, and that is
+            // what the person needs): the dot stands at the middle of the first row, and an ellipsis comes only after the second.
             column = column.child(probe::named(
                 div()
                     .flex_none()
-                    .h(px(LINE))
+                    .h(px(branch_view::loop_line_height(&line.words, in_card)))
                     .px(px(edge))
+                    .py(px(4.0))
                     .flex()
-                    .items_center()
+                    .items_start()
                     .gap(px(design::SM))
-                    .child(widgets::dot(branch_dot(line.tone, theme), 7.0))
-                    .child(div().flex_1().min_w_0().truncate().text_size(px(11.5)).text_color(word_colour(line.tone, theme)).child(SharedString::from(line.words.clone()))),
+                    .child(div().flex_none().mt(px(3.5)).child(widgets::dot(branch_dot(line.tone, theme), 7.0)))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .line_clamp(2)
+                            .text_ellipsis()
+                            .text_size(px(11.5))
+                            .line_height(px(LOOP_HINT_LINE))
+                            .text_color(word_colour(line.tone, theme))
+                            .child(SharedString::from(line.words.clone())),
+                    ),
                 || "branch-loop-line".to_string(),
             ));
         }
@@ -378,7 +393,7 @@ impl Workspace {
             ));
         }
         if let Some(section) = plan.looking.as_ref() {
-            block = block.child(self.loop_block(section, root, room.edge, cx));
+            block = block.child(self.loop_block(section, root, room.edge, in_popover, cx));
         }
         if let Some(foot) = plan.foot.as_ref() {
             let button = foot.button.map(|button| {

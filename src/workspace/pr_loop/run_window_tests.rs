@@ -369,6 +369,9 @@ fn all_green_with_merge_on_squashes_once_by_the_one_door_and_says_merged(cx: &mu
 
     assert_eq!(gh.merges(), vec![format!("pr merge {number} --squash")], "one squash, and nothing else is ever asked of `gh pr merge`");
     assert_eq!(said(&view_of_loop(cx, &scene, &root)), "Merged");
+    // What GitHub was asked is known at once: the chip and the Branch view must not offer the merge for the 15 seconds that two looks are apart.
+    let known = cx.update(|cx| scene.workspace.read(cx).files.card.ship.folders.get(&root).and_then(|folder| folder.pr.clone()));
+    assert!(matches!(&known, Some(Ok(Some(told))) if told.state == PrState::Merged), "the folder knows it is merged: {known:?}");
     let _ = fs::remove_dir_all(&repo);
 }
 

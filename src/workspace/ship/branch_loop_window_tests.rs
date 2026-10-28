@@ -92,7 +92,13 @@ fn both_switches_are_off_in_the_panel_under_the_checks_and_a_press_turns_one_on_
     frame(cx, &scene);
     let on = loop_lines(cx, &scene);
     assert!(on.contains(": fix on, merge off, ") && !on.contains("no line"), "the loop has something to say once it is on: {on}");
-    show(cx, &scene, "branch-", "branch-loop-line");
+    let names = show(cx, &scene, "branch-", "branch-loop-line");
+    // The line is drawn as tall as the plan says for its words (the usual one is 40 characters: two rows of the panel's 244 points), and
+    // the block is as tall as the plan says with it.
+    let plan = plan_of(cx, &scene);
+    let words = plan.looking.as_ref().and_then(|section| section.line.as_ref()).map(|line| line.words.clone()).expect("the plan has the line");
+    assert_eq!(names["branch-loop-line"][3], branch_view::loop_line_height(&words, false), "{words:?}: {:?}", names["branch-loop-line"]);
+    assert!((names["branch-view"][3] - branch_view::height(&plan)).abs() < 1.0, "the block with its line: {:?} against {}", names["branch-view"], branch_view::height(&plan));
 
     // A second press turns it off: the switches are as they were, and with both off there is no line under them.
     press(cx, &scene, "branch-loop-fix");
@@ -128,6 +134,16 @@ fn the_popover_has_the_same_two_switches_in_its_card_which_is_as_tall_as_the_pla
     press(cx, &scene, "branch-loop-merge");
     assert!(cx.update(|cx| scene.workspace.read(cx).files.card.ship.popover.is_some()), "the popover is still open");
     assert_eq!(switches_of(cx, &scene), Switches { fix: false, merge: true });
+
+    // With the line under the switches the card is as tall as the plan says, which counts the card's own width for the words (the usual
+    // line of 40 characters is one row of 360 points).
+    frame(cx, &scene);
+    let names = show(cx, &scene, "branch-", "branch-loop-line");
+    let plan = plan_of(cx, &scene);
+    let words = plan.looking.as_ref().and_then(|section| section.line.as_ref()).map(|line| line.words.clone()).expect("the plan has the line");
+    assert_eq!(names["branch-loop-line"][3], branch_view::loop_line_height(&words, true), "{words:?}: {:?}", names["branch-loop-line"]);
+    let told = branch_view::card_height(&plan);
+    assert!((names["branch-card"][3] - told).abs() < 1.0, "the card with its line is {told} points tall: {:?}", names["branch-card"]);
     let _ = fs::remove_dir_all(&repo);
 }
 
