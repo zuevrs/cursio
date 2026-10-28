@@ -132,7 +132,7 @@ fn an_answer_that_is_written_makes_the_card_grow_a_frame_behind_it_to_the_room_a
         }
         let fitted = CHROME + S1 + S3 + rows.iter().sum::<f32>() + 2.0;
         let now = *seen.last().expect("a frame");
-        assert!(now <= 520.0 && now >= LEAST, "{now}");
+        assert!((LEAST..=520.0).contains(&now), "{now}");
         assert!(now <= fitted + 0.01, "the card is never taller than its rows: {now} against {fitted}");
         assert!(fitted.min(520.0) - now <= 12.0 + 0.01, "and never more than the last line behind them: {now} against {fitted}");
     }
