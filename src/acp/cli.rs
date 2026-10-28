@@ -1754,4 +1754,82 @@ mod tests {
 
         let _ = std::fs::remove_dir_all(&base);
     }
+
+    /// (b219) An account is the environment that a process is given when it is STARTED. A switch is seen by the agent that starts after it
+    /// and never by one that runs, which is why `Switch account` starts the agent again (`Workspace::carry_on_in_place`) and no longer says
+    /// the failed turn again to the process that hit the limit: that one went on as the old account. The program is named as the adapter
+    /// of Claude Code, which is what gives it an account, and says which one it has when it begins and at every line it is told.
+    #[test]
+    fn a_running_agent_keeps_the_account_it_began_with_and_the_one_that_starts_after_a_switch_takes_the_new_one() {
+        if std::env::var_os("CLAUDE_CONFIG_DIR").is_some() {
+            // The variable of the person wins over a profile (`start_agent_mode`): what is looked at here is the profile's.
+            return;
+        }
+        let base = crate::testkit::scratch::fresh("acp-account");
+        let store = base.join("accounts");
+        let _store = crate::accounts::accounts_dir_for_test(&store);
+        let (now, claude) = (1_760_000_000, crate::sessions::Product::Claude);
+        crate::accounts::add_in(&store, claude, "alpha", now).unwrap();
+        crate::accounts::add_in(&store, claude, "beta", now).unwrap();
+        crate::accounts::use_profile_in(&store, claude, "alpha", now).unwrap();
+        let (alpha, beta) = (store.join("claude").join("alpha"), store.join("claude").join("beta"));
+
+        let log = base.join("says.log");
+        let program = base.join("claude-agent-acp");
+        let staged = base.join("claude-agent-acp.staged");
+        let script = format!(
+            "#!/bin/sh\necho \"began $CLAUDE_CONFIG_DIR\" >> '{log}'\nwhile read line; do echo \"told $CLAUDE_CONFIG_DIR\" >> '{log}'; done\n",
+            log = log.display()
+        );
+        std::fs::write(&staged, script).unwrap();
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            std::fs::set_permissions(&staged, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        std::fs::rename(&staged, &program).unwrap();
+        // What the program has written, once at least `count` lines of it are there.
+        let says = |count: usize| -> Vec<String> {
+            let until = Instant::now() + Duration::from_secs(20);
+            loop {
+                let lines: Vec<String> = std::fs::read_to_string(&log).unwrap_or_default().lines().map(str::to_string).collect();
+                if lines.len() >= count || Instant::now() > until {
+                    return lines;
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        };
+
+        let (tx, _rx) = mpsc::channel();
+        let command = words(&[program.to_str().unwrap()]);
+        let first = start_agent(&command, &base, &tx, &roomy()).unwrap();
+        assert_eq!(says(1), [format!("began {}", alpha.display())], "the agent that began as the account in use has its folder");
+        // The switch: the store says beta now. The agent that runs has been told nothing of it, and is told a line: it is alpha still.
+        crate::accounts::use_profile_in(&store, claude, "beta", now).unwrap();
+        first.to.send("a line, as a failed turn said again is".to_string()).unwrap();
+        assert_eq!(
+            says(2),
+            [format!("began {}", alpha.display()), format!("told {}", alpha.display())],
+            "a process keeps what it was given: saying the turn again to it runs it as the old account"
+        );
+        // The agent that is started after the switch has the new one.
+        let second = start_agent(&command, &base, &tx, &roomy()).unwrap();
+        let lines = says(3);
+        assert_eq!(lines.len(), 3, "{lines:?}");
+        assert_eq!(lines[2], format!("began {}", beta.display()), "{lines:?}");
+        // The old one is let go of: its group is gone, which is what lets the new one take its place.
+        let gone = |pid: i32| {
+            let until = Instant::now() + Duration::from_secs(10);
+            // SAFETY: signal 0 only asks whether anyone of the group is left.
+            while unsafe { libc::kill(-pid, 0) } == 0 && Instant::now() < until {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            // SAFETY: as above.
+            unsafe { libc::kill(-pid, 0) != 0 }
+        };
+        let (old, new) = (first.pid, second.pid);
+        first.retire();
+        assert!(gone(old), "the group of the old agent is gone after it was let go of");
+        second.retire();
+        assert!(gone(new));
+    }
 }
