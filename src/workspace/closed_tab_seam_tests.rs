@@ -1,7 +1,9 @@
 //! The note of a switch is kept with a closed tab (`build87_thread_first_next`, t5, found in the walk: Reopen Closed Tab on a Thread that went on with
 //! another agent). `SavedAgent::seam` keeps it for a window that is opened again; a tab that is closed and brought back goes back to the new agent's
 //! session in the same way, and that session holds only the pointer to the brief, so the note goes with the closed tab (`ClosedTab::seam`) and is put
-//! above the pointer again: without it the pointer is a long box of words, as a person's own message that reads like it would be.
+//! above the pointer again: without it the pointer is a long box of words, as a person's own message that reads like it would be. The same goes for the
+//! agent's own screen: the pane that takes the Thread's place when the agent goes to its other form is given the note (`Terminal::pending_seam`), and
+//! gives it on to the Thread that takes the screen's place when the agent goes back.
 
 use super::first_thread_tests::{Scene, first_terminal, opened};
 use super::*;
@@ -110,4 +112,54 @@ fn a_record_of_a_closed_tab_that_a_build_before_wrote_has_no_note_and_is_read() 
     let tab: crate::config::ClosedTab = serde_json::from_str(old).expect("an old record is read");
     assert_eq!(tab.seam, None);
     assert!(!serde_json::to_string(&tab).expect("written").contains("seam"), "and is written as it was: no empty key");
+}
+
+/// The pane that a window puts in the place of `pane` when the agent goes to its other form (`switch_form_with`), and what it was given.
+fn switched_form(scene: &Scene, pane: PaneId, cx: &mut TestAppContext) -> (PaneId, Option<String>) {
+    cx.update_window(scene.1, |_, window, cx| scene.2.update(cx, |ws, cx| ws.switch_form_with(pane, None, false, window, cx))).expect("the window");
+    cx.run_until_parked();
+    cx.update(|cx| {
+        let ws = scene.2.read(cx);
+        let new = ws.tabs[0].focused;
+        (new, ws.panes[&new].terminal.read(cx).pending_seam.clone())
+    })
+}
+
+#[gpui_kit::test]
+fn the_switch_to_the_agents_own_screen_hands_the_note_to_the_pane_that_takes_the_place_of_the_thread(cx: &mut TestAppContext) {
+    let scene = thread(cx, true);
+    let pane = cx.update(|cx| scene.2.read(cx).tabs[0].focused);
+    let (new, given) = switched_form(&scene, pane, cx);
+    assert_ne!(new, pane, "the agent's own screen is a pane of its own");
+    assert_eq!(given.as_deref(), Some(SEAM), "it is given the note, which its Thread had and the agent's session does not hold");
+}
+
+#[gpui_kit::test]
+fn the_switch_back_to_the_thread_gives_the_note_on_again(cx: &mut TestAppContext) {
+    let scene = thread(cx, true);
+    let pane = cx.update(|cx| scene.2.read(cx).tabs[0].focused);
+    let (screen, _) = switched_form(&scene, pane, cx);
+    // What the agent's own screen is: a program called `claude`, at the session that the Thread was in (nothing is started in a test).
+    // The screen has drawn: the switch is no longer on its way, so the press that follows is a switch of its own.
+    let terminal = cx.update(|cx| {
+        scene.2.update(cx, |ws, _| ws.panes.get_mut(&screen).expect("the pane").switching = None);
+        scene.2.read(cx).panes[&screen].terminal.clone()
+    });
+    cx.update(|cx| {
+        terminal.update(cx, |terminal, _| {
+            terminal.process = Some("claude".to_string());
+            terminal.resumes("sess-9".to_string());
+        })
+    });
+    let (thread_again, given) = switched_form(&scene, screen, cx);
+    assert_ne!(thread_again, screen, "the Thread is a pane of its own again");
+    assert_eq!(given.as_deref(), Some(SEAM), "and it is given the note again, for the first message of its session");
+}
+
+#[gpui_kit::test]
+fn a_thread_that_never_went_on_hands_no_note_to_the_pane_that_takes_its_place(cx: &mut TestAppContext) {
+    let scene = thread(cx, false);
+    let pane = cx.update(|cx| scene.2.read(cx).tabs[0].focused);
+    let (_, given) = switched_form(&scene, pane, cx);
+    assert_eq!(given, None, "nothing is made up");
 }
