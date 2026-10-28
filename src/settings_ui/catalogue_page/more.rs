@@ -7,6 +7,7 @@
 
 use super::*;
 use crate::checkpoint::Limits;
+use crate::config::ThreadSleep;
 
 /// What the line of the fold says is in it, under its title.
 pub(in crate::settings_ui) const MORE_ABOUT: &str = "What agents are told, Undo, thinking, restarts, agents of your own";
@@ -29,6 +30,9 @@ pub(in crate::settings_ui) const RETRY_TURNS_ABOUT: &str =
     "A turn that the service failed before the agent did anything is sent again, up to 3 times, after 8, 16 and 32 seconds. Off: you press Try again.";
 pub(in crate::settings_ui) const RETRY_TURNS_WORDS: &str =
     "retry retries again resend try failed failure fails server service overloaded connection network dropped timed out wait turn thread chat automatic";
+pub(in crate::settings_ui) const LET_SLEEP: &str = "Let idle Threads sleep";
+pub(in crate::settings_ui) const LET_SLEEP_ABOUT: &str = "A Thread that has been quiet lets its agent go to save memory. Your next message wakes it.";
+pub(in crate::settings_ui) const LET_SLEEP_WORDS: &str = "sleep asleep idle quiet memory ram wake agent thread let go save off minutes";
 pub(in crate::settings_ui) const RESUME_AGENTS: &str = "Carry on agents after a restart";
 pub(in crate::settings_ui) const RESUME_AGENTS_ABOUT: &str = "Starts each agent back in its session when Cursio reopens";
 pub(in crate::settings_ui) const RESUME_AGENTS_WORDS: &str = "resume restore restart session carry on continue reboot crash last";
@@ -58,6 +62,7 @@ pub(in crate::settings_ui) fn more_is_set(config: &Config) -> bool {
         || config.show_thoughts() != start.show_thoughts()
         || config.new_page() != start.new_page()
         || config.retry_failed_turns() != start.retry_failed_turns()
+        || config.thread_sleep() != start.thread_sleep()
         || config.resume_agents() != start.resume_agents()
         || config.orchestration.enabled != start.orchestration.enabled
         || config.orchestration.max_depth != start.orchestration.max_depth
@@ -85,6 +90,14 @@ impl SettingsView {
         inside.push(self.row(NEW_PAGE, NEW_PAGE_ABOUT, NEW_PAGE_WORDS, new_page));
         let retry_turns = self.switch("settings-retry-turns", config.retry_failed_turns(), Pick::RetryTurns, cx);
         inside.push(self.row(RETRY_TURNS, RETRY_TURNS_ABOUT, RETRY_TURNS_WORDS, retry_turns));
+        let let_sleep = self.segments(
+            "settings-thread-sleep",
+            &[("Off", ThreadSleep::Off), ("After 10 minutes", ThreadSleep::After10), ("After 30 minutes", ThreadSleep::After30)],
+            config.thread_sleep(),
+            Pick::ThreadSleep,
+            cx,
+        );
+        inside.push(self.row(LET_SLEEP, LET_SLEEP_ABOUT, LET_SLEEP_WORDS, let_sleep));
         let resume_agents = self.switch("resume-agents", config.resume_agents(), Pick::ResumeAgents, cx);
         inside.push(self.row(RESUME_AGENTS, RESUME_AGENTS_ABOUT, RESUME_AGENTS_WORDS, resume_agents));
         // The form of an agent of your own, which programs are followed, and which the palette starts.

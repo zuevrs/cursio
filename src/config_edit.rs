@@ -293,6 +293,8 @@ pub enum Pick {
     ShowThoughts(bool),
     /// Whether a message sent from the end of a Thread rises to the top of the list like a new page (`new_page`: on unless the file says not).
     NewPage(bool),
+    /// How long a Thread is quiet before its agent is let go of (`thread_sleep`: `30m` unless the file says otherwise).
+    ThreadSleep(config::ThreadSleep),
     /// Whether Cursio asks GitHub and the places of the installed agents, once a day when it starts, which versions are the newest
     /// (`check_updates`: on unless the file says not).
     CheckUpdates(bool),
@@ -548,6 +550,7 @@ impl Pick {
             Pick::PasteConfirm(on) => one("terminal", "paste_confirm", Setting::Bool(*on)),
             Pick::ShowThoughts(on) => one("", "show_thoughts", Setting::Bool(*on)),
             Pick::NewPage(on) => one("", "new_page", Setting::Bool(*on)),
+            Pick::ThreadSleep(after) => one("", "thread_sleep", Setting::Text(after.word().to_string())),
             Pick::CheckUpdates(on) => one("", "check_updates", Setting::Bool(*on)),
             Pick::CursorShape(shape) => one("terminal", "cursor_shape", Setting::Text(shape.word().to_string())),
             Pick::CursorBlink(blink) => one("terminal", "cursor_blink", Setting::Text(blink.word().to_string())),
