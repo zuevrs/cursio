@@ -700,7 +700,7 @@ impl Workspace {
             FilesDo::Tab => self.open_tab(Some(path), None, window, cx),
             FilesDo::Diff => self.show_changes(&path, window, cx),
             FilesDo::Show => files::open(&path, files::Open::Show),
-            FilesDo::Open => files::open(&path, files::Open::Default),
+            FilesDo::Open => files::open(&path, open_how(&path)),
             FilesDo::Edit(app) => files::open(&path, files::Open::With(app)),
             // A file is opened at its first line, or at the line that was picked in it when it is the file that is read.
             FilesDo::OpenInEditor(dir) => {
@@ -933,6 +933,24 @@ fn line_to_open(subject: Option<(PathBuf, u32)>, path: &Path) -> u32 {
     subject.filter(|(shown, _)| shown == path).map_or(1, |(_, line)| line)
 }
 
+/// The kinds of file that RUN when the Mac opens them as a double click would: a script for the Terminal (`command`, `tool`, `terminal`),
+/// an app, an Automator workflow, a compiled AppleScript, an installer, a disk image and a Java archive. A file that came with a clone
+/// carries no quarantine mark, so nothing asks before it runs.
+const RUNS_WHEN_OPENED: [&str; 9] = ["command", "tool", "terminal", "app", "workflow", "scpt", "pkg", "dmg", "jar"];
+
+/// Whether the Mac would RUN the file and not show it: its kind, from the last word of its name whatever the capitals, is one of
+/// `RUNS_WHEN_OPENED`, and so is the kind of the file that a link leads to (a name that says `.txt` for a link to a script runs the script).
+fn runs_when_opened(path: &Path) -> bool {
+    let runs = |path: &Path| path.extension().and_then(|kind| kind.to_str()).is_some_and(|kind| RUNS_WHEN_OPENED.iter().any(|known| kind.eq_ignore_ascii_case(known)));
+    runs(path) || std::fs::canonicalize(path).is_ok_and(|real| runs(&real))
+}
+
+/// How the menu's `Open` has the Mac open a file: the Mac's own choice, except for a file that runs, which is opened as text (`open -t`),
+/// so that choosing `Open` on a file of a folder never starts it. A person who means to run one does it in Finder.
+fn open_how(path: &Path) -> files::Open {
+    if runs_when_opened(path) { files::Open::Text } else { files::Open::Default }
+}
+
 /// The name a script knows an entry of the menu of a file by: `files-menu-` and its key, except that the entry that opens the
 /// file or the folder in an editor is `files-open-editor`.
 pub(super) fn files_menu_probe(key: &str) -> String {
@@ -1078,6 +1096,47 @@ mod tests {
         let greyed = line_of("float");
         assert!(!greyed.enabled && greyed.why_not == Some("A tab keeps one pane in its split"));
         assert_eq!(line_of("close").said(), "Close pane (closes tab)");
+    }
+
+    /// What `open` is given for the menu's `Open` of a file, as `files::open` builds it: a test starts no program, so it reads the arguments.
+    fn menu_open_arguments(path: &Path) -> Vec<String> {
+        files::open_arguments(path, open_how(path)).iter().map(|part| part.to_string_lossy().into_owned()).collect()
+    }
+
+    /// A file that came with a clone has no quarantine mark, so `open` on a `.command`, a `.terminal`, an app, a workflow, a script, an
+    /// installer, a disk image or a jar RUNS it (fix103, L1). `Open` in the menu of a file opens those as text, whatever the capitals and
+    /// whatever a link is called, and every other kind as the Mac would.
+    #[test]
+    fn open_in_the_files_menu_opens_a_file_that_runs_as_text_and_the_rest_as_the_mac_would() {
+        let scratch = crate::testkit::scratch::Scratch::new("menu-open");
+        let dir = scratch.create();
+        let file = |name: &str| {
+            let path = dir.join(name);
+            std::fs::write(&path, "x").unwrap();
+            path
+        };
+        let said = |path: &Path| path.to_string_lossy().into_owned();
+        for name in ["a.command", "a.tool", "a.terminal", "a.app", "a.workflow", "a.scpt", "a.pkg", "a.dmg", "a.jar", "A.COMMAND", "a.Pkg", "a.tar.dmg", "b c.jar"] {
+            let path = file(name);
+            assert_eq!(menu_open_arguments(&path), ["-t".to_string(), said(&path)], "{name} runs when the Mac opens it, so it is opened as text");
+        }
+        for name in ["a.txt", "a.rs", "a.png", "a.pdf", "a.html", "a.md", "a", "a.command.txt", "a.commands", "a.app2", "command", "jar", "a.jarx"] {
+            let path = file(name);
+            assert_eq!(menu_open_arguments(&path), [said(&path)], "{name} is opened as the Mac opens it");
+        }
+        // A name that says `.txt` for a link to a script is that script; a link to a text is a text; a name that runs stays one.
+        let script = file("run.command");
+        let text = file("plain.md");
+        for (link, target, as_text) in [("readme.txt", &script, true), ("notes.txt", &text, false), ("fake.command", &text, true)] {
+            let link = dir.join(link);
+            std::os::unix::fs::symlink(target, &link).unwrap();
+            let arguments = menu_open_arguments(&link);
+            assert_eq!(arguments.first().map(String::as_str) == Some("-t"), as_text, "{}: {arguments:?}", link.display());
+            assert_eq!(arguments.last(), Some(&said(&link)), "the link itself is what `open` is given");
+        }
+        // What is not there is a name and nothing more.
+        assert_eq!(menu_open_arguments(&dir.join("gone.jar")), ["-t".to_string(), said(&dir.join("gone.jar"))]);
+        assert_eq!(menu_open_arguments(&dir.join("gone.txt")), [said(&dir.join("gone.txt"))]);
     }
 
     #[test]
