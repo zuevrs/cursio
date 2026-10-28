@@ -181,6 +181,10 @@ const ASKS_THE_REMOTE: [&str; 3] = ["push", "push_first", "pull_ff_only"];
 
 /// Cells whose answer is known, is not what it should be, and is HIS to decide (the report's `For him`: the way to mend it changes what a person
 /// sees, or there are two ways): the state, the call and what it is. A cell that is on the list and is fine now fails, so that the list only shrinks.
+/// What `git diff` and `git apply` do in a folder that git does not trust (it is of another owner): they go on as if outside a repository, and say what a program
+/// outside of one says (`unknown option `cached'`, `Could not access 'HEAD'`, `Not a git repository`, which Cursio takes for a folder that is no repository).
+const OUTSIDE: &str = "git goes on with `diff` and `apply` as if outside a repository when it does not trust the folder, and says what a program outside of one says; a window shows a project as one that is not a repository (a second question to git, and the line that tells him to trust the folder, are words he decides)";
+
 const HIS: &[(&str, &str, &str)] = &[
     ("merge_conflict", "unstage_all", "a button that unstages ends a merge that is in conflict, and settles it (refuse, or leave the conflicts alone and unstage the rest?)"),
     ("cherry_pick_conflict", "unstage_all", "the same, for a cherry-pick stopped on a conflict"),
@@ -189,6 +193,13 @@ const HIS: &[(&str, &str, &str)] = &[
     ("hook_post_checkout_fails", "switch", "the same: the branch was left and the call says it failed"),
     ("hook_post_checkout_fails", "create_branch", "the same: the branch was made and left for, and the call says it failed"),
     ("hook_post_checkout_fails", "worktree make", "git adds the Worktree and then runs the hook, and its exit status is the call's: the folder and the branch are made, the call says it could not make them, and says `Preparing worktree` and not what the hook said (roll back, or keep the task and say the hook failed?)"),
+    ("dubious_ownership words", "diff_unstaged", OUTSIDE),
+    ("dubious_ownership words", "diff_staged", OUTSIDE),
+    ("dubious_ownership words", "diff_head", OUTSIDE),
+    ("dubious_ownership words", "hunks", OUTSIDE),
+    ("dubious_ownership words", "stage_hunk", OUTSIDE),
+    ("dubious_ownership words", "unstage_hunk", OUTSIDE),
+    ("dubious_ownership words", "revert_hunk", OUTSIDE),
     ("sparse", "checkpoint snapshot", "a file outside the sparse definition (a new one an agent made at the top) makes `git add -A` fail, and no checkpoint is made (`add --sparse` where git has it, or leave the file out and say so?)"),
 ];
 
@@ -2172,7 +2183,7 @@ fn temp_indexes(lab: &Lab, top: &Path) -> Vec<String> {
 }
 
 /// The states that git itself cannot make a work tree of: a checkpoint is refused there, in words.
-const CANNOT_ENTER: [&str; 5] = ["bare", "inside_git", "orphan_moved", "orphan_deleted", "core_worktree_missing"];
+const CANNOT_ENTER: [&str; 6] = ["bare", "inside_git", "orphan_moved", "orphan_deleted", "core_worktree_missing", "dubious_ownership"];
 
 /// What a checkpoint is asked in one state, in a copy of it: the start of a turn, the end of it after an agent has worked, and the undo of it. A refusal is
 /// a line of words, and nothing is left of the work (a temporary index, a lock); a checkpoint changes nothing of the person's, whatever it says; an undo that
@@ -2677,6 +2688,60 @@ fn what_a_person_has_in_their_git_config_and_language_does_not_change_what_a_tas
     let told = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
     assert!(out.status.success(), "the child process failed:\n{told}");
     assert!(told.contains("1 passed; 0 failed"), "the child ran no test of this name, so it checked nothing:\n{told}");
+}
+
+// ---- a folder that git says is of another owner ------------------------------------------------------------------------------------------
+
+const OF_ANOTHER: &str = "CURSIO_UNHAPPY_REPOS_OF_ANOTHER_OWNER";
+const OWNER_TEST: &str = "gitops::unhappy_repos_tests::a_folder_that_git_says_is_of_another_owner_is_met_in_words_by_every_call";
+
+/// The child: the project is made, and then git is told (as git's own tests tell it, `GIT_TEST_ASSUME_DIFFERENT_OWNER`) that its folder is of another person: it
+/// says `detected dubious ownership` to every call, as it does to a person whose project was made by another user, or by the system. Every call of the window,
+/// of a task and of a checkpoint is asked, and each says no in a line, and does nothing to the folder.
+fn in_a_folder_of_another_owner() {
+    let Some(place) = Place::new("unhappy-owner") else { return };
+    let lab = Lab::new(&place);
+    let plain = base(&lab);
+    let built = plain_dirty(&lab, &plain);
+    // SAFETY: this process was started for this one test and nothing else runs in it, so nothing reads the environment while it changes.
+    unsafe { std::env::set_var("GIT_TEST_ASSUME_DIFFERENT_OWNER", "1") };
+    let found = through(&lab, "dubious_ownership", &built);
+    for (call, said) in &found {
+        // (A call that is not confirmed is refused before git is asked anything, and the author is read from the config: no repository is needed for it.)
+        if matches!(*call, "discard_unasked" | "author") {
+            continue;
+        }
+        let verdict = if matches!(said, Said::Refused(words) if words.contains("dubious ownership")) {
+            Ok(())
+        } else {
+            Err(format!("{} where git says the folder is of another owner", said.line()))
+        };
+        if let Err(why) = or_his("dubious_ownership words", call, verdict) {
+            lab.failed.borrow_mut().push(format!("dubious_ownership x {call}: {why}"));
+        }
+    }
+    worktree_in(&lab, "dubious_ownership", &built);
+    checkpoint_in(&lab, "dubious_ownership", &built);
+    lab.finish();
+}
+
+#[test]
+fn a_folder_that_git_says_is_of_another_owner_is_met_in_words_by_every_call() {
+    if std::env::var_os(OF_ANOTHER).is_some() {
+        in_a_folder_of_another_owner();
+        return;
+    }
+    let mut command = Command::new(std::env::current_exe().unwrap());
+    command.args(["--test-threads", "1", "--exact", OWNER_TEST]).env(OF_ANOTHER, "1").stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    let child = crate::catalogue::spawn_until(&mut command, Instant::now() + Duration::from_secs(10)).expect("this test binary starts again");
+    let out = child.wait_with_output().unwrap();
+    let told = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+    // What it said of the project is in the table that the child printed: the lines of the cells are this test's own evidence, and are kept in the log.
+    for line in told.lines().filter(|line| line.starts_with("CELL dubious_ownership") || line.starts_with("MATRIX dubious_ownership") || line.starts_with("HIS dubious_ownership")) {
+        eprintln!("{line}");
+    }
+    assert!(out.status.success(), "the child process failed:\n{}", crate::graphemes::tail(&told, 4000));
+    assert!(told.contains("1 passed; 0 failed"), "the child ran no test of this name, so it checked nothing:\n{}", crate::graphemes::head(&told, 3000));
 }
 
 // ---- a file of a hundred and twenty megabytes ------------------------------------------------------------------------------------------
