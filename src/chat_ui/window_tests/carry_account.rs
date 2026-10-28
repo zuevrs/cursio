@@ -38,7 +38,7 @@ fn switch_account_asks_for_a_new_agent_with_the_summary_and_says_nothing_to_the_
     });
     forget_told();
 
-    cx.update(|cx| view.update(cx, |view, cx| view.switch_account_and_retry("beta".into(), cx)));
+    cx.update(|cx| view.update(cx, |view, cx| view.switch_account_and_carry_on("beta".into(), cx)));
 
     let in_use = crate::accounts::active_profile_in(&store, Product::Claude, now).map(|info| info.profile);
     assert_eq!(in_use.as_deref(), Some("beta"), "the press changes the account that the NEXT agent is started with");
