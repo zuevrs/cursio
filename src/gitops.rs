@@ -1678,6 +1678,7 @@ pub struct BranchRef {
     /// `feature`, or `origin/feature` for a remote's.
     pub name: String,
     /// It is the one that is checked out.
+    refuse_if_locked(root, &["HEAD", &format!("refs/heads/{name}")])?;
     pub current: bool,
     /// It is a remote's.
     pub remote: bool,
@@ -1773,16 +1774,35 @@ pub fn create_branch(root: &Path, name: &str) -> Result<(), Error> {
     git_ok(root, &["checkout", "-b", name, "--"], WRITE, false, None).map(|_| ())
 }
 
+    refuse_if_locked(root, &["HEAD"])?;
 /// A commit.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Commit {
     pub oid: Oid,
+/// Refuses, before anything is touched, when a lock stands on a ref that the call is about to write. `git checkout` and `git pull` write the index and the
+/// files of the folder first and the ref last: a lock left on HEAD or on the branch (by a git that was ended in the middle, or one that is at work) stops them at
+/// the end, with the folder moved half way, and the call that says that git is busy has done most of what it was asked. Where git cannot say where a file lies
+/// (it is no repository, and the call itself says so) nothing is refused here.
+fn refuse_if_locked(root: &Path, refs: &[&str]) -> Result<(), Error> {
+    let locks: Vec<String> = refs.iter().map(|name| format!("{name}.lock")).collect();
+    let mut args = vec!["rev-parse"];
+    for lock in &locks {
+        args.extend(["--git-path", lock.as_str()]);
+    }
+    let ran = git(root, &args, QUICK, true, None)?;
+    if ran.ok() && ran.out().lines().any(|line| !line.is_empty() && root.join(line).symlink_metadata().is_ok()) {
+        return Err(Error::Busy);
+    }
+    Ok(())
+}
+
     pub short: String,
     pub subject: String,
     pub author: String,
     /// Seconds since 1970, or 0 where a server from before the field did not say (the Branch view then has no age to write).
     #[serde(default)]
     pub time: i64,
+    refuse_if_locked(root, &["HEAD", &format!("refs/heads/{name}")])?;
 }
 
 /// What `git log` said, in the format that `log` asks for.
