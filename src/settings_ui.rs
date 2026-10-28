@@ -65,6 +65,7 @@ mod result_cards;
 mod roots;
 mod tools_page;
 mod project_scope;
+mod bring;
 mod lit_row;
 #[cfg(all(test, feature = "offscreen"))]
 mod window_tests;
@@ -723,6 +724,8 @@ pub struct SettingsView {
     flash: Option<Flash>,
     flash_epoch: usize,
     flash_at: std::cell::Cell<Option<usize>>,
+    /// The control that a door put the keyboard in, until the page is taken to it (`lit_row::Bring`).
+    bring: Option<bring::Bring>,
     /// Whether the window is narrow (the pages are a strip over the page): the rows of a page then put a control that has no room
     /// beside the title under it (`row_line`). Said by the frame before the rows are laid out.
     rows_wrap: std::cell::Cell<bool>,
@@ -853,6 +856,7 @@ impl SettingsView {
             flash: None,
             flash_epoch: 0,
             flash_at: std::cell::Cell::new(None),
+            bring: None,
             rows_wrap: std::cell::Cell::new(false),
             scope_hidden: std::cell::Cell::new(false),
             _flash_task: None,
@@ -933,6 +937,8 @@ impl SettingsView {
         self.connecting = None;
         let focus = self.machine_host.read(cx).focus.clone();
         window.focus(&focus, cx);
+        // The field is under the list of computers: the page is taken to it where the list is long.
+        self.bring_into_sight(Page::Computers, "machine-host");
         cx.notify();
     }
 
@@ -950,6 +956,10 @@ impl SettingsView {
             Some(NEW_FORM) => self.schedule_new(window, cx),
             Some(ix) => self.schedule_from_template(ix, window, cx),
             None => {}
+        }
+        // The form that was asked for is in sight, under the list of the automations that there are.
+        if template.is_some() {
+            self.bring_into_sight(Page::Schedules, "schedule-form-name");
         }
         cx.notify();
     }
@@ -2591,7 +2601,8 @@ impl SettingsView {
                     window.focus(&focus, cx);
                     cx.stop_propagation();
                 })
-                .child(div().flex_1().min_w_0().child(field.clone())),
+                .child(div().flex_1().min_w_0().child(field.clone()))
+                .children(self.bring_mark(id)),
             || id.to_string(),
         )
     }
@@ -4249,6 +4260,9 @@ impl Render for SettingsView {
                 }
             }
         }
+
+        // A control that a door put the keyboard in: the page is taken to it once it is drawn, if it is not in sight.
+        self.follow_bring(cx);
 
         // Tab walks the controls of the settings, round from the last to the first, and never the ones of the window behind.
         div()

@@ -166,6 +166,8 @@ impl SettingsView {
         // The form is in the fold, More: it is open, or the keyboard would be sent to a field that is not drawn.
         self.open_more();
         self.catalogue_open_form(window, cx);
+        // The form is far under the list of agents, in the fold: the page is taken to the name that has the keyboard.
+        self.bring_into_sight(Page::Agents, "catalogue-add-name");
     }
 
     /// The file says this now: a new agent is in the list, one that was taken out is not.
