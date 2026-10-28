@@ -695,6 +695,13 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
+/// Forgets the serial of every pane that is not listed any more: a pane's number is never given again, and a server that runs for weeks
+/// would otherwise keep an entry for each pane it has ever had (a Manager that opens a few hundred helpers a day).
+fn forget_gone(serials: &mut HashMap<u32, u64>, panes: &[PaneInfo]) {
+    let alive: HashSet<u32> = panes.iter().map(|pane| pane.id).collect();
+    serials.retain(|id, _| alive.contains(id));
+}
+
 impl Live {
     pub fn new(config: Config, socket: PathBuf) -> Live {
         Live {
@@ -767,6 +774,7 @@ impl Host for Live {
                     self.turned.push(name.clone());
                 }
             }
+            forget_gone(&mut self.serials, panes);
         }
     }
 
@@ -1045,6 +1053,9 @@ fn work(setup: Setup, inbox: Receiver<Message>) {
 
 #[cfg(test)]
 mod armed_tests;
+
+#[cfg(test)]
+mod forget_tests;
 
 #[cfg(test)]
 mod tests {
