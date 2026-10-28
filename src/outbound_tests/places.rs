@@ -142,6 +142,7 @@ const TEMP_PLACES: &[(&str, usize, &str)] = &[
     ("gitops/probe.rs", 2, "the quarantine of a probe is made by mkdir 0700 and a taken name is skipped; the sweep takes away only what it made"),
     ("mcp.rs", 1, "the picture that a tool takes: create_new 0600 (browser::save_shot_to), a link under the name is not followed"),
     ("screen.rs", 1, "the default file of `cursio screen shot`, which runs only on a Mac, where the temporary folder is the person's own"),
+    ("sessions/one_off.rs", 1, "a test of a NAME only (whether a folder is a `cursio-write-PID-N` straight under the temporary folder, so that the lists of sessions leave a one-off out): it makes, opens and removes nothing; the sweep that does remove takes only a plain file of an agent's own folder, written since the question began, of the folder that acp/write.rs made new, with the mark in its first records"),
     ("typeahead/rank.rs", 1, "a list of places that are not offered as a project, not a use"),
     ("workspace/editor_door.rs", 1, "the scrollback file of a pane: atomic_file::private_folder refuses a folder that is not the user's alone"),
     ("worktree.rs", 1, "the log of a setup that has no git folder: a random name made by create_new 0600 (private_log_in)"),
