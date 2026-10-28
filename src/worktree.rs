@@ -213,8 +213,8 @@ pub fn tidy_name(name: &str) -> Result<String, String> {
     if name.ends_with(['.', '/']) || name.ends_with(".lock") {
         return Err("git does not take a name that ends so".to_string());
     }
-    if let Some(bad) = name.chars().find(|ch| ch.is_control() || crate::tabs::is_unseen(*ch) || matches!(ch, '~' | '^' | ':' | '?' | '*' | '[' | '@' | '{' | '}' | '"' | '\'' | '`' | '$' | '&' | '|' | ';' | '<' | '>' | '(' | ')' | '!' | '#' | '%' | '=' | '+' | ',')) {
-        return Err(format!("a name has no {} in it", if bad.is_control() || crate::tabs::is_unseen(bad) { "control character".to_string() } else { bad.to_string() }));
+    if let Some(bad) = name.chars().find(|ch| ch.is_control() || crate::graphemes::is_unseen(*ch) || matches!(ch, '~' | '^' | ':' | '?' | '*' | '[' | '@' | '{' | '}' | '"' | '\'' | '`' | '$' | '&' | '|' | ';' | '<' | '>' | '(' | ')' | '!' | '#' | '%' | '=' | '+' | ',')) {
+        return Err(format!("a name has no {} in it", if bad.is_control() || crate::graphemes::is_unseen(bad) { "control character".to_string() } else { bad.to_string() }));
     }
     Ok(name)
 }

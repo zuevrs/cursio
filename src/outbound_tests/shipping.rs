@@ -116,13 +116,13 @@ fn the_command_line_of_a_push_cannot_widen_what_is_sent() {
         vec!["push", "--prune"],
         vec!["push", "--set-upstream", "--force-with-lease"],
     ] {
-        let (code, _, _) = crate::gitops::answer(&args(&hostile));
+        let code = crate::gitops::command(&args(&hostile));
         assert_eq!(code, 2, "{hostile:?} is a usage error");
         assert!(refs_of(&remote).is_empty(), "{hostile:?} sent something: {:?}", refs_of(&remote));
     }
     // Words that are no options are not read: the push is still the branch's, to where it follows, and nothing else.
-    let (code, said, err) = crate::gitops::answer(&args(&["push", "--set-upstream", "origin", "+refs/*:refs/*", "refs/cursio/checkpoints/x", "--", "--mirror"]));
-    assert_eq!(code, 0, "{said}{err}");
+    let code = crate::gitops::command(&args(&["push", "--set-upstream", "origin", "+refs/*:refs/*", "refs/cursio/checkpoints/x", "--", "--mirror"]));
+    assert_eq!(code, 0, "the push of the branch ended with {code}");
     assert_eq!(refs_of(&remote), ["refs/heads/main"]);
 }
 
