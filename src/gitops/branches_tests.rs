@@ -123,6 +123,7 @@ fn a_branch_with_a_worktree_is_left_alone_and_the_folder_is_named() {
     assert_eq!(task.why, Why::Worktree);
     assert!(task.path.as_deref().is_some_and(|path| path.ends_with("task-folder")), "{task:?}");
     assert!(task.words().contains("task-folder"));
+    assert_eq!(task.words(), format!("task (checked out in {})", task.path.as_deref().unwrap()), "the name, and what keeps it in brackets");
     // From inside the worktree the same is told: main's folder has main, and the worktree is on its own.
     let from_there = branches::cleanup(&folder).unwrap();
     assert_eq!(names(&from_there), ["loose"]);
@@ -131,6 +132,7 @@ fn a_branch_with_a_worktree_is_left_alone_and_the_folder_is_named() {
     let said = branches::delete(&repo, &named(&["task"]), false, NOW).unwrap();
     assert!(said.deleted.is_empty() && said.batch.is_none());
     assert_eq!(said.kept[0].because, Because::LeftAlone);
+    assert!(said.kept[0].said.starts_with("it is never deleted from here: checked out in ") && !said.kept[0].said.contains("task (") && said.kept[0].said.matches("task").count() == 1, "the reason does not say the name again: {}", said.kept[0].said);
     assert!(exists(&place, &repo, "task"));
 }
 
@@ -360,6 +362,7 @@ fn only_what_is_offered_can_be_named_and_the_others_are_told_why() {
     assert_eq!(said.names(), ["done"]);
     let why: Vec<(&str, Because)> = said.kept.iter().map(|kept| (kept.name.as_str(), kept.because)).collect();
     assert_eq!(why, [("main", Because::LeftAlone), ("busy", Because::NotOffered), ("nothing-here", Because::NotOffered)]);
+    assert_eq!(said.kept[0].said, "it is never deleted from here: the default branch", "the name is in the line that the verb makes of it, not in the reason");
     assert!(exists(&place, &repo, "main") && exists(&place, &repo, "busy"));
     // A name that git does not take as a branch is refused whole, and nothing at all is done.
     merged(&place, &repo, "other");
