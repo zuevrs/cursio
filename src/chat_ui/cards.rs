@@ -1266,7 +1266,7 @@ pub(super) fn turn_error_line(
                     action_els.push(
                         named(
                             error_button(Button::new(("chat-error-switch-account", ix)).label(label), theme, cx).key_context(crate::controls::stop_context("chat-error-switch-account")).on_click(move |_: &ClickEvent, _, cx| {
-                                view.update(cx, |this, cx| this.switch_account_and_retry(profile.clone(), cx)).ok();
+                                view.update(cx, |this, cx| this.switch_account_and_carry_on(profile.clone(), cx)).ok();
                             }),
                             || "chat-error-switch-account".to_string(),
                         )

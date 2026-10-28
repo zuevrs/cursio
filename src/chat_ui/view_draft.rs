@@ -951,13 +951,27 @@ impl ChatView {
         self.say_again(retry.text, retry.files, cx);
     }
 
-    /// Switches the active account profile for the session's agent and retries the failed turn.
-    pub(super) fn switch_account_and_retry(&mut self, profile: String, cx: &mut Context<Self>) {
-        let who = self.terminal.read(cx).chat().map(|log| log.who.clone()).unwrap_or_default();
-        if let Some(product) = crate::accounts::product_for_command(&[], &who) {
-            let _ = crate::accounts::use_profile(product, &profile);
+    /// `Switch account` on the line of a limit (b219): the account that agents are started with changes, and the window is asked to start
+    /// this Thread's agent again in this pane's place, as a NEW session (`ChatEvent::CarryOn`, `Workspace::carry_on_in_place`), with a summary
+    /// of the Thread in its field, not sent. An account is the environment that a process is given when it STARTS, so the process that hit
+    /// the limit cannot take another one: saying the failed turn again to it, as this used to do, ran it as the old account all the same.
+    pub(super) fn switch_account_and_carry_on(&mut self, profile: String, cx: &mut Context<Self>) {
+        let terminal = self.terminal.read(cx);
+        let Some(log) = terminal.chat() else { return };
+        let who = log.who.clone();
+        let folder = terminal.cwd.clone().unwrap_or_else(|| std::path::PathBuf::from(&log.cwd));
+        let mut facts = super::carry_summary::facts_of_rows(&log.items, &who, &folder);
+        // The limit that made the person switch is the old account's, not the new one's: it is not carried.
+        facts.error.clear();
+        let summary = super::carry_summary::summary_of(&facts).unwrap_or_default();
+        let switched = crate::accounts::product_for_command(&[], &who)
+            .ok_or_else(|| format!("{who} has no accounts"))
+            .and_then(|product| crate::accounts::use_profile(product, &profile));
+        if let Err(error) = switched {
+            self.terminal.update(cx, |terminal, cx| terminal.note(&format!("The account did not switch: {error}"), cx));
+            return;
         }
-        self.retry(cx);
+        cx.emit(ChatEvent::CarryOn(summary));
     }
 
     /// Words and files that were told once are told again, as a new turn at the end of the conversation: nothing before it is rewritten
