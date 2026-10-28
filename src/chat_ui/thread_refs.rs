@@ -201,28 +201,69 @@ pub fn label_of(thread: &Thread) -> String {
     format!("Thread: {}", thread.name)
 }
 
-/// What the chip says when it is rested on: for a Thread that cannot be read, that only its name goes along.
-fn tip_words(agent: &str, day: &str, said_only: bool) -> String {
+/// What the chip says when it is rested on: the whole of the Thread's name, which the card cuts at its width, and for a Thread that cannot be
+/// read, that only its name goes along.
+fn tip_words(name: &str, agent: &str, day: &str, said_only: bool) -> String {
     if said_only {
-        format!("{agent} {CANNOT_READ}: only its name goes along")
+        format!("{name} \u{b7} {agent} {CANNOT_READ}: only its name goes along")
     } else {
-        format!("{agent}, {day}: its first message, its last answer and the files it changed go along")
+        format!("{name} \u{b7} {agent}, {day}: its first message, its last answer and the files it changed go along")
     }
 }
 
 /// The same for a Thread that is in hand.
 #[cfg(test)]
 pub fn tip_of(thread: &Thread) -> String {
-    tip_words(thread.product.name(), &day_of(thread.at), thread.said_only())
+    tip_words(&thread.name, thread.product.name(), &day_of(thread.at), thread.said_only())
+}
+
+/// The name, the agent and the day that the block's first line says (`A Thread from this project, for reference: NAME (AGENT, DAY, N turns)`).
+fn head_in(words: &str) -> Option<(&str, &str, &str)> {
+    let head = words.lines().next()?.strip_prefix(HEAD)?;
+    let (name, inside) = head.rsplit_once(" (")?;
+    let inside = inside.strip_suffix(')')?;
+    let mut parts = inside.split(", ");
+    Some((name, parts.next()?, parts.next()?))
 }
 
 /// The same from the block's own words, which is what a chip is made from once the block is kept: none for words that are not a block's.
 pub fn tip_in(words: &str) -> Option<String> {
-    let head = words.lines().next()?.strip_prefix(HEAD)?;
-    let inside = head.rsplit_once(" (")?.1.strip_suffix(')')?;
-    let mut parts = inside.split(", ");
-    let (agent, day) = (parts.next()?, parts.next()?);
-    Some(tip_words(agent, day, words.contains(CANNOT_READ)))
+    let (name, agent, day) = head_in(words)?;
+    Some(tip_words(name, agent, day, words.contains(CANNOT_READ)))
+}
+
+/// How much of a kept block is read for the words of its card: its first line says the name, the agent and the day, and the next ones whether
+/// it could be read.
+const HEAD_READ: usize = 1_024;
+
+thread_local! {
+    /// What the card of a block that was SENT says (its label and its tip), by the block's file, so that a frame never reads a file twice.
+    static SENT: std::cell::RefCell<std::collections::HashMap<String, Option<(String, Option<String>)>>> = Default::default();
+}
+
+/// What the card of a Thread's block says once the message is sent: `Thread: NAME`, and what the chip said when it was rested on, read from
+/// the first bytes of the file that the window kept for the message, once. None where the file is not a block that this window made (the
+/// card is then called by its kind, as every card of a kept file is).
+pub fn sent_words(path: &str) -> Option<(String, Option<String>)> {
+    if let Some(known) = SENT.with(|seen| seen.borrow().get(path).cloned()) {
+        return known;
+    }
+    let read = std::fs::File::open(path).ok().and_then(|file| {
+        use std::io::Read as _;
+        let mut head = Vec::new();
+        file.take(HEAD_READ as u64).read_to_end(&mut head).ok()?;
+        let words = String::from_utf8_lossy(&head);
+        let (name, _, _) = head_in(&words)?;
+        Some((format!("Thread: {name}"), tip_in(&words)))
+    });
+    SENT.with(|seen| {
+        let mut seen = seen.borrow_mut();
+        if seen.len() >= 256 {
+            seen.clear();
+        }
+        seen.insert(path.to_string(), read.clone());
+    });
+    read
 }
 
 // ---- what touches the disk -------------------------------------------------------------------------------------------------

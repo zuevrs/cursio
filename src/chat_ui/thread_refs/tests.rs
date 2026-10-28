@@ -286,7 +286,8 @@ fn the_chip_says_what_it_is_and_the_day_is_the_computers_own() {
     let root = scratch::fresh("thread-refs-chip");
     let one = thread("c-1", "Fix the login bug", &root, 1);
     assert_eq!(label_of(&one), "Thread: Fix the login bug");
-    assert!(tip_of(&one).starts_with("Claude Code, ") && tip_of(&one).contains("its first message, its last answer and the files it changed go along"));
+    // The tip begins with the whole name, which the card cuts at its width (mended with the card: build58_at_past_thread).
+    assert!(tip_of(&one).starts_with("Fix the login bug \u{b7} Claude Code, ") && tip_of(&one).contains("its first message, its last answer and the files it changed go along"));
     assert_eq!(day_of(noon()), "2026-10-14");
     assert_eq!(day_of(SystemTime::UNIX_EPOCH + Duration::from_secs(12 * 3600)), "1970-01-01");
 }
@@ -314,4 +315,35 @@ fn the_word_thread_colon_asks_for_the_threads_alone_and_what_follows_it_narrows_
     assert_eq!(ids("thread:"), ["a", "b"], "nothing after the word: all of them, the newest first");
     assert_eq!(ids("thread:BUILD"), ids("build"), "what follows narrows them as the same word typed alone does");
     assert!(ids("thread:folder:x").is_empty(), "and a word of another kind after it is nobody's");
+}
+
+#[test]
+fn a_sent_card_is_called_by_the_name_that_its_blocks_first_line_says_and_a_file_that_is_no_block_is_not_taken_for_one() {
+    let root = scratch::fresh("thread-refs-sent");
+    let file = session_file(&root, "sent-1", &[user("Say hello"), assistant("Hello.")]);
+    let one = threads(vec![past(Product::Claude, "sent-1", "Fix (the) login (bug) \u{1F468}\u{200d}\u{1F469}", &root, 1, Some(file))], &root, None).remove(0);
+    let kept = root.join("kept-block.md");
+    std::fs::write(&kept, read(&one, &root, true).unwrap()).unwrap();
+    let (label, tip) = sent_words(&kept.to_string_lossy()).expect("a block says its name");
+    assert_eq!(label, label_of(&one), "the card of a sent message says what the chip said");
+    assert_eq!(tip.as_deref(), Some(tip_of(&one).as_str()));
+    // A Thread that only its name is known of says so in the same words.
+    let said = Thread { file: None, ..one.clone() };
+    let other = root.join("kept-said.md");
+    std::fs::write(&other, read(&said, &root, true).unwrap()).unwrap();
+    let (_, tip) = sent_words(&other.to_string_lossy()).unwrap();
+    assert_eq!(tip.as_deref(), Some(tip_of(&said).as_str()));
+    assert!(tip.unwrap().contains("only its name goes along"));
+    // Not a block, not there, not text: the card is called by its kind, as before.
+    let plain = root.join("plain.md");
+    std::fs::write(&plain, "# a readme\nnothing of a Thread\n").unwrap();
+    assert_eq!(sent_words(&plain.to_string_lossy()), None);
+    assert_eq!(sent_words(&root.join("gone.md").to_string_lossy()), None);
+    let binary = root.join("binary.md");
+    std::fs::write(&binary, [0xff, 0xfe, 0x00, 0x41]).unwrap();
+    assert_eq!(sent_words(&binary.to_string_lossy()), None);
+    // A first line that begins like a block's and has no agent in it is none either.
+    let torn = root.join("torn.md");
+    std::fs::write(&torn, format!("{HEAD}Only a name\n")).unwrap();
+    assert_eq!(sent_words(&torn.to_string_lossy()), None);
 }
