@@ -3,9 +3,10 @@
 //! the lit model's facts. The figures are what the catalog of omp says (`chat::ModelFact`, kept by `acp::omp_facts`), and a model that omp
 //! says nothing of is a row with no figures. Nothing here draws or asks omp anything: a pick is the Thread's existing way of setting a model.
 
-use super::picker::{Action, Badge, Chip, Column, Do, Glance, Group, Item, Layout, Mark, Mood, Props, Size};
+use super::picker::{Action, Badge, Chip, Column, Do, Glance, Group, Item, Layout, Mood, Props, Size};
 use crate::assets;
 use crate::chat::ModelFact;
+use crate::chat_ui::model_marks::{self, Lead};
 use std::collections::BTreeMap;
 
 /// A role of omp's own (`smol`, `slow`, `plan` ...) and the model that the person's config gives it.
@@ -133,21 +134,6 @@ pub(super) fn price_detail(fact: &ModelFact) -> String {
     parts.join(" \u{b7} ")
 }
 
-/// The mark of a provider: two letters. A name of two words or more (`amazon-bedrock`) gives the first letters of the first two, in capitals
-/// (`AB`); a name of one word (`anthropic`) gives its first letter in a capital and its second as it is (`An`).
-pub(super) fn mark_of(provider: &str) -> Mark {
-    let words: Vec<&str> = provider.split(|ch: char| matches!(ch, '-' | '_' | '.') || ch.is_whitespace()).filter(|word| !word.is_empty()).collect();
-    let word = words.first().copied().unwrap_or(provider);
-    let first = |text: &str| text.chars().next();
-    let text: String = if words.len() >= 2 {
-        words.iter().take(2).filter_map(|word| first(word)).flat_map(char::to_uppercase).collect()
-    } else {
-        let mut letters = word.chars();
-        letters.next().into_iter().flat_map(char::to_uppercase).chain(letters.next()).collect()
-    };
-    Mark { text, seed: provider.to_string() }
-}
-
 /// The roles that this model is set for, as chips in the order of `roles`.
 fn chips_of(fact: &ModelFact, roles: &[Role]) -> Vec<Chip> {
     roles.iter().filter(|role| role.model == fact.value || role.model == fact.id).map(|role| Chip { text: role.name.clone(), by_hand: true }).collect()
@@ -195,8 +181,8 @@ fn glance_of(fact: &ModelFact, current: bool, roles: &[Role], used: Option<u64>)
     Glance { title: fact.name.clone(), facts, turns: Vec::new(), chips, warn }
 }
 
-/// One row for a model.
-fn row(fact: &ModelFact, current: bool, roles: &[Role], used: Option<u64>) -> Item {
+/// One row for a model, which starts with `lead`: the mark of its company where the list has two companies or more (`props` says).
+fn row(fact: &ModelFact, current: bool, roles: &[Role], used: Option<u64>, lead: Lead) -> Item {
     let mut badges: Vec<Badge> = Vec::new();
     if let (Some(used), Some(window)) = (used, fact.window)
         && used > window
@@ -222,7 +208,7 @@ fn row(fact: &ModelFact, current: bool, roles: &[Role], used: Option<u64>) -> It
         label: fact.value.clone(),
         dim_to,
         mono: true,
-        mark: (!fact.provider.is_empty()).then(|| mark_of(&fact.provider)),
+        lead,
         facts: vec![
             fact.intelligence.map(|int| format!("{}", int.round() as u64)).unwrap_or_default(),
             fact.speed.map(speed_words).unwrap_or_default(),
@@ -264,7 +250,12 @@ fn role_row(role: &Role, models: &[ModelFact], current: &str) -> Item {
 /// The picker of the models. `facts` are what omp says of its models, in its order; `current` is the model in use (`provider/id`);
 /// `roles` come from the person's config; `used` is how many tokens the Thread holds now, where the agent says.
 pub(super) fn props(facts: &[ModelFact], current: &str, roles: &[Role], used: Option<u64>) -> Props {
-    let mut items: Vec<Item> = facts.iter().map(|fact| row(fact, fact.value == current, roles, used)).collect();
+    // The company of each model is read by the one rule that the menu's list reads by (`model_marks::marks_among`): a window of models of one
+    // company has no mark, one of two or more has the mark of each, and a model whose company has no logo keeps the place of one.
+    let marks = model_marks::marks_among(&facts.iter().map(|fact| (fact.provider.as_str(), fact.value.as_str(), fact.name.as_str())).collect::<Vec<_>>());
+    let has_marks = model_marks::any_mark(&marks);
+    let mut items: Vec<Item> =
+        facts.iter().zip(&marks).map(|(fact, mark)| row(fact, fact.value == current, roles, used, model_marks::lead_of(*mark, has_marks))).collect();
     items.extend(roles.iter().map(|role| role_row(role, facts, current)));
     Props {
         title: "Switch model".to_string(),
@@ -374,14 +365,20 @@ mod tests {
         assert_eq!(price_detail(&ModelFact { pricing: "variable".into(), ..fact("a/b") }), "price varies");
     }
 
+    // The test of the initials squares (`the_mark_of_a_provider_is_two_letters`) is gone with them, by f6 of `fix110`: the window draws the logo of the
+    // company that made the model, by the one rule of `model_marks` that the menu's list has, and this is the test of how the rows come by it.
     #[test]
-    fn the_mark_of_a_provider_is_two_letters() {
-        assert_eq!(mark_of("anthropic").text, "An");
-        assert_eq!(mark_of("amazon-bedrock").text, "AB");
-        assert_eq!(mark_of("openai").text, "Op");
-        assert_eq!(mark_of("x").text, "X");
-        assert_eq!(mark_of("").text, "");
-        assert_eq!(mark_of("github-copilot").seed, "github-copilot", "the seed is the provider whole, for its tint");
+    fn the_rows_have_the_mark_of_their_company_where_the_models_are_of_two_companies_or_more_and_none_where_they_are_of_one() {
+        use crate::chat_ui::model_marks::Provider;
+        let leads = |facts: &[ModelFact]| props(facts, "", &[], None).items.iter().map(|item| item.lead).collect::<Vec<_>>();
+        // GLM is Zhipu's (a company, with no logo in the set), Claude Anthropic's, a local model has no company, GPT is OpenAI's.
+        assert_eq!(
+            leads(&catalog()),
+            [Lead::Place, Lead::Mark(Provider::Anthropic, "cursio/logo-claude.svg"), Lead::Place, Lead::Mark(Provider::OpenAi, "cursio/logo-codex.svg")]
+        );
+        let one = [fact("anthropic/claude-x"), fact("anthropic/claude-y")];
+        assert!(leads(&one).iter().all(|lead| *lead == Lead::Nothing), "models of one company have no mark: {:?}", leads(&one));
+        assert!(leads(&[]).is_empty());
     }
 
     #[test]

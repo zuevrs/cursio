@@ -5,6 +5,7 @@
 
 use super::picker::{self, Action, Badge, Chip, Do, Glance, Item, Layout, Line, Means, Mood, Props, Shown};
 use super::resume::Scope;
+use crate::chat_ui::model_marks::Lead;
 use crate::assets;
 use crate::controls::{self, FieldState};
 use crate::design::card as anatomy;
@@ -774,8 +775,8 @@ impl PickerSheet {
             });
         let body = match self.props.layout {
             Layout::Cards => self.card_row(frame, item, label, &theme),
-            Layout::Rows => self.line_row(frame, item, label, &theme, true),
-            Layout::Plain => self.line_row(frame, item, label, &theme, item.mono),
+            Layout::Rows => self.line_row(frame, item, label, &theme, true, &name),
+            Layout::Plain => self.line_row(frame, item, label, &theme, item.mono, &name),
             Layout::Info => self.info_row(frame, item, &theme),
         };
         named(body, move || name.clone()).into_any_element()
@@ -813,11 +814,12 @@ impl PickerSheet {
         )
     }
 
-    /// A row of one line: the label, the facts in their columns and the mark of the one in use. `mono` is the label in the figures' letters (a
-    /// model's name), and not in the window's own (the words of a prompt).
-    fn line_row(&self, frame: gpui_kit::Stateful<Div>, item: &Item, label: Div, theme: &Theme, mono: bool) -> gpui_kit::Stateful<Div> {
+    /// A row of one line: the mark of the company of a model, the label, the facts in their columns and the mark of the one in use. `mono` is
+    /// the label in the figures' letters (a model's name), and not in the window's own (the words of a prompt). `row` is the row's own probe name,
+    /// which the mark of its company is named after.
+    fn line_row(&self, frame: gpui_kit::Stateful<Div>, item: &Item, label: Div, theme: &Theme, mono: bool, row: &str) -> gpui_kit::Stateful<Div> {
         let theme = *theme;
-        let mark = item.mark.as_ref().map(|mark| mark_view(mark, &theme));
+        let mark = lead_view(item.lead, row, &theme);
         let ink = if item.faint { theme.text_faint } else { theme.text };
         let indent = item.depth.min(MOST_STEPS) as f32 * STEP;
         let first = div()
@@ -1108,25 +1110,25 @@ fn chip_view(chip: &Chip, theme: &Theme) -> AnyElement {
         .into_any_element()
 }
 
-/// The provider's mark: its initials in a small square of a tint that its name gives.
-fn mark_view(mark: &picker::Mark, theme: &Theme) -> AnyElement {
-    let seed = mark.seed.bytes().fold(7u32, |sum, byte| sum.wrapping_mul(31).wrapping_add(u32::from(byte)));
-    let tint = Hsla { h: (seed % 360) as f32 / 360.0, s: 0.45, l: 0.4, a: 1.0 };
-    let _ = theme;
-    div()
-        .w(px(controls::ICON_LARGE))
-        .h(px(controls::ICON_LARGE))
-        .flex_none()
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded(px(design::R_SMALL))
-        .bg(tint)
-        .text_size(px(9.5))
-        .font_weight(FontWeight::BOLD)
-        .text_color(Hsla { h: 0.0, s: 0.0, l: 1.0, a: 1.0 })
-        .child(SharedString::from(mark.text.clone()))
-        .into_any_element()
+/// What the row of a model starts with, as the menu's list draws it (`cards::choice_row_marked`): the logo of the company that made the model, in
+/// the dim ink of the window so that it follows the theme as a glyph does, named `{row}-mark-{company}` for a script and a test; the empty place
+/// of one where the window has marks and this model has none, so that the names stand in one column; or nothing.
+fn lead_view(lead: Lead, row: &str, theme: &Theme) -> Option<AnyElement> {
+    match lead {
+        Lead::Mark(provider, logo) => {
+            let name = format!("{row}-mark-{}", provider.key());
+            let drawn = div()
+                .flex_none()
+                .size(px(controls::ICON_SMALL))
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(glyph(logo, controls::ICON_SMALL, theme.text_dim));
+            Some(named(drawn, move || name).into_any_element())
+        }
+        Lead::Place => Some(div().flex_none().size(px(controls::ICON_SMALL)).into_any_element()),
+        Lead::Nothing => None,
+    }
 }
 
 #[cfg(test)]

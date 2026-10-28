@@ -369,3 +369,53 @@ fn the_window_asks_omp_for_its_models_again_and_follows_the_models_that_come_bac
     assert!(after.contains("| 4 models |") && after.contains(added), "the window that is open lists the model that came: {after}");
     assert!(after.contains(&format!("lit {OPUS}")), "the light stays on the model in use: {after}");
 }
+
+/// The Thread of omp with these models, `(provider/id, name)` each, the first in use: `models_thread` has three of three companies, this has
+/// the ones that a test names.
+fn models_thread_of(cx: &mut TestAppContext, models: &[(&str, &str)]) -> (WindowGuard, AnyWindowHandle, Entity<Terminal>, Entity<ChatView>) {
+    let mut events = vec![Event::Hello { who: "omp".into(), cwd: "/w".into(), ready: true, session: Some("live-0001".into()) }];
+    events.extend(one_turn());
+    let list: Vec<(&str, &str, &str, &str)> = models.iter().map(|(value, name)| (value.split_once('/').unwrap().0, *value, *name, "")).collect();
+    events.push(Event::Settings { items: vec![models_of(&list, models[0].0)] });
+    events.push(Event::ModelFacts { models: models.iter().map(|(value, name)| fact(value, name, 70.0, 40.0, 200_000, (1.0, 5.0))).collect(), append: false });
+    let (guard, handle, terminal, view) = slash_window(cx, events);
+    cx.update(|cx| terminal.update(cx, |terminal, _| terminal.cwd = Some(PathBuf::from("/w"))));
+    cx.update(crate::app::bind_keys);
+    (guard, handle, terminal, view)
+}
+
+/// The names of the marks of a company that the open window of models draws, as the window names them: `omp-models-row-N-mark-COMPANY`.
+fn company_marks(cx: &mut TestAppContext, handle: AnyWindowHandle) -> Vec<String> {
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| frames_of(window, cx).into_keys().filter(|name| name.starts_with("omp-models") && name.contains("-mark-")).collect()).unwrap()
+}
+
+#[gpui_kit::test]
+fn the_window_of_models_marks_each_row_with_its_company_where_the_models_are_of_two_companies_or_more(cx: &mut TestAppContext) {
+    // Claude (Anthropic), GLM (Zhipu: a known company that has no logo in the set), GPT (OpenAI): the same three that the menu's list reads.
+    let (_guard, handle, _terminal, view) = models_thread(cx);
+    let home = roles_home("company-marks");
+    typed(cx, handle, &view, &home, "/model");
+    report(cx, handle, &view);
+    assert_eq!(
+        company_marks(cx, handle),
+        ["omp-models-row-0-mark-anthropic", "omp-models-row-2-mark-openai"],
+        "a mark for each row whose company has a logo; GLM's row keeps the place of one, with nothing in it"
+    );
+    // The marks are of the rows that are shown: a search that leaves the third row alone draws the mark of that row.
+    type_in_search(cx, handle, &view, "gpt");
+    report(cx, handle, &view);
+    assert_eq!(company_marks(cx, handle), ["omp-models-row-0-mark-openai"], "the one row that is left has the mark of its company");
+}
+
+#[gpui_kit::test]
+fn the_window_of_models_of_one_company_has_no_marks_at_all(cx: &mut TestAppContext) {
+    // Both are Claude's: the mark of the same company on every row says nothing, as it does not in the menu's list.
+    let (_guard, handle, _terminal, view) =
+        models_thread_of(cx, &[("anthropic/claude-opus-4-5", "Claude Opus 4.5"), ("anthropic/claude-sonnet-4-5", "Claude Sonnet 4.5")]);
+    let home = roles_home("company-marks-one");
+    typed(cx, handle, &view, &home, "/model");
+    let said = report(cx, handle, &view);
+    assert!(said.contains("| 2 models |"), "{said}");
+    assert!(company_marks(cx, handle).is_empty(), "no mark: {:?}", company_marks(cx, handle));
+}
