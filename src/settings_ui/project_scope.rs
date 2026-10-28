@@ -150,16 +150,23 @@ impl SettingsView {
             Pick::DefaultChatAgent(name) if name.is_empty() => Some(SettingsEvent::ResetForProject { folder, key: Key::DefaultChatAgent }),
             // A project turns the tools down and never up: a level above the general one is the general one, which is the project saying
             // nothing. (`config::project::lowered`, the same rule the layer holds.)
-            Pick::ChatTools(level) => {
-                let general = self.config.chat_tools();
-                let asked = project::lowered(*level, general);
-                Some(if asked == general {
-                    SettingsEvent::ResetForProject { folder, key: Key::ChatTools }
-                } else {
-                    SettingsEvent::PickForProject { folder, pick: Pick::ChatTools(asked) }
-                })
-            }
+            Pick::ChatTools(level) => Some(self.chat_tools_event(folder, *level)),
+            // A level of the card of the Tools page is a level of the Threads' tools here: the card says the folder's (`card_level`), so a
+            // press is the folder's too, and never the top of the file's (b309: it was, because no key of `tools` is one a project may say).
+            Pick::Tools(set) => Some(self.chat_tools_event(folder, config::ChatTools::of(*set))),
             other => (!other.changes_for(&folder).is_empty()).then(|| SettingsEvent::PickForProject { folder, pick: other.clone() }),
+        }
+    }
+
+    /// What the level `level` asked for the Threads of the project at `folder` comes to: the project's own where it is below the general
+    /// level, and the project going back to the general one where it is not (a project never has more than the general level gives).
+    fn chat_tools_event(&self, folder: String, level: config::ChatTools) -> SettingsEvent {
+        let general = self.config.chat_tools();
+        let asked = project::lowered(level, general);
+        if asked == general {
+            SettingsEvent::ResetForProject { folder, key: Key::ChatTools }
+        } else {
+            SettingsEvent::PickForProject { folder, pick: Pick::ChatTools(asked) }
         }
     }
 
