@@ -27,8 +27,9 @@ const CHAT_ROOM: f32 = 156.0;
 /// `Progress`) before it gives way to whatever the pane is by then. It was a flat 6 s from the press, and an adapter that was being fetched
 /// was given up on while it worked (fix105, `w8`).
 pub(super) const GIVES_UP_AFTER: Duration = Duration::from_secs(8);
-/// The most a start is waited for, whatever moves: the longest first start of an agent that is fetched is two minutes (`FETCHING_START_WITHIN`).
-pub(super) const GIVES_UP_AT_MOST: Duration = Duration::from_secs(120);
+/// The most a start is waited for, whatever moves: a first install of the adapter may take three minutes (`adapters::INSTALL_WITHIN`), and
+/// the start of an agent that is fetched two more (`FETCHING_START_WITHIN`).
+pub(super) const GIVES_UP_AT_MOST: Duration = Duration::from_secs(300);
 /// From this long on a card that is still up offers the way back (`Switching::way_back_label`) as a button of its own, where there is one.
 pub(super) const OFFERS_BACK_AFTER: Duration = Duration::from_secs(3);
 /// How long the card takes to come in, and to go out again. A fade, and no longer: the pane under it is already there.
@@ -113,11 +114,18 @@ impl Switching {
         }
     }
 
-    /// What the card says while the other form is on its way.
+    /// What the card says while the other form is on its way. While the agent's adapter is put on this computer for the first time it says
+    /// that instead, with the seconds once they are worth telling (`adapters::preparing_line`, the words of the Thread's own start line).
     pub(super) fn words(&self) -> String {
         match self.to {
             Form::Terminal => format!("Opening {} in Terminal...", self.agent),
-            Form::Chat => "Opening the Thread...".to_string(),
+            Form::Chat => match self.seen.preparing {
+                Some(secs) => {
+                    let who = crate::adapters::display_of(&self.agent).map_or(self.agent.as_str(), |display| display);
+                    crate::adapters::preparing_line(who, secs)
+                }
+                None => "Opening the Thread...".to_string(),
+            },
         }
     }
 
@@ -571,6 +579,28 @@ mod tests {
         // And it stays while the form takes its time, up to the last moment before it gives up.
         let late = began + GIVES_UP_AFTER - Duration::from_millis(1);
         assert!(matches!(switch_cover(Some(&to_screen), false, false, late), Cover::Card { .. }));
+    }
+
+    #[test]
+    fn the_card_of_a_thread_names_the_first_install_of_the_adapter_and_only_that() {
+        let began = Instant::now();
+        let mut claude = Switching::new(Form::Chat, "claude", "claude".to_string(), widgets::Face::Logo("claude"), widgets::Tint::from(0x5b8def), began);
+        claude.seen.preparing = Some(0);
+        assert_eq!(switch_cover(Some(&claude), false, false, began), Cover::Card { words: "Getting Claude Code ready (first time only)\u{2026}".to_string() });
+        claude.seen.preparing = Some(5);
+        assert_eq!(switch_cover(Some(&claude), false, false, began), Cover::Card { words: "Getting Claude Code ready (first time only)\u{2026} 5s".to_string() });
+        // The agent may be named as the Thread names it, and an agent that has no adapter keeps the name it was given.
+        let mut named = Switching::new(Form::Chat, "Codex", "Codex".to_string(), widgets::Face::Logo("codex"), widgets::Tint::from(0x5b8def), began);
+        named.seen.preparing = Some(1);
+        assert_eq!(named.words(), "Getting Codex ready (first time only)\u{2026}");
+        let mut other = held(Form::Chat, began);
+        other.seen.preparing = Some(1);
+        assert_eq!(other.words(), "Getting omp ready (first time only)\u{2026}");
+        // The way to the agent's own screen has no install to name, and the card with nothing to name says what it always said.
+        let mut screen = held(Form::Terminal, began);
+        screen.seen.preparing = Some(4);
+        assert_eq!(screen.words(), "Opening omp in Terminal...");
+        assert_eq!(held(Form::Chat, began).words(), "Opening the Thread...");
     }
 
     #[test]

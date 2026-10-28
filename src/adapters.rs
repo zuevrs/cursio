@@ -109,6 +109,31 @@ pub fn known() -> Vec<Adapter> {
         .collect()
 }
 
+/// What the Thread calls an agent that is started through an adapter, by the name a start or a card knows it by (`claude`, `Claude Code`, in
+/// any case). None for an agent that has no adapter. Only the window says it (the session server and the command line have no card).
+#[cfg(feature = "gui")]
+pub fn display_of(agent: &str) -> Option<&'static str> {
+    let lower = agent.trim().to_lowercase();
+    known().into_iter().find(|adapter| lower == adapter.name || lower == adapter.display.to_lowercase()).map(|adapter| adapter.display)
+}
+
+/// The seconds of a first-time install are told from this one on: a `1s` that turns into `2s` in a wait that is nearly over is noise, and a
+/// picture of the line would depend on how fast a script ran.
+#[cfg(feature = "gui")]
+const COUNT_FROM: u32 = 3;
+
+/// The line that says an agent's adapter is being put on this computer for the first time, with the time that has gone by once it is worth
+/// telling, in the ladder of `elapsed`. One place for the words, so that the Thread's start line and the card of a switch say the same.
+#[cfg(feature = "gui")]
+pub fn preparing_line(who: &str, secs: u32) -> String {
+    let who = if who.is_empty() { "the agent" } else { who };
+    if secs >= COUNT_FROM {
+        format!("Getting {who} ready (first time only)\u{2026} {}", crate::elapsed::span(secs))
+    } else {
+        format!("Getting {who} ready (first time only)\u{2026}")
+    }
+}
+
 /// `npx -y PACKAGE ARGS...` taken apart: the package, and what follows it. Any other flag of npx, or any other program, is not this.
 fn launcher(command: &[String]) -> Option<(String, Vec<String>)> {
     let program = Path::new(command.first()?).file_name()?.to_str()?;
