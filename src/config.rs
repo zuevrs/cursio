@@ -1155,8 +1155,8 @@ impl ChatTools {
     }
 }
 
-/// What the plus of the bar, the New Tab key and the first button of the window with no tab open (`new_tab`): a Thread, where a person
-/// talks with an agent and chooses which, or a Terminal, a plain shell. The other one has a key of its own either way (Option-Command-N for
+/// What the plus of the bar, the New Tab key, the first button of the window with no tab open and the first tab of a window with nothing
+/// saved open (`new_tab`): a Thread, where a person talks with an agent and chooses which, or a Terminal, a plain shell. The other one has a key of its own either way (Option-Command-N for
 /// a Thread, Option-Command-T for a Terminal).
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
@@ -1700,9 +1700,9 @@ pub struct Config {
     /// `all`. Not said, it follows the Tools page (`ChatTools::of(self.tools.set)`: `panes` by default). A thread
     /// that is running keeps what it began with. Read it through `chat_tools`.
     pub chat_tools: Option<ChatTools>,
-    /// What the plus of the bar, the New Tab key and the first button of the window with no tab open: `thread` (a new tab is a Thread, and the
-    /// agent is chosen in it) or `terminal` (a new tab is a plain shell). The other kind has its own key either way. Not said, `thread`
-    /// (and `terminal` in a window that a script drives). Read it through `new_tab`.
+    /// What the plus of the bar, the New Tab key, the first button of the window with no tab open and the first tab of a window with nothing
+    /// saved open: `thread` (a new tab is a Thread, and the agent is chosen in it) or `terminal` (a new tab is a plain shell). The other kind
+    /// has its own key either way. Not said, `thread` (and `terminal` in a window that a script drives). Read it through `new_tab`.
     pub new_tab: Option<NewTabOpens>,
     /// Whether the files of a project are kept as a checkpoint at the start and at the end of every turn of an agent in a pane
     /// (`cursio checkpoint`), so that what a turn did can be seen apart from what the person did, and taken back. Not said, a chat
@@ -2596,10 +2596,11 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # at only. "panes": the panes and the browser. "all": those and the screen. A thread
 # that is running keeps what it began with. (The settings, Tools, switch it on or off.)
 # chat_tools = "panes"
-# What the plus of the bar, the New Tab key (Cmd-T) and the first button of the window with no tab open
-# start: "thread" (the default; a Thread, with the agent that you used last in the project, and the agent
-# is chosen in the Thread) or "terminal" (a plain shell, as before). The other one has its own key and its
-# own line in the menus: New Terminal is Option-Cmd-T, New Thread is Option-Cmd-N.
+# What the plus of the bar, the New Tab key (Cmd-T), the first button of the window with no tab open and
+# the first tab of a window with nothing saved start: "thread" (the default; a Thread, with the agent
+# that you used last in the project, and the agent is chosen in the Thread) or "terminal" (a plain shell,
+# as before). The other one has its own key and its own line in the menus: New Terminal is Option-Cmd-T,
+# New Thread is Option-Cmd-N.
 # new_tab = "thread"
 # Whether a thread shows what the agent thought, folded in a line (`Thought 4s`, and `Thinking`
 # while it is written). false shows none of it: the thoughts are kept in the session, and true

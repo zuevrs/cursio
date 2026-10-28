@@ -3,7 +3,8 @@
 //! `build77_thread_first`): New Thread, which is what Cmd-T does, filled, and New Terminal beside it, quiet, with its own key (Option and
 //! Command and T; `new_tab = "terminal"` swaps the two). The palette opens either as well. Where motion is wanted the card rises into place
 //! when the window comes to this, and two faint rings go out of the one about the mark, slowly, one half of a cycle after the other. Nothing
-//! is kept for it: a window that is quit empty opens with a fresh shell next time (`restore` makes one when no tab was saved).
+//! is kept for it: a window that is quit empty opens with a fresh first tab next time, an empty Thread or the shell of `new_tab = "terminal"`
+//! (`restore` makes one when no tab was saved: `Workspace::open_first_tab`).
 
 use super::*;
 

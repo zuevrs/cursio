@@ -442,7 +442,8 @@ impl Workspace {
             {
                 self.projects.recents.touch(&found.root);
             }
-            self.open_tab(dir, None, window, cx);
+            // Nothing was saved to come back to: the window opens on what a new tab is (an empty Thread, or the shell of `new_tab = "terminal"`).
+            self.open_first_tab(dir, window, cx);
         } else {
             self.focus_current(window, cx);
             self.scroll_to_tab(self.active);
