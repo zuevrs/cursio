@@ -44,7 +44,7 @@ fn the_row_stands_first_under_the_commands_heading_and_the_search_finds_it_with_
 
             let searched = view.searchable_of(Page::Terminal);
             let found = searched.iter().find(|entry| entry.0 == "Command line").expect("the search lists the row");
-            assert_eq!(found.1.as_ref().map(|(words, _)| words.to_string()), words, "the search shows the words the page shows");
+            assert_eq!(Some(found.1.as_str()), words.as_deref(), "the search shows the words the page shows");
         })
     })
     .unwrap();
