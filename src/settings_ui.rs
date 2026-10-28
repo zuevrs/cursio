@@ -55,6 +55,7 @@ mod about_page;
 pub(crate) mod teach_page;
 pub(crate) mod presets;
 mod terminal_page;
+mod command_row;
 mod editor_row;
 pub(crate) mod login_item;
 mod keys;
@@ -687,6 +688,8 @@ pub struct SettingsView {
     limits_said: Option<String>,
     /// What macOS (`SMAppService.mainApp`, or the test seam) says about opening Cursio at login.
     login_item: login_item::LoginItemStatus,
+    /// How the `cursio` command stands on the person's PATH, for the "Command line" row of the Terminal page (`command_row`).
+    command_line: command_row::CommandLine,
     /// The rows that the search showed in the last frame, in the order they were shown, and the one the keyboard is on.
     results_shown: Vec<(Page, &'static str, Option<&'static str>)>,
     cursor: usize,
@@ -811,6 +814,7 @@ impl SettingsView {
             limits_busy: false,
             limits_said: None,
             login_item: login_item::current_status(),
+            command_line: Default::default(),
             results_shown: Vec::new(),
             cursor: 0,
             counts: [0; Page::ALL.len()],
@@ -925,6 +929,9 @@ impl SettingsView {
         set_last_page_idx(Page::ALL.iter().position(|known| *known == page).unwrap_or(0));
         if page == Page::Appearance {
             self.login_item = login_item::current_status();
+        }
+        if page == Page::Terminal {
+            self.command_line.show_again();
         }
         if matches!(page, Page::About | Page::Agents) {
             // The check may have found a newer version since the window opened (of Cursio, which About tells, and of the agents, which
@@ -1215,6 +1222,7 @@ impl SettingsView {
             + &self.editor_describe()
             + &self.tools_describe()
             + &self.login_item_describe()
+            + &self.command_line_describe()
             + &self.describe_keyboard()
             + &self.describe_cursor()
     }
@@ -3429,6 +3437,12 @@ impl SettingsView {
                     None,
                 ),
                 (
+                    command_row::COMMAND_LINE_TITLE,
+                    self.command_line.view().detail,
+                    command_row::COMMAND_LINE_WORDS,
+                    None,
+                ),
+                (
                     "Show the rest of a command",
                     "\u{2192} takes it, \u{2325}\u{2192} one word".to_string(),
                     "suggest autosuggest complete history inline grey continue warp fish",
@@ -4110,6 +4124,7 @@ impl Render for SettingsView {
         self.rows_wrap.set(shape.narrow);
         if self.page == Page::Terminal {
             self.look_for_monospace(cx);
+            self.look_at_command_line(cx);
         }
 
         self.plugins_prepare(window, cx);

@@ -1,0 +1,150 @@
+//! The Command line row of the Terminal page (build84, c1) in a window: where it stands, what each state draws, and what its buttons
+//! do to a made-up Mac (`command_link::world`: a disk in memory, so no test touches a real PATH, a real folder or a real login shell).
+//! What the words are for each state is `command_row/tests.rs`; this is the part that needs the window.
+
+use super::*;
+use crate::command_link::world::{Made, choose};
+
+/// A window on the Terminal page of this made-up Mac.
+fn on_terminal(cx: &mut TestAppContext, made: Made) -> (WindowGuard, AnyWindowHandle, Entity<SettingsView>) {
+    choose(made);
+    settings_window(cx, Page::Terminal, &Config::default())
+}
+
+/// The page taken down to a control that is under the fold, as a script would scroll, and drawn again.
+fn page_down_to(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, name: &str) -> Drawn {
+    let first = drawn(cx, handle);
+    let (body, at) = (first.at("settings-body"), first.at(name));
+    let gone = cx.update(|cx| -f32::from(view.read(cx).scroll.offset().y));
+    cx.update_window(handle, |_, _, cx| {
+        view.update(cx, |view, cx| {
+            view.scroll.set_offset(gpui_kit::point(px(0.0), px(-(at.y - body.y + gone - 150.0).max(0.0))));
+            cx.notify();
+        });
+    })
+    .expect("the window is open");
+    drawn(cx, handle)
+}
+
+fn the_row_says(cx: &mut TestAppContext, view: &Entity<SettingsView>) -> String {
+    said(cx, view).lines().find(|line| line.trim_start().starts_with("command line: ")).unwrap_or("").trim().to_string()
+}
+
+#[gpui_kit::test]
+fn the_row_stands_first_under_the_commands_heading_and_the_search_finds_it_with_the_same_words(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = on_terminal(cx, Made::Missing);
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |view, cx| {
+            let items = view.items(Page::Terminal, window, cx);
+            let heading = items.iter().position(|item| matches!(item, Item::Heading("Commands"))).expect("the Commands heading is there");
+            let Some(Item::Row(row)) = items.get(heading + 1) else { panic!("a row follows the Commands heading") };
+            assert_eq!(row.title, "Command line");
+            let words = row.detail.as_ref().map(|(words, _)| words.to_string());
+            assert_eq!(words.as_deref(), Some("Lets any terminal run cursio: a link in ~/.local/bin"));
+
+            let searched = view.searchable_of(Page::Terminal);
+            let found = searched.iter().find(|entry| entry.0 == "Command line").expect("the search lists the row");
+            assert_eq!(found.1.as_ref().map(|(words, _)| words.to_string()), words, "the search shows the words the page shows");
+        })
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn a_missing_command_shows_one_install_button_and_a_press_links_it_and_offers_the_way_back(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = on_terminal(cx, Made::Missing);
+    let first = page_down_to(cx, handle, &view, "command-line-install");
+    assert!(!first.has("command-line-remove") && !first.has("command-line-repair"), "only the way forward is offered: {:?}", first.0.keys().collect::<Vec<_>>());
+    assert_eq!(the_row_says(cx, &view), "command line: missing, place ~/.local/bin");
+
+    click(cx, handle, "command-line-install");
+    let after = page_down_to(cx, handle, &view, "command-line-remove");
+    assert!(!after.has("command-line-install"), "a linked command has nothing left to install");
+    assert_eq!(
+        the_row_says(cx, &view),
+        "command line: linked, ~/.local/bin/cursio, said \"Linked cursio at ~/.local/bin/cursio: type cursio in a terminal.\""
+    );
+
+    click(cx, handle, "command-line-remove");
+    drawn(cx, handle);
+    assert_eq!(
+        the_row_says(cx, &view),
+        "command line: missing, place ~/.local/bin, said \"Removed the link at ~/.local/bin/cursio.\"",
+        "the link is gone and the row offers the install again"
+    );
+}
+
+#[gpui_kit::test]
+fn a_stale_link_is_mended_by_repair_and_the_row_then_says_it_goes_to_this_app(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = on_terminal(cx, Made::Stale);
+    let first = page_down_to(cx, handle, &view, "command-line-repair");
+    assert!(first.has("command-line-remove"), "the person may also take it away");
+    assert!(first.at("command-line-repair").x < first.at("command-line-remove").x, "the way forward is first");
+    assert_eq!(
+        the_row_says(cx, &view),
+        "command line: stale, ~/.local/bin/cursio to /Applications/Cursio Old.app/Contents/MacOS/cursio"
+    );
+
+    click(cx, handle, "command-line-repair");
+    page_down_to(cx, handle, &view, "command-line-remove");
+    assert_eq!(
+        the_row_says(cx, &view),
+        "command line: linked, ~/.local/bin/cursio, said \"Mended the link at ~/.local/bin/cursio: it goes to this Cursio again.\""
+    );
+}
+
+#[gpui_kit::test]
+fn with_no_place_to_link_the_row_offers_the_command_to_copy_and_a_press_copies_it(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = on_terminal(cx, Made::NoPlace);
+    let first = page_down_to(cx, handle, &view, "command-line-copy");
+    assert!(!first.has("command-line-install"), "an install that cannot be done is not offered");
+    assert_eq!(the_row_says(cx, &view), "command line: missing, no place");
+
+    click(cx, handle, "command-line-copy");
+    let copied = cx.read_from_clipboard().and_then(|item| item.text()).expect("the command was copied");
+    assert_eq!(copied, "sudo ln -sf '/Applications/Cursio.app/Contents/MacOS/cursio' '/usr/local/bin/cursio'");
+    assert!(the_row_says(cx, &view).contains("said \"Copied: paste it in a terminal and press Return\""), "{}", the_row_says(cx, &view));
+}
+
+#[gpui_kit::test]
+fn a_command_of_somebody_elses_is_said_and_never_touched(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = on_terminal(cx, Made::Elsewhere);
+    let first = page_down_to(cx, handle, &view, "settings-body");
+    for button in ["command-line-install", "command-line-repair", "command-line-remove", "command-line-copy"] {
+        assert!(!first.has(button), "{button} would touch a file that is not Cursio's");
+    }
+    assert_eq!(the_row_says(cx, &view), "command line: elsewhere, /opt/homebrew/bin/cursio");
+}
+
+#[gpui_kit::test]
+fn a_shell_that_does_not_answer_can_be_asked_again(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = on_terminal(cx, Made::Unknown);
+    page_down_to(cx, handle, &view, "command-line-again");
+    assert_eq!(the_row_says(cx, &view), "command line: unknown");
+    // Asking again reads the Mac anew: a Mac that answers now is the one the test chose next.
+    choose(Made::Missing);
+    click(cx, handle, "command-line-again");
+    page_down_to(cx, handle, &view, "command-line-install");
+    assert_eq!(the_row_says(cx, &view), "command line: missing, place ~/.local/bin");
+}
+
+#[gpui_kit::test]
+fn a_cursio_outside_applications_says_so_and_offers_nothing(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = on_terminal(cx, Made::Outside);
+    let first = page_down_to(cx, handle, &view, "settings-body");
+    for button in ["command-line-install", "command-line-repair", "command-line-remove", "command-line-copy", "command-line-again"] {
+        assert!(!first.has(button), "{button}");
+    }
+    assert_eq!(the_row_says(cx, &view), "command line: not in applications");
+}
+
+#[gpui_kit::test]
+fn what_a_press_said_is_let_go_when_the_page_is_shown_again(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = on_terminal(cx, Made::Missing);
+    page_down_to(cx, handle, &view, "command-line-install");
+    click(cx, handle, "command-line-install");
+    assert!(the_row_says(cx, &view).contains("said \""), "{}", the_row_says(cx, &view));
+    cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.go(Page::Terminal, window, cx))).unwrap();
+    drawn(cx, handle);
+    assert_eq!(the_row_says(cx, &view), "command line: linked, ~/.local/bin/cursio", "the state is read again, and the old words are gone");
+}

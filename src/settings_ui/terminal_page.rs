@@ -235,6 +235,8 @@ impl SettingsView {
                 scrollback,
             ),
             Item::Heading("Commands"),
+            // The `cursio` command on the PATH, which a terminal outside Cursio and the panes inside it run (`command_row`).
+            self.command_line_item(cx),
             self.row(
                 "Show the rest of a command",
                 "\u{2192} takes it, \u{2325}\u{2192} one word",

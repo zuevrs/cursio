@@ -224,6 +224,7 @@ impl Workspace {
             | Command::HandOffIssue
             | Command::HandOffIssueHere => self.run_git_command(command, window, cx),
             Command::OpenFolder => self.open_folder(window, cx),
+            Command::InstallCommandLine => self.install_command_line(cx),
             Command::OpenScrollbackInEditor => self.open_scrollback_door(cx),
             Command::OpenGuide => crate::guide::open(cx),
             Command::ParkPane => self.park_focused(window, cx),

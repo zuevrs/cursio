@@ -1,0 +1,216 @@
+//! What the window acts on when it links the command: this Mac, or a made-up one.
+//!
+//! The real one is the person's home and the login shell they use: Settings and the palette ask it, and what they do is a link in one
+//! of the person's folders. A test, a scripted run, the offscreen build and a picture must never write into the home of whoever runs
+//! them, so there the same code (`state`, `install`, `remove`: nothing is faked but the disk and what the shell says) acts on a Mac that
+//! is made of a few entries in memory, with the same words and the same paths every time. `CURSIO_FAKE_COMMAND_LINK` names which Mac:
+//! the app that is missing a link (the default), one that has nowhere to put it, one that has it, one whose link is stale, one with a
+//! `cursio` of somebody else's, one whose shell cannot be asked, and one whose Cursio is not in Applications.
+
+use super::{Disk, Done, Entry, Gathered, Know, RealDisk, State, by_hand_for};
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+
+/// Which made-up Mac.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Made {
+    /// A link is wanted and has a place (`~/.local/bin`).
+    Missing,
+    /// A link is wanted and none of the four places can have it.
+    NoPlace,
+    /// The link is there and goes to this app.
+    Linked,
+    /// The link is there and goes to an app that is gone.
+    Stale,
+    /// A `cursio` of somebody else's is in `/opt/homebrew/bin`.
+    Elsewhere,
+    /// The shell does not answer.
+    Unknown,
+    /// This Cursio is not in Applications.
+    Outside,
+}
+
+impl Made {
+    /// The word of `CURSIO_FAKE_COMMAND_LINK`; a word that is none of them is the default.
+    pub fn from_word(word: &str) -> Made {
+        match word {
+            "no_place" => Made::NoPlace,
+            "linked" => Made::Linked,
+            "stale" => Made::Stale,
+            "elsewhere" => Made::Elsewhere,
+            "unknown" => Made::Unknown,
+            "outside" => Made::Outside,
+            _ => Made::Missing,
+        }
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Which Mac a test of this thread wants: the tests of the crate are threads of one process, and the Mac of one must not be the Mac of
+    /// another that draws the same page beside it.
+    static CHOSEN: std::cell::Cell<Option<Made>> = const { std::cell::Cell::new(None) };
+}
+
+/// Says which made-up Mac the tests of this thread get.
+#[cfg(test)]
+pub fn choose(made: Made) {
+    CHOSEN.with(|chosen| chosen.set(Some(made)));
+}
+
+/// The made-up Mac to act on, or none where this Mac is to be: a test, the offscreen build and a scripted run take one (the default
+/// one unless the variable says another), and so does anything that sets the variable.
+pub fn made_up_wanted() -> Option<Made> {
+    #[cfg(test)]
+    if let Some(made) = CHOSEN.with(std::cell::Cell::get) {
+        return Some(made);
+    }
+    if let Some(word) = std::env::var_os("CURSIO_FAKE_COMMAND_LINK") {
+        return Some(Made::from_word(&word.to_string_lossy()));
+    }
+    (cfg!(test) || cfg!(feature = "offscreen") || std::env::var_os("CURSIO_SCRIPT").is_some()).then_some(Made::Missing)
+}
+
+/// A disk of a few entries, in memory: the folders that are there, which of them are closed, and what stands at `cursio` in each.
+#[derive(Default)]
+pub struct MemoryDisk {
+    inner: Mutex<MemoryInner>,
+}
+
+#[derive(Default)]
+struct MemoryInner {
+    folders: HashSet<PathBuf>,
+    closed: HashSet<PathBuf>,
+    entries: HashMap<PathBuf, Entry>,
+}
+
+impl MemoryDisk {
+    fn lock(&self) -> std::sync::MutexGuard<'_, MemoryInner> {
+        self.inner.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// A folder that is there, and open to Cursio unless `closed`.
+    pub fn folder(self, dir: &str, closed: bool) -> MemoryDisk {
+        {
+            let mut inner = self.lock();
+            inner.folders.insert(PathBuf::from(dir));
+            if closed {
+                inner.closed.insert(PathBuf::from(dir));
+            }
+        }
+        self
+    }
+
+    /// What stands at `cursio` in a folder.
+    pub fn entry_in(self, dir: &str, entry: Entry) -> MemoryDisk {
+        self.lock().entries.insert(PathBuf::from(dir), entry);
+        self
+    }
+}
+
+impl Disk for MemoryDisk {
+    fn entry(&self, dir: &Path) -> Entry {
+        self.lock().entries.get(dir).cloned().unwrap_or(Entry::Nothing)
+    }
+
+    fn writable(&self, dir: &Path) -> bool {
+        let inner = self.lock();
+        inner.folders.contains(dir) && !inner.closed.contains(dir)
+    }
+
+    fn link(&self, to: &Path, at: &Path) -> std::io::Result<()> {
+        let dir = at.parent().unwrap_or(Path::new("/")).to_path_buf();
+        let mut inner = self.lock();
+        if !inner.folders.contains(&dir) || inner.closed.contains(&dir) {
+            return Err(std::io::ErrorKind::PermissionDenied.into());
+        }
+        inner.entries.insert(dir, Entry::Link { to: to.to_path_buf(), works: true });
+        Ok(())
+    }
+
+    fn unlink(&self, at: &Path) -> std::io::Result<()> {
+        let dir = at.parent().unwrap_or(Path::new("/")).to_path_buf();
+        self.lock().entries.remove(&dir);
+        Ok(())
+    }
+}
+
+/// The Mac that is acted on: what is known of it, and its disk.
+pub struct World {
+    pub gathered: Gathered,
+    disk: Box<dyn Disk + Send>,
+}
+
+/// The made-up home, and where Cursio stands in it.
+const HOME: &str = "/Users/demo";
+const APP: &str = "/Applications/Cursio.app/Contents/MacOS/cursio";
+
+impl World {
+    /// This Mac, with the login shell asked for what it searches: slow, so it runs out of the way of the window.
+    pub fn real() -> World {
+        World { gathered: Gathered::of_this_app().with_shell_path(), disk: Box::new(RealDisk) }
+    }
+
+    /// A Mac made of a few entries in memory.
+    pub fn made_up(made: Made) -> World {
+        let local = format!("{HOME}/.local/bin");
+        let disk = MemoryDisk::default().folder(&local, false).folder("/opt/homebrew/bin", true).folder("/usr/bin", true);
+        let (binary, path, disk) = match made {
+            Made::Missing => (Some(APP), Some(vec![local.as_str(), "/opt/homebrew/bin", "/usr/bin"]), disk),
+            Made::NoPlace => (Some(APP), Some(vec!["/usr/bin", "/bin"]), disk),
+            Made::Linked => (
+                Some(APP),
+                Some(vec![local.as_str(), "/usr/bin"]),
+                disk.entry_in(&local, Entry::Link { to: PathBuf::from(APP), works: true }),
+            ),
+            Made::Stale => (
+                Some(APP),
+                Some(vec![local.as_str(), "/usr/bin"]),
+                disk.entry_in(&local, Entry::Link { to: PathBuf::from("/Applications/Cursio Old.app/Contents/MacOS/cursio"), works: false }),
+            ),
+            Made::Elsewhere => (Some(APP), Some(vec!["/opt/homebrew/bin", local.as_str()]), disk.entry_in("/opt/homebrew/bin", Entry::Other)),
+            Made::Unknown => (Some(APP), None, disk),
+            Made::Outside => (None, Some(vec![local.as_str(), "/usr/bin"]), disk),
+        };
+        let gathered = Gathered {
+            binary: binary.map(PathBuf::from),
+            path: path.map(|dirs| dirs.into_iter().map(PathBuf::from).collect()),
+            home: PathBuf::from(HOME),
+        };
+        World { gathered, disk: Box::new(disk) }
+    }
+
+    /// The Mac to act on now: the made-up one where a test or a script runs, this one otherwise.
+    pub fn current() -> World {
+        match made_up_wanted() {
+            Some(made) => World::made_up(made),
+            None => World::real(),
+        }
+    }
+
+    fn know(&self) -> Know<'_> {
+        self.gathered.know()
+    }
+
+    pub fn home(&self) -> &Path {
+        &self.gathered.home
+    }
+
+    pub fn state(&self) -> State {
+        super::state(&self.know(), &*self.disk)
+    }
+
+    pub fn install(&self) -> Result<Done, String> {
+        super::install(&self.know(), &*self.disk)
+    }
+
+    pub fn remove(&self) -> Result<Vec<PathBuf>, String> {
+        super::remove(&self.know(), &*self.disk)
+    }
+
+    /// The command for the person to run for the link, where this app has one to link.
+    pub fn by_hand(&self) -> Option<String> {
+        by_hand_for(&self.know(), &*self.disk)
+    }
+}

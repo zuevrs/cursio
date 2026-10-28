@@ -4,6 +4,7 @@
 
 use crate::agents;
 use crate::browser;
+use crate::command_link::{self, COMMAND};
 use crate::config::{self, Config, MachineConfig};
 use crate::install::{self, Hooked};
 use crate::mcp::Options;
@@ -11,7 +12,7 @@ use crate::mcp_setup::{self, Agent, Standing};
 use crate::plugins;
 use crate::remote;
 use crate::server::{self, Probe};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// How a line stands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -91,6 +92,17 @@ pub struct Facts {
     /// What is wrong with the `[prompts]` of the config (a key that is none of the asks, words that are not text).
     pub prompts: Vec<String>,
     pub shell: ShellFacts,
+    /// How the `cursio` command stands on the PATH (`command_link`).
+    pub command: CommandFacts,
+}
+
+/// Where the `cursio` command stands, with what the words of it need: this app's program (when a link to it can last) and the home
+/// folder, which places are named from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CommandFacts {
+    pub state: command_link::State,
+    pub binary: Option<PathBuf>,
+    pub home: Option<PathBuf>,
 }
 
 /// Whether the shells of the panes are made to say where their prompts are (see `shellint`).
@@ -174,6 +186,7 @@ pub fn lines(facts: &Facts) -> Vec<Line> {
             None,
         ));
     }
+    lines.push(command_line(&facts.command));
     if facts.schedules.count > 0 {
         let schedules = &facts.schedules;
         let keeper = match facts.server {
@@ -376,6 +389,52 @@ pub fn lines(facts: &Facts) -> Vec<Line> {
     lines
 }
 
+/// Whether the `cursio` command is on the PATH, where it goes, and what to run when it is not or goes elsewhere. Only a link that is
+/// Cursio's own is ever called wrong: a `cursio` that is somebody else's is no fault of Cursio's and is left as it is.
+fn command_line(facts: &CommandFacts) -> Line {
+    use command_link::State;
+    let home = facts.home.as_deref();
+    let shown = |path: &Path| command_link::shown(path, home);
+    let by_hand = |dir: &Path, password: bool| facts.binary.as_deref().map(|binary| command_link::by_hand(binary, dir, password));
+    let what = "cursio command";
+    match &facts.state {
+        State::Linked { at } => {
+            let to = facts.binary.as_deref().map(|binary| format!(" and goes to {}", binary.display())).unwrap_or_default();
+            line(Mark::Ok, what, format!("{} is on your PATH{to}: type cursio in any terminal", shown(at)), None)
+        }
+        State::Stale { at, to } => {
+            let fix = by_hand(at.parent().unwrap_or(Path::new("/")), false);
+            line(
+                Mark::Fix,
+                what,
+                format!("{} goes to {}, which is not this Cursio (the app was moved or replaced): Settings, Terminal, Command line mends it", shown(at), shown(to)),
+                fix.as_deref(),
+            )
+        }
+        State::Elsewhere { at } => line(
+            Mark::Off,
+            what,
+            format!("{} is not a link of Cursio's: the cursio that a terminal runs is that one, and Cursio leaves it as it is", shown(at)),
+            None,
+        ),
+        State::Missing { place } => {
+            let dir = place.clone().unwrap_or_else(|| PathBuf::from("/usr/local/bin"));
+            let where_to = match place {
+                Some(place) => format!("Settings, Terminal, Command line links it into {}", shown(place)),
+                None => format!("none of {} is searched by your shell and open to Cursio without a password", command_link::PLACES_WORDS),
+            };
+            line(Mark::Off, what, format!("no `{COMMAND}` is on your PATH, so a terminal outside Cursio finds nothing to type; {where_to}"), by_hand(&dir, place.is_none()).as_deref())
+        }
+        State::NotInApplications => line(
+            Mark::Off,
+            what,
+            "this cursio is not in an Applications folder, so it makes no link (the app in Applications does, from Settings, Terminal, Command line)",
+            None,
+        ),
+        State::Unknown => line(Mark::Off, what, "the PATH of this shell is not known, so the command is not looked for", None),
+    }
+}
+
 /// Whether a pane's shell says where its prompts and commands are, and for which shells.
 fn shell_line(shell: &ShellFacts) -> Line {
     let covered: Vec<&str> = crate::shellint::Kind::ALL.iter().map(|kind| kind.name()).collect();
@@ -525,6 +584,11 @@ pub fn gather(try_machines: bool) -> Facts {
         schedules: schedule_facts(&config),
         prompts: config.prompts.problems.clone(),
         shell: ShellFacts { on: config.terminal.shell_integration, name: crate::pty::shell_name() },
+        command: {
+            // The PATH this shell has is the person's own, as `doctor` runs in it: no second shell is started to ask.
+            let gathered = command_link::Gathered::of_this_app().with_own_path();
+            CommandFacts { state: command_link::state(&gathered.know(), &command_link::RealDisk), home: crate::procinfo::home(), binary: gathered.binary }
+        },
     }
 }
 
@@ -596,6 +660,11 @@ mod tests {
             schedules: ScheduleFacts::default(),
             prompts: Vec::new(),
             shell: ShellFacts { on: true, name: "zsh".into() },
+            command: CommandFacts {
+                state: command_link::State::Linked { at: "/Users/me/.local/bin/cursio".into() },
+                binary: Some("/Applications/Cursio.app/Contents/MacOS/cursio".into()),
+                home: Some("/Users/me".into()),
+            },
         }
     }
 
@@ -872,5 +941,53 @@ mod tests {
         assert!(text.contains("Cursio cannot tell what Grok is doing"), "{text}");
         assert!(text.contains("-> cursio hooks install grok"), "{text}");
         assert!(!text.contains("-> cursio hooks install gemini"), "{text}");
+    }
+
+    #[test]
+    fn the_command_is_said_to_be_linked_and_where_it_goes() {
+        use command_link::State;
+        let (text, fine) = says(&facts());
+        assert!(fine, "{text}");
+        assert!(
+            text.contains("ok  cursio command") && text.contains("~/.local/bin/cursio is on your PATH and goes to /Applications/Cursio.app/Contents/MacOS/cursio"),
+            "{text}"
+        );
+        // A link that is not on the PATH, and one that nothing can be put into, are not faults of the Mac: they say how, and are `--`.
+        let mut facts = facts();
+        facts.command.state = State::Missing { place: Some("/Users/me/.local/bin".into()) };
+        let (text, fine) = says(&facts);
+        assert!(fine && text.contains("--  cursio command") && text.contains("Settings, Terminal, Command line links it into ~/.local/bin"), "{text}");
+        assert!(text.contains("-> ln -sf '/Applications/Cursio.app/Contents/MacOS/cursio' '/Users/me/.local/bin/cursio'"), "{text}");
+        facts.command.state = State::Missing { place: None };
+        let (text, fine) = says(&facts);
+        assert!(fine && text.contains("none of ~/.local/bin, ~/bin, /usr/local/bin and /opt/homebrew/bin is searched by your shell"), "{text}");
+        assert!(text.contains("-> sudo ln -sf '/Applications/Cursio.app/Contents/MacOS/cursio' '/usr/local/bin/cursio'"), "{text}");
+    }
+
+    #[test]
+    fn a_link_of_cursios_that_goes_elsewhere_is_to_be_put_right_and_a_cursio_of_somebody_elses_is_not() {
+        use command_link::State;
+        let mut facts = facts();
+        facts.command.state = State::Stale { at: "/Users/me/.local/bin/cursio".into(), to: "/Applications/Cursio Old.app/Contents/MacOS/cursio".into() };
+        let (text, fine) = says(&facts);
+        assert!(!fine, "{text}");
+        assert!(text.contains("!!  cursio command") && text.contains("goes to /Applications/Cursio Old.app/Contents/MacOS/cursio, which is not this Cursio"), "{text}");
+        assert!(text.contains("-> ln -sf '/Applications/Cursio.app/Contents/MacOS/cursio' '/Users/me/.local/bin/cursio'"), "{text}");
+        facts.command.state = State::Elsewhere { at: "/opt/homebrew/bin/cursio".into() };
+        let (text, fine) = says(&facts);
+        assert!(fine && text.contains("--  cursio command") && text.contains("/opt/homebrew/bin/cursio is not a link of Cursio's"), "{text}");
+        assert!(!text.contains("-> ln -sf"), "nothing is offered over a file that is not ours: {text}");
+    }
+
+    #[test]
+    fn a_cursio_that_is_not_in_applications_or_cannot_see_its_path_says_it_did_not_look() {
+        use command_link::State;
+        let mut facts = facts();
+        facts.command = CommandFacts { state: State::NotInApplications, binary: None, home: Some("/Users/me".into()) };
+        let (text, fine) = says(&facts);
+        assert!(fine && text.contains("this cursio is not in an Applications folder, so it makes no link"), "{text}");
+        facts.command.state = State::Unknown;
+        let (text, fine) = says(&facts);
+        assert!(fine && text.contains("the PATH of this shell is not known"), "{text}");
     }
 }

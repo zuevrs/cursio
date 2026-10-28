@@ -1,0 +1,262 @@
+//! The "Command line" row of the Terminal page (build84, c1): the `cursio` command on the person's own PATH, so that a terminal outside
+//! Cursio, and the panes inside it, can run `cursio`, `cursio .` and `cursio -e`.
+//!
+//! What it shows is read from `command_link::state` for the Mac it acts on (`command_link::world`: this Mac, or a made-up one in tests,
+//! scripts and pictures). The login shell is asked what the PATH is the first time the page is shown and again after five minutes, out
+//! of the way of the window: until it answers the row says it is looking. What each press does is `command_link::install` and `remove`,
+//! which never replace a file that is not Cursio's own link and never ask for a password; where nothing can be done the row gives the
+//! command to copy. Nothing here writes `config.toml`: the link is the state.
+
+use super::*;
+use crate::command_link::world::{Made, World};
+use crate::command_link::{self, State};
+use gpui_kit::ClipboardItem;
+use std::path::Path;
+use std::time::{Duration, Instant};
+
+/// The row's name.
+pub(super) const COMMAND_LINE_TITLE: &str = "Command line";
+/// What a search finds the row by.
+pub(super) const COMMAND_LINE_WORDS: &str =
+    "command line cursio command path shell terminal link symlink install uninstall remove repair usr local bin homebrew type open folder here tab run any terminal iterm";
+/// How long what the shell said of its PATH is kept before the shell is asked again.
+const KEEP: Duration = Duration::from_secs(300);
+
+/// What a button of the row does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Press {
+    Install,
+    Repair,
+    Remove,
+    Copy,
+    Again,
+}
+
+impl Press {
+    fn label(self) -> &'static str {
+        match self {
+            Press::Install => "Install the cursio command",
+            Press::Repair => "Repair",
+            Press::Remove => "Remove",
+            Press::Copy => "Copy the command",
+            Press::Again => "Try again",
+        }
+    }
+
+    /// The name a script presses it by.
+    fn probe(self) -> &'static str {
+        match self {
+            Press::Install => "command-line-install",
+            Press::Repair => "command-line-repair",
+            Press::Remove => "command-line-remove",
+            Press::Copy => "command-line-copy",
+            Press::Again => "command-line-again",
+        }
+    }
+
+    /// What it is drawn as: the way forward is a button, the way back and the small helps are quiet.
+    fn kind(self) -> Kind {
+        match self {
+            Press::Install | Press::Repair => Kind::Secondary,
+            Press::Remove | Press::Copy | Press::Again => Kind::Quiet,
+        }
+    }
+}
+
+/// What the row shows for one state: the words under the title, whether they say something went wrong, the buttons, and the line a
+/// script reads.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct RowView {
+    pub detail: String,
+    pub wrong: bool,
+    pub presses: Vec<Press>,
+    pub describe: String,
+}
+
+/// The app that a program belongs to, for a line that names where a link goes: `/Applications/Cursio.app`, not its program.
+fn app_of(program: &Path) -> &Path {
+    program.ancestors().nth(3).unwrap_or(program)
+}
+
+/// What the row says for how things stand (none while the shell is still being asked) and for what the last press said (its words, and
+/// whether it went wrong). Paths are written from the home folder as the person says them.
+pub(super) fn row_view(standing: Option<&State>, said: Option<&(String, bool)>, home: &Path) -> RowView {
+    let shown = |path: &Path| command_link::shown(path, Some(home));
+    let (detail, presses, describe) = match standing {
+        None => ("Looking at your shell\u{2026}".to_string(), Vec::new(), "checking".to_string()),
+        Some(State::Missing { place: Some(place) }) => (
+            format!("Lets any terminal run cursio: a link in {}", shown(place)),
+            vec![Press::Install],
+            format!("missing, place {}", shown(place)),
+        ),
+        Some(State::Missing { place: None }) => (
+            "None of the folders your shell looks in is open to Cursio without a password: copy the command and run it yourself".to_string(),
+            vec![Press::Copy],
+            "missing, no place".to_string(),
+        ),
+        Some(State::Linked { at }) => (
+            format!("On your PATH: {} goes to this app", shown(at)),
+            vec![Press::Remove],
+            format!("linked, {}", shown(at)),
+        ),
+        Some(State::Stale { at, to }) => (
+            format!("{} goes to {}, which is not this app", shown(at), shown(app_of(to))),
+            vec![Press::Repair, Press::Remove],
+            format!("stale, {} to {}", shown(at), shown(to)),
+        ),
+        Some(State::Elsewhere { at }) => (
+            format!("{} runs when you type cursio: Cursio leaves it as it is", shown(at)),
+            Vec::new(),
+            format!("elsewhere, {}", shown(at)),
+        ),
+        Some(State::NotInApplications) => ("Available when Cursio is in Applications".to_string(), Vec::new(), "not in applications".to_string()),
+        Some(State::Unknown) => (
+            "Cursio could not ask your shell where it looks for commands".to_string(),
+            vec![Press::Again],
+            "unknown".to_string(),
+        ),
+    };
+    match said {
+        Some((words, wrong)) => RowView { detail: words.clone(), wrong: *wrong, presses, describe: format!("{describe}, said \"{words}\"") },
+        None => RowView { detail, wrong: false, presses, describe },
+    }
+}
+
+/// What the page knows of the command: the Mac as it was asked, how it stood, and what the last press said.
+pub(super) struct CommandLine {
+    world: Option<World>,
+    /// Which made-up Mac `world` is, when it is one.
+    made: Option<Made>,
+    asked: Option<Instant>,
+    standing: Option<State>,
+    said: Option<(String, bool)>,
+    looking: Option<Task<()>>,
+    /// The page was shown again: how the disk stands is read again, the shell is not asked unless it has been long.
+    dirty: bool,
+}
+
+impl Default for CommandLine {
+    fn default() -> CommandLine {
+        CommandLine { world: None, made: None, asked: None, standing: None, said: None, looking: None, dirty: true }
+    }
+}
+
+impl CommandLine {
+    /// The words of the row now.
+    pub(super) fn view(&self) -> RowView {
+        let home = self.world.as_ref().map(|world| world.home().to_path_buf()).unwrap_or_default();
+        row_view(self.standing.as_ref(), self.said.as_ref(), &home)
+    }
+
+    /// The page is shown (again): the next look reads the disk anew, and what the last press said is let go.
+    pub(super) fn show_again(&mut self) {
+        self.dirty = true;
+        self.said = None;
+    }
+}
+
+impl SettingsView {
+    /// Looks at the command as the page is drawn, once for each time the page is shown: the disk is read at once; the login shell is asked
+    /// out of the way of the window, the first time and when what it said is old. A made-up Mac answers at once and is asked nothing.
+    pub(super) fn look_at_command_line(&mut self, cx: &mut Context<Self>) {
+        let line = &mut self.command_line;
+        if !line.dirty || line.looking.is_some() {
+            return;
+        }
+        if let Some(made) = command_link::world::made_up_wanted() {
+            // A press changes the made-up Mac, and the page keeps it for as long as it is the same window; a test that chose another one
+            // is given that one.
+            if line.made != Some(made) || line.world.is_none() {
+                line.world = Some(World::made_up(made));
+                line.made = Some(made);
+                line.asked = Some(Instant::now());
+            }
+            line.standing = line.world.as_ref().map(World::state);
+            line.dirty = false;
+            return;
+        }
+        let fresh = line.asked.is_some_and(|at| at.elapsed() < KEEP);
+        if let (true, Some(world)) = (fresh, line.world.as_ref()) {
+            line.standing = Some(world.state());
+            line.dirty = false;
+            return;
+        }
+        line.standing = None;
+        line.dirty = false;
+        line.looking = Some(cx.spawn(async move |this, cx| {
+            let world = cx.background_executor().spawn(async { World::real() }).await;
+            let _ = this.update(cx, |this, cx| {
+                let line = &mut this.command_line;
+                line.standing = Some(world.state());
+                line.world = Some(world);
+                line.asked = Some(Instant::now());
+                line.looking = None;
+                cx.notify();
+            });
+        }));
+    }
+
+    /// A button of the row was pressed. What was done, or why it was not, goes under the title until the page is shown again.
+    pub(super) fn command_line_press(&mut self, press: Press, cx: &mut Context<Self>) {
+        let line = &mut self.command_line;
+        match press {
+            Press::Again => {
+                line.world = None;
+                line.made = None;
+                line.asked = None;
+                line.said = None;
+                line.dirty = true;
+            }
+            Press::Copy => {
+                if let Some(command) = line.world.as_ref().and_then(World::by_hand) {
+                    cx.write_to_clipboard(ClipboardItem::new_string(command));
+                    line.said = Some(("Copied: paste it in a terminal and press Return".to_string(), false));
+                }
+            }
+            Press::Install | Press::Repair | Press::Remove => {
+                let Some(world) = line.world.as_ref() else {
+                    return;
+                };
+                let home = world.home().to_path_buf();
+                let said = if press == Press::Remove {
+                    world.remove().map(|gone| match gone.as_slice() {
+                        [] => "There was no link of Cursio's to remove.".to_string(),
+                        [one] => format!("Removed the link at {}.", command_link::shown(one, Some(&home))),
+                        many => format!("Removed {} links of Cursio's.", many.len()),
+                    })
+                } else {
+                    world.install().map(|done| done.says(Some(&home)))
+                };
+                line.said = Some(match said {
+                    Ok(words) => (words, false),
+                    Err(words) => (words, true),
+                });
+                line.standing = Some(world.state());
+            }
+        }
+        cx.notify();
+    }
+
+    /// The row: its words under the title, and the buttons that fit how things stand.
+    pub(super) fn command_line_item(&self, cx: &mut Context<Self>) -> Item {
+        let view = self.command_line.view();
+        let tone = if view.wrong { self.theme.danger } else { self.theme.text_dim };
+        let buttons = view.presses.into_iter().map(|press| {
+            named(
+                widgets::button(press.probe(), press.label(), press.kind(), self.theme)
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.command_line_press(press, cx))),
+                move || press.probe().to_string(),
+            )
+        });
+        let control = div().flex().items_center().gap(px(controls::MD)).children(buttons.collect::<Vec<_>>());
+        self.row_told(COMMAND_LINE_TITLE, Some((SharedString::from(view.detail), tone)), COMMAND_LINE_WORDS, control)
+    }
+
+    /// What a script reads of the row.
+    pub(super) fn command_line_describe(&self) -> String {
+        format!("  command line: {}\n", self.command_line.view().describe)
+    }
+}
+
+#[cfg(test)]
+mod tests;
