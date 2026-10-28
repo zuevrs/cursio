@@ -366,14 +366,15 @@ impl Sink {
         }
     }
 
-    /// Replaces what the terminal shows with the server's picture of it.
+    /// Replaces what the terminal shows with the server's picture of it. The size that comes with it is what a pane can have: a screen is held
+    /// whole, and a size of 65,535 by 65,535 would ask a hundred gigabytes of the machine, or a size of none would end the window.
     fn restore(&self, cols: u16, rows: u16, bytes: &[u8]) {
         let mut parser = lock(&self.parser);
         *parser = Processor::new();
         *lock(&self.taps) = osc::Taps::default();
         {
             let mut term = self.term.lock();
-            let (cols, rows) = (cols as usize, rows as usize);
+            let (cols, rows) = (cols.clamp(1, MOST_COLS) as usize, rows.clamp(1, MOST_ROWS) as usize);
             if term.columns() != cols || term.screen_lines() != rows {
                 term.resize(GridSize { cols, rows });
             }
@@ -399,6 +400,11 @@ impl Sink {
         }
     }
 }
+
+/// The most columns and rows that a snapshot may say that a pane has (`Sink::restore`): more than any window shows, an 8K display of the
+/// smallest letters is some 1,500 by 450.
+const MOST_COLS: u16 = 2000;
+const MOST_ROWS: u16 = 1000;
 
 /// How a window gets a connection to a server.
 pub type Connector = Arc<dyn Fn() -> std::io::Result<UnixStream> + Send + Sync>;
