@@ -49,6 +49,9 @@ fn the_pointer_after_the_note_of_the_switch_is_the_card_with_its_turns_its_level
 
 #[test]
 fn the_same_words_without_the_note_are_a_persons_own_box() {
+    // Still so of the items (build87, t3): a Thread that was closed and opened again is told the pointer alone, and its log puts the note that it was
+    // saved with above the pointer before the row is made (`ChatLog::seam`), so the card is told here by the note that stands over it, as it was. What
+    // has no note over it, in a Thread that has no seam, is what this test is of.
     // A hand-off to a new tab types this very pointer as the first message of the new Thread: there it is the person's own message, as it has been.
     let items = vec![user(&pointer())];
     assert_eq!(carried::facts_of(&items, 0), None);
@@ -67,6 +70,21 @@ fn the_same_words_without_the_note_are_a_persons_own_box() {
     // A message that waits for its turn is a message of the person's.
     let queued = vec![note("Continued with Codex \u{b7} Summary"), Item::User { text: pointer(), queued: true, files: Vec::new() }];
     assert_eq!(carried::facts_of(&queued, 1), None);
+}
+
+#[test]
+fn the_note_over_the_card_is_what_a_thread_is_saved_with_and_nothing_is_made_up() {
+    // `seam_of` reads the note that stands over a card: a Thread with none, or with a note that has no card after it, has no seam.
+    assert_eq!(carried::seam_of(&switched()), Some("Continued with Codex \u{b7} Summary".to_string()));
+    assert_eq!(carried::seam_of(&[user(&pointer())]), None, "the pointer in a Thread that was never switched");
+    assert_eq!(carried::seam_of(&[note("Continued with Codex \u{b7} Summary"), user("carry on")]), None, "a note with no card after it");
+    assert_eq!(carried::seam_of(&[]), None);
+    // A Thread that went on twice is saved with the note over the card of the session that it is in now.
+    let mut twice = switched();
+    twice.push(Item::Said("Carried on.".into()));
+    twice.push(note("Continued with Claude Code \u{b7} Plan"));
+    twice.push(user(&handoff::first_prompt("Codex", "/work/app", Where::File(Path::new(BRIEF)))));
+    assert_eq!(carried::seam_of(&twice), Some("Continued with Claude Code \u{b7} Plan".to_string()));
 }
 
 #[test]

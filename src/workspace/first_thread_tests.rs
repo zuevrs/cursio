@@ -12,12 +12,12 @@ use crate::chat::Event as Said;
 use crate::config::{AcpAgentConfig, NewTabOpens};
 use gpui_kit::{AnyWindowHandle, TestAppContext};
 
-type Scene = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>);
+pub(super) type Scene = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>);
 
 /// A window as Cursio opens it with nothing saved to restore (`Workspace::restore` with the state of a new home), whose config says what a new tab
 /// opens (`new_tab`) and which agents there are: `(name, program)` each. The Thread's folder is the home folder, as it is when Cursio is launched
 /// from the Dock and its first tab stands under the first run's card.
-fn opened(cx: &mut TestAppContext, new_tab: Option<NewTabOpens>, agents: &[(&'static str, &'static str)]) -> Scene {
+pub(super) fn opened(cx: &mut TestAppContext, new_tab: Option<NewTabOpens>, agents: &[(&'static str, &'static str)]) -> Scene {
     let agents: Vec<AcpAgentConfig> = agents.iter().map(|(name, program)| AcpAgentConfig { name: name.to_string(), command: program.to_string(), ..Default::default() }).collect();
     let scene = window(cx, move |window, cx| {
         let mut ws = quiet_workspace(window, cx);
@@ -38,7 +38,7 @@ fn opened(cx: &mut TestAppContext, new_tab: Option<NewTabOpens>, agents: &[(&'st
 }
 
 /// The terminal of the pane that the first tab holds.
-fn first_terminal(workspace: &Entity<Workspace>, cx: &mut TestAppContext) -> Entity<Terminal> {
+pub(super) fn first_terminal(workspace: &Entity<Workspace>, cx: &mut TestAppContext) -> Entity<Terminal> {
     cx.update(|cx| {
         let ws = workspace.read(cx);
         ws.panes[&ws.tabs[0].focused].terminal.clone()

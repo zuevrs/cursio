@@ -38,13 +38,25 @@ pub(super) fn facts_of(items: &[Item], ix: usize) -> Option<Facts> {
     let Item::User { text, queued: false, .. } = items.get(ix)? else { return None };
     let carried = handoff::carried_from(text)?;
     let above = &items[..ix];
-    let note = above.iter().rev().take(NEAR).find_map(|item| match item {
-        Item::Note { text, bad: false } => text.strip_prefix(CONTINUED),
-        _ => None,
-    })?;
+    let note = note_ahead(above)?.strip_prefix(CONTINUED)?;
     let level = note.rsplit_once(" \u{b7} ").map(|(_, level)| level.trim().to_string()).filter(|level| !level.is_empty());
     let turns = above.iter().filter(|item| matches!(item, Item::User { queued: false, text, .. } if handoff::carried_from(text).is_none())).count();
     Some(Facts { from: carried.from, turns, level, brief: carried.file })
+}
+
+/// The note of the switch among the few items just ahead of a message: its whole words (`Continued with Codex · Summary`).
+fn note_ahead(above: &[Item]) -> Option<&str> {
+    above.iter().rev().take(NEAR).find_map(|item| match item {
+        Item::Note { text, bad: false } if text.starts_with(CONTINUED) => Some(text.as_str()),
+        _ => None,
+    })
+}
+
+/// The note that stands over the card of a Thread, when it has one: what a Thread that went on with another agent is saved with, because the new
+/// agent's session holds only the pointer and the note was the window's own (`SavedAgent.seam`). A note of a switch with no card after it (one that
+/// did not go on) is no seam, and neither is anything in a Thread that was never switched: nothing is made up.
+pub(crate) fn seam_of(items: &[Item]) -> Option<String> {
+    (0..items.len()).filter(|ix| facts_of(items, *ix).is_some()).filter_map(|ix| note_ahead(&items[..ix])).last().map(str::to_string)
 }
 
 /// Whether item `ix` is the card (what the find and the selection ask).

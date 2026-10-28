@@ -1236,6 +1236,11 @@ pub struct ChatLog {
     pub loading_total: Option<u64>,
     /// Quiet notes that the window put into the conversation itself (`ChatLog::put`), which stay when the agent comes up (`Hello { ready: true }`).
     pub put_notes: Vec<String>,
+    /// The note that begins a Thread which went on with another agent in its own pane (`Continued with Codex · Summary`, `handoff::CONTINUED`): the
+    /// window's own, which the agent's session has not (it begins with the pointer to the brief). It is kept across `Reset` and put above the pointer
+    /// each time the session is told from its beginning, so that the pointer is a card and not a long box of words after the window was closed
+    /// and opened again (`Terminal::pending_seam` gives it back from the saved Thread, and a note that `put` is given sets it).
+    pub seam: Option<String>,
     /// The session title reported by the agent (`Event::Titled`), kept distinct from the agent's product identity (`who`).
     pub title: Option<String>,
     /// Waiting messages dropped by Stop (`(seq, messages)` from `Event::QueueDropped`), words and files, to be returned to the composer.
@@ -1470,7 +1475,8 @@ impl ChatLog {
         match event {
             Event::Retrying { attempt, of, left } => self.retrying = Some(Retrying { attempt, of, left }),
             Event::Reset => {
-                // What the agent can do is not part of what was said, and is not told again with it.
+                // What the agent can do is not part of what was said, and is not told again with it. The seam of a Thread that went on with
+                // another agent is not told by the session at all: it stays, to be put above the pointer when that is told again.
                 *self = ChatLog {
                     told: self.told,
                     can_fork: self.can_fork,
@@ -1478,6 +1484,7 @@ impl ChatLog {
                     can_steer_subagents: self.can_steer_subagents,
                     no_images: self.no_images,
                     can_wake: self.can_wake,
+                    seam: self.seam.take(),
                     ..ChatLog::default()
                 };
             }
@@ -1592,6 +1599,7 @@ impl ChatLog {
             Event::User { text, queued: false, files } => {
                 self.dropped_queue = None;
                 let text = crate::chat_restart::displayed_user_text(&text).to_string();
+                self.put_seam_above(&text);
                 self.add(Item::User { text, queued: false, files });
             }
             Event::Said { text, fresh } => match self.last_mut() {
@@ -1911,8 +1919,35 @@ impl ChatLog {
         self.told += 1;
         if let Item::Note { text, bad: false } = &item {
             self.put_notes.push(text.clone());
+            // The note of a switch of agent is what this session was begun by: the log knows it for as long as it is the same Thread.
+            if text.starts_with(crate::handoff::CONTINUED) {
+                self.seam = Some(text.clone());
+            }
         }
         self.add(item);
+    }
+
+    /// The note of the switch, above `text` when that is the pointer that began this session (`handoff::carried_from`) and the session is told
+    /// with nothing above it: a window that was closed and opened again is told only what the new agent's session holds, which begins with the
+    /// pointer, and the note that makes it a card was the window's own. Nothing is put where a note of a switch stands already (a pane that
+    /// went on has it, with the old messages above it), where anything was said before, or where no seam is kept: the same words in a Thread of
+    /// another kind are a person's own message.
+    fn put_seam_above(&mut self, text: &str) {
+        let Some(seam) = self.seam.clone() else { return };
+        if crate::handoff::carried_from(text).is_none() {
+            return;
+        }
+        let said_before = self.items.iter().any(|item| match item {
+            Item::User { .. } => true,
+            Item::Note { text, bad: false } => text.starts_with(crate::handoff::CONTINUED),
+            _ => false,
+        });
+        if said_before {
+            return;
+        }
+        // The notes of the start that go when the agent is up (`Hello`) are not this one: it stays with the others that the window put.
+        self.put_notes.push(seam.clone());
+        self.add(Item::Note { text: seam, bad: false });
     }
 
     /// `put`, for a row that `author` said before this Thread went on with the agent it is with (`who`): the log keeps whose it was. The table
@@ -2359,6 +2394,9 @@ mod queue_dropped_tests;
 #[cfg(test)]
 mod voices_tests;
 mod retrying_tests;
+
+#[cfg(test)]
+mod seam_tests;
 
 #[cfg(test)]
 mod tests {

@@ -297,6 +297,14 @@ impl Workspace {
                     }
                     made
                 };
+                // A Thread that went on with another agent in its own pane was saved with the note that begins it: the new agent's session is
+                // told with the pointer alone, so the pane is given the note back, and its log puts it above the pointer (`ChatLog::seam`).
+                if self.machine.is_none()
+                    && let Some(seam) = tab.agents.get(&pane).and_then(|saved| saved.seam.clone())
+                    && let Some(restored) = self.panes.get(&made)
+                {
+                    restored.terminal.update(cx, |terminal, _| terminal.pending_seam = Some(seam));
+                }
                 if let Some(mark) = tab.marks.get(&pane).map(|text| Mark::parse(text)).filter(|mark| !mark.is_empty()) {
                     marked.push((made, mark));
                 }

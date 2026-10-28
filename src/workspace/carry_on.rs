@@ -501,6 +501,8 @@ impl Workspace {
                 session,
                 chat: true,
                 seen_at: now,
+                // What a Thread that went on with another agent begins with is the window's own note, which the new session does not hold.
+                seam: crate::chat_ui::carried::seam_of(&chat.items),
             });
         }
 
@@ -543,6 +545,7 @@ impl Workspace {
                     session,
                     chat: held.to == Form::Chat,
                     seen_at: now,
+                    seam: None,
                 });
             }
             if let Some(kept) = self.pending_carry_on.get(&id) {
@@ -573,6 +576,7 @@ impl Workspace {
             session,
             chat: false,
             seen_at: now,
+            seam: None,
         })
     }
 
@@ -739,6 +743,7 @@ mod tests {
             session: session.map(str::to_string),
             chat,
             seen_at: 1_760_000_000,
+            seam: None,
         }
     }
 
