@@ -491,6 +491,10 @@ pub(super) fn start_agent_in(start: &Start, tx: &mpsc::Sender<Ev>, backlog: &Arc
         // What the adapter's own programs are looked for in, as `npx` makes it for the package it runs.
         cmd.env("PATH", joined);
     }
+    // Node keeps the code it compiled for the adapter between starts (s1 of build89): only for a start from the adapter's folder.
+    for (name, value) in crate::adapters::direct_env(bin_dir.is_some(), &crate::adapters::home(), own) {
+        cmd.env(name, value);
+    }
     let mut child = match crate::catalogue::spawn_until(&mut cmd, std::time::Instant::now() + std::time::Duration::from_millis(500)) {
         Ok(child) => child,
         // `node` or the file went away since the look: the line that was given runs, as it did before.
