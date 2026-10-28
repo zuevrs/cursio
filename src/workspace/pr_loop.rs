@@ -20,6 +20,11 @@ use crate::gitops::{Check, CheckState, Pr, PrState};
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
 
+mod run;
+mod store;
+
+pub(in crate::workspace) use run::{Looking, LoopView};
+
 #[cfg(test)]
 #[path = "pr_loop_tests.rs"]
 mod tests;
@@ -36,6 +41,10 @@ const MOST_SEEN: usize = 200;
 
 /// How much of what a program or GitHub said goes into a line.
 const MOST_WHY: usize = 120;
+
+/// The hash of a log that could not be read: it is never the same as another, so that two failures whose logs nobody saw are not taken for
+/// one failure that happened twice.
+pub(super) const UNREAD: u64 = 0;
 
 // ---- what the person turned on --------------------------------------------------------------
 
@@ -82,12 +91,12 @@ pub(super) enum Agent {
 
 /// What an agent may do without asking, as the person saw it when the switch was turned on. The loop compares it with the Thread as it is at
 /// every send and sends to nothing that has changed, whichever way (the rule: never to an agent whose power is not what its Thread was
-/// started with). It is the agent's name, what its start line asks for (`vendors::power`) and the settings of its session that decide what
-/// it may do unasked, which are the only ways that the power of a running Thread changes.
+/// started with). The window does not keep the line a Thread was started with, so it is what the Thread says of itself: the agent's name
+/// and the settings of its session that decide what it may do unasked (a mode, a sandbox, an approval), which are the only ways that the
+/// power of a running Thread changes. The loop never starts an agent: it says a message to the one that is there.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(super) struct Power {
     pub who: String,
-    pub start: String,
     pub settings: Vec<(String, String)>,
 }
 
@@ -102,12 +111,12 @@ fn decides_power(id: &str, category: &str) -> bool {
 }
 
 impl Power {
-    /// The power of a Thread from its agent's name, the line it was started with and the settings its session says it has.
-    pub(super) fn of(who: &str, start_line: &str, settings: &[crate::chat::Setting]) -> Power {
+    /// The power of a Thread from its agent's name and the settings its session says it has.
+    pub(super) fn of(who: &str, settings: &[crate::chat::Setting]) -> Power {
         let mut kept: Vec<(String, String)> =
             settings.iter().filter(|setting| decides_power(&setting.id, &setting.category)).map(|setting| (setting.id.clone(), setting.current.clone())).collect();
         kept.sort();
-        Power { who: who.to_string(), start: format!("{:?}", crate::vendors::power::asked_by(start_line)), settings: kept }
+        Power { who: who.to_string(), settings: kept }
     }
 }
 
@@ -286,6 +295,8 @@ pub(super) enum Waiting {
     Comments,
     /// Nothing is red and nothing is new, and `Merge` is off: nothing to do.
     Quiet,
+    /// What it needs to know (a log, what reviewers wrote) is being read, or could not be read yet: it decides nothing on what it has not seen.
+    Reading,
 }
 
 /// Why the loop stopped: it does nothing more for this pull request until the person turns the switch off and on again (the tries stay).
@@ -363,6 +374,7 @@ impl Waiting {
             Waiting::Holds(words) => format!("held back, {words}"),
             Waiting::Comments => "a new review comment is open".to_string(),
             Waiting::Quiet => "nothing to fix".to_string(),
+            Waiting::Reading => "reading what the checks and the reviewers said".to_string(),
         }
     }
 }
@@ -490,6 +502,7 @@ fn mend_checks(look: &Look, red: &[&Check]) -> Step {
     for check in red.iter().filter(|check| !same_run(check)) {
         let hash = look.logs.iter().find(|(name, _)| *name == check.name).map(|(_, hash)| *hash);
         if let (Some(sent), Some(hash)) = (before(check), hash)
+            && hash != UNREAD
             && sent.log == hash
         {
             return Step::Stop(Reason::Same(check.name.clone()));

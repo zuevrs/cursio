@@ -678,7 +678,7 @@ fn a_record_survives_the_file_and_an_older_file_with_less_in_it_still_reads() {
     record.tries.asked_fix(vec![sent("build", 1, 0xdead_beef_0000_0001)]);
     record.fix_stop = Some(Reason::Same("build".to_string()));
     record.merge_stop = Some(Reason::MergeRefused("2 approving reviews are required".to_string()));
-    record.power = Some(Power { who: "Claude".to_string(), start: "Safe".to_string(), settings: vec![("mode".to_string(), "default".to_string())] });
+    record.power = Some(Power { who: "Claude".to_string(), settings: vec![("mode".to_string(), "default".to_string())] });
     let text = serde_json::to_string(&record).unwrap();
     assert_eq!(serde_json::from_str::<Record>(&text).unwrap(), record);
     // What an older build wrote had only the switches.
@@ -689,7 +689,7 @@ fn a_record_survives_the_file_and_an_older_file_with_less_in_it_still_reads() {
 }
 
 #[test]
-fn what_the_agent_may_do_is_what_its_start_line_and_its_modes_say_and_not_its_model() {
+fn what_the_agent_may_do_is_what_its_modes_say_and_not_its_model() {
     let setting = |id: &str, category: &str, current: &str| crate::chat::Setting {
         id: id.to_string(),
         name: id.to_string(),
@@ -698,25 +698,31 @@ fn what_the_agent_may_do_is_what_its_start_line_and_its_modes_say_and_not_its_mo
         choices: Vec::new(),
         note: String::new(),
     };
-    let start = "claude";
-    let base = Power::of("Claude", start, &[setting("mode", "mode", "default"), setting("model", "model", "opus"), setting("thought", "thought_level", "high")]);
+    let base = Power::of("Claude", &[setting("mode", "mode", "default"), setting("model", "model", "opus"), setting("thought", "thought_level", "high")]);
     assert_eq!(base.settings, vec![("mode".to_string(), "default".to_string())], "the model and the thought are not what it may do");
-    let other_model = Power::of("Claude", start, &[setting("mode", "mode", "default"), setting("model", "model", "sonnet")]);
+    let other_model = Power::of("Claude", &[setting("mode", "mode", "default"), setting("model", "model", "sonnet")]);
     assert_eq!(base, other_model, "a model that changes is not a change of power");
-    let other_mode = Power::of("Claude", start, &[setting("mode", "mode", "bypassPermissions"), setting("model", "model", "opus")]);
+    let other_mode = Power::of("Claude", &[setting("mode", "mode", "bypassPermissions"), setting("model", "model", "opus")]);
     assert_ne!(base, other_mode);
-    let sandbox = Power::of("Codex", "codex", &[setting("sandbox_mode", "", "read-only"), setting("approval_policy", "", "on-request")]);
+    let sandbox = Power::of("Codex", &[setting("sandbox_mode", "", "read-only"), setting("approval_policy", "", "on-request")]);
     assert_eq!(sandbox.settings.len(), 2, "a sandbox and an approval are what it may do");
-    let sandbox_open = Power::of("Codex", "codex", &[setting("sandbox_mode", "", "danger-full-access"), setting("approval_policy", "", "on-request")]);
+    let sandbox_open = Power::of("Codex", &[setting("sandbox_mode", "", "danger-full-access"), setting("approval_policy", "", "on-request")]);
     assert_ne!(sandbox, sandbox_open);
-    let full = Power::of("Claude", "claude --dangerously-skip-permissions", &[]);
-    assert_ne!(Power::of("Claude", "claude", &[]), full, "a start line that allows more is another power");
-    assert_eq!(Power::of("Claude", "claude", &[]).start, "Safe");
-    assert_eq!(full.start, "Full");
+    assert_ne!(Power::of("Claude", &[]), Power::of("Codex", &[]), "another agent is another power");
     // Sorted, so that the order the agent lists them in is not a change.
-    let one = Power::of("Codex", "codex", &[setting("sandbox_mode", "", "x"), setting("approval_policy", "", "y")]);
-    let two = Power::of("Codex", "codex", &[setting("approval_policy", "", "y"), setting("sandbox_mode", "", "x")]);
+    let one = Power::of("Codex", &[setting("sandbox_mode", "", "x"), setting("approval_policy", "", "y")]);
+    let two = Power::of("Codex", &[setting("approval_policy", "", "y"), setting("sandbox_mode", "", "x")]);
     assert_eq!(one, two);
+}
+
+#[test]
+fn a_log_nobody_read_is_never_the_same_failure_as_another_such_log() {
+    let mut case = Case::of(vec![red("build", 2)]);
+    case.tries.sent = 1;
+    case.tries.last = vec![Sent { name: "build".to_string(), url: Some("https://github.com/o/r/actions/runs/1/job/11".to_string()), log: UNREAD }];
+    case.logs = vec![("build".to_string(), UNREAD)];
+    assert!(matches!(case.step(), Step::SendFix { .. }), "two unread logs say nothing of whether it is the same");
+    assert_ne!(log_hash(""), UNREAD);
 }
 
 // ---- the words ---------------------------------------------------------------------------------
@@ -777,6 +783,7 @@ fn no_line_of_the_loop_uses_a_word_the_window_does_not() {
         Waiting::Holds("draft".to_string()),
         Waiting::Comments,
         Waiting::Quiet,
+        Waiting::Reading,
     ] {
         steps.push(Step::Wait(why));
     }
