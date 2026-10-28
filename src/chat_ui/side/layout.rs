@@ -16,7 +16,7 @@ pub(in crate::chat_ui) const CARD_MOST: f32 = 440.0;
 const SHARE: f32 = 0.46;
 /// What is left of the pane's height under a card that has rows to list: the Thread's own field and the strips round it stay in view.
 const FIELD_ROOM: f32 = 140.0;
-/// The least and the most that a card with rows is high: a list needs a height that is its own.
+/// The least and the most that the ROOM of a card with rows is high (the card itself is as high as its rows come to, and no higher than this room: `fit`).
 const ROWS_LEAST: f32 = 220.0;
 const ROWS_MOST: f32 = 640.0;
 /// The part of the pane's height that a sheet has, and the least it is high.
@@ -28,7 +28,8 @@ pub(in crate::chat_ui) const UNMEASURED: (f32, f32) = (860.0, 700.0);
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(in crate::chat_ui) enum Place {
     /// At the right of the pane, `width` wide, from the top margin down. `height` is none while the card has only its head and its field, which
-    /// is as high as they are, and a number once there are rows to list.
+    /// is as high as they are, and once there are rows to list it is the most that the card may be high, the room it has (`fit` takes it down to
+    /// what the rows come to, so that a short answer leaves no void).
     Card { width: f32, height: Option<f32> },
     /// Over the lower half of the pane, `height` high, the width of the pane less the margin at each side.
     Sheet { height: f32 },
