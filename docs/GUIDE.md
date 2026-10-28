@@ -133,7 +133,7 @@ These keys work whatever you are doing, and each is a setting that you can chang
 
 ## Updates
 
-Once a day, when Cursio starts, it asks which version of Cursio is the newest and which version of each installed agent is. When a newer one is out it shows a card once and then a mark in the top bar; it downloads and installs nothing. *Update* on Cursio opens the download page. *Update* on an agent types the agent's own update line into a new Terminal tab and waits there for you to press Return. Settings, About has the switch *Look for updates* (`check_updates = false` in the config does the same), and [INSTALL.md](INSTALL.md#6-what-leaves-your-mac) says what is asked, of whom, and what else leaves your Mac.
+Once a day, when Cursio starts, it asks which version of Cursio is the newest and which version of each installed agent is. When a newer one is out it shows a card once and then a mark in the top bar; that look downloads and installs nothing. *Update* on Cursio opens the download page. *Update* on an agent types the agent's own update line into a new Terminal tab and waits there for you to press Return. Settings, About has the switch *Look for updates* (`check_updates = false` in the config does the same), and [INSTALL.md](INSTALL.md#6-what-leaves-your-mac) says what is asked, of whom, and what else leaves your Mac.
 
 ## When something is wrong
 
