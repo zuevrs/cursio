@@ -1813,6 +1813,11 @@ pub struct Config {
     /// Whether the Mac may go to sleep by itself while an agent works in the window (`keep_awake`: `off` unless the file says
     /// `while_working`). The window's own hold is `workspace/awake.rs`; Settings, Appearance has the choice.
     pub keep_awake: KeepAwake,
+    /// What may differ for one project (`[projects."/path/to/folder"]`, `config/project.rs`; `for_folder` is what the places of the
+    /// window read). It is read from the text of the file by itself, key by key, so that a table that is wrong is told and never takes
+    /// the rest of the file down as a wrong word in a typed key does.
+    #[serde(skip)]
+    pub projects: project::Projects,
 }
 
 /// What `reduce_motion` says: the system's own switch (`auto`), or Cursio's word over it.
@@ -1940,6 +1945,7 @@ impl Default for Config {
             secure_input_indication: true,
             search_threads_mb: None,
             keep_awake: KeepAwake::Off,
+            projects: project::Projects::default(),
         }
     }
 }
@@ -2198,6 +2204,9 @@ impl Config {
                 Some(_) => 1,
                 None => 0,
             };
+            let mut projects = project::Projects::read(table.get("projects"), crate::procinfo::home().as_deref());
+            projects.settle(&config);
+            config.projects = projects;
         }
         Ok(config)
     }
@@ -2811,6 +2820,17 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # catalogs = []
 # [plugin.example]
 # watch = false
+
+# A few settings can differ for one project (Settings, "This project", writes them here). The
+# folder is the project's, from the root or from ~. Only these keys may be said: default_chat_agent,
+# the level of the tools of a Thread (chat_tools), the keeping of files at each turn (checkpoints),
+# and the notifications' enabled, bell, programs, finished_after and agent_idle. What a table
+# leaves out is the general setting. A project may turn the tools of its Threads down, never
+# above the general level. A file inside the project's folder is never read.
+# [projects."/Users/you/code/scratch"]
+# default_chat_agent = "Gemini CLI"
+# [projects."/Users/you/code/scratch".notifications]
+# bell = false
 "##;
 
 /// Makes sure a config file exists to be edited, and says where it is.
@@ -5339,3 +5359,7 @@ mod search_threads_tests;
 mod retry_turns_tests;
 mod thread_sleep_tests;
 mod keep_awake_tests;
+pub mod project;
+
+#[cfg(test)]
+mod project_tests;
