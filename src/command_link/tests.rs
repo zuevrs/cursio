@@ -194,7 +194,7 @@ fn a_file_that_is_not_cursios_is_never_replaced() {
 fn somebody_elses_link_that_works_is_never_replaced() {
     let mac = Mac::new("link-theirs");
     let local = mac.dir(".local/bin");
-    let theirs = stage::executable(&mac.home.join("build/cursio"), "#!/bin/sh\n");
+    let theirs = stage::executable(&mac.dir("build").join("cursio"), "#!/bin/sh\n");
     symlink(&theirs, local.join(COMMAND)).unwrap();
     let path = [local.clone()];
     assert_eq!(state(&mac.know(&path), &RealDisk), State::Elsewhere { at: local.join(COMMAND) });
@@ -254,8 +254,10 @@ fn remove_takes_the_links_of_cursios_and_nothing_else() {
     stage::executable(&usr.join(COMMAND), "#!/bin/sh\n");
     let path = [local.clone(), usr.clone()];
     let Ok(mut gone) = remove(&mac.know(&path), &RealDisk) else { panic!("remove") };
+    let mut wanted = vec![bin.join(COMMAND), local.join(COMMAND)];
     gone.sort();
-    assert_eq!(gone, vec![bin.join(COMMAND), local.join(COMMAND)]);
+    wanted.sort();
+    assert_eq!(gone, wanted);
     assert!(usr.join(COMMAND).is_file(), "the file of someone else's stays");
     assert_eq!(remove(&mac.know(&path), &RealDisk), Ok(Vec::new()), "a second time there is nothing to take");
     assert_eq!(state(&mac.know(&path), &RealDisk), State::Elsewhere { at: usr.join(COMMAND) });
