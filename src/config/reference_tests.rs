@@ -15,6 +15,7 @@ const LINES: &[(&str, &str, &[&str])] = &[
     ("scroll_speed", "| `[terminal]` |", &["`scroll_speed`", "Option"]),
     ("smooth_scroll", "| `[terminal]` |", &["`smooth_scroll`", "by the pixel", "150 ms", "120 ms"]),
     ("overscroll", "| `[terminal]` |", &["`overscroll`", "24 points", "250 ms", "needs `smooth_scroll`"]),
+    ("remote_echo", "| `[terminal]` |", &["`remote_echo` (on unless turned off)", "80 ms", "dim and underlined", "password", "never in a pane on this Mac"]),
 ];
 
 fn row(start: &str) -> &'static str {
@@ -41,5 +42,6 @@ fn the_defaults_that_the_reference_gives_are_the_ones_of_an_empty_file() {
     assert!(!config.terminal.smooth_scroll && !config.terminal.swap_ctrl_cmd, "both are off until they are asked for");
     assert!(!config.terminal.overscroll, "and so is the pull past the ends (`build82_terminal_feel`)");
     assert!(row("| `[terminal]` |").contains("`overscroll` (off unless asked for"), "the reference says that it is off");
+    assert!(config.terminal.remote_echo, "the echo at once on a pane of another computer is on until it is turned off (`build82_terminal_feel`)");
     assert!(!config.glass, "glass is off, and the row says what else turns it off");
 }

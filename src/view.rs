@@ -51,6 +51,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+mod echo;
 mod smooth;
 
 /// How often the history scrolls while a selection is dragged past the edge of the pane.
@@ -334,6 +335,9 @@ pub struct TerminalView {
     pub wheel_speed: f32,
     /// `[terminal] smooth_scroll`: whether the pane moves by the pixel under a trackpad, and glides the steps of a wheel with notches over a few frames.
     pub smooth_scroll: bool,
+    /// `[terminal] remote_echo`: whether a pane on another computer shows what is typed at once, dim and underlined, while the link is slow
+    /// (`echo_ahead`, `echo`). A pane on this Mac never does.
+    pub remote_echo: bool,
     /// Lines of eased steps that have not moved yet (positive is up into the history) and the timer that moves them.
     eased: i32,
     easing: Option<Task<()>>,
@@ -440,6 +444,7 @@ impl TerminalView {
             scroll_remainder: 0.0,
             wheel_speed: 1.0,
             smooth_scroll: false,
+            remote_echo: true,
             eased: 0,
             easing: None,
             smooth: smooth::Smooth::default(),
@@ -607,7 +612,7 @@ impl TerminalView {
     pub fn type_input(&mut self, text: &str, cx: &mut Context<Self>) {
         self.narrow_list(text);
         self.note_text(text, cx);
-        self.terminal.read(cx).input(text.as_bytes().to_vec());
+        self.send_typed_text(text, cx);
         cx.notify();
     }
 
@@ -967,7 +972,9 @@ impl TerminalView {
         let kind = if event.is_held { keys::Event::Repeat } else { keys::Event::Press };
         if let Some(bytes) = keys::encode_event(keystroke, mode, self.option_as_meta, kind) {
             self.note_key(keystroke, cx);
-            self.terminal.read(cx).input(bytes);
+            let typed = echo::Typed::of(&keystroke.key, &bytes);
+            let sent = self.terminal.read(cx).input_typed(bytes);
+            self.echo_ahead_after_key(typed, sent, cx);
             cx.emit(TerminalViewEvent::Typed);
             cx.stop_propagation();
         }
@@ -1122,7 +1129,7 @@ impl TerminalView {
     ) -> Option<Suggestion> {
         // The screen is locked by whoever asks: it is not locked again here.
         // The list that Tab opened is what is offered while it is open.
-        if !self.suggest || self.offer.is_some() || !self.at_prompt_with(*term.mode(), cx) {
+        if !self.suggest || self.offer.is_some() || !self.at_prompt_with(*term.mode(), cx) || self.letters_stand_ahead(cx) {
             return None;
         }
         let cache = self.history.as_ref()?;
@@ -3240,7 +3247,7 @@ impl gpui_kit::EntityInputHandler for TerminalView {
             self.narrow_list(text);
             self.note_text(text, cx);
             // Typed as it is, once, as UTF-8: it is not a paste, and the program is told of no brackets.
-            self.terminal.read(cx).input(text.to_owned().into_bytes());
+            self.send_typed_text(text, cx);
         }
         cx.notify();
     }
@@ -3703,6 +3710,8 @@ mod long_fold_look_tests;
 mod wheel_window_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod smooth_window_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod echo_window_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod momentum_window_tests;
 #[cfg(all(test, feature = "offscreen"))]

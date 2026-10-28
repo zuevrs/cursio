@@ -335,6 +335,9 @@ pub enum Pick {
     Overscroll(bool),
     /// How far a wheel and a trackpad move a pane for the same turn: one of the five steps of `config::SCROLL_SPEED_STEPS` (`terminal.scroll_speed`).
     ScrollSpeed(f32),
+    /// Whether a pane on another computer shows what is typed at once, dim and underlined, while the link is slow
+    /// (`terminal.remote_echo`: on unless the file says not).
+    RemoteEcho(bool),
 }
 
 /// A number as it is written in the file: what was clicked to, and not the
@@ -580,6 +583,7 @@ impl Pick {
             Pick::SmoothScroll(on) => one("terminal", "smooth_scroll", Setting::Bool(*on)),
             Pick::Overscroll(on) => one("terminal", "overscroll", Setting::Bool(*on)),
             Pick::ScrollSpeed(speed) => one("terminal", "scroll_speed", Setting::Float(tidy(*speed))),
+            Pick::RemoteEcho(on) => one("terminal", "remote_echo", Setting::Bool(*on)),
         }
     }
 
@@ -1591,6 +1595,7 @@ mod tests {
             Pick::SmoothScroll(true),
             Pick::Overscroll(true),
             Pick::ScrollSpeed(2.0),
+            Pick::RemoteEcho(false),
             Pick::AddProjectRoot("~/Projects".to_string()),
             Pick::AddProjectRoot("~/code".to_string()),
             Pick::AcpAgent("Cursor Agent".to_string(), true),
@@ -1619,6 +1624,7 @@ mod tests {
             assert_eq!(config.terminal.scrollback, 5000);
             assert!(config.terminal.smooth_scroll && config.terminal.overscroll);
             assert_eq!(config.terminal.scroll_speed, 2.0);
+            assert!(!config.terminal.remote_echo, "the echo at once is on unless the file says not");
             assert_eq!(config.project_roots, vec!["~/Projects", "~/code"]);
             assert_eq!(config.acp_agents, vec!["Cursor Agent", "Gemini CLI"], "an agent is in the list once");
             // And taken back, to what they were, and what is set stays one key.

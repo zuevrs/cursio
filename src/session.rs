@@ -592,11 +592,20 @@ struct Feel {
     /// it one: from the pace of the link (`Session::over`).
     waits: Mutex<(Duration, Duration)>,
     trip: Mutex<Trip>,
+    /// For the tests of what a window does on a slow link: the round trip that a test says the link has, on a session that is not a far one.
+    #[cfg(test)]
+    pretend: Mutex<Option<Duration>>,
 }
 
 impl Default for Feel {
     fn default() -> Feel {
-        Feel { quiet: AtomicBool::new(false), waits: Mutex::new((QUIET_AFTER, KEY_ASKS_AFTER)), trip: Mutex::new(Trip::default()) }
+        Feel {
+            quiet: AtomicBool::new(false),
+            waits: Mutex::new((QUIET_AFTER, KEY_ASKS_AFTER)),
+            trip: Mutex::new(Trip::default()),
+            #[cfg(test)]
+            pretend: Mutex::new(None),
+        }
     }
 }
 
@@ -1030,6 +1039,13 @@ impl Session {
         self.shared.feel.quiet.load(Ordering::Acquire)
     }
 
+    /// Says that the link takes this long to answer (or, with none, that it is not known), as the measure would: for the tests of what a
+    /// window does on a slow link, on a session of this process.
+    #[cfg(test)]
+    pub fn set_round_trip_for_test(&self, trip: Option<Duration>) {
+        *lock(&self.shared.feel.pretend) = trip;
+    }
+
     /// Says that the computer does not answer, or that it does again, as the watch would: for the tests of what shows it.
     #[cfg(test)]
     pub fn set_no_answer_for_test(&self, quiet: bool) {
@@ -1039,6 +1055,10 @@ impl Session {
     /// How long the computer takes to answer, as the window last measured it (a question put when a key was typed, at most every ten
     /// seconds, and the heartbeat's own). None for a server on this Mac, and for a measure that is more than a minute old.
     pub fn round_trip(&self) -> Option<Duration> {
+        #[cfg(test)]
+        if let Some(trip) = *lock(&self.shared.feel.pretend) {
+            return Some(trip);
+        }
         if !matches!(self.shared.reach, Some(Reach { pace: Pace::Far { .. }, .. })) {
             return None;
         }

@@ -527,6 +527,7 @@ impl Workspace {
         let paste_confirm = self.config.terminal.paste_confirm;
         let (wheel_speed, smooth_scroll, overscroll) =
             (self.config.terminal.scroll_speed, self.config.terminal.smooth_scroll, self.config.terminal.overscroll);
+        let remote_echo = self.config.terminal.remote_echo;
         let cursor_keys = crate::cursor_kit::Keys::of(&self.config.terminal);
         let (command_blocks, transient_prompts, notify_commands) = (
             self.config.terminal.command_blocks,
@@ -552,6 +553,7 @@ impl Workspace {
             view.min_contrast = min_contrast;
             view.paste_confirm = paste_confirm;
             view.set_scrolling(wheel_speed, smooth_scroll, overscroll);
+            view.remote_echo = remote_echo;
             view.cursor.keys = cursor_keys;
             view.suggest = suggest;
             view.tab_menu = tab_menu;

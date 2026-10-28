@@ -568,6 +568,11 @@ pub struct TerminalConfig {
     /// Whether a trackpad may pull a pane a little past the top of its history and past the live screen (24 points at the most), which
     /// springs back within 250 ms of the fingers' lifting. It needs `smooth_scroll`, and a program's own screen is never pulled.
     pub overscroll: bool,
+    /// Whether a pane on another computer shows what is typed at once, dim and underlined, while the link takes more than 80 ms: at a
+    /// shell prompt that says where it is (OSC 133), and in a program once it echoed the first letter that was typed. The host's own
+    /// echo takes its place, and nothing is ever shown for a key the program does not echo, for a password, for a control key or for
+    /// a paste (`echo_ahead`). Never on this Mac.
+    pub remote_echo: bool,
 }
 
 /// The least and the most that `scroll_speed` may be: a quarter of what the wheel scrolls, to five times as much (Tern's 25 to 500 per cent).
@@ -616,6 +621,7 @@ impl Default for TerminalConfig {
             cursor_blink: CursorBlink::Off,
             cursor_fade: true,
             overscroll: false,
+            remote_echo: true,
         }
     }
 }
@@ -2425,6 +2431,12 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # the live screen (24 points at the most) and let it spring back. It needs the
 # smooth scrolling above, and a program's own screen is never pulled.
 # overscroll = false
+# Whether a pane on another computer shows what you type at once, dim and
+# underlined, while the link takes more than 80 ms: at a shell prompt that says
+# where it is, and in a program once it echoed the first letter you typed. The
+# host's own echo takes its place; nothing is shown for a key the program does not
+# echo, for a password, for a control key or for a paste. Never on this Mac.
+# remote_echo = true
 
 # [window]
 # width = 1180

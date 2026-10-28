@@ -354,6 +354,9 @@ pub struct Terminal {
     /// Whether the program in the pane waits for a password: the server says the line is read with the echo off (`Reply::Info`'s
     /// `password`), which is what `sudo`, `ssh` and `read -s` do. It is what Secure Keyboard Entry follows (`secure_input.rs`).
     pub waits_for_password: bool,
+    /// What was typed on a pane of another computer that its host has not printed yet, shown at once (`echo_ahead`, the setting
+    /// `remote_echo`). It is the pane's own guess: nothing in it is sent, kept or believed against the screen.
+    ahead: std::cell::RefCell<crate::echo_ahead::Ahead>,
 }
 
 impl Terminal {
@@ -534,6 +537,7 @@ impl Terminal {
             ended: None,
             heard_chat: false,
             waits_for_password: false,
+            ahead: Default::default(),
         }
     }
 
@@ -1688,8 +1692,17 @@ impl Terminal {
         self.session.input(self.id, &bytes)
     }
 
-    /// Typing: the same, and the view jumps back to the live screen.
-    pub fn input(&self, bytes: impl Into<Cow<'static, [u8]>>) {
+    /// Text that comes from somewhere else than one plain key (a paste, a drop, the text of an input method, what a menu or a hint
+    /// puts in): the same as `input_typed`, and what stood ahead of the host (`echo_ahead`) goes, for it is not known where the next
+    /// letter goes until the host has printed this.
+    pub fn input(&self, bytes: impl Into<Cow<'static, [u8]>>) -> bool {
+        self.ahead.borrow_mut().pressed(false, self.session.round_trip(), Instant::now());
+        self.input_typed(bytes)
+    }
+
+    /// Typing: the same, and the view jumps back to the live screen. Says whether it was sent. A key's bytes come here, so that what
+    /// the pane shows at once for a letter (`echo_ahead`) is not undone by the send that it belongs to.
+    pub fn input_typed(&self, bytes: impl Into<Cow<'static, [u8]>>) -> bool {
         {
             let mut term = self.term.lock();
             if term.grid().display_offset() != 0 {
@@ -1698,7 +1711,19 @@ impl Terminal {
             // What was selected is about to change under the highlight.
             term.selection = None;
         }
-        self.write(bytes);
+        self.write(bytes)
+    }
+
+    /// How long the computer this pane is on takes to answer, as the window last measured it: none for a pane on this Mac, and for a
+    /// measure that is old (`Session::round_trip`).
+    pub fn link_round_trip(&self) -> Option<Duration> {
+        self.session.round_trip()
+    }
+
+    /// What stands ahead of the host on this pane (`echo_ahead`). It is borrowed for as short a time as the caller can: a frame and a
+    /// key both go through it, one after the other and never inside each other.
+    pub fn ahead(&self) -> std::cell::RefMut<'_, crate::echo_ahead::Ahead> {
+        self.ahead.borrow_mut()
     }
 
     pub fn paste(&self, text: &str) {

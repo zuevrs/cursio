@@ -182,6 +182,8 @@ mod dictation;
 #[cfg(feature = "gui")]
 mod editor;
 #[cfg(feature = "gui")]
+mod echo_ahead;
+#[cfg(feature = "gui")]
 mod element;
 #[cfg(feature = "gui")]
 mod farwatch;
