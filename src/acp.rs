@@ -37,6 +37,7 @@ mod tools;
 mod trace_tests;
 mod transcript;
 mod wire;
+mod write;
 
 use std::collections::{HashMap, VecDeque};
 use std::io::{BufReader, Write};
@@ -73,6 +74,7 @@ pub(crate) use self::wire::parse;
 #[cfg(all(test, feature = "gui"))]
 pub(crate) use self::wire::usage_of;
 pub use self::transcript::{Detail, Step, StepStatus};
+pub use self::write::write_within;
 
 use self::ask::*;
 use self::auth::*;

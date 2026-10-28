@@ -75,6 +75,7 @@ mod whats_new;
 mod split_motion;
 mod pane_ring;
 mod pr_loop;
+mod ship_text;
 #[cfg(all(test, feature = "offscreen"))]
 mod kids_beside_omp_tests;
 #[cfg(test)]
