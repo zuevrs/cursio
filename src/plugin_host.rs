@@ -151,6 +151,8 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use crate::tsp;
 
+mod run_files;
+
 const KNOWN_TOP_KEYS: &[&str] = &[
     "id",
     "name",
@@ -756,6 +758,9 @@ pub struct DiscoveredPlugin {
     pub id: String,
     pub dir: PathBuf,
     pub manifest_sha256: Option<String>,
+    /// One digest of the files that the manifest's `run` line names inside the folder (`run_files::digest`), which an approval pins beside
+    /// the manifest's hash. None when the manifest is not valid, or names no file that is there: an interpreter, a program not yet built.
+    pub run_sha256: Option<String>,
     pub manifest: Result<PluginManifest, String>,
 }
 
@@ -795,6 +800,7 @@ pub fn discover_one(folder_name: &str, dir: &Path) -> DiscoveredPlugin {
                 id: folder_name.to_string(),
                 dir: dir.to_path_buf(),
                 manifest_sha256: None,
+                run_sha256: None,
                 manifest: Err(format!("line 1: cannot read plugin.toml ({e})")),
             };
         }
@@ -804,6 +810,7 @@ pub fn discover_one(folder_name: &str, dir: &Path) -> DiscoveredPlugin {
             id: folder_name.to_string(),
             dir: dir.to_path_buf(),
             manifest_sha256: None,
+            run_sha256: None,
             manifest: Err(format!(
                 "line 1: plugin.toml is {} bytes (at most {MAX_MANIFEST_BYTES} bytes allowed)",
                 meta.len()
@@ -817,6 +824,7 @@ pub fn discover_one(folder_name: &str, dir: &Path) -> DiscoveredPlugin {
                 id: folder_name.to_string(),
                 dir: dir.to_path_buf(),
                 manifest_sha256: None,
+                run_sha256: None,
                 manifest: Err(format!("line 1: cannot read plugin.toml ({e})")),
             };
         }
@@ -829,15 +837,18 @@ pub fn discover_one(folder_name: &str, dir: &Path) -> DiscoveredPlugin {
                 id: folder_name.to_string(),
                 dir: dir.to_path_buf(),
                 manifest_sha256: Some(sha),
+                run_sha256: None,
                 manifest: Err("line 1: plugin.toml is not valid UTF-8".to_string()),
             };
         }
     };
     let parsed = parse_manifest(&raw, folder_name);
+    let run_sha256 = parsed.as_ref().ok().and_then(|manifest| run_files::digest(&manifest.run, dir));
     DiscoveredPlugin {
         id: folder_name.to_string(),
         dir: dir.to_path_buf(),
         manifest_sha256: Some(sha),
+        run_sha256,
         manifest: parsed,
     }
 }
@@ -910,10 +921,16 @@ pub fn build_plugin_env_from_process(
 
 // ---- Approvals (`<data_dir>/plugins/approved.json`) -------------------------
 
-/// Record of a user's approval of a plugin's `plugin.toml` hash.
+/// Record of a user's approval of a plugin: the hash of its `plugin.toml` and, beside it, the digest of the files that the manifest's `run`
+/// line names inside its folder (fix108 `o2`).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ApprovalRecord {
     pub sha256: String,
+    /// `DiscoveredPlugin::run_sha256` as it was at the first look after the approval (`ApprovalStore::look_at_files`), and None until
+    /// then. An approval written before the files were pinned has the manifest's hash only, and one given before the program was built
+    /// has no file to hash yet: the first look takes the files as they are (trust on first use), so neither is asked for again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run_sha256: Option<String>,
     pub approved_at: u64,
     pub via: String,
 }
@@ -945,22 +962,43 @@ impl ApprovalStore {
         crate::scrollsave::write_atomic_file(&path, &bytes, 0o600)
     }
 
-    pub fn is_approved(&self, id: &str, sha256: Option<&str>) -> bool {
+    /// Whether the person approved this plugin as it stands: the hash of `plugin.toml` is the one on record and, once the record has a
+    /// digest of the files too, so is theirs (a program that was written again, or taken away, is a change as an edited manifest is).
+    pub fn is_approved(&self, id: &str, sha256: Option<&str>, run_sha256: Option<&str>) -> bool {
         let Some(sha) = sha256 else {
             return false;
         };
-        self.plugins.get(id).is_some_and(|rec| rec.sha256 == sha)
+        self.plugins.get(id).is_some_and(|rec| rec.sha256 == sha && rec.run_sha256.as_deref().is_none_or(|kept| Some(kept) == run_sha256))
     }
 
+    /// Records an approval of the manifest whose hash is `sha256`. The files that it names to run are not on it yet: `look_at_files` puts
+    /// their digest there, at once when the program is there to be looked at (the person's own turning on) or at the first look after.
     pub fn approve(&mut self, id: &str, sha256: &str, via: &str, now_secs: u64) {
         self.plugins.insert(
             id.to_string(),
             ApprovalRecord {
                 sha256: sha256.to_string(),
+                run_sha256: None,
                 approved_at: now_secs,
                 via: via.to_string(),
             },
         );
+    }
+
+    /// The first look at the files of an approved plugin: when the record is of this very `plugin.toml` and has no digest of the files
+    /// yet, the files as they are now are what it pins from here on (trust on first use). Nothing is written when the program is not
+    /// there to be looked at, or when there is a digest already. Says whether the record was written, so that the caller saves the table.
+    pub fn look_at_files(&mut self, id: &str, sha256: Option<&str>, run_sha256: Option<&str>) -> bool {
+        let (Some(sha), Some(run)) = (sha256, run_sha256) else {
+            return false;
+        };
+        match self.plugins.get_mut(id) {
+            Some(record) if record.sha256 == sha && record.run_sha256.is_none() => {
+                record.run_sha256 = Some(run.to_string());
+                true
+            }
+            _ => false,
+        }
     }
 }
 
@@ -1512,7 +1550,7 @@ impl Engine {
             let id = disc.id.clone();
             seen.insert(id.clone());
             let enabled = enabled_ids.contains(&id);
-            let approved = approvals.is_approved(&id, disc.manifest_sha256.as_deref());
+            let approved = approvals.is_approved(&id, disc.manifest_sha256.as_deref(), disc.run_sha256.as_deref());
             let user_cfg = user_configs.get(&id).cloned().unwrap_or_default();
 
             let slot = self.slots.entry(id.clone()).or_insert_with(|| {
@@ -1810,7 +1848,7 @@ impl Engine {
         slot.dir = disc.dir;
         slot.manifest_sha256 = disc.manifest_sha256;
         slot.manifest = disc.manifest;
-        slot.approved = approvals.is_approved(id, slot.manifest_sha256.as_deref());
+        slot.approved = approvals.is_approved(id, slot.manifest_sha256.as_deref(), disc.run_sha256.as_deref());
         slot.last_build = crate::plugin_build::load_build_status(
             &self.data_dir,
             id,
@@ -1835,7 +1873,7 @@ impl Engine {
             slot.status = PluginStatus::NeedsApproval;
             effects.push(EngineEffect::BroadcastPlugins);
             return Err(format!(
-                "plugin `{id}` needs approval because its plugin.toml changed (`cursio plugin enable {id}`)"
+                "plugin `{id}` needs approval because its plugin.toml or the program it runs changed (`cursio plugin enable {id}`)"
             ));
         }
         if self.safe_mode {
@@ -2916,7 +2954,7 @@ impl Engine {
         slot.dir = disc.dir;
         slot.manifest_sha256 = disc.manifest_sha256;
         slot.manifest = disc.manifest;
-        slot.approved = approvals.is_approved(id, slot.manifest_sha256.as_deref());
+        slot.approved = approvals.is_approved(id, slot.manifest_sha256.as_deref(), disc.run_sha256.as_deref());
         slot.last_build = crate::plugin_build::load_build_status(
             &self.data_dir,
             id,
@@ -2939,7 +2977,7 @@ impl Engine {
             return effects;
         }
         if !slot.approved {
-            // A manifest whose hash changed is NOT a failure: the plugin is NeedsApproval,
+            // A manifest or a program whose hash changed is NOT a failure: the plugin is NeedsApproval,
             // runs nothing, and the snapshot stays for rollback.
             Self::stop_slot(slot, &mut effects);
             slot.restart_at = None;
@@ -3005,7 +3043,7 @@ impl Engine {
         if let Some(slot) = self.slots.get_mut(id) {
             slot.manifest_sha256 = disc.manifest_sha256;
             slot.manifest = disc.manifest;
-            slot.approved = approvals.is_approved(id, slot.manifest_sha256.as_deref());
+            slot.approved = approvals.is_approved(id, slot.manifest_sha256.as_deref(), disc.run_sha256.as_deref());
             slot.last_build = crate::plugin_build::load_build_status(
                 &self.data_dir,
                 id,
@@ -3469,6 +3507,24 @@ thread_local! {
     static ROUNDS: std::cell::RefCell<Option<Arc<std::sync::atomic::AtomicUsize>>> = const { std::cell::RefCell::new(None) };
 }
 
+/// The first look at the files of the plugins that are turned on (`ApprovalStore::look_at_files`): an approval that has no digest of them
+/// yet (one written before they were pinned, or given before the program was built) takes them as they are. A plugin that is being built
+/// is left for after its build, for what a build has half written is not the program. Saves the table when it wrote a record, and says
+/// whether it did.
+fn first_look(engine: &Engine, approvals: &mut ApprovalStore, discovered: &[DiscoveredPlugin], enabled: &HashSet<String>, data_dir: &Path) -> bool {
+    let mut wrote = false;
+    for disc in discovered {
+        let building = engine.slots.get(&disc.id).is_some_and(|slot| matches!(slot.status, PluginStatus::Building));
+        if enabled.contains(&disc.id) && !building {
+            wrote |= approvals.look_at_files(&disc.id, disc.manifest_sha256.as_deref(), disc.run_sha256.as_deref());
+        }
+    }
+    if wrote {
+        let _ = approvals.save(data_dir);
+    }
+    wrote
+}
+
 fn run_supervisor(setup: Setup, rx: Receiver<ControlMsg>, self_tx: Sender<ControlMsg>) {
     let mut engine = Engine::new(
         setup.budgets.clone(),
@@ -3485,19 +3541,20 @@ fn run_supervisor(setup: Setup, rx: Receiver<ControlMsg>, self_tx: Sender<Contro
     let mut last_resync = Instant::now();
 
     let resync_all = |engine: &mut Engine,
-                      approvals: &ApprovalStore,
+                      approvals: &mut ApprovalStore,
                       setup: &Setup,
                       now: Instant|
      -> Vec<EngineEffect> {
         let discovered = discover_plugins(&setup.plugins_dir);
         let (enabled, user_configs) = setup.backend.load_config();
+        first_look(engine, approvals, &discovered, &enabled, &setup.data_dir);
         let lib = crate::library::Library::at(setup.data_dir.join("library"))
             .with_plugins(&setup.plugins_dir, enabled.iter().cloned());
         let _ = crate::library_skills::prune_disabled_plugin_skills(&lib, &crate::library::Folders::current());
         engine.sync(discovered, &enabled, approvals, &user_configs, now)
     };
 
-    let init_effects = resync_all(&mut engine, &approvals, &setup, Instant::now());
+    let init_effects = resync_all(&mut engine, &mut approvals, &setup, Instant::now());
     apply_effects(
         init_effects,
         &mut engine,
@@ -3533,7 +3590,7 @@ fn run_supervisor(setup: Setup, rx: Receiver<ControlMsg>, self_tx: Sender<Contro
             }
             Ok(ControlMsg::List(reply)) => {
                 // Refresh discovery if any plugin folder changed on disk.
-                let effects = resync_all(&mut engine, &approvals, &setup, now);
+                let effects = resync_all(&mut engine, &mut approvals, &setup, now);
                 apply_effects(
                     effects,
                     &mut engine,
@@ -3571,6 +3628,8 @@ fn run_supervisor(setup: Setup, rx: Receiver<ControlMsg>, self_tx: Sender<Contro
                     if let Some(sha) = &disc.manifest_sha256 {
                         let now_secs = now_ms() / 1000;
                         approvals.approve(&id, sha, &via, now_secs);
+                        // The person turns on the program that is there now: its files are pinned with the manifest, at once.
+                        approvals.look_at_files(&id, Some(sha), disc.run_sha256.as_deref());
                         if let Err(e) = approvals.save(&setup.data_dir) {
                             let _ = reply.send(Err(format!("failed to save approval: {e}")));
                             continue;
@@ -3606,7 +3665,7 @@ fn run_supervisor(setup: Setup, rx: Receiver<ControlMsg>, self_tx: Sender<Contro
                         &id,
                     );
                 }
-                let effects = resync_all(&mut engine, &approvals, &setup, now);
+                let effects = resync_all(&mut engine, &mut approvals, &setup, now);
                 apply_effects(
                     effects,
                     &mut engine,
@@ -3619,7 +3678,7 @@ fn run_supervisor(setup: Setup, rx: Receiver<ControlMsg>, self_tx: Sender<Contro
                 let _ = reply.send(Ok(engine.summaries()));
             }
             Ok(ControlMsg::Reload { id, reply }) => {
-                let sync_effects = resync_all(&mut engine, &approvals, &setup, now);
+                let sync_effects = resync_all(&mut engine, &mut approvals, &setup, now);
                 apply_effects(
                     sync_effects,
                     &mut engine,
@@ -3693,7 +3752,7 @@ fn run_supervisor(setup: Setup, rx: Receiver<ControlMsg>, self_tx: Sender<Contro
                 }
             }
             Ok(ControlMsg::ListTools(reply)) => {
-                let effects = resync_all(&mut engine, &approvals, &setup, now);
+                let effects = resync_all(&mut engine, &mut approvals, &setup, now);
                 apply_effects(
                     effects,
                     &mut engine,
@@ -3711,7 +3770,7 @@ fn run_supervisor(setup: Setup, rx: Receiver<ControlMsg>, self_tx: Sender<Contro
                 arguments,
                 reply,
             }) => {
-                let sync_effects = resync_all(&mut engine, &approvals, &setup, now);
+                let sync_effects = resync_all(&mut engine, &mut approvals, &setup, now);
                 apply_effects(
                     sync_effects,
                     &mut engine,
@@ -3747,7 +3806,7 @@ fn run_supervisor(setup: Setup, rx: Receiver<ControlMsg>, self_tx: Sender<Contro
                 args,
                 reply,
             }) => {
-                let sync_effects = resync_all(&mut engine, &approvals, &setup, now);
+                let sync_effects = resync_all(&mut engine, &mut approvals, &setup, now);
                 apply_effects(
                     sync_effects,
                     &mut engine,
@@ -3787,7 +3846,7 @@ fn run_supervisor(setup: Setup, rx: Receiver<ControlMsg>, self_tx: Sender<Contro
                     let _ = reply.send(Err(e));
                     continue;
                 }
-                let effects = resync_all(&mut engine, &approvals, &setup, now);
+                let effects = resync_all(&mut engine, &mut approvals, &setup, now);
                 apply_effects(
                     effects,
                     &mut engine,
@@ -3918,7 +3977,7 @@ fn run_supervisor(setup: Setup, rx: Receiver<ControlMsg>, self_tx: Sender<Contro
         // Periodic resync for manifest edits on disk (every 2 seconds).
         if now.saturating_duration_since(last_resync) >= RESYNC_EVERY {
             last_resync = now;
-            let effects = resync_all(&mut engine, &approvals, &setup, now);
+            let effects = resync_all(&mut engine, &mut approvals, &setup, now);
             apply_effects(
                 effects,
                 &mut engine,
@@ -4359,6 +4418,8 @@ mod kept_tests;
 #[cfg(test)]
 mod source_record_tests;
 #[cfg(test)]
+mod approval_files_tests;
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -4514,6 +4575,7 @@ pattern = "*.linear"
             id: "demo".to_string(),
             dir: tmp.clone(),
             manifest_sha256: Some("sha1".to_string()),
+            run_sha256: None,
             manifest: Ok(manifest),
         };
         let mut approvals = ApprovalStore::default();
@@ -4580,6 +4642,7 @@ pattern = "*.linear"
             id: "demo".to_string(),
             dir: tmp.clone(),
             manifest_sha256: Some("sha1".to_string()),
+            run_sha256: None,
             manifest: Ok(manifest),
         };
         let mut approvals = ApprovalStore::default();
@@ -4655,6 +4718,7 @@ pattern = "*.linear"
             id: "demo".to_string(),
             dir: tmp.clone(),
             manifest_sha256: Some("sha1".to_string()),
+            run_sha256: None,
             manifest: Ok(manifest),
         };
         let mut approvals = ApprovalStore::default();
@@ -4716,6 +4780,7 @@ pattern = "*.linear"
             id: "demo".to_string(),
             dir: tmp.clone(),
             manifest_sha256: Some("sha1".to_string()),
+            run_sha256: None,
             manifest: Ok(manifest),
         };
         let mut approvals = ApprovalStore::default();
@@ -5101,6 +5166,7 @@ usage = "cursio plugin run a-b sync"
             id: "a-b".to_string(),
             dir: PathBuf::from("/tmp/fake-a-b"),
             manifest_sha256: Some("sha-ab".to_string()),
+            run_sha256: None,
             manifest: Ok(parse_manifest(raw_a, "a-b").unwrap()),
         };
         let mut approvals = ApprovalStore::default();
@@ -5264,6 +5330,7 @@ description = "Clashes with a-b fetch."
             id: "a".to_string(),
             dir: PathBuf::from("/tmp/fake-a"),
             manifest_sha256: Some("sha-a".to_string()),
+            run_sha256: None,
             manifest: Ok(parse_manifest(raw_clash, "a").unwrap()),
         };
         approvals.approve("a", disc_clash.manifest_sha256.as_ref().unwrap(), "cli", 1);
@@ -5292,7 +5359,7 @@ description = "Clashes with a-b fetch."
             "demo",
         )
         .unwrap();
-        let disc = DiscoveredPlugin { id: "demo".to_string(), dir: tmp.clone(), manifest_sha256: Some("sha1".to_string()), manifest: Ok(manifest) };
+        let disc = DiscoveredPlugin { id: "demo".to_string(), dir: tmp.clone(), manifest_sha256: Some("sha1".to_string()), run_sha256: None, manifest: Ok(manifest) };
         let mut approvals = ApprovalStore::default();
         approvals.approve("demo", "sha1", "cli", 1);
         let enabled = HashSet::from(["demo".to_string()]);
@@ -5497,7 +5564,7 @@ glob = ["*.sqlite", "*.db"]
         std::fs::create_dir_all(&tmp).unwrap();
         let mut engine = Engine::new(Budgets::default(), tmp.clone(), None, false);
         let manifest = parse_manifest(BUTTONS_MANIFEST, "demo").unwrap();
-        let disc = DiscoveredPlugin { id: "demo".to_string(), dir: tmp.clone(), manifest_sha256: Some("sha1".to_string()), manifest: Ok(manifest) };
+        let disc = DiscoveredPlugin { id: "demo".to_string(), dir: tmp.clone(), manifest_sha256: Some("sha1".to_string()), run_sha256: None, manifest: Ok(manifest) };
         let mut approvals = ApprovalStore::default();
         approvals.approve("demo", "sha1", "cli", 1);
         engine.sync(vec![disc], &HashSet::from(["demo"].map(String::from)), &approvals, &BTreeMap::new(), t0);

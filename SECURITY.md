@@ -8,6 +8,8 @@ Cursio is an alpha and one person's project. Only the latest release gets fixes,
 
 What counts as a security problem for this program: Cursio starts programs and agents on your machine, reads the agents' own session files, and talks to a session server on another computer over ssh. A way to make it run what you did not ask for, to read what it should not, or to send your data somewhere else is a security problem. Anything else is a fault for the [Issues page](https://github.com/cursio-dev/cursio/issues).
 
+What turning a plugin on pins: a plugin is a program that runs with your account's access, and only a person turns one on. The approval keeps the hash of its `plugin.toml` and of the files that its `run` line names inside its folder (not what those files load). A change of either, by an update, an edit or a new build, makes the plugin `Needs approval` until you turn it on again. An approval that was written before the files were pinned holds the manifest's hash only and is not asked for again: Cursio takes the files as they are at its first look after the upgrade (trust on first use), and does the same at the first look after the build for a plugin that was not built when you turned it on. What an agent changed before that look is trusted.
+
 ## Known limits
 
 These are known, and they are how Cursio works today. Each one says what you can do about it.

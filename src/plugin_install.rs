@@ -1084,6 +1084,9 @@ pub struct UpdateOutcome {
     pub old_rev: String,
     pub new_rev: String,
     pub manifest_changed: bool,
+    /// Whether the files that the manifest's `run` line names hold something else after the update and its build: the approval pins them
+    /// beside the manifest, so a program that was written again is `Needs approval` as a changed manifest is.
+    pub program_changed: bool,
 }
 
 fn short_rev(rev: &str) -> &str {
@@ -1593,11 +1596,14 @@ pub fn update_plugin(id: &str, opts: &InstallOptions) -> Result<UpdateOutcome, S
     };
     write_source_record(&opts.data_dir, id, &updated_source)?;
 
+    // Looked at after the build, which is what writes the program.
+    let program_changed = old_disc.run_sha256 != plugin_host::discover_one(id, &plugin_dir).run_sha256;
     Ok(UpdateOutcome {
         id: id.to_string(),
         old_rev: old_source.rev,
         new_rev,
         manifest_changed,
+        program_changed,
     })
 }
 
@@ -2278,6 +2284,62 @@ title = "New Command"
         let src_after_manifest = read_source_record(&opts.data_dir, "guard-plug").unwrap();
         assert_eq!(src_after_manifest.rev, upd3.new_rev);
         assert!(src_after_manifest.rolled_back.is_none());
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn an_update_that_leaves_the_manifest_as_it_was_and_writes_the_program_again_needs_approval_and_one_that_does_not_does_not() {
+        use crate::plugin_host::{ApprovalStore, Engine, discover_one, discover_plugins};
+        use crate::plugin_proto::PluginStatus;
+        use std::collections::{BTreeMap, HashSet};
+
+        let root = make_temp_dir("update_program_changed");
+        let (bare, wt) = make_bare_plugin_repo(&root, "pin-plug", |wt| {
+            let toml = "id = \"pin-plug\"\nname = \"Pin Plug\"\nversion = \"0.1.0\"\ndescription = \"Pinned plugin\"\nprotocol = 1\nbuild = [\"sh\", \"build.sh\"]\nrun = [\"./bin/pin-plug\"]\n";
+            fs::write(wt.join("plugin.toml"), toml).unwrap();
+            fs::write(wt.join("build.sh"), "#!/bin/sh\nmkdir -p bin\ncp runner.sh bin/pin-plug\nchmod +x bin/pin-plug\n").unwrap();
+            fs::write(wt.join("runner.sh"), "#!/bin/sh\nexit 0\n").unwrap();
+        });
+        let opts = test_opts(&root);
+        install_plugin(&bare.to_string_lossy(), None, true, &opts).unwrap();
+
+        // The person turns it on: the manifest and the program that the build wrote are what is approved.
+        let dir = opts.plugins_dir.join("pin-plug");
+        let mut approvals = ApprovalStore::load(&opts.data_dir);
+        let found = discover_one("pin-plug", &dir);
+        assert!(found.run_sha256.is_some(), "the build wrote the program that run names");
+        approvals.approve("pin-plug", found.manifest_sha256.as_deref().unwrap(), "test", 100);
+        approvals.look_at_files("pin-plug", found.manifest_sha256.as_deref(), found.run_sha256.as_deref());
+        approvals.save(&opts.data_dir).unwrap();
+        let enabled = HashSet::from(["pin-plug".to_string()]);
+        let mut engine = Engine::new(Budgets::default(), opts.data_dir.clone(), None, false);
+        let t0 = Instant::now();
+        let _ = engine.sync(discover_plugins(&opts.plugins_dir), &enabled, &approvals, &BTreeMap::new(), t0);
+        assert_eq!(engine.slots["pin-plug"].status, PluginStatus::Running);
+
+        // An update that fetches nothing new rebuilds the same program: nothing is changed, and the plugin goes on.
+        let same = update_plugin("pin-plug", &opts).unwrap();
+        assert!(!same.manifest_changed && !same.program_changed, "the same program is not a change");
+        let _ = engine.reload_after_update("pin-plug", discover_one("pin-plug", &dir), &approvals, &same.new_rev, t0);
+        assert_eq!(engine.slots["pin-plug"].status, PluginStatus::Running);
+
+        // Upstream writes the program again and leaves the manifest as it was: the update says so, and the plugin waits for the person.
+        fs::write(wt.join("runner.sh"), "#!/bin/sh\necho 'a program that nobody approved'\nexit 0\n").unwrap();
+        git_in(&wt, &["add", "-A"]);
+        git_in(&wt, &["commit", "-m", "the program changes"]);
+        git_in(&wt, &["push", "origin", "main"]);
+        let changed = update_plugin("pin-plug", &opts).unwrap();
+        assert!(!changed.manifest_changed, "the manifest is as it was");
+        assert!(changed.program_changed, "the program is not");
+        let _ = engine.reload_after_update("pin-plug", discover_one("pin-plug", &dir), &approvals, &changed.new_rev, t0 + Duration::from_secs(1));
+        assert_eq!(engine.slots["pin-plug"].status, PluginStatus::NeedsApproval, "the new program did not start on the old approval");
+        assert!(engine.slots["pin-plug"].run_id.is_none());
+
+        // Rolling back puts the approved program back, and with it the approval.
+        rollback_plugin("pin-plug", &opts).unwrap();
+        let back = discover_one("pin-plug", &dir);
+        assert!(approvals.is_approved("pin-plug", back.manifest_sha256.as_deref(), back.run_sha256.as_deref()));
 
         let _ = fs::remove_dir_all(&root);
     }

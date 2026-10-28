@@ -317,6 +317,8 @@ fn enable(rest: &[String]) -> Result<i32, String> {
             if let Some(sha) = &disc.manifest_sha256 {
                 let mut approvals = ApprovalStore::load(&data_dir);
                 approvals.approve(id, sha, "cli", plugin_host::now_ms() / 1000);
+                // What was looked at above is what is approved: the program as it was when the person read the Run line.
+                approvals.look_at_files(id, Some(sha), disc.run_sha256.as_deref());
                 approvals.save(&data_dir).map_err(|e| e.to_string())?;
             }
             config_edit::set_plugin_enabled(id, true)?;
@@ -432,7 +434,7 @@ fn diagnose_plugin(p: &PluginSummary) -> (bool, String) {
         PluginStatus::NeedsApproval => (
             false,
             format!(
-                "needs approval: plugin.toml is not approved or changed since approval (run `cursio plugin enable {}` in your terminal)",
+                "needs approval: plugin.toml or the program it runs is not approved or changed since approval (run `cursio plugin enable {}` in your terminal)",
                 p.id
             ),
         ),
@@ -688,6 +690,16 @@ fn install_plugin_cmd(rest: &[String]) -> Result<i32, String> {
     Ok(0)
 }
 
+/// What the line of an update adds when something that an approval pins has changed: the manifest, the program that the manifest runs, or both.
+fn changed_note(manifest: bool, program: bool) -> &'static str {
+    match (manifest, program) {
+        (false, false) => "",
+        (true, false) => " (plugin.toml changed; needs approval)",
+        (false, true) => " (the program it runs changed; needs approval)",
+        (true, true) => " (plugin.toml and the program it runs changed; needs approval)",
+    }
+}
+
 fn update_plugin_cmd(rest: &[String]) -> Result<i32, String> {
     let args = Args::read(rest, &["--all"], &[])?;
     let from_pane = control::current_pane().is_some() || std::env::var_os("CURSIO_PANE").is_some();
@@ -712,11 +724,7 @@ fn update_plugin_cmd(rest: &[String]) -> Result<i32, String> {
                         out.id,
                         crate::plugin_proto::short_rev(&out.old_rev),
                         crate::plugin_proto::short_rev(&out.new_rev),
-                        if out.manifest_changed {
-                            " (plugin.toml changed; needs approval)"
-                        } else {
-                            ""
-                        }
+                        changed_note(out.manifest_changed, out.program_changed)
                     );
                     if let Ok(mut line) = Line::open(false) {
                         let _ = line.call(&Request::PluginReload { id });
@@ -740,11 +748,7 @@ fn update_plugin_cmd(rest: &[String]) -> Result<i32, String> {
         out.id,
         crate::plugin_proto::short_rev(&out.old_rev),
         crate::plugin_proto::short_rev(&out.new_rev),
-        if out.manifest_changed {
-            " (plugin.toml changed; needs approval)"
-        } else {
-            ""
-        }
+        changed_note(out.manifest_changed, out.program_changed)
     );
     if let Ok(mut line) = Line::open(false) {
         let _ = line.call(&Request::PluginReload { id: id.clone() });
@@ -1002,6 +1006,19 @@ mod tests {
         assert_eq!(arr[0]["last_build"]["state"], "not built");
 
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn what_an_update_and_the_doctor_say_of_a_plugin_that_needs_approval_names_the_manifest_and_the_program_it_runs() {
+        assert_eq!(changed_note(false, false), "");
+        assert_eq!(changed_note(true, false), " (plugin.toml changed; needs approval)", "the old words stand for a manifest alone");
+        assert_eq!(changed_note(false, true), " (the program it runs changed; needs approval)");
+        assert_eq!(changed_note(true, true), " (plugin.toml and the program it runs changed; needs approval)");
+
+        let waiting = PluginSummary { id: "demo".into(), status: PluginStatus::NeedsApproval, ..Default::default() };
+        let (ok, words) = diagnose_plugin(&waiting);
+        assert!(!ok);
+        assert!(words.contains("plugin.toml or the program it runs") && words.contains("cursio plugin enable demo"), "got: {words}");
     }
 }
 

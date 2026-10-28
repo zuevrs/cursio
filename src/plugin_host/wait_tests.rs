@@ -92,7 +92,7 @@ fn demo_engine(name: &str, t0: Instant) -> (Engine, PathBuf) {
     std::fs::create_dir_all(&dir).unwrap();
     let mut engine = Engine::new(Budgets::default(), dir.clone(), None, false);
     let manifest = parse_manifest(MANIFEST, "demo").expect("the manifest of the demo plugin");
-    let found = DiscoveredPlugin { id: "demo".into(), dir: dir.clone(), manifest_sha256: Some("sha1".into()), manifest: Ok(manifest) };
+    let found = DiscoveredPlugin { id: "demo".into(), dir: dir.clone(), manifest_sha256: Some("sha1".into()), run_sha256: None, manifest: Ok(manifest) };
     let mut approvals = ApprovalStore::default();
     approvals.approve("demo", "sha1", "cli", 1);
     engine.sync(vec![found], &HashSet::from(["demo".to_string()]), &approvals, &BTreeMap::new(), t0);

@@ -80,11 +80,11 @@ fn an_approvals_file_that_was_cut_is_kept_as_approved_json_bad_and_the_plugin_as
     let cut = "{\"plugins\": {\"linear-tasks\": {\"sha256\": \"3f2a9c\", \"approved_at\": 17600000";
     std::fs::write(&path, cut).unwrap();
     let mut store = ApprovalStore::load(&dir);
-    assert!(!store.is_approved("linear-tasks", Some("3f2a9c")), "an approval was read out of a file that was cut");
+    assert!(!store.is_approved("linear-tasks", Some("3f2a9c"), None), "an approval was read out of a file that was cut");
     store.approve("other", "aa11", "test", 1);
     store.save(&dir).unwrap();
     assert_eq!(std::fs::read_to_string(path.with_extension("json.bad")).unwrap(), cut, "what was cut is not kept as it was");
-    assert!(ApprovalStore::load(&dir).is_approved("other", Some("aa11")));
+    assert!(ApprovalStore::load(&dir).is_approved("other", Some("aa11"), None));
     assert_eq!(entries(path.parent().unwrap()), ["approved.json", "approved.json.bad"]);
     let _ = std::fs::remove_dir_all(&dir);
 }

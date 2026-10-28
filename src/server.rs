@@ -9462,6 +9462,7 @@ sleep 6
             id: "demo".into(),
             dir: dir.clone(),
             manifest_sha256: Some("sha1".into()),
+            run_sha256: None,
             manifest: Ok(manifest),
         };
         engine.sync(
