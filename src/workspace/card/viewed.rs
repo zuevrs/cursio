@@ -404,6 +404,60 @@ pub(in crate::workspace) fn viewing() -> bool {
     watching(|watch| watch.tally.0 > 0)
 }
 
+/// About how many points a letter of the line over the list takes (its words are 12 points, its counts 11), and what the buttons at its end,
+/// the gaps and its padding take besides: what `head_of` measures the room of the line by.
+const HEAD_LETTER: f32 = 5.8;
+const HEAD_FIXED: f32 = 88.0;
+
+/// What the line over the list says first.
+#[derive(Debug, PartialEq, Eq)]
+pub(in crate::workspace) struct Head {
+    /// The first words of the line: the count of files, or the count of viewed files in its place.
+    pub(in crate::workspace) words: String,
+    /// Whether those words may be cut where the panel is narrow (a list that was cut says so in its words, which are the longest the line has).
+    pub(in crate::workspace) cut: bool,
+    /// The count of viewed files at the end of the line, beside the count of files: only where the line has the room for both.
+    pub(in crate::workspace) aside: Option<String>,
+    /// Whether the count of viewed files is what the first words say (there is no room beside the count of files).
+    pub(in crate::workspace) in_words: bool,
+}
+
+/// How the line over the list is made up. Nothing is viewed: the count of files, as it was. Once a file is: `n of m viewed` beside the count
+/// of files and the counts of lines when the line has the room (`counts` is the letters of the counts, `width` the panel's), and in the place
+/// of the count of files when it has not (the badge of the tab says that count too), so that the buttons at the end keep their place; and
+/// where not even that fits, those words are cut. The line of a list that was cut keeps its own words and has no count.
+pub(in crate::workspace) fn head_of(files: String, cut: bool, counts: usize, (viewed, of): (usize, usize), width: f32) -> Head {
+    if viewed == 0 {
+        return Head { words: files, cut, aside: None, in_words: false };
+    }
+    if cut {
+        // The words of a list that was cut say how many files there are and how many are listed: they are not given up for the count.
+        return Head { words: files, cut, aside: None, in_words: false };
+    }
+    let count = count_words(viewed, of);
+    let letters = files.chars().count() + counts + count.chars().count();
+    if letters as f32 * HEAD_LETTER + HEAD_FIXED <= width {
+        return Head { words: files, cut, aside: Some(count), in_words: false };
+    }
+    Head { words: count, cut: true, aside: None, in_words: true }
+}
+
+/// The fill of a row's box: a done thing's while the file is viewed, a waiting thing's when it changed since (a tick is its own, and the box
+/// says it at any width of the panel), the raised fill of an empty box otherwise.
+fn box_fill(face: Face, theme: &Theme) -> gpui_kit::Hsla {
+    match face {
+        Face::Viewed => theme.done,
+        Face::Changed => theme.waiting,
+        Face::Plain => design::pressed(theme, Tone::Raised),
+    }
+}
+
+/// Whether a row is a file of the review. A new folder that git does not know yet (its row ends with a slash) has no change to print, so
+/// nothing of it can hold or go stale: it has no box, it is not counted, and the key and "Mark all viewed" pass it by.
+fn takes_a_tick(path: &str) -> bool {
+    !path.ends_with('/')
+}
+
 impl Workspace {
     /// The name that the ticks of the project that is shown are kept under: its folder, and the name of the computer when it is on another
     /// (one path on two computers is two projects).
@@ -425,6 +479,7 @@ impl Workspace {
 
     /// How many of the rows are viewed, and how many there are: set each time the list is drawn, and what the line over the list says.
     pub(in crate::workspace) fn viewed_tally(&self, rows: &[Row], review_scope: ReviewScope) -> (usize, usize) {
+        let rows: Vec<&Row> = rows.iter().filter(|row| takes_a_tick(&row.file.path)).collect();
         let Some(folder) = self.viewed_folder() else { return (0, rows.len()) };
         let faces: Vec<(String, Face)> = rows
             .iter()
@@ -439,16 +494,18 @@ impl Workspace {
         (viewed, rows.len())
     }
 
-    /// The line over the list says how many files are viewed, as a plain count, once any is.
-    pub(in crate::workspace) fn viewed_count_word(&self) -> Option<gpui_kit::AnyElement> {
-        let (viewed, of) = watching(|watch| watch.tally);
-        (viewed > 0).then(|| {
-            probe::named(
-                div().flex_none().text_size(px(12.0)).text_color(self.theme.text_dim).child(SharedString::from(count_words(viewed, of))),
-                || "changes-viewed-count".to_string(),
-            )
-            .into_any_element()
-        })
+    /// What the line over the list says first (`head_of`), given the count of files it said and the letters of the counts of lines that follow.
+    pub(in crate::workspace) fn viewed_head(&self, files: String, cut: bool, counts: usize, width: f32) -> Head {
+        head_of(files, cut, counts, watching(|watch| watch.tally), width)
+    }
+
+    /// The count of viewed files as the line over the list draws it, named for a script.
+    pub(in crate::workspace) fn viewed_count_element(&self, words: String) -> gpui_kit::AnyElement {
+        probe::named(
+            div().flex_none().text_size(px(12.0)).text_color(self.theme.text_dim).child(SharedString::from(words)),
+            || "changes-viewed-count".to_string(),
+        )
+        .into_any_element()
     }
 
     /// What kind of change a row's file is, as the read of its change wants it said.
@@ -552,7 +609,7 @@ impl Workspace {
     /// The press on the box of a row: a file that is viewed is put away from the ticks, one that is not is viewed as its change is (the change
     /// that is open, or the one that is read for it, and it is drawn as viewed meanwhile).
     pub(in crate::workspace) fn viewed_toggle(&mut self, path: &str, scope: Option<gitops::Scope>, mark: files::Mark, cx: &mut Context<Self>) {
-        let Some(folder) = self.viewed_folder() else { return };
+        let Some(folder) = self.viewed_folder().filter(|_| takes_a_tick(path)) else { return };
         let key = (folder.clone(), path.to_string(), scope_code(scope));
         if face_of(&folder, path, key.2) == Face::Viewed {
             with(|viewed| viewed.forget_file(&folder, path));
@@ -576,7 +633,7 @@ impl Workspace {
     /// The rows of the list as the review takes them: in the order they are drawn, the part of a file that each shows.
     fn viewed_rows(&self) -> Vec<(Row, Option<gitops::Scope>)> {
         let review_scope = self.files.card.changes_scope;
-        self.ship_visual_rows().into_iter().map(|row| (row.clone(), row_scope(review_scope, &row))).collect()
+        self.ship_visual_rows().into_iter().filter(|row| takes_a_tick(&row.file.path)).map(|row| (row.clone(), row_scope(review_scope, &row))).collect()
     }
 
     /// Whether a listed file is not viewed: what `⌥⌘V` and "Mark all viewed" are for.
@@ -713,7 +770,8 @@ impl Workspace {
     }
 
     /// The box at the left of a row of the Changes list: empty while the file is not viewed (shown while the row is pointed at, and on every row
-    /// once any is viewed), a tick in the fill of a done thing while it is, and empty with its words in the tip when the file changed since.
+    /// once any is viewed), a tick in the fill of a done thing while it is, and in the fill of a waiting thing, with its words in the tip, when
+    /// the file changed since: the row's own words for it need a panel of about 410 points, and the box says it at any width.
     pub(in crate::workspace) fn viewed_tick(
         &self,
         ix: usize,
@@ -723,6 +781,10 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> gpui_kit::AnyElement {
         let theme = self.theme;
+        if !takes_a_tick(path) {
+            // Its room stays, so that the names of the rows stand in a line.
+            return div().w(px(16.0)).flex_none().into_any_element();
+        }
         let on = face == Face::Viewed;
         let drawn = div()
             .size(px(16.0))
@@ -731,7 +793,7 @@ impl Workspace {
             .items_center()
             .justify_center()
             .rounded(px(design::R_SMALL))
-            .bg(if on { theme.done } else { design::pressed(&theme, Tone::Raised) })
+            .bg(box_fill(face, &theme))
             .when(on, |tick| tick.child(glyph(assets::CHECK, controls::ICON_SMALL, gpui_kit::white())));
         let (path, mark) = (path.to_string(), mark);
         let tip = match face {
@@ -1055,6 +1117,53 @@ mod tests {
         assert_eq!(fold_words(1), "Viewed: 1 line changed.");
         assert_eq!(fold_words(12), "Viewed: 12 lines changed.");
         assert_eq!(fold_words(1_234), "Viewed: 1,234 lines changed.");
+    }
+
+    #[test]
+    fn the_box_of_a_file_that_changed_since_is_in_the_waiting_fill_and_each_of_the_three_boxes_is_its_own_in_every_scheme() {
+        for scheme in crate::theme::schemes::all() {
+            let theme = Theme::from_scheme(scheme);
+            assert_eq!(box_fill(Face::Viewed, &theme), theme.done, "{}", scheme.id);
+            assert_eq!(box_fill(Face::Changed, &theme), theme.waiting, "{}", scheme.id);
+            assert_ne!(box_fill(Face::Plain, &theme), box_fill(Face::Viewed, &theme), "{}", scheme.id);
+            assert_ne!(box_fill(Face::Plain, &theme), box_fill(Face::Changed, &theme), "{}", scheme.id);
+            assert_ne!(box_fill(Face::Viewed, &theme), box_fill(Face::Changed, &theme), "{}", scheme.id);
+        }
+    }
+
+    #[test]
+    fn the_head_says_how_many_are_viewed_beside_the_count_of_files_when_it_has_the_room_and_in_its_place_when_it_has_not() {
+        let files = |words: &str| words.to_string();
+        // Nothing is viewed: the line is what it was, whatever the room.
+        assert_eq!(
+            head_of(files("5 files"), false, 6, (0, 5), 244.0),
+            Head { words: files("5 files"), cut: false, aside: None, in_words: false }
+        );
+        // The panel as it begins (244 points): `5 files +14 -2` and `2 of 5 viewed` stand side by side, as the first picture of it shows.
+        let side_by_side = head_of(files("5 files"), false, 6, (2, 5), 244.0);
+        assert_eq!(side_by_side.aside.as_deref(), Some("2 of 5 viewed"));
+        assert!(!side_by_side.in_words && !side_by_side.cut && side_by_side.words == "5 files");
+        // A longer line does not fit there: the count of viewed files stands in the place of the count of files (the tab's badge has that).
+        let in_place = head_of(files("12 files"), false, 8, (3, 12), 244.0);
+        assert_eq!((in_place.words.as_str(), in_place.aside.as_deref(), in_place.in_words, in_place.cut), ("3 of 12 viewed", None, true, true));
+        // A wider panel has the room for both again.
+        let wide = head_of(files("12 files"), false, 8, (3, 12), 360.0);
+        assert_eq!((wide.words.as_str(), wide.aside.as_deref(), wide.in_words), ("12 files", Some("3 of 12 viewed"), false));
+        // A list that was cut says so in words of its own, which are not given up for the count, however wide the panel is.
+        let cut = head_of(files("2,000 of 5,000 files"), true, 12, (1, 2_000), 1_000.0);
+        assert_eq!(cut, Head { words: files("2,000 of 5,000 files"), cut: true, aside: None, in_words: false });
+        // No width at all is no panic, and the count is still what the line says.
+        let none = head_of(files("1 file"), false, 0, (1, 1), 0.0);
+        assert_eq!((none.words.as_str(), none.in_words), ("1 of 1 viewed", true));
+    }
+
+    #[test]
+    fn a_new_folder_is_no_file_of_the_review_and_every_other_path_is() {
+        assert!(!takes_a_tick("many/"), "git lists a new folder as one row, and it has no change to print");
+        assert!(!takes_a_tick("src/deep/er/"));
+        for path in ["a.rs", "src/a.rs", "dir with spaces/a b.rs", "\u{e9}t\u{e9}/\u{e9}.txt", "no_slash_at_the_end"] {
+            assert!(takes_a_tick(path), "{path}");
+        }
     }
 
     #[test]

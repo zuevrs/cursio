@@ -285,6 +285,12 @@ impl Workspace {
         }
         let total = self.files.card.changes_lookup.borrow().as_ref().and_then(|lookup| lookup.total);
         let (head_words, head_cut) = self.changes_head_now(rows.len());
+        // Once a file is viewed the line says how many (`card::viewed`): beside the count of files where it has the room, in its place where not.
+        let counts_letters = total.map_or(0, |(added, removed)| {
+            let (added, removed) = (diff::thousands(added).chars().count(), diff::thousands(removed).chars().count());
+            2 + added + removed
+        });
+        let head_made = self.viewed_head(head_words, head_cut, counts_letters, width);
         let list_focus = self.card_stop_handle("changes-list", cx);
         let list_focused = list_focus.is_focused(window);
         let folded = self.files.card.changes_folded;
@@ -340,18 +346,19 @@ impl Workspace {
             .items_center()
             .gap(px(design::SM))
             // A cut list's words are the longest the line has: where the panel is narrow they give way to the counts and the buttons.
-            .child(
-                div()
+            .child({
+                let words = div()
                     .flex_none()
-                    .when(head_cut, |words| words.flex_shrink(1.0).min_w_0().truncate())
+                    .when(head_made.cut, |words| words.flex_shrink(1.0).min_w_0().truncate())
                     .text_size(px(12.0))
                     .font_weight(gpui_kit::FontWeight::MEDIUM)
                     .text_color(theme.text_dim)
-                    .child(SharedString::from(head_words)),
-            )
+                    .child(SharedString::from(head_made.words));
+                if head_made.in_words { probe::named(words, || "changes-viewed-count".to_string()).into_any_element() } else { words.into_any_element() }
+            })
             .children(total.and_then(|(added, removed)| counts_text(Some(&diff::Count { added, removed, binary: false }), theme)))
             .child(div().flex_1())
-            .children(self.viewed_count_word())
+            .children(head_made.aside.map(|count| self.viewed_count_element(count)))
             // What can be asked of the agent is asked from the line of facts: one menu, of the asks that fit (the review of what is
             // listed is the first of them, when something is listed).
             .children(self.ask_agent_button(cx))
