@@ -195,6 +195,18 @@ impl Door {
     pub(crate) fn address(&self) -> SocketAddr {
         self.shared.address
     }
+
+    /// How many connections are being served, how many handles of the door's state they hold (the door's own and the listener's are not
+    /// counted: so this one is exact only while the listener runs, and one short once the door is shut) and how many calls are listed as
+    /// being worked on: a test reads the three after a hostile connection to see that nothing of it is left running or kept.
+    #[cfg(test)]
+    pub(crate) fn serving(&self) -> (usize, usize, usize) {
+        (
+            self.shared.live.load(Ordering::SeqCst),
+            Arc::strong_count(&self.shared).saturating_sub(2),
+            locked(&self.shared.working).len(),
+        )
+    }
 }
 
 impl Drop for Door {
@@ -233,6 +245,32 @@ pub(crate) fn open_with(wish: Wish, runner: Box<dyn Runner>, limits: Limits) -> 
     Ok(Door { shared })
 }
 
+/// A connection's place among the `most_live`, given back when this is dropped.
+struct Place<'a>(&'a Shared);
+
+impl Drop for Place<'_> {
+    fn drop(&mut self) {
+        self.0.live.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+/// A call that is being worked on, listed by its id until this is dropped.
+struct Listed<'a> {
+    shared: &'a Shared,
+    id: String,
+    cancel: Cancel,
+}
+
+impl Drop for Listed<'_> {
+    fn drop(&mut self) {
+        let mut working = locked(&self.shared.working);
+        // Only our own entry: a second call with the same id may have taken the first one's place in the list.
+        if working.get(&self.id).is_some_and(|ours| Arc::ptr_eq(ours, &self.cancel)) {
+            working.remove(&self.id);
+        }
+    }
+}
+
 /// Takes the connections that knock, until the door is shut.
 fn listen(listener: &TcpListener, shared: &Arc<Shared>) {
     for knock in listener.incoming() {
@@ -246,13 +284,19 @@ fn listen(listener: &TcpListener, shared: &Arc<Shared>) {
         };
         if shared.live.fetch_add(1, Ordering::SeqCst) >= shared.limits.most_live {
             shared.live.fetch_sub(1, Ordering::SeqCst);
+            // Turned away without waiting: `respond` lingers for a client that is still sending, and a client that says nothing and does not
+            // close would hold this thread, which takes every connection, for a second each. A stream that does not block lets `respond` take
+            // what has already come, and let go.
+            let _ = stream.set_nonblocking(true);
             wire::respond(&mut stream, 503, None, &[], b"");
             continue;
         }
         let serving = Arc::clone(shared);
         let spawned = std::thread::Builder::new().name("mcp-http-connection".to_string()).spawn(move || {
+            // The place is given back however the connection ends: a tool that panics ends it too, and a place that was kept would be lost for
+            // good (a door with `most_live` of them lost answers 503 to everything).
+            let _place = Place(&serving);
             serve(stream, &serving);
-            serving.live.fetch_sub(1, Ordering::SeqCst);
         });
         if spawned.is_err() {
             shared.live.fetch_sub(1, Ordering::SeqCst);
@@ -340,10 +384,12 @@ fn answer(shared: &Shared, stream: &TcpStream, message: &Value) -> Option<Value>
     };
     let cancel = Cancel::default();
     locked(&shared.working).insert(id.to_string(), Arc::clone(&cancel));
+    // Off the list however the work ends: a tool that panics must not leave its call listed.
+    let _listed = Listed { shared, id: id.to_string(), cancel: Arc::clone(&cancel) };
     if shared.is_closed() {
         cancel.store(true, Ordering::SeqCst);
     }
-    let said = std::thread::scope(|scope| {
+    std::thread::scope(|scope| {
         let (done, wait) = mpsc::channel();
         let (server, taken_back) = (&shared.server, &cancel);
         scope.spawn(move || {
@@ -360,12 +406,7 @@ fn answer(shared: &Shared, stream: &TcpStream, message: &Value) -> Option<Value>
                 Err(mpsc::RecvTimeoutError::Disconnected) => break None,
             }
         }
-    });
-    let mut working = locked(&shared.working);
-    if working.get(&id.to_string()).is_some_and(|ours| Arc::ptr_eq(ours, &cancel)) {
-        working.remove(&id.to_string());
-    }
-    said
+    })
 }
 
 /// Whether the client has hung up: its end of the connection says it will send no more (nothing is read from it here).
