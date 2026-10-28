@@ -46,6 +46,7 @@ fn the_request_is_one_head_of_the_latest_page_that_is_not_followed_and_names_no_
     assert_eq!(
         words,
         [
+            "-q",
             "--silent",
             "--head",
             "--max-time",

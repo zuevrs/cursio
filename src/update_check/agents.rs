@@ -33,9 +33,10 @@ const MOST_MANIFEST_BYTES: u64 = 1024 * 1024;
 /// The most words of the line that `--version` printed that are looked at for a version. A real line has two or three.
 const MOST_WORDS: usize = 16;
 
-/// The words of the program's command line before the address of a page that has a body: `--fail` so that an error page is not a body,
-/// ten seconds at the most, https only, no `-L` (a page that is moved says nothing), `--` so that the address is never an option.
-const BODY_WORDS: [&str; 9] = ["--silent", "--fail", "--max-time", "10", "--proto", "=https", "--user-agent", USER_AGENT, "--"];
+/// The words of the program's command line before the address of a page that has a body: `-q` first, so that the person's own `.curlrc` is
+/// not read (see `CURL_WORDS`), `--fail` so that an error page is not a body, ten seconds at the most, https only, no `-L` (a page that is
+/// moved says nothing), `--` so that the address is never an option.
+const BODY_WORDS: [&str; 10] = ["-q", "--silent", "--fail", "--max-time", "10", "--proto", "=https", "--user-agent", USER_AGENT, "--"];
 
 /// What one look found of one agent, as it is kept in `update.json`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

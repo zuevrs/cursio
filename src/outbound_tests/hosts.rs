@@ -1,0 +1,147 @@
+//! Item t4 of the audit: the hosts that Cursio can contact, and the one fact that makes the list short: it has no HTTP client of its own.
+//!
+//! Every network call of the macOS build is a program that Cursio starts (`curl`, `git`, `gh`, `ssh`, the agents' own programs, a browser it
+//! drives over a pipe). So the places that name a host are few, and this file pins them: a new host in the code is a new line of the table
+//! of hosts in the README (`SECURITY.md`) and a reason here, never a silent addition.
+
+use std::collections::BTreeMap;
+use std::path::Path;
+
+use super::programs::sources;
+
+/// The crates that would make Cursio talk to the network, or to a service that counts its users, from inside its own process. None is a
+/// dependency; one that is added is read as a new door before it is let in.
+const NETWORK_CRATES: &[&str] = &[
+    "reqwest", "ureq", "hyper", "isahc", "surf", "attohttpc", "minreq", "curl", "tonic", "tungstenite", "tokio-tungstenite", "rustls",
+    "native-tls", "openssl", "sentry", "posthog", "opentelemetry", "mixpanel", "segment", "bugsnag", "rollbar", "datadog", "amplitude",
+];
+
+/// The names of the crates that `Cargo.toml` lists under `[dependencies]` and under a `[target...dependencies]`, `[dev-dependencies]` and
+/// `[build-dependencies]` table (a line `name = ...` or `name.workspace = ...` or a `[dependencies.name]` table).
+fn dependency_names() -> Vec<String> {
+    let text = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml")).expect("Cargo.toml");
+    let mut names = Vec::new();
+    let mut in_table = false;
+    for line in text.lines().map(str::trim) {
+        if let Some(header) = line.strip_prefix('[').and_then(|rest| rest.strip_suffix(']')) {
+            in_table = header.ends_with("dependencies");
+            if let Some((_, name)) = header.rsplit_once("dependencies.") {
+                names.push(name.trim_matches('"').to_string());
+            }
+        } else if in_table && !line.starts_with('#') {
+            if let Some((name, _)) = line.split_once('=') {
+                names.push(name.trim().split('.').next().unwrap_or("").trim_matches('"').to_string());
+            }
+        }
+    }
+    names
+}
+
+/// The package names of a lock file's `[[package]]` entries, to say which crates the build has at all (a wasm-only dependency of a
+/// library is there too: that is why the list of what is DIRECT is the one that is pinned).
+#[test]
+fn no_crate_that_speaks_to_the_network_or_counts_its_users_is_a_dependency_of_cursio() {
+    let names = dependency_names();
+    assert!(names.len() > 20, "the dependency tables of Cargo.toml were not read ({names:?})");
+    assert!(names.iter().any(|name| name == "gpui-kit"), "the reader of Cargo.toml no longer finds gpui-kit: {names:?}");
+    let found: Vec<&String> = names.iter().filter(|name| NETWORK_CRATES.contains(&name.as_str())).collect();
+    assert!(
+        found.is_empty(),
+        "Cursio would have a way to the network of its own ({found:?}): every network call is a program that it starts, and the table of hosts \
+         says so; a crate like this is a new door, to be read before it is added"
+    );
+}
+
+/// The window never gives GPUI a client for HTTP (GPUI's own is `NullHttpClient`, which fails every request), so what a view asks of the
+/// network by the kit's `img(url)` or `svg().path(url)` is never sent. A line that sets one is a new way out.
+#[test]
+fn the_window_gives_gpui_no_http_client() {
+    let mut found = Vec::new();
+    for (rel, text) in sources() {
+        for (number, line) in text.lines().enumerate() {
+            let code = line.trim_start();
+            if !code.starts_with("//") && (code.contains("with_http_client") || code.contains("set_http_client") || code.contains("HttpClient")) {
+                found.push(format!("{rel}:{}: {}", number + 1, line.trim()));
+            }
+        }
+    }
+    assert!(found.is_empty(), "a client for HTTP is given to GPUI, and views can now fetch what a hostile text names:\n{}", found.join("\n"));
+}
+
+/// The host of every `http://`, `https://`, `ws://` or `wss://` literal in the code that is not a test, with the files that name it. A
+/// host that is built at run time (`{host}`) is `{dynamic}`.
+fn named_hosts() -> BTreeMap<String, Vec<String>> {
+    let mut hosts: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for (rel, text) in sources() {
+        for line in text.lines() {
+            let code = line.trim_start();
+            if code.starts_with("//") {
+                continue;
+            }
+            let mut rest = code;
+            while let Some(at) = rest.find("://") {
+                let scheme_start = rest[..at].rfind(|ch: char| !ch.is_ascii_alphabetic()).map_or(0, |ix| ix + 1);
+                let scheme = &rest[scheme_start..at];
+                let after = &rest[at + 3..];
+                rest = after;
+                if !matches!(scheme, "http" | "https" | "ws" | "wss") {
+                    continue;
+                }
+                let end = after.find(|ch: char| matches!(ch, '/' | '"' | '\'' | ':' | '?' | '#' | ' ' | ')' | '>' | '\\' | '`' | ',')).unwrap_or(after.len());
+                let host = after[..end].to_ascii_lowercase();
+                // `https://...` in a line of help is no host.
+                if !host.is_empty() && !host.contains(|ch: char| ch.is_ascii_alphanumeric() || ch == '{') {
+                    continue;
+                }
+                let host = if host.is_empty() || host.contains('{') { "{dynamic}".to_string() } else { host };
+                let files = hosts.entry(host).or_default();
+                if !files.contains(&rel) {
+                    files.push(rel.clone());
+                }
+            }
+        }
+    }
+    hosts
+}
+
+/// The hosts that the code names, each with why, and the files that do. The table of hosts in the report and in `SECURITY.md` is made from
+/// this list and from what is said in it; a host that is not here has no reason that anybody has read.
+const HOSTS: &[(&str, &str)] = &[
+    ("github.com", "Cursio's own newest-version check (`update_check.rs`: one HEAD of `releases/latest`, once in 24 hours, no version in it, `check_updates = false` turns it off), \
+        the Codex feed (the same request for `openai/codex`), the links of the Help page and of the release notes, `plugin install owner/repo` (`plugin_install.rs`, \
+        when a person says it), and words in a sentence or a catalogue entry that name a page a person may open"),
+    ("registry.npmjs.org", "the newest version of an installed agent that is an npm package (`vendors/update_feed.rs`: Pi, Gemini CLI, OpenCode, omp; the same switch)"),
+    ("downloads.claude.ai", "the newest version of Claude Code (`vendors/claude.rs`: a page whose body is the version; the same switch)"),
+    ("duckduckgo.com", "the address field of the browser card, when what is typed is no address (`browser/stream.rs`; the command and the agent's tool never search)"),
+    ("claude.ai", "an install line that the first run and the Agents page SHOW, copy or type into a terminal for the person to run (`firstrun.rs`; never run by Cursio)"),
+    ("cursor.com", "an install line (as above) and a homepage of the catalogue (`firstrun.rs`, `catalogue.rs`)"),
+    ("opencode.ai", "an install line (as above) and a homepage of the catalogue"),
+    ("aider.chat", "a homepage of the catalogue of agents (`catalogue.rs`): shown, opened by a click"),
+    ("ampcode.com", "a homepage of the catalogue"),
+    ("app.factory.ai", "an install line of the catalogue (shown, copied or typed, never run)"),
+    ("block.github.io", "a homepage of the catalogue"),
+    ("cline.bot", "a homepage of the catalogue"),
+    ("factory.ai", "a homepage of the catalogue"),
+    ("kilo.ai", "a homepage of the catalogue"),
+    ("www.anthropic.com", "a homepage of the catalogue"),
+    ("www.augmentcode.com", "a homepage of the catalogue"),
+    ("127.0.0.1", "this computer: a forwarded port opened in the browser card (`forward.rs`), a dev server's link in a Thread (`chat_ui/cursor.rs`), and the page of a port (`workspace/tab_facts.rs`)"),
+    ("localhost", "this computer, as above"),
+    ("0.0.0.0", "recognised as this computer in the text of a Thread (`chat_ui/cursor.rs`), never contacted"),
+    ("www.w3.org", "the XML namespace of an SVG (`assets.rs`, `chat_ui/mermaid.rs`, `chat_ui/visual.rs`): a name that is written, never fetched"),
+    ("{dynamic}", "an address that a person types, pastes or clicks, or that an agent's text or a file names: the `@url` mention (`chat_ui/context.rs`: one `curl`, http and https only, \
+        no cookie, no login, `-q`), the browser card, a link that is opened in the person's own browser, the host of a pull request that `gh` is told, a plugin's source"),
+];
+
+#[test]
+fn the_hosts_that_the_code_names_are_the_hosts_of_the_table() {
+    let found = named_hosts();
+    let known: Vec<&str> = HOSTS.iter().map(|(host, _)| *host).collect();
+    let new: Vec<String> = found.iter().filter(|(host, _)| !known.contains(&host.as_str())).map(|(host, files)| format!("{host}: {}", files.join(", "))).collect();
+    let gone: Vec<&&str> = known.iter().filter(|host| !found.contains_key(**host)).collect();
+    assert!(
+        new.is_empty() && gone.is_empty(),
+        "the hosts that the code names are not the hosts of the table.\nnew (say why, and put it in the table of hosts of the README):\n{}\nno longer named (take the row out):\n{gone:?}",
+        new.join("\n")
+    );
+}

@@ -895,13 +895,24 @@ const MOST_PAGE_BYTES: u64 = 2_000_000;
 /// A page of the web, by `curl` (there is no client of its own in Cursio): http and https only, also after a redirect, and the
 /// address is an argument, never a part of a command line that a shell reads.
 fn fetch(url: &str) -> Result<Vec<u8>, String> {
+    fetch_with(crate::agents::on_path("curl").as_os_str(), url)
+}
+
+/// The words of the command line before the address: `-q` first, so that the person's own `.curlrc` is not read (it turns the config file off
+/// only as the FIRST word; a `user`, a `header` or a `cookie` in it would go to the host of whatever address an agent's text led to).
+const FETCH_WORDS: [&str; 14] =
+    ["-q", "--silent", "--show-error", "--location", "--max-redirs", "5", "--max-time", "15", "--proto", "=http,https", "--proto-redir", "=http,https", "--user-agent", "Cursio"];
+
+/// `fetch` with the program given, so that a test stands in for it.
+fn fetch_with(program: &std::ffi::OsStr, url: &str) -> Result<Vec<u8>, String> {
     use std::io::Read as _;
     use std::process::{Command, Stdio};
     if !crate::chat_offer::looks_like_url(url) {
         return Err("that is not an address that can be fetched".to_string());
     }
-    let mut child = Command::new(crate::agents::on_path("curl"))
-        .args(["--silent", "--show-error", "--location", "--max-redirs", "5", "--max-time", "15", "--proto", "=http,https", "--proto-redir", "=http,https", "--user-agent", "Cursio", "--"])
+    let mut child = Command::new(program)
+        .args(FETCH_WORDS)
+        .arg("--")
         .arg(url)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -928,6 +939,8 @@ fn fetch(url: &str) -> Result<Vec<u8>, String> {
     Ok(body)
 }
 
+#[cfg(test)]
+mod curlrc_tests;
 #[cfg(test)]
 mod hostile_tests;
 #[cfg(test)]

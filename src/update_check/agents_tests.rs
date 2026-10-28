@@ -152,7 +152,7 @@ fn a_page_feed_is_one_request_that_fails_on_an_error_is_https_only_and_follows_n
     let words = first_call(&dir);
     assert_eq!(
         words,
-        ["--silent", "--fail", "--max-time", "10", "--proto", "=https", "--user-agent", "Cursio", "--", "https://downloads.claude.ai/claude-code-releases/latest"]
+        ["-q", "--silent", "--fail", "--max-time", "10", "--proto", "=https", "--user-agent", "Cursio", "--", "https://downloads.claude.ai/claude-code-releases/latest"]
     );
     assert!(!words.iter().any(|word| matches!(word.as_str(), "-L" | "--location" | "--head")), "no redirect is followed");
     assert!(!words.iter().any(|word| word.contains(env!("CARGO_PKG_VERSION"))), "no version of this app is in the request");
