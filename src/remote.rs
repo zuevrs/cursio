@@ -1071,7 +1071,8 @@ fn connect_with(program: &str, machine: &MachineConfig, timeout: Duration) -> io
                 match crate::far::read_line_capped(&mut banner, &mut line, BANNER) {
                     Ok(crate::far::LineRead::End | crate::far::LineRead::Long) | Err(_) => break,
                     Ok(crate::far::LineRead::Line) => {
-                        if stdio::is_ready_line(&String::from_utf8_lossy(&line)) {
+                        let text = String::from_utf8_lossy(&line);
+                        if stdio::is_ready_line(&text) || stdio::is_glued_ready_line(&text) {
                             let _ = found.send(reader);
                             return;
                         }

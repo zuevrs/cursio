@@ -29,6 +29,20 @@ pub fn is_ready_line(line: &str) -> bool {
     line.trim_end().strip_prefix(READY).is_some_and(|rest| rest.is_empty() || rest.starts_with(' '))
 }
 
+/// Whether a line is the far end's ready line with the login's own unfinished line run into its front: a prompt, a title that is set or a
+/// colour that is reset, printed with no newline, leaves the line that the far end says next on the same line. Something other than blanks
+/// must stand in front, and only the word and its number may follow: a ready line that is only indented is a banner that quotes it
+/// (`is_ready_line` does not take it either), and so is a line that goes on in its own words.
+pub fn is_glued_ready_line(line: &str) -> bool {
+    let line = line.trim_end();
+    let Some(at) = line.rfind(READY) else {
+        return false;
+    };
+    let (before, after) = (&line[..at], &line[at + READY.len()..]);
+    let numbered = after.strip_prefix(' ').is_some_and(|number| !number.is_empty() && number.chars().all(|digit| digit.is_ascii_digit()));
+    (after.is_empty() || numbered) && before.chars().any(|letter| letter != ' ' && letter != '\t')
+}
+
 pub fn run() -> io::Result<()> {
     let stream = server::connect()?;
 
@@ -108,6 +122,32 @@ mod tests {
         assert!(!is_ready_line("cursio-stdio-readyish"));
         assert!(!is_ready_line("  cursio-stdio-ready"));
         assert!(!is_ready_line(""));
+    }
+
+    #[test]
+    fn a_ready_line_with_the_logins_unfinished_line_in_front_of_it_is_found_and_an_indented_one_is_not() {
+        for glued in [
+            "Password: cursio-stdio-ready 2",
+            "loading...cursio-stdio-ready 2\r",
+            "\u{1b}]0;devbox\u{7}\u{1b}[0mcursio-stdio-ready 12",
+            "\0\0\0cursio-stdio-ready 2",
+            "Welcome\rcursio-stdio-ready 2",
+            "\rcursio-stdio-ready 2",
+        ] {
+            assert!(is_glued_ready_line(glued), "{glued:?}");
+        }
+        for banner in [
+            "  cursio-stdio-ready 2",
+            "\tcursio-stdio-ready 2",
+            "cursio-stdio-ready 2",
+            "see cursio-stdio-readyish",
+            "run cursio-stdio-ready soon",
+            "run cursio-stdio-ready 2 now",
+            "Welcome to Ubuntu 24.04",
+            "",
+        ] {
+            assert!(!is_glued_ready_line(banner), "{banner:?}");
+        }
     }
 
     #[test]
