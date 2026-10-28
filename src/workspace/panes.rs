@@ -525,7 +525,8 @@ impl Workspace {
         let copy_on_select = self.config.terminal.copy_on_select;
         let min_contrast = self.config.terminal.terminal_min_contrast;
         let paste_confirm = self.config.terminal.paste_confirm;
-        let (wheel_speed, smooth_scroll) = (self.config.terminal.scroll_speed, self.config.terminal.smooth_scroll);
+        let (wheel_speed, smooth_scroll, overscroll) =
+            (self.config.terminal.scroll_speed, self.config.terminal.smooth_scroll, self.config.terminal.overscroll);
         let cursor_keys = crate::cursor_kit::Keys::of(&self.config.terminal);
         let (command_blocks, transient_prompts, notify_commands) = (
             self.config.terminal.command_blocks,
@@ -550,8 +551,7 @@ impl Workspace {
             view.copy_on_select = copy_on_select;
             view.min_contrast = min_contrast;
             view.paste_confirm = paste_confirm;
-            view.wheel_speed = wheel_speed;
-            view.smooth_scroll = smooth_scroll;
+            view.set_scrolling(wheel_speed, smooth_scroll, overscroll);
             view.cursor.keys = cursor_keys;
             view.suggest = suggest;
             view.tab_menu = tab_menu;

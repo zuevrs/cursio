@@ -328,6 +328,13 @@ pub enum Pick {
     RetryTurns(bool),
     /// Whether the Mac's idle sleep is stopped while an agent works (`keep_awake`: `off` or `while_working`).
     KeepAwake(config::KeepAwake),
+    /// Whether a pane moves by the pixel under a trackpad and glides the steps of a wheel (`terminal.smooth_scroll`: off unless the file says on).
+    SmoothScroll(bool),
+    /// Whether a pane that is pulled past the end of its history, or past the live screen, gives a little and springs back
+    /// (`terminal.overscroll`: off unless the file says on).
+    Overscroll(bool),
+    /// How far a wheel and a trackpad move a pane for the same turn: one of the five steps of `config::SCROLL_SPEED_STEPS` (`terminal.scroll_speed`).
+    ScrollSpeed(f32),
 }
 
 /// A number as it is written in the file: what was clicked to, and not the
@@ -570,6 +577,9 @@ impl Pick {
             Pick::NotifyLimitReset(on) => one("notifications", "limit_reset", Setting::Bool(*on)),
             Pick::RetryTurns(on) => one("", "retry_failed_turns", Setting::Bool(*on)),
             Pick::KeepAwake(keep) => one("", "keep_awake", Setting::Text(keep.word().to_string())),
+            Pick::SmoothScroll(on) => one("terminal", "smooth_scroll", Setting::Bool(*on)),
+            Pick::Overscroll(on) => one("terminal", "overscroll", Setting::Bool(*on)),
+            Pick::ScrollSpeed(speed) => one("terminal", "scroll_speed", Setting::Float(tidy(*speed))),
         }
     }
 
@@ -1578,6 +1588,9 @@ mod tests {
             Pick::Tools(config::ToolsSet::Screen),
             Pick::Track("my-agent".to_string()),
             Pick::Scrollback(5000),
+            Pick::SmoothScroll(true),
+            Pick::Overscroll(true),
+            Pick::ScrollSpeed(2.0),
             Pick::AddProjectRoot("~/Projects".to_string()),
             Pick::AddProjectRoot("~/code".to_string()),
             Pick::AcpAgent("Cursor Agent".to_string(), true),
@@ -1604,6 +1617,8 @@ mod tests {
             assert_eq!(config.agent_programs, vec!["my-agent"]);
             assert_eq!(config.tools.set, config::ToolsSet::Screen);
             assert_eq!(config.terminal.scrollback, 5000);
+            assert!(config.terminal.smooth_scroll && config.terminal.overscroll);
+            assert_eq!(config.terminal.scroll_speed, 2.0);
             assert_eq!(config.project_roots, vec!["~/Projects", "~/code"]);
             assert_eq!(config.acp_agents, vec!["Cursor Agent", "Gemini CLI"], "an agent is in the list once");
             // And taken back, to what they were, and what is set stays one key.

@@ -13,7 +13,8 @@ const LINES: &[(&str, &str, &[&str])] = &[
     ("glass", "| `glass` |", &["Reduce transparency", "Increase contrast"]),
     ("swap_ctrl_cmd", "| `[terminal]` |", &["`swap_ctrl_cmd`"]),
     ("scroll_speed", "| `[terminal]` |", &["`scroll_speed`", "Option"]),
-    ("smooth_scroll", "| `[terminal]` |", &["`smooth_scroll`"]),
+    ("smooth_scroll", "| `[terminal]` |", &["`smooth_scroll`", "by the pixel", "150 ms", "120 ms"]),
+    ("overscroll", "| `[terminal]` |", &["`overscroll`", "24 points", "250 ms", "needs `smooth_scroll`"]),
 ];
 
 fn row(start: &str) -> &'static str {
@@ -38,5 +39,7 @@ fn the_defaults_that_the_reference_gives_are_the_ones_of_an_empty_file() {
     assert_eq!(config.terminal.scroll_speed, 1.0);
     assert!(row("| `[terminal]` |").contains("(1 as it always was"), "the reference says that 1 is the speed it always had");
     assert!(!config.terminal.smooth_scroll && !config.terminal.swap_ctrl_cmd, "both are off until they are asked for");
+    assert!(!config.terminal.overscroll, "and so is the pull past the ends (`build82_terminal_feel`)");
+    assert!(row("| `[terminal]` |").contains("`overscroll` (off unless asked for"), "the reference says that it is off");
     assert!(!config.glass, "glass is off, and the row says what else turns it off");
 }

@@ -61,6 +61,8 @@ fn the_switches() -> Vec<Switch> {
         boolean("transient_prompts", Pick::TransientPrompts, |config| config.terminal.transient_prompts),
         boolean("notify_commands", Pick::NotifyCommands, |config| config.terminal.notify_commands),
         boolean("cursor_fade", Pick::CursorFade, |config| config.terminal.cursor_fade),
+        boolean("smooth_scroll", Pick::SmoothScroll, |config| config.terminal.smooth_scroll),
+        boolean("overscroll", Pick::Overscroll, |config| config.terminal.overscroll),
         Switch {
             table: "",
             key: "clipboard_osc52",

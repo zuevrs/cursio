@@ -19,6 +19,25 @@ pub(super) const CURSOR_FADE: (&str, &str) = (
 /// The fade's line while the blink is off: the fade does nothing then.
 const CURSOR_FADE_IDLE: &str = "Does nothing while Blink is off";
 
+/// What each of the scrolling rows says under its title, and the words a search for it goes by (as the cursor's: the page and its search read the same).
+pub(super) const SMOOTH_SCROLL: (&str, &str) = (
+    "Moves the text by the pixel and glides the steps of a wheel",
+    "smooth scrolling scroll pixel pixels trackpad wheel glide ease animation motion terminal pane rows whole lines reduce motion",
+);
+pub(super) const OVERSCROLL: (&str, &str) = (
+    "Gives a little at the ends of the history and springs back",
+    "overscroll rubber band bounce pull spring elastic end top bottom history live screen momentum inertia trackpad terminal pane",
+);
+pub(super) const SCROLL_SPEED: (&str, &str) = (
+    "Multiplies wheel and trackpad; Option on a wheel is five times faster",
+    "scroll speed faster slower fast slow slowest fastest wheel trackpad mouse multiplier option five times terminal pane",
+);
+/// The overscroll's line while smooth scrolling is off: a pane that moves by whole rows has nothing to pull.
+const OVERSCROLL_IDLE: &str = "Does nothing while Smooth scrolling is off";
+
+/// The five steps of `scroll_speed` with the names that the row shows (`config::SCROLL_SPEED_STEPS`).
+const SCROLL_SPEED_CHOICES: [(&str, f32); 5] = config::SCROLL_SPEED_STEPS;
+
 impl SettingsView {
     pub(super) fn appearance_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
         let config = &self.config;
@@ -189,6 +208,18 @@ impl SettingsView {
             |on| Pick::ClipboardOsc52(if on { config::ClipboardOsc52::Write } else { config::ClipboardOsc52::Off }),
             cx,
         );
+        // The overscroll is the smooth scroll's: a pane that moves by whole rows has nothing to pull. Its switch has the look of what does
+        // nothing then, and still turns, so that the choice can be made first and the smooth scroll after it (the cursor's fade does the same).
+        let smooth = self.switch("smooth-scroll", config.terminal.smooth_scroll, Pick::SmoothScroll, cx);
+        let pulled = self.switch("overscroll", config.terminal.overscroll, Pick::Overscroll, cx);
+        let pulled = if self.overscroll_matters() { pulled } else { Switched { el: pulled.el.opacity(controls::DISABLED), flip: pulled.flip } };
+        let speed = self.segments(
+            "scroll-speed",
+            &SCROLL_SPEED_CHOICES,
+            config::scroll_speed_step(config.terminal.scroll_speed),
+            Pick::ScrollSpeed,
+            cx,
+        );
         let now = config.terminal.scrollback;
         let scrollback = self.stepper(
             "scrollback",
@@ -242,6 +273,10 @@ impl SettingsView {
                 "history lines buffer scroll back memory output each pane keeps more lines use more memory",
                 scrollback,
             ),
+            Item::Heading("Scrolling"),
+            self.row("Smooth scrolling", SMOOTH_SCROLL.0, SMOOTH_SCROLL.1, smooth),
+            self.row("Overscroll", self.overscroll_words(), OVERSCROLL.1, pulled),
+            self.row("Scroll speed", SCROLL_SPEED.0, SCROLL_SPEED.1, speed),
             Item::Heading("Commands"),
             // The `cursio` command on the PATH, which a terminal outside Cursio and the panes inside it run (`command_row`).
             self.command_line_item(cx),
@@ -380,6 +415,30 @@ impl SettingsView {
             terminal.cursor_blink.word(),
             if terminal.cursor_fade { "on" } else { "off" },
             if self.fade_matters() { "" } else { " (dimmed: the blink is off)" },
+        )
+    }
+
+    /// What the overscroll row says under its title: what it does, or that it does nothing while smooth scrolling is off (the search table says the same).
+    pub(super) fn overscroll_words(&self) -> &'static str {
+        if self.overscroll_matters() { OVERSCROLL.0 } else { OVERSCROLL_IDLE }
+    }
+
+    /// Whether the overscroll can show: a pane that moves by whole rows is never pulled.
+    fn overscroll_matters(&self) -> bool {
+        self.config.terminal.smooth_scroll
+    }
+
+    /// What the scrolling rows say, for tests and scripts: what is chosen, and whether the overscroll row has the look of what does nothing.
+    pub(super) fn describe_scrolling(&self) -> String {
+        let terminal = &self.config.terminal;
+        let named = SCROLL_SPEED_CHOICES.iter().find(|(_, step)| *step == config::scroll_speed_step(terminal.scroll_speed));
+        format!(
+            "  scrolling: smooth {}, overscroll {}{}, speed {} ({})\n",
+            if terminal.smooth_scroll { "on" } else { "off" },
+            if terminal.overscroll { "on" } else { "off" },
+            if self.overscroll_matters() { "" } else { " (dimmed: smooth scrolling is off)" },
+            named.map_or("?", |(name, _)| *name),
+            terminal.scroll_speed,
         )
     }
 
