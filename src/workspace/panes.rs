@@ -322,12 +322,20 @@ impl Workspace {
                 continue;
             };
             // The floats of the tab are panes like its leaves, made or attached the same way, and then put over it.
-            let floating: Vec<(PaneId, &crate::config::FloatState)> = tab
+            let mut floating: Vec<(PaneId, &crate::config::FloatState)> = tab
                 .floats
                 .iter()
                 .filter(|_| !parked)
                 .filter_map(|float| Some((resolve(float.pane, float.cwd.as_deref())?, float)))
                 .collect();
+            // A layout written by hand, or by a version that let a tab keep more, may name more floats than a tab keeps (`MAX_FLOATS`): the
+            // first stay over the tab, and the panes of the others are put in the pile, where nothing is lost and nothing is over the tab.
+            for (extra, _) in floating.split_off(floating.len().min(float::MAX_FLOATS)) {
+                self.parked_panes.push(extra);
+                if !same_server {
+                    self.session.set_parked(extra, true);
+                }
+            }
             for (id, mark) in marked {
                 if let Some(pane) = self.panes.get_mut(&id) {
                     pane.mark = mark;

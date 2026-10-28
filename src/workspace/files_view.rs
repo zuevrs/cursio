@@ -414,7 +414,10 @@ impl Workspace {
             }
             Some(tree) => match self.files.list.clone() {
                 Some(list) if self.files.list_rows > 0 => {
-                    let this = cx.entity();
+                    // A weak handle: the tree keeps the closure that draws its rows (`Tree::item` puts it into the tree's state, which
+                    // `files.list` holds), and these two closures are in what that one holds. A strong handle made a ring of the window,
+                    // the list and the closures, and a window whose files had been drawn was never let go of when it was closed.
+                    let this = cx.entity().downgrade();
                     let tree_focus = self.card_stop_handle("files-tree", cx);
                     let tree_focused = tree_focus.is_focused(window);
                     let shown = files_list::Shown {
@@ -438,11 +441,12 @@ impl Workspace {
                                         this.file_anchored(&path);
                                         this.file_clicked(&path, false, window, cx);
                                     }
-                                });
+                                })
+                                .ok();
                             }
                         }),
                         menu: Rc::new(move |path, dir, at, window, cx| {
-                            this.update(cx, |this, cx| this.open_files_menu(path, dir, at, window, cx));
+                            this.update(cx, |this, cx| this.open_files_menu(path, dir, at, window, cx)).ok();
                         }),
                         width: rect.w,
                     };

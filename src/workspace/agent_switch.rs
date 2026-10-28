@@ -18,7 +18,7 @@ use crate::handoff::{self, Brief, HandoffMode, Origin, Where};
 use crate::sessions::Product;
 
 /// How many projects the memory of the last agent keeps.
-const MOST: usize = 40;
+pub(super) const MOST: usize = 40;
 
 /// The agent that a Thread was last started or switched to in each project, the latest first: a new Thread in a project takes it. A project
 /// is its root folder as the window knows it (`Found::root`), an agent is its id in the catalogue (`catalogue::Entry::id`). It is kept in
