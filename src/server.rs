@@ -3408,6 +3408,10 @@ impl Server {
         lock(&self.parent_reports).remove(&id);
         lock(&self.held_inputs).remove(&id);
         lock(&self.feeds).remove(&id);
+        // A helper that finished while its Manager was not waiting is remembered as a pair, until the Manager waits for it. A pane that is
+        // closed first (or a Manager that is) is waited for by no one: its pairs go, or a Manager that opens and closes helpers all day fills
+        // the set without an end.
+        lock(&self.unwaited_wakes).retain(|&(parent, child)| parent != id && child != id);
         lock(&self.stop_timer).due.remove(&id);
         crate::asked::clear_subagent_asks_for(id);
         // What it started is kept: how it ended is what the Board says under its Manager, with a way back (`server_lineage`).
@@ -5864,12 +5868,18 @@ mod power_mode_tests;
 #[cfg(test)]
 #[path = "server_doors_tests.rs"]
 mod doors_tests;
+/// The pairs of `unwaited_wakes` go with the pane of either end when it is closed (`night_unbounded_growth`).
+#[cfg(test)]
+#[path = "server_unwaited_tests.rs"]
+mod unwaited_tests;
 
 fn start_daemon() -> std::io::Result<()> {
     use std::os::unix::process::CommandExt as _;
     use std::process::{Command, Stdio};
     let dir = config::data_dir();
     make_data_dir(&dir)?;
+    // The log only ever grows: it is cut to its end when it has grown past a bound, before this run adds to it (no log yet is no matter).
+    let _ = crate::log_tidy::tidy(&config::log_path(), crate::log_tidy::MOST, crate::log_tidy::KEEP);
     let log = std::fs::OpenOptions::new()
         .create(true)
         .append(true)
