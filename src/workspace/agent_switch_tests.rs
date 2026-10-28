@@ -213,7 +213,9 @@ fn a_choice_that_cannot_go_on_says_so_in_a_plain_line_and_changes_nothing(cx: &m
     cx.run_until_parked();
     ask(cx, handle, &ws, "beta", false);
     let (text, bad) = note_of(cx, &ws).expect("a Thread at work is not cut");
-    assert_eq!(text, "Alpha is at work: wait for the turn to end, or stop it first");
+    // The words of build87 (t4, S7): the line says what to do, which is to stop the agent first and then choose another (it said `wait for the turn to
+    // end, or stop it first`).
+    assert_eq!(text, "Alpha is at work. Stop the agent first, then choose another");
     assert!(bad);
 
     let after = cx.update(|cx| ws.read(cx).panes.keys().copied().collect::<Vec<_>>());

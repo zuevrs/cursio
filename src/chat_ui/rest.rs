@@ -134,6 +134,12 @@ impl Marks {
         self.pane.get().1
     }
 
+    /// Where the pane's foot was in the last frame, in real points from the top of the window; none until a frame has drawn the pane.
+    pub(super) fn pane_bottom(&self) -> Option<f32> {
+        let (top, height) = self.pane.get();
+        (height > 0.0).then_some(top + height)
+    }
+
     /// Where the pane stood sideways in the last frame, as its left edge and its right edge in real points from the left of the window: what a
     /// popup that must stay inside the pane is kept to (a window may hold other panes and a rail beside this one, so the window's edge is not
     /// the pane's). None until a frame has drawn the pane.

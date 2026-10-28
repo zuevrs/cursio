@@ -684,12 +684,17 @@ impl Workspace {
     }
 
     pub(super) fn say_for(&mut self, id: PaneId, text: String, bad: bool, lasts: Duration, cx: &mut Context<Self>) {
+        self.say_note(id, text, bad, lasts, false, cx);
+    }
+
+    /// `say_for`, and where the note stands: over the Thread's field when `above_field` (see `PaneNote`), in the corner of the pane when not.
+    pub(super) fn say_note(&mut self, id: PaneId, text: String, bad: bool, lasts: Duration, above_field: bool, cx: &mut Context<Self>) {
         let Some(pane) = self.panes.get_mut(&id) else {
             return;
         };
         self.notes += 1;
         let which = self.notes;
-        pane.note = Some(PaneNote { id: which, text, bad, lasts });
+        pane.note = Some(PaneNote { id: which, text, bad, lasts, above_field });
         cx.notify();
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(lasts).await;

@@ -251,6 +251,8 @@ mod project_settings_tests;
 mod first_thread_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod switched_seam_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod agent_switch_note_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
@@ -407,17 +409,45 @@ struct PaneNote {
     bad: bool,
     /// How long it stays.
     lasts: Duration,
+    /// It is about the Thread's field (why a choice of agent did not go on): in a Thread it stands over the field, where the corner would have it over
+    /// the lower edge of the field's buttons. Every other note keeps the corner.
+    above_field: bool,
+}
+
+/// How far over the foot of a pane's body a note stands in the corner.
+const NOTE_FOOT: f32 = 12.0;
+/// The room under what a Thread draws at the foot of its pane: the body's own padding (`pb` of the body in `pane_view`).
+const BODY_FOOT: f32 = 10.0;
+/// The room between a note that stands over a Thread's field and the field.
+const NOTE_GAP: f32 = 6.0;
+/// How wide a note may be at the most, and what a letter of it takes, and what stands beside its words (the picture, the gap and the padding).
+const NOTE_MAX: f32 = 640.0;
+const NOTE_LETTER: f32 = 6.0;
+const NOTE_BESIDE: f32 = 44.0;
+
+/// How far over the foot of the pane's body the note stands: in the corner, but for a note that is about the Thread's field, in a pane that draws a
+/// Thread with its field at the foot (it is in the middle of an empty one, which leaves the foot free): over everything that the Thread keeps there.
+fn note_foot(note: &PaneNote, chat: Option<&Entity<crate::chat_ui::ChatView>>, cx: &gpui_kit::App) -> f32 {
+    match chat.filter(|_| note.above_field).and_then(|chat| chat.read(cx).field_room()) {
+        Some(room) => BODY_FOOT + room + NOTE_GAP,
+        None => NOTE_FOOT,
+    }
 }
 
 /// The small note in the corner of a pane. It comes in over `Motion::FAST`, rising a few points into its place, stays for a
-/// moment and goes over `Motion::SLOW`; for someone who asked for less motion it stays, and goes.
-fn pane_note(note: &PaneNote, theme: Theme, still: bool) -> impl IntoElement {
+/// moment and goes over `Motion::SLOW`; for someone who asked for less motion it stays, and goes. `room` is how wide the pane leaves it: a sentence
+/// that cannot be told in one line of that room (the refusal of a choice is sixty letters) goes on a second line, whole, and never stands out of the
+/// pane; a short one is the one line of 24 points it always was.
+fn pane_note(note: &PaneNote, theme: Theme, still: bool, foot: f32, room: f32) -> impl IntoElement {
     let (copy, said, bad, lasts) = (note.id, note.text.clone(), note.bad, note.lasts);
-    let note = div()
+    // About six points to a letter at this size, and the picture, the gap and the padding beside the words.
+    let lines = said.chars().count() as f32 * NOTE_LETTER > room.min(NOTE_MAX) - NOTE_BESIDE;
+    let note = probe::named(div(), || "pane-note".to_string())
         .absolute()
         .right(px(18.0))
-        .bottom(px(12.0))
-        .h(px(24.0))
+        .bottom(px(foot))
+        .when(lines, |note| note.min_h(px(24.0)).py(px(3.0)))
+        .when(!lines, |note| note.h(px(24.0)))
         .px(px(10.0))
         .flex()
         .items_center()
@@ -426,7 +456,7 @@ fn pane_note(note: &PaneNote, theme: Theme, still: bool) -> impl IntoElement {
         .bg(theme.overlay)
         .border_1()
         .border_color(theme.overlay_border)
-        .max_w(px(640.0))
+        .max_w(px(room.min(NOTE_MAX)))
         .text_size(px(11.5))
         .text_color(theme.text_dim)
         .child(if bad {
@@ -434,14 +464,14 @@ fn pane_note(note: &PaneNote, theme: Theme, still: bool) -> impl IntoElement {
         } else {
             glyph(assets::CHECK, controls::ICON, theme.text)
         })
-        .child(div().min_w_0().truncate().child(SharedString::from(said)));
+        .child(div().min_w_0().when(!lines, |words| words.truncate()).child(SharedString::from(said)));
     if still {
         note.into_any_element()
     } else {
         note.with_animation(("note", copy), Animation::new(lasts), move |note, delta| {
             let coming = widgets::Motion::enter(delta * lasts.as_secs_f32() / widgets::Motion::FAST.as_secs_f32());
             let clear = widgets::Motion::clear(delta, lasts, widgets::Motion::FAST, widgets::Motion::SLOW);
-            note.opacity(clear).bottom(px(12.0 - controls::RISE_SHEET * (1.0 - coming)))
+            note.opacity(clear).bottom(px(foot - controls::RISE_SHEET * (1.0 - coming)))
         })
         .into_any_element()
     }

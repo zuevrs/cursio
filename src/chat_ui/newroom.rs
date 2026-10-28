@@ -178,6 +178,11 @@ struct Marks {
     /// card (`anchor`, `door`) says where it is laid out and not where the move has got to, so that the stand of the field is decided by
     /// the place the card is going to, and not by one that it passes.
     slid: Cell<f32>,
+    /// Where the top of the composer was drawn in the last frame in which it stood at the foot of the pane (the top of what is docked over the field,
+    /// or of the field itself; in the window, in real points), and how far the pill on the card's top edge reaches over it, in points of the design;
+    /// none when that frame had the field in the middle (see `ChatView::field_room`). It is the drawn place and not the one the list ends at: the
+    /// working line takes some of the field's room under the card, and what stands there is not the composer's own.
+    foot: Cell<Option<(f32, f32)>>,
 }
 
 /// A mark with nothing to see, at the corner of what it is in and as big as it, that says where that is (see `rest::pane_mark`).
@@ -281,6 +286,23 @@ impl ChatView {
             marks.top.set(Some(f32::from(bounds.top())));
             marks.height.set(Some(f32::from(bounds.size.height)));
         })
+    }
+
+    /// What the composer says of itself when its children are laid out: where its top is drawn, and nothing where the field stands in the middle
+    /// (see `field_room`). `lift` is how far the pill on the card's top edge reaches over the composer.
+    pub(super) fn foot_listener(&self, middle: bool, lift: f32) -> impl Fn(Vec<gpui_kit::Bounds<gpui_kit::Pixels>>, &mut Window, &mut App) + 'static {
+        let marks = self.placing.marks.clone();
+        move |bounds, _, _| marks.foot.set(if middle { None } else { bounds.first().map(|bounds| (f32::from(bounds.origin.y), lift)) })
+    }
+
+    /// How much room the Thread keeps at the foot of its pane, from the Thread's own foot up to the top of what is drawn there: the field, what is
+    /// docked over it and the pill that reaches over the field's top edge, with what stands under them, in points of the design. None while the
+    /// field stands in the middle of the pane (an empty Thread) and before the first frame. The window asks it to put a note over the field and not
+    /// over its buttons. Both ends are read where they were drawn, in the window, so that nothing between them has to be known.
+    pub fn field_room(&self) -> Option<f32> {
+        let (top, lift) = self.placing.marks.foot.get()?;
+        let room = self.rest.marks.pane_bottom()? - top;
+        (room > 0.0).then(|| crate::scale::design(room) + lift)
     }
 
     /// A mark in what the list of offers stands on, for a frame in which the field stands in the middle to say where that begins: where it is
