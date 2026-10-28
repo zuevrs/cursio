@@ -9,6 +9,8 @@ use crate::chat_ui::side::{Made, Maker};
 use std::cell::RefCell;
 use std::rc::Rc;
 
+mod interactions_side;
+
 pub(super) type Boxes = std::collections::BTreeMap<String, (f32, f32, f32, f32)>;
 
 /// What the stand-in way of starting a pane was asked, and the pane it made.

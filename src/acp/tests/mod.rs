@@ -57,6 +57,8 @@ mod unread_asks;
 mod tool_hold;
 mod tool_cancel;
 mod dsh_tool_titles;
+mod interactions;
+mod interactions_sweep;
 
 pub(super) fn options(interactive: bool) -> Options {
     Options {
