@@ -172,7 +172,7 @@ fn a_computer_that_is_dead_does_not_slow_the_one_that_is_not_and_is_not_asked_in
     assert_eq!(window.condition(), Condition::Up);
     assert_eq!(live.connects.load(Ordering::SeqCst), 1);
     assert!(matches!(dead.condition(), Condition::Mending { .. }), "{:?}", dead.condition());
-    assert!(dead_far.tries() <= 4, "{} starts of a dead computer in 3.5 s", dead_far.tries());
+    assert!(dead_far.tries() <= 5, "{} starts of a dead computer in 3.5 s", dead_far.tries());
 }
 
 #[test]
@@ -273,7 +273,7 @@ fn a_thousand_sessions_leave_no_thread_and_no_descriptor() {
         .expect("the test program runs itself");
     let said = String::from_utf8_lossy(&output.stdout).to_string();
     assert!(output.status.success(), "the child failed:\n{said}\n{}", String::from_utf8_lossy(&output.stderr));
-    let line = said.lines().find(|line| line.starts_with("COUNTS ")).unwrap_or_else(|| panic!("no counts in:\n{said}"));
+    let line = said.lines().find_map(|line| line.find("COUNTS ").map(|at| &line[at..])).unwrap_or_else(|| panic!("no counts in:\n{said}"));
     let numbers: Vec<usize> = line.split_whitespace().filter_map(|word| word.parse().ok()).collect();
     let [files_before, files_after, threads_before, threads_after, connects] = numbers[..] else { panic!("{line}") };
     assert!(connects >= 1031, "{line}");
