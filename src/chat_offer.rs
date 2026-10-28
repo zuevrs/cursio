@@ -111,6 +111,21 @@ pub const HINTS: [Hint; 3] = [
     Hint { word: "url:", about: "A page of the web, summarised: paste its address" },
 ];
 
+/// An earlier Thread of the project, as the `@` list says it: what `chat_ui::thread_refs` reads of it is not here, only what a row shows
+/// and what is needed to find it again when it is chosen.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Earlier {
+    pub product: Product,
+    /// The id its agent knows it by.
+    pub id: String,
+    /// What it is called: one line.
+    pub name: String,
+    /// How long ago it was last written to, as the lists of the window say it (`2d ago`).
+    pub ago: String,
+    /// Only its name is known: its agent keeps it where Cursio cannot read it.
+    pub said_only: bool,
+}
+
 /// One thing that is offered.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Offer {
@@ -136,6 +151,9 @@ pub enum Offer {
     TerminalOnly(Away),
     /// A command of the agent's own screen that has a window of its own here (`Sheet`): chosen, it opens that window over the Thread.
     Window(Sheet),
+    /// An earlier Thread of the project (`@`, under the files): it goes along with the message as a chip and a block, and no word of it is
+    /// put in the field.
+    Thread(Earlier),
 }
 
 /// A path as a mention: `@name` ends at a space, so a path that has one is put in quotes after the `@`.
@@ -160,6 +178,8 @@ impl Offer {
             Offer::Pick(pick) => format!("{} ", pick.value),
             Offer::TerminalOnly(away) => format!("/{} ", away.name),
             Offer::Window(sheet) => format!("/{} ", sheet.name()),
+            // The chip stands for it: nothing of it stays in the words.
+            Offer::Thread(_) => String::new(),
         }
     }
 
@@ -179,6 +199,7 @@ impl Offer {
             Offer::Pick(pick) => pick.title.clone(),
             Offer::TerminalOnly(away) => format!("/{}", away.name),
             Offer::Window(sheet) => format!("/{}", sheet.name()),
+            Offer::Thread(earlier) => earlier.name.clone(),
         }
     }
 
@@ -205,6 +226,7 @@ impl Offer {
             Offer::TerminalOnly(away) if away.terminal => String::new(),
             Offer::TerminalOnly(_) => "Not available in a Thread".to_string(),
             Offer::Window(sheet) => sheet.about().to_string(),
+            Offer::Thread(earlier) => format!("{} \u{b7} {}", earlier.product.name(), earlier.ago),
         }
     }
 
@@ -225,12 +247,13 @@ impl Offer {
             Offer::Builtin(_) | Offer::Window(_) => Some(Section::Thread),
             Offer::Command(_) | Offer::Skill(_) => Some(Section::Agent),
             Offer::TerminalOnly(_) => Some(Section::Terminal),
+            Offer::Thread(_) => Some(Section::Threads),
             _ => None,
         }
     }
 }
 
-/// The three parts of the `/` menu, in the order they are listed.
+/// The three parts of the `/` menu, in the order they are listed, and the part of the `@` list that comes after its files.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Section {
     /// What the window does for the thread itself.
@@ -239,6 +262,8 @@ pub enum Section {
     Agent,
     /// What the agent's own screen has and a thread has not.
     Terminal,
+    /// The earlier Threads of the project, under the files of an `@`.
+    Threads,
 }
 
 impl Section {
@@ -247,7 +272,16 @@ impl Section {
             Section::Thread => "Thread",
             Section::Agent => "Agent",
             Section::Terminal => "In terminal",
+            Section::Threads => "Threads",
         }
+    }
+
+    /// Whether a quiet head stands over each part of a list of these rows: where the list has more than one part, and where the earlier
+    /// Threads stand under rows that are not theirs (the files), for a row with a logo and an agent's name is no file and should not be
+    /// taken for one. A list of the `/` menu that has one part has none.
+    pub fn parted(rows: &[Offer]) -> bool {
+        let sections: Vec<Section> = rows.iter().filter_map(Offer::section).collect();
+        sections.windows(2).any(|pair| pair[0] != pair[1]) || sections.contains(&Section::Threads)
     }
 }
 
@@ -1148,6 +1182,7 @@ mod omp_screen_tests;
 mod omp_window_tests;
 #[cfg(test)]
 mod omp_door_tests;
+mod thread_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

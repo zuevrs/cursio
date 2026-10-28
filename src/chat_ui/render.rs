@@ -420,6 +420,12 @@ impl Render for ChatView {
                     cx.stop_propagation();
                 }
             }))
+            // Backspace at the start of the field takes back the chip of an earlier Thread, before the field would do nothing with it.
+            .capture_action(cx.listener(|this, _: &Backspace, _, cx| {
+                if this.take_back_thread(cx) {
+                    cx.stop_propagation();
+                }
+            }))
             .on_action(cx.listener(|this, _: &crate::actions::PasteAsText, window, cx| this.paste_as_text(window, cx)))
             .on_action(cx.listener(|_, _: &crate::actions::CopySelection, window, cx| {
                 window.dispatch_action(Box::new(gpui_kit::component::input::Copy), cx);

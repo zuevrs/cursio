@@ -9,6 +9,7 @@
 //! What is decided (which Threads are offered, how a name is cut, where an excerpt ends) is a plain function with a test; what touches a
 //! disk is at the end.
 
+use crate::chat_offer;
 use crate::graphemes;
 use crate::handoff::{self, Brief, Origin};
 use crate::sessions::{Past, Product};
@@ -33,6 +34,8 @@ const GOES_ON: char = '\u{2026}';
 
 /// What the block says of itself first. A script and the tool's words look for it.
 pub const HEAD: &str = "A Thread from this project, for reference: ";
+/// What the block says of a Thread that only its name is known of; the chip's words are made from it again (`tip_in`).
+const CANNOT_READ: &str = "keeps this Thread where Cursio cannot read it";
 
 /// One earlier Thread that `@` may offer.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -54,6 +57,11 @@ impl Thread {
     /// Whether only the name is known of it: its agent keeps it where Cursio cannot read it.
     pub fn said_only(&self) -> bool {
         self.file.is_none()
+    }
+
+    /// What a row of the `@` list says of it: its name, whose it is and how long ago it was last written to, at `now`.
+    pub fn earlier(&self, now: SystemTime) -> chat_offer::Earlier {
+        chat_offer::Earlier { product: self.product, id: self.id.clone(), name: self.name.clone(), ago: crate::elapsed::ago_at(now, self.at), said_only: self.said_only() }
     }
 }
 
@@ -127,7 +135,7 @@ fn rank(thread: &Thread, typed: &str) -> Option<u8> {
 /// Whether what was typed after the `@` is for one of the other kinds (`@folder:src`), whose rows are not the Threads'.
 fn for_another_kind(typed: &str) -> bool {
     let lowered = typed.to_lowercase();
-    ["folder:", "symbol:", "url:", "diff:"].iter().any(|word| lowered.starts_with(word))
+    ["folder:", "symbol:", "sym:", "url:", "diff:"].iter().any(|word| lowered.starts_with(word))
 }
 
 /// The Threads that go with what was typed after the `@`, at most `most`: the best match first, and the newest first among equals.
@@ -234,7 +242,7 @@ pub fn block(thread: &Thread, excerpt: Option<&Excerpt>, tools: bool) -> String 
             }
         }
         None => out.push_str(&format!(
-            "\n{agent} keeps this Thread where Cursio cannot read it, so its name is all that is known of it here.\n"
+            "\n{agent} {CANNOT_READ}, so its name is all that is known of it here.\n"
         )),
     }
     out.push_str(&format!("\nIts session id: {}\n", thread.id));
@@ -251,13 +259,27 @@ pub fn label_of(thread: &Thread) -> String {
 }
 
 /// What the chip says when it is rested on: for a Thread that cannot be read, that only its name goes along.
-pub fn tip_of(thread: &Thread) -> String {
-    let agent = thread.product.name();
-    if thread.said_only() {
-        format!("{agent} keeps this Thread where Cursio cannot read it: only its name goes along")
+fn tip_words(agent: &str, day: &str, said_only: bool) -> String {
+    if said_only {
+        format!("{agent} {CANNOT_READ}: only its name goes along")
     } else {
-        format!("{agent}, {}: its first message, its last answer and the files it changed go along", day_of(thread.at))
+        format!("{agent}, {day}: its first message, its last answer and the files it changed go along")
     }
+}
+
+/// The same for a Thread that is in hand.
+#[cfg(test)]
+pub fn tip_of(thread: &Thread) -> String {
+    tip_words(thread.product.name(), &day_of(thread.at), thread.said_only())
+}
+
+/// The same from the block's own words, which is what a chip is made from once the block is kept: none for words that are not a block's.
+pub fn tip_in(words: &str) -> Option<String> {
+    let head = words.lines().next()?.strip_prefix(HEAD)?;
+    let inside = head.rsplit_once(" (")?.1.strip_suffix(')')?;
+    let mut parts = inside.split(", ");
+    let (agent, day) = (parts.next()?, parts.next()?);
+    Some(tip_words(agent, day, words.contains(CANNOT_READ)))
 }
 
 // ---- what touches the disk -------------------------------------------------------------------------------------------------

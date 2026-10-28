@@ -38,7 +38,7 @@ use crate::workspace::glyph;
 use gpui_kit::component::attachment::{Attachment, AttachmentContent, AttachmentDescription, AttachmentMedia, AttachmentTitle};
 use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
 use gpui_kit::component::clipboard::Clipboard;
-use gpui_kit::component::input::{Escape, InputEvent, MoveDown, MoveUp, Paste, Position, Textarea, TextareaState};
+use gpui_kit::component::input::{Backspace, Escape, InputEvent, MoveDown, MoveUp, Paste, Position, Textarea, TextareaState};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
 use gpui_kit::component::message_scroller::{MessageScroller, MessageScrollerState};
 use gpui_kit::component::text::{TextView, TextViewStyle};
@@ -504,6 +504,8 @@ fn offer_icon(offer: &Offer) -> &'static str {
         Offer::Builtin(_) | Offer::Pick(_) => assets::COMMAND,
         Offer::TerminalOnly(_) => assets::PROMPT,
         Offer::Window(_) => assets::HISTORY,
+        // Whose it is: the mark of its agent, as the Sessions card and the search wear it.
+        Offer::Thread(earlier) => crate::mark::auto_logo(earlier.product.key()).unwrap_or(assets::BOT),
     }
 }
 
