@@ -159,6 +159,8 @@ fn run(dir: &Path, args: &[&str], patience: Duration) -> Result<Said, String> {
         .stderr(Stdio::piped());
     // `-C` does not undo a `GIT_DIR` of the caller: `archive` would remove another repository's worktree and branch.
     crate::gitops::forget_repository(&mut command);
+    // Its own group, so that a hook that never ends is ended with the git that was given up on, and not left running in the new folder.
+    crate::gitops::lead_group(&mut command);
     let mut child = command.spawn().map_err(|error| format!("cannot run git: {}", crate::io_words::why(&error)))?;
     let (out, err) = (drain(child.stdout.take()), drain(child.stderr.take()));
     let deadline = Instant::now() + patience;
@@ -167,8 +169,7 @@ fn run(dir: &Path, args: &[&str], patience: Duration) -> Result<Said, String> {
             Ok(Some(status)) => break Some(status),
             Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(3)),
             _ => {
-                let _ = child.kill();
-                let _ = child.wait();
+                crate::gitops::end_group(&mut child);
                 break None;
             }
         }
