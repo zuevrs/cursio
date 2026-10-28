@@ -7,3 +7,13 @@ Use GitHub's private vulnerability reporting: open the Security tab of this repo
 Cursio is an alpha and one person's project. Only the latest release gets fixes, and no time to answer is promised.
 
 What counts as a security problem for this program: Cursio starts programs and agents on your machine, reads the agents' own session files, and talks to a session server on another computer over ssh. A way to make it run what you did not ask for, to read what it should not, or to send your data somewhere else is a security problem. Anything else is a fault for the [Issues page](https://github.com/cursio-dev/cursio/issues).
+
+## Known limits
+
+These are known, and they are how Cursio works today. Each one says what you can do about it.
+
+- **A forwarded port is open to the whole Mac.** A port that Cursio forwards from a Computer listens on `127.0.0.1` of this Mac, so every account on the Mac can connect to it while it is open. Do not forward a port that only you should reach.
+- **A Thread's agent is given tools that act, unless you turn them off.** With the usual setting (`panes`) the agent can start a program, type into another pane and run a script in the page of Cursio's browser. These act through Cursio with your rights, outside the agent's own sandbox, and whether the agent asks you first is that agent's own setting. To turn them off, put `chat_tools = "none"` in the config file, or switch off "Threads in Cursio" on the Tools page of the settings.
+- **The guard rails of those tools are not a boundary.** The refusal to type into the agent's own pane and the rule that a helper never starts with more power than its Manager take the asker from what it says about itself (`CURSIO_PANE`), and a program that can run a shell can say something else. The boundary is the agent's own sandbox and approvals.
+- **The agent's browser tool can open `file:` and `data:` pages**, as well as `http`, `https` and `about`.
+- **A terminal keeps an unfinished escape string.** A program that prints the start of an OSC string (`ESC ]`) and never ends it makes the pane hold everything it prints after that, with no limit, until the string ends or the pane is closed. It costs memory only.
