@@ -482,13 +482,14 @@ fn a_stop_stays_until_the_person_turns_that_switch_on_again() {
     record.fix_stop = Some(Reason::Cap);
     record.merge_stop = Some(Reason::MergeRefused("a review is required".to_string()));
     assert_eq!(record.effective(), Switches::default(), "both are off while stopped");
-    assert_eq!(record.stopped(), Some(&Reason::Cap), "the line says the fixing's stop first");
+    assert_eq!(record.shown_stop(), Some(&Reason::Cap), "the line says the fixing's stop first");
     record.turn(Which::Merge, true);
     assert_eq!(record.merge_stop, None, "the person said it again");
     assert_eq!(record.effective(), Switches { fix: false, merge: true });
     assert_eq!(record.fix_stop, Some(Reason::Cap), "the other side is as it was");
     record.turn(Which::Fix, false);
     assert!(record.fix_stop.is_some(), "turning off takes nothing away");
+    assert_eq!(record.shown_stop(), None, "but a side that is off says nothing, whatever stopped it");
 }
 
 // ---- the sweep: every state, the rules ---------------------------------------------------------

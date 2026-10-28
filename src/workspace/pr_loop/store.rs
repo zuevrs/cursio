@@ -72,6 +72,9 @@ pub(super) fn load(url: &str) -> Record {
 /// Keeps `record` for a pull request: the file is read again, the entry is put, and the file is written. A failure to write comes back
 /// (the record in memory is still right for this run, and the next change writes again).
 pub(super) fn save(url: &str, record: &Record) -> std::io::Result<()> {
+    // One writer at a time in this process: what two folders save at once is each its own entry, and neither takes the other's away.
+    static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _writing = ONE_AT_A_TIME.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let path = Store::path();
     let (mut store, unreadable) = Store::read(&path);
     if unreadable {

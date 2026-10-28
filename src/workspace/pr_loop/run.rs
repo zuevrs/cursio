@@ -82,7 +82,7 @@ impl Looking {
     /// What the view says of it. A stop that is kept shows over what the decision says, unless the pull request is done.
     pub(in crate::workspace) fn view(&self) -> LoopView {
         let done = matches!(self.step, Some(Step::Stop(Reason::Merged | Reason::Closed)));
-        let line = match (&self.step, self.record.stopped()) {
+        let line = match (&self.step, self.record.shown_stop()) {
             (_, Some(reason)) if !done => Some(Line { words: reason.words(), tone: reason.tone() }),
             (Some(step), _) => line(step, &self.record.tries),
             (None, _) => None,
@@ -134,6 +134,17 @@ fn passes_by_itself(error: &gitops::Error) -> bool {
     matches!(error, gitops::Error::Offline { .. } | gitops::Error::Timeout { .. } | gitops::Error::NotReady { .. } | gitops::Error::Busy)
 }
 
+/// `on` or `off`, as the line of `describe` says a switch.
+fn on_off(on: bool) -> &'static str {
+    if on { "on" } else { "off" }
+}
+
+/// What GitHub's rules said of a merge they refused, as they said it: the first line of `gh`'s own words, or what the error says where it
+/// kept none. It is for the person's eyes (the line under the switches) and goes to no agent.
+fn refusal_words(error: &gitops::Error) -> String {
+    error.output().and_then(|said| said.lines().map(str::trim).find(|line| !line.is_empty())).map_or_else(|| error.to_string(), str::to_string)
+}
+
 impl Workspace {
     /// Whether the switches are offered in this window: the squash is made by `gh` on this computer, so a window of another computer has
     /// none.
@@ -147,6 +158,27 @@ impl Workspace {
             return None;
         }
         Some(self.files.card.ship.folders.get(root)?.looking.view())
+    }
+
+    /// What a scripted run reads of the loop: a line for each folder whose pull request the loop has looked at, `loop: FOLDER: fix on|off,
+    /// merge on|off, WORDS` (`no line` where it has nothing to say). The words are the line under the switches as the person reads it; the
+    /// switches are what the person left, so a fix that stopped still says `fix on` and why it stopped.
+    pub(in crate::workspace) fn loop_describe(&self, out: &mut String) {
+        if !self.loop_offered() {
+            return;
+        }
+        let mut lines: Vec<String> = Vec::new();
+        for (root, folder) in &self.files.card.ship.folders {
+            if folder.looking.url.is_none() {
+                continue;
+            }
+            let view = folder.looking.view();
+            let name = root.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+            let words = view.line.map_or_else(|| "no line".to_string(), |line| line.words);
+            lines.push(format!("loop: {name}: fix {}, merge {}, {words}\n", on_off(view.switches.fix), on_off(view.switches.merge)));
+        }
+        lines.sort();
+        out.extend(lines);
     }
 
     fn loop_mut(&mut self, root: &Path) -> Option<&mut Looking> {
@@ -260,8 +292,9 @@ impl Workspace {
         self.loop_load(root, &pr);
         let branch = self.files.card.ship.folders.get(root).and_then(|folder| folder.branch.clone());
         let Some(looking) = self.files.card.ship.folders.get(root).map(|folder| &folder.looking) else { return };
-        // Nothing was ever turned on for this pull request, and nothing stopped: there is nothing to look after.
-        if looking.record.switches == Switches::default() && looking.record.stopped().is_none() {
+        // Both switches are off (nothing was turned on, or the person turned them off again): there is nothing to look after, and a stop that
+        // a switch left behind says nothing.
+        if looking.record.switches == Switches::default() {
             if let Some(looking) = self.loop_mut(root) {
                 looking.step = None;
                 looking.timer = None;
@@ -516,7 +549,7 @@ impl Workspace {
             Err(error) if passes_by_itself(&error) => self.loop_stand(root, Step::Wait(Waiting::Checks), cx),
             Err(error) => {
                 if let Some(looking) = self.loop_mut(root) {
-                    looking.record.merge_stop = Some(Reason::MergeRefused(error.to_string()));
+                    looking.record.merge_stop = Some(Reason::MergeRefused(refusal_words(&error)));
                     looking.step = Some(Step::Wait(Waiting::Off));
                 }
                 self.loop_save(root, cx);
@@ -529,3 +562,6 @@ impl Workspace {
 #[cfg(test)]
 #[path = "run_tests.rs"]
 mod tests;
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "run_window_tests.rs"]
+mod window_tests;

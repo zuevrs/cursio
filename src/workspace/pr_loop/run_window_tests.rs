@@ -1,0 +1,403 @@
+//! The window's side of the loop, in windows of GPUI's test platform: a Thread in a folder of the test's own (real git, so the folder is a
+//! branch), a stand-in `gh` that keeps every call it gets (the real `gh` is never run and GitHub is never reached), and the window told what
+//! GitHub said (`tell`), as a poll would have told it. What is pinned: a switch is kept for its pull request and nothing is done while both
+//! are off; a send that the Thread refuses stops the loop and says why, and what was refused is not counted as a try; an agent that is not
+//! up is waited for and nothing is stopped; the squash is made once, by the one door, and a refusal of GitHub's rules is shown as it was
+//! worded and not asked again. The one thing these windows cannot see is a send that is TAKEN: the test session has no agent behind it, so
+//! that is the script's (`pr_loop_gui.sh`, on the mini).
+
+use super::*;
+use crate::gitops::{Check, CheckState, Checks, Mergeable};
+use crate::workspace::door_tests::{quiet_workspace, tab_of};
+use crate::workspace::ship::branch::Folder;
+use gpui_kit::test::TestWindowExt as _;
+use gpui_kit::{AnyWindowHandle, Bounds, Entity, TestAppContext, WindowBounds, WindowOptions, point, size};
+use std::fs;
+use std::process::Command;
+
+const PANE: PaneId = 71;
+
+// ---- a stand-in gh ---------------------------------------------------------------------------------------------------------------------
+
+/// What `gh pr view --json statusCheckRollup` prints for a check run.
+fn run_of(name: &str, status: &str, conclusion: &str) -> String {
+    format!(
+        r#"{{"__typename":"CheckRun","completedAt":"2026-10-21T08:03:00Z","conclusion":"{conclusion}","detailsUrl":"https://github.com/o/r/actions/runs/1/job/{name}","name":"{name}","startedAt":"2026-10-21T08:00:00Z","status":"{status}","workflowName":"CI"}}"#
+    )
+}
+
+/// What `gh pr view` prints for pull request `number` of the branch `head`.
+fn view_of(number: u64, head: &str, checks: &[String]) -> String {
+    format!(
+        r#"{{"baseRefName":"main","headRefName":"{head}","isDraft":false,"mergeable":"MERGEABLE","number":{number},"reviewDecision":"","state":"OPEN","statusCheckRollup":[{}],"title":"Mend it","url":"https://github.com/o/r/pull/{number}"}}"#,
+        checks.join(",")
+    )
+}
+
+fn passed() -> Vec<String> {
+    ["build", "test"].map(|name| run_of(name, "COMPLETED", "SUCCESS")).to_vec()
+}
+
+/// A `gh` of the test's own, in a folder of its own: `pr view` prints what the file `view` has, `pr merge` ends with 0 or, where the file
+/// `merge-err` is, says what it has and ends with 1, and anything else is refused. Every call is kept, a call to a line.
+struct StandIn {
+    dir: PathBuf,
+}
+
+impl StandIn {
+    fn new(name: &str) -> StandIn {
+        let dir = temp().join(format!("cursio-loop-gh-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("bin")).unwrap();
+        let script = [
+            "#!/bin/sh",
+            "D=\"$(dirname \"$0\")/..\"",
+            "echo \"$*\" >> \"$D/calls\"",
+            "case \"$1 $2\" in",
+            "  \"pr view\")",
+            "    [ -f \"$D/view\" ] && { cat \"$D/view\"; exit 0; }",
+            "    echo 'no pull requests found for branch \"feature\"' >&2; exit 1 ;;",
+            "  \"pr merge\")",
+            "    [ -f \"$D/merge-err\" ] && { cat \"$D/merge-err\" >&2; exit 1; }",
+            "    exit 0 ;;",
+            "esac",
+            "echo \"stand-in gh: not supported: $*\" >&2",
+            "exit 2",
+            "",
+        ]
+        .join("\n");
+        crate::testkit::stage::executable(&dir.join("bin/gh"), script);
+        gitops::use_gh_in_tests(Some(dir.join("bin/gh")));
+        StandIn { dir }
+    }
+
+    fn view(&self, json: &str) {
+        fs::write(self.dir.join("view"), json).unwrap();
+    }
+
+    fn refuse_merge_with(&self, words: &str) {
+        fs::write(self.dir.join("merge-err"), words).unwrap();
+    }
+
+    /// Each call the stand-in has had, as one line of its arguments.
+    fn calls(&self) -> Vec<String> {
+        fs::read_to_string(self.dir.join("calls")).unwrap_or_default().lines().map(str::to_string).collect()
+    }
+
+    fn merges(&self) -> Vec<String> {
+        self.calls().into_iter().filter(|call| call.starts_with("pr merge")).collect()
+    }
+}
+
+impl Drop for StandIn {
+    fn drop(&mut self) {
+        gitops::forget_gh_in_tests();
+        let _ = fs::remove_dir_all(&self.dir);
+    }
+}
+
+// ---- a folder and a window -------------------------------------------------------------------------------------------------------------
+
+/// The folder of the temp area with its links resolved: the window finds a folder by the path it is given, and the temp folder of a Mac is a
+/// link.
+fn temp() -> PathBuf {
+    std::env::temp_dir().canonicalize().unwrap_or_else(|_| std::env::temp_dir())
+}
+
+fn git(dir: &Path, args: &[&str]) {
+    let said = Command::new("git")
+        .current_dir(dir)
+        .args(["-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null"])
+        .args(args)
+        .output()
+        .expect("git runs");
+    assert!(said.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&said.stderr));
+}
+
+/// A project on the branch `feature`, one commit ahead of `main`.
+fn project(name: &str) -> PathBuf {
+    let dir = temp().join(format!("cursio-loop-{name}-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    git(&dir, &["init", "-q", "-b", "main"]);
+    fs::write(dir.join("a.txt"), "one\n").unwrap();
+    git(&dir, &["add", "a.txt"]);
+    git(&dir, &["commit", "-q", "-m", "Start"]);
+    git(&dir, &["switch", "-q", "-c", "feature"]);
+    fs::write(dir.join("a.txt"), "two\n").unwrap();
+    git(&dir, &["commit", "-q", "-am", "Change the line"]);
+    dir
+}
+
+struct Scene {
+    _guard: crate::probe::WindowGuard,
+    handle: AnyWindowHandle,
+    workspace: Entity<Workspace>,
+}
+
+/// A window of one tab with a Thread in `folder`, as a program that began a conversation there would have left it. The window does not ask
+/// GitHub or git by itself (`tell` says what they said).
+fn scene(cx: &mut TestAppContext, folder: &Path, ready: bool) -> Scene {
+    let guard = crate::probe::lock_window();
+    let options = WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(Bounds::new(point(gpui_kit::px(0.0), gpui_kit::px(0.0)), size(gpui_kit::px(1280.0), gpui_kit::px(800.0))))),
+        ..Default::default()
+    };
+    let nowhere = temp().join("cursio-loop-no-such-folder").display().to_string();
+    let (handle, workspace) = cx.update(|cx| {
+        gpui_kit::init(cx);
+        gpui_kit::open_window(options, cx, move |window, cx| {
+            cx.new(|cx| {
+                let mut ws = quiet_workspace(window, cx);
+                ws.config.project_roots = vec![nowhere];
+                ws.projects.recents = projects::Recents::new(&[]);
+                ws.files.card.ship.branches_on = false;
+                tab_of(&mut ws, &[PANE], "work", window, cx);
+                ws.active = 0;
+                ws
+            })
+        })
+        .expect("a window")
+    });
+    cx.update(|cx| {
+        let terminal = workspace.read(cx).panes[&PANE].terminal.clone();
+        let cwd = folder.to_path_buf();
+        let name = cwd.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+        terminal.update(cx, |terminal, cx| {
+            terminal.hears(
+                &[
+                    crate::chat::Event::Reset,
+                    crate::chat::Event::Hello { who: "Claude".into(), cwd: cwd.display().to_string(), ready, session: Some(format!("pr-loop-{name}")) },
+                ],
+                cx,
+            );
+            terminal.cwd = Some(cwd);
+        });
+    });
+    cx.run_until_parked();
+    Scene { _guard: guard, handle, workspace }
+}
+
+/// One frame of the window, a little time after the last one, and what was asked away from the window comes back.
+fn frame(cx: &mut TestAppContext, scene: &Scene) {
+    cx.update_window(scene.handle, |_, window, cx| {
+        crate::widgets::advance_clock(Duration::from_millis(600));
+        window.render_frame(cx);
+    })
+    .expect("the window is open");
+    cx.run_until_parked();
+}
+
+fn check(name: &str, state: CheckState) -> Check {
+    Check { name: name.into(), state, workflow: None, url: Some(format!("https://github.com/o/r/actions/runs/1/job/{name}")) }
+}
+
+/// A pull request number of this test's own: the file of the loop is shared by the tests of the process, and one address is one entry.
+fn number_of(test: u64) -> u64 {
+    9_000_000 + (std::process::id() as u64 % 10_000) * 10 + test
+}
+
+fn pr(number: u64, checks: Vec<Check>) -> Pr {
+    Pr {
+        number,
+        state: PrState::Open,
+        url: format!("https://github.com/o/loop-{}/pull/{number}", std::process::id()),
+        title: "Mend it".into(),
+        draft: false,
+        mergeable: Mergeable::Yes,
+        review: None,
+        head: "feature".into(),
+        base: "main".into(),
+        checks: Checks::of(checks),
+    }
+}
+
+fn graph() -> gitops::Graph {
+    let row = |oid: &str, subject: &str, lane: &str, fork: bool| {
+        serde_json::json!({ "oid": oid, "short": oid, "subject": subject, "author": "A", "time": 1_800_000_000, "lane": lane, "parents": [], "refs": [], "fork": fork })
+    };
+    let rows = vec![row("aaa1111", "Change the line", "branch", false), row("ccc3333", "Start", "base", true)];
+    serde_json::from_value(serde_json::json!({ "base": "main", "branch": "feature", "rows": rows, "earlier": 0, "capped": false })).unwrap()
+}
+
+/// The window is told what GitHub says of the folder of the Thread, as the poll would have told it. Gives the folder.
+fn tell(cx: &mut TestAppContext, scene: &Scene, pr: Pr) -> PathBuf {
+    let root = cx.update(|cx| scene.workspace.read(cx).branch_folder_of(PANE)).expect("the Thread is in a git folder");
+    cx.update(|cx| {
+        scene.workspace.update(cx, |ws, cx| {
+            let mut folder = Folder::new(Some("feature".to_string()));
+            folder.pr = Some(Ok(Some(pr)));
+            folder.graph = Some(Ok(graph()));
+            ws.files.card.ship.folders.insert(root.clone(), folder);
+            cx.notify();
+        })
+    });
+    root
+}
+
+/// What the loop of the folder keeps, read as the window does.
+fn view_of_loop(cx: &mut TestAppContext, scene: &Scene, root: &Path) -> LoopView {
+    cx.update(|cx| scene.workspace.read(cx).loop_view_of(root)).expect("the loop is offered here")
+}
+
+fn turn(cx: &mut TestAppContext, scene: &Scene, root: &Path, which: Which, on: bool) {
+    cx.update(|cx| scene.workspace.update(cx, |ws, cx| ws.loop_turn(root, which, on, cx)));
+    cx.run_until_parked();
+}
+
+/// A fresh reading of the red checks, as `cursio git ci-report` would have given it, put where the loop keeps it: a window has no real
+/// `gh` to read it from.
+fn read_red(cx: &mut TestAppContext, scene: &Scene, root: &Path, pr: &Pr, log: &str) {
+    cx.update(|cx| {
+        scene.workspace.update(cx, |ws, _| {
+            ws.loop_load(root, pr);
+            let names = red_names(pr);
+            let looking = ws.loop_mut(root).expect("the folder is followed");
+            looking.ci = Some(Ci {
+                at: Instant::now(),
+                logs: names.iter().map(|name| (name.clone(), log_hash(log))).collect(),
+                names,
+                text: "A check failed: build\n\nIts log:\nerror: it broke\n".to_string(),
+            });
+            looking.ci_tried = Some(Instant::now());
+        })
+    });
+}
+
+fn record_of(cx: &mut TestAppContext, scene: &Scene, root: &Path) -> Record {
+    cx.update(|cx| scene.workspace.read(cx).files.card.ship.folders.get(root).map(|folder| folder.looking.record.clone())).expect("the folder is followed")
+}
+
+fn said(view: &LoopView) -> String {
+    view.line.as_ref().map(|line| line.words.clone()).unwrap_or_default()
+}
+
+// ---- the tests -------------------------------------------------------------------------------------------------------------------------
+
+#[gpui_kit::test]
+fn a_switch_is_kept_for_its_pull_request_and_both_off_asks_nobody_and_does_nothing(cx: &mut TestAppContext) {
+    let (gh, repo) = (StandIn::new("switch"), project("switch"));
+    let scene = scene(cx, &repo, true);
+    let root = tell(cx, &scene, pr(number_of(1), vec![check("build", CheckState::Passed)]));
+
+    // Nothing was turned on: nothing is said, nothing is asked, and the view offers both switches, off.
+    for _ in 0..3 {
+        frame(cx, &scene);
+    }
+    let first = view_of_loop(cx, &scene, &root);
+    assert_eq!((first.switches.fix, first.switches.merge, first.line.clone()), (false, false, None));
+    assert!(gh.calls().is_empty(), "both off: GitHub is not asked: {:?}", gh.calls());
+
+    turn(cx, &scene, &root, Which::Fix, true);
+    let url = cx.update(|cx| scene.workspace.read(cx).files.card.ship.folders[&root].looking.url.clone()).unwrap();
+    let on = view_of_loop(cx, &scene, &root);
+    assert!(on.switches.fix && !on.switches.merge, "{on:?}");
+    assert!(store::load(&url).switches.fix, "what was turned on is in the file, by the address of the pull request");
+    let record = record_of(cx, &scene, &root);
+    assert!(record.power.is_some(), "turning it on fixes what the Thread's agent may do");
+    assert_eq!(cx.update(|cx| scene.workspace.read(cx).files.card.ship.folders[&root].looking.pane), Some(PANE), "the Thread of the branch is the one asked");
+
+    turn(cx, &scene, &root, Which::Fix, false);
+    assert!(!view_of_loop(cx, &scene, &root).switches.fix);
+    assert!(!store::load(&url).switches.fix, "and off is kept too");
+    assert!(gh.merges().is_empty());
+    let _ = fs::remove_dir_all(&repo);
+}
+
+#[gpui_kit::test]
+fn a_send_that_the_thread_refuses_stops_the_loop_says_why_and_is_not_counted_as_a_try(cx: &mut TestAppContext) {
+    let (gh, repo) = (StandIn::new("refused"), project("refused"));
+    let scene = scene(cx, &repo, true);
+    let red = pr(number_of(2), vec![check("build", CheckState::Failed), check("test", CheckState::Passed)]);
+    let root = tell(cx, &scene, red.clone());
+    read_red(cx, &scene, &root, &red, "error: it broke");
+
+    // The Thread is at rest and the person is not typing: the loop sends. The test session has no agent behind it, so the Thread refuses.
+    turn(cx, &scene, &root, Which::Fix, true);
+
+    let record = record_of(cx, &scene, &root);
+    assert!(matches!(record.fix_stop, Some(Reason::SendRefused(ref why)) if why.contains("Reconnecting")), "{:?}", record.fix_stop);
+    assert_eq!(record.tries.sent, 0, "what was refused is no try");
+    let line = said(&view_of_loop(cx, &scene, &root));
+    assert!(line.starts_with("Stopped: "), "{line}");
+    assert!(gh.merges().is_empty(), "fixing is not merging");
+    let url = red.url.clone();
+    assert!(matches!(store::load(&url).fix_stop, Some(Reason::SendRefused(_))), "and the stop is kept: it stands until the person turns the switch off and on");
+    let _ = fs::remove_dir_all(&repo);
+}
+
+#[gpui_kit::test]
+fn an_agent_that_is_not_up_is_waited_for_and_nothing_is_stopped(cx: &mut TestAppContext) {
+    let (gh, repo) = (StandIn::new("waits"), project("waits"));
+    let scene = scene(cx, &repo, false);
+    let red = pr(number_of(3), vec![check("build", CheckState::Failed)]);
+    let root = tell(cx, &scene, red.clone());
+    read_red(cx, &scene, &root, &red, "error: it broke");
+
+    turn(cx, &scene, &root, Which::Fix, true);
+
+    let record = record_of(cx, &scene, &root);
+    assert_eq!((record.fix_stop.clone(), record.tries.sent), (None, 0), "it waits: no stop, no try");
+    let line = said(&view_of_loop(cx, &scene, &root));
+    assert!(line.contains("waiting"), "{line}");
+    assert!(gh.calls().is_empty(), "it asks nobody for the time: {:?}", gh.calls());
+    let _ = fs::remove_dir_all(&repo);
+}
+
+#[gpui_kit::test]
+fn all_green_with_merge_on_squashes_once_by_the_one_door_and_says_merged(cx: &mut TestAppContext) {
+    let (gh, repo) = (StandIn::new("merge"), project("merge"));
+    let number = number_of(4);
+    gh.view(&view_of(number, "feature", &passed()));
+    let scene = scene(cx, &repo, true);
+    let green = pr(number, vec![check("build", CheckState::Passed), check("test", CheckState::Passed)]);
+    let root = tell(cx, &scene, green.clone());
+    // What reviewers wrote was read a moment ago and there is nothing open.
+    cx.update(|cx| {
+        scene.workspace.update(cx, |ws, _| {
+            ws.loop_load(&root, &green);
+            let looking = ws.loop_mut(&root).expect("the folder is followed");
+            looking.record.tries.looked = true;
+            looking.comments = Some(Comments { at: Instant::now(), hashes: Vec::new(), text: None });
+        })
+    });
+
+    turn(cx, &scene, &root, Which::Merge, true);
+    for _ in 0..3 {
+        frame(cx, &scene);
+    }
+
+    assert_eq!(gh.merges(), vec![format!("pr merge {number} --squash")], "one squash, and nothing else is ever asked of `gh pr merge`");
+    assert_eq!(said(&view_of_loop(cx, &scene, &root)), "Merged");
+    let _ = fs::remove_dir_all(&repo);
+}
+
+#[gpui_kit::test]
+fn a_merge_that_the_rules_of_the_repository_refuse_says_what_they_said_and_is_not_asked_again(cx: &mut TestAppContext) {
+    let (gh, repo) = (StandIn::new("rules"), project("rules"));
+    let number = number_of(5);
+    gh.view(&view_of(number, "feature", &passed()));
+    gh.refuse_merge_with("X Pull request is not mergeable: the base branch policy prohibits the merge");
+    let scene = scene(cx, &repo, true);
+    let green = pr(number, vec![check("build", CheckState::Passed), check("test", CheckState::Passed)]);
+    let root = tell(cx, &scene, green.clone());
+    cx.update(|cx| {
+        scene.workspace.update(cx, |ws, _| {
+            ws.loop_load(&root, &green);
+            let looking = ws.loop_mut(&root).expect("the folder is followed");
+            looking.record.tries.looked = true;
+            looking.comments = Some(Comments { at: Instant::now(), hashes: Vec::new(), text: None });
+        })
+    });
+
+    turn(cx, &scene, &root, Which::Merge, true);
+    for _ in 0..4 {
+        frame(cx, &scene);
+    }
+
+    let line = said(&view_of_loop(cx, &scene, &root));
+    assert!(line.starts_with("Stopped: GitHub did not merge it (") && line.contains("base branch policy"), "{line}");
+    assert!(!line.contains("gh said"), "the words are the rules' own, not the program's: {line}");
+    assert_eq!(gh.merges().len(), 1, "GitHub is not asked to merge again: {:?}", gh.calls());
+    let _ = fs::remove_dir_all(&repo);
+}

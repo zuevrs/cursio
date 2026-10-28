@@ -181,3 +181,23 @@ fn a_stopped_loop_with_both_switches_off_in_effect_still_says_why() {
     quiet.step = Some(Step::Wait(Waiting::Off));
     assert_eq!(quiet.view().line, None, "off, and nothing stopped it: no line");
 }
+
+#[test]
+fn a_stop_whose_switch_the_person_turned_off_says_nothing_and_the_other_side_still_does() {
+    let mut looking = Looking::default();
+    looking.record.turn(Which::Fix, true);
+    looking.record.turn(Which::Merge, true);
+    looking.record.fix_stop = Some(Reason::Cap);
+    looking.record.merge_stop = Some(Reason::MergeRefused("a review is required".to_string()));
+    looking.step = Some(Step::Wait(Waiting::Off));
+    assert_eq!(looking.view().line.unwrap().words, Reason::Cap.words(), "both are on: the fixing's stop first");
+    looking.record.turn(Which::Fix, false);
+    assert_eq!(looking.view().line.unwrap().words, "Stopped: GitHub did not merge it (a review is required)", "the fixing is off: the merging's stop is what is left to say");
+    looking.record.turn(Which::Merge, false);
+    assert_eq!(looking.view().line, None, "both are off: no line, though the stops are still in the record");
+    assert!(looking.record.fix_stop.is_some() && looking.record.merge_stop.is_some(), "the record keeps them until a switch is turned on again");
+    assert!(!looking.on());
+    looking.record.turn(Which::Fix, true);
+    assert_eq!(looking.record.fix_stop, None, "turning a side on again takes its stop away");
+    assert_eq!(looking.view().line, None, "the merging is still off, so its stop is not said, and the step has nothing to say yet");
+}
