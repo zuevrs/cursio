@@ -261,8 +261,44 @@ pub(crate) fn spawn_is_transient(error: &std::io::Error) -> bool {
     )
 }
 
+#[cfg(all(test, feature = "offscreen"))]
+thread_local! {
+    /// How many starts this thread has refused since a test asked it to (`refuse_programs`); None while it refuses nothing.
+    static REFUSED: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
+}
+
+/// A test that must start no program (the walk over the window's model, whose background tasks ask git, `gh` and the agents things) turns
+/// this on for its own thread: the window's tasks run on it, each start of the helpers that go through `spawn_until` (and `asked::run_list`)
+/// is then refused as if the program were not installed, and counted. A thread that did not ask is not touched.
+#[cfg(all(test, feature = "offscreen"))]
+pub(crate) fn refuse_programs(on: bool) {
+    REFUSED.set(on.then_some(0));
+}
+
+/// How many starts this thread has refused since `refuse_programs(true)`.
+#[cfg(all(test, feature = "offscreen"))]
+pub(crate) fn programs_refused() -> usize {
+    REFUSED.get().unwrap_or(0)
+}
+
+/// Whether a start on this thread is refused now; a refused one is counted.
+#[cfg(all(test, feature = "offscreen"))]
+pub(crate) fn refused_here() -> bool {
+    REFUSED.with(|count| match count.get() {
+        Some(so_far) => {
+            count.set(Some(so_far + 1));
+            true
+        }
+        None => false,
+    })
+}
+
 /// Spawns `command`, retrying transient OS contention errors until `deadline`.
 pub(crate) fn spawn_until(command: &mut Command, deadline: Instant) -> std::io::Result<std::process::Child> {
+    #[cfg(all(test, feature = "offscreen"))]
+    if refused_here() {
+        return Err(std::io::ErrorKind::NotFound.into());
+    }
     loop {
         match command.spawn() {
             Ok(child) => return Ok(child),

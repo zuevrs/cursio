@@ -42,53 +42,45 @@ fn a_walk_that_is_given_runs_and_finds_a_sound_window_sound(cx: &mut TestAppCont
     assert!(faults.is_empty(), "{}", said(&faults));
 }
 
-/// Seed 7, step 346 of the walk: a tab zoomed on one pane, with a float over it. The float is carried over the middle of the zoomed pane and
-/// dropped: the two change places and the keyboard goes with the float, but the zoom stayed on the pane, so the keyboard was in a pane that
-/// the tab does not draw (`panes.rs`, the focus of a tiled pane that is not the zoomed one ends the zoom, and so must a drop).
-#[gpui_kit::test]
-fn a_float_dropped_over_the_zoomed_pane_does_not_leave_the_keyboard_in_a_pane_that_is_not_drawn(cx: &mut TestAppContext) {
+/// A tab [1, 2, 3] in which pane 3 floats, a tile that the float does NOT float over is zoomed, and the float has the keyboard (the zoomed tab
+/// draws that tile and the floats, and a person gets to the float with the key that steps through the panes). Returns the tab after that, sound.
+fn a_zoomed_tab_with_a_float_that_has_the_keyboard(cx: &mut TestAppContext) -> (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>) {
     use crate::palette::Command;
-    let (_guard, handle, view) = a_tab_of(cx, &[1, 2, 3]);
+    let (guard, handle, view) = a_tab_of(cx, &[1, 2, 3]);
     does(cx, handle, &view, |ws, window, cx| {
         ws.tabs[0].focused = 3;
         ws.run_command(Command::PopOutPane, window, cx);
-        ws.toggle_zoom(1, window, cx);
     });
-    does(cx, handle, &view, |ws, window, cx| ws.drop_pane_on_swap(3, 1, window, cx));
+    does(cx, handle, &view, |ws, window, cx| {
+        let tab = &ws.tabs[0];
+        let float = *ws.float.get(tab.id, 3).expect("pane 3 pops out");
+        let owner = ws.float.owner(tab, &float);
+        let other = tab.root.leaves().into_iter().find(|pane| *pane != owner).expect("two tiles are left");
+        ws.toggle_zoom(other, window, cx);
+        ws.focus_pane(3, window, cx);
+    });
+    let before = view.read_with(cx, |ws, _| sound(ws));
+    assert!(before.is_empty(), "the tab was sound before the step that is looked at: {}", said(&before));
+    (guard, handle, view)
+}
+
+/// Seed 4, step 1419, and seed 6, step 1420: a zoomed tab with a float over another pane than the zoomed one, the float has the keyboard,
+/// and it is closed. The keyboard went back to the pane that the float floated over, which the zoom does not draw: what was typed went to a
+/// pane nobody could see. It goes to the zoomed pane now.
+#[gpui_kit::test]
+fn closing_the_float_that_has_the_keyboard_in_a_zoomed_tab_puts_the_keyboard_in_the_zoomed_pane(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = a_zoomed_tab_with_a_float_that_has_the_keyboard(cx);
+    does(cx, handle, &view, |ws, window, cx| ws.close_pane_by_id(3, window, cx));
     let faults = view.read_with(cx, |ws, _| sound(ws));
     assert!(faults.is_empty(), "{}", said(&faults));
 }
 
-/// The same, with the float carried against the edge of the zoomed pane.
+/// The same for the float that is sent to the pile (`float_left` is the one place that both ways out of the float use).
 #[gpui_kit::test]
-fn a_float_dropped_against_the_edge_of_the_zoomed_pane_does_not_leave_the_keyboard_in_a_pane_that_is_not_drawn(cx: &mut TestAppContext) {
+fn parking_the_float_that_has_the_keyboard_in_a_zoomed_tab_puts_the_keyboard_in_the_zoomed_pane(cx: &mut TestAppContext) {
     use crate::palette::Command;
-    let (_guard, handle, view) = a_tab_of(cx, &[1, 2, 3]);
-    does(cx, handle, &view, |ws, window, cx| {
-        ws.tabs[0].focused = 3;
-        ws.run_command(Command::PopOutPane, window, cx);
-        ws.toggle_zoom(1, window, cx);
-    });
-    does(cx, handle, &view, |ws, window, cx| ws.drop_pane_on_edge(3, 1, crate::layout::Side::Left, window, cx));
-    let faults = view.read_with(cx, |ws, _| sound(ws));
-    assert!(faults.is_empty(), "{}", said(&faults));
-}
-
-/// A float of a zoomed tab, with the keyboard in it, carried to another tab on the strip: the tab it leaves is still zoomed, and the
-/// keyboard, which was in the float, must be in the pane that is drawn.
-#[gpui_kit::test]
-fn a_float_carried_out_of_a_zoomed_tab_leaves_the_keyboard_in_the_zoomed_pane(cx: &mut TestAppContext) {
-    use crate::palette::Command;
-    let (_guard, handle, view) = a_tab_of(cx, &[1, 2, 3]);
-    does(cx, handle, &view, |ws, window, cx| {
-        tab_of(ws, &[4], "other", window, cx);
-        ws.select_tab_at(0, window, cx);
-        ws.tabs[0].focused = 3;
-        ws.run_command(Command::PopOutPane, window, cx);
-        ws.toggle_zoom(1, window, cx);
-        ws.tabs[0].focused = 3;
-    });
-    does(cx, handle, &view, |ws, window, cx| ws.drop_pane_on_tab(3, 1, window, cx));
+    let (_guard, handle, view) = a_zoomed_tab_with_a_float_that_has_the_keyboard(cx);
+    does(cx, handle, &view, |ws, window, cx| ws.run_command(Command::ParkPane, window, cx));
     let faults = view.read_with(cx, |ws, _| sound(ws));
     assert!(faults.is_empty(), "{}", said(&faults));
 }
