@@ -23,6 +23,13 @@ const OWNER_RING: f32 = 0.5;
 /// How long a float takes to glide to the corner it was let go near.
 const SNAP: Duration = Duration::from_millis(SNAP_MS);
 
+/// What a float is filled with: the colour a pane of the split shows (`card` laid on the window's ground), solid. A pane of the split is drawn
+/// at the card's alpha because only the ground is under it; a float lies over another pane's text, and at that alpha the text showed through
+/// its head and its body.
+pub(in crate::workspace) fn float_fill(theme: &Theme) -> Hsla {
+    Hsla { a: 1.0, ..crate::theme::over(theme.card, theme.ground) }
+}
+
 /// A resize that is on: which float, which of its grips was pressed, where the pointer stood then and how big the float was (both in points).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(in crate::workspace) struct Grab {
@@ -225,7 +232,7 @@ impl Workspace {
             .flex()
             .flex_col()
             .rounded(px(CARD_RADIUS))
-            .bg(theme.card)
+            .bg(float_fill(&theme))
             .border_1()
             .border_color(if has_it { theme.pane_focus } else { theme.card_border })
             .shadow(design::shadow(&theme, Tone::Floating))
