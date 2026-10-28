@@ -356,11 +356,11 @@ typed callbacks, host calls, and declarative `tsp` surface builders.
      program that `run` names changes, and a build changes the program. `reload` says so; ask the
      person to turn it on again (step 5).
 5. **Ask the person to turn it on**:
-   **Only a person** can enable or approve a plugin — either in **Settings -> Plugins** in the
-   Cursio window or by running `cursio plugin enable <id>` in their own terminal outside any
-   agent pane. An agent inside a Cursio pane (`$CURSIO_PANE`) cannot and must not run
-   `cursio plugin enable`. Tell the user how to enable it and remind them: *turn on only plugins
-   you wrote or trust*.
+   Cursio's own commands keep an agent from turning a plugin on: `cursio plugin enable <id>`
+   refuses inside an agent pane (`$CURSIO_PANE`) and asks for a terminal, and the person turns it
+   on in **Settings -> Plugins** in the Cursio window or by running that command in their own
+   terminal outside any agent pane. You must not look for another way round it. Tell the user
+   how to enable it and remind them: *turn on only plugins you wrote or trust*.
 
 ## `plugin.toml` Schema
 

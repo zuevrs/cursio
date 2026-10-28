@@ -14,7 +14,7 @@ const USAGE: &str = "\
 usage: cursio plugin list [--json]
            the plugins in ~/.config/cursio/plugins, and how each stands
        cursio plugin enable ID
-           approve and turn a plugin on (only a person in a terminal outside an agent pane)
+           approve and turn a plugin on (it refuses in an agent pane and asks for the id typed in a terminal)
        cursio plugin disable ID
            turn a plugin off
        cursio plugin reload ID
@@ -47,8 +47,10 @@ usage: cursio plugin list [--json]
 
 A plugin is a folder in ~/.config/cursio/plugins/<id> with a plugin.toml and a
 program that speaks Cursio's plugin protocol over standard input and output.
-Only a person can turn a plugin on (`cursio plugin enable` in your own terminal
-or Settings -> Plugins in the window): turn on only plugins you wrote or trust.
+Cursio's own commands keep an agent from turning a plugin on (`cursio plugin
+enable` refuses in an agent pane and asks for the id typed in a terminal, and
+Settings -> Plugins in the window has a card of its own for it). An agent runs
+as you, so turn on only plugins you wrote or trust.
 ";
 
 pub type Subcommand = fn(&[String]) -> Result<i32, String>;

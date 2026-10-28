@@ -677,7 +677,7 @@ Workflow:
 2. Read `README.md` (or `cursio plugin --skill`) and edit `plugin.toml` and `src/main.rs` against `src/cursio_plugin.rs` (`serde` and `serde_json` only).
 3. Run `cursio plugin build ID` (or `cursio plugin dev ID` to watch and rebuild) and fix any compiler errors printed to stdout.
 4. If the plugin is already on, run `cursio plugin reload ID`; inspect runtime logs with `cursio plugin logs ID` and status with `cursio plugin doctor`.
-5. Tell the user to turn the plugin on in **Settings -> Plugins** or by running `cursio plugin enable ID` in their own terminal outside any agent pane (you cannot and must not run `cursio plugin enable`).
+5. Tell the user to turn the plugin on in **Settings -> Plugins** or by running `cursio plugin enable ID` in their own terminal outside any agent pane (Cursio's own commands keep you from running `cursio plugin enable` in a pane, and you must not look for a way round that).
 Rules & Limits:
 - Never turn a plugin on yourself; remind the user: turn on only plugins you wrote or trust.
 - Never start other agents (`agents_start`) from a plugin unless the user asked for it in words.
