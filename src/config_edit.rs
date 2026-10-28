@@ -123,6 +123,12 @@ pub enum Change {
     SetPluginEnabled { id: String, enabled: bool },
     /// Sets a key in `[plugin.<id>]`.
     SetPluginSetting { id: String, key: String, value: Setting },
+    /// Sets a key for ONE project, in `[projects."FOLDER"]` (and `[projects."FOLDER".notifications]` where `table` says so): only a key that
+    /// may differ (`config::project::ALLOWED`) is ever written. What is said around it, and what else the table says, stays.
+    SetForProject { folder: String, table: &'static str, key: &'static str, value: Setting },
+    /// Takes a key out of the project's table, so that the project follows the general one again; a table that is left with nothing in it goes
+    /// with it, and so does `[projects]` when it is the last.
+    ResetForProject { folder: String, table: &'static str, key: &'static str },
 }
 
 /// The shortcuts that work from anywhere.
@@ -566,6 +572,20 @@ impl Pick {
             Pick::KeepAwake(keep) => one("", "keep_awake", Setting::Text(keep.word().to_string())),
         }
     }
+
+    /// What the same pick writes when it is made for ONE project (`folder`, as the file names it): its keys, in the project's table. A key
+    /// that no project may say (`config::project::ALLOWED`) is not written for a project at all, so a pick of such a setting writes nothing.
+    pub fn changes_for(&self, folder: &str) -> Vec<Change> {
+        self.changes()
+            .into_iter()
+            .filter_map(|change| match change {
+                Change::Set { table, key, value } if config::project::Key::of(table, key).is_some() => {
+                    Some(Change::SetForProject { folder: folder.to_string(), table, key, value })
+                }
+                _ => None,
+            })
+            .collect()
+    }
 }
 
 /// Adds an `[[acp_agent]]`, as the last of them: its name and program, and its words and the names of its variables where it
@@ -747,6 +767,86 @@ fn put_value(table: &mut Table, key: &str, value: Value) {
             table.insert(key, Item::Value(value));
         }
     }
+}
+
+/// Sets `key` (in the sub-table `table`, or the project's own table where that is empty) of `[projects."folder"]`, and makes the tables that
+/// are not there yet. A table of the folder that is there is the one that is written, however it is spelled in the file (a header, dotted
+/// keys or an inline table).
+fn set_for_project(doc: &mut DocumentMut, folder: &str, table: &str, key: &str, value: Value) -> Result<(), String> {
+    if folder.trim().is_empty() || folder.contains(char::is_control) {
+        return Err("a project's settings need a folder to be written under".to_string());
+    }
+    let had_content = doc.iter().next().is_some();
+    let root = doc.as_table_mut();
+    let projects = root.entry("projects").or_insert_with(|| {
+        let mut all = Table::new();
+        all.set_implicit(true);
+        Item::Table(all)
+    });
+    let projects = projects.as_table_like_mut().ok_or_else(|| "`projects` is not a table, so a project's settings cannot be set in it".to_string())?;
+    let project = projects.entry(folder).or_insert_with(|| {
+        let mut one = Table::new();
+        // The table of a project stands apart from what is before it; one that holds only a sub-table has no header of its own.
+        one.decor_mut().set_prefix(if had_content { "\n" } else { "" });
+        one.set_implicit(!table.is_empty());
+        Item::Table(one)
+    });
+    let mut target = project
+        .as_table_like_mut()
+        .ok_or_else(|| format!("`projects.\"{folder}\"` is not a table, so `{key}` cannot be set in it"))?;
+    if !table.is_empty() {
+        let sub = target.entry(table).or_insert_with(|| {
+            let mut sub = Table::new();
+            sub.decor_mut().set_prefix("\n");
+            Item::Table(sub)
+        });
+        target = sub.as_table_like_mut().ok_or_else(|| format!("`projects.\"{folder}\".{table}` is not a table, so `{key}` cannot be set in it"))?;
+    }
+    match target.get_mut(key) {
+        Some(old) => {
+            let mut value = value;
+            if let Some(before) = old.as_value() {
+                *value.decor_mut() = before.decor().clone();
+            }
+            *old = Item::Value(value);
+        }
+        None => {
+            let mut value = value;
+            value.decor_mut().set_prefix(" ");
+            target.insert(key, Item::Value(value));
+        }
+    }
+    Ok(())
+}
+
+/// Takes `key` out of `[projects."folder"]` (or of its sub-table `table`), and the tables that it leaves empty. What is not there is already
+/// the general one: nothing to do.
+fn reset_for_project(doc: &mut DocumentMut, folder: &str, table: &str, key: &str) -> Result<(), String> {
+    let root = doc.as_table_mut();
+    let Some(projects) = root.get_mut("projects") else {
+        return Ok(());
+    };
+    let projects = projects.as_table_like_mut().ok_or_else(|| "`projects` is not a table, so a project's settings cannot be taken out of it".to_string())?;
+    let Some(project) = projects.get_mut(folder) else {
+        return Ok(());
+    };
+    let project = project.as_table_like_mut().ok_or_else(|| format!("`projects.\"{folder}\"` is not a table, so `{key}` cannot be taken out of it"))?;
+    if table.is_empty() {
+        project.remove(key);
+    } else if let Some(sub) = project.get_mut(table) {
+        let sub = sub.as_table_like_mut().ok_or_else(|| format!("`projects.\"{folder}\".{table}` is not a table, so `{key}` cannot be taken out of it"))?;
+        sub.remove(key);
+        if sub.is_empty() {
+            project.remove(table);
+        }
+    }
+    if project.is_empty() {
+        projects.remove(folder);
+    }
+    if projects.is_empty() {
+        root.remove("projects");
+    }
+    Ok(())
 }
 
 /// Adds or removes `id` in `[plugins] enabled`, preserving comments and order.
@@ -1160,6 +1260,8 @@ pub fn apply(text: &str, changes: &[Change]) -> Result<String, String> {
             Change::RemoveSchedule(name) => remove_schedule(&mut doc, name)?,
             Change::SetPluginEnabled { id, enabled } => set_plugin_enabled_in_doc(&mut doc, id, *enabled)?,
             Change::SetPluginSetting { id, key, value } => set_plugin_setting_in_doc(&mut doc, id, key, value.value())?,
+            Change::SetForProject { folder, table, key, value } => set_for_project(&mut doc, folder, table, key, value.value())?,
+            Change::ResetForProject { folder, table, key } => reset_for_project(&mut doc, folder, table, key)?,
         }
     }
     let mut after = doc.to_string();

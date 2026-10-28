@@ -1,0 +1,535 @@
+//! A few settings can differ for one project, over the general ones: `[projects."/path/to/folder"]` in the person's own
+//! `config.toml`, with the key names of the top of the file (`chat_tools = "none"`, and `notifications.bell = false` or a table
+//! `[projects."/path/to/folder".notifications]`).
+//!
+//! WHERE IT LIVES, AND WHERE IT NEVER DOES. Only in the person's own config (Settings writes it through `config_edit`, which goes
+//! through `atomic_file`). A file inside a project's folder is never read, whatever it is called (`.cursio`, `cursio.toml` ...): a
+//! settings file that a clone brings in would be a way for a stranger's repository to change what an agent may do on this Mac. A
+//! folder that is moved or gone keeps its table, and nothing shows it.
+//!
+//! WHAT MAY DIFFER is `ALLOWED`: one table, a reason for each row, pinned by a test (at most `MOST_ROWS`). A key that a project's table
+//! says and is not on it is IGNORED, with a line in the log and in `Projects::problems`, and the file KEEPS it (this module only reads;
+//! `config_edit` changes a key at a time and leaves the rest as it found it). The Thread's usual mode, sandbox and approval are not on
+//! the list for a plain reason: they are options of each agent's own (`chat_options.rs`), the config has no key for them, so a project
+//! has nothing to say over.
+//!
+//! POWER. A key that says what an agent may do (`chat_tools`) is `Power::NotAboveGeneral`: a project's value may LOWER it freely and is
+//! never above the general one, so that a project never starts a Thread with more than the person gave Threads in general (the way a
+//! helper never starts with more power than its Manager, `server_power.rs`). Raising it is the general step: the same switch, in All
+//! projects. A value above the general one in the file is not applied, and is told.
+//!
+//! WHICH FOLDER. A pane's folder is in the project whose table is of the DEEPEST folder that is the pane's folder, one of the folders
+//! above it, or one of those of the project it is a copy of (a linked worktree is its main project's: `projects::main_project_of`). Two
+//! spellings are one folder when the disk says so: its own identity (device and inode) is what is compared, which is the same through a
+//! symlink, a trailing slash, a `..`, and the other case of a name on a case-insensitive disk (where `realpath` keeps the case it was
+//! given, so a canonical PATH would not do). A table whose folder is not there is compared by its words, as a path that is cleaned of
+//! `.`, `..` and trailing slashes, in the case it was written. The disk is looked at only when there is a table: no table, no look.
+
+use super::{ChatTools, Config, NotificationConfig};
+use std::path::{Component, Path, PathBuf};
+
+/// The most rows that `ALLOWED` may have: a list that is longer is a second settings window, and a project's own is not that.
+pub const MOST_ROWS: usize = 12;
+
+/// Whether a key of a project's table can give an agent more that it may do.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Power {
+    /// No: it says where something is shown or kept, never what an agent may do. Any value is the person's to choose.
+    Free,
+    /// Yes: a project's value may lower it freely, and is never above the general one (raising it is the general step).
+    NotAboveGeneral,
+}
+
+/// A key that a project may say. The order is that of `ALLOWED`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Key {
+    DefaultChatAgent,
+    ChatTools,
+    Checkpoints,
+    NotifyEnabled,
+    NotifyBell,
+    NotifyPrograms,
+    NotifyFinishedAfter,
+    NotifyAgentIdle,
+}
+
+/// One row of the allow-list: the key as the file says it (`table` is empty for a key at the top), whether it has to do with power,
+/// and why a project may say it.
+#[derive(Clone, Copy, Debug)]
+pub struct Allowed {
+    pub key: Key,
+    pub table: &'static str,
+    pub name: &'static str,
+    pub power: Power,
+    pub reason: &'static str,
+}
+
+/// What a project may say, and why. A new row needs a reason that a person who reads the file understands; one that changes what an
+/// agent may do must be `Power::NotAboveGeneral`, and one that cannot be said to be safe is not added.
+pub const ALLOWED: [Allowed; 8] = [
+    Allowed {
+        key: Key::DefaultChatAgent,
+        table: "",
+        name: "default_chat_agent",
+        power: Power::Free,
+        reason: "which of the person's own agents a new Thread starts with in this folder; each agent keeps its own flags and its own power",
+    },
+    Allowed {
+        key: Key::ChatTools,
+        table: "",
+        name: "chat_tools",
+        power: Power::NotAboveGeneral,
+        reason: "what a Thread's agent may do through Cursio's tools here: a careful project turns them down, never above the general level",
+    },
+    Allowed {
+        key: Key::Checkpoints,
+        table: "",
+        name: "checkpoints",
+        power: Power::Free,
+        reason: "whether the files are kept at each turn: a folder of generated files wants them off, one with a terminal agent wants them on",
+    },
+    Allowed {
+        key: Key::NotifyEnabled,
+        table: "notifications",
+        name: "enabled",
+        power: Power::Free,
+        reason: "whether Cursio speaks up through the system for the panes of this folder: a scratch project can be quiet",
+    },
+    Allowed {
+        key: Key::NotifyBell,
+        table: "notifications",
+        name: "bell",
+        power: Power::Free,
+        reason: "whether a program's bell is told, for the panes of this folder",
+    },
+    Allowed {
+        key: Key::NotifyPrograms,
+        table: "notifications",
+        name: "programs",
+        power: Power::Free,
+        reason: "whether what a program asks to be told (agents do) is told, for the panes of this folder",
+    },
+    Allowed {
+        key: Key::NotifyFinishedAfter,
+        table: "notifications",
+        name: "finished_after",
+        power: Power::Free,
+        reason: "how long a command runs before its end is told: a folder of long builds wants more seconds",
+    },
+    Allowed {
+        key: Key::NotifyAgentIdle,
+        table: "notifications",
+        name: "agent_idle",
+        power: Power::Free,
+        reason: "how long an agent is quiet before it is told to be done or waiting: some projects have slow agents",
+    },
+];
+
+// The table is held to its own rules where it is compiled: no more than `MOST_ROWS` rows, a reason for each, and each row where its
+// key says it is (`Key::row` reads it by that place).
+const _: () = {
+    assert!(ALLOWED.len() <= MOST_ROWS);
+    let mut at = 0;
+    while at < ALLOWED.len() {
+        assert!(!ALLOWED[at].reason.is_empty());
+        assert!(ALLOWED[at].key as usize == at);
+        at += 1;
+    }
+};
+
+impl Key {
+    /// Every key, in the order of `ALLOWED`.
+    pub const ALL: [Key; 8] = [
+        Key::DefaultChatAgent,
+        Key::ChatTools,
+        Key::Checkpoints,
+        Key::NotifyEnabled,
+        Key::NotifyBell,
+        Key::NotifyPrograms,
+        Key::NotifyFinishedAfter,
+        Key::NotifyAgentIdle,
+    ];
+
+    /// The row of the allow-list for it.
+    pub fn row(self) -> &'static Allowed {
+        &ALLOWED[self as usize]
+    }
+
+    /// The key as the file says it: `chat_tools`, `notifications.bell`.
+    pub fn path(self) -> String {
+        let row = self.row();
+        if row.table.is_empty() { row.name.to_string() } else { format!("{}.{}", row.table, row.name) }
+    }
+
+    /// The key that a table and a name of the file stand for, if a project may say it.
+    pub fn of(table: &str, name: &str) -> Option<Key> {
+        ALLOWED.iter().find(|row| row.table == table && row.name == name).map(|row| row.key)
+    }
+}
+
+/// The words of what a project may change, for a line that says it may not change another.
+fn what_may_differ() -> String {
+    ALLOWED.iter().map(|row| row.key.path()).collect::<Vec<_>>().join(", ")
+}
+
+/// How much a level gives: none, what only looks, the panes and the browser, and those and the screen.
+fn rank(level: ChatTools) -> u8 {
+    match level {
+        ChatTools::None => 0,
+        ChatTools::Read => 1,
+        ChatTools::Panes => 2,
+        ChatTools::All => 3,
+    }
+}
+
+/// Whether a project's level would give a Thread more than the general one: the table says `chat_tools` may not (`Power`).
+fn above_general(asked: ChatTools, general: ChatTools) -> bool {
+    Key::ChatTools.row().power == Power::NotAboveGeneral && rank(asked) > rank(general)
+}
+
+/// What one project's table says of the notifications, key by key.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Notify {
+    enabled: Option<bool>,
+    bell: Option<bool>,
+    programs: Option<bool>,
+    finished_after: Option<u64>,
+    agent_idle: Option<u64>,
+}
+
+/// What one project's table says, key by key: a key that is left out, or that was wrong, is the general one.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Table {
+    default_chat_agent: Option<String>,
+    chat_tools: Option<ChatTools>,
+    checkpoints: Option<bool>,
+    notifications: Notify,
+}
+
+impl Table {
+    /// Whether the table says this key.
+    pub fn says(&self, key: Key) -> bool {
+        match key {
+            Key::DefaultChatAgent => self.default_chat_agent.is_some(),
+            Key::ChatTools => self.chat_tools.is_some(),
+            Key::Checkpoints => self.checkpoints.is_some(),
+            Key::NotifyEnabled => self.notifications.enabled.is_some(),
+            Key::NotifyBell => self.notifications.bell.is_some(),
+            Key::NotifyPrograms => self.notifications.programs.is_some(),
+            Key::NotifyFinishedAfter => self.notifications.finished_after.is_some(),
+            Key::NotifyAgentIdle => self.notifications.agent_idle.is_some(),
+        }
+    }
+
+    /// Reads one table of the file, key by key: what is wrong with one key is told, and does not take the others with it.
+    fn read(label: &str, table: &toml::Table, problems: &mut Vec<String>) -> Table {
+        let mut kept = Table::default();
+        for (key, value) in table {
+            match key.as_str() {
+                "default_chat_agent" => match value.as_str().map(str::trim) {
+                    Some(name) if !name.is_empty() && !name.contains(char::is_control) => kept.default_chat_agent = Some(name.to_string()),
+                    _ => problems.push(format!("{label}.default_chat_agent is not the name of an agent: the general one is used")),
+                },
+                "chat_tools" => match value.as_str().and_then(ChatTools::parse) {
+                    Some(level) => kept.chat_tools = Some(level),
+                    None => problems.push(format!("{label}.chat_tools is not none, read, panes or all: the general level is used")),
+                },
+                "checkpoints" => match value.as_bool() {
+                    Some(on) => kept.checkpoints = Some(on),
+                    None => problems.push(format!("{label}.checkpoints is not true or false: the general one is used")),
+                },
+                "notifications" => kept.read_notifications(label, value, problems),
+                other => problems.push(format!("{label}.{other} is not a setting that a project can change ({}): ignored, and left in the file", what_may_differ())),
+            }
+        }
+        kept
+    }
+
+    fn read_notifications(&mut self, label: &str, value: &toml::Value, problems: &mut Vec<String>) {
+        let toml::Value::Table(table) = value else {
+            problems.push(format!("{label}.notifications is not a table: ignored"));
+            return;
+        };
+        for (key, value) in table {
+            let at = format!("{label}.notifications.{key}");
+            let on = |slot: &mut Option<bool>, problems: &mut Vec<String>| match value.as_bool() {
+                Some(on) => *slot = Some(on),
+                None => problems.push(format!("{at} is not true or false: the general one is used")),
+            };
+            let seconds = |slot: &mut Option<u64>, problems: &mut Vec<String>| match value.as_integer().and_then(|number| u64::try_from(number).ok()) {
+                Some(number) => *slot = Some(number),
+                None => problems.push(format!("{at} is not a number of seconds, 0 or more: the general one is used")),
+            };
+            match key.as_str() {
+                "enabled" => on(&mut self.notifications.enabled, problems),
+                "bell" => on(&mut self.notifications.bell, problems),
+                "programs" => on(&mut self.notifications.programs, problems),
+                "finished_after" => seconds(&mut self.notifications.finished_after, problems),
+                "agent_idle" => seconds(&mut self.notifications.agent_idle, problems),
+                _ => problems.push(format!("{at} is not a setting that a project can change ({}): ignored, and left in the file", what_may_differ())),
+            }
+        }
+    }
+}
+
+/// One `[projects."FOLDER"]` of the file.
+#[derive(Clone, Debug, PartialEq)]
+struct Entry {
+    /// The folder as the file wrote it: what a change to the table is written under.
+    key: String,
+    /// The same, as a path that is cleaned (`~` taken for the home folder, `.`, `..` and trailing slashes gone).
+    folder: PathBuf,
+    table: Table,
+}
+
+/// The `[projects]` of the config: each table is read, and kept or not, by itself, so that one that is wrong is told and the
+/// others hold (and so does the rest of the file, which a wrong word in this table must never take down).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Projects {
+    entries: Vec<Entry>,
+    /// What is wrong with the tables, a line each. Every line was said in the log as the file was read.
+    pub problems: Vec<String>,
+}
+
+/// What a folder is on the disk, whatever it is called: device and inode, which are the same through a link, a `..`, a trailing slash
+/// and the other case of a name where the disk does not tell cases apart. None where the folder is not there or is not a folder.
+#[cfg(unix)]
+fn identity(path: &Path) -> Option<(u64, u64)> {
+    use std::os::unix::fs::MetadataExt;
+    let meta = std::fs::metadata(path).ok().filter(|meta| meta.is_dir())?;
+    Some((meta.dev(), meta.ino()))
+}
+
+/// Where there are no inodes the words of the path are all that is compared.
+#[cfg(not(unix))]
+fn identity(_: &Path) -> Option<(u64, u64)> {
+    None
+}
+
+/// A path as words only: `.` and the trailing slash are gone, and a `..` takes the component before it (a `..` at the root has nothing
+/// to take). No disk is looked at.
+fn cleaned(path: &Path) -> PathBuf {
+    let mut kept = PathBuf::new();
+    for part in path.components() {
+        match part {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                if !kept.pop() && !path.has_root() {
+                    kept.push("..");
+                }
+            }
+            other => kept.push(other.as_os_str()),
+        }
+    }
+    kept
+}
+
+impl Projects {
+    /// Reads the `projects` of the file. Anything may be there: a value that is no table of folders is told and leaves none.
+    pub(super) fn read(value: Option<&toml::Value>, home: Option<&Path>) -> Projects {
+        let mut projects = Projects::default();
+        let Some(value) = value else {
+            return projects;
+        };
+        let toml::Value::Table(folders) = value else {
+            projects.problems.push("projects is not a table of folders ([projects.\"/path/to/folder\"]): all of it is ignored".to_string());
+            projects.say();
+            return projects;
+        };
+        for (key, table) in folders {
+            let label = format!("projects.\"{key}\"");
+            let Some(folder) = crate::projects::expand_root(key, home).map(|folder| cleaned(&folder)) else {
+                projects.problems.push(format!("{label} is not a folder (a path from the root, /…, or from the home folder, ~/…): ignored, and left in the file"));
+                continue;
+            };
+            // The whole disk and the home folder are no project (`projects.rs`), and a table of either would hold for every pane.
+            if folder.parent().is_none() || home.is_some_and(|home| cleaned(home) == folder) {
+                projects.problems.push(format!("{label} is the whole disk or the home folder, which is no project: ignored, and left in the file"));
+                continue;
+            }
+            let toml::Value::Table(table) = table else {
+                projects.problems.push(format!("{label} is not a table: ignored, and left in the file"));
+                continue;
+            };
+            let table = Table::read(&label, table, &mut projects.problems);
+            projects.entries.push(Entry { key: key.clone(), folder, table });
+        }
+        projects.say();
+        projects
+    }
+
+    /// The lines that were found go to the log, once for each reading of the file.
+    fn say(&self) {
+        for line in &self.problems {
+            note!("config: {line}");
+        }
+    }
+
+    /// After the whole file is read: what a table says that the general settings do not allow it, told once and not applied
+    /// (`Config::for_folder` applies the same rule each time it is asked).
+    pub(super) fn settle(&mut self, general: &Config) {
+        let level = general.chat_tools();
+        let mut told = Vec::new();
+        for entry in &self.entries {
+            if let Some(asked) = entry.table.chat_tools
+                && above_general(asked, level)
+            {
+                told.push(format!(
+                    "projects.\"{}\".chat_tools is {}, above the general level, {}: the general level is used until it is raised for every project",
+                    entry.key,
+                    asked.word(),
+                    level.word()
+                ));
+            }
+        }
+        for line in &told {
+            note!("config: {line}");
+        }
+        self.problems.extend(told);
+    }
+
+    /// Whether there is a table at all: with none, no folder is looked at.
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+
+    /// The folders that have a table, as the file wrote them.
+    pub fn keys(&self) -> impl Iterator<Item = &str> {
+        self.entries.iter().map(|entry| entry.key.as_str())
+    }
+
+    /// The table that holds for `dir` (see the head of this file for which). `home` is what `~` stands for where the project is looked for.
+    fn entry_for(&self, dir: &Path, home: Option<&Path>) -> Option<&Entry> {
+        if self.entries.is_empty() || !dir.is_absolute() {
+            return None;
+        }
+        // The places that say which project a pane is in: its folder (as written, and as the disk has it) and the ones above, and the
+        // same of the project it is a copy of, which is where a task's worktree finds the table of the project it was made from.
+        let real = std::fs::canonicalize(dir).unwrap_or_else(|_| cleaned(dir));
+        let mut places: Vec<PathBuf> = Vec::new();
+        for start in [cleaned(dir), real, crate::projects::main_project_of(dir, home)] {
+            for above in start.ancestors() {
+                if !places.iter().any(|known| known == above) {
+                    places.push(above.to_path_buf());
+                }
+            }
+        }
+        let ids: Vec<Option<(u64, u64)>> = places.iter().map(|place| identity(place)).collect();
+        let mut best: Option<(usize, &Entry)> = None;
+        for entry in &self.entries {
+            let id = identity(&entry.folder);
+            let holds = places.iter().zip(&ids).any(|(place, seen)| *place == entry.folder || (id.is_some() && *seen == id));
+            // Of two that hold, the deeper folder is the nearer one, as the disk has it; of two as deep, the first of the file's names.
+            let depth = std::fs::canonicalize(&entry.folder).unwrap_or_else(|_| entry.folder.clone()).components().count();
+            if holds && best.is_none_or(|(deepest, _)| depth > deepest) {
+                best = Some((depth, entry));
+            }
+        }
+        best.map(|(_, entry)| entry)
+    }
+
+    /// The key that a change for `dir` is written under: the table that holds for it, or else the folder of its project, as a person
+    /// would write it. None where `dir` is not a folder to say anything of.
+    pub fn key_for(&self, dir: &Path, home: Option<&Path>) -> Option<String> {
+        self.entry_for(dir, home).map(|entry| entry.key.clone())
+    }
+}
+
+/// What a folder sees of the settings that may differ: the general value, or the project's where its table says one. What a place of the
+/// window reads, instead of `Config`, for a thing that happens in a folder.
+#[derive(Clone, Debug, PartialEq)]
+pub struct View {
+    /// The agent that a new Thread starts with: its name or id in the catalogue. None: the first that is ready.
+    pub default_chat_agent: Option<String>,
+    /// What the agent of a new Thread is given of Cursio's tools.
+    pub chat_tools: ChatTools,
+    checkpoints: Option<bool>,
+    pub notifications: NotificationConfig,
+    set: Vec<Key>,
+    key: Option<String>,
+}
+
+impl View {
+    /// What every folder sees where no table speaks.
+    fn general(config: &Config) -> View {
+        View {
+            default_chat_agent: config.default_chat_agent.clone(),
+            chat_tools: config.chat_tools(),
+            checkpoints: config.checkpoints,
+            notifications: config.notifications.clone(),
+            set: Vec::new(),
+            key: None,
+        }
+    }
+
+    /// Whether the Thread of a folder keeps the files at each turn: unless this says no (`Config::checkpoints_in_chats`).
+    pub fn checkpoints_in_chats(&self) -> bool {
+        self.checkpoints != Some(false)
+    }
+
+    /// Whether the hooks of an agent in a terminal pane keep them: only when this says yes (`Config::checkpoints_in_hooks`).
+    pub fn checkpoints_in_hooks(&self) -> bool {
+        self.checkpoints == Some(true)
+    }
+
+    /// Whether the project's table says this key and it holds (a `chat_tools` above the general level does not hold).
+    pub fn is_set(&self, key: Key) -> bool {
+        self.set.contains(&key)
+    }
+
+    /// The folder that the table that holds was written under, if one does.
+    pub fn project_key(&self) -> Option<&str> {
+        self.key.as_deref()
+    }
+}
+
+impl Config {
+    /// The settings of a folder: each key that may differ (`ALLOWED`) as the project's table says it, over the general one. Where no
+    /// table is of this folder or above it, or of the project it is a copy of, it is the general value, and nothing is looked at.
+    pub fn for_folder(&self, folder: &Path) -> View {
+        self.for_folder_at(folder, crate::procinfo::home().as_deref())
+    }
+
+    /// `for_folder` where `~` of the file is the folder given, so that a test does not depend on the home of whoever runs it.
+    pub(super) fn for_folder_at(&self, folder: &Path, home: Option<&Path>) -> View {
+        let mut view = View::general(self);
+        let Some(entry) = self.projects.entry_for(folder, home) else {
+            return view;
+        };
+        view.key = Some(entry.key.clone());
+        let table = &entry.table;
+        if let Some(name) = &table.default_chat_agent {
+            view.default_chat_agent = Some(name.clone());
+            view.set.push(Key::DefaultChatAgent);
+        }
+        // Never above the general level: a project turns tools down, and turning them up is the general step.
+        if let Some(asked) = table.chat_tools
+            && !above_general(asked, view.chat_tools)
+        {
+            view.chat_tools = asked;
+            view.set.push(Key::ChatTools);
+        }
+        if let Some(on) = table.checkpoints {
+            view.checkpoints = Some(on);
+            view.set.push(Key::Checkpoints);
+        }
+        let (here, says) = (&mut view.notifications, &table.notifications);
+        for (key, set) in [
+            (Key::NotifyEnabled, says.enabled.map(|on| here.enabled = on).is_some()),
+            (Key::NotifyBell, says.bell.map(|on| here.bell = on).is_some()),
+            (Key::NotifyPrograms, says.programs.map(|on| here.programs = on).is_some()),
+            (Key::NotifyFinishedAfter, says.finished_after.map(|seconds| here.finished_after = seconds).is_some()),
+            (Key::NotifyAgentIdle, says.agent_idle.map(|seconds| here.agent_idle = seconds).is_some()),
+        ] {
+            if set {
+                view.set.push(key);
+            }
+        }
+        view
+    }
+
+    /// What no table changes: the settings for a thing that is in no folder. The same as `for_folder` of a folder that has no table.
+    pub fn general_view(&self) -> View {
+        View::general(self)
+    }
+}
