@@ -331,3 +331,42 @@ fn at_a_narrow_pane_the_agents_word_of_a_thread_row_gives_way_before_the_threads
     }
     assert!(narrow[1][agent] < wide[1][agent] - 20.0, "at 300 points the word of the agent of the long name is cut or gone: {narrow:?} against {wide:?}");
 }
+
+/// Where the parts of the three rows of the Threads stand when the pane is `width` points wide: for each row how far when begins from the
+/// end of the agent's word, and how far from the end of the name.
+fn tail_gaps_at(cx: &mut TestAppContext, handle: AnyWindowHandle, width: f32) -> Vec<[f32; 2]> {
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(px(width), px(900.0)));
+        window.bounds_changed(cx);
+        let boxes = frames_of(window, cx);
+        let part = |at: usize, part: &str| *boxes.get(&format!("offer-{at}{part}")).unwrap_or_else(|| panic!("offer-{at}{part} is drawn at {width}"));
+        (0..3)
+            .map(|at| {
+                let (name, agent, ago) = (part(at, "-name"), part(at, "-agent"), part(at, "-ago"));
+                [ago.0 - (agent.0 + agent.2), ago.0 - (name.0 + name.2)]
+            })
+            .collect()
+    })
+    .unwrap()
+}
+
+/// The two parts of a Thread's note stand against each other, as the one line `Claude Code · yesterday` that the note was: the row's gap is
+/// not between them (the golden pictures of the wide list did not move), and where the word of the agent is gone the name and when have ONE
+/// gap between them, the row's, and not that gap twice (a part with no width is still a part with a gap on each side of it).
+#[gpui_kit::test]
+fn the_two_parts_of_a_threads_note_stand_against_each_other_and_leave_one_gap_when_the_word_is_gone(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, view) = at_window(cx, "at-thread-tail");
+    type_all(cx, handle, &view, "see @thread:");
+    assert_eq!(offered(cx, &view), ["Fix the login bug", "What Cursor Agent said it has", "Add tests for login"]);
+    let wide = tail_gaps_at(cx, handle, 410.0);
+    for (at, [from_word, _]) in wide.iter().enumerate() {
+        assert!(from_word.abs() <= 0.5, "at 410 points when begins where the word of the agent ends (its space is the word's): row {at}: {wide:?}");
+    }
+    let narrow = tail_gaps_at(cx, handle, 300.0);
+    assert!(narrow[1][0].abs() <= 0.5, "the word of the long name is gone and has no width: when begins where it stands: {narrow:?}");
+    assert!(
+        (narrow[1][1] - crate::chat_ui::S3).abs() <= 1.0,
+        "the name is cut and the word is gone: when is ONE gap of the row ({} points) from the name, not two: {narrow:?}",
+        crate::chat_ui::S3
+    );
+}
