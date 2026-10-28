@@ -170,6 +170,16 @@ impl Workspace {
         Some(session_marks::key_of(agent, id))
     }
 
+    /// Whether the pane in front was gone back to from the list and is at work: the list shows such a session as an agent that runs and no more
+    /// among the earlier ones (`resumed_at_work`), so it has no row for a note until it has ended.
+    fn focused_session_at_work(&self, cx: &gpui_kit::App) -> bool {
+        let Some(pane) = self.tabs.get(self.active).and_then(|tab| self.panes.get(&tab.focused)) else {
+            return false;
+        };
+        let at_work = self.resumed_at_work(cx);
+        pane.terminal.read(cx).session().map(str::trim).is_some_and(|id| at_work.contains(&id))
+    }
+
     /// The palette's `Session note`: the note of the session in the pane in front is typed in its row of the Sessions panel, which opens.
     /// A session that is not in the list (its agent has not written it down yet, or it is put away) has no row to write in, and the window
     /// says so; so does a list that is still being read.
@@ -185,7 +195,12 @@ impl Workspace {
             return;
         }
         if !self.shown_earlier_rows(&root, cx).iter().any(|(item, _)| item.key == key) {
-            cx.emit(WorkspaceEvent::Tell("This session is not in the Sessions list yet: its agent has not saved it".to_string()));
+            let words = if self.focused_session_at_work(cx) {
+                "This session is running in its pane: its row takes a note when it has ended"
+            } else {
+                "This session is not in the Sessions list yet: its agent has not saved it"
+            };
+            cx.emit(WorkspaceEvent::Tell(words.to_string()));
             return;
         }
         self.start_session_note(&key, window, cx);
