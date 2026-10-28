@@ -468,6 +468,31 @@ fn a_size_limit_cuts_a_write_and_leaves_the_old_file_whole_with_no_piece_and_a_s
     kit::run_child_to_pass(&path_of("a_size_limit_cuts_a_write_and_leaves_the_old_file_whole_with_no_piece_and_a_small_one_after_it_is_written"), &dir);
 }
 
+// ---- a device that refuses every byte (Linux) -------------------------------------------------------------------------
+
+/// `/dev/full` opens for writing and says that the disk is full at the first byte, which is what a log kept as a link to it is to an
+/// appender (`append_private`: the typeahead log, the screen log, the browser's and the MCP log): the open works and every line fails,
+/// and a caller that drops the failure (all four do) goes on at once. There is no `/dev/full` on macOS, and a size limit does not stop
+/// an append there (the check is made at the offset that the descriptor has, which is not the end of the file yet), so on this Mac this
+/// is not run: it is for the Linux job. Only the append is tried: a write that replaces a file would put a file in place of the device
+/// where the account may do that.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_log_that_is_a_link_to_a_device_that_refuses_every_byte_fails_in_words_and_does_not_block() {
+    use std::io::Write as _;
+    let dir = Place::new("dev-full");
+    let log = dir.join("typeahead.log");
+    std::os::unix::fs::symlink("/dev/full", &log).unwrap();
+    let started = std::time::Instant::now();
+    let mut file = append_private(&log).expect("a link is followed and the device opens");
+    let error = writeln!(file, "a line").expect_err("the device is full");
+    assert_eq!(why(&error), "the disk is full", "{error}");
+    for _ in 0..1_000 {
+        assert!(writeln!(file, "again").is_err());
+    }
+    assert!(started.elapsed() < std::time::Duration::from_secs(5), "a thousand refusals took {:?}", started.elapsed());
+}
+
 // ---- a real volume: for the Mac mini ----------------------------------------------------------------------------------
 
 /// A disk image of 8 MB that is mounted for the test and let go of when it ends, whatever happens in between.

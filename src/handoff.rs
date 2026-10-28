@@ -760,15 +760,22 @@ pub fn branch_of(folder: &Path) -> Option<String> {
 
 // ---- the file it is kept in ----------------------------------------------------------------------------------------
 
-/// A name made of letters and digits for a file: `Claude Code` is `claude-code`.
+/// A name made of letters and digits for a file: `Claude Code` is `claude-code`. At most `MOST_SLUG` letters: the name of an agent is a
+/// person's own text where it is one of theirs (an ACP agent can be called anything), and a file's name is at most 255 bytes, so a long
+/// one made the brief a file that could not be made (and the hand-over went on with no brief, and no word of it).
 fn slug(name: &str) -> String {
     let words: Vec<String> = name
         .split(|ch: char| !ch.is_ascii_alphanumeric())
         .filter(|word| !word.is_empty())
         .map(str::to_ascii_lowercase)
         .collect();
-    if words.is_empty() { "agent".to_string() } else { words.join("-") }
+    let joined = words.join("-");
+    let cut = joined.get(..MOST_SLUG).unwrap_or(&joined).trim_end_matches('-');
+    if cut.is_empty() { "agent".to_string() } else { cut.to_string() }
 }
+
+/// How many letters of an agent's name the file of a brief keeps (the name is there twice, with the time and the words between).
+const MOST_SLUG: usize = 48;
 
 /// Writes a brief where only the user can read it, as `<time>-<from>-to-<to>.md` in `dir`, and keeps the newest `MOST_KEPT` of the
 /// briefs there. Where it is.
@@ -1588,3 +1595,6 @@ mod carried_tests;
 
 #[cfg(test)]
 mod pointer_asks_tests;
+
+#[cfg(test)]
+mod disk_failure_tests;
