@@ -79,6 +79,47 @@ pub(crate) fn lowered_for_this_test(hold: Duration) -> impl Drop {
     Restore
 }
 
+/// What a test makes the computer refuse when a door is opened. None of these happens on a computer that works, so the words that a person
+/// reads when one does (`No tools`, and why, in the footer) could never be read in a test without it.
+#[cfg(test)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Refusal {
+    /// The system gives no port to listen on (a sandbox that forbids listening says `permission was denied`).
+    Port,
+    /// The system gives no random numbers for the key.
+    RandomNumbers,
+    /// The system cannot say where this program is.
+    Program,
+}
+
+#[cfg(test)]
+thread_local! {
+    /// What the doors opened by this thread are refused while a test has asked for it (the engine that opens its door runs on the test's thread).
+    static REFUSED: std::cell::Cell<Option<Refusal>> = const { std::cell::Cell::new(None) };
+}
+
+/// Has the computer refuse `refusal` to the doors that this thread opens until the guard is dropped.
+#[cfg(test)]
+pub(crate) fn refused_for_this_test(refusal: Refusal) -> impl Drop {
+    struct Restore;
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            REFUSED.with(|refused| refused.set(None));
+        }
+    }
+    REFUSED.with(|refused| refused.set(Some(refusal)));
+    Restore
+}
+
+/// Whether the computer is made to refuse `refusal` now.
+#[cfg(test)]
+fn is_refused(refusal: Refusal) -> bool {
+    REFUSED.with(std::cell::Cell::get) == Some(refusal)
+}
+
+/// What a person is told when the system gives no random numbers for the key: a clause for after a colon, in the words of the address.
+const NO_RANDOM_NUMBERS: &str = "this computer gave no random numbers to keep the address private";
+
 /// The bounds of a door. The usual ones are the constants above; a test that waits for a slow client does not wait ten seconds.
 #[derive(Clone, Copy, Debug)]
 pub struct Limits {
@@ -215,17 +256,46 @@ impl Drop for Door {
     }
 }
 
-/// Opens a door for a Thread, with the tools of `cursio mcp` as this program runs them.
+/// Opens a door for a Thread, with the tools of `cursio mcp` as this program runs them. The failure is a clause for after a colon in the
+/// footer's card (`io_words`: lower case, no full stop, never the system's own text with its number).
 pub fn open(wish: Wish) -> Result<Door, String> {
-    open_with(wish, Box::new(Spawner::new()?), Limits::default())
+    let exe = own_program().map_err(|error| crate::io_words::cannot("find", "its own program file", &error))?;
+    open_with(wish, Box::new(Spawner::of(&exe)), Limits::default())
+}
+
+/// Where this program is, which is what runs a tool.
+fn own_program() -> std::io::Result<std::path::PathBuf> {
+    #[cfg(test)]
+    if is_refused(Refusal::Program) {
+        return Err(std::io::Error::from(std::io::ErrorKind::NotFound));
+    }
+    std::env::current_exe()
+}
+
+/// The key that a door asks of whoever knocks: `None` where the system gives no random numbers.
+fn make_key() -> Option<Key> {
+    #[cfg(test)]
+    if is_refused(Refusal::RandomNumbers) {
+        return None;
+    }
+    Key::make()
+}
+
+/// A listener on the loopback address and a port of the system's pick.
+fn listen_on_loopback() -> std::io::Result<TcpListener> {
+    #[cfg(test)]
+    if is_refused(Refusal::Port) {
+        return Err(std::io::Error::from(std::io::ErrorKind::PermissionDenied));
+    }
+    // Loopback only: never `0.0.0.0` and never `::`, whatever the computer is connected to. The port is the system's pick.
+    TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
 }
 
 /// The same with a runner of the caller's and bounds of its own.
 pub(crate) fn open_with(wish: Wish, runner: Box<dyn Runner>, limits: Limits) -> Result<Door, String> {
     let options = Options::parse(&wish.args)?;
-    let key = Key::make().ok_or("this computer gave no random numbers to keep the address private")?;
-    // Loopback only: never `0.0.0.0` and never `::`, whatever the computer is connected to. The port is the system's pick.
-    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).map_err(|error| crate::io_words::why(&error))?;
+    let key = make_key().ok_or(NO_RANDOM_NUMBERS)?;
+    let listener = listen_on_loopback().map_err(|error| crate::io_words::why(&error))?;
     let address = listener.local_addr().map_err(|error| crate::io_words::why(&error))?;
     let server = Server::new(&options, runner).in_pane(wish.pane).with_asker(wish.asker).with_hold(Some(limits.hold));
     let shared = Arc::new(Shared {
