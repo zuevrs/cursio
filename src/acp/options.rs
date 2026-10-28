@@ -104,6 +104,13 @@ pub fn checkpoints_by_config() -> Option<crate::checkpoint::Limits> {
     config.checkpoints_in_chats().then(|| crate::checkpoint::Limits::from_config(&config))
 }
 
+/// Whether a turn that failed in a way that may pass is sent again by itself, as the config says it is now (`retry_failed_turns`: on unless the file
+/// says not). It is asked at each failure, so that the switch of the settings reaches a Thread that is open.
+pub fn retry_failed_turns_by_config() -> bool {
+    let (config, _) = crate::config::Config::load();
+    config.retry_failed_turns()
+}
+
 pub const USAGE: &str = "\
 usage: cursio acp [options] -- AGENT [ARGS…]
        runs an agent that speaks the Agent Client Protocol, and talks with it

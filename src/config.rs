@@ -1708,6 +1708,10 @@ pub struct Config {
     /// Whether a message sent from the end of a Thread rises to the top of the list like a new page, with the answer growing under it, which
     /// it does unless this says `false` (`new_page()` is the answer; the file's own word is kept so that a default is not written out).
     pub new_page: Option<bool>,
+    /// Whether a Thread sends a turn again by itself when the service failed it (it was overloaded, the connection dropped) before the agent
+    /// said or did anything, which it does unless this says `false` (`retry_failed_turns()` is the answer; the file's own word is kept so that
+    /// a default is not written out).
+    pub retry_failed_turns: Option<bool>,
     /// `unified` (the default) or `split`: how the change over the panes shows a file's two versions. The head of the change
     /// switches it and the file remembers it.
     pub diff_view: DiffView,
@@ -1846,6 +1850,7 @@ impl Default for Config {
             dock_badge: None,
             show_thoughts: None,
             new_page: None,
+            retry_failed_turns: None,
             diff_view: DiffView::default(),
             diff_kit: false,
             browser_panel: BrowserPanel::default(),
@@ -1935,6 +1940,12 @@ impl Config {
     /// Whether a message that is sent from the end of a Thread may get a page: it does unless the file says it does not (see `chat_ui::page`).
     pub fn new_page(&self) -> bool {
         self.new_page.unwrap_or(true)
+    }
+
+    /// Whether a turn that the service failed before the agent said or did anything is sent again by itself (`acp::engine::retry`): it is
+    /// unless the file says it is not. A login, a limit and a turn in which the agent did something are never sent again, whatever this says.
+    pub fn retry_failed_turns(&self) -> bool {
+        self.retry_failed_turns.unwrap_or(true)
     }
 
     /// The machine called that, however it is written.
@@ -2481,6 +2492,12 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # thread at its end, as a plain list does; a thread that is open takes it up at its next message.
 # (The settings, Agents, More, switch it on or off.)
 # new_page = true
+# Whether a thread sends a turn again by itself when the service failed it before the agent said or did
+# anything (it was overloaded, or the connection dropped): after 8, 16 and 32 seconds, with a line at the
+# end of the thread that says so and a Stop, and the card that it has now once the third try fails. A login,
+# a limit, a refusal and a turn in which the agent did something are never sent again. false sends nothing
+# again; a thread that is open takes it up at its next failure. (The settings, Agents, More, switch it on or off.)
+# retry_failed_turns = true
 
 # How the change over the panes (a file in Changes) shows its two versions: "unified"
 # (the default: one under the other) or "split" (side by side, in the kit's viewer
@@ -5239,3 +5256,4 @@ mod new_tab_tests;
 
 #[cfg(test)]
 mod search_threads_tests;
+mod retry_turns_tests;
