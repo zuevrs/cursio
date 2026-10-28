@@ -614,3 +614,37 @@ fn a_scripted_run_reads_what_is_being_written_and_what_was_written(cx: &mut Test
     assert!(out.contains("ship sheet: ready, title \"Give a more lines and add c\""), "{out}");
     assert!(out.contains("ship sheet body: - a.txt has more lines\\n- c.txt is new\n"), "{out}");
 }
+
+#[gpui_kit::test]
+fn a_change_of_scheme_reaches_the_title_of_the_sheet_and_the_find_field_of_the_branch_picker(cx: &mut TestAppContext) {
+    use crate::theme::{Appearance, schemes};
+    if crate::disk::git().is_none() {
+        return;
+    }
+    let project = feature("write-window-scheme");
+    let place = Scratch::new("write-window-scheme-agent");
+    let agent = answering(place.create(), PR_WORDS, &place.join("asked.json"));
+    let (_guard, handle, view) = thread_with_sheet(cx, &project, &command_of(&agent));
+    let title_text = |cx: &mut TestAppContext| view.read_with(cx, |ws, cx| ws.files.card.ship.sheet.as_ref().expect("the sheet is open").title.read(cx).theme().text);
+    let query_text = |cx: &mut TestAppContext| view.read_with(cx, |ws, cx| ws.files.card.ship.branch_menu.as_ref().expect("the picker is open").query.read(cx).theme().text);
+    let dark = view.read_with(cx, |ws, _| ws.theme.text);
+    assert_eq!(title_text(cx), dark, "the title was made in the scheme of the window");
+
+    // The person's light and dark change by themselves, or the picker of schemes is used, while the sheet is up: the title is drawn in the new text colour.
+    let wear = |cx: &mut TestAppContext, family: Appearance| {
+        cx.update_window(handle, |_, window, cx| view.update(cx, |ws, cx| ws.set_scheme(schemes::default_for(family), window, cx))).expect("the window is open");
+        cx.run_until_parked();
+        view.read_with(cx, |ws, _| ws.theme.text)
+    };
+    let light = wear(cx, Appearance::Light);
+    assert_ne!(light, dark, "the two schemes do not write in one colour");
+    assert_eq!(title_text(cx), light, "the title took the light scheme's text");
+
+    // The picker of branches has a field of its own, made the same way.
+    cx.update_window(handle, |_, window, cx| view.update(cx, |ws, cx| ws.ship_close_sheet(window, cx))).expect("the window is open");
+    cx.update_window(handle, |_, window, cx| view.update(cx, |ws, cx| ws.ship_toggle_branches(window, cx))).expect("the window is open");
+    assert_eq!(query_text(cx), light, "the picker was made in the scheme of the window");
+    let back = wear(cx, Appearance::Dark);
+    assert_eq!(back, dark);
+    assert_eq!(query_text(cx), dark, "the picker's field took the dark scheme's text");
+}
