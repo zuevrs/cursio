@@ -3,6 +3,8 @@
 //! `codex-bridge` where the program is not there, and `plugin` where a manifest cannot be read. `error_words_tests` has the places that
 //! were mended before.
 
+// `spawn_failure_events` is the window build's (the headless server has no Thread to tell), so the test of it is too.
+#[cfg(feature = "gui")]
 use crate::acp::{parse_args as parse_acp_args, spawn_failure_events};
 use crate::completions::{Plan, Shell, put_in_place};
 use std::io::{Error, Write};
@@ -62,6 +64,7 @@ fn a_completions_script_printed_to_a_pipe_that_has_gone_says_so_in_words() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+#[cfg(feature = "gui")]
 #[test]
 fn an_agent_that_is_not_there_is_told_in_words_by_the_line_that_every_pane_keeps() {
     let args: Vec<String> = ["--cwd", "/tmp", "--", "/nonexistent/agent"].iter().map(|word| word.to_string()).collect();
