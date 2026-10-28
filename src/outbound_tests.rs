@@ -5,6 +5,7 @@
 //! program that a test starts is `git` in a temporary folder (with no config of the person's, `testkit::git::hermetic`) or a
 //! stand-in that the test wrote itself.
 
+mod hosts;
 mod plugins;
 mod places;
 mod programs;

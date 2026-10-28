@@ -59,9 +59,10 @@ const MOST_ADDRESS: usize = 512;
 /// What the request says about itself. No number of a version is in it.
 const USER_AGENT: &str = "Cursio";
 
-/// The words of the program's command line before the address: a head only, ten seconds at the most, https only, no `-L` (the
-/// redirect is read and not followed), `--` so that the address is never taken for an option.
-const CURL_WORDS: [&str; 9] = ["--silent", "--head", "--max-time", "10", "--proto", "=https", "--user-agent", USER_AGENT, "--"];
+/// The words of the program's command line before the address: `-q` first (it turns the config file off only as the FIRST word: the
+/// person's own `.curlrc` may hold a `user`, a `header` or a `cookie`, and none of it is for GitHub), a head only, ten seconds at the most,
+/// https only, no `-L` (the redirect is read and not followed), `--` so that the address is never taken for an option.
+const CURL_WORDS: [&str; 10] = ["-q", "--silent", "--head", "--max-time", "10", "--proto", "=https", "--user-agent", USER_AGENT, "--"];
 
 /// What the repository that is asked is, when it is told. Neither of the two said it (or what they said is not `OWNER/NAME`): nothing,
 /// and then nothing is asked. The run's own word wins over the build's, and an empty one is no word.
