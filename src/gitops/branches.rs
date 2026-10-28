@@ -70,16 +70,21 @@ pub struct LeftAlone {
 }
 
 impl LeftAlone {
-    /// `main (the default branch)`: the name and what keeps it.
-    pub fn words(&self) -> String {
+    /// What keeps it, without its name: `the default branch`, `this folder is on it`, `checked out in ../task`.
+    pub fn because(&self) -> String {
         match self.why {
-            Why::Default => format!("{} (the default branch)", self.name),
-            Why::Current => format!("{} (this folder is on it)", self.name),
+            Why::Default => "the default branch".to_string(),
+            Why::Current => "this folder is on it".to_string(),
             Why::Worktree => match &self.path {
-                Some(path) => format!("{} (checked out in {path})", self.name),
-                None => format!("{} (checked out in a worktree)", self.name),
+                Some(path) => format!("checked out in {path}"),
+                None => "checked out in a worktree".to_string(),
             },
         }
+    }
+
+    /// `main (the default branch)`: the name and what keeps it.
+    pub fn words(&self) -> String {
+        format!("{} ({})", self.name, self.because())
     }
 }
 
@@ -310,7 +315,7 @@ fn choose<'a>(found: &'a Cleanup, selection: &Selection) -> (Vec<&'a Candidate>,
         if let Some(branch) = found.candidates.iter().find(|branch| branch.name == *name) {
             chosen.push(branch);
         } else if let Some(alone) = found.left_alone.iter().find(|alone| alone.name == *name) {
-            kept.push(Kept { name: name.clone(), because: Because::LeftAlone, said: format!("it is never deleted from here: {}", alone.words()) });
+            kept.push(Kept { name: name.clone(), because: Because::LeftAlone, said: format!("it is never deleted from here: {}", alone.because()) });
         } else {
             let said = match &found.default {
                 Some(default) => format!("it is not merged into {default} and what it follows is not gone"),
