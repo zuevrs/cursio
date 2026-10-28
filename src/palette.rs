@@ -25,6 +25,7 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 pub mod goto;
+mod foot;
 
 #[cfg(test)]
 #[path = "palette/titles_tests.rs"]
@@ -3271,6 +3272,24 @@ impl Render for Palette {
             None
         };
         let keys = self.footer_keys();
+        // What the foot says, in the order it is drawn, each with how soon it goes in a narrow window (`foot`), and what the card's inside
+        // has room for: with nothing listed there is nothing to move over, choose or run, so the one key that is of use is all it says.
+        let foot_hints: Vec<foot::Hint> = {
+            let mut hints = Vec::new();
+            if !empty {
+                hints.push(foot::Hint { keys: "\u{2191}\u{2193}", what: "select", worth: 2 });
+                // The keys of the row that is chosen are said here and nowhere else. The scheme picker has the one key.
+                let row_keys = if themes { vec![("\u{21b5}", "keep")] } else { keys };
+                hints.extend(row_keys.into_iter().enumerate().map(|(at, (keys, what))| foot::Hint { keys, what, worth: if at == 0 { 1 } else { 2 + at as foot::Worth } }));
+            }
+            hints.push(foot::Hint { keys: "esc", what: if themes { "put it back" } else { "close" }, worth: 0 });
+            hints
+        };
+        let foot_count: Option<String> = (!empty).then(|| match self.rows.len() {
+            1 => "1 result".to_string(),
+            count => format!("{count} results"),
+        });
+        let foot_kept = foot::kept(window, &foot_hints, foot_count.as_deref(), width.min(0.94 * f32::from(viewport.width)) - 2.0 * controls::LG);
         // Under the field, while nothing is typed in it and when what is typed matches nothing: what the prefixes are, to take one up with a
         // click. (`?` lists them.)
         let prefixes = ((!typed || empty) && !themes && !past && self.one.is_some() && self.narrow == Narrow::All).then(|| {
@@ -3409,19 +3428,10 @@ impl Render for Palette {
                             .gap(px(controls::MD))
                             .text_size(px(11.0))
                             .text_color(theme.text_faint)
-                            // With nothing listed there is nothing to move over, choose or run: the foot says the one key that is of use.
-                            .when(!empty, |foot| {
-                                foot.child(foot_hint("↑↓", "select", theme))
-                                    // The keys of the row that is chosen are said here and nowhere else. The scheme picker has the one key.
-                                    .children(if themes { vec![("\u{21b5}", "keep")] } else { keys }.into_iter().map(|(keys, what)| foot_hint(keys, what, theme)))
-                            })
-                            .child(foot_hint("esc", if themes { "put it back" } else { "close" }, theme))
-                            .when(!empty, |foot| {
-                                foot.child(div().flex_1()).child(SharedString::from(match self.rows.len() {
-                                    1 => "1 result".to_string(),
-                                    count => format!("{count} results"),
-                                }))
-                            }),
+                            // The hints that the card has room for, each whole (`foot`): in a narrow window the count goes first, then the
+                            // keys of the row from the last, and `esc` stays. With nothing listed the one key that is of use is said.
+                            .children(foot_hints.iter().zip(&foot_kept.hints).filter(|(_, stays)| **stays).map(|(hint, _)| foot_hint(hint.keys, hint.what, theme)))
+                            .when(foot_kept.count, |foot| foot.child(div().flex_1()).child(SharedString::from(foot_count.clone().unwrap_or_default()))),
                     ),
                 "palette-card",
             ))
