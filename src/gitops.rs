@@ -1379,7 +1379,7 @@ fn hunk_apply(root: &Path, path: &str, head: &str, undo: bool) -> Result<(), Err
     if path.ends_with('/') || !plain_name(&path) {
         return Err(Error::BadPath { path });
     }
-    let text = diff_text(root, &path, if undo { Scope::Staged } else { Scope::Unstaged })?;
+    let text = diff_text(root, &undashed(&path), if undo { Scope::Staged } else { Scope::Unstaged })?;
     let patch = patch_for(&path, &text, head, undo).ok_or(Error::Stale)?;
     // Not `--reverse`, and not `--recount`: the patch says exactly where it goes and how long it is. The index only:
     // the folder is as it is.
@@ -1403,7 +1403,7 @@ pub fn revert_hunk(root: &Path, path: &str, head: &str) -> Result<(), Error> {
     if path.ends_with('/') || !plain_name(&path) {
         return Err(Error::BadPath { path });
     }
-    let text = diff_text(root, &path, Scope::Unstaged)?;
+    let text = diff_text(root, &undashed(&path), Scope::Unstaged)?;
     let patch = patch_for(&path, &text, head, true).ok_or(Error::Stale)?;
     git_ok(root, &["apply", "--whitespace=nowarn", "-"], WRITE, false, Some(patch.as_bytes())).map(|_| ())
 }
@@ -1438,9 +1438,9 @@ pub fn discard(root: &Path, paths: &[String], confirmed: bool) -> Result<(), Err
         }
         for file in found {
             if file.untracked {
-                remove.push(file.path.clone());
+                remove.push(undashed(&file.path));
             } else if file.worktree.is_some() {
-                restore.push(file.path.clone());
+                restore.push(undashed(&file.path));
             }
         }
     }
