@@ -199,11 +199,22 @@ impl Error {
 /// first there is. Not more than a line of a window.
 fn gist(output: &str) -> String {
     let lines = || output.lines().map(str::trim).filter(|line| !line.is_empty());
+    // Git ends every push that failed with a line that says no more than that it did (`error: failed to push some refs to 'URL'`): what a hook or a remote said
+    // is above it, and is what a person has to read.
+    let bare = |line: &&str| !line.starts_with("error: failed to push some refs");
     let line = lines()
+        .filter(bare)
         .find_map(|line| line.strip_prefix("fatal:").or_else(|| line.strip_prefix("error:")))
+        .or_else(|| lines().find(bare))
         .or_else(|| lines().next())
         .unwrap_or("it said nothing");
     crate::graphemes::head(line.trim(), 200).to_string()
+}
+
+/// A name of the person's put in a line of words: what is not text (a line break, a tab, the escape that starts a colour, a mark that turns the text round)
+/// is one mark that says something was there, so that the words stay the one line they are.
+fn one_line(name: &str) -> String {
+    name.chars().map(|ch| if ch.is_control() || crate::graphemes::is_unseen(ch) { '\u{fffd}' } else { ch }).collect()
 }
 
 impl std::fmt::Display for Error {
@@ -211,9 +222,9 @@ impl std::fmt::Display for Error {
         match self {
             Error::NoGit => f.write_str(disk::GIT_NOT_INSTALLED),
             Error::NotARepo => write!(f, "this folder is not a git repository"),
-            Error::BadPath { path } => write!(f, "not a path inside the project: {path}"),
-            Error::NoChange { path } => write!(f, "nothing has changed at {path}"),
-            Error::BadName { name } => write!(f, "not a branch name: {name}"),
+            Error::BadPath { path } => write!(f, "not a path inside the project: {}", one_line(path)),
+            Error::NoChange { path } => write!(f, "nothing has changed at {}", one_line(path)),
+            Error::BadName { name } => write!(f, "not a branch name: {}", one_line(name)),
             Error::EmptyMessage => write!(f, "the commit message is empty"),
             Error::NoIdentity => write!(
                 f,
@@ -1436,6 +1447,7 @@ pub fn discard(root: &Path, paths: &[String], confirmed: bool) -> Result<(), Err
         if found.iter().any(|file| file.conflict.is_some()) {
             return Err(Error::Conflicts);
         }
+        // As `File::here` says them: a name that begins with a dash is given as `./name`, the one way that `clean` takes it again.
         for file in found {
             if file.untracked {
                 remove.push(undashed(&file.path));
@@ -1660,12 +1672,13 @@ pub fn push_force_with_lease(root: &Path) -> Result<Pushed, Error> {
 /// folder is kept, unless it is in the way (`Error::Dirty`).
 pub fn pull_ff_only(root: &Path) -> Result<Pulled, Error> {
     let status = status(root)?;
-    if status.branch.name.is_none() {
+    let Some(name) = &status.branch.name else {
         return Err(Error::Detached);
-    }
+    };
     if status.branch.upstream.is_none() {
         return Err(Error::NoUpstream);
     }
+    refuse_if_locked(root, &["HEAD", &format!("refs/heads/{name}")])?;
     let ran = git_ok(root, &["pull", "--ff-only", "--no-rebase", "--no-edit"], NETWORK, false, None)?;
     let output = ran.said();
     Ok(Pulled { up_to_date: output.contains("Already up to date"), output })
@@ -1679,7 +1692,6 @@ pub struct BranchRef {
     /// `feature`, or `origin/feature` for a remote's.
     pub name: String,
     /// It is the one that is checked out.
-    refuse_if_locked(root, &["HEAD", &format!("refs/heads/{name}")])?;
     pub current: bool,
     /// It is a remote's.
     pub remote: bool,
@@ -1762,24 +1774,11 @@ pub fn switch(root: &Path, branch: &str) -> Result<(), Error> {
     if !branch_name(branch) {
         return Err(Error::BadName { name: crate::graphemes::head(branch, 200).to_string() });
     }
+    refuse_if_locked(root, &["HEAD"])?;
     // `--` after the name: it is a branch, whatever files are called.
     git_ok(root, &["checkout", branch, "--"], WRITE, false, None).map(|_| ())
 }
 
-/// Makes a branch of that name where HEAD is and goes to it (`git checkout -b`): what is changed in the folder and what is staged
-/// stay as they are. A name that is a branch already is refused by git in its own words, and nothing is done.
-pub fn create_branch(root: &Path, name: &str) -> Result<(), Error> {
-    if !branch_name(name) {
-        return Err(Error::BadName { name: crate::graphemes::head(name, 200).to_string() });
-    }
-    git_ok(root, &["checkout", "-b", name, "--"], WRITE, false, None).map(|_| ())
-}
-
-    refuse_if_locked(root, &["HEAD"])?;
-/// A commit.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Commit {
-    pub oid: Oid,
 /// Refuses, before anything is touched, when a lock stands on a ref that the call is about to write. `git checkout` and `git pull` write the index and the
 /// files of the folder first and the ref last: a lock left on HEAD or on the branch (by a git that was ended in the middle, or one that is at work) stops them at
 /// the end, with the folder moved half way, and the call that says that git is busy has done most of what it was asked. Where git cannot say where a file lies
@@ -1797,13 +1796,26 @@ fn refuse_if_locked(root: &Path, refs: &[&str]) -> Result<(), Error> {
     Ok(())
 }
 
+/// Makes a branch of that name where HEAD is and goes to it (`git checkout -b`): what is changed in the folder and what is staged
+/// stay as they are. A name that is a branch already is refused by git in its own words, and nothing is done.
+pub fn create_branch(root: &Path, name: &str) -> Result<(), Error> {
+    if !branch_name(name) {
+        return Err(Error::BadName { name: crate::graphemes::head(name, 200).to_string() });
+    }
+    refuse_if_locked(root, &["HEAD", &format!("refs/heads/{name}")])?;
+    git_ok(root, &["checkout", "-b", name, "--"], WRITE, false, None).map(|_| ())
+}
+
+/// A commit.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Commit {
+    pub oid: Oid,
     pub short: String,
     pub subject: String,
     pub author: String,
     /// Seconds since 1970, or 0 where a server from before the field did not say (the Branch view then has no age to write).
     #[serde(default)]
     pub time: i64,
-    refuse_if_locked(root, &["HEAD", &format!("refs/heads/{name}")])?;
 }
 
 /// What `git log` said, in the format that `log` asks for.
@@ -1851,6 +1863,9 @@ pub struct Undone {
 /// it is refused (`Error::NothingToUndo`), and so is a merge (`Error::MergeCommit`): a soft reset would not put its two sides back.
 /// Whether the commit was pushed is not asked here: the window offers this only for what is ahead of the remote.
 pub fn undo_last_commit(root: &Path) -> Result<Undone, Error> {
+    // A soft reset needs no work tree, so in a bare repository or inside the git folder it would take the commit off the branch (and where there is no reflog,
+    // as in a bare one, lose it) for a window that has no files to show; git says so in its own words, as it does to every other call there.
+    git_ok(root, &["rev-parse", "--show-toplevel"], QUICK, true, None)?;
     // `OID PARENT...`: the commit alone has nothing before it, with three words it is a merge.
     let ran = git(root, &["rev-list", "--parents", "-n", "1", "HEAD"], QUICK, true, None)?;
     if !ran.ok() {
@@ -1864,9 +1879,6 @@ pub fn undo_last_commit(root: &Path) -> Result<Undone, Error> {
     }
     let said = ran.out();
     let mut words = said.split_whitespace();
-    // A soft reset needs no work tree, so in a bare repository or inside the git folder it would take the commit off the branch (and where there is no reflog,
-    // as in a bare one, lose it) for a window that has no files to show; git says so in its own words, as it does to every other call there.
-    git_ok(root, &["rev-parse", "--show-toplevel"], QUICK, true, None)?;
     let oid = words.next().unwrap_or_default().to_string();
     match words.count() {
         0 => return Err(Error::NothingToUndo),
