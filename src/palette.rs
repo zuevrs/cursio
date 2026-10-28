@@ -1424,12 +1424,24 @@ impl Entry {
     }
 
     /// The note that the person wrote on a session (`session_notes`), said first in the quiet line of its row, where it is the thing they will
-    /// know it by, and found by its words. A row with no note is as it was.
+    /// know it by, and found by its words. A row with no note is as it was, except that the line says the start of the note and how long ago
+    /// where it said whose the session is and where: that line keeps the right edge of the row, and the palette is told the width of its
+    /// longest title, not of the window, so in a narrow window a whole note would leave the title no room. What was left out of the line is
+    /// still searched, and so is the whole note.
     pub fn with_note(mut self, note: Option<&str>) -> Entry {
         if let Some(note) = note.map(str::trim).filter(|note| !note.is_empty()) {
+            let start = crate::graphemes::head(note, NOTE_SAID);
+            let said = if start.len() < note.len() { format!("{start}\u{2026}") } else { note.to_string() };
             self.detail = Some(match self.detail.take() {
-                Some(facts) => format!("{note} \u{b7} {facts}"),
-                None => note.to_string(),
+                Some(facts) => match facts.rsplit_once(" \u{b7} ") {
+                    Some((whose, ago)) => {
+                        self.keywords.push(' ');
+                        self.keywords.push_str(whose);
+                        format!("{said} \u{b7} {ago}")
+                    }
+                    None => format!("{said} \u{b7} {facts}"),
+                },
+                None => said,
             });
             self.keywords.push(' ');
             self.keywords.push_str(note);
@@ -2219,6 +2231,9 @@ const DESCRIBED: usize = 16;
 
 /// How many of what was picked lately stand first in the list when nothing is typed.
 const RECENT_SHOWN: usize = 5;
+
+/// How many characters of a session's note its row says in the one search (`Entry::with_note`): about what "Claude Code · alpha" takes.
+const NOTE_SAID: usize = 20;
 
 fn cand(entry: &Entry) -> goto::Cand<'_> {
     goto::Cand { title: &entry.title, detail: entry.detail.as_deref().unwrap_or(""), keywords: &entry.keywords }

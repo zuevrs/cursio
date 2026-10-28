@@ -134,7 +134,7 @@ fn the_sessions_search_looks_through_the_notes_and_a_note_of_another_computer_is
 }
 
 #[test]
-fn the_one_search_says_the_note_first_in_the_quiet_line_of_a_session_and_finds_it_by_its_words() {
+fn the_one_search_says_the_start_of_the_note_in_the_quiet_line_of_a_session_and_finds_it_by_all_its_words() {
     use crate::palette::goto::{rank, Cand};
     let list = vec![past("note-find-1", "Fix the loader", 30), past("note-find-2", "Write the changelog", 90)];
     let heard: Vec<crate::workspace::goto::Heard> =
@@ -146,12 +146,33 @@ fn the_one_search_says_the_note_first_in_the_quiet_line_of_a_session_and_finds_i
     let entries = crate::workspace::goto::session_entries_of(&heard, given, SystemTime::now());
     let detail = |at: usize| entries[at].detail.clone().unwrap_or_default();
     assert!(!detail(0).contains("legal"), "a session with no note says what it always said: {}", detail(0));
-    assert!(detail(1).starts_with("the release is blocked on legal \u{b7} Claude Code"), "the note is first, the facts after it: {}", detail(1));
+    assert!(detail(0).starts_with("Claude Code \u{b7} api \u{b7} "), "that is whose it is, where and how long ago: {}", detail(0));
+    // The line keeps the right edge of the row and the palette does not know how narrow the window is: the note is cut short, so that the
+    // title keeps its room, and how long ago stays; the words of the line it takes the place of are still searched.
+    assert!(detail(1).starts_with("the release is block\u{2026} \u{b7} ") && detail(1).ends_with(" ago"), "the note is first, cut, then how long ago: {}", detail(1));
+    assert!(!detail(1).contains("Claude Code"), "{}", detail(1));
+    assert!(entries[1].keywords.contains("Claude Code \u{b7} api"), "whose it is is still searched: {}", entries[1].keywords);
     // The one search matches a word of the quieter lines that the query begins (`goto::rank`), as it does for everything else.
     let ranked = rank("legal", entries.iter().map(|entry| Cand { title: &entry.title, detail: entry.detail.as_deref().unwrap_or(""), keywords: &entry.keywords }), 5);
     assert_eq!(ranked.best.iter().map(|hit| hit.at).collect::<Vec<_>>(), [1], "only the session with that note is found by it");
     let none = rank("legal", entries.iter().take(1).map(|entry| Cand { title: &entry.title, detail: entry.detail.as_deref().unwrap_or(""), keywords: &entry.keywords }), 5);
     assert!(none.best.is_empty());
+}
+
+#[test]
+fn a_note_of_twenty_characters_is_said_whole_and_a_longer_one_is_cut_at_a_whole_cluster() {
+    let one = past("note-cut-1", "Fix the loader", 30);
+    let line = |note: &str| crate::palette::Entry::session(&one, "Fix the loader", "api", "2h ago").with_note(Some(note)).detail.unwrap_or_default();
+    assert_eq!(line("abcdefghijklmnopqrst"), "abcdefghijklmnopqrst \u{b7} 2h ago", "twenty characters are said whole");
+    assert_eq!(line("abcdefghijklmnopqrstu"), "abcdefghijklmnopqrst\u{2026} \u{b7} 2h ago", "one more is cut and says so");
+    assert_eq!(line("  on hold  "), "on hold \u{b7} 2h ago", "the spaces around a note are not said");
+    // A family of four is seven chars joined: the cut leaves it out whole, never a part of it.
+    let family = line(&format!("{}\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}\u{200d}\u{1f466} and more", "a".repeat(19)));
+    assert_eq!(family, format!("{}\u{2026} \u{b7} 2h ago", "a".repeat(19)), "{family}");
+    assert!(!family.contains('\u{200d}') && !family.contains('\u{1f468}'), "{family}");
+    let bare = crate::palette::Entry::session(&one, "Fix the loader", "api", "2h ago");
+    assert_eq!(bare.clone().with_note(None).detail, bare.detail, "no note leaves the line as it was");
+    assert_eq!(bare.clone().with_note(Some("   ")).detail, bare.detail, "and so does a note of spaces only");
 }
 
 // ---- the window ----------------------------------------------------------------------------------------------------------
