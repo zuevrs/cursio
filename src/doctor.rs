@@ -608,18 +608,30 @@ fn schedule_facts(config: &Config) -> ScheduleFacts {
 }
 
 pub const USAGE: &str = "usage: cursio doctor [--machines] [--machine NAME]
+       cursio doctor --agents [--json]
+       cursio doctor --session AGENT ID [--cwd DIR] [--json]
+       cursio doctor --session AGENT --file FILE [--json]
        what is set up for Cursio, and what is not (changes nothing), and then
        how the last five Threads started, stage by stage; --machines tries to
        reach the machines of the config, --machine NAME looks at another
-       computer's
+       computer's; --agents says what the card of each of the nine agents says
+       (the line that starts it, how it takes tools, how it comes back from a
+       session, which of its quirks are on), as JSON with --json, for whoever
+       sets it beside the real agent; --session counts the rows that a Thread
+       would show at once from a session of an agent whose files Cursio reads
 ";
 
 /// `cursio doctor`.
 pub fn command(args: &[String]) -> i32 {
-    let mut machines = false;
+    if args.first().is_some_and(|arg| arg == "--session") {
+        return cards::session(&args[1..]);
+    }
+    let (mut machines, mut agents, mut json) = (false, false, false);
     for arg in args {
         match arg.as_str() {
             "--machines" => machines = true,
+            "--agents" => agents = true,
+            "--json" => json = true,
             "-h" | "--help" => {
                 print!("{USAGE}");
                 return 0;
@@ -630,6 +642,17 @@ pub fn command(args: &[String]) -> i32 {
             }
         }
     }
+    if json && !agents {
+        eprintln!("cursio: doctor: --json is for --agents\n{USAGE}");
+        return 2;
+    }
+    if agents && machines {
+        eprintln!("cursio: doctor: --agents reads the cards of this build and reaches no machine: not with --machines\n{USAGE}");
+        return 2;
+    }
+    if agents {
+        return cards::agents(json);
+    }
     let (text, fine) = render(&lines(&gather(machines)));
     print!("{text}");
     // How the last Threads started, stage by stage (`switch_timeline`): what makes a start slow is read from here.
@@ -637,6 +660,9 @@ pub fn command(args: &[String]) -> i32 {
     i32::from(!fine)
 }
 
+mod cards;
+#[cfg(test)]
+mod cards_tests;
 #[cfg(test)]
 mod hostile_tests;
 #[cfg(test)]

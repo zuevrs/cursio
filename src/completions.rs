@@ -83,7 +83,7 @@ pub const VERBS: &[Verb] = &[
         ],
         More::Paths,
     ),
-    verb("doctor", "what is set up for Cursio and what is not", &[], &["--machines", "--machine"], More::Nothing),
+    verb("doctor", "what is set up for Cursio and what is not", &[], &["--machines", "--machine", "--agents", "--json", "--session", "--cwd", "--file", "--help"], More::Nothing),
     verb(
         "adapters",
         "the adapters that Claude Code, Codex and pi speak through, kept on this computer",

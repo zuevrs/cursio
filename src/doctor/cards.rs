@@ -1,0 +1,317 @@
+//! `cursio doctor --agents`: what the CARD of each agent says, as data (`fix126_agent_canary`, c1), and `cursio doctor --session`: what the
+//! window would preview from one session file (c5).
+//!
+//! Everything Cursio knows of an agent is written in its card (`src/vendors/*.rs`) and is proved against a stand-in that was written from the
+//! agent's documents or from one look. When the agent updates, the stand-in still passes and the real one has changed. The canary
+//! (`.par/live/canary.py`) asks each real agent the questions that cost no tokens and sets the answers beside this document, so what it
+//! compares with must come out of the binary, never from a copy that goes stale.
+//!
+//! Both are read only and print no path of the person's, no key and nothing of the environment. The document of the cards is the same on
+//! every computer that runs the same build; `--session` prints counts of rows and no text of them.
+
+use crate::sessions::{Product, tail};
+use crate::vendors::effort_look::{Handle, Show};
+use crate::vendors::power::Level;
+use crate::vendors::side::Held;
+use crate::vendors::wake::Wake;
+use crate::vendors::{ToolsDoor, VendorId, VendorSpec};
+use serde_json::{Value, json};
+use std::path::PathBuf;
+
+/// The version of the shape of the document: a key that goes, or changes what it means, is a new number.
+pub const SCHEMA: u32 = 1;
+
+/// The methods of `VendorAcpQuirks` that each card overrides, which is what "its quirks are on" means: the trait has a default for each
+/// method and no way to ask which ones a card replaced. `cards_tests` reads the source of every card and fails when a card overrides a
+/// method that is not named here, or the other way round, so this table cannot go stale unseen.
+const QUIRKS: [(VendorId, &[&str]); 9] = [
+    (VendorId::Claude, &[]),
+    (VendorId::Codex, &["steer_turn_request", "stop_leaves_commands_note"]),
+    (
+        VendorId::Omp,
+        &[
+            "is_signed_out_error",
+            "normalize_shell_output",
+            "learn_vendor_settings",
+            "learn_vendor_commands",
+            "change_vendor_setting",
+            "try_slash_command",
+            "promote_queued_notice",
+            "follow_up_notice",
+            "default_mode_note",
+            "effort_levels_note",
+        ],
+    ),
+    (
+        VendorId::Pi,
+        &["permission_ask_shape", "pre_turn_notify", "silent_start_note", "should_retry_without_mcp_servers", "modes_repeat_thinking"],
+    ),
+    (VendorId::Cursor, &["handle_custom_rpc"]),
+    (VendorId::OpenCode, &["extract_task_subagent", "silent_start_note"]),
+    (VendorId::Gemini, &[]),
+    (VendorId::Grok, &[]),
+    (VendorId::Dsh, &["local_history"]),
+];
+
+/// The quirks that this agent's card turns on, by the name of the method.
+fn quirks_of(id: VendorId) -> &'static [&'static str] {
+    QUIRKS.iter().find(|(card, _)| *card == id).map_or(&[], |(_, names)| *names)
+}
+
+fn level_word(level: Level) -> &'static str {
+    match level {
+        Level::Unknown => "unknown",
+        Level::Safe => "safe",
+        Level::Edits => "edits",
+        Level::Full => "full",
+    }
+}
+
+fn show_word(show: Show) -> &'static str {
+    match show {
+        Show::Comet => "comet",
+        Show::Critters => "critters",
+        Show::Starfall => "starfall",
+        Show::Wave => "wave",
+        Show::Orbit => "orbit",
+        Show::Glyphs => "glyphs",
+        Show::Pulse => "pulse",
+        Show::Scan => "scan",
+        Show::Bars => "bars",
+    }
+}
+
+fn handle_word(handle: Handle) -> &'static str {
+    match handle {
+        Handle::Disc => "disc",
+        Handle::Square => "square",
+        Handle::Sprite(_) => "sprite",
+    }
+}
+
+fn door_word(door: ToolsDoor) -> &'static str {
+    match door {
+        ToolsDoor::Stdio => "stdio",
+        ToolsDoor::Http => "http",
+    }
+}
+
+/// How the agent is told that Cursio is there: through its hooks, through an extension of Cursio's that it loads (pi, OpenCode), by Warp's
+/// protocol that it speaks itself (omp, with nothing to install), or not at all.
+fn hooks_kind(spec: &VendorSpec) -> &'static str {
+    if crate::plugins::Which::ALL.iter().any(|which| which.word() == spec.tui_binary) {
+        "extension"
+    } else if spec.hooks.is_some() {
+        "hooks"
+    } else if spec.id == VendorId::Omp {
+        "warp"
+    } else {
+        "none"
+    }
+}
+
+fn wake_of(wake: Wake) -> Value {
+    match wake {
+        Wake::Load => json!({"way": "load"}),
+        Wake::Resume => json!({"way": "resume"}),
+        Wake::Never(why) => json!({"way": "never", "why": why}),
+    }
+}
+
+fn side_of(spec: &VendorSpec) -> Value {
+    match spec.side {
+        Some(side) => json!({
+            "setting": side.setting,
+            "value": side.value,
+            "held": match side.held {
+                Held::Refuses => "refuses",
+                Held::AsksFirst => "asks_first",
+            },
+        }),
+        None => Value::Null,
+    }
+}
+
+/// One agent's card, with the facts that an agent can be asked about over the protocol and the ones that tell how it is started.
+fn card(spec: &VendorSpec, adapters: &[crate::adapters::Adapter]) -> Value {
+    let look = spec.effort_look;
+    let quirks = quirks_of(spec.id);
+    let adapter = adapters.iter().find(|adapter| adapter.name == spec.key);
+    json!({
+        "key": spec.key,
+        "display_name": spec.display_name,
+        "chip_label": spec.chip_label,
+        "tui_binary": spec.tui_binary,
+        "binaries": spec.binaries,
+        "default_acp_command": spec.default_acp_command,
+        "acp_argv": spec.default_acp_command.map(|line| line.split_whitespace().collect::<Vec<_>>()),
+        "adapter": adapter.map(|adapter| json!({"name": adapter.name, "package": adapter.package})),
+        "starts_as_thread": spec.starts_as_thread,
+        "requires_base_binary_on_path": spec.requires_base_binary_on_path,
+        "tools_door": door_word(spec.tools_door),
+        "lacks_question_tool": spec.lacks_question_tool,
+        "keeps_local_session_files": spec.keeps_local_session_files,
+        "asked_sessions": spec.asked_sessions.is_some(),
+        "wake": wake_of(spec.wake),
+        "side": side_of(spec),
+        "acp_quirks": {"own": !quirks.is_empty(), "on": quirks},
+        "effort": {
+            "top_word": look.word,
+            "rainbow": look.rainbow,
+            "show": show_word(look.show),
+            "handle": handle_word(look.handle),
+        },
+        "power": {
+            "known": spec.power.is_known(),
+            "floor": level_word(spec.power.floor),
+            "words": spec.power.words.iter().map(|word| json!({"flags": word.flags, "value": word.value, "level": level_word(word.level)})).collect::<Vec<_>>(),
+            "modes": spec.power.mode_power.iter().map(|mode| json!({"id": mode.id, "name": mode.name, "level": level_word(mode.level)})).collect::<Vec<_>>(),
+        },
+        "hooks": {"kind": hooks_kind(spec)},
+    })
+}
+
+/// The whole document: the build that says it, the protocol version the engine speaks, and one card for each of the nine agents in the
+/// order of the Settings Agents page.
+pub fn document() -> Value {
+    let adapters = crate::adapters::known();
+    json!({
+        "schema": SCHEMA,
+        "cursio": {"version": env!("CARGO_PKG_VERSION"), "build": crate::BUILD},
+        "acp_protocol": crate::acp::PROTOCOL,
+        "agents": VendorId::ALL.iter().map(|id| card(id.spec(), &adapters)).collect::<Vec<_>>(),
+    })
+}
+
+fn yes_no(value: &Value) -> &'static str {
+    if value.as_bool().unwrap_or(false) { "yes" } else { "no" }
+}
+
+/// The same facts in a few lines for each agent, read from the document so that the two cannot disagree.
+pub fn text(document: &Value) -> String {
+    let mut out = String::new();
+    for agent in document["agents"].as_array().map(Vec::as_slice).unwrap_or_default() {
+        let word = |key: &str| agent[key].as_str().unwrap_or("-").to_string();
+        out.push_str(&format!("{:<9} {:<13} acp: {}\n", word("key"), word("display_name"), agent["default_acp_command"].as_str().unwrap_or("none")));
+        let quirks = agent["acp_quirks"]["on"].as_array().map_or(0, Vec::len);
+        out.push_str(&format!(
+            "          tools: {} | starts as a Thread: {} | session files read: {} | sessions asked for: {} | wake: {} | quirks: {} | power floor: {} | hooks: {}\n",
+            word("tools_door"),
+            yes_no(&agent["starts_as_thread"]),
+            yes_no(&agent["keeps_local_session_files"]),
+            yes_no(&agent["asked_sessions"]),
+            agent["wake"]["way"].as_str().unwrap_or("-"),
+            quirks,
+            agent["power"]["floor"].as_str().unwrap_or("-"),
+            agent["hooks"]["kind"].as_str().unwrap_or("-"),
+        ));
+    }
+    out
+}
+
+/// `cursio doctor --agents [--json]`.
+pub fn agents(json: bool) -> i32 {
+    let document = document();
+    if json {
+        println!("{}", serde_json::to_string_pretty(&document).unwrap_or_default());
+    } else {
+        print!("{}", text(&document));
+    }
+    0
+}
+
+/// How many runs of the person's rows and how many of the agent's there are, where a row that follows one of the same speaker is the same run.
+/// A replay tells the words of a message in pieces and no piece says where the message ends, so this, and not the number of rows, is what a
+/// replay can be counted against.
+fn runs(rows: &[crate::chat::PreviewRow]) -> (usize, usize) {
+    let (mut user, mut agent, mut last) = (0, 0, None);
+    for row in rows {
+        if last != Some(row.user) {
+            if row.user {
+                user += 1;
+            } else {
+                agent += 1;
+            }
+        }
+        last = Some(row.user);
+    }
+    (user, agent)
+}
+
+/// What the preview of a session holds, in counts: the rows that the window would show at once, by who said them, and the runs of them. `reader`
+/// is false for an agent whose file Cursio does not read (Cursor Agent, OpenCode, Gemini CLI, Grok and dsh have no preview), and then there are no
+/// rows.
+pub fn preview_counts(product: Product, rows: &[crate::chat::PreviewRow]) -> Value {
+    let user = rows.iter().filter(|row| row.user).count();
+    let (user_runs, agent_runs) = runs(rows);
+    json!({
+        "schema": SCHEMA,
+        "product": product.spec().key,
+        "reader": tail::has_preview(product),
+        "exchanges": tail::EXCHANGES,
+        "rows": rows.len(),
+        "user": user,
+        "agent": rows.len() - user,
+        "runs": {"user": user_runs, "agent": agent_runs},
+    })
+}
+
+const SESSION_USAGE: &str = "usage: cursio doctor --session AGENT ID [--cwd DIR] [--json]\n       cursio doctor --session AGENT --file FILE [--json]\n";
+
+fn refuse(words: &str) -> i32 {
+    eprintln!("cursio: doctor: --session: {words}\n{SESSION_USAGE}");
+    2
+}
+
+/// `cursio doctor --session AGENT ID [--cwd DIR]` reads the session `ID` the way the window does when a Thread goes back to it (the place of
+/// the agent's files, then the last exchanges of the file), and `--file FILE` reads one file. Either prints how many rows there are and who
+/// said them, never the words, so that a replay that the agent itself tells can be counted against what Cursio reads from the same file.
+pub fn session(args: &[String]) -> i32 {
+    let (mut json, mut cwd, mut file) = (false, None::<PathBuf>, None::<PathBuf>);
+    let mut words: Vec<&String> = Vec::new();
+    let mut rest = args.iter();
+    while let Some(arg) = rest.next() {
+        match arg.as_str() {
+            "--json" => json = true,
+            "--cwd" => match rest.next() {
+                Some(dir) => cwd = Some(PathBuf::from(dir)),
+                None => return refuse("--cwd wants a folder"),
+            },
+            "--file" => match rest.next() {
+                Some(path) => file = Some(PathBuf::from(path)),
+                None => return refuse("--file wants a file"),
+            },
+            other if other.starts_with("--") => return refuse(&format!("{other}?")),
+            _ => words.push(arg),
+        }
+    }
+    let Some(product) = words.first().and_then(|word| crate::accounts::product_named(word)) else {
+        return refuse("which agent? (claude, codex, omp, pi, cursor, opencode, gemini, dsh)");
+    };
+    let rows = match (file, words.get(1)) {
+        (Some(file), None) => tail::last_exchanges(product, &file, tail::EXCHANGES),
+        (None, Some(id)) => {
+            let cwd = cwd.or_else(|| std::env::current_dir().ok()).unwrap_or_default();
+            tail::preview_here(product, &cwd, id)
+        }
+        _ => return refuse("give the id of a session, or --file with the file of one, and not both"),
+    };
+    let counts = preview_counts(product, &rows);
+    if json {
+        println!("{counts}");
+    } else if counts["reader"] == false {
+        println!("{}: no preview is read for this agent", product.spec().key);
+    } else {
+        println!(
+            "{}: {} rows ({} from the person, {} from the agent; {} and {} runs) in the last {} exchanges",
+            product.spec().key,
+            counts["rows"],
+            counts["user"],
+            counts["agent"],
+            counts["runs"]["user"],
+            counts["runs"]["agent"],
+            tail::EXCHANGES
+        );
+    }
+    0
+}

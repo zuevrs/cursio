@@ -15,7 +15,7 @@ The tables of Cursio: its command line, its settings, its shortcuts, and how its
 | `cursio statusline` | what the status line of Claude Code runs: reads what Claude Code says on standard input, keeps the limits, prints a short line |
 | `cursio acp` | talk with an agent that speaks the Agent Client Protocol |
 | `cursio adapters` | the adapters that Claude Code, Codex and pi speak through, kept on this computer and started without `npx`: list them, install, update, and the path of one |
-| `cursio doctor` | what is set up for Cursio and what is not, and what to run for the rest |
+| `cursio doctor` | what is set up for Cursio and what is not, and what to run for the rest; `--agents` says what the card of each of the nine agents says (the line that starts it, how it takes tools, how it comes back from a session), as JSON with `--json`, so that it can be set beside what the real agent says; `--session AGENT ID` counts the rows that a Thread would show at once from one session |
 | `cursio browser` | a browser of its own for agents |
 | `cursio mcp` | Cursio's panes and browser as tools for any agent that speaks the Model Context Protocol |
 | `cursio screen` | look at windows and use the mouse and keyboard, as a person would, where macOS has been told to allow it |

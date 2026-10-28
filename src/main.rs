@@ -395,9 +395,13 @@ usage: cursio                 open the window
                               talk with an agent that speaks the Agent Client
                               Protocol (Gemini CLI, ...) in this pane; it is on
                               the rail like the others (cursio acp --help)
-       cursio doctor [--machines]
+       cursio doctor [--machines] [--agents [--json]]
+       cursio doctor --session AGENT ID [--cwd DIR] [--json]
+       cursio doctor --session AGENT --file FILE [--json]
                               what is set up for Cursio and what is not, and what to
-                              run for the rest (changes nothing)
+                              run for the rest (changes nothing); --agents says what
+                              the card of each agent says, --session what a Thread
+                              would show at once from one session (cursio doctor --help)
        cursio adapters list|install|update|path [NAME] [--json]
                               the adapters that Claude Code, Codex and pi speak
                               through, kept on this computer and started without
