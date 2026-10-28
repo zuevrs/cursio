@@ -1748,13 +1748,7 @@ impl ChatLog {
             Event::Done { how, words, secs } => {
                 self.working = None;
                 if how != How::Fine {
-                    for item in &mut self.items {
-                        if let Item::Ask(ask) = item
-                            && ask.answer.is_none()
-                        {
-                            ask.answer = Some(Answer { label: None, ok: false });
-                        }
-                    }
+                    self.give_up_asks();
                     // A turn that was cut ends what it had at work; one that ended well leaves what the agent says it still runs to its own word.
                     let (from, apart) = (self.after_footer(), self.jobs_apart());
                     self.settle_tools(from, &apart);
@@ -1772,6 +1766,9 @@ impl ChatLog {
                 self.working = None;
                 self.login = false;
                 self.waking = false;
+                // A question that waits when the program ends has nobody left to hear the answer: it stays as a stopped turn leaves it, and no
+                // card, banner or Stop is made for it.
+                self.give_up_asks();
                 // Nothing more is told of what was at work, not even of a command that the agent kept after a good end of its turn.
                 self.settle_tools(0, &[]);
             }
@@ -2208,6 +2205,18 @@ impl ChatLog {
         })
     }
 
+    /// Every question that waits is left with no answer and no words, as one that nobody answered (`SKIPPED`): the turn ended badly, or the
+    /// program went, so that nothing waits for a person who can no longer be heard.
+    fn give_up_asks(&mut self) {
+        for item in &mut self.items {
+            if let Item::Ask(ask) = item
+                && ask.answer.is_none()
+            {
+                ask.answer = Some(Answer { label: None, ok: false });
+            }
+        }
+    }
+
     /// The question that waits for an answer, if there is one.
     pub fn asked(&self) -> Option<&Ask> {
         self.items.iter().rev().find_map(|item| match item {
@@ -2401,6 +2410,9 @@ mod retrying_tests;
 
 #[cfg(test)]
 mod seam_tests;
+
+#[cfg(test)]
+mod interactions_tests;
 
 #[cfg(test)]
 mod tests {
