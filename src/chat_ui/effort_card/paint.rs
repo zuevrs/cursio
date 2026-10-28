@@ -472,6 +472,31 @@ fn paint_rays(window: &mut Window, centre: Point<Pixels>, list: &[Ray], ink: Hsl
     }
 }
 
+/// The agent's mark (an svg) in `bounds`, stretched by `grown` about its middle. The window makes a picture of an svg for each size it is asked for in whole
+/// device pixels, and for a mark with many curves (Codex's) that is a millisecond or more; the handle breathes by 3 in 100 and is pressed and let go, so
+/// every frame of a landing asked for a size that had not been made, and Codex's busiest frame stood at 1.9 ms (`build86_effort_like_the_video`, e8). Here the
+/// window is always asked for the same size, which it keeps, and the stretch is a scale of the picture on its way to the screen, so there are three
+/// pictures of the mark in all (it, and the two faint halos) and no frame makes one after the menu has opened.
+fn paint_mark(window: &mut Window, bounds: Bounds<Pixels>, grown: f32, path: &'static str, ink: Hsla, cx: &mut App) {
+    let _ = window.paint_svg(bounds, SharedString::from(path), None, stretch(window, bounds, grown), ink, cx);
+}
+
+/// A scale of `by` about the middle of `bounds` (window points), as the transform of a sprite.
+pub(super) fn stretch(window: &Window, bounds: Bounds<Pixels>, by: f32) -> TransformationMatrix {
+    let device = window.scale_factor();
+    let (x, y) = (f32::from(bounds.origin.x) + f32::from(bounds.size.width) / 2.0, f32::from(bounds.origin.y) + f32::from(bounds.size.height) / 2.0);
+    stretch_about(x * device, y * device, by)
+}
+
+/// A scale of `by` about the device pixel `(x, y)`: a sprite's positions are in device pixels from the window's corner, and a point `p` goes to
+/// `by * p + middle * (1 - by)`, so the middle stays where it is. A `by` of 1 is the unit matrix, which the window does not have to apply.
+pub(super) fn stretch_about(x: f32, y: f32, by: f32) -> TransformationMatrix {
+    if (by - 1.0).abs() < 1e-4 {
+        return TransformationMatrix::unit();
+    }
+    TransformationMatrix { rotation_scale: [[by, 0.0], [0.0, by]], translation: [x * (1.0 - by), y * (1.0 - by)] }
+}
+
 fn paint(track: &Track, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
     #[cfg(test)]
     DRAWN.with(|drawn| drawn.set(track.show));
@@ -617,8 +642,9 @@ fn paint(track: &Track, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut Ap
     }
     // The mark's tone is the one for what it stands on: the fill's, or the bare well's at the first stop, where no fill is drawn (`FILLED_FROM`).
     let ink = theme::mix(theme::mix(c.mark_at(track.place), c.mark_on_ground, ground), c.mark_hot, heat);
-    let mark_at = |x: f32, scale: f32| boxed(origin, x - MARK * scale * grown / 2.0, middle - MARK * scale * grown / 2.0, MARK * scale * grown, MARK * scale * grown);
-    let mark = |scale: f32| mark_at(handle_x, scale);
+    // The mark is asked of the window at `MARK * scale` points whatever `grown` is and stretched by `grown` on the way to the screen (`paint_mark`).
+    let mark_at = |x: f32, scale: f32| boxed(origin, x - MARK * scale / 2.0, middle - MARK * scale / 2.0, MARK * scale, MARK * scale);
+    let mark_square = |x: f32, scale: f32| boxed(origin, x - MARK * scale * grown / 2.0, middle - MARK * scale * grown / 2.0, MARK * scale * grown, MARK * scale * grown);
     let carried = track.speed * (width - 2.0 * PAD).max(0.0);
     // A handle that is a picture of cells (Claude's creature) is the figure itself, on whole pixels, smeared behind itself while it is carried fast:
     // it has no mark to put on a box, no halo of the mark and no speed lines, and it does not grow or shrink under a hand (a cell stays a whole pixel).
@@ -631,9 +657,9 @@ fn paint(track: &Track, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut Ap
             for copy in drag::trail(carried) {
                 match track.logo {
                     Some(path) => {
-                        let _ = window.paint_svg(mark_at(handle_x - way * copy.back, 1.0), SharedString::from(path), None, TransformationMatrix::unit(), faded(ink, copy.alpha), cx);
+                        paint_mark(window, mark_at(handle_x - way * copy.back, 1.0), grown, path, faded(ink, copy.alpha), cx);
                     }
-                    None => window.paint_quad(fill(mark_at(handle_x - way * copy.back, 0.5), faded(ink, copy.alpha)).corner_radii(px(MARK / 4.0))),
+                    None => window.paint_quad(fill(mark_square(handle_x - way * copy.back, 0.5), faded(ink, copy.alpha)).corner_radii(px(MARK / 4.0))),
                 }
             }
             for line in drag::streaks(carried) {
@@ -648,14 +674,14 @@ fn paint(track: &Track, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut Ap
             Some(path) => {
                 // A soft halo of the mark itself: the mark again, bigger and faint, so that its own outline glows and not only the box it stands in.
                 for (scale, alpha) in [(1.6_f32, 0.04_f32), (1.3, 0.08)] {
-                    let _ = window.paint_svg(mark(scale), SharedString::from(path), None, TransformationMatrix::unit(), faded(ink, alpha * (0.6 + 0.4 * gain.min(1.5))), cx);
+                    paint_mark(window, mark_at(handle_x, scale), grown, path, faded(ink, alpha * (0.6 + 0.4 * gain.min(1.5))), cx);
                 }
                 // A mark that cannot be drawn (an asset that is not there) leaves the light and the halo, which say nothing wrong.
-                let _ = window.paint_svg(mark(1.0), SharedString::from(path), None, TransformationMatrix::unit(), ink, cx);
+                paint_mark(window, mark_at(handle_x, 1.0), grown, path, ink, cx);
             }
             None => {
                 // An agent with no mark of its own: a bead of the look's colour.
-                window.paint_quad(fill(mark(0.5), ink).corner_radii(px(MARK / 4.0)));
+                window.paint_quad(fill(mark_square(handle_x, 0.5), ink).corner_radii(px(MARK / 4.0)));
             }
         }
     }
