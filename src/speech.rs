@@ -113,36 +113,58 @@ pub fn listen(settings: &Settings, sink: Sink) -> Result<Box<dyn Ear>, String> {
     system::listen(settings, sink).map(|ear| Box::new(ear) as Box<dyn Ear>)
 }
 
+/// How long a stand-in for someone talking waits before each word.
+const WORD_EVERY: std::time::Duration = std::time::Duration::from_millis(150);
+
 /// Says a given sentence a word at a time, as someone talking would.
 struct Pretending {
     said: std::sync::Arc<std::sync::atomic::AtomicUsize>,
     stopped: std::sync::Arc<std::sync::atomic::AtomicBool>,
-    words: Vec<String>,
+    words: std::sync::Arc<Vec<String>>,
     sink: Sink,
 }
 
 impl Pretending {
     fn start(sentence: &str, sink: Sink) -> Pretending {
-        use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-        use std::sync::Arc;
-        let words: Vec<String> = sentence.split_whitespace().map(str::to_string).collect();
-        let said = Arc::new(AtomicUsize::new(0));
-        let stopped = Arc::new(AtomicBool::new(false));
-        {
-            let (words, said, stopped, sink) = (words.clone(), said.clone(), stopped.clone(), sink.clone());
-            std::thread::spawn(move || {
-                for count in 1..=words.len() {
-                    std::thread::sleep(std::time::Duration::from_millis(150));
-                    if stopped.load(Ordering::SeqCst) {
-                        return;
-                    }
-                    said.store(count, Ordering::SeqCst);
-                    let _ = sink.unbounded_send(Heard::Words(words[..count].join(" ")));
-                    let _ = sink.unbounded_send(Heard::Level(0.7));
+        let talk = Pretending::unpaced(sentence, sink);
+        let thread = Pretending { said: talk.said.clone(), stopped: talk.stopped.clone(), words: talk.words.clone(), sink: talk.sink.clone() };
+        std::thread::spawn(move || {
+            loop {
+                std::thread::sleep(WORD_EVERY);
+                if !thread.say_next() {
+                    return;
                 }
-            });
+            }
+        });
+        talk
+    }
+
+    /// The sentence, with nobody to say it: `say_next` is what the thread does after each wait, and a test of the words calls it
+    /// itself, so that no clock decides how many have been said when it looks.
+    fn unpaced(sentence: &str, sink: Sink) -> Pretending {
+        let words: Vec<String> = sentence.split_whitespace().map(str::to_string).collect();
+        Pretending {
+            said: std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+            stopped: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            words: std::sync::Arc::new(words),
+            sink,
         }
-        Pretending { said, stopped, words, sink }
+    }
+
+    /// Says the next word, unless the sentence was stopped or is all said. Whether another is to come.
+    fn say_next(&self) -> bool {
+        use std::sync::atomic::Ordering;
+        if self.stopped.load(Ordering::SeqCst) {
+            return false;
+        }
+        let count = self.said.load(Ordering::SeqCst) + 1;
+        if count > self.words.len() {
+            return false;
+        }
+        self.said.store(count, Ordering::SeqCst);
+        let _ = self.sink.unbounded_send(Heard::Words(self.words[..count].join(" ")));
+        let _ = self.sink.unbounded_send(Heard::Level(0.7));
+        count < self.words.len()
     }
 }
 
@@ -585,14 +607,9 @@ mod tests {
     use super::*;
     use std::time::Duration;
 
-    #[test]
-    fn a_sentence_is_said_a_word_at_a_time_and_ends_where_it_was_stopped() {
-        let (sink, mut heard) = futures::channel::mpsc::unbounded();
-        let ear = Pretending::start("one two three", sink);
-        std::thread::sleep(Duration::from_millis(520));
-        ear.stop();
-        let mut words = Vec::new();
-        let mut said = None;
+    /// What the stand-in has told so far.
+    fn told(heard: &mut futures::channel::mpsc::UnboundedReceiver<Heard>) -> (Vec<String>, Option<String>) {
+        let (mut words, mut said) = (Vec::new(), None);
         while let Ok(news) = heard.try_recv() {
             match news {
                 Heard::Words(text) => words.push(text),
@@ -600,26 +617,64 @@ mod tests {
                 _ => {}
             }
         }
+        (words, said)
+    }
+
+    #[test]
+    fn a_sentence_is_said_a_word_at_a_time_and_ends_where_it_was_stopped() {
+        let (sink, mut heard) = futures::channel::mpsc::unbounded();
+        let ear = Pretending::unpaced("one two three", sink);
+        // Each step is what the thread does after a wait of `WORD_EVERY`: a word, and whether another is to come.
+        assert_eq!((ear.say_next(), ear.say_next(), ear.say_next()), (true, true, false));
+        ear.stop();
+        let (words, said) = told(&mut heard);
         assert_eq!(words, ["one", "one two", "one two three"]);
         assert_eq!(said.as_deref(), Some("one two three"));
         // Nothing more comes after it was stopped.
-        std::thread::sleep(Duration::from_millis(200));
+        assert!(!ear.say_next());
         assert_eq!(heard.try_recv(), Err(futures::channel::mpsc::TryRecvError::Empty), "the channel is empty, and still open");
     }
 
     #[test]
     fn stopping_early_gives_the_words_so_far() {
         let (sink, mut heard) = futures::channel::mpsc::unbounded();
-        let ear = Pretending::start("alpha beta gamma delta", sink);
-        std::thread::sleep(Duration::from_millis(250));
+        let ear = Pretending::unpaced("alpha beta gamma delta", sink);
+        assert!(ear.say_next());
         ear.stop();
-        let mut said = None;
-        while let Ok(news) = heard.try_recv() {
-            if let Heard::Said(text) = news {
-                said = Some(text);
+        let (words, said) = told(&mut heard);
+        assert_eq!(said.as_deref(), Some("alpha"));
+        // The next word, which the thread would say after its next wait, is not said.
+        assert!(!ear.say_next());
+        assert_eq!(told(&mut heard), (Vec::new(), None), "nothing after the stop; before it: {words:?}");
+    }
+
+    #[test]
+    fn stopping_before_a_word_says_the_empty_sentence_and_a_sentence_of_no_words_has_none_to_say() {
+        let (sink, mut heard) = futures::channel::mpsc::unbounded();
+        let ear = Pretending::unpaced("alpha beta", sink);
+        ear.stop();
+        assert_eq!(told(&mut heard), (Vec::new(), Some(String::new())), "stopped before a word: the empty sentence");
+        let (sink, mut heard) = futures::channel::mpsc::unbounded();
+        let ear = Pretending::unpaced("", sink);
+        assert!(!ear.say_next(), "a sentence of no words has none to say");
+        assert_eq!(heard.try_recv(), Err(futures::channel::mpsc::TryRecvError::Empty));
+    }
+
+    /// The thread itself, with its real waits: it says each word by itself. Nothing is timed: the test waits as long as it takes, up to
+    /// ten seconds, for what must come.
+    #[test]
+    fn the_thread_says_the_words_by_itself_each_after_the_one_before() {
+        let (sink, mut heard) = futures::channel::mpsc::unbounded();
+        let _ear = Pretending::start("one two", sink);
+        let (mut words, until) = (Vec::new(), std::time::Instant::now() + Duration::from_secs(10));
+        while words.len() < 2 && std::time::Instant::now() < until {
+            match heard.try_recv() {
+                Ok(Heard::Words(text)) => words.push(text),
+                Ok(_) => {}
+                Err(_) => std::thread::sleep(Duration::from_millis(5)),
             }
         }
-        assert_eq!(said.as_deref(), Some("alpha"));
+        assert_eq!(words, ["one", "one two"]);
     }
 
     #[test]
