@@ -33,9 +33,11 @@ pub(super) const SCROLL_SPEED: (&str, &str) = (
     "scroll speed faster slower fast slow slowest fastest wheel trackpad mouse multiplier option five times terminal pane",
 );
 /// What the row of the echo at once says under its title, and the words a search for it goes by (the page and its search read the same).
+/// It does not answer to `prompt` or `password`: a search for those finds the rows that are about prompts and passwords, and
+/// `perf_window_tests` pins what a search for `prompt` gives.
 pub(super) const REMOTE_ECHO: (&str, &str) = (
     "Shows what you type at once when a computer is slow to answer",
-    "echo at once remote computer ssh slow link latency lag typing dim underlined predictive local echo mosh pane letters prompt password",
+    "echo at once remote computer ssh slow link latency lag typing dim underlined predictive local echo mosh pane letters",
 );
 /// The overscroll's line while smooth scrolling is off: a pane that moves by whole rows has nothing to pull.
 const OVERSCROLL_IDLE: &str = "Does nothing while Smooth scrolling is off";
