@@ -81,6 +81,17 @@ pub const SPEC: VendorSpec = VendorSpec {
     // Named by `cursor-agent --help` (the task build34_update_notices_agents, looked at on 2026-10-25). With no feed there is no row to put a
     // button in: the line is kept for the day a feed is found.
     update_line: Some("cursor-agent update"),
+    // Its mode `ask` ("Q&A mode - no edits or command execution"), the one of its two read-only modes that is made for a question; `plan` is for
+    // designing before an implementation.
+    side: Some(super::side::SideWay {
+        setting: "mode",
+        value: "ask",
+        held: super::side::Held::Refuses,
+        words: "Q&A mode - no edits or command execution",
+        source: "chat_options.rs, fixtures::cursor_select (the mode `ask`)",
+        at_work: super::side::AT_WORK_NOT_SEEN,
+        caveat: None,
+    }),
 };
 
 /// What the words of a Cursor Agent start line mean for its power (`power`). It is at least `Safe`: its Plan and Ask modes are read only

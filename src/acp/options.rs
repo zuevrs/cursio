@@ -69,6 +69,11 @@ pub struct Options {
     pub checkpoints: Option<fn() -> Option<crate::checkpoint::Limits>>,
     /// Drive `omp --mode rpc` over JSON-lines stdio instead of ACP JSON-RPC (`--omp-rpc`, or when `omp --mode rpc` is given).
     pub omp_rpc: bool,
+    /// A SIDE (`--side ID=VALUE`, see `chat_ui/side`): the chat goes on in a fork of a session (`--fork`) and only reads. As soon as the fork is up the
+    /// setting `ID` is changed to `VALUE` (the mode of the agent in which it changes nothing), and nothing that is said is sent to the agent until it
+    /// has taken that; if it does not, or has no such value, the chat ends and says so. The session that the fork makes is not gone back to, so none of
+    /// what was said in the Thread it was forked from is told again, and a fork that makes no session is no reason to begin another one.
+    pub side: Option<(String, String)>,
 }
 
 thread_local! {
@@ -125,6 +130,12 @@ usage: cursio acp [options] -- AGENT [ARGS…]
                       gave it) and go on in that, with what was said in it shown;
                       the first stays as it was; for the agents that say they can
                       (`session/fork`)
+  --side ID=VALUE     with --fork: a side, a question asked beside a thread. The
+                      fork only reads: the setting ID (`mode`) is changed to
+                      VALUE (the agent's mode that changes nothing) before
+                      anything is said to it, and the chat ends if the agent does
+                      not take that. What was said in the first session is not
+                      shown again
   --tools LEVEL       give the agent of this chat Cursio's own tools (the panes,
                       other agents, the browser), through the session itself:
                       Cursio is named as a tool server in the request that begins
@@ -171,6 +182,7 @@ pub fn parse_args(args: &[String], interactive: bool, color: bool, width: usize)
         folder_tools: None,
         checkpoints: None,
         omp_rpc: false,
+        side: None,
     };
     let mut rest = args.iter();
     while let Some(arg) = rest.next() {
@@ -225,6 +237,14 @@ pub fn parse_args(args: &[String], interactive: bool, color: bool, width: usize)
                 }
                 options.fork = Some(id);
             }
+            "--side" => {
+                let word = value("--side")?;
+                let plain = |part: &str| !part.is_empty() && part.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | ':'));
+                match word.split_once('=') {
+                    Some((id, value)) if plain(id) && plain(value) => options.side = Some((id.to_string(), value.to_string())),
+                    _ => return Err(format!("`{word}` is not a setting and its value, as in --side mode=plan")),
+                }
+            }
             "--tools" => {
                 let word = value("--tools")?;
                 let scope = super::tools::ToolScope::parse(&word)?;
@@ -256,6 +276,9 @@ pub fn parse_args(args: &[String], interactive: bool, color: bool, width: usize)
     }
     if options.once && options.prompt.is_none() {
         return Err("--once is for --prompt: it answers that, and ends".to_string());
+    }
+    if options.side.is_some() && (options.fork.is_none() || options.prompt.is_some() || options.once || options.list) {
+        return Err("--side is a fork that is asked later: it wants --fork, and takes no --prompt, --once or --list".to_string());
     }
     Ok(options)
 }

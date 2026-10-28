@@ -97,6 +97,12 @@ pub const SPEC: VendorSpec = VendorSpec {
     update_feed: super::update_feed::Feed::None,
     // None: no line was verified.
     update_line: None,
+    // Its mode `plan`: "Read-only planning mode" (its power is still `unknown`: only its mode is named here).
+    side: Some(super::side::plan(
+        "Read-only planning mode",
+        "chat_options.rs, fixtures::dsh (the mode `plan`)",
+        None,
+    )),
 };
 
 /// The profile that is dsh's screen. dsh runs nothing bare (`dsh` alone ends with `error: --profile <name> is required`) and its own

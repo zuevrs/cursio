@@ -45,6 +45,7 @@ mod account_restart;
 mod start_stages;
 mod folder_tools;
 mod bidi_words;
+mod side;
 
 pub(super) fn options(interactive: bool) -> Options {
     Options {
@@ -62,6 +63,7 @@ pub(super) fn options(interactive: bool) -> Options {
         chat: false,
         resume: None,
         fork: None,
+        side: None,
         list: false,
         tools: crate::config::ChatTools::None,
         mcp_servers: Vec::new(),

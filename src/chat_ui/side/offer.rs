@@ -1,0 +1,109 @@
+//! Whether a Thread may be asked something on the side now, and what would start the side. The doors (the palette's command, the pane menu's row,
+//! the key) ask here, so that all of them are shown, hidden and refused for the same reasons.
+
+use super::line;
+use crate::chat::{ChatLog, Item};
+use crate::vendors::side::SideWay;
+use crate::vendors::{self, VendorSpec};
+
+/// What the window knows of a Thread that a side is asked of.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Thread<'a> {
+    /// What the program of the pane has told: none for a Terminal pane, or a pane that never ran a chat.
+    pub log: Option<&'a ChatLog>,
+    /// The line the Thread was started with (`Terminal::chat_command`).
+    pub command: Option<&'a str>,
+    /// The session of the agent that the Thread is in, as the agent knows it by (`Terminal::session`).
+    pub session: Option<&'a str>,
+}
+
+/// Why a Thread has no side to offer; the command is hidden for each of these, and a script can ask which.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Why {
+    /// The pane is a Terminal, or no chat has spoken in it.
+    NoThread,
+    /// The Thread is starting, or the session it goes back to is being told again.
+    Loading,
+    /// The program of the Thread ended.
+    Ended,
+    /// The Thread did not open (the card of a failed start is in its place).
+    DidNotOpen,
+    /// Nothing has been said in it: a fork of a session with no turn is a fork of nothing, and some agents refuse it.
+    NothingSaid,
+    /// The agent did not say it can fork a session (`Event::Forkable`).
+    CannotFork,
+    /// The agent's card names no mode in which it only reads, or the agent is not one of the cards.
+    NoWay,
+    /// The Thread has no session of the agent's to fork, or it is not an id that can be typed into a line.
+    NoSession,
+    /// The line the Thread was started with cannot be turned into the line of a side.
+    NoLine,
+}
+
+impl Why {
+    /// What is said of it, for a note or a line of a script: plain, lower case, no full stop. `who` is the agent's name.
+    pub(crate) fn words(self, who: &str) -> String {
+        let who = if who.trim().is_empty() { "this agent" } else { who.trim() };
+        match self {
+            Why::NoThread => "there is no Thread here".to_string(),
+            Why::Loading => "the Thread is still opening".to_string(),
+            Why::Ended => "the Thread has ended".to_string(),
+            Why::DidNotOpen => "the Thread did not open".to_string(),
+            Why::NothingSaid => "nothing has been said in this Thread yet".to_string(),
+            Why::CannotFork => format!("{who} did not say it can fork a session"),
+            Why::NoWay => format!("{who} has no mode in which it only reads"),
+            Why::NoSession => "this Thread has no session of the agent's to ask beside".to_string(),
+            Why::NoLine => "this Thread was started in a way that a side cannot follow".to_string(),
+        }
+    }
+}
+
+/// What a side of a Thread is made of, when one may be asked.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Plan {
+    pub card: &'static VendorSpec,
+    pub way: SideWay,
+    /// The line that starts the side's program (see `line::start_line`).
+    pub line: String,
+    /// The session that is forked, which is the Thread's own and stays as it is.
+    pub session: String,
+    /// The agent's own name for itself, as the Thread says it.
+    pub who: String,
+}
+
+/// The words of the agent that a line of a chat holds, which is where an adapter such as `npx -y @zed-industries/claude-code-acp` names it.
+fn agent_words(command: &str) -> Vec<String> {
+    command.split_once(" -- ").map(|(_, agent)| line::tokens(agent)).unwrap_or_default()
+}
+
+/// The card of the agent of a Thread: by the name it says, or by the program it was started with.
+pub(crate) fn card_of(log: &ChatLog, command: Option<&str>) -> Option<&'static VendorSpec> {
+    let omp_rpc = command.is_some_and(|command| command.split_whitespace().any(|word| word == "--omp-rpc"));
+    vendors::acp_vendor(&command.map(agent_words).unwrap_or_default(), &log.who, omp_rpc)
+}
+
+/// Whether the Thread may be asked something on the side, in the order that a person would meet the reasons: no Thread, not open yet, over,
+/// nothing said, and then what the agent is and says it can do.
+pub(crate) fn offer(thread: &Thread) -> Result<Plan, Why> {
+    let log = thread.log.ok_or(Why::NoThread)?;
+    if log.over {
+        return Err(if crate::chat_states::did_not_open(log) { Why::DidNotOpen } else { Why::Ended });
+    }
+    if !log.ready || log.loading_total.is_some() {
+        return Err(Why::Loading);
+    }
+    if !log.items.iter().any(|item| matches!(item, Item::User { queued: false, .. })) {
+        return Err(Why::NothingSaid);
+    }
+    if !log.can_fork {
+        return Err(Why::CannotFork);
+    }
+    let card = card_of(log, thread.command).ok_or(Why::NoWay)?;
+    let way = card.side.ok_or(Why::NoWay)?;
+    let session = thread.session.map(str::trim).filter(|id| !id.is_empty()).ok_or(Why::NoSession)?;
+    if !crate::sessions::valid_session_id(session) {
+        return Err(Why::NoSession);
+    }
+    let line = line::start_line(thread.command, session, &way, card).ok_or(Why::NoLine)?;
+    Ok(Plan { card, way, line, session: session.to_string(), who: log.who.clone() })
+}

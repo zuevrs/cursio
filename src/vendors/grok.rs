@@ -73,6 +73,8 @@ pub const SPEC: VendorSpec = VendorSpec {
     update_feed: super::update_feed::Feed::None,
     // None: no line was verified.
     update_line: None,
+    // Nothing is known of its modes: no session start of Grok is among the fixtures of `chat_options.rs`.
+    side: super::side::NO_SIDE,
 };
 
 impl VendorHooks for GrokHooks {

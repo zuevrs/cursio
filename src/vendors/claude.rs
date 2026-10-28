@@ -90,6 +90,12 @@ pub const SPEC: VendorSpec = VendorSpec {
     update_feed: super::update_feed::Feed::Text("https://downloads.claude.ai/claude-code-releases/latest"),
     // Named by Claude Code's own `--help` (the task build34_update_notices_agents, looked at on 2026-10-25: help text only, nothing was run).
     update_line: Some("claude update"),
+    // Its mode `plan` (shown as "Plan Mode"): "Planning mode, no actual tool execution".
+    side: Some(super::side::plan(
+        "Planning mode, no actual tool execution",
+        "chat_options.rs, fixtures::claude_code (the mode `plan`)",
+        None,
+    )),
 };
 
 /// What the words of a Claude Code start line mean for its power (`power`). In its default mode Claude asks before it changes anything

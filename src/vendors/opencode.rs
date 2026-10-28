@@ -86,6 +86,12 @@ pub const SPEC: VendorSpec = VendorSpec {
     update_feed: super::update_feed::Feed::Npm("opencode-ai"),
     // OpenCode's own words: "Run /update in the TUI or `opencode upgrade`" (its docs; the task build34_update_notices_agents, 2026-10-25).
     update_line: Some("opencode upgrade"),
+    // Its mode `plan`: "Plan mode with edit tools disabled".
+    side: Some(super::side::plan(
+        "Plan mode with edit tools disabled",
+        "chat_options.rs, fixtures::opencode (the mode `plan`)",
+        None,
+    )),
 };
 
 /// What the words of an OpenCode start line mean for its power (`power`). It is at least `Safe`: its plan agent has the edit tools off

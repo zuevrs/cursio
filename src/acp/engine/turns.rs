@@ -5,6 +5,10 @@ impl Engine {
 
     /// What is done next, when nothing is being done.
     pub(super) fn next(&mut self, out: &mut Vec<Out>) {
+        // A side that has not yet been given its read-only setting by the agent says nothing to it (`hold_for_side`): what waits, waits.
+        if self.side_wait {
+            return;
+        }
         // A turn that waited for the agent to be begun again on another account goes before all else: it is the first of the new session.
         if self.begin_held(out) {
             return;
@@ -748,11 +752,11 @@ impl Engine {
             self.apply_vendor_slash_outcome(outcome, out);
             return;
         }
-        // A window is told of it as it is said: what has to wait is shown waiting. So are words that find the agent on another account than the
+        // A window is told of it as it is said: what has to wait is shown waiting (and so does what is said to a side before it reads only). So are words that find the agent on another account than the
         // one in use: it is begun again first (`begin_turn`), and the note of the change is put above the words that wait for it (`ChatLog::tail`).
         let free = self.phase == Phase::Idle && self.queue.is_empty();
         let moved = free && self.session.is_some() && self.account_moved().is_some();
-        let waits = !free || moved;
+        let waits = !free || moved || self.side_wait;
         self.window(out, chat::Event::User { text: line.clone(), queued: waits, files: files.clone() });
         let message = Saying { text: line, files, wake: false };
         if !waits {

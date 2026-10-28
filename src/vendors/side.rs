@@ -1,0 +1,50 @@
+//! What an agent says of a SIDE: a question asked beside a Thread, in a copy of its session that only reads (`build48_side_thread`, research14
+//! idea t02; the code is `chat_ui/side/`). The facts of one agent are in its card, as every fact of one agent is (`VendorSpec::side`, the last
+//! slice): the one mode of the agent in which it changes nothing, and what is known of a fork of a session that is at work.
+//!
+//! An agent with no such mode has no side. It is not given a weaker way: a side that could edit would change files behind the back of the Thread
+//! it was asked beside, which is the one thing a side must never do. The mode is read from what the agent itself says in a session start
+//! (`chat_options.rs`, `fixtures`: each agent's own words for its modes), never from memory, and the card says where, so that the next reader
+//! can look.
+
+/// How an agent keeps a side to reading once its read-only mode is set.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Held {
+    /// In that mode the agent has no tool that changes anything, in its own words: the mode is the guard.
+    Refuses,
+    /// In that mode the agent still ASKS before it changes anything or runs a command. The guard is the refusal of every ask, which the side
+    /// gives for each agent whatever the mode (`chat_ui/side`, `Input::Answer` with no choice); the mode alone would not hold it.
+    AsksFirst,
+}
+
+/// The way that one agent reads only, and what is known of its fork.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SideWay {
+    /// The id of the setting that holds the mode (`Setting::id` in the Thread's log); `mode` for every agent that has a way today.
+    pub setting: &'static str,
+    /// The value of that setting in which the agent only reads.
+    pub value: &'static str,
+    pub held: Held,
+    /// The agent's own words for that value, as its session start says them.
+    pub words: &'static str,
+    /// Where those words were read: the fixture of `chat_options.rs` that holds the agent's session start.
+    pub source: &'static str,
+    /// What a fork of a session that is AT WORK holds, said from code or not said: it begins `seen:` or `not seen:`, and a `seen:` line names the
+    /// file it was seen in. Cursio asks every agent to fork the whole session by its id and names no entry (`acp/engine/session.rs`, `session/fork`;
+    /// omp's `Fork { entry_id }` in `acp/omp_rpc.rs` is given that same id), so the answer for a turn that has not ended is the agent's own.
+    pub at_work: &'static str,
+    /// Something a person should know of this agent's side that the mode's words do not say, or none.
+    pub caveat: Option<&'static str>,
+}
+
+/// What every card says of a fork of a session at work, until one is seen: no agent's fork was read here, only asked for.
+pub const AT_WORK_NOT_SEEN: &str = "not seen: Cursio forks the whole session by its id and names no entry, and no agent's answer for a turn that has not ended was read";
+
+/// The card of an agent that has no read-only mode, so that it is not offered a side.
+pub const NO_SIDE: Option<SideWay> = None;
+
+/// The mode `plan` of an agent that has no tool that changes anything in it (Claude, Gemini, OpenCode, omp and dsh word theirs so); `words` and
+/// `source` are the agent's own and are given.
+pub const fn plan(words: &'static str, source: &'static str, caveat: Option<&'static str>) -> SideWay {
+    SideWay { setting: "mode", value: "plan", held: Held::Refuses, words, source, at_work: AT_WORK_NOT_SEEN, caveat }
+}
