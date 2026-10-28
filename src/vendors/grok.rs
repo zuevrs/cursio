@@ -67,7 +67,8 @@ pub const SPEC: VendorSpec = VendorSpec {
         dark: Hue { base: 0xB8E04A, glow: 0xF1FFB8 },
         light: Hue { base: 0x5C8A12, glow: 0x8DBE2A },
     },
-    // `unknown`: our code knows that Grok has permission prompts (its hook words) and nothing of what a start word of it changes.
+    // `unknown`: our code knows that Grok has permission prompts (its hook words) and nothing of what a start word of it changes. No help of
+    // Grok was seen on a real machine (not seen on a real help), so no word is named; fix120 (d2) looked again and a flag is not guessed.
     power: super::power::NO_POWER,
     // No feed: nobody has looked at where Grok tells its newest version.
     update_feed: super::update_feed::Feed::None,

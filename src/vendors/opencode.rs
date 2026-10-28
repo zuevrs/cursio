@@ -102,7 +102,9 @@ pub const SPEC: VendorSpec = VendorSpec {
 /// What the words of an OpenCode start line mean for its power (`power`). It is at least `Safe`: its plan agent has the edit tools off
 /// ("Plan mode with edit tools disabled", `chat_options.rs` fixture `opencode`), however wide its `build` agent is ("Default agent with all
 /// tools enabled"). The one word is from `opencode --help` and `opencode run --help` as the orchestrator read them on 2026-10-25 (b191);
-/// before that this card said nothing and every start of it was unknown.
+/// before that this card said nothing and every start of it was unknown. Read again on 2026-10-28 (fix120, d2, `.par/ref/agent_help/opencode.help.txt`,
+/// the help of `opencode` itself, not of `opencode run`): `--auto` is still the one word. `--pure` ("run without external plugins") only lowers,
+/// and `--port`, `--hostname`, `--mdns` and `--cors` say where its server listens, which is no step of this ladder.
 const POWER: super::power::PowerTable = super::power::PowerTable {
     floor: super::power::Level::Safe,
     words: &[super::power::PowerWord {

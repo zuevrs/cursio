@@ -110,6 +110,13 @@ pub const SPEC: VendorSpec = VendorSpec {
 /// NAMED and raises nothing, with its reason in `why`. There is no `--yolo` in this Codex, and none is named here. `-a never` beside
 /// `-s danger-full-access` is Full by the sandbox word above (the highest word wins); beside `-s read-only` it still counts as Edits, because no
 /// word lowers another: for a Manager that reads one step too high, and for a helper one too strict.
+///
+/// Since fix120 (d2) the card also reads the same two keys through `-c` / `--config`, which `codex --help` (`.par/ref/agent_help/codex.help.txt`,
+/// read on 2026-10-28) words as an override of "a configuration value that would otherwise be loaded from `~/.codex/config.toml`": without those
+/// rows a helper started with `-c sandbox_mode=danger-full-access` was read as asking for nothing, which was a way round `-s`. The value is the
+/// word the shell hands over, in the two spellings that matter: `sandbox_mode=danger-full-access` (also what `sandbox_mode="danger-full-access"` is
+/// once the shell has taken the quotes off) and `sandbox_mode="danger-full-access"` (what `-c 'sandbox_mode="danger-full-access"'` hands over, the
+/// quotes of the TOML string kept). A spelling with spaces round the `=` is not read, and what it does not name is read as asking for nothing.
 const POWER: super::power::PowerTable = super::power::PowerTable {
     floor: super::power::Level::Safe,
     words: &[
@@ -160,6 +167,54 @@ const POWER: super::power::PowerTable = super::power::PowerTable {
             value: None,
             level: super::power::Level::Safe,
             why: "not raised: `codex --help` (read on 2026-10-25) says it is about the trust of hooks, and raises nothing for what the tools may do without asking",
+        },
+        super::power::PowerWord {
+            flags: &["-c", "--config"],
+            value: Some("sandbox_mode=danger-full-access"),
+            level: super::power::Level::Full,
+            why: "`codex --help` (read on 2026-10-28) words `-c` as an override of a value of `~/.codex/config.toml`, and `sandbox_mode` with `danger-full-access` is the key and value of this card's sheet below that it words `Full access`: the same as `-s danger-full-access` above, by another door",
+        },
+        super::power::PowerWord {
+            flags: &["-c", "--config"],
+            value: Some("sandbox_mode=\"danger-full-access\""),
+            level: super::power::Level::Full,
+            why: "the same override with the quotes of the TOML string kept, as `-c 'sandbox_mode=\"danger-full-access\"'` hands it over (`codex --help`, read on 2026-10-28)",
+        },
+        super::power::PowerWord {
+            flags: &["-c", "--config"],
+            value: Some("sandbox_mode=workspace-write"),
+            level: super::power::Level::Edits,
+            why: "`codex --help` (read on 2026-10-28) words `-c` as an override of a value of `~/.codex/config.toml`, and `sandbox_mode` with `workspace-write` is the sandbox that `-s workspace-write` above is, worded `Project` by the sheet below",
+        },
+        super::power::PowerWord {
+            flags: &["-c", "--config"],
+            value: Some("sandbox_mode=\"workspace-write\""),
+            level: super::power::Level::Edits,
+            why: "the same override with the quotes of the TOML string kept (`codex --help`, read on 2026-10-28)",
+        },
+        super::power::PowerWord {
+            flags: &["-c", "--config"],
+            value: Some("approval_policy=never"),
+            level: super::power::Level::Edits,
+            why: "`codex --help` (read on 2026-10-28) words `-c` as an override of a value of `~/.codex/config.toml`, and `approval_policy` with `never` is the policy that `-a never` above is: it works inside the sandbox, which stays workspace-write unless `sandbox_mode` says wider",
+        },
+        super::power::PowerWord {
+            flags: &["-c", "--config"],
+            value: Some("approval_policy=\"never\""),
+            level: super::power::Level::Edits,
+            why: "the same override with the quotes of the TOML string kept (`codex --help`, read on 2026-10-28)",
+        },
+        super::power::PowerWord {
+            flags: &["--add-dir"],
+            value: None,
+            level: super::power::Level::Safe,
+            why: "not raised: `codex --help` (read on 2026-10-28): \"Additional directories that should be writable alongside the primary workspace\"; it widens where the sandbox lets the agent write and not whether it asks, and what that sandbox is stays the word of `-s` above",
+        },
+        super::power::PowerWord {
+            flags: &["--search"],
+            value: None,
+            level: super::power::Level::Safe,
+            why: "not raised: `codex --help` (read on 2026-10-28): the live web search \"is available to the model (no per-call approval)\"; a search changes no file and runs no command, which is what the steps of the ladder are about, so it is named and not counted",
         },
     ],
     // What each mode of a Codex Thread means (build76): the `Approval Preset` of the two adapters we have frames of (`chat_options.rs` fixtures `codex`

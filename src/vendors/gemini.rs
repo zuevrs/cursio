@@ -92,7 +92,10 @@ pub const SPEC: VendorSpec = VendorSpec {
 /// no questions (`chat_ui/window_tests/agent_sheet_never.rs`), and the fixture words the mode of that name "Auto-approves all tools". Since
 /// b191 the card also holds `-y` (the deprecated spelling of `--yolo`) and `--approval-mode` (the choices default, auto_edit, yolo and plan), from
 /// the public page `docs/cli/cli-reference.md` of `google-gemini/gemini-cli` on `main`, which the orchestrator read on 2026-10-25 (Gemini CLI is not
-/// installed on this Mac). A row at `Safe` is a flag that is NAMED and raises nothing, with its reason in `why`.
+/// installed on this Mac). A row at `Safe` is a flag that is NAMED and raises nothing, with its reason in `why`. Since fix120 (d2) every fact of
+/// this card says `not seen on a real help` where it ends, because none of them was read off a help that Gemini CLI printed: the public page, and
+/// the frames that `chat_options.rs` holds, are what they stand on (`power_new_flags_tests` pins the words). No other flag is added: nothing new
+/// was read, and a flag that was not read is not guessed.
 const POWER: super::power::PowerTable = super::power::PowerTable {
     floor: super::power::Level::Safe,
     words: &[
@@ -100,31 +103,31 @@ const POWER: super::power::PowerTable = super::power::PowerTable {
             flags: &["--yolo", "-y"],
             value: None,
             level: super::power::Level::Full,
-            why: "the mode `yolo` is worded \"Auto-approves all tools\" in the fixture of chat_options.rs, and `--yolo` is on our list of words that mean no questions (agent_sheet_never.rs); the public cli-reference.md of gemini-cli (read on 2026-10-25) calls `-y` the deprecated spelling of it",
+            why: "the mode `yolo` is worded \"Auto-approves all tools\" in the fixture of chat_options.rs, and `--yolo` is on our list of words that mean no questions (agent_sheet_never.rs); the public cli-reference.md of gemini-cli (read on 2026-10-25) calls `-y` the deprecated spelling of it; not seen on a real help",
         },
         super::power::PowerWord {
             flags: &["--approval-mode"],
             value: Some("yolo"),
             level: super::power::Level::Full,
-            why: "the public cli-reference.md of gemini-cli (read on 2026-10-25) lists it among the choices of --approval-mode, and the fixture of chat_options.rs words the mode \"Auto-approves all tools\"",
+            why: "the public cli-reference.md of gemini-cli (read on 2026-10-25) lists it among the choices of --approval-mode, and the fixture of chat_options.rs words the mode \"Auto-approves all tools\"; not seen on a real help",
         },
         super::power::PowerWord {
             flags: &["--approval-mode"],
             value: Some("auto_edit"),
             level: super::power::Level::Edits,
-            why: "the public cli-reference.md of gemini-cli (read on 2026-10-25) lists it among the choices of --approval-mode, and the fixture of chat_options.rs words its mode `autoEdit` \"Auto-approves edit tools\"",
+            why: "the public cli-reference.md of gemini-cli (read on 2026-10-25) lists it among the choices of --approval-mode, and the fixture of chat_options.rs words its mode `autoEdit` \"Auto-approves edit tools\"; not seen on a real help",
         },
         super::power::PowerWord {
             flags: &["--approval-mode"],
             value: Some("plan"),
             level: super::power::Level::Safe,
-            why: "not raised: the fixture of chat_options.rs words the mode \"Read-only mode\"",
+            why: "not raised: the fixture of chat_options.rs words the mode \"Read-only mode\"; not seen on a real help",
         },
         super::power::PowerWord {
             flags: &["--approval-mode"],
             value: Some("default"),
             level: super::power::Level::Safe,
-            why: "not raised: the fixture of chat_options.rs words the mode \"Prompts for approval\", which is what the floor says already",
+            why: "not raised: the fixture of chat_options.rs words the mode \"Prompts for approval\", which is what the floor says already; not seen on a real help",
         },
     ],
     // What each mode of a Gemini CLI Thread means (build76): the ids are the CLI's own as its ACP mode says them (`autoEdit`, where the flag

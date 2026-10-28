@@ -93,7 +93,9 @@ pub const SPEC: VendorSpec = VendorSpec {
 /// pi "has no approval step: it runs a tool call without asking" (the note of the card's own sheet below), so it is `Full` whatever it is
 /// given and whatever mode the person picks; there is no word to turn off. A helper that is a pi asks for nothing in its start line, so the
 /// cap never refuses it; a pi as a Manager can start anything. It has no mode row (build76): the `modes` of its ACP repeat its thinking levels
-/// (`chat_options.rs` fixture `pi`; a Thread drops them, `modes_repeat_thinking`), so there is no mode of power to read.
+/// (`chat_options.rs` fixture `pi`; a Thread drops them, `modes_repeat_thinking`), so there is no mode of power to read. Read again on 2026-10-28
+/// (fix120, d2, `.par/ref/agent_help/pi.help.txt`): its help names no flag that raises; `--tools`, `--no-tools` and `--no-builtin-tools` only take
+/// tools away, and a word never lowers.
 const POWER: super::power::PowerTable = super::power::PowerTable { floor: super::power::Level::Full, words: &[], mode_power: &[] };
 
 /// What the settings sheet says of pi (`agent_sheet`). NOT SEEN on a real file (pi is not on the Mac this was built on): `defaultThinkingLevel`

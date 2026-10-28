@@ -109,6 +109,9 @@ pub const SPEC: VendorSpec = VendorSpec {
 /// `--permission-mode` (the choices acceptEdits, auto, bypassPermissions, manual, dontAsk and plan) and of the flags next to it, as the
 /// orchestrator read it on 2026-10-25. A row at `Safe` is a flag that is NAMED and raises nothing, with its reason in `why`, so that nobody
 /// adds it by habit: `auto` and `--allowedTools` are the two that look wide and are not read as wide, because the help does not say.
+/// Read again on 2026-10-28 (fix120, d2, `.par/ref/agent_help/claude.help.txt`): nothing else raises by its own words; `--allowed-tools` is the
+/// second spelling of `--allowedTools`, and `--add-dir` is named. `--settings` (a file or a JSON string "to load additional settings from") can
+/// carry a permission mode, but the help does not say so and the card does not read inside a JSON word: it is for the owner.
 const POWER: super::power::PowerTable = super::power::PowerTable {
     floor: super::power::Level::Safe,
     words: &[
@@ -161,10 +164,16 @@ const POWER: super::power::PowerTable = super::power::PowerTable {
             why: "not raised: it only makes the bypass available as a choice (\"Enable bypassing all permission checks\", `claude --help`, read on 2026-10-25); the bypass itself is `--permission-mode bypassPermissions` or `--dangerously-skip-permissions`, the words above",
         },
         super::power::PowerWord {
-            flags: &["--allowedTools"],
+            flags: &["--allowedTools", "--allowed-tools"],
             value: None,
             level: super::power::Level::Safe,
-            why: "not raised: it names tools to allow without asking and `claude --help` (read on 2026-10-25) does not say which of them are wide, so no level can be read from it; a narrower rule is a later, written decision",
+            why: "not raised: it names tools to allow without asking and `claude --help` (read on 2026-10-25) does not say which of them are wide, so no level can be read from it; a narrower rule is a later, written decision. The help of 2026-10-28 lists both spellings, `--allowedTools, --allowed-tools`",
+        },
+        super::power::PowerWord {
+            flags: &["--add-dir"],
+            value: None,
+            level: super::power::Level::Safe,
+            why: "not raised: `claude --help` (read on 2026-10-28): \"Additional directories to allow tool access to\"; it widens where the tools may work and not whether they ask",
         },
         super::power::PowerWord {
             flags: &["--permission-prompts"],
