@@ -9,6 +9,9 @@ use crate::atomic_file::kit;
 
 #[test]
 fn a_scrollback_that_could_not_be_written_waits_for_the_next_thing_the_program_prints_and_the_pane_goes_on() {
+    if kit::is_root() {
+        return;
+    }
     let dir = kit::folder("server-scroll-refused");
     let server = Server::new_test_server();
     let (pane, _input) = pane_of(&server, 1, 1_000, 80, 24);
