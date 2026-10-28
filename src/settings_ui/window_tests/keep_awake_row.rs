@@ -1,0 +1,108 @@
+//! The row `Keep the Mac awake` of the Appearance page, under "Tabs and menu bar" and after `Open Cursio at login`: one row, one line under
+//! it that says what is held and what is not, and a choice of two (`Off` and `While agents work`) that is `Off` until the file says
+//! `while_working` and that writes its key (`Pick::KeepAwake`) and nothing else. What the window does with the key is in
+//! `workspace/awake.rs`; that the search and the page agree on the row is the lock-step test of `searchable_of` (`perf.rs`), and the
+//! script `keep_awake_gui.sh` uses the row as a person would.
+
+use super::*;
+use crate::config::KeepAwake;
+
+/// The page taken down to a control that is under the fold, as a script would scroll, and drawn again (see `new_page_switch.rs`).
+fn page_down_to(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, name: &str) -> Drawn {
+    let first = drawn(cx, handle);
+    let (body, at) = (first.at("settings-body"), first.at(name));
+    let gone = cx.update(|cx| -f32::from(view.read(cx).scroll.offset().y));
+    cx.update_window(handle, |_, _, cx| {
+        view.update(cx, |view, cx| {
+            view.scroll.set_offset(gpui_kit::point(px(0.0), px(-(at.y - body.y + gone - 150.0).max(0.0))));
+            cx.notify();
+        });
+    })
+    .expect("the window is open");
+    drawn(cx, handle)
+}
+
+fn show(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, config: &Config) {
+    cx.update_window(handle, |_, _, cx| view.update(cx, |view, cx| view.show(config, ThemeChoice::Auto, cx))).expect("the window is open");
+}
+
+#[gpui_kit::test]
+fn the_appearance_page_has_one_row_after_the_login_item_with_the_one_line_that_says_what_it_holds_and_what_it_does_not(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |view, cx| {
+            let items = view.items(Page::Appearance, window, cx);
+            let rows: Vec<&Row> = items.iter().filter_map(|item| if let Item::Row(row) = item { Some(row) } else { None }).collect();
+            let titles: Vec<&str> = rows.iter().map(|row| row.title).collect();
+            let at: Vec<usize> = titles.iter().enumerate().filter(|(_, title)| **title == "Keep the Mac awake").map(|(at, _)| at).collect();
+            assert_eq!(at.len(), 1, "one row, titled as the owner asked: {titles:?}");
+            assert_eq!(titles[at[0] - 1], "Open Cursio at login", "it comes right after the row of the login item, the other thing that Cursio asks of the Mac: {titles:?}");
+            let hint = rows[at[0]].detail.as_ref().map(|(words, colour)| (words.to_string(), *colour));
+            assert_eq!(
+                hint.as_ref().map(|(words, _)| words.as_str()),
+                Some("Stops the Mac\u{2019}s idle sleep while any agent is working. Closing the lid still sleeps it."),
+                "the one line under it: what is held and what is not"
+            );
+            assert_eq!(hint.map(|(_, colour)| colour), Some(view.theme.text_dim), "in the colour of every hint");
+            assert!(!rows[at[0]].tall && rows[at[0]].flip.is_none(), "a row of one line and a choice, not a switch");
+        })
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn the_row_offers_two_words_and_off_is_the_one_that_is_chosen_until_the_file_says_otherwise(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
+    let boxes = page_down_to(cx, handle, &view, "keep-awake-off");
+    let body = boxes.at("settings-body");
+    let (off, working) = (boxes.at("keep-awake-off"), boxes.at("keep-awake-while-agents-work"));
+    assert!(off.y >= body.y && off.bottom() <= body.bottom(), "the choice is in the page's window once the page is taken down to it: {body:?} {off:?}");
+    assert!(off.x < working.x && (off.y - working.y).abs() < 1.0, "Off first, the other beside it: {off:?} {working:?}");
+    assert!(boxes.has("settings-row-keep-the-mac-awake"), "the row's title is named for the scripts: {:?}", boxes.0.keys().collect::<Vec<_>>());
+    assert!(said(cx, &view).contains("keep awake: off\n"), "the file says nothing: off");
+
+    show(cx, handle, &view, &Config { keep_awake: KeepAwake::WhileWorking, ..Config::default() });
+    page_down_to(cx, handle, &view, "keep-awake-off");
+    assert!(said(cx, &view).contains("keep awake: while_working\n"), "the file says it, and the window reads it");
+}
+
+#[gpui_kit::test]
+fn a_press_picks_that_word_and_writes_nothing_but_its_key(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
+    let (picked, _listening) = listen(cx, &view);
+    page_down_to(cx, handle, &view, "keep-awake-off");
+    click(cx, handle, "keep-awake-while-agents-work");
+    assert_eq!(*picked.borrow(), [Pick::KeepAwake(KeepAwake::WhileWorking)]);
+    assert_eq!(
+        Pick::KeepAwake(KeepAwake::WhileWorking).changes(),
+        [crate::config_edit::Change::Set { table: "", key: "keep_awake", value: crate::config_edit::Setting::Text("while_working".to_string()) }],
+        "one key, at the top of the file"
+    );
+
+    show(cx, handle, &view, &Config { keep_awake: KeepAwake::WhileWorking, ..Config::default() });
+    page_down_to(cx, handle, &view, "keep-awake-off");
+    click(cx, handle, "keep-awake-off");
+    assert_eq!(picked.borrow().last(), Some(&Pick::KeepAwake(KeepAwake::Off)));
+    assert_eq!(picked.borrow().len(), 2, "a press picks once");
+}
+
+#[gpui_kit::test]
+fn the_search_finds_the_row_by_what_a_person_types_for_it(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
+    for query in ["awake", "sleep", "caffeinate", "lid"] {
+        cx.update_window(handle, |_, window, cx| {
+            view.update(cx, |view, cx| {
+                view.search.update(cx, |field, cx| field.clear(window, cx));
+                view.type_search(query, window, cx);
+            });
+        })
+        .expect("the window is open");
+        drawn(cx, handle);
+        let found = cx.update(|cx| view.read(cx).results_shown.clone());
+        assert!(
+            found.iter().any(|(page, title, _)| *page == Page::Appearance && *title == "Keep the Mac awake"),
+            "{query:?} finds the row, and found {:?}",
+            found.iter().map(|(page, title, _)| format!("{}/{title}", page.name())).collect::<Vec<_>>()
+        );
+    }
+}

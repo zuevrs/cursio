@@ -55,6 +55,13 @@ impl SettingsView {
             cx,
         );
         let menu_bar = self.switch("menubar-icon", config.menubar.icon, Pick::MenuBarIcon, cx);
+        let keep_awake = self.segments(
+            "keep-awake",
+            &[("Off", config::KeepAwake::Off), ("While agents work", config::KeepAwake::WhileWorking)],
+            config.keep_awake,
+            Pick::KeepAwake,
+            cx,
+        );
         // What a tab says of itself: one switch for each fact, saved as the list `tab_facts`.
         let shown = config.tab_facts;
         let details = div().flex().items_center().gap(px(controls::LG)).children(
@@ -124,6 +131,7 @@ impl SettingsView {
                 menu_bar,
             ),
             self.login_item_item(cx),
+            self.row(page_words::KEEP_AWAKE, page_words::KEEP_AWAKE_ABOUT, page_words::KEEP_AWAKE_WORDS, keep_awake),
             self.row(
                 "Tab details",
                 "",

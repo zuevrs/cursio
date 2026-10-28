@@ -1295,6 +1295,7 @@ impl SettingsView {
         out.push_str(&format!("  scrollback: {}\n", self.config.terminal.scrollback));
         out.push_str(&format!("  interface: {}%, {}\n", self.config.ui_scale.0, self.config.density.word()));
         out.push_str(&format!("  tabs layout: {:?}\n", self.config.tabs));
+        out.push_str(&format!("  keep awake: {}\n", self.config.keep_awake.word()));
         if !self.expanded_advanced.is_empty() {
             let mut open: Vec<&str> = self.expanded_advanced.iter().copied().collect();
             open.sort_unstable();
@@ -3235,6 +3236,7 @@ impl SettingsView {
                     login_item::LOGIN_ITEM_WORDS,
                     None,
                 ),
+                (page_words::KEEP_AWAKE, page_words::KEEP_AWAKE_ABOUT.to_string(), page_words::KEEP_AWAKE_WORDS, None),
                 (
                     "Tab details",
                     String::new(),

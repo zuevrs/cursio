@@ -3527,6 +3527,7 @@ mod tests {
                     secure_on: false,
                     limit_waits: Default::default(),
                     idle: super::asleep_watch::Idle::default(),
+                    awake: super::awake::Awake::default(),
                 }
             })
         }

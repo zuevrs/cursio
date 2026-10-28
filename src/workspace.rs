@@ -1203,6 +1203,7 @@ pub struct Workspace {
     limit_waits: limit_resume::Waits,
     /// How long each Thread has been quiet, for the one that may let its agent go (`asleep_watch.rs`).
     idle: asleep_watch::Idle,
+    awake: awake::Awake,
 }
 
 /// Where the commands that were run are: in the files of this Mac, or on the
