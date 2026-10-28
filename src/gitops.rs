@@ -71,6 +71,8 @@ mod program_doors_tests;
 /// What a branch adds to the one it goes into, for the window's "Write it for me" (a window is what asks; the headless server has no use for it).
 #[cfg(feature = "gui")]
 mod range;
+#[cfg(test)]
+mod unhappy_repos_tests;
 pub use cli::command;
 pub use graph::{Graph, Lane, graph};
 pub use probe::{Probe, probe};
