@@ -513,3 +513,6 @@ mod tests {
         assert_eq!(hits.len(), 2000);
     }
 }
+
+#[cfg(test)]
+mod text_folding_tests;

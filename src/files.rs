@@ -1103,3 +1103,6 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 }
+
+#[cfg(test)]
+mod text_folding_tests;

@@ -4602,3 +4602,6 @@ mod float_tests;
 #[cfg(test)]
 #[path = "control/restart_tests.rs"]
 mod restart_tests;
+
+#[cfg(test)]
+mod text_folding_tests;

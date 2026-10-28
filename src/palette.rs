@@ -35,6 +35,10 @@ mod titles_tests;
 #[path = "palette/words_tests.rs"]
 mod words_tests;
 
+#[cfg(test)]
+#[path = "palette/text_folding_tests.rs"]
+mod text_folding_tests;
+
 #[cfg(all(test, feature = "offscreen"))]
 mod dsh_screen_tests;
 

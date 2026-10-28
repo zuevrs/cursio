@@ -2327,3 +2327,7 @@ mod session_cover_tests;
 #[path = "session_note_tests.rs"]
 mod session_note_tests;
 
+
+#[cfg(test)]
+#[path = "text_folding_sessions_tests.rs"]
+mod text_folding_sessions_tests;

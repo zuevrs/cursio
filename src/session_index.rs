@@ -980,3 +980,6 @@ pub fn path() -> PathBuf {
 pub fn limit_of(megabytes: u32) -> Option<u64> {
     (megabytes > 0).then(|| u64::from(megabytes) << 20)
 }
+
+#[cfg(test)]
+mod text_folding_tests;

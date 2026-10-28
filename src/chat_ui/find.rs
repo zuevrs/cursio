@@ -316,14 +316,17 @@ pub fn matches(items: &[Item], query: &str) -> Vec<usize> {
     find.matches
 }
 
+/// Whether `haystack`, made small, has `needle_lower` in it. For plain text a haystack shorter than the needle cannot, and that test is
+/// made there only: a capital that grows when it is made small (`İ` is two bytes and its small form three) makes the small text longer than
+/// the text, so a text that is exactly the words typed would be turned away for being too short.
 fn contains_folded(haystack: &str, needle_lower: &str) -> bool {
     if needle_lower.is_empty() {
         return true;
     }
-    if haystack.len() < needle_lower.len() {
-        return false;
-    }
     if haystack.is_ascii() && needle_lower.is_ascii() {
+        if haystack.len() < needle_lower.len() {
+            return false;
+        }
         let h = haystack.as_bytes();
         let n = needle_lower.as_bytes();
         let first = n[0];
@@ -718,3 +721,6 @@ mod tests {
         assert_eq!(find.count(), 300);
     }
 }
+
+#[cfg(test)]
+mod text_folding_tests;

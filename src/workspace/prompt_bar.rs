@@ -735,3 +735,6 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+mod text_folding_tests;

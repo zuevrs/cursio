@@ -353,3 +353,6 @@ mod tests {
 
 #[cfg(test)]
 mod long_line_tests;
+
+#[cfg(test)]
+mod text_folding_tests;

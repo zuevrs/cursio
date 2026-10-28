@@ -297,3 +297,6 @@ pub fn read(thread: &Thread, root: &Path, tools: bool) -> Result<String, String>
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod text_folding_tests;

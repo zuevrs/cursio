@@ -260,3 +260,6 @@ mod tests {
         assert!(text.contains("/w/x?]0;t??y"), "{text:?}");
     }
 }
+
+#[cfg(test)]
+mod text_folding_tests;

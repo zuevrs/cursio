@@ -108,6 +108,10 @@ mod term_images;
 #[cfg(test)]
 mod testkit;
 #[cfg(test)]
+mod text_folding_controls_tests;
+#[cfg(test)]
+mod text_folding_sorts_tests;
+#[cfg(test)]
 mod term_hostile_stream_tests;
 #[cfg(all(test, feature = "gui"))]
 mod term_hostile_window_tests;

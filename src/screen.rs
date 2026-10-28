@@ -2619,3 +2619,5 @@ mod tests {
 mod cluster_cut_tests;
 #[cfg(test)]
 mod disk_failure_tests;
+#[cfg(test)]
+mod text_folding_tests;
