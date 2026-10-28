@@ -117,3 +117,34 @@ fn a_saved_tab_that_names_more_floats_than_a_tab_keeps_gets_the_most_it_keeps_an
     assert_eq!((floating, parked), (float::MAX_FLOATS, 3), "the floats over the tab and the panes in the pile");
     assert!(faults.is_empty(), "{}", said(&faults));
 }
+
+/// Seed 4, step 3058 of the walk of 5,000 steps: the panel at the left, at its least, went away over a rounding while the panel at the right,
+/// just made as narrow as the room needed, was drawn. The widths are not whole points, as a window at a scale of 110% and a panel that was
+/// dragged have them. The right panel is the one to give way, and when it has done so the left one stays.
+#[test]
+fn the_panel_at_the_left_at_its_least_stays_when_the_right_one_is_made_narrower() {
+    let avail = 816.2902_f32;
+    let (left, right) = files_panel::fit_docks(avail, Some(files_panel::Side::Left.least()), Some(328.08218));
+    assert_eq!(left, files_panel::Side::Left.least(), "the left panel went, and the right one is drawn {right} wide");
+    let panes = avail - 2.0 * INSET - (left + GAP) - (right + GAP);
+    assert!((panes - PANES_LEAST).abs() < 0.01, "the panes keep {panes}");
+}
+
+/// The same for any window: whatever fractions the widths have, the panel at the left is away only when the one at the right is.
+#[test]
+fn the_panel_at_the_left_is_away_only_when_the_right_one_is_at_any_width() {
+    let mut seed = 0x9E37_79B9_7F4A_7C15_u64;
+    let mut next = move || {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        (seed >> 40) as f32 / (1_u64 << 24) as f32
+    };
+    for _ in 0..200_000 {
+        let avail = 560.0 + next() * 2_440.0;
+        let left = if next() < 0.5 { files_panel::Side::Left.least() } else { 180.0 + next() * 400.0 };
+        let right = files_panel::Side::Right.least() + next() * 600.0;
+        let (l, r) = files_panel::fit_docks(avail, Some(left), Some(right));
+        assert!(l > 0.0 || r == 0.0, "at {avail} wide, with {left} and {right} wanted, the left is away and the right is drawn {r} wide");
+    }
+}
