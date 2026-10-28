@@ -1,0 +1,29 @@
+[
+  {
+    "activity": "null",
+    "agent": "null",
+    "children": [
+      "number"
+    ],
+    "exited": "null|number",
+    "floating": "bool",
+    "folder": "string",
+    "message": "null|string",
+    "name": "null|string",
+    "pane": "number",
+    "parent": "null|number",
+    "program": "string",
+    "session": "null",
+    "state": "null|string",
+    "subagents": [
+      {
+        "activity": "string",
+        "done": "bool",
+        "name": "string",
+        "task": "null"
+      }
+    ],
+    "tab": "null|number",
+    "task": "null"
+  }
+]

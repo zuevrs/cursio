@@ -1,0 +1,20 @@
+[
+  {
+    "finished": "null|number",
+    "id": "number",
+    "note": "null|string",
+    "read": "bool",
+    "schedule": "string",
+    "seats": [
+      {
+        "machine": "null|string",
+        "name": "string",
+        "pane": "number",
+        "watch": "bool"
+      }
+    ],
+    "started": "number",
+    "status": "string",
+    "why": "string"
+  }
+]

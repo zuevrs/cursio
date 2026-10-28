@@ -1,0 +1,9 @@
+{
+  "graph": {
+    "base": "string",
+    "branch": "null",
+    "earlier": "number",
+    "rows": []
+  },
+  "ok": "bool"
+}

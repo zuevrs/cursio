@@ -1,0 +1,11 @@
+[
+  {
+    "enabled": "bool",
+    "last": "any",
+    "name": "string",
+    "next": "null",
+    "next_text": "string",
+    "tz": "null",
+    "when": "string"
+  }
+]

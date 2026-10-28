@@ -621,6 +621,11 @@ pub fn change_one(agent: Agent, remove: bool, dry: bool, all: bool, serve: &[Str
     out
 }
 
+/// `cursio mcp status` takes no option: one that is given is said (the old way was to list the agents and say nothing of it).
+pub(crate) fn status_options_ok(args: &[String]) -> Result<(), String> {
+    crate::control::check_options("cursio mcp status", args, &[])
+}
+
 /// `cursio mcp status`.
 pub fn status() -> i32 {
     let exe = std::env::current_exe().unwrap_or_default();

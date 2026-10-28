@@ -788,7 +788,7 @@ pub fn command(rest: &[String]) -> i32 {
 fn dispatch(sys: &mut impl Desktop, verb: &str, rest: &[String]) -> Done {
     match verb {
         "windows" | "ls" => windows_command(sys, rest),
-        "front" => front_command(sys),
+        "front" => front_command(sys, rest),
         "shot" => shot_command(sys, rest),
         "tree" => tree_command(sys, rest),
         "press" => press_command(sys, rest),
@@ -843,7 +843,8 @@ fn windows_command(sys: &impl Desktop, rest: &[String]) -> Done {
     Ok((0, out))
 }
 
-fn front_command(sys: &impl Desktop) -> Done {
+fn front_command(sys: &impl Desktop, rest: &[String]) -> Done {
+    Args::read(rest, &[], &[])?;
     match sys.front() {
         Some(front) => Ok((0, format!("{}\n", front.name))),
         None => Err("no app is in front".into()),

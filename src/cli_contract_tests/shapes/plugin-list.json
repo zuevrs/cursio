@@ -1,0 +1,45 @@
+[
+  {
+    "approved": "bool",
+    "build": {
+      "binary": "string",
+      "message": "string",
+      "ok": "bool",
+      "state": "string"
+    },
+    "build_words": "string",
+    "commands": [
+      {
+        "description": "string",
+        "id": "string",
+        "keywords": [
+          "string"
+        ],
+        "title": "string"
+      }
+    ],
+    "composer_actions": [],
+    "description": "string",
+    "dir": "string",
+    "enabled": "bool",
+    "failures": "number",
+    "fences": [],
+    "id": "string",
+    "last_build": {
+      "binary": "string",
+      "message": "string",
+      "ok": "bool",
+      "state": "string"
+    },
+    "name": "string",
+    "openers": [],
+    "pane_actions": [],
+    "panels": [],
+    "rail_chips": [],
+    "settings": [],
+    "status": {
+      "state": "string"
+    },
+    "version": "string"
+  }
+]

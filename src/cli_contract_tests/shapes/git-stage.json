@@ -1,0 +1,22 @@
+{
+  "ok": "bool",
+  "status": {
+    "branch": {
+      "ahead": "number",
+      "behind": "number",
+      "name": "string",
+      "oid": "string",
+      "upstream": "null"
+    },
+    "files": [
+      {
+        "conflict": "null",
+        "from": "null",
+        "index": "null|string",
+        "path": "string",
+        "untracked": "bool",
+        "worktree": "null"
+      }
+    ]
+  }
+}

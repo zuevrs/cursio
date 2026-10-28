@@ -1,0 +1,13 @@
+{
+  "ok": "bool",
+  "status": {
+    "branch": {
+      "ahead": "number",
+      "behind": "number",
+      "name": "string",
+      "oid": "string",
+      "upstream": "null"
+    },
+    "files": []
+  }
+}

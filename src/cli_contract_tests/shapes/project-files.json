@@ -1,0 +1,12 @@
+{
+  "entries": [
+    {
+      "dir": "bool",
+      "name": "string"
+    }
+  ],
+  "more": "number",
+  "ok": "bool",
+  "path": "string",
+  "root": "string"
+}

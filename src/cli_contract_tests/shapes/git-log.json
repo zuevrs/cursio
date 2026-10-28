@@ -1,0 +1,12 @@
+{
+  "commits": [
+    {
+      "author": "string",
+      "oid": "string",
+      "short": "string",
+      "subject": "string",
+      "time": "number"
+    }
+  ],
+  "ok": "bool"
+}

@@ -1,0 +1,12 @@
+{
+  "agent": "null",
+  "base": "string",
+  "branch": "string",
+  "folder": "string",
+  "notes": [
+    "string"
+  ],
+  "ok": "bool",
+  "setup_failed": "bool",
+  "task": "string"
+}

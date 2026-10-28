@@ -1,0 +1,6 @@
+{
+  "dry_run": "bool",
+  "kept": "number",
+  "removed": "number",
+  "scopes": "number"
+}

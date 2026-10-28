@@ -1,0 +1,10 @@
+{
+  "from": "number",
+  "lines": "number",
+  "ok": "bool",
+  "path": "string",
+  "size": "number",
+  "text": "string",
+  "to": "number",
+  "truncated": "bool"
+}

@@ -484,7 +484,9 @@ fn the_command_line_lists_asks_and_deletes_only_with_a_yes() {
     let (code, dry) = run(&["branches", "delete", "--gone", "--merged"]);
     assert_eq!((code, &dry["cleaned"]["dry_run"]), (0, &Value::Bool(true)), "{dry}");
     assert_eq!(dry["cleaned"]["would_delete"].as_array().unwrap().len(), 2);
-    assert!(dry["cleaned"].get("deleted").is_none() && dry["cleaned"].get("batch").is_none());
+    // Mended to the new fact (audit night_cli_contract): the document has one key set, so a dry run says what it did not do as `[]` and `null`,
+    // where it used to leave the keys out (`cli_contract_tests::keys_tests` pins the whole set).
+    assert!(dry["cleaned"]["deleted"].as_array().unwrap().is_empty() && dry["cleaned"]["batch"].is_null(), "{dry}");
     assert!(exists(&place, &repo, "done") && exists(&place, &repo, "squashed"));
     let (_, force_alone) = run(&["branches", "delete", "--gone", "--force"]);
     assert_eq!(force_alone["cleaned"]["dry_run"], true, "--force is not a yes");

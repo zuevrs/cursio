@@ -1,0 +1,14 @@
+[
+  {
+    "active": "bool",
+    "agent": "string",
+    "dir": "string",
+    "env_var": "string",
+    "exhausted_at": "number",
+    "five_hour_pct": "null",
+    "product": "string",
+    "profile": "string",
+    "seven_day_pct": "null",
+    "status": "string"
+  }
+]

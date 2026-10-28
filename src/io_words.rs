@@ -35,7 +35,8 @@ pub fn why(error: &Error) -> String {
         ErrorKind::IsADirectory => "it is a folder, not a file",
         ErrorKind::StorageFull => "the disk is full",
         ErrorKind::ReadOnlyFilesystem => "the disk is read-only",
-        ErrorKind::TimedOut => "it took too long",
+        // A read or a write that was given a time to take and did not take it says `Resource temporarily unavailable` on a socket.
+        ErrorKind::TimedOut | ErrorKind::WouldBlock => "it took too long",
         ErrorKind::ConnectionRefused => "the connection was refused",
         ErrorKind::BrokenPipe | ErrorKind::ConnectionReset | ErrorKind::ConnectionAborted => "the connection was lost",
         ErrorKind::InvalidData if error.to_string() == NOT_TEXT => NOT_TEXT_WORDS,

@@ -20,14 +20,14 @@ usage: cursio git [--root DIR | --pane PANE] [--json] [--machine NAME] VERB ...
   unstage PATH... | --all     take them out again
   stage-hunk PATH --head H    one hunk of a file, by its head line (`@@ -1,3 +1,4 @@`); unstage-hunk is the other way
   discard --yes PATH...       throw away what is not staged in files (cannot be taken back, and is not done without --yes)
-  commit -m TEXT | -F FILE [--amend] [-- PATH...]
+  commit -m|--message TEXT | -F|--file FILE [--amend] [-- PATH...]
                               commit what is staged, or only the files named after `--` (put in now, a new file too;
                               what else is staged waits); hooks run and are not bypassed
   push [--set-upstream] [--force-with-lease]
                               push the branch to where it follows (never forced unless asked)
   pull                        bring in what the upstream has, only if that is a fast-forward
-  branches | switch [--create] BRANCH | log [-n N]
-                              with --create, a new branch where HEAD is, gone to (what is changed goes along)
+  branches | switch [--create|-c] BRANCH | log [-n N]
+                              with --create (or -c), a new branch where HEAD is, gone to (what is changed goes along)
   branches --gone --merged    the local branches that can be cleaned up: merged into the default branch (--merged), or whose
                               upstream is gone (--gone), or either when both are said; and the branches that are left alone
                               and why (the default branch, the one this folder is on, one that a worktree has)

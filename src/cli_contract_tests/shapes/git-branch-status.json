@@ -1,0 +1,22 @@
+{
+  "branch_changes": {
+    "base": "string",
+    "counts": {
+      "added": "number",
+      "binary": "bool",
+      "removed": "number"
+    },
+    "files": [
+      {
+        "conflict": "null",
+        "from": "null",
+        "index": "null",
+        "path": "string",
+        "untracked": "bool",
+        "worktree": "null|string"
+      }
+    ],
+    "merge_base": "string"
+  },
+  "ok": "bool"
+}

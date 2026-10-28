@@ -1,0 +1,40 @@
+{
+  "colours": {
+    "ansi": [
+      "string"
+    ],
+    "background": "string",
+    "foreground": "string",
+    "id": "string",
+    "name": "string"
+  },
+  "copy_on_select": "bool",
+  "cursor": {
+    "blink": "string",
+    "shape": "string"
+  },
+  "dry_run": "bool",
+  "font": {
+    "family": "string",
+    "size": "number"
+  },
+  "keybinds": [
+    "string"
+  ],
+  "notes": [
+    "string"
+  ],
+  "option_as_meta": "bool",
+  "path": "string",
+  "scrollback": "number",
+  "skipped": [
+    {
+      "what": "string",
+      "why": "string"
+    }
+  ],
+  "source": "string",
+  "warnings": [
+    "string"
+  ]
+}

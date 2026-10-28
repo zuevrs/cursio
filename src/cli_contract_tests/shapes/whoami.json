@@ -1,0 +1,29 @@
+{
+  "agent": "null|string",
+  "caps": {
+    "can_spawn": "bool",
+    "enabled": "bool",
+    "max_children": "number",
+    "max_depth": "number",
+    "max_open_children": "number",
+    "remaining_children": "number",
+    "remaining_depth": "number"
+  },
+  "children": [
+    "number"
+  ],
+  "depth": "number",
+  "folder": "null|string",
+  "live_children": [
+    "number"
+  ],
+  "name": "null|string",
+  "pane": "null|number",
+  "parent": "null|number",
+  "program": "null|string",
+  "state": "null|string",
+  "task": "null",
+  "working_children": [
+    "number"
+  ]
+}

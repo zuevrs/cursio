@@ -777,7 +777,7 @@ pub fn status_command(args: &[String]) -> i32 {
     match tell(&target, Told { state, message, ..Told::default() }) {
         Ok(()) => 0,
         Err(error) => {
-            eprintln!("cursio: {error}");
+            eprintln!("cursio: {}", crate::control::server_words(&error));
             1
         }
     }
@@ -980,6 +980,11 @@ fn read_report(from: impl std::io::Read) -> String {
     String::from_utf8_lossy(&bytes).into_owned()
 }
 
+/// The options of `cursio hooks look`: `--usage`. Another one is said, as `install` and `uninstall` say it, and nothing is read.
+pub(crate) fn look_options_ok(args: &[String]) -> Result<(), String> {
+    crate::control::check_options("cursio hooks look", args, &["--usage"])
+}
+
 /// `cursio hooks`: how to set the agents up.
 pub fn hooks_command(args: &[String]) -> i32 {
     if let Some(verb @ ("install" | "uninstall" | "status")) = args.first().map(String::as_str) {
@@ -996,6 +1001,10 @@ pub fn hooks_command(args: &[String]) -> i32 {
     // to read (it changes nothing). The agents that are named after it are
     // running there, so that their programs are known to be here.
     if args.first().map(String::as_str) == Some("look") {
+        if let Err(message) = look_options_ok(&args[1..]) {
+            eprintln!("{message}");
+            return 2;
+        }
         // (How Claude Code's limits stand is a line of its own: `look claude --usage`.)
         if args.iter().any(|arg| arg == "--usage") {
             print!("{}", crate::install::usage_look());

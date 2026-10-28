@@ -868,10 +868,20 @@ fn chosen_adapters(name: Option<&String>) -> Result<Vec<Adapter>, String> {
 }
 
 /// `cursio adapters ...`; the exit code.
+/// The options of `cursio adapters`: `--json` and `--help`. Another one is said, and nothing is done: `install` with no name installs every
+/// adapter, so `install --claude` must not be read as `install`.
+pub(crate) fn options_ok(args: &[String]) -> Result<(), String> {
+    crate::control::check_options("cursio adapters", args, &["--json", "--help", "-h"])
+}
+
 pub fn command(args: &[String]) -> i32 {
     if args.iter().any(|arg| arg == "--help" || arg == "-h") {
         print!("{USAGE}");
         return 0;
+    }
+    if let Err(message) = options_ok(args) {
+        eprintln!("{message}");
+        return 2;
     }
     let w = Where::here();
     let json = args.iter().any(|arg| arg == "--json");

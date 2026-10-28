@@ -835,7 +835,7 @@ fn chat_on_screen(key: Option<&chat::Token>, event: &chat::Event) -> Option<Stri
 /// technical line goes into the log for `Details`.
 pub(crate) fn spawn_failure_events(options: &Options, program: &str, error: &std::io::Error) -> (i32, String, [chat::Event; 4]) {
     let code = if error.kind() == std::io::ErrorKind::NotFound { 127 } else { 126 };
-    let technical = format!("cursio: acp: cannot run {program}: {error}");
+    let technical = format!("cursio: acp: cannot run {program}: {}", crate::io_words::why(error));
     let who = options
         .name
         .clone()

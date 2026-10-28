@@ -1,0 +1,23 @@
+{
+  "active_ask": "null|string",
+  "active_turn": "null",
+  "child_panes": [
+    "number"
+  ],
+  "child_pids": [
+    "number"
+  ],
+  "exited": "null",
+  "last_hook_age_secs": "null|number",
+  "last_hook_event": "null|string",
+  "message": "null|string",
+  "name": "string",
+  "pane": "number",
+  "parent_pane": "null|number",
+  "pid": "number",
+  "process": "string",
+  "screen_prompt_match": "null|string",
+  "silence_secs": "number",
+  "state": "null|string",
+  "wait_state": "null|string"
+}
