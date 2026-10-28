@@ -461,14 +461,21 @@ impl Workspace {
         cx.notify();
     }
 
-    /// `]` and `[`: the next file of the changes, or the one before.
+    /// `]` and `[`: the next file of the changes, or the one before; for a file of an older turn, the next or the one before among the files of
+    /// that turn, which is opened as it is, read only (`peek_neighbour` says which).
     pub(super) fn peek_file(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(tree) = self.files.tree.as_ref() else { return };
-        let Some(peek) = self.files.card.peek.as_ref().filter(|peek| peek.turn.is_none()) else { return };
-        let paths: Vec<&str> = tree.changes().iter().map(|change| change.path.as_str()).collect();
-        let Some(to) = neighbour(&paths, &peek.path, forward) else { return };
-        let Some(change) = tree.changes().get(to).cloned() else { return };
-        self.card_peek(change, None, window, cx);
+        let Some(peek) = self.files.card.peek.as_ref() else { return };
+        let Some(to) = self.peek_neighbour(peek, forward) else { return };
+        match peek.turn {
+            Some(number) => {
+                let Some(file) = self.turn_files(number).and_then(|files| files.get(to)).cloned() else { return };
+                self.card_peek_past(number, file, window, cx);
+            }
+            None => {
+                let Some(change) = self.files.tree.as_ref().and_then(|tree| tree.changes().get(to)).cloned() else { return };
+                self.card_peek(change, None, window, cx);
+            }
+        }
     }
 
     /// The lines of the change that are picked out in the kit's viewer, as lines of ours.

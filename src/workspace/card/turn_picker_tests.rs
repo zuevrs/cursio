@@ -169,10 +169,13 @@ fn an_older_turn_is_shown_in_the_list_and_the_diff_view_and_is_read_only(cx: &mu
         ws.peek_describe(&mut said, cx);
         assert!(said.contains("peek: b.rs M +1 -0, 1 hunk, turn 2, read only\n"), "{said}");
     });
+    // f3: this line used to name `-file` too (no arrows at all on a turn that is over). An older turn's diff now has the two arrows and keys of
+    // the working tree's diff, and they walk the files of THAT turn: the pin of what is absent keeps the other three names, and
+    // `the_arrows_and_the_keys_of_an_older_turns_diff_walk_that_turns_files_and_stop_at_its_ends` pins what the arrows do.
     let peeked = names(cx, handle, "peek-");
     assert!(
-        !peeked.iter().any(|name| name.contains("stage") || name.contains("discard") || name.starts_with("peek-send") || name.ends_with("-file")),
-        "a turn that is over takes no change of the index, hands no piece to the agent and has no arrows to the folder's other changes: {peeked:?}"
+        !peeked.iter().any(|name| name.contains("stage") || name.contains("discard") || name.starts_with("peek-send")),
+        "a turn that is over takes no change of the index and hands no piece to the agent: {peeked:?}"
     );
     // A click on a line of it takes no comment: a comment is about a line of the working tree.
     click(cx, handle, "peek-line-", "peek-line-0-1");
@@ -261,4 +264,103 @@ fn a_window_on_another_computer_has_no_picker(cx: &mut TestAppContext) {
     });
     settle(cx, handle, &view, &dir.join("app"));
     assert!(names(cx, handle, "turn-picker").is_empty(), "its checkpoints are over there");
+}
+
+/// A project in which turn 1 changed `a.rs` and `c.rs` and made `x.rs` (three files, and not `b.rs`, which the working tree's list has between
+/// them), and turn 2 changed `a.rs` again, so that turn 1 is an older turn with files to walk between.
+fn three_files_in_an_older_turn(scratch: &Scratch) -> &Path {
+    let dir = scratch.create();
+    assert!(std::process::Command::new("git").args(["init", "-q"]).current_dir(dir).status().unwrap().success());
+    for file in ["a.rs", "b.rs", "c.rs"] {
+        std::fs::write(dir.join(file), "one\n").unwrap();
+    }
+    turn(dir, |dir| {
+        for file in ["a.rs", "c.rs", "x.rs"] {
+            std::fs::write(dir.join(file), format!("one\nline of {file}\n")).unwrap();
+        }
+    });
+    turn(dir, |dir| std::fs::write(dir.join("a.rs"), "one\nline of a.rs\nagain\n").unwrap());
+    dir
+}
+
+/// A key pressed in the window as a person presses it, and what it started finished.
+fn press_key(cx: &mut TestAppContext, handle: gpui_kit::AnyWindowHandle, key: &str) {
+    use gpui_kit::test::TestWindowExt as _;
+    cx.update_window(handle, |_, window, cx| {
+        window.press(key, cx);
+        window.render_frame(cx);
+        window.render_frame(cx);
+    })
+    .expect("the window is open");
+    cx.run_until_parked();
+}
+
+/// The change that is looked at: the turn it is of (none for the working tree) and its path.
+fn peeking(view: &gpui_kit::Entity<Workspace>, cx: &TestAppContext) -> Option<(Option<u32>, String)> {
+    view.read_with(cx, |ws, _| ws.files.card.peek.as_ref().map(|peek| (peek.turn, peek.path.clone())))
+}
+
+/// The lines that the change that is looked at shows, as words.
+fn peeked_lines(view: &gpui_kit::Entity<Workspace>, cx: &TestAppContext) -> Vec<String> {
+    view.read_with(cx, |ws, _| {
+        let Some(peek) = ws.files.card.peek.as_ref() else { return Vec::new() };
+        let crate::workspace::peek::Looked::Shown(shown) = &peek.state else { return Vec::new() };
+        shown.hunks.iter().flat_map(|hunk| hunk.lines.iter().map(|line| line.text.clone())).collect()
+    })
+}
+
+#[gpui_kit::test]
+fn the_arrows_and_the_keys_of_an_older_turns_diff_walk_that_turns_files_and_stop_at_its_ends(cx: &mut TestAppContext) {
+    let scratch = Scratch::new("turn-picker-steps");
+    let dir = three_files_in_an_older_turn(&scratch);
+    let root = dir.join("app");
+    let (_guard, handle, view) = opened(cx, dir, &[("a line in each", 3), ("and again", 1)]);
+    click(cx, handle, "turn-", "turn-picker-older");
+    settle(cx, handle, &view, &root);
+    assert_eq!(picked(&view, cx), Some(1));
+    assert_eq!(names(cx, handle, "turn-file-").len(), 3, "turn 1 changed a.rs and c.rs and made x.rs");
+    click(cx, handle, "turn-", "turn-file-0");
+    cx.run_until_parked();
+    let head = names(cx, handle, "peek-");
+    assert!(
+        head.contains(&"peek-prev-file".to_string()) && head.contains(&"peek-next-file".to_string()),
+        "the head of an older turn's diff has the two arrows that the working tree's diff has, by the same names: {head:?}"
+    );
+    assert_eq!(peeking(&view, cx), Some((Some(1), "a.rs".to_string())));
+
+    // Nothing is before the first file of the turn.
+    click(cx, handle, "peek-", "peek-prev-file");
+    cx.run_until_parked();
+    assert_eq!(peeking(&view, cx), Some((Some(1), "a.rs".to_string())), "Previous at the first file does nothing");
+    // Next, Next: the files of the turn, in the order of its rows. b.rs is in the working tree's list between a.rs and c.rs and is not walked to.
+    click(cx, handle, "peek-", "peek-next-file");
+    cx.run_until_parked();
+    let _ = spots(cx, handle, "peek-");
+    assert_eq!(peeking(&view, cx), Some((Some(1), "c.rs".to_string())), "Next goes to the next file of THAT turn");
+    assert!(peeked_lines(&view, cx).iter().any(|line| line.contains("line of c.rs")), "it is what turn 1 did to c.rs: {:?}", peeked_lines(&view, cx));
+    click(cx, handle, "peek-", "peek-next-file");
+    cx.run_until_parked();
+    assert_eq!(peeking(&view, cx), Some((Some(1), "x.rs".to_string())));
+    // Nothing is after the last.
+    click(cx, handle, "peek-", "peek-next-file");
+    cx.run_until_parked();
+    assert_eq!(peeking(&view, cx), Some((Some(1), "x.rs".to_string())), "Next at the last file does nothing");
+    // Previous.
+    click(cx, handle, "peek-", "peek-prev-file");
+    cx.run_until_parked();
+    assert_eq!(peeking(&view, cx), Some((Some(1), "c.rs".to_string())));
+
+    // The keys are the same two walks, and the file that they come to is still read only and still of the turn.
+    press_key(cx, handle, "]");
+    assert_eq!(peeking(&view, cx), Some((Some(1), "x.rs".to_string())));
+    press_key(cx, handle, "]");
+    assert_eq!(peeking(&view, cx), Some((Some(1), "x.rs".to_string())), "] at the last file does nothing");
+    press_key(cx, handle, "[");
+    press_key(cx, handle, "[");
+    assert_eq!(peeking(&view, cx), Some((Some(1), "a.rs".to_string())));
+    press_key(cx, handle, "[");
+    assert_eq!(peeking(&view, cx), Some((Some(1), "a.rs".to_string())), "[ at the first file does nothing");
+    let _ = spots(cx, handle, "peek-");
+    let lines = peeked_lines(&view, cx);
+    assert!(lines.iter().any(|line| line.contains("line of a.rs")) && !lines.iter().any(|line| line.contains("again")), "turn 1's lines of a.rs, not turn 2's: {lines:?}");
 }

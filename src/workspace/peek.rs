@@ -937,9 +937,9 @@ impl Workspace {
         let updated = peek.updated.is_some_and(|at| at.elapsed() < UPDATED_FOR);
         let kit = peek.kit.as_ref().filter(|_| matches!(peek.state, Looked::Shown(_)));
         let hint = kit.is_none() && matches!(peek.state, Looked::Shown(_)) && review_total == 0 && room.hint && peek.turn.is_none();
+        // The arrows go to the next file of the list that the change is of: the changes of the working tree, or, for an older turn, the
+        // files of that turn (`peek_neighbour`).
         let parts = Parts::of(area.w, matches!(peek.state, Looked::Shown(_)), updated, hint);
-        // The arrows go to the next change of the working tree; a turn that is over has its own files, which they do not walk.
-        let parts = Parts { steps: parts.steps && peek.turn.is_none(), ..parts };
         // A viewed file's change stands as one line, with the press that shows it (`card::viewed`).
         let folded = match &peek.state {
             Looked::Shown(shown) if kit.is_none() => self.viewed_fold(peek, shown),
@@ -1182,11 +1182,21 @@ impl Workspace {
             )
     }
 
-    /// Whether there is a changed file before this one and after it, as `[` and `]` count them.
+    /// Where `[` and `]` go from the file that is looked at: its place, in the list that the keys walk, of the file after it (`forward`) or the one
+    /// before it. The list is the changed files of the working tree, or, for a file of an older turn, the files of THAT turn in the order of its
+    /// rows (the turn is only read, and the arrows stay inside it). The two buttons of the head and the two keys all ask this one function, so
+    /// they never differ about where an end is.
+    pub(super) fn peek_neighbour(&self, peek: &Peek, forward: bool) -> Option<usize> {
+        let paths: Vec<&str> = match peek.turn {
+            Some(number) => self.turn_files(number)?.iter().map(|file| file.change.path.as_str()).collect(),
+            None => self.files.tree.as_ref()?.changes().iter().map(|change| change.path.as_str()).collect(),
+        };
+        kit::neighbour(&paths, &peek.path, forward)
+    }
+
+    /// Whether there is a file before this one and after it, as `[` and `]` count them (`peek_neighbour`).
     fn peek_neighbours(&self, peek: &Peek) -> (bool, bool) {
-        let Some(tree) = self.files.tree.as_ref().filter(|_| peek.turn.is_none()) else { return (false, false) };
-        let paths: Vec<&str> = tree.changes().iter().map(|change| change.path.as_str()).collect();
-        (kit::neighbour(&paths, &peek.path, false).is_some(), kit::neighbour(&paths, &peek.path, true).is_some())
+        (self.peek_neighbour(peek, false).is_some(), self.peek_neighbour(peek, true).is_some())
     }
 
     /// A round button of the head that goes to the file before or after this one among the changed files. At the end of the list

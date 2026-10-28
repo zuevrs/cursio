@@ -347,6 +347,15 @@ impl Workspace {
         out.push_str(&line);
     }
 
+    /// The files of the older turn `number`, in the order of its rows, when that turn is the one that was read: what `[` and `]` walk when a file
+    /// of the turn is looked at over the panes (`Workspace::peek_neighbour`).
+    pub(in crate::workspace) fn turn_files(&self, number: u32) -> Option<&[turn_pick::TurnFile]> {
+        match self.files.card.turn.past.as_ref()? {
+            Past { turn, state: PastState::Read(read) } if turn.n == number => Some(&read.files),
+            _ => None,
+        }
+    }
+
     /// The job that reads the diff of one file of the older turn `number`, for the change that is looked at over the panes.
     pub(in crate::workspace) fn turn_patcher(&self, number: u32, file: &turn_pick::TurnFile) -> Option<impl FnOnce() -> Result<String, String> + std::marker::Send + 'static> {
         match self.files.card.turn.past.as_ref()? {
