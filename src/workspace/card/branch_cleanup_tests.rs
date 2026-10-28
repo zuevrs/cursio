@@ -100,10 +100,21 @@ fn the_second_question_names_the_branches_in_plain_words_and_its_button_says_any
     assert!(shown.lines[1].contains("squash-merged") && shown.lines[1].contains("never merged"));
     assert!(shown.lines[2].contains("7 days") && shown.lines[2].contains("Undo"));
     assert_eq!((shown.button.as_str(), shown.anyway, shown.back, shown.ready), ("Delete 6 branches anyway", true, "Back", true));
-    // One of one: the singular.
+    // One of one: the singular, and not "1 of the 1".
     let one = view(Some(&Ok(found.clone())), &ticks(&["squashed-a"]), Stage::Sure, "p", NOW);
-    assert_eq!(one.lines[0], "1 of the 1 branch you ticked is not in main as git sees it: squashed-a.");
+    assert_eq!(one.lines[0], "The branch you ticked is not in main as git sees it: squashed-a.");
+    assert!(one.lines[1].starts_with("Its upstream is gone."), "{:?}", one.lines);
+    assert_eq!(one.lines[2], "The tip is kept for 7 days: Undo brings the branch back.");
     assert_eq!(one.button, "Delete 1 branch anyway");
+    // All of several: none of them is in main, and not "2 of the 2".
+    let both = view(Some(&Ok(found.clone())), &ticks(&["squashed-a", "u2"]), Stage::Sure, "p", NOW);
+    assert_eq!(both.lines[0], "None of the 2 branches you ticked is in main as git sees it: squashed-a, u2.");
+    assert!(both.lines[1].starts_with("Their upstream is gone."), "{:?}", both.lines);
+    assert_eq!(both.lines[2], "Each tip is kept for 7 days: Undo brings the branches back.");
+    // One that is not merged among others that are: the count of the ones that are not.
+    let some = view(Some(&Ok(found.clone())), &ticks(&["squashed-a", "squashed-b"]), Stage::Sure, "p", NOW);
+    assert_eq!(some.lines[0], "1 of the 2 branches you ticked is not in main as git sees it: squashed-a.");
+    assert!(some.lines[1].starts_with("Its upstream is gone."), "{:?}", some.lines);
     // A project that has no default branch says "any branch".
     found.default = None;
     let none = view(Some(&Ok(found)), &ticks(&["squashed-a"]), Stage::Sure, "p", NOW);

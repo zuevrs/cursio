@@ -156,11 +156,24 @@ pub(in crate::workspace) fn view(found: Option<&Result<Cleanup, String>>, ticked
         let names: Vec<&str> = unmerged.iter().map(|branch| branch.name.as_str()).collect();
         let (is, of) = (if names.len() == 1 { "is" } else { "are" }, branches_of(count));
         let into = default.map_or("any branch".to_string(), str::to_string);
+        // One branch is said as one and all of several as none of them, never "1 of the 1" or "3 of the 3".
+        let first = match (names.len(), names.len() == count) {
+            (1, true) => format!("The branch you ticked is not in {into} as git sees it: {}.", names[0]),
+            (_, true) => format!("None of the {of} you ticked is in {into} as git sees it: {}.", some_names(&names)),
+            (many, false) => format!("{many} of the {of} you ticked {is} not in {into} as git sees it: {}.", some_names(&names)),
+        };
         let lines = vec![
-            format!("{} of the {of} you ticked {is} not in {into} as git sees it: {}.", names.len(), some_names(&names)),
-            "Their upstream is gone. A pull request that was squash-merged on GitHub looks like this, and so does work that was never merged.".to_string(),
-            "Each tip is kept for 7 days: Undo brings the branches back.".to_string(),
+            format!(
+                "{} upstream is gone. A pull request that was squash-merged on GitHub looks like this, and so does work that was never merged.",
+                if names.len() == 1 { "Its" } else { "Their" }
+            ),
+            if count == 1 {
+                "The tip is kept for 7 days: Undo brings the branch back.".to_string()
+            } else {
+                "Each tip is kept for 7 days: Undo brings the branches back.".to_string()
+            },
         ];
+        let lines = [vec![first], lines].concat();
         return View {
             title: "Delete branches that are not merged?".to_string(),
             lines,
