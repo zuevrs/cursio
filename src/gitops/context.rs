@@ -19,6 +19,9 @@ pub const MOST_LINES: usize = 5000;
 pub const WIDE: usize = MOST_LINES + 1;
 /// How many lines of context `git diff` prints of its own on each side of a piece.
 pub const USUAL: usize = 3;
+/// The most lines that are opened around the changes of one file, all its stretches together. Each is a row of the window, drawn on top of the
+/// lines of the change, and the change must never be pushed out of what is drawn by lines that were asked for around it.
+pub const MOST_OPEN: usize = 600;
 
 /// Where a piece lies in the file that was and in the file that is: its first line and how many lines it has.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -235,6 +238,21 @@ impl Expansion {
         self.opened.clear();
     }
 
+    /// How many lines are opened, all stretches together.
+    pub fn total(&self) -> usize {
+        self.opened.iter().map(|opened| opened.top + opened.bottom).sum()
+    }
+
+    /// As many lines are opened as `MOST_OPEN` allows: no more are, and no row offers any.
+    pub fn is_full(&self) -> bool {
+        self.total() >= MOST_OPEN
+    }
+
+    /// How many more lines may be opened.
+    fn room(&self) -> usize {
+        MOST_OPEN.saturating_sub(self.total())
+    }
+
     /// How many lines of the stretch are still hidden.
     fn rest(&self, gap: &Gap) -> usize {
         let opened = self.of(gap.at);
@@ -245,33 +263,34 @@ impl Expansion {
     /// just under it, and between two pieces half of them come from each, so that each change has more around it.
     pub fn more(&mut self, gaps: &[Gap], at: usize) {
         let Some(gap) = gaps.get(at) else { return };
-        let rest = self.rest(gap);
-        if rest == 0 {
+        let step = self.rest(gap).min(STEP).min(self.room());
+        if step == 0 {
             return;
         }
         let last = at + 1 == gaps.len();
         let slot = self.slot(at);
         if at == 0 {
-            slot.bottom += rest.min(STEP);
+            slot.bottom += step;
         } else if last {
-            slot.top += rest.min(STEP);
-        } else if rest <= STEP {
-            slot.top += rest;
+            slot.top += step;
         } else {
-            slot.top += STEP / 2;
-            slot.bottom += STEP / 2;
+            slot.top += step.div_ceil(2);
+            slot.bottom += step / 2;
         }
     }
 
-    /// The whole of a stretch.
+    /// The whole of a stretch, or as much of it as `MOST_OPEN` leaves room for.
     pub fn all_of(&mut self, gaps: &[Gap], at: usize) {
         let Some(gap) = gaps.get(at) else { return };
-        let rest = self.rest(gap);
+        let all = self.rest(gap).min(self.room());
+        if all == 0 {
+            return;
+        }
         let slot = self.slot(at);
         if at == 0 {
-            slot.bottom += rest;
+            slot.bottom += all;
         } else {
-            slot.top += rest;
+            slot.top += all;
         }
     }
 
@@ -279,7 +298,10 @@ impl Expansion {
     pub fn around(&mut self, gaps: &[Gap], piece: usize) {
         for (at, from_below) in [(piece, true), (piece + 1, false)] {
             let Some(gap) = gaps.get(at) else { continue };
-            let more = self.rest(gap).min(STEP);
+            let more = self.rest(gap).min(STEP).min(self.room());
+            if more == 0 {
+                continue;
+            }
             let slot = self.slot(at);
             if from_below {
                 slot.bottom += more;
@@ -289,7 +311,7 @@ impl Expansion {
         }
     }
 
-    /// Every stretch whole: the key `shift-z`.
+    /// Every stretch whole, as far as `MOST_OPEN` goes, from the top of the file: the key `shift-z`.
     pub fn everything(&mut self, gaps: &[Gap]) {
         for at in 0..gaps.len() {
             self.all_of(gaps, at);
@@ -329,8 +351,10 @@ pub struct Shown {
     pub bottom: Vec<Line>,
 }
 
-/// What each stretch comes to. Without the file (`wide` is None) nothing is open, whatever `opened` says, and each stretch is a row.
+/// What each stretch comes to. Without the file (`wide` is None) nothing is open, whatever `opened` says, and each stretch is a row. When as
+/// many lines are open as `MOST_OPEN` allows there is no row: it would offer what cannot be given.
 pub fn plan(gaps: &[Gap], opened: &Expansion, wide: Option<&Wide>) -> Vec<Shown> {
+    let full = wide.is_some() && opened.is_full();
     gaps.iter()
         .map(|gap| {
             let Some(hidden) = gap.hidden else {
@@ -345,7 +369,7 @@ pub fn plan(gaps: &[Gap], opened: &Expansion, wide: Option<&Wide>) -> Vec<Shown>
             let lines = |first: usize, count: usize| wide.map(|wide| wide.lines(first, count)).unwrap_or_default();
             Shown {
                 top: lines(gap.new, top),
-                row: (rest > 0).then_some(Row { at: gap.at, rest: Some(rest) }),
+                row: (rest > 0 && !full).then_some(Row { at: gap.at, rest: Some(rest) }),
                 bottom: lines(gap.new + hidden - bottom, bottom),
             }
         })
