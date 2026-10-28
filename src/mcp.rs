@@ -3018,8 +3018,10 @@ impl Log {
         Some(Log(Mutex::new(file)))
     }
 
+    /// One line of what was said, with the keys taken out of it (`report::redact`, the one place that knows their shapes): a pane may have
+    /// shown one, and the log is the kind of file that is sent to somebody who is asked what went wrong.
     fn line(&self, arrow: &str, text: &str) {
-        let _ = writeln!(locked(&self.0), "{arrow} {text}");
+        let _ = writeln!(locked(&self.0), "{arrow} {}", crate::report::redact(text));
     }
 }
 

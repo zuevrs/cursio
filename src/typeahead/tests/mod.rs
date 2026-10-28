@@ -1,6 +1,7 @@
 mod file;
 mod fixture;
 mod one_offs;
+mod password_flags;
 mod rules;
 mod secrets;
 mod term_hostile_lines;
