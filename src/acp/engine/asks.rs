@@ -6,6 +6,9 @@ use crate::answer_files;
 /// once, with a line that says why, as one that offers nothing to choose from is; a place that is freed is given to the next that comes.
 pub(crate) const MOST_WAITING_ASKS: usize = 100;
 
+/// How many letters of what the agent said a question that could not be read begins with are quoted in the line that tells of it.
+const MOST_UNREAD_QUOTE: usize = 120;
+
 /// What a link is asked as: where it leads, which is what the person decides by, and that it is their browser.
 fn link_title(link: &elicit::Link) -> String {
     format!("Open {} in your browser?", link.domain)
@@ -324,6 +327,7 @@ impl Engine {
         }
         let Some(mut form) = elicit::form_of(params) else {
             out.push(Out::Agent(reply(&id, elicit::declined())));
+            self.say_unread_ask(params, "", out);
             return;
         };
         form.take_pictures(|text| transcript::extract_pictures(text, &self.opts.cwd));
@@ -344,14 +348,30 @@ impl Engine {
         self.queued(out);
     }
 
+    /// What the Thread says of a form or a link that the agent asked for and Cursio could not read (build88 h5): that it was asked, how it
+    /// began, and that it was declined. The agent got `decline` in any case, and a person who sees nothing is left to wonder why it went on
+    /// without an answer. The words are the agent's own (already made inert on the way in), as one line, and cut whole at 120 letters.
+    /// `why` says, in brackets, what was wrong where that is known.
+    fn say_unread_ask(&mut self, params: &Value, why: &str, out: &mut Vec<Out>) {
+        let said = text(params, "message").unwrap_or_default().split_whitespace().collect::<Vec<_>>().join(" ");
+        let head = crate::graphemes::head(&said, MOST_UNREAD_QUOTE);
+        let mut words = format!("the agent asked a question that Cursio could not read{why}");
+        if !head.is_empty() {
+            let more = if head.len() < said.len() { "\u{2026}" } else { "" };
+            words.push_str(&format!(": \u{201c}{head}{more}\u{201d}"));
+        }
+        self.window(out, chat::Event::Note { text: words.clone(), bad: false });
+        let shown = format!("  {}", self.look.dim(&format!("not answered: {}", cut(&words, self.room()))));
+        self.line(out, Block::Tool, &shown);
+    }
+
     /// `elicitation/create` of `mode: "url"`: the agent asks to have a link opened, to sign in to a service, say. The person is asked, with
     /// where it leads and the whole address in front of them, and nothing is opened that they did not say yes to. An address that is no
     /// plain web link, and a place where nobody is to ask, are declined.
     fn elicit_link(&mut self, id: Value, params: &Value, out: &mut Vec<Out>) {
         let Some(link) = elicit::link_of(params) else {
             out.push(Out::Agent(reply(&id, elicit::declined())));
-            let shown = format!("  {}", self.look.dim("not opened: the agent asked for an address that is not a plain web link"));
-            self.line(out, Block::Tool, &shown);
+            self.say_unread_ask(params, " (an address that is not a plain web link)", out);
             return;
         };
         if !(self.opts.interactive || self.opts.chat && self.opts.omp_rpc) {

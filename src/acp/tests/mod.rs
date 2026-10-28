@@ -51,6 +51,7 @@ mod asleep;
 mod checkpoints_by_folder;
 mod tools_door;
 mod tool_ask;
+mod unread_asks;
 
 pub(super) fn options(interactive: bool) -> Options {
     Options {
