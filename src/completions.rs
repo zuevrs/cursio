@@ -52,6 +52,8 @@ const fn verb(
 
 /// Every verb the usage text names, in the order it names them.
 pub const VERBS: &[Verb] = &[
+    verb("open", "open a folder as a tab, or a file in the viewer", &[], &["--machine"], More::Paths),
+    verb("-e", "run a command in a new tab, in the folder you are in", &[], &["--name", "--wait", "--timeout"], More::Nothing),
     verb("--safe", "open the window or run the server with all plugins off", &[], &[], More::Nothing),
     verb("--list", "list the panes the session server is running", &[], &[], More::Nothing),
     verb("--kill-server", "end the session server and everything it runs", &[], &[], More::Nothing),
@@ -393,6 +395,13 @@ fn fish() -> String {
                 flag_name(verb.name),
                 fish_quoted(verb.about)
             ));
+        } else if verb.name.starts_with('-') {
+            // A verb of one dash (`-e`) is a short option of fish's `complete`, and not a word that follows `-a`.
+            text.push_str(&format!(
+                "complete -c cursio -n '__fish_use_subcommand' -s {} -d {}\n",
+                flag_name(verb.name),
+                fish_quoted(verb.about)
+            ));
         } else {
             text.push_str(&format!(
                 "complete -c cursio -n '__fish_use_subcommand' -a {} -d {}\n",
@@ -673,6 +682,9 @@ pub fn command(args: &[String]) -> i32 {
         }
     }
 }
+
+#[cfg(test)]
+mod new_verbs_tests;
 
 #[cfg(test)]
 mod tests {
