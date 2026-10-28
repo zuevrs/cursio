@@ -5,6 +5,8 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
+mod claims_tests;
+
 /// The verbs of the usage text: the word right after `cursio ` on the lines that begin a usage (flags such as `--list` are not
 /// verbs, and neither is the first line, where `cursio` is followed by a gap and what it does).
 fn verbs() -> BTreeSet<String> {
