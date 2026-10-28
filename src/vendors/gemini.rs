@@ -74,6 +74,13 @@ pub const SPEC: VendorSpec = VendorSpec {
     update_feed: super::update_feed::Feed::Npm("@google/gemini-cli"),
     // None: no line was verified (it runs its own update where `enableAutoUpdate` is on). A newer one is told and has no button.
     update_line: None,
+    // Its mode `plan`: "Read-only mode". Its `acpUtils.ts` lists the mode only where plan mode is on (the note of the fixture), and a Thread that
+    // has no such mode in its list is given no side (`chat_ui/side`: the mode is looked for in what the agent said).
+    side: Some(super::side::plan(
+        "Read-only mode",
+        "chat_options.rs, fixtures::gemini (the mode `plan`, listed by `buildAvailableModes` where plan mode is on)",
+        Some("the mode is listed only where Gemini CLI has plan mode on; where it is not, the side says that it has no read-only mode"),
+    )),
 };
 
 /// What the words of a Gemini CLI start line mean for its power (`power`). Gemini's default mode "Prompts for approval" (`chat_options.rs`

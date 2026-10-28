@@ -494,7 +494,8 @@ impl Engine {
     /// the agent can, and where it cannot (or can only resume), the chat is up in it at once with nothing above: the agent has it all.
     fn fork_made(&mut self, result: Value, out: &mut Vec<Out>) {
         let Some(made) = text(&result, "sessionId").map(str::to_string) else {
-            if self.fork_method == Some("unstable_forkSession") || self.opts.prompt.is_some() {
+            // A side never begins another session in the fork's place: that one would not read only, and it would be told the Thread's words.
+            if self.opts.side.is_none() && (self.fork_method == Some("unstable_forkSession") || self.opts.prompt.is_some()) {
                 let source = self.opts.fork.take().unwrap_or_default();
                 if self.opts.prompt.is_none() && !source.is_empty() {
                     self.opts.prompt = Some(format!("Continue from session {source}."));
@@ -509,7 +510,9 @@ impl Engine {
         };
         self.learn_settings(&result, out);
         self.forked = Some(made);
-        if self.can_load {
+        // A side is not shown what was said in the session it was forked from: the agent has all of it, and the replay would be told to a card that
+        // shows only what is asked on the side.
+        if self.can_load && self.opts.side.is_none() {
             return self.new_session(out);
         }
         // The window says of a session that is not shown what the agent remembers of it (`chat_states`): nothing to add here.
@@ -531,6 +534,7 @@ impl Engine {
             self.show(draw, out);
         }
         if (self.opts.resume.is_some() || self.forked.is_some())
+            && self.opts.side.is_none()
             && self.replayed == 0
             && let Some(updates) = crate::vendors::local_history(self.vendor(), &session, &self.opts.cwd)
         {
@@ -584,7 +588,43 @@ impl Engine {
         }
         self.restore_queue(out);
         self.enter(Phase::Idle);
+        if self.hold_for_side(out) {
+            return;
+        }
         self.next(out);
+    }
+
+    /// A side begins by reading only: the setting that it was given (`Options::side`) is changed to the value in which the agent changes nothing, and
+    /// nothing is sent to the agent until it has answered that (`changed`; `next` and `said` wait while `side_wait` is up). An agent that has no such
+    /// value, or does not take it, ends the chat with the reason: a side that could edit would change the files of the Thread it was asked beside.
+    /// Whether the engine now waits (or has ended).
+    fn hold_for_side(&mut self, out: &mut Vec<Out>) -> bool {
+        let Some((id, value)) = self.opts.side.clone() else {
+            return false;
+        };
+        let (has_value, is_current, offered) = match self.settings.iter().find(|setting| setting.id == id) {
+            Some(setting) => (
+                setting.choices.iter().any(|choice| choice.value == value),
+                setting.current == value,
+                setting.choices.iter().map(|choice| choice.value.as_str()).collect::<Vec<_>>().join(", "),
+            ),
+            None => (false, false, String::new()),
+        };
+        if has_value && is_current {
+            return false;
+        }
+        if has_value {
+            self.side_wait = true;
+            self.change(&id, &value, out);
+            // A change that was not asked leaves nothing to wait for, and no way to know that the agent reads only.
+            if self.changes.values().any(|change| change.id == id && change.value == value && !change.taken_back) {
+                return true;
+            }
+            self.side_wait = false;
+        }
+        let said = if offered.is_empty() { "says no such setting".to_string() } else { format!("offers {offered}") };
+        self.fatal(format!("{} {said}, and not `{value}` for its `{id}`: it cannot be asked on the side, which only reads", self.who), out);
+        true
     }
 
     pub(super) fn session_failed(&mut self, failure: Failure, out: &mut Vec<Out>) {
@@ -803,6 +843,7 @@ pub(crate) fn learned_settings(said: &Value) -> Vec<chat::Setting> {
         chat: true,
         resume: None,
         fork: None,
+        side: None,
         list: false,
         tools: crate::config::ChatTools::None,
         mcp_servers: Vec::new(),
@@ -1025,6 +1066,21 @@ impl Engine {
 
     /// The agent answered a change: what it says is what the settings are, or it did not, and they are what they were.
     pub(super) fn changed(&mut self, id: &str, before: &str, value: &str, result: Result<Value, Failure>, out: &mut Vec<Out>) {
+        let for_side = self.side_wait && self.opts.side.as_ref().is_some_and(|(side_id, side_value)| side_id == id && side_value == value);
+        let taken = result.is_ok();
+        self.changed_told(id, before, value, result, out);
+        if for_side {
+            self.side_wait = false;
+            if taken {
+                self.next(out);
+            } else {
+                self.fatal(format!("{} did not take `{value}` for its `{id}`: it cannot be asked on the side, which only reads", self.who), out);
+            }
+        }
+    }
+
+    /// What is told of an answer to a change: the setting is what the agent says, or what it was before.
+    fn changed_told(&mut self, id: &str, before: &str, value: &str, result: Result<Value, Failure>, out: &mut Vec<Out>) {
         match result {
             Ok(result) => {
                 if result.get("configOptions").is_some() {

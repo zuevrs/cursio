@@ -84,6 +84,13 @@ pub const SPEC: VendorSpec = VendorSpec {
     update_feed: super::update_feed::Feed::Npm("@oh-my-pi/pi-coding-agent"),
     // `omp --help` lists `update`: "Check for and install updates" (`.par/ref/omp/help.txt`).
     update_line: Some("omp update"),
+    // Its mode `plan`. omp's own words say it "drafts a plan to a markdown file before any code changes": the mode is read-only for the project, and
+    // where that file is was not read (the caveat).
+    side: Some(super::side::plan(
+        "Read-only planning mode that drafts a plan to a markdown file before any code changes",
+        "chat_options.rs, fixtures::omp_non_reasoning and omp_reasoning (the mode `plan`)",
+        Some("its plan mode drafts a plan to a markdown file of its own, and where that file is was not read"),
+    )),
 };
 
 /// What the words of an omp start line mean for its power (`power`). It is at least `Safe`: `--approval-mode always-ask` is one of the three

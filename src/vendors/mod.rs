@@ -15,6 +15,7 @@ pub mod pi;
 pub mod power;
 pub mod settings_sheet;
 pub mod update_feed;
+pub mod side;
 #[cfg(test)]
 mod effort_look_tests;
 #[cfg(test)]
@@ -33,6 +34,7 @@ mod power_mode_tests;
 mod power_now_tests;
 #[cfg(test)]
 mod power_mode_words_tests;
+mod side_tests;
 
 // The default look is asked for by the window's effort card (and by the tests), never by the headless server.
 #[cfg_attr(not(feature = "gui"), allow(unused_imports))]
@@ -234,6 +236,9 @@ pub struct VendorSpec {
     /// the notices' `Update` TYPES it into a new terminal tab and never runs it, Return is the person's. `None` where no line is verified:
     /// a newer version of that agent is told and has no button.
     pub update_line: Option<&'static str>,
+    /// The one mode of the agent in which it only reads, and what is known of a fork of its session (`side`): a SIDE, a question asked beside
+    /// a Thread, is offered only for an agent that has one (`chat_ui/side`). `side::NO_SIDE` says it has none, and then it is never offered.
+    pub side: Option<side::SideWay>,
 }
 
 /// What the ACP engine must do for a vendor-specific incoming JSON-RPC request or notification.

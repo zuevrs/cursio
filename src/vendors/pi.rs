@@ -82,6 +82,8 @@ pub const SPEC: VendorSpec = VendorSpec {
     update_feed: super::update_feed::Feed::Npm("@earendil-works/pi-coding-agent"),
     // Named by pi's own `--help` for pi itself (the task build34_update_notices_agents, looked at on 2026-10-25: help text only).
     update_line: Some("pi update --self"),
+    // None: its `modes` repeat the thinking levels and it has no approval step at all (`power`: its floor is `Full`), so it has no way to read only.
+    side: super::side::NO_SIDE,
 };
 
 /// pi "has no approval step: it runs a tool call without asking" (the note of the card's own sheet below), so it is `Full` whatever it is

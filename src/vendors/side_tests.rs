@@ -1,0 +1,117 @@
+//! The side slice of the cards (`side.rs`, `build48_side_thread`): one table test over all nine cards, and the proof that what a card says of an agent's
+//! read-only mode is what that agent says of itself in the session start that our fixtures hold (`chat_options.rs`, `fixtures`), word for word.
+
+use super::side::*;
+use super::*;
+use crate::chat_options::fixtures;
+
+/// The session starts that a card's way is read from: one for most agents, two for omp (a model that thinks and one that does not).
+fn fixtures_of(vendor: VendorId) -> Vec<serde_json::Value> {
+    match vendor {
+        VendorId::Claude => vec![fixtures::claude_code()],
+        VendorId::Codex => vec![fixtures::codex(), fixtures::codex_new()],
+        VendorId::Cursor => vec![fixtures::cursor_select()],
+        VendorId::OpenCode => vec![fixtures::opencode()],
+        VendorId::Omp => vec![fixtures::omp_non_reasoning(), fixtures::omp_reasoning()],
+        VendorId::Gemini => vec![fixtures::gemini()],
+        VendorId::Dsh => vec![fixtures::dsh()],
+        VendorId::Pi | VendorId::Grok => Vec::new(),
+    }
+}
+
+#[test]
+fn every_card_names_the_mode_in_which_its_agent_only_reads_or_says_that_it_has_none() {
+    let (mut with, mut without) = (Vec::new(), Vec::new());
+    for vendor in VendorId::ALL {
+        let card = vendor.spec();
+        if card.side.is_some() { with.push(card.key) } else { without.push(card.key) }
+    }
+    // The pin of the table as it is: a fact about one more agent is a row in its card, and this list is mended to it, over the line.
+    // Pi has no approval step and its `modes` are thinking levels; Grok has no session start among the fixtures.
+    assert_eq!(with, ["claude", "codex", "omp", "cursor", "opencode", "gemini", "dsh"]);
+    assert_eq!(without, ["pi", "grok"]);
+    for vendor in VendorId::ALL {
+        if vendor.spec().side.is_none() {
+            assert_eq!(vendor.spec().side, NO_SIDE, "{}: an agent with no way has the card that says so", vendor.spec().key);
+        }
+    }
+}
+
+#[test]
+fn what_a_card_says_of_the_read_only_mode_is_what_the_agent_says_of_itself() {
+    for vendor in VendorId::ALL {
+        let card = vendor.spec();
+        let Some(way) = card.side else { continue };
+        let starts = fixtures_of(vendor);
+        assert!(!starts.is_empty(), "{}: a way that no session start of the agent holds is a way read from memory", card.key);
+        // The value is in every session start of the agent that the fixtures hold; the words are the agent's own in at least one of them (Codex's
+        // adapter has been reworded: the card says the older words and `source` names the newer).
+        let mut said = Vec::new();
+        for start in starts {
+            let settings = fixtures::learned(&start);
+            let setting = settings
+                .iter()
+                .find(|setting| setting.id == way.setting)
+                .unwrap_or_else(|| panic!("{}: the agent's session start has no setting `{}`", card.key, way.setting));
+            let choice = setting
+                .choices
+                .iter()
+                .find(|choice| choice.value == way.value)
+                .unwrap_or_else(|| panic!("{}: `{}` is not among the values of `{}`: {:?}", card.key, way.value, way.setting, setting.choices));
+            said.push(choice.note.clone());
+        }
+        assert!(said.iter().any(|note| note == way.words), "{}: the card says the agent's own words for `{}`; the agent says {said:?}", card.key, way.value);
+    }
+}
+
+#[test]
+fn a_way_says_where_it_was_read_and_how_it_is_held() {
+    for vendor in VendorId::ALL {
+        let card = vendor.spec();
+        let Some(way) = card.side else { continue };
+        assert_eq!(way.setting, "mode", "{}: every agent that has a way keeps it under the setting `mode`", card.key);
+        assert!(way.source.starts_with("chat_options.rs, fixtures::"), "{}: the place the words were read is named: {}", card.key, way.source);
+        let words = way.words.to_lowercase();
+        match way.held {
+            Held::Refuses => assert!(
+                ["no actual", "no edits", "disabled", "read-only"].iter().any(|word| words.contains(word)),
+                "{}: a mode that is said to refuse is worded as one that does: {}",
+                card.key,
+                way.words
+            ),
+            Held::AsksFirst => {
+                assert!(["asks", "approval"].iter().any(|word| words.contains(word)), "{}: a mode that asks first is worded so: {}", card.key, way.words);
+                assert!(way.caveat.is_some_and(|text| text.contains("ask")), "{}: a mode that asks first says that what holds it is the refusal of the asks", card.key);
+            }
+        }
+    }
+    // The one agent whose mode only asks, and the others, are the pins of what holds each side.
+    let held: Vec<(&str, Held)> = VendorId::ALL.iter().filter_map(|vendor| vendor.spec().side.map(|way| (vendor.spec().key, way.held))).collect();
+    assert_eq!(
+        held,
+        [
+            ("claude", Held::Refuses),
+            ("codex", Held::AsksFirst),
+            ("omp", Held::Refuses),
+            ("cursor", Held::Refuses),
+            ("opencode", Held::Refuses),
+            ("gemini", Held::Refuses),
+            ("dsh", Held::Refuses),
+        ]
+    );
+}
+
+#[test]
+fn what_a_fork_of_a_session_at_work_holds_is_said_for_each_agent_and_none_is_said_from_memory() {
+    for vendor in VendorId::ALL {
+        let card = vendor.spec();
+        let Some(way) = card.side else { continue };
+        let said = way.at_work;
+        assert!(said.starts_with("seen:") || said.starts_with("not seen:"), "{}: what is known of a fork at work is said as seen or not seen: {said}", card.key);
+        if said.starts_with("seen:") {
+            assert!(said.contains(".rs") || said.contains(".py"), "{}: a fork that was seen names the file it was seen in: {said}", card.key);
+        }
+    }
+    // No agent's fork of a turn that has not ended was read here; the day one is, its card says `seen:` and this pin is mended over the line.
+    assert!(VendorId::ALL.iter().filter_map(|vendor| vendor.spec().side).all(|way| way.at_work == AT_WORK_NOT_SEEN));
+}

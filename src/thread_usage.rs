@@ -412,6 +412,7 @@ mod tests {
             chat: true,
             resume: None,
             fork: None,
+            side: None,
             list: false,
             tools: crate::config::ChatTools::None,
             mcp_servers: Vec::new(),

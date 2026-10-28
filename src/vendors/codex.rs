@@ -85,6 +85,16 @@ pub const SPEC: VendorSpec = VendorSpec {
     update_feed: super::update_feed::Feed::GithubTag("openai/codex"),
     // Named by Codex's own `--help` (the task build34_update_notices_agents, looked at on 2026-10-25: help text only, nothing was run).
     update_line: Some("codex update"),
+    // Its preset `read-only` still ASKS before an edit or a command (it does not refuse them), so a side of Codex is held by the refusal of every ask.
+    side: Some(super::side::SideWay {
+        setting: "mode",
+        value: "read-only",
+        held: super::side::Held::AsksFirst,
+        words: "Codex can read files, but asks before edits or commands",
+        source: "chat_options.rs, fixtures::codex (and fixtures::codex_new, adapter 2.2.2: \"Requires approval to edit files and access the internet.\")",
+        at_work: super::side::AT_WORK_NOT_SEEN,
+        caveat: Some("its read-only preset asks before it changes anything instead of refusing, so a side of it is held by the refusal of every ask"),
+    }),
 };
 
 /// What the words of a Codex start line mean for its power (`power`). Codex is at least `Safe`: its `read-only` mode "asks before edits or

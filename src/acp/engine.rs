@@ -718,6 +718,8 @@ pub struct Engine {
     held: Option<account::Held>,
     /// The name of the account that the agent is being begun again on, from the asking until the session is up and the Thread says it once.
     switching: Option<String>,
+    /// A side (`Options::side`) is waiting for the agent to take its read-only setting: nothing that is said is sent before it has (see `hold_for_side`).
+    side_wait: bool,
 }
 
 /// A sign-in that is run at the terminal: what it is called, and what the engine was at when it began (which is what it is
@@ -824,6 +826,7 @@ impl Engine {
             account: None,
             held: None,
             switching: None,
+            side_wait: false,
         }
     }
 
