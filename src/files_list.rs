@@ -60,6 +60,10 @@ pub enum Kind {
     Config,
     Lock,
     Plain,
+    /// A file of rows and columns (`.csv`, `.tsv`): the viewer shows it as a table.
+    Table,
+    /// A PDF: the viewer shows its pages.
+    Pdf,
 }
 
 impl Kind {
@@ -92,7 +96,9 @@ impl Kind {
             | "swift" | "m" | "mm" | "rb" | "php" | "sh" | "bash" | "zsh" | "fish" | "lua" | "zig" | "cs" | "scala" | "ex" | "exs" | "erl" | "hs"
             | "ml" | "mli" | "sql" | "css" | "scss" | "sass" | "less" | "html" | "htm" | "vue" | "svelte" | "dart" | "r" | "pl" | "pm" | "clj" | "nim"
             | "jl" | "tf" | "proto" | "graphql" | "gql" | "wgsl" | "glsl" | "metal" | "asm" | "bat" | "ps1" | "gradle" | "vim" | "el" => Kind::Code,
-            "md" | "markdown" | "mdx" | "txt" | "rst" | "adoc" | "org" | "tex" | "log" | "csv" | "tsv" | "rtf" => Kind::Text,
+            "md" | "markdown" | "mdx" | "txt" | "rst" | "adoc" | "org" | "tex" | "log" | "rtf" => Kind::Text,
+            "csv" | "tsv" => Kind::Table,
+            "pdf" => Kind::Pdf,
             "png" | "jpg" | "jpeg" | "gif" | "svg" | "webp" | "ico" | "icns" | "bmp" | "tif" | "tiff" | "avif" | "heic" => Kind::Image,
             "json" | "jsonc" | "json5" | "toml" | "yaml" | "yml" | "ini" | "cfg" | "conf" | "plist" | "xml" | "properties" | "env" | "mod" | "xcconfig"
             | "entitlements" | "code-workspace" => Kind::Config,
@@ -109,6 +115,8 @@ impl Kind {
             Kind::Config => assets::FILE_CONFIG,
             Kind::Lock => assets::FILE_LOCK,
             Kind::Plain => assets::FILE,
+            Kind::Table => assets::FILE_TABLE,
+            Kind::Pdf => assets::FILE_PDF,
         }
     }
 }
@@ -597,7 +605,11 @@ mod tests {
     fn a_file_is_told_by_its_name_and_then_by_its_extension() {
         let kinds = |names: &[&str]| names.iter().map(|name| Kind::of(name)).collect::<Vec<_>>();
         assert_eq!(kinds(&["main.rs", "view.TSX", "build.sh", "style.css", "src/ui/view.py"]), vec![Kind::Code; 5]);
-        assert_eq!(kinds(&["README.md", "notes.txt", "LICENSE", "CHANGELOG", "data.csv"]), vec![Kind::Text; 5]);
+        assert_eq!(kinds(&["README.md", "notes.txt", "LICENSE", "CHANGELOG", "paper.rtf"]), vec![Kind::Text; 5]);
+        // A file of rows and columns and a PDF are told by their extension in any capitals, and by a folder's name before it, as the others are.
+        assert_eq!(kinds(&["data.csv", "SALES.TSV", "export/q3.CSV", "a.b.tsv"]), vec![Kind::Table; 4]);
+        assert_eq!(kinds(&["report.pdf", "SCAN.PDF", "docs/Paper.Pdf", "a.b.pdf"]), vec![Kind::Pdf; 4]);
+        assert_eq!(kinds(&["csv", "pdf", ".pdf", "a.pdf.txt", "notes.pdfx"]), vec![Kind::Plain, Kind::Plain, Kind::Config, Kind::Text, Kind::Plain]);
         assert_eq!(kinds(&["logo.png", "photo.JPG", "icon.svg", "shot.webp"]), vec![Kind::Image; 4]);
         assert_eq!(
             kinds(&["Cargo.toml", "package.json", "ci.yml", ".gitignore", ".env", ".env.local", ".zshrc", "Dockerfile", "docker/Dockerfile", "go.mod"]),
@@ -614,8 +626,8 @@ mod tests {
     #[test]
     fn every_kind_has_a_picture_of_its_own() {
         let icons: std::collections::HashSet<_> =
-            [Kind::Code, Kind::Text, Kind::Image, Kind::Config, Kind::Lock, Kind::Plain].into_iter().map(Kind::icon).collect();
-        assert_eq!(icons.len(), 6);
+            [Kind::Code, Kind::Text, Kind::Image, Kind::Config, Kind::Lock, Kind::Plain, Kind::Table, Kind::Pdf].into_iter().map(Kind::icon).collect();
+        assert_eq!(icons.len(), 8);
     }
 
     /// The rows in a window of their own, with what was clicked kept for the test to read.
