@@ -1473,6 +1473,12 @@ impl Shell {
         self.config_watch = Some(cx.spawn_in(window, async move |this, cx| {
             loop {
                 cx.background_executor().timer(CONFIG_POLL).await;
+                let Ok(busy) = this.update_in(cx, |this, _, _| this.config_file_is_busy()) else { break };
+                if busy {
+                    // Found as it is being written: looked at again once it has stood quiet, so that what a person changed is taken
+                    // up no later than a look that found it whole would have (the look after this one is a second on).
+                    cx.background_executor().timer(CONFIG_QUIET).await;
+                }
                 if this.update_in(cx, |this, window, cx| this.config_file_looked_at(window, cx)).is_err() {
                     break;
                 }
@@ -1480,12 +1486,19 @@ impl Shell {
         }));
     }
 
+    /// Whether the file is not what was last seen and was written so lately that it may still be being written.
+    fn config_file_is_busy(&self) -> bool {
+        let stamp = config_stamp();
+        stamp != self.config_seen && still_being_written(stamp, SystemTime::now())
+    }
+
     fn config_file_looked_at(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let stamp = config_stamp();
         if stamp == self.config_seen {
             return;
         }
-        // Not yet: the file is not marked as seen, so the next look (a second on) takes it up when it has stood quiet.
+        // Not yet: the file is not marked as seen, so the look that finds it quiet takes it up (the loop above comes back to it after
+        // `CONFIG_QUIET`, and the next poll is a second on).
         if still_being_written(stamp, SystemTime::now()) {
             return;
         }
