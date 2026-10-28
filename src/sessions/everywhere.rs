@@ -29,7 +29,8 @@ pub fn earlier_everywhere(homes: &Homes, most: usize, now: SystemTime) -> Vec<Pa
     let live = claude_live(&homes.claude);
     let mut found = Vec::new();
     for candidate in candidates.into_iter().take(most.saturating_mul(SLACK).max(most + 8)) {
-        if let Some(past) = read_head(&candidate, &live, now) {
+        // A one-off session of `Write for me` is not counted: the list is of what a person did.
+        if let Some(past) = read_head(&candidate, &live, now).filter(|past| !one_off::hidden(past)) {
             found.push(past);
         }
         if found.len() >= most {
@@ -39,6 +40,7 @@ pub fn earlier_everywhere(homes: &Homes, most: usize, now: SystemTime) -> Vec<Pa
     // Codex lists its own, as it does for a project: its files, the names it shows, and what its database says (what it put
     // away is left out).
     found.extend(codex::all(&homes.codex, most, None, now, false));
+    found.retain(|past| !one_off::hidden(past));
     found.sort_by(|a, b| b.at.cmp(&a.at).then_with(|| a.id.cmp(&b.id)));
     found.truncate(most);
     found

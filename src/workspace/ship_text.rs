@@ -47,8 +47,9 @@ pub(super) const MOST_PROMPT: usize = 40_000;
 pub(super) const SUBJECT_LIMIT: usize = 72;
 const MOST_BODY: usize = 6_000;
 
-/// The first line of every question, which is what an agent's own list of sessions shows for the hidden one.
-pub(super) const MARK: &str = "[Cursio one-off]";
+/// The first line of every question, which is what an agent's own list of sessions shows for the hidden one. It is said once, in
+/// `sessions::one_off`, where the lists that leave such a session out and the sweep that takes its file away read it.
+pub(super) use crate::sessions::one_off::MARK;
 
 const COMMIT_ASK: &str = "Write a git commit message.
 

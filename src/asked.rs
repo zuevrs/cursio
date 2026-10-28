@@ -728,7 +728,9 @@ pub fn shown(caches: &[Cache], roots: &[PathBuf], known: &HashSet<&str>, most: u
                 || crate::projects::infer_copy_root(cwd)
                     .is_some_and(|(proj, _)| roots.iter().any(|root| crate::projects::same_folder(root, &proj)));
             let twice = all.iter().any(|one| one.agent == cache.agent && one.id == session.id);
-            if !here || twice || known.contains(session.id.as_str()) {
+            // What `Write for me` asked of the agent is no session of the person's: told by its words, or by the folder it was asked in.
+            let one_off = session.title.as_deref().is_some_and(crate::sessions::one_off::marked) || crate::sessions::one_off::throwaway(cwd);
+            if !here || twice || one_off || known.contains(session.id.as_str()) {
                 continue;
             }
             all.push(Said { agent: cache.agent.clone(), ..session.clone() });
