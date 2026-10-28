@@ -356,6 +356,12 @@ struct Running {
 }
 
 fn run_host(name: &str, plugins: &[(&str, &str)], budgets: Budgets) -> Running {
+    run_host_resyncing(name, plugins, budgets, None)
+}
+
+/// The same, and `resync` is how often the host looks at the plugin folders in place of its two seconds, for a test that tells a host that woke at
+/// a deadline from one that slept to its resync by a resync that no loaded machine can be taken for.
+fn run_host_resyncing(name: &str, plugins: &[(&str, &str)], budgets: Budgets, resync: Option<Duration>) -> Running {
     let dir = std::env::temp_dir().join(format!("cursio-plugin-wait-host-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let (plugins_dir, data_dir) = (dir.join("plugins"), dir.join("data"));
@@ -381,6 +387,7 @@ fn run_host(name: &str, plugins: &[(&str, &str)], budgets: Budgets) -> Running {
     let counted = Arc::clone(&rounds);
     let thread = std::thread::spawn(move || {
         ROUNDS.with(|slot| *slot.borrow_mut() = Some(counted));
+        RESYNC.with(|slot| slot.set(resync));
         run_supervisor(setup, rx, tx_loop);
     });
     Running { host: Handle { tx }, rounds, probe, dir, thread }
@@ -462,19 +469,21 @@ fn a_plugin_that_ended_with_its_output_held_open_is_noticed_in_a_look_and_not_at
 #[test]
 fn a_restart_that_is_due_is_made_when_it_is_due_and_not_at_the_next_resync() {
     // The plugin ends at once each time it is started and nothing is alive between two starts: only the deadline of its restart wakes the host.
-    let running = run_host("restart", &[("flaky", "exit 1")], budgets(ms(300)));
+    // Its resync is put two minutes off, so that a host that slept through the deadline to it is not one that was a little slow: the restart is
+    // waited for for half a minute, and a host that woke when it was due makes it in a second and a little, whatever the load.
+    let running = run_host_resyncing("restart", &[("flaky", "exit 1")], budgets(ms(1000)), Some(Duration::from_secs(120)));
     running.host.set_enabled("flaky", true, false, "cli").expect("a person turns it on");
     let failed_then_on = |statuses: &[(Instant, PluginStatus)]| {
         let failed = statuses.iter().position(|(_, status)| matches!(status, PluginStatus::Failed(_)))?;
         let on = statuses[failed..].iter().find(|(_, status)| !matches!(status, PluginStatus::Failed(_)))?;
         Some(on.0.saturating_duration_since(statuses[failed].0))
     };
-    let restarted = wait_until(Duration::from_secs(5), || failed_then_on(&running.probe.statuses("flaky")).is_some());
+    let restarted = wait_until(Duration::from_secs(30), || failed_then_on(&running.probe.statuses("flaky")).is_some());
     let statuses = running.probe.statuses("flaky");
     running.stop();
-    let gap = failed_then_on(&statuses).unwrap_or_else(|| panic!("the plugin was not started again within 5 s (restarted: {restarted}): {statuses:?}"));
-    assert!(gap >= ms(150), "restarted {gap:?} after it failed, long before its 300 ms were over");
-    assert!(gap < ms(1500), "restarted {gap:?} after it failed: the host slept through the deadline, to its next resync");
+    let gap = failed_then_on(&statuses)
+        .unwrap_or_else(|| panic!("the plugin was not started again within 30 s: the host slept through the deadline, to its next resync (restarted: {restarted}): {statuses:?}"));
+    assert!(gap >= ms(500), "restarted {gap:?} after it failed, long before its second was over");
 }
 
 #[test]
