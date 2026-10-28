@@ -209,7 +209,7 @@ pub(super) const ROWS: &[Row] = &[
         #[cfg(test)]
         seen: "src/chat_states.rs",
     },
-    Row { agent: None, words: "fetch failed", kind: Kind::Connection, sample: "fetch failed", seen: "src/chat_states.rs" },
+    Row { agent: None, words: "fetch failed", kind: Kind::Connection, #[cfg(test)] sample: "fetch failed", #[cfg(test)] seen: "src/chat_states.rs" },
     Row {
         agent: None,
         words: "request timed out",
