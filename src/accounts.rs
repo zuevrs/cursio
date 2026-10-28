@@ -359,12 +359,36 @@ pub fn env_var(product: Product) -> Option<&'static str> {
 
 /// Where named account profiles live (`~/.config/cursio/accounts` by default, or `CURSIO_ACCOUNTS_DIR`).
 pub fn accounts_dir() -> PathBuf {
+    #[cfg(test)]
+    if let Some(dir) = STORE_IN_TEST.with(|slot| slot.borrow().clone()) {
+        return dir;
+    }
     if let Some(dir) = std::env::var_os("CURSIO_ACCOUNTS_DIR")
         && !dir.is_empty()
     {
         return PathBuf::from(dir);
     }
     accounts_dir_of(&crate::config::config_path())
+}
+
+#[cfg(test)]
+std::thread_local! {
+    /// The store of accounts that a test names for its own thread (`accounts_dir_for_test`); none: `accounts_dir` is the person's own.
+    static STORE_IN_TEST: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Puts the store of accounts of this test thread in `dir` until the guard is dropped, so that a test that switches an account, or starts an
+/// agent that takes the active profile, never reads or writes the store of whoever runs it. (The environment is no place to say it: a
+/// variable is the whole process's, and the tests of a process run side by side.)
+#[cfg(test)]
+pub(crate) fn accounts_dir_for_test(dir: &Path) -> impl Drop {
+    struct Guard(Option<PathBuf>);
+    impl Drop for Guard {
+        fn drop(&mut self) {
+            STORE_IN_TEST.with(|slot| *slot.borrow_mut() = self.0.take());
+        }
+    }
+    Guard(STORE_IN_TEST.with(|slot| slot.replace(Some(dir.to_path_buf()))))
 }
 
 /// Where named account profiles live beside a given `config.toml` path.
