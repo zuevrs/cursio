@@ -1,15 +1,20 @@
 //! The stops of the track: which levels an agent's `Effort` gets a card for, in the agent's own order, and which stop is its own default.
 //!
 //! Only what is in the agent's own list is drawn: a level is never made up, renamed or put in another order here. A control gets a card
-//! when it has three to six levels that go from less to more by the words every agent uses (`low` before `high`), as the track says
-//! `Faster` at its left end and `Smarter` at its right one; anything else (two levels, more than six, words that have no order) keeps
+//! when it has three to eight levels that go from less to more by the words every agent uses (`low` before `high`), as the track says
+//! `Faster` at its left end and `Smarter` at its right one; anything else (two levels, more than eight, words that have no order) keeps
 //! the rows of the list, which are also the way a screen reader and a script reach every level. The rule is the old slider's
-//! (`git log --diff-filter=D -- src/chat_ui/level_slider.rs`), which the owner's calm pill had.
+//! (`git log --diff-filter=D -- src/chat_ui/level_slider.rs`), which the owner's calm pill had, with two changes of `build86_effort_like_the_video`
+//! (e2): the top may be a word that no table knows yet, and the most is eight and no longer six (Codex's own list is `Low` to `Ultra`, six words with
+//! `Max` and `Ultra` over `Xhigh`, and `rank_of` had no place for `Ultra`, so the card was never drawn for it).
 
 use crate::chat_options::{self, LevelRow, ModelControl};
 
-/// The most stops a track has: with more levels the stops would be closer than a finger is wide.
-pub const MOST_STOPS: usize = 6;
+/// The most stops a track has: the eight words `none, minimal, low, medium, high, xhigh, max, ultra` are the longest list that the agents' words make, and
+/// eight stops stand 32.9 points apart on the 230 points that the card's track has between its first stop and its last (`paint::CARD_W` less its two
+/// pads, the line and the handle's radius and air at both ends), which is more than the 28 that build86's brief asked to keep and the 24 that a finger
+/// needs (`controls::HIT`); with more levels the stops would be closer than that.
+pub const MOST_STOPS: usize = 8;
 /// The fewest: two levels are a switch, not a track.
 pub const LEAST_STOPS: usize = 3;
 
@@ -30,6 +35,7 @@ fn rank_of(level: &LevelRow) -> Option<u8> {
         "high" => Some(4),
         "xhigh" | "extrahigh" | "veryhigh" => Some(5),
         "max" | "maximum" | "highest" => Some(6),
+        "ultra" => Some(7),
         _ => None,
     })
 }
@@ -40,12 +46,18 @@ pub fn is_own_choice(level: &LevelRow) -> bool {
     chat_options::is_usual(&level.label) || level.label.eq_ignore_ascii_case("auto")
 }
 
+/// How many known levels must rise before a word that no table knows for the track to be drawn with that word as its top: an agent's newest, highest
+/// level has a name nobody has used yet (the next model's `Ultra`), and three known ones before it say that it is the top of a scale.
+pub const KNOWN_BEFORE_A_NEW_TOP: usize = 3;
+
 /// Whether the levels go from less to more in the order that the agent lists them: every one that is not its own choice has a rank, and
-/// the ranks rise. At least two have one, or there is no scale to put a track along.
+/// the ranks rise. At least two have one, or there is no scale to put a track along. The ONE word that may have no rank is the last level of the
+/// list (a name for the top that nobody has used yet), and only when at least `KNOWN_BEFORE_A_NEW_TOP` known levels rise before it; it is drawn as
+/// the agent gives it and is never renamed or guessed.
 fn in_order(levels: &[LevelRow]) -> bool {
     let (mut before, mut ranked) = (None, 0);
-    for level in levels.iter().filter(|level| !is_own_choice(level)) {
-        let Some(rank) = rank_of(level) else { return false };
+    for (at, level) in levels.iter().enumerate().filter(|(_, level)| !is_own_choice(level)) {
+        let Some(rank) = rank_of(level) else { return at + 1 == levels.len() && ranked >= KNOWN_BEFORE_A_NEW_TOP };
         if before.is_some_and(|before| rank <= before) {
             return false;
         }

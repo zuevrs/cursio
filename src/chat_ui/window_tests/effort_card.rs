@@ -13,6 +13,28 @@ const FOUR: [(&str, &str, &str); 4] = [("low", "Low", ""), ("medium", "Medium", 
 pub(super) const FIVE: [(&str, &str, &str); 5] = [("default", "Default", ""), ("low", "Low", ""), ("medium", "Medium", ""), ("high", "High", ""), ("max", "Max", "")];
 const SIX: [(&str, &str, &str); 6] =
     [("off", "Off", ""), ("minimal", "Minimal", ""), ("low", "Low", ""), ("medium", "Medium", ""), ("high", "High", ""), ("xhigh", "Xhigh", "")];
+/// Seven and eight: since build86 (e2) the card draws up to eight levels, `none` to `ultra` being the longest list that the agents' words make.
+const SEVEN: [(&str, &str, &str); 7] = [
+    ("off", "Off", ""),
+    ("minimal", "Minimal", ""),
+    ("low", "Low", ""),
+    ("medium", "Medium", ""),
+    ("high", "High", ""),
+    ("xhigh", "Xhigh", ""),
+    ("max", "Max", ""),
+];
+const EIGHT: [(&str, &str, &str); 8] = [
+    ("none", "None", ""),
+    ("minimal", "Minimal", ""),
+    ("low", "Low", ""),
+    ("medium", "Medium", ""),
+    ("high", "High", ""),
+    ("xhigh", "Xhigh", ""),
+    ("max", "Max", ""),
+    ("ultra", "Ultra", ""),
+];
+/// What Codex's own menu lists on the owner's screenshot of 2026-10-27 (`6.1 Sol`, `Effort  Ultra`): the six words, `Ultra` over `Max` over `Xhigh`.
+const CODEX_SIX: [(&str, &str, &str); 6] = [("low", "Low", ""), ("medium", "Medium", ""), ("high", "High", ""), ("xhigh", "Xhigh", ""), ("max", "Max", ""), ("ultra", "Ultra", "")];
 
 /// How much an agent thinks, as a stand-in says it: `(value, name, note)` for each level, `current` lit.
 fn levels(list: &[(&str, &str, &str)], current: &str) -> chat::Setting {
@@ -206,14 +228,23 @@ fn close_all(cx: &mut TestAppContext, handle: AnyWindowHandle) {
 }
 
 #[gpui_kit::test]
-fn the_stops_are_the_zones_that_a_press_lands_in_and_each_is_a_finger_wide_from_three_levels_to_six(cx: &mut TestAppContext) {
+fn the_stops_are_the_zones_that_a_press_lands_in_and_each_is_a_finger_wide_from_three_levels_to_eight(cx: &mut TestAppContext) {
+    // EXTENDED for build86 (e2): seven, eight and Codex's own six words are pressed at every point of their track as the older lists were.
     // The link is up, so that a choice is asked of the agent and nothing says a word of the notes of the window: what a press chose is what
     // `said_so` has. Each set is opened twice, with the first level lit and with the last, so that every stop is pressed for a choice (a press on
     // the stop that is lit asks for nothing).
     type Zone<'a> = (&'a str, (f32, f32, f32, f32));
     let (_guard, handle, terminal, view) = chat_window(cx, true, vec![]);
     without_motion(cx, |cx| {
-        for (what, list) in [("three", THREE.to_vec()), ("four", FOUR.to_vec()), ("five", FIVE.to_vec()), ("six", SIX.to_vec())] {
+        for (what, list) in [
+            ("three", THREE.to_vec()),
+            ("four", FOUR.to_vec()),
+            ("five", FIVE.to_vec()),
+            ("six", SIX.to_vec()),
+            ("codex's six", CODEX_SIX.to_vec()),
+            ("seven", SEVEN.to_vec()),
+            ("eight", EIGHT.to_vec()),
+        ] {
             for lit in [list[0].0, list[list.len() - 1].0] {
                 let boxes = card_over(cx, handle, &terminal, &view, &list, lit);
                 let track = *boxes.get("chat-effort-track").unwrap_or_else(|| panic!("{what}: no track in {boxes:?}"));
@@ -269,6 +300,59 @@ fn the_stops_are_the_zones_that_a_press_lands_in_and_each_is_a_finger_wide_from_
                 assert!(wrong.is_empty(), "{what}, {lit} lit: {} presses are not the stop whose zone they are in, the first: {:?}", wrong.len(), &wrong[..wrong.len().min(3)]);
             }
         }
+        close_all(cx, handle);
+    });
+}
+
+#[gpui_kit::test]
+fn codexs_six_levels_low_to_ultra_have_the_block_with_the_handle_on_ultra_and_no_row_of_effort(cx: &mut TestAppContext) {
+    // The owner's screenshot of 2026-10-27: Codex's menu had the old row `Effort  Ultra` and no slider, because `rank_of` knew no place for `ultra`.
+    let (_guard, handle, terminal, view) = chat_window(cx, true, vec![]);
+    without_motion(cx, |cx| {
+        let boxes = card_over(cx, handle, &terminal, &view, &CODEX_SIX, "ultra");
+        assert!(!boxes.contains_key("chat-model-row-effort"), "no row of Effort: {:?}", names_with(&boxes, "chat-model-"));
+        let stops = names_with(&boxes, "chat-effort-stop-");
+        assert_eq!(stops.len(), 6, "a stop for each of the six: {stops:?}");
+        assert!((handle_at(&boxes) - stop_at(&boxes, 5, 6)).abs() <= 1.5, "the handle stands on `Ultra`, the last stop: {:?}", boxes.get("chat-effort-handle"));
+        for name in ["chat-effort-title", "chat-effort-name", "chat-effort-faster", "chat-effort-smarter"] {
+            assert!(boxes.contains_key(name), "{name} is drawn: {:?}", names_with(&boxes, "chat-effort-"));
+        }
+        assert!(!boxes.contains_key("chat-effort-reset"), "Codex names no default, so nothing is `Recommended` and there is no arrow back to it: {:?}", names_with(&boxes, "chat-effort-"));
+        // The names of the rows that the list had stay, one for each value the agent gave.
+        let rows = names_with(&boxes, "chat-setting-effort-");
+        assert_eq!(rows, ["chat-setting-effort-low", "chat-setting-effort-medium", "chat-setting-effort-high", "chat-setting-effort-xhigh", "chat-setting-effort-max", "chat-setting-effort-ultra"]);
+        close_all(cx, handle);
+    });
+}
+
+#[gpui_kit::test]
+fn eight_levels_are_walked_one_stop_by_each_key_and_home_and_end_take_the_two_ends(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view) = chat_window(cx, true, vec![]);
+    without_motion(cx, |cx| {
+        let boxes = card_by_keys(cx, handle, &terminal, &view, &EIGHT, "none");
+        assert!(boxes.contains_key("chat-effort-card"), "Up from a menu with no row lit goes to the block: {:?}", names_with(&boxes, "chat-"));
+        assert_eq!(names_with(&boxes, "chat-effort-stop-").len(), 8, "a stop for each of the eight");
+        assert!((handle_at(&boxes) - stop_at(&boxes, 0, 8)).abs() <= 1.5, "the handle stands on the first: {boxes:?}");
+        cx.update_window(handle, |_, _, _| forget_told()).unwrap();
+        let mut expected = Vec::new();
+        for (at, (value, _, _)) in EIGHT.iter().enumerate().skip(1) {
+            key(cx, handle, "right");
+            let now = drawn(cx, handle);
+            expected.push(set("effort", value));
+            assert_eq!(said_so(), expected, "each Right is one stop up and one ask, to stop {at}");
+            assert!((handle_at(&now) - stop_at(&now, at, 8)).abs() <= 1.5, "and the handle is on stop {at}: {now:?}");
+        }
+        key(cx, handle, "right");
+        drawn(cx, handle);
+        assert_eq!(said_so().len(), 7, "there is no stop after the eighth: nothing more is asked");
+        key(cx, handle, "home");
+        let now = drawn(cx, handle);
+        assert_eq!(said_so().last(), Some(&set("effort", "none")), "Home is the first stop of the eight");
+        assert!((handle_at(&now) - stop_at(&now, 0, 8)).abs() <= 1.5, "and the handle is there: {now:?}");
+        key(cx, handle, "end");
+        let now = drawn(cx, handle);
+        assert_eq!(said_so().last(), Some(&set("effort", "ultra")), "End is the last");
+        assert!((handle_at(&now) - stop_at(&now, 7, 8)).abs() <= 1.5, "and the handle is there: {now:?}");
         close_all(cx, handle);
     });
 }
