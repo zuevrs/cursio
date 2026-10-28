@@ -10,7 +10,12 @@
 //! that `cursio mcp` serves: the message goes to `mcp::Server::answer`, so every refusal of the stdio server holds here (the tools that type
 //! into, answer or end the pane that the Thread is in; the session server's cap on a helper's power, which the commands that run a tool
 //! meet as ever; the level of tools the person set, which decides whether there is a door at all).
+//!
+//! A door is a socket, and a socket is a door that asks who knocks (`access.rs`: the name, the origin and the key, in that order). It is
+//! shut when the Thread ends, or its agent's process does. The key is made when the door is opened, handed to the agent in the request that
+//! begins the session and in no other place.
 
+mod access;
 mod door;
 mod wire;
 

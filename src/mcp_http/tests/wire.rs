@@ -142,7 +142,11 @@ fn a_client_that_is_still_sending_a_body_that_was_refused_is_told_so_and_is_not_
     let Some((door, runner)) = door(Wish { args: vec!["--panes".to_string()], pane: None }) else { return };
     let mut stream = connect(&door);
     let length = MOST_BODY + 1;
-    let head = format!("POST /mcp HTTP/1.1\r\nHost: {}\r\nContent-Length: {length}\r\n\r\n", door.address());
+    let mut head = String::from("POST /mcp HTTP/1.1\r\n");
+    for (name, value) in usual(&door) {
+        head.push_str(&format!("{name}: {value}\r\n"));
+    }
+    head.push_str(&format!("Content-Length: {length}\r\n\r\n"));
     stream.write_all(head.as_bytes()).unwrap();
     // The door says no by the length, at once; a client that goes on sending must not find its answer taken away by a reset.
     let piece = vec![b'a'; 64 << 10];

@@ -129,7 +129,8 @@ const HOSTS: &[(&str, &str)] = &[
     ("0.0.0.0", "recognised as this computer in the text of a Thread (`chat_ui/cursor.rs`), never contacted"),
     ("www.w3.org", "the XML namespace of an SVG (`assets.rs`, `chat_ui/mermaid.rs`, `chat_ui/visual.rs`): a name that is written, never fetched"),
     ("{dynamic}", "an address that a person types, pastes or clicks, or that an agent's text or a file names: the `@url` mention (`chat_ui/context.rs`: one `curl`, http and https only, \
-        no cookie, no login, `-q`), the browser card, a link that is opened in the person's own browser, the host of a pull request that `gh` is told, a plugin's source"),
+        no cookie, no login, `-q`), the browser card, a link that is opened in the person's own browser, the host of a pull request that `gh` is told, a plugin's source, and the address of the door that a Thread opens for its own tools, \
+        told to an agent that takes tool servers over HTTP only (`mcp_http/door.rs`: `http://127.0.0.1:PORT/mcp`, this computer's loopback only)"),
 ];
 
 #[test]
