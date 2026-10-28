@@ -2,6 +2,7 @@
 //! the tabs in a new order, naming them, and the picture of one being carried.
 
 use crate::config::ClosedTab;
+use crate::graphemes::is_unseen;
 use crate::design::{R_CONTROL, Surface, Tone};
 use crate::theme::Theme;
 use crate::scale::px;
@@ -333,12 +334,6 @@ fn tidy(text: &str, longest: usize) -> Option<String> {
     }
     let head = crate::graphemes::head(name, longest - 1);
     Some(format!("{}\u{2026}", head.trim_end()))
-}
-
-/// A character that takes no room and says nothing, or that makes text run the other way round: pasted into a name
-/// it would pass for nothing and change what the rest looks like.
-pub(crate) fn is_unseen(ch: char) -> bool {
-    matches!(ch, '\u{61c}' | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{2064}' | '\u{2066}'..='\u{2069}' | '\u{feff}')
 }
 
 /// Which of these tab names are also another tab's. A tab says its folder after its name only then: with no twin the name
