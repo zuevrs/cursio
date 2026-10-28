@@ -81,15 +81,18 @@ fn servers_for_session_includes_project_and_library_mcp_servers_after_cursio_mcp
         _ => None,
     };
 
+    // What the folder names and the person has allowed (`folder_tools`): the list is given what it is allowed to hand over.
+    let folder = discover_project_mcp(&project);
+
     // A Thread started with `none` gets nothing new.
-    let (none_servers, none_notes) = servers_for_session(&ToolScope::none(), exe, &project, &library, env);
+    let (none_servers, none_notes) = servers_for_session(&ToolScope::none(), exe, &folder, &library, env);
     assert!(none_servers.is_empty());
     assert!(none_notes.is_empty());
 
     // A Thread started with tools gets `cursio mcp` first, then project `.mcp.json` and enabled Library servers;
     // the unstartable server is left out with a quiet note that never contains its `env` secrets.
     let scope = ToolScope::from_chat_tools(crate::config::ChatTools::Panes);
-    let (servers, notes) = servers_for_session(&scope, exe, &project, &library, env);
+    let (servers, notes) = servers_for_session(&scope, exe, &folder, &library, env);
     let names: Vec<&str> = servers.iter().map(|s| s.name.as_str()).collect();
     assert_eq!(names, vec!["cursio", "proj-one", "linear"]);
     assert_eq!(servers[0].args, vec!["mcp"]);

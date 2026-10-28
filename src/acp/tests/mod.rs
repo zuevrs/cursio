@@ -43,6 +43,7 @@ mod omp_windows;
 mod roster_thousands;
 mod account_restart;
 mod start_stages;
+mod folder_tools;
 
 pub(super) fn options(interactive: bool) -> Options {
     Options {
@@ -63,6 +64,7 @@ pub(super) fn options(interactive: bool) -> Options {
         list: false,
         tools: crate::config::ChatTools::None,
         mcp_servers: Vec::new(),
+        folder_tools: None,
         checkpoints: None,
         omp_rpc: false,
     }
