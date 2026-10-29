@@ -1,6 +1,6 @@
 //! Vendor specification for Claude Code.
 
-use super::{McpCliSetup, McpConfigShape, SessionFold, VendorHooks, VendorId, VendorSessionStore, VendorSpec};
+use super::{McpCliSetup, McpConfigShape, SessionFold, VendorAcpQuirks, VendorHooks, VendorId, VendorSessionStore, VendorSpec};
 use super::settings_sheet::{Counted, FileFormat, KeyKind, Rule, RuleBase, SettingKey, SettingsFile, Skip, folder_file, project_file, word};
 use super::SettingsSheet;
 use crate::hooks::{Told, Verdict, run_for, step, text, wants};
@@ -24,6 +24,9 @@ pub static HOOKS: ClaudeHooks = ClaudeHooks;
 
 pub struct ClaudeSessions;
 pub static SESSIONS: ClaudeSessions = ClaudeSessions;
+
+pub struct ClaudeQuirks;
+pub static ACP_QUIRKS: ClaudeQuirks = ClaudeQuirks;
 
 use super::effort_look::{CREATURE, EffortLook, Handle, Hue, Show};
 pub const SPEC: VendorSpec = VendorSpec {
@@ -66,7 +69,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     prompt_folders: &[("commands", false)],
     hooks: Some(&HOOKS),
     sessions: Some(&SESSIONS),
-    acp_quirks: &super::NO_QUIRKS,
+    acp_quirks: &ACP_QUIRKS,
     asked_sessions: None,
     mark: super::VendorMark {
         ink: super::MarkInk::Solid(0xD77757),
@@ -297,6 +300,20 @@ const SHEET: SettingsSheet = SettingsSheet {
     project_servers: &[".mcp.json"],
     note: None,
 };
+
+impl VendorAcpQuirks for ClaudeQuirks {
+    /// Claude Code's adapter (`claude-agent-acp` 0.99.0) takes a message into the turn that runs by `_session/steering`, and says so in
+    /// `initialize` (`_meta.steering.supported`, a sibling of `agentCapabilities`). The command that a turn was running is moved to the
+    /// background and goes on ("it was not interrupted"), and the one `session/prompt` of the turn is answered once, later. `idleBehavior:
+    /// promptRequired` is the opt-in that the adapter needs to say `promptRequired` when the turn has just ended: without it the adapter starts
+    /// a detached turn of its own that Cursio could not follow, so the request never goes without it.
+    fn steer_into_turn_request(&self, session_id: &str, prompt: &Value) -> Option<(&'static str, Value)> {
+        if session_id.trim().is_empty() || prompt.as_array().is_none_or(|blocks| blocks.is_empty()) {
+            return None;
+        }
+        Some(("_session/steering", json!({"sessionId": session_id, "prompt": prompt, "_meta": {"steering": {"idleBehavior": "promptRequired"}}})))
+    }
+}
 
 impl VendorHooks for ClaudeHooks {
     fn parse_hook_stdin(&self, report: &Value) -> Verdict {

@@ -710,6 +710,9 @@ pub struct Engine {
     keeping: keep::Keeping,
     /// Whether the agent says it can fork a session (`sessionCapabilities.fork` or `unstable_forkSession`).
     can_fork: bool,
+    /// Whether the agent said in `initialize` that it takes a message into the turn that runs (`_meta.steering.supported`, at the top of its
+    /// answer): read at every `initialize`, so a connection that is begun again asks again. What its card does with it is `steer_into_turn_request`.
+    steering: bool,
     /// Which JSON-RPC method the agent uses to fork (`"session/fork"` or `"unstable_forkSession"`).
     fork_method: Option<&'static str>,
     /// The session that `session/fork` or `unstable_forkSession` made, from the time it was told until the chat is up in it (see `fork_made`).
@@ -854,6 +857,7 @@ impl Engine {
             not_read_said: false,
             keeping: keep::Keeping::default(),
             can_fork: false,
+            steering: false,
             fork_method: None,
             forked: None,
             fork_fallback_note: None,

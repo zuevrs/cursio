@@ -115,6 +115,8 @@ impl Engine {
         self.retries = 0;
         self.not_read_said = false;
         self.forked = None;
+        // What the process that is left said of taking a message into the turn is not said by the one that comes.
+        self.steering = false;
         // The process that is left had a door of its own, and the one that comes asks for its own.
         self.doorway.shut();
         self.doorway.forget();
@@ -186,6 +188,7 @@ impl Engine {
         self.can_embed = prompts.get("embeddedContext").and_then(Value::as_bool).unwrap_or(false);
         self.fork_method = fork_method_of(can);
         self.can_fork = self.fork_method.is_some();
+        self.steering = steering_said(&result);
         // How it takes tool servers, which with its card says how Cursio's tools are given (`door`).
         let card = self.vendor();
         self.doorway.learn(can, card);
@@ -803,6 +806,12 @@ impl Engine {
         let items = self.settings.clone();
         self.window(out, chat::Event::Settings { items });
     }
+}
+
+/// Whether the agent says in its `initialize` answer that it takes a message into the turn that runs: `_meta.steering.supported` is true, at the top
+/// of the answer and not in `agentCapabilities` (claude-agent-acp 0.99.0, `InitializeResponse._meta`). A word that is not the boolean is no.
+fn steering_said(result: &Value) -> bool {
+    result.get("_meta").and_then(|meta| meta.get("steering")).and_then(|steering| steering.get("supported")).and_then(Value::as_bool).unwrap_or(false)
 }
 
 /// What the footer of a thread says when its agent has none of Cursio's tools because it takes none: the word, why, and that there is
