@@ -1,6 +1,7 @@
 //! The version of a release is written in ONE place, `Cargo.toml`, and every other place that names it either reads it from there or is pinned here
 //! (build94_version_alpha2, v3). A bump used to be found one failing test and one wrong picture at a time; now `cargo test release_version` names what a
-//! bump left behind, in a line that says what to mend.
+//! bump left behind, in a line that says what to mend. The list of every place, and how each follows the bump, is the last section of `docs/RELEASE.md`
+//! ("Bumping the version"): this file keeps that list true.
 //!
 //! What is read: `Cargo.toml` and `Cargo.lock` (the entry `cursio` must say what the manifest says, or a `--locked` build is refused), the sentence of
 //! `README.md` that says which alpha this is (the one place besides those two files where a person writes the number by hand), `docs/RELEASE.md`, which holds
@@ -203,6 +204,17 @@ fn the_release_page_names_no_number_that_goes_old() {
         found.is_empty(),
         "docs/RELEASE.md writes a version where it will go old: {found:?}. Write it as a word (`vVERSION`, `X.Y.Z-alpha.N`), or put it in a fenced block whose first line says `example`"
     );
+}
+
+#[test]
+fn the_release_page_ends_with_the_table_of_every_place() {
+    let page = read("docs/RELEASE.md");
+    let last = page.lines().rev().find(|line| line.starts_with("## ")).expect("docs/RELEASE.md has no section");
+    assert_eq!(last, "## Bumping the version", "the last section of docs/RELEASE.md is the table of every place that names the version");
+    let table = &page[page.rfind("## Bumping the version").unwrap_or(0)..];
+    for place in ["Cargo.toml", "Cargo.lock", "README.md", "version_stand.sh", "bundle.sh", "release_version_tests"] {
+        assert!(table.contains(place), "the table of 'Bumping the version' says nothing of {place}");
+    }
 }
 
 #[test]
