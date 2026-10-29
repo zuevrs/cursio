@@ -41,6 +41,8 @@ mod wire;
 #[cfg(feature = "gui")]
 mod write;
 mod unknown_tool;
+#[cfg(test)]
+pub(crate) mod strict;
 
 use std::collections::{HashMap, VecDeque};
 use std::io::{BufReader, Write};
