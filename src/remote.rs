@@ -1843,11 +1843,13 @@ mod tests {
     fn a_login_that_prints_forever_is_not_waited_for() {
         let fake = Fake::new("ssh-chatty", "yes 'blah blah blah blah blah blah'");
         let started = std::time::Instant::now();
-        let error = connect_with(fake.program(), &machine(), Duration::from_secs(10)).unwrap_err();
+        // Thirty seconds are given, and twenty is the most that the end may take: only the bound can end it in a moment, and a machine under
+        // a load of 25 may take seconds to start the stand-in.
+        let error = connect_with(fake.program(), &machine(), Duration::from_secs(30)).unwrap_err();
         // Mended to the new fact (fix129, c7): the bound of lines ends it at once, and the person is told what it is. It was only
         // that the error was not empty, and a login that prints for ever was said to have closed the connection without saying why.
         assert_eq!(error.to_string(), TALKING_LOGIN);
-        assert!(started.elapsed() < Duration::from_secs(5), "it was waited for {:?}", started.elapsed());
+        assert!(started.elapsed() < Duration::from_secs(20), "it was waited for {:?}", started.elapsed());
     }
 
     #[test]

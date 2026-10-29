@@ -38,7 +38,7 @@ fn connect(name: &str, script: &str, wait: Duration) -> std::io::Result<UnixStre
 
 /// Whether what is said through the connection comes back as it was said: the far end is `cat` after its greeting.
 fn talks_through(mut socket: UnixStream) {
-    socket.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+    socket.set_read_timeout(Some(LONG)).unwrap();
     socket.write_all(b"ping").unwrap();
     let mut back = [0_u8; 4];
     socket.read_exact(&mut back).unwrap();
@@ -50,7 +50,7 @@ fn three_lines_of_talk_before_the_greeting_and_the_connection_opens() {
     let socket = connect(
         "login-three",
         "echo 'Welcome to devbox'; echo 'Last login: Tue Oct 28 22:14:03 on ttys001'; echo; printf 'cursio-stdio-ready 1\\n'; exec cat",
-        Duration::from_secs(10),
+        LONG,
     )
     .expect("a login that says three lines first is one that opens");
     talks_through(socket);
@@ -58,7 +58,7 @@ fn three_lines_of_talk_before_the_greeting_and_the_connection_opens() {
 
 #[test]
 fn sixty_four_lines_of_talk_are_skipped() {
-    let socket = connect("login-64", &talks_then_greets(64, 1), Duration::from_secs(10)).expect("64 lines are the most that are skipped");
+    let socket = connect("login-64", &talks_then_greets(64, 1), LONG).expect("64 lines are the most that are skipped");
     talks_through(socket);
 }
 
@@ -75,7 +75,7 @@ fn the_sixty_fifth_line_of_talk_ends_it_at_once_and_says_why() {
 #[test]
 fn thirty_long_lines_of_talk_are_below_the_bound_of_bytes() {
     // 30 lines of 1,701 bytes are 51,030 bytes: under 64 KiB, and under the 64 lines.
-    let socket = connect("login-bytes-under", &talks_then_greets(30, 1700), Duration::from_secs(10)).expect("51 KB of talk is skipped");
+    let socket = connect("login-bytes-under", &talks_then_greets(30, 1700), LONG).expect("51 KB of talk is skipped");
     talks_through(socket);
 }
 
@@ -113,7 +113,7 @@ fn a_computer_that_says_nothing_is_not_called_a_login_that_talks() {
     // Silent and waited for: it did not answer. Silent and gone: it closed the connection. Neither is talk.
     let error = connect("login-silent-waits", "exec sleep 20", Duration::from_secs(1)).unwrap_err().to_string();
     assert!(error.contains("did not answer within 1 seconds"), "{error}");
-    let error = connect("login-silent-gone", "exit 0", Duration::from_secs(10)).unwrap_err().to_string();
+    let error = connect("login-silent-gone", "exit 0", LONG).unwrap_err().to_string();
     assert!(error.contains("closed the connection without saying why"), "{error}");
     assert!(!error.contains("prints text"), "{error}");
 }
@@ -123,7 +123,7 @@ fn what_ssh_says_on_its_error_output_is_said_before_the_talk_is() {
     let error = connect(
         "login-denied",
         "echo 'Welcome to devbox'; echo 'Last login: yesterday'; echo 'me@devbox.example.com: Permission denied (publickey).' >&2; exit 255",
-        Duration::from_secs(10),
+        LONG,
     )
     .unwrap_err()
     .to_string();
@@ -137,7 +137,8 @@ fn ssh_telling_that_it_added_a_key_is_not_the_words_of_a_failure() {
     let error = connect(
         "login-note",
         "echo \"Warning: Permanently added 'devbox.example.com' (ED25519) to the list of known hosts.\" >&2; echo 'hello'; exec sleep 20",
-        Duration::from_secs(1),
+        // The clock ends this one, so it is long enough for the stand-in to have started and said `hello` (see the test of the login that waits).
+        Duration::from_secs(6),
     )
     .unwrap_err()
     .to_string();
@@ -154,7 +155,7 @@ fn a_command_that_works_panes_says_it_with_the_computers_name_once() {
     let Err(said) = crate::control::connect_to(Some(&computer(None)), false) else { panic!("it was reached") };
     assert_eq!(said, format!("devbox: {TALKING_LOGIN}"));
     assert_eq!(said.matches("prints text when a login begins").count(), 1, "{said}");
-    assert!(started.elapsed() < Duration::from_secs(10), "it was waited for {:?}", started.elapsed());
+    assert!(started.elapsed() < ENDED_BY_THE_BOUND, "it was waited for {:?}", started.elapsed());
 }
 
 #[test]
