@@ -69,9 +69,15 @@ pub(crate) fn config_of(machine: MachineConfig) -> impl Fn() -> (Config, Option<
 /// `cursio COMMAND ARGS --machine devbox` as the program runs it, with `ssh` as the program that stands for ssh: how it ended, and
 /// what it wrote on its standard error (its standard output is the test process's own, as a person's terminal is).
 pub(crate) fn run_on(ssh: &str, machine: MachineConfig, command: &str, args: &[&str]) -> (Option<i32>, String) {
-    let mut rest: Vec<String> = args.iter().map(|word| word.to_string()).collect();
-    rest.push("--machine".to_string());
-    rest.push(machine.name.clone());
+    let mut rest: Vec<&str> = args.to_vec();
+    rest.extend(["--machine", machine.name.as_str()]);
+    run_words(ssh, machine.clone(), command, &rest)
+}
+
+/// `run_on` with the words exactly as they are typed, `--machine` where the person put it: for a shape in which its place matters (after
+/// a `--` every word is text, `--machine` too, and no Computer is named).
+pub(crate) fn run_words(ssh: &str, machine: MachineConfig, command: &str, words: &[&str]) -> (Option<i32>, String) {
+    let rest: Vec<String> = words.iter().map(|word| word.to_string()).collect();
     let mut err = Vec::new();
     let code = crate::on_machine_with(ssh, &config_of(machine), command, &rest, &mut err);
     (code, String::from_utf8_lossy(&err).into_owned())
