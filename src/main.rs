@@ -896,6 +896,9 @@ mod computers_tests;
 mod agent_files_tests;
 
 #[cfg(test)]
+mod release_version_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use std::collections::{BTreeMap, BTreeSet};
