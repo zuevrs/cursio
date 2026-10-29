@@ -212,6 +212,61 @@ pub fn is_missing(problem: &str) -> bool {
     problem.contains(NOT_THERE)
 }
 
+/// A line that ssh prints about itself and that is no failure: it added the computer's key to the list of those it knows
+/// (`Warning: Permanently added 'H' (ED25519) to the list of known hosts.`, which a first login says although the login goes on). What is
+/// said of a failure leaves it out, so that nobody is told that this was what went wrong.
+fn is_ssh_noise(line: &str) -> bool {
+    line.trim_start().starts_with("Warning: Permanently added")
+}
+
+/// The lines that a far end said, without the ones that are ssh's own noise and without the empty ones.
+fn spoken(said: &str) -> impl Iterator<Item = &str> {
+    said.lines().map(str::trim).filter(|line| !line.is_empty() && !is_ssh_noise(line))
+}
+
+/// Whether a far command that ended with `code` and printed `said` on its error output was ended by the far SHELL, because the program it
+/// was to run (the Cursio of the Computer: its `command`, the build that an update made current, or `cursio` on the PATH) is not there:
+/// 127 is "not found" and 126 is "cannot execute", and either may say nothing at all (a shell that does not word it, or one whose words
+/// went nowhere). The words are read too, and not the code alone: a program may end with 126 or 127 for a reason of its own (`permission
+/// denied for X` is that and says nothing of where Cursio is), and the commands that can be asked of another Computer never end with
+/// either on their own.
+pub fn cursio_is_not_there(code: i32, said: &str) -> bool {
+    if !matches!(code, 126 | 127) {
+        return false;
+    }
+    let mut heard = spoken(said).peekable();
+    if heard.peek().is_none() {
+        return true;
+    }
+    heard.any(|line| {
+        let lower = line.to_lowercase();
+        lower.contains("no such file") || lower.contains("not found") || lower.contains("cannot execute")
+    })
+}
+
+/// What a person is told when `cursio_is_not_there`: the sentence that Settings knows (`NOT_THERE`), what the far shell said of it
+/// and with which exit (the first line of its words, cut where a whole cluster ends, or that it said nothing), and the way to mend it,
+/// worded for the Computer: its `command` is the place that is looked at when it has one, and `cursio machine update NAME` puts Cursio
+/// where it is looked for when it has none (and for a Computer that has a `command` it does not: see `remote_update`).
+pub fn not_there_words(machine: &MachineConfig, code: i32, said: &str) -> String {
+    let heard = match spoken(said).next() {
+        Some(line) => format!(" and said: {}", crate::graphemes::head(line, 200)),
+        None => " and said nothing".to_string(),
+    };
+    let mend = match machine.command.as_deref().map(str::trim).filter(|command| !command.is_empty()) {
+        Some(command) => format!(
+            "Its `command` is `{command}`: correct it in Settings, Computers, or take it out and put Cursio there with \
+             `cursio machine update {}`.",
+            machine.name
+        ),
+        None => format!(
+            "Put it there with `cursio machine update {}`, or give its place as the `command` of the Computer in Settings, Computers.",
+            machine.name
+        ),
+    };
+    format!("{NOT_THERE}\n{} ended with exit {code}{heard}\n{mend}", machine.host)
+}
+
 /// Whether this can be given to ssh as the place to go to: `user@host`, or a
 /// name from `~/.ssh/config`. Not a word that has spaces in it, and not one
 /// that ssh would read as an option.

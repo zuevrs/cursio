@@ -777,6 +777,11 @@ fn on_machine_with(
     let mut args = vec![command.to_string()];
     args.extend(words);
     Some(match remote::exec_with(program, &machine, &args, true) {
+        // The far shell could not run Cursio: what it said, and where to look, in the Computer's words. The exit is the shell's own.
+        Ok(done) if remote::cursio_is_not_there(done.code, &done.stderr) => {
+            let _ = writeln!(err, "cursio: {}: {}", machine.name, remote::not_there_words(&machine, done.code, &done.stderr));
+            done.code
+        }
         Ok(done) => {
             let _ = err.write_all(done.stderr.as_bytes());
             done.code

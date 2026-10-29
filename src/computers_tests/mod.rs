@@ -6,6 +6,7 @@
 //! No ssh and no Cursio is started: a stand-in is a small `sh` program in a folder of the test (`Stand`), staged whole before it is run
 //! (`testkit::stage`), and it goes away with the test. Nothing here opens a pseudo-terminal or a window.
 
+mod not_there;
 mod stderr;
 
 use crate::config::{Config, MachineConfig};
@@ -33,6 +34,14 @@ impl Stand {
     /// An ssh that connects nowhere and does what `script` says: the words of its own, and the exit it ends with.
     pub(crate) fn ssh(&self, name: &str, script: &str) -> String {
         self.program(name, script)
+    }
+
+    /// A file called `name` with `text` in it, as it is (a stand-in that must say a text with quotes in it reads it with `cat`), and the
+    /// way to it.
+    pub(crate) fn file(&self, name: &str, text: &str) -> String {
+        let path = self.dir.join(name);
+        std::fs::write(&path, text).unwrap();
+        path.to_string_lossy().into_owned()
     }
 }
 
