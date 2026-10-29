@@ -50,6 +50,10 @@ pub(super) const READY_THEN_WELCOME: &str = "printf 'cursio-stdio-ready 2\\n'; c
 /// each try, as a computer that is mended meanwhile is not.
 pub(super) const TRY: &str = "n=$(cat \"$D/n\" 2>/dev/null || echo 0); n=$((n+1)); echo $n > \"$D/n\"";
 
+/// The name of the environment switch that makes a stand-in end at once, before it does anything: the first run of a new program (see
+/// `StandIn::new`), which is made only to have the system look at it.
+const WARM_SWITCH: &str = "CURSIO_STAND_IN_WARM";
+
 /// Whether the process `pid` is still there (`kill` with no signal).
 pub(super) fn alive(pid: i32) -> bool {
     // SAFETY: signal 0 only asks whether the process exists; nothing is sent.
@@ -70,8 +74,18 @@ impl StandIn {
         let dir = Scratch::new(&format!("hostile-{name}"));
         let folder = dir.create().to_path_buf();
         std::fs::write(folder.join("welcome.bin"), welcome_bytes(server_id, panes)).expect("the welcome is written");
-        let script = format!("#!/bin/sh\nD='{}'\necho $$ > \"$D/pid.tmp\"; mv \"$D/pid.tmp\" \"$D/pid\"\n{body}\n", folder.display());
+        let script = format!(
+            "#!/bin/sh\n[ -z \"${WARM_SWITCH}\" ] || exit 0\nD='{}'\necho $$ > \"$D/pid.tmp\"; mv \"$D/pid.tmp\" \"$D/pid\"\n{body}\n",
+            folder.display()
+        );
         let program = stage::executable(&folder.join("ssh"), script);
+        // The system looks at a program the first time it is run, one at a time over the whole Mac (0.2 s for a script, and sixteen scripts
+        // started together began up to 3 s late), and that look is part of the start that a window waits for: a stand-in that is run for the
+        // first time inside a call that has 2 s of patience may not have begun when the call is over, and its `pid` is not there to read. The
+        // first run is made here, ending at once, so that the look is paid in the time of the test and not out of the patience of the call.
+        stage::first_run_with(&program, |command| {
+            command.env(WARM_SWITCH, "1");
+        });
         StandIn { dir, program }
     }
 

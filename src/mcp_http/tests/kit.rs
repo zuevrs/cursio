@@ -116,7 +116,10 @@ pub(super) fn read_answer(stream: &mut TcpStream) -> Said {
 /// The same, with this long to wait for each read: a door that works a long batch off before it says a word is not a door that is silent, and how
 /// long it works is the machine's (the gate of a loaded machine gave 10,000 messages more than fifteen seconds).
 pub(super) fn read_answer_within(stream: &mut TcpStream, wait: Duration) -> Said {
-    stream.set_read_timeout(Some(wait)).unwrap();
+    // A door that has said its say and let go of a client that was still sending resets the connection, and a Mac refuses to set an option on a
+    // socket that is reset (`EINVAL`, seen in a crowd of this test's own runs): the read below then gives what had come, or nothing, and a test
+    // that wanted an answer says so by what it got (`status` 0), not by a panic in the setting of a timeout.
+    let _ = stream.set_read_timeout(Some(wait));
     let mut bytes = Vec::new();
     let _ = stream.read_to_end(&mut bytes);
     let text = String::from_utf8_lossy(&bytes).into_owned();

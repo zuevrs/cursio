@@ -69,8 +69,15 @@ pub fn with_mode(path: &Path, text: impl AsRef<[u8]>, mode: u32) -> PathBuf {
 /// system holds back, is not the one that something with a short patience waits for. A program that counts its runs or answers
 /// without being asked is not one to run here.
 pub fn first_run(program: &Path) {
+    first_run_with(program, |_| {});
+}
+
+/// `first_run` for a program that must be told to end at once (it is run as a program that does something, a stand-in for ssh that holds its
+/// line open, and a switch of its environment says that this run is only its first): `setup` is given the command before it is started.
+pub fn first_run_with(program: &Path, setup: impl FnOnce(&mut Command)) {
     let mut command = Command::new(program);
     command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    setup(&mut command);
     let deadline = Instant::now() + FIRST_RUN_WITHIN;
     let Ok(mut child) = crate::catalogue::spawn_until(&mut command, deadline) else { return };
     while Instant::now() < deadline {
