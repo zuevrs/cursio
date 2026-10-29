@@ -317,10 +317,22 @@ pub enum Needs {
     Build,
 }
 
+/// The lines that ssh says of itself while it goes on or of a file of its own, and that say nothing of a login or of Cursio, whatever
+/// words they end with (`Could not chdir to home directory /Users/x: Permission denied` is a login that was let in with a home folder
+/// it cannot enter, and a key file that is not there is named in `no such identity: ...: No such file or directory`: neither is a refused
+/// login or a Cursio that is missing, as the words alone would say).
+fn is_ssh_own_line(line: &str) -> bool {
+    let lower = line.trim_start().to_lowercase();
+    ["could not chdir to home directory", "no such identity", "load key ", "control socket connect(", "warning: identity file"]
+        .iter()
+        .any(|own| lower.starts_with(own))
+}
+
 /// What a complaint says is wrong, when it is one of the things that a person has to see to. The words of ssh, of the far
 /// end and of this program's own explanation of them (`explain`) all give the same answer.
 pub fn needs_of(said: &str) -> Option<Needs> {
-    let lower = said.to_lowercase();
+    let failures: Vec<&str> = said.lines().filter(|line| !is_ssh_own_line(line)).collect();
+    let lower = failures.join("\n").to_lowercase();
     if lower.contains("speaks version") {
         Some(Needs::Build)
     } else if lower.contains("host identification has changed")
@@ -348,8 +360,9 @@ impl Needs {
         let bare = host.rsplit('@').next().unwrap_or(host);
         match self {
             Needs::Login => format!(
-                "Cursio logs in without asking for anything. Set up a key for {host} (ssh-copy-id), \
-                 or an agent that has it, and try `ssh {host}` in a terminal once."
+                "Cursio logs in without asking for anything, so a password is never given. Set up a key for {host} (ssh-copy-id), \
+                 have the agent hold it (ssh-add), or name the key in the `Host` entry of ~/.ssh/config (`IdentityFile`), \
+                 and try `ssh {host}` in a terminal once."
             ),
             Needs::HostKey { changed: false } => {
                 format!("ssh does not trust {host} yet. Connect to it from a terminal once, and say yes.")
@@ -423,33 +436,163 @@ pub fn row_state(needs: Option<Needs>, reached: bool, asked: bool, host: &str) -
     }
 }
 
-/// What went wrong, as it should be put to the user: what ssh said, and, for
-/// the things that go wrong most, what to do about it.
+/// What went wrong, as it should be put to the user: what ssh said (the last of it, without the program's own `ssh: ` in front of a line
+/// and without its note that it added the computer's key to its list, which is no failure), and, for the things that go wrong most, what
+/// to do about it, in a paragraph of its own. The window shows the first paragraph as the detail and the command line shows both.
+///
+/// Each of the words that `advice` gives was tried against what OpenSSH 9 really prints (`computers_tests::ssh_words`), because the
+/// stand-ins that the first tests used said what their author thought ssh says: `ssh: connect to host H port 22: Connection refused`
+/// was the one line that ever met the old words, and a refused connection to a Mac got "Is it on, and is the network up?" and no mention
+/// of the one switch that is usually off.
 pub fn explain(said: &str, host: &str) -> String {
-    let lines: Vec<&str> = said
-        .lines()
-        .map(str::trim)
-        .filter(|line| !line.is_empty())
-        .collect();
-    let tail = lines.len().saturating_sub(8);
-    let mut text = lines[tail..].join("\n");
+    let heard: Vec<&str> = spoken(said).collect();
+    let tail = heard.len().saturating_sub(8);
+    let mut text = heard[tail..].iter().map(|line| line.strip_prefix("ssh: ").unwrap_or(line)).collect::<Vec<_>>().join("\n");
     if text.is_empty() {
         text = format!("{host} closed the connection without saying why");
     }
-    let lower = said.to_lowercase();
-    let hint = if let Some(needs) = needs_of(said) {
-        Some(needs.hint(host))
-    } else if lower.contains("could not resolve") || lower.contains("name or service not known") {
-        Some(format!("The name {host} is not known. Check it, and the network."))
-    } else if lower.contains("timed out") || lower.contains("connection refused") || lower.contains("no route") {
-        Some(format!("{host} cannot be reached. Is it on, and is the network up?"))
-    } else {
-        None
-    };
-    match hint {
-        Some(hint) => format!("{text}\n\n{hint}"),
+    match advice(said, host) {
+        Some(advice) => format!("{text}\n\n{advice}"),
         None => text,
     }
+}
+
+/// What a person is to do about what ssh said, for the things that go wrong most. A paragraph says the Computer first and never begins
+/// with ssh's own `ssh:`; it says what is wrong in plain words and then what to do, and it never tells anyone to turn a check of ssh off
+/// (a changed host key is for the person to find out about). `None` for what is not known: ssh's own words are all there is to give.
+fn advice(said: &str, host: &str) -> Option<String> {
+    if let Some(needs) = needs_of(said) {
+        let hint = needs.hint(host);
+        let lower = said.to_lowercase();
+        return Some(match needs {
+            Needs::Login if lower.contains("too many authentication") => format!(
+                "{host} stopped the login because ssh offered it too many keys. Name the one key that works in the `Host` entry of \
+                 ~/.ssh/config (`IdentityFile`, with `IdentitiesOnly yes`), or take the other keys out of the agent (`ssh-add -D`, \
+                 then `ssh-add` that one)."
+            ),
+            Needs::HostKey { changed: true } => match old_key_line(said) {
+                Some(place) => format!("{hint} The old key is on {place}."),
+                None => hint,
+            },
+            _ => hint,
+        });
+    }
+    own_file_advice(said, host).or_else(|| way_advice(said, host)).or_else(|| home_advice(said, host))
+}
+
+/// What ssh says of a file of its own is told by the line itself, never by a word anywhere in the text (a key may be called `timed out`
+/// and a host may be called `refused`), so it is tried before the words of the way to the computer.
+fn own_file_advice(said: &str, host: &str) -> Option<String> {
+    let lines: Vec<String> = said.lines().map(|line| line.trim().to_lowercase()).collect();
+    let starts = |begins: &[&str]| lines.iter().any(|line| begins.iter().any(|begin| line.starts_with(begin)));
+    let has = |words: &[&str]| lines.iter().any(|line| words.iter().any(|word| line.contains(word)));
+    Some(if has(&["bad owner or permissions"]) {
+        format!(
+            "{host} cannot be reached, because ssh does not trust a file of its settings that it names above: its owner or its \
+             permissions are wrong. `chmod 600` the file, and keep it yours alone."
+        )
+    } else if has(&["bad configuration option", "unsupported option"]) {
+        format!(
+            "{host} cannot be reached, because ssh cannot read its own settings: the line named above has an option that ssh does not \
+             know. Mend that line in ~/.ssh/config (or in the `ssh_args` of the Computer)."
+        )
+    } else if starts(&["no such identity", "warning: identity file"]) {
+        format!(
+            "{host} needs a key that ssh cannot find: the file named above is not there. Take its `IdentityFile` line out of the `Host` \
+             entry in ~/.ssh/config, or put the key back (`-i` in the `ssh_args` of the Computer does the same)."
+        )
+    } else if starts(&["load key "]) {
+        format!(
+            "The key that ssh was to use for {host} cannot be read: the file named above is damaged, is not a private key, is of a \
+             format that this ssh is too old for, or can be read only by someone else (`chmod 600` it). Use the other file of the pair, \
+             the one without `.pub`, or make the key again with `ssh-keygen`."
+        )
+    } else if starts(&["control socket connect("]) {
+        format!(
+            "{host} cannot be reached through the shared connection that `ControlPath` names above: it is not there. Take the \
+             `ControlPath` lines out of the `Host` entry in ~/.ssh/config, or make the folder that the socket is in."
+        )
+    } else {
+        return None;
+    })
+}
+
+/// What is wrong with the way to the computer, by the words that ssh says of it. They are tried in the order of what ssh does: a forward
+/// that is told to open only fails after a login, a name must be known before a connection is made, and a refused connection says more
+/// than a late one.
+fn way_advice(said: &str, host: &str) -> Option<String> {
+    let bare = host.rsplit('@').next().unwrap_or(host);
+    let lower = said.to_lowercase();
+    let has = |words: &[&str]| words.iter().any(|word| lower.contains(word));
+    Some(if has(&["open failed"]) {
+        format!(
+            "{host} was reached, but a forward that ssh was told to open (a `ProxyJump`, `ProxyCommand` or `LocalForward` of the `Host` \
+             entry) found nothing to connect to at its other end. Is the computer behind it on, and is its port right?"
+        )
+    } else if has(&["could not resolve", "name or service not known", "nodename nor servname", "temporary failure in name resolution"]) {
+        format!("The name {bare} is not known. Check it (the `Host` name in ~/.ssh/config, or a mistake in typing it), and the network.")
+    } else if has(&["connection refused"]) {
+        format!(
+            "{host} cannot be reached: it refused the connection, so nothing there is listening for ssh. Is it on? On a Mac, turn on \
+             Remote Login (System Settings, General, Sharing); on another system, start its ssh server. And is the port right (`-p` in \
+             the `ssh_args` of the Computer)?"
+        )
+    } else if has(&["banner exchange"]) {
+        format!(
+            "{host} took the connection but did not say hello in time, so ssh gave up. It is busy, or something between holds the \
+             connection: try again in a minute."
+        )
+    } else if has(&["timed out"]) {
+        format!(
+            "{host} cannot be reached: it did not answer. Is it on, and is the network (or the VPN) up? A firewall that drops what it \
+             does not allow looks the same."
+        )
+    } else if has(&["no route to host"]) {
+        format!("{host} cannot be reached: this Mac has no route to it. Is the network (or the VPN) up, and is the address right?")
+    } else if has(&["network is unreachable"]) {
+        format!("{host} cannot be reached: the network that leads to it is not there. Connect to it (Wi-Fi, a cable, the VPN) and try again.")
+    } else if has(&["host is down"]) {
+        format!("{host} cannot be reached: it is down, or switched off. Is it on?")
+    } else if has(&["connection closed by", "connection reset by", "closed by remote host", "kex_exchange_identification"]) {
+        format!(
+            "{host} closed the connection. Something there shuts the door (a limit on how many logins may be open, a firewall, or its \
+             ssh server starting again): try again in a minute. `ssh -v {host}` in a terminal says more."
+        )
+    } else if has(&["broken pipe", "not responding"]) {
+        format!(
+            "The connection to {host} broke while it was in use (the network changed, or the computer slept). A window connects again \
+             by itself; a command is run again by hand."
+        )
+    } else if has(&["no matching", "unable to negotiate"]) {
+        format!(
+            "{host} and this ssh have no algorithm in common (what the other end offers is above). Bring ssh up to date on the older \
+             side; naming the older algorithm for this one computer in its `Host` entry in ~/.ssh/config is the last way."
+        )
+    } else {
+        return None;
+    })
+}
+
+/// What ssh says of a login that went on, with a home folder that cannot be entered. It is told last: it is a warning, and a failure that
+/// comes with it is the one to tell.
+fn home_advice(said: &str, host: &str) -> Option<String> {
+    said.to_lowercase().contains("could not chdir to home directory").then(|| {
+        format!(
+            "{host} let the login in, but its home folder cannot be entered (the folder named above): the login starts in `/` and \
+             cannot find what is kept in the home. Mend the folder's owner or permissions there."
+        )
+    })
+}
+
+/// Where the old key of a computer is kept, when ssh says it (`Offending ECDSA key in /Users/me/.ssh/known_hosts:12`): the line of the file
+/// that is the one to take out, so that nobody has to look for it.
+fn old_key_line(said: &str) -> Option<String> {
+    said.lines().map(str::trim).find_map(|line| {
+        let (_, place) = line.strip_prefix("Offending ")?.split_once(" key in ")?;
+        let (file, number) = place.rsplit_once(':')?;
+        let number = number.trim();
+        (!number.is_empty() && number.chars().all(|digit| digit.is_ascii_digit())).then(|| format!("line {number} of {}", file.trim()))
+    })
 }
 
 /// One connection to the session server of a machine, for a command line

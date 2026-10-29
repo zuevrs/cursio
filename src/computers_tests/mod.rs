@@ -7,6 +7,7 @@
 //! (`testkit::stage`), and it goes away with the test. Nothing here opens a pseudo-terminal or a window.
 
 mod not_there;
+mod ssh_words;
 mod stderr;
 mod sweep;
 mod update;
