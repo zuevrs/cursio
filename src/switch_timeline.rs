@@ -44,6 +44,9 @@ pub enum Stage {
     Decided,
     /// The pane that was there is let go of and the new one takes its place.
     OldEnded,
+    /// The field of the Thread takes words (build81_thread_ready_start, `b2`): a message said now waits for the agent and goes the moment it
+    /// is ready. It is the first thing a person can use, long before `ComposerReady`, which is the agent's.
+    FieldReady,
     /// The shell of the new pane is up: it has taken the terminal over and can be typed to.
     ShellUp,
     /// The line that starts the agent is typed into the shell.
@@ -76,10 +79,11 @@ pub enum Stage {
 impl Stage {
     /// Every stage in the order a start goes through them (the tests pin that order and the one word of each).
     #[cfg(test)]
-    pub const ALL: [Stage; 16] = [
+    pub const ALL: [Stage; 17] = [
         Stage::Press,
         Stage::Decided,
         Stage::OldEnded,
+        Stage::FieldReady,
         Stage::ShellUp,
         Stage::LineTyped,
         Stage::AcpStarted,
@@ -101,6 +105,7 @@ impl Stage {
             Stage::Press => "press",
             Stage::Decided => "decided",
             Stage::OldEnded => "old_ended",
+            Stage::FieldReady => "field_ready",
             Stage::ShellUp => "shell_up",
             Stage::LineTyped => "line_typed",
             Stage::AcpStarted => "acp_started",
@@ -123,6 +128,7 @@ impl Stage {
             Stage::Press => "press",
             Stage::Decided => "line chosen",
             Stage::OldEnded => "old pane let go",
+            Stage::FieldReady => "field ready",
             Stage::ShellUp => "shell up",
             Stage::LineTyped => "line typed",
             Stage::AcpStarted => "cursio acp began",

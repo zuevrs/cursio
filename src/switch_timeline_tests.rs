@@ -183,3 +183,15 @@ fn the_notes_of_a_pane_that_nobody_took_are_taken_away_after_an_hour() {
     forget_old(&dir, Duration::from_millis(1));
     assert!(!dir.join("1.jsonl").exists() && !dir.join("2.jsonl").exists());
 }
+
+#[test]
+fn the_doctors_table_names_the_field_that_took_words_before_the_agent_was_ready() {
+    // build81_thread_ready_start, b2: the table of a Thread that opens ready says when the field came and, later, when the agent did.
+    let mut clock = Clock::press(Way::NewThread, "claude", 1_000);
+    clock.mark(Stage::FieldReady, 40);
+    clock.mark(Stage::ComposerReady, 3900);
+    let text = table(&[clock.finish()]);
+    let line = text.lines().find(|line| line.contains("field ready")).expect(&text);
+    assert!(line.contains("40 ms"), "{line}");
+    assert!(text.find("field ready") < text.find("composer ready"), "{text}");
+}
