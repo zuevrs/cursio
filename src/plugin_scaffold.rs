@@ -475,7 +475,7 @@ pub fn scaffold_plugin(
     }
     let src_dir = dir.join("src");
     fs::create_dir_all(&src_dir)
-        .map_err(|e| format!("failed to create {}: {e}", src_dir.display()))?;
+        .map_err(|e| format!("failed to create {}: {}", src_dir.display(), crate::io_words::why(&e)))?;
 
     let desc = description
         .map(str::trim)
@@ -493,11 +493,11 @@ pub fn scaffold_plugin(
     for (rel, content) in &files {
         let path = dir.join(rel);
         fs::write(&path, content)
-            .map_err(|e| format!("failed to write {}: {e}", path.display()))?;
+            .map_err(|e| format!("failed to write {}: {}", path.display(), crate::io_words::why(&e)))?;
     }
     let main_path = src_dir.join("main.rs");
     fs::write(&main_path, render_main_rs(id))
-        .map_err(|e| format!("failed to write {}: {e}", main_path.display()))?;
+        .map_err(|e| format!("failed to write {}: {}", main_path.display(), crate::io_words::why(&e)))?;
 
     Ok(dir)
 }

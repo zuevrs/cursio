@@ -157,3 +157,7 @@ fn a_helper_that_asks_for_more_than_the_mode_its_manager_is_in_has_is_refused_wi
     );
     assert!(said.is_ascii() && !said.contains("os error"), "{said}");
 }
+
+// The places of the plugin commands, the hooks, the worktrees, the checkpoints and the machine verbs (fix132 r4).
+#[path = "error_words_plugins_tests.rs"]
+mod plugins;

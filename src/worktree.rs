@@ -1794,7 +1794,7 @@ fn repo_of(args: &crate::control::Args) -> Result<PathBuf, String> {
         (Some(_), Some(_)) => Err("say the project with --repo or with --pane, not both".to_string()),
         (Some(dir), None) => Ok(PathBuf::from(expand(dir, crate::procinfo::home().as_deref()))),
         (None, Some(pane)) => crate::project::root_for(Some(pane)),
-        (None, None) => std::env::current_dir().map_err(|error| format!("where is this? ({error})")),
+        (None, None) => std::env::current_dir().map_err(|error| format!("where is this? ({})", crate::io_words::why(&error))),
     }
 }
 
