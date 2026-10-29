@@ -11,9 +11,9 @@
 - A pull request can fix its failing checks and comments, and merge when green, with two switches that are off until you turn them on; `Write it for me` writes the message of a commit or pull request, and `Clean up branches` takes away the merged ones.
 - A helper that may write now works in a Worktree of its own, the Board lists a Manager's finished helpers with a `Bring back` button, and a helper never starts with more power than its Manager has now.
 - Terminal: the cursor's shape, blink and fade, smooth scrolling and its speed, Secure Keyboard Entry, a progress bar for programs that report one, `Restart shell`, `Open scrollback in editor` and folding of long output.
-- Settings: a Keyboard page with presets of Ghostty, kitty and tmux, settings that can differ for one Project, `Keep the Mac awake`, buttons on banners, and a notice when an agent's limit resets.
-- Panes: `Park pane` and `Pop out pane`, keys to resize and move a pane, a lock for a Project's tabs, and a window that stays open when the last tab is closed.
-- omp has windows of its own for `/resume`, `/model`, `/settings` and `/history`, dsh is given Cursio's tools and can ask you questions, and the models of routers show the mark of their company.
+- Settings: a Keyboard page with presets of Ghostty, kitty and tmux and keys that are a modifier tapped twice, settings that can differ for one Project, `Keep the Mac awake`, buttons on banners, and a notice when an agent's limit resets.
+- Panes: `Park pane`, `Picture in picture` and one menu on a right click, keys to resize and move a pane, a lock for a Project's tabs, and a window that stays open when the last tab is closed.
+- omp has windows of its own for `/resume`, `/model`, `/settings`, `/history` and `/tree` with its rewind, dsh is given Cursio's tools and can ask you questions, and the models of routers show the mark of their company.
 - A Computer that does not answer says so quietly and offers `Retry now`, and what you type there shows at once, dim, while the link is slow.
 - A plugin you approved needs approving again when a program file it runs changes, and the first Thread in a folder whose `.mcp.json` names tool programs asks once before they start.
 - On the command line, `cursio .` and `cursio -e COMMAND` open a folder or run a command in a tab, the `Command line` row in Settings puts `cursio` on your PATH, `cursio git checks --wait` waits for the checks of a pull request, and every command answers `--help`.
