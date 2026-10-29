@@ -242,3 +242,4 @@ mod ask_attach_set;
 #[path = "../../scale_audit_tests/thread_view.rs"]
 mod scale_thread_view;
 mod real_dsh_bar;
+mod real_switches;

@@ -1059,8 +1059,11 @@ impl Engine {
         let (method, params) = match self.older.iter().find(|(own, _)| own == id) {
             Some((_, "session/set_mode")) => ("session/set_mode", json!({"sessionId": session, "modeId": value})),
             Some((_, "session/set_model")) => ("session/set_model", json!({"sessionId": session, "modelId": value})),
+            // The schema's boolean variant of the request has BOTH `type` and `value` as required (`SetSessionConfigOptionRequest` in `.par/ref/acp/v1-schema.json`),
+            // and the other variant takes a string only: a bare `true` fits neither, so an agent that reads the request by the schema has nothing to read
+            // (fix130, g4: Claude Code's `ultracode` and Codex's `fast-mode` are switches that a person turns). A reader that takes `value` alone ignores `type`.
             Some((_, "session/set_config_option:bool")) => {
-                ("session/set_config_option", json!({"sessionId": session, "configId": id, "value": value == "true"}))
+                ("session/set_config_option", json!({"sessionId": session, "configId": id, "type": "boolean", "value": value == "true"}))
             }
             _ => ("session/set_config_option", json!({"sessionId": session, "configId": id, "value": value})),
         };
