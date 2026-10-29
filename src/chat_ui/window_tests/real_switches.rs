@@ -67,15 +67,19 @@ fn the_first_menu(cx: &mut TestAppContext, handle: AnyWindowHandle) -> Boxes {
     .unwrap()
 }
 
-/// A press on the row `row` of the first menu: what is drawn now, and what the window said to the agent because of it.
+/// A press on the row `row` of the first menu: what is drawn now, and what the window said to the agent because of it. The drawing is a second turn of the window,
+/// as `fast_mode_home.rs` does it: a press that shuts the menu is seen in the frame after the one that handled it.
 fn press(cx: &mut TestAppContext, handle: AnyWindowHandle, row: &str) -> (Boxes, Vec<chat::Input>) {
-    cx.update_window(handle, |_, window, cx| {
-        forget_told();
-        click_on(window, cx, row);
-        let drawn = drawn_again(window, cx);
-        (drawn, said_so())
-    })
-    .unwrap()
+    let said = cx
+        .update_window(handle, |_, window, cx| {
+            forget_told();
+            click_on(window, cx, row);
+            window.render_frame(cx);
+            said_so()
+        })
+        .unwrap();
+    let drawn = cx.update_window(handle, |_, window, cx| drawn_again(window, cx)).unwrap();
+    (drawn, said)
 }
 
 fn set(id: &str, value: &str) -> chat::Input {
