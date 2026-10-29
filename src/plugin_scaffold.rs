@@ -10,6 +10,16 @@ use std::path::{Path, PathBuf};
 /// Raw source of `extensions/cursio_plugin.rs` embedded into the `cursio` binary.
 pub const RAW_SDK_RS: &str = include_str!("../extensions/cursio_plugin.rs");
 
+/// The edition of the crate that the scaffold writes. The SDK is a file of Cursio's own crate, which is built in edition 2024, and it holds a
+/// let chain, which edition 2021 refuses: until 2026-10-29 the scaffold wrote 2021 and no plugin that `cursio plugin new` made ever built
+/// (F19). A test ties this to the edition of Cursio's own `Cargo.toml`.
+pub const SCAFFOLD_EDITION: &str = "2024";
+
+/// The oldest compiler that builds the SDK and the starter: let chains are stable from Rust 1.88 (edition 2024 alone would say 1.85). Cargo
+/// refuses an older compiler by this line, in its own words and before any code is read, where it would otherwise stop at the let chain with
+/// an error about `let` expressions that does not say what to do.
+pub const SCAFFOLD_RUST_VERSION: &str = "1.88";
+
 /// Returns `src/cursio_plugin.rs` with the first line stamped by the `cursio` build that wrote it.
 pub fn stamped_sdk_rs() -> String {
     let version = env!("CARGO_PKG_VERSION");
@@ -72,13 +82,15 @@ title = "Agents"
 ///
 /// Includes `[workspace]` so Cargo never climbs into a parent workspace and a `[profile.release]`
 /// tuned for fast incremental compilation (`opt-level = 1`, `debug = 0`, `codegen-units = 16`,
-/// `incremental = true`, `strip = true`).
+/// `incremental = true`, `strip = true`). The edition and the compiler are those that the SDK needs
+/// (`SCAFFOLD_EDITION`, `SCAFFOLD_RUST_VERSION`).
 pub fn render_cargo_toml(id: &str) -> String {
     format!(
         r#"[package]
 name = "{id}"
 version = "0.1.0"
-edition = "2021"
+edition = "{SCAFFOLD_EDITION}"
+rust-version = "{SCAFFOLD_RUST_VERSION}"
 
 [workspace]
 
@@ -341,6 +353,8 @@ typed callbacks, host calls, and declarative `tsp` surface builders.
    `src/cursio_plugin.rs`, and `src/main.rs`. The plugin starts **Off**.
 2. **Edit `plugin.toml` and `src/main.rs`**:
    Keep `serde` and `serde_json` as the only dependencies so builds stay fast and offline.
+   The scaffold is Rust edition 2024 with `rust-version = "1.88"`: it needs Rust 1.88 or newer, and
+   an older compiler is refused by Cargo with that number (`rustup update` brings a newer one).
 3. **Build and inspect compiler errors**:
    ```sh
    cursio plugin build <id>
@@ -561,7 +575,10 @@ mod tests {
         let cargo_raw = fs::read_to_string(dir2.join("Cargo.toml")).unwrap();
         let cargo_val: toml::Value = toml::from_str(&cargo_raw).expect("valid Cargo.toml");
         assert_eq!(cargo_val["package"]["name"].as_str(), Some("agent-count"));
-        assert_eq!(cargo_val["package"]["edition"].as_str(), Some("2021"));
+        // Mended to the NEW fact (fix132 r2, F19): this pinned "2021", the edition in which the SDK's let chain never compiled, so a plugin
+        // that `cursio plugin new` made did not build. `plugin_scaffold_edition_tests.rs` holds the edition to the crate's own.
+        assert_eq!(cargo_val["package"]["edition"].as_str(), Some("2024"));
+        assert_eq!(cargo_val["package"]["rust-version"].as_str(), Some("1.88"));
         assert!(cargo_val.get("workspace").is_some(), "must have [workspace]");
         let deps = cargo_val["dependencies"].as_table().expect("[dependencies] table");
         let dep_names: Vec<&str> = deps.keys().map(String::as_str).collect();
@@ -596,4 +613,8 @@ mod tests {
         let _ = fs::remove_dir_all(&root);
     }
 }
+
+#[cfg(test)]
+#[path = "plugin_scaffold_edition_tests.rs"]
+mod edition_tests;
 
