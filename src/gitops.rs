@@ -37,6 +37,10 @@ mod gh;
 mod graph;
 #[cfg(test)]
 mod merge_tests;
+/// What `gh` says when the network, GitHub's servers or its rate limit are the cause, told as the kind of trouble it is (fix132 r5).
+mod network;
+#[cfg(test)]
+mod network_tests;
 mod probe;
 #[cfg(test)]
 mod branch_changes_tests;
@@ -75,6 +79,7 @@ mod range;
 mod unhappy_repos_tests;
 pub use cli::command;
 pub use graph::{Graph, Lane, graph};
+pub use network::Unreachable;
 pub use probe::{Probe, probe};
 /// What the window asks of the command line in this process; the headless server has no window to ask.
 #[cfg(feature = "gui")]
@@ -162,6 +167,9 @@ pub enum Error {
     PrExists { url: String },
     /// Anything else that `gh` refused, in its own words.
     GhFailed { code: Option<i32>, output: String },
+    /// GitHub could not be used just now, and what `gh` said is the network (a reset, a timeout, a name that did not resolve), a gateway that is
+    /// down, a rate limit or a certificate that is not accepted: `why` says which, and `output` keeps `gh`'s own words for the details.
+    GhUnreachable { why: Unreachable, output: String },
     // What taking a commit back refuses (see `undo_last_commit`).
     /// There is no commit before the last one (or no commit at all), so none can be taken off.
     NothingToUndo,
@@ -189,7 +197,8 @@ impl Error {
             | Error::Auth { output }
             | Error::Offline { output }
             | Error::Failed { output, .. }
-            | Error::GhFailed { output, .. } => Some(output),
+            | Error::GhFailed { output, .. }
+            | Error::GhUnreachable { output, .. } => Some(output),
             _ => None,
         }
     }
@@ -259,6 +268,9 @@ impl std::fmt::Display for Error {
             Error::PrExists { url } => write!(f, "this branch has a pull request already: {url}"),
             Error::GhFailed { output, .. } if output.trim().is_empty() => write!(f, "gh failed without saying why"),
             Error::GhFailed { output, .. } => write!(f, "gh said: {}", gist(output)),
+            // The sentence first and `gh`'s own line behind it: the line is what to look up, and not what a person reads first.
+            Error::GhUnreachable { why, output } if output.trim().is_empty() => write!(f, "{}", why.words()),
+            Error::GhUnreachable { why, output } => write!(f, "{} (gh said: {})", why.words(), one_line(&gist(output))),
             Error::NothingToUndo => write!(f, "there is no earlier commit to go back to"),
             Error::MergeCommit => write!(f, "the last commit is a merge: take it back in a terminal, where its two sides can be told apart"),
             Error::NoSuchItem { number } => write!(f, "GitHub has no issue or pull request #{number} for this project"),
@@ -2057,7 +2069,7 @@ pub fn check_failure_log(root: &Path, check_name: &str, link: Option<&str>) -> R
         } else {
             // A run that is still going, or whose log was cleared, is told from the pull request instead; what no waiting or
             // choosing mends (no sign-in, no network, no repository) is told as it is.
-            if let error @ (Error::GhNotSignedIn | Error::Offline { .. } | Error::NotARepo) = gh::failure(&ran) {
+            if let error @ (Error::GhNotSignedIn | Error::Offline { .. } | Error::GhUnreachable { .. } | Error::NotARepo) = gh::failure(&ran) {
                 return Err(error);
             }
         }

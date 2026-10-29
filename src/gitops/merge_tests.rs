@@ -132,7 +132,8 @@ fn when_github_refuses_the_squash_its_own_words_are_given_back_and_no_other_way_
     says(&place, &ready(12), "To get started with GitHub CLI, please run:  gh auth login", 4);
     assert_eq!(pr_merge(&repo, 12), Err(Error::GhNotSignedIn));
     says(&place, &ready(12), "error connecting to api.github.com", 1);
-    assert!(matches!(pr_merge(&repo, 12), Err(Error::Offline { .. })));
+    // Mended to the NEW fact (fix132 r5, F17): a network that `gh` cannot reach is `GhUnreachable`, in its own sentence, and `Offline` is git's.
+    assert!(matches!(pr_merge(&repo, 12), Err(Error::GhUnreachable { why: Unreachable::Network, .. })));
     assert_eq!(merges(&place).len(), 3, "each press is one try, and none is tried again by itself: {:?}", calls(&place));
     place.no_gh();
     assert_eq!(pr_merge(&repo, 12), Err(Error::GhMissing));
