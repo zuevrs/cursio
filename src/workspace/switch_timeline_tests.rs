@@ -38,13 +38,28 @@ fn a_thread_is_marked_at_the_look_that_finds_its_first_row_and_ends_at_the_one_t
 }
 
 #[test]
+fn the_field_takes_words_long_before_the_agent_is_ready_and_it_is_marked_at_the_first_look_that_finds_it() {
+    // build81_thread_ready_start, b2: the first thing a person can use is the field, and the table says when it came.
+    let (mut all, pressed) = started(Way::NewThread, false);
+    assert!(advance(&mut all, 7, Some(Seen::default()), after(pressed, 20)).is_none(), "nothing to use yet");
+    assert!(advance(&mut all, 7, Some(Seen { field: true, ..Seen::default() }), after(pressed, 60)).is_none(), "a field is not yet an agent");
+    assert!(advance(&mut all, 7, Some(Seen { field: true, ..Seen::default() }), after(pressed, 400)).is_none());
+    let record = advance(&mut all, 7, Some(Seen { field: true, ready: true, ..Seen::default() }), after(pressed, 900)).expect("ready");
+    assert_eq!(ms_of(&record, Stage::FieldReady), Some(60), "the first look that found it, and no later one");
+    assert_eq!(ms_of(&record, Stage::ComposerReady), Some(900), "the agent's own readiness stays what it was");
+    let steps: Vec<Stage> = record.steps().into_iter().map(|(stage, _, _)| stage).collect();
+    assert_eq!(steps, [Stage::Press, Stage::FieldReady, Stage::ComposerReady], "in the order a start goes through them, from the press");
+}
+
+#[test]
 fn a_start_to_the_terminal_ends_at_the_agents_first_screen_and_takes_no_notice_of_rows() {
     let (mut all, pressed) = started(Way::ToTerminal, false);
-    assert!(advance(&mut all, 7, Some(Seen { rows: true, ready: true, ..Seen::default() }), after(pressed, 300)).is_none());
+    assert!(advance(&mut all, 7, Some(Seen { rows: true, ready: true, field: true, ..Seen::default() }), after(pressed, 300)).is_none());
     let record = advance(&mut all, 7, Some(Seen { screen_up: true, ..Seen::default() }), after(pressed, 1_250)).expect("the screen is up");
     assert_eq!(ms_of(&record, Stage::TuiFirstScreen), Some(1_250));
     assert_eq!(ms_of(&record, Stage::FirstRow), None);
     assert_eq!(ms_of(&record, Stage::ComposerReady), None);
+    assert_eq!(ms_of(&record, Stage::FieldReady), None, "the agent's own screen has no field of the Thread");
     assert!(record.done);
 }
 
