@@ -15,7 +15,7 @@
 - Panes: `Park pane`, `Picture in picture` and one menu on a right click, keys to resize and move a pane, a lock for a Project's tabs, and a window that stays open when the last tab is closed.
 - omp has windows of its own for `/resume`, `/model`, `/settings`, `/history` and `/tree` with its rewind, dsh is given Cursio's tools and can ask you questions, and the models of routers show the mark of their company.
 - A Computer that does not answer says so quietly and offers `Retry now`, and what you type there shows at once, dim, while the link is slow.
-- A plugin you approved needs approving again when a program file it runs changes, and the first Thread in a folder whose `.mcp.json` names tool programs asks once before they start.
+- A plugin you approved needs approving again when a program file it runs changes.
 - On the command line, `cursio .` and `cursio -e COMMAND` open a folder or run a command in a tab, the `Command line` row in Settings puts `cursio` on your PATH, `cursio git checks --wait` waits for the checks of a pull request, and every command answers `--help`.
 - `Continue` on the first screen puts the adapters of Claude Code, Codex and pi on your Mac, and the first start after an update shows what is new.
 

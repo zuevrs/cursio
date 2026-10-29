@@ -358,80 +358,6 @@ impl Engine {
         }
     }
 
-    /// Whether the session waits for the person's word on the tool programs that the folder's own files name (`folder_tools`): it is
-    /// asked once and answered once, and what was begun with is kept by the Thread. Where nobody is there to ask they are not started: the
-    /// answer that costs nothing, said on the screen and nowhere else.
-    fn hold_for_folder(&mut self, out: &mut Vec<Out>) -> bool {
-        let Some(held) = self.opts.folder_tools.take() else {
-            return false;
-        };
-        // An agent that takes an address and no program starts none of the folder's programs, so there is nothing to allow: the card is not
-        // asked, and the Thread says once that they are left out.
-        if self.tools_by_door() {
-            self.say_left_out(true);
-            return false;
-        }
-        if self.opts.interactive || self.opts.chat && self.opts.omp_rpc {
-            self.ask_about_folder(held, out);
-            return true;
-        }
-        let shown = format!("  {}", self.look.dim(&format!("{} (nobody to ask)", held.declined_words())));
-        self.line(out, Block::Tool, &shown);
-        false
-    }
-
-    /// The card that asks, before the session begins, whether the folder's programs may be started: the question and what it comes to, a
-    /// block that lists each program as it would run, and two ways, `Allow` and `Not now`. On the screen of the pane the list has the same,
-    /// with Enter on the way that starts nothing. The agent is waiting for nothing, so a start that is held does not run down.
-    fn ask_about_folder(&mut self, held: folder_tools::Held, out: &mut Vec<Out>) {
-        let room = self.room();
-        let mut ask = standing_in("folder-tools", &held.title());
-        ask.details = held.lines();
-        let lines = [cut(&held.question(), room.saturating_sub(4)), self.look.dim(&cut(folder_tools::NOTE, room.saturating_sub(4)))];
-        let offers = vec![folder_tools::ALLOW.to_string(), folder_tools::NOT_NOW.to_string()];
-        let mut choice = Choice::new(lines.join("\n"), offers.clone());
-        choice.cursor = 1;
-        // The two ways are said as a permission says its two (`ways`), so that a window makes the buttons of them.
-        let shape = chat::Shape { ways: vec!["allow_once".to_string(), "reject_once".to_string()], ..chat::Shape::default() };
-        let chat_id = self.next_ask();
-        self.asks.push_back(Pending { id: Value::Null, ask, choice, what: What::FolderTools { held }, chat_id, window: Some((offers, shape)) });
-        // No response is waited for while it is asked: nothing has the id 0, and a session is not given up on while a person is asked.
-        self.enter(Phase::Session(0));
-        if self.asks.len() == 1 {
-            self.draw_ask(out);
-        }
-    }
-
-    /// The user answered the card of the folder's programs: `Allow` keeps the word (for this folder and exactly these programs) and begins
-    /// the session with them; anything else, a way let go of or a Ctrl-C, begins it without them, and the next Thread asks again.
-    pub(super) fn settle_folder_tools(&mut self, pending: Pending, picked: Picked, out: &mut Vec<Out>) {
-        let erase = pending.choice.erase();
-        self.put(out, &erase);
-        self.page.fresh = true;
-        let Pending { what, chat_id, .. } = pending;
-        let What::FolderTools { held } = what else {
-            return;
-        };
-        let allowed = matches!(picked, Picked::Option(0));
-        let label = if allowed { folder_tools::ALLOW } else { folder_tools::NOT_NOW };
-        self.window(out, chat::Event::Answered { id: chat_id, label: Some(label.to_string()), ok: allowed });
-        if allowed {
-            let shown = format!("  {} {}", self.look.green("\u{2713}"), self.look.dim(&held.allowed_words()));
-            self.line(out, Block::Tool, &shown);
-            if let Err(error) = held.keep() {
-                let words = format!("this choice could not be kept, so the next Thread here asks again: {}", crate::io_words::why(&error));
-                let shown = format!("  {}", self.look.dim(&words));
-                self.line(out, Block::Tool, &shown);
-            }
-            self.opts.mcp_servers = held.servers;
-            self.skipped_mcp_notes = held.notes;
-        } else {
-            let shown = format!("  {}", self.look.dim(&held.declined_words()));
-            self.line(out, Block::Tool, &shown);
-        }
-        self.new_session(out);
-    }
-
     /// The tool servers that the agent is asked to start for the session: Cursio's own, when the chat was given tools
     /// (`--tools`) and the agent has not said no to them; none otherwise. An agent that takes an address and no program is told the address of
     /// the door of this Thread in place of the program (`door`).
@@ -463,12 +389,6 @@ impl Engine {
     }
 
     pub(super) fn new_session(&mut self, out: &mut Vec<Out>) {
-        // The folder's own tool programs are handed to the agent only once the person has said so: the request waits for the card and is
-        // made again from the answer (`settle_folder_tools`). The one place that every `session/new`, `load`, `resume` and `fork` goes
-        // through, and so the one place that an agent that is driven in this process (omp's own client) is asked through as well.
-        if self.hold_for_folder(out) {
-            return;
-        }
         let id = self.next_id();
         let cwd = self.opts.cwd.to_string_lossy().into_owned();
         let servers = self.mcp_servers();
@@ -917,7 +837,6 @@ pub(crate) fn learned_settings(said: &Value) -> Vec<chat::Setting> {
         list: false,
         tools: crate::config::ChatTools::None,
         mcp_servers: Vec::new(),
-        folder_tools: None,
         checkpoints: None,
         omp_rpc: false,
     });

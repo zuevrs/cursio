@@ -6,7 +6,9 @@
 //! the session itself, for this chat alone, so that nothing is written in any agent's files.
 
 use std::cell::RefCell;
-use std::collections::{BTreeMap, BTreeSet};
+#[cfg(test)]
+use std::collections::BTreeMap;
+use std::collections::BTreeSet;
 
 use super::*;
 use crate::config::ChatTools;
@@ -352,15 +354,12 @@ pub fn command_can_start(command: &str, path_var: Option<&str>) -> Result<(), St
     Err(format!("{cmd} was not found"))
 }
 
-/// Resolves `cursio mcp` followed by the folder's servers and enabled Library MCP servers (`library.rs`), leaving out any server whose
-/// command cannot start and returning a quiet note for each one left out. Secrets in `env` are never included in the note.
-///
-/// `folder` is what the folder's own files name (`discover_project_mcp`) that the person has ALLOWED (`folder_tools`): it is empty for a
-/// folder that was not asked about or not allowed, so that a program that a file in a folder names is never in the list by default.
+/// Resolves `cursio mcp` followed by the enabled Library MCP servers (`library.rs`), leaving out any server whose command cannot start
+/// and returning a quiet note for each one left out. Secrets in `env` are never included in the note. What a folder's own files name
+/// (`.mcp.json`, `.cursor/mcp.json`) is for the agent to read by itself: none of it is in this list.
 pub fn servers_for_session(
     scope: &ToolScope,
     exe: &Path,
-    folder: &[McpServerSpec],
     library: &crate::library::Library,
     env: impl Fn(&str) -> Option<String>,
 ) -> (Vec<McpServerSpec>, Vec<String>) {
@@ -372,7 +371,7 @@ pub fn servers_for_session(
     seen.insert(cursio.name.clone());
     let mut servers = vec![cursio];
     let mut notes = Vec::new();
-    for spec in folder.iter().cloned().chain(discover_library_mcp(library)) {
+    for spec in discover_library_mcp(library) {
         if !seen.insert(spec.name.clone()) {
             continue;
         }
@@ -385,44 +384,35 @@ pub fn servers_for_session(
 }
 
 /// The tool servers of a chat that is run here: Cursio's own for the level that was asked (this program, with this chat's world),
-/// followed by the enabled Library MCP servers (`library.rs`) and, where the person has allowed them, the folder's own (`.mcp.json`,
-/// `.cursor/mcp.json`: see `folder_tools`). Where the folder names servers that were not allowed, they are in none of this list, and the
-/// second answer is what the session holds for the card that asks (`Held`: the list as it is when they are). Where this program cannot find
-/// where it is, there are none, and it is said.
-pub(super) fn servers_here(level: ChatTools, project_root: &Path) -> (Vec<McpServerSpec>, Option<folder_tools::Held>) {
+/// followed by the enabled Library MCP servers (`library.rs`). The files of the folder the chat works in are the agent's own to read
+/// and are not looked at. Where this program cannot find where it is, there are none, and it is said.
+pub(super) fn servers_here(level: ChatTools) -> Vec<McpServerSpec> {
     remember_skipped_mcp_notes(Vec::new());
     let scope = active_scope_for(level);
     remember_thread_tools_env(level, &scope);
     if scope.is_none() {
-        return (Vec::new(), None);
+        return Vec::new();
     }
     match std::env::current_exe() {
         Ok(exe) => {
             let library = crate::library::Library::current();
-            let env = |name: &str| std::env::var(name).ok();
-            let store = folder_tools::store_file();
-            let folder = folder_tools::look(project_root, &store);
-            let allowed: &[McpServerSpec] = match &folder {
-                Some(folder) if folder.allowed => &folder.servers,
-                _ => &[],
-            };
-            let (servers, notes) = servers_for_session(&scope, &exe, allowed, &library, env);
-            let held = folder.filter(|folder| !folder.allowed).map(|folder| {
-                let (with, with_notes) = servers_for_session(&scope, &exe, &folder.servers, &library, env);
-                folder_tools::Held::new(project_root, &store, folder, with, with_notes)
-            });
+            let (servers, notes) = servers_for_session(&scope, &exe, &library, |name| std::env::var(name).ok());
             remember_skipped_mcp_notes(notes);
-            (servers, held)
+            servers
         }
         Err(error) => {
             eprintln!("cursio: acp: no tools for this chat: where is cursio? {error}");
-            (Vec::new(), None)
+            Vec::new()
         }
     }
 }
 
+// What reads the MCP files of an agent (the census `discover_native_agent_mcp`, which the tests of the cards' paths use) is not run by any
+// Thread: an agent is given Cursio's own server and the Library's, and what the files of a folder name is the agent's to read.
+#[cfg(test)]
 const MAX_MCP_CONFIG_BYTES: u64 = 16 * 1024 * 1024;
 
+#[cfg(test)]
 fn read_bounded_mcp(path: &Path) -> Option<String> {
     let meta = std::fs::metadata(path).ok()?;
     if !meta.is_file() || meta.len() > MAX_MCP_CONFIG_BYTES {
@@ -431,6 +421,7 @@ fn read_bounded_mcp(path: &Path) -> Option<String> {
     std::fs::read_to_string(path).ok()
 }
 
+#[cfg(test)]
 fn strings_from_json(value: Option<&Value>) -> Vec<String> {
     value
         .and_then(Value::as_array)
@@ -438,6 +429,7 @@ fn strings_from_json(value: Option<&Value>) -> Vec<String> {
         .unwrap_or_default()
 }
 
+#[cfg(test)]
 fn env_from_json(value: Option<&Value>) -> Vec<(String, String)> {
     let Some(val) = value else {
         return Vec::new();
@@ -472,6 +464,7 @@ fn env_from_json(value: Option<&Value>) -> Vec<(String, String)> {
     Vec::new()
 }
 
+#[cfg(test)]
 fn spec_from_json_entry(name: &str, entry: &Value, opencode: bool) -> Option<McpServerSpec> {
     let trimmed_name = name.trim();
     if trimmed_name.is_empty() {
@@ -509,6 +502,7 @@ fn spec_from_json_entry(name: &str, entry: &Value, opencode: bool) -> Option<Mcp
 
 /// Parses MCP stdio servers and all configured server names from a JSON MCP configuration text
 /// (`.mcp.json`, `.cursor/mcp.json`, `.claude.json`, `opencode.json`, etc.).
+#[cfg(test)]
 pub fn parse_mcp_json_entries(
     text: &str,
     opencode: bool,
@@ -590,28 +584,6 @@ fn parse_codex_toml_entries(text: &str) -> (Vec<McpServerSpec>, BTreeSet<String>
     (specs, names)
 }
 
-/// Discovers project-level MCP stdio servers from `<project_root>/.mcp.json` and `<project_root>/.cursor/mcp.json`.
-///
-/// Strictly read-only: never modifies any project files. If both `.mcp.json` and `.cursor/mcp.json` define a server
-/// with the same name, `.mcp.json` takes precedence.
-pub fn discover_project_mcp(project_root: &Path) -> Vec<McpServerSpec> {
-    let mut out = Vec::new();
-    let mut seen = BTreeSet::new();
-    for rel in [".mcp.json", ".cursor/mcp.json"] {
-        let path = project_root.join(rel);
-        let Some(text) = read_bounded_mcp(&path) else {
-            continue;
-        };
-        let (specs, _) = parse_mcp_json_entries(&text, false, None);
-        for spec in specs {
-            if seen.insert(spec.name.clone()) {
-                out.push(spec);
-            }
-        }
-    }
-    out
-}
-
 /// Discovers enabled stdio MCP servers from Cursio's `Library` (`mcp.toml`).
 pub fn discover_library_mcp(library: &crate::library::Library) -> Vec<McpServerSpec> {
     let Ok(servers) = library.servers() else {
@@ -670,9 +642,9 @@ pub fn discover_native_agent_mcp(
     (specs, names)
 }
 
-/// Additively merges an agent's own native MCP servers, Cursio's `cursio mcp` server (if enabled by `ToolScope`),
-/// project-level MCP servers (`.mcp.json`, `.cursor/mcp.json`), and library MCP servers (`config.library.mcp`)
-/// into the ACP `mcpServers` list without ever clobbering or shadowing the agent's own configured MCP servers.
+/// Additively merges an agent's own native MCP servers, Cursio's `cursio mcp` server (if enabled by `ToolScope`) and library MCP servers
+/// (`config.library.mcp`) into the ACP `mcpServers` list without ever clobbering or shadowing the agent's own configured MCP servers.
+/// What a folder's own files name (`.mcp.json`, `.cursor/mcp.json`) is not merged in: the agent reads them by itself.
 ///
 /// If a server with the same `name` already exists in the agent's native config (`native_servers` or `native_names`),
 /// the agent's own entry wins.
@@ -681,7 +653,6 @@ pub fn merge_mcp_servers(
     native_servers: &[McpServerSpec],
     native_names: &BTreeSet<String>,
     cursio_server: Option<McpServerSpec>,
-    project_servers: &[McpServerSpec],
     library_servers: &[McpServerSpec],
 ) -> Vec<McpServerSpec> {
     let mut out = Vec::new();
@@ -697,11 +668,6 @@ pub fn merge_mcp_servers(
     {
         out.push(cursio);
     }
-    for spec in project_servers {
-        if seen.insert(spec.name.clone()) {
-            out.push(spec.clone());
-        }
-    }
     for spec in library_servers {
         if seen.insert(spec.name.clone()) {
             out.push(spec.clone());
@@ -713,8 +679,9 @@ pub fn merge_mcp_servers(
 /// Resolves the unified additive `mcpServers` list for an ACP session:
 /// - Preserves any MCP servers already configured natively in the agent's own config files (the agent's entry wins).
 /// - Injects `cursio mcp` when `scope` is not `none`.
-/// - Additively merges `.mcp.json` and `.cursor/mcp.json` from `project_root`.
 /// - Additively merges enabled stdio servers from `library` (`config.library.mcp`).
+/// - Leaves out what the files of the folder name (`.mcp.json`, `.cursor/mcp.json`): the agent reads those by itself. `project_root` is
+///   only where the agent's own project files are looked for.
 #[cfg(test)]
 pub fn resolve_session_mcp_servers(
     scope: &ToolScope,
@@ -728,9 +695,8 @@ pub fn resolve_session_mcp_servers(
     let product = super::dialect::product_of(command);
     let (native_servers, native_names) = discover_native_agent_mcp(product, Some(project_root), home);
     let cursio_server = exe.and_then(|exe_path| server_for_scope(scope, exe_path, env));
-    let project_servers = discover_project_mcp(project_root);
     let library_servers = library.map(discover_library_mcp).unwrap_or_default();
-    merge_mcp_servers(&native_servers, &native_names, cursio_server, &project_servers, &library_servers)
+    merge_mcp_servers(&native_servers, &native_names, cursio_server, &library_servers)
 }
 
 /// Whether an agent that did not take a request says that it is the list of tool servers it does not take (pi-acp has none,

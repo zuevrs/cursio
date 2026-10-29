@@ -89,7 +89,6 @@ Cursio is in alpha, so a version can change how something works. These notes lis
 
 - A plugin you approved needs approving again when a program file it runs changes, not only its manifest.
 - Turning a plugin on says how it builds and where it came from, and an agent in a pane can no longer build or develop a plugin that has a source.
-- The first Thread in a folder whose `.mcp.json` or `.cursor/mcp.json` names tool programs shows one card before the agent starts, with `Not now` and `Allow`, because such a program runs with your rights; until you allow it the agent is not handed them.
 - The address field of the browser panel searches the web for what is not an address (DuckDuckGo), a bare address of your own computer or network is opened as http and every other name as https, and the back and forward buttons of a mouse go back and forward.
 - `cursio plugin new` makes a plugin that builds (Rust edition 2024, Rust 1.88 or newer), `cursio plugin list` says `build failed` for a plugin whose last build did not work and `cursio plugin doctor` names the log to read; the shell completions offer every subcommand of `cursio plugin`.
 

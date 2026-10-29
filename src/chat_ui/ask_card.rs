@@ -25,8 +25,6 @@ use gpui_kit::{ElementId, Stateful};
 use std::rc::Rc;
 use widgets::Tempo;
 
-mod folder_tools;
-
 /// The rows of a card that the keys reach by their own letter: `A` to `Z`, as the questionnaire of Cursor has them. The digits `1` to
 /// `9` reach the same rows.
 const LETTERS: usize = 26;
@@ -612,7 +610,7 @@ pub(crate) fn answer_words(ask: &Ask, answer: &chat::Answer) -> String {
         return "Skipped".to_string();
     }
     if ask.what != AskKind::Permission {
-        return folder_tools::allowed_words(ask, label).map_or_else(|| plain(label).into_owned(), str::to_string);
+        return plain(label).into_owned();
     }
     let at = ask.offers.iter().position(|offer| offer == label);
     let way = at.and_then(|at| ask.shape.ways.get(at)).map(String::as_str);
@@ -751,13 +749,7 @@ pub(crate) fn spec_of(ask: &Ask, kind: &str, badge: Option<String>, always: Opti
             spec.title = shape.head.clone().filter(|head| !head.is_empty());
             spec.notes = notes;
             spec.code = ask.details.clone();
-            // The card of a folder's tool programs is a question with two ways, drawn as the two buttons of a permission (`folder_tools`).
-            if folder_tools::is_card(ask) {
-                spec.foot = folder_tools::foot_of(ask);
-                spec.other = None;
-            } else {
-                rows_of(&mut spec, None);
-            }
+            rows_of(&mut spec, None);
         }
     }
     plain_spec(&mut spec);

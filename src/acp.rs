@@ -40,7 +40,6 @@ mod transcript;
 mod wire;
 #[cfg(feature = "gui")]
 mod write;
-mod folder_tools;
 mod unknown_tool;
 
 use std::collections::{HashMap, VecDeque};
