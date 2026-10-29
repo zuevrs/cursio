@@ -37,6 +37,10 @@ fn claudes_permission_mode_raises_by_its_value_and_a_value_that_does_not_raise_a
         ],
     );
     all_ask(Level::Edits, &["claude --permission-mode acceptEdits", "claude --permission-mode=acceptEdits", "claude --model opus --permission-mode acceptEdits"]);
+    // Mended to the NEW fact (fix130, g1): `auto` was `Safe` here ("the help does not say what auto allows"); the adapter 0.99.0 words it "Claude handles
+    // permission decisions", a classifier decides and can refuse, so it asks for as much as `acceptEdits` does and not for the bypass.
+    all_ask(Level::Edits, &["claude --permission-mode auto", "claude --permission-mode=auto", "claude --model opus --permission-mode auto", "claude -p 'fix it' --permission-mode auto"]);
+    all_ask(Level::Full, &["claude --permission-mode auto --permission-mode bypassPermissions", "claude --permission-mode auto --dangerously-skip-permissions"]);
     // The same flag with a value that does not raise: the other choices of the help, one that is none of them, and none at all.
     all_ask(
         Level::Safe,
@@ -44,7 +48,7 @@ fn claudes_permission_mode_raises_by_its_value_and_a_value_that_does_not_raise_a
             "claude --permission-mode plan",
             "claude --permission-mode manual",
             "claude --permission-mode dontAsk",
-            "claude --permission-mode auto",
+            "claude --permission-mode Auto",
             "claude --permission-mode default",
             "claude --permission-mode nonsense",
             "claude --permission-mode",
@@ -63,7 +67,7 @@ fn claudes_permission_mode_raises_by_its_value_and_a_value_that_does_not_raise_a
     assert_eq!(level(&["claude", "--permission-mode", "bypassPermissions"]), Some(Level::Full));
     assert_eq!(level(&["claude", "--permission-mode", "acceptEdits"]), Some(Level::Edits));
     assert_eq!(level(&["claude", "--permission-mode", "plan"]), Some(Level::Safe));
-    assert_eq!(level(&["claude", "--permission-mode", "auto"]), Some(Level::Safe), "the help does not say what auto allows: it is not read as wide");
+    assert_eq!(level(&["claude", "--permission-mode", "auto"]), Some(Level::Edits), "a Manager started in auto is read as Edits (fix130, g1), as acceptEdits is");
 }
 
 #[test]

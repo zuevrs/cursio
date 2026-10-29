@@ -376,6 +376,10 @@ fn claudes_settings_json_that_sets_the_default_mode_is_read_as_the_permission_mo
             r#"claude --settings '{"permissions":{"defaultMode":"acceptEdits"}}'"#,
             r#"claude --settings='{"permissions":{"defaultMode":"acceptEdits"}}' --model opus"#,
             r#"claude --permission-mode plan --settings '{"permissions":{"defaultMode":"acceptEdits"}}'"#,
+            // Mended to the NEW fact (fix130, g1): `auto` raises to Edits by `--permission-mode`, and so it does by the key that holds the mode.
+            r#"claude --settings '{"permissions":{"defaultMode":"auto"}}'"#,
+            r#"claude --settings='{"permissions":{"defaultMode":"auto"}}' --model opus"#,
+            r#"claude --permission-mode plan --settings '{"permissions":{"defaultMode":"auto"}}'"#,
         ],
     );
     assert_eq!(level(&["claude", "--settings", r#"{"permissions":{"defaultMode":"bypassPermissions"}}"#]), Some(Level::Full), "a Manager that was started so is read as it is");
@@ -386,7 +390,7 @@ fn claudes_settings_json_that_sets_the_default_mode_is_read_as_the_permission_mo
             r#"claude --settings '{"permissions":{"defaultMode":"plan"}}'"#,
             r#"claude --settings '{"permissions":{"defaultMode":"default"}}'"#,
             r#"claude --settings '{"permissions":{"defaultMode":"dontAsk"}}'"#,
-            r#"claude --settings '{"permissions":{"defaultMode":"auto"}}'"#,
+            r#"claude --settings '{"permissions":{"defaultMode":"Auto"}}'"#,
             r#"claude --settings '{"permissions":{"defaultMode":"manual"}}'"#,
             r#"claude --settings '{"permissions":{"defaultMode":"bypasspermissions"}}'"#,
             r#"claude --settings '{"permissions":{"defaultMode":"bypassPermissionsX"}}'"#,

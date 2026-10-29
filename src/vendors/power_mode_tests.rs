@@ -21,6 +21,8 @@ const TABLE: &[(&str, &[(&str, Level)])] = &[
             ("default", Level::Safe),
             ("acceptEdits", Level::Edits),
             ("plan", Level::Safe),
+            // fix130, g1: the adapter 0.99.0 offers `auto` (a classifier decides, and it can refuse), and `dontAsk` stays for the older adapters.
+            ("auto", Level::Edits),
             ("dontAsk", Level::Safe),
             ("bypassPermissions", Level::Full),
         ],
@@ -147,7 +149,9 @@ fn a_row_is_a_word_of_the_agent_with_where_it_is_said_and_no_mode_is_named_twice
 #[test]
 fn a_mode_that_no_row_names_is_unknown_and_never_guessed() {
     let claude = VendorId::Claude.spec();
-    for id in ["", "Plan", "PLAN", "plan ", " plan", "plan\n", "plan-mode", "pla", "plans", "auto", "manual", "accept_edits", "acceptedits", "bypass", "default2", "yolo"] {
+    // `auto` was in this list until fix130 (g1): the adapter 0.99.0 offers it and the card has a row for it now (`claudes_auto_...` below). `manual` is
+    // Claude Code's word for `default` and no id of the adapter, so it stays a name that no row has.
+    for id in ["", "Plan", "PLAN", "plan ", " plan", "plan\n", "plan-mode", "pla", "plans", "Auto", "AUTO", "auto ", "manual", "accept_edits", "acceptedits", "bypass", "default2", "yolo"] {
         assert_eq!(mode_level(claude, id), Level::Unknown, "{id:?}");
         assert!(mode_row(claude, id).is_none(), "{id:?}");
     }
@@ -185,6 +189,9 @@ fn the_levels_of_the_rows_are_the_same_facts_as_the_words_of_the_same_card() {
     assert_eq!(mode_level(claude, "acceptEdits"), power("claude --permission-mode acceptEdits", VendorId::Claude));
     assert_eq!(mode_level(claude, "plan"), power("claude --permission-mode plan", VendorId::Claude));
     assert_eq!(mode_level(claude, "default"), power("claude", VendorId::Claude));
+    // Mended to the NEW fact (fix130, g1): `auto` was no row and its start word was `Safe`; both say `Edits` now, the one fact in two places.
+    assert_eq!(mode_level(claude, "auto"), power("claude --permission-mode auto", VendorId::Claude));
+    assert_eq!(mode_level(claude, "dontAsk"), power("claude --permission-mode dontAsk", VendorId::Claude));
     let codex = VendorId::Codex.spec();
     assert_eq!(mode_level(codex, "auto"), power("codex --full-auto", VendorId::Codex));
     assert_eq!(mode_level(codex, "workspace-write"), power("codex -s workspace-write", VendorId::Codex));
@@ -194,6 +201,34 @@ fn the_levels_of_the_rows_are_the_same_facts_as_the_words_of_the_same_card() {
     let gemini = VendorId::Gemini.spec();
     assert_eq!(mode_level(gemini, "yolo"), power("gemini --yolo", VendorId::Gemini));
     assert_eq!(mode_level(gemini, "default"), power("gemini", VendorId::Gemini));
+}
+
+#[test]
+fn claudes_auto_is_edits_by_the_mode_and_by_both_start_words_and_dontask_is_kept_for_the_older_adapters() {
+    // fix130, g1. claude-agent-acp 0.99.0 (the canary, 2026-10-29) offers default, acceptEdits, plan, auto and bypassPermissions; `auto` is worded "Claude
+    // handles permission decisions". A classifier decides each call and it can refuse (`claude --help`: `auto-mode`, "Inspect or reset auto mode
+    // classifier configuration"; Claude Code's hooks page: `PermissionDenied`, "When auto mode denies a tool call"), so it is `Edits`, as `acceptEdits`
+    // is, and not `Full`, which only `bypassPermissions` is. Before this the card had no row for it, a Manager in `auto` was read by the words it was
+    // started with, and it was held under what its mode allows.
+    let claude = VendorId::Claude.spec();
+    assert_eq!(mode_level(claude, "auto"), Level::Edits);
+    let row = mode_row(claude, "auto").expect("a row for `auto`");
+    assert_eq!((row.id, row.name), ("auto", "auto"));
+    assert!(row.why.contains("fixture `claude`") && row.why.contains("CAN refuse"), "{row:?}");
+    let power = |line: &str| power_of(&line.split_whitespace().map(str::to_string).collect::<Vec<_>>(), claude);
+    // The start word and both doors of it (`--settings` carries the key that holds the mode) say the same.
+    assert_eq!(power("claude --permission-mode auto"), Level::Edits);
+    assert_eq!(power("claude --permission-mode=auto"), Level::Edits);
+    assert_eq!(power(r#"claude --settings {"permissions":{"defaultMode":"auto"}}"#), Level::Edits);
+    // Nothing of it is wider than the bypass, which stays the only `Full`.
+    assert_eq!(power("claude --permission-mode auto --dangerously-skip-permissions"), Level::Full);
+    assert_eq!(power("claude --permission-mode bypassPermissions"), Level::Full);
+    // Every mode that the adapter 0.99.0 offers has a row; `dontAsk`, which it does not offer, is kept for the older ones, and says what it is.
+    for id in ["default", "acceptEdits", "plan", "auto", "bypassPermissions"] {
+        assert!(mode_row(claude, id).is_some(), "{id}");
+    }
+    let kept = mode_row(claude, "dontAsk").expect("the older adapters' `dontAsk` is not forgotten");
+    assert_eq!((kept.level, kept.name), (Level::Safe, "don't ask"));
 }
 
 #[test]

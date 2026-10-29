@@ -108,7 +108,9 @@ pub const SPEC: VendorSpec = VendorSpec {
 /// `Safe`. The words are the one our own code names (`--dangerously-skip-permissions`) and, since b191, what `claude --help` says of
 /// `--permission-mode` (the choices acceptEdits, auto, bypassPermissions, manual, dontAsk and plan) and of the flags next to it, as the
 /// orchestrator read it on 2026-10-25. A row at `Safe` is a flag that is NAMED and raises nothing, with its reason in `why`, so that nobody
-/// adds it by habit: `auto` and `--allowedTools` are the two that look wide and are not read as wide, because the help does not say.
+/// adds it by habit: `--allowedTools` is the one that looks wide and is not read as wide, because the help does not say. `auto` was the second
+/// until fix130 (g1, 2026-10-29): the adapter now offers it in a Thread and words it, and the sources say that its classifier can refuse, so it is
+/// `Edits` (the row `auto` of `mode_power` below), by the start word and by the JSON of `--settings` alike.
 /// Read again on 2026-10-28 (fix120, d2, `.par/ref/agent_help/claude.help.txt`): nothing else raises by its own words; `--allowed-tools` is the
 /// second spelling of `--allowedTools`, and `--add-dir` is named. `--settings` (a file or a JSON string "to load additional settings from") can
 /// carry a permission mode: `permissions.defaultMode` is the key of Claude Code's own settings that holds the mode it starts in (the sheet below).
@@ -157,8 +159,8 @@ const POWER: super::power::PowerTable = super::power::PowerTable {
         super::power::PowerWord {
             flags: &["--permission-mode"],
             value: Some("auto"),
-            level: super::power::Level::Safe,
-            why: "not raised: `claude --help` lists it among the choices of --permission-mode (read on 2026-10-25) and does not say what it allows, and a word that is not said is not guessed; it is raised when the owner says what it allows",
+            level: super::power::Level::Edits,
+            why: "the mode of the row `auto` of `mode_power` below, by the start word (fix130, g1; it was `Safe` while nobody had said what it allows): the adapter words it \"Claude handles permission decisions\" and `claude --help` calls its judge \"auto mode classifier\"; it asks the person nothing for what that classifier lets through, and the classifier can still refuse, so it is `Edits` as `acceptEdits` is, and `Full` stays the word of `bypassPermissions` that asks and refuses nothing",
         },
         super::power::PowerWord {
             flags: &["--settings"],
@@ -171,6 +173,12 @@ const POWER: super::power::PowerTable = super::power::PowerTable {
             value: Some("permissions.defaultMode=acceptEdits"),
             level: super::power::Level::Edits,
             why: "the same key as the row above with the mode that `--permission-mode acceptEdits` above is (`claude --help`, read on 2026-10-28)",
+        },
+        super::power::PowerWord {
+            flags: &["--settings"],
+            value: Some("permissions.defaultMode=auto"),
+            level: super::power::Level::Edits,
+            why: "the same key with the mode that `--permission-mode auto` above is (fix130, g1): a value that raises is read the same by either door, so the JSON of `--settings` is no way round the start word",
         },
         super::power::PowerWord {
             flags: &["--allow-dangerously-skip-permissions"],
@@ -197,9 +205,11 @@ const POWER: super::power::PowerTable = super::power::PowerTable {
             why: "not raised: `none` denies every prompt (`claude --help`, read on 2026-10-25), which lowers what the agent may do and asks nothing of a cap",
         },
     ],
-    // What each mode of a Claude Code Thread means (build76). The ids and the words are the adapter's own (`chat_options.rs` fixture `claude_code`);
-    // `--permission-mode` above has the same three that raise, so the two never disagree (`power_mode_tests`). `auto` and `manual`, which
-    // `claude --help` lists and the adapter does not offer, are no row: a mode that is not named is unknown, and the start words decide.
+    // What each mode of a Claude Code Thread means (build76). The ids and the words are the adapter's own (`chat_options.rs` fixture `claude_code`,
+    // and since fix130 the frame of claude-agent-acp 0.99.0 that the canary read on 2026-10-29, `src/vendors/fixtures/claude.json`);
+    // `--permission-mode` above has the same four that raise, so the two never disagree (`power_mode_tests`). `manual`, which `claude --help` lists
+    // and which is the word for `default` (the adapter 0.99.0 names `default` Manual), is no row: a mode that is not named is unknown, and the start
+    // words decide.
     mode_power: &[
         super::power::ModePower {
             id: "default",
@@ -219,6 +229,15 @@ const POWER: super::power::PowerTable = super::power::PowerTable {
             level: super::power::Level::Safe,
             why: "the agent words it \"Planning mode, no actual tool execution\" (chat_options.rs fixture `claude_code`)",
         },
+        super::power::ModePower {
+            id: "auto",
+            name: "auto",
+            level: super::power::Level::Edits,
+            why: "the adapter 0.99.0 words it \"Claude handles permission decisions\" (the canary's frame of 2026-10-29, `.par/ref/wires_raw_2026-10-29/`; the fixture `claude` of `src/vendors/fixtures/` keeps its id and name only): a classifier decides each call, so the person is asked for nothing that it lets through, and it CAN refuse (`claude --help` lists `auto-mode`, \"Inspect or reset auto mode classifier configuration\", `.par/ref/agent_help/claude.help.txt` line 273, and Claude Code's hooks page has `PermissionDenied`, \"When auto mode denies a tool call\", `.par/ref/study_rex_video/src/agents/claude_hooks.md` line 45): not `Full`, which is `bypassPermissions` that refuses nothing, and not `Safe`, which would hold a helper under what the mode allows; `Edits` as `acceptEdits` is, and `--permission-mode auto` above says the same (fix130, g1)",
+        },
+        // Kept for an older adapter, on purpose (fix130, g1): claude-agent-acp 0.99.0 (read on 2026-10-29) offers `auto` where the adapters of
+        // `chat_options.rs` fixture `claude_code` offered `dontAsk`, and Claude Code itself still has the mode (its hooks page lists it). One adapter's
+        // list is not a reason to forget the other's; the canary's `known_legacy_modes.json` says the same, so that it is a note there and no drift.
         super::power::ModePower {
             id: "dontAsk",
             name: "don't ask",
