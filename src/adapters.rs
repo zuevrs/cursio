@@ -694,7 +694,8 @@ fn been_here(w: &Where, adapter: &Adapter) -> bool {
     if folder.exists() || (spec.parent_dir_marks_presence && folder.parent().is_some_and(Path::exists)) {
         return true;
     }
-    let dirs: Vec<PathBuf> = std::env::split_paths(&w.path).collect();
+    // Only the folders named from the root (`agents::path_dirs`): the agent a project's own file puts in a relative folder is not the person's.
+    let dirs = crate::agents::path_dirs(&w.path);
     !crate::agents::installed(&[spec.tui_binary], &dirs).is_empty()
 }
 
