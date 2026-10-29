@@ -487,6 +487,12 @@ fn read_tools() -> Vec<ToolEntry> {
         .collect()
 }
 
+/// What the Tools page says when the system cannot tell where Cursio's own program is, and so no agent can be given the program that serves
+/// its tools: the cause in plain words, and the one thing a person can do (no setting names the path: the program is what the system started).
+pub(crate) fn lost_program_words(error: &std::io::Error) -> String {
+    format!("Cursio cannot tell where its own program is: {}. Open Cursio again from its app and try again", crate::io_words::why(error))
+}
+
 /// How far the steps of reaching a computer have come: a mark and a few words
 /// for each. What went wrong is not said here but in the strip under the computer's line.
 struct Steps {
@@ -1863,7 +1869,7 @@ impl SettingsView {
                 .spawn(async move {
                     match std::env::current_exe() {
                         Ok(exe) => mcp_setup::change_one(agent, remove, false, false, &serve, &exe),
-                        Err(error) => vec![mcp_setup::Line::failed(format!("where is cursio? {error}"))],
+                        Err(error) => vec![mcp_setup::Line::failed(lost_program_words(&error))],
                     }
                 })
                 .await;

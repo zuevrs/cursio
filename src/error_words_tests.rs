@@ -20,6 +20,19 @@ fn an_editor_that_will_not_start_says_why_in_plain_words() {
     assert_eq!(failed(Editor::VsCode, &std::io::Error::other("the launcher is not executable")), "VS Code did not start: the launcher is not executable");
 }
 
+#[cfg(feature = "gui")]
+#[test]
+fn the_tools_page_that_cannot_find_cursio_says_why_in_plain_words_and_what_to_do() {
+    use crate::settings_ui::lost_program_words;
+    assert_eq!(
+        lost_program_words(&std::io::Error::from_raw_os_error(libc::ENOENT)),
+        "Cursio cannot tell where its own program is: it is not there. Open Cursio again from its app and try again"
+    );
+    let said = lost_program_words(&std::io::Error::from_raw_os_error(libc::EACCES));
+    assert!(said.contains("permission was denied") && !said.contains("os error"), "{said}");
+    assert!(!said.contains("where is cursio"), "{said}");
+}
+
 #[test]
 fn a_report_that_cannot_be_made_names_the_folder_and_says_why() {
     let dir = folder("report");
