@@ -25,9 +25,8 @@ fn table_under(text: &str, name: &str) -> Vec<Vec<String>> {
             if seen > 2 {
                 rows.push(cells);
             }
-        } else if seen > 0 {
-            break;
-        } else if line.starts_with("## ") {
+        } else if seen > 0 || line.starts_with("## ") {
+            // The table ends at the first line that is no row, and a heading with no table ends the search.
             break;
         }
     }
