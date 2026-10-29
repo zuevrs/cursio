@@ -77,6 +77,7 @@ mod find;
 mod glide;
 mod govern;
 mod handoff_bar;
+mod held;
 mod mermaid;
 // The list of agents that a Thread is switched with: one list, three ways in (the row `Agent` of the model's menu, the name in the pane's head, the
 // row over the field of an empty Thread), `build77_thread_first`.
@@ -987,8 +988,8 @@ pub struct ChatView {
     /// A letter was typed from the words a moment ago and no frame has been drawn since, so the field that has the keyboard now is not yet the
     /// platform's input handler (`letter_on_words`); cleared by the next draw.
     letters_by_hand: bool,
-    /// Message sent by the user while `restarting` before `Hello { ready: true }` arrived.
-    pending_restart_say: Option<(String, Vec<String>)>,
+    /// What was said while the agent was on its way up, waiting for `Hello { ready: true }` (see `held`): told to the engine in order when it comes.
+    held: Vec<held::Held>,
     /// What was in the composer right before `revert_to_here` replaced it, so the new view's composer keeps `cmd-z` undo history.
     prior_draft: Option<String>,
     pub(super) render_summary: RenderSummary,
@@ -1473,7 +1474,7 @@ impl ChatView {
             restart_prelude: None,
             restarting: false,
             letters_by_hand: false,
-            pending_restart_say: None,
+            held: Vec::new(),
             prior_draft: None,
             render_summary,
             behind: Default::default(),

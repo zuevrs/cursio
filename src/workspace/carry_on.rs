@@ -278,7 +278,8 @@ impl Workspace {
         let said = match (refusal, resume_in_place_line(command.as_deref(), &who, session.as_deref())) {
             (Some(words), _) => Some(words),
             (None, Some(line)) => {
-                self.replace_pane(id, format!("{line}\r"), cwd, session, window, cx);
+                // What waited in the strip for the agent that never came up waits for this one (`begin_again_keeping_held`).
+                self.begin_again_keeping_held(id, window, cx, |this, window, cx| this.replace_pane(id, format!("{line}\r"), cwd, session, window, cx));
                 None
             }
             (None, None) => Some(crate::chat_states::NOT_RESUMED_UNKNOWN),
@@ -308,7 +309,7 @@ impl Workspace {
         let said = match (refusal, fork_in_place_line(command.as_deref(), &who, session.as_deref())) {
             (Some(words), _) => Some(words),
             (None, Some(line)) => {
-                self.replace_pane(id, format!("{line}\r"), cwd, None, window, cx);
+                self.begin_again_keeping_held(id, window, cx, |this, window, cx| this.replace_pane(id, format!("{line}\r"), cwd, None, window, cx));
                 None
             }
             (None, None) => Some(crate::chat_states::NOT_RESUMED_UNKNOWN),

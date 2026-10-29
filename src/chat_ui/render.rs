@@ -103,14 +103,19 @@ impl Render for ChatView {
         let room_under_offers = self.offering.is_some() && self.states.read(cx).fresh(cx);
         self.address(window, cx);
         let restarting = self.restarting;
-        let (who, cwd, usable, nothing, starting, working, hints) = terminal
+        // `agent_up`: the agent can be asked for what it has (the chips of the bar). `usable`: the field takes words, which are held for the agent where it
+        // is still on its way (`held`).
+        let (who, cwd, (agent_up, usable), nothing, starting, working, hints) = terminal
             .read(cx)
             .chat()
             .map(|log| {
                 (
                     log.who.clone(),
                     log.cwd.clone(),
-                    (log.ready || restarting) && !log.over,
+                    {
+                        let agent_up = (log.ready || restarting) && !log.over;
+                        (agent_up, agent_up || (chat_states::takes_words_while_starting(log) && !log.over))
+                    },
                     log.ready && !log.over && log.items.is_empty(),
                     !log.ready && !log.over && log.items.is_empty() && log.asked().is_none(),
                     log.working.is_some(),
@@ -356,7 +361,7 @@ impl Render for ChatView {
         // button on the right, one row of 28 point controls (`slots`). Nothing in it is made smaller to fit, and nothing wraps: what the
         // room is too short for is listed behind the overflow, the send and the model last, so that no label is cut short in a narrow pane.
         // Nothing above the bar (the text has its own room under it) and `field::BOTTOM` under, as the numbers of `field.rs` say.
-        let bar = self.bar(clip.map(IntoElement::into_any_element), voice.map(IntoElement::into_any_element), action.into_any_element(), usable && !working, cx);
+        let bar = self.bar(clip.map(IntoElement::into_any_element), voice.map(IntoElement::into_any_element), action.into_any_element(), agent_up && !working, cx);
         let bottom = div().w_full().min_w_0().px(px(field::SIDE_CONTROLS)).pb(px(field::BOTTOM)).child(bar);
         // The text stands `field::SIDE` from the edge of the card: what the kit leaves at the side of its smallest textarea is part of that.
         let input = div()

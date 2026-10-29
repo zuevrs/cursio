@@ -207,6 +207,11 @@ impl ChatView {
                 }
             })
             .unwrap_or_default();
+        // What waits for the agent to come up stands after what the engine holds, in the same look (`held`): its rows have no `Send now`, for
+        // there is no turn to be put before.
+        let first_held = rows.len();
+        let mut rows = rows;
+        rows.extend(self.held_rows(first_held));
         let summaries: Vec<String> = rows.iter().map(|(_, text, files)| queued_summary(text, files.len())).collect();
         let mut gone = self.queue_moves.borrow_mut().look(&summaries, widgets::now(), widgets::moves()).to_vec();
         if rows.is_empty() && gone.is_empty() {
@@ -227,7 +232,7 @@ impl ChatView {
                 let summary = queued_summary(&text, files.len());
                 let carried = queued_files(&text, files.len());
                 let group: SharedString = format!("queued-{n}").into();
-                let menu = queue_menu(n, place, total, text.clone(), files, &view);
+                let menu = queue_menu(n, place, total, first_held, text.clone(), files, &view);
                 // The one next thing, and a menu for the rest, show when the pointer is on the row or the keyboard is among them: at rest a row
                 // is the words that wait.
                 let ways = div()
@@ -240,7 +245,7 @@ impl ChatView {
                     .opacity(0.0)
                     .group_hover(group.clone(), |style| style.opacity(1.0))
                     .in_focus(|style| style.opacity(1.0))
-                    .child(send_now_button(("queue-send-now", n), place, text, send_now_tip, theme, &view))
+                    .when(place < first_held, |this| this.child(send_now_button(("queue-send-now", n), place, text, send_now_tip, theme, &view)))
                     .child(named(
                         div().flex_none().child(widgets::list_button(
                             ("queue-more-list", n),

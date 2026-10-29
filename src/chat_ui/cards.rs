@@ -1863,11 +1863,13 @@ pub(super) fn send_now_button(
 }
 
 /// What the menu on a row of the queue offers besides "Send now": to change the words (they go back to the field), to go before the
-/// message above or after the one below, or to be taken back out of the queue. `n` is the row, `place` its place among those that wait.
+/// message above or after the one below, or to be taken back out of the queue. `n` is the row, `place` its place among those that wait. The
+/// messages from `first_held` on wait for the agent to come up (`held`) and are moved among themselves, never into the engine's own queue.
 pub(super) fn queue_menu(
     n: usize,
     place: usize,
     total: usize,
+    first_held: usize,
     text: String,
     files: Vec<String>,
     view: &WeakEntity<ChatView>,
@@ -1875,10 +1877,12 @@ pub(super) fn queue_menu(
     let view = view.clone();
     move |mut menu, _, _| {
         let mut rows = vec![("Edit", "queue-edit")];
-        if place > 0 {
+        // The group of a row: the engine's queue ends where the messages that wait for the agent begin.
+        let (from, to) = if place >= first_held { (first_held, total) } else { (0, first_held) };
+        if place > from {
             rows.push(("Move up", "queue-up"));
         }
-        if place + 1 < total {
+        if place + 1 < to {
             rows.push(("Move down", "queue-down"));
         }
         rows.push(("Take it back", "queue-remove"));

@@ -200,6 +200,14 @@ pub fn pill_says_start(covered: bool, wants_middle: bool) -> bool {
     !covered && !wants_middle
 }
 
+/// Whether the field takes words now though the agent is not up (build81, `b2`): its agent is on its way. The Thread is not over, the agent does
+/// not ask to be signed in first (that card is the person's own to answer, `login`), and it is a Thread that has an agent at all (`agentless`
+/// is the room that offers the list of agents). What is said then waits in the window and goes the frame the agent is up (`held`); a person is
+/// never refused for the time the agent takes to start, and the field's grey words are the ordinary ones.
+pub fn takes_words_while_starting(log: &ChatLog) -> bool {
+    !log.ready && !log.over && !log.login && !log.agentless
+}
+
 /// Whether the Thread was asked to go back to a session and could not come up: its program is over and it was never ready (a Thread that was
 /// up and then ended is another thing, which `ended` says). The card in the room is what says it (`State::Failed`), and what the pane round
 /// the card leaves to the card: the red note of the head, the band over the field, and the refusal of a press that would end the pane.
