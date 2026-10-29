@@ -512,16 +512,30 @@ fn a_plugin_that_names_a_kind_of_block_the_protocol_does_not_have_is_answered_in
 }
 
 #[test]
-fn the_name_of_a_plugin_tool_can_be_longer_than_a_client_takes_and_that_is_the_one_known_slip() {
-    // The plugin host takes an id of 40 letters and a tool of 40, and the tool is listed as `plugin_ID_TOOL`: 88 letters. A client puts `mcp__cursio__` in
-    // front of it, and the Messages API takes 64 in all, so what a client could send is 51. This is OWED: to shorten a name or to refuse a manifest is
-    // to change what a plugin's author sees, and is asked first (`report.md` of fix135). When it is mended, this test is mended to the new fact.
+fn the_name_of_a_plugin_tool_that_is_longer_than_a_client_takes_is_listed_short_and_a_call_by_it_is_answered() {
+    // The plugin host takes an id of 40 letters and a tool of 40, and builds the full name `plugin_ID_TOOL`: 88 letters. A client puts `mcp__cursio__` in
+    // front of it, and the Messages API takes 64 in all, so what a client could send is 51. This was the one known slip of the table (fix135, owed).
+    // Since fix139 (b421, mended to the new fact here, r129) such a name is LISTED short, the first 42 letters, `_` and 8 hex letters of the hash of the
+    // whole name (`tool_names.rs`), and a call by the short name is run under the full one (`tests/long_names.rs` has the cases, with a runner that
+    // writes down the names it is called by): the list that a client checks has no fault, and the call is answered in the protocol's shape.
     let id = "i".repeat(40);
     let tool = "t".repeat(40);
     assert!(crate::plugin_host::is_valid_plugin_id(&id) && crate::plugin_host::is_valid_tool_name(&tool));
-    let name = crate::plugin_host::plugin_tool_name(&id, &tool);
-    assert_eq!(name.len(), 7 + 40 + 1 + 40);
-    let entry = json!({"name": name, "inputSchema": {"type": "object"}});
+    let long = plugin_tool(&id, &tool, json!({"type": "object"}));
+    assert_eq!(long.mcp_name.len(), 7 + 40 + 1 + 40);
+    let server = server_of(&[], Plugged::of(vec![long.clone()]), None);
+    let listed = ask(&server, request(5, "tools/list", json!({}))).expect("an answer");
+    let found = answer_faults("tools/list", &json!(5), &listed);
+    assert!(found.is_empty(), "{found:?}");
+    let names: Vec<&str> = listed["result"]["tools"].as_array().unwrap().iter().filter_map(|tool| tool["name"].as_str()).filter(|name| name.starts_with("plugin_")).collect();
+    assert_eq!(names.len(), 1, "{names:?}");
+    assert!(names[0].len() <= NAME_LIMIT, "listed as {:?}, {} letters", names[0], names[0].len());
+    assert_ne!(names[0], long.mcp_name, "the long name is not what is listed");
+    let (answer, found) = called(&server, names[0], json!({}));
+    assert!(found.is_empty(), "{found:#?}\n{answer}");
+    assert_eq!(text_of(&answer), "done it", "a call by the short name reaches the plugin");
+    // The name that the host builds is the long one, and the entry as the host would list it is what the table refuses: the rule is in the listing.
+    let entry = json!({"name": long.mcp_name, "inputSchema": {"type": "object"}});
     let found = faults(spec_table::TOOL, &entry);
     assert_eq!(found.len(), 1, "{found:?}");
     assert!(found[0].starts_with("tool-name: "), "{found:?}");
