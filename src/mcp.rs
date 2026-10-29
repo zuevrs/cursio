@@ -2885,6 +2885,34 @@ impl Server {
             .collect()
     }
 
+    /// The schema that a plugin's tool is listed with, whatever its manifest gave. The plugin host asks that `input_schema` be an object and no
+    /// more, and a client that checks the list (the protocol's own SDK does) refuses the WHOLE list for one schema with no `type: "object"`, with
+    /// `properties` that are not an object of objects or with `required` that is not a list of words; Anthropic's API refuses the whole request for a
+    /// root that is a `oneOf`, `anyOf` or `allOf`. One careless plugin must not leave an agent with none of Cursio's tools, so the schema is made
+    /// to fit and what was right in it stays. The plugin still checks its own arguments.
+    fn object_schema(given: &Value) -> Value {
+        let mut schema = given.as_object().cloned().unwrap_or_default();
+        schema.insert("type".to_string(), json!("object"));
+        for key in ["oneOf", "anyOf", "allOf"] {
+            schema.remove(key);
+        }
+        match schema.get_mut("properties") {
+            Some(Value::Object(properties)) => {
+                for property in properties.values_mut().filter(|property| !property.is_object()) {
+                    *property = json!({});
+                }
+            }
+            Some(_) => {
+                schema.remove("properties");
+            }
+            None => {}
+        }
+        if schema.get("required").is_some_and(|required| !required.as_array().is_some_and(|names| names.iter().all(Value::is_string))) {
+            schema.remove("required");
+        }
+        Value::Object(schema)
+    }
+
     /// Formats a `PluginListedTool` as an MCP `tools/list` entry.
     fn listed_plugin_tool(t: &crate::plugin_proto::PluginListedTool) -> Value {
         let display_name = if t.plugin_name.is_empty() {
@@ -2897,7 +2925,7 @@ impl Server {
             "name": t.mcp_name,
             "title": t.tool_name,
             "description": description,
-            "inputSchema": t.input_schema,
+            "inputSchema": Self::object_schema(&t.input_schema),
             "annotations": {
                 "title": t.tool_name,
                 "readOnlyHint": t.readonly,
@@ -2993,9 +3021,11 @@ impl Server {
                 let content: Vec<Value> = if res.content.is_empty() {
                     vec![json!({ "type": "text", "text": "done" })]
                 } else {
+                    // A plugin's block is its words. Its kind is the plugin's to name, and one that the protocol does not have (or an `image`
+                    // with no data) makes a result that a client refuses, so every block is passed on as the text that it is.
                     res.content
                         .into_iter()
-                        .map(|b| json!({ "type": b.kind, "text": b.text }))
+                        .map(|b| json!({ "type": "text", "text": b.text }))
                         .collect()
                 };
                 Ok(Some(json!({ "content": content, "isError": res.is_error })))
@@ -3339,6 +3369,10 @@ mod ask_hold_tests;
 #[cfg(test)]
 mod text_folding_tests;
 
+/// What the Model Context Protocol requires of the words of a server, as a table that the tests run over every answer (fix135 s5).
+#[cfg(test)]
+pub(crate) mod spec_table;
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -3357,6 +3391,7 @@ mod tests {
     mod power_mode_words;
     mod log_mode;
     mod thread_read;
+    mod spec_shapes;
 
     fn words(items: &[&str]) -> Vec<String> {
         items.iter().map(|item| item.to_string()).collect()
