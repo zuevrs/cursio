@@ -118,13 +118,12 @@ pub fn display_of(agent: &str) -> Option<&'static str> {
 }
 
 /// The seconds of a first-time install are told from this one on: a `1s` that turns into `2s` in a wait that is nearly over is noise, and a
-/// picture of the line would depend on how fast a script ran.
-#[cfg(feature = "gui")]
-const COUNT_FROM: u32 = 3;
+/// picture of the line would depend on how fast a script ran. (The command line counts from it too: `acp::list::quiet`.)
+pub(crate) const COUNT_FROM: u32 = 3;
 
 /// The line that says an agent's adapter is being put on this computer for the first time, with the time that has gone by once it is worth
-/// telling, in the ladder of `elapsed`. One place for the words, so that the Thread's start line and the card of a switch say the same.
-#[cfg(feature = "gui")]
+/// telling, in the ladder of `elapsed`. One place for the words, so that the Thread's start line, the card of a switch and the command line say
+/// the same.
 pub fn preparing_line(who: &str, secs: u32) -> String {
     let who = if who.is_empty() { "the agent" } else { who };
     if secs >= COUNT_FROM {
