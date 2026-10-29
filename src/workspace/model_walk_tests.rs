@@ -463,6 +463,12 @@ struct Walk {
     /// (`CURSIO_WALK_SEED=28 CURSIO_WALK_STEPS=1248`, 4 at 3485, 1 at 2773, 20 at 161, in an empty home and in one with sessions). The draw is
     /// the same either way: the step that opens the panel is drawn and becomes a frame.
     sessions_may_open: bool,
+    /// The machine does not run the walk for a while after each step that leaves a closed tab drawn on its way out: the wall clock goes on
+    /// by more than a closing takes, and the motion clock, which the walk steps by hand, does not (`a_walk_whose_machine_stood_still...`). A
+    /// loaded machine does that between two steps of any walk, and it must not matter.
+    stands_still: bool,
+    /// The tabs (their ids) that it stood still for.
+    stood_for: Vec<u64>,
     /// Ends the process, with a word of where, when the walk stands still.
     watchdog: Watchdog,
     /// How many processes this process had under it before the walk began (other tests of the binary may have some).
@@ -1126,6 +1132,8 @@ impl Walk {
             found: Vec::new(),
             stuck: None,
             sessions_may_open: true,
+            stands_still: false,
+            stood_for: Vec::new(),
             watchdog,
             processes_before,
             talk: std::env::var_os("CURSIO_WALK_TALK").is_some(),
@@ -1205,6 +1213,16 @@ impl Walk {
         self.tell_the_session(cx);
         self.tidy(cx);
         self.tell_the_session(cx);
+        if self.stands_still {
+            // Once for each closed tab: the picture of one stays in the window until the clock that the walk steps takes it away.
+            let fresh: Vec<u64> = self.view.read_with(cx, |ws, _| {
+                ws.leaving.iter().map(|ghost| ghost.serial).filter(|serial| !self.stood_for.contains(serial)).collect()
+            });
+            if !fresh.is_empty() {
+                self.stood_for.extend(fresh);
+                std::thread::sleep(crate::tabs::CLOSING + Duration::from_millis(100));
+            }
+        }
         let ran = began.elapsed();
         self.tally.spend(&name, ran);
         let mut faults = self.check(cx);
@@ -1699,9 +1717,15 @@ pub(super) fn restored_workspace(state: &State, window: &mut Window, cx: &mut Co
 /// One seed: a window, `steps` steps, the window closed. Panics, with the report of `failure`, at the first thing that is wrong.
 /// `calm` leaves the Sessions panel closed, as the normal run does (`Walk::sessions_may_open`).
 fn walk_seed(cx: &mut TestAppContext, seed: u64, steps: usize, calm: bool) -> Tally {
+    walk_seed_as(cx, seed, steps, calm, false)
+}
+
+/// `walk_seed`, on a machine that `stands_still` (or not) for a moment after each tab that it closes (`Walk::stands_still`).
+fn walk_seed_as(cx: &mut TestAppContext, seed: u64, steps: usize, calm: bool, stands_still: bool) -> Tally {
     let _clock = crate::widgets::step_clock_in_test();
     let (_guard, mut walk) = Walk::open(cx, seed);
     walk.sessions_may_open = !calm;
+    walk.stands_still = stands_still;
     for _ in 0..steps {
         let ran = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| walk.once(cx)));
         if let Err(payload) = ran {
@@ -1783,6 +1807,16 @@ walks!(
     seed_1 1, seed_2 2, seed_3 3, seed_4 4, seed_5 5, seed_6 6, seed_7 7, seed_8 8, seed_9 9, seed_10 10,
     seed_11 11, seed_12 12, seed_13 13, seed_14 14, seed_15 15, seed_16 16, seed_17 17, seed_18 18, seed_19 19, seed_20 20,
 );
+
+/// `seed_15` came to rest in 3 s on a quiet machine and not in 60 on a loaded one (fix134 t3, b401): its step 47 closes a tab, the picture of
+/// the tab goes on drawing at its first width because the motion clock that the walk steps by hand does not move, and the strip, which counted
+/// the closing picture by the WALL clock, counted it no longer once a loaded machine had taken longer than a closing between two steps, and so
+/// took another room on every frame (594 and 642 points, for ever). Here the machine stands still for a closing after the tab is closed, at any
+/// speed: the walk must come to rest all the same. It is the same walk, the first 60 steps of it.
+#[gpui_kit::test]
+fn a_walk_whose_machine_stood_still_after_a_tab_was_closed_comes_to_rest_all_the_same(cx: &mut TestAppContext) {
+    walk_seed_as(cx, 15, 60, true, true);
+}
 
 /// A window that ran one step is let go of when it is closed: for no step and then for each command of the walk and one of each event, a
 /// window of three panes in two tabs is made, the step is run in it, the window is closed, and the model of the window and its panes are looked
