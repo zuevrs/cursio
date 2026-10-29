@@ -28,7 +28,9 @@ impl Unreachable {
     pub fn words(&self) -> String {
         match self {
             Unreachable::Network => "could not reach GitHub (the network dropped); try again in a moment".to_string(),
-            Unreachable::Server { status } => format!("GitHub did not answer (HTTP {status}); try again in a moment"),
+            // "error 503", not "HTTP 503": the word of the web is one that only the code knows (`words_insiders_tests`); gh's own line, which says HTTP,
+            // stands behind this sentence.
+            Unreachable::Server { status } => format!("GitHub did not answer (error {status}); try again in a moment"),
             Unreachable::RateLimit { wait_secs: Some(secs) } => {
                 // A whole minute at least: a wait that is told shorter than it is sends a person back to a limit that is still there.
                 let secs = if *secs >= 60 { secs.div_ceil(60) * 60 } else { *secs };

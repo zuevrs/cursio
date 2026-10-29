@@ -209,7 +209,7 @@ fn the_signed_out_and_the_remote_less_are_still_told_first() {
 fn the_sentence_comes_first_and_gh_s_own_line_stays_behind_it_and_is_never_lost() {
     for (said, sentence) in [
         ("Post \"https://api.github.com/graphql\": unexpected EOF", "could not reach GitHub (the network dropped); try again in a moment"),
-        ("HTTP 503: Service Unavailable (https://api.github.com/graphql)", "GitHub did not answer (HTTP 503); try again in a moment"),
+        ("HTTP 503: Service Unavailable (https://api.github.com/graphql)", "GitHub did not answer (error 503); try again in a moment"),
         ("GraphQL: API rate limit already exceeded for user ID 1234567.", "GitHub's rate limit is reached; try again later"),
         ("Post \"https://api.github.com/graphql\": x509: certificate has expired", "could not reach GitHub safely (its certificate was not accepted); check the date and any proxy"),
     ] {
