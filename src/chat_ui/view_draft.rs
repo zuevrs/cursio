@@ -505,12 +505,15 @@ impl ChatView {
         let Some(log) = self.terminal.read(cx).chat() else {
             return;
         };
-        // The rows of a preview are drawn at once, though the agent is not up: they are what the Thread has to show while it starts.
+        // The rows of a preview are drawn at once, though the agent is not up: they are what the Thread has to show while it starts. So are the rows
+        // that a switch of agent carried over from the one before (`ChatLog::voices`, put by the window with the agent that said each): they are
+        // the Thread's own, and the new agent has told nothing yet that could change them (build81 b6: a switch is drawn in its first frame).
         if !log.ready
             && !log.over
             && !log.login
             && !log.who.is_empty()
             && !log.previewing()
+            && log.voices.is_empty()
             && log.items.iter().any(|item| !matches!(item, Item::Note { .. }))
         {
             return;
@@ -823,13 +826,13 @@ impl ChatView {
             return;
         }
         let text = self.composer.read(cx).value().trim().to_string();
-        // `/settings` in a Thread of an agent that has a sheet is that agent's settings, in this window: it is not said to the agent. The
-        // exact word and the typed one (words after it, files with it, any case: `Said::Sheet`) are ONE door, `open_settings_by_command`.
-        if ready && text == "/settings" && self.files.is_empty() && self.settings_door(cx).is_some() {
         // Before the agent is up the windows of its screen cannot open (they read what it has told): the Thread says so.
         if !ready && self.answer_sheet_before_up(&text, window, cx) {
             return;
         }
+        // `/settings` in a Thread of an agent that has a sheet is that agent's settings, in this window: it is not said to the agent. The
+        // exact word and the typed one (words after it, files with it, any case: `Said::Sheet`) are ONE door, `open_settings_by_command`.
+        if ready && text == "/settings" && self.files.is_empty() && self.settings_door(cx).is_some() {
             self.leave_the_command(window, cx);
             self.open_settings_by_command(window, cx);
             return;
