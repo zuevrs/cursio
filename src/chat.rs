@@ -529,6 +529,11 @@ pub enum Event {
     /// replay the session (it can only go on from it), and the Thread is the card again. It is told once, to the window that is there, and is
     /// kept for no window that comes later: a later window is told the session itself.
     Preview { rows: Vec<PreviewRow> },
+    /// Whether the agent says that it takes a message into the turn that is at work (Claude Code's adapter says so in `initialize`, and has
+    /// the request for it), which is what Send now does for it in place of stopping the turn: a Send now of such an agent has no tip that says
+    /// it starts the message as a new turn. It is a thing about the agent and no part of the conversation: the program says it once for each
+    /// connection, and again to a window that comes later.
+    TakesInTurn { can: bool },
 }
 
 /// One thing of a preview (`Event::Preview`): what the person asked (`user`), or what the agent said, as text and nothing else.
@@ -1278,6 +1283,9 @@ pub struct ChatLog {
     /// The agent takes the window's steering and cancelling of a subagent (`Event::Steerable`): the roster has Steer and Cancel for a
     /// subagent that runs only when it does. It stays false for an agent that does not say so.
     pub can_steer_subagents: bool,
+    /// The agent says that it takes a message into the turn that is at work (`Event::TakesInTurn`), so Send now does not stop the turn for
+    /// it. It stays false for an agent that does not say so (Codex and omp are known by their names: `vendors::steers_in_turn`).
+    pub takes_in_turn: bool,
     /// What the Thread has off, one word each in its footer, in the order of `QuietKey` (see `Event::Quiet`).
     pub quiet: Vec<(QuietKey, Quiet)>,
     /// What the agent says of each of its models (`Event::ModelFacts`), in the order it gave them; none for an agent that says nothing.
@@ -1502,6 +1510,17 @@ impl ChatLog {
         self.answered_from.iter().find(|(id, _)| *id == ask).map(|(_, from)| from.as_str())
     }
 
+    /// What the tip of Send now says for this Thread's agent: nothing where it takes the message into the turn that is at work (what it
+    /// said, `Event::TakesInTurn`, or what its name says of it, `vendors::steers_in_turn`), and the honest new-turn line where Send now
+    /// stops the turn and starts the message as a new one.
+    pub fn send_now_tip(&self) -> Option<&'static str> {
+        if self.takes_in_turn {
+            None
+        } else {
+            crate::vendors::send_now_tip(&self.who)
+        }
+    }
+
     /// The one place that says whether the agent can fork a session: what the program told (`Event::Forkable`) lands here.
     pub fn set_can_fork(&mut self, can: bool) {
         self.can_fork = can;
@@ -1617,6 +1636,7 @@ impl ChatLog {
                     can_fork: self.can_fork,
                     can_rewind: self.can_rewind,
                     can_steer_subagents: self.can_steer_subagents,
+                    takes_in_turn: self.takes_in_turn,
                     no_images: self.no_images,
                     can_wake: self.can_wake,
                     seam: self.seam.take(),
@@ -1626,6 +1646,7 @@ impl ChatLog {
             Event::Forkable { can } => self.set_can_fork(can),
             Event::Rewindable { can } => self.set_can_rewind(can),
             Event::Steerable { can } => self.can_steer_subagents = can,
+            Event::TakesInTurn { can } => self.takes_in_turn = can,
             Event::Preparing { who, secs } => {
                 // It comes before the agent has said who it is (the first `Hello`): its name is what the line of the start says till then.
                 if self.who.is_empty() {

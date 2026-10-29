@@ -533,6 +533,25 @@ impl Engine {
         true
     }
 
+    /// Whether this agent takes a message into the turn that is at work by the request that it said it has (Claude Code's `_session/steering`):
+    /// it said so in `initialize` and its card has the request. Codex and omp are steered in other ways and are not asked here.
+    pub(super) fn takes_in_turn(&self) -> bool {
+        self.steering
+            && !self.opts.omp_rpc
+            && self.vendor().is_some_and(|vendor| vendor.acp_quirks.steer_into_turn_request("s", &serde_json::json!([{"type": "text", "text": "."}])).is_some())
+    }
+
+    /// Tells a window whether this agent takes a message into the turn that is at work (`Event::TakesInTurn`), when that is not what it was last
+    /// told. A window takes it as no until it hears, so an agent that does not say it is told nothing, and a program that is begun again
+    /// takes back what the one before it said.
+    pub(super) fn tell_takes_in_turn(&mut self, out: &mut Vec<Out>) {
+        let can = self.takes_in_turn();
+        let told = matches!(self.chat.takes_in_turn, Some(chat::Event::TakesInTurn { can: true }));
+        if can != told {
+            self.window(out, chat::Event::TakesInTurn { can });
+        }
+    }
+
     /// The message of a steer that the agent did not take goes back to the front of the queue, and its row returns to the queued strip: the turn
     /// that is at work is followed by it.
     fn give_back_steer(&mut self, steer: PendingSteer, out: &mut Vec<Out>) {

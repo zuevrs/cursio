@@ -456,13 +456,19 @@ fn only_the_card_of_claude_has_the_request_and_a_blank_one_is_never_made() {
 fn what_one_connection_said_is_not_said_by_the_next_one() {
     let mut talk = at_work(says_it_steers());
     // The program is begun again (a direct start that ended before it answered, or the fallback): the handshake is sent anew.
+    talk.heard();
     let outs = talk.engine.restart_start();
     for out in outs {
-        if let Out::Agent(line) = out {
-            talk.sent.push(serde_json::from_str(&line).expect("a line of JSON"));
+        match out {
+            Out::Agent(line) => talk.sent.push(serde_json::from_str(&line).expect("a line of JSON")),
+            Out::Chat(event) => talk.chat.push(event),
+            _ => {}
         }
     }
     assert_eq!(talk.sent.last().unwrap()["method"], "initialize");
+    // The window is told at once that this program is no longer known to take a message into the turn.
+    let told = talk.heard();
+    assert!(told.iter().any(|event| matches!(event, chat::Event::TakesInTurn { can: false })), "{told:?}");
     // The new one says nothing of steering: the Thread asks it to stop, as it asks any agent that does not say so.
     let id = last_id(&talk);
     talk.hears(json!({"jsonrpc": "2.0", "id": id, "result": initialize_result(None, None)}));
@@ -711,4 +717,43 @@ fn a_stop_after_a_steer_is_the_agents_cancel_and_the_thread_says_nothing_of_the_
     assert!(notes_of(&talk.heard()).is_empty());
     talk.hears(json!({"jsonrpc": "2.0", "id": 3, "result": {"stopReason": "cancelled"}}));
     assert!(notes_of(&talk.heard()).is_empty());
+}
+
+#[test]
+fn the_window_is_told_whether_the_agent_takes_a_message_into_the_turn_and_its_send_now_tip_follows() {
+    let hello = || chat::Event::Hello { who: "Claude Code".into(), cwd: "/work/project".into(), ready: true, session: Some("s1".into()) };
+    // An agent that says it does is told to the window once it is up, and the strip's Send now has no tip that says it starts a new turn.
+    let mut talk = at_work(says_it_steers());
+    let told = talk.heard();
+    assert!(told.iter().any(|event| matches!(event, chat::Event::TakesInTurn { can: true })), "{told:?}");
+    let mut log = chat::ChatLog::default();
+    log_of(told, &mut log);
+    log.apply(hello());
+    assert!(log.takes_in_turn);
+    assert_eq!(log.send_now_tip(), None);
+    // What the agent can do is no part of what was said: a session that is told again from its beginning does not take it back.
+    log.apply(chat::Event::Reset);
+    assert!(log.takes_in_turn);
+    assert_eq!(log.send_now_tip(), None);
+    // A window that comes later is told it again.
+    talk.says(chat::Input::Resend);
+    let again = talk.heard();
+    assert!(again.iter().any(|event| matches!(event, chat::Event::TakesInTurn { can: true })), "{again:?}");
+
+    // An agent that does not say so keeps the honest line: Send now stops the turn and starts the message as a new one.
+    let mut other = at_work(None);
+    let told = other.heard();
+    assert!(!told.iter().any(|event| matches!(event, chat::Event::TakesInTurn { .. })), "an agent that says nothing is told as saying nothing: {told:?}");
+    let mut log = chat::ChatLog::default();
+    log_of(told, &mut log);
+    log.apply(hello());
+    assert!(!log.takes_in_turn);
+    assert_eq!(log.send_now_tip(), Some(crate::vendors::SEND_NOW_NEW_TURN_TIP));
+    // And a log that was told nothing is as it was: the tip comes from the name, as for Codex and omp.
+    let mut plain = chat::ChatLog::default();
+    plain.apply(hello());
+    assert_eq!(plain.send_now_tip(), Some(crate::vendors::SEND_NOW_NEW_TURN_TIP));
+    let mut codex = chat::ChatLog::default();
+    codex.apply(chat::Event::Hello { who: "Codex 0.157.0".into(), cwd: "/work/project".into(), ready: true, session: None });
+    assert_eq!(codex.send_now_tip(), None);
 }

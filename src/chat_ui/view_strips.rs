@@ -219,7 +219,7 @@ impl ChatView {
             .terminal
             .read(cx)
             .chat()
-            .and_then(|log| crate::vendors::send_now_tip(&log.who));
+            .and_then(|log| log.send_now_tip());
         let mut entries: Vec<AnyElement> = rows
             .into_iter()
             .enumerate()

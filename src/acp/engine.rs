@@ -135,6 +135,8 @@ pub(super) struct Telling {
     /// Whether the agent is let go of, and whether it can come back (`asleep.rs`): states of the Thread, told again to a window that comes later.
     asleep: Option<chat::Event>,
     wakeable: Option<chat::Event>,
+    /// Whether the agent takes a message into the turn that is at work (`Event::TakesInTurn`): told again to a window that comes later.
+    takes_in_turn: Option<chat::Event>,
 }
 
 /// How often a window is told that the program is there, which is how a window that comes later knows that it
@@ -1088,6 +1090,7 @@ impl Engine {
             chat::Event::Goal { .. } => self.chat.goal = Some(event.clone()),
             chat::Event::Takes { .. } => self.chat.takes = Some(event.clone()),
             chat::Event::Wakeable { .. } => self.chat.wakeable = Some(event.clone()),
+            chat::Event::TakesInTurn { .. } => self.chat.takes_in_turn = Some(event.clone()),
             chat::Event::Asleep { .. } => self.chat.asleep = Some(event.clone()),
             chat::Event::Titled { .. } => self.chat.titled = Some(event.clone()),
             chat::Event::Quiet { key, quiet } => {
@@ -1266,6 +1269,9 @@ impl Engine {
         }
         if let Some(wakeable) = self.chat.wakeable.clone() {
             out.push(Out::Chat(wakeable));
+        }
+        if let Some(takes_in_turn) = self.chat.takes_in_turn.clone() {
+            out.push(Out::Chat(takes_in_turn));
         }
         if let Some(asleep) = self.chat.asleep.clone() {
             out.push(Out::Chat(asleep));
