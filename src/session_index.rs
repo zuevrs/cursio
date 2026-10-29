@@ -858,9 +858,9 @@ impl Index {
 
 // ---- keeping it up to date -----------------------------------------------------------------------------------------
 
-/// The lock of a refresh: held for as long as the file is open, and let go of when it is closed, also when the process ends.
+/// The lock of a refresh: held until it is dropped, and let go of when the process ends.
 struct Lock {
-    _file: File,
+    file: File,
 }
 
 impl Lock {
@@ -872,7 +872,19 @@ impl Lock {
         // SAFETY: `flock` is given a descriptor that is open, which `file` keeps so; a place that does not know locks says so and the
         // refresh does not go on.
         let taken = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0;
-        taken.then_some(Lock { _file: file })
+        taken.then_some(Lock { file })
+    }
+}
+
+impl Drop for Lock {
+    /// A `flock` belongs to the open file description, not to the descriptor, and a child that was forked while the lock was held has a copy of
+    /// the descriptor until its own `exec` (a thread of the window that starts a program, a test that does, forks in that moment). Closing
+    /// the file does not end the lock then, and the next refresh, a moment after, is told `Busy` by a lock that nobody holds any more. The
+    /// close-on-exec flag does not help: it works at the `exec`, which is just what is waited for. So the lock is let go of by name.
+    fn drop(&mut self) {
+        use std::os::fd::AsRawFd as _;
+        // SAFETY: as in `take`; unlocking a descriptor that is open and locked (or not) harms nothing.
+        unsafe { libc::flock(self.file.as_raw_fd(), libc::LOCK_UN) };
     }
 }
 
@@ -983,3 +995,6 @@ pub fn limit_of(megabytes: u32) -> Option<u64> {
 
 #[cfg(test)]
 mod text_folding_tests;
+
+#[cfg(test)]
+mod lock_tests;
