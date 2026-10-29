@@ -264,7 +264,7 @@ impl Workspace {
             let pinned_items = items.iter().filter(|item| matches!(item, tabs::Item::Tab(ix) if self.tabs[*ix].pinned)).count();
             // A tab that was just closed still has its room while it narrows: the others keep their width until it is gone, and
             // the row does not run over for that moment.
-            let going = self.leaving.iter().filter(|ghost| !ghost.row.pinned && tabs::is_closing(ghost.since.elapsed())).count();
+            let going = self.leaving.iter().filter(|ghost| !ghost.row.pinned && tabs::is_closing(ghost.age())).count();
             // The list of all tabs takes room from the strip while it stands, and what the strip does with that room must not depend on
             // whether it stood in the last frame: `strip_cell` judges by the room the strip has without the list.
             let chip = self.chip_room();

@@ -6,6 +6,7 @@ use crate::config::ClosedTab;
 pub(super) struct Leaving {
     /// The id of the tab it was: each closing is an animation of its own.
     pub serial: u64,
+    /// When it was closed, on the motion clock (`widgets::now`), which is the clock that the picture narrows by (`widgets::eased`).
     pub since: Instant,
     /// What the tab said of itself as it was closed (its mark, its title, how it was).
     pub row: crate::sidebar::Row,
@@ -17,6 +18,17 @@ pub(super) struct Leaving {
     /// In the sidebar: the group it was in (whether the pinned one, and the project), and the tab above it there.
     pub group: (bool, Option<PathBuf>),
     pub above: Option<u64>,
+}
+
+impl Leaving {
+    /// How long ago the tab was closed, on the motion clock. The picture narrows by that clock, so what the strip counts as still going
+    /// (`tabs::is_closing`) has to be told by it too: told by the wall clock, a run whose motion clock is stepped by hand (a walk, a
+    /// script) that stood still for longer than `CLOSING` had a picture that was drawn at its first width and that the strip no
+    /// longer counted, and the strip took another room on every frame, for ever (`fix134`, the walk `seed_15`). A window that runs
+    /// on the wall clock is told the same by either.
+    pub fn age(&self) -> Duration {
+        widgets::now().saturating_duration_since(self.since)
+    }
 }
 
 /// How an agent in a pane is busy when the pane or its tab is asked to close.
@@ -807,12 +819,12 @@ impl Workspace {
             Some((pinned, project, above)) => ((pinned, project), above),
             None => ((tab.pinned, None), None),
         };
-        self.leaving.retain(|ghost| tabs::is_closing(ghost.since.elapsed()));
-        self.leaving.push(Leaving { serial: id, since: Instant::now(), row, width, height, next, group, above });
+        self.leaving.retain(|ghost| tabs::is_closing(ghost.age()));
+        self.leaving.push(Leaving { serial: id, since: widgets::now(), row, width, height, next, group, above });
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(tabs::CLOSING + Duration::from_millis(40)).await;
             let _ = this.update(cx, |this, cx| {
-                this.leaving.retain(|ghost| tabs::is_closing(ghost.since.elapsed()));
+                this.leaving.retain(|ghost| tabs::is_closing(ghost.age()));
                 cx.notify();
             });
         })
