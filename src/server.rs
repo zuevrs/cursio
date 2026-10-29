@@ -4838,10 +4838,10 @@ impl Server {
                     Ok(out) => {
                         let plugins = server.plugin_host().reload_after_update(&id, &out.new_rev);
                         server.tell_everyone(&Reply::Plugins { plugins });
-                        let short = crate::plugin_proto::short_rev(&out.new_rev);
+                        let source = crate::plugin_host::read_source_record(&opts.data_dir, &id);
                         client.reply(&Reply::PluginProgress {
                             what: format!("update:{id}"),
-                            text: format!("Updated {id} to {short}"),
+                            text: crate::plugin_toast::updated(&id, source.as_ref(), &out.new_rev),
                             done: true,
                             error: false,
                         });
@@ -4890,10 +4890,9 @@ impl Server {
                         let _ = server.plugin_host().reload(&id);
                         let plugins = server.plugin_host().list();
                         server.tell_everyone(&Reply::Plugins { plugins });
-                        let short = crate::plugin_proto::short_rev(&src.rev);
                         client.reply(&Reply::PluginProgress {
                             what: format!("rollback:{id}"),
-                            text: format!("Rolled back {id} to {short}"),
+                            text: crate::plugin_toast::rolled_back(&id, &src),
                             done: true,
                             error: false,
                         });

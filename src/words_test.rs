@@ -60,6 +60,7 @@ const UI: &[&str] = &[
     "src/region_ui.rs",
     "src/runs_inbox.rs",
     "src/schedule_words.rs",
+    "src/plugin_toast.rs",
     "src/tsp_view.rs",
     "src/panel.rs",
     "src/hud.rs",
@@ -123,6 +124,9 @@ const BANNED: &[Banned] = &[
     Banned { word: "pty", exact: false, say: "terminal" },
     Banned { word: "stand-in", exact: false, say: "sample agent" },
     Banned { word: "stand-ins", exact: false, say: "sample agents" },
+    // One spelling of the list of things to choose from: the window's is `catalog` (the field of the Plugins page said `catalogue`, b407).
+    Banned { word: "catalogue", exact: false, say: "catalog" },
+    Banned { word: "catalogues", exact: false, say: "catalogs" },
 ];
 
 /// Words that are fine when the word before them is this one: `("repository", "git")` lets "not in a git repository" be said.

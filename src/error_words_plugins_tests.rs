@@ -219,6 +219,8 @@ fn no_place_of_the_plugin_hook_worktree_checkpoint_and_machine_verbs_shows_an_io
         ("src/machines.rs", include_str!("machines.rs")),
         ("src/control.rs", include_str!("control.rs")),
         ("src/main.rs", include_str!("main.rs")),
+        // The one place of `cursio schedule run` that shows a failure of the connection to the session server (b407, i8 a).
+        ("src/schedule_cmd.rs", include_str!("schedule_cmd.rs")),
     ] {
         found.extend(raw_places(name, text));
     }
