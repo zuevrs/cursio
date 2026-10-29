@@ -480,6 +480,14 @@ pub trait VendorAcpQuirks: Send + Sync {
     fn silent_start_note(&self) -> Option<&'static str> {
         None
     }
+
+    /// The names (`type`) of the events that the agent sends on its own protocol and that the Thread has no word for: a line that is one of
+    /// them is left out of what the engine keeps of what the agent printed, where at the end of a run that went wrong it would stand in a
+    /// note as the agent's own words, raw (omp's `advisor_cost_changed`, `fix139`, b412). A NAME LIST of what was seen, never a rule that
+    /// leaves out every line that is JSON: a line that is not in the list is shown as it was.
+    fn unworded_events(&self) -> &'static [&'static str] {
+        &[]
+    }
 }
 
 pub struct NoQuirks;

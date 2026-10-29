@@ -922,6 +922,21 @@ impl Engine {
         crate::vendors::acp_vendor(&self.opts.command, &self.who, self.opts.omp_rpc)
     }
 
+    /// Whether a line that the agent printed is an event of its own protocol that the Thread has no word for, which its card names
+    /// (`VendorAcpQuirks::unworded_events`). Such a line is no talk: it is left out of what is kept of the agent's words, for at the end of a
+    /// run that went wrong the last of them are shown, and a person would read `{"type":"advisor_cost_changed"}` under the failure (b412).
+    /// Only a line that is a JSON object whose `type` is in the list; any other line, JSON or not, is kept as it was.
+    pub(super) fn is_unworded_event(&self, line: &str) -> bool {
+        let line = line.trim();
+        if !line.starts_with('{') || line.len() > crate::acp::omp_rpc::MAX_RPC_LINE_BYTES {
+            return false;
+        }
+        let Some(card) = self.vendor() else { return false };
+        let names = card.acp_quirks.unworded_events();
+        !names.is_empty()
+            && serde_json::from_str::<Value>(line).ok().is_some_and(|event| event.get("type").and_then(Value::as_str).is_some_and(|kind| names.contains(&kind)))
+    }
+
     /// The commands of its own that the agent says it has (`/compact`, `/review`): a window offers them when a
     /// message begins with `/`. They are said again whenever they change, and told to the window when they do.
     pub(super) fn learn_commands(&mut self, update: &Value, out: &mut Vec<Out>) {

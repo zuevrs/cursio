@@ -919,7 +919,7 @@ impl Engine {
                 self.agent(message, &mut out)
             }
             Ev::Noise(line) | Ev::Log(line) => {
-                if !line.trim().is_empty() {
+                if !line.trim().is_empty() && !self.is_unworded_event(&line) {
                     // Kept for the words of an end nobody expected (and shown, for they are the agent's own): the last few lines,
                     // and the head of each, inert.
                     let line = crate::graphemes::head(&inert(&line), MOST_LOG_LINE).to_string();
