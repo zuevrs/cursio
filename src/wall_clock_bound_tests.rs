@@ -10,8 +10,10 @@
 //! or on several, with the comments and the insides of strings left out. A place that is not in `STAY` is a fault of the new test, and says
 //! how to mend it. `STAY` is the places that are, each with how many and why they stay; a number that is higher than the code needs is
 //! lowered, so the table only shrinks. It is a grep and cannot see a bound that is kept in a name (`const WITHIN: Duration = ...;
-//! assert!(took < WITHIN)`), a lower bound (`>=` cannot fail on a slow machine) or a wait that is no assertion (`while elapsed < ...`: a
-//! deadline loop is the cure, not the fault). Its rows are keyed by PATH, like those of `look_rules`: a file that is moved takes its row along.
+//! assert!(took < WITHIN)`; the hostile-session tests keep theirs so, on purpose, in `never_held`: the best of three runs of the whole
+//! scenario, and a bound that is a third of the wait that a held call would have waited for), a lower bound (`>=` cannot fail on a slow
+//! machine) or a wait that is no assertion (`while elapsed < ...`: a deadline loop is the cure, not the fault). Its rows are keyed by
+//! PATH, like those of `look_rules`: a file that is moved takes its row along.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -35,17 +37,14 @@ const STAY: &[(&str, usize, &str)] = &[
     ("src/theme.rs", 1, "the mean of 3,200 workings out of a scheme, 2 ms each for a few microseconds of work: one stall moves the mean by nothing"),
 ];
 
-/// The places that hold a measured time under `SHORTEST_MS` and are NOT looked at and kept: the longest of many calls of the window's own thread
-/// (`watch_calls`) or of the holds of the screen's lock, in the hostile-session tests of `night_computer_wire_hostile` (r122), which were written
-/// on a base that had no such guard, so the merge of r124 met both. A maximum is the measure that a stall of the machine hits (three of them
-/// failed in the crowd of the gate of r123 and passed alone). They are owed a mend (`b400`, the task `fix134`), each to the bound that proves
-/// what its test is about: a call that waited for a connection or for a frame would be held for as long as the pause or the quiet of the line,
-/// which is seconds in most of them and 800 ms in one. The table only shrinks, a file that is not here has none, and a row is never added: a
-/// new test takes one of the ways that the doc above names.
-const OWED: &[(&str, usize, &str)] = &[
-    ("src/session_hostile_reconnect_tests.rs", 5, "owed to b400: the longest call of the window's own thread while a computer is looked for, mended in twelve rounds, asked in a tight loop, dead beside a live one, and never answered by one that listens"),
-    ("src/session_hostile_stream_tests.rs", 8, "owed to b400: the longest call of the window's own thread while a frame is read or a connection is mended (six), and the longest hold of the screen's lock by one frame or one snapshot of many megabytes (two)"),
-];
+/// The places that hold a measured time under `SHORTEST_MS` and are NOT looked at and kept. It was thirteen assertions of the hostile-session
+/// tests of `night_computer_wire_hostile` (r122), written on a base that had no such guard, so the merge of r124 met them: the longest of
+/// many calls of the window's own thread (`watch_calls`) and the longest hold of the screen's lock, a maximum, which is the measure that a stall
+/// of the machine hits (three of them failed in the crowd of the gate of r123 and passed alone). It is EMPTY since the task `fix134` (`t1`,
+/// `b400`): eleven are read by `never_held` of `session_hostile_kit.rs` (the best of three runs of the whole scenario, held to a third of the
+/// shortest wait that a call could be held for, or half of the quiet of its own line), and two are a COUNT of the times that the screen was
+/// taken while a frame of 48 MiB was parsed. Nothing is owed, a row is never added, and a new test takes one of the ways that the doc above names.
+const OWED: &[(&str, usize, &str)] = &[];
 
 /// The text of a Rust file with its comments and the insides of its strings and characters blanked (newlines kept, so a line is the line
 /// of the file): what is searched is code only, never a sentence of a comment or a sample in a string.
@@ -266,6 +265,7 @@ fn sources(dir: &Path, found: &mut Vec<PathBuf>) {
 
 #[test]
 fn a_test_holds_no_measured_time_under_250_ms_but_in_the_places_that_were_looked_at_and_the_table_only_shrinks() {
+    assert!(OWED.is_empty(), "OWED ended empty in the task fix134 and a row is never added: a new test takes one of the ways that the doc names");
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let mut files = Vec::new();
     sources(&root.join("src"), &mut files);
