@@ -182,12 +182,23 @@ fn list(rest: &[String]) -> Result<i32, String> {
 /// Asks the standing session server (started if it is not there) to start a run of a schedule now: what it says of it, or
 /// why it did not. The command line, the settings and the palette all ask this way.
 pub(crate) fn ask_to_run(name: &str) -> Result<String, String> {
-    let mut line = Line::open(true).map_err(|error| format!("no session server to run it ({error})"))?;
-    match line.call(&Request::RunSchedule { name: name.to_string() }).map_err(|error| error.to_string())? {
+    let mut line = Line::open(true).map_err(|error| no_server_words(&error))?;
+    match line.call(&Request::RunSchedule { name: name.to_string() }).map_err(|error| no_answer_words(&error))? {
         Reply::Text { text, .. } => Ok(text),
         Reply::Error { message, .. } => Err(message),
         _ => Err("the session server answered something else".to_string()),
     }
+}
+
+/// What a person is told when the session server cannot be reached to run a schedule: the cause in words (`io_words`), never the system's
+/// own text with its `(os error 2)`.
+pub(crate) fn no_server_words(error: &std::io::Error) -> String {
+    format!("no session server to run it ({})", crate::io_words::why(error))
+}
+
+/// What a person is told when the session server was reached and did not answer.
+pub(crate) fn no_answer_words(error: &std::io::Error) -> String {
+    format!("the session server did not answer: {}", crate::io_words::why(error))
 }
 
 fn run(rest: &[String]) -> Result<i32, String> {
@@ -354,3 +365,5 @@ mod tests {
 }
 #[cfg(test)]
 mod text_folding_tests;
+#[cfg(test)]
+mod words_tests;
