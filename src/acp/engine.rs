@@ -372,9 +372,6 @@ enum What {
     /// A link that the agent asks to have opened (`elicitation/create` of `mode: "url"`): opened if the user says yes, and never
     /// otherwise.
     Link { url: String },
-    /// The tool programs that the folder's own files name, asked about once before the session begins (`folder_tools`): `Allow` keeps
-    /// the word and hands them to the agent. It is this program's own question, and there is no request of the agent's to answer.
-    FolderTools { held: folder_tools::Held },
 }
 
 /// How far the user is in filling in a field.

@@ -222,7 +222,6 @@ mod omp_info_sheets;
 mod omp_tree_sheet;
 mod menus_follow_the_look;
 mod thread_authors;
-mod folder_tools_card;
 mod hit_light;
 mod ask_attach;
 mod at_thread;
