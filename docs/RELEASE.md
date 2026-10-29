@@ -2,7 +2,7 @@
 
 This page is for whoever makes a release of Cursio: a dmg for Macs with Apple silicon, on GitHub.
 
-A release starts with a **tag** `vX.Y.Z` (or `vX.Y.Z-alpha.1` for a test version) on a commit that is already on GitHub and already checked. The tag starts the workflow `Release` (`.github/workflows/release.yml`). It builds `Cursio-X.Y.Z-arm64.dmg` on a GitHub Mac and leaves a **draft** release in this same repository, made with the run's own token: there is no token and no variable to make. A person reads the draft and presses **Publish**. Nothing is public before that. While the repository is private, only the people who have access to it see the release.
+A release starts with a **tag** `vX.Y.Z` (or `vX.Y.Z-alpha.N` for a test version) on a commit that is already on GitHub and already checked. The tag starts the workflow `Release` (`.github/workflows/release.yml`). It builds `Cursio-X.Y.Z-arm64.dmg` on a GitHub Mac and leaves a **draft** release in this same repository, made with the run's own token: there is no token and no variable to make. A person reads the draft and presses **Publish**. Nothing is public before that. While the repository is private, only the people who have access to it see the release.
 
 Pushing `main`, pushing a tag and pressing Publish are the owner's to do, or to say yes to.
 
@@ -26,20 +26,20 @@ Then download the files from the run's page (they come as one zip), unzip them, 
 ## B. Every release
 
 1. **Check the commit that will be tagged.** All the checks of the project pass on exactly that commit: the jobs of `CI` on GitHub, `cargo deny fetch && cargo deny --all-features check advisories` (a new advisory fails with no change of ours), the whole test run and the pictures check.
-2. **Set the version.** `Cargo.toml` says it, and `bundle.sh` copies it into the app. Change `Cargo.toml` and `Cargo.lock` together in one commit. Mend any test that names the old version to the new one. The tag must be `v` and then that text, or the run stops at once.
+2. **Set the version.** `Cargo.toml` says it, and `bundle.sh` copies it into the app. Change `Cargo.toml`, `Cargo.lock` and the sentence of `README.md` that says which alpha this is, together in one commit. No scene, script or test names the version of the build, so none is mended by hand (the made-up versions of some tests stay as they are). The tag must be `v` and then that text, or the run stops at once.
 3. **Push `main`** (the owner's word).
-4. **Tag, and push that tag by name** (the owner's word):
+4. **Tag, and push that tag by name** (the owner's word). `VERSION` is the version of `Cargo.toml`, the text that `cursio --version` says after the word `cursio`:
 
    ```sh
-   git tag -a v0.1.0-alpha.1 COMMIT -m "Cursio 0.1.0-alpha.1"
-   git push origin v0.1.0-alpha.1
+   git tag -a vVERSION COMMIT -m "Cursio VERSION"
+   git push origin vVERSION
    ```
 
    Never `git push --tags`: an old local tag would go with it.
 5. **Wait for `Release`** on the Actions tab. When it is green, the draft release is there, with the five files. (The workflow `CI` also starts its macOS job on a `v*` tag. That is the same commit looked at a second time. The head of `release.yml` says how to stop it.)
 6. **Look at it the way a stranger will.** Download the dmg with a browser (that gives it the mark that a real download has). Use a Mac user account that never ran Cursio (System Settings, Users & Groups, add a standard user; delete it after). Follow `docs/INSTALL.md` word by word: the first open, Open Anyway, each permission when it comes up. Do it on macOS 15 and on macOS 26. Write down anything the page did not say, and mend the page.
 7. **Write what changed.** The draft's notes end with a bold line, `WHAT CHANGED: write it here, then press Publish.` Edit the draft and replace that line.
-8. **Publish.** The workflow marks the draft of a version with a hyphen (`0.1.0-alpha.1`) as **Pre-release**. BEFORE you press the green button, untick `Set as a pre-release` and tick `Set as the latest release`, an alpha too: Cursio's own update check asks GitHub for the latest release (`src/update_check.rs` reads `/releases/latest`), and a repository whose releases are all pre-releases answers it with none, so a later alpha would never see an earlier one. Then press the green button.
+8. **Publish.** The workflow marks the draft of a version with a hyphen (`X.Y.Z-alpha.N`) as **Pre-release**. BEFORE you press the green button, untick `Set as a pre-release` and tick `Set as the latest release`, an alpha too: Cursio's own update check asks GitHub for the latest release (`src/update_check.rs` reads `/releases/latest`), and a repository whose releases are all pre-releases answers it with none, so a later alpha would never see an earlier one. Then press the green button.
 
 ## C. Signing and notarization, when the Apple account exists
 
@@ -73,7 +73,7 @@ Nothing here is in `release.yml` yet, because no secret exists yet. Do the three
 
 ## D. When something goes wrong
 
-- **`Version and names` stops** (at the start of the run, before anything is built): the tag is not `v` and the version of `Cargo.toml`, or the version is not like `0.1.0` or `0.1.0-alpha.1`. Delete the tag (`git push origin :refs/tags/vX`), mend, and tag again. `sh release/check_tag_test.sh` shows the cases.
+- **`Version and names` stops** (at the start of the run, before anything is built): the tag is not `v` and the version of `Cargo.toml`, or the version is not like `X.Y.Z` or `X.Y.Z-alpha.N`. Delete the tag (`git push origin :refs/tags/vX`), mend, and tag again. `sh release/check_tag_test.sh` shows the cases.
 - **`Look at what was made` stops a draft** and says the app has not both programs for Linux computers: read the log of `bundle.sh` just above. To make the app without them on purpose, in `release.yml` take the first `#` away from the line `# CURSIO_LINUX: "0"` (near the top of the job `dmg`).
 - **`Apple did not accept`:** Apple's log is printed in the step. The usual causes are a file that is not signed, no hardened runtime, no secure timestamp.
 - **The job `DRAFT release` stops** (the run is not allowed to write to the repository: Settings, Actions, General, Workflow permissions; or a release of that tag that is already there): mend it, then on the run's page click **Re-run failed jobs**. The build is not made again. To use a tag a second time, delete the draft in the web page first. A published release is never replaced under the same tag.
