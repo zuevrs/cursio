@@ -110,7 +110,13 @@ impl Said {
 
 /// What came back on the connection, to its end, read as an answer. An end with nothing in it is `status` 0.
 pub(super) fn read_answer(stream: &mut TcpStream) -> Said {
-    stream.set_read_timeout(Some(Duration::from_secs(15))).unwrap();
+    read_answer_within(stream, Duration::from_secs(15))
+}
+
+/// The same, with this long to wait for each read: a door that works a long batch off before it says a word is not a door that is silent, and how
+/// long it works is the machine's (the gate of a loaded machine gave 10,000 messages more than fifteen seconds).
+pub(super) fn read_answer_within(stream: &mut TcpStream, wait: Duration) -> Said {
+    stream.set_read_timeout(Some(wait)).unwrap();
     let mut bytes = Vec::new();
     let _ = stream.read_to_end(&mut bytes);
     let text = String::from_utf8_lossy(&bytes).into_owned();
@@ -167,6 +173,13 @@ pub(super) fn request(method: &str, path: &str, headers: &[(String, String)], bo
 /// POSTs a message to the tools, as the agent's client does.
 pub(super) fn post(door: &Door, message: &Value) -> Said {
     raw(door, &request("POST", "/mcp", &usual(door), &message.to_string()))
+}
+
+/// The same, with this long to wait for the first word of the answer and for each word after it (`read_answer_within`).
+pub(super) fn post_within(door: &Door, message: &Value, wait: Duration) -> Said {
+    let mut stream = connect(door);
+    stream.write_all(&request("POST", "/mcp", &usual(door), &message.to_string())).unwrap();
+    read_answer_within(&mut stream, wait)
 }
 
 /// The answer to a request, as JSON.
