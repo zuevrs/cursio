@@ -64,8 +64,7 @@ fn it_does_not_stand_where_something_else_says_so_or_the_agent_is_up_or_gone_or_
     let mut over = starting("Claude Code");
     over.apply(Event::Over);
     assert!(start_facts(&over, false, false, None).is_none(), "a start that ended has the card of a start that failed");
-    let mut agentless = ChatLog::default();
-    agentless.agentless = true;
+    let agentless = ChatLog { agentless: true, ..ChatLog::default() };
     assert!(start_facts(&agentless, false, false, None).is_none(), "nothing is starting where there is no agent");
     let mut signing_in = starting("Claude Code");
     signing_in.login = true;
