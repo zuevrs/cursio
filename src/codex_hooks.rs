@@ -268,6 +268,13 @@ fn without(mut config: toml::Table, keys: &[String]) -> toml::Table {
     config
 }
 
+/// The line break a config is written with: a file that has CRLF in it keeps it, for every line that is joined again, and for the lines
+/// that are added (a config a person keeps in a repository from a Windows machine has every line ending in CRLF, and each of them is
+/// the person's).
+fn line_break_of(text: &str) -> &'static str {
+    if text.contains("\r\n") { "\r\n" } else { "\n" }
+}
+
 /// The config with Codex told to trust these hooks. Where a table for one is
 /// there, the hash in it is put right; the rest are added after everything
 /// else. `None` when they are all trusted already. What was in the config is
@@ -301,8 +308,9 @@ pub fn trust(text: Option<&str>, hooks: &[Mine]) -> Result<Option<String>, Strin
             }
         }
     }
-    let mut changed = lines.join("\n");
-    changed.push('\n');
+    let eol = line_break_of(text.unwrap_or(""));
+    let mut changed = lines.join(eol);
+    changed.push_str(eol);
     let after = parse_config(Some(&changed)).map_err(|problem| format!("would not be valid after the change ({problem})"))?;
     let keys: Vec<String> = wanted.iter().map(|one| one.key.clone()).collect();
     // (A hook the user turned off stays off, and is trusted all the same.)
@@ -335,9 +343,10 @@ pub fn forget(text: Option<&str>, keys: &[String]) -> Result<Option<String>, Str
     if !taken && !notify {
         return Ok(None);
     }
-    let mut changed = lines.join("\n");
+    let eol = line_break_of(text.unwrap_or(""));
+    let mut changed = lines.join(eol);
     if !changed.is_empty() {
-        changed.push('\n');
+        changed.push_str(eol);
     }
     // The line of Cursio's comes out with the care that has always taken it out.
     if notify && let Some(cut) = codex_remove(Some(&changed))? {
