@@ -1,0 +1,178 @@
+//! The quiet line that says the agent is on its way up, in a window (build81_thread_ready_start, `b3`; the owner's answer A471): over a Thread that has
+//! rows it stands under the last row in the room of the working line, it comes 300 ms after the first frame and not before, it is no row of the list,
+//! it goes in the very frame in which the agent says that it is up, and it is not said beside the Thread's own note of a wake. What it says in each
+//! moment, as data, is in `tests/start_line.rs`. No agent runs: the Thread is told by hand, and the time is the window's motion clock, pinned and
+//! moved by the test.
+
+use super::edit_and_revert::Boxes;
+use super::*;
+use crate::chat::{Event, How};
+use std::time::Duration;
+
+const WHO: &str = "Claude Code";
+
+fn message(text: &str) -> Event {
+    Event::User { text: text.into(), queued: false, files: Vec::new() }
+}
+
+/// A Thread that is begun again over what it had said (a switch of the agent, a Thread that goes back to a session): the agent is not up and the
+/// conversation has rows.
+fn with_rows_and_no_agent() -> Vec<Event> {
+    vec![
+        Event::Reset,
+        Event::Hello { who: WHO.into(), cwd: "/w".into(), ready: false, session: None },
+        message("an earlier question"),
+        Event::Started,
+        Event::Said { text: "an earlier answer".into(), fresh: true },
+        Event::Done { how: How::Fine, words: "done".into(), secs: 1 },
+    ]
+}
+
+/// The same with one row only, which is the last: where the line stands is read from it.
+fn with_one_row_and_no_agent() -> Vec<Event> {
+    vec![Event::Reset, Event::Hello { who: WHO.into(), cwd: "/w".into(), ready: false, session: None }, message("an earlier question")]
+}
+
+fn up() -> Event {
+    Event::Hello { who: WHO.into(), cwd: "/w".into(), ready: true, session: Some("s-1".into()) }
+}
+
+/// The window drawn a few frames at `width` by `height`, at the time that it is, and the boxes that are named in the last of them.
+fn drawn(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<ChatView>, width: f32, height: f32) -> Boxes {
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(px(width), px(height)));
+        window.bounds_changed(cx);
+        for _ in 0..3 {
+            view.update(cx, |_, cx| cx.notify());
+            window.render_frame(cx);
+        }
+        crate::probe::forget();
+        view.update(cx, |_, cx| cx.notify());
+        window.render_frame(cx);
+        boxes_drawn()
+    })
+    .expect("the window is open")
+}
+
+/// What the window is told, and one frame drawn after it, with nothing forgotten: what the frame names is what that one frame drew.
+fn hear(cx: &mut TestAppContext, handle: AnyWindowHandle, terminal: &Entity<Terminal>, view: &Entity<ChatView>, told: Vec<Event>) -> Boxes {
+    cx.update_window(handle, |_, window, cx| {
+        terminal.update(cx, |terminal, cx| terminal.hears(&told, cx));
+        view.update(cx, |view, cx| view.sync(cx));
+        window.render_frame(cx);
+        boxes_drawn()
+    })
+    .expect("the window is open")
+}
+
+/// Time goes by on the window's motion clock, which the line reads.
+fn pass(ms: u64) {
+    crate::widgets::advance_clock(Duration::from_millis(ms));
+}
+
+fn names(boxes: &Boxes) -> Vec<&str> {
+    boxes.keys().map(String::as_str).filter(|name| name.starts_with("chat-live") || name.starts_with("chat-edge") || name.starts_with("chat-starting")).collect()
+}
+
+/// The name that says what the line says, if there is a line.
+fn says(boxes: &Boxes) -> Option<&str> {
+    boxes.keys().find_map(|name| name.strip_prefix("chat-live-says-"))
+}
+
+#[gpui_kit::test]
+fn the_line_is_not_there_at_the_first_frame_and_comes_three_hundred_milliseconds_after_it_under_the_last_row(cx: &mut TestAppContext) {
+    let _clock = crate::widgets::step_clock_in_test();
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, with_one_row_and_no_agent());
+    let first = drawn(cx, handle, &view, 860.0, 900.0);
+    assert!(!first.keys().any(|name| name.starts_with("chat-live")), "an agent that is up in less than 300 ms shows nothing: {:?}", names(&first));
+    pass(299);
+    assert!(!drawn(cx, handle, &view, 860.0, 900.0).contains_key("chat-live-line"), "not yet at 299 ms");
+    pass(1);
+    let boxes = drawn(cx, handle, &view, 860.0, 900.0);
+    let line = boxes["chat-live-line"];
+    let last = boxes["msg-box-0"];
+    assert!(says(&boxes).is_some_and(|words| words.starts_with("starting-claude-code")), "it says that the agent starts: {:?}", names(&boxes));
+    let air = line.1 - (last.1 + last.3);
+    assert!((0.0..=12.0).contains(&air), "the line is just under the last row, {air} points: {line:?} under {last:?}");
+    assert!(line.3 <= 28.0, "one line, not a box of lines: {line:?}");
+    assert!(!boxes.contains_key("chat-edge"), "the pill does not say it again over a Thread that has rows: {:?}", names(&boxes));
+    assert!(!boxes.contains_key("chat-starting"), "nor does the room, which is for an empty Thread: {:?}", names(&boxes));
+}
+
+#[gpui_kit::test]
+fn the_line_goes_in_the_very_frame_in_which_the_agent_is_up(cx: &mut TestAppContext) {
+    let _clock = crate::widgets::step_clock_in_test();
+    let (_guard, handle, terminal, view) = chat_window(cx, true, with_rows_and_no_agent());
+    drawn(cx, handle, &view, 860.0, 900.0);
+    pass(500);
+    assert!(drawn(cx, handle, &view, 860.0, 900.0).contains_key("chat-live-line"), "it was there");
+    let over = hear(cx, handle, &terminal, &view, vec![up()]);
+    assert!(!over.keys().any(|name| name.starts_with("chat-live")), "and it went in the frame that heard the hello: {:?}", names(&over));
+    pass(5000);
+    let rest = drawn(cx, handle, &view, 860.0, 900.0);
+    assert!(!rest.keys().any(|name| name.starts_with("chat-live")), "and a Thread at rest has none: {:?}", names(&rest));
+}
+
+#[gpui_kit::test]
+fn an_agent_that_is_up_before_the_line_has_come_shows_no_line_at_all(cx: &mut TestAppContext) {
+    let _clock = crate::widgets::step_clock_in_test();
+    let (_guard, handle, terminal, view) = chat_window(cx, true, with_rows_and_no_agent());
+    drawn(cx, handle, &view, 860.0, 900.0);
+    pass(200);
+    assert!(!drawn(cx, handle, &view, 860.0, 900.0).keys().any(|name| name.starts_with("chat-live")));
+    hear(cx, handle, &terminal, &view, vec![up()]);
+    for ms in [100, 300, 1000] {
+        pass(ms);
+        let boxes = drawn(cx, handle, &view, 860.0, 900.0);
+        assert!(!boxes.keys().any(|name| name.starts_with("chat-live")), "no line at {ms} ms after the hello: {:?}", names(&boxes));
+    }
+}
+
+#[gpui_kit::test]
+fn the_line_is_no_row_of_the_list_and_the_conversation_does_not_know_it(cx: &mut TestAppContext) {
+    let _clock = crate::widgets::step_clock_in_test();
+    let (_guard, handle, terminal, view) = chat_window(cx, true, with_rows_and_no_agent());
+    drawn(cx, handle, &view, 860.0, 900.0);
+    let rows = cx.update(|cx| view.read(cx).rows.len());
+    let items = cx.update(|cx| terminal.read(cx).chat().map_or(0, |log| log.items.len()));
+    pass(400);
+    let boxes = drawn(cx, handle, &view, 860.0, 900.0);
+    assert!(boxes.contains_key("chat-live-line"), "the line is there: {:?}", names(&boxes));
+    assert_eq!(cx.update(|cx| view.read(cx).rows.len()), rows, "the list has no row for it, so the find and the selection do not know it");
+    assert_eq!(cx.update(|cx| terminal.read(cx).chat().map_or(0, |log| log.items.len())), items, "and the conversation has no item for it");
+}
+
+#[gpui_kit::test]
+fn the_field_takes_a_message_under_the_line_and_the_message_waits_in_the_strip_in_the_same_frames(cx: &mut TestAppContext) {
+    let _clock = crate::widgets::step_clock_in_test();
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, with_rows_and_no_agent());
+    forget_told();
+    drawn(cx, handle, &view, 860.0, 900.0);
+    pass(400);
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |view, cx| {
+            view.composer.update(cx, |input, cx| input.set_value("while you start", window, cx));
+            view.empty = false;
+            view.send(window, cx);
+        });
+    })
+    .unwrap();
+    let boxes = drawn(cx, handle, &view, 860.0, 900.0);
+    assert!(boxes.contains_key("chat-live-line"), "the line stays: {:?}", names(&boxes));
+    assert!(boxes.contains_key("chat-queued-strip"), "and the message stands in the strip over the field");
+    assert!(said_so().is_empty(), "it was told to no one");
+}
+
+#[gpui_kit::test]
+fn a_thread_that_is_woken_says_it_in_its_own_note_and_the_line_of_the_start_does_not_say_it_twice(cx: &mut TestAppContext) {
+    let _clock = crate::widgets::step_clock_in_test();
+    let mut told = vec![message("hi"), Event::Started, Event::Said { text: "hello".into(), fresh: true }, Event::Done { how: How::Fine, words: "done".into(), secs: 1 }];
+    told.extend([Event::Asleep { on: true }, Event::Asleep { on: false }, Event::Hello { who: WHO.into(), cwd: "/w".into(), ready: false, session: Some("s-1".into()) }]);
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, told);
+    drawn(cx, handle, &view, 860.0, 900.0);
+    for ms in [400, 1000, 5000] {
+        pass(ms);
+        let boxes = drawn(cx, handle, &view, 860.0, 900.0);
+        assert!(!boxes.keys().any(|name| name.starts_with("chat-live")), "a wake is said by its note and not by the line, at {ms} ms: {:?}", names(&boxes));
+    }
+}

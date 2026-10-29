@@ -302,8 +302,9 @@ impl ChatView {
 
     /// What is going on, as a pill on the top edge of the field: it is starting, it is at work (and for how long), it waits to be
     /// answered, it is over. Nothing when nothing is. `covered` and `wants_middle` are what the room asked for in this frame (see
-    /// `chat_states::pill_says_start`).
-    pub(super) fn edge(&self, covered: bool, wants_middle: bool, cx: &mut Context<Self>) -> Option<AnyElement> {
+    /// `chat_states::pill_says_start`), and `line_up` is whether the quiet line of the start has come (`live_line::start_facts`): the pill is
+    /// where that line stands in a Thread that has no row to hang it under and whose field is at the foot, and in no other.
+    pub(super) fn edge(&self, covered: bool, wants_middle: bool, line_up: bool, cx: &mut Context<Self>) -> Option<AnyElement> {
         let theme = self.theme;
         let log = self.terminal.read(cx).chat()?;
         // The pill shrinks, and what does not fit is cut, where the pane is narrow: what is at work gives way to how many agents run and to
@@ -354,7 +355,9 @@ impl ChatView {
                 // What stands on the card's top edge is the way back alone, in the pill of the start: the field's own words say the rest.
                 return self.way_back(cx).map(|button| pill.px(px(S1)).child(button).into_any_element());
             }
-            if log.items.is_empty() && !chat_states::pill_says_start(covered, wants_middle) {
+            // Over a conversation the line under its last row says that the agent starts, and in the empty room the room does (`Starting`): the
+            // pill says it only where neither can, and only once the line has come, so that it is said once and not before `COME_AFTER`.
+            if !log.items.is_empty() || !chat_states::pill_says_start(covered, wants_middle) || !line_up {
                 return None;
             }
             return Some(

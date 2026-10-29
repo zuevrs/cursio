@@ -181,17 +181,18 @@ impl Workspace {
             }
             // What the line of the start says, once it is drawn: where the adapter of the agent is being put on this computer for the first
             // time it says so (fix105).
-            if (crate::probe::drawn_of("chat-starting").is_some() || crate::probe::drawn_of("chat-start").is_some())
+            // Over a conversation it is the quiet line under the last row (`chat-live-line`, `live_line::start_facts`).
+            if (crate::probe::drawn_of("chat-starting").is_some() || crate::probe::drawn_of("chat-start").is_some() || crate::probe::drawn_of("chat-live-line").is_some())
                 && let Some(words) = chat.read(cx).starting_describe(cx)
             {
                 out.push_str(&format!("start line: {words}\n"));
             }
-            let attached = chat.read(cx).attached();
             // What was said before the agent was up and waits for it (`chat_ui::held`).
             let held = chat.read(cx).held_words();
             if !held.is_empty() {
                 out.push_str(&format!("held: {held:?}\n"));
             }
+            let attached = chat.read(cx).attached();
             if !attached.is_empty() {
                 out.push_str(&format!("attached: {attached:?}\n"));
             }

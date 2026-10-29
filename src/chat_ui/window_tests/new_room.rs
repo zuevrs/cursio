@@ -509,9 +509,16 @@ fn the_first_message_lays_the_thread_out_in_that_one_frame_and_the_field_glides_
 fn while_the_agent_starts_the_field_is_already_in_the_middle_and_does_not_move_when_it_is_up(cx: &mut TestAppContext) {
     // `Reset` and a `Hello` that is not ready: the program has been asked for and has not said it is up.
     let starting = vec![Event::Reset, Event::Hello { who: "Claude Code".into(), cwd: "/w".into(), ready: false, session: None }];
+    let _clock = widgets::step_clock_in_test();
     let (_guard, handle, terminal, _view) = slash_window(cx, starting);
     cx.update_window(handle, |_, window, cx| {
+        // Mended by build81 b3: the line of the start comes 300 ms after the first frame (`live_line`): the first frame has the field and no line,
+        // and the field stands where it will stand when the line has come and when the agent is up.
+        let first = drawn(window, cx, 900.0, 700.0);
+        assert!(!first.contains_key("chat-starting"), "the first frame says nothing yet: {:?}", names_of(&first));
+        widgets::advance_clock(std::time::Duration::from_millis(300));
         let waiting = drawn(window, cx, 900.0, 700.0);
+        assert_eq!(at(&waiting, "chat-field"), at(&first, "chat-field"), "the field did not move for the line");
         let (room, field) = (at(&waiting, "chat-state-room"), at(&waiting, "chat-field"));
         assert!(field.1 > 700.0 / 3.0 && bottom(field) < 700.0 * 2.0 / 3.0, "the field is in the middle while the agent starts: {field:?}");
         let line = at(&waiting, "chat-starting");

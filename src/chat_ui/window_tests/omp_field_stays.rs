@@ -319,7 +319,12 @@ fn a_new_thread_of_omp_that_starts_plainly_keeps_its_field_in_the_middle_from_it
     let frames = play(cx, handle, &terminal, &view, start(Some("omp-1")));
     in_the_middle(&frames, "a plain start of omp");
     assert!(frames.iter().all(|frame| frame.line.contains("state \"plain\"")), "it is the plain room all the way:\n{}", timeline(&frames));
-    assert!(frames[0].line.contains("chat-starting"), "its first frame says that the agent is starting:\n{}", timeline(&frames));
+    // Mended by build81 b3: the line of the start comes 300 ms after the first frame (`live_line`, the owner's A471: the field is ready at once and
+    // one quiet line says that the agent starts), so the first frame says nothing, the line stands from 300 ms until the agent is up, and the field
+    // is where it was all the while (the agent says it is up at 1000 ms in `start`).
+    assert!(!frames[0].line.contains("chat-starting"), "its first frame says nothing yet:\n{}", timeline(&frames));
+    assert!(frames.iter().filter(|frame| frame.at >= 300 && frame.at < 1000).all(|frame| frame.line.contains("chat-starting")), "the line says that the agent is starting from 300 ms on:\n{}", timeline(&frames));
+    assert!(frames.iter().filter(|frame| frame.at >= 1000).all(|frame| !frame.line.contains("chat-starting")), "and it is gone when the agent is up:\n{}", timeline(&frames));
 }
 
 #[gpui_kit::test]
