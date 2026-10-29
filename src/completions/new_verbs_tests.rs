@@ -41,3 +41,19 @@ fn bash_and_zsh_list_both_verbs_and_complete_what_follows_each() {
     let open = zsh.split("        open)\n").nth(1).and_then(|rest| rest.split(";;").next()).expect("a case for open");
     assert!(open.contains("compadd -- --machine") && open.contains("_files"), "{open}");
 }
+
+/// r125 mend: fix132 r7 made the usage text name all fifteen subcommands of `cursio plugin` and its `--skill`, and the completions still offered
+/// six (the test that holds the usage and the completions to each other went red). The completions now offer every one that the command has.
+#[test]
+fn plugin_is_offered_with_every_subcommand_it_has_and_its_skill_flag() {
+    let plugin = verb_named("plugin");
+    let has: Vec<&str> = crate::plugin_cmd::SUBCOMMANDS.iter().map(|(name, _)| *name).collect();
+    let offered: Vec<&str> = plugin.then.to_vec();
+    for name in &has {
+        assert!(offered.contains(name), "`cursio plugin {name}` is not offered after `plugin`: {offered:?}");
+    }
+    for name in &offered {
+        assert!(has.contains(name), "`{name}` is offered after `plugin` and the command has no such subcommand: {has:?}");
+    }
+    assert!(plugin.flags.contains(&"--skill"), "{:?}", plugin.flags);
+}
