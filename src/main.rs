@@ -893,6 +893,9 @@ mod words_insiders_tests;
 mod computers_tests;
 
 #[cfg(test)]
+mod agent_files_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use std::collections::{BTreeMap, BTreeSet};
