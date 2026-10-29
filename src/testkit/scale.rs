@@ -23,10 +23,25 @@
 
 use crate::testkit::alloc::peak_of;
 use crate::testkit::mutate::thread_cpu_time;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::fmt;
 use std::hint::black_box;
 use std::time::Duration;
+
+thread_local! {
+    /// A clock that stands in for the thread's CPU clock on this thread, set only by the tests of the kit's own arithmetic (`tests::counting`):
+    /// they count the steps that their work takes and read that, so that what they say of sizes, medians, the guard and the verdict cannot be
+    /// bent by a load or by the system moving the thread to a slower core (`b422`). Nothing else sets it.
+    static STAND_IN_CLOCK: Cell<Option<fn() -> Duration>> = const { Cell::new(None) };
+}
+
+/// What the clock of the kit says now: the thread's own CPU clock, or the stand-in that a test of the kit installed for this thread.
+fn clock() -> Duration {
+    match STAND_IN_CLOCK.get() {
+        Some(stand_in) => stand_in(),
+        None => thread_cpu_time(),
+    }
+}
 
 /// A run that costs less CPU than this at the first size tells nothing: the size is made four times larger and the run is made again.
 pub const NOISE: Duration = Duration::from_millis(5);
@@ -135,9 +150,9 @@ pub fn yardstick() -> Duration {
         black_box(yard_work(table));
         let mut readings = [Duration::ZERO; YARD_READINGS];
         for reading in &mut readings {
-            let began = thread_cpu_time();
+            let began = clock();
             black_box(yard_work(table));
-            *reading = thread_cpu_time().saturating_sub(began);
+            *reading = clock().saturating_sub(began);
         }
         readings.sort();
         readings[YARD_READINGS / 2]
@@ -263,9 +278,9 @@ fn median<T: Ord + Copy>(mut three: [T; RUNS]) -> T {
 /// One run: what the work cost on this thread's CPU clock, what it held at its most, and what it gave (dropped by the caller after the
 /// clock has stopped: the end of a result is not the work).
 fn one_run<F: FnOnce() -> R, R>(work: F) -> (Duration, usize, R) {
-    let began = thread_cpu_time();
+    let began = clock();
     let (out, peak) = peak_of(work);
-    (thread_cpu_time().saturating_sub(began), peak, out)
+    (clock().saturating_sub(began), peak, out)
 }
 
 /// The exponent that takes `from` to `to` over a growth of `by` times.
@@ -406,13 +421,66 @@ mod tests {
         assert_eq!(grown.n[2], grown.n[0] * 16);
     }
 
+    thread_local! {
+        /// The steps that the work of a counting test has taken on this thread.
+        static STEPS: Cell<u64> = const { Cell::new(0) };
+    }
+
+    fn steps_so_far() -> Duration {
+        Duration::from_nanos(STEPS.get())
+    }
+
+    /// A thread whose clock is the count of steps (a step is a nanosecond) until this is dropped. For a test of what the kit does with the
+    /// numbers that it reads: the sizes that it picks, the median, the projection that the guard looks at, the exponent and the verdict. With the
+    /// CPU clock such a test failed at a load of 40 and passed alone (b422): a thread that the system moves to a slower core in the middle of a
+    /// row bends the exponent between two sizes, and a machine that runs the yardstick five times slower gives the guard five times as much, so
+    /// that a projection of nine seconds is no longer over it and the row runs for minutes.
+    struct Counting;
+
+    fn counting() -> Counting {
+        STEPS.set(0);
+        STAND_IN_CLOCK.set(Some(steps_so_far));
+        Counting
+    }
+
+    impl Drop for Counting {
+        fn drop(&mut self) {
+            STAND_IN_CLOCK.set(None);
+        }
+    }
+
+    /// Work of `units` steps, counted and not done: the clock of a counting test moves by a nanosecond for each.
+    fn counted(units: u64) -> u64 {
+        STEPS.set(STEPS.get() + units);
+        units
+    }
+
     #[test]
     fn a_loop_in_a_loop_has_an_exponent_of_about_two_and_is_a_defect() {
-        // 1,500 x 1,500 is a few milliseconds, and 16 times the size is 256 times the work: the guard of a second keeps the last size from being run.
-        let grown = row("kit/quadratic", 1_500).guard(Duration::from_secs(1)).grow(|n| move || (0..n).map(|_| spin(n as u64)).sum::<u64>());
+        let _counting = counting();
+        // 1,500 x 1,500 steps is 2.25 ms, under the noise, so the size is made four times larger (6,000: 36 ms; 24,000: 576 ms), and 16 times the
+        // size is 256 times the work: the guard of a second keeps the last size from being run, on any machine, because the yardstick of a
+        // counted clock reads nothing and the factor of the machine is 1.
+        let grown = row("kit/quadratic", 1_500).guard(Duration::from_secs(1)).grow(|n| move || (0..n).map(|_| counted(n as u64)).sum::<u64>());
+        assert!((grown.time - 2.0).abs() < 1e-9, "{}", grown.line());
         assert!(grown.time > 1.7, "{}", grown.line());
         assert_eq!(grown.verdict, Verdict::Defect, "{}", grown.line());
         assert!(grown.skipped, "the 16n run would have cost minutes: {}", grown.line());
+        assert_eq!(grown.slowness, 1.0, "a counted clock has no slow machine: {}", grown.line());
+    }
+
+    #[test]
+    fn a_counted_clock_is_this_threads_own_and_goes_when_its_guard_does() {
+        assert!(STAND_IN_CLOCK.get().is_none());
+        {
+            let _counting = counting();
+            assert_eq!(clock(), Duration::ZERO);
+            counted(5);
+            assert_eq!(clock(), Duration::from_nanos(5));
+            assert!(std::thread::spawn(|| STAND_IN_CLOCK.get().is_none()).join().expect("the other thread ended"), "another thread reads its CPU clock");
+        }
+        assert!(STAND_IN_CLOCK.get().is_none(), "the CPU clock is back");
+        assert!(yardstick() > Duration::ZERO, "and the yardstick reads it");
     }
 
     #[test]
