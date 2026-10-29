@@ -161,8 +161,16 @@ impl Engine {
         }
         // An answer of the tool that asks the person, kept for a call that never came back, is read by nobody now.
         self.drop_kept_answers(true, out);
+        // A steer that was not answered before the turn ended. Claude Code's adapter answers `promptRequired` to one that comes after the turn is
+        // settled, and the answer comes behind the end of the turn: a turn that ended by itself had nothing to take the message into, which is
+        // no fault, and the message is the next in line. A turn that was stopped or failed may or may not have taken it: that is the plain note.
+        let by_itself = matches!(&result, Ok(value) if text(value, "stopReason").unwrap_or("end_turn") == "end_turn");
         for steer in std::mem::take(&mut self.pending_steers).into_iter().rev() {
-            self.fail_pending_steer(steer, "the turn ended before the agent took it", out);
+            if steer.way == SteerWay::Session && by_itself {
+                self.give_back_steer(steer, out);
+            } else {
+                self.fail_pending_steer(steer, "the turn ended before the agent took it", out);
+            }
         }
         let compacting = std::mem::replace(&mut self.compacting, false);
         let compact_note = if compacting {
@@ -464,7 +472,8 @@ impl Engine {
     }
 
     /// The one place where an agent's own way to take a message while it is at work plugs in: omp's steer (`omp --mode rpc` takes the
-    /// message into the turn that is at work: `promote_queued_message`), and Codex's `turn/steer` request. It returns true when the
+    /// message into the turn that is at work: `promote_queued_message`), Codex's `turn/steer` request, and the steering request of an
+    /// agent that said in `initialize` that it has one (Claude Code's `_session/steering`: `fix137`). It returns true when the
     /// agent was given the message that way: the turn then goes on, and the message leaves the queue and is told to the window as begun.
     /// False, which it is for every other agent, is the way that every ACP agent has: the turn is cancelled (`session/cancel`)
     /// and the message goes first when it ends.
@@ -482,9 +491,20 @@ impl Engine {
         } else {
             vendor.acp_quirks.steer_turn_request(&session, &expected_turn, &saying.text)
         };
-        if notice_msg.is_none() && request_msg.is_none() {
+        // An agent that said it takes a message into the turn that runs is given it so, as the blocks that a prompt of it would carry. One that
+        // did not say so keeps the stop-and-send way whatever its card says.
+        let into_turn_msg = if notice_msg.is_none() && request_msg.is_none() && self.steering && !self.opts.omp_rpc {
+            vendor.acp_quirks.steer_into_turn_request(&session, &self.prompt_of(&saying))
+        } else {
+            None
+        };
+        if notice_msg.is_none() && request_msg.is_none() && into_turn_msg.is_none() {
             return false;
         }
+        let (request_msg, way) = match request_msg {
+            Some(request) => (Some(request), SteerWay::Turn),
+            None => (into_turn_msg, SteerWay::Session),
+        };
         // It goes first, as the window has the queue, and then it leaves it, as the agent has it.
         for i in (1..=place).rev() {
             self.queue.swap(i, i - 1);
@@ -505,7 +525,7 @@ impl Engine {
             };
             let shown = format!("{}{}{attached}", self.look.bold("\u{203a} "), saying.text.replace('\n', " "));
             self.line(out, Block::Prompt, &shown);
-            self.pending_steers.push(PendingSteer { id, saying: saying.clone(), asked_at: self.now });
+            self.pending_steers.push(PendingSteer { id, saying: saying.clone(), asked_at: self.now, way });
             out.push(Out::Agent(request(id, method, params)));
         }
         self.window(out, chat::Event::Started);
@@ -513,9 +533,9 @@ impl Engine {
         true
     }
 
-    /// When a `turn/steer` request is refused by the agent or goes unanswered, the message is not lost: it goes back to
-    /// the front of the queue and its row returns to the queued strip with a note saying why.
-    pub(super) fn fail_pending_steer(&mut self, steer: PendingSteer, why: &str, out: &mut Vec<Out>) {
+    /// The message of a steer that the agent did not take goes back to the front of the queue, and its row returns to the queued strip: the turn
+    /// that is at work is followed by it.
+    fn give_back_steer(&mut self, steer: PendingSteer, out: &mut Vec<Out>) {
         if let Some(pos) = self.steered.iter().position(|t| *t == steer.saying.text) {
             self.steered.remove(pos);
         }
@@ -529,6 +549,37 @@ impl Engine {
                 files: steer.saying.files,
             },
         );
+    }
+
+    /// The agent's answer to a steer that it did not refuse. Codex's `turn/steer` names the turn. Claude Code's `_session/steering` says what
+    /// became of the message: `injected` (it is in the turn that goes on: nothing to do), `promptRequired` (no turn was at work after all, the
+    /// agent kept nothing: the message is first in line and begins the next turn, which is no fault and no note) and `startedNewTurn` (the agent
+    /// began a turn of its own with it, which an agent that read the opt-in never says: the message is the agent's now, and is not sent again).
+    pub(super) fn steer_answered(&mut self, steer: PendingSteer, result: &Value, out: &mut Vec<Out>) {
+        match steer.way {
+            SteerWay::Turn => {
+                if let Some(turn_id) = text(result, "turnId").map(str::trim).filter(|s| !s.is_empty()) {
+                    self.agent_turn_id = Some(turn_id.to_string());
+                }
+            }
+            SteerWay::Session => match text(result, "outcome") {
+                Some("promptRequired") => self.give_back_steer(steer, out),
+                Some("startedNewTurn") => {
+                    let who = if self.who.trim().is_empty() { "The agent" } else { self.who.trim() };
+                    let words = format!("{who} began your message as a new turn of its own.");
+                    let shown = self.look.dim(&format!("  {words}"));
+                    self.note(out, &shown);
+                    self.window(out, chat::Event::Note { text: words, bad: false });
+                }
+                _ => {}
+            },
+        }
+    }
+
+    /// When a steer request is refused by the agent or goes unanswered, the message is not lost: it goes back to
+    /// the front of the queue and its row returns to the queued strip with a note saying why.
+    pub(super) fn fail_pending_steer(&mut self, steer: PendingSteer, why: &str, out: &mut Vec<Out>) {
+        self.give_back_steer(steer, out);
         let who = if self.who.trim().is_empty() { "The agent" } else { self.who.trim() };
         let words = format!("{who} could not steer the turn ({why}). Your message is back in the queue.");
         let shown = self.look.red(&format!("  {words}"));
@@ -1064,12 +1115,22 @@ fn pasted_ask_choice(pending: &Pending, raw: &str) -> Option<usize> {
 /// waits for the turn to end.
 const SEND_NOW_WITHIN: Duration = Duration::from_secs(10);
 
-/// A `turn/steer` request sent to the agent whose answer has not arrived yet.
+/// How a steer went to the agent, which is how its answer is read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum SteerWay {
+    /// `turn/steer` (Codex): the answer names the turn.
+    Turn,
+    /// The steering request of an agent that said it has one (`_session/steering`, Claude Code): the answer says what became of the message.
+    Session,
+}
+
+/// A steer request (`turn/steer`, `_session/steering`) sent to the agent whose answer has not arrived yet.
 #[derive(Clone, Debug)]
 pub(crate) struct PendingSteer {
     pub(super) id: u64,
     pub(super) saying: Saying,
     pub(super) asked_at: Duration,
+    pub(super) way: SteerWay,
 }
 
 /// What is known of the messages that were asked to go first ("Send now"): how many of those that wait are such, at the front of the

@@ -669,3 +669,4 @@ mod strict;
 mod strict_modes;
 mod strict_suite;
 mod strict_wires;
+mod steer_claude;

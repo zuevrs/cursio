@@ -429,6 +429,14 @@ pub trait VendorAcpQuirks: Send + Sync {
         None
     }
 
+    /// Returns a JSON-RPC `(method, params)` request that puts a message into the turn that is at work, by the steering request that
+    /// some agents have for it (`_session/steering` of Claude Code's adapter). `prompt` is the content blocks that a `session/prompt` of
+    /// the same message would carry. The engine asks it only of an agent that said in `initialize` that it takes it (`_meta.steering.supported`),
+    /// so that an agent that does not say so keeps the stop-and-send way whatever its card says; `None` is the default.
+    fn steer_into_turn_request(&self, _session_id: &str, _prompt: &serde_json::Value) -> Option<(&'static str, serde_json::Value)> {
+        None
+    }
+
     /// Returns a JSON-RPC `(method, params)` notice when a user message is queued behind an active turn (`omp/follow_up`).
     fn follow_up_notice(&self, _omp_rpc: bool, _text: &str) -> Option<(&'static str, serde_json::Value)> {
         None

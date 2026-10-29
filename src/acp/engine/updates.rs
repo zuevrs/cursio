@@ -53,11 +53,7 @@ impl Engine {
         if let Some(pos) = self.pending_steers.iter().position(|s| s.id == id) {
             let steer = self.pending_steers.remove(pos);
             match result {
-                Ok(result) => {
-                    if let Some(turn_id) = text(&result, "turnId").map(str::trim).filter(|s| !s.is_empty()) {
-                        self.agent_turn_id = Some(turn_id.to_string());
-                    }
-                }
+                Ok(result) => self.steer_answered(steer, &result, out),
                 Err(failure) => self.fail_pending_steer(steer, &failure.said(), out),
             }
             return;
