@@ -77,6 +77,14 @@ pub const SPEC: VendorSpec = VendorSpec {
     // (`chat_options.rs` fixture `dsh`); our code names no start word of dsh that changes what it may do without asking. No floor and no word,
     // as `NO_POWER` says; the one thing it knows (build76) is its read-only `plan` mode, so a dsh Manager that the person put in plan mode is `Safe`
     // and refuses a wider helper, and in any other mode it is `unknown` as before.
+    // The two rows of `mode_power` are for a dsh that SENDS modes, and the one that was read on 2026-10-29 (dsh 0.1.5-rc.2 started as
+    // `dsh --profile acp`, which is `deepseek-harness-acp 0.0.1`; `.par/ref/real_checks_2026-10-29.md`) sends none: its `session/new` has the options
+    // `model` and `reasoning_effort`, no `modes` and no option of the category `mode`. So with that profile (fix130, g2) nothing reaches them: a Thread of
+    // dsh has no Mode chip and no Mode row (`chat_options::footer` has no mode to give), the server never hears a mode (`PaneInner::hear_mode`), so a dsh
+    // Manager is read by its start words, which are `unknown`, and is never refused; and the `side` below is not reached either, because it stops one step
+    // earlier (that adapter says `session/close`, `list` and `resume` and no `fork`, so `Why::CannotFork`). The older package `@deepseek-ai/dsh-acp` did
+    // send `agent` and `plan` (the fixture `dsh` of `chat_options.rs`) and a newer dsh may again, so the rows STAY: one profile read once is no reason to
+    // take a row away. What is true with the profile of today is pinned in `window_tests/real_dsh_bar.rs` (the bar) and `server_power_mode_tests.rs`.
     power: super::power::PowerTable {
         floor: super::power::Level::Unknown,
         words: &[],
