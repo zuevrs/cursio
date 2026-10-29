@@ -453,10 +453,15 @@ struct Walk {
     found: Vec<String>,
     /// The tasks of the window did not come to rest after a step (see `park`): what is said of it, until the step is ended and the walk fails.
     stuck: Option<String>,
-    /// Whether the Sessions panel may be opened. The long runs and the tool say yes. The normal run of the suite (`seed_1` to `seed_20`) says no:
-    /// the window never came to rest (see `park`) in each of the four places where a walk found it, and the Sessions panel was open in all four,
-    /// and whether it did depended on what the account's own home held (the panel reads the person's disk), so a suite that runs on any
-    /// machine must not rest on it. The draw is the same either way: the step that opens the panel is drawn and becomes a frame.
+    /// Whether the Sessions panel may be opened. The long runs and the tool say yes. The normal run of the suite (`seed_1` to `seed_20`) says no,
+    /// because the panel reads the person's disk and the suite must not rest on what the account's own home holds. It once had a better
+    /// reason: the window never came to rest (see `park`) in each of the four places where a walk found it (b382), and the Sessions panel was
+    /// open in all four. The panel was not the cause. What it holds in its rows is read from the disk, the bar's other parts have widths that
+    /// follow (a count, a name), and the strip of tabs came to a width where it changed its mind about itself on every frame: its tabs in
+    /// cells or not (`tabs::strip_cell`), or the strip folded or not (`tabs::strip_is_folded`, at a scale that is not 100 per cent). Both are
+    /// mended (fix131 r4) and `fuzz_found_tests` pins them in every width, so a walk with the panel open passes in any home: the four seeds do
+    /// (`CURSIO_WALK_SEED=28 CURSIO_WALK_STEPS=1248`, 4 at 3485, 1 at 2773, 20 at 161, in an empty home and in one with sessions). The draw is
+    /// the same either way: the step that opens the panel is drawn and becomes a frame.
     sessions_may_open: bool,
     /// Ends the process, with a word of where, when the walk stands still.
     watchdog: Watchdog,
@@ -808,6 +813,29 @@ impl Walk {
                 canonical(&ws.state(cx)).join("\n    ")
             )
         })
+    }
+
+    /// What the strip of tabs sees of its room in four frames drawn one after the other, for a walk that stands still: the room it
+    /// judges by, how wide the strip is, how much free space is after it and whether it is folded. The window asks for another frame
+    /// each time that room has moved (`render`), so a room that is not the same in two frames in a row is what never lets it rest.
+    fn strip_frames(&mut self, cx: &mut TestAppContext) -> String {
+        let mut lines = Vec::new();
+        for _ in 0..4 {
+            cx.update_window(self.handle, |_, window, cx| window.render_frame(cx)).expect("the window is open");
+            lines.push(self.view.read_with(cx, |ws, _| {
+                format!(
+                    "seen {:?} (room, items, scrolls), the strip {:?} wide and {:?} on, free {:.2}, folded {}, the list of all tabs {} ({:.1} wide)",
+                    ws.strip_seen,
+                    ws.tab_scroll.bounds().size.width,
+                    ws.tab_scroll.max_offset().x,
+                    ws.spare.get(),
+                    ws.strip_folded.get(),
+                    if ws.strip_listed.get() { "stands" } else { "is not there" },
+                    ws.chip_width.get()
+                )
+            }));
+        }
+        format!("the strip in four frames:\n    {}", lines.join("\n    "))
     }
 
     /// Two frames of the window as it is: what the real window draws between two events.
@@ -1168,7 +1196,8 @@ impl Walk {
         self.run(step, cx);
         if let Some(stuck) = self.stuck.take() {
             let then = self.describe(cx);
-            self.fail(cx, &[stuck, then]);
+            let strip = self.strip_frames(cx);
+            self.fail(cx, &[stuck, then, strip]);
         }
         self.watchdog.alive();
         self.answer_the_shell(cx);
