@@ -1353,6 +1353,23 @@ pub(crate) struct Scans {
     after_footer: usize,
     /// None of the items before this one is a tool that is at work.
     calm_to: usize,
+    /// The items before `users_to` were looked through for a message of the person that does not wait, and `after_user` is the place after the
+    /// last of them (0 when none): where the turn that goes on begins. They are cells because `turn_start` is asked of a log that is only read.
+    users_to: std::cell::Cell<usize>,
+    after_user: std::cell::Cell<usize>,
+    /// Where the tools of each id stand among the items before `tools_to`, every one of them and in the order of the items, so that the last of
+    /// them is the one `tool_at` is asked for: the one thing a tool of a turn of thousands asks of the items is not read through them all.
+    /// `placed` is the same places in the order of the items, for `forget`: what it takes out of the items takes its places out too, and an
+    /// earlier tool of the same id is the last one again.
+    tool_places: std::collections::HashMap<std::sync::Arc<str>, Vec<usize>>,
+    placed: Vec<(usize, std::sync::Arc<str>)>,
+    tools_to: usize,
+    /// The ids of the questions that were among the items before `asks_to`, and the calls that one of them says it is for. What went from the
+    /// items is left in, so these are hints that there MAY be a question: a question of an id that is not here (every new one) is not looked
+    /// for through thousands of items, and a call that none names is not looked for among the questions of the turn.
+    ask_ids: std::collections::HashSet<u64>,
+    ask_calls: std::collections::HashSet<String>,
+    asks_to: usize,
     /// How many items were looked at, for a test to count (the work is not done again for every tool).
     #[cfg(test)]
     looked: std::cell::Cell<u64>,
@@ -1360,7 +1377,7 @@ pub(crate) struct Scans {
 
 impl Scans {
     /// The items from `from` on may not be what was looked through. Of the footers only the place of the last one is kept, so what is known of
-    /// the items before `from` is known only while that footer is before them.
+    /// the items before `from` is known only while that footer is before them (and the same of the last message of the person).
     fn forget(&mut self, from: usize) {
         if from < self.footers_to {
             if self.after_footer > from {
@@ -1370,6 +1387,25 @@ impl Scans {
                 self.footers_to = from;
             }
         }
+        if from < self.users_to.get() {
+            if self.after_user.get() > from {
+                self.users_to.set(0);
+                self.after_user.set(0);
+            } else {
+                self.users_to.set(from);
+            }
+        }
+        while self.placed.last().is_some_and(|(place, _)| *place >= from) {
+            let Some((_, id)) = self.placed.pop() else { break };
+            if let Some(places) = self.tool_places.get_mut(&*id) {
+                places.pop();
+                if places.is_empty() {
+                    self.tool_places.remove(&*id);
+                }
+            }
+        }
+        self.tools_to = self.tools_to.min(from);
+        self.asks_to = self.asks_to.min(from);
         self.calm_to = self.calm_to.min(from);
     }
 }
@@ -1770,13 +1806,25 @@ impl ChatLog {
             Event::Ask { id, what, title, details, offers, mut shape } => {
                 if what == AskKind::Permission && shape.call.is_none() {
                     let turn = self.turn_start();
-                    let claimed: std::collections::HashSet<&str> = self.items[turn..]
-                        .iter()
-                        .filter_map(|item| match item {
-                            Item::Ask(other) if other.id != id => other.call(),
-                            _ => None,
-                        })
-                        .collect();
+                    self.note_asks();
+                    // The calls that the other questions of the turn stand for, read from the turn only when the call looked at is one that some
+                    // question names: the call that a question is paired with is, as a rule, one that none names yet, and then a turn of thousands
+                    // of calls is not read once for every question that is asked in it.
+                    let claimed = std::cell::OnceCell::new();
+                    let is_claimed = |tool_id: &str| {
+                        self.scans.ask_calls.contains(tool_id)
+                            && claimed
+                                .get_or_init(|| {
+                                    self.items[turn..]
+                                        .iter()
+                                        .filter_map(|item| match item {
+                                            Item::Ask(other) if other.id != id => other.call(),
+                                            _ => None,
+                                        })
+                                        .collect::<std::collections::HashSet<&str>>()
+                                })
+                                .contains(tool_id)
+                    };
                     let ask_clean = clean_shell_for_pair(title.trim().trim_end_matches('?'));
                     let ask_cmd = details
                         .iter()
@@ -1787,7 +1835,7 @@ impl ChatLog {
                         .map(clean_shell_for_pair)
                         .unwrap_or("");
                     if let Some(tool_id) = self.items[turn..].iter().rev().find_map(|item| match item {
-                        Item::Tool(tool) if !tool.id.is_empty() && !claimed.contains(tool.id.as_str()) => {
+                        Item::Tool(tool) if !tool.id.is_empty() && !is_claimed(tool.id.as_str()) => {
                             let tool_clean = clean_shell_for_pair(tool.title.trim());
                             let same_title = !title.is_empty() && tool.title == title;
                             let same_clean = (!ask_clean.is_empty()
@@ -1800,6 +1848,10 @@ impl ChatLog {
                     }) {
                         shape.call = Some(tool_id);
                     }
+                }
+                // What a question that is told again says it is for can be new, in the item that it takes the place of, which `note_asks` does not see.
+                if let Some(call) = shape.call.as_deref().filter(|call| !call.is_empty()) {
+                    self.scans.ask_calls.insert(call.to_string());
                 }
                 match self.ask_mut(id) {
                     None => self.add(Item::Ask(Ask { id, what, title, details, offers, shape, answer: None })),
@@ -1820,11 +1872,13 @@ impl ChatLog {
                 }
             }
             Event::Started => {
-                // What waited its turn is no longer waiting.
-                if let Some(at) = self.items.iter().position(|item| matches!(item, Item::User { queued: true, .. })) {
-                    if let Item::User { queued, .. } = &mut self.items[at] {
-                        *queued = false;
-                    }
+                // What waited its turn is no longer waiting. What waits is the last of the items (`tail` is where it begins), so the first of it
+                // is looked for there and not from the top of a Thread of thousands of turns, at every turn.
+                let at = self.tail();
+                if let Some(Item::User { queued, .. }) = self.items.get_mut(at)
+                    && *queued
+                {
+                    *queued = false;
                     self.touch(at);
                 }
                 self.working = Some(Working { doing: None, began: Instant::now(), between_turns: false });
@@ -2243,7 +2297,21 @@ impl ChatLog {
     /// Where the turn that is going on began: after what the user said that it answers. What was said while it
     /// goes on (and waits) is not what it answers.
     pub(crate) fn turn_start(&self) -> usize {
-        self.items.iter().rposition(|item| matches!(self.seen(item), Item::User { queued: false, .. })).map_or(0, |at| at + 1)
+        // Read forward from where it was read to, and not back from the end to the last message of the person: in a turn of thousands of calls
+        // that is the whole turn for every call. What was looked through before is not looked through again (`Scans::forget` says what to).
+        let len = self.items.len();
+        let (mut to, mut after) = (self.scans.users_to.get(), self.scans.after_user.get());
+        if to > len {
+            (to, after) = (0, 0);
+        }
+        for at in to..len {
+            if matches!(self.seen(&self.items[at]), Item::User { queued: false, .. }) {
+                after = at + 1;
+            }
+        }
+        self.scans.users_to.set(len);
+        self.scans.after_user.set(after);
+        after
     }
 
     /// What the user said at the row `at`, and what went along with it, to be said again as a turn of its own: nothing for a row that is no
@@ -2274,10 +2342,27 @@ impl ChatLog {
     /// The place of the tool that `tool_mut` gives out.
     fn tool_at(&mut self, id: &str) -> Option<usize> {
         let turn = self.turn_start();
-        self.items[turn..]
-            .iter()
-            .rposition(|item| matches!(self.seen(item), Item::Tool(tool) if tool.id == id))
-            .map(|pos| turn + pos)
+        // The last tool of this id, as the places that were kept say, if it is in the turn. A tool that is told of for the first time is not
+        // looked for through the whole turn, which is what a turn of thousands of calls cannot afford.
+        let len = self.items.len();
+        if self.scans.tools_to > len {
+            self.scans.tools_to = 0;
+            self.scans.tool_places.clear();
+            self.scans.placed.clear();
+        }
+        for at in self.scans.tools_to..len {
+            if let Item::Tool(tool) = self.seen(&self.items[at]) {
+                let id: std::sync::Arc<str> = tool.id.as_str().into();
+                self.scans.placed.push((at, id.clone()));
+                self.scans.tool_places.entry(id).or_default().push(at);
+            }
+        }
+        self.scans.tools_to = len;
+        self.scans
+            .tool_places
+            .get(id)
+            .and_then(|places| places.last().copied())
+            .filter(|at| *at >= turn && matches!(self.items.get(*at), Some(Item::Tool(tool)) if tool.id == id))
             .or_else(|| self.running_before(turn, id))
     }
 
@@ -2343,7 +2428,29 @@ impl ChatLog {
         }
     }
 
+    /// Brings what `Scans` keeps of the questions up to the items: each item is looked at once, and what `forget` gave back is looked at again.
+    fn note_asks(&mut self) {
+        let len = self.items.len();
+        if self.scans.asks_to > len {
+            self.scans.asks_to = 0;
+        }
+        for at in self.scans.asks_to..len {
+            if let Item::Ask(ask) = self.seen(&self.items[at]) {
+                self.scans.ask_ids.insert(ask.id);
+                if let Some(call) = ask.call() {
+                    self.scans.ask_calls.insert(call.to_string());
+                }
+            }
+        }
+        self.scans.asks_to = len;
+    }
+
     fn ask_mut(&mut self, id: u64) -> Option<&mut Ask> {
+        // A question of an id that is none of those among the items is new, and is not looked for through all of them.
+        self.note_asks();
+        if !self.scans.ask_ids.contains(&id) {
+            return None;
+        }
         self.items.iter_mut().rev().find_map(|item| match item {
             Item::Ask(ask) if ask.id == id => Some(ask),
             _ => None,
@@ -2578,6 +2685,9 @@ mod preview_tests;
 
 #[cfg(test)]
 mod interactions_tests;
+
+#[cfg(test)]
+mod scans_tests;
 
 #[cfg(test)]
 mod tests {
