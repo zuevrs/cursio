@@ -11,6 +11,12 @@ use std::io::{Read, Write};
 use std::os::unix::net::UnixStream;
 use std::time::{Duration, Instant};
 
+/// A wait that only a bound can end first: far more than any of them takes, so that a test of the bound cannot be ended by the clock.
+const LONG: Duration = Duration::from_secs(30);
+
+/// What a test of a bound allows it to take to end: the bound ends it at once, and this is room for a machine that is very busy.
+const ENDED_BY_THE_BOUND: Duration = Duration::from_secs(20);
+
 /// A script that prints `lines` lines of `width` bytes each (the newline is one more), then says it is ready and goes on as `cat`.
 fn talks_then_greets(lines: usize, width: usize) -> String {
     format!(
@@ -59,10 +65,11 @@ fn sixty_four_lines_of_talk_are_skipped() {
 #[test]
 fn the_sixty_fifth_line_of_talk_ends_it_at_once_and_says_why() {
     let started = Instant::now();
-    // Ten seconds are allowed: that it ends sooner is the bound's doing, and not the clock's.
-    let error = connect("login-65", &talks_then_greets(65, 1), Duration::from_secs(10)).unwrap_err();
+    // Thirty seconds are allowed: that it ends sooner is the bound's doing, and not the clock's. The test ends when the bound does, in a
+    // moment; twenty is what a machine under a load of 25 may take to start the stand-in, and a bound that did not work takes all thirty.
+    let error = connect("login-65", &talks_then_greets(65, 1), LONG).unwrap_err();
     assert_eq!(error.to_string(), TALKING_LOGIN);
-    assert!(started.elapsed() < Duration::from_secs(5), "it was waited for {:?}", started.elapsed());
+    assert!(started.elapsed() < ENDED_BY_THE_BOUND, "it was waited for {:?}", started.elapsed());
 }
 
 #[test]
@@ -76,27 +83,29 @@ fn thirty_long_lines_of_talk_are_below_the_bound_of_bytes() {
 fn forty_long_lines_of_talk_are_over_the_bound_of_bytes_and_end_it_at_once() {
     // 40 lines of 1,701 bytes are 68,040 bytes: over 64 KiB, and under the 64 lines, so it is the bytes that end it.
     let started = Instant::now();
-    let error = connect("login-bytes-over", &talks_then_greets(40, 1700), Duration::from_secs(10)).unwrap_err();
+    let error = connect("login-bytes-over", &talks_then_greets(40, 1700), LONG).unwrap_err();
     assert_eq!(error.to_string(), TALKING_LOGIN);
-    assert!(started.elapsed() < Duration::from_secs(5), "it was waited for {:?}", started.elapsed());
+    assert!(started.elapsed() < ENDED_BY_THE_BOUND, "it was waited for {:?}", started.elapsed());
 }
 
 #[test]
 fn one_line_that_does_not_end_is_given_up_on_at_once_and_said_to_be_talk() {
     let started = Instant::now();
-    let error = connect("login-one-line", "printf '%70000s' x; exec sleep 20", Duration::from_secs(10)).unwrap_err();
+    let error = connect("login-one-line", "printf '%70000s' x; exec sleep 40", LONG).unwrap_err();
     assert_eq!(error.to_string(), TALKING_LOGIN);
-    assert!(started.elapsed() < Duration::from_secs(5), "it was waited for {:?}", started.elapsed());
+    assert!(started.elapsed() < ENDED_BY_THE_BOUND, "it was waited for {:?}", started.elapsed());
 }
 
 #[test]
 fn talk_that_never_ends_in_a_greeting_is_said_as_a_login_that_talks_once_when_the_time_is_out() {
-    let started = Instant::now();
-    let error = connect("login-waits", &talks_then_waits(3), Duration::from_secs(1)).unwrap_err().to_string();
+    // The clock ends this one, so it must be long enough for the stand-in to have started and printed: the first run of a script that was
+    // written a moment ago takes a second or more on a busy machine (at 1 s this was told as silence, under a load of 25).
+    let (started, wait) = (Instant::now(), Duration::from_secs(6));
+    let error = connect("login-waits", &talks_then_waits(3), wait).unwrap_err().to_string();
     assert_eq!(error, TALKING_LOGIN, "it is not told as silence");
     assert_eq!(error.matches("prints text when a login begins").count(), 1, "{error}");
-    assert!(started.elapsed() >= Duration::from_secs(1), "it was given up on before the time: {:?}", started.elapsed());
-    assert!(started.elapsed() < Duration::from_secs(10), "it was waited for {:?}", started.elapsed());
+    assert!(started.elapsed() >= wait, "it was given up on before the time: {:?}", started.elapsed());
+    assert!(started.elapsed() < ENDED_BY_THE_BOUND, "it was waited for {:?}", started.elapsed());
 }
 
 #[test]
