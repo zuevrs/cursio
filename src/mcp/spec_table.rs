@@ -50,7 +50,7 @@ fn schema_of(tool: &Value) -> Option<&Value> {
 /// Base64 as the protocol's `data` is: the letters of the alphabet, `+`, `/`, at most two `=` at the end, in a whole number of fours.
 fn is_base64(data: &str) -> bool {
     let body = data.trim_end_matches('=');
-    data.len() % 4 == 0
+    data.len().is_multiple_of(4)
         && data.len() - body.len() <= 2
         && body.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'+' || byte == b'/')
 }
