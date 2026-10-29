@@ -381,6 +381,9 @@ pub(crate) fn dsh_command_in(folder: &Path, verb: &str, dry: bool) -> (Vec<Strin
 /// The plugin goes in first, so that the patch file never names a file that is not there (dsh does not start with a
 /// plugin it cannot load), and nothing is written at all when the patch file cannot be added to.
 pub(crate) fn dsh_install(patch: &Path, plugin: &Path, dry: bool) -> (Vec<String>, Option<String>) {
+    // The two files are in one folder, and its turn is kept from the first to the last: an uninstall that came between the two steps
+    // took the plugin away, and the block that followed it then named a plugin that is not there.
+    let _turn = crate::install::hold(patch);
     // The patch file is met as the real change will meet it, a link to nowhere and a file made read only included: the plugin goes in only
     // when the block can follow it.
     if let Err(problem) = change(patch, true, plugins::dsh::add) {
@@ -415,6 +418,8 @@ pub(crate) fn dsh_install(patch: &Path, plugin: &Path, dry: bool) -> (Vec<String
 /// The block goes out of the patch file first, so that it never names a plugin that is gone. A plugin file that is
 /// not Cursio's is left where it is.
 pub(crate) fn dsh_uninstall(patch: &Path, plugin: &Path, dry: bool) -> (Vec<String>, Option<String>) {
+    // The turn of the folder from the block to the plugin, as in `dsh_install`: the plugin is removed with no turn of its own.
+    let _turn = crate::install::hold(patch);
     let unpatched = match dsh_unpatch(patch, dry) {
         Ok(said) => said,
         Err(problem) => return (Vec::new(), Some(problem)),
