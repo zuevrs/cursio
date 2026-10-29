@@ -66,6 +66,67 @@ fn each_card_of_the_document_says_what_the_card_in_the_code_says() {
     }
 }
 
+/// What each card says Send now does, written by hand from what the engine does with a waiting message (`Engine::steer_in_agent`): Codex and omp
+/// take it into the turn, Claude Code does when its adapter says it can, and the other six stop the turn and send the message as a turn of its own.
+const SEND_NOW: [(&str, &str, &str); 9] = [
+    ("claude", "into_turn_when_agent_says", "takes the message into the turn, only when the agent says it can"),
+    ("codex", "into_turn", "takes the message into the turn"),
+    ("omp", "into_turn", "takes the message into the turn"),
+    ("pi", "stops_and_sends", "stops the turn and sends the message"),
+    ("cursor", "stops_and_sends", "stops the turn and sends the message"),
+    ("opencode", "stops_and_sends", "stops the turn and sends the message"),
+    ("gemini", "stops_and_sends", "stops the turn and sends the message"),
+    ("grok", "stops_and_sends", "stops the turn and sends the message"),
+    ("dsh", "stops_and_sends", "stops the turn and sends the message"),
+];
+
+#[test]
+fn each_card_says_in_words_what_send_now_does_with_a_message_that_waits() {
+    assert_eq!(SCHEMA, 1, "a key was added to each card and none went: the shape of the document is the same number");
+    let found = agents();
+    assert_eq!(found.len(), SEND_NOW.len());
+    for ((agent, id), (key, way, words)) in found.iter().zip(VendorId::ALL).zip(SEND_NOW) {
+        assert_eq!(agent["key"], key, "the table is in the order of the cards");
+        assert_eq!(id.spec().key, key);
+        assert_eq!(agent["send_now"], json!({"way": way, "words": words}), "{key}");
+    }
+    // The same words for Codex and omp, and the ones that every other card has: only Claude Code's carry the condition.
+    let by = |key: &str| found.iter().find(|agent| agent["key"] == key).map(|agent| agent["send_now"]["words"].clone()).unwrap();
+    assert_eq!(by("codex"), by("omp"));
+    assert_ne!(by("claude"), by("codex"));
+    assert!(by("claude").as_str().unwrap().contains("only when the agent says it can"));
+    for other in ["pi", "cursor", "opencode", "gemini", "grok", "dsh"] {
+        assert_eq!(by(other), "stops the turn and sends the message", "{other}");
+    }
+}
+
+#[test]
+fn the_text_of_the_doctor_says_what_send_now_does_for_each_agent() {
+    let text = cards::text(&cards::document());
+    let lines: Vec<&str> = text.lines().collect();
+    // The second line of each agent's two.
+    for (at, (key, _, words)) in SEND_NOW.iter().enumerate() {
+        assert!(lines[at * 2].starts_with(key), "{key}: {}", lines[at * 2]);
+        assert!(lines[at * 2 + 1].ends_with(&format!("| send now: {words}")), "{key}: {}", lines[at * 2 + 1]);
+    }
+}
+
+#[test]
+fn a_card_that_has_the_request_for_it_is_the_way_the_doctor_says_and_one_that_does_not_is_not() {
+    use crate::vendors::SendNow;
+    // The words come out of the card's own methods and not out of a list kept beside them.
+    assert_eq!(VendorId::Claude.spec().send_now(), SendNow::IntoTurnWhenAgentSays);
+    assert_eq!(VendorId::Codex.spec().send_now(), SendNow::IntoTurn);
+    assert_eq!(VendorId::Omp.spec().send_now(), SendNow::IntoTurn);
+    for id in [VendorId::Pi, VendorId::Cursor, VendorId::OpenCode, VendorId::Gemini, VendorId::Grok, VendorId::Dsh] {
+        assert_eq!(id.spec().send_now(), SendNow::StopsAndSends, "{}", id.spec().key);
+    }
+    // The three that `Thread`s of Cursio tell a person of Send now by name: the tip is quiet where the agent takes the message into the turn.
+    assert!(crate::vendors::steers_in_turn("Codex 0.43.0") && crate::vendors::steers_in_turn("omp 18.13.3"));
+    assert!(!crate::vendors::steers_in_turn("Claude Agent 0.99.0"), "Claude Code is asked of the agent first (`Event::TakesInTurn`), not told by its name");
+    assert!(!crate::vendors::steers_in_turn("Cursor Agent") && !crate::vendors::steers_in_turn(""));
+}
+
 #[test]
 fn the_argv_of_an_agent_is_its_line_cut_at_the_spaces_and_an_adapter_is_named_where_one_is_kept() {
     for agent in agents() {
