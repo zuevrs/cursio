@@ -293,6 +293,11 @@ pub struct Terminal {
     /// window that is opened again, a tab that is brought back (`ClosedTab::seam`) and the switch between the Thread and the agent's own screen,
     /// whose pane keeps it for the Thread that comes back (`carry_on::seam_of_terminal`). Nothing else sets it.
     pub pending_seam: Option<String>,
+    /// The messages that waited in the strip of the Thread that this pane takes the place of, for an agent that did not come up (the words of each
+    /// and its files), until this pane's Thread is made: the view takes them when it has been made (`ChatView::adopt_pending_words`) and they go when
+    /// its agent is up. They are set where a Thread is begun again in the place of one: `Try again`, `Resume Thread` and `Continue in a copy`
+    /// (build81_thread_ready_start, `b7`). Nothing else sets it.
+    pub pending_words: Vec<(String, Vec<String>)>,
     /// What this window knows of who tells it the conversation: whether
     /// the program speaks, and whether what was heard is all of it (the
     /// program keeps it, and says it again when it is asked).
@@ -513,6 +518,7 @@ impl Terminal {
             ports: Vec::new(),
             chat: None,
             pending_seam: None,
+            pending_words: Vec::new(),
             chat_hearing: chat::Hearing::default(),
             status_since: None,
             status_heard: None,

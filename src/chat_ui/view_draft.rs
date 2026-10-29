@@ -45,11 +45,13 @@ impl ChatView {
             self.draft_edited = true;
             self.draft_save_now(cx);
         }
-        // While the thread is not open, the field says so: no prompt goes anywhere until it is. An agent that is on its way says who it connects to.
-        let open = self.restarting || self.terminal.read(cx).chat().is_some_and(|log| log.ready && !log.over);
+        // The field of a Thread whose agent is on its way says the ordinary words: what is written waits for the agent and goes when it is up
+        // (`held`), so nothing in the field says that it is not. Only where the field takes nothing is that said.
+        let open = self.takes_words(cx);
         let placeholder = if open {
             hint_words(has_commands, self.local)
         } else if let Some(log) = self.terminal.read(cx).chat().filter(|log| !log.over && !log.login) {
+            // A Thread with no agent has no start to wait for: its field is shut, and said it connects to nothing before, so it still does.
             connecting_words(&log.who, self.terminal.read(cx).chat_command())
         } else {
             "Open the Thread first".to_string()
@@ -385,6 +387,8 @@ impl ChatView {
         }
         let text = self.composer.read(cx).value().to_string();
         let files: Vec<String> = self.files.iter().map(|file| file.path.clone()).collect();
+        // What waits for the agent is not lost with the window: it is saved as part of the draft, and comes back into the field (`with_held`).
+        let (text, files) = self.with_held(text, files);
         let mut edits_map = self.edit_drafts.clone();
         let mut open_edit = None;
         if let Some(edit) = &self.editing {
@@ -476,6 +480,10 @@ impl ChatView {
     /// What the list is told when the conversation changes: rows that came, and rows that are not as they
     /// were.
     pub(super) fn sync(&mut self, cx: &mut Context<Self>) {
+        // What was said while the agent was on its way goes in the frame in which it is up, before anything below can return. What a Thread that
+        // came before this one left waiting (`Try again`) is taken first, so that it goes the same way.
+        self.adopt_pending_words(cx);
+        self.flush_held(cx);
         // The box that edits his message holds only while its message is still one that can be edited (a turn that began, or a list that was
         // cut under it, closes it).
         if let Some(ix) = self.editing.as_ref().map(|edit| edit.ix) {
@@ -515,9 +523,6 @@ impl ChatView {
         }
         if log.ready && !log.over {
             self.restarting = false;
-            if let Some((text, files)) = self.pending_restart_say.take() {
-                let _ = self.terminal.read(cx).send_chat(&chat::Input::Say { text, files });
-            }
         }
         // A step of the pace of the answer that is being written changes what is in view with no change in the log (see `reveal`).
         if log.told == self.told && !std::mem::take(&mut self.reveal.dirty) {
@@ -804,11 +809,15 @@ impl ChatView {
     /// has its own field for an answer in words (see `ask_dock`).
     pub(super) fn send(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let (ready, over) = self.terminal.read(cx).chat().map_or((false, true), |log| (log.ready, log.over));
-        if (!ready && !self.restarting) || over {
+        // The agent is on its way: what is said waits for it in the window and goes when it is up (`held`). A person is never refused for the
+        // time that an agent takes to start.
+        let waits = !ready && !over && self.takes_words(cx);
+        if (!ready && !self.restarting && !waits) || over {
             // A Thread that did not open takes typing in its field like any other, so Enter has to say where it went: the card above the field
-            // has the way on (`Try again`), and one grey line under its buttons says that this is why nothing was sent.
+            // has the way on (`Try again`), and one grey line under its buttons says that this is why nothing was sent. Only a press that
+            // had nothing that could wait is told so: what waits stays in the strip, and `Try again` sends it (`carry_over`).
             let wrote = !self.composer.read(cx).value().trim().is_empty() || !self.files.is_empty();
-            if wrote && self.terminal.read(cx).chat().is_some_and(chat_states::did_not_open) {
+            if wrote && self.held.is_empty() && self.terminal.read(cx).chat().is_some_and(chat_states::did_not_open) {
                 self.terminal.update(cx, |terminal, cx| terminal.note(chat_states::NOT_SENT_NOT_OPEN, cx));
             }
             return;
@@ -816,7 +825,11 @@ impl ChatView {
         let text = self.composer.read(cx).value().trim().to_string();
         // `/settings` in a Thread of an agent that has a sheet is that agent's settings, in this window: it is not said to the agent. The
         // exact word and the typed one (words after it, files with it, any case: `Said::Sheet`) are ONE door, `open_settings_by_command`.
-        if text == "/settings" && self.files.is_empty() && self.settings_door(cx).is_some() {
+        if ready && text == "/settings" && self.files.is_empty() && self.settings_door(cx).is_some() {
+        // Before the agent is up the windows of its screen cannot open (they read what it has told): the Thread says so.
+        if !ready && self.answer_sheet_before_up(&text, window, cx) {
+            return;
+        }
             self.leave_the_command(window, cx);
             self.open_settings_by_command(window, cx);
             return;
@@ -845,12 +858,13 @@ impl ChatView {
             }
             return;
         }
-        // A command of the window's own (`/model`, `/new`) is run here and is not said to the agent, which would take it for words.
-        if ready && self.files.is_empty() && self.run_typed(&text, window, cx) {
+        // A command of the window's own (`/model`, `/new`) is run here and is not said to the agent, which would take it for words. Before the
+        // agent is up there is none to run (`chat_offer::said` says `The Thread is not ready yet.`), and the agent's own words wait with the rest.
+        if self.files.is_empty() && self.run_typed(&text, window, cx) {
             return;
         }
         // A command of the agent's screen with files in the message is not words for the model either (`hold_screen_command`).
-        if ready && !self.files.is_empty() && self.hold_screen_command(&text, window, cx) {
+        if !self.files.is_empty() && self.hold_screen_command(&text, window, cx) {
             return;
         }
         // What is written leaves the field only once it was sent: while the link to the session server is down or being mended it
@@ -858,23 +872,28 @@ impl ChatView {
         if !self.ask_gives_way(cx) {
             return;
         }
-        let waits = self
-            .terminal
-            .read(cx)
-            .chat()
-            .is_some_and(|log| log.working.is_some() || waiting_at_end(log) > 0);
+        // What waits for the agent to come up is in the strip and not in the conversation, as what waits for a turn is.
+        let waits = !ready
+            || self
+                .terminal
+                .read(cx)
+                .chat()
+                .is_some_and(|log| log.working.is_some() || waiting_at_end(log) > 0);
         let items_before = self.terminal.read(cx).chat().map_or(0, |log| log.items.len());
         let sent = {
             let files: Vec<String> = self.files.iter().map(|file| file.path.clone()).collect();
             let said_files = files.clone();
             let saved_prelude = self.restart_prelude.clone();
             let outbound = crate::chat_restart::take_prelude(&mut self.restart_prelude, &text);
-            let sent = if !ready && self.restarting {
+            let sent = if !ready {
                 if chat::too_long_to_say(&chat::Input::Say { text: outbound.clone(), files: files.clone() }) {
                     self.terminal.update(cx, |terminal, cx| terminal.note(NOT_SENT_TOO_LONG, cx));
                     false
                 } else {
-                    self.pending_restart_say = Some((outbound, files));
+                    // The brief of a restart is not taken into the message yet: it goes with whichever message is told first (`flush_held`),
+                    // and a message that is taken back or moved leaves it where it was.
+                    self.restart_prelude = saved_prelude.clone();
+                    self.hold(text.clone(), files);
                     true
                 }
             } else {

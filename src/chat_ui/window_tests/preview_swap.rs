@@ -140,11 +140,14 @@ fn a_thread_that_goes_back_to_a_session_with_no_preview_has_the_card_of_the_load
     let seen = boxes(cx, handle);
     assert!(a_state_is_drawn(&seen), "an agent that has no file to read has the card of the load over the room: {seen:?}");
     assert!(!seen.contains_key("chat-back-to-terminal"), "the way back is the card's own, not a button of the field: {seen:?}");
-    assert_eq!(says(&view, cx), "Connecting to omp", "the field says who it connects to, with the card or without it");
+    // Mended by build81 b2: the field takes words from the first frame and its grey words are the ordinary ones, with the card of the load over the
+    // room as without it (it said `Connecting to omp` and took no letter before).
+    assert_eq!(says(&view, cx), "Ask anything, @ for files", "the field has its ordinary words, with the card or without it");
+    assert!(cx.update(|cx| view.read(cx).takes_words(cx)), "and takes words while the session loads");
 }
 
 #[gpui_kit::test]
-fn the_rows_of_the_old_conversation_stand_in_place_of_the_card_and_the_field_says_who_it_connects_to(cx: &mut TestAppContext) {
+fn the_rows_of_the_old_conversation_stand_in_place_of_the_card_and_the_field_has_its_ordinary_words(cx: &mut TestAppContext) {
     let _clock = widgets::step_clock_in_test();
     let (_guard, handle, _terminal, view) = omp_window(cx, Begins::Asked("s-1"), vec![Event::Reset, hello(false, Some("s-1")), preview_of(12..20)]);
     size_to(cx, handle, 1000.0, 700.0);
@@ -153,7 +156,7 @@ fn the_rows_of_the_old_conversation_stand_in_place_of_the_card_and_the_field_say
     assert!(seen.contains_key("chat-transcript"), "the list is drawn: {seen:?}");
     assert!(!seen.contains_key("chat-edge"), "the pill of the start is not said over rows that say who it is: {seen:?}");
     assert_eq!(cx.update(|cx| view.read(cx).rows.len()), 16, "eight exchanges, a row for each thing said");
-    assert_eq!(says(&view, cx), "Connecting to omp");
+    assert_eq!(says(&view, cx), "Ask anything, @ for files", "build81 b2: the grey words are the ordinary ones under the rows (they said `Connecting to omp`)");
 }
 
 #[gpui_kit::test]
@@ -170,7 +173,10 @@ fn what_is_typed_while_the_rows_stand_is_kept_and_not_sent_and_the_way_back_come
             view.empty = false;
             view.send(window, cx);
         });
-        assert_eq!(view.read(cx).draft(cx), "keep me", "Enter while the agent is not up keeps what was typed, with rows over the room as without");
+        // Mended by build81 b2: Enter in a Thread whose agent is on its way holds the message in the strip over the field (it waits and goes when
+        // the agent is up), with rows over the room as without; it used to stay in the field. Nothing is told to the agent, and nothing is lost.
+        assert_eq!(view.read(cx).held_words(), ["keep me"], "Enter while the agent is not up holds what was typed, with rows over the room as without");
+        assert_eq!(view.read(cx).draft(cx), "", "the field is empty: the words are in the strip");
     })
     .unwrap();
     widgets::advance_clock(Duration::from_millis(2_900));
@@ -185,11 +191,15 @@ fn what_is_typed_while_the_rows_stand_is_kept_and_not_sent_and_the_way_back_come
     // It stands in the pill of the start, whose middle is on the top edge of the card and which has the card's own tone, so that the edge does not
     // run through the word.
     let (card, pill, word) = (seen["chat-field"], seen["chat-edge"], seen["chat-back-to-terminal"]);
-    assert!((pill.1 + pill.3 / 2.0 - card.1).abs() < 0.75, "the pill's middle is on the card's top edge: {pill:?} over {card:?}");
+    // Mended by build81 b2: the message that waits stands in a strip docked on the card, and the pill stands over that strip (just above its top
+    // edge, not over it), as it does for a Thread at work with messages that wait. Without a strip its middle is on the card's top edge.
+    let strip = seen.get("chat-queued-strip").copied().expect("the message that waits is in the strip");
+    let air = strip.1 - (pill.1 + pill.3);
+    assert!((0.0..8.0).contains(&air), "the pill stands just over the strip and not over it: {pill:?} over {strip:?} (card {card:?})");
     assert!(word.0 >= pill.0 - 0.5 && word.1 >= pill.1 - 0.5 && word.0 + word.2 <= pill.0 + pill.2 + 0.5 && word.1 + word.3 <= pill.1 + pill.3 + 0.5, "the word is inside the pill: {word:?} in {pill:?}");
     cx.update_window(handle, |_, window, cx| {
         click_named(window, cx, "chat-back-to-terminal");
-        assert_eq!(view.read(cx).draft(cx), "keep me", "what was typed is still there");
+        assert_eq!(view.read(cx).held_words(), ["keep me"], "what was typed is still there, in the strip");
     })
     .unwrap();
     assert_eq!(back.get(), 1, "the word asks the window for the Terminal, once");

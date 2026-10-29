@@ -75,7 +75,7 @@ impl Workspace {
         }
         self.chat_changed(new, window, cx);
         if let Some(chat) = self.panes.get(&new).and_then(|pane| pane.chat.clone()) {
-            let carry = carry.unwrap_or_else(|| (String::new(), None, Vec::new(), crate::chat_ui::Recall::default()));
+            let carry = carry.unwrap_or_default();
             chat.update(cx, |chat, cx| {
                 chat.restore_after_restart(carry, None, window, cx);
                 chat.add_text(&text, window, cx);

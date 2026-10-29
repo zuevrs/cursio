@@ -171,23 +171,27 @@ impl ChatView {
     }
 
     /// What is carried over when the pane's chat session is replaced in-place (`switch_agent_in_pane` / `restart_pane_from`).
-    pub(crate) fn carry_over(&self, cx: &App) -> (String, Option<String>, Vec<PathBuf>, Recall) {
+    /// What waits for the agent to come up (`held`) goes on too: a Thread that did not open and is tried again, or is switched, tells those
+    /// messages to the agent that does come up.
+    pub(crate) fn carry_over(&self, cx: &App) -> (String, Option<String>, Vec<PathBuf>, Recall, Vec<held::Held>) {
         (
             self.draft(cx),
             self.prior_draft.clone(),
             self.files.iter().map(|f| PathBuf::from(&f.path)).collect(),
             self.recall.clone(),
+            self.held.clone(),
         )
     }
 
     pub(crate) fn restore_after_restart(
         &mut self,
-        carry: (String, Option<String>, Vec<PathBuf>, Recall),
+        carry: (String, Option<String>, Vec<PathBuf>, Recall, Vec<held::Held>),
         prelude: Option<String>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let (draft, prior_draft, files, recall) = carry;
+        let (draft, prior_draft, files, recall, held) = carry;
+        self.held = held;
         self.restarting = true;
         self.restart_prelude = prelude;
         self.prior_draft = prior_draft.clone();

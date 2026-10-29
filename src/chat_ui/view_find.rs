@@ -404,6 +404,12 @@ impl ChatView {
     /// A message that waits for its turn is taken back out of the queue: it is not told to the agent. `at` is its place among
     /// those that wait; the words go with it, for the one that was meant to be taken if the queue has moved since.
     pub(crate) fn unqueue(&mut self, at: usize, text: String, cx: &mut Context<Self>) -> bool {
+        // The messages that wait for the agent to come up are the window's own, after the engine's: they are taken back here (`held`).
+        if let Some(first) = self.first_held(cx)
+            && at >= first
+        {
+            return self.unhold(at - first, &text, cx);
+        }
         if !self.tell(&chat::Input::Unqueue { at, text }, cx) {
             return false;
         }
@@ -417,6 +423,12 @@ impl ChatView {
 
     /// Reorders a queued message (`from` -> `to` among waiting messages).
     pub(crate) fn queue_move(&mut self, from: usize, to: usize, cx: &mut Context<Self>) {
+        if let Some(first) = self.first_held(cx)
+            && (from >= first || to >= first)
+        {
+            self.hold_move(from, to, first, cx);
+            return;
+        }
         if from == to || !self.tell(&chat::Input::QueueMove { from, to }, cx) {
             return;
         }

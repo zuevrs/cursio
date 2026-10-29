@@ -135,9 +135,18 @@ impl ChatView {
             Some(log) if (log.ready || restarting) && !log.over && log.asked().is_none() => (chat_offer::Talk::of(log, self.local), true),
             _ => (chat_offer::Talk::default(), false),
         };
+        // An agent that is on its way has told no commands yet: the `/` list waits for it, but the files of the folder are the window's own and
+        // `@` offers them from the first frame, so that a message that waits can name them.
+        let starting = !usable && self.takes_words(cx) && self.terminal.read(cx).chat().is_some_and(|log| log.asked().is_none());
         let who = talk.who.clone();
         let root = self.agent_root(cx);
-        let word = if usable { chat_offer::word_at(&text, cursor) } else { None };
+        let word = if usable {
+            chat_offer::word_at(&text, cursor)
+        } else if starting {
+            chat_offer::word_at(&text, cursor).filter(|word| word.kind != OfferKind::Command)
+        } else {
+            None
+        };
         let argument = if usable && word.is_none() { chat_offer::argument_at(&text, cursor) } else { None };
         let rows = match &word {
             Some(word) if word.kind == OfferKind::Command => {
