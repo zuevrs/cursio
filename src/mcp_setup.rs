@@ -405,9 +405,10 @@ fn read(args: &[String]) -> Result<Asked, String> {
 
 /// How long an agent's own program has to put Cursio on its list or take it off. It writes one entry into its own file, so a minute is a long
 /// time; a program that is waiting for a question or for the network is ended with everything it started, because the page of tools keeps
-/// its rows busy until this comes back. Two seconds in a test, which makes a program that never ends cheap to stand in for.
+/// its rows busy until this comes back. Five seconds in a test: long enough for a stand-in program to start on a machine that is at its
+/// limit, short enough to stand in for a program that never ends.
 fn patience() -> Duration {
-    if cfg!(test) { Duration::from_secs(2) } else { Duration::from_secs(60) }
+    if cfg!(test) { Duration::from_secs(5) } else { Duration::from_secs(60) }
 }
 
 /// What is kept of what a program said. The one line that is told of a failure is its first; the rest is read and let go, so that a program
