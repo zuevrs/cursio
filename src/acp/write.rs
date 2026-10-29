@@ -56,6 +56,9 @@ pub(super) struct Scribe {
     why: Option<String>,
     /// The agent said in `initialize` that it can delete a session (`agentCapabilities.sessionCapabilities.delete`).
     can_delete: bool,
+    /// What the card of this agent adds to the `session/new` of this one-off session (`VendorAcpQuirks::one_off_session_meta`): for Claude
+    /// Code, the adapter's options with no built-in tool to offer. Never set for a Thread, which has its own way to start.
+    meta: Option<Value>,
 }
 
 impl Scribe {
@@ -71,7 +74,15 @@ impl Scribe {
             refused: 0,
             why: None,
             can_delete: false,
+            meta: None,
         }
+    }
+
+    /// Tells this conversation which agent it is with, as far as the card knows, so that its `session/new` carries what the card asks for a
+    /// one-off session (`one_off_session_meta`). An agent with no card, or a card with nothing to add, is asked as it always was.
+    pub(super) fn with_card(mut self, card: Option<&'static crate::vendors::VendorSpec>) -> Scribe {
+        self.meta = card.and_then(|card| card.acp_quirks.one_off_session_meta());
+        self
     }
 
     /// The first thing to say: `initialize`, with nothing that the agent could ask of this.
@@ -212,7 +223,11 @@ impl Scribe {
         self.can_delete = result.get("agentCapabilities").and_then(|agent| agent.get("sessionCapabilities")).and_then(|sessions| sessions.get("delete")).is_some_and(|delete| !delete.is_null());
         self.ids += 1;
         self.step = Step::Session(self.ids);
-        vec![request(self.ids, "session/new", json!({"cwd": self.cwd, "mcpServers": []}))]
+        let mut params = json!({"cwd": self.cwd, "mcpServers": []});
+        if let Some(meta) = &self.meta {
+            params["_meta"] = meta.clone();
+        }
+        vec![request(self.ids, "session/new", params)]
     }
 
     fn made(&mut self, result: Result<Value, Failure>) -> Vec<String> {
@@ -388,7 +403,8 @@ pub(crate) fn write_within_in(command: &[String], ask: &str, within: Duration, c
     };
     let rest = deadline.saturating_duration_since(Instant::now());
     let cwd = folder.0.to_string_lossy().into_owned();
-    let answer = gather(&cwd, ask, agent, &rx, &backlog, rest, cancel);
+    let card = crate::vendors::acp_vendor(&command, "", false);
+    let answer = gather(&cwd, ask, agent, &rx, &backlog, rest, cancel, card);
     // The agent has ended, whatever the answer is: its session of this question goes out of its folder (the session is told by this folder).
     if let Some(homes) = homes {
         let _ = crate::sessions::one_off::sweep(&folder.0, homes, began);
@@ -399,8 +415,9 @@ pub(crate) fn write_within_in(command: &[String], ask: &str, within: Duration, c
 /// Asks the question of the agent that runs, until it has answered, it has ended, `within` is over or `cancel` is set, and ends it.
 /// What is said to it is written from a thread of its own (`Agent::to`), as `--list` has it: a write that waited for room in
 /// the pipe would hold up the clock.
-fn gather(cwd: &str, ask: &str, agent: Agent, rx: &mpsc::Receiver<Ev>, backlog: &Backlog, within: Duration, cancel: &AtomicBool) -> Result<String, String> {
-    let mut scribe = Scribe::new(cwd, ask);
+#[allow(clippy::too_many_arguments)]
+fn gather(cwd: &str, ask: &str, agent: Agent, rx: &mpsc::Receiver<Ev>, backlog: &Backlog, within: Duration, cancel: &AtomicBool, card: Option<&'static crate::vendors::VendorSpec>) -> Result<String, String> {
+    let mut scribe = Scribe::new(cwd, ask).with_card(card);
     let _ = agent.to.send(scribe.begin());
     let mut until = Instant::now() + within;
     let mut squeezed = false;
@@ -469,4 +486,4 @@ mod tests;
 #[cfg(test)]
 mod one_off_tests;
 #[cfg(test)]
-mod signin_tests;
+mod tools_tests;
