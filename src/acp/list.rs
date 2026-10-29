@@ -35,6 +35,11 @@ pub struct Listed {
     pub resume: String,
 }
 
+/// Whether the line starts an agent in its rpc mode (`--mode rpc`, or `--mode=rpc`): the mode of omp that is not the protocol.
+fn says_rpc(command: &[String]) -> bool {
+    command.windows(2).any(|pair| pair[0] == "--mode" && pair[1] == "rpc") || command.iter().any(|word| word == "--mode=rpc")
+}
+
 /// Whether the words are what an agent has for an id of a session: what `--resume` takes, and no more.
 pub fn usable_id(id: &str) -> bool {
     !id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | ':'))
@@ -188,6 +193,10 @@ pub(super) struct Lister {
     cursor: Option<String>,
     /// Why there is nothing, or less than there may be.
     why: Option<String>,
+    /// The name of the agent when its card says it keeps its sessions in files (`knowing`): a list that cannot be made says so in its name.
+    files: Option<&'static str>,
+    /// The agent is omp in its own rpc mode, which answers `initialize` in words that are not the protocol's: no list can come of it.
+    rpc: bool,
 }
 
 impl Lister {
@@ -209,6 +218,8 @@ impl Lister {
             pages: 0,
             cursor: None,
             why: None,
+            files: None,
+            rpc: false,
         }
     }
 
@@ -225,6 +236,20 @@ impl Lister {
                 "clientInfo": {"name": "cursio", "title": "Cursio", "version": env!("CARGO_PKG_VERSION")},
             }),
         )
+    }
+
+    /// The card of the agent that `command` starts is asked what it keeps its sessions in, for the words of a list that cannot be made: an
+    /// agent that keeps them in files has no list over the protocol, and says that in its own name (the card's, never omp's for another's).
+    pub(super) fn knowing(mut self, command: &[String]) -> Lister {
+        let card = crate::vendors::acp_vendor(command, "", false);
+        self.files = card.filter(|card| card.keeps_local_session_files).map(|card| card.display_name);
+        self.rpc = card.is_some_and(|card| card.id == crate::vendors::VendorId::Omp) && says_rpc(command);
+        self
+    }
+
+    /// Why an agent that keeps its sessions in files has no list: the card's facts, as a sentence. None for an agent whose card does not say so.
+    fn keeps_files(&self) -> Option<String> {
+        self.files.map(|who| format!("{who} keeps its sessions in files; it has no list over ACP"))
     }
 
     pub(super) fn over(&self) -> bool {
@@ -254,7 +279,12 @@ impl Lister {
     fn initialized(&mut self, result: Result<Value, Failure>) -> Vec<String> {
         let result = match result {
             Ok(result) => result,
-            Err(failure) => return self.stop(format!("it would not start: {}", failure.said())),
+            // Omp in its rpc mode does not speak the protocol, so it answers `initialize` with an error that says nothing; what is true of it
+            // is the card's (a start of another agent that failed is told as it failed).
+            Err(failure) => {
+                let files = self.keeps_files().filter(|_| self.rpc);
+                return self.stop(files.unwrap_or_else(|| format!("it would not start: {}", failure.said())));
+            }
         };
         let version = result.get("protocolVersion").and_then(Value::as_u64);
         if version != Some(PROTOCOL) {
@@ -268,7 +298,8 @@ impl Lister {
         let sessions = can.get("sessionCapabilities");
         let has = |name: &str| sessions.and_then(|sessions| sessions.get(name)).is_some_and(|one| !one.is_null());
         if !has("list") {
-            return self.stop("this agent does not list its sessions (it has no sessionCapabilities.list)".to_string());
+            let said = self.keeps_files().unwrap_or_else(|| "this agent does not list its sessions (it has no sessionCapabilities.list)".to_string());
+            return self.stop(said);
         }
         self.resume = if can.get("loadSession").and_then(Value::as_bool).unwrap_or(false) {
             "session/load"
@@ -370,7 +401,7 @@ pub(super) fn run(options: Options) -> i32 {
             libc::signal(signal, super::cli::ended_by as *const () as libc::sighandler_t);
         }
     }
-    let (sessions, why) = gather(&options.cwd, agent, &rx, &backlog, WITHIN);
+    let (sessions, why) = gather(Lister::new(&options.cwd).knowing(&options.command), agent, &rx, &backlog, WITHIN);
     let json = serde_json::to_string(&sessions).unwrap_or_else(|_| "[]".to_string());
     let _ = writeln!(std::io::stdout(), "{json}");
     if let Some(why) = why {
@@ -409,7 +440,7 @@ pub fn list_within(command: &[String], cwd: &Path, within: Duration) -> Result<V
         }
     };
     let rest = deadline.saturating_duration_since(Instant::now());
-    let (sessions, why) = gather(cwd, agent, &rx, &backlog, rest);
+    let (sessions, why) = gather(Lister::new(cwd).knowing(&command), agent, &rx, &backlog, rest);
     if sessions.is_empty()
         && let Some(why) = why
     {
@@ -422,8 +453,7 @@ pub fn list_within(command: &[String], cwd: &Path, within: Duration) -> Result<V
 /// and ends it. What is said to it is written from a thread of its own (`Agent::to`): an agent that sends thousands of
 /// requests and never reads what it is answered with fills its pipe, and a write that waited for room would hold up the
 /// clock with it, and the agent would be left running until whoever asked gave up on it.
-fn gather(cwd: &Path, agent: Agent, rx: &mpsc::Receiver<Ev>, backlog: &Backlog, within: Duration) -> (Vec<Listed>, Option<String>) {
-    let mut lister = Lister::new(cwd);
+fn gather(mut lister: Lister, agent: Agent, rx: &mpsc::Receiver<Ev>, backlog: &Backlog, within: Duration) -> (Vec<Listed>, Option<String>) {
     let _ = agent.to.send(lister.begin());
     let until = Instant::now() + within;
     let mut said_last: Vec<String> = Vec::new();
@@ -765,6 +795,57 @@ mod tests {
         assert!(lister.finish().1.expect("a reason").contains("does not list"));
     }
 
+    /// What `cursio acp --list` says of the agent that `line` starts, when the agent said what is given here (nothing, or `capabilities`).
+    fn why_of(line: &str, capabilities: Option<Value>) -> String {
+        let command: Vec<String> = line.split_whitespace().map(str::to_string).collect();
+        let mut lister = Lister::new(Path::new("/work/app")).knowing(&command);
+        match capabilities {
+            Some(capabilities) => assert!(up(&mut lister, capabilities).is_empty()),
+            // What omp in its rpc mode does with the `initialize` of the protocol (the real run of 2026-10-28): an error that is a plain
+            // string, and so says nothing of its own (`it failed`).
+            None => {
+                lister.begin();
+                lister.hear(heard(json!({"id": 1, "type": "response", "command": "initialize", "success": false, "error": "Unknown command: initialize"})));
+            }
+        }
+        let (sessions, why) = lister.finish();
+        assert!(sessions.is_empty(), "{line}");
+        why.unwrap_or_else(|| panic!("{line}: no reason"))
+    }
+
+    #[test]
+    fn an_agent_that_keeps_its_sessions_in_files_and_has_no_list_says_so_in_its_own_name() {
+        // The real run: omp in its rpc mode said `it would not start: it failed` and nothing of what is true, that it keeps its sessions in
+        // files and has no `session/list` to ask. The words are the card's: the same for omp's other mode, which does speak the protocol.
+        let said = "omp keeps its sessions in files; it has no list over ACP";
+        assert_eq!(why_of("omp --mode rpc", None), said);
+        assert_eq!(why_of("/opt/bin/omp --mode=rpc --cwd x", None), said);
+        assert_eq!(why_of("omp acp", Some(json!({"loadSession": true, "sessionCapabilities": {"resume": {}}}))), said);
+        // The name is the card's, never omp's: each agent that keeps its sessions in files says its own, and one that does not has the words of
+        // the protocol (Gemini, Grok and dsh keep none that Cursio knows; Cursor Agent and OpenCode say what they have over the protocol).
+        for id in crate::vendors::VendorId::ALL {
+            let card = id.spec();
+            let why = why_of(card.binaries[0], Some(json!({"loadSession": true})));
+            if card.keeps_local_session_files {
+                assert_eq!(why, format!("{} keeps its sessions in files; it has no list over ACP", card.display_name), "{}", card.key);
+            } else {
+                assert!(why.contains("does not list its sessions (it has no sessionCapabilities.list)"), "{}: {why}", card.key);
+            }
+        }
+        // An agent that is not on a card has the words of the protocol, and so has one that cannot be started: it is no agent without a list.
+        assert!(why_of("some-other-agent --acp", Some(json!({"loadSession": true}))).contains("does not list its sessions"));
+        let mut lister = Lister::new(Path::new("/work/app")).knowing(&["claude".to_string()]);
+        lister.begin();
+        lister.hear(heard(json!({"jsonrpc": "2.0", "id": 1, "error": {"code": -32603, "message": "Internal error"}})));
+        assert_eq!(lister.finish().1.as_deref(), Some("it would not start: Internal error"), "a start that failed is told as it was");
+        // Omp's rpc mode that answers with a protocol error of its own is not hidden either: only the mode that has no protocol is a list that
+        // cannot be.
+        let mut lister = Lister::new(Path::new("/work/app")).knowing(&["omp".to_string(), "acp".to_string()]);
+        lister.begin();
+        lister.hear(heard(json!({"jsonrpc": "2.0", "id": 1, "error": {"code": -32603, "message": "no model"}})));
+        assert_eq!(lister.finish().1.as_deref(), Some("it would not start: no model"));
+    }
+
     #[test]
     fn what_goes_wrong_is_said_in_words_and_what_was_found_before_it_stays() {
         // Another version of the protocol.
@@ -870,7 +951,7 @@ mod tests {
         let (over, done) = mpsc::channel();
         std::thread::spawn(move || {
             let began = Instant::now();
-            let (sessions, why) = gather(&std::env::temp_dir(), agent, &rx, &backlog, Duration::from_secs(2));
+            let (sessions, why) = gather(Lister::new(&std::env::temp_dir()), agent, &rx, &backlog, Duration::from_secs(2));
             let _ = over.send((sessions, why, began.elapsed()));
         });
         let (sessions, why, took) = done.recv_timeout(Duration::from_secs(30)).expect("answering a request waited for the agent to read it");
@@ -930,7 +1011,8 @@ mod tests {
         assert_eq!(listed[0].resume, "session/load");
         assert_eq!(listed[199].session_id, "ses_4_49");
 
-        // Pi (`pi-acp`) advertises `loadSession: true` without `sessionCapabilities.list` and is cleanly reported as not listing via ACP.
+        // Pi (`pi-acp`) advertises `loadSession: true` without `sessionCapabilities.list` and is cleanly reported as not listing via ACP. (A lister
+        // that is not told which agent it asks has the words of the protocol; one that knows pi says the card's, in `an_agent_that_keeps_its_sessions...`.)
         let mut pi_lister = Lister::new(Path::new("/work/app"));
         assert!(up(&mut pi_lister, json!({"loadSession": true, "mcpCapabilities": {"http": false, "sse": false}})).is_empty());
         assert!(pi_lister.over());
