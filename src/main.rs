@@ -709,11 +709,14 @@ fn verb_help(verb: &str) -> Option<String> {
     Some(text)
 }
 
+/// A verb of `FAR_VERBS` and the function that runs it on this computer (its words after the verb, and the exit it ends with).
+type FarVerb = (&'static str, fn(&[String]) -> i32);
+
 /// The verbs that `--machine NAME` hands to Cursio on another computer, each with what runs it here when no computer is named. This is the
 /// ONE list: the dispatcher reads it (`far_verb`), and so does the sweep of `computers_tests::sweep`, which holds a shape of failure for
 /// each verb that is in it and fails for a verb that is in one and not in the other. Before the list there was an `on_machine` in each arm
 /// of the dispatcher, and the far Cursio's words were lost for all eleven of them without any test knowing which they were (`fix129`, F6).
-const FAR_VERBS: &[(&str, fn(&[String]) -> i32)] = &[
+const FAR_VERBS: &[FarVerb] = &[
     ("hooks", hooks::hooks_command),
     ("doctor", doctor::command),
     ("checkpoint", checkpoint::command),
