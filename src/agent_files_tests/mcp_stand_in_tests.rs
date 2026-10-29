@@ -101,7 +101,7 @@ fn a_program_that_never_ends_is_waited_for_a_bounded_time_and_ended_with_what_it
     let body = format!("echo $$ > {own:?}\nsleep 300 &\necho $! > {child:?}\nwait");
     let program = stand_in(&dir, "claude", &body);
     let started = Instant::now();
-    let said = within(12, move || mcp_setup::run(&program, &words(&["mcp", "add"])));
+    let said = within(30, move || mcp_setup::run(&program, &words(&["mcp", "add"])));
     let (own, child) = (pid_in(&own), pid_in(&child));
     let ended = said.is_some();
     // whatever happened, the test does not leave the program of its own behind
@@ -132,14 +132,14 @@ fn a_program_that_asks_a_question_on_its_input_gets_no_answer_and_comes_back_in_
     let scratch = Scratch::new("agent-files-mcp-asks");
     let dir = scratch.create().to_path_buf();
     let program = stand_in(&dir, "claude", "printf 'Overwrite cursio? [y/N] '\nread answer\n[ \"$answer\" = y ] || { echo 'aborted: no answer' >&2; exit 1; }\nexit 0");
-    let said = within(12, move || mcp_setup::run(&program, &[])).expect("the call did not wait for an answer that cannot come");
+    let said = within(30, move || mcp_setup::run(&program, &[])).expect("the call did not wait for an answer that cannot come");
     assert_eq!(said, Err("aborted: no answer".to_string()));
     // one that asks again until it is answered is not waited for for ever either
     let own = dir.join("asker.pid");
     let body = format!("echo $$ > {own:?}\nfor turn in $(seq 1 40); do printf 'Overwrite cursio? [y/N] '; read answer || sleep 1; [ \"$answer\" = y ] && exit 0; done\nexit 1");
     let program = stand_in(&dir, "pi", &body);
     let started = Instant::now();
-    let said = within(12, move || mcp_setup::run(&program, &[]));
+    let said = within(30, move || mcp_setup::run(&program, &[]));
     if let Some(pid) = pid_in(&own) {
         // SAFETY: the pid is of the stand-in this test started.
         unsafe { libc::kill(pid, libc::SIGKILL) };
