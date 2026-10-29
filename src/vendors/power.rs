@@ -84,19 +84,66 @@ pub struct PowerWord {
 
 impl PowerWord {
     /// Whether the words after an agent's program give this option. A value is the next word (`-s danger-full-access`), or follows an `=`
-    /// (`--sandbox=danger-full-access`), or, for a short option, is attached (`-sdanger-full-access`).
+    /// (`--sandbox=danger-full-access`), or, for a short option, is attached (`-sdanger-full-access`). What the word has to say to be the
+    /// value is `says`.
     fn is_given(&self, rest: &[String]) -> bool {
         rest.iter().enumerate().any(|(at, given)| {
             self.flags.iter().any(|flag| match self.value {
                 None => given == flag,
                 Some(value) => {
-                    (given == flag && rest.get(at + 1).is_some_and(|next| next == value))
-                        || given.strip_prefix(flag).and_then(|tail| tail.strip_prefix('=')) == Some(value)
-                        || (!flag.starts_with("--") && given.strip_prefix(flag) == Some(value))
+                    (given == flag && rest.get(at + 1).is_some_and(|next| says(next, value)))
+                        || given.strip_prefix(flag).and_then(|tail| tail.strip_prefix('=')).is_some_and(|tail| says(tail, value))
+                        || (!flag.starts_with("--") && given.strip_prefix(flag).is_some_and(|tail| says(tail, value)))
                 }
             })
         })
     }
+}
+
+/// Whether the word that an option was given says `value` (fix127, r5). A value that is a plain word (`danger-full-access`) is said by that word
+/// whole. A value that is a SETTING, `key=wanted` (`sandbox_mode=danger-full-access`, `permissions.defaultMode=bypassPermissions`), is said by any word
+/// that sets the key to the value the way the agent reads such a word, and not only by the one spelling that the card names:
+/// - a `key = value` override, as Codex's `-c` reads it: its reader cuts at the first `=`, trims both sides and takes the quotes off the value, so
+///   `sandbox_mode = "danger-full-access"` (spaces round the `=`, quotes round the value, as one word: `-c 'sandbox_mode = "danger-full-access"'`)
+///   is the override that `sandbox_mode=danger-full-access` is. A space BEFORE the key is not read: the one word `-c sandbox_mode=x` (d2 pinned it
+///   as a prompt and not as the option) is left as it was pinned;
+/// - a JSON object that holds the key, nested by the dots of its name, as Claude's `--settings '{"permissions":{"defaultMode":"bypassPermissions"}}'`.
+///
+/// A word that is neither (a file's name, JSON that does not parse, a key that is not there or is not a string, a value that is another) says nothing,
+/// and an option whose word is not read asks nothing, as before: nothing is refused for what is not understood. Nothing is opened here (a `--settings`
+/// that names a file is such a word): the reading is of the words of the line and touches no disk.
+fn says(word: &str, value: &str) -> bool {
+    if word == value {
+        return true;
+    }
+    let Some((key, wanted)) = value.split_once('=') else {
+        return false;
+    };
+    if word.trim_start().starts_with('{') { json_sets(word, key, wanted) } else { override_sets(word, key, wanted) }
+}
+
+/// Whether the word is a `key = value` override of `key` to `wanted`: the key ends at the first `=`, spaces round the `=` are no part of the key or
+/// the value, and the quotes round the value (`"` or `'`) are not either, which is what Codex's own reader does with a `-c` word.
+fn override_sets(word: &str, key: &str, wanted: &str) -> bool {
+    let Some((name, value)) = word.split_once('=') else {
+        return false;
+    };
+    name.trim_end() == key && value.trim().trim_matches(['"', '\'']) == wanted
+}
+
+/// Whether the word is a JSON object in which `key` (nested by its dots) is the string `wanted`.
+fn json_sets(word: &str, key: &str, wanted: &str) -> bool {
+    let Ok(object) = serde_json::from_str::<serde_json::Value>(word) else {
+        return false;
+    };
+    let mut at = &object;
+    for part in key.split('.') {
+        match at.get(part) {
+            Some(inner) => at = inner,
+            None => return false,
+        }
+    }
+    at.as_str() == Some(wanted)
 }
 
 /// One mode of an agent's Thread and what the agent may do without asking while it is in it (build76, backlog b198, the owner's answer "Да: по
