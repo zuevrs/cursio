@@ -54,10 +54,10 @@ fn read(relative: &str) -> String {
     std::fs::read_to_string(root().join(relative)).unwrap_or_else(|error| panic!("{relative}: {error}"))
 }
 
-/// The README, `SECURITY.md`, `NOTICES.md` and every page of `docs/`.
+/// The README, `SECURITY.md`, `NOTICES.md`, `CHANGELOG.md` and every page of `docs/`.
 fn pages() -> Vec<(PathBuf, String)> {
     let mut pages = documents();
-    for name in ["SECURITY.md", "NOTICES.md"] {
+    for name in ["SECURITY.md", "NOTICES.md", "CHANGELOG.md"] {
         pages.push((root().join(name), read(name)));
     }
     pages
