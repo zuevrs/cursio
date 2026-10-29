@@ -7,12 +7,19 @@
 //!
 //! This reads the sources and finds every assertion that says a measured time is `<` or `<=` than a bound of less than `SHORTEST_MS`:
 //! `assert!(took < Duration::from_millis(100))`, `assert!(each.as_millis() < 30)`, in any of the macros of the assert family, on one line
-//! or on several, with the comments and the insides of strings left out. A place that is not in `STAY` is a fault of the new test, and says
-//! how to mend it. `STAY` is the places that are, each with how many and why they stay; a number that is higher than the code needs is
-//! lowered, so the table only shrinks. It is a grep and cannot see a bound that is kept in a name (`const WITHIN: Duration = ...;
-//! assert!(took < WITHIN)`; the hostile-session tests keep theirs so, on purpose, in `never_held`: the best of three runs of the whole
-//! scenario, and a bound that is a third of the wait that a held call would have waited for), a lower bound (`>=` cannot fail on a slow
-//! machine) or a wait that is no assertion (`while elapsed < ...`: a deadline loop is the cure, not the fault). Its rows are keyed by
+//! or on several, with the comments and the insides of strings left out. Since `fix139` (i4, b416) it sees the two ways that such a bound
+//! was hidden from the first reading: a bound that is kept in a NAME that the same file gives a number or a duration (`const WITHIN:
+//! Duration = ...; assert!(took < WITHIN)`, `const LIMIT: u64 = 40; assert!(took_ms < LIMIT)`, a `static`, a `let` before it, a path such as
+//! `Self::LIMIT`), and a RATIO of two times that were read on the wall clock (`assert!(slow.as_secs_f64() / fast.as_secs_f64() < 3.0)`,
+//! the same through a `let ratio = ...;`, or `assert!(slow < fast * 3)`): a stall of the machine in the run of the smaller one moves a ratio
+//! as it moves a bound, so a ratio is held to the thread's CPU clock (`thread_cpu_time`) or to a count, which the four tests that were
+//! mended so (r65) do. A place that is not in `STAY` is a fault of the new test, and says how to mend it. `STAY` is the places that are, each
+//! with how many and why they stay; a number that is higher than the code needs is lowered, so the table only shrinks, and `SEEN` is the
+//! places that the second reading found and that were not mended in that task, listed with their lines in its report, which only shrinks too.
+//! What it still cannot see: a name that the same file does not define (a parameter, a constant of another file), a ratio of readings that a
+//! helper of another file took, a lower bound (`>=` cannot fail on a slow machine) or a wait that is no assertion (`while elapsed < ...`:
+//! a deadline loop is the cure, not the fault). The hostile-session tests keep their bound in a parameter of `never_held` on purpose: the
+//! best of three runs of the whole scenario, held to a third of the wait that a held call would have waited for. Its rows are keyed by
 //! PATH, like those of `look_rules`: a file that is moved takes its row along.
 
 use std::collections::BTreeMap;
@@ -45,6 +52,17 @@ const STAY: &[(&str, usize, &str)] = &[
 /// shortest wait that a call could be held for, or half of the quiet of its own line), and two are a COUNT of the times that the screen was
 /// taken while a frame of 48 MiB was parsed. Nothing is owed, a row is never added, and a new test takes one of the ways that the doc above names.
 const OWED: &[(&str, usize, &str)] = &[];
+
+/// The places that the second reading found (`fix139`, i4, b416: a bound kept in a name, a ratio of two wall-clock times) and that were NOT
+/// mended in that task, because a mend that holds the same fact to something else was more than a line or two: a file, how many, what and why.
+/// They are in the report of the task with their lines. Like `STAY` it only shrinks: a row is never added, `SEEN_AT_MOST` is the total that it
+/// had, and a place that is mended takes its number down in both.
+const SEEN: &[(&str, usize, &str)] = &[
+    ("src/hooks.rs", 1, "the best of five calls of a hook to a socket that is listened at, held to the hook's own deadline `OUTSIDE_WITHIN` (150 ms, a name that the first reading did not follow): a stall has to hit all five, and the bound is the product's own, which the test is about"),
+];
+
+/// How many assertions `SEEN` allowed when it was made. The table only shrinks, so this only goes down.
+const SEEN_AT_MOST: usize = 1;
 
 /// The text of a Rust file with its comments and the insides of its strings and characters blanked (newlines kept, so a line is the line
 /// of the file): what is searched is code only, never a sentence of a comment or a sample in a string.
@@ -225,8 +243,218 @@ fn is_a_constant(left: &str) -> bool {
     last.chars().any(|c| c.is_ascii_uppercase()) && last.chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
 }
 
+/// What a `Duration` is read into a number by, and what a test says to read a clock: the readings that a bound or a ratio is made of.
+const TIME_CALLS: &[&str] = &[".as_millis()", ".as_micros()", ".as_nanos()", ".as_secs_f64()", ".as_secs_f32()", ".as_secs()", ".elapsed()"];
+
+/// What reads the WALL clock: a stall of the machine in a run moves what it reads.
+const WALL_CLOCKS: &[&str] = &["Instant::now", ".elapsed()", "SystemTime::now", ".duration_since("];
+
+/// What reads the CPU clock of the thread: the time that the thread itself used, which another thread's turn on the core does not move.
+const CPU_CLOCKS: &[&str] = &["thread_cpu_time", "cpu_time", "CLOCK_THREAD_CPUTIME_ID", "ThreadCpu"];
+
+/// A name that a file gives a value: `const LIMIT: u64 = 40;`, a `static`, `let within = Duration::from_millis(30);`.
+#[derive(Debug)]
+struct Definition {
+    /// The line of the name, and where in the code its keyword stands.
+    line: usize,
+    at: usize,
+    name: String,
+    /// What stands right of the `=`, up to the `;`.
+    value: String,
+}
+
+/// What a name stands for when its value is only a number or only a duration.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Bound {
+    /// A bare number (`40`, `0.2`, `40_u64`): the unit is told by what it is held against (`took_ms`, `.as_millis()`).
+    Number(f64),
+    /// A duration, in milliseconds.
+    Ms(f64),
+}
+
+/// The text up to the first `;` that is not inside a bracket, and where that `;` stands (the end of the text when there is none).
+fn up_to_semicolon(text: &str) -> &str {
+    let mut depth = 0i32;
+    for (at, c) in text.char_indices() {
+        match c {
+            '(' | '[' | '{' => depth += 1,
+            ')' | ']' | '}' => depth -= 1,
+            ';' if depth <= 0 => return &text[..at],
+            _ => {}
+        }
+        if depth < 0 {
+            return &text[..at];
+        }
+    }
+    text
+}
+
+/// Every `let`, `const` and `static` of the code that gives a name a value, in the order of the file. A pattern (`let Some(x) = ...`,
+/// `let (a, b) = ...`) is not a name that holds a value, and is left out.
+fn definitions(code: &str) -> Vec<Definition> {
+    let mut found = Vec::new();
+    for keyword in ["let ", "const ", "static "] {
+        for (at, _) in code.match_indices(keyword) {
+            if code[..at].chars().next_back().is_some_and(|c| c.is_alphanumeric() || c == '_') {
+                continue;
+            }
+            let rest = &code[at + keyword.len()..];
+            let rest = rest.strip_prefix("mut ").unwrap_or(rest).trim_start();
+            let end = rest.find(|c: char| !(c.is_alphanumeric() || c == '_')).unwrap_or(rest.len());
+            let name = &rest[..end];
+            if name.is_empty() || name.starts_with(|c: char| c.is_ascii_digit()) {
+                continue;
+            }
+            let after = rest[end..].trim_start();
+            if !(after.starts_with(':') || after.starts_with('=')) || after.starts_with("==") {
+                continue;
+            }
+            // The type, if there is one, ends at the `=` that is not part of a longer sign.
+            let Some(eq) = after.char_indices().find(|(i, c)| {
+                *c == '=' && !after[..*i].ends_with(['=', '!', '<', '>']) && !after[i + 1..].starts_with(['=', '>'])
+            }) else {
+                continue;
+            };
+            let value = up_to_semicolon(&after[eq.0 + 1..]).trim();
+            found.push(Definition { line: code[..at].matches('\n').count() + 1, at, name: name.to_string(), value: value.to_string() });
+        }
+    }
+    found.sort_by_key(|definition| definition.at);
+    found
+}
+
+/// How many `Duration` units there are in a millisecond, by the name of the constructor.
+fn per_ms(unit: &str) -> Option<f64> {
+    Some(match unit {
+        "millis" => 1.0,
+        "micros" => 1_000.0,
+        "nanos" => 1_000_000.0,
+        "secs" | "secs_f64" | "secs_f32" => 0.001,
+        _ => return None,
+    })
+}
+
+/// The value of a definition when it is a number, or a duration made of a number (`Duration::from_millis(40)` and nothing after it).
+fn bound_of(value: &str) -> Option<Bound> {
+    let value = value.trim();
+    let plain = value.strip_prefix("std::time::").or_else(|| value.strip_prefix("time::")).unwrap_or(value);
+    if let Some(call) = plain.strip_prefix("Duration::from_") {
+        let (unit, rest) = call.split_once('(')?;
+        let (argument, after) = rest.split_once(')')?;
+        let Bound::Number(number) = bound_of(argument)? else { return None };
+        let per = per_ms(unit)?;
+        return after.trim().is_empty().then_some(Bound::Ms(number / per));
+    }
+    let number = leading_number(value)?;
+    let end = value.find(|c: char| !(c.is_ascii_digit() || c == '_' || c == '.')).unwrap_or(value.len());
+    let suffix = value[end..].trim().trim_start_matches('_');
+    const SUFFIXES: &[&str] = &["u8", "u16", "u32", "u64", "u128", "usize", "i8", "i16", "i32", "i64", "i128", "isize", "f32", "f64"];
+    (suffix.is_empty() || SUFFIXES.contains(&suffix)).then_some(Bound::Number(number))
+}
+
+/// The operand that ends where `before` ends: what follows the last `&&`, `||`, `,` or opening bracket that is still open.
+fn left_operand(before: &str) -> &str {
+    let bytes = before.as_bytes();
+    let mut depth = 0;
+    for at in (0..bytes.len()).rev() {
+        match bytes[at] {
+            b')' | b']' | b'}' => depth += 1,
+            b'(' | b'[' | b'{' if depth == 0 => return &before[at + 1..],
+            b'(' | b'[' | b'{' => depth -= 1,
+            b',' if depth == 0 => return &before[at + 1..],
+            b'&' | b'|' if depth == 0 && at > 0 && bytes[at - 1] == bytes[at] => return &before[at + 1..],
+            _ => {}
+        }
+    }
+    before
+}
+
+/// The operand that begins where `after` begins: up to the next `&&`, `||`, `,` or closing bracket that closes nothing of its own.
+fn right_operand(after: &str) -> &str {
+    let bytes = after.as_bytes();
+    let mut depth = 0;
+    for at in 0..bytes.len() {
+        match bytes[at] {
+            b'(' | b'[' | b'{' => depth += 1,
+            b')' | b']' | b'}' if depth == 0 => return &after[..at],
+            b')' | b']' | b'}' => depth -= 1,
+            b',' if depth == 0 => return &after[..at],
+            b'&' | b'|' if depth == 0 && bytes.get(at + 1) == Some(&bytes[at]) => return &after[..at],
+            _ => {}
+        }
+    }
+    after
+}
+
+/// The name that makes up `right` alone, without the path before it (`Self::LIMIT` is `LIMIT`) and without a cast after it (`LIMIT as u128`):
+/// none where it is a call, a macro, a method, a field, a sum or anything but a name.
+fn bound_name(right: &str) -> Option<&str> {
+    let right = right.trim_start();
+    let end = right.find(|c: char| !(c.is_alphanumeric() || c == '_' || c == ':')).unwrap_or(right.len());
+    let name = right[..end].rsplit("::").next()?;
+    if right[end..].trim_start().starts_with(['(', '!', '.', '[', '+', '-', '*', '/', '%']) {
+        return None;
+    }
+    (!name.is_empty() && !name.starts_with(|c: char| c.is_ascii_digit())).then_some(name)
+}
+
+/// The nearest definition of `name` that stands above `line`, or the first one below it when none does.
+fn definition_of<'a>(name: &str, line: usize, defs: &'a [Definition]) -> Option<&'a Definition> {
+    let named = || defs.iter().filter(|definition| definition.name == name);
+    named().filter(|definition| definition.line <= line).last().or_else(|| named().next())
+}
+
+/// The words of a text, as the names that it holds.
+fn words(text: &str) -> impl Iterator<Item = &str> {
+    text.split(|c: char| !(c.is_alphanumeric() || c == '_')).filter(|word| !word.is_empty())
+}
+
+fn is_identifier(text: &str) -> bool {
+    !text.is_empty() && text.chars().all(|c| c.is_alphanumeric() || c == '_') && !text.starts_with(|c: char| c.is_ascii_digit())
+}
+
+/// How many units of a bare number's own kind make a millisecond, when the word that ends `left` says what it counts: `took_ms` and `ms` are
+/// milliseconds, `waited_secs` seconds. A word that only ends in the letters (`items`) says nothing.
+fn unit_of_name(left: &str) -> Option<f64> {
+    let left = left.trim_end();
+    let start = left.rfind(|c: char| !(c.is_alphanumeric() || c == '_')).map_or(0, |at| at + 1);
+    let word = &left[start..];
+    let ends = |names: &[&str]| names.iter().any(|name| word == *name || word.ends_with(&format!("_{name}")));
+    if ends(&["ms", "millis"]) {
+        Some(1.0)
+    } else if ends(&["us", "micros"]) {
+        Some(1_000.0)
+    } else if ends(&["secs", "seconds"]) {
+        Some(0.001)
+    } else {
+        None
+    }
+}
+
+/// Whether a text reads a clock: a time call on a reading, or one of the clocks themselves.
+fn reads_a_clock(text: &str) -> bool {
+    WALL_CLOCKS.iter().chain(CPU_CLOCKS).chain(TIME_CALLS).any(|clock| text.contains(clock))
+}
+
+/// Whether a text is made of a reading of a clock: it says so itself (`took.as_millis()`), or it holds a name whose `let` above did.
+fn from_a_clock(text: &str, line: usize, defs: &[Definition]) -> bool {
+    reads_a_clock(text) || words(text).any(|word| definition_of(word, line, defs).is_some_and(|definition| reads_a_clock(&definition.value)))
+}
+
+/// How many milliseconds the bound is that a NAME stands for on the right of a comparison, when the file gives the name a number or a
+/// duration and the left of the comparison is a time. A duration is held against what a clock gave (a duration that the code worked out is
+/// no measurement); a bare number is in the unit that the call or the name on the left says.
+fn named_ms(before: &str, right: &str, line: usize, defs: &[Definition]) -> Option<f64> {
+    let name = bound_name(right)?;
+    let left = left_operand(before);
+    match bound_of(&definition_of(name, line, defs)?.value)? {
+        Bound::Ms(ms) => from_a_clock(left, line, defs).then_some(ms),
+        Bound::Number(number) => number_ms(before, &number.to_string()).or_else(|| unit_of_name(left).map(|per| number / per)),
+    }
+}
+
 /// How many comparisons in the text of one assertion hold something that is measured under `SHORTEST_MS`.
-fn short_bounds(statement: &str) -> usize {
+fn short_bounds(statement: &str, line: usize, defs: &[Definition]) -> usize {
     let mut found = 0;
     for (at, _) in statement.match_indices('<') {
         let before = &statement[..at];
@@ -236,7 +464,7 @@ fn short_bounds(statement: &str) -> usize {
             continue;
         }
         let right = after.strip_prefix('=').unwrap_or(after).trim_start();
-        let ms = duration_ms(right).or_else(|| number_ms(before, right));
+        let ms = duration_ms(right).or_else(|| number_ms(before, right)).or_else(|| named_ms(before, right, line, defs));
         if ms.is_some_and(|ms| ms < SHORTEST_MS) && !is_a_constant(before) {
             found += 1;
         }
@@ -244,10 +472,127 @@ fn short_bounds(statement: &str) -> usize {
     found
 }
 
-/// The lines of a file with an assertion that holds a measured time under `SHORTEST_MS`.
+/// The byte ranges of the bodies of the functions of the code: from the `{` that ends a signature to the `}` that closes it.
+fn function_bodies(code: &str) -> Vec<(usize, usize)> {
+    let mut found = Vec::new();
+    for (at, _) in code.match_indices("fn ") {
+        if code[..at].chars().next_back().is_some_and(|c| c.is_alphanumeric() || c == '_') {
+            continue;
+        }
+        // The signature ends at the first `{` that is outside brackets, or at a `;` when the function has no body.
+        let (mut depth, mut open) = (0i32, None);
+        for (offset, c) in code[at..].char_indices() {
+            match c {
+                '(' | '[' => depth += 1,
+                ')' | ']' => depth -= 1,
+                '{' if depth == 0 => {
+                    open = Some(at + offset);
+                    break;
+                }
+                ';' if depth == 0 => break,
+                _ => {}
+            }
+        }
+        let Some(open) = open else { continue };
+        let mut braces = 0i32;
+        for (offset, c) in code[open..].char_indices() {
+            match c {
+                '{' => braces += 1,
+                '}' => {
+                    braces -= 1;
+                    if braces == 0 {
+                        found.push((open, open + offset + 1));
+                        break;
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    found
+}
+
+/// `text` cut at the first `sign` that is outside brackets and has something before it: the two halves.
+fn split_at_sign(text: &str, sign: char) -> Option<(&str, &str)> {
+    let mut depth = 0i32;
+    for (at, c) in text.char_indices() {
+        match c {
+            '(' | '[' | '{' => depth += 1,
+            ')' | ']' | '}' => depth -= 1,
+            _ if c == sign && depth == 0 && !text[..at].trim().is_empty() => return Some((&text[..at], &text[at + 1..])),
+            _ => {}
+        }
+    }
+    None
+}
+
+/// `text` without one pair of brackets that holds all of it.
+fn unbracketed(text: &str) -> &str {
+    let Some(inner) = text.strip_prefix('(').and_then(|rest| rest.strip_suffix(')')) else { return text };
+    let mut depth = 0i32;
+    for c in inner.chars() {
+        depth += i32::from(c == '(') - i32::from(c == ')');
+        if depth < 0 {
+            return text;
+        }
+    }
+    inner.trim()
+}
+
+/// Whether a comparison holds one time to another: `slow.as_secs_f64() / fast.as_secs_f64()` on its left, a name that a `let` above gave such a
+/// division, or a time on the left and a multiple of another time on the right (`slow < fast * 3`). Both times are readings of a clock.
+fn ratio_of_times(left: &str, right: &str, line: usize, defs: &[Definition]) -> bool {
+    let time = |text: &str| from_a_clock(text, line, defs);
+    let left = unbracketed(left.trim());
+    if let Some((numerator, denominator)) = split_at_sign(left, '/') {
+        return time(numerator) && time(denominator);
+    }
+    if is_identifier(left)
+        && let Some(definition) = definition_of(left, line, defs)
+        && let Some((numerator, denominator)) = split_at_sign(unbracketed(definition.value.trim()), '/')
+    {
+        return time(numerator) && time(denominator);
+    }
+    split_at_sign(right.trim(), '*').is_some_and(|(first, second)| time(left) && (time(first) || time(second)))
+}
+
+/// The lines of the assertions that hold a RATIO of two times to an upper bound, in a function that reads the wall clock and reads no CPU clock
+/// at all: the readings of such a function are what a stall of the machine moves, and a ratio of them moves with it. A function that reads
+/// the thread's own clock, as the four that were mended (r65), is what the cure looks like and is let through.
+fn ratio_lines(code: &str, defs: &[Definition]) -> Vec<usize> {
+    let bodies = function_bodies(code);
+    let mut found = Vec::new();
+    for (line, statement) in assertions(code) {
+        let offset = statement.as_ptr() as usize - code.as_ptr() as usize;
+        let Some((from, to)) = bodies.iter().copied().filter(|(from, to)| (*from..*to).contains(&offset)).min_by_key(|(from, to)| to - from) else {
+            continue;
+        };
+        let body = &code[from..to];
+        if !WALL_CLOCKS.iter().any(|clock| body.contains(clock)) || CPU_CLOCKS.iter().any(|clock| body.contains(clock)) {
+            continue;
+        }
+        for (at, _) in statement.match_indices('<') {
+            let (before, after) = (&statement[..at], &statement[at + 1..]);
+            if before.ends_with(['<', ':']) || after.starts_with('<') {
+                continue;
+            }
+            let right = after.strip_prefix('=').unwrap_or(after);
+            if ratio_of_times(left_operand(before), right_operand(right), line, defs) {
+                found.push(line);
+            }
+        }
+    }
+    found
+}
+
+/// The lines of a file with an assertion that holds a measured time under `SHORTEST_MS`, or a ratio of two wall-clock times to a bound.
 fn short_lines(text: &str) -> Vec<usize> {
     let code = code_only(text);
-    assertions(&code).into_iter().flat_map(|(line, statement)| std::iter::repeat_n(line, short_bounds(statement))).collect()
+    let defs = definitions(&code);
+    let mut lines: Vec<usize> = assertions(&code).into_iter().flat_map(|(line, statement)| std::iter::repeat_n(line, short_bounds(statement, line, &defs))).collect();
+    lines.extend(ratio_lines(&code, &defs));
+    lines.sort_unstable();
+    lines
 }
 
 fn sources(dir: &Path, found: &mut Vec<PathBuf>) {
@@ -266,6 +611,7 @@ fn sources(dir: &Path, found: &mut Vec<PathBuf>) {
 #[test]
 fn a_test_holds_no_measured_time_under_250_ms_but_in_the_places_that_were_looked_at_and_the_table_only_shrinks() {
     assert!(OWED.is_empty(), "OWED ended empty in the task fix134 and a row is never added: a new test takes one of the ways that the doc names");
+    assert!(SEEN.iter().map(|row| row.1).sum::<usize>() <= SEEN_AT_MOST, "SEEN only shrinks: a row is never added to it, and SEEN_AT_MOST only goes down");
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let mut files = Vec::new();
     sources(&root.join("src"), &mut files);
@@ -278,23 +624,30 @@ fn a_test_holds_no_measured_time_under_250_ms_but_in_the_places_that_were_looked
             found.insert(name, lines);
         }
     }
+    // A file may stand in both tables (its old place that was kept, and a place that the second reading found).
+    let allowed = |file: &str| STAY.iter().chain(SEEN).chain(OWED).filter(|row| row.0 == file).map(|row| row.1).sum::<usize>();
     let mut wrong = Vec::new();
     for (file, lines) in &found {
-        let allowed = STAY.iter().chain(OWED).find(|(name, _, _)| name == file).map_or(0, |row| row.1);
-        if lines.len() > allowed {
+        if lines.len() > allowed(file) {
             wrong.push(format!(
-                "{file}: {} assertion(s) hold a measured time under {SHORTEST_MS} ms (lines {lines:?}), the table allows {allowed}: a machine that is busy or swaps fails them \
-                 and they pass alone. Hold it to a multiple of a reference run on the same thread right before it, a count of what was done, a clock \
-                 the test steps, or a deadline of seconds",
-                lines.len()
+                "{file}: {} assertion(s) hold a measured time under {SHORTEST_MS} ms, or a ratio of two wall-clock times (lines {lines:?}), the tables allow {}: a machine that is \
+                 busy or swaps fails them and they pass alone. Hold it to a multiple of a reference run on the same thread right before it, a count of what was \
+                 done, a clock the test steps, or a deadline of seconds; a ratio is of the thread's own CPU clock (`thread_cpu_time`)",
+                lines.len(),
+                allowed(file)
             ));
         }
     }
-    for (file, allowed, why) in STAY.iter().chain(OWED) {
-        let seen = found.get(*file).map_or(0, Vec::len);
-        if seen < *allowed {
-            wrong.push(format!("{file}: the table says {allowed} ({why}) and the code has {seen}: lower the number, the table only shrinks"));
+    let mut listed: Vec<&str> = STAY.iter().chain(SEEN).chain(OWED).map(|row| row.0).collect();
+    listed.sort_unstable();
+    listed.dedup();
+    for file in listed {
+        let seen = found.get(file).map_or(0, Vec::len);
+        if seen < allowed(file) {
+            wrong.push(format!("{file}: the tables say {} and the code has {seen}: lower the number, the tables only shrink", allowed(file)));
         }
+    }
+    for (file, _, why) in STAY.iter().chain(SEEN).chain(OWED) {
         assert!(why.split_whitespace().count() >= 5, "{file}: a row says why it stays, in words");
     }
     assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
@@ -328,4 +681,111 @@ fn what_is_a_short_bound_in_an_assertion_and_what_is_not() {
     assert!(lines("fn t() {\n    // assert!(took < Duration::from_millis(5));\n    let s = \"assert!(took < Duration::from_millis(5))\";\n}").is_empty());
     assert!(lines("fn t() { let s = r#\"assert!(took < Duration::from_millis(5))\"#; let c = '\"'; assert!(took < Duration::from_secs(1)); }").is_empty());
     assert_eq!(lines("fn t() { let c = '\"'; let l: &'static str = \"\"; assert!(took < Duration::from_millis(5)); }"), [1]);
+}
+
+/// The ways that a bound was kept in a name (`fix139`, i4, b416), each written as a hostile test would hide it: the name, what gives it a
+/// value, and what it is held against.
+#[test]
+fn a_bound_that_is_kept_in_a_name_is_found_as_the_bound_that_the_name_stands_for() {
+    let lines = |code: &str| short_lines(code);
+    // A constant of a duration, held against a reading of the clock that a `let` above took.
+    let began = "let started = Instant::now();\n    work();\n    let took = started.elapsed();";
+    assert_eq!(lines(&format!("const WITHIN: Duration = Duration::from_millis(40);\nfn t() {{\n    {began}\n    assert!(took < WITHIN, \"{{took:?}}\");\n}}")), [6]);
+    assert_eq!(lines(&format!("pub const WITHIN: std::time::Duration = std::time::Duration::from_millis(40);\nfn t() {{\n    {began}\n    assert!(took <= WITHIN);\n}}")), [6]);
+    assert_eq!(lines(&format!("static WITHIN: Duration = Duration::from_micros(2_000);\nfn t() {{\n    {began}\n    assert!(took < WITHIN);\n}}")), [6]);
+    assert_eq!(lines(&format!("const WITHIN: Duration = Duration::from_secs_f64(0.1);\nfn t() {{\n    {began}\n    assert!(took < WITHIN);\n}}")), [6]);
+    // A path to it, and a `let` in the function itself.
+    assert_eq!(lines(&format!("impl X {{\n    const WITHIN: Duration = Duration::from_millis(40);\n}}\nfn t() {{\n    {began}\n    assert!(took < Self::WITHIN);\n}}")), [8]);
+    assert_eq!(lines(&format!("fn t() {{\n    let within = Duration::from_millis(40);\n    {began}\n    assert!(took < within);\n}}")), [6]);
+    assert_eq!(lines(&format!("fn t() {{\n    {began}\n    assert!(took < limits::WITHIN);\n}}\nconst WITHIN: Duration = Duration::from_millis(40);")), [5]);
+    // On several lines, and with two in one.
+    assert_eq!(lines(&format!("const WITHIN: Duration = Duration::from_millis(40);\nfn t() {{\n    {began}\n    assert!(\n        took < WITHIN && took < Duration::from_millis(80),\n        \"{{took:?}}\"\n    );\n}}")), [6, 6]);
+    // A bare number, in the unit that the call or the name on its left says.
+    assert_eq!(lines("const LIMIT: u64 = 40;\nfn t() {\n    assert!(ms < LIMIT);\n}"), [3]);
+    assert_eq!(lines("const LIMIT: u64 = 40;\nfn t() {\n    assert!(took.as_millis() < LIMIT as u128);\n}"), [3]);
+    assert_eq!(lines("static LIMIT_MS: u64 = 40_u64;\nfn t() {\n    assert!(elapsed_ms <= LIMIT_MS);\n}"), [3]);
+    assert_eq!(lines("fn t() {\n    let limit = 40;\n    assert!(took.as_millis() < limit);\n}"), [3]);
+    assert_eq!(lines("const LIMIT_SECS: f64 = 0.1;\nfn t() {\n    assert!(took_secs < LIMIT_SECS);\n}"), [3]);
+    assert_eq!(lines("const LIMIT_US: u32 = 2_000;\nfn t() {\n    assert!(took_us < LIMIT_US);\n}"), [3]);
+    assert_eq!(lines("const LIMIT: f64 = 0.1;\nfn t() {\n    assert!(took.as_secs_f64() < LIMIT);\n}"), [3]);
+    // The nearest definition above the assertion is the one that holds.
+    assert_eq!(lines("fn a() {\n    const LIMIT: u64 = 40;\n    assert!(ms < LIMIT);\n}\nfn b() {\n    const LIMIT: u64 = 4_000;\n    assert!(ms < LIMIT);\n}"), [3]);
+}
+
+/// What is no bound that a name hides: a name that the file does not define, a bound of 250 ms or more, a number that is no time, a
+/// duration that the code worked out, a constant against a constant and a pattern that is no name at all.
+#[test]
+fn a_name_that_holds_no_short_time_is_no_short_bound() {
+    let lines = |code: &str| short_lines(code);
+    let began = "let started = Instant::now();\n    let took = started.elapsed();";
+    // Not defined here (a parameter, a constant of another file), or defined as something that is not a number or a duration.
+    assert!(lines(&format!("fn t(within: Duration) {{\n    {began}\n    assert!(took < within);\n}}")).is_empty());
+    assert!(lines(&format!("fn t() {{\n    {began}\n    assert!(took < OTHER_FILE::WITHIN);\n}}")).is_empty());
+    assert!(lines(&format!("const WITHIN: Duration = Duration::from_millis(40) * 3;\nfn t() {{\n    {began}\n    assert!(took < WITHIN);\n}}")).is_empty());
+    assert!(lines(&format!("const WITHIN: Duration = Duration::from_millis(base);\nfn t() {{\n    {began}\n    assert!(took < WITHIN);\n}}")).is_empty());
+    assert!(lines(&format!("fn t() {{\n    let within = Duration::from_millis(40).max(floor);\n    {began}\n    assert!(took < within);\n}}")).is_empty());
+    // 250 ms and more; a bound that stays under a name that says nothing of time; a bound that is a sum or a product of the name.
+    assert!(lines(&format!("const WITHIN: Duration = Duration::from_millis(250);\nfn t() {{\n    {began}\n    assert!(took < WITHIN);\n}}")).is_empty());
+    assert!(lines("const LIMIT: u64 = 250;\nfn t() {\n    assert!(ms < LIMIT);\n}").is_empty());
+    assert!(lines("const LIMIT: u64 = 40;\nfn t() {\n    assert!(items < LIMIT);\n}").is_empty());
+    assert!(lines("const LIMIT: u64 = 40;\nfn t() {\n    assert!(rows.len() < LIMIT as usize);\n}").is_empty());
+    assert!(lines("const LIMIT: u64 = 40;\nfn t() {\n    assert!(ms < LIMIT * 10);\n}").is_empty());
+    assert!(lines("const LIMIT: u64 = 40;\nfn t() {\n    assert!(ms < LIMIT.pow(2));\n}").is_empty());
+    // A duration that the code worked out (a wait that a function gives) is no measurement, though the bound is short.
+    assert!(lines("const LOOK: Duration = Duration::from_millis(25);\nfn t() {\n    let wait = wait_for(now, &owed);\n    assert!(wait <= LOOK);\n}").is_empty());
+    // A constant against a constant, a lower bound and a wait that is no assertion.
+    assert!(lines("const LOW: Duration = Duration::from_millis(20);\nconst HIGH: Duration = Duration::from_millis(40);\nfn t() {\n    assert!(LOW < HIGH);\n}").is_empty());
+    assert!(lines("const WITHIN: Duration = Duration::from_millis(40);\nfn t() {\n    let took = started.elapsed();\n    assert!(took >= WITHIN);\n}").is_empty());
+    assert!(lines("const WITHIN: Duration = Duration::from_millis(40);\nfn t() {\n    while started.elapsed() < WITHIN { wait(); }\n}").is_empty());
+    // A pattern, a let that holds no value and a name inside a string are no names.
+    assert!(definitions(&code_only("fn t() {\n    let Some(x) = y else { return };\n    let (a, b) = (1, 2);\n    let s = \"let z = 3;\";\n}")).iter().all(|d| d.name != "x" && d.name != "a" && d.name != "z"));
+}
+
+/// The ratios of two times that were read on the wall clock (`fix139`, i4, b416), each written as a hostile test would hide it, and what is let
+/// through: the same ratio of the thread's own CPU clock, a ratio of counts, a ratio that no clock of the function made.
+#[test]
+fn a_ratio_of_two_wall_clock_times_is_found_whichever_way_it_is_written() {
+    let lines = |code: &str| short_lines(code);
+    let two = "let a = Instant::now();\n    work();\n    let slow = a.elapsed();\n    let b = Instant::now();\n    quick();\n    let fast = b.elapsed();";
+    // In the assertion itself, with the units that a duration has.
+    assert_eq!(lines(&format!("fn t() {{\n    {two}\n    assert!(slow.as_secs_f64() / fast.as_secs_f64() < 3.0, \"{{slow:?}} {{fast:?}}\");\n}}")), [8]);
+    assert_eq!(lines(&format!("fn t() {{\n    {two}\n    assert!(slow.as_micros() / fast.as_micros().max(1) <= 3);\n}}")), [8]);
+    assert_eq!(lines(&format!("fn t() {{\n    {two}\n    assert!((slow.as_secs_f64() / fast.as_secs_f64()) < 3.0);\n}}")), [8]);
+    // Through a name that a `let` gave the division.
+    assert_eq!(lines(&format!("fn t() {{\n    {two}\n    let ratio = slow.as_secs_f64() / fast.as_secs_f64();\n    assert!(ratio < 3.0, \"{{ratio}}\");\n}}")), [9]);
+    assert_eq!(lines(&format!("fn t() {{\n    {two}\n    let slowdown = (slow.as_nanos() as f64) / (fast.as_nanos() as f64);\n    assert!(slowdown <= 3.0);\n}}")), [9]);
+    // As a multiple: a time that must stay under another time times a number.
+    assert_eq!(lines(&format!("fn t() {{\n    {two}\n    assert!(slow < fast * 3);\n}}")), [8]);
+    assert_eq!(lines(&format!("fn t() {{\n    {two}\n    assert!(slow <= 3 * fast, \"{{slow:?}}\");\n}}")), [8]);
+    // On several lines, in a test that holds a ratio beside something else.
+    assert_eq!(lines(&format!("fn t() {{\n    {two}\n    assert!(\n        ok && slow.as_secs_f64() / fast.as_secs_f64() < 3.0,\n        \"slow\"\n    );\n}}")), [8]);
+    // What is let through: the same ratio read on the thread's own CPU clock (a function that reads one is the cure, as the four of r65),
+    // a ratio of counts, a ratio in a function that reads no clock at all (a helper took the readings: not seen), a lower bound.
+    let cpu = "let a = thread_cpu_time();\n    work();\n    let slow = thread_cpu_time().saturating_sub(a);\n    let b = thread_cpu_time();\n    quick();\n    let fast = thread_cpu_time().saturating_sub(b);";
+    assert!(lines(&format!("fn t() {{\n    {cpu}\n    assert!(slow.as_secs_f64() / fast.as_secs_f64() < 3.0);\n}}")).is_empty());
+    assert!(lines(&format!("fn t() {{\n    let wall = Instant::now();\n    {cpu}\n    assert!(slow.as_secs_f64() / fast.as_secs_f64() < 3.0, \"{{:?}}\", wall.elapsed());\n}}")).is_empty());
+    assert!(lines(&format!("fn t() {{\n    {two}\n    let (big, small) = (steps_of(&many), steps_of(&few));\n    assert!(big / small < 20);\n}}")).is_empty());
+    assert!(lines("fn t() {\n    let (slow, fast) = timed_both();\n    assert!(slow.as_secs_f64() / fast.as_secs_f64() < 3.0);\n}").is_empty());
+    assert!(lines(&format!("fn t() {{\n    {two}\n    assert!(slow.as_secs_f64() / fast.as_secs_f64() > 3.0);\n}}")).is_empty());
+    assert!(lines(&format!("fn t() {{\n    {two}\n    assert!(slow.as_secs_f64() / 2.0 < 3.0 && count / 4 < 3);\n}}")).is_empty());
+}
+
+#[test]
+fn the_bodies_of_functions_and_the_values_of_names_are_read_from_the_code() {
+    let code = code_only("fn a(x: [u8; 3]) -> u32 {\n    let n = 1;\n    { n }\n}\ntrait T { fn b(&self); }\nfn c() where X: Y { let m = 2; }\n");
+    let bodies: Vec<&str> = function_bodies(&code).into_iter().map(|(from, to)| code[from..to].trim()).collect();
+    assert_eq!(bodies, ["{\n    let n = 1;\n    { n }\n}", "{ let m = 2; }"]);
+    let defs = definitions(&code_only("const A: u64 = 4;\nlet mut b = Duration::from_millis(5);\nlet c: u32 = 7;\nstatic D: Duration = Duration::from_secs(1);"));
+    let seen: Vec<(&str, usize, &str)> = defs.iter().map(|d| (d.name.as_str(), d.line, d.value.as_str())).collect();
+    assert_eq!(seen, [("A", 1, "4"), ("b", 2, "Duration::from_millis(5)"), ("c", 3, "7"), ("D", 4, "Duration::from_secs(1)")]);
+    assert_eq!(bound_of("4"), Some(Bound::Number(4.0)));
+    assert_eq!(bound_of("40_u64"), Some(Bound::Number(40.0)));
+    assert_eq!(bound_of("0.25f64"), Some(Bound::Number(0.25)));
+    assert_eq!(bound_of("Duration::from_millis(5)"), Some(Bound::Ms(5.0)));
+    assert_eq!(bound_of("std::time::Duration::from_secs(2)"), Some(Bound::Ms(2_000.0)));
+    assert_eq!(bound_of("Duration::from_micros(500)"), Some(Bound::Ms(0.5)));
+    assert_eq!(bound_of("Duration::from_millis(5) * 3"), None);
+    assert_eq!(bound_of("Duration::from_millis(n)"), None);
+    assert_eq!(bound_of("4 + n"), None);
+    assert_eq!(bound_of("slow()"), None);
 }
