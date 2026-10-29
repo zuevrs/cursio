@@ -381,9 +381,9 @@ pub(crate) fn dsh_command_in(folder: &Path, verb: &str, dry: bool) -> (Vec<Strin
 /// The plugin goes in first, so that the patch file never names a file that is not there (dsh does not start with a
 /// plugin it cannot load), and nothing is written at all when the patch file cannot be added to.
 pub(crate) fn dsh_install(patch: &Path, plugin: &Path, dry: bool) -> (Vec<String>, Option<String>) {
-    let fit = read_for_status(patch)
-        .and_then(|text| plugins::dsh::add(text.as_deref()).map_err(|problem| format!("{} {problem}", patch.display())));
-    if let Err(problem) = fit {
+    // The patch file is met as the real change will meet it, a link to nowhere and a file made read only included: the plugin goes in only
+    // when the block can follow it.
+    if let Err(problem) = change(patch, true, plugins::dsh::add) {
         return (Vec::new(), Some(problem));
     }
     let plugin_done = change(plugin, dry, |text| match text {
