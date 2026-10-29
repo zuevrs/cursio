@@ -26,7 +26,8 @@ fn the_skill_asks_the_agent_to_respect_a_refusal_by_the_cap_on_agents_each() {
     let said = own_words();
     assert!(!said.to_lowercase().contains("orchestration cap"), "the skill still says orchestration caps:\n{said}");
     assert!(
-        said.contains("\n2. Respect a refusal by the cap on agents each (exit code 5, `refused:`) and report it to the user.\n"),
+        // Mended to the NEW fact (fix132 r1): the rule says too that the limits are the user's and that Cursio's own settings are not the agent's to change.
+        said.contains("\n2. Respect a refusal by the cap on agents each (exit code 5, `refused:`) and report it to the user. The limits are the user's: wait, close a helper or do the work yourself, and never change Cursio's own settings or config.toml.\n"),
         "the second rule of the skill is not the refusal by the cap on agents each:\n{said}"
     );
     // The other two rules, and the numbers of all three, stand.
