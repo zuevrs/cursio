@@ -23,6 +23,7 @@ use serde_json::{Map, Value, json};
 
 pub mod ask;
 mod hold;
+mod tool_names;
 
 pub const USAGE: &str = "\
 usage: cursio mcp [--read-only] [--panes] [--browser] [--project] [--screen [--screen-only APP]]
@@ -2913,8 +2914,36 @@ impl Server {
         Value::Object(schema)
     }
 
-    /// Formats a `PluginListedTool` as an MCP `tools/list` entry.
-    fn listed_plugin_tool(t: &crate::plugin_proto::PluginListedTool) -> Value {
+    /// The names of the server's own tools, which no plugin tool's listed name may take.
+    fn own_tool_names(&self) -> Vec<&'static str> {
+        self.tools.iter().map(|tool| tool.name).chain([ask::NAME]).collect()
+    }
+
+    /// The active plugin tools, each with the name that it is listed under (a long name is listed short: `tool_names.rs`).
+    fn offered_plugin_tools(&self) -> Vec<(crate::plugin_proto::PluginListedTool, String)> {
+        if !self.plugins_enabled {
+            return Vec::new();
+        }
+        let all = self.runner.plugin_tools();
+        let shown = {
+            let fulls: Vec<&str> = all.iter().map(|tool| tool.mcp_name.as_str()).collect();
+            tool_names::listed(&fulls, &self.own_tool_names())
+        };
+        all.into_iter().zip(shown).filter(|(tool, _)| !self.read_only || tool.readonly).collect()
+    }
+
+    /// The name that the plugin host knows a tool by, for a call of `name`: the full name of a tool that was listed short, else `name`.
+    fn full_plugin_name(&self, name: &str) -> String {
+        if !tool_names::looks_short(name) {
+            return name.to_string();
+        }
+        let all = self.runner.plugin_tools();
+        let fulls: Vec<&str> = all.iter().map(|tool| tool.mcp_name.as_str()).collect();
+        tool_names::full_name(name, &fulls, &self.own_tool_names()).unwrap_or(name).to_string()
+    }
+
+    /// Formats a `PluginListedTool` as an MCP `tools/list` entry, under `name`.
+    fn listed_plugin_tool(t: &crate::plugin_proto::PluginListedTool, name: &str) -> Value {
         let display_name = if t.plugin_name.is_empty() {
             &t.plugin_id
         } else {
@@ -2922,7 +2951,7 @@ impl Server {
         };
         let description = format!("[Plugin: {display_name}] {}", t.description);
         json!({
-            "name": t.mcp_name,
+            "name": name,
             "title": t.tool_name,
             "description": description,
             "inputSchema": Self::object_schema(&t.input_schema),
@@ -2971,10 +3000,10 @@ impl Server {
                 "ping" | "logging/setLevel" => reply(id, json!({})),
                 "tools/list" => {
                     let mut list: Vec<Value> = self.tools.iter().map(Tool::listed).collect();
-                    let plugin_tools = self.active_plugin_tools();
-                    let names: Vec<String> = plugin_tools.iter().map(|t| t.mcp_name.clone()).collect();
+                    let plugin_tools = self.offered_plugin_tools();
+                    let names: Vec<String> = plugin_tools.iter().map(|(t, _)| t.mcp_name.clone()).collect();
                     *locked(&self.last_plugin_tools) = Some(names);
-                    list.extend(plugin_tools.iter().map(Self::listed_plugin_tool));
+                    list.extend(plugin_tools.iter().map(|(t, name)| Self::listed_plugin_tool(t, name)));
                     if self.asker.is_some() {
                         list.push(ask::listed());
                     }
@@ -3004,9 +3033,11 @@ impl Server {
                 "{name} is not one of this server's tools: this server was started without that group of tools (`cursio mcp --help`)"
             ));
         }
+        // A tool that was listed under a short name is called by it; the plugin host knows the full one.
+        let full = self.full_plugin_name(name);
         if self.read_only {
             let all = self.runner.plugin_tools();
-            if let Some(found) = all.iter().find(|t| t.mcp_name == name)
+            if let Some(found) = all.iter().find(|t| t.mcp_name == full)
                 && !found.readonly
             {
                 return Err(format!(
@@ -3014,7 +3045,7 @@ impl Server {
                 ));
             }
         }
-        match self.runner.call_plugin_tool(name, given) {
+        match self.runner.call_plugin_tool(&full, given) {
             Ok(res) => {
                 let mut res = res;
                 res.truncate_to(crate::plugin_proto::MAX_LINE_BYTES);
@@ -3304,7 +3335,7 @@ pub fn command(args: &[String]) -> i32 {
                 for tool in server.tools() {
                     println!("{:<20} {:<6} {}", tool.name, tool.level(), tool.about);
                 }
-                for ptool in server.active_plugin_tools() {
+                for (ptool, listed) in server.offered_plugin_tools() {
                     let level = if ptool.readonly { "read" } else { "panes" };
                     let display_name = if ptool.plugin_name.is_empty() {
                         &ptool.plugin_id
@@ -3313,7 +3344,7 @@ pub fn command(args: &[String]) -> i32 {
                     };
                     println!(
                         "{:<20} {:<6} [Plugin: {display_name}] {}",
-                        ptool.mcp_name, level, ptool.description
+                        listed, level, ptool.description
                     );
                 }
                 0
@@ -3368,6 +3399,8 @@ mod ask_hold_tests;
 /// What the tools do when a pane or a tab is named in other alphabets (the audit of text folding).
 #[cfg(test)]
 mod text_folding_tests;
+#[cfg(test)]
+mod tool_names_tests;
 
 /// What the Model Context Protocol requires of the words of a server, as a table that the tests run over every answer (fix135 s5).
 #[cfg(test)]
@@ -3392,6 +3425,7 @@ mod tests {
     mod log_mode;
     mod thread_read;
     mod spec_shapes;
+    mod long_names;
 
     fn words(items: &[&str]) -> Vec<String> {
         items.iter().map(|item| item.to_string()).collect()
