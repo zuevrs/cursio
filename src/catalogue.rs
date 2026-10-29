@@ -1019,6 +1019,8 @@ pub fn launch_of(entry: &Entry, dirs: &[PathBuf], by_shell: &HashSet<String>) ->
 
 /// The two requests of the handshake, as lines.
 fn request(id: u64, method: &str, params: Value) -> String {
+    #[cfg(any(test, feature = "offscreen"))]
+    crate::acp::strict::on_request(method, &params);
     json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}).to_string()
 }
 
