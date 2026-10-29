@@ -1,0 +1,480 @@
+//! A window at rest asks for no frame (fix131 r7). A person who sits in front of a Thread and does nothing has a window that stands still:
+//! nothing eases, nothing pulses, no timer wakes a view. A task that starts a task for ever (b382, the model walk that never came to rest) and a
+//! timer that is set again at each frame are the same fault seen from two sides, and until now nothing pinned the window as a whole: the
+//! tests of `widgets::idle_frames_tests` count one animation at a time in a bare view, `widgets::frame_asks_tests` is a table of the places in
+//! the code that ask, and `empty_window_tests` counts the window that has no tab. This one opens the window that a person has most of the time
+//! (one Thread, the Sessions panel at the left, the Files tree or the Changes at the right), lets the clock run by hand on a display of 60 and
+//! of 120 hertz, and counts what asked for a frame, by whom and when: every view that the window draws from is watched (the window, each
+//! pane's terminal, its screen, its Thread, the list of computers), and so are the callbacks that the display is asked to run at its next
+//! refresh. The panes are stand-ins that no server knows and the panels hold a list that the test gives them (the account's own sessions are
+//! not read), so the numbers do not depend on the machine.
+//!
+//! What it found: after the panels are in (600 ms) the window and the Thread ask for nothing. One view, the screen under the Thread, is told once
+//! at about 2 s, which is a scrollbar's hold ending (the library's bar holds itself in view for the 2 s that `theme::scrollbar_motion` gives it
+//! after the list last moved, and its timer tells the view that has it, so that the bar may go). After that nothing asks. A Thread whose agent
+//! is at work asks by timers (about 60 times a second for the Thread and 23 for the window, the same on a display of 60 and one of 120 hertz,
+//! and no callback is left for the next refresh); within a second of the turn's end it all stops.
+//!
+//! The window of seven tabs (the last test) asks for the next refresh for between 1.5 and 2.7 s of the stepped clock after it comes up (which
+//! animation it is was not traced, and how long it takes is told by the real clock, so the run waits for rest and does not count seconds; a
+//! window of one tab has none) and for nothing after that, except that one screen is told every 1.7 s for as long as the test runs. That is the
+//! scrollbar's timer again, and a fault of the test's clocks, not of the window: the bar reads the real clock (`Instant::now`) for when the list
+//! last moved, the timer runs on the stepped one, and a test that takes less than 2 s of real time sees a hold that never ends and a timer that
+//! is set again at each end (the gaps were 1,700 and 1,667 ms, which is 2,000 less the real milliseconds since the list moved); in a window
+//! the two clocks are one and the hold ends once. So this test leaves the screens out. Before fix131 r4 a strip of that kind did not come to
+//! rest at all: it changed from one frame to the next, and the window was drawn again at every frame. The test looks at the frames that it
+//! draws by hand first and says so, for a window in that loop does not come back from a step of the stepped clock (each draw is a task of
+//! the step, and makes the next), and a test that began to run the clock would stand there. Under the old decisions of the strip it fails
+//! in five seconds with the strip's room going 288.8, 240.8, 288.8 in three frames.
+
+use super::door_tests::{quiet_workspace, tab_of};
+use super::fuzz_found_tests::{a_window_of_tabs, bar_around_the_strip, strip_reports};
+use super::popover_kit::window;
+use super::*;
+use crate::chat::{Event, How};
+use crate::wire::{AgentState, PaneStatus};
+use gpui_kit::test::TestWindowExt as _;
+use gpui_kit::{AnyWindowHandle, Entity, TestAppContext};
+use std::cell::Cell;
+use std::collections::BTreeMap;
+use std::rc::Rc;
+use std::time::Duration;
+
+/// A folder that need not exist: nothing here goes back to a session.
+const ROOT: &str = "/tmp/rest-asks-window-tests";
+
+/// The pane of the Thread.
+const THREAD: PaneId = 7;
+
+/// What a window that stands still may ask for while it comes up (the panels ease in 200 ms, a card rises in 400): after this much of the
+/// clock the window and the Thread ask for nothing more.
+const SETTLED_AFTER_MS: u64 = 600;
+
+/// A scrollbar holds itself in view for 2 s after the list last moved (`theme::scrollbar_motion`), and the library tells the view that has it
+/// once when the hold ends. A list that moved while the window came up has its hold over by this much of the clock, and nothing asks after.
+const HOLDS_OVER_MS: u64 = SETTLED_AFTER_MS + 2_000 + 100;
+
+/// A run that waits for the window to come to rest (`run` with `until_quiet`) goes on for no longer than this: a loop of the strip never ends.
+const LONGEST_MS: u64 = 12_000;
+
+/// ...and draws no more frames than this. A window of seven tabs that comes up draws a hundred or so before it rests (what eases in is timed by
+/// the real clock, so the number follows the speed of the machine); a loop draws at every step, and a draw of a window this size costs a tenth
+/// of a second or more in a test build, so the frames are counted and the loop is told in a minute, not in a quarter of an hour.
+const FRAMES_AT_MOST: u32 = 300;
+
+/// Nothing asking for this long, but a screen, is rest.
+const QUIET_FOR_MS: u64 = 2_000;
+
+/// A run that waits for rest takes at least this much of the clock, so that the panels have eased in and a card has risen.
+const QUIET_FROM_MS: u64 = 3_000;
+
+/// What the test runs for, in milliseconds of the clock that it steps by hand: long enough for a timer of three seconds to be heard twice.
+const RUN_MS: u64 = 6_000;
+
+/// When the turn of the agent that is at work ends, in the test of a Thread at work.
+const TURN_ENDS_MS: u64 = 3_000;
+
+/// How long after the end of a turn the last ask may come (the line that says what the agent does leaves in 300 ms, and fades for 150).
+const QUIET_AFTER_TURN_MS: u64 = 1_000;
+
+/// The most asks a second (not frames: the asks of all the views together) that a window with an agent at work may make. The window asks about
+/// 80 times a second at 60 Hz and the same at 120 Hz, since what asks is a timer; a loop that asked at every refresh of a fast display would
+/// ask for the 120 of it and more.
+const ASKS_A_SECOND_AT_MOST: f32 = 100.0;
+
+/// The most tasks that may run in one step of the clock before the window is said not to come to rest: a window that is at rest runs a few
+/// dozen, and a loop (each task starts the next and draws the window again) runs this many in a blink.
+const TASKS_AT_MOST: usize = 2_000;
+
+/// The most real time one step of the clock may take before the window is said not to come to rest. A task of a loop of the strip is a whole
+/// draw of the window, a tenth of a second or more in a test build, so the count of tasks alone would let a loop run for minutes; a step that
+/// is not in a loop takes a few milliseconds, and a load of a hundred does not make it twenty seconds.
+const STEP_AT_MOST: Duration = Duration::from_secs(20);
+
+type Scene = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>);
+
+/// A session of Claude Code that was last at work `n` minutes ago, for the list at the left.
+fn past(n: u64) -> crate::sessions::Past {
+    crate::sessions::Past {
+        product: crate::sessions::Product::Claude,
+        id: format!("rest-asks-{n}"),
+        title: format!("Session number {n}"),
+        cwd: PathBuf::from(ROOT),
+        at: std::time::SystemTime::now() - Duration::from_secs(60 * n),
+        file: None,
+        named: false,
+        archived: false,
+    }
+}
+
+/// What the server tells of a pane whose agent is at work, and of the same pane when it has done what it was asked.
+fn status(state: AgentState) -> PaneStatus {
+    PaneStatus {
+        state,
+        message: Some("Running tests".to_string()),
+        serial: 1,
+        task: Some("Fix the build".to_string()),
+        activity: None,
+        agent: Some("claude".to_string()),
+        subagents: Vec::new(),
+        session: None,
+        doing: None,
+    }
+}
+
+fn user(text: &str) -> Event {
+    Event::User { text: text.into(), queued: false, files: Vec::new() }
+}
+
+/// A Thread of three rows whose turn is over: what a person leaves behind when they stop to read.
+fn at_rest() -> Vec<Event> {
+    vec![
+        Event::Reset,
+        Event::Hello { who: "Claude Code".into(), cwd: ROOT.into(), ready: true, session: Some("sess".into()) },
+        user("Fix the build."),
+        Event::Started,
+        Event::Said { text: "The build is fixed: one import was missing.".into(), fresh: true },
+        Event::Done { how: How::Fine, words: "The build is fixed.".into(), secs: 12 },
+    ]
+}
+
+/// A Thread whose agent has been at work for a while and has said nothing new.
+fn working() -> Vec<Event> {
+    vec![
+        Event::Reset,
+        Event::Hello { who: "Claude Code".into(), cwd: ROOT.into(), ready: true, session: Some("sess".into()) },
+        user("Fix the build."),
+        Event::Started,
+        Event::Said { text: "Looking at the build.".into(), fresh: true },
+        Event::Working { doing: None, secs: 4 },
+    ]
+}
+
+/// The window with one pane, the Thread, whose conversation is `told`, and the panels at both sides: the list of sessions at the left and
+/// `right` (the Files or the Changes) at the right. The motion is wanted, as for a person who has not asked the system for less.
+fn open(cx: &mut TestAppContext, told: Vec<Event>, status: Option<PaneStatus>, right: card::View) -> Scene {
+    let scene = window(cx, move |window, cx| {
+        let mut ws = quiet_workspace(window, cx);
+        ws.found.clear();
+        tab_of(&mut ws, &[THREAD], "thread", window, cx);
+        ws.active = 0;
+        ws.files.following = ws.current_directory(cx);
+        let root = PathBuf::from(ROOT);
+        ws.files.tree = Some(files::Tree::far(root.clone()));
+        ws.files.sessions.open = true;
+        ws.files.open = true;
+        ws.files.card.view = right;
+        ws.files.card.set_test_earlier(root, (0..12).map(past).collect());
+        ws
+    });
+    cx.update(|cx| {
+        cx.set_reduce_motion(false);
+        crate::widgets::follow_the_system(cx);
+    });
+    let (_, handle, view) = &scene;
+    cx.update_window(*handle, |_, window, cx| {
+        window.resize(gpui_kit::size(gpui_kit::px(1440.0), gpui_kit::px(900.0)));
+        window.bounds_changed(cx);
+    })
+    .expect("the window is open");
+    // The pane becomes a Thread as the window learns it: the terminal says who it is, and the window makes the view of it.
+    cx.update(|cx| {
+        let terminal = view.read(cx).panes[&THREAD].terminal.clone();
+        terminal.update(cx, |terminal, cx| {
+            terminal.hears(&told, cx);
+            terminal.status = status;
+        });
+    });
+    cx.run_until_parked();
+    scene
+}
+
+/// What asked for the window to be drawn: who was told that it had changed, and when.
+#[derive(Default)]
+struct Asks {
+    /// (milliseconds of the stepped clock, the view that was told).
+    told: Vec<(u64, &'static str)>,
+}
+
+/// The views of the window that a frame is drawn from, each watched: `now` is the clock of the test, in milliseconds, that the count reads.
+fn watch_all(cx: &mut TestAppContext, workspace: &Entity<Workspace>, now: &Rc<Cell<u64>>) -> Entity<Asks> {
+    fn one<T: 'static>(asks: &Entity<Asks>, view: &Entity<T>, what: &'static str, now: &Rc<Cell<u64>>, cx: &mut gpui_kit::App) {
+        let now = now.clone();
+        asks.update(cx, |_, cx| cx.observe(view, move |asks, _, _| asks.told.push((now.get(), what))).detach());
+    }
+    cx.update(|cx| {
+        let asks = cx.new(|_| Asks::default());
+        // The views are taken out of the window first: it is borrowed while it is read, and the watching needs the app.
+        let (machines, panes) = {
+            let ws = workspace.read(cx);
+            let panes: Vec<_> = ws.panes.values().map(|pane| (pane.terminal.clone(), pane.view.clone(), pane.tsp.clone(), pane.chat.clone())).collect();
+            (ws.machines.clone(), panes)
+        };
+        one(&asks, workspace, "the window", now, cx);
+        one(&asks, &machines, "the computers", now, cx);
+        for (terminal, screen, tsp, chat) in &panes {
+            one(&asks, terminal, "a terminal", now, cx);
+            one(&asks, screen, "a screen", now, cx);
+            one(&asks, tsp, "a tsp view", now, cx);
+            if let Some(chat) = chat {
+                one(&asks, chat, "a Thread", now, cx);
+            }
+        }
+        asks
+    })
+}
+
+/// Every task that is ready runs, and the tasks they make, but no more than `TASKS_AT_MOST`: a window whose tasks never end says so here and
+/// does not make the test stand still. Returns how many ran.
+fn park(cx: &mut TestAppContext) -> Result<usize, String> {
+    let (mut ran, began) = (0usize, std::time::Instant::now());
+    while cx.executor().tick() {
+        ran += 1;
+        if ran > TASKS_AT_MOST || began.elapsed() > STEP_AT_MOST {
+            return Err(format!("{ran} tasks ran in {:.1} s of one step of the clock and more were ready: the window does not come to rest", began.elapsed().as_secs_f32()));
+        }
+    }
+    Ok(ran)
+}
+
+/// What the window asked for in `RUN_MS` of the clock on a display of `hz`, taken as the platform's frame loop takes it: at each refresh the
+/// timers that are due have run, the callbacks left for the next refresh run, and the window is drawn if something asked.
+struct Seen {
+    told: Vec<(u64, &'static str)>,
+    /// (milliseconds, how many callbacks for the next refresh ran).
+    callbacks: Vec<(u64, usize)>,
+    /// How many refreshes drew a frame.
+    drawn: u32,
+    /// For a run that ends once the window is quiet (`run` with `until_quiet`): the millisecond of its last ask, when nothing but a screen asked
+    /// for the `QUIET_FOR_MS` after it. None when it never came to rest within `LONGEST_MS`.
+    rested: Option<u64>,
+}
+
+impl Seen {
+    /// The millisecond of the last ask that was not a screen's, if there was one.
+    fn last_ask(&self) -> Option<u64> {
+        let told = self.told.iter().filter(|(_, who)| *who != "a screen").map(|(at, _)| *at);
+        told.chain(self.callbacks.iter().map(|(at, _)| *at)).max()
+    }
+
+    /// What asked after `from` milliseconds, by whom, as one line each.
+    fn after(&self, from: u64) -> Vec<String> {
+        let told = self.told.iter().filter(|(at, _)| *at > from).map(|(at, who)| format!("{who} was told at {at} ms"));
+        let called = self.callbacks.iter().filter(|(at, _)| *at > from).map(|(at, n)| format!("{n} callback(s) for the next refresh ran at {at} ms"));
+        told.chain(called).collect()
+    }
+
+    /// How many times each view was told between `from` (not counted) and `to` milliseconds.
+    fn by_whom(&self, from: u64, to: u64) -> BTreeMap<&'static str, usize> {
+        let mut count = BTreeMap::new();
+        for (at, who) in &self.told {
+            if *at > from && *at <= to {
+                *count.entry(*who).or_default() += 1;
+            }
+        }
+        count
+    }
+}
+
+/// `by_whom` as a line, for what the run says of itself.
+fn said(count: &BTreeMap<&'static str, usize>) -> String {
+    count.iter().map(|(who, n)| format!("{who} {n}")).collect::<Vec<_>>().join(", ")
+}
+
+/// Runs the clock of the window by hand for `RUN_MS`, as a display of `hz` hertz would refresh it. When `turn_ends` is told, the agent's turn
+/// ends at that millisecond: the Thread is told it is done and the pane's status says so. With `until_quiet` the run ends instead once
+/// nothing but a screen has asked for `QUIET_FOR_MS` (and not before `QUIET_FROM_MS`), and at the latest at `LONGEST_MS`: what a window of tabs
+/// asks for while it comes up is timed by the real clock (the library's animations read `Instant::now`), so how long it takes is not a number
+/// of the stepped clock.
+fn run(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Workspace>, hz: u32, turn_ends: Option<u64>, until_quiet: bool) -> Result<Seen, String> {
+    let now = Rc::new(Cell::new(0u64));
+    let asks = watch_all(cx, workspace, &now);
+    let step = Duration::from_secs_f64(1.0 / f64::from(hz));
+    let mut seen = Seen { told: Vec::new(), callbacks: Vec::new(), drawn: 0, rested: None };
+    let mut counted = 0usize;
+    let (mut counted_not_screens, mut last_ask) = (0usize, 0u64);
+    let mut over = false;
+    cx.update_window(handle, |_, window, cx| window.render_frame(cx)).expect("the window is open");
+    for n in 1..=(u64::from(hz) * if until_quiet { LONGEST_MS } else { RUN_MS } / 1000) {
+        cx.executor().advance_clock(step);
+        crate::widgets::advance_clock(step);
+        now.set(n * 1000 / u64::from(hz));
+        if !over && turn_ends.is_some_and(|at| now.get() >= at) {
+            over = true;
+            cx.update(|cx| {
+                let terminal = workspace.read(cx).panes[&THREAD].terminal.clone();
+                terminal.update(cx, |terminal, cx| {
+                    terminal.hears(&[Event::Done { how: How::Fine, words: "The build is fixed.".into(), secs: 7 }], cx);
+                    terminal.status = Some(status(AgentState::Done));
+                });
+            });
+        }
+        park(cx)?;
+        let callbacks = cx.update_window(handle, |_, window, cx| window.simulate_next_frame(cx)).expect("the window is open");
+        if callbacks > 0 {
+            seen.callbacks.push((now.get(), callbacks));
+            last_ask = now.get();
+        }
+        let (told, not_screens) = cx.update(|cx| {
+            let told = &asks.read(cx).told;
+            (told.len(), told.iter().filter(|(_, who)| *who != "a screen").count())
+        });
+        if not_screens > counted_not_screens {
+            counted_not_screens = not_screens;
+            last_ask = now.get();
+        }
+        if told > counted || callbacks > 0 {
+            counted = told;
+            seen.drawn += 1;
+            cx.update_window(handle, |_, window, cx| window.render_frame(cx)).expect("the window is open");
+            park(cx)?;
+        }
+        if until_quiet && now.get() >= QUIET_FROM_MS && now.get() >= last_ask + QUIET_FOR_MS {
+            seen.rested = Some(last_ask);
+            break;
+        }
+        if until_quiet && seen.drawn > FRAMES_AT_MOST {
+            break;
+        }
+    }
+    seen.told = cx.update(|cx| asks.read(cx).told.clone());
+    Ok(seen)
+}
+
+/// The count of a window for a display of 60 and one of 120 hertz, each from the same start.
+fn at_both(cx: &mut TestAppContext, told: Vec<Event>, status: Option<PaneStatus>, right: card::View, turn_ends: Option<u64>) -> Vec<(u32, Seen)> {
+    let mut seen = Vec::new();
+    for hz in [60_u32, 120] {
+        let (guard, handle, workspace) = open(cx, told.clone(), status.clone(), right);
+        let one = run(cx, handle, &workspace, hz, turn_ends, false);
+        // The window is closed with what its timers had left: one that stays open goes on asking while the next one is counted.
+        cx.update_window(handle, |_, window, _| window.remove_window()).expect("the window is open");
+        let _ = park(cx);
+        drop(guard);
+        let one = one.unwrap_or_else(|why| panic!("on a display of {hz} Hz {why}"));
+        let end = turn_ends.unwrap_or(RUN_MS);
+        eprintln!(
+            "rest asks: {right:?} at the right, {hz:>3} Hz: {} frames drawn in {} s; asked from 0.6 s to {:.1} s by: {}; after that by: {}; refresh callbacks: {} (the last at {} ms)",
+            one.drawn,
+            RUN_MS / 1000,
+            end as f32 / 1000.0,
+            said(&one.by_whom(SETTLED_AFTER_MS, end)),
+            said(&one.by_whom(end, RUN_MS)),
+            one.callbacks.len(),
+            one.callbacks.last().map_or(0, |(at, _)| *at),
+        );
+        seen.push((hz, one));
+    }
+    seen
+}
+
+/// A window at rest, as a person leaves it: what it may ask for, and when.
+fn rests(seen: &Seen, hz: u32) {
+    // The window and the Thread are not asked for anything once the panels are in, and nothing is left for the next refresh of the display.
+    let by_whom = seen.by_whom(SETTLED_AFTER_MS, RUN_MS);
+    for who in by_whom.keys() {
+        assert_eq!(*who, "a screen", "on a display of {hz} Hz the {who} asked for a frame after {SETTLED_AFTER_MS} ms: {}", seen.after(SETTLED_AFTER_MS).join(", "));
+    }
+    assert!(seen.callbacks.iter().all(|(at, _)| *at <= SETTLED_AFTER_MS), "something was left for the next refresh of a display of {hz} Hz: {:?}", seen.callbacks);
+    // The screen is told once, when its scrollbar's hold of 2 s ends, and not again.
+    assert!(by_whom.get("a screen").copied().unwrap_or(0) <= 1, "on a display of {hz} Hz: {}", seen.after(SETTLED_AFTER_MS).join(", "));
+    assert_eq!(seen.after(HOLDS_OVER_MS), Vec::<String>::new(), "a window at rest on a display of {hz} Hz asked for frames after {HOLDS_OVER_MS} ms");
+}
+
+#[gpui_kit::test]
+fn a_thread_with_the_sessions_and_the_files_open_and_a_person_who_does_nothing_asks_for_no_frame_after_600_ms(cx: &mut TestAppContext) {
+    if !crate::widgets::moves() || crate::widgets::step_mode() {
+        eprintln!("rest asks: this run does not show motion (a scripted run, or one that steps it by hand); nothing is counted");
+        return;
+    }
+    let _clock = crate::widgets::step_clock_in_test();
+    for (hz, seen) in at_both(cx, at_rest(), None, card::View::Files, None) {
+        rests(&seen, hz);
+    }
+}
+
+#[gpui_kit::test]
+fn a_thread_with_the_sessions_and_the_changes_open_and_a_person_who_does_nothing_asks_for_no_frame_after_600_ms(cx: &mut TestAppContext) {
+    if !crate::widgets::moves() || crate::widgets::step_mode() {
+        eprintln!("rest asks: this run does not show motion (a scripted run, or one that steps it by hand); nothing is counted");
+        return;
+    }
+    let _clock = crate::widgets::step_clock_in_test();
+    for (hz, seen) in at_both(cx, at_rest(), None, card::View::Changes, None) {
+        rests(&seen, hz);
+    }
+}
+
+#[gpui_kit::test]
+fn a_thread_whose_agent_is_at_work_asks_by_timers_the_same_on_any_display_and_stops_when_the_turn_ends(cx: &mut TestAppContext) {
+    if !crate::widgets::moves() || crate::widgets::step_mode() {
+        eprintln!("rest asks: this run does not show motion (a scripted run, or one that steps it by hand); nothing is counted");
+        return;
+    }
+    let _clock = crate::widgets::step_clock_in_test();
+    let seconds = (TURN_ENDS_MS - SETTLED_AFTER_MS) as f32 / 1000.0;
+    let mut asked_by_thread = Vec::new();
+    for (hz, seen) in at_both(cx, working(), Some(status(AgentState::Working)), card::View::Files, Some(TURN_ENDS_MS)) {
+        // While the agent is at work the Thread and the window ask (the line that says what it does, the dots), and no other view does but the
+        // screen once at the end of a scrollbar's hold.
+        let at_work = seen.by_whom(SETTLED_AFTER_MS, TURN_ENDS_MS);
+        assert!(at_work.get("a Thread").copied().unwrap_or(0) > 0, "an agent at work is seen at work in the Thread on a display of {hz} Hz: {}", said(&at_work));
+        assert!(at_work.get("the window").copied().unwrap_or(0) > 0, "and in the window: {}", said(&at_work));
+        for who in at_work.keys() {
+            assert!(["a Thread", "the window", "a screen"].contains(who), "on a display of {hz} Hz the {who} asked while the agent was at work: {}", said(&at_work));
+        }
+        let a_second = at_work.values().sum::<usize>() as f32 / seconds;
+        assert!(a_second <= ASKS_A_SECOND_AT_MOST, "a window with an agent at work on a display of {hz} Hz asks {a_second} times a second: {}", said(&at_work));
+        asked_by_thread.push(at_work.get("a Thread").copied().unwrap_or(0));
+        // The turn ends: the line goes, and the window and the Thread ask for nothing a moment after.
+        assert_eq!(
+            seen.after(TURN_ENDS_MS + QUIET_AFTER_TURN_MS),
+            Vec::<String>::new(),
+            "a window whose turn ended asked for frames after {QUIET_AFTER_TURN_MS} ms on a display of {hz} Hz"
+        );
+    }
+    // The same number of asks of the Thread on a display of 60 hertz and on one of 120: a timer asks, and the refresh does not.
+    let (slow, fast) = (asked_by_thread[0] as f32, asked_by_thread[1] as f32);
+    assert!((slow - fast).abs() <= 0.1 * slow.max(fast), "the Thread asked {slow} times at 60 Hz and {fast} at 120 Hz");
+}
+
+/// Seed 28 of the model walk (b382, fix131 r4): five of seven tabs pinned at 125 per cent, in a window in which the strip's two tabs fit while
+/// the list of all tabs is not there and do not when it is. The window asked for a frame for ever (each frame made the next, and `park` says
+/// so). The scene of the tests above has one tab and the strip has nothing to decide there, so none of them would have shown it; a window
+/// with this strip does, and it is the one scene of the walk's four that a person could have in front of them.
+#[gpui_kit::test]
+fn a_window_whose_two_tabs_fit_the_strip_only_without_the_list_of_all_tabs_asks_for_no_frame_at_rest(cx: &mut TestAppContext) {
+    if !crate::widgets::moves() || crate::widgets::step_mode() {
+        eprintln!("rest asks: this run does not show motion (a scripted run, or one that steps it by hand); nothing is counted");
+        return;
+    }
+    let _clock = crate::widgets::step_clock_in_test();
+    let (guard, handle, workspace) = a_window_of_tabs(cx, 7, 5, 125);
+    let (rest, chip) = bar_around_the_strip(cx, handle, &workspace, 1.25);
+    // The room of the strip without the list is a little under what the list takes more than the two tabs need (244 points: 286 to 292 here), and
+    // with the list standing it is under 244: the window comes to this width from a narrow one, in which the strip is folded and the list stands.
+    let width = rest + (2.0 * tabs::CROWDED_WIDTH + tabs::GAP) * 1.25 + chip - 3.0 * 1.25;
+    // A strip that reports something else in each frame tells the window in each frame, so the frames are looked at first: the clock of a window
+    // in that loop does not come back from its step at all (the draws are tasks of the step, and each one makes the next), and this test would stand.
+    let reports = strip_reports(cx, handle, &workspace, width, 6);
+    assert!(
+        reports[3..].iter().all(|report| *report == reports[5]),
+        "at {width} points the strip went on changing from one frame to the next, and a window whose strip does that is drawn again at every frame: {:?}",
+        &reports[3..]
+    );
+    let seen = run(cx, handle, &workspace, 60, None, true);
+    cx.update_window(handle, |_, window, _| window.remove_window()).expect("the window is open");
+    let _ = park(cx);
+    crate::scale::set(crate::config::UiScale(crate::config::UiScale::WHOLE), crate::config::Density::Comfortable);
+    drop(guard);
+    let seen = seen.unwrap_or_else(|why| panic!("on a display of 60 Hz {why}"));
+    eprintln!("rest asks: seven tabs, {width} points wide: its last ask was at {:?} ms, and it asked for nothing but a screen for {QUIET_FOR_MS} ms after", seen.last_ask());
+    assert!(
+        seen.rested.is_some(),
+        "the window had not come to rest on a display of 60 Hz: it drew {} frames (at most {FRAMES_AT_MOST} in {} s are waited for), asked at {} refreshes and for the last time at {:?} ms",
+        seen.drawn,
+        LONGEST_MS / 1000,
+        seen.callbacks.len(),
+        seen.last_ask()
+    );
+}

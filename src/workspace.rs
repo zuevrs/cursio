@@ -174,6 +174,8 @@ mod park_window_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod empty_window_tests;
 #[cfg(all(test, feature = "offscreen"))]
+mod rest_asks_window_tests;
+#[cfg(all(test, feature = "offscreen"))]
 mod tab_color_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod move_tab_key_tests;
