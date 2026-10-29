@@ -519,7 +519,9 @@ pub fn footer(who: &str, settings: &[chat::Setting]) -> Footer {
                     current: choice.value == effort.current,
                 })
                 .collect();
-            let levels_note = crate::vendors::by_key(&who.to_ascii_lowercase())
+            // The Thread's name is what the agent said it is (`omp 18.13.3`) or the line's `--name`, so it is looked up as a NAME (`by_name`):
+            // `by_key` takes the whole of it as a key and found no card for a name with a version, and omp's note never showed (fix137 i5).
+            let levels_note = crate::vendors::by_name(who)
                 .map(crate::vendors::VendorId::spec)
                 .and_then(|v| v.acp_quirks.effort_levels_note(levels.len()))
                 .map(str::to_string);

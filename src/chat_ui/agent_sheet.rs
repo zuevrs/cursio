@@ -507,7 +507,7 @@ impl ChatView {
         if !self.local {
             return None;
         }
-        let vendor = crate::vendors::by_key(&self.terminal.read(cx).chat()?.who)?;
+        let vendor = crate::vendors::by_name(&self.terminal.read(cx).chat()?.who)?;
         vendor.spec().settings_sheet.map(|_| vendor)
     }
 

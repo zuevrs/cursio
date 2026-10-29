@@ -670,3 +670,4 @@ mod strict_modes;
 mod strict_suite;
 mod strict_wires;
 mod steer_claude;
+mod omp_note_by_name;

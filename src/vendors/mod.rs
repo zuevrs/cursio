@@ -43,6 +43,8 @@ mod side_tests;
 mod tools_door_tests;
 #[cfg(test)]
 mod real_shapes_tests;
+#[cfg(test)]
+mod by_name_tests;
 
 // The default look is asked for by the window's effort card (and by the tests), never by the headless server.
 #[cfg_attr(not(feature = "gui"), allow(unused_imports))]
@@ -503,13 +505,8 @@ pub(crate) fn acp_vendor(command: &[String], who: &str, omp_rpc: bool) -> Option
     if omp_rpc {
         return Some(VendorId::Omp.spec());
     }
-    let who_trimmed = who.trim();
-    if !who_trimmed.is_empty() {
-        let lower = who_trimmed.to_ascii_lowercase();
-        let first_word = lower.split_whitespace().next().unwrap_or(&lower);
-        if let Some(id) = by_key(&lower).or_else(|| by_key(first_word)).or_else(|| by_binary(first_word)) {
-            return Some(id.spec());
-        }
+    if let Some(id) = by_name(who) {
+        return Some(id.spec());
     }
     for word in command {
         let base = word.rsplit('/').next().unwrap_or(word.as_str());
@@ -850,19 +847,25 @@ pub fn settings_door(vendor: VendorId) -> Option<&'static str> {
     }
 }
 
-/// Whether `Send now` on a queued message steers the running turn in place for the agent named `who` in a Thread's `ChatLog`,
-/// rather than stopping the turn and starting the message as a new turn.
-pub fn steers_in_turn(who: &str) -> bool {
-    let trimmed = who.trim();
+/// The card that a DISPLAY name names, the ONE lookup for a name that an agent or a person wrote: a Thread's `who` is what the agent said it
+/// is in `initialize` (`omp 18.13.3`, `Claude Agent 0.99.0`) or the `--name` of the line that began the Thread (`Claude Code`), so it is tried
+/// whole as a key, then its first word as a key, then its first word as a program. A call of `by_key` is for a word that IS a key (a
+/// hook's, a flag's, a config's); a call that is given a `who`, a title or a name takes this, and `by_name_tests` fails for a new one that does
+/// not (`chat_options` once asked `by_key` of `omp 18.13.3` and the note of omp's two levels never showed).
+pub fn by_name(name: &str) -> Option<VendorId> {
+    let trimmed = name.trim();
     if trimmed.is_empty() {
-        return false;
+        return None;
     }
     let lower = trimmed.to_ascii_lowercase();
     let first_word = lower.split_whitespace().next().unwrap_or(&lower);
-    by_key(&lower)
-        .or_else(|| by_key(first_word))
-        .or_else(|| by_binary(first_word))
-        .is_some_and(|vendor| matches!(vendor, VendorId::Codex | VendorId::Omp))
+    by_key(&lower).or_else(|| by_key(first_word)).or_else(|| by_binary(first_word))
+}
+
+/// Whether `Send now` on a queued message steers the running turn in place for the agent named `who` in a Thread's `ChatLog`,
+/// rather than stopping the turn and starting the message as a new turn.
+pub fn steers_in_turn(who: &str) -> bool {
+    by_name(who).is_some_and(|vendor| matches!(vendor, VendorId::Codex | VendorId::Omp))
 }
 
 /// What the queued strip's `Send now` button says in its tooltip when the agent does not steer a live turn in place.
