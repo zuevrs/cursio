@@ -26,6 +26,10 @@ One licence works in its own way. `option-ext` is under MPL-2.0, which asks that
 - The app's own icon (`icon/`: the `AppIcon` files, `AppIcon.icon` and `icon/art/`) and the corner creature (its pictures `icon/art/mascot_dark.png` and `icon/art/mascot_light.png`, and the code of its life in `src/chat_ui/mascot/`) were made by the author of Cursio and are under the same licence as the code (MIT OR Apache-2.0).
 - Cursio puts no font of its own in the app. It uses the fonts that are on your Mac (Menlo is the default font of the terminal).
 
+## Files in the source that are not in the app
+
+`src/acp/schema/` holds two copies of the JSON schema of the [Agent Client Protocol](https://agentclientprotocol.com) (version 1, from `@agentclientprotocol/sdk` 2.1.0), unchanged. The protocol and its SDK are under the Apache License 2.0, the licence of their own repository, and the copies stay under it. Tests and the scripted build of Cursio read them to check what Cursio says to an agent; the Mac app and the headless server do not hold them (`src/acp/schema/README.md` says why and how).
+
 ## Names
 
 Claude, Codex, Cursor, Gemini, Grok, OpenCode, Copilot and the other names of programs that Cursio starts or shows are the names of their owners, and each logo is a mark of its owner. They are shown only to say which program is meant. Cursio is an independent program. It is not made, approved or sponsored by any of those owners, and none of them has anything to do with it.
