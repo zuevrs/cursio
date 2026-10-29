@@ -41,6 +41,8 @@ mod power_mode_words_tests;
 mod side_tests;
 #[cfg(test)]
 mod tools_door_tests;
+#[cfg(test)]
+mod real_shapes_tests;
 
 // The default look is asked for by the window's effort card (and by the tests), never by the headless server.
 #[cfg_attr(not(feature = "gui"), allow(unused_imports))]
