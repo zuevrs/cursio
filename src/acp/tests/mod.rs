@@ -660,3 +660,6 @@ mod preview;
 mod answer_files_set;
 mod wires_guard;
 mod cassette;
+mod recorded_dsh;
+mod recorded_handshakes;
+mod recorded_omp_rpc;

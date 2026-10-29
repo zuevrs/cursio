@@ -73,6 +73,19 @@ impl Cassette {
         other
     }
 
+    /// The same wire with a word changed in EVERY line of the agent or of the engine that has it: for what an agent says again and again (omp's
+    /// own protocol tells the usage after each of two requests, and a Thread reads the last).
+    pub(super) fn changed_everywhere(&self, old: &str, new: &str) -> Cassette {
+        let mut other = self.clone();
+        let mut found = false;
+        for line in other.lines.iter_mut().filter(|line| line.d != 'x' && line.text.contains(old)) {
+            line.text = line.text.replace(old, new);
+            found = true;
+        }
+        assert!(found, "{} has no {old:?} to change", self.name);
+        other
+    }
+
     /// Whether it is omp's own protocol (frames with a `type` and no `jsonrpc`).
     pub(super) fn is_rpc(&self) -> bool {
         self.lines.iter().find(|line| line.d == '>').and_then(|line| serde_json::from_str::<Value>(&line.text).ok()).is_some_and(|first| first.get("jsonrpc").is_none() && first.get("type").is_some())
@@ -288,6 +301,76 @@ fn compare(kind: &str, wire: &Value, sent: &Value) -> Result<(), String> {
         _ => {}
     }
     Ok(())
+}
+
+// ---- for the tests that are built on a wire (`recorded_*.rs`)
+
+/// What the agent said in the turn, as the window gets it: the pieces of its message, joined.
+pub(super) fn answer_of(told: &[chat::Event]) -> String {
+    told.iter()
+        .filter_map(|event| match event {
+            chat::Event::Said { text, .. } => Some(text.as_str()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The place in what the window was told of the first event that is of this kind.
+pub(super) fn first_at(told: &[chat::Event], is: impl Fn(&chat::Event) -> bool) -> Option<usize> {
+    told.iter().position(is)
+}
+
+/// The usage that the window was last told, as the agent said it: the tokens the context holds, the tokens it can hold, and the cost.
+pub(super) fn last_usage(told: &[chat::Event]) -> Option<(u64, u64, Option<chat::Cost>)> {
+    told.iter().rev().find_map(|event| match event {
+        chat::Event::Usage { used, size, cost } => Some((*used, *size, cost.clone())),
+        _ => None,
+    })
+}
+
+/// The turns that ended, in order, as how they ended.
+pub(super) fn ends_of(told: &[chat::Event]) -> Vec<chat::How> {
+    told.iter()
+        .filter_map(|event| match event {
+            chat::Event::Done { how, .. } => Some(*how),
+            _ => None,
+        })
+        .collect()
+}
+
+/// What the person who reads the Thread would be told of a turn that went wrong: a note that stays, or the end of the program.
+pub(super) fn went_wrong(told: &[chat::Event]) -> bool {
+    told.iter().any(|event| matches!(event, chat::Event::Note { bad: true, .. } | chat::Event::Over))
+}
+
+/// One expectation of what the window was told: the words that say what was wanted and what there was, when it does not hold.
+pub(super) fn need(holds: bool, words: impl FnOnce() -> String) -> Result<(), String> {
+    if holds {
+        Ok(())
+    } else {
+        Err(words())
+    }
+}
+
+/// What a test that is built on a wire owes: it is red when the recording says one word otherwise. `check` plays a wire and says what is wrong
+/// with what the window was told (and with what was done after). On the wire as it was recorded it holds; on the wire with ONE word of an agent's
+/// line changed (`old` to `new`) it must not, and the words it fails with are given back, so that the test that shows it can say that they name
+/// what differs.
+pub(super) fn red_when_changed(wire: &str, old: &str, new: &str, check: fn(&Cassette) -> Result<(), String>) -> String {
+    red_when(wire, old, new, check, Cassette::changed)
+}
+
+/// The same for a word that the agent says in more than one line: it is changed in each of them.
+pub(super) fn red_when_said_again_changed(wire: &str, old: &str, new: &str, check: fn(&Cassette) -> Result<(), String>) -> String {
+    red_when(wire, old, new, check, Cassette::changed_everywhere)
+}
+
+fn red_when(wire: &str, old: &str, new: &str, check: fn(&Cassette) -> Result<(), String>, change: fn(&Cassette, &str, &str) -> Cassette) -> String {
+    let cassette = Cassette::load(wire);
+    if let Err(why) = check(&cassette) {
+        panic!("{wire}: the expectation is red on the wire as it was recorded: {why}");
+    }
+    check(&change(&cassette, old, new)).expect_err(&format!("{wire}: with {old:?} changed to {new:?} the expectation is still green: it does not look at that word"))
 }
 
 // ---- the player's own tests: that it plays what is recorded, and says in words where the engine and the wire do not meet
