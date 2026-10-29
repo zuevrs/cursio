@@ -401,7 +401,7 @@ fn bound_name(right: &str) -> Option<&str> {
 /// The nearest definition of `name` that stands above `line`, or the first one below it when none does.
 fn definition_of<'a>(name: &str, line: usize, defs: &'a [Definition]) -> Option<&'a Definition> {
     let named = || defs.iter().filter(|definition| definition.name == name);
-    named().filter(|definition| definition.line <= line).next_back().or_else(|| named().next())
+    named().rfind(|definition| definition.line <= line).or_else(|| named().next())
 }
 
 /// The words of a text, as the names that it holds.
