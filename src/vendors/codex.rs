@@ -172,7 +172,7 @@ const POWER: super::power::PowerTable = super::power::PowerTable {
             flags: &["-c", "--config"],
             value: Some("sandbox_mode=danger-full-access"),
             level: super::power::Level::Full,
-            why: "`codex --help` (read on 2026-10-28) words `-c` as an override of a value of `~/.codex/config.toml`, and `sandbox_mode` with `danger-full-access` is the key and value of this card's sheet below that it words `Full access`: the same as `-s danger-full-access` above, by another door",
+            why: "`codex --help` (read on 2026-10-28) words `-c` as an override of a value of `~/.codex/config.toml`, and `sandbox_mode` with `danger-full-access` is the key and value of this card's sheet below that it words `Full access`: the same as `-s danger-full-access` above, by another way",
         },
         super::power::PowerWord {
             flags: &["-c", "--config"],
