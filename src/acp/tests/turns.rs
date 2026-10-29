@@ -34,11 +34,11 @@ fn a_message_is_read_for_what_it_is() {
 
 #[test]
 fn what_is_sent_is_one_line_of_json_rpc() {
-    let line = request(7, "session/prompt", json!({"text": "a\nb"}));
+    let line = request(7, "session/prompt", json!({"sessionId": "s1", "prompt": [{"type": "text", "text": "a\nb"}]}));
     assert!(!line.contains('\n'));
     let value: Value = serde_json::from_str(&line).unwrap();
     assert_eq!((value["jsonrpc"].as_str(), value["id"].as_u64()), (Some("2.0"), Some(7)));
-    assert_eq!(value["params"]["text"], "a\nb");
+    assert_eq!(value["params"]["prompt"][0]["text"], "a\nb");
     let answer: Value = serde_json::from_str(&reply(&json!("abc"), json!({"ok": true}))).unwrap();
     assert_eq!(answer["id"], "abc");
     let refusal: Value = serde_json::from_str(&refuse(&json!(1), NO_SUCH_METHOD, "no")).unwrap();

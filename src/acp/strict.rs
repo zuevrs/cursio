@@ -61,7 +61,7 @@ pub(crate) fn heard_of(id: &Value) -> Option<String> {
 fn judge(kind: Kind, method: &str, payload: &Value) {
     let mode = mode::mode();
     if mode != Mode::Off {
-        mode::report(mode, method, &table::check(kind, method, payload));
+        mode::report(mode, table::kind_word(kind), method, &table::check(kind, method, payload));
     }
 }
 
@@ -83,7 +83,7 @@ pub(crate) fn on_reply(id: &Value, result: &Value) {
         return;
     }
     match table::check_id(id) {
-        Verdict::Invalid(why) => mode::report(mode, "(an answer)", &Verdict::Invalid(why)),
+        Verdict::Invalid(why) => mode::report(mode, "answer", "(an answer)", &Verdict::Invalid(why)),
         _ => match HEARD.with(|heard| heard.borrow().get(&id.to_string()).cloned()) {
             Some(method) => judge(Kind::Response, &method, result),
             None => mode::unmatched(),
@@ -98,7 +98,7 @@ pub(crate) fn on_refuse(id: &Value, code: i64, message: &str) {
         return;
     }
     if let Verdict::Invalid(why) = table::check_id(id) {
-        mode::report(mode, "(a refusal)", &Verdict::Invalid(why));
+        mode::report(mode, "refusal", "(a refusal)", &Verdict::Invalid(why));
     }
-    mode::report(mode, "(a refusal)", &table::check_error(code, message, None));
+    mode::report(mode, "refusal", "(a refusal)", &table::check_error(code, message, None));
 }

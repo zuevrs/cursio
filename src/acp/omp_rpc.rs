@@ -5216,7 +5216,7 @@ mod tests {
         assert_eq!(to_eng.len(), 1);
         assert!(to_rpc.iter().any(|l| l.contains("get_available_models")));
 
-        let (to_rpc, _) = bridge.from_engine(&request(2, "session/new", json!({"cwd": "/work"})));
+        let (to_rpc, _) = bridge.from_engine(&request(2, "session/new", json!({"cwd": "/work", "mcpServers": []})));
         assert!(to_rpc.iter().any(|l| l.contains("get_state")));
         let (_, to_eng) = bridge.from_rpc(
             r#"{"id":"rpc_5","type":"response","command":"get_state","success":true,"data":{"sessionId":"sess-rpc-42","thinkingLevel":"high","model":{"provider":"anthropic","id":"claude-sonnet-4-5","contextWindow":200000}}}"#,

@@ -139,17 +139,17 @@ fn the_files_get_a_line_each_and_the_tally_says_what_was_checked() {
     let (log, tally) = (own_file("log"), own_file("tally"));
     let said = Verdict::Invalid("params: wants \"sessionId\"".to_string());
     // Warn writes the line to the log file; the tally has every message.
-    report_to(Mode::Warn, "session/cancel", &said, Some(&log), Some(&tally));
-    report_to(Mode::Warn, "session/prompt", &Verdict::Valid, Some(&log), Some(&tally));
-    report_to(Mode::Warn, "cursor/ask_question", &Verdict::Extension, Some(&log), Some(&tally));
+    report_to(Mode::Warn, "notice", "session/cancel", &said, Some(&log), Some(&tally));
+    report_to(Mode::Warn, "request", "session/prompt", &Verdict::Valid, Some(&log), Some(&tally));
+    report_to(Mode::Warn, "answer", "cursor/ask_question", &Verdict::Extension, Some(&log), Some(&tally));
     let log_text = std::fs::read_to_string(&log).unwrap();
     assert_eq!(log_text, "acp-strict: session/cancel: params: wants \"sessionId\"\n", "one line for the one violation");
-    assert_eq!(std::fs::read_to_string(&tally).unwrap(), "session/cancel\tinvalid\nsession/prompt\tvalid\ncursor/ask_question\textension\n");
+    assert_eq!(std::fs::read_to_string(&tally).unwrap(), "session/cancel\tnotice\tinvalid\nsession/prompt\trequest\tvalid\ncursor/ask_question\tanswer\textension\n");
     // Off writes no violation and fail does not reach the file: it stops.
     let (log2, tally2) = (own_file("log2"), own_file("tally2"));
-    report_to(Mode::Off, "session/cancel", &said, Some(&log2), Some(&tally2));
+    report_to(Mode::Off, "notice", "session/cancel", &said, Some(&log2), Some(&tally2));
     assert!(!log2.exists(), "off writes no line");
-    let words = panic_words(|| report_to(Mode::Fail, "session/cancel", &Verdict::Invalid("params: wants \"sessionId\"".to_string()), None, None));
+    let words = panic_words(|| report_to(Mode::Fail, "notice", "session/cancel", &Verdict::Invalid("params: wants \"sessionId\"".to_string()), None, None));
     assert_eq!(words, "acp-strict: session/cancel: params: wants \"sessionId\"");
     for path in [log, tally, log2, tally2] {
         let _ = std::fs::remove_file(path);

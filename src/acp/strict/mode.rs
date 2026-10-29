@@ -5,9 +5,9 @@
 //!
 //! * `CURSIO_ACP_STRICT_LOG=FILE`: each violation is one line `acp-strict: METHOD: reason`, appended to the file. Without it the line goes to
 //!   the standard error of the program that built the request, which is a pane's terminal.
-//! * `CURSIO_ACP_STRICT_TALLY=FILE`: each message that was checked is one line `METHOD<TAB>verdict` (`valid`, `unstable`, `extension`,
-//!   `invalid` or `unmatched`: an answer to a request that was not heard), so that a run can say how many lines it checked and not only that
-//!   it had no violation.
+//! * `CURSIO_ACP_STRICT_TALLY=FILE`: each message that was checked is one line `METHOD<TAB>kind<TAB>verdict` (the kind is `request`, `answer`,
+//!   `notice` or `refusal`; the verdict `valid`, `unstable`, `extension`, `invalid` or `unmatched`: an answer to a request that was not heard),
+//!   so that a run can say how many lines it checked and of which methods, and not only that it had no violation.
 //!
 //! The counts and the lines of a unit test are those of its own thread (the tests run on many threads at once), so a test can say what it did.
 
@@ -77,13 +77,13 @@ fn append(path: &Path, line: &str) {
 }
 
 /// Says what became of one message: writes it in the tally, and writes the violation down or stops, as the mode says.
-pub(crate) fn report(mode: Mode, method: &str, verdict: &Verdict) {
+pub(crate) fn report(mode: Mode, kind: &str, method: &str, verdict: &Verdict) {
     let (log, tally) = sinks();
-    report_to(mode, method, verdict, log.as_deref(), tally.as_deref());
+    report_to(mode, kind, method, verdict, log.as_deref(), tally.as_deref());
 }
 
 /// `report` with the two files given, so that a test can ask for its own.
-pub(crate) fn report_to(mode: Mode, method: &str, verdict: &Verdict, log: Option<&Path>, tally: Option<&Path>) {
+pub(crate) fn report_to(mode: Mode, kind: &str, method: &str, verdict: &Verdict, log: Option<&Path>, tally: Option<&Path>) {
     let word = match verdict {
         Verdict::Valid => "valid",
         Verdict::Unstable => "unstable",
@@ -101,7 +101,7 @@ pub(crate) fn report_to(mode: Mode, method: &str, verdict: &Verdict, log: Option
         }
     });
     if let Some(path) = tally {
-        append(path, &format!("{method}\t{word}"));
+        append(path, &format!("{method}\t{kind}\t{word}"));
     }
     let Verdict::Invalid(why) = verdict else { return };
     let line = format!("acp-strict: {method}: {why}");
@@ -131,7 +131,7 @@ pub(crate) fn unmatched() {
     #[cfg(test)]
     seen::COUNTS.with(|counts| counts.borrow_mut().unmatched += 1);
     if let Some(path) = &sinks().1 {
-        append(path, "(an answer)\tunmatched");
+        append(path, "(an answer)\tanswer\tunmatched");
     }
 }
 
