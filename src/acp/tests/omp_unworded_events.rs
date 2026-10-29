@@ -56,10 +56,11 @@ fn a_thread_that_could_not_go_back_does_not_show_an_event_that_omp_has_no_words_
 #[test]
 fn what_else_omp_printed_is_still_shown_under_the_failure() {
     let mut talk = omp_resuming();
-    talk.ev(Ev::Noise(advisor_line()));
     talk.ev(Ev::Noise("omp: the model list could not be read".to_string()));
-    // An event of omp that nobody has named is shown as it was, and so is a line that only looks like a named one.
+    // An event of omp that nobody has named is shown as it was, and so is a line that only looks like a named one. The named one stands in
+    // the middle: the engine keeps eight lines and a failure shows the last six, so an event that was kept would push the first line out.
     talk.ev(Ev::Noise(r#"{"type":"an_event_that_nobody_named"}"#.to_string()));
+    talk.ev(Ev::Noise(advisor_line()));
     talk.ev(Ev::Noise(r#"[{"type":"advisor_cost_changed"}]"#.to_string()));
     talk.ev(Ev::Noise(r#"{"kind":"advisor_cost_changed"}"#.to_string()));
     talk.ev(Ev::Noise(r#"{"type":5}"#.to_string()));
