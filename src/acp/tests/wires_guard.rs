@@ -22,6 +22,10 @@ fn scrub_script() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tools/wires/scrub.py")
 }
 
+/// How many wires are kept (`fix128_recorded_wires`, w2): the guard fails when fewer than these are in the folder, so that a folder that was
+/// emptied or moved is not taken for a clean one. Whoever records another raises the number with the file.
+const WIRES_KEPT: usize = 8;
+
 /// The files of the folder, every one (the README as well), by name.
 pub(super) fn wire_files() -> Vec<PathBuf> {
     let Ok(entries) = std::fs::read_dir(wires_folder()) else { return Vec::new() };
@@ -317,6 +321,8 @@ pub(super) fn python(args: &[&str]) -> Option<(bool, String)> {
 #[test]
 fn the_recorded_wires_hold_nothing_of_a_person() {
     let mut problems = Vec::new();
+    let kept = wire_files().iter().filter(|path| path.extension().is_some_and(|ext| ext == "jsonl")).count();
+    assert!(kept >= WIRES_KEPT, "{} holds {kept} wires and {WIRES_KEPT} were recorded: a folder that was emptied or moved is no clean folder", wires_folder().display());
     for path in wire_files() {
         let name = path.file_name().unwrap().to_string_lossy().to_string();
         let text = std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{name} is not read: {error}"));
@@ -333,10 +339,7 @@ fn the_recorded_wires_hold_nothing_of_a_person() {
 fn the_recorded_wires_are_their_own_scrub() {
     let wires: Vec<String> =
         wire_files().iter().filter(|path| path.extension().is_some_and(|ext| ext == "jsonl")).map(|path| path.to_string_lossy().to_string()).collect();
-    if wires.is_empty() {
-        println!("no wire recorded yet");
-        return;
-    }
+    assert!(wires.len() >= WIRES_KEPT, "{} holds {} wires and {WIRES_KEPT} were recorded", wires_folder().display(), wires.len());
     let script = scrub_script().to_string_lossy().to_string();
     let mut args = vec![script.as_str(), "--check"];
     args.extend(wires.iter().map(String::as_str));
