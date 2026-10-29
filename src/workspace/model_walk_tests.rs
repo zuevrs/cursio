@@ -2176,11 +2176,52 @@ pub(super) fn docks(ws: &Workspace, (width, _): (f32, f32)) -> Vec<String> {
 
 /// Whether a line of `probe::names_at_two_places` is a name that two panes of one window share on purpose: every Thread pane names its
 /// controls the same (`chat-send`, `chat-field`) and every pane that has a note names it `pane-note`, because a script drives one Thread
-/// at a time and reads the note that is up. A new name here is a decision, with its reason, and the rest of the names must each stand in
-/// one place.
+/// at a time and reads the note that is up. The prompt bar of a terminal pane (`term-prompt-bar`, and its switch between the shell and the
+/// agent, `term-prompt-mode`) is the pane's own: `Command::TogglePromptBar` opens the bar of the FOCUSED pane only and nothing closes the
+/// others, so a window can hold one for each pane (seed 113, step 1721, had two). A script that needs ONE of them keeps one bar open (it
+/// focuses the pane it means, toggles that bar open and the other pane's bar shut): with two open, `ctl term-prompt-mode` taps the box that
+/// was drawn LAST, which is not always the pane it means. A new name here is a decision, with its reason, and the rest of the names must
+/// each stand in one place.
 fn shared_on_purpose(line: &str) -> bool {
     let name = line.split(" at ").next().unwrap_or("");
-    name == "chat" || name.starts_with("chat-") || name == "pane-note"
+    name == "chat" || name.starts_with("chat-") || name == "pane-note" || name == "term-prompt-bar" || name == "term-prompt-mode"
+}
+
+/// The list above is the whole of it: a control that has no reason to stand at two places is still a fault of the walk, so a name that is not
+/// on the list (a near one too) is NOT let go.
+#[test]
+fn only_the_names_that_panes_share_on_purpose_are_let_go() {
+    let places = "at [(10, 20, 30, 40), (50, 60, 70, 80)]";
+    for shared in ["chat", "chat-send", "chat-field", "pane-note", "term-prompt-bar", "term-prompt-mode"] {
+        assert!(shared_on_purpose(&format!("{shared} {places}")), "{shared} is shared on purpose");
+    }
+    for alone in ["term-prompt", "term-prompt-bar-2", "term-prompt-modes", "term-prompt-mode-x", "tab-1", "chatty", "pane-notes", "sessions", "files-tree", "send", ""] {
+        assert!(!shared_on_purpose(&format!("{alone} {places}")), "{alone} stands in one place");
+    }
+}
+
+/// Seed 113, step 1721 of the walk of 3000 steps with the Sessions panel open (found by `fix131`; it came back once under a heavy load of the
+/// mini and not on a quiet one, so the seed itself proves little): two terminal panes that each have their prompt bar open stand two
+/// `term-prompt-bar` and two `term-prompt-mode` in one frame. The bar is the pane's own, so the walk lets both go. This is that case cut down
+/// to its four steps (a split, a bar, back to the first pane, a bar) with the frame looked at as the walk looks at one (`frames_looking`). It
+/// is red on a list of only `chat*` and `pane-note`, it names whichever of the two names the list lacks, and it counts the names that were
+/// let go, so that it cannot pass with no bar drawn.
+#[gpui_kit::test]
+fn two_panes_with_a_prompt_bar_each_are_no_fault_of_the_walk(cx: &mut TestAppContext) {
+    let _clock = crate::widgets::step_clock_in_test();
+    let (_guard, mut walk) = Walk::open(cx, 9_113);
+    let both_bars = [Step::Command(Command::SplitRight), Step::Command(Command::TogglePromptBar), Step::Command(Command::PreviousPane), Step::Command(Command::TogglePromptBar)];
+    for step in both_bars {
+        walk.step.set(walk.step.get() + 1);
+        walk.run(step, cx);
+    }
+    walk.frames_looking(true, cx);
+    let faults = walk.check(cx);
+    let let_go = walk.tally.shared_names;
+    let _ = walk.close_and_look(cx);
+    give_back(cx);
+    assert!(faults.is_empty(), "{}", faults.join("\n"));
+    assert!(let_go >= 2, "two bars were to be drawn, and only {let_go} shared names were let go");
 }
 
 /// (h) The lists of the window that have a cap hold no more than it: the projects worked in lately, the tabs that were closed lately (the
