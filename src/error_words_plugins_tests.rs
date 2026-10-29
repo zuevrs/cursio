@@ -125,9 +125,7 @@ fn the_places_that_make_a_folder_a_copy_or_a_snapshot_say_why_in_plain_words() {
     let said = crate::plugin_build::build_plugin_dir("demo", &plugin, &data, Some(&build[..]), None, &crate::plugin_host::Budgets::default())
         .expect_err("no build folder can be made inside a file");
     assert_eq!(said, format!("failed to create {}: part of the path is not a folder", data.join("plugins").join("demo").display()));
-    for line in [&said] {
-        assert_eq!(is_plain(line), Ok(()), "{line}");
-    }
+    assert_eq!(is_plain(&said), Ok(()), "{said}");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
