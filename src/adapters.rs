@@ -6,6 +6,12 @@
 //! for in the background, at most once a day, and is taken on the NEXT start. Whatever is not as expected (no node, no npm, an install that
 //! failed, an adapter command of the person's own) leaves today's `npx` line to run: nothing here ever stops a Thread from starting.
 //!
+//! The adapter is put on the computer BEFORE a first Thread asks for it, in three places (build81_thread_ready_start, `b4`): the welcome's Continue
+//! does it for each agent that it gives a Thread to (`install_in_background`), every window does it as it starts for each agent that the person has
+//! and that has none here yet (`install_ahead`, quiet, at a low priority, at most once a day for an agent), and a Thread that starts while an install
+//! goes on joins it by its lock (`Lock::take`) and says `Getting NAME ready (first time only)` until it ends. Where none of that was in time the Thread
+//! installs as it starts, as it always did.
+//!
 //! Under `<Cursio home>/adapters/`:
 //!   `claude-1.2.3/`            an install that is whole: `node_modules/PACKAGE/...`. npm works in `.claude-installing-PID-N/` and one
 //!                              `rename` gives the folder its name, so a folder that has a name is whole and the other is never used
@@ -21,6 +27,7 @@
 
 use crate::{atomic_file, config, vendors};
 use serde::Serialize;
+use std::cell::Cell;
 use std::ffi::{OsStr, OsString};
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
@@ -417,6 +424,15 @@ pub fn start_in(w: &Where, command: &[String]) -> Start {
 
 static COUNT: AtomicU64 = AtomicU64::new(0);
 
+thread_local! {
+    /// Set on the thread of an install that no person is waiting for (`install_ahead`): the programs that it starts run at a low priority, so that a
+    /// window that has just come up does not feel npm at work.
+    static LOWER: Cell<bool> = const { Cell::new(false) };
+}
+
+/// How much nicer than the window an install that nobody waits for runs (`nice`, up to 19 in all).
+const NICE_AHEAD: i32 = 10;
+
 struct Ran {
     out: String,
     err: String,
@@ -438,6 +454,13 @@ fn run_tool(program: &Path, args: &[&OsStr], home: &Path, within: Duration, prog
             .stderr(Stdio::from(fs::File::create(&err_file)?))
             .process_group(0)
             .spawn()?;
+        if LOWER.with(Cell::get) {
+            // SAFETY: this only reads the priority of this process and changes that of the one just made; what it starts after this takes it from it.
+            unsafe {
+                let own = libc::getpriority(libc::PRIO_PROCESS, 0);
+                libc::setpriority(libc::PRIO_PROCESS, child.id() as libc::id_t, (own + NICE_AHEAD).min(19));
+            }
+        }
         let (begun, mut told) = (Instant::now(), Instant::now());
         let status = loop {
             if let Some(status) = child.try_wait()? {
@@ -627,6 +650,11 @@ pub fn update(w: &Where, adapter: &Adapter, now: SystemTime, force: bool, progre
         return Ok(Looked::UpToDate);
     }
     let _lock = Lock::take(&w.home, adapter.name, progress)?;
+    // What waited for the lock may find the work done: a Thread that began while this look went on put the adapter on the computer, and
+    // an install that is made twice is two minutes of npm for nothing (build81_thread_ready_start, `b4`).
+    if have("current") || have("next") || have("skip") {
+        return Ok(Looked::UpToDate);
+    }
     tidy(&w.home, adapter);
     let folder = install_package(w, &tools, adapter, &format!("{}@{}", adapter.package, latest), progress)?;
     let kind = if chosen(&w.home, adapter).is_some() { "next" } else { "current" };
@@ -646,6 +674,52 @@ pub fn install_in_background(name: &str) {
         let w = Where::here();
         if tools_in(&w.path).is_ok() {
             let _ = ensure(&w, &adapter, &mut |_| {});
+        }
+    });
+}
+
+/// The agents whose adapter a window puts on this computer as it starts (`install_ahead`): each that goes through a package and has none here
+/// yet, that did not leave one that failed to start (`skip`: a start that ends before it answers is not mended behind a person's back), and that this
+/// person has (`been_here`). An agent that the person never had is not put on the computer: its first Thread installs it as it starts.
+pub(crate) fn wanted_ahead(w: &Where, been_here: &dyn Fn(&Adapter) -> bool) -> Vec<Adapter> {
+    known().into_iter().filter(|adapter| chosen(&w.home, adapter).is_none() && read_folder(&w.home, adapter.name, "skip").is_none() && been_here(adapter)).collect()
+}
+
+/// Whether the person has this agent: its own folder is on this computer (it was run here, as the card says, `current_home`), or its program is on
+/// the way that a program is looked for. A few `stat` calls, so a window asks it as it starts.
+fn been_here(w: &Where, adapter: &Adapter) -> bool {
+    let Some(card) = vendors::by_key(adapter.name) else { return false };
+    let spec = card.spec();
+    let folder = spec.current_home();
+    if folder.exists() || (spec.parent_dir_marks_presence && folder.parent().is_some_and(Path::exists)) {
+        return true;
+    }
+    let dirs: Vec<PathBuf> = std::env::split_paths(&w.path).collect();
+    !crate::agents::installed(&[spec.tui_binary], &dirs).is_empty()
+}
+
+/// One agent's adapter, put on this computer the way the daily look does it (`update`: at most once a day for an agent, so a computer with no network
+/// is not asked at every start of a window), at a low priority, saying nothing. What it came to is not told to anyone: a Thread that finds no
+/// adapter installs it as it starts.
+fn install_quietly(w: &Where, adapter: &Adapter) -> Result<Looked, Failed> {
+    LOWER.with(|lower| lower.set(true));
+    let done = update(w, adapter, SystemTime::now(), false, &mut |_| {});
+    LOWER.with(|lower| lower.set(false));
+    done
+}
+
+/// What a window does as it starts, out of its way: the adapter of each agent that the person has and that has none here yet is put on this computer,
+/// one after the other, so that the first Thread of that agent does not wait for npm (build81_thread_ready_start, `b4`: the first Thread of Claude
+/// Code in a fresh home took 53.8 s of its 55 s there). Not in a test and not in a scripted window (they never reach for the network), and not where
+/// the person turned the direct start off. A Thread that starts while it goes on joins it (`Lock::take`).
+pub fn install_ahead() {
+    if cfg!(test) || std::env::var_os("CURSIO_SCRIPT").is_some() || off() {
+        return;
+    }
+    let _ = std::thread::Builder::new().name("adapters-ahead".into()).spawn(|| {
+        let w = Where::here();
+        for adapter in wanted_ahead(&w, &|adapter| been_here(&w, adapter)) {
+            let _ = install_quietly(&w, &adapter);
         }
     });
 }

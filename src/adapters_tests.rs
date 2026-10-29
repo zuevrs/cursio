@@ -587,3 +587,151 @@ fn the_listing_says_how_much_the_compile_cache_holds() {
     let text = table(&rows, SystemTime::now());
     assert!(text.contains("Node's compile cache: 0.0 MB (at most 200 MB)"), "{text}");
 }
+
+// ---- put on the computer ahead (build81_thread_ready_start, b4) -------------------------------------------------------------------------
+
+/// What `wanted_ahead` finds, by the names of the agents.
+fn ahead(w: &Where, has: &[&str]) -> Vec<&'static str> {
+    wanted_ahead(w, &|adapter| has.contains(&adapter.name)).into_iter().map(|adapter| adapter.name).collect()
+}
+
+#[test]
+fn an_agent_the_person_has_and_that_has_no_adapter_yet_is_put_on_the_computer_ahead_and_the_first_thread_finds_it() {
+    let machine = Machine::new("adapters_ahead_first");
+    let (w, codex) = (machine.w(), adapter("codex"));
+    assert_eq!(ahead(&w, &["codex", "claude"]), ["claude", "codex"], "both are wanted: neither has an adapter here, and the person has both");
+    assert_eq!(ahead(&w, &["codex"]), ["codex"], "an agent that the person never had is not put on the computer behind their back");
+    assert_eq!(install_quietly(&w, &codex), Ok(Looked::Installed("codex-0.9.1".into())));
+    assert_eq!(machine.asked("install"), 1, "{}", machine.log());
+    // The Thread that comes next finds it whole and installs nothing, tells nobody that it waits.
+    let told = Arc::new(Mutex::new(Vec::<Duration>::new()));
+    let sink = told.clone();
+    assert_eq!(ensure(&w, &codex, &mut |waited| sink.lock().unwrap().push(waited)), Ok("codex-0.9.1".to_string()));
+    assert_eq!(machine.asked("install"), 1, "still one install: {}", machine.log());
+    assert!(told.lock().unwrap().is_empty(), "the Thread of that agent is told of no wait: the first Thread is as quick as the second");
+    assert_eq!(ahead(&w, &["codex", "claude"]), ["claude"], "an agent that has its adapter is not wanted again");
+}
+
+#[test]
+fn an_adapter_that_was_installed_and_did_not_start_is_not_put_on_the_computer_again_behind_the_persons_back() {
+    let machine = Machine::new("adapters_ahead_skip");
+    let w = machine.w();
+    fs::create_dir_all(&w.home).unwrap();
+    write_pointer(&w.home, "pi", "skip", "pi-1.0.0").unwrap();
+    assert_eq!(ahead(&w, &["pi", "claude"]), ["claude"], "what did not start waits for the look of the day, which tries a newer one");
+}
+
+#[test]
+fn the_install_ahead_is_made_once_a_day_even_when_npm_cannot_be_reached() {
+    let machine = Machine::new("adapters_ahead_daily");
+    let (w, claude) = (machine.w(), adapter("claude"));
+    machine.set("fail", "offline");
+    assert!(install_quietly(&w, &claude).is_err(), "no network: it did not come");
+    assert_eq!(machine.asked("view"), 1);
+    // The next window of the same day does not ask again, and the agent's own Thread still installs as it starts, as it always did.
+    assert_eq!(install_quietly(&w, &claude), Ok(Looked::NotDue));
+    assert_eq!(machine.asked("view"), 1, "{}", machine.log());
+    machine.unset("fail");
+    assert_eq!(ensure(&w, &claude, &mut nothing()), Ok("claude-0.9.1".to_string()), "a Thread that finds none installs it");
+}
+
+#[test]
+fn a_thread_that_starts_while_the_install_ahead_goes_on_joins_it_and_is_told_how_long_it_waits() {
+    let machine = Machine::new("adapters_ahead_joined");
+    machine.set("delay", "0.5");
+    let (w, codex) = (machine.w(), adapter("codex"));
+    let ahead_thread = {
+        let (w, codex) = (w.clone(), codex.clone());
+        std::thread::spawn(move || install_quietly(&w, &codex))
+    };
+    // The Thread comes while the install holds its lock (npm has looked for the version and is putting the package on the computer), which is
+    // read from the lock itself and not from a clock: a machine that is busy takes longer than any time that a test could give it.
+    let lock = w.home.join("codex.lock");
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while !lock.exists() {
+        assert!(Instant::now() < deadline, "the install ahead never took its lock: {}", machine.log());
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let told = Arc::new(Mutex::new(Vec::<Duration>::new()));
+    let sink = told.clone();
+    let folder = ensure(&w, &codex, &mut |waited| sink.lock().unwrap().push(waited));
+    assert_eq!(ahead_thread.join().unwrap(), Ok(Looked::Installed("codex-0.9.1".into())));
+    assert_eq!(folder, Ok("codex-0.9.1".to_string()));
+    assert_eq!(machine.asked("install"), 1, "ONE install ran: {}", machine.log());
+    assert!(!lock.exists());
+    assert!(!told.lock().unwrap().is_empty(), "the Thread that waited was told, as the one that installs is (`Getting Codex ready`)");
+}
+
+#[test]
+fn an_install_that_waited_for_the_lock_finds_the_work_done_and_does_not_do_it_again() {
+    // A look of the day that took the lock after a Thread's own install: the adapter is there, and npm is not asked to put it there again.
+    let machine = Machine::new("adapters_ahead_second");
+    let (w, codex) = (machine.w(), adapter("codex"));
+    machine.set("delay", "0.4");
+    let ahead_thread = {
+        let (w, codex) = (w.clone(), codex.clone());
+        std::thread::spawn(move || update(&w, &codex, SystemTime::now(), true, &mut nothing()))
+    };
+    // Its `view` is asked first; the Thread's own install takes the lock while it waits for the answer.
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while machine.asked("view") == 0 {
+        assert!(Instant::now() < deadline, "no look began: {}", machine.log());
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(ensure(&w, &codex, &mut nothing()), Ok("codex-0.9.1".to_string()));
+    assert_eq!(ahead_thread.join().unwrap(), Ok(Looked::UpToDate), "the look found what it came for");
+    assert_eq!(machine.asked("install"), 1, "{}", machine.log());
+}
+
+/// The priority of a process (`nice`), read from outside it.
+fn nice_of(pid: libc::id_t) -> i32 {
+    // SAFETY: only reads the priority of a process.
+    unsafe { libc::getpriority(libc::PRIO_PROCESS, pid) }
+}
+
+#[test]
+fn an_install_that_nobody_waits_for_runs_at_a_lower_priority_than_one_a_thread_waits_for() {
+    // The stand-in npm says its own process number as an install begins and then waits (`delay`): the test reads the priority that the window gave
+    // that process while it waits.
+    let script = NPM.replacen("echo \"$@\" >> \"$here/log\"\n", "echo \"$@\" >> \"$here/log\"\necho $$ > \"$here/pid.$1\"\n", 1);
+    assert!(script.contains("pid.$1"), "the stand-in was changed");
+    let own = nice_of(0);
+    let niceness_of_the_install = |name: &str, nobody_waits: bool| -> i32 {
+        let machine = Machine::new(name);
+        stage::executable(&machine.bin.join("npm"), &script);
+        machine.set("delay", "2");
+        let (w, codex) = (machine.w(), adapter("codex"));
+        let running = std::thread::spawn(move || {
+            if nobody_waits {
+                let _ = install_quietly(&w, &codex);
+            } else {
+                let _ = ensure(&w, &codex, &mut nothing());
+            }
+        });
+        let file = machine.bin.join("pid.install");
+        let deadline = Instant::now() + Duration::from_secs(60);
+        let pid = loop {
+            if let Some(pid) = fs::read_to_string(&file).ok().and_then(|text| text.trim().parse::<u32>().ok()) {
+                break pid;
+            }
+            assert!(Instant::now() < deadline, "the install never began: {}", machine.log());
+            std::thread::sleep(Duration::from_millis(5));
+        };
+        // The window sets it as the program is made; it is read for as long as the stand-in waits.
+        let mut seen = nice_of(pid);
+        for _ in 0..100 {
+            if seen != own {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+            seen = nice_of(pid);
+        }
+        let _ = running.join();
+        seen
+    };
+    let ahead = niceness_of_the_install("adapters_ahead_nice_quiet", true);
+    let thread = niceness_of_the_install("adapters_ahead_nice_waited", false);
+    assert!(ahead > own, "the install ahead is nicer than the window: {ahead} against {own}");
+    assert_eq!(thread, own, "the install that a Thread waits for runs as the window does");
+    LOWER.with(|lower| assert!(!lower.get(), "the thread is not left at a low priority"));
+}
