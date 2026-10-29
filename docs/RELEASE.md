@@ -26,7 +26,7 @@ Then download the files from the run's page (they come as one zip), unzip them, 
 ## B. Every release
 
 1. **Check the commit that will be tagged.** All the checks of the project pass on exactly that commit: the jobs of `CI` on GitHub, `cargo deny fetch && cargo deny --all-features check advisories` (a new advisory fails with no change of ours), the whole test run and the pictures check.
-2. **Set the version.** `Cargo.toml` says it, and `bundle.sh` copies it into the app. Change `Cargo.toml`, `Cargo.lock` and the sentence of `README.md` that says which alpha this is, together in one commit. No scene, script or test names the version of the build, so none is mended by hand (the made-up versions of some tests stay as they are). The tag must be `v` and then that text, or the run stops at once.
+2. **Set the version.** `Cargo.toml` says it, and `bundle.sh` copies it into the app. Change `Cargo.toml`, `Cargo.lock` and the sentence of `README.md` that says which alpha this is, together in one commit: `cargo test release_version_tests` says which one was forgotten. No scene, script or test is mended by hand; the last section of this page, "Bumping the version", lists every place that names the version and how each one follows. The tag must be `v` and then that text, or the run stops at once.
 3. **Push `main`** (the owner's word).
 4. **Tag, and push that tag by name** (the owner's word). `VERSION` is the version of `Cargo.toml`, the text that `cursio --version` says after the word `cursio`:
 
@@ -79,3 +79,19 @@ Nothing here is in `release.yml` yet, because no secret exists yet. Do the three
 - **The job `DRAFT release` stops** (the run is not allowed to write to the repository: Settings, Actions, General, Workflow permissions; or a release of that tag that is already there): mend it, then on the run's page click **Re-run failed jobs**. The build is not made again. To use a tag a second time, delete the draft in the web page first. A published release is never replaced under the same tag.
 - **The first run after the line `--remap-path-prefix` was added is slow, once:** the Build step of `release.yml` gives cargo `RUSTFLAGS=--remap-path-prefix=$HOME/.cargo=/cargo` (one flag, and nothing else may be added to it without a new look), so that the app and the two programs for Linux computers name the files of their libraries `/cargo/registry/...` and not with the build account's home folder. That is another build for cargo, so the first run compiles every crate again: the cache holds crates built without the flag, and cargo does not use them. If every later run is still that slow, the cache entry of this `Cargo.lock` was written before the flag and is not written again: add the line `key: remap` under `shared-key: release` of the cache step once, which makes a new entry.
 - **The build is slow, or over the free minutes:** in a private repository macOS minutes count ten times (the head of `.github/workflows/ci.yml`). A public repository pays nothing.
+
+## Bumping the version
+
+Three places name the version by hand, and one commit changes them together. Every other place reads it, follows it by itself, or is a made-up example.
+
+| Place | How it follows the bump |
+| --- | --- |
+| `Cargo.toml`, the line `version` | By hand, first: the one source of the number. |
+| `Cargo.lock`, the entry `cursio` | By hand, in the same commit (`cargo update -p cursio --offline`). A build with `--locked` refuses an old one. |
+| `README.md`, the sentence that says which alpha this is | By hand. `release_version_tests` fails if it names another version. |
+| `bundle.sh` (the app's `CFBundleShortVersionString`), `release/check_tag.sh`, `release.yml` | Read from `Cargo.toml`. `release/make_dmg.sh` and `release/check_dmg.sh` read the app's own `Info.plist`. |
+| The program: `--version`, About, the update notice, What's new, the stamp of a new plugin's SDK | `env!("CARGO_PKG_VERSION")`: they follow by themselves. |
+| The scenes and scripts of the update notice, What's new and Computers (`version_stand.sh`, four e2e scripts) | They ask the binary for `--version`. No number of the build is written in them. |
+| The pictures that show the digits (`golden_update_*`, `golden_whats_new_*`) | They move with the version. Draw them again, look that only the digits differ, then approve. |
+| `release/check_tag_test.sh`, the tests of the update ladder, of the cards and of the rows | Made-up versions that try the code, not the release. They stay as they are. |
+| This page and `docs/INSTALL.md` | Words (`vVERSION`, `<version>`), never a number. |
