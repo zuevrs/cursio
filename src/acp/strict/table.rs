@@ -145,7 +145,11 @@ const PROTOCOL_NAMES: &[&str] = &["initialize", "authenticate", "logout", "sessi
 
 /// The methods that no copy of the schema has and that Cursio says or hears of agents that have them, each with why. A method of an
 /// agent's own name (`cursor/`, `omp/`) needs no row to pass; a row says what it is for, and keeps a slip from passing as one.
-pub(crate) const EXTENSIONS: &[(&str, &str)] = &[];
+pub(crate) const EXTENSIONS: &[(&str, &str)] = &[(
+    "session/set_model",
+    "an older way to choose a model, which some agents still take: their answer to a new session lists the models and they have no model setting; \
+     the current schema makes the model a setting, so no copy of it has this method (the engine sends it only to such an agent: `engine/session.rs`)",
+)];
 
 /// Whether `method` is a known extension, and why.
 pub(crate) fn extension_reason(method: &str) -> Option<&'static str> {
@@ -176,7 +180,8 @@ pub(crate) fn check(kind: Kind, method: &str, payload: &Value) -> Verdict {
     }
 }
 
-fn kind_word(kind: Kind) -> &'static str {
+/// What a message of this kind is called in a failure and in the tally of a run.
+pub(crate) fn kind_word(kind: Kind) -> &'static str {
     match kind {
         Kind::Request => "request",
         Kind::Response => "answer",

@@ -667,3 +667,4 @@ mod recorded_readme;
 mod real_options;
 mod strict;
 mod strict_modes;
+mod strict_suite;
