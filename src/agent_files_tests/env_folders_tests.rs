@@ -27,7 +27,7 @@ fn with_no_variable_set_every_agent_has_its_folder_under_the_home() {
         ] {
             let found = crate::vendors::by_key(key).and_then(|vendor| vendor.spec().hooks).map(|hooks| hooks.folder());
             // dsh has its own rule for its home, which the card does not give by the trait
-            let found = found.unwrap_or_else(|| crate::plugins::dsh::folder());
+            let found = found.unwrap_or_else(crate::plugins::dsh::folder);
             assert!(same(&found, &home.join(rel)) || found == home.join(rel), "{key}: {} is not {}", found.display(), home.join(rel).display());
         }
         return;

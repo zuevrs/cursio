@@ -322,17 +322,15 @@ fn exercise(agent: Agent, state: Doc) -> (Broken, String) {
 
     // (i) the words: one line, in words, and none of the person's file
     for (what, result) in [("install", &inst1), ("install again", &inst2), ("uninstall", &uninst), ("uninstall again", &uninst2)] {
-        if let Err(why) = result {
-            if let Some(fault) = words_fault(why) {
+        if let Err(why) = result
+            && let Some(fault) = words_fault(why) {
                 broken.0.push(("i", format!("the words of {what}: {fault}")));
             }
-        }
     }
-    if let Listed::Unreadable(why) = &listed0 {
-        if let Some(fault) = words_fault(why) {
+    if let Listed::Unreadable(why) = &listed0
+        && let Some(fault) = words_fault(why) {
             broken.0.push(("i", format!("the words of the status: {fault}")));
         }
-    }
 
     let installed = inst1.is_ok();
     let outcome = match &inst1 {
@@ -403,13 +401,11 @@ fn exercise(agent: Agent, state: Doc) -> (Broken, String) {
                 broken.ask("g", servers_of(agent, value).keys().filter(|key| key.starts_with("cursio")).count() == 1, || "a second copy of the entry".into());
             }
         }
-        if state == Doc::OursEdited {
-            if let Some(value) = &value1 {
-                if servers_of(agent, value).get("cursio") == Some(&entry) {
+        if state == Doc::OursEdited
+            && let Some(value) = &value1
+                && servers_of(agent, value).get("cursio") == Some(&entry) {
                     broken.note("n-edit", "d", true, || "an entry of Cursio's with a key of the person's own in it is put back to the plain entry".into());
                 }
-            }
-        }
         // (c) the way back
         if uninst.is_ok() {
             let value3: Option<Value> = bytes3.as_deref().and_then(|bytes| serde_json::from_slice(bytes).ok());

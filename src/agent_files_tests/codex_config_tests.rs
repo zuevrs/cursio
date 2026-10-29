@@ -299,11 +299,10 @@ fn exercise(state: Toml) -> (Broken, String) {
     for (what, told) in [("status", &status0), ("dry run", &dry), ("install", &inst1), ("install again", &inst2), ("uninstall", &uninst), ("uninstall again", &uninst2)] {
         broken.words(what, told);
     }
-    if let Hooked::Unreadable(why) = &hooked0.0 {
-        if let Some(fault) = words_fault(why) {
+    if let Hooked::Unreadable(why) = &hooked0.0
+        && let Some(fault) = words_fault(why) {
             broken.0.push(("i", format!("the words of the status: {fault}")));
         }
-    }
     broken.ask("j", after_dry == config.before, || "a dry run changed the config".into());
     if dry.1.is_some() != inst1.1.is_some() {
         broken.ask("j", false, || format!("dry run said {:?} and the real install said {:?}", dry.1, inst1.1));
@@ -342,8 +341,8 @@ fn exercise(state: Toml) -> (Broken, String) {
             }
             if uninst.1.is_none() {
                 match (&config.wanted, &bytes3) {
-                    (Some(wanted), Some(back)) => {
-                        if wanted.as_bytes() != back.as_slice() {
+                    (Some(wanted), Some(back))
+                        if wanted.as_bytes() != back.as_slice() => {
                             // the same content, the same keys, the same comments; the layout is not
                             let same_text = String::from_utf8_lossy(back).replace("\r\n", "\n").trim_end() == wanted.replace("\r\n", "\n").trim_end();
                             let text = format!("the way back is not the file: {} bytes against {}", back.len(), wanted.len());
@@ -353,7 +352,6 @@ fn exercise(state: Toml) -> (Broken, String) {
                                 broken.0.push(("c", text));
                             }
                         }
-                    }
                     (None, Some(back)) => {
                         let nothing = String::from_utf8_lossy(back).trim().is_empty();
                         broken.ask("c", nothing, || format!("the way back leaves {} bytes where there was no file", back.len()));
