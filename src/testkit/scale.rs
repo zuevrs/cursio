@@ -10,20 +10,29 @@
 //! `work(n)` is two steps, so that the making of the input is not the thing measured: what the call does before it returns (a generated Thread, a
 //! folder, a stream of bytes) is not counted, and the closure that it returns is what is timed and counted. A run whose closure costs under
 //! `NOISE` of CPU at the first size is run again with a size four times larger (the clock and the allocator are not exact below that), up to a
-//! few times. A 16n run that the first two sizes say would cost more than `GUARD` is not made: the row says so, and its exponent is the one of
-//! the two sizes that were (a defect that is quadratic must not take a minute of the gate to be found).
+//! few times. A 16n run that the first two sizes say would cost more than `GUARD` (times the machine's slowness, below) is not made: the row says
+//! so, and its exponent is the one of the two sizes that were (a defect that is quadratic must not take a minute of the gate to be found).
 //!
-//! Every row prints one line, `SCALE row | n | cpu | peak | exponent time | exponent memory | verdict`, so that a run with `--nocapture` is the table.
+//! A budget is a number of milliseconds of CPU that was measured on the Mac mini, and a machine that is slower than the mini (a laptop that is
+//! swapping, a build that runs beside) costs every row more with nothing changed in the code: its exponent stays a loop's and its CPU goes up by
+//! a factor. `yardstick` is how much slower THIS machine is right now, read on the thread's own CPU clock from a fixed piece of work that is no
+//! part of the app, and `Row::grow` keeps the largest reading that it saw (`Grown::slowness`) so that `budgets::check` scales its bound by it. The
+//! exponents are ratios and need no scaling.
+//!
+//! Every row prints one line, `SCALE row | n | cpu | peak | exponent time | exponent memory | verdict | machine`, so that a run with `--nocapture` is the table.
 
 use crate::testkit::alloc::peak_of;
 use crate::testkit::mutate::thread_cpu_time;
+use std::cell::RefCell;
 use std::fmt;
+use std::hint::black_box;
 use std::time::Duration;
 
 /// A run that costs less CPU than this at the first size tells nothing: the size is made four times larger and the run is made again.
 pub const NOISE: Duration = Duration::from_millis(5);
 
-/// What one run of the largest size may be PROJECTED to cost before it is not made, from the two sizes below it.
+/// What one run of the largest size may be PROJECTED to cost before it is not made, from the two sizes below it, on the mini: a slower machine
+/// has it times its `slowness` (see `YARDSTICK_OF_THE_MINI`).
 pub const GUARD: Duration = Duration::from_secs(4);
 
 /// An exponent of time under this and of memory under `LINEAR_MEMORY` is a loop.
@@ -44,6 +53,111 @@ const GROWTHS: usize = 6;
 
 /// Runs at each size, of which the median is kept.
 const RUNS: usize = 3;
+
+// ---- the yardstick ----------------------------------------------------------------------------------------------------------------------
+
+/// What `yardstick()` reads on the Mac mini (macOS 15, 4 quick cores and 6 slow ones: the machine that the table of
+/// `scale_audit_tests/budgets.rs` was measured on), in microseconds: 800, written on 2026-10-29 (fix134 t2). It is UNDER what the mini reads
+/// in the load that the gate runs it in, on purpose: at load 12 to 17 the median of 200 readings was 1.2 to 1.4 ms, the ninetieth 1.4 to
+/// 1.9 ms and the most 1.6 to 2.2 ms, and a thread alone on a quick core read 0.5 ms (the least). A thread that the system keeps on the slow
+/// cores (`taskpolicy -b`) read 1.3 to 3.0 ms, and 1.5 to 4.4 ms with a crowd of jobs beside it, while its rows cost 2.4 to 4.3 times the
+/// figures of the table (1.2 to 2.1 times their bounds, the range of the six rows that failed on a laptop in r123), and the yardstick keeps
+/// no step with them: rows that read a file or draw a window cost that machine 20 to 100 percent more than its reading says. Four runs of the
+/// six budget tests were made (the slow cores alone, with a crowd of jobs, with sixteen burners; and the cores of the gate under a load of 60),
+/// and each figure was tried against their readings: with 1,300 here three rows of the window stood over their bounds, with 1,000 one row of the
+/// table did (`sessions/tail_preview`, which reads 8 MiB of a file: it cost 3.7 times its figure and the yardstick said 1.5), with 800 none did
+/// (the least room was 4 percent for that row, and 34 percent or more for every other row). The price is that the mini in the gate's load gets a factor of
+/// 1.5 to 1.75 and is held to three times the table instead of two, and that a quiet mini (a reading under 0.8 ms) is held to the table's two.
+/// A reading under it is a factor of 1, never less (see `slowness`), so no bound is ever tighter than the mini's.
+/// To read it again, on the mini, beside the load of the gate: `cargo test --locked --release --features offscreen
+/// testkit::scale::tests::the_yardstick_of_this_machine -- --ignored --nocapture`, and write two thirds of the `median` of the line
+/// `YARDSTICK` here with the date, then run the six budget tests under `taskpolicy -b` (the names are in the commit of fix134 t2).
+pub const YARDSTICK_OF_THE_MINI: Duration = Duration::from_micros(YARDSTICK_OF_THE_MINI_US);
+const YARDSTICK_OF_THE_MINI_US: u64 = 800;
+
+/// The words of the yardstick's table: 2 MiB, which is more than the nearest cache of a core holds, so that each step may wait for memory.
+const YARD_WORDS: usize = 1 << 18;
+
+/// The steps that a reading takes over that table, one multiply and one read and write of a word each.
+const YARD_STEPS: usize = 60_000;
+
+/// The pages that each reading asks the machine for afresh (a block that is made, touched in every page and let go of): a machine that is
+/// short of memory spends its time here, and the rows of the audit allocate all the time, so a yardstick with no fresh page would not see it.
+const YARD_FRESH: usize = 4 << 20;
+
+/// The readings of one `yardstick()`, of which the median is kept (a thread that was not run for a moment is in one of them, and a slow machine in all).
+const YARD_READINGS: usize = 5;
+
+thread_local! {
+    /// The table of the yardstick, made on the first reading of a thread and not counted in it.
+    static YARD: RefCell<Vec<u64>> = const { RefCell::new(Vec::new()) };
+}
+
+/// The walk over `table` that depends on nothing but its own numbers: `steps` of a multiply and a read and write of a word.
+fn yard_walk(table: &mut [u64], steps: usize) -> u64 {
+    let mask = table.len() - 1;
+    let mut x = 0x9E37_79B9_7F4A_7C15_u64;
+    let mut sum = 0_u64;
+    for step in 0..steps {
+        x = x.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+        let at = (x >> 40) as usize & mask;
+        table[at] = table[at].wrapping_add(x ^ step as u64);
+        sum ^= table[at];
+    }
+    black_box(sum)
+}
+
+/// A fresh block of `bytes` that is touched in every page and let go of.
+fn yard_pages(bytes: usize) -> u64 {
+    if bytes < 8192 {
+        return 0;
+    }
+    let mut fresh = vec![0_u8; bytes];
+    for page in (0..fresh.len()).step_by(4096) {
+        fresh[page] = page as u8;
+    }
+    black_box(u64::from(fresh[4096]))
+}
+
+/// One reading's work: the walk, then the fresh block. It reads no clock and calls nothing of the app, so that what it costs is what the
+/// machine gives a thread and not what the code of the app does.
+fn yard_work(table: &mut [u64]) -> u64 {
+    yard_walk(table, YARD_STEPS) ^ yard_pages(YARD_FRESH)
+}
+
+/// How long the thread's own CPU clock says a fixed piece of work (`yard_work`: a few milliseconds of integer and memory work) takes right now.
+/// It is the median of `YARD_READINGS` readings after one that is thrown away (the clock and the caches are warm, and the table is made).
+pub fn yardstick() -> Duration {
+    YARD.with_borrow_mut(|table| {
+        if table.is_empty() {
+            *table = vec![1; YARD_WORDS];
+        }
+        black_box(yard_work(table));
+        let mut readings = [Duration::ZERO; YARD_READINGS];
+        for reading in &mut readings {
+            let began = thread_cpu_time();
+            black_box(yard_work(table));
+            *reading = thread_cpu_time().saturating_sub(began);
+        }
+        readings.sort();
+        readings[YARD_READINGS / 2]
+    })
+}
+
+/// How many times slower than the mini this machine runs a thread now: `yardstick()` over what the mini reads, and never under 1, so that a bound
+/// is never tighter than the mini's however quick the machine is.
+pub fn slowness() -> f64 {
+    slowness_of(yardstick(), YARDSTICK_OF_THE_MINI)
+}
+
+/// The factor for a reading of the yardstick against the mini's: the ratio, and 1 when the reading is the mini's or less (or when there is no
+/// figure to divide by).
+pub fn slowness_of(reading: Duration, mini: Duration) -> f64 {
+    if mini.is_zero() {
+        return 1.0;
+    }
+    (reading.as_secs_f64() / mini.as_secs_f64()).max(1.0)
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Verdict {
@@ -94,6 +208,9 @@ pub struct Grown {
     /// The 16n run was not made: the first two sizes said it would cost more than `GUARD`.
     pub skipped: bool,
     pub verdict: Verdict,
+    /// How many times slower than the mini this machine ran the yardstick while the row was measured (`slowness`): the most of the readings before
+    /// the row, before its largest size and after it. 1 for a machine that is the mini or quicker. `budgets::check` scales the bound by it.
+    pub slowness: f64,
 }
 
 fn millis(took: Duration) -> String {
@@ -190,6 +307,7 @@ impl Row<'_> {
 
     /// Runs the work at the three sizes and prints the line.
     pub fn grow<F: FnOnce() -> R, R>(self, work: impl Fn(usize) -> F) -> Grown {
+        let mut machine = yardstick();
         let mut n = self.n.max(1);
         for _ in 0..GROWTHS {
             let ready = work(n);
@@ -206,10 +324,15 @@ impl Row<'_> {
         let mut skipped = false;
         for (step, size) in sizes.iter().enumerate() {
             if step == 2 {
+                // The machine may have become slower while the first two sizes were run, and the largest costs most.
+                machine = machine.max(yardstick());
                 // What the first two sizes say the third costs, from the slope between them: a run that would cost more than the guard is not made.
+                // The guard is the mini's, and a machine that is slower than the mini is given as much more as the yardstick says: a row that is a
+                // loop costs it more than the guard before it is any more than a loop (the mini kept to its slow cores, `taskpolicy -b`, projected
+                // `thread_view/tool_events` to 4.9 s, 3.0 s being its figure on a quick core, and the row was called a loop in a loop).
                 let slope = exponent(cpu[0].as_secs_f64(), cpu[1].as_secs_f64(), 4.0).max(1.0);
                 let projected = cpu[1].as_secs_f64() * 4.0_f64.powf(slope);
-                if projected > self.guard.as_secs_f64() {
+                if projected > self.guard.as_secs_f64() * slowness_of(machine, YARDSTICK_OF_THE_MINI) {
                     skipped = true;
                     cpu[2] = Duration::from_secs_f64(projected.min(1e6));
                     peak[2] = 0;
@@ -235,8 +358,10 @@ impl Row<'_> {
             exponent(cpu[0].as_secs_f64(), cpu[1].as_secs_f64(), 4.0),
             if skipped { time } else { exponent(cpu[1].as_secs_f64(), cpu[2].as_secs_f64(), 4.0) },
         ];
-        let grown = Grown { row: self.name.to_string(), n: sizes, cpu, peak, time, memory, legs, skipped, verdict: verdict_of(time, memory) };
-        eprintln!("{}", grown.line());
+        machine = machine.max(yardstick());
+        let slowness = slowness_of(machine, YARDSTICK_OF_THE_MINI);
+        let grown = Grown { row: self.name.to_string(), n: sizes, cpu, peak, time, memory, legs, skipped, verdict: verdict_of(time, memory), slowness };
+        eprintln!("{} | machine {} us, x{:.2}", grown.line(), machine.as_micros(), grown.slowness);
         grown
     }
 }
@@ -361,6 +486,70 @@ mod tests {
     }
 
     #[test]
+    fn the_factor_of_the_machine_is_the_ratio_to_the_mini_and_never_under_one() {
+        let mini = Duration::from_millis(2);
+        assert_eq!(slowness_of(Duration::from_millis(2), mini), 1.0);
+        assert_eq!(slowness_of(Duration::from_millis(1), mini), 1.0, "a machine that is quicker than the mini does not make a bound tighter");
+        assert_eq!(slowness_of(Duration::ZERO, mini), 1.0);
+        assert!((slowness_of(Duration::from_millis(3), mini) - 1.5).abs() < 1e-9);
+        assert!((slowness_of(Duration::from_millis(8), mini) - 4.0).abs() < 1e-9);
+        assert_eq!(slowness_of(Duration::from_millis(5), Duration::ZERO), 1.0, "no figure for the mini is no scaling, and no division by nothing");
+    }
+
+    #[test]
+    fn the_yardstick_reads_the_thread_cpu_clock_and_a_row_keeps_the_factor_that_it_was_measured_at() {
+        let reading = yardstick();
+        assert!(reading > Duration::ZERO, "a few milliseconds of work cost the thread some CPU");
+        assert!(reading < Duration::from_secs(2), "{reading:?}: a fixed piece of work is not seconds, on any machine that runs the audit");
+        let grown = grow("kit/factor", 20_000, |n| move || spin(n as u64 * 50));
+        assert!(grown.slowness >= 1.0, "the factor is never under one: {}", grown.slowness);
+        assert!(grown.slowness.is_finite() && grown.slowness < 1000.0, "{}", grown.slowness);
+    }
+
+    /// What a sorted list of readings says, for the line of `the_yardstick_of_this_machine`.
+    fn spread(mut seen: Vec<Duration>) -> String {
+        seen.sort();
+        let us = |at: usize| seen[at.min(seen.len() - 1)].as_micros();
+        format!("least {} us | tenth {} us | median {} us | ninetieth {} us | most {} us | of {} readings", us(0), us(seen.len() / 10), us(seen.len() / 2), us(seen.len() * 9 / 10), us(seen.len() - 1), seen.len())
+    }
+
+    /// Reads the yardstick many times, a moment apart, and says what to write in `YARDSTICK_OF_THE_MINI`; then the two parts of it on their
+    /// own (the walk and the fresh pages) and other sizes of each, which is what chose `YARD_STEPS` and `YARD_FRESH` (fix134 t2).
+    #[test]
+    #[ignore = "reads the machine; run with --nocapture, beside the load that the gate runs the mini in, to write YARDSTICK_OF_THE_MINI (fix134 t2)"]
+    fn the_yardstick_of_this_machine() {
+        let seen: Vec<Duration> = (0..200)
+            .map(|_| {
+                std::thread::sleep(Duration::from_millis(10));
+                yardstick()
+            })
+            .collect();
+        let mut load = [0_f64; 3];
+        // SAFETY: `getloadavg` writes at most 3 doubles into the array it is given.
+        unsafe { libc::getloadavg(load.as_mut_ptr(), 3) };
+        eprintln!("YARDSTICK {} | YARDSTICK_OF_THE_MINI now says {} us | load {load:?}", spread(seen), YARDSTICK_OF_THE_MINI.as_micros());
+        let mut table = vec![1_u64; YARD_WORDS];
+        for (name, steps, bytes) in [
+            ("walk 60,000", 60_000, 0),
+            ("walk 400,000", 400_000, 0),
+            ("walk 1,000,000", 1_000_000, 0),
+            ("pages 1 MiB", 0, 1 << 20),
+            ("pages 4 MiB", 0, 4 << 20),
+            ("the one of now", YARD_STEPS, YARD_FRESH),
+        ] {
+            let each: Vec<Duration> = (0..100)
+                .map(|_| {
+                    std::thread::sleep(Duration::from_millis(10));
+                    let began = thread_cpu_time();
+                    black_box(yard_walk(&mut table, steps) ^ yard_pages(bytes));
+                    thread_cpu_time().saturating_sub(began)
+                })
+                .collect();
+            eprintln!("YARDPART {name}: {}", spread(each));
+        }
+    }
+
+    #[test]
     fn a_line_says_the_row_the_sizes_the_costs_the_peaks_the_exponents_and_the_verdict() {
         let grown = Grown {
             row: "kit/line".into(),
@@ -372,6 +561,7 @@ mod tests {
             legs: [1.0, 1.0],
             skipped: false,
             verdict: Verdict::Linear,
+            slowness: 1.0,
         };
         let line = grown.line();
         assert!(line.starts_with("SCALE kit/line | 10 / 40 / 160 | "), "{line}");

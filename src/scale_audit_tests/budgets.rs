@@ -4,7 +4,12 @@
 //!
 //! The table says for each row the CPU of its LARGEST size at opt-level 0: the most that any run of 2026-10-29 showed on the Mac mini, whose load went
 //! from 5 to 17 meanwhile (the thread's own CPU clock is robust to a load and not immune to one; each figure is the median of three runs,
-//! `testkit::scale`). The bound is twice that, never under `FLOOR` (below a few tens of milliseconds the clock and the allocator are not exact).
+//! `testkit::scale`). The bound is twice that, never under `FLOOR` (below a few tens of milliseconds the clock and the allocator are not exact),
+//! TIMES how much slower than the mini this machine runs a thread while the row is measured (`scale::slowness`, the yardstick of fix134 t2: a
+//! fixed piece of work that is no part of the app, read on the thread's CPU clock; a laptop that swaps cost the six rows that failed on it in
+//! r123 1.2 to 2 times their bounds, which is 2.4 to 4 times the table's figure, with no change in the code, and a bound that was twice the
+//! figure could never be met there). The factor is never under 1,
+//! so the bound is never tighter than the mini's; the exponents are ratios and are not scaled.
 //! The exponent of time is held to `LINEAR_TIME` for every row; a row that is looser has a REASON written beside it, which
 //! is the one way for the table to go up. A row that costs more than a second at its largest size is `#[ignore]`d and is the orchestrator's alone:
 //! none does today. The sizes of the rows are fixed (`scale::fixed`), so that a faster machine does not make a row larger than the one that was measured.
@@ -36,6 +41,13 @@ pub(crate) struct Budget {
 
 /// A bound is never under this: below it, noise decides.
 pub(crate) const FLOOR: Duration = Duration::from_millis(20);
+
+/// The CPU that a row may cost at its largest size on a machine that runs a thread `slowness` times slower than the mini does (`scale::slowness`):
+/// twice the table's figure, never under `FLOOR`, times `slowness`, which counts as 1 when it is less, so that the bound is never tighter than
+/// the mini's.
+pub(crate) fn bound_of(budget: &Budget, slowness: f64) -> Duration {
+    Duration::from_millis(budget.ms.saturating_mul(2)).max(FLOOR).mul_f64(slowness.max(1.0))
+}
 
 pub(crate) const BUDGETS: &[Budget] = &[
     // The log of a conversation: what `ChatLog::apply` does for each event.
@@ -85,7 +97,7 @@ pub(crate) fn check(grown: &Grown) -> Result<(), String> {
     let Some(budget) = BUDGETS.iter().find(|budget| budget.row == grown.row) else {
         return Err(format!("{}\n  the row has no line in `scale_audit_tests/budgets.rs`: add one with the CPU that it costs", grown.line()));
     };
-    let bound = Duration::from_millis(budget.ms.saturating_mul(2)).max(FLOOR);
+    let bound = bound_of(budget, grown.slowness);
     let mut said = Vec::new();
     if grown.n[0] != budget.n {
         said.push(format!("the row ran at {} and the table says {}: a row that is given another size is measured again on the mini, and the table is made new (with a reason in the commit)", grown.n[0], budget.n));
@@ -95,11 +107,12 @@ pub(crate) fn check(grown: &Grown) -> Result<(), String> {
     }
     if grown.largest() > bound {
         said.push(format!(
-            "it costs {:.0} ms of CPU at its largest size ({} units) and the bound is {} ms (twice the {} ms that it cost on the mini): read {}",
+            "it costs {:.0} ms of CPU at its largest size ({} units) and the bound is {} ms (twice the {} ms that it cost on the mini{}): read {}",
             grown.largest().as_secs_f64() * 1000.0,
             grown.n[2],
             bound.as_millis(),
             budget.ms,
+            if grown.slowness > 1.0 { format!(", times {:.2}, which is how many times slower than the mini this machine ran the yardstick meanwhile", grown.slowness) } else { String::new() },
             budget.reads
         ));
     }
@@ -143,4 +156,88 @@ fn the_table_names_each_row_once_and_a_row_that_is_looser_than_the_rule_says_why
         assert!(budget.ms > 0, "{}: a row with no measure is not a budget", budget.row);
         assert_eq!(budget.exponent > LINEAR_TIME, !budget.reason.is_empty(), "{}: only a row that is looser than a loop has a reason, and it must", budget.row);
     }
+}
+
+fn budget_of(row: &str) -> &'static Budget {
+    BUDGETS.iter().find(|budget| budget.row == row).expect("the row is in the table")
+}
+
+/// A row as the audit would have measured it: a loop of `largest` ms at its largest size on a machine that runs the yardstick `slowness` times as
+/// slowly as the mini.
+fn measured(row: &str, largest: u64, slowness: f64) -> Grown {
+    let budget = budget_of(row);
+    let ms = Duration::from_millis;
+    Grown {
+        row: row.to_string(),
+        n: [budget.n, budget.n * 4, budget.n * 16],
+        cpu: [ms(largest) / 16, ms(largest) / 4, ms(largest)],
+        peak: [1 << 20, 4 << 20, 16 << 20],
+        time: 1.0,
+        memory: 1.0,
+        legs: [1.0, 1.0],
+        skipped: false,
+        verdict: crate::testkit::scale::Verdict::Linear,
+        slowness,
+    }
+}
+
+#[test]
+fn the_bound_is_the_minis_on_the_mini_and_grows_with_the_machines_slowness_and_never_goes_under_the_minis() {
+    let sidebar = budget_of("rail/sidebar_sections");
+    assert_eq!(bound_of(sidebar, 1.0), Duration::from_millis(66), "twice the 33 ms of the table on a machine that is the mini");
+    assert_eq!(bound_of(sidebar, 0.4), Duration::from_millis(66), "a quicker machine is held to the mini's bound, and to no tighter one");
+    assert_eq!(bound_of(sidebar, 2.0), Duration::from_millis(132));
+    let tiny = budget_of("text/highlight_spans");
+    assert_eq!(bound_of(tiny, 1.0), FLOOR, "a row of 4 ms is held to the floor");
+    assert_eq!(bound_of(tiny, 1.5), FLOOR.mul_f64(1.5), "and the floor goes with the machine too");
+}
+
+#[test]
+fn the_cpu_that_is_over_the_bound_of_the_mini_is_told_on_the_mini_and_passes_on_a_machine_that_runs_that_much_slower() {
+    // 100 ms at the largest size of a row whose bound is 66 ms.
+    let on_the_mini = check(&measured("rail/sidebar_sections", 100, 1.0)).expect_err("100 ms is over 66 ms on the mini");
+    assert!(on_the_mini.contains("the bound is 66 ms"), "{on_the_mini}");
+    assert!(!on_the_mini.contains("yardstick"), "a machine that is the mini has no factor to say: {on_the_mini}");
+    check(&measured("rail/sidebar_sections", 100, 1.6)).expect("the same CPU where the yardstick says 1.6 times is within 106 ms");
+    let still_over = check(&measured("rail/sidebar_sections", 110, 1.6)).expect_err("and 110 ms is over even that");
+    assert!(still_over.contains("the bound is 105 ms") && still_over.contains("times 1.60"), "{still_over}");
+}
+
+#[test]
+fn a_machine_that_is_slow_does_not_make_a_loop_in_a_loop_a_loop() {
+    let mut grown = measured("rail/sidebar_sections", 50, 3.0);
+    grown.time = 1.9;
+    let said = check(&grown).expect_err("an exponent is a ratio and is not scaled by the machine");
+    assert!(said.contains("its exponent of time is 1.90"), "{said}");
+}
+
+/// CPU burnt on this thread's own clock until `target` of it has gone, which no machine does faster or slower: it is the cost that a row would
+/// have if its code did that much more work, on any machine.
+fn burn(target: Duration) {
+    let began = crate::testkit::mutate::thread_cpu_time();
+    let mut word = 1_u64;
+    while crate::testkit::mutate::thread_cpu_time().saturating_sub(began) < target {
+        for _ in 0..1000 {
+            word = std::hint::black_box(word.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1));
+        }
+    }
+    std::hint::black_box(word);
+}
+
+/// The proof that the yardstick has not loosened the audit: a row of the table (its name and its first size, with CPU burnt in place of the work of
+/// the app, in proportion to the size so that it is a loop) is measured for real, and it fails when it costs three times the bound of THIS machine,
+/// the bound that the yardstick has just scaled, and passes when it costs less than half of it. A `thread::sleep` would cost nothing on a CPU clock.
+#[test]
+fn work_that_burns_three_times_the_scaled_bound_fails_on_this_machine_and_work_that_burns_less_than_half_of_it_passes() {
+    let row = "rail/sidebar_sections";
+    let budget = budget_of(row);
+    let now = bound_of(budget, crate::testkit::scale::slowness());
+    let measured_with = |largest: Duration| {
+        crate::testkit::scale::fixed(row, budget.n).grow(move |n| move || burn(largest.mul_f64(n as f64 / (16 * budget.n) as f64)))
+    };
+    let heavy = measured_with(now * 3);
+    let said = check(&heavy).expect_err("three times the bound is over it on any machine");
+    assert!(said.contains("of CPU at its largest size"), "{said}");
+    let light = measured_with(now / 3);
+    check(&light).unwrap_or_else(|why| panic!("a row that costs a third of the bound is within it: {why}"));
 }
