@@ -256,7 +256,7 @@ pub fn action_here(action: Action, who: &str, local: bool) -> Action {
 /// The line that installs an agent, which Settings already shows (never run by Cursio), by the name the Thread has for it or by the
 /// program its command starts.
 pub fn install_line_of(who: &str, command: Option<&str>) -> Option<&'static str> {
-    let vendor = crate::vendors::by_key(who).or_else(|| {
+    let vendor = crate::vendors::by_name(who).or_else(|| {
         let program = command
             .and_then(crate::agents::acp_command_of)
             .and_then(crate::agents::binary_of)?;
