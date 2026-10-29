@@ -25,7 +25,6 @@ const SHORTEST_MS: f64 = 250.0;
 /// None of them is a wall-clock wait on one run. New rows are for a reason that a reader can check, and are not added to make a test pass.
 const STAY: &[(&str, usize, &str)] = &[
     ("src/chat_ui/tests/history_rail.rs", 1, "thread CPU time of reading a 140 KB answer for its first words; 50 ms for work of about a millisecond, and the words are pinned as well"),
-    ("src/chat_ui/window_tests/preview_swap.rs", 2, "to go in r3 of fix127: the swap of a session is bound by the cost of building its rows with no swap, not by a number of milliseconds"),
     ("src/hooks.rs", 1, "the best of five calls of a hook to a socket that nobody listens at: a refusal that comes at once, 100 ms is a stall of every one of five"),
     ("src/limits.rs", 1, "the best of eight runs of the status line when the person has none of their own: a stall has to hit all eight"),
     ("src/server_connect_tests.rs", 1, "the sum of the pauses that the wait asked for, counted in a closure and never slept: no clock is read, so no machine can make it long"),
