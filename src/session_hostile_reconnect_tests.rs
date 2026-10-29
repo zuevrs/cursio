@@ -66,26 +66,30 @@ fn what_ssh_says_to_a_window_that_was_up_is_said_once_when_no_waiting_mends_it_a
 
 #[test]
 fn what_ssh_says_that_waiting_may_mend_is_tried_again_with_growing_pauses_and_the_pane_is_told_once() {
-    let far = good_once("refused", "ssh: connect to host devbox.example.com port 22: Connection refused");
-    let session = far.session(Duration::from_secs(10), Pace::FAR).expect("the first conversation");
-    let mut news = session.news();
-    let (_sink, mut pane) = pane_of(&session, 7);
-    let (_, longest) = {
-        session.sever();
-        watch_calls(&session, Duration::from_millis(4500), || false)
-    };
-    assert!(longest < Duration::from_millis(50), "a call of the window's own thread took {longest:?} while the computer was looked for");
-    // Tries at once, after about a second and after about two more: the first conversation, and three that were refused, at the most four.
-    let tries = far.tries();
-    assert!((3..=5).contains(&tries), "{tries} starts of the far end in 4.5 s");
-    let seen = links(&mut news);
-    assert!(seen.iter().all(|link| matches!(link, Condition::Mending { .. })), "{seen:?}");
-    assert!((tries - 1..=tries).contains(&seen.len()), "each try is told as it is made, and not more often: {seen:?}");
-    assert_eq!(told(&mut pane), vec!["reconnecting"], "the pane is told that it is being looked for once, not for each try");
-    // And it is back when the computer is.
-    far.put("ok", "");
-    assert!(within(Duration::from_secs(12), || session.condition() == Condition::Up), "{:?}", session.condition());
-    assert_eq!(told(&mut pane), vec!["reconnected"]);
+    // The second try is after 0.75 s at the least and the third after 1.5 s more (`pause_before`): a call of the window's own thread that
+    // waited for a pause would wait for all of it, and a quarter of a second is where it is held (`never_held`).
+    never_held(HELD, "while the computer was looked for", || {
+        let far = good_once("refused", "ssh: connect to host devbox.example.com port 22: Connection refused");
+        let session = far.session(Duration::from_secs(10), Pace::FAR).expect("the first conversation");
+        let mut news = session.news();
+        let (_sink, mut pane) = pane_of(&session, 7);
+        let (_, longest) = {
+            session.sever();
+            watch_calls(&session, Duration::from_millis(4500), || false)
+        };
+        // Tries at once, after about a second and after about two more: the first conversation, and three that were refused, at the most four.
+        let tries = far.tries();
+        assert!((3..=5).contains(&tries), "{tries} starts of the far end in 4.5 s");
+        let seen = links(&mut news);
+        assert!(seen.iter().all(|link| matches!(link, Condition::Mending { .. })), "{seen:?}");
+        assert!((tries - 1..=tries).contains(&seen.len()), "each try is told as it is made, and not more often: {seen:?}");
+        assert_eq!(told(&mut pane), vec!["reconnecting"], "the pane is told that it is being looked for once, not for each try");
+        // And it is back when the computer is.
+        far.put("ok", "");
+        assert!(within(Duration::from_secs(12), || session.condition() == Condition::Up), "{:?}", session.condition());
+        assert_eq!(told(&mut pane), vec!["reconnected"]);
+        longest
+    });
 }
 
 #[test]
@@ -112,96 +116,108 @@ fn a_far_end_that_is_not_ready_when_the_window_lets_go_of_it_is_waited_for_no_lo
 
 #[test]
 fn a_connection_that_is_cut_again_and_again_is_mended_each_time_and_nothing_stays_behind() {
-    let far = scripted(|_, mut write, read| {
-        let _ = std::io::Write::write_all(&mut write, &welcome_bytes(7, vec![info(7)]));
-        let mut read = read;
-        let _ = std::io::copy(&mut read, &mut std::io::sink());
+    never_held(HELD, "while the connection was cut and mended twelve times", || {
+        let far = scripted(|_, mut write, read| {
+            let _ = std::io::Write::write_all(&mut write, &welcome_bytes(7, vec![info(7)]));
+            let mut read = read;
+            let _ = std::io::copy(&mut read, &mut std::io::sink());
+        });
+        let session = far.session(Duration::from_secs(5), Duration::from_secs(5));
+        let mut news = session.news();
+        let (_sink, mut pane) = pane_of(&session, 7);
+        let baseline = holders(&session);
+        let mut longest = Duration::ZERO;
+        for round in 1..=12 {
+            session.sever();
+            let (mended, calls) = watch_calls(&session, Duration::from_secs(8), || far.connects.load(Ordering::SeqCst) > round && session.condition() == Condition::Up);
+            longest = longest.max(calls);
+            assert!(mended, "round {round}: {:?}", session.condition());
+            assert!(within(Duration::from_secs(2), || holders(&session) == baseline), "round {round}: {} holders of {baseline}: a thread of the session was left behind", holders(&session));
+        }
+        let seen = links(&mut news);
+        assert_eq!(seen.len(), 24, "{seen:?}");
+        assert!(seen.chunks(2).all(|pair| pair == [Condition::Mending { tries: 1 }, Condition::Up]), "{seen:?}");
+        assert_eq!(told(&mut pane), ["reconnecting", "reconnected"].repeat(12));
+        longest
     });
-    let session = far.session(Duration::from_secs(5), Duration::from_secs(5));
-    let mut news = session.news();
-    let (_sink, mut pane) = pane_of(&session, 7);
-    let baseline = holders(&session);
-    let mut longest = Duration::ZERO;
-    for round in 1..=12 {
-        session.sever();
-        let (mended, calls) = watch_calls(&session, Duration::from_secs(8), || far.connects.load(Ordering::SeqCst) > round && session.condition() == Condition::Up);
-        longest = longest.max(calls);
-        assert!(mended, "round {round}: {:?}", session.condition());
-        assert!(within(Duration::from_secs(2), || holders(&session) == baseline), "round {round}: {} holders of {baseline}: a thread of the session was left behind", holders(&session));
-    }
-    assert!(longest < Duration::from_millis(50), "{longest:?}");
-    let seen = links(&mut news);
-    assert_eq!(seen.len(), 24, "{seen:?}");
-    assert!(seen.chunks(2).all(|pair| pair == [Condition::Mending { tries: 1 }, Condition::Up]), "{seen:?}");
-    assert_eq!(told(&mut pane), ["reconnecting", "reconnected"].repeat(12));
 }
 
 #[test]
 fn a_server_that_hangs_up_as_soon_as_it_has_said_welcome_is_not_called_back_faster_than_four_times_a_second() {
     // It greets and closes, for ever. The window mends at once the first time and then waits a quarter of a second between mends: the
-    // pane's veil comes and goes at most four times in a second (the bound that is kept; what the person sees of it is `For him`).
-    let far = scripted(|_, mut write, _read| {
-        let _ = std::io::Write::write_all(&mut write, &welcome_bytes(7, vec![info(7)]));
+    // pane's veil comes and goes at most four times in a second (the bound that is kept; what the person sees of it is `For him`). A call of
+    // the window's own thread that waited for such a pause would wait for all of it, so half of it is where the call is held: it is
+    // the shortest wait that these tests hold a call to, and `never_held` makes it three tries.
+    never_held(HELD / 2, "while a server that hangs up was called back", || {
+        let far = scripted(|_, mut write, _read| {
+            let _ = std::io::Write::write_all(&mut write, &welcome_bytes(7, vec![info(7)]));
+        });
+        let session = far.session(Duration::from_secs(5), Duration::from_secs(5));
+        let (_sink, mut pane) = pane_of(&session, 7);
+        let began = Instant::now();
+        let (_, longest) = watch_calls(&session, Duration::from_secs(3), || false);
+        let connects = far.connects.load(Ordering::SeqCst);
+        let seconds = began.elapsed().as_secs_f64();
+        assert!((connects as f64) <= seconds * 4.0 + 3.0, "{connects} connections in {seconds:.1} s");
+        assert!(connects >= 3, "a server that hangs up was not called back: {connects}");
+        let told = told(&mut pane);
+        assert!(told.len() <= connects * 2, "{told:?}");
+        longest
     });
-    let session = far.session(Duration::from_secs(5), Duration::from_secs(5));
-    let (_sink, mut pane) = pane_of(&session, 7);
-    let began = Instant::now();
-    let (_, longest) = watch_calls(&session, Duration::from_secs(3), || false);
-    let connects = far.connects.load(Ordering::SeqCst);
-    let seconds = began.elapsed().as_secs_f64();
-    assert!(longest < Duration::from_millis(50), "{longest:?}");
-    assert!((connects as f64) <= seconds * 4.0 + 3.0, "{connects} connections in {seconds:.1} s");
-    assert!(connects >= 3, "a server that hangs up was not called back: {connects}");
-    let told = told(&mut pane);
-    assert!(told.len() <= connects * 2, "{told:?}");
 }
 
 #[test]
 fn a_computer_that_is_dead_does_not_slow_the_one_that_is_not_and_is_not_asked_in_a_tight_loop() {
-    let live = RealFar::new(Filter::Straight);
-    let window = live.session(Duration::from_secs(5), Duration::from_secs(5)).expect("a real server of this build");
-    let dead_far = good_once("dead", "ssh: connect to host devbox.example.com port 22: Connection refused");
-    let dead = dead_far.session(Duration::from_secs(10), Pace::FAR).expect("the first conversation");
-    dead.sever();
-    // The dead one is looked for, with its own pauses, for as long as the other is asked and typed to.
-    let before = heard_at(&window);
-    window.request(&Request::List);
-    let (_, longest) = watch_calls(&window, Duration::from_millis(3500), || false);
-    assert!(longest < Duration::from_millis(50), "a computer that is dead held the window's own thread for {longest:?}");
-    assert!(heard_at(&window) > before, "the live computer was not heard while the dead one was looked for");
-    assert_eq!(window.condition(), Condition::Up);
-    assert_eq!(live.connects.load(Ordering::SeqCst), 1);
-    assert!(matches!(dead.condition(), Condition::Mending { .. }), "{:?}", dead.condition());
-    assert!(dead_far.tries() <= 5, "{} starts of a dead computer in 3.5 s", dead_far.tries());
+    // The dead one waits 0.75 s at the least before its second try and 1.5 s before its third: a call on the live window that waited for
+    // what the dead one waits for would wait for all of it, and a quarter of a second is where it is held.
+    never_held(HELD, "of the live computer while a dead one was looked for", || {
+        let live = RealFar::new(Filter::Straight);
+        let window = live.session(Duration::from_secs(5), Duration::from_secs(5)).expect("a real server of this build");
+        let dead_far = good_once("dead", "ssh: connect to host devbox.example.com port 22: Connection refused");
+        let dead = dead_far.session(Duration::from_secs(10), Pace::FAR).expect("the first conversation");
+        dead.sever();
+        // The dead one is looked for, with its own pauses, for as long as the other is asked and typed to.
+        let before = heard_at(&window);
+        window.request(&Request::List);
+        let (_, longest) = watch_calls(&window, Duration::from_millis(3500), || false);
+        assert!(heard_at(&window) > before, "the live computer was not heard while the dead one was looked for");
+        assert_eq!(window.condition(), Condition::Up);
+        assert_eq!(live.connects.load(Ordering::SeqCst), 1);
+        assert!(matches!(dead.condition(), Condition::Mending { .. }), "{:?}", dead.condition());
+        assert!(dead_far.tries() <= 5, "{} starts of a dead computer in 3.5 s", dead_far.tries());
+        longest
+    });
 }
 
 #[test]
 fn a_window_that_never_reads_does_not_slow_another_window_on_the_same_computer() {
-    let far = RealFar::new(Filter::Straight);
-    let other = far.session(Duration::from_secs(5), Duration::from_secs(5)).expect("a real server of this build");
-    // A window that asks a great deal and listens to nothing: the server's answers to it fill the line and are not read.
-    let (stalled, serving) = UnixStream::pair().expect("a pair");
-    let server = far.server().clone();
-    std::thread::spawn(move || server.serve(serving));
-    let mut writes = stalled.try_clone().expect("a clone");
-    std::io::Write::write_all(&mut writes, &wire::control(&Request::Hello { version: wire::VERSION, outside: true, native: false, tabs: true })).expect("hello");
-    let asker = std::thread::spawn(move || {
-        let list = wire::control(&Request::List);
-        for _ in 0..20_000 {
-            if std::io::Write::write_all(&mut writes, &list).is_err() {
-                break;
+    never_held(HELD, "of the window that listens while another did not", || {
+        let far = RealFar::new(Filter::Straight);
+        let other = far.session(Duration::from_secs(5), Duration::from_secs(5)).expect("a real server of this build");
+        // A window that asks a great deal and listens to nothing: the server's answers to it fill the line and are not read.
+        let (stalled, serving) = UnixStream::pair().expect("a pair");
+        let server = far.server().clone();
+        std::thread::spawn(move || server.serve(serving));
+        let mut writes = stalled.try_clone().expect("a clone");
+        std::io::Write::write_all(&mut writes, &wire::control(&Request::Hello { version: wire::VERSION, outside: true, native: false, tabs: true })).expect("hello");
+        let asker = std::thread::spawn(move || {
+            let list = wire::control(&Request::List);
+            for _ in 0..20_000 {
+                if std::io::Write::write_all(&mut writes, &list).is_err() {
+                    break;
+                }
             }
-        }
+        });
+        let before = heard_at(&other);
+        other.request(&Request::List);
+        let (answered, longest) = watch_calls(&other, Duration::from_secs(5), || heard_at(&other) > before);
+        assert!(answered, "a window that listens was not answered while another did not");
+        assert_eq!(other.condition(), Condition::Up);
+        // Let go of the stalled one, so that the server's thread for it ends and the asker stops.
+        let _ = stalled.shutdown(std::net::Shutdown::Both);
+        let _ = asker.join();
+        longest
     });
-    let before = heard_at(&other);
-    other.request(&Request::List);
-    let (answered, longest) = watch_calls(&other, Duration::from_secs(5), || heard_at(&other) > before);
-    assert!(answered, "a window that listens was not answered while another did not");
-    assert!(longest < Duration::from_millis(50), "{longest:?}");
-    assert_eq!(other.condition(), Condition::Up);
-    // Let go of the stalled one, so that the server's thread for it ends and the asker stops.
-    let _ = stalled.shutdown(std::net::Shutdown::Both);
-    let _ = asker.join();
 }
 
 /// How many files the program has open and how many threads it runs, from the system's own count.

@@ -396,6 +396,34 @@ pub(super) fn watch_calls(session: &Session, wait: Duration, mut done: impl FnMu
     }
 }
 
+/// A quarter of a second: a call of the window's own thread that waited this long was HELD, and not stalled. What a call can be held for is a
+/// pause before a try (a far computer is looked for again after 0.75 s at the least, `pause_before`), the quiet of a line (0.6 s to 5 s in
+/// these tests) or a frame that is not whole, and a call that waited for one of them waits for all of it, so a quarter of a second is a third
+/// of the shortest. It is no bound for ONE run: a loaded machine stalls a call by 130 ms and more (the crowd of the gate of r123 did), and
+/// `never_held` is what reads it.
+pub(super) const HELD: Duration = Duration::from_millis(250);
+
+/// How many times `never_held` makes a scenario before it believes a long call.
+const TRIES: usize = 3;
+
+/// Makes `scenario` (a whole test: the far end, the session, the calls and everything that it asserts) up to `TRIES` times and passes as soon
+/// as one of them had no call of the window's own thread that waited for `held` or longer; the scenario answers with the longest call that
+/// it saw. A call that the machine stalled (a thread that was not run for a while, a process that was held still) is long in ONE run, and a
+/// call that waits for what a thread of the session waits for (a pause, a frame that is not whole, a lock that is kept across them) is long
+/// in EVERY run, so the first quick run is the proof that nothing held it, and a scenario that is quick the first time is made once. What the
+/// scenario asserts besides is asserted in each try and fails at once (`what` says where the calls were made).
+pub(super) fn never_held(held: Duration, what: &str, mut scenario: impl FnMut() -> Duration) {
+    let mut seen = Vec::with_capacity(TRIES);
+    for _ in 0..TRIES {
+        let longest = scenario();
+        if longest < held {
+            return;
+        }
+        seen.push(longest);
+    }
+    panic!("a call of the window's own thread waited for {seen:?} in each of {TRIES} tries {what} (a call that waits for {held:?} is held)");
+}
+
 /// When the session last heard a whole frame from its server.
 pub(super) fn heard_at(session: &Session) -> Instant {
     lock(&session.shared.pulse).heard
@@ -457,4 +485,34 @@ pub(super) fn screen_of(sink: &Sink) -> String {
         .join("\n")
         .trim_end()
         .to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_long_call_is_believed_only_when_each_of_the_three_tries_has_it() {
+        let mut made = 0;
+        never_held(HELD, "a quick scenario", || {
+            made += 1;
+            Duration::from_millis(1)
+        });
+        assert_eq!(made, 1, "a scenario that is quick is made once");
+        let mut made = 0;
+        never_held(HELD, "a stalled one", || {
+            made += 1;
+            if made == 1 { Duration::from_secs(2) } else { Duration::from_millis(1) }
+        });
+        assert_eq!(made, 2, "one stall is no hold");
+        let mut made = 0;
+        let held = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            never_held(HELD, "a held one", || {
+                made += 1;
+                HELD
+            })
+        }));
+        assert!(held.is_err(), "a call that waits as long as `held` in every try is a call that is held");
+        assert_eq!(made, 3, "three tries are made before a long call is believed");
+    }
 }

@@ -68,38 +68,45 @@ fn what_a_far_end_says_that_is_no_frame_ends_that_conversation_and_the_window_me
         ("a header cut in its length", vec![2, 1, 0]),
     ];
     for (name, bad) in cases {
-        let (far, go) = says_after_welcome(bad);
         // A header that is cut in the middle leaves the reader inside a frame of a line that stays open: the heartbeat ends that wait, and
-        // at this pace (quiet 1 s, 1 s to answer) it does so within two seconds.
-        let session = far.session(Duration::from_secs(1), Duration::from_secs(1));
-        let mut news = session.news();
-        let (_sink, mut pane) = pane_of(&session, 7);
-        go.store(true, Ordering::SeqCst);
-        let (mended, longest) =
-            watch_calls(&session, Duration::from_secs(8), || far.connects.load(Ordering::SeqCst) >= 2 && session.condition() == Condition::Up);
-        assert!(mended, "{name}: the window did not come back ({} connections, {:?})", far.connects.load(Ordering::SeqCst), session.condition());
-        assert!(longest < Duration::from_millis(50), "{name}: a call of the window's own thread took {longest:?}");
-        assert_eq!(links(&mut news), vec![Condition::Mending { tries: 1 }, Condition::Up], "{name}");
-        assert_eq!(told(&mut pane), vec!["reconnecting", "reconnected"], "{name}: a pane is told once, and again when it is back");
+        // at this pace (quiet 1 s, 1 s to answer) it does so within two seconds. A call of the window's own thread that waited for the
+        // frame would wait for the quiet of the line, a second, and a quarter of a second is where it is held.
+        never_held(HELD, &format!("in the case of {name}"), || {
+            let (far, go) = says_after_welcome(bad.clone());
+            let session = far.session(Duration::from_secs(1), Duration::from_secs(1));
+            let mut news = session.news();
+            let (_sink, mut pane) = pane_of(&session, 7);
+            go.store(true, Ordering::SeqCst);
+            let (mended, longest) =
+                watch_calls(&session, Duration::from_secs(8), || far.connects.load(Ordering::SeqCst) >= 2 && session.condition() == Condition::Up);
+            assert!(mended, "{name}: the window did not come back ({} connections, {:?})", far.connects.load(Ordering::SeqCst), session.condition());
+            assert_eq!(links(&mut news), vec![Condition::Mending { tries: 1 }, Condition::Up], "{name}");
+            assert_eq!(told(&mut pane), vec!["reconnecting", "reconnected"], "{name}: a pane is told once, and again when it is back");
+            longest
+        });
     }
 }
 
 #[test]
 fn a_frame_that_promises_512_mib_and_sends_nothing_is_cut_with_the_silent_line_and_never_holds_the_window() {
     // Header of the largest frame there is, and silence: the reader waits inside it, and the heartbeat is what ends the wait.
-    let (far, go) = says_after_welcome(header(2, 512 << 20));
-    let session = far.session(Duration::from_millis(800), Duration::from_millis(800));
-    let mut news = session.news();
-    let (_sink, mut pane) = pane_of(&session, 7);
-    go.store(true, Ordering::SeqCst);
-    // The reader is in the frame: the window's own thread is not held by it for as long as the line is quiet.
-    let (_, longest) = watch_calls(&session, Duration::from_millis(1100), || false);
-    assert!(longest < Duration::from_millis(50), "a call of the window's own thread took {longest:?} while the reader was inside a frame");
-    assert_eq!(far.connects.load(Ordering::SeqCst), 1, "cut before quiet + answer");
-    let (mended, _) = watch_calls(&session, Duration::from_secs(8), || far.connects.load(Ordering::SeqCst) >= 2 && session.condition() == Condition::Up);
-    assert!(mended, "{:?}", session.condition());
-    assert_eq!(links(&mut news), vec![Condition::Mending { tries: 1 }, Condition::Up]);
-    assert_eq!(told(&mut pane), vec!["reconnecting", "reconnected"]);
+    let quiet = Duration::from_millis(800);
+    // The reader is in the frame: the window's own thread is not held by it for as long as the line is quiet. A call that waited for the
+    // frame would wait for all of the 800 ms, so half of them is where a call is held (`never_held`).
+    never_held(quiet / 2, "while the reader was inside a frame", || {
+        let (far, go) = says_after_welcome(header(2, 512 << 20));
+        let session = far.session(quiet, quiet);
+        let mut news = session.news();
+        let (_sink, mut pane) = pane_of(&session, 7);
+        go.store(true, Ordering::SeqCst);
+        let (_, longest) = watch_calls(&session, Duration::from_millis(1100), || false);
+        assert_eq!(far.connects.load(Ordering::SeqCst), 1, "cut before quiet + answer");
+        let (mended, _) = watch_calls(&session, Duration::from_secs(8), || far.connects.load(Ordering::SeqCst) >= 2 && session.condition() == Condition::Up);
+        assert!(mended, "{:?}", session.condition());
+        assert_eq!(links(&mut news), vec![Condition::Mending { tries: 1 }, Condition::Up]);
+        assert_eq!(told(&mut pane), vec!["reconnecting", "reconnected"]);
+        longest
+    });
 }
 
 #[test]
@@ -119,20 +126,22 @@ fn a_known_word_at_the_wrong_time_is_no_end_of_the_conversation_and_changes_noth
     junk.extend(wire::output(4242, b"output of a pane that is not here"));
     junk.extend(wire::snapshot(4242, 80, 24, b"a screen of a pane that is not here"));
     junk.extend(wire::output(7, b"still here"));
-    let (far, go) = says_after_welcome(junk);
-    let session = far.session(Duration::from_secs(5), Duration::from_secs(5));
-    let mut news = session.news();
-    let (sink, mut pane) = pane_of(&session, 7);
-    go.store(true, Ordering::SeqCst);
-    let (heard, longest) = watch_calls(&session, Duration::from_secs(5), || screen_of(&sink).contains("still here"));
-    assert!(heard, "the window stopped hearing after the words that came at the wrong time: {:?}", screen_of(&sink));
-    assert!(longest < Duration::from_millis(50), "{longest:?}");
-    assert_eq!(far.connects.load(Ordering::SeqCst), 1, "a known word at the wrong time is no reason to look for the server again");
-    assert_eq!(session.condition(), Condition::Up);
-    assert_eq!(session.server_id(), 7, "a second welcome is not another server");
-    assert!(links(&mut news).is_empty(), "the link was told of");
-    assert!(told(&mut pane).is_empty(), "the pane was told of");
-    assert!(!screen_of(&sink).contains("not here"), "{:?}", screen_of(&sink));
+    never_held(HELD, "while the words that came at the wrong time were read", || {
+        let (far, go) = says_after_welcome(junk.clone());
+        let session = far.session(Duration::from_secs(5), Duration::from_secs(5));
+        let mut news = session.news();
+        let (sink, mut pane) = pane_of(&session, 7);
+        go.store(true, Ordering::SeqCst);
+        let (heard, longest) = watch_calls(&session, Duration::from_secs(5), || screen_of(&sink).contains("still here"));
+        assert!(heard, "the window stopped hearing after the words that came at the wrong time: {:?}", screen_of(&sink));
+        assert_eq!(far.connects.load(Ordering::SeqCst), 1, "a known word at the wrong time is no reason to look for the server again");
+        assert_eq!(session.condition(), Condition::Up);
+        assert_eq!(session.server_id(), 7, "a second welcome is not another server");
+        assert!(links(&mut news).is_empty(), "the link was told of");
+        assert!(told(&mut pane).is_empty(), "the pane was told of");
+        assert!(!screen_of(&sink).contains("not here"), "{:?}", screen_of(&sink));
+        longest
+    });
 }
 
 #[test]
@@ -166,44 +175,50 @@ fn a_snapshot_of_a_size_that_a_pane_can_have_is_taken_whole() {
 #[test]
 fn a_drip_that_never_completes_a_frame_is_cut_at_the_pace_of_the_line() {
     // One byte of an output frame every 100 ms for ever: the line is alive and the frame is never whole, which is no better than a line
-    // that is silent. Quiet 0.6 s and 0.6 s to answer: cut at 1.2 s from the last whole frame.
-    let far = scripted(|number, mut write, read| {
-        let _ = write.write_all(&welcome_bytes(7, vec![info(7)]));
-        if number == 0 {
-            let _ = write.write_all(&header(2, 1000));
-            for _ in 0..300 {
-                if write.write_all(b"x").is_err() {
-                    return;
+    // that is silent. Quiet 0.6 s and 0.6 s to answer: cut at 1.2 s from the last whole frame. A call of the window's own thread that waited
+    // for the frame would wait for the quiet of 0.6 s, so half of it is where a call is held (`never_held`).
+    let quiet = Duration::from_millis(600);
+    never_held(quiet / 2, "while a drip of one byte at a time was read", || {
+        let far = scripted(|number, mut write, read| {
+            let _ = write.write_all(&welcome_bytes(7, vec![info(7)]));
+            if number == 0 {
+                let _ = write.write_all(&header(2, 1000));
+                for _ in 0..300 {
+                    if write.write_all(b"x").is_err() {
+                        return;
+                    }
+                    std::thread::sleep(Duration::from_millis(100));
                 }
-                std::thread::sleep(Duration::from_millis(100));
             }
-        }
-        hold(read);
+            hold(read);
+        });
+        let session = far.session(quiet, quiet);
+        let began = Instant::now();
+        let (mended, longest) = watch_calls(&session, Duration::from_secs(10), || far.connects.load(Ordering::SeqCst) >= 2 && session.condition() == Condition::Up);
+        assert!(mended, "a drip held the conversation for {:?}", began.elapsed());
+        assert!(began.elapsed() < Duration::from_secs(6), "{:?}", began.elapsed());
+        longest
     });
-    let session = far.session(Duration::from_millis(600), Duration::from_millis(600));
-    let began = Instant::now();
-    let (mended, longest) = watch_calls(&session, Duration::from_secs(10), || far.connects.load(Ordering::SeqCst) >= 2 && session.condition() == Condition::Up);
-    assert!(mended, "a drip held the conversation for {:?}", began.elapsed());
-    assert!(began.elapsed() < Duration::from_secs(6), "{:?}", began.elapsed());
-    assert!(longest < Duration::from_millis(50), "{longest:?}");
 }
 
 #[test]
 fn a_real_server_heard_one_byte_at_a_time_or_in_clumps_is_the_same_conversation() {
     for (name, filter) in [("one byte at a time", Filter::OneByte), ("clumps", Filter::Glued)] {
-        let far = RealFar::new(filter);
-        let session = far.session(Duration::from_secs(5), Duration::from_secs(5)).unwrap_or_else(|error| panic!("{name}: {error}"));
-        let mut news = session.news();
-        let before = heard_at(&session);
-        for _ in 0..20 {
-            session.request(&Request::List);
-        }
-        let (answered, longest) = watch_calls(&session, Duration::from_secs(10), || heard_at(&session) > before);
-        assert!(answered, "{name}: the answers of a real server never came through the line");
-        assert!(longest < Duration::from_millis(50), "{name}: {longest:?}");
-        assert_eq!(session.condition(), Condition::Up, "{name}");
-        assert_eq!(far.connects.load(Ordering::SeqCst), 1, "{name}: the window cut a line that was slow");
-        assert!(links(&mut news).is_empty(), "{name}");
+        never_held(HELD, &format!("of a line that said it {name}"), || {
+            let far = RealFar::new(filter.clone());
+            let session = far.session(Duration::from_secs(5), Duration::from_secs(5)).unwrap_or_else(|error| panic!("{name}: {error}"));
+            let mut news = session.news();
+            let before = heard_at(&session);
+            for _ in 0..20 {
+                session.request(&Request::List);
+            }
+            let (answered, longest) = watch_calls(&session, Duration::from_secs(10), || heard_at(&session) > before);
+            assert!(answered, "{name}: the answers of a real server never came through the line");
+            assert_eq!(session.condition(), Condition::Up, "{name}");
+            assert_eq!(far.connects.load(Ordering::SeqCst), 1, "{name}: the window cut a line that was slow");
+            assert!(links(&mut news).is_empty(), "{name}");
+            longest
+        });
     }
 }
 
@@ -378,29 +393,46 @@ fn a_clock_that_jumps_is_not_a_line_that_is_silent() {
     assert!(slept(Duration::from_secs(60), Duration::from_millis(50)));
 }
 
+/// How many times the window's own thread got the screen of `sink` while `work` parsed into it on a thread of its own: this thread takes
+/// the screen over and over, as the window does to draw it, and counts each take that ended while the work was still going on. It is a COUNT
+/// and no time on purpose: a screen that is let go of between the pieces of a frame is taken once for each of them, whatever the speed of
+/// the machine, and a screen that is held for the whole of the frame is taken once, after it.
+fn takes_of_the_screen_during(sink: &Arc<Sink>, work: impl FnOnce(&Sink) + Send + 'static) -> usize {
+    let feeder = {
+        let sink = sink.clone();
+        std::thread::spawn(move || work(&sink))
+    };
+    let mut taken = 0;
+    while !feeder.is_finished() {
+        drop(sink.term.lock());
+        if !feeder.is_finished() {
+            taken += 1;
+        }
+        std::thread::sleep(Duration::from_micros(200));
+    }
+    feeder.join().expect("the pane's parser did not panic");
+    taken
+}
+
+/// What a hostile far end says as ONE frame of 48 MiB: lines with colours, over and over.
+fn a_frame_of_48_mib() -> Vec<u8> {
+    let line: &[u8] = b"\x1b[31mred\x1b[0m \x1b[1;32mgreen\x1b[0m the quick brown fox jumps over the lazy dog 0123456789 \x1b[44mblue\x1b[0m\r\n";
+    line.iter().copied().cycle().take(48 << 20).collect()
+}
+
 #[test]
 fn a_frame_of_many_megabytes_does_not_hold_the_screen_for_the_whole_of_it() {
     // What a far end says as ONE frame is parsed under the lock of the screen, which the window's own thread takes to draw it: a frame of
     // tens of megabytes (a far end that means harm, or a snapshot of a very long history) is a stop of the window for as long as the
-    // parse. The window's thread here takes the screen over and over while another thread feeds the pane the frame, and the longest wait
-    // is looked at.
+    // parse. It is parsed in pieces of `FEED_PIECE` and the screen is let go of between them, so this thread, which takes the screen over and
+    // over while another feeds the pane the frame, gets it once for each piece at the most (768 of them) and held for the whole of the
+    // frame it gets it once, after it. A sixteenth of the pieces is where the screen is held: a count, which no machine can make short.
     let session = Session::from_panes_for_test(7, vec![info(7)]);
     let (sink, _pane) = pane_of(&session, 7);
-    let line: &[u8] = b"\x1b[31mred\x1b[0m \x1b[1;32mgreen\x1b[0m the quick brown fox jumps over the lazy dog 0123456789 \x1b[44mblue\x1b[0m\r\n";
-    let frame: Vec<u8> = line.iter().copied().cycle().take(48 << 20).collect();
-    let feeder = {
-        let sink = sink.clone();
-        std::thread::spawn(move || sink.feed(&frame))
-    };
-    let mut longest = Duration::ZERO;
-    while !feeder.is_finished() {
-        let began = Instant::now();
-        drop(sink.term.lock());
-        longest = longest.max(began.elapsed());
-        std::thread::sleep(Duration::from_micros(200));
-    }
-    feeder.join().expect("the pane's parser did not panic");
-    assert!(longest < Duration::from_millis(50), "the screen was held for {longest:?} by one frame");
+    let frame = a_frame_of_48_mib();
+    let pieces = frame.len().div_ceil(FEED_PIECE);
+    let taken = takes_of_the_screen_during(&sink, move |sink| sink.feed(&frame));
+    assert!(taken >= pieces / 16, "the screen was taken {taken} times while one frame of {pieces} pieces was parsed: it was held for the whole of it");
 }
 
 #[test]
@@ -418,41 +450,34 @@ fn a_line_that_drops_in_the_middle_of_a_frame_is_mended_like_any_other_cut() {
         std::io::Read::read_exact(&mut reader, &mut header).expect("the header of the welcome");
         5 + u32::from_le_bytes([header[1], header[2], header[3], header[4]]) as usize
     };
-    let session = far.session(Duration::from_secs(5), Duration::from_secs(5)).expect("a real server of this build");
-    let mut news = session.news();
-    // The second connection is cut nine bytes into the first frame that follows the welcome (the answer to what the mend asks), the third is whole.
-    far.once(Filter::CutAfter(welcome + 9));
-    session.sever();
-    let (mended, longest) =
-        watch_calls(&session, Duration::from_secs(10), || far.connects.load(Ordering::SeqCst) >= 3 && session.condition() == Condition::Up);
-    assert!(mended, "the window did not come back from a frame that was cut: {} connections, {:?}", far.connects.load(Ordering::SeqCst), session.condition());
-    assert!(longest < Duration::from_millis(50), "{longest:?}");
-    assert_eq!(far.connects.load(Ordering::SeqCst), 3);
-    let seen = links(&mut news);
-    assert_eq!(seen.first(), Some(&Condition::Mending { tries: 1 }), "{seen:?}");
-    assert_eq!(seen.last(), Some(&Condition::Up), "{seen:?}");
-    assert!(seen.len() <= 4, "told more often than the cuts were: {seen:?}");
+    never_held(HELD, "while a line that dropped inside a frame was mended", || {
+        let far = RealFar::new(Filter::Straight);
+        let session = far.session(Duration::from_secs(5), Duration::from_secs(5)).expect("a real server of this build");
+        let mut news = session.news();
+        // The second connection is cut nine bytes into the first frame that follows the welcome (the answer to what the mend asks), the third is whole.
+        far.once(Filter::CutAfter(welcome + 9));
+        session.sever();
+        let (mended, longest) =
+            watch_calls(&session, Duration::from_secs(10), || far.connects.load(Ordering::SeqCst) >= 3 && session.condition() == Condition::Up);
+        assert!(mended, "the window did not come back from a frame that was cut: {} connections, {:?}", far.connects.load(Ordering::SeqCst), session.condition());
+        assert_eq!(far.connects.load(Ordering::SeqCst), 3);
+        let seen = links(&mut news);
+        assert_eq!(seen.first(), Some(&Condition::Mending { tries: 1 }), "{seen:?}");
+        assert_eq!(seen.last(), Some(&Condition::Up), "{seen:?}");
+        assert!(seen.len() <= 4, "told more often than the cuts were: {seen:?}");
+        longest
+    });
 }
 
 #[test]
 fn a_snapshot_of_many_megabytes_does_not_hold_the_screen_for_the_whole_of_it() {
     // The picture that a server gives a pane that attaches is put in as a frame of output is: a snapshot of tens of megabytes (a very long
-    // history, or a far end that means harm) is no stop of the window for as long as its parse, either.
+    // history, or a far end that means harm) is no stop of the window for as long as its parse, either: `restore` lets go of the screen between
+    // the pieces too, and a sixteenth of them is where it is held (a count, as in the test of the frame).
     let session = Session::from_panes_for_test(7, vec![info(7)]);
     let (sink, _pane) = pane_of(&session, 7);
-    let line: &[u8] = b"\x1b[31mred\x1b[0m \x1b[1;32mgreen\x1b[0m the quick brown fox jumps over the lazy dog 0123456789 \x1b[44mblue\x1b[0m\r\n";
-    let snapshot: Vec<u8> = line.iter().copied().cycle().take(48 << 20).collect();
-    let feeder = {
-        let sink = sink.clone();
-        std::thread::spawn(move || sink.restore(80, 24, &snapshot))
-    };
-    let mut longest = Duration::ZERO;
-    while !feeder.is_finished() {
-        let began = Instant::now();
-        drop(sink.term.lock());
-        longest = longest.max(began.elapsed());
-        std::thread::sleep(Duration::from_micros(200));
-    }
-    feeder.join().expect("the pane's parser did not panic");
-    assert!(longest < Duration::from_millis(50), "the screen was held for {longest:?} by one snapshot");
+    let snapshot = a_frame_of_48_mib();
+    let pieces = snapshot.len().div_ceil(FEED_PIECE);
+    let taken = takes_of_the_screen_during(&sink, move |sink| sink.restore(80, 24, &snapshot));
+    assert!(taken >= pieces / 16, "the screen was taken {taken} times while one snapshot of {pieces} pieces was parsed: it was held for the whole of it");
 }
