@@ -14,6 +14,12 @@
 //! What it says is decided in three small steps, each one plain data so that a test needs no window: `words` (what a state of the agent says),
 //! `Standing::stands` (whether anything else in the window already says it, or asks) and `Live` (when the line comes, when it changes its
 //! words and how much room it keeps), which is told the time and reads no clock of its own.
+//!
+//! The same line says that the agent is on its way up (build81, `b3`: `Starting Claude Code...`, or `Getting Claude Code ready (first time only)...`
+//! while its adapter is put on the computer). It is the ONE place of those words while a Thread opens ready: the field's grey words are the ordinary
+//! ones, and the pill on the field's edge no longer says them over a conversation. It comes after the same `COME_AFTER` (an agent that is up in
+//! less than that shows nothing at all), it is told the time and reads no clock, it is no row, a run of pictures has it from its first frame
+//! (`Facts::steady`), and it goes in the very frame in which the agent is up (`Standing::starts` is false from `Hello { ready: true }` on).
 
 use super::*;
 
@@ -108,11 +114,29 @@ pub(super) struct Standing {
     pub retrying: bool,
     /// The pane's computer is gone or on its way back: the pane is veiled and says so.
     pub link_down: bool,
+    /// The agent is on its way up and the field takes words for it (`chat_states::takes_words_while_starting`).
+    pub starting: bool,
+    /// The agent that was let go of is being brought back: the Thread has its own note of that (`waking Claude Code...`), so the line does not say it twice.
+    pub waking: bool,
 }
 
 impl Standing {
     pub(super) fn of(log: &crate::chat::ChatLog, link_down: bool) -> Standing {
-        Standing { working: log.working.is_some(), ready: log.ready, over: log.over, asked: log.asked().is_some(), retrying: log.retry.is_some(), link_down }
+        Standing {
+            working: log.working.is_some(),
+            ready: log.ready,
+            over: log.over,
+            asked: log.asked().is_some(),
+            retrying: log.retry.is_some(),
+            link_down,
+            starting: crate::chat_states::takes_words_while_starting(log),
+            waking: log.waking,
+        }
+    }
+
+    /// Whether the agent is on its way up and nothing else in the window says so, or asks, or has gone: the line says `Starting`.
+    pub(super) fn starts(self) -> bool {
+        self.starting && !self.ready && !self.over && !self.asked && !self.link_down && !self.waking
     }
 
     /// Whether the agent is at work and nothing else in the window says so, or asks, or has gone.
@@ -169,13 +193,42 @@ pub(super) fn facts(log: &crate::chat::ChatLog, link_down: bool, command: Option
     // A run that takes pictures says no seconds (as the pill does): what time went by is not in a picture.
     #[cfg(feature = "offscreen")]
     let secs = if widgets::deterministic_clock() { 0 } else { secs };
-    // Where the clock is stepped by hand (`CURSIO_MOTION=step`) the waits are counted on that clock, which is exact; only a run of pictures that
-    // is not stepped has no clock to count on.
-    #[cfg(feature = "offscreen")]
-    let (steady, stepped) = (widgets::deterministic_clock() && !widgets::step_mode(), widgets::deterministic_clock() && widgets::step_mode());
-    #[cfg(not(feature = "offscreen"))]
-    let (steady, stepped) = (false, false);
+    let (steady, stepped) = clock_modes();
     Some(Facts { doing: doing_of(&log.items), secs, steady, stepped, news: log.news, agent: agent_of(log, command) })
+}
+
+/// How the clock of this run is read: `steady` where pictures are taken and the clock is not stepped (the line is there from the first frame),
+/// `stepped` where a script moves it by hand (`CURSIO_MOTION=step`: the waits are counted on that clock, which is exact). Only a run of pictures
+/// that is not stepped has no clock to count on.
+fn clock_modes() -> (bool, bool) {
+    #[cfg(feature = "offscreen")]
+    {
+        (widgets::deterministic_clock() && !widgets::step_mode(), widgets::deterministic_clock() && widgets::step_mode())
+    }
+    #[cfg(not(feature = "offscreen"))]
+    {
+        (false, false)
+    }
+}
+
+/// The facts of a conversation whose agent is on its way up, none where the line may not stand (`Standing::starts`). The words are the ones that the
+/// start has always had (`starting_words_for`: `Starting X`, and the first install of the adapter named while it goes on); they are the line's verb
+/// and the rest, with no time of their own, since the install counts its seconds in its words. `command` names the agent before it has said who it
+/// is, and `covered` is whether a card of the room says what is going on already (a session that is asked for, a program that could not start).
+pub(super) fn start_facts(log: &crate::chat::ChatLog, link_down: bool, covered: bool, command: Option<&str>) -> Option<Facts> {
+    if covered || !Standing::of(log, link_down).starts() {
+        return None;
+    }
+    let preparing = log.preparing.as_ref().map(|(_, secs)| *secs);
+    let agent = agent_of(log, command);
+    let who = if log.who.trim().is_empty() { agent } else { log.who.as_str() };
+    let (steady, stepped) = clock_modes();
+    Some(Facts { doing: Some(super::cards::starting_words_for(who, preparing)), secs: 0, steady, stepped, news: log.news, agent })
+}
+
+/// What a frame has to say: the agent at work, or the agent on its way up (`start_facts`), and none of the two where the line may not stand.
+pub(super) fn facts_for_frame(log: &crate::chat::ChatLog, link_down: bool, covered: bool, command: Option<&str>) -> Option<Facts> {
+    facts(log, link_down, command).or_else(|| start_facts(log, link_down, covered, command))
 }
 
 /// The words that the line stands on: what is compared to know that it changed, and held for `HOLD` before it does.

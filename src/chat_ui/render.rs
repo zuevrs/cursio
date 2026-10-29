@@ -139,7 +139,8 @@ impl Render for ChatView {
         // `live_line`). A frame is asked for while it comes, changes its words or moves the room, unless the clock is stepped by hand.
         let laid = {
             let term = terminal.read(cx);
-            let facts = term.chat().and_then(|log| live_line::facts(log, term.reconnecting || term.lost, term.chat_command()));
+            // The agent at work, or the agent on its way up: one line for both, under the last row (`live_line::start_facts`).
+            let facts = term.chat().and_then(|log| live_line::facts_for_frame(log, term.reconnecting || term.lost, covered, term.chat_command()));
             // A turn that failed and is sent again by itself says so in the line (`build53_retry_after_failure`).
             let tries = term.chat().and_then(|log| log.retrying);
             self.live.lay_with(facts.as_ref(), tries, live_line::clock(), widgets::moves())
@@ -148,6 +149,8 @@ impl Render for ChatView {
             window.request_animation_frame();
         }
         let room = room.max(laid.room);
+        // The line of the start has come (`COME_AFTER`): where there is no row to hang it under, the room or the pill says it in the same frames.
+        let line_up = laid.line.is_some();
         let live = laid.line;
         let marks = self.rest.marks.clone();
         let has_todos = self.todos_at(cx) == strip::TodosAt::Drawer;
@@ -470,7 +473,7 @@ impl Render for ChatView {
         let calm = asking.is_none();
         let subagents = self.subagents_roster(cx).filter(|_| calm);
         let family = self.family_bar(window, cx).filter(|_| calm);
-        let status = self.edge(covered, wants_middle, cx);
+        let status = self.edge(covered, wants_middle, line_up, cx);
         let footer = self.footer_bar(cx);
         // The line over the field stands in for a card of the conversation (the plan's while the agent works, the changes' once it has
         // ended) and watches whether the card is in sight: the first to say which card it is, is the one that is asked.
@@ -651,7 +654,7 @@ impl Render for ChatView {
         } else if agentless {
             (starting && !covered && middle).then(|| cards::agentless_view(self.machine.as_deref(), theme))
         } else {
-            (starting && !covered && middle).then(|| starting_view(&who, self.terminal.read(cx).chat_command(), self.local, theme, preparing))
+            (starting && !covered && middle && line_up).then(|| starting_view(&who, self.terminal.read(cx).chat_command(), self.local, theme, preparing))
         };
         // The creature of the corner: only in a plain empty Thread with its field in the middle, its agent up and no sheet over it.
         let (composer, hang, creature) = mascot::paint::room(self, plain_fresh && middle && !starting && self.omp_sheet.is_none() && self.agent_sheet.is_none() && self.picker_sheet.is_none(), composer, hang, window, cx);

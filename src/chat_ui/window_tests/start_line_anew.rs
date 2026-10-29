@@ -13,6 +13,9 @@ use crate::widgets;
 /// The moment, in the script of `omp_field_stays::start`, at which the agent says that it is up.
 const UP: u64 = 1000;
 
+/// How long after the first frame of a start its line comes (`live_line`: 300 ms).
+const COME_AFTER: u64 = 300;
+
 /// The names of what the room and the pill drew in a frame: the lines that say what the agent is doing, and the state that the room is in.
 fn drawn(frame: &Frame) -> Vec<&str> {
     frame.line.rsplit("drawn [").next().unwrap_or_default().trim_end_matches(']').split_whitespace().collect()
@@ -31,8 +34,10 @@ fn a_thread_of_omp_that_began_anew_draws_the_line_of_the_start_until_the_agent_i
     let (_guard, handle, terminal, view) = omp_window(cx, Begins::Anew, vec![Event::Reset, hello(false, None)]);
     let frames = play(cx, handle, &terminal, &view, up_at("omp", &[0, 300, 600, 1000, 1030, 1300, 2000, 5000]));
     // The pill is the line, from the first frame to the one before the agent is up, and then it is the room that it always had.
+    // Mended by build81 b3: the pill is the line of the start and it comes 300 ms after the first frame (`live_line::COME_AFTER`), like the line of every
+    // other start: the first frame says nothing, and from 300 ms to the frame before the agent is up the pill says it.
     for frame in &frames {
-        let want: &[&str] = if frame.at < UP { &["chat-edge"] } else { &["chat-state-anew"] };
+        let want: &[&str] = if frame.at < COME_AFTER { &[] } else if frame.at < UP { &["chat-edge"] } else { &["chat-state-anew"] };
         assert_eq!(drawn(frame), want, "at {} ms:\n{}", frame.at, timeline(&frames));
     }
     // The line is no reason for the field to move: it is at the foot in every frame, where it first stood.
@@ -47,7 +52,8 @@ fn a_thread_of_any_other_agent_that_began_anew_says_it_in_the_same_way(cx: &mut 
         let (_guard, handle, terminal, view) = omp_window(cx, Begins::Anew, vec![Event::Reset, first]);
         let frames = play(cx, handle, &terminal, &view, up_at(who, &[0, 400, 1000, 1400]));
         for frame in &frames {
-            let want: &[&str] = if frame.at < UP { &["chat-edge"] } else { &["chat-state-anew"] };
+            // Mended by build81 b3: nothing in the first 300 ms, the pill after them (see the test above).
+            let want: &[&str] = if frame.at < COME_AFTER { &[] } else if frame.at < UP { &["chat-edge"] } else { &["chat-state-anew"] };
             assert_eq!(drawn(frame), want, "{who}, at {} ms:\n{}", frame.at, timeline(&frames));
         }
     }
@@ -61,7 +67,8 @@ fn a_new_thread_keeps_the_line_of_its_room_and_draws_no_second_one(cx: &mut Test
     let (_guard, handle, terminal, view) = omp_window(cx, Begins::New, vec![Event::Reset, hello(false, None)]);
     let frames = play(cx, handle, &terminal, &view, up_at("omp", &[0, 300, 600, 1000, 1030, 1300, 2000, 5000]));
     for frame in &frames {
-        let want: &[&str] = if frame.at < UP { &["chat-starting"] } else { &[] };
+        // Mended by build81 b3: the room's line comes 300 ms after the first frame as well (one rule for every line of a start).
+        let want: &[&str] = if frame.at < COME_AFTER || frame.at >= UP { &[] } else { &["chat-starting"] };
         assert_eq!(drawn(frame), want, "at {} ms:\n{}", frame.at, timeline(&frames));
     }
 }
