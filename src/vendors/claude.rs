@@ -166,7 +166,7 @@ const POWER: super::power::PowerTable = super::power::PowerTable {
             flags: &["--settings"],
             value: Some("permissions.defaultMode=bypassPermissions"),
             level: super::power::Level::Full,
-            why: "`claude --help` (read on 2026-10-28) words `--settings` as a file or a JSON string \"to load additional settings from\", and `permissions.defaultMode` is the key of Claude Code's own settings (the sheet below) that holds the mode it starts in: `bypassPermissions` there is `--permission-mode bypassPermissions` above, by another door",
+            why: "`claude --help` (read on 2026-10-28) words `--settings` as a file or a JSON string \"to load additional settings from\", and `permissions.defaultMode` is the key of Claude Code's own settings (the sheet below) that holds the mode it starts in: `bypassPermissions` there is `--permission-mode bypassPermissions` above, by another way in",
         },
         super::power::PowerWord {
             flags: &["--settings"],
@@ -178,7 +178,7 @@ const POWER: super::power::PowerTable = super::power::PowerTable {
             flags: &["--settings"],
             value: Some("permissions.defaultMode=auto"),
             level: super::power::Level::Edits,
-            why: "the same key with the mode that `--permission-mode auto` above is (fix130, g1): a value that raises is read the same by either door, so the JSON of `--settings` is no way round the start word",
+            why: "the same key with the mode that `--permission-mode auto` above is (fix130, g1): a value that raises is read the same by either way in, so the JSON of `--settings` is no way round the start word",
         },
         super::power::PowerWord {
             flags: &["--allow-dangerously-skip-permissions"],
