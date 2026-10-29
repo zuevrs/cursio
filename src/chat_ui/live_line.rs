@@ -4,10 +4,12 @@
 //! It is no row. It hangs under the last row of the list, in the room that the list keeps there (`rest`), so that `Spans`, the find and the
 //! selection do not know of it, and it is drawn from the same log as the fold line, so that it goes in the very frame in which the turn ends
 //! and the fold line comes. It says a verb that shimmers as the pill's does and what the verb is done to (`Reading src/main.rs`), `Working`
-//! where the agent says nothing, and from ten seconds on how long the turn has gone on. The pill keeps its own words: the line is a second
-//! place for them, in the flow where the eye already is. A run that takes pictures to keep (`widgets::deterministic_clock`, and not stepped by
-//! hand) has the line from its first frame with the words of that frame (`Facts::steady`): it draws only where a script looks, so a wait that
-//! is counted on the frames that are drawn would make a picture depend on how long the script took.
+//! where the agent says nothing, and from ten seconds on how long the turn has gone on, and where the agent has said nothing at all for a
+//! minute it adds that, after the time (`no word from Claude Code for 1m 5s`), until the agent says or does anything. The pill keeps its own
+//! words: the line is a second place for them, in the flow where the eye already is. A run that takes pictures to keep
+//! (`widgets::deterministic_clock`, and not stepped by hand) has the line from its first frame with the words of that frame (`Facts::steady`):
+//! it draws only where a script looks, so a wait that is counted on the frames that are drawn would make a picture depend on how long the
+//! script took, and such a run says no quiet words either.
 //!
 //! What it says is decided in three small steps, each one plain data so that a test needs no window: `words` (what a state of the agent says),
 //! `Standing::stands` (whether anything else in the window already says it, or asks) and `Live` (when the line comes, when it changes its
@@ -21,6 +23,11 @@ pub(super) const ROOM: f32 = 28.0;
 const AIR: f32 = 4.0;
 /// The seconds of a turn from which the line says how long it has gone on (the pill says it from the first second).
 const TIME_FROM: u64 = 10;
+/// The seconds that an agent at work may say and do nothing before the line says so (`quiet_words`). A provider that refuses the requests
+/// leaves the agent alive and silent (its heartbeat goes on), and for the person the Thread then looks like any other long think.
+pub(super) const QUIET_FROM: u64 = 60;
+/// What the line says of an agent that has no call that goes on and says nothing.
+const WORKING: &str = "Working";
 /// How long a turn must be at work before the line comes, and how long what the agent does must stand before the line takes its words: a
 /// call that is over in less than that does not make the line blink.
 const COME_AFTER: Duration = Duration::from_millis(300);
@@ -43,6 +50,15 @@ pub(super) struct LiveLine {
     pub tries: Option<String>,
     /// The line has the Stop of the wait.
     pub stop: bool,
+    /// That the agent has said and done nothing for a minute, in plain words (`quiet_words`). It counts as the time does, so it is never held.
+    pub quiet: Option<String>,
+}
+
+/// What the line says of an agent that has been at work and has told nothing for `quiet_secs`: none before `QUIET_FROM`. `agent` is the name
+/// of its card (`Claude Code`), and `the agent` where it has none.
+pub(super) fn quiet_words(agent: &str, quiet_secs: u64) -> Option<String> {
+    let agent = if agent.trim().is_empty() { "the agent" } else { agent.trim() };
+    (quiet_secs >= QUIET_FROM).then(|| format!("no word from {agent} for {}", crate::elapsed::took_secs(quiet_secs)))
 }
 
 /// The line for an agent that is at work (`working`) and does `doing` (the words of `activity`, `Reading src/main.rs`; none where it says
@@ -51,7 +67,7 @@ pub(super) fn words(working: bool, doing: Option<&str>, secs: u64) -> Option<Liv
     if !working {
         return None;
     }
-    let (verb, rest) = doing.map(doing_parts).filter(|(verb, _)| !verb.is_empty()).unwrap_or(("Working", ""));
+    let (verb, rest) = doing.map(doing_parts).filter(|(verb, _)| !verb.is_empty()).unwrap_or((WORKING, ""));
     Some(LiveLine {
         verb: crate::graphemes::head(verb, VERB_MOST).to_string(),
         rest: crate::graphemes::head(rest, REST_MOST).to_string(),
@@ -59,6 +75,7 @@ pub(super) fn words(working: bool, doing: Option<&str>, secs: u64) -> Option<Liv
         count: None,
         tries: None,
         stop: false,
+        quiet: None,
     })
 }
 
@@ -116,7 +133,7 @@ pub(super) fn doing_of(items: &[Item]) -> Option<String> {
 }
 
 /// What a frame knows when the line may stand: what the agent does and for how long.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(super) struct Facts {
     pub doing: Option<String>,
     pub secs: u64,
@@ -124,10 +141,27 @@ pub(super) struct Facts {
     /// in that frame. Such a run draws only where a script looks, so a wait counted on the frames that are drawn would make a picture depend on how
     /// long the script took between two looks (the Dark one without the line and the Light one, a moment later, with it).
     pub steady: bool,
+    /// The clock is stepped by hand (`CURSIO_MOTION=step`): the seconds of the turn are then counted on that clock, as the waits are, and not
+    /// read from the real one that a script does not move.
+    pub stepped: bool,
+    /// How many things the agent has told (`ChatLog::news`): the line is quiet for as long as this stands still, and the clock of the quiet
+    /// words begins again with the frame that sees it change.
+    pub news: u64,
+    /// What the agent is called in the quiet words: the name of its card, and none where it has no card (`quiet_words` then says `the agent`).
+    pub agent: &'static str,
 }
 
-/// The facts of a conversation, none where the line may not stand. Nothing is read of the items where it may not.
-pub(super) fn facts(log: &crate::chat::ChatLog, link_down: bool) -> Option<Facts> {
+/// What the agent of a Thread is called in a sentence: the name of its card (`Claude Code`), found as the field's start line finds it, by the
+/// agent's own program in the line that began the Thread and then by the name the agent said; none where it has no card.
+fn agent_of(log: &crate::chat::ChatLog, command: Option<&str>) -> &'static str {
+    let program: Vec<String> =
+        command.and_then(crate::agents::acp_command_of).map(|own| own.split_whitespace().map(str::to_string).collect()).unwrap_or_default();
+    crate::vendors::acp_vendor(&program, &log.who, false).map_or("", |card| card.display_name)
+}
+
+/// The facts of a conversation, none where the line may not stand. Nothing is read of the items where it may not. `command` is the line that
+/// began the Thread, which tells the agent's program where the agent has not said who it is.
+pub(super) fn facts(log: &crate::chat::ChatLog, link_down: bool, command: Option<&str>) -> Option<Facts> {
     if !Standing::of(log, link_down).stands() {
         return None;
     }
@@ -138,10 +172,10 @@ pub(super) fn facts(log: &crate::chat::ChatLog, link_down: bool) -> Option<Facts
     // Where the clock is stepped by hand (`CURSIO_MOTION=step`) the waits are counted on that clock, which is exact; only a run of pictures that
     // is not stepped has no clock to count on.
     #[cfg(feature = "offscreen")]
-    let steady = widgets::deterministic_clock() && !widgets::step_mode();
+    let (steady, stepped) = (widgets::deterministic_clock() && !widgets::step_mode(), widgets::deterministic_clock() && widgets::step_mode());
     #[cfg(not(feature = "offscreen"))]
-    let steady = false;
-    Some(Facts { doing: doing_of(&log.items), secs, steady })
+    let (steady, stepped) = (false, false);
+    Some(Facts { doing: doing_of(&log.items), secs, steady, stepped, news: log.news, agent: agent_of(log, command) })
 }
 
 /// The words that the line stands on: what is compared to know that it changed, and held for `HOLD` before it does.
@@ -199,12 +233,15 @@ impl Reserve {
 }
 
 /// What the line stands on across frames: when this stretch of work began, what was last said and since when, what the line shows and
-/// since when, and the room it keeps.
+/// since when, since when the agent has told nothing, and the room it keeps.
 #[derive(Default)]
 pub(super) struct Live {
     since: Option<Instant>,
     said: Option<(Said, Instant)>,
     up: Option<(Said, Instant)>,
+    /// The count of the agent's news (`Facts::news`) that the last frame saw, and the frame's time when it first saw that count: the agent has
+    /// said and done nothing since then.
+    heard: Option<(u64, Instant)>,
     reserve: Reserve,
 }
 
@@ -224,14 +261,28 @@ impl Live {
         let mut frames = false;
         let line = match facts {
             None => {
-                (self.since, self.said, self.up) = (None, None, None);
+                (self.since, self.said, self.up, self.heard) = (None, None, None, None);
                 None
             }
             Some(facts) => {
-                let line = words_with(true, facts.doing.as_deref(), facts.secs, tries).expect("the agent is at work");
+                let since = *self.since.get_or_insert(now);
+                // Where the clock is stepped by hand the turn's seconds are counted on it; the real clock is not moved by a script.
+                let secs = if facts.stepped { now.saturating_duration_since(since).as_secs() } else { facts.secs };
+                let line = words_with(true, facts.doing.as_deref(), secs, tries).expect("the agent is at work");
                 let said = Said { verb: line.verb.clone(), rest: line.rest.clone() };
                 let at_once = facts.steady || tries.is_some();
-                let since = *self.since.get_or_insert(now);
+                let heard_at = match self.heard {
+                    Some((news, at)) if news == facts.news => at,
+                    _ => {
+                        self.heard = Some((facts.news, now));
+                        now
+                    }
+                };
+                // The agent has said and done nothing (no call goes on, no wait is on, and the verb is `Working`) since the frame that saw the
+                // count of its news as it is now. A run of pictures that is not stepped has no time to count it on.
+                let quiet = (!facts.steady && tries.is_none() && line.verb == WORKING)
+                    .then(|| quiet_words(facts.agent, now.saturating_duration_since(heard_at).as_secs()))
+                    .flatten();
                 if self.said.as_ref().is_none_or(|(held, _)| *held != said) {
                     self.said = Some((said.clone(), now));
                 }
@@ -251,7 +302,7 @@ impl Live {
                 self.up.as_ref().map(|(up, came)| {
                     let alpha = if moves { (now.saturating_duration_since(*came).as_secs_f32() / widgets::Dur::NORMAL.as_secs_f32()).min(1.0) } else { 1.0 };
                     let (time, count, tried, stop) = (line.time.clone(), line.count.clone(), line.tries.clone(), line.stop);
-                    Shown { line: LiveLine { verb: up.verb.clone(), rest: up.rest.clone(), time, count, tries: tried, stop }, alpha }
+                    Shown { line: LiveLine { verb: up.verb.clone(), rest: up.rest.clone(), time, count, tries: tried, stop, quiet }, alpha }
                 })
             }
         };
@@ -322,6 +373,12 @@ fn line_el(shown: &Shown, theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -
             this.child(named(div().flex_none().child(SharedString::from(format!("\u{b7} {tries}"))), || "chat-live-tries".to_string()))
         })
         .when_some(line.time.clone(), |this, time| this.child(div().flex_none().child(SharedString::from(format!("\u{b7} {time}")))))
+        // A narrow pane cuts these words with an ellipsis and never wraps them: the line is one line.
+        .when_some(line.quiet.clone(), |this, quiet| {
+            let says = crate::graphemes::head(&crate::probe::slug(&quiet, || "quiet".to_string()), 64).to_string();
+            let words = div().min_w_0().truncate().child(SharedString::from(format!("\u{b7} {quiet}")));
+            this.child(named(named(words, || "chat-live-quiet".to_string()), move || format!("chat-live-quiet-says-{says}")))
+        })
         .when(line.stop, |this| this.child(div().flex_none().ml(px(S1)).child(stop_button(theme, view, cx))));
     let line = named(in_column(inner), || "chat-live-line".to_string()).when(shown.alpha < 1.0, |this| this.opacity(shown.alpha));
     // The opacity is also told to the probe, as the other fades of the Thread tell theirs, so that a script's `track` reads the fade from the boxes.

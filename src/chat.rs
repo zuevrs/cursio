@@ -1241,6 +1241,10 @@ pub struct ChatLog {
     pub open_url: Option<(u64, String)>,
     /// Counts what was told, to know that something changed.
     pub told: u64,
+    /// Counts only what is news of the agent's work: a word, a thought, a tool that began or ended, and the usage of the context. A heartbeat, the
+    /// clock of the turn, a setting and a note are none, so a count that stands still is an agent that said nothing (the live line says so when
+    /// it has been quiet for a minute, `live_line::QUIET_FROM`). It is kept across `Reset`, so that a session told again never counts back.
+    pub news: u64,
     /// What `doing` found out at the count `told` was at, so that every frame does not read the last turn again.
     pub(crate) doing_memo: std::cell::RefCell<Option<(u64, crate::activity::Doing)>>,
     /// The two lists of item numbers that the strip at the side of a Thread keeps, as they were last made, and how far they are right (see `listed`).
@@ -1549,6 +1553,9 @@ impl ChatLog {
             return;
         }
         self.told += 1;
+        if matches!(event, Event::Said { .. } | Event::Thought { .. } | Event::ToolBegan { .. } | Event::ToolEnded { .. } | Event::Usage { .. }) {
+            self.news += 1;
+        }
         if self.preview.is_some() && self.ends_the_preview(&event) {
             self.end_preview();
         }
@@ -1604,6 +1611,7 @@ impl ChatLog {
                 // another agent is not told by the session at all: it stays, to be put above the pointer when that is told again.
                 *self = ChatLog {
                     told: self.told,
+                    news: self.news,
                     // The rows that were shown are gone, and the list that was built of them is built again.
                     swaps: self.swaps + u64::from(self.preview.is_some()),
                     can_fork: self.can_fork,
@@ -2688,6 +2696,9 @@ mod interactions_tests;
 
 #[cfg(test)]
 mod scans_tests;
+
+#[cfg(test)]
+mod news_tests;
 
 #[cfg(test)]
 mod tests {
