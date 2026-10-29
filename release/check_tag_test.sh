@@ -4,6 +4,9 @@
 # a draft asked for from a branch, and a pre-release tag that matches. The rest are the ways a tag or a version goes wrong by a letter.
 #
 #   sh release/check_tag_test.sh        prints one line for each case, and exits 1 when one went the wrong way
+#
+# The versions of the cases (0.1.0, 0.1.0-alpha.1 and the like) are MADE UP to try the script, and none of them is the version of this build: a bump of
+# Cargo.toml leaves them as they are. Only case 17 reads the real Cargo.toml and makes its tag from it, so it follows the bump by itself.
 set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)
