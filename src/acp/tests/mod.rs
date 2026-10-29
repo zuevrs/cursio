@@ -664,3 +664,4 @@ mod recorded_dsh;
 mod recorded_handshakes;
 mod recorded_omp_rpc;
 mod recorded_readme;
+mod real_options;
