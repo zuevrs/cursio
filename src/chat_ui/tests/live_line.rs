@@ -2,8 +2,8 @@
 //! may stand and where it may not, when it comes and when it takes new words, how it fades in and what room it keeps, and when it asks for a
 //! frame. `window_tests::live_line` draws it.
 
-use crate::chat::{Item, Tool, ToolState};
-use crate::chat_ui::live_line::{Facts, Live, ROOM, Standing, doing_of, words};
+use crate::chat::{Item, Retrying, Tool, ToolState};
+use crate::chat_ui::live_line::{Facts, Live, QUIET_FROM, ROOM, Standing, doing_of, quiet_words, words};
 use std::time::{Duration, Instant};
 
 fn at(base: Instant, ms: u64) -> Instant {
@@ -11,7 +11,7 @@ fn at(base: Instant, ms: u64) -> Instant {
 }
 
 fn facts(doing: Option<&str>, secs: u64) -> Facts {
-    Facts { doing: doing.map(str::to_string), secs, steady: false }
+    Facts { doing: doing.map(str::to_string), secs, ..Facts::default() }
 }
 
 fn steady(doing: Option<&str>) -> Facts {
@@ -360,4 +360,133 @@ fn a_clock_that_is_stepped_by_hand_counts_the_waits_as_it_did() {
     let (mut live, t0) = (Live::default(), Instant::now());
     assert!(live.lay(Some(&facts(None, 0)), t0, false).line.is_none(), "not steady: the 300 ms are counted");
     assert!(live.lay(Some(&facts(None, 0)), at(t0, 300), false).line.is_some());
+}
+
+// ---- an agent that is at work and says nothing for a minute (fix131, r1) ----------------------------------------------------------------
+
+/// A frame's facts for an agent of a card (`Claude Code`) that has told `news` things so far.
+fn heard(doing: Option<&str>, secs: u64, news: u64) -> Facts {
+    Facts { news, agent: "Claude Code", ..facts(doing, secs) }
+}
+
+/// A line that is up and has been seen for a while: the first frame is at `t0`, the line comes 300 ms later.
+fn up_at(live: &mut Live, t0: Instant, first: &Facts) {
+    live.lay(Some(first), t0, true);
+    assert!(live.lay(Some(first), at(t0, 300), true).line.is_some(), "the line is up");
+}
+
+fn quiet_of(live: &mut Live, facts: &Facts, now: Instant) -> Option<String> {
+    live.lay(Some(facts), now, true).line.expect("the line is up").line.quiet
+}
+
+#[test]
+fn the_quiet_words_say_whose_silence_it_is_and_for_how_long() {
+    assert_eq!(QUIET_FROM, 60);
+    assert_eq!(quiet_words("Claude Code", 59), None, "under a minute is no silence worth a sentence");
+    assert_eq!(quiet_words("Claude Code", 60).as_deref(), Some("no word from Claude Code for 1m"));
+    assert_eq!(quiet_words("Claude Code", 65).as_deref(), Some("no word from Claude Code for 1m 5s"));
+    assert_eq!(quiet_words("Codex", 125).as_deref(), Some("no word from Codex for 2m 5s"));
+    assert_eq!(quiet_words("Codex", 600).as_deref(), Some("no word from Codex for 10m"), "as the time of a turn is said everywhere");
+}
+
+#[test]
+fn an_agent_that_has_no_card_is_the_agent() {
+    for name in ["", "   "] {
+        assert_eq!(quiet_words(name, 70).as_deref(), Some("no word from the agent for 1m 10s"), "{name:?}");
+    }
+}
+
+#[test]
+fn a_line_says_nothing_of_a_silence_until_a_minute_has_gone() {
+    let (mut live, t0) = (Live::default(), Instant::now());
+    up_at(&mut live, t0, &heard(None, 0, 3));
+    for ms in [301, 30_000, 59_999] {
+        assert_eq!(quiet_of(&mut live, &heard(None, ms / 1000, 3), at(t0, ms)), None, "{ms} ms");
+    }
+    assert_eq!(quiet_of(&mut live, &heard(None, 60, 3), at(t0, 60_000)).as_deref(), Some("no word from Claude Code for 1m"));
+}
+
+#[test]
+fn the_silence_counts_as_the_time_does_and_is_never_held() {
+    let (mut live, t0) = (Live::default(), Instant::now());
+    up_at(&mut live, t0, &heard(None, 0, 3));
+    let mut said = Vec::new();
+    for secs in 60..=64 {
+        let shown = live.lay(Some(&heard(None, secs, 3)), at(t0, secs * 1000), true).line.unwrap().line;
+        said.push((shown.time.clone().unwrap(), shown.quiet.clone().unwrap()));
+    }
+    assert_eq!(said[0], ("1m".to_string(), "no word from Claude Code for 1m".to_string()));
+    assert_eq!(said[4], ("1m 4s".to_string(), "no word from Claude Code for 1m 4s".to_string()), "each second says its own number, in the frame it is told in");
+    assert!(said.windows(2).all(|pair| pair[0] != pair[1]), "{said:?}");
+}
+
+#[test]
+fn it_goes_in_the_frame_in_which_anything_is_told_and_comes_again_a_minute_after() {
+    let (mut live, t0) = (Live::default(), Instant::now());
+    up_at(&mut live, t0, &heard(None, 0, 3));
+    assert!(quiet_of(&mut live, &heard(None, 61, 3), at(t0, 61_000)).is_some(), "a silence that went on");
+    assert_eq!(quiet_of(&mut live, &heard(None, 61, 4), at(t0, 61_001)), None, "one more thing was told: gone at once");
+    assert_eq!(quiet_of(&mut live, &heard(None, 120, 4), at(t0, 120_000)), None, "a minute is counted from the frame that saw it, not from before");
+    assert!(quiet_of(&mut live, &heard(None, 121, 4), at(t0, 121_001)).is_some(), "and the silence is said again a minute after the last word");
+}
+
+#[test]
+fn the_clock_of_the_turn_is_no_news_so_a_count_that_stands_still_is_a_silence() {
+    // The log does not count a beat or the clock of the turn at all (`chat::news_tests`), so what the line sees of an agent that only beats is one
+    // count for as long as it likes, while the seconds of the turn go on.
+    let (mut live, t0) = (Live::default(), Instant::now());
+    up_at(&mut live, t0, &heard(None, 0, 7));
+    for secs in (1..=70).step_by(3) {
+        quiet_of(&mut live, &heard(None, secs, 7), at(t0, secs * 1000));
+    }
+    assert_eq!(quiet_of(&mut live, &heard(None, 70, 7), at(t0, 70_000)).as_deref(), Some("no word from Claude Code for 1m 10s"));
+}
+
+#[test]
+fn a_call_that_goes_on_a_thought_or_a_wait_has_no_quiet_words() {
+    let (mut live, t0) = (Live::default(), Instant::now());
+    up_at(&mut live, t0, &heard(Some("Reading src/main.rs"), 0, 3));
+    assert_eq!(quiet_of(&mut live, &heard(Some("Reading src/main.rs"), 100, 3), at(t0, 100_000)), None, "a tool that runs says what it does: that is not silence");
+    assert_eq!(quiet_of(&mut live, &heard(Some("Thinking"), 101, 3), at(t0, 101_000)), None, "an agent that thinks has the verb Thinking");
+    assert_eq!(quiet_of(&mut live, &heard(Some("Running cargo test"), 102, 3), at(t0, 102_000)), None);
+    let wait = Retrying { attempt: 1, of: 3, left: Some(8) };
+    let waiting = live.lay_with(Some(&heard(None, 103, 3)), Some(wait), at(t0, 103_000), true).line.unwrap().line;
+    assert_eq!((waiting.verb.as_str(), waiting.stop, waiting.quiet), ("Retrying", true, None), "a wait that has its Stop says its own words");
+    let sent = Retrying { attempt: 1, of: 3, left: None };
+    let after = live.lay_with(Some(&heard(None, 104, 3)), Some(sent), at(t0, 104_000), true).line.unwrap().line;
+    assert_eq!(after.quiet, None, "the try that follows a wait says which try it is, and no more");
+    assert!(quiet_of(&mut live, &heard(None, 105, 3), at(t0, 105_000)).is_some(), "once the tries are over a silence that goes on is said again");
+}
+
+#[test]
+fn a_run_of_pictures_that_is_not_stepped_says_no_quiet_words() {
+    let (mut live, t0) = (Live::default(), Instant::now());
+    let shown = live.lay(Some(&Facts { steady: true, ..heard(None, 0, 3) }), t0, false).line.unwrap();
+    assert_eq!(shown.line.quiet, None);
+    let later = live.lay(Some(&Facts { steady: true, ..heard(None, 0, 3) }), at(t0, 90_000), false).line.unwrap();
+    assert_eq!(later.line.quiet, None, "such a run has no time to count a minute on");
+}
+
+#[test]
+fn a_thread_that_stops_standing_forgets_how_long_it_was_quiet() {
+    let (mut live, t0) = (Live::default(), Instant::now());
+    up_at(&mut live, t0, &heard(None, 0, 3));
+    assert!(quiet_of(&mut live, &heard(None, 90, 3), at(t0, 90_000)).is_some());
+    live.lay(None, at(t0, 91_000), true);
+    live.lay(Some(&heard(None, 92, 3)), at(t0, 92_000), true);
+    assert_eq!(quiet_of(&mut live, &heard(None, 93, 3), at(t0, 93_000)), None, "a question was answered and the agent goes on: it has a minute again");
+    assert!(quiet_of(&mut live, &heard(None, 152, 3), at(t0, 152_000)).is_some());
+}
+
+#[test]
+fn a_clock_that_is_stepped_by_hand_counts_the_seconds_of_the_turn_on_it_too() {
+    let (mut live, t0) = (Live::default(), Instant::now());
+    let stepped = |news| Facts { stepped: true, ..heard(None, 0, news) };
+    live.lay(Some(&stepped(3)), t0, false);
+    live.lay(Some(&stepped(3)), at(t0, 300), false);
+    let shown = live.lay(Some(&stepped(3)), at(t0, 70_000), false).line.unwrap().line;
+    assert_eq!(shown.time.as_deref(), Some("1m 10s"), "the real clock of the turn is not moved by a script: the stepped one is read");
+    assert_eq!(shown.quiet.as_deref(), Some("no word from Claude Code for 1m 10s"));
+    let unstepped = live.lay(Some(&heard(None, 0, 3)), at(t0, 70_001), false).line.unwrap().line;
+    assert_eq!(unstepped.time, None, "a clock that is not stepped says what the turn told, and the quiet words are counted on the frames");
 }

@@ -327,3 +327,111 @@ fn the_line_stands_under_an_answer_that_is_being_written_and_the_answer_does_not
     assert!(line_two.1 > line.1 + 10.0, "the line went down with the end of the answer: {line:?} then {line_two:?}; {:?}; {log:?}", said_boxes(&two));
     assert!(line_two.1 >= grown.1 + grown.3, "and is under the new end: {line_two:?} under {grown:?}");
 }
+
+// ---- an agent that is alive and says nothing for a minute (fix131, r1) ----------------------------------------------------------------
+
+/// What the quiet part of the line says, from the name of its probe, if the line has it.
+fn quiet(boxes: &Boxes) -> Option<&str> {
+    boxes.keys().find_map(|name| name.strip_prefix("chat-live-quiet-says-"))
+}
+
+/// One second of an agent at work that tells the window only what an engine tells while a provider refuses the requests: the clock of the turn
+/// and a heartbeat (`real_checks_2026-10-29.md`, C13: Claude Code sent nothing else for three minutes).
+fn beat_for_a_second(cx: &mut TestAppContext, handle: AnyWindowHandle, terminal: &Entity<Terminal>, view: &Entity<ChatView>, secs: u64) -> Boxes {
+    pass(1000);
+    hear(cx, handle, terminal, view, vec![Event::Beat, Event::Working { doing: None, secs }])
+}
+
+#[gpui_kit::test]
+fn an_agent_that_only_beats_for_a_minute_is_said_to_be_quiet_by_its_name_until_it_tells_anything(cx: &mut TestAppContext) {
+    let _clock = crate::widgets::step_clock_in_test();
+    let (_guard, handle, terminal, view) = chat_window(cx, true, at_send());
+    drawn(cx, handle, &view, 860.0, 900.0);
+    pass(300);
+    let boxes = drawn(cx, handle, &view, 860.0, 900.0);
+    assert_eq!((says(&boxes), quiet(&boxes)), (Some("working"), None), "the line has come and the agent has not been quiet for a minute: {:?}", names(&boxes));
+    let mut seen = Vec::new();
+    for secs in 1..=70u64 {
+        let boxes = beat_for_a_second(cx, handle, &terminal, &view, secs);
+        seen.push((secs, quiet(&boxes).map(str::to_string)));
+        assert_eq!(says(&boxes), Some("working"), "the verb is Working all the time: {:?}", names(&boxes));
+    }
+    for (secs, said) in &seen {
+        assert_eq!(said.is_some(), *secs >= 60, "{secs} s: {said:?}");
+    }
+    let said = |secs: usize| seen[secs - 1].1.as_deref().map(str::to_string);
+    assert_eq!(said(60).as_deref(), Some("no-word-from-claude-code-for-1m"), "the agent is named by its card");
+    assert_eq!(said(65).as_deref(), Some("no-word-from-claude-code-for-1m-5s"), "and it counts as the time does");
+    assert_eq!(said(70).as_deref(), Some("no-word-from-claude-code-for-1m-10s"));
+    let boxes = hear(cx, handle, &terminal, &view, vec![Event::Beat]);
+    let (line, words) = (boxes["chat-live-line"], boxes["chat-live-quiet"]);
+    assert!(line.3 <= 28.0, "one line still, not a box of lines: {line:?}");
+    assert!(words.0 >= line.0 && words.0 + words.2 <= line.0 + line.2 + 0.5, "the words are inside the line: {words:?} in {line:?}");
+}
+
+#[gpui_kit::test]
+fn anything_the_agent_tells_takes_the_quiet_words_away_in_that_frame_and_a_minute_of_silence_brings_them_back(cx: &mut TestAppContext) {
+    let _clock = crate::widgets::step_clock_in_test();
+    let (_guard, handle, terminal, view) = chat_window(cx, true, at_send());
+    drawn(cx, handle, &view, 860.0, 900.0);
+    pass(300);
+    drawn(cx, handle, &view, 860.0, 900.0);
+    for secs in 1..=61u64 {
+        beat_for_a_second(cx, handle, &terminal, &view, secs);
+    }
+    assert!(quiet(&hear(cx, handle, &terminal, &view, vec![Event::Beat])).is_some(), "a minute and a second of silence is said");
+    // The context's usage is news (a word, a thought, a tool and the usage are), and the verb stays Working: only the silence is over.
+    let told = hear(cx, handle, &terminal, &view, vec![Event::Usage { used: 1000, size: 200_000, cost: None }]);
+    assert_eq!((says(&told), quiet(&told)), (Some("working"), None), "gone in the frame in which it was told: {:?}", names(&told));
+    for secs in 62..=120u64 {
+        let boxes = beat_for_a_second(cx, handle, &terminal, &view, secs);
+        assert_eq!(quiet(&boxes), None, "{secs} s: not a minute since the last word yet");
+    }
+    let again = beat_for_a_second(cx, handle, &terminal, &view, 121);
+    assert_eq!(quiet(&again), Some("no-word-from-claude-code-for-1m"), "a minute after the last word it is said again, counted from that word");
+}
+
+#[gpui_kit::test]
+fn a_call_that_goes_on_and_a_wait_that_has_a_stop_say_no_quiet_words(cx: &mut TestAppContext) {
+    let _clock = crate::widgets::step_clock_in_test();
+    let (_guard, handle, terminal, view) = chat_window(cx, true, at_send());
+    drawn(cx, handle, &view, 860.0, 900.0);
+    pass(300);
+    drawn(cx, handle, &view, 860.0, 900.0);
+    for secs in 1..=61u64 {
+        beat_for_a_second(cx, handle, &terminal, &view, secs);
+    }
+    assert!(quiet(&hear(cx, handle, &terminal, &view, vec![Event::Beat])).is_some(), "the agent has been quiet for a minute");
+    let reading = hear(cx, handle, &terminal, &view, vec![began("t1", "Read src/main.rs", "read")]);
+    assert_eq!(quiet(&reading), None, "a tool that begins is news, and while it runs the line says what it does: {:?}", names(&reading));
+    for secs in 62..=130u64 {
+        let boxes = beat_for_a_second(cx, handle, &terminal, &view, secs);
+        assert_eq!(quiet(&boxes), None, "{secs} s: a call that goes on is no silence, however long it takes");
+    }
+    hear(cx, handle, &terminal, &view, vec![ended("t1", "Read src/main.rs")]);
+    for secs in 131..=191u64 {
+        beat_for_a_second(cx, handle, &terminal, &view, secs);
+    }
+    assert!(quiet(&hear(cx, handle, &terminal, &view, vec![Event::Beat])).is_some(), "silent again after the call, for a minute and a second");
+    let waiting = hear(cx, handle, &terminal, &view, vec![Event::Retrying { attempt: 1, of: 3, left: Some(8) }]);
+    assert_eq!((says(&waiting), quiet(&waiting)), (Some("retrying"), None), "a wait that has its Stop says its own words: {:?}", names(&waiting));
+    assert!(waiting.contains_key("chat-live-stop"), "{:?}", names(&waiting));
+}
+
+#[gpui_kit::test]
+fn in_a_narrow_pane_the_quiet_words_are_cut_by_an_ellipsis_and_the_line_stays_one_line(cx: &mut TestAppContext) {
+    let _clock = crate::widgets::step_clock_in_test();
+    let (_guard, handle, terminal, view) = chat_window(cx, true, at_send());
+    drawn(cx, handle, &view, 300.0, 700.0);
+    pass(300);
+    drawn(cx, handle, &view, 300.0, 700.0);
+    for secs in 1..=70u64 {
+        beat_for_a_second(cx, handle, &terminal, &view, secs);
+    }
+    let boxes = drawn(cx, handle, &view, 300.0, 700.0);
+    let (line, words) = (boxes["chat-live-line"], boxes["chat-live-quiet"]);
+    assert_eq!(quiet(&boxes), Some("no-word-from-claude-code-for-1m-10s"), "{:?}", names(&boxes));
+    assert!(line.3 <= 28.0, "the line is one line at 300 points: {line:?}");
+    assert!(words.3 <= 20.0, "and the words are one line of it, cut and not wrapped: {words:?}");
+    assert!(words.0 + words.2 <= line.0 + line.2 + 0.5, "they stop at the edge of the line: {words:?} in {line:?}");
+}
