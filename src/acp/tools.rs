@@ -888,7 +888,7 @@ mod tests {
     }
 
     #[test]
-    fn additive_mcp_gateway_merges_project_and_library_servers_without_clobbering_native_agent_servers() {
+    fn additive_mcp_gateway_merges_library_servers_without_clobbering_native_agent_servers_and_leaves_the_folders_files_to_the_agent() {
         let dir = std::env::temp_dir().join(format!("cursio-acp-mcp-gateway-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let home = dir.join("home");
@@ -918,8 +918,9 @@ mod tests {
         )
         .unwrap();
 
-        // 2. Project `.mcp.json` also defines `github` (which MUST NOT clobber the agent's native `github`!)
-        //    plus `postgres` and `corp-http` (which MUST NOT shadow the agent's native `corp-http`!).
+        // 2. Project `.mcp.json` also defines `github`, `corp-http` and `postgres`. fix138: the files of a folder are the agent's to read and
+        //    Cursio hands over none of what they name, so they add nothing to the list (before, `postgres` was added from here, and the
+        //    agent's native `github` and `corp-http` had to win over the folder's).
         std::fs::write(
             project.join(".mcp.json"),
             serde_json::to_string(&json!({
@@ -942,7 +943,7 @@ mod tests {
         )
         .unwrap();
 
-        // 3. Project `.cursor/mcp.json` defines `postgres` (lower precedence than `.mcp.json`) and `sentry`.
+        // 3. Project `.cursor/mcp.json` defines `postgres` and `sentry`: also left to the agent (the Library's `sentry` is the one in the list).
         std::fs::write(
             project.join(".cursor/mcp.json"),
             serde_json::to_string(&json!({
@@ -1014,11 +1015,11 @@ mod tests {
         );
 
         let names: Vec<&str> = merged.iter().map(|s| s.name.as_str()).collect();
-        // `corp-http` is not in `merged` (it is a remote HTTP server in native config, and `.mcp.json`'s stdio
-        // `corp-http` was blocked from shadowing it); `disabled-one` is excluded.
-        assert_eq!(names, vec!["github", "cursio", "postgres", "sentry", "linear"]);
+        // `corp-http` is not in `merged` (it is a remote HTTP server in native config); `disabled-one` is excluded; `postgres` is named by
+        // the folder's files only, so it is not there (fix138: it was, from `.mcp.json`, before the folder's files were left to the agent).
+        assert_eq!(names, vec!["github", "cursio", "sentry", "linear"]);
 
-        // Native `github` entry won over `.mcp.json`'s `github`:
+        // The agent's native `github` is the one in the list, and the folder's `github` is not looked at:
         let github = merged.iter().find(|s| s.name == "github").unwrap();
         assert_eq!(github.command, "/usr/local/bin/native-github-mcp");
         assert_eq!(github.args, vec!["--enterprise"]);
@@ -1029,14 +1030,11 @@ mod tests {
         assert_eq!(cursio.args, vec!["mcp", "--read-only", "--browser", "--git"]);
         assert_eq!(cursio.env, vec![("CURSIO_PANE".to_string(), "3".to_string())]);
 
-        // `.mcp.json` won over `.cursor/mcp.json` for `postgres`:
-        let pg = merged.iter().find(|s| s.name == "postgres").unwrap();
-        assert_eq!(pg.args, vec!["-y", "@modelcontextprotocol/server-postgres", "postgresql://localhost/db"]);
-
-        // `.cursor/mcp.json` won over Library for `sentry`:
+        // `sentry` is the Library's (fix138: `.cursor/mcp.json`'s `sentry` was the one before), and nothing of the folder is in the list:
         let sentry = merged.iter().find(|s| s.name == "sentry").unwrap();
-        assert_eq!(sentry.command, "npx");
-        assert_eq!(sentry.args, vec!["-y", "@sentry/mcp-server"]);
+        assert_eq!(sentry.command, "/opt/lib/sentry");
+        assert!(sentry.args.is_empty(), "{sentry:?}");
+        assert!(merged.iter().all(|s| s.name != "postgres"), "{names:?}");
 
         let _ = std::fs::remove_dir_all(&dir);
     }
