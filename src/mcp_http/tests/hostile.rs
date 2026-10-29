@@ -826,6 +826,11 @@ fn a_door_with_every_place_taken_says_busy_to_the_next_and_takes_a_client_again_
     let said = post(&door, &json!({"jsonrpc": "2.0", "id": 1, "method": "ping"}));
     assert_eq!((said.status, said.json()["result"].clone()), (200, json!({})), "{said:?}");
     drop(holders);
+    // A place is given back when the connection's own thread has seen its client go, which is a moment after the client is dropped, and the
+    // answer just now has its thread to end too. A ping that comes in that moment finds the door full and is turned away, as it is meant to be
+    // (this was the one failure of the test in a gate shard: `the body is not JSON ... ""`). So the places are waited for before the door is
+    // asked for a good request, as the wait for the one place above does.
+    wait_for("every place that was held to be given back", || door.serving().0 == 0);
     settled(&door, &runner, 0);
 }
 
