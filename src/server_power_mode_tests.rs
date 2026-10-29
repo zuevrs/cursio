@@ -470,3 +470,29 @@ fn the_list_of_panes_carries_the_mode_and_an_old_wire_still_reads() {
     say(&server, MANAGER, &Event::Over);
     assert_eq!(mode_in_list(&server, MANAGER), None);
 }
+
+/// What dsh 0.1.5-rc.2 started as `dsh --profile acp` (`deepseek-harness-acp 0.0.1`) says of its settings on 2026-10-29 (fix130, g2): a model and four
+/// levels of reasoning, and NO mode. `window_tests/real_dsh_bar.rs` has the whole `session/new` and what the window draws of it.
+fn dsh_today() -> Event {
+    Event::Settings { items: vec![setting("model", "model", "model-a"), setting("reasoning_effort", "thought_level", "high")] }
+}
+
+#[test]
+fn a_dsh_that_offers_no_mode_is_read_by_its_start_words_and_is_never_refused() {
+    // The card of dsh names `agent` and `plan` for the package that sent them; the dsh of today sends none, so no row is reached and what is
+    // known of it is its start words, which are `unknown` (the card has no word and no floor).
+    let (server, _kept) = seat(Some(DSH));
+    say(&server, MANAGER, &dsh_today());
+    assert_eq!(mode_of(&server, MANAGER), None, "neither the model nor the level of reasoning is a mode");
+    for line in [FULL_LINE, EDITS_LINE, "claude"] {
+        assert!(!refused(&server, line), "{line}: unknown is never refused");
+    }
+    // A frame that does name the read-only mode (the older package, or a newer dsh) still narrows it, and the frame that takes the mode away gives
+    // the start words back: the rows of the card are for exactly that.
+    say(&server, MANAGER, &settings(Some("plan")));
+    assert_eq!(mode_of(&server, MANAGER).as_deref(), Some("plan"));
+    assert!(refused(&server, FULL_LINE));
+    say(&server, MANAGER, &dsh_today());
+    assert_eq!(mode_of(&server, MANAGER), None);
+    assert!(!refused(&server, FULL_LINE), "with no mode said, the words decide again");
+}

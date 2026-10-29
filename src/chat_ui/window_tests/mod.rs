@@ -241,3 +241,4 @@ mod ask_attach_set;
 // other rows in `src/scale_audit_tests/` and reached from here.
 #[path = "../../scale_audit_tests/thread_view.rs"]
 mod scale_thread_view;
+mod real_dsh_bar;
