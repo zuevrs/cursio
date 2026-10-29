@@ -140,9 +140,12 @@ fn settled(pr: &Pr) -> bool {
 }
 
 /// What a failed merge is: one that will pass by itself (a look again, a network that comes back, a check that turned red between the look
-/// and the merge) is not a refusal, and nothing is stopped for it.
+/// and the merge) is not a refusal, and nothing is stopped for it. A `gh` that could not reach GitHub, or met its rate limit, is that too
+/// (fix132 r5, F17: a dropped connection used to stop the loop with `Post "https://api.github.com/graphql": unexpected EOF` as GitHub's
+/// own refusal); a certificate that is not accepted stays so, and is a stop.
 fn passes_by_itself(error: &gitops::Error) -> bool {
     matches!(error, gitops::Error::Offline { .. } | gitops::Error::Timeout { .. } | gitops::Error::NotReady { .. } | gitops::Error::Busy)
+        || matches!(error, gitops::Error::GhUnreachable { why, .. } if why.passes())
 }
 
 /// `on` or `off`, as the line of `describe` says a switch.
@@ -154,6 +157,10 @@ fn on_off(on: bool) -> &'static str {
 /// kept none, less what `gh` puts round them and a person does not read (see `tidy_refusal`). It is for the person's eyes (the line under the
 /// switches) and goes to no agent.
 fn refusal_words(error: &gitops::Error) -> String {
+    // GitHub's rules said nothing where `gh` could not reach it: the sentence is what a person reads, and `gh`'s own line stays behind it.
+    if let gitops::Error::GhUnreachable { .. } = error {
+        return error.to_string();
+    }
     let said = error.output().and_then(|said| said.lines().map(str::trim).find(|line| !line.is_empty())).map_or_else(|| error.to_string(), str::to_string);
     tidy_refusal(&said)
 }

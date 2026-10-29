@@ -144,10 +144,17 @@ fn a_merge_that_will_pass_by_itself_is_not_a_refusal() {
         gitops::Error::Timeout { secs: 30 },
         gitops::Error::NotReady { why: "1 check is failing.".to_string() },
         gitops::Error::Busy,
+        // gh that could not reach GitHub, GitHub that is down, and its rate limit, with and without a time (fix132 r5, F17).
+        gitops::Error::GhUnreachable { why: gitops::Unreachable::Network, output: "Post \"https://api.github.com/graphql\": unexpected EOF".to_string() },
+        gitops::Error::GhUnreachable { why: gitops::Unreachable::Server { status: 502 }, output: "HTTP 502: Bad Gateway (https://api.github.com/graphql)".to_string() },
+        gitops::Error::GhUnreachable { why: gitops::Unreachable::RateLimit { wait_secs: None }, output: "GraphQL: API rate limit exceeded for user ID 1".to_string() },
+        gitops::Error::GhUnreachable { why: gitops::Unreachable::RateLimit { wait_secs: Some(60) }, output: String::new() },
     ] {
         assert!(passes_by_itself(&error), "{error:?}");
     }
     for error in [
+        // A certificate that is not accepted does not pass by waiting: it stops the merge, and the line says it in the sentence.
+        gitops::Error::GhUnreachable { why: gitops::Unreachable::Certificate, output: "Post \"https://api.github.com/graphql\": x509: certificate has expired".to_string() },
         gitops::Error::GhFailed { code: Some(1), output: "Pull request is not mergeable".to_string() },
         gitops::Error::GhNotSignedIn,
         gitops::Error::GhMissing,
@@ -233,4 +240,17 @@ fn the_words_of_a_refusal_lose_what_gh_puts_round_them_and_nothing_else() {
     for (said, words) in [("...", "..."), ("X", "X"), ("", "")] {
         assert_eq!(tidy_refusal(said), words, "{said:?}: when nothing is left of the words, they stay as they were");
     }
+}
+
+#[test]
+fn the_stop_for_a_certificate_that_is_not_accepted_says_the_sentence_and_a_refusal_of_githubs_rules_says_their_own_line() {
+    // fix132 r5, F17: GitHub's rules said nothing where `gh` could not reach GitHub, so the line under the switches is not `gh`'s Go error.
+    let certificate = gitops::Error::GhUnreachable {
+        why: gitops::Unreachable::Certificate,
+        output: "Post \"https://api.github.com/graphql\": tls: failed to verify certificate: x509: certificate has expired or is not yet valid".to_string(),
+    };
+    let said = refusal_words(&certificate);
+    assert!(said.starts_with("could not reach GitHub safely (its certificate was not accepted); check the date and any proxy"), "{said}");
+    let refused = gitops::Error::GhFailed { code: Some(1), output: "X Pull request #24 is not mergeable: the base branch policy prohibits the merge.\nmore".to_string() };
+    assert_eq!(refusal_words(&refused), "Pull request #24 is not mergeable: the base branch policy prohibits the merge");
 }

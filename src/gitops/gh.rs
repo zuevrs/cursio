@@ -99,7 +99,6 @@ pub(crate) fn failure(ran: &Ran) -> Error {
     let said = ran.said();
     let low = said.to_lowercase();
     let has = |words: &[&str]| words.iter().any(|word| low.contains(word));
-    let output = || said.clone();
     if has(&["none of the git remotes", "no git remotes found", "known github host"]) {
         Error::NoGithubRemote
     } else if has(&["not a git repository"]) {
@@ -108,8 +107,10 @@ pub(crate) fn failure(ran: &Ran) -> Error {
         || has(&["gh auth login", "not logged in", "http 401", "bad credentials", "authentication required"])
     {
         Error::GhNotSignedIn
-    } else if has(&["error connecting to", "could not resolve host", "no such host", "network is unreachable", "i/o timeout"]) {
-        Error::Offline { output: output() }
+    } else if let Some(why) = super::network::unreachable_of(&String::from_utf8_lossy(&ran.stderr)) {
+        // The network, GitHub's servers or its rate limit, told by the SHAPE of what `gh` printed on its error stream (`network.rs`): the words
+        // that `Offline` had, `error connecting to` and the rest, are lines of that kind, and a bare word is no longer enough (fix132 r5, F17).
+        Error::GhUnreachable { why, output: said }
     } else {
         Error::GhFailed { code: ran.code, output: said }
     }
@@ -856,8 +857,17 @@ mod tests {
         assert_eq!(failure(&ran(1, "HTTP 401: Bad credentials (https://api.github.com/graphql)\nTry authenticating with:  gh auth login")), Error::GhNotSignedIn);
         assert_eq!(failure(&ran(4, "")), Error::GhNotSignedIn, "exit 4 is gh's for it");
         assert_eq!(failure(&ran(128, "fatal: not a git repository (or any of the parent directories): .git")), Error::NotARepo);
-        assert!(matches!(failure(&ran(1, "error connecting to api.github.com\ncheck your internet connection or https://githubstatus.com")), Error::Offline { .. }));
-        assert!(matches!(failure(&ran(1, "GraphQL: API rate limit exceeded for user ID 1")), Error::GhFailed { .. }));
+        // Mended to the NEW fact (fix132 r5, F17): a network that `gh` cannot reach is `GhUnreachable` and says so in its own sentence (`Offline` is
+        // git's and keeps the remote's name out of it), and a rate limit is told as one, with the time when `gh` gives it, and no longer as
+        // anything `gh` said. The table of the shapes is `network_tests.rs`.
+        assert!(matches!(
+            failure(&ran(1, "error connecting to api.github.com\ncheck your internet connection or https://githubstatus.com")),
+            Error::GhUnreachable { why: crate::gitops::Unreachable::Network, .. }
+        ));
+        assert!(matches!(
+            failure(&ran(1, "GraphQL: API rate limit exceeded for user ID 1")),
+            Error::GhUnreachable { why: crate::gitops::Unreachable::RateLimit { wait_secs: None }, .. }
+        ));
         assert_eq!(Error::GhMissing.to_string(), "gh is not installed");
         assert_eq!(Error::GhNotSignedIn.to_string(), "gh is not signed in: run gh auth login");
         assert_eq!(Error::NoGithubRemote.to_string(), "this folder has no GitHub remote");
