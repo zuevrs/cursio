@@ -659,3 +659,4 @@ mod door_unreached;
 mod preview;
 mod answer_files_set;
 mod wires_guard;
+mod cassette;
