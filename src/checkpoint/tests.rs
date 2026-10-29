@@ -1495,43 +1495,39 @@ fn a_path_that_an_ignore_rule_begins_or_ceases_to_cover_is_neither_deleted_nor_o
 /// one by its times, so git reads it again whenever its entry is not older than the index FILE ("racily clean"). The index that a
 /// snapshot works on was a copy made a moment ago, a younger file than every entry, and such a rewrite was taken for no change: the
 /// turn did not have it and Undo All did not put it back (CI, 2026-10-26, once: `M src/app.js` was missing from a shadow turn, the
-/// test above). The times are set by hand (the index's and the entry's a while back, the rewrite's put back to the entry's), so that
-/// no second has to roll over at the right moment; the one thing left to the clock is the second of the file's own change time
-/// (git compares it too), and a try in which that rolled over is made again.
+/// test above). The times are set by hand (the index's and the entry's a while back, the rewrite's put back to the entry's), and git is
+/// told not to compare the file's change time (`core.trustctime`), which the kernel sets to the clock and no test can set: with it the
+/// rewrite had to fall in the very second of the entry's change time, a try in which it did not was made again up to twenty times, and
+/// a loaded machine takes more than a second for a try and failed all of them (8 runs of 493 beside eight jobs). No second has to roll
+/// over at the right moment now, and the scenario is the same one: the size, the modification time, the inode and the owner are those
+/// of the entry, the entry is not older than the index file, and only the bytes differ.
 #[test]
 fn a_rewrite_of_the_same_size_in_the_second_of_its_entry_is_in_the_turn_in_git_and_shadow() {
-    use std::os::unix::fs::MetadataExt as _;
     fn set_time(path: &Path, time: SystemTime) {
         std::fs::File::options().write(true).open(path).unwrap().set_modified(time).unwrap();
     }
     let then = UNIX_EPOCH + Duration::from_secs(now() as u64 - 120);
     for kind in ["shadow", "git"] {
-        let mut tries = 0;
-        let (start, end, p) = loop {
-            tries += 1;
-            assert!(tries <= 20, "{kind}: the clock rolled over a second in each of 20 tries");
-            let Some(p) = (if kind == "shadow" { Project::folder("racy") } else { Project::new("racy") }) else { return };
-            let index = if kind == "shadow" { shadow_git_dir_in(&shadows_dir(), &p.dir).join("index") } else { p.path(".git/index") };
-            p.write("src/app.js", "v0\n");
-            set_time(&p.path("src/app.js"), then);
-            if kind == "git" {
-                // The person's own index: its entry for the file is the file's time, which is not older than the index file.
-                p.commit_all("base");
-                set_time(&index, then);
-            }
-            let start = on_turn_start("s", &p.dir).unwrap().unwrap();
-            if kind == "shadow" {
-                set_time(&index, then);
-            }
-            let entry_changed = std::fs::metadata(p.path("src/app.js")).unwrap().ctime();
-            p.write("src/app.js", "v1\n");
-            set_time(&p.path("src/app.js"), then);
-            if std::fs::metadata(p.path("src/app.js")).unwrap().ctime() != entry_changed {
-                continue;
-            }
-            let end = on_turn_end("s", &p.dir).unwrap().unwrap();
-            break (start, end, p);
-        };
+        let Some(p) = (if kind == "shadow" { Project::folder("racy") } else { Project::new("racy") }) else { return };
+        let shadow = shadow_git_dir_in(&shadows_dir(), &p.dir);
+        let index = if kind == "shadow" { shadow.join("index") } else { p.path(".git/index") };
+        p.write("src/app.js", "v0\n");
+        set_time(&p.path("src/app.js"), then);
+        if kind == "git" {
+            // The person's own index: its entry for the file is the file's time, which is not older than the index file.
+            p.run(&["config", "core.trustctime", "false"]);
+            p.commit_all("base");
+            set_time(&index, then);
+        }
+        let start = on_turn_start("s", &p.dir).unwrap().unwrap();
+        if kind == "shadow" {
+            // The snapshot made the shadow repository; every git that is started after this reads its config.
+            p.git(&["--git-dir", shadow.to_str().unwrap(), "config", "core.trustctime", "false"]);
+            set_time(&index, then);
+        }
+        p.write("src/app.js", "v1\n");
+        set_time(&p.path("src/app.js"), then);
+        let end = on_turn_end("s", &p.dir).unwrap().unwrap();
         assert_eq!(p.changes(&start, &end), ["M src/app.js"], "{kind}: an edit of the same size in the second of its entry was taken for no edit");
         let undone = undo(&p.dir, &start, &end, &[]).unwrap();
         assert_eq!(undone.restored, ["src/app.js"], "{kind}");
