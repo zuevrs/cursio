@@ -57,7 +57,9 @@ pub(crate) fn code() -> Vec<(String, Vec<String>)> {
             // files, `#[cfg(test)] pub(crate) mod kit;` of `atomic_file`: it starts THIS test binary again for a test that needs a limit of its own process,
             // and is never the program. It was added by `night_disk_full_and_readonly` before the table of programs existed on its base, so the
             // merge of r121 met the two; the path is exact because `workspace/peek/kit.rs` is the program's.)
-            if rel == "src/atomic_file/kit.rs" || rel.contains("tests.rs") || rel.contains("/tests/") || rel.contains("/window_tests/") || rel.contains("/outbound_tests/") || rel.contains("/testkit/") || rel.ends_with("_fixture.rs") {
+            // (`src/agent_files_tests/` is the folder of `night_agent_files_matrix`: its `states.rs` runs one test again as a child of this test binary, with a home and agent variables of
+            // its own (`run_child_with`), and its `mod.rs` and `states.rs` have no `tests` in their names, so the merge of r124 met them as the program's and added the folder here.)
+            if rel == "src/atomic_file/kit.rs" || rel.contains("tests.rs") || rel.contains("/tests/") || rel.contains("/window_tests/") || rel.contains("/outbound_tests/") || rel.contains("/agent_files_tests/") || rel.contains("/testkit/") || rel.ends_with("_fixture.rs") {
                 return None;
             }
             let text = fs::read_to_string(&path).unwrap();
