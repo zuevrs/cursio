@@ -354,7 +354,7 @@ typed callbacks, host calls, and declarative `tsp` surface builders.
 2. **Edit `plugin.toml` and `src/main.rs`**:
    Keep `serde` and `serde_json` as the only dependencies so builds stay fast and offline.
    The scaffold is Rust edition 2024 with `rust-version = "1.88"`: it needs Rust 1.88 or newer, and
-   an older compiler is refused by Cargo with that number (`rustup update` brings a newer one).
+   an older Cargo refuses it (`rustup update` brings a newer one).
 3. **Build and inspect compiler errors**:
    ```sh
    cursio plugin build <id>
@@ -365,7 +365,9 @@ typed callbacks, host calls, and declarative `tsp` surface builders.
    - If the plugin is already enabled: `cursio plugin reload <id>`
    - Or run `cursio plugin dev <id>` to watch `src/`, `Cargo.toml`, and `plugin.toml`, rebuild on
      every save, and reload automatically when enabled.
-   - Read runtime logs with `cursio plugin logs <id>` and check health with `cursio plugin doctor`.
+   - Read runtime logs with `cursio plugin logs <id>`. `cursio plugin doctor` says why a plugin is not
+     running: after a failed build it names the `build.log` and says to fix the source and run
+     `cursio plugin build <id>` again; a build that could not even start (no Rust) says what was missing.
    - A plugin that the person turned on stops with **Needs approval** when its `plugin.toml` or the
      program that `run` names changes, and a build changes the program. `reload` says so; ask the
      person to turn it on again (step 5).
