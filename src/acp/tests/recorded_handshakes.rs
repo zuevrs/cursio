@@ -73,7 +73,10 @@ fn who_and_card(told: &[chat::Event], binary: &str, key: &str, says: &str) -> Re
     Ok((who, card))
 }
 
-fn rows_of(footer: &Footer) -> Result<(Vec<(&str, &str, &str, bool)>, &crate::chat_options::ModelControl), String> {
+/// A row of the menu of modes as the tests read it: its value, its title, its note, and whether it is the one that is on.
+type ModeRow<'a> = (&'a str, &'a str, &'a str, bool);
+
+fn rows_of(footer: &Footer) -> Result<(Vec<ModeRow<'_>>, &crate::chat_options::ModelControl), String> {
     let mode = footer.mode.as_ref().ok_or("the footer of the Thread has no control for the mode")?;
     let model = footer.model.as_ref().ok_or("the footer of the Thread has no control for the model")?;
     Ok((mode.rows.iter().map(|row| (row.value.as_str(), row.title.as_str(), row.note.as_str(), row.current)).collect(), model))
