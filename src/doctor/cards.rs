@@ -40,6 +40,7 @@ const QUIRKS: [(VendorId, &[&str]); 9] = [
             "follow_up_notice",
             "default_mode_note",
             "effort_levels_note",
+            "unworded_events",
         ],
     ),
     (
