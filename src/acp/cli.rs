@@ -289,7 +289,7 @@ pub fn command(args: &[String]) -> i32 {
         return super::list::run(options);
     }
     // The tools that were asked for are this program, started by the agent: they are known now, and not before.
-    (options.mcp_servers, options.folder_tools) = servers_here(options.tools, &options.cwd);
+    options.mcp_servers = servers_here(options.tools);
     // Whether the turns keep checkpoints is the config's to say, and is asked at each turn. A side keeps none: it only reads, and a snapshot of
     // the folder for each question would be the one thing it leaves behind.
     if options.side.is_none() {

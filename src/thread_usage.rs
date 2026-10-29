@@ -416,7 +416,6 @@ mod tests {
             list: false,
             tools: crate::config::ChatTools::None,
             mcp_servers: Vec::new(),
-            folder_tools: None,
             checkpoints: None,
             omp_rpc: false,
         });

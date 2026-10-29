@@ -259,7 +259,6 @@ mod tests {
             list: false,
             tools: crate::config::ChatTools::Panes,
             mcp_servers: Vec::new(),
-            folder_tools: None,
             checkpoints: None,
             omp_rpc: false,
         })
