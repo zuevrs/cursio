@@ -29,6 +29,8 @@ fn a_refusal_that_the_mode_decided_says_the_mode_in_the_words_of_the_agents_own_
     let plain = words("claude");
     assert_eq!(verdict_in(Level::Full, "pane 7", Some(&plain), Some("acceptEdits")), Err(by_mode("for full access", "pane 7", "accept edits")));
     assert_eq!(verdict_in(Level::Full, "lead", Some(&plain), Some("dontAsk")), Err(by_mode("for full access", "lead", "don't ask")));
+    // fix130, g1: `auto` is a row, worded as the agent's own menu words it (`Auto`), and is never read as the bypass.
+    assert_eq!(verdict_in(Level::Full, "lead", Some(&plain), Some("auto")), Err(by_mode("for full access", "lead", "auto")));
     assert_eq!(verdict_in(Level::Full, "lead", Some(&plain), Some("default")), Err(by_mode("for full access", "lead", "default")));
     let codex = words("codex");
     assert_eq!(verdict_in(Level::Full, "lead", Some(&codex), Some("workspace-write")), Err(by_mode("for full access", "lead", "workspace access")));
@@ -41,7 +43,8 @@ fn a_refusal_that_the_words_decided_keeps_its_old_words_to_the_letter() {
     // No mode heard, a mode that no row names, and a mode that says nothing of power: the words decided, and the sentence is the one it always was.
     let cases: [(&str, Option<&str>); 6] = [
         ("claude", None),
-        ("claude", Some("auto")),
+        // `manual`, and not `auto`, which has a row since fix130 (g1): Claude Code's word for `default`, and no id of the adapter.
+        ("claude", Some("manual")),
         ("claude", Some("")),
         ("cursor-agent", Some("agent")),
         ("opencode", Some("build")),
