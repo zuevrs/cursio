@@ -265,7 +265,10 @@ impl Workspace {
             // A tab that was just closed still has its room while it narrows: the others keep their width until it is gone, and
             // the row does not run over for that moment.
             let going = self.leaving.iter().filter(|ghost| !ghost.row.pinned && tabs::is_closing(ghost.since.elapsed())).count();
-            let cell = tabs::cell_width(room, items.len() - pinned_items + going);
+            // The list of all tabs takes room from the strip while it stands, and what the strip does with that room must not depend on
+            // whether it stood in the last frame: `strip_cell` judges by the room the strip has without the list.
+            let chip = self.chip_room();
+            let cell = tabs::strip_cell(room, if self.strip_listed.get() { chip } else { 0.0 }, chip, items.len() - pinned_items + going);
             let (labels, words) = self.strip_tab_words(&agents, cx);
 
             let built: Vec<gpui_kit::AnyElement> = items.iter().map(|item| {
@@ -643,11 +646,13 @@ impl Workspace {
             // then is not the one the strip would have: `strip_is_folded` takes both out, so that what the strip draws never changes
             // what it is judged by (it stood and folded on every other frame, for ever, when it did).
             let lone = strip_items_vec.len() == 1;
-            let no_room = tabs::strip_is_folded(self.strip_folded.get(), lone, self.strip_room_real(), crate::scale::factor());
+            let no_room = tabs::strip_is_folded(self.strip_folded.get(), lone, self.strip_room_real(), crate::scale::factor(), crate::scale::lens(controls::SM), self.chip_room_real());
             self.strip_folded.set(no_room);
             // More tabs than the strip shows: a way to all of them, by name. A strip with tabs and no room for one says them by the chip as
             // well; a lone tab has no scroll of its own to ask (what its chip made of the room would keep the chip there).
             let hidden = folded_out || (no_room && !strip_items_vec.is_empty()) || (!lone && self.tab_scroll.max_offset().x > px(2.0));
+            // The next frame measures the room with the list in it, or without, as this one is drawn.
+            self.strip_listed.set(hidden);
             // Where the strip goes on past its edge there is a fade into the bar on that side: more tabs, and no button to say so.
             let (more_before, more_after) = {
                 let seen = -f32::from(self.tab_scroll.offset().x);
@@ -655,6 +660,7 @@ impl Workspace {
             };
             (host, pinned_row, strip_row, has_pins, no_room, hidden, more_before, more_after)
         } else {
+            self.strip_listed.set(false);
             (None, Vec::new(), Vec::new(), false, false, false, false, false)
         };
         let count = self.tabs.len();
@@ -775,12 +781,16 @@ impl Workspace {
                 this.child(div().flex_1().h_full().on_mouse_down(MouseButton::Left, drag_window))
             })
             .when(hidden && draw_strip, |this| {
+                // How wide it is is what it takes of the strip (`chip_room`): with ten tabs its words are a digit wider than with nine.
+                let chip_width = self.chip_width.clone();
                 this.child(probe::named(
                     controls::chip("tabs-all", count.to_string(), theme)
                         .on(Tone::Ground)
                         .chevron()
                         .tooltip(widgets::tip("All tabs", None, None, theme))
-                        .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_tabs(window, cx))),
+                        .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_tabs(window, cx)))
+                        // Takes no room: it is how wide the chip is.
+                        .child(canvas(move |bounds, _, _| chip_width.set(f32::from(bounds.size.width)), |_, _, _, _| {}).absolute().size_full()),
                     || "tabs-all".to_string(),
                 ))
             })
@@ -1108,6 +1118,20 @@ impl Workspace {
     /// The same room in the window's own points, which is what the gap a folded strip takes back and a chip's room are made of.
     fn strip_room_real(&self) -> f32 {
         f32::from(self.tab_scroll.bounds().size.width) + self.spare.get()
+    }
+
+    /// What the list of all tabs takes of the strip's room while it stands, in the window's own points: the gap before it and its width
+    /// as it was last drawn (`ALL_TABS_ROOM` at the scale, which is that for one digit, until it has been).
+    pub(super) fn chip_room_real(&self) -> f32 {
+        match self.chip_width.get() {
+            width if width > 0.0 => width + crate::scale::lens(controls::SM),
+            _ => crate::scale::lens(tabs::ALL_TABS_ROOM),
+        }
+    }
+
+    /// The same in design points, which is what the cells of the strip are made in (`tabs::strip_cell`).
+    fn chip_room(&self) -> f32 {
+        crate::scale::design(self.chip_room_real())
     }
 
     /// What each tab is called (`tab_label`: its whole name and its folder) and what the strip says of it. A tab with no twin says
