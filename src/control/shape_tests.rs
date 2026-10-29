@@ -176,11 +176,21 @@ fn the_agent_roster_says_the_same_keys_for_an_agent_that_is_there_and_one_that_i
 }
 
 #[test]
-fn the_document_of_a_machine_update_has_the_same_keys_whether_a_build_was_sent_or_was_there_already() {
-    use crate::remote_update::Outcome;
+fn the_document_of_a_machine_update_has_the_same_keys_whether_a_build_was_sent_was_there_already_or_the_computer_runs_its_own_program() {
+    use crate::remote_update::{Outcome, Updated};
     let machine = MachineConfig { name: "mini".into(), host: "me@mini".into(), command: None, ssh_args: vec![], watch: false };
     let sent = Outcome { build: "abc123".into(), previous: Some("def456".into()), sent: true, nothing: false, rolled_back: false, pruned: 2 };
     let there = Outcome { build: "abc123".into(), previous: None, sent: false, nothing: true, rolled_back: false, pruned: 0 };
-    holds("machine-update", &shape!("machine-update"), &[machine_update_json(&machine, &sent), machine_update_json(&machine, &there)]);
+    // `message` is new in `fix129` (c3): `null` for a build that was put there or was there, the words for a Computer that runs its own program.
+    let own = Updated::Own("mini runs /opt/cursio/bin/cursio: the update did not change it.".into());
+    holds(
+        "machine-update",
+        &shape!("machine-update"),
+        &[
+            machine_update_json(&machine, &Updated::Put(sent)),
+            machine_update_json(&machine, &Updated::Put(there)),
+            machine_update_json(&machine, &own),
+        ],
+    );
 }
 

@@ -25,7 +25,9 @@ cursio doctor --machines
 
 From a terminal, `cursio machine update NAME` does the same for one computer of the config: it compares the build and the kind of
 computer with the ones there, sends the program only when they differ, and switches it in one step. `--json` says what was sent and
-whether the other side was up to date already.
+whether the other side was up to date already. A computer whose entry has a `command` runs that program, so an update cannot change
+what it runs: the command says so (`NAME runs PATH: the update did not change it`), asks nothing of the computer, and ends with 1
+(`--json` has the same words in `message`, with `sent` and `up_to_date` false), as Settings does.
 
 ```sh
 cursio machine update devbox
@@ -66,3 +68,9 @@ cursio omp-config --machine devbox list --json
 ```
 
 `cursio worktree` takes it too. These need a computer called `devbox` in the config, so they are examples to adapt.
+
+What the Cursio there says on its error output is printed here as it came, and the exit code there is the exit code here. When `ssh`
+itself cannot do its part (a refused login, a host key it does not trust, no route), the command says so in words with what to do, and
+ends with 1. When the shell there cannot run Cursio (its `command` is wrong, or Cursio was never put there) the command says that, in
+the computer's name, with the shell's own words and the two ways to mend it (the `command` of the computer in Settings, or
+`cursio machine update NAME`), and ends with the shell's exit code, 126 or 127.

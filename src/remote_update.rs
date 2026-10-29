@@ -10,6 +10,18 @@
 //!
 //! Everything that decides is a plain function of what the other computer said (the platform, the builds it keeps),
 //! and everything that is asked of it goes through `remote::Ssh`, so that a test answers in its place.
+//!
+//! A Computer whose entry says a `command` runs THAT program, and never the build kept here (`remote::remote_command_with`), so an update
+//! cannot change what it runs: the window refuses it (Update there, `settings_ui`), and so does `cursio machine update NAME`
+//! (`update_machine_with`). It asks nothing of the Computer, does not connect, and says `NAME runs PATH: the update did not change it`
+//! (`own_program_words`); its document has `sent` and `up_to_date` both false, and it ends with 1, where it said `up_to_date: true` for such a
+//! Computer before `fix129` because the build that it looked at was the one in `~/.cursio/bin`, which nothing there runs. This is the smaller of
+//! the two ways that were drawn (the other: a `command` that is an absolute path in a folder the login may write is updated in place, the file
+//! put beside it and renamed over it, the old one kept as `cursio.previous`, `up_to_date` judged from that place). It was not taken because it
+//! writes a program into a path that a person chose, over ssh, into a folder that was never made for it (it may be a build of their own, a
+//! package manager's file, or read-only), needs a second place for `previous` and a way back that the window does not have, and would make
+//! the window's refusal and the command line disagree; the one place that an update owns is `~/.cursio/bin`. A Computer with no `command`
+//! (the usual one, and one with only spaces in it) is updated exactly as before.
 
 use crate::remote::{Executed, Ssh, quote};
 use std::fs::File;
@@ -354,6 +366,31 @@ impl Outcome {
     }
 }
 
+/// The program that the entry of a Computer says to run there (its `command`), when it says one: such a Computer runs it and not the
+/// build that an update keeps in `~/.cursio/bin`, so an update changes nothing of what it runs. None for the usual Computer, and for a
+/// `command` that is empty or only spaces.
+pub fn runs_own_program(machine: &crate::config::MachineConfig) -> Option<&str> {
+    machine.command.as_deref().map(str::trim).filter(|command| !command.is_empty())
+}
+
+/// What is said of an update that was asked of a Computer that runs a program of its own, and what `--json` has in `message`: nothing was
+/// sent and nothing was changed, so the Computer is not up to date and is not said to be.
+pub fn own_program_words(name: &str, command: &str) -> String {
+    format!(
+        "{name} runs {command}: the update did not change it. Its `command` names that program, and a build put in ~/.cursio/bin would \
+         never be used there. Take `command` out of the entry (Settings, Computers), or bring that program up to date yourself."
+    )
+}
+
+/// What `cursio machine update NAME` came to.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Updated {
+    /// A build was put there, or was there already (`Outcome::nothing`).
+    Put(Outcome),
+    /// The Computer runs a program of its own: nothing was asked of it and nothing was changed, and these are the words that say so.
+    Own(String),
+}
+
 /// What the other computer is, and what it keeps.
 pub fn look(job: &Job) -> Result<There, String> {
     let done = job.ssh.run(&look_script(job.dir))?;
@@ -536,9 +573,31 @@ pub fn check_and_update_remote_with(
     update(&job, ours, exe, helpers, build, tell)
 }
 
+/// `check_and_update_remote_with` for a Computer of the config: one that runs a program of its own (`runs_own_program`) is not asked
+/// anything, and is told that the update did not change it (see the top of this file for why); any other is brought up to date.
+#[allow(clippy::too_many_arguments)]
+pub fn update_machine_with(
+    machine: &crate::config::MachineConfig,
+    ssh: &dyn Ssh,
+    ours: &Platform,
+    exe: &Path,
+    helpers: &[PathBuf],
+    build: &str,
+    dir: &str,
+    tell: &mut dyn FnMut(Step),
+) -> Result<Updated, String> {
+    if let Some(command) = runs_own_program(machine) {
+        return Ok(Updated::Own(own_program_words(&machine.name, command)));
+    }
+    check_and_update_remote_with(ssh, &machine.host, ours, exe, helpers, build, dir, tell).map(Updated::Put)
+}
+
 /// Compares local `CURSIO_BUILD` and platform with `machine` over SSH, and streams/installs the updated
-/// headless `cursio` binary atomically when the remote build differs.
-pub fn check_and_update_remote(machine: &crate::config::MachineConfig) -> Result<Outcome, String> {
+/// headless `cursio` binary atomically when the remote build differs. A Computer that runs a program of its own is not asked anything.
+pub fn check_and_update_remote(machine: &crate::config::MachineConfig) -> Result<Updated, String> {
+    if let Some(command) = runs_own_program(machine) {
+        return Ok(Updated::Own(own_program_words(&machine.name, command)));
+    }
     let exe = std::env::current_exe().map_err(|error| format!("cannot tell which program this is: {}", crate::io_words::why(&error)))?;
     let helpers = crate::remote::helper_dirs(&exe);
     let ours = Platform::own();
@@ -547,16 +606,7 @@ pub fn check_and_update_remote(machine: &crate::config::MachineConfig) -> Result
         .ok()
         .filter(|d| !d.trim().is_empty())
         .map_or_else(|| HOME_DIR.to_string(), |d| quote(&d));
-    check_and_update_remote_with(
-        &over,
-        &machine.host,
-        &ours,
-        &exe,
-        &helpers,
-        env!("CURSIO_BUILD"),
-        &dir,
-        &mut |_| {},
-    )
+    update_machine_with(machine, &over, &ours, &exe, &helpers, env!("CURSIO_BUILD"), &dir, &mut |_| {})
 }
 
 #[cfg(test)]
@@ -1027,6 +1077,32 @@ mod tests {
         // Second check with same build is a no-op.
         let outcome2 = check_and_update_remote_with(&over, "me@devbox", &here, &exe, &[], "b99", HOME_DIR, &mut |_| {}).unwrap();
         assert!(outcome2.nothing && !outcome2.sent);
+        std::fs::remove_dir_all(exe.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn a_computer_with_a_command_of_its_own_is_left_alone_and_one_without_is_updated_as_before() {
+        let standin = Standin::new("by-command");
+        let over = standin.over();
+        let here = Platform::own();
+        let exe = program("by-command-bin", "#!/bin/sh\necho b77\n");
+        let machine = |command: Option<&str>| crate::config::MachineConfig {
+            name: "devbox".into(),
+            host: "me@devbox".into(),
+            command: command.map(str::to_string),
+            ssh_args: Vec::new(),
+            watch: false,
+        };
+        let go = |command: Option<&str>| update_machine_with(&machine(command), &over, &here, &exe, &[], "b77", HOME_DIR, &mut |_| {}).unwrap();
+        // A program of its own is run there, so nothing is put in the folder of the builds, and nothing is said to be up to date.
+        assert_eq!(go(Some("/opt/cursio/bin/cursio")), Updated::Own(own_program_words("devbox", "/opt/cursio/bin/cursio")));
+        assert!(standin.builds().is_empty(), "{:?}", standin.builds());
+        // With none (or one that is only spaces) the build is put in the managed place, and the next ask finds it there.
+        let Updated::Put(first) = go(None) else { panic!("not put") };
+        assert!(first.sent && !first.nothing && first.build == "b77");
+        assert_eq!(standin.link("current").as_deref(), Some("cursio-b77"));
+        let Updated::Put(again) = go(Some("  ")) else { panic!("not put") };
+        assert!(again.nothing && !again.sent);
         std::fs::remove_dir_all(exe.parent().unwrap()).unwrap();
     }
 }

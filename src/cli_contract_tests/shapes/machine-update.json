@@ -2,6 +2,7 @@
   "build": "string",
   "host": "string",
   "machine": "string",
+  "message": "null|string",
   "previous": "null|string",
   "pruned": "number",
   "sent": "bool",
