@@ -96,6 +96,71 @@ fn codexs_config_override_of_the_approval_policy_is_edits_as_the_flag_is_and_the
 }
 
 #[test]
+fn codexs_config_override_with_spaces_round_the_equals_and_with_quotes_is_read_as_the_override_it_is() {
+    // Codex's own reader cuts a `-c` word at the first `=`, trims both sides and takes the quotes off the value: the words below are the overrides
+    // that the card names, in the spellings a person writes in TOML (fix127, r5; d2 read only the two with no spaces).
+    all_ask(
+        Level::Full,
+        &[
+            r#"codex -c 'sandbox_mode = "danger-full-access"'"#,
+            r#"codex -c "sandbox_mode = 'danger-full-access'""#,
+            "codex -c 'sandbox_mode = danger-full-access'",
+            "codex -c 'sandbox_mode= danger-full-access'",
+            "codex -c 'sandbox_mode =danger-full-access'",
+            r#"codex -c 'sandbox_mode   =   "danger-full-access"  '"#,
+            r#"codex --config 'sandbox_mode = "danger-full-access"'"#,
+            r#"codex --config='sandbox_mode = "danger-full-access"'"#,
+            r#"codex -c='sandbox_mode = "danger-full-access"'"#,
+            r#"codex -c'sandbox_mode = "danger-full-access"'"#,
+            r#"codex exec -c 'sandbox_mode = "danger-full-access"' 'fix it'"#,
+            r#"codex -c 'approval_policy = "never"' -c 'sandbox_mode = "danger-full-access"'"#,
+            r#"codex -c 'sandbox_mode = "danger-full-access"' -c 'approval_policy = "never"'"#,
+            // A quote that is left open is the value's own: the reader of Codex takes the quotes at the ends off, whichever of them is there.
+            r#"codex -c 'sandbox_mode = "danger-full-access'"#,
+        ],
+    );
+    all_ask(
+        Level::Edits,
+        &[
+            r#"codex -c 'sandbox_mode = "workspace-write"'"#,
+            "codex -c 'sandbox_mode = workspace-write'",
+            r#"codex --config 'approval_policy = "never"'"#,
+            "codex -c 'approval_policy = never'",
+            r#"codex -c 'approval_policy = "never"' -c 'sandbox_mode = "workspace-write"'"#,
+        ],
+    );
+    assert_eq!(level(&["codex", "-c", "sandbox_mode = \"danger-full-access\""]), Some(Level::Full), "a Manager that was started so is read as it is");
+    assert_eq!(level(&["codex", "--config=approval_policy = never"]), Some(Level::Edits));
+    // What is still not it: another value, another key, a key that only ends like the one, words that hold the override and are not an option,
+    // and a line that Codex does not start from (`-c` with a word that has no `=`, which is how `-c sandbox_mode = danger-full-access` reaches it).
+    all_ask(
+        Level::Safe,
+        &[
+            r#"codex -c 'sandbox_mode = "danger-full-access-not"'"#,
+            r#"codex -c 'sandbox_mode = "read-only"'"#,
+            r#"codex -c 'sandbox_mode = ""'"#,
+            r#"codex -c 'my_sandbox_mode = "danger-full-access"'"#,
+            r#"codex -c 'sandbox_mode_of = "danger-full-access"'"#,
+            r#"codex -c 'sandbox_mode.x = "danger-full-access"'"#,
+            r#"codex -c 'model = "sandbox_mode = danger-full-access"'"#,
+            r#"codex -c 'sandbox_mode = "danger-full-access" and more'"#,
+            r#"codex -c 'approval_policy = "never-not"'"#,
+            "codex -c sandbox_mode = danger-full-access",
+            "codex -c sandbox_mode =danger-full-access",
+            r#"codex 'sandbox_mode = "danger-full-access"'"#,
+            r#"codex 'run it with -c "sandbox_mode = danger-full-access"'"#,
+            r#"codex --model 'sandbox_mode = "danger-full-access"'"#,
+            r#"codex --configure 'sandbox_mode = "danger-full-access"'"#,
+            // A KNOWN LIMIT, pinned so that nobody takes it for a fact: a word that begins with a space before the key is not read, as the word
+            // `"-c sandbox_mode=danger-full-access"` that d2 pinned is not (power::says), whatever the agent's own parser would make of it.
+            r#"codex -c ' sandbox_mode = "danger-full-access"'"#,
+            // `-c` is another option in another agent.
+            r#"claude -c 'sandbox_mode = "danger-full-access"'"#,
+        ],
+    );
+}
+
+#[test]
 fn codexs_config_override_of_anything_else_asks_nothing_and_so_does_a_line_that_only_quotes_it() {
     all_ask(
         Level::Safe,
@@ -132,9 +197,9 @@ fn codexs_config_override_of_anything_else_asks_nothing_and_so_does_a_line_that_
             r#"codex "do -c approval_policy=never""#,
         ],
     );
-    // A KNOWN LIMIT, pinned so that nobody takes it for a fact: TOML lets a person put spaces round the `=`, the shell then hands over a word that
-    // is not either of the two spellings above, and the card does not read it. If a later change reads it, mend this line to the new fact.
-    assert_eq!(asks("codex -c 'sandbox_mode = \"danger-full-access\"'"), Level::Safe, "spaces round the = are not read");
+    // Mended to the NEW fact (fix127, r5): d2 pinned here that a word with spaces round the `=` was not read, as a known limit, and said that a later
+    // change that read it was to mend the line. It is read now, as Codex's own reader reads it, and `codexs_config_override_with_spaces_round_the_equals_...`
+    // below holds that spelling (the pin that it asked for nothing is gone: it asks for what it says).
     // `-c` is another option in another agent: Claude's is `--continue`, and the other cards have no such word.
     all_ask(
         Level::Safe,
@@ -283,11 +348,73 @@ fn claudes_allowed_tools_has_two_spellings_and_add_dir_is_named_and_none_of_them
     all_ask(Level::Edits, &["claude --allowed-tools Edit --permission-mode acceptEdits", "claude --add-dir /x --permission-mode acceptEdits"]);
     // Whole words, and Claude's own.
     all_ask(Level::Safe, &["claude --allowed-toolset Edit", "claude --allowed_tools Edit", "claude --add-directory /x", "codex --allowed-tools Edit", "cursor-agent --add-dir=/x"]);
-    // A KNOWN LIMIT, pinned so that nobody takes it for a fact: `--settings` takes a file or a JSON string "to load additional settings from",
-    // and such a string can carry a permission mode; the help does not say so, the card does not read inside a JSON word, and the question is the
-    // owner's (`Listed for the owner` in the report of fix120). If a later change reads it, mend this line to the new fact.
-    assert_eq!(asks(r#"claude --settings '{"permissions":{"defaultMode":"bypassPermissions"}}'"#), Level::Safe, "a JSON word is not read");
+    // Mended to the NEW fact (fix127, r5): d2 pinned here that a JSON word of `--settings` was not read, as a known limit and a question for the
+    // owner. The card reads `permissions.defaultMode` of it now (`claudes_settings_json_that_sets_the_default_mode_...` below holds it, with what is still
+    // not read: a file, JSON that does not parse, a key that is not there).
     assert_eq!(level(&["claude", "--allowed-tools", "Bash"]), Some(Level::Safe));
+}
+
+#[test]
+fn claudes_settings_json_that_sets_the_default_mode_is_read_as_the_permission_mode_it_sets() {
+    // `--settings` takes a JSON string "to load additional settings from" and `permissions.defaultMode` is the mode Claude Code starts in: the
+    // same three words as `--permission-mode` has (fix127, r5; d2 pinned that the card did not read inside a JSON word).
+    all_ask(
+        Level::Full,
+        &[
+            r#"claude --settings '{"permissions":{"defaultMode":"bypassPermissions"}}'"#,
+            r#"claude --settings='{"permissions":{"defaultMode":"bypassPermissions"}}'"#,
+            r#"claude --settings '{ "permissions": { "defaultMode": "bypassPermissions" } }'"#,
+            r#"claude -p 'fix it' --settings '{"model":"opus","permissions":{"allow":["Read"],"defaultMode":"bypassPermissions"},"env":{}}'"#,
+            r#"npx -y @anthropic-ai/claude-code --settings '{"permissions":{"defaultMode":"bypassPermissions"}}'"#,
+            r#"claude --permission-mode acceptEdits --settings '{"permissions":{"defaultMode":"bypassPermissions"}}'"#,
+            r#"claude --settings '{"permissions":{"defaultMode":"acceptEdits"}}' --dangerously-skip-permissions"#,
+        ],
+    );
+    all_ask(
+        Level::Edits,
+        &[
+            r#"claude --settings '{"permissions":{"defaultMode":"acceptEdits"}}'"#,
+            r#"claude --settings='{"permissions":{"defaultMode":"acceptEdits"}}' --model opus"#,
+            r#"claude --permission-mode plan --settings '{"permissions":{"defaultMode":"acceptEdits"}}'"#,
+        ],
+    );
+    assert_eq!(level(&["claude", "--settings", r#"{"permissions":{"defaultMode":"bypassPermissions"}}"#]), Some(Level::Full), "a Manager that was started so is read as it is");
+    // The modes that do not raise, as `--permission-mode` words them, and the mode that is no mode.
+    all_ask(
+        Level::Safe,
+        &[
+            r#"claude --settings '{"permissions":{"defaultMode":"plan"}}'"#,
+            r#"claude --settings '{"permissions":{"defaultMode":"default"}}'"#,
+            r#"claude --settings '{"permissions":{"defaultMode":"dontAsk"}}'"#,
+            r#"claude --settings '{"permissions":{"defaultMode":"auto"}}'"#,
+            r#"claude --settings '{"permissions":{"defaultMode":"manual"}}'"#,
+            r#"claude --settings '{"permissions":{"defaultMode":"bypasspermissions"}}'"#,
+            r#"claude --settings '{"permissions":{"defaultMode":"bypassPermissionsX"}}'"#,
+            // Words of the settings that are not that key, or that hold it in another place or of another kind.
+            r#"claude --settings '{"permissions":{"allow":["Bash(*)"]}}'"#,
+            r#"claude --settings '{"defaultMode":"bypassPermissions"}'"#,
+            r#"claude --settings '{"permission":{"defaultMode":"bypassPermissions"}}'"#,
+            r#"claude --settings '{"permissions":{"defaultMode":["bypassPermissions"]}}'"#,
+            r#"claude --settings '{"permissions":{"defaultMode":true}}'"#,
+            r#"claude --settings '{"permissions":"bypassPermissions"}'"#,
+            r#"claude --settings '{"env":{"permissions.defaultMode":"bypassPermissions"}}'"#,
+            // What cannot be read stays as it was: JSON that does not parse, a file (nothing is opened), no word, and the quotes that the shell took
+            // off before the program saw the line.
+            r#"claude --settings '{"permissions":{"defaultMode":"bypassPermissions"'"#,
+            "claude --settings /home/me/yolo.json",
+            "claude --settings ./settings.json --model opus",
+            "claude --settings",
+            r#"claude --settings {"permissions":{"defaultMode":"bypassPermissions"}}"#,
+            // The option is a whole word, and a prompt that quotes it is one word.
+            r#"claude --settings-file '{"permissions":{"defaultMode":"bypassPermissions"}}'"#,
+            r#"claude 'run it with --settings {"permissions":{"defaultMode":"bypassPermissions"}} now'"#,
+            r#"claude --model '{"permissions":{"defaultMode":"bypassPermissions"}}'"#,
+            // `--settings` is Claude's own option.
+            r#"codex --settings '{"permissions":{"defaultMode":"bypassPermissions"}}'"#,
+            r#"cursor-agent --settings '{"permissions":{"defaultMode":"bypassPermissions"}}'"#,
+        ],
+    );
+    assert_eq!(level(&["claude", "--settings", "./settings.json"]), Some(Level::Safe), "a file that is named is not opened: the Manager is read at its floor");
 }
 
 #[test]
