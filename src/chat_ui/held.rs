@@ -20,6 +20,9 @@
 //! - The chips of the bar (the model, the effort, the mode) stay shut until the agent has told what it has.
 //! - A message that waits is saved with the draft of the pane (`draft_save_now`), so that a window that is closed between the press and the
 //!   agent's coming up finds the words in the field again, and a restart of the pane (`Try again`, a switch) carries them on (`carry_over`).
+//! - A switch of agent has a first message of its own, the pointer to the brief (`Workspace::replace_chat_in_pane`). It goes the moment the agent
+//!   is up (`Terminal::pointer_waits`), and what was said meanwhile goes after it, in order.
+
 use super::*;
 
 /// One message that waits for the agent: what was written, and the files that went along with it.
@@ -119,6 +122,11 @@ impl ChatView {
             return;
         }
         if !self.terminal.read(cx).chat().is_some_and(|log| log.ready && !log.over) {
+            return;
+        }
+        // A switch of agent says its own first message, the pointer to the brief, as soon as the agent is up (`Workspace::say_files_when_up`): what
+        // a person said while the agent started goes after it, so that the agent reads where the work came from before it reads the words that follow.
+        if self.terminal.read(cx).pointer_waits {
             return;
         }
         let waiting = std::mem::take(&mut self.held);
