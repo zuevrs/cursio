@@ -774,6 +774,12 @@ fn on_machine_with(
             return Some(2);
         }
     };
+    if command == "project"
+        && let Some(words) = project::far_wants_a_pane(&words)
+    {
+        say(&format!("cursio: {words}"));
+        return Some(2);
+    }
     let mut args = vec![command.to_string()];
     args.extend(words);
     Some(match remote::exec_with(program, &machine, &args, true) {

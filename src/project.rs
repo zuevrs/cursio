@@ -69,6 +69,20 @@ pub fn root_for(pane: Option<&str>) -> Result<PathBuf, String> {
     Ok(root)
 }
 
+/// What `cursio project VERB --machine NAME` is told, before anything is sent, when it does not say which pane's project it is about.
+/// Without `--pane` a project is the folder the command runs in (the usage says so), and the command that is run on the other computer
+/// starts in the home of its login, which is never a project: it ended with 1 and no word (`fix129`, the owner's real check, F9). A
+/// folder cannot be given through `--machine`, so a pane is the one way to name a project there, and it is asked for; the fault is in the
+/// words that were typed, which is what 2 says. `None`: nothing is wrong with them as far as this can see, or the words ask for help.
+pub fn far_wants_a_pane(rest: &[String]) -> Option<String> {
+    let verb = rest.first()?;
+    if matches!(verb.as_str(), "--help" | "-h" | "help") {
+        return None;
+    }
+    let asked = rest.iter().take_while(|word| word.as_str() != "--").any(|word| word == "--pane" || word.starts_with("--pane="));
+    (!asked).then(|| "on another computer a project is named by its pane: cursio project root --pane PANE --machine NAME".to_string())
+}
+
 /// The folder a pane of the session server is in.
 fn folder_of(wanted: &str) -> Result<PathBuf, String> {
     let mut line = crate::control::connect_to(None, false)?;
