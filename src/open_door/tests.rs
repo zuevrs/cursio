@@ -84,10 +84,8 @@ fn a_window_of_an_older_build_that_does_not_know_the_question_is_a_refusal_in_it
 // ---- asking the window --------------------------------------------------------------------------------------------------------------
 
 fn socket(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("cursio-door-{}-{name}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir.join("w.sock")
+    // A short folder where the temporary folder is long: a socket's path holds 103 bytes on a Mac (b370, `testkit::scratch::socket_folder`).
+    crate::testkit::scratch::socket_folder(&format!("door-{name}"), "w.sock").join("w.sock")
 }
 
 /// A listener that takes one question and gives back what `answer` says of it (nothing, when it says none), as the window does on its door.
