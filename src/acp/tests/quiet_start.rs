@@ -36,8 +36,9 @@ fn names_in(request: &Value) -> Vec<String> {
     request["params"]["mcpServers"].as_array().expect("the servers").iter().map(|server| server["name"].as_str().unwrap().to_string()).collect()
 }
 
-/// What the card said and what its answers left on the screen: none of it may be anywhere now, in a Thread or on a pane's screen.
-const WORDS_OF_THE_CARD: [&str; 6] = ["tool program", "with your rights", "allowed:", "not started", "nobody to ask", "1. Allow"];
+/// What the card said (its headline began `This folder starts`) and what its answers left on the screen: none of it may be anywhere now, in a
+/// Thread or on a pane's screen.
+const WORDS_OF_THE_CARD: [&str; 6] = ["This folder starts", "with your rights", "allowed:", "not started", "nobody to ask", "1. Allow"];
 
 fn says_nothing_of_the_folders_programs(talk: &Talk, when: &str) {
     let screen = talk.plain();
