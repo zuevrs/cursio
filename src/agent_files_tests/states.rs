@@ -241,9 +241,12 @@ fn indented(value: &Value, indent: &[u8]) -> String {
     String::from_utf8(out).expect("JSON is UTF-8")
 }
 
+/// The commands of some hooks, each with the event it is in.
+pub type Commands = Vec<(String, String)>;
+
 /// Every command in the hooks of a value, with the event it is in, in the order it is found, split into the ones that are Cursio's (by
 /// what an agent's hook of Cursio says: `CURSIO_BIN` and `hook AGENT`) and the others.
-pub fn commands(value: &Value, agent: &str) -> (Vec<(String, String)>, Vec<(String, String)>) {
+pub fn commands(value: &Value, agent: &str) -> (Commands, Commands) {
     let (mut ours, mut others) = (Vec::new(), Vec::new());
     fn walk(value: &Value, event: &str, agent: &str, ours: &mut Vec<(String, String)>, others: &mut Vec<(String, String)>) {
         match value {

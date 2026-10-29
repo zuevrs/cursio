@@ -35,11 +35,16 @@ struct Place {
     files: Vec<PathBuf>,
 }
 
+/// How a case makes its place in a home of the test's own.
+type Make = Box<dyn Fn(&Path) -> Place + Sync>;
+
+/// A verb on what the writer is given, and the one thing that went wrong with it.
+type Ask = Box<dyn Fn(&Place, &str) -> Option<String> + Sync>;
+
 struct Case {
     name: &'static str,
-    make: Box<dyn Fn(&Path) -> Place + Sync>,
-    /// A verb on what the writer is given, and the one thing that went wrong with it.
-    ask: Box<dyn Fn(&Place, &str) -> Option<String> + Sync>,
+    make: Make,
+    ask: Ask,
 }
 
 fn json_case(kind: Kind) -> Case {
