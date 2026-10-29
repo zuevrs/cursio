@@ -8,6 +8,9 @@
 # system (release/check_minimum.sh), checks the app's signature (`codesign --verify --deep --strict`), compares the app with the
 # one that was built when that is given (`diff -r`: no output is the same), lets the image go and then looks that it is no longer
 # attached. Exit 0 when every one holds, 1 at the first that does not. Needs only what macOS has.
+#
+# The version in the name of the image above is an example. The script holds no version of its own: it says the one that the app tells in its Info.plist and
+# looks at the image it is given, so a bump of Cargo.toml changes nothing here.
 set -eu
 
 die() { echo "check_dmg.sh: FAIL $*" >&2; exit 1; }
