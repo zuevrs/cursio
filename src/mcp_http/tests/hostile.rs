@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
-use super::kit::{Recorder, Said, connect, door, door_within, post, raw, read_answer, request, rpc, wait_for};
+use super::kit::{Recorder, Said, connect, door, door_within, post, post_within, raw, read_answer, request, rpc, wait_for};
 use crate::mcp::ask::{Answer, Asker, Question, Said as Told};
 use crate::mcp::{Call, Cancel, Options, Outcome, Runner, Server};
 use crate::mcp_http::door::{MOST_BODY, MOST_LIVE};
@@ -1184,17 +1184,21 @@ fn a_batch_is_answered_message_by_message_in_order_and_the_empty_and_the_silent_
     let ping = |id: Value| json!({"jsonrpc": "2.0", "id": id, "method": "ping"});
     let not_a_request = json!({"jsonrpc": "2.0", "id": null, "error": {"code": -32600, "message": "not a request"}});
     let notice = json!({"jsonrpc": "2.0", "method": "ping"});
-    let began = Instant::now();
-    let said = post(&door, &Value::Array((0..10_000).map(|n| ping(json!(n))).collect()));
-    assert_eq!(said.status, 200, "{:?}", said.status);
+    // How long the door takes for 10,000 messages is the machine's, not what this test is about: in a crowd of eight jobs beside a gate it took
+    // 18 seconds, and the fifteen that the client waited and the thirty that the first batch was held to (the gate of r123) are what a loaded
+    // machine does not keep. A time of any kind, whether seconds or a ratio of one batch to another, is more of the load of the moment than of the
+    // door. What the test holds the door to is every answer, by its id and in its place, and that it is at work: a door that says nothing for
+    // two minutes is stuck, and a client that gave up (no status) says so below.
+    const SILENT_FOR: Duration = Duration::from_secs(120);
+    let said = post_within(&door, &Value::Array((0..10_000).map(|n| ping(json!(n))).collect()), SILENT_FOR);
+    assert_eq!(said.status, 200, "10,000 messages: status {:?} (0 is no answer in {SILENT_FOR:?})", said.status);
     let answers = said.json();
     let answers = answers.as_array().expect("a batch of answers");
     assert_eq!(answers.len(), 10_000);
     assert!(answers.iter().enumerate().all(|(n, one)| one["id"] == n && one["result"] == json!({})), "in order");
-    assert!(began.elapsed() < Duration::from_secs(30), "10,000 messages took {:?}", began.elapsed());
-    let said = post(&door, &Value::Array(vec![notice.clone(); 10_000]));
+    let said = post_within(&door, &Value::Array(vec![notice.clone(); 10_000]), SILENT_FOR);
     assert_eq!((said.status, said.body.as_str()), (202, ""), "10,000 notices");
-    let said = post(&door, &Value::Array(vec![json!({}); 10_000]));
+    let said = post_within(&door, &Value::Array(vec![json!({}); 10_000]), SILENT_FOR);
     assert_eq!(said.json(), Value::Array(vec![not_a_request.clone(); 10_000]), "10,000 empty objects");
     let said = post(&door, &json!([]));
     assert_eq!((said.status, said.json()), (200, not_a_request.clone()), "an empty batch");
