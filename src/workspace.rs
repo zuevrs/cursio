@@ -1123,6 +1123,11 @@ pub struct Workspace {
     /// Whether the last frame folded the strip to no width (`tabs::strip_is_folded`): the room it measured then has a gap in it that
     /// the strip took back, and the list of all tabs in it, which are told from the room of a strip that stands.
     strip_folded: Cell<bool>,
+    /// Whether the last frame had the list of all tabs beside the strip, and how wide that list was when it was drawn (in the window's own
+    /// points, 0 until it has been): it takes its room from the strip while it stands, and what the strip does with the room that it
+    /// measured has to know that (`tabs::strip_cell`).
+    strip_listed: Cell<bool>,
+    chip_width: Rc<Cell<f32>>,
     files: FilesPanel,
     /// The browser panel: the page an agent drives, shown in the panel at the right.
     browser: browser_view::Browser,

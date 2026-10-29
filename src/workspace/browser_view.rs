@@ -3458,6 +3458,8 @@ mod tests {
                     leaving: Vec::new(),
                     spare: Rc::default(),
                     strip_folded: Default::default(),
+                    strip_listed: Default::default(),
+                    chip_width: Rc::default(),
                     files: FilesPanel::default(),
                     browser,
                     sidebar: sidebar::SidebarState::new(None, false),

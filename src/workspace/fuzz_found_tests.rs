@@ -148,3 +148,104 @@ fn the_panel_at_the_left_is_away_only_when_the_right_one_is_at_any_width() {
         assert!(l > 0.0 || r == 0.0, "at {avail} wide, with {left} and {right} wanted, the left is away and the right is drawn {r} wide");
     }
 }
+
+/// A window of `count` tabs, the first `pinned` of them pinned (the others are the strip's own), at an interface scale of `percent`, drawn once.
+/// The names are long, as a person's are: a tab is as wide as its name (up to 200 points), and a name of two letters would make a tab narrower
+/// than the 120 points that the strip gives a tab at least, which hides the very fault these windows are for (the tabs have to be wider than
+/// the room before the strip runs over, and a strip that does not run over has no list of all tabs to come and go).
+pub(super) fn a_window_of_tabs(cx: &mut TestAppContext, count: usize, pinned: usize, percent: u32) -> (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>) {
+    crate::scale::set(crate::config::UiScale(percent), crate::config::Density::Comfortable);
+    let opened = window(cx, move |window, cx| {
+        let mut ws = quiet_workspace(window, cx);
+        for ix in 0..count {
+            tab_of(&mut ws, &[1 + ix as PaneId], &format!("A tab with a long name, number {ix}"), window, cx);
+            ws.tabs[ix].pinned = ix < pinned;
+        }
+        ws.active = count - 1;
+        ws
+    });
+    cx.update_window(opened.1, |_, window, cx| window.render_frame(cx)).expect("the window is open");
+    opened
+}
+
+/// What the strip reported in each of `frames` frames drawn at `width` points: its room, how many items it has, whether it scrolls and whether
+/// it is folded (what `Workspace::render` asks for another frame by). A window at rest reports the same in every frame.
+pub(super) fn strip_reports(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Workspace>, width: f32, frames: usize) -> Vec<(f32, usize, bool, bool)> {
+    // The window is told that it was resized (as the walk does): a `resize` alone leaves the layout at the old width.
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(gpui_kit::px(width), gpui_kit::px(700.0)));
+        window.bounds_changed(cx);
+    })
+    .expect("the window is open");
+    (0..frames)
+        .map(|_| {
+            cx.update_window(handle, |_, window, cx| window.render_frame(cx)).expect("the window is open");
+            view.read_with(cx, |ws, _| (ws.strip_room(), ws.strip_items().len(), ws.tab_scroll.max_offset().x > px(2.0), ws.strip_folded.get()))
+        })
+        .collect()
+}
+
+/// What the bar keeps for the rest of itself, in real points (the window's width less the strip's room when the tabs fit), and what the list of
+/// all tabs takes of the strip when it stands (read once it has stood), for a window of `a_window_of_tabs` at the scale `factor`.
+pub(super) fn bar_around_the_strip(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Workspace>, factor: f32) -> (f32, f32) {
+    let wide = 2400.0;
+    let rest = wide - strip_reports(cx, handle, view, wide, 4)[3].0 * factor;
+    strip_reports(cx, handle, view, rest + 100.0 * factor, 6);
+    (rest, view.read_with(cx, |ws, _| ws.chip_room_real()))
+}
+
+/// The widths from `from` to `to`, `step` apart, at which the strip went on changing from one frame to the next, each with what it reported. Each
+/// width is reached from every one of `from_widths` by a jump (the window was that wide for four frames and is now this wide), as it is when a
+/// panel opens or closes, a window is zoomed or a display is changed: the strip that comes there from a width next to it has only the one state
+/// it was in, which is the state that the loop is not in (b382: a window that is dragged wider never showed it).
+fn widths_that_do_not_rest(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Workspace>, from: f32, to: f32, step: f32, from_widths: &[f32]) -> Vec<String> {
+    let mut moving = Vec::new();
+    let mut width = from;
+    while width <= to {
+        for before in from_widths {
+            strip_reports(cx, handle, view, *before, 4);
+            let reports = strip_reports(cx, handle, view, width, 10);
+            if reports[5..].iter().any(|report| *report != reports[9]) {
+                moving.push(format!("{width} points wide after {before}: {:?}", &reports[6..]));
+            }
+        }
+        width += step;
+    }
+    moving
+}
+
+/// Seeds 28 (step 1248), 4 (step 3485) and 1 (step 2773, with sessions of the person's own on disk) of the walk: the window never came to
+/// rest, in three windows that have two places where the strip changes its mind about what it is given.
+///
+/// The tabs in cells. The strip's two tabs need 244 points (`CROWDED_WIDTH` each); in a window whose bar leaves them between that and the
+/// list of all tabs more they fit while the list is not there and do not when it is, and the list stands exactly when they do not fit: the
+/// strip took the room that the last frame found, laid its tabs out in cells of it, which ran over, and the list came, which took room from
+/// the strip, which made the tabs fit, and the list went, in every frame for ever. Seed 28 had five of seven tabs pinned at 125 per cent in
+/// a window 1,100 wide, seed 4 eight of ten at 100 per cent and 1,007 wide (with ten tabs the list's words are a digit wider).
+///
+/// The strip that has no room for a tab (under 120 points) folds, and unfolds when it would have the room again once the gap that it
+/// took back is given up. That gap was taken to be 8 points at every scale; at 140 per cent it is 11, and in the 3 points between a strip
+/// that stood at 119.6 points folded, and a folded one thought it had 121.8 and stood, on every frame (seed 1: ten tabs, six pinned).
+#[gpui_kit::test]
+fn the_strip_and_the_list_of_all_tabs_come_to_rest_in_every_width_of_the_window(cx: &mut TestAppContext) {
+    let mut moving = Vec::new();
+    for (count, pinned, percent) in [(7, 5, 125), (10, 8, 100), (10, 6, 140)] {
+        let (_guard, handle, view) = a_window_of_tabs(cx, count, pinned, percent);
+        let factor = percent as f32 / 100.0;
+        let strip = count - pinned;
+        let needed = strip as f32 * tabs::CROWDED_WIDTH + (strip - 1) as f32 * tabs::GAP;
+        let (rest, chip) = bar_around_the_strip(cx, handle, &view, factor);
+        // The widths in which the strip's room, with and without the list, is on either side of what the tabs need; and the widths around the
+        // 120 points at which a strip folds (12 points on either side: the list's room and the gap are there to be told apart). Each is reached
+        // from a window as wide as 2,400 points (no list, no cells) and from one in which the strip is folded (the list stands).
+        let before = [2400.0, rest + 100.0 * factor];
+        let mut here = widths_that_do_not_rest(cx, handle, &view, rest + (needed - 6.0) * factor, rest + needed * factor + chip + 6.0 * factor, 3.0, &before);
+        here.extend(widths_that_do_not_rest(cx, handle, &view, rest + chip + 120.0 * factor - 12.0, rest + chip + 120.0 * factor + 12.0, 1.0, &before));
+        if !here.is_empty() {
+            let first: Vec<_> = here.iter().take(3).cloned().collect();
+            moving.push(format!("{count} tabs of which {pinned} pinned at {percent}%: the strip went on changing in {} widths, the first of them:\n{}", here.len(), first.join("\n")));
+        }
+    }
+    crate::scale::set(crate::config::UiScale(crate::config::UiScale::WHOLE), crate::config::Density::Comfortable);
+    assert!(moving.is_empty(), "{}", moving.join("\n"));
+}
