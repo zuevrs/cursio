@@ -1,0 +1,224 @@
+//! Tests only: what Cursio says and how long it waits when an agent's OWN program is asked to put Cursio's tools on its list
+//! (`cursio mcp install|uninstall`, and the Settings page of tools that calls the same thing from a background thread and keeps its rows
+//! busy until it comes back). The programs are stand-ins of the test, `sh` scripts in a folder of the test's own that is the whole PATH,
+//! named as the agent's program is looked for; never a real `claude`, `codex` or `pi`.
+
+use std::path::{Path, PathBuf};
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
+
+use super::states::*;
+use crate::mcp_setup::{self, Agent, Line};
+use crate::testkit::scratch::Scratch;
+use crate::testkit::stage::executable;
+
+fn stand_in(dir: &Path, name: &str, body: &str) -> PathBuf {
+    std::fs::create_dir_all(dir).unwrap();
+    executable(&dir.join(name), format!("#!/bin/sh\n{body}\n"))
+}
+
+/// The call, on a thread of its own, and what it said if it said it within `seconds`.
+fn within<T: Send + 'static>(seconds: u64, call: impl FnOnce() -> T + Send + 'static) -> Option<T> {
+    let (tell, hear) = mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tell.send(call());
+    });
+    hear.recv_timeout(Duration::from_secs(seconds)).ok()
+}
+
+fn pid_in(file: &Path) -> Option<i32> {
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while Instant::now() < deadline {
+        if let Some(pid) = std::fs::read_to_string(file).ok().and_then(|text| text.trim().parse().ok()) {
+            return Some(pid);
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    None
+}
+
+fn words(items: &[&str]) -> Vec<String> {
+    items.iter().map(|item| item.to_string()).collect()
+}
+
+/// A failure is ONE line of words that fits a line of the window.
+fn one_line(why: &str) -> Result<(), String> {
+    if why.contains('\n') || why.contains('\r') {
+        return Err(format!("more than one line: {} bytes with {} line ends", why.len(), why.matches('\n').count()));
+    }
+    if why.chars().count() > 300 {
+        return Err(format!("{} letters long", why.chars().count()));
+    }
+    if why.chars().any(|letter| letter.is_control()) {
+        return Err("has a control character in it".to_string());
+    }
+    Ok(())
+}
+
+#[test]
+fn a_program_that_exits_0_and_says_nothing_is_done_and_says_nothing() {
+    let scratch = Scratch::new("agent-files-mcp-quiet");
+    let dir = scratch.create().to_path_buf();
+    let program = stand_in(&dir, "claude", "exit 0");
+    assert_eq!(mcp_setup::run(&program, &words(&["mcp", "add"])), Ok(String::new()));
+}
+
+#[test]
+fn a_program_that_fails_with_its_own_words_is_told_in_one_line_and_those_are_its_words() {
+    let scratch = Scratch::new("agent-files-mcp-fails");
+    let dir = scratch.create().to_path_buf();
+    let program = stand_in(&dir, "claude", "echo \"error: unknown option '--scope'\" >&2; echo \"(Did you mean --socpe?)\" >&2; exit 1");
+    let said = mcp_setup::run(&program, &words(&["mcp", "add"])).unwrap_err();
+    assert!(said.contains("unknown option"), "the program's own words are told: {said}");
+    one_line(&said).unwrap_or_else(|fault| panic!("what is told is not ONE line ({fault}): {said:?}"));
+}
+
+#[test]
+fn a_program_that_fails_and_says_nothing_is_told_by_its_exit_code() {
+    let scratch = Scratch::new("agent-files-mcp-mute");
+    let dir = scratch.create().to_path_buf();
+    let program = stand_in(&dir, "claude", "exit 7");
+    assert_eq!(mcp_setup::run(&program, &[]), Err("it failed (7)".to_string()));
+}
+
+#[test]
+fn a_program_that_prints_two_megabytes_is_told_in_a_short_line_and_does_not_fill_the_memory() {
+    let scratch = Scratch::new("agent-files-mcp-big");
+    let dir = scratch.create().to_path_buf();
+    let program = stand_in(&dir, "claude", "head -c 2000000 /dev/zero | tr '\\0' 'x' >&2; exit 1");
+    let said = within(20, move || mcp_setup::run(&program, &[])).expect("it came back").unwrap_err();
+    one_line(&said).unwrap_or_else(|fault| panic!("what is told of two megabytes is not a line of words ({fault})"));
+    let program = stand_in(&dir, "codex", "head -c 2000000 /dev/zero | tr '\\0' 'y'; exit 0");
+    let said = within(20, move || mcp_setup::run(&program, &[])).expect("it came back").unwrap();
+    assert!(said.len() <= 2_000_000, "what a program that succeeds printed is kept at most as it was");
+}
+
+#[test]
+fn a_program_that_never_ends_is_waited_for_a_bounded_time_and_ended_with_what_it_started() {
+    let scratch = Scratch::new("agent-files-mcp-forever");
+    let dir = scratch.create().to_path_buf();
+    let (own, child) = (dir.join("own.pid"), dir.join("child.pid"));
+    let body = format!("echo $$ > {own:?}\nsleep 300 &\necho $! > {child:?}\nwait");
+    let program = stand_in(&dir, "claude", &body);
+    let started = Instant::now();
+    let said = within(12, move || mcp_setup::run(&program, &words(&["mcp", "add"])));
+    let (own, child) = (pid_in(&own), pid_in(&child));
+    let ended = said.is_some();
+    // whatever happened, the test does not leave the program of its own behind
+    let kill = |pid: Option<i32>| {
+        if let Some(pid) = pid {
+            // SAFETY: the pid is of the stand-in this test started.
+            unsafe { libc::kill(pid, libc::SIGKILL) };
+        }
+    };
+    let (own_was_alive, child_was_alive) = (own.is_some_and(|pid| !gone_now(pid)), child.is_some_and(|pid| !gone_now(pid)));
+    kill(own);
+    kill(child);
+    assert!(ended, "the call is not bounded: it was still waiting for a program that never ends after {:?}", started.elapsed());
+    let said = said.unwrap();
+    let why = said.unwrap_err();
+    one_line(&why).unwrap_or_else(|fault| panic!("what is told is not a line of words ({fault}): {why:?}"));
+    assert!(why.contains("did not") || why.contains("no answer") || why.contains("too long") || why.contains("gave up"), "it says it ended the wait: {why}");
+    assert!(!own_was_alive && !child_was_alive, "the program and what it started were still running when the call was over (own {own_was_alive}, child {child_was_alive})");
+}
+
+fn gone_now(pid: i32) -> bool {
+    // SAFETY: signal 0 only asks whether the process is there.
+    unsafe { libc::kill(pid, 0) != 0 }
+}
+
+#[test]
+fn a_program_that_asks_a_question_on_its_input_gets_no_answer_and_comes_back_in_one_line() {
+    let scratch = Scratch::new("agent-files-mcp-asks");
+    let dir = scratch.create().to_path_buf();
+    let program = stand_in(&dir, "claude", "printf 'Overwrite cursio? [y/N] '\nread answer\n[ \"$answer\" = y ] || { echo 'aborted: no answer' >&2; exit 1; }\nexit 0");
+    let said = within(12, move || mcp_setup::run(&program, &[])).expect("the call did not wait for an answer that cannot come");
+    assert_eq!(said, Err("aborted: no answer".to_string()));
+    // one that asks again until it is answered is not waited for for ever either
+    let own = dir.join("asker.pid");
+    let body = format!("echo $$ > {own:?}\nfor turn in $(seq 1 40); do printf 'Overwrite cursio? [y/N] '; read answer || sleep 1; [ \"$answer\" = y ] && exit 0; done\nexit 1");
+    let program = stand_in(&dir, "pi", &body);
+    let started = Instant::now();
+    let said = within(12, move || mcp_setup::run(&program, &[]));
+    if let Some(pid) = pid_in(&own) {
+        // SAFETY: the pid is of the stand-in this test started.
+        unsafe { libc::kill(pid, libc::SIGKILL) };
+    }
+    let said = said.unwrap_or_else(|| panic!("the call is not bounded: a program that asks again and again was waited for {:?}", started.elapsed()));
+    let why = said.unwrap_err();
+    one_line(&why).unwrap_or_else(|fault| panic!("({fault}): {why:?}"));
+}
+
+#[test]
+fn a_program_that_says_the_server_is_there_already_is_told_in_its_words() {
+    let scratch = Scratch::new("agent-files-mcp-there");
+    let dir = scratch.create().to_path_buf();
+    let program = stand_in(&dir, "claude", "echo 'MCP server cursio already exists in user config' >&2; exit 1");
+    assert_eq!(mcp_setup::run(&program, &[]), Err("MCP server cursio already exists in user config".to_string()));
+}
+
+#[test]
+fn a_program_that_is_not_a_program_is_told_in_words_without_an_os_error_number() {
+    let scratch = Scratch::new("agent-files-mcp-not-run");
+    let dir = scratch.create().to_path_buf();
+    let said = mcp_setup::run(&dir.join("absent"), &[]).unwrap_err();
+    assert!(said.contains("was not found") && !said.contains("os error"), "{said}");
+    let plain = dir.join("plain");
+    std::fs::write(&plain, "#!/bin/sh\nexit 0\n").unwrap();
+    let said = mcp_setup::run(&plain, &[]).unwrap_err();
+    assert!(!said.contains("os error") && !said.contains("PermissionDenied"), "{said}");
+    one_line(&said).unwrap();
+}
+
+/// What `cursio mcp install claude` says with the stand-in `body` for `claude` in the only PATH folder, in a home of the test's own that holds
+/// a `.claude.json` with a secret in it.
+fn lines_of(test: &str, body: &str, remove: bool) -> Vec<Line> {
+    if let Some(folder) = child_folder() {
+        let exe = PathBuf::from("/opt/cursio/cursio");
+        stand_in(&folder.join("bin"), "claude", &std::fs::read_to_string(folder.join("body")).unwrap());
+        let remove = folder.join("remove").exists();
+        let lines = mcp_setup::change_one(Agent::Claude, remove, false, false, &[], &exe);
+        let said = lines.iter().map(|line| format!("{}{}", if line.bad { "BAD " } else { "" }, line.text)).collect::<Vec<_>>().join("\n");
+        std::fs::write(folder.join("said"), said).unwrap();
+        return lines;
+    }
+    let scratch = Scratch::new("agent-files-mcp-lines");
+    let folder = scratch.create().to_path_buf();
+    let home = folder.join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::write(home.join(".claude.json"), format!("{{\"apiKey\": \"{SECRET}\", \"mcpServers\": {{}}}}\n")).unwrap();
+    std::fs::create_dir_all(folder.join("bin")).unwrap();
+    std::fs::write(folder.join("body"), body).unwrap();
+    if remove {
+        std::fs::write(folder.join("remove"), "").unwrap();
+    }
+    let path = format!("{}:/usr/bin:/bin", folder.join("bin").display());
+    run_child_with(test, &folder, &home, &[("PATH", Path::new(&path)), ("CURSIO_PATH_ONLY", Path::new("1"))]);
+    std::fs::read_to_string(folder.join("said"))
+        .unwrap_or_default()
+        .lines()
+        .map(|line| match line.strip_prefix("BAD ") {
+            Some(text) => Line::failed(text.to_string()),
+            None => Line { text: line.to_string(), bad: false },
+        })
+        .collect()
+}
+
+#[test]
+fn install_through_the_agents_own_program_says_one_line_and_never_the_persons_settings() {
+    if child_folder().is_some() {
+        lines_of("", "", false);
+        return;
+    }
+    let test = "agent_files_tests::mcp_stand_in_tests::install_through_the_agents_own_program_says_one_line_and_never_the_persons_settings";
+    let ok = lines_of(test, "exit 0", false);
+    assert_eq!(ok.len(), 1);
+    assert!(!ok[0].bad && ok[0].text.starts_with("Claude Code: Cursio's tools are on its list"), "{ok:?}");
+    let failed = lines_of(test, "echo \"claude: cannot write $HOME/.claude.json\" >&2; exit 1", false);
+    assert_eq!(failed.len(), 1, "{failed:?}");
+    assert!(failed[0].bad && failed[0].text.starts_with("Claude Code: claude: cannot write"), "{failed:?}");
+    one_line(&failed[0].text).unwrap();
+    for line in ok.iter().chain(&failed) {
+        assert!(!line.text.contains(SECRET), "a line of words shows what the person's settings say: {line:?}");
+    }
+}
