@@ -111,7 +111,10 @@ pub const SPEC: VendorSpec = VendorSpec {
 /// adds it by habit: `auto` and `--allowedTools` are the two that look wide and are not read as wide, because the help does not say.
 /// Read again on 2026-10-28 (fix120, d2, `.par/ref/agent_help/claude.help.txt`): nothing else raises by its own words; `--allowed-tools` is the
 /// second spelling of `--allowedTools`, and `--add-dir` is named. `--settings` (a file or a JSON string "to load additional settings from") can
-/// carry a permission mode, but the help does not say so and the card does not read inside a JSON word: it is for the owner.
+/// carry a permission mode: `permissions.defaultMode` is the key of Claude Code's own settings that holds the mode it starts in (the sheet below).
+/// Since fix127 (r5) a JSON word that sets that key to a value that raises is read as the `--permission-mode` of the same value is (`power::says`);
+/// a `--settings` that names a FILE is not opened (the reading is of the words of the line and touches no disk), a JSON word that does not parse or
+/// does not hold the key asks nothing, and so does a value that does not raise, as before.
 const POWER: super::power::PowerTable = super::power::PowerTable {
     floor: super::power::Level::Safe,
     words: &[
@@ -156,6 +159,18 @@ const POWER: super::power::PowerTable = super::power::PowerTable {
             value: Some("auto"),
             level: super::power::Level::Safe,
             why: "not raised: `claude --help` lists it among the choices of --permission-mode (read on 2026-10-25) and does not say what it allows, and a word that is not said is not guessed; it is raised when the owner says what it allows",
+        },
+        super::power::PowerWord {
+            flags: &["--settings"],
+            value: Some("permissions.defaultMode=bypassPermissions"),
+            level: super::power::Level::Full,
+            why: "`claude --help` (read on 2026-10-28) words `--settings` as a file or a JSON string \"to load additional settings from\", and `permissions.defaultMode` is the key of Claude Code's own settings (the sheet below) that holds the mode it starts in: `bypassPermissions` there is `--permission-mode bypassPermissions` above, by another door",
+        },
+        super::power::PowerWord {
+            flags: &["--settings"],
+            value: Some("permissions.defaultMode=acceptEdits"),
+            level: super::power::Level::Edits,
+            why: "the same key as the row above with the mode that `--permission-mode acceptEdits` above is (`claude --help`, read on 2026-10-28)",
         },
         super::power::PowerWord {
             flags: &["--allow-dangerously-skip-permissions"],

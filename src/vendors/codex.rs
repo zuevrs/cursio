@@ -114,9 +114,11 @@ pub const SPEC: VendorSpec = VendorSpec {
 /// Since fix120 (d2) the card also reads the same two keys through `-c` / `--config`, which `codex --help` (`.par/ref/agent_help/codex.help.txt`,
 /// read on 2026-10-28) words as an override of "a configuration value that would otherwise be loaded from `~/.codex/config.toml`": without those
 /// rows a helper started with `-c sandbox_mode=danger-full-access` was read as asking for nothing, which was a way round `-s`. The value is the
-/// word the shell hands over, in the two spellings that matter: `sandbox_mode=danger-full-access` (also what `sandbox_mode="danger-full-access"` is
-/// once the shell has taken the quotes off) and `sandbox_mode="danger-full-access"` (what `-c 'sandbox_mode="danger-full-access"'` hands over, the
-/// quotes of the TOML string kept). A spelling with spaces round the `=` is not read, and what it does not name is read as asking for nothing.
+/// SETTING, `key=value`, and since fix127 (r5) a word is read the way Codex's own reader reads a `-c` word (`power::says`): spaces round the `=` and
+/// quotes round the value are no part of it, so `-c 'sandbox_mode = "danger-full-access"'` and `-c "sandbox_mode = 'danger-full-access'"` are the row
+/// of `sandbox_mode=danger-full-access` too. The rows with the TOML quotes kept (`sandbox_mode="danger-full-access"`) are therefore read twice by this
+/// reader; they stay because `chat_ui/side/line.rs` still compares a row's value word for word when it takes a raising word out of the line of a side.
+/// What no row names is read as asking for nothing.
 const POWER: super::power::PowerTable = super::power::PowerTable {
     floor: super::power::Level::Safe,
     words: &[
