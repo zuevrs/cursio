@@ -176,3 +176,16 @@ fn a_thread_that_is_woken_says_it_in_its_own_note_and_the_line_of_the_start_does
         assert!(!boxes.keys().any(|name| name.starts_with("chat-live")), "a wake is said by its note and not by the line, at {ms} ms: {:?}", names(&boxes));
     }
 }
+
+#[gpui_kit::test]
+fn a_thread_that_is_woken_keeps_the_pill_that_it_always_had_over_its_field(cx: &mut TestAppContext) {
+    // The first build of the pack took the pill away from a wake (the card of the load covers the note, and nothing said that the agent was on its way:
+    // the golden picture `golden_chat_asleep_waking` showed it); the pill stays where the line of the start does not stand.
+    let _clock = crate::widgets::step_clock_in_test();
+    let mut told = vec![message("hi"), Event::Started, Event::Said { text: "hello".into(), fresh: true }, Event::Done { how: How::Fine, words: "done".into(), secs: 1 }];
+    told.extend([Event::Asleep { on: true }, Event::Asleep { on: false }, Event::Hello { who: WHO.into(), cwd: "/w".into(), ready: false, session: Some("s-1".into()) }]);
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, told);
+    let boxes = drawn(cx, handle, &view, 860.0, 900.0);
+    assert!(boxes.contains_key("chat-edge"), "the pill says that the agent is on its way, as it did before the pack: {:?}", names(&boxes));
+    assert!(!boxes.keys().any(|name| name.starts_with("chat-live")), "and the line of the start is not there too: {:?}", names(&boxes));
+}
