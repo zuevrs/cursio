@@ -1640,30 +1640,17 @@ pub fn whoami_text(value: &Value) -> String {
     )
 }
 
+/// The commands that work panes, which `run` runs. With `--machine NAME` each is about the panes of another computer (`use_machine`, one
+/// connection to its session server). One list, for `run_known`, for the dispatcher and for the sweep of `computers_tests::sweep`, which
+/// fails for a command that is added here and has not been looked at there.
+pub(crate) const PANE_VERBS: &[&str] = &[
+    "ps", "list", "whoami", "spawn", "read", "send", "keys", "answer", "wait", "name", "close", "kill", "tab", "agent", "machine", "skill",
+    "restart", "open", "-e",
+];
+
 /// Whether `command` is one of those that work panes.
 pub fn run_known(command: &str) -> bool {
-    matches!(
-        command,
-        "ps"
-            | "list"
-            | "whoami"
-            | "spawn"
-            | "read"
-            | "send"
-            | "keys"
-            | "answer"
-            | "wait"
-            | "name"
-            | "close"
-            | "kill"
-            | "tab"
-            | "agent"
-            | "machine"
-            | "skill"
-            | "restart"
-            | "open"
-            | "-e"
-    )
+    PANE_VERBS.contains(&command)
 }
 
 /// Runs one of the commands that work panes; `None` if `command` is not one.

@@ -560,7 +560,12 @@ fn main() {
         print!("{text}");
         std::process::exit(0);
     }
-    match args.first().map(String::as_str).map(verb_of) {
+    let verb = args.first().map(String::as_str).map(verb_of);
+    // A verb of `FAR_VERBS`: with `--machine NAME` Cursio on that computer runs it, and without, this one does.
+    if let Some((verb, here)) = verb.and_then(|verb| far_verb(verb).map(|here| (verb, here))) {
+        std::process::exit(on_machine(verb, &rest()).unwrap_or_else(|| here(&rest())));
+    }
+    match verb {
         Some("--daemon") => {
             if let Err(error) = server::run_daemon() {
                 eprintln!("cursio: session server: {error}");
@@ -593,48 +598,21 @@ fn main() {
         // it must never fail Claude.
         Some("statusline") => std::process::exit(limits::statusline_command()),
         Some("hook") => std::process::exit(hooks::hook_command(&rest())),
-        Some("hooks") => {
-            std::process::exit(on_machine("hooks", &rest()).unwrap_or_else(|| hooks::hooks_command(&rest())))
-        }
         Some("acp") => std::process::exit(acp::command(&rest())),
         // What Codex's chat goes through to be the shared server's client (see `codex_bridge`); the adapter starts the
         // second one in the place of `codex app-server`.
         Some("codex-bridge") => std::process::exit(codex_bridge::command(&rest())),
         Some("app-server") => std::process::exit(codex_bridge::relay(&rest())),
-        Some("doctor") => {
-            std::process::exit(on_machine("doctor", &rest()).unwrap_or_else(|| doctor::command(&rest())))
-        }
         Some("adapters") => std::process::exit(adapters::command(&rest())),
         Some("browser") => std::process::exit(browser::command(&rest())),
         Some("mcp") => std::process::exit(mcp::command(&rest())),
         Some("screen") => std::process::exit(screen::command(&rest())),
         #[cfg(feature = "gui")]
         Some("rail") => std::process::exit(railstatus::run(&rest())),
-        Some("checkpoint") => std::process::exit(on_machine("checkpoint", &rest()).unwrap_or_else(|| checkpoint::command(&rest()))),
-        Some("git") => std::process::exit(on_machine("git", &rest()).unwrap_or_else(|| gitops::command(&rest()))),
-        Some("project") => std::process::exit(on_machine("project", &rest()).unwrap_or_else(|| project::command(&rest()))),
-        Some("worktree") => {
-            std::process::exit(on_machine("worktree", &rest()).unwrap_or_else(|| worktree::command(&rest())))
-        }
-        Some("schedule") => {
-            std::process::exit(on_machine("schedule", &rest()).unwrap_or_else(|| schedule_cmd::command(&rest())))
-        }
-        Some("plugin") => {
-            std::process::exit(on_machine("plugin", &rest()).unwrap_or_else(|| plugin_cmd::command(&rest())))
-        }
         Some("library") => std::process::exit(library_cmd::command(&rest())),
-        Some("sessions") => {
-            std::process::exit(on_machine("sessions", &rest()).unwrap_or_else(|| sessions::command(&rest())))
-        }
-        Some("account") => {
-            std::process::exit(on_machine("account", &rest()).unwrap_or_else(|| accounts::command(&rest())))
-        }
         Some("completions") => std::process::exit(completions::command(&rest())),
         Some("report") => std::process::exit(report::command(&rest())),
         Some("import") => std::process::exit(import::command(&rest())),
-        Some("omp-config") => {
-            std::process::exit(on_machine("omp-config", &rest()).unwrap_or_else(|| omp_config::command(&rest())))
-        }
         Some(command) if control::run_known(command) => {
             std::process::exit(control::run(command, &rest()).unwrap_or(2))
         }
@@ -729,6 +707,29 @@ fn verb_help(verb: &str) -> Option<String> {
         text.push_str(control::NOTES);
     }
     Some(text)
+}
+
+/// The verbs that `--machine NAME` hands to Cursio on another computer, each with what runs it here when no computer is named. This is the
+/// ONE list: the dispatcher reads it (`far_verb`), and so does the sweep of `computers_tests::sweep`, which holds a shape of failure for
+/// each verb that is in it and fails for a verb that is in one and not in the other. Before the list there was an `on_machine` in each arm
+/// of the dispatcher, and the far Cursio's words were lost for all eleven of them without any test knowing which they were (`fix129`, F6).
+const FAR_VERBS: &[(&str, fn(&[String]) -> i32)] = &[
+    ("hooks", hooks::hooks_command),
+    ("doctor", doctor::command),
+    ("checkpoint", checkpoint::command),
+    ("git", gitops::command),
+    ("project", project::command),
+    ("worktree", worktree::command),
+    ("schedule", schedule_cmd::command),
+    ("plugin", plugin_cmd::command),
+    ("sessions", sessions::command),
+    ("account", accounts::command),
+    ("omp-config", omp_config::command),
+];
+
+/// What runs the verb here, when it is one that `--machine` hands to another computer.
+fn far_verb(verb: &str) -> Option<fn(&[String]) -> i32> {
+    FAR_VERBS.iter().find(|(name, _)| *name == verb).map(|(_, here)| *here)
 }
 
 /// A command that is about the computer it is run on, with `--machine NAME`:
