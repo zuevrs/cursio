@@ -23,8 +23,10 @@
 
 use crate::testkit::alloc::peak_of;
 use crate::testkit::mutate::thread_cpu_time;
+use crate::testkit::scratch::Scratch;
 use std::cell::{Cell, RefCell};
 use std::fmt;
+use std::fs::File;
 use std::hint::black_box;
 use std::time::Duration;
 
@@ -174,6 +176,91 @@ pub fn slowness_of(reading: Duration, mini: Duration) -> f64 {
     (reading.as_secs_f64() / mini.as_secs_f64()).max(1.0)
 }
 
+// ---- the yardstick for the rows that read files ----------------------------------------------------------------------------------------
+
+/// What `yardstick_files()` reads on the Mac mini, in microseconds: a little over what it reads when the mini is quiet (1.8 to 2.0 ms), so that a quiet
+/// mini has a factor of 1 and the bound is never tighter than the mini's (fix139 i5, b417; read it again with `the_yardstick_of_this_machine`, which
+/// prints `YARDFILES`). The yardstick above is a walk over 2 MiB and fresh pages of 4 MiB: it follows what a machine gives a thread to COMPUTE with,
+/// on a table that fits the caches. A row that streams the bytes of a file through memory is not the same: `sessions/tail_preview` reads the last 8 MiB
+/// of a file into a buffer made for it and goes over it byte by byte (92 percent of its CPU is that pass at opt-level 0, the rest is the read), and a
+/// machine that is short of cache and of memory bandwidth (the slow cores beside sixteen burners) costs it more than the walk says, and not by the same
+/// factor from one moment to the next. Over 59 rounds on the slow cores alone (`taskpolicy -b`) the row cost from 37 to 56 times the walk and from 7.1
+/// to 11.7 times this reading (tenth to ninetieth), and beside sixteen burners from 9.8 to 47 times the walk and from 8.8 to 9.9 times this. The bound
+/// that the walk alone gave the row left a room of 1.01 at the least on the slow cores (in an earlier 59 rounds 4 were over it) and 1.37 beside the
+/// burners; the larger of the two factors leaves 1.56 and 2.82. A row that reads files (`Row::reads_files`) is scaled by the larger of the two.
+/// A reading under this one is a factor of 1, as for the yardstick.
+pub const FILE_YARDSTICK_OF_THE_MINI: Duration = Duration::from_micros(FILE_YARDSTICK_OF_THE_MINI_US);
+const FILE_YARDSTICK_OF_THE_MINI_US: u64 = 2000;
+
+/// The size of the file that a reading reads whole: what the preview of a session reads from the end of a file of any size.
+const YARD_FILE_BYTES: usize = 8 << 20;
+
+/// The distance between the bytes of the buffer that a reading looks at: a cache line, so that every line of it is brought in once.
+const YARD_FILE_LINE: usize = 64;
+
+thread_local! {
+    /// The folder of the file of the file yardstick, made on the first reading of a thread and not counted in it; it is taken away when the thread
+    /// ends.
+    static YARD_FILE: RefCell<Option<Scratch>> = const { RefCell::new(None) };
+}
+
+/// One reading's work over a file, as a row that reads one does it: the file is opened, asked for its length, and read in one go into a buffer made
+/// for it (fresh pages, which the system fills), and then every cache line of the buffer is looked at once. It reads no clock and calls nothing of the app.
+fn yard_file_work(path: &std::path::Path) -> u64 {
+    use std::io::Read as _;
+    let mut file = File::open(path).expect("the file of the yardstick is there");
+    let len = file.metadata().expect("a file has a length").len() as usize;
+    let mut bytes = Vec::with_capacity(len);
+    file.read_to_end(&mut bytes).expect("the file of the yardstick can be read");
+    let mut sum = 0_u64;
+    for line in bytes.chunks(YARD_FILE_LINE) {
+        sum = sum.wrapping_add(u64::from(line[0]));
+    }
+    black_box(sum)
+}
+
+/// How long the thread's own CPU clock says a fixed piece of work over a file (`yard_file_work`: 8 MiB read whole and looked over) takes right now:
+/// the median of `YARD_READINGS` readings after one that is thrown away (the file is made, and what it holds is in the cache of the system, as what a row
+/// reads is after the row made it).
+pub fn yardstick_files() -> Duration {
+    YARD_FILE.with_borrow_mut(|made| {
+        let dir = made.get_or_insert_with(|| {
+            let dir = Scratch::new("yard-file");
+            let mut bytes = vec![0_u8; YARD_FILE_BYTES];
+            let mut x = 0x2545_F491_4F6C_DD1D_u64;
+            for word in bytes.chunks_mut(8) {
+                x = x.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+                word.copy_from_slice(&x.to_le_bytes()[..word.len()]);
+            }
+            std::fs::write(dir.create().join("yard.bin"), &bytes).expect("a file in the temporary folder");
+            dir
+        });
+        let path = dir.join("yard.bin");
+        black_box(yard_file_work(&path));
+        let mut readings = [Duration::ZERO; YARD_READINGS];
+        for reading in &mut readings {
+            let began = clock();
+            black_box(yard_file_work(&path));
+            *reading = clock().saturating_sub(began);
+        }
+        readings.sort();
+        readings[YARD_READINGS / 2]
+    })
+}
+
+/// The folder of this thread's file for the file yardstick, when it has made it.
+#[cfg(test)]
+fn yard_file_dir() -> Option<std::path::PathBuf> {
+    YARD_FILE.with_borrow(|made| made.as_ref().map(|dir| dir.path().to_path_buf()))
+}
+
+/// The factor of a row: how many times slower than the mini this machine ran a thread, by the yardstick of compute and, for a row that reads files,
+/// by the yardstick of files too: the larger of the two. Never under 1.
+pub fn slowness_both(compute: Duration, files: Option<Duration>) -> f64 {
+    let by_compute = slowness_of(compute, YARDSTICK_OF_THE_MINI);
+    files.map_or(by_compute, |reading| by_compute.max(slowness_of(reading, FILE_YARDSTICK_OF_THE_MINI)))
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Verdict {
     /// Time under 1.5 and memory under 1.3: the cost goes with the size.
@@ -226,6 +313,9 @@ pub struct Grown {
     /// How many times slower than the mini this machine ran the yardstick while the row was measured (`slowness`): the most of the readings before
     /// the row, before its largest size and after it. 1 for a machine that is the mini or quicker. `budgets::check` scales the bound by it.
     pub slowness: f64,
+    /// What the yardstick of files read, at most, while a row that reads files was measured (`Row::reads_files`): `slowness` is the larger of the
+    /// factor of this and the factor of the yardstick of compute. None for a row that reads no file.
+    pub files: Option<Duration>,
 }
 
 fn millis(took: Duration) -> String {
@@ -294,11 +384,13 @@ pub struct Row<'a> {
     n: usize,
     guard: Duration,
     ceiling: usize,
+    /// The row reads files: its bound is scaled by the yardstick of files too.
+    files: bool,
 }
 
 /// Begins a row: `n` is the size that the row hopes to cost a few milliseconds at (it is made larger when it does not).
 pub fn row(name: &str, n: usize) -> Row<'_> {
-    Row { name, n, guard: GUARD, ceiling: usize::MAX / 64 }
+    Row { name, n, guard: GUARD, ceiling: usize::MAX / 64, files: false }
 }
 
 /// A row that keeps its size: `n` is the size and a first run under `NOISE` does not make it larger. The budgets of `scale_audit_tests` are kept to
@@ -320,9 +412,17 @@ impl Row<'_> {
         self
     }
 
+    /// The row reads files (a session's file, a history): the machine's factor is the larger of the yardstick of compute and the yardstick of
+    /// files (`yardstick_files`), which says what the machine gives a thread to stream the bytes of a file through memory with.
+    pub fn reads_files(mut self) -> Self {
+        self.files = true;
+        self
+    }
+
     /// Runs the work at the three sizes and prints the line.
     pub fn grow<F: FnOnce() -> R, R>(self, work: impl Fn(usize) -> F) -> Grown {
         let mut machine = yardstick();
+        let mut machine_files = self.files.then(yardstick_files);
         let mut n = self.n.max(1);
         for _ in 0..GROWTHS {
             let ready = work(n);
@@ -341,13 +441,14 @@ impl Row<'_> {
             if step == 2 {
                 // The machine may have become slower while the first two sizes were run, and the largest costs most.
                 machine = machine.max(yardstick());
+                machine_files = machine_files.map(|before| before.max(yardstick_files()));
                 // What the first two sizes say the third costs, from the slope between them: a run that would cost more than the guard is not made.
                 // The guard is the mini's, and a machine that is slower than the mini is given as much more as the yardstick says: a row that is a
                 // loop costs it more than the guard before it is any more than a loop (the mini kept to its slow cores, `taskpolicy -b`, projected
                 // `thread_view/tool_events` to 4.9 s, 3.0 s being its figure on a quick core, and the row was called a loop in a loop).
                 let slope = exponent(cpu[0].as_secs_f64(), cpu[1].as_secs_f64(), 4.0).max(1.0);
                 let projected = cpu[1].as_secs_f64() * 4.0_f64.powf(slope);
-                if projected > self.guard.as_secs_f64() * slowness_of(machine, YARDSTICK_OF_THE_MINI) {
+                if projected > self.guard.as_secs_f64() * slowness_both(machine, machine_files) {
                     skipped = true;
                     cpu[2] = Duration::from_secs_f64(projected.min(1e6));
                     peak[2] = 0;
@@ -374,9 +475,11 @@ impl Row<'_> {
             if skipped { time } else { exponent(cpu[1].as_secs_f64(), cpu[2].as_secs_f64(), 4.0) },
         ];
         machine = machine.max(yardstick());
-        let slowness = slowness_of(machine, YARDSTICK_OF_THE_MINI);
-        let grown = Grown { row: self.name.to_string(), n: sizes, cpu, peak, time, memory, legs, skipped, verdict: verdict_of(time, memory), slowness };
-        eprintln!("{} | machine {} us, x{:.2}", grown.line(), machine.as_micros(), grown.slowness);
+        machine_files = machine_files.map(|before| before.max(yardstick_files()));
+        let slowness = slowness_both(machine, machine_files);
+        let grown = Grown { row: self.name.to_string(), n: sizes, cpu, peak, time, memory, legs, skipped, verdict: verdict_of(time, memory), slowness, files: machine_files };
+        let files = machine_files.map_or(String::new(), |reading| format!(", files {} us", reading.as_micros()));
+        eprintln!("{} | machine {} us{files}, x{:.2}", grown.line(), machine.as_micros(), grown.slowness);
         grown
     }
 }
@@ -574,6 +677,50 @@ mod tests {
         assert!(grown.slowness.is_finite() && grown.slowness < 1000.0, "{}", grown.slowness);
     }
 
+    #[test]
+    fn the_yardstick_of_files_reads_a_fixed_piece_of_work_over_a_file_and_the_folder_goes_with_the_thread() {
+        let reading = yardstick_files();
+        assert!(reading > Duration::ZERO, "8 MiB read from a file cost the thread some CPU");
+        assert!(reading < Duration::from_secs(2), "{reading:?}: a fixed piece of work is not seconds, on any machine that runs the audit");
+        let dir = std::thread::spawn(|| {
+            yardstick_files();
+            let dir = yard_file_dir().expect("a reading made the file");
+            assert_eq!(std::fs::metadata(dir.join("yard.bin")).expect("the file is there").len(), YARD_FILE_BYTES as u64);
+            dir
+        })
+        .join()
+        .expect("the thread ran");
+        // The thread's end takes its folder away (a deadline and no fixed wait: the destructors of a thread run as it ends).
+        let until = std::time::Instant::now() + Duration::from_secs(10);
+        while dir.exists() && std::time::Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(!dir.exists(), "{} was left behind by a thread that ended", dir.display());
+    }
+
+    #[test]
+    fn a_row_that_reads_files_is_scaled_by_the_larger_of_the_two_yardsticks_and_a_row_that_does_not_by_compute_alone() {
+        let (mini, files_mini) = (YARDSTICK_OF_THE_MINI, FILE_YARDSTICK_OF_THE_MINI);
+        // The machine is the mini by both: a factor of 1, whatever the row does.
+        assert_eq!(slowness_both(mini, None), 1.0);
+        assert_eq!(slowness_both(mini, Some(files_mini)), 1.0);
+        // Compute is twice as slow and files are as the mini's: a row that reads files has the compute factor.
+        assert_eq!(slowness_both(mini * 2, Some(files_mini)), 2.0);
+        // Files are three times as slow and compute is the mini's: a row that reads files has 3 and a row that does not has 1.
+        assert_eq!(slowness_both(mini, Some(files_mini * 3)), 3.0);
+        assert_eq!(slowness_both(mini, None), 1.0, "a row that reads no file is not moved by how slow the reading of files is");
+        // Both are quicker than the mini's: never under 1.
+        assert_eq!(slowness_both(mini / 2, Some(files_mini / 4)), 1.0);
+        // The larger of the two, either way.
+        assert_eq!(slowness_both(mini * 4, Some(files_mini * 3)), 4.0);
+    }
+
+    #[test]
+    fn a_row_that_reads_files_keeps_the_factor_of_the_yardstick_of_files_that_it_saw() {
+        let grown = fixed("kit/files", 20_000).reads_files().grow(|n| move || spin(n as u64 * 50));
+        assert!(grown.slowness >= 1.0 && grown.slowness.is_finite() && grown.slowness < 1000.0, "{}", grown.slowness);
+    }
+
     /// What a sorted list of readings says, for the line of `the_yardstick_of_this_machine`.
     fn spread(mut seen: Vec<Duration>) -> String {
         seen.sort();
@@ -581,8 +728,9 @@ mod tests {
         format!("least {} us | tenth {} us | median {} us | ninetieth {} us | most {} us | of {} readings", us(0), us(seen.len() / 10), us(seen.len() / 2), us(seen.len() * 9 / 10), us(seen.len() - 1), seen.len())
     }
 
-    /// Reads the yardstick many times, a moment apart, and says what to write in `YARDSTICK_OF_THE_MINI`; then the two parts of it on their
-    /// own (the walk and the fresh pages) and other sizes of each, which is what chose `YARD_STEPS` and `YARD_FRESH` (fix134 t2).
+    /// Reads the yardstick many times, a moment apart, and says what to write in `YARDSTICK_OF_THE_MINI`; then the yardstick of files the same way
+    /// (the line `YARDFILES`, for `FILE_YARDSTICK_OF_THE_MINI`: fix139 i5); then the two parts of the first on their own (the walk and the fresh
+    /// pages) and other sizes of each, which is what chose `YARD_STEPS` and `YARD_FRESH` (fix134 t2).
     #[test]
     #[ignore = "reads the machine; run with --nocapture, beside the load that the gate runs the mini in, to write YARDSTICK_OF_THE_MINI (fix134 t2)"]
     fn the_yardstick_of_this_machine() {
@@ -596,6 +744,13 @@ mod tests {
         // SAFETY: `getloadavg` writes at most 3 doubles into the array it is given.
         unsafe { libc::getloadavg(load.as_mut_ptr(), 3) };
         eprintln!("YARDSTICK {} | YARDSTICK_OF_THE_MINI now says {} us | load {load:?}", spread(seen), YARDSTICK_OF_THE_MINI.as_micros());
+        let files: Vec<Duration> = (0..200)
+            .map(|_| {
+                std::thread::sleep(Duration::from_millis(10));
+                yardstick_files()
+            })
+            .collect();
+        eprintln!("YARDFILES {} | FILE_YARDSTICK_OF_THE_MINI now says {} us | load {load:?}", spread(files), FILE_YARDSTICK_OF_THE_MINI.as_micros());
         let mut table = vec![1_u64; YARD_WORDS];
         for (name, steps, bytes) in [
             ("walk 60,000", 60_000, 0),
@@ -630,6 +785,7 @@ mod tests {
             skipped: false,
             verdict: Verdict::Linear,
             slowness: 1.0,
+            files: None,
         };
         let line = grown.line();
         assert!(line.starts_with("SCALE kit/line | 10 / 40 / 160 | "), "{line}");
