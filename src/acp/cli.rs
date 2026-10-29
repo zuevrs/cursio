@@ -900,13 +900,20 @@ fn run(mut options: Options) -> i32 {
     let backlog = Arc::new(Backlog::new(MOST_QUEUED));
     // The adapter of an agent that goes through a package is made ready before the agent starts: put on this computer the first time (the
     // Thread says so while it waits) and started from its folder after (`adapters`, fix105).
+    // A pane that has no key is no Thread: no window reads the frames, so a person who typed this at a shell is told on the error output
+    // instead, in the same words and from the same second (`list::quiet`).
+    let mut err = std::io::stderr();
+    let mut quiet = super::list::quiet::Quiet::new(&mut err, super::list::quiet::stderr_is_a_screen(), crate::adapters::COUNT_FROM);
     let prepared = super::direct::prepare(&options.command, |event| {
         if let Some(frame) = chat_on_screen(key.as_ref(), &event) {
             let mut stdout = std::io::stdout();
             let _ = stdout.write_all(frame.as_bytes());
             let _ = stdout.flush();
+        } else if let chat::Event::Preparing { who, secs } = &event {
+            quiet.tell(who, Duration::from_secs(u64::from(*secs)));
         }
     });
+    quiet.over(prepared.in_use.is_some(), prepared.say.as_deref());
     let (mut direct, mut said) = (prepared.in_use, prepared.say);
     let first = match start_agent_mode(&command, &cwd, &tx, &backlog, omp_rpc) {
         Ok(agent) => agent,
