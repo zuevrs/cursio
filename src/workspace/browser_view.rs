@@ -3450,6 +3450,7 @@ mod tests {
                     locked: HashSet::new(),
                     strip_seen: (0.0, 0, false),
                     strip_settling: false,
+                    strip_pass: Default::default(),
                     strip_expanded: false,
                     arrived: None,
                     closed: Vec::new(),
