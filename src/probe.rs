@@ -209,6 +209,9 @@ pub fn mark(name: impl FnOnce() -> String) -> Option<AnyElement> {
     Some(
         canvas(
             move |bounds, window, _| {
+                // A window that is drawn for longer than the bound ends its test here (`testkit/wall.rs`).
+                #[cfg(test)]
+                crate::testkit::wall::on_draw();
                 let offset = window.element_offset();
                 let (ox, oy) = (f32::from(offset.x), f32::from(offset.y));
                 let (opacity, mdx, mdy) = current_motion();

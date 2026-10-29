@@ -364,6 +364,8 @@ struct Watchdog {
 impl Watchdog {
     fn start(seed: u64) -> Watchdog {
         use std::sync::atomic::Ordering::Relaxed;
+        // The watchdog is this test's bound, and it watches progress: a night's walk is long on purpose (`testkit::wall`).
+        crate::testkit::wall::own_guard();
         let beat = std::sync::Arc::new(Beat {
             began: std::time::Instant::now(),
             last: std::sync::atomic::AtomicU64::new(0),

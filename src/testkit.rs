@@ -14,3 +14,4 @@ mod fuzz_git;
 pub mod stage;
 pub mod scratch;
 pub mod scale;
+pub mod wall;

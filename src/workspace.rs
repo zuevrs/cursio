@@ -273,6 +273,9 @@ mod model_walk_tests;
 // What the walk found, each cut down to the steps that make it (and mended).
 #[cfg(all(test, feature = "offscreen"))]
 mod fuzz_found_tests;
+// A window that is drawn for longer than the bound ends its test (`testkit/wall.rs`, `fix139` i6).
+#[cfg(all(test, feature = "offscreen"))]
+mod wall_bound_window_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};

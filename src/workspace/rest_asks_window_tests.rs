@@ -15,10 +15,15 @@
 //! is at work asks by timers (about 60 times a second for the Thread and 23 for the window, the same on a display of 60 and one of 120 hertz,
 //! and no callback is left for the next refresh); within a second of the turn's end it all stops.
 //!
-//! The window of seven tabs (the last test) asks for the next refresh for between 1.5 and 2.7 s of the stepped clock after it comes up (which
-//! animation it is was not traced, and how long it takes is told by the real clock, so the run waits for rest and does not count seconds; a
-//! window of one tab has none) and for nothing after that, except that one screen is told every 1.7 s for as long as the test runs. That is the
-//! scrollbar's timer again, and a fault of the test's clocks, not of the window: the bar reads the real clock (`Instant::now`) for when the list
+//! The window of seven tabs (the last test) asks for the next refresh for between 1.5 and 2.7 s of the stepped clock after it comes up, and for
+//! nothing after that, except that one screen is told every 1.7 s for as long as the test runs. The first was traced in fix139 (b405 a): it is
+//! the library's scrollbar coming into view on each terminal screen (`gpui-base-0.7.3/src/scrollbar.rs`: `visibility.running` and the width's
+//! `running` each ask for a frame), which takes the 300 ms of its `enter` by the REAL clock, so a test that steps the clock faster than real time
+//! sees it last 1.5 to 2.7 s (a step of a small window costs 2.5 ms of real time, one of seven tabs 10 ms, and 300 ms is a hundred steps or
+//! thirty); only screens are told, never the window, its strip or its bar; with reduced motion it is the first step and no more
+//! (`the_asks_of_a_window_of_terminals_...`, the last test). It is not of the seven tabs: a window of ONE terminal has it too, and "a window of
+//! one tab has none" was said of the Thread scene of the first tests, which has no terminal screen. The second is the scrollbar's timer: that
+//! is a fault of the test's clocks, not of the window: the bar reads the real clock (`Instant::now`) for when the list
 //! last moved, the timer runs on the stepped one, and a test that takes less than 2 s of real time sees a hold that never ends and a timer that
 //! is set again at each end (the gaps were 1,700 and 1,667 ms, which is 2,000 less the real milliseconds since the list moved); in a window
 //! the two clocks are one and the hold ends once. So this test leaves the screens out. Before fix131 r4 a strip of that kind did not come to
@@ -477,4 +482,40 @@ fn a_window_whose_two_tabs_fit_the_strip_only_without_the_list_of_all_tabs_asks_
         seen.callbacks.len(),
         seen.last_ask()
     );
+}
+
+/// The asks of a window of terminals after it comes up (fix139, b405 a): which view asks, and what ends them. The seven-tab test above waits
+/// for rest and counts no seconds; this one says where the asks of the first second come from, so that a view of the window that begins to ask
+/// is seen at once and the library's scrollbar is not blamed for it.
+#[gpui_kit::test]
+fn the_asks_of_a_window_of_terminals_after_it_comes_up_are_the_scrollbars_of_its_screens_and_end_when_motion_is_reduced(cx: &mut TestAppContext) {
+    if !crate::widgets::moves() || crate::widgets::step_mode() {
+        eprintln!("rest asks: this run does not show motion (a scripted run, or one that steps it by hand); nothing is counted");
+        return;
+    }
+    let _clock = crate::widgets::step_clock_in_test();
+    for (label, reduced) in [("with motion", false), ("with motion reduced", true)] {
+        let (guard, handle, workspace) = a_window_of_tabs(cx, 7, 5, 125);
+        let _ = strip_reports(cx, handle, &workspace, 1100.0, 6);
+        cx.update(|cx| cx.set_reduce_motion(reduced));
+        let seen = run(cx, handle, &workspace, 60, None, true);
+        cx.update_window(handle, |_, window, _| window.remove_window()).expect("the window is open");
+        let _ = park(cx);
+        cx.update(|cx| cx.set_reduce_motion(false));
+        crate::scale::set(crate::config::UiScale(crate::config::UiScale::WHOLE), crate::config::Density::Comfortable);
+        drop(guard);
+        let seen = seen.unwrap_or_else(|why| panic!("{label}: {why}"));
+        let by_whom = seen.by_whom(0, LONGEST_MS);
+        eprintln!("rest asks: seven tabs {label}: told {}; {} steps with callbacks, the last at {:?} ms", said(&by_whom), seen.callbacks.len(), seen.callbacks.last().map(|(at, _)| *at));
+        assert!(by_whom.keys().all(|who| *who == "a screen"), "{label}: only the screens are told, never the window, its strip or its bar: {}", said(&by_whom));
+        if reduced {
+            // The scrollbar snaps: what the first frame asked for is all that is left for the next refresh (a screen is still told once, when its
+            // hold of 2 s ends, as in the tests above).
+            assert!(seen.callbacks.iter().all(|(at, _)| *at <= 1000 / 60 + 1), "{label}: nothing is left for the next refresh after the first frame: {:?}", seen.callbacks);
+        } else {
+            // The scrollbar comes in over its 300 ms: it asks at each step for a while, and then the window is at rest (the run ended by rest).
+            assert!(seen.callbacks.len() > 2, "{label}: the scrollbars' motion asked for frames: {:?}", seen.callbacks);
+            assert!(seen.rested.is_some(), "{label}: the window came to rest: it drew {} frames, the last ask at {:?} ms", seen.drawn, seen.last_ask());
+        }
+    }
 }
