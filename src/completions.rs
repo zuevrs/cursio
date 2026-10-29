@@ -592,11 +592,12 @@ pub fn put_in_place(
     };
     // Bytes, and added to rather than written over: an rc file with a letter in Latin-1 in a comment is not UTF-8, and is
     // still the person's whole shell. A file that cannot be read is said so and left alone.
-    let old = match std::fs::read(&rc.file) {
-        Ok(bytes) => bytes,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Vec::new(),
-        Err(error) => return Err(crate::io_words::cannot("read", rc.file.display(), &error)),
+    let read_rc = || match std::fs::read(&rc.file) {
+        Ok(bytes) => Ok(bytes),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
+        Err(error) => Err(crate::io_words::cannot("read", rc.file.display(), &error)),
     };
+    let old = read_rc()?;
     let seen = String::from_utf8_lossy(&old);
     if rc.lines.iter().all(|line| has_line(&seen, line)) {
         writeln!(out, "{} already has the lines that find them: open a new terminal to use them.", rc.file.display())
@@ -619,6 +620,15 @@ pub fn put_in_place(
     };
     if !answer {
         writeln!(out, "{} was not changed. Add those lines when you like.", rc.file.display()).map_err(to)?;
+        return Ok(());
+    }
+    // The turn for the folder, and the file read again under it: a second Cursio that was told the same at this moment (`cursio completions
+    // install` in two windows) has added the lines while this one looked or waited for its yes, and they are not put in twice.
+    let _turn = crate::install::hold(&rc.file);
+    let old = read_rc()?;
+    if rc.lines.iter().all(|line| has_line(&String::from_utf8_lossy(&old), line)) {
+        writeln!(out, "{} already has the lines that find them: open a new terminal to use them.", rc.file.display())
+            .map_err(to)?;
         return Ok(());
     }
     let mut added = String::new();
