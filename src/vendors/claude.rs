@@ -313,6 +313,16 @@ impl VendorAcpQuirks for ClaudeQuirks {
         }
         Some(("_session/steering", json!({"sessionId": session_id, "prompt": prompt, "_meta": {"steering": {"idleBehavior": "promptRequired"}}})))
     }
+
+    /// The hidden one-off session (a subject line, a pull request's text) is offered no built-in tool: `_meta.claudeCode.options` is what the
+    /// adapter hands the Claude Code SDK as the options of the session (`acp-agent.js` 8884 and 8960: a client's `tools` replaces the preset), and
+    /// the tools' definitions are most of what a question of a few words costs there: 24,631 input tokens with them and 3,655 without, one real
+    /// press each (C48, 2026-10-29). It must NOT be `settingSources: []` (the first try, fix137 i10): that takes away the sign-in of a person who
+    /// keeps a token and a base URL in the `env` block of `~/.claude/settings.json`, and the real adapter then answers `Authentication required`.
+    /// A Thread never asks it: it is the person's own session, with tools.
+    fn one_off_session_meta(&self) -> Option<Value> {
+        Some(json!({"claudeCode": {"options": {"tools": []}}}))
+    }
 }
 
 impl VendorHooks for ClaudeHooks {
