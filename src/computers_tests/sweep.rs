@@ -45,6 +45,8 @@ const SHAPES: &[Shape] = &[
     shape("git", &["diff", "--bogus"], 2, "cursio: --bogus is not an option of this command"),
     shape("git", &["commit"], 1, "cursio: git: a commit needs a message: -m TEXT"),
     shape("git", &["switch", "nonesuch"], 1, "cursio: git: nonesuch: no branch is called so\nerror: pathspec 'nonesuch' did not match any file(s) known to git"),
+    // With no pane the far end is never asked (c4): the refusal is made here, and ends 2 as a fault of the words typed does.
+    shape("project", &["root"], 2, "cursio: on another computer a project is named by its pane: cursio project root --pane PANE --machine NAME"),
     shape("project", &["read", "/nonexistent", "--pane", "1"], 1, "cursio: /nonexistent: it is not in the project"),
     shape("project", &["root", "--pane", "99"], 1, "cursio: no pane is called 99 (`cursio ps` lists them)"),
     shape("project", &["files", "--find", "", "--pane", "1"], 1, "cursio: --find wants a name of 1 to 200 characters"),
