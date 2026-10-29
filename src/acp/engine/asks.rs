@@ -824,10 +824,14 @@ impl Engine {
 
     /// The person goes to another question of the set that is asked (`Input::Step`): what they picked and wrote in the one they leave is
     /// kept as it is now (nothing picked puts back to nothing what was kept), and the set is asked again at `to`, with what was kept of it.
-    /// Nothing goes to the agent. A step to where the set is, to a place it does not have, or for what is not asked now, keeps nothing.
+    /// Nothing goes to the agent. A step to where the set is, or for what is not asked now, keeps nothing. A step to a place that the set does not
+    /// have (past its last question: the one step that the program refuses for how far it goes) is refused in a note of its own, and the files that
+    /// were said just before it stay for the question that waits (fix127, r4, b377): a person who sees the note and tries again says them again, as
+    /// the window does before every step and answer, and the answer that comes next takes them if nobody does, as it would have.
     pub(super) fn step_questions(&mut self, ask: u64, to: usize, chosen: &[usize], text: Option<&str>, out: &mut Vec<Out>) {
         // What the window said of files just before is for this step alone: it is taken here, so that a way out below never leaves it to be
-        // given to another question.
+        // given to another question (a window whose idea of the place is old says a step to where the set is, with the files of the place that it
+        // thinks it is at, and they are not this question's).
         let files = self.take_answer_files(ask);
         let Some(front) = self.asks.front() else {
             return;
@@ -835,7 +839,13 @@ impl Engine {
         let What::Questions { queries, at, .. } = &front.what else {
             return;
         };
-        if front.chat_id != ask || to >= queries.len() {
+        if front.chat_id != ask {
+            return;
+        }
+        if to >= queries.len() {
+            let words = format!("the step goes past the last question: this set has {}", queries.len());
+            self.answer_files = (!files.is_empty()).then_some((ask, files));
+            self.window(out, chat::Event::Note { text: words, bad: true });
             return;
         }
         if to == *at {

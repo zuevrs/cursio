@@ -195,3 +195,75 @@ fn what_is_not_a_question_takes_no_files_and_a_window_that_says_them_anyway_is_t
     let notes = notes_of(&talk.heard());
     assert_eq!(notes, ["files go only with the answer to a question".to_string()], "{notes:?}");
 }
+
+#[test]
+fn a_step_past_the_last_question_is_refused_in_a_note_of_its_own_and_the_files_said_with_it_stay_for_the_question() {
+    // fix127, r4 (b377): the step was dropped in silence and took the files with it, so the person who tried again had a card that said nothing and
+    // an answer that went without the files. The window's own guard never says a step past the set; another client, or an old window, may.
+    let (mut talk, id) = set_asked(69);
+    let first = files_of(&[("one.txt", 1), ("two.txt", 2)]);
+    talk.says(chat::Input::Attach { ask: id, files: first.clone() });
+    talk.says(chat::Input::Step { ask: id, to: 7, chosen: vec![1], text: Some("not kept".into()) });
+    let told = talk.heard();
+    assert_eq!(notes_of(&told), ["the step goes past the last question: this set has 2"], "the step says why it was refused, in its own words");
+    assert!(!told.iter().any(|event| matches!(event, chat::Event::Ask { .. })), "no question is asked again, the set did not move: {told:?}");
+    assert!(the_answer(&talk, 69).is_none(), "nothing goes to the agent");
+    // The files stayed: a step that is taken, with no files said of its own, keeps them for the question it leaves, and going back gives them
+    // to the window with what was picked in it (what the refused step carried was not kept).
+    talk.says(chat::Input::Step { ask: id, to: 1, chosen: vec![1], text: None });
+    talk.heard();
+    talk.says(chat::Input::Step { ask: id, to: 0, chosen: vec![], text: None });
+    let (title, shape) = told_question(&talk.heard());
+    assert_eq!((title.as_str(), shape.files.as_slice(), shape.picked.as_slice(), shape.typed.as_deref()), ("Which mode?", first.as_slice(), &[1][..], None));
+    // A second try that says the files again (as the window does before each step) replaces what was said, it does not add to it.
+    let second = files_of(&[("three.txt", 3)]);
+    talk.says(chat::Input::Attach { ask: id, files: second.clone() });
+    talk.says(chat::Input::Step { ask: id, to: 9, chosen: vec![], text: None });
+    assert_eq!(notes_of(&talk.heard()).len(), 1, "the refusal is said each time");
+    talk.says(chat::Input::Attach { ask: id, files: second.clone() });
+    talk.says(chat::Input::Step { ask: id, to: 1, chosen: vec![1], text: None });
+    talk.heard();
+    talk.says(chat::Input::Step { ask: id, to: 0, chosen: vec![], text: None });
+    let (_, shape) = told_question(&talk.heard());
+    assert_eq!(shape.files, second, "the files that were said last are the question's");
+    // And an answer that comes after the refused step, with no files said before it, takes the files that stayed.
+    let (mut talk, id) = set_asked(70);
+    let kept = files_of(&[("kept.txt", 4)]);
+    talk.says(chat::Input::Attach { ask: id, files: kept.clone() });
+    talk.says(chat::Input::Step { ask: id, to: 2, chosen: vec![], text: None });
+    talk.heard();
+    talk.says(chat::Input::Pick { ask: id, chosen: vec![0], text: None });
+    talk.says(chat::Input::Pick { ask: id, chosen: vec![0], text: None });
+    assert_eq!(the_answer(&talk, 70).unwrap()["result"]["outcome"]["answers"][0]["freeformText"], json!(format!("Attached file: {}", kept[0])));
+}
+
+#[test]
+fn a_step_to_where_the_set_is_or_for_another_ask_keeps_nothing_and_the_files_said_with_it_are_not_the_questions() {
+    // The other two steps that the program does not take stay as they were, and for a reason (fix127, r4): a window whose idea of the place is old
+    // (the second press of a double click) says a step to where the set is, with the files of the place that it thinks it is at, and those files
+    // were kept for that place by the step before. They must not be given to the question that is asked now.
+    let (mut talk, id) = set_asked(71);
+    let one = files_of(&[("one.txt", 1)]);
+    talk.says(chat::Input::Attach { ask: id, files: one.clone() });
+    talk.says(chat::Input::Step { ask: id, to: 1, chosen: vec![0], text: None });
+    talk.heard();
+    talk.says(chat::Input::Attach { ask: id, files: files_of(&[("stale.txt", 2)]) });
+    talk.says(chat::Input::Step { ask: id, to: 1, chosen: vec![1], text: None });
+    let told = talk.heard();
+    assert!(notes_of(&told).is_empty(), "it is no error, the set is where the step goes: {told:?}");
+    let (title, shape) = told_question(&told);
+    assert_eq!((title.as_str(), shape.step, shape.files.is_empty(), shape.picked.is_empty()), ("Run the tests?", Some((1, 2)), true, true), "the question as it was kept");
+    // A step for an ask that is not the one that waits is not this question's either: it is dropped with its files.
+    talk.says(chat::Input::Attach { ask: id, files: files_of(&[("other.txt", 3)]) });
+    talk.says(chat::Input::Step { ask: id + 100, to: 0, chosen: vec![], text: None });
+    assert!(talk.heard().is_empty(), "a step for another ask says nothing");
+    talk.says(chat::Input::Pick { ask: id, chosen: vec![0], text: None });
+    assert_eq!(
+        the_answer(&talk, 71).unwrap()["result"]["outcome"]["answers"],
+        json!([
+            {"questionId": "mode", "selectedOptionIds": ["agent"], "freeformText": format!("Attached file: {}", one[0])},
+            {"questionId": "tests", "selectedOptionIds": ["yes"]},
+        ]),
+        "the first question has its own file and the second has none"
+    );
+}
