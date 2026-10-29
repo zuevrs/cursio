@@ -511,11 +511,23 @@ pub(crate) fn children_room(config: &config::OrchestrationConfig, relations: &[R
     config.max_children.saturating_sub(at_work).min(open_ceiling(config.max_children).saturating_sub(open))
 }
 
+/// What a refusal about one of the person's limits says last, to the agent that hears it: the limit is the person's, and so are Cursio's own
+/// settings and its `config.toml`. The agent has ways of its own, and each refusal names them before this. It used to end with where to RAISE
+/// the number, and a real omp Manager that the cap refused took that for an instruction to itself: it read `config.toml` and wrote a bigger
+/// `max_children` into the person's own file (found by the real checks of 2026-10-29), and `check_caps` reads the file again at every start, so
+/// the very next start would have been let through. A cap that the agent may raise is no cap. The person's way (Settings, Agents) is told
+/// where a person reads it: `family::refusal_note`, on the Manager's row. `key` is the setting's name; `family::refusal_note` reads
+/// `max_children`, `max_depth` and `orchestration.enabled` back out of the words, so each stays in them.
+fn the_persons_limit(key: &str) -> String {
+    format!("The limit (`{key}`) is the person's: Cursio's own settings and config.toml are not yours to change")
+}
+
 /// What a start (and an adoption) is told when the helpers at work fill `max_children`. The number after `already started` is read back by
 /// `family::refusal_note` for the rail's note, so the words keep that shape.
 fn at_work_refusal(parent: u32, at_work: u32) -> String {
     format!(
-        "refused: pane {parent} already started {at_work} agents that are still at work (starting, working or waiting for you); helpers that are finished do not count, so wait for one to finish, or raise `orchestration.max_children` in config.toml or Settings"
+        "refused: pane {parent} already started {at_work} agents that are still at work (starting, working or waiting for you); helpers that are finished do not count, so wait for one to finish, do the work yourself, or tell the person. {}",
+        the_persons_limit("orchestration.max_children")
     )
 }
 
@@ -527,15 +539,56 @@ fn kept_open_refusal(parent: u32, open: u32, at_work: u32, max_children: u32) ->
     } else {
         ("all at work".to_string(), "wait for one to finish")
     };
-    // Raising `max_children` helps only while four times it is still under the fixed most.
-    let raise = if max_children.saturating_mul(OPEN_PER_PLACE) < OPEN_MOST {
-        ", or raise `orchestration.max_children` in config.toml or Settings"
-    } else {
-        ""
-    };
     format!(
-        "refused: pane {parent} already started {open} agents and keeps all of them open ({who}); at most {} may stay open (four times `orchestration.max_children`, up to {OPEN_MOST}), so {advice}{raise}",
-        open_ceiling(max_children)
+        "refused: pane {parent} already started {open} agents and keeps all of them open ({who}); at most {} may stay open (four times `orchestration.max_children`, up to {OPEN_MOST}), so {advice}, do the work yourself, or tell the person. {}",
+        open_ceiling(max_children),
+        the_persons_limit("orchestration.max_children")
+    )
+}
+
+/// What a start is told when `orchestration.enabled` is off: no agent may start agents here. Said the same by a start, by a tab that opens
+/// several panes and by a plugin that starts a pane. `family::refusal_note` reads `orchestration is disabled` and `orchestration.enabled`.
+pub(crate) fn orchestration_off_refusal() -> String {
+    format!(
+        "refused: subagent orchestration is disabled, so no agent may start agents here: do the work yourself, or tell the person. {}",
+        the_persons_limit("orchestration.enabled")
+    )
+}
+
+/// What a start (and a tab that opens panes) is told when the pane that asks is as deep in a family of agents as `max_depth` allows.
+/// `family::refusal_note` reads the number after `max_depth =`.
+fn too_deep_refusal(parent: u32, parent_depth: u32, max_depth: u32) -> String {
+    format!(
+        "refused: pane {parent} is at subagent depth {parent_depth} (max_depth = {max_depth}); a pane this deep starts no more helpers: do the work yourself, or tell the person. {}",
+        the_persons_limit("orchestration.max_depth")
+    )
+}
+
+/// What a tab that asks for more panes than `max_tab_panes` is told.
+fn too_many_tab_panes_refusal(most: u32, asked: usize) -> String {
+    format!(
+        "refused: a tab may open at most {most} panes ({asked} asked for); open fewer at once, or tell the person. {}",
+        the_persons_limit("orchestration.max_tab_panes")
+    )
+}
+
+/// What the person's own drop of a pane on a Manager is told when the family would go deeper than `max_depth` (`check_adoption`). A window
+/// reads it, and the person sees the note of `family::refusal_note` and not these words.
+fn too_deep_to_adopt_refusal(deepest: u32, max_depth: u32) -> String {
+    format!(
+        "refused: that would put a pane at subagent depth {deepest} (max_depth = {max_depth}); drop it on a pane that is higher up. {}",
+        the_persons_limit("orchestration.max_depth")
+    )
+}
+
+/// What a plugin's input is told when the pane it types into is busy and the input may not be held (`gate_plugin_input`): the way on is to wait.
+const TARGET_BUSY: &str = "refused: target pane is busy; try again when it is idle";
+
+/// What an agent is told when it aims a call at the pane that it runs in (typing into it, pressing keys in it, answering it, ending it). The
+/// MCP tools and a request that the server gets say the same words.
+pub(crate) fn own_pane_refusal(pane: u32) -> String {
+    format!(
+        "pane {pane} is the pane you are running in: typing into it, pressing keys in it, answering it or ending it is not yours to do. Start a pane of your own with pane_spawn or agent_start."
     )
 }
 
@@ -614,7 +667,7 @@ pub(crate) fn check_idem_table(
             IdemOutcome::Replay(existing.pane)
         } else {
             IdemOutcome::Mismatch(format!(
-                "refused: idempotence key `{key}` was already used for another command (pane {})",
+                "refused: idempotence key `{key}` was already used for another command (pane {}); use a new key for a different command",
                 existing.pane
             ))
         }
@@ -634,18 +687,12 @@ pub(crate) fn check_orchestration_caps(
         return Ok(());
     };
     if !config.enabled {
-        return Err(
-            "refused: subagent orchestration is disabled; set `orchestration.enabled = true` in config.toml or Settings"
-                .to_string(),
-        );
+        return Err(orchestration_off_refusal());
     }
     let child_depth = spawn_depth_from(relations, parent);
     if child_depth > config.max_depth {
         let parent_depth = agent_depth_of(relations, parent);
-        return Err(format!(
-            "refused: pane {parent} is at subagent depth {parent_depth} (max_depth = {}); raise `orchestration.max_depth` in config.toml or Settings",
-            config.max_depth
-        ));
+        return Err(too_deep_refusal(parent, parent_depth, config.max_depth));
     }
     // Two ceilings (fix92, t1): the helpers AT WORK may be `max_children`, and every pane that is kept open, finished ones too, at most
     // `open_ceiling`. The first is the cap he knows; the second only stops helpers that nobody closes from piling up.
@@ -669,7 +716,7 @@ pub(crate) fn check_orchestration_caps(
 /// never refused.
 pub(crate) fn check_adoption(config: &config::OrchestrationConfig, relations: &[Relation], pane: u32, parent: u32) -> Result<(), String> {
     if pane == parent {
-        return Err("refused: a pane cannot go under itself".to_string());
+        return Err("refused: a pane cannot go under itself; drop it on another pane".to_string());
     }
     let (Some(this), Some(_)) = (relations.iter().find(|rel| rel.id == pane), relations.iter().find(|rel| rel.id == parent)) else {
         return Err("no such pane".to_string());
@@ -680,17 +727,14 @@ pub(crate) fn check_adoption(config: &config::OrchestrationConfig, relations: &[
     let pairs: Vec<(u32, Option<u32>)> = relations.iter().map(|rel| (rel.id, rel.parent)).collect();
     let below = wire::subtree_panes(pane, &pairs);
     if below.contains(&parent) {
-        return Err(format!("refused: pane {parent} is under pane {pane} already; a pane cannot go under one that it began"));
+        return Err(format!("refused: pane {parent} is under pane {pane} already; a pane cannot go under one that it began: drop it on another pane"));
     }
     // Where each pane of the family that moves would stand, counted as a start counts: by the agents above it.
     let moved: Vec<Relation> =
         relations.iter().map(|rel| if rel.id == pane { Relation { parent: Some(parent), ..rel.clone() } } else { rel.clone() }).collect();
     let deepest = below.iter().map(|id| agent_depth_of(&moved, *id)).max().unwrap_or(0);
     if deepest > config.max_depth {
-        return Err(format!(
-            "refused: that would put a pane at subagent depth {deepest} (max_depth = {}); raise `orchestration.max_depth` in config.toml or Settings",
-            config.max_depth
-        ));
+        return Err(too_deep_to_adopt_refusal(deepest, config.max_depth));
     }
     adoption_room(config, relations, this, parent)
 }
@@ -1832,10 +1876,7 @@ impl Server {
             } => {
                 let cfg = config::Config::load().0;
                 if !cfg.orchestration.enabled {
-                    return Err((
-                        ERR_CAP_REACHED.into(),
-                        "refused: subagent orchestration is disabled".into(),
-                    ));
+                    return Err((ERR_CAP_REACHED.into(), orchestration_off_refusal()));
                 }
                 let input = command.map(|c| if c.ends_with('\n') { c } else { format!("{c}\n") });
                 match self.launch(wire::Launch {
@@ -1879,10 +1920,7 @@ impl Server {
             } => {
                 let cfg = config::Config::load().0;
                 if !cfg.orchestration.enabled {
-                    return Err((
-                        ERR_CAP_REACHED.into(),
-                        "refused: subagent orchestration is disabled".into(),
-                    ));
+                    return Err((ERR_CAP_REACHED.into(), orchestration_off_refusal()));
                 }
                 let line = match prompt.as_deref().map(str::trim).filter(|p| !p.is_empty()) {
                     Some(p) => {
@@ -2047,7 +2085,7 @@ impl Server {
         }
         match decide_input(InputCaller::Agent, state, human_typed_recently, false, false) {
             InputDecision::Send => Ok(()),
-            InputDecision::HoldUntilIdle => Err("refused: target pane is busy".to_string()),
+            InputDecision::HoldUntilIdle => Err(TARGET_BUSY.to_string()),
             InputDecision::Refuse(msg) => Err(msg),
         }
     }
@@ -3984,11 +4022,7 @@ impl Server {
         }
         let max_panes = config.orchestration.max_tab_panes as usize;
         if spec.panes.len() > max_panes {
-            let message = format!(
-                "refused: a tab may open at most {} panes ({} asked for); raise `orchestration.max_tab_panes` in config.toml or Settings",
-                config.orchestration.max_tab_panes,
-                spec.panes.len()
-            );
+            let message = too_many_tab_panes_refusal(config.orchestration.max_tab_panes, spec.panes.len());
             if let Some(parent) = parent_pane {
                 self.tell_everyone(&Reply::Refused { parent, message: message.clone() });
             }
@@ -3997,17 +4031,14 @@ impl Server {
         if let Some(parent) = parent_pane {
             let relations = self.relations(config);
             if !config.orchestration.enabled {
-                let message = "refused: subagent orchestration is disabled; set `orchestration.enabled = true` in config.toml or Settings".to_string();
+                let message = orchestration_off_refusal();
                 self.tell_everyone(&Reply::Refused { parent, message: message.clone() });
                 return Err(message);
             }
             let child_depth = spawn_depth_from(&relations, parent);
             if child_depth > config.orchestration.max_depth {
                 let parent_depth = agent_depth_of(&relations, parent);
-                let message = format!(
-                    "refused: pane {parent} is at subagent depth {parent_depth} (max_depth = {}); raise `orchestration.max_depth` in config.toml or Settings",
-                    config.orchestration.max_depth
-                );
+                let message = too_deep_refusal(parent, parent_depth, config.orchestration.max_depth);
                 self.tell_everyone(&Reply::Refused { parent, message: message.clone() });
                 return Err(message);
             }
@@ -4431,9 +4462,7 @@ impl Server {
                     if from == Some(pane) {
                         client.reply(&Reply::Error {
                             pane: Some(pane),
-                            message: format!(
-                                "pane {pane} is the pane you are running in: typing into it, pressing keys in it, answering it or ending it is not yours to do. Start a pane of your own with pane_spawn or agent_start."
-                            ),
+                            message: own_pane_refusal(pane),
                         });
                     } else {
                         match self.interrupt(pane) {
@@ -5952,6 +5981,12 @@ mod unwaited_tests;
 #[cfg(test)]
 #[path = "server_disk_failure_tests.rs"]
 mod disk_failure_tests;
+
+/// Every refusal that the server and the tools word for an agent: each starts `refused:`, names a way that is the agent's, and none tells the
+/// agent to raise or change a limit that is the person's (fix132 r1: a real Manager that was refused wrote a bigger cap into the person's file).
+#[cfg(test)]
+#[path = "server_refusal_words_tests.rs"]
+mod refusal_words_tests;
 
 fn start_daemon() -> std::io::Result<()> {
     use std::os::unix::process::CommandExt as _;
@@ -8397,7 +8432,8 @@ sleep 6
         // When orchestration.enabled = false, any spawn with parent_pane = Some(_) is refused, while None works.
         let disabled = config::OrchestrationConfig { enabled: false, max_depth: 2, max_children: 6, max_tab_panes: 8 };
         let err = check_orchestration_caps(&disabled, &server.relations(&cfg), Some(1)).unwrap_err();
-        assert!(err.starts_with("refused:") && err.contains("orchestration.enabled = true"), "{err}");
+        // Mended to the NEW fact (fix132 r1): the refusal no longer tells an agent to set `orchestration.enabled = true`; it names the switch and says it is the person's.
+        assert!(err.starts_with("refused:") && err.contains("`orchestration.enabled`") && !err.contains("= true"), "{err}");
         assert!(check_orchestration_caps(&disabled, &server.relations(&cfg), None).is_ok());
 
         let _ = std::fs::remove_dir_all(&dir);
@@ -9118,7 +9154,8 @@ sleep 6
         assert_eq!(ok(&orch(1, 6), 99, 1), Err("no such pane".to_string()));
         assert_eq!(ok(&orch(1, 6), 8, 99), Err("no such pane".to_string()));
         // A circle: not under itself, not under a pane that it began, nor under one that one of them began.
-        assert_eq!(ok(&orch(9, 9), 1, 1), Err("refused: a pane cannot go under itself".to_string()));
+        // Mended to the NEW fact (fix132 r1): every refusal names a way, so this one says where to drop the pane instead.
+        assert_eq!(ok(&orch(9, 9), 1, 1), Err("refused: a pane cannot go under itself; drop it on another pane".to_string()));
         for under in [2, 3] {
             let said = ok(&orch(9, 9), 1, under).unwrap_err();
             assert!(said.starts_with("refused:") && said.contains(&format!("pane {under} is under pane 1 already")), "{said}");
