@@ -313,14 +313,6 @@ impl VendorAcpQuirks for ClaudeQuirks {
         }
         Some(("_session/steering", json!({"sessionId": session_id, "prompt": prompt, "_meta": {"steering": {"idleBehavior": "promptRequired"}}})))
     }
-
-    /// The hidden one-off session (a subject line, a pull request's text) asks the adapter for no settings files: `_meta.claudeCode.options`
-    /// is what the adapter hands the Claude Code SDK as the options of the session (`acp-agent.js` 8861 and 8960, where the default is
-    /// `["user", "project", "local"]` and a client's own `settingSources` replaces it), and an empty list loads none of the person's
-    /// settings, hooks and rules, which a question for a few words does not use. A Thread never asks it: it is the person's own session.
-    fn one_off_session_meta(&self) -> Option<Value> {
-        Some(json!({"claudeCode": {"options": {"settingSources": []}}}))
-    }
 }
 
 impl VendorHooks for ClaudeHooks {
