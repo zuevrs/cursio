@@ -5,7 +5,8 @@ use crate::config::{self, Config};
 use crate::config_edit;
 use crate::control::{self, Args};
 use crate::plugin_host::{self, ApprovalStore, Budgets, Engine};
-use crate::plugin_proto::{PluginStatus, PluginSummary};
+use crate::plugin_install::UpdateOutcome;
+use crate::plugin_proto::{BuildStatus, PluginStatus, PluginSummary};
 use crate::server::Line;
 use crate::wire::{Reply, Request};
 use std::io::{BufRead, IsTerminal, Write};
@@ -169,6 +170,36 @@ fn status_text(status: &PluginStatus) -> String {
     }
 }
 
+/// What is wrong with the last build of a plugin, when something is. It is read from the record that `cursio plugin build` (and a turn-on)
+/// writes to `build.json`, never found out by building again: a plugin that was never built (`not built`) and one whose build went well
+/// are not in trouble, and a record with no state that says it did not go well is a failed build.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum BuildTrouble {
+    Failed,
+    TimedOut,
+}
+
+fn build_trouble(last: Option<&BuildStatus>) -> Option<BuildTrouble> {
+    let last = last?;
+    match last.state.as_deref() {
+        _ if last.ok => None,
+        Some("not built") => None,
+        Some("timeout") => Some(BuildTrouble::TimedOut),
+        _ => Some(BuildTrouble::Failed),
+    }
+}
+
+/// The STATUS of a plugin in `list` and `doctor`: `off` says nothing of a plugin that cannot be turned on because its last build failed
+/// (fix132 r3, F20: `off` there sent a person to `enable`, which builds it again and fails again), so for such a plugin it is `build failed`.
+/// Every other status is `status_text`'s, and the JSON keeps `status` and `build` as they were.
+fn status_words(p: &PluginSummary) -> String {
+    match (&p.status, build_trouble(p.last_build.as_ref())) {
+        (PluginStatus::Off, Some(BuildTrouble::Failed)) => "build failed".to_string(),
+        (PluginStatus::Off, Some(BuildTrouble::TimedOut)) => "build timed out".to_string(),
+        _ => status_text(&p.status),
+    }
+}
+
 /// Formats `PluginSummary` items as a pretty JSON string for `cursio plugin list --json`.
 /// Includes `"build"` as an alias of `"last_build"` when build state is present.
 pub fn format_list_json(plugins: &[PluginSummary]) -> Result<String, String> {
@@ -213,7 +244,7 @@ fn list(rest: &[String]) -> Result<i32, String> {
             } else {
                 p.version.clone()
             },
-            status_text(&p.status),
+            status_words(p),
             if p.description.is_empty() {
                 "-".to_string()
             } else {
@@ -450,12 +481,34 @@ fn logs(rest: &[String]) -> Result<i32, String> {
 }
 
 fn diagnose_plugin(p: &PluginSummary) -> (bool, String) {
+    diagnose_plugin_in(p, &config::data_dir())
+}
+
+/// What `doctor` says of one plugin; `data_dir` is where `build.log` of its last build is kept.
+fn diagnose_plugin_in(p: &PluginSummary, data_dir: &std::path::Path) -> (bool, String) {
     match &p.status {
         PluginStatus::Running => (true, "running".to_string()),
-        PluginStatus::Off => (
-            true,
-            format!("off (run `cursio plugin enable {}` to turn it on)", p.id),
-        ),
+        // A plugin that is off because its last build failed is not "off, run enable": enabling builds it again, and the source is what
+        // is wrong (fix132 r3, F21). The words say where the compiler's text is and what to do, from the record and with no new build.
+        PluginStatus::Off => match build_trouble(p.last_build.as_ref()) {
+            Some(BuildTrouble::Failed) => (
+                false,
+                format!(
+                    "the last build failed (see {}): fix the source and run cursio plugin build {}",
+                    crate::plugin_build::build_log_path(data_dir, &p.id).display(),
+                    p.id
+                ),
+            ),
+            Some(BuildTrouble::TimedOut) => (
+                false,
+                format!(
+                    "the last build did not end in time (see {}): run cursio plugin build {} again",
+                    crate::plugin_build::build_log_path(data_dir, &p.id).display(),
+                    p.id
+                ),
+            ),
+            None => (true, format!("off (run `cursio plugin enable {}` to turn it on)", p.id)),
+        },
         PluginStatus::Building => (true, "building".to_string()),
         PluginStatus::NeedsApproval => (
             false,
@@ -486,7 +539,7 @@ fn doctor(rest: &[String]) -> Result<i32, String> {
     let mut rows = vec![vec!["ID".to_string(), "STATUS".into(), "DIAGNOSIS".into()]];
     for p in &plugins {
         let (ok, diagnosis) = diagnose_plugin(p);
-        rows.push(vec![p.id.clone(), status_text(&p.status), diagnosis.clone()]);
+        rows.push(vec![p.id.clone(), status_words(p), diagnosis.clone()]);
         json_items.push(serde_json::json!({
             "id": p.id,
             "status": p.status,
@@ -755,6 +808,37 @@ fn changed_note(manifest: bool, program: bool) -> &'static str {
     }
 }
 
+/// The line of `plugin update` for one plugin. A plugin that was copied from a folder has no revisions (`updated folder -> folder` said
+/// nothing, fix132 r3, F22), so it says where it was updated from and that nothing is versioned there; one from git keeps `OLD -> NEW`.
+fn update_line(out: &UpdateOutcome) -> String {
+    let note = changed_note(out.manifest_changed, out.program_changed);
+    if out.old_rev == crate::plugin_install::FOLDER_REV && out.new_rev == crate::plugin_install::FOLDER_REV {
+        format!("{}: updated from the folder (nothing is versioned there){note}", out.id)
+    } else if out.old_rev.trim().is_empty() {
+        // A record that named no revision before: there is no first half of `OLD -> NEW` to write.
+        format!("{}: updated to {}{note}", out.id, crate::plugin_proto::short_rev(&out.new_rev))
+    } else {
+        let (old, new) = (crate::plugin_proto::short_rev(&out.old_rev), crate::plugin_proto::short_rev(&out.new_rev));
+        format!("{}: updated {old} -> {new}{note}", out.id)
+    }
+}
+
+/// The line of `plugin rollback`: the revision it went back to where there is one, and for a plugin from a folder (`rolled back to folder`
+/// named no revision) the day of the copy that was brought back, which is the one made just before the update it undoes. `copy_made` is
+/// that copy's moment in milliseconds (`newest_snapshot_ms`).
+fn rollback_line(id: &str, rev: &str, copy_made: Option<u64>) -> String {
+    if !rev.is_empty() && rev != crate::plugin_install::FOLDER_REV {
+        return format!("{id}: rolled back to {}", crate::plugin_proto::short_rev(rev));
+    }
+    match copy_made {
+        Some(ms) => {
+            let day = crate::project::threads::day_of(std::time::UNIX_EPOCH + std::time::Duration::from_millis(ms));
+            format!("{id}: rolled back to the copy of {day}")
+        }
+        None => format!("{id}: rolled back to the copy that was kept before the last update"),
+    }
+}
+
 fn update_plugin_cmd(rest: &[String]) -> Result<i32, String> {
     let args = Args::read(rest, &["--all"], &[])?;
     let from_pane = control::current_pane().is_some() || std::env::var_os("CURSIO_PANE").is_some();
@@ -774,13 +858,7 @@ fn update_plugin_cmd(rest: &[String]) -> Result<i32, String> {
         for (id, res) in outcomes {
             match res {
                 Ok(out) => {
-                    println!(
-                        "{}: updated {} -> {}{}",
-                        out.id,
-                        crate::plugin_proto::short_rev(&out.old_rev),
-                        crate::plugin_proto::short_rev(&out.new_rev),
-                        changed_note(out.manifest_changed, out.program_changed)
-                    );
+                    println!("{}", update_line(&out));
                     if let Ok(mut line) = Line::open(false) {
                         let _ = line.call(&Request::PluginReload { id });
                     }
@@ -798,13 +876,7 @@ fn update_plugin_cmd(rest: &[String]) -> Result<i32, String> {
         return Err("which plugin? `cursio plugin update ID | --all`".to_string());
     };
     let out = crate::plugin_install::update_plugin(id, &opts)?;
-    println!(
-        "{}: updated {} -> {}{}",
-        out.id,
-        crate::plugin_proto::short_rev(&out.old_rev),
-        crate::plugin_proto::short_rev(&out.new_rev),
-        changed_note(out.manifest_changed, out.program_changed)
-    );
+    println!("{}", update_line(&out));
     if let Ok(mut line) = Line::open(false) {
         let _ = line.call(&Request::PluginReload { id: id.clone() });
     }
@@ -819,12 +891,10 @@ fn rollback_plugin_cmd(rest: &[String]) -> Result<i32, String> {
     let from_pane = control::current_pane().is_some() || std::env::var_os("CURSIO_PANE").is_some();
     let (cfg, _) = Config::load();
     let opts = crate::plugin_install::InstallOptions::from_env_and_config(&cfg, from_pane);
+    // Asked before the restore: it is the copy that the restore brings back.
+    let copy_made = crate::plugin_install::newest_snapshot_ms(&opts.data_dir, id);
     let src = crate::plugin_install::rollback_plugin(id, &opts)?;
-    println!(
-        "{}: rolled back to {}",
-        id,
-        crate::plugin_proto::short_rev(&src.rev)
-    );
+    println!("{}", rollback_line(id, &src.rev, copy_made));
     if let Ok(mut line) = Line::open(false) {
         let _ = line.call(&Request::PluginReload { id: id.clone() });
     }
@@ -1119,4 +1189,8 @@ mod plugin_sdk_tests;
 #[cfg(test)]
 #[path = "plugin_turn_on_tests.rs"]
 mod plugin_turn_on_tests;
+
+#[cfg(test)]
+#[path = "plugin_cmd_words_tests.rs"]
+mod plugin_cmd_words_tests;
 
