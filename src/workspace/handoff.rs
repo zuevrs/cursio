@@ -350,6 +350,10 @@ impl Workspace {
             chat.update(cx, |chat, cx| chat.restore_after_restart(carry, prelude, window, cx));
         }
         if let Some((prompt, files, unsent)) = first_prompt {
+            // What the person says while the new agent starts waits for this message (`Terminal::pointer_waits`): the agent reads the brief first.
+            if let Some(pane) = self.panes.get(&new_pane) {
+                pane.terminal.update(cx, |terminal, _| terminal.pointer_waits = true);
+            }
             self.say_files_when_up(new_pane, prompt, files, unsent, window, cx);
         }
     }
@@ -586,11 +590,23 @@ impl Workspace {
                     if step == PromptPoll::Expired {
                         this.say(pane, unsent.clone(), true, cx);
                     }
+                    // The message went or was given up: what a person said meanwhile (`Terminal::pointer_waits`) goes now, after it.
+                    if step != PromptPoll::Wait
+                        && let Some(terminal) = this.panes.get(&pane).map(|pane| pane.terminal.clone())
+                    {
+                        terminal.update(cx, |terminal, cx| {
+                            if std::mem::take(&mut terminal.pointer_waits) {
+                                cx.notify();
+                            }
+                        });
+                    }
                     step
                 });
                 match step {
                     Ok(PromptPoll::Sent | PromptPoll::Expired) | Err(_) => return,
-                    Ok(PromptPoll::Wait) => cx.background_executor().timer(Duration::from_millis(200)).await,
+                    // A look at the agent is a few reads of memory: it is made often enough that the message is on its way in the frame after the
+                    // agent said it is up (it was 200 ms, and the pointer to a brief reached the agent 115 to 298 ms late: `where_the_time_goes.md`).
+                    Ok(PromptPoll::Wait) => cx.background_executor().timer(Duration::from_millis(50)).await,
                 }
             }
         })
