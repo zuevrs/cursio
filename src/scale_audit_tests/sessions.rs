@@ -27,7 +27,7 @@ fn tail_work(mib: usize) -> impl FnOnce() -> (Vec<crate::chat::PreviewRow>, Scra
 }
 
 pub(super) fn tail_preview() -> Grown {
-    fixed("sessions/tail_preview", 10).grow(tail_work)
+    fixed("sessions/tail_preview", 10).reads_files().grow(tail_work)
 }
 
 /// What the index reads from a whole file, line by line: every line that is not a big tool result is parsed (the file is read to 512 MiB, the
@@ -38,7 +38,7 @@ fn read_work(mib: usize) -> impl FnOnce() -> (Option<Vec<Said>>, Scratch) {
 }
 
 pub(super) fn read_messages() -> Grown {
-    fixed("sessions/read_messages", 4).grow(read_work)
+    fixed("sessions/read_messages", 4).reads_files().grow(read_work)
 }
 
 /// The records of `threads` sessions of a person's: each with forty messages of a few sentences.

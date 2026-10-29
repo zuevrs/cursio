@@ -96,7 +96,7 @@ fn runs_work(runs: usize) -> impl FnOnce() -> (Vec<Run>, Scratch) {
 }
 
 pub(super) fn runs_load() -> Grown {
-    fixed("text/runs_load", 1_200).grow(runs_work)
+    fixed("text/runs_load", 1_200).reads_files().grow(runs_work)
 }
 
 #[test]
