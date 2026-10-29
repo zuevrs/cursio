@@ -437,6 +437,14 @@ pub trait VendorAcpQuirks: Send + Sync {
         None
     }
 
+    /// The `_meta` that the hidden one-off session of Cursio's own (`acp::write_within`: a subject line, a pull request's text) puts in its
+    /// `session/new`, for an agent that has a way to be told to start lighter than a Thread does (Claude Code's adapter: `settingSources: []`
+    /// reads none of the person's settings files, which the Thread of the same agent does read). `None`, the default, is the request as it
+    /// always was. The Thread's own `session/new` never asks this: a Thread keeps the person's settings, hooks and rules.
+    fn one_off_session_meta(&self) -> Option<serde_json::Value> {
+        None
+    }
+
     /// Returns a JSON-RPC `(method, params)` notice when a user message is queued behind an active turn (`omp/follow_up`).
     fn follow_up_notice(&self, _omp_rpc: bool, _text: &str) -> Option<(&'static str, serde_json::Value)> {
         None
