@@ -196,6 +196,7 @@ mod omp_field_stays;
 mod sticky_ground_glass;
 mod stale_file_names;
 mod start_line_anew;
+mod held_messages;
 mod family_offers;
 mod letter_on_words;
 mod live_line;

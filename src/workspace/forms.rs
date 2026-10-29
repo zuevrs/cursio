@@ -416,6 +416,34 @@ impl Workspace {
         self.new_chat_in_place(id, window, cx);
     }
 
+    /// A Thread begun again in the place of the one in the pane `id` (`Try again`, `Resume Thread`, `Continue in a copy`): what waited in the strip
+    /// of the old one for an agent that did not come up waits in the new one, and goes when its agent is up (`Terminal::pending_words`, taken by the
+    /// new view in `ChatView::adopt_pending_words`). `begin` makes the new pane. A start that gives none leaves the words where they were.
+    /// build81_thread_ready_start, `b7`: they were lost on these roads, which make a new pane with a new view.
+    pub(super) fn begin_again_keeping_held(
+        &mut self,
+        id: PaneId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        begin: impl FnOnce(&mut Self, &mut Window, &mut Context<Self>) -> Option<PaneId>,
+    ) -> Option<PaneId> {
+        let chat = self.panes.get(&id).and_then(|pane| pane.chat.clone());
+        let waiting = chat.as_ref().map(|chat| chat.update(cx, |chat, _| chat.give_up_held())).unwrap_or_default();
+        let new = begin(self, window, cx);
+        if waiting.is_empty() {
+            return new;
+        }
+        match new.and_then(|new| self.panes.get(&new)) {
+            Some(pane) => pane.terminal.update(cx, |terminal, _| terminal.pending_words = waiting),
+            None => {
+                if let Some(chat) = chat {
+                    chat.update(cx, |chat, cx| chat.take_back_held(waiting, cx));
+                }
+            }
+        }
+        new
+    }
+
     /// `new_chat_here`, and the pane that took the place of `id`.
     pub(super) fn new_chat_in_place(&mut self, id: PaneId, window: &mut Window, cx: &mut Context<Self>) -> Option<PaneId> {
         let switch = self.switch_of(id, cx)?;
@@ -439,7 +467,7 @@ impl Workspace {
         if let Some(words) = terminal.read(cx).resume_refusal() {
             return terminal.update(cx, |terminal, cx| terminal.note(words, cx));
         }
-        if let Some(new) = self.new_chat_in_place(id, window, cx)
+        if let Some(new) = self.begin_again_keeping_held(id, window, cx, |this, window, cx| this.new_chat_in_place(id, window, cx))
             && let Some(pane) = self.panes.get(&new)
         {
             pane.terminal.update(cx, |terminal, _| terminal.begins_anew());

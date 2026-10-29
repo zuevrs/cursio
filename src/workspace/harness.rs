@@ -187,6 +187,11 @@ impl Workspace {
                 out.push_str(&format!("start line: {words}\n"));
             }
             let attached = chat.read(cx).attached();
+            // What was said before the agent was up and waits for it (`chat_ui::held`).
+            let held = chat.read(cx).held_words();
+            if !held.is_empty() {
+                out.push_str(&format!("held: {held:?}\n"));
+            }
             if !attached.is_empty() {
                 out.push_str(&format!("attached: {attached:?}\n"));
             }
