@@ -231,7 +231,7 @@ fn watch_all(cx: &mut TestAppContext, workspace: &Entity<Workspace>, now: &Rc<Ce
 
 /// Every task that is ready runs, and the tasks they make, but no more than `TASKS_AT_MOST`: a window whose tasks never end says so here and
 /// does not make the test stand still. Returns how many ran.
-fn park(cx: &mut TestAppContext) -> Result<usize, String> {
+pub(super) fn park(cx: &mut TestAppContext) -> Result<usize, String> {
     let (mut ran, began) = (0usize, std::time::Instant::now());
     while cx.executor().tick() {
         ran += 1;

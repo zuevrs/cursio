@@ -983,6 +983,7 @@ impl Walk {
             faults.extend(sizes(ws, size, false));
             faults.extend(docks(ws, size));
             faults.extend(caps(ws));
+            faults.extend(strip_passes(ws));
             tally.most_closed = tally.most_closed.max(ws.closed.len());
             tally.most_leaving = tally.most_leaving.max(ws.leaving.len());
             tally.most_visited = tally.most_visited.max(ws.goto.visited_kept().0);
@@ -1971,6 +1972,7 @@ pub(super) fn sound(ws: &Workspace) -> Vec<String> {
     faults.extend(sizes(ws, size, true));
     faults.extend(docks(ws, size));
     faults.extend(caps(ws));
+    faults.extend(strip_passes(ws));
     faults
 }
 
@@ -2251,6 +2253,20 @@ pub(super) fn caps(ws: &Workspace) -> Vec<String> {
         faults.push(format!("the one search keeps {} picks, and {} is the most", ws.goto.recent.list().len(), crate::palette::goto::Recent::MOST));
     }
     faults
+}
+
+/// (i) The strip of tabs was never let go at its limit of asks in a row (`strip_passes.rs`): a layout that settles takes a few passes (the
+/// longest that a walk has seen is ten of the thirty-two that are allowed), and one that did not settle is a fault that the window found for
+/// itself. The limit is far above the walk's longest on purpose: a walk that is let go once says that a run came to more than three times it.
+pub(super) fn strip_passes(ws: &Workspace) -> Vec<String> {
+    match ws.strip_pass.gave_up() {
+        0 => Vec::new(),
+        n => vec![format!(
+            "the strip of tabs did not settle: {n} frame(s) were let go after {} asks in a row (its longest run was {})",
+            strip_passes::AT_MOST,
+            ws.strip_pass.longest()
+        )],
+    }
 }
 
 /// (h) What the tables of the window keep by pane has no pane that the window let go of. Looked at when the window has settled, because
