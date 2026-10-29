@@ -273,6 +273,10 @@ mod model_walk_tests;
 // What the walk found, each cut down to the steps that make it (and mended).
 #[cfg(all(test, feature = "offscreen"))]
 mod fuzz_found_tests;
+// The strip of tabs asks for a few frames in a row and no more (`fix139`, i7).
+mod strip_passes;
+#[cfg(all(test, feature = "offscreen"))]
+mod strip_passes_tests;
 // A window that is drawn for longer than the bound ends its test (`testkit/wall.rs`, `fix139` i6).
 #[cfg(all(test, feature = "offscreen"))]
 mod wall_bound_window_tests;
@@ -1110,6 +1114,8 @@ pub struct Workspace {
     strip_seen: (f32, usize, bool),
     /// The strip was changed and has not been put on a whole tab yet.
     strip_settling: bool,
+    /// How many frames in a row the strip asked for one more, and that it stops asking at a limit (`strip_passes.rs`).
+    strip_pass: strip_passes::Passes,
     /// Whether the Rex-style horizontal thumbnail gallery strip is expanded.
     pub(super) strip_expanded: bool,
     /// The tab that was opened last: it arrives (fades in) rather than appears.
@@ -1490,20 +1496,24 @@ impl Render for Workspace {
         // that room changes with what is laid out (the button that lists the tabs
         // is there or not, and its number is wider): when it did, once more.
         let seen = (
-            self.strip_room(),
+            self.strip_room() + self.strip_pass.wobble_now(),
             self.strip_items().len(),
             self.tab_scroll.max_offset().x > px(2.0),
         );
         if (seen.0 - self.strip_seen.0).abs() > 0.5 || seen.1 != self.strip_seen.1 || seen.2 != self.strip_seen.2 {
             self.strip_seen = seen;
             self.strip_settling = true;
-            cx.spawn(async move |this, cx| {
-                let _ = this.update(cx, |_, cx| cx.notify());
-            })
-            .detach();
+            // A layout that undoes itself never agrees with its room: after a few asks in a row the strip stays as it is laid.
+            if self.strip_pass.may_ask_again(seen) {
+                cx.spawn(async move |this, cx| {
+                    let _ = this.update(cx, |_, cx| cx.notify());
+                })
+                .detach();
+            }
         } else if self.strip_settling {
             // What is laid out and the room agree now: the strip is put on a whole tab,
             // and the one in front is in view.
+            self.strip_pass.settled();
             self.strip_settling = false;
             if let Some(cell) = tabs::cell_width(seen.0, seen.1) {
                 let step = cell + tabs::GAP;
@@ -1512,6 +1522,8 @@ impl Render for Workspace {
                 self.tab_scroll.set_offset(point(px(-snapped), px(0.0)));
             }
             self.scroll_to_tab(self.active);
+        } else {
+            self.strip_pass.settled();
         }
         // The tab in front is where the keyboard is: its project is not folded away, however it came to be in front.
         if let Some(root) = self.tab_root_at(self.active)

@@ -122,6 +122,7 @@ impl Workspace {
             locked: project_lock::kept(&state.locked, |root| !this_mac || root.is_dir()),
             strip_seen: (0.0, 0, false),
             strip_settling: false,
+            strip_pass: Default::default(),
             strip_expanded: false,
             arrived: None,
             closed: if persist { state.closed_tabs.iter().take(tabs::CLOSED_KEPT).cloned().collect() } else { Vec::new() },
