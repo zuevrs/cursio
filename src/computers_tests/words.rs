@@ -30,8 +30,6 @@ fn a_project_asked_of_another_computer_with_no_pane_is_told_what_names_one_and_n
         &["files", "src", "--find", "main"],
         &["read", "Cargo.toml", "--from", "3"],
         &["thread", "abc123", "--tail", "5"],
-        // After `--` every word is text: a word that looks like the option is not it.
-        &["read", "--", "--pane"],
     ]
     .into_iter()
     .enumerate()
@@ -42,6 +40,21 @@ fn a_project_asked_of_another_computer_with_no_pane_is_told_what_names_one_and_n
         assert_eq!(err, NO_PANE, "{args:?}");
         assert!(!was_run(&ran), "{args:?}: no connection is made for words that cannot work");
     }
+}
+
+#[test]
+fn a_word_after_the_two_dashes_that_looks_like_the_pane_is_text_and_names_none() {
+    let stand = Stand::new("words-project-dashes");
+    let (ssh, ran) = noting(&stand, "ssh");
+    // The Computer is named before the dashes (after them `--machine` is text too, and the command would be this computer's own).
+    let (ended, err) = run_words(&ssh, computer(None), "project", &["read", "--machine", "devbox", "--", "--pane"]);
+    assert_eq!(ended, Some(2), "a fault of the words typed ends with 2");
+    assert_eq!(err, NO_PANE);
+    assert!(!was_run(&ran), "no connection is made for words that cannot work");
+    // The same words with the machine after them name no Computer at all: it is for this one, and nothing is sent.
+    let (ended, err) = run_on(&ssh, computer(None), "project", &["read", "--", "--pane"]);
+    assert_eq!((ended, err.as_str()), (None, ""), "after the dashes `--machine` is only text");
+    assert!(!was_run(&ran));
 }
 
 #[test]
