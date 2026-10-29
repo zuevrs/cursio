@@ -1,36 +1,18 @@
 use super::*;
 
 #[test]
-fn servers_for_session_includes_project_and_library_mcp_servers_after_cursio_mcp_and_skips_unstartable_without_secrets() {
+fn servers_for_session_includes_library_mcp_servers_after_cursio_mcp_and_skips_unstartable_without_secrets() {
     let dir = crate::testkit::scratch::fresh("acp-lib-servers");
-    let project = dir.join("project");
     let lib_dir = dir.join("library");
     let bin_dir = dir.join("bin");
-    std::fs::create_dir_all(&project).unwrap();
     std::fs::create_dir_all(&lib_dir).unwrap();
     std::fs::create_dir_all(&bin_dir).unwrap();
 
     let make_exec = |path: &Path| {
         crate::testkit::stage::executable(path, "#!/bin/sh\nexit 0\n");
     };
-    let proj_bin = bin_dir.join("proj-mcp");
     let lib_bin = bin_dir.join("lib-mcp");
-    make_exec(&proj_bin);
     make_exec(&lib_bin);
-
-    std::fs::write(
-        project.join(".mcp.json"),
-        serde_json::to_string(&json!({
-            "mcpServers": {
-                "proj-one": {
-                    "command": proj_bin.to_string_lossy(),
-                    "args": ["--stdio"]
-                }
-            }
-        }))
-        .unwrap(),
-    )
-    .unwrap();
 
     let library = crate::library::Library::at(&lib_dir);
     let mut secret_env = std::collections::BTreeMap::new();
@@ -86,12 +68,13 @@ fn servers_for_session_includes_project_and_library_mcp_servers_after_cursio_mcp
     assert!(none_servers.is_empty());
     assert!(none_notes.is_empty());
 
-    // A Thread started with tools gets `cursio mcp` first, then project `.mcp.json` and enabled Library servers;
-    // the unstartable server is left out with a quiet note that never contains its `env` secrets.
+    // A Thread started with tools gets `cursio mcp` first, then the enabled Library servers (fix138: the list has no place for what a folder's
+    // own `.mcp.json` names: the agent reads the files of its folder by itself). The unstartable server is left out with a quiet note that
+    // never contains its `env` secrets.
     let scope = ToolScope::from_chat_tools(crate::config::ChatTools::Panes);
     let (servers, notes) = servers_for_session(&scope, exe, &library, env);
     let names: Vec<&str> = servers.iter().map(|s| s.name.as_str()).collect();
-    assert_eq!(names, vec!["cursio", "proj-one", "linear"]);
+    assert_eq!(names, vec!["cursio", "linear"]);
     assert_eq!(servers[0].args, vec!["mcp"]);
     assert_eq!(notes.len(), 1, "{notes:?}");
     assert!(notes[0].contains("broken-srv") && notes[0].contains("left out"), "{notes:?}");
