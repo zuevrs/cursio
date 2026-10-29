@@ -116,7 +116,7 @@ pub(super) fn connecting_words(who: &str, command: Option<&str>) -> String {
     let words: Vec<String> = command.and_then(crate::agents::acp_command_of).map(|line| line.split_whitespace().map(str::to_string).collect()).unwrap_or_default();
     let name = crate::accounts::product_for_command(&words, said)
         .map(|product| product.spec().chip_label)
-        .or_else(|| crate::vendors::by_key(said).map(|vendor| vendor.spec().chip_label))
+        .or_else(|| crate::vendors::by_name(said).map(|vendor| vendor.spec().chip_label))
         .unwrap_or(said);
     format!("Connecting to {}", if name.is_empty() { "the agent" } else { name })
 }

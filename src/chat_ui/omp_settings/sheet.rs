@@ -1315,7 +1315,7 @@ impl ChatView {
     /// settings, or an agent whose card has the sheet that reads its own files (`agent_sheet`). A Thread on another computer has the second
     /// no more: that sheet reads the files of this one.
     pub fn settings_agent(&self, cx: &App) -> Option<VendorId> {
-        let vendor = crate::vendors::by_key(&self.terminal.read(cx).chat()?.who)?;
+        let vendor = crate::vendors::by_name(&self.terminal.read(cx).chat()?.who)?;
         crate::vendors::settings_door(vendor)?;
         (vendor == VendorId::Omp || self.local).then_some(vendor)
     }
