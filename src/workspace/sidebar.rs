@@ -350,7 +350,7 @@ pub(super) fn row_height(two: bool, with_facts: bool) -> f32 {
 /// How much of its height the picture of a tab that was closed a moment ago still has: the room it takes in the list as it
 /// narrows (`side_leaving` draws it with the same look), none once it is gone.
 fn ghost_height(ghost: &tab_ops::Leaving) -> f32 {
-    let done = (ghost.since.elapsed().as_secs_f32() / tabs::CLOSING.as_secs_f32()).min(1.0);
+    let done = (ghost.age().as_secs_f32() / tabs::CLOSING.as_secs_f32()).min(1.0);
     ghost.height * tabs::closing_look(done).0
 }
 
