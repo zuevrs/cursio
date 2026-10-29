@@ -155,6 +155,10 @@ fn card(spec: &VendorSpec, adapters: &[crate::adapters::Adapter]) -> Value {
         "wake": wake_of(spec.wake),
         "side": side_of(spec),
         "acp_quirks": {"own": !quirks.is_empty(), "on": quirks},
+        // What Send now does with a message that waits, read from the card's own methods (`VendorSpec::send_now`): the way as a key and as
+        // words. Claude Code takes it into the turn only where the agent says it can (`_meta.steering.supported` in `initialize`), so the
+        // canary compares that answer of the real agent with this key.
+        "send_now": {"way": spec.send_now().key(), "words": spec.send_now().words()},
         "effort": {
             "top_word": look.word,
             "rainbow": look.rainbow,
@@ -195,7 +199,7 @@ pub fn text(document: &Value) -> String {
         out.push_str(&format!("{:<9} {:<13} acp: {}\n", word("key"), word("display_name"), agent["default_acp_command"].as_str().unwrap_or("none")));
         let quirks = agent["acp_quirks"]["on"].as_array().map_or(0, Vec::len);
         out.push_str(&format!(
-            "          tools: {} | starts as a Thread: {} | session files read: {} | sessions asked for: {} | wake: {} | quirks: {} | power floor: {} | hooks: {}\n",
+            "          tools: {} | starts as a Thread: {} | session files read: {} | sessions asked for: {} | wake: {} | quirks: {} | power floor: {} | hooks: {} | send now: {}\n",
             word("tools_door"),
             yes_no(&agent["starts_as_thread"]),
             yes_no(&agent["keeps_local_session_files"]),
@@ -204,6 +208,7 @@ pub fn text(document: &Value) -> String {
             quirks,
             agent["power"]["floor"].as_str().unwrap_or("-"),
             agent["hooks"]["kind"].as_str().unwrap_or("-"),
+            agent["send_now"]["words"].as_str().unwrap_or("-"),
         ));
     }
     out

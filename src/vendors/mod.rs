@@ -862,10 +862,57 @@ pub fn by_name(name: &str) -> Option<VendorId> {
     by_key(&lower).or_else(|| by_key(first_word)).or_else(|| by_binary(first_word))
 }
 
+/// What `Send now` does with a message that waits, as the card of an agent says (what `Engine::send_now` does with it): the message goes INTO
+/// the turn that is at work, or goes into it only when the agent says in `initialize` that it can, or the turn is stopped and the message
+/// is sent as a turn of its own. Read from the methods that the card has, so that a card that gains a way gains the word with it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SendNow {
+    /// Codex and omp: the agent takes it into the turn.
+    IntoTurn,
+    /// Claude Code: the card has the request, and the agent takes it only where it said so (`_meta.steering.supported`).
+    IntoTurnWhenAgentSays,
+    /// The others: the turn is stopped and the message is its own turn.
+    StopsAndSends,
+}
+
+impl SendNow {
+    /// The key of this way in the document of `cursio doctor --agents`.
+    pub fn key(self) -> &'static str {
+        match self {
+            SendNow::IntoTurn => "into_turn",
+            SendNow::IntoTurnWhenAgentSays => "into_turn_when_agent_says",
+            SendNow::StopsAndSends => "stops_and_sends",
+        }
+    }
+
+    /// The same, in words for a person (the doctor's text and its JSON say these).
+    pub fn words(self) -> &'static str {
+        match self {
+            SendNow::IntoTurn => "takes the message into the turn",
+            SendNow::IntoTurnWhenAgentSays => "takes the message into the turn, only when the agent says it can",
+            SendNow::StopsAndSends => "stops the turn and sends the message",
+        }
+    }
+}
+
+impl VendorSpec {
+    /// What `Send now` does for this agent (`SendNow`), asked of the card's own methods with a message of a few words.
+    pub fn send_now(&self) -> SendNow {
+        let blocks = serde_json::json!([{"type": "text", "text": "."}]);
+        if self.acp_quirks.steer_turn_request("s", "t", ".").is_some() || self.acp_quirks.promote_queued_notice(true, ".").is_some() {
+            SendNow::IntoTurn
+        } else if self.acp_quirks.steer_into_turn_request("s", &blocks).is_some() {
+            SendNow::IntoTurnWhenAgentSays
+        } else {
+            SendNow::StopsAndSends
+        }
+    }
+}
+
 /// Whether `Send now` on a queued message steers the running turn in place for the agent named `who` in a Thread's `ChatLog`,
 /// rather than stopping the turn and starting the message as a new turn.
 pub fn steers_in_turn(who: &str) -> bool {
-    by_name(who).is_some_and(|vendor| matches!(vendor, VendorId::Codex | VendorId::Omp))
+    by_name(who).is_some_and(|vendor| vendor.spec().send_now() == SendNow::IntoTurn)
 }
 
 /// What the queued strip's `Send now` button says in its tooltip when the agent does not steer a live turn in place.
