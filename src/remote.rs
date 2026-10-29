@@ -462,10 +462,11 @@ const MOST_SMALL: usize = 64 << 10;
 /// asked for, the biggest there is (`history::THERE_TAIL`, 4 MiB), and a few lines.
 const MOST_AROUND: usize = 64 << 10;
 /// The most that Cursio run on the other computer (`exec`) may print on its standard output (the biggest is what `hooks look`
-/// says: a few lines) and on its error output (a complaint, of which only the end is shown): a far end that prints for ever is
-/// ended at these, and is not held in memory.
-const MOST_EXEC_OUT: usize = 4 << 20;
-const MOST_EXEC_ERR: usize = 1 << 20;
+/// says: a few lines) and on its error output (a complaint, which `cursio` here prints whole since `fix129`): a far end that
+/// prints for ever is ended at these, and is not held in memory. The end says so in words, naming the one that was passed
+/// (`too_long_said`): nothing is cut without a word.
+pub(crate) const MOST_EXEC_OUT: usize = 4 << 20;
+pub(crate) const MOST_EXEC_ERR: usize = 1 << 20;
 
 /// Runs a small `sh` script on the other computer, and returns what it said.
 fn run_there(program: &str, machine: &MachineConfig, script: &str) -> Result<String, String> {
@@ -483,7 +484,7 @@ fn run_there_bytes(program: &str, machine: &MachineConfig, script: &str, most: u
     let printed =
         print_of(child, most, MOST_EXEC_ERR, &NEVER, Some(asked())).map_err(|error| format!("cannot wait for {program}: {error}"))?;
     if printed.too_long {
-        return Err(too_long_words(&machine.host, most));
+        return Err(too_long_said(&machine.host, &printed, most, MOST_EXEC_ERR));
     }
     if let Some(patience) = printed.late {
         return Err(late_words(&machine.host, patience));
@@ -500,6 +501,17 @@ fn run_there_bytes(program: &str, machine: &MachineConfig, script: &str, most: u
 /// What is said of a far end that printed more than it may.
 fn too_long_words(host: &str, most: usize) -> String {
     format!("{host} said more than {most} bytes, which no answer is: it was ended")
+}
+
+/// The same for a far end that went on past what its error output may be (`MOST_EXEC_ERR`): the limit that is named is the one that was
+/// passed, and it is the error output that is named, so that what a person reads is not a number that the far end never reached.
+fn too_long_err_words(host: &str, most: usize) -> String {
+    format!("{host} said more than {most} bytes on its error output, which no complaint is: it was ended")
+}
+
+/// What is said of a far end that was ended for printing too much: its error output or its output, whichever went past its limit first.
+fn too_long_said(host: &str, printed: &Printed, most_out: usize, most_err: usize) -> String {
+    if printed.too_long_err { too_long_err_words(host, most_err) } else { too_long_words(host, most_out) }
 }
 
 /// How long a question put to the other computer may take: as long as `far` gives one.
@@ -526,6 +538,8 @@ struct Printed {
     status: std::process::ExitStatus,
     /// Whether it was ended for printing more than it may (what it printed is not kept then).
     too_long: bool,
+    /// Whether the one that went past its limit first was the error output (and not the output): the words say which limit it was.
+    too_long_err: bool,
     /// The time it was given, when it was ended for not ending in it.
     late: Option<Duration>,
 }
@@ -548,8 +562,9 @@ fn print_of(
     stop: &AtomicBool,
     patience: Option<Duration>,
 ) -> io::Result<Printed> {
-    let (over_tx, over) = mpsc::channel::<()>();
-    let reading = |pipe: Option<Box<dyn Read + Send>>, most: usize| {
+    // What a reader that met the byte past its limit sends is whether it was reading the error output.
+    let (over_tx, over) = mpsc::channel::<bool>();
+    let reading = |pipe: Option<Box<dyn Read + Send>>, most: usize, on_err: bool| {
         let over_tx = over_tx.clone();
         std::thread::spawn(move || {
             let mut bytes = Vec::new();
@@ -557,16 +572,17 @@ fn print_of(
                 let _ = pipe.take(most as u64 + 1).read_to_end(&mut bytes);
             }
             if bytes.len() > most {
-                let _ = over_tx.send(());
+                let _ = over_tx.send(on_err);
                 bytes = Vec::new();
             }
             bytes
         })
     };
-    let out = reading(child.stdout.take().map(|pipe| Box::new(pipe) as Box<dyn Read + Send>), most_out);
-    let err = reading(child.stderr.take().map(|pipe| Box::new(pipe) as Box<dyn Read + Send>), most_err);
+    let out = reading(child.stdout.take().map(|pipe| Box::new(pipe) as Box<dyn Read + Send>), most_out, false);
+    let err = reading(child.stderr.take().map(|pipe| Box::new(pipe) as Box<dyn Read + Send>), most_err, true);
     drop(over_tx);
     let mut too_long = false;
+    let mut too_long_err = false;
     let mut late = None;
     let deadline = patience.map(|patience| (std::time::Instant::now() + patience, patience));
     let status = loop {
@@ -585,7 +601,10 @@ fn print_of(
             let _ = child.kill();
         }
         match over.recv_timeout(Duration::from_millis(25)) {
-            Ok(()) => {
+            Ok(on_err) => {
+                if !too_long {
+                    too_long_err = on_err;
+                }
                 too_long = true;
                 let _ = child.kill();
             }
@@ -597,8 +616,13 @@ fn print_of(
     let (stdout, stderr) = (out.join().unwrap_or_default(), err.join().unwrap_or_default());
     // A reader that met the byte past the limit said so before it ended, and what it read is gone: that is too much, also when the
     // program's end was seen before the loop above heard it (a far end that ends at once, with the rest of what it printed in the pipe).
-    too_long |= over.try_recv().is_ok();
-    Ok(Printed { stdout, stderr, status, too_long, late })
+    if let Ok(on_err) = over.try_recv() {
+        if !too_long {
+            too_long_err = on_err;
+        }
+        too_long = true;
+    }
+    Ok(Printed { stdout, stderr, status, too_long, too_long_err, late })
 }
 
 /// The line that begins the answer, after whatever a login says.
@@ -794,7 +818,8 @@ pub fn exec(machine: &MachineConfig, args: &[String], inherit: bool) -> io::Resu
     exec_with(&program(), machine, args, inherit)
 }
 
-fn exec_with(program: &str, machine: &MachineConfig, args: &[String], inherit: bool) -> io::Result<Executed> {
+/// `exec` with the ssh to run, which is `program()` for everyone but a test (`main::on_machine_with` passes the one its caller gives).
+pub(crate) fn exec_with(program: &str, machine: &MachineConfig, args: &[String], inherit: bool) -> io::Result<Executed> {
     let mut command = Command::new(program);
     command
         .args(exec_args(machine, args))
@@ -815,16 +840,17 @@ fn exec_with(program: &str, machine: &MachineConfig, args: &[String], inherit: b
     // At a terminal (`inherit`) a person is there to end it; without one nobody is.
     let printed = print_of(child, MOST_EXEC_OUT, MOST_EXEC_ERR, &NEVER, (!inherit).then_some(RUN))?;
     if printed.too_long {
-        return Err(io::Error::other(too_long_words(&machine.host, MOST_EXEC_OUT)));
+        return Err(io::Error::other(too_long_said(&machine.host, &printed, MOST_EXEC_OUT, MOST_EXEC_ERR)));
     }
     if let Some(patience) = printed.late {
         return Err(io::Error::other(late_words(&machine.host, patience)));
     }
     let stdout = String::from_utf8_lossy(&printed.stdout).into_owned();
     let stderr = String::from_utf8_lossy(&printed.stderr).into_owned();
-    // ssh itself ends with 255 when it could not do what it was asked.
+    // ssh itself ends with 255 when it could not do what it was asked, also when it says nothing of why: that is `explain`'s "closed the
+    // connection without saying why", and not an exit with no words.
     let code = printed.status.code().unwrap_or(255);
-    if code == 255 && !stderr.trim().is_empty() {
+    if code == 255 {
         return Err(io::Error::other(explain(&stderr, &machine.host)));
     }
     Ok(Executed { code, stdout, stderr })
@@ -891,7 +917,7 @@ impl Over {
     fn ended(&self, printed: io::Result<Printed>, most: usize) -> Result<Executed, String> {
         let printed = printed.map_err(|error| format!("cannot wait for {}: {error}", self.program))?;
         if printed.too_long {
-            return Err(too_long_words(&self.machine.host, most));
+            return Err(too_long_said(&self.machine.host, &printed, most, MOST_EXEC_ERR));
         }
         if let Some(patience) = printed.late {
             return Err(late_words(&self.machine.host, patience));
