@@ -757,3 +757,17 @@ fn the_window_is_told_whether_the_agent_takes_a_message_into_the_turn_and_its_se
     codex.apply(chat::Event::Hello { who: "Codex 0.157.0".into(), cwd: "/work/project".into(), ready: true, session: None });
     assert_eq!(codex.send_now_tip(), None);
 }
+
+/// `fix137` i10: the hidden one-off session of a question that Cursio asks for itself reads none of the person's settings files (`src/acp/write/`),
+/// and the Thread never does that: it is the person's own session, with the person's rules, hooks and plugins.
+#[test]
+fn the_threads_own_session_asks_for_all_of_the_persons_settings_and_says_nothing_of_them() {
+    for top_meta in [None, says_it_steers()] {
+        let talk = at_work(top_meta);
+        let new: Vec<&Value> = talk.sent.iter().filter(|line| line["method"] == "session/new").collect();
+        assert_eq!(new.len(), 1, "{:?}", talk.sent);
+        assert!(new[0]["params"].get("_meta").is_none(), "{}", new[0]);
+        assert!(!new[0].to_string().contains("settingSources"), "{}", new[0]);
+        assert!(!new[0].to_string().contains("claudeCode"), "{}", new[0]);
+    }
+}
