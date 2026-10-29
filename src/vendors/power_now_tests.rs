@@ -27,6 +27,8 @@ fn a_manager_in_a_mode_that_its_card_names_is_what_the_mode_allows_and_not_what_
         ("claude --dangerously-skip-permissions", "plan", Level::Safe),
         ("claude --dangerously-skip-permissions", "default", Level::Safe),
         ("claude --dangerously-skip-permissions", "acceptEdits", Level::Edits),
+        // fix130, g1: `auto` is a row (Edits) since the adapter 0.99.0 offers it: it takes the place of the words, as every named mode does.
+        ("claude --dangerously-skip-permissions", "auto", Level::Edits),
         ("codex --dangerously-bypass-approvals-and-sandbox", "read-only", Level::Safe),
         ("codex --full-auto", "read-only", Level::Safe),
         ("gemini --yolo", "plan", Level::Safe),
@@ -40,6 +42,7 @@ fn a_manager_in_a_mode_that_its_card_names_is_what_the_mode_allows_and_not_what_
         // Started plain and put in a wider mode: a helper that starts later may have up to that.
         ("claude", "bypassPermissions", Level::Full),
         ("claude", "acceptEdits", Level::Edits),
+        ("claude", "auto", Level::Edits),
         ("codex", "full-access", Level::Full),
         ("codex", "agent-full-access", Level::Full),
         ("codex", "auto", Level::Edits),
@@ -53,6 +56,31 @@ fn a_manager_in_a_mode_that_its_card_names_is_what_the_mode_allows_and_not_what_
 }
 
 #[test]
+fn a_manager_in_auto_may_start_a_helper_that_edits_and_not_one_that_bypasses_whatever_it_was_started_with() {
+    // fix130, g1: Claude Code's `auto` (claude-agent-acp 0.99.0 offers it) is `Edits`: the mode that the person put the Thread in decides, and a helper that
+    // starts now may have up to that and not past it. The ONE helper that is refused is the one that asks for the bypass.
+    let edits = words("claude --permission-mode acceptEdits");
+    let bypass = words("claude --dangerously-skip-permissions");
+    let in_auto = words("claude --permission-mode auto");
+    let claude = crate::vendors::VendorId::Claude.spec();
+    assert_eq!(power_of(&edits, claude), Level::Edits);
+    assert_eq!(power_of(&bypass, claude), Level::Full);
+    assert_eq!(power_of(&in_auto, claude), Level::Edits);
+    for started in ["claude", "claude --permission-mode plan", "claude --dangerously-skip-permissions"] {
+        let manager = words(started);
+        // What the helper asks for is what its own line says.
+        assert_eq!(verdict_in(power_of(&edits, claude), "lead", Some(&manager), Some("auto")), Ok(()), "a helper that edits, under a Manager started `{started}`");
+        assert_eq!(verdict_in(power_of(&in_auto, claude), "lead", Some(&manager), Some("auto")), Ok(()), "a helper in auto itself, under `{started}`");
+        assert_eq!(verdict_in(Level::Safe, "lead", Some(&manager), Some("auto")), Ok(()), "a helper that asks for nothing");
+        let said = verdict_in(power_of(&bypass, claude), "lead", Some(&manager), Some("auto")).expect_err("the bypass is more than auto allows");
+        assert!(said.contains("is in auto mode, which has less") && said.contains("for full access"), "{said}");
+    }
+    // Without the mode, the words decide as they always did: a Manager started with the bypass is Full, and one started plain may not start it.
+    assert_eq!(verdict_in(Level::Full, "lead", Some(&bypass), None), Ok(()));
+    assert!(verdict_in(Level::Full, "lead", Some(&words("claude")), None).is_err());
+}
+
+#[test]
 fn a_mode_that_says_nothing_or_that_no_row_names_leaves_the_words_to_decide() {
     for (line, mode, wanted) in [
         // The row says nothing of power (the mode is NAMED, and `Unknown`): the words are read as they always were.
@@ -63,9 +91,10 @@ fn a_mode_that_says_nothing_or_that_no_row_names_leaves_the_words_to_decide() {
         ("omp --auto-approve", "default", Level::Full),
         ("omp", "default", Level::Safe),
         ("dsh", "agent", Level::Unknown),
-        // No row names it: not guessed, whatever it sounds like (`auto` and `manual` are modes `claude --help` lists and the adapter does not offer).
-        ("claude --dangerously-skip-permissions", "auto", Level::Full),
+        // No row names it: not guessed, whatever it sounds like (`manual` is the word of `claude --help` for `default`, and the adapter does not offer it;
+        // `auto` was in this table until fix130, g1, and is a row now: see `a_manager_in_auto_...` below).
         ("claude --dangerously-skip-permissions", "manual", Level::Full),
+        ("claude --dangerously-skip-permissions", "Auto", Level::Full),
         ("claude", "yolo", Level::Safe),
         ("claude", "", Level::Safe),
         ("claude", "Plan", Level::Safe),
@@ -91,7 +120,7 @@ fn a_mode_that_says_nothing_or_that_no_row_names_leaves_the_words_to_decide() {
 #[test]
 fn cursio_approving_everything_keeps_a_manager_full_whatever_mode_it_is_in() {
     // `--approve all` answers every ask of the agent, and leaving plan mode is one of them: no mode holds this Manager back.
-    for mode in ["plan", "default", "acceptEdits", "dontAsk", "bypassPermissions", "no-such-mode"] {
+    for mode in ["plan", "default", "acceptEdits", "auto", "dontAsk", "bypassPermissions", "no-such-mode"] {
         assert_eq!(read(&thread("all"), Some(mode)), Some((Level::Full, None)), "{mode}");
     }
     // Any other way of approving is the mode's, and the words'.

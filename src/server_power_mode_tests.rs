@@ -42,12 +42,13 @@ fn setting(id: &str, category: &str, current: &str) -> Setting {
     Setting { id: id.into(), name: id.into(), category: category.into(), current: current.into(), choices: vec![choose(current)], note: String::new() }
 }
 
-/// The settings of a Claude Code Thread as `cursio acp` tells them: the mode (when it has one) and a model.
+/// The settings of a Claude Code Thread as `cursio acp` tells them: the mode (when it has one) and a model. The five modes are the ones that
+/// claude-agent-acp 0.99.0 offers (fix130, g1: it has `auto` and no `dontAsk`); the server reads only the id that is current.
 fn settings(mode: Option<&str>) -> Event {
     let mut items = Vec::new();
     if let Some(current) = mode {
         items.push(Setting {
-            choices: ["default", "acceptEdits", "plan", "dontAsk", "bypassPermissions"].map(choose).to_vec(),
+            choices: ["default", "acceptEdits", "plan", "auto", "bypassPermissions"].map(choose).to_vec(),
             ..setting("mode", "mode", current)
         });
     }
@@ -134,6 +135,32 @@ fn a_manager_started_safe_and_switched_up_may_start_a_wider_helper_up_to_that_mo
     assert_eq!(server.check_power(&tab), Ok(()));
     say(&server, MANAGER, &settings(Some("plan")));
     assert!(server.check_power(&tab).is_err());
+}
+
+#[test]
+fn a_manager_in_auto_may_start_a_helper_that_edits_and_not_one_that_bypasses() {
+    // fix130, g1. Claude Code's `auto` (claude-agent-acp 0.99.0 offers it, read on 2026-10-29) is `Edits` on the card: before that the card had no row for it,
+    // the server kept the id and `check_power` fell back to the words the Manager was started with, so a Manager started plain was held under what its mode
+    // allows, and one started with the bypass was let start the bypass in a mode that does not give it. Whatever it was started with, the mode decides.
+    for started in [SAFE, FULL] {
+        let (server, _kept) = seat(Some(started));
+        say(&server, MANAGER, &settings(Some("auto")));
+        assert_eq!(mode_of(&server, MANAGER).as_deref(), Some("auto"));
+        assert!(!refused(&server, EDITS_LINE), "a helper that edits goes, under {started:?}");
+        assert!(!refused(&server, "claude --permission-mode auto"), "a helper in auto itself goes, under {started:?}");
+        assert!(!refused(&server, "claude"), "a helper that asks for nothing goes, under {started:?}");
+        assert!(refused(&server, FULL_LINE), "a helper with the bypass flag does not, under {started:?}");
+        assert!(refused(&server, "claude --permission-mode bypassPermissions"), "nor one with the bypass mode, under {started:?}");
+        // The words of the refusal say the mode, in the agent's own word.
+        let said = server.check_power(&launch(FULL_LINE, Some(MANAGER))).expect_err("refused");
+        assert!(said.contains("is in auto mode, which has less"), "{said}");
+    }
+    // And out of `auto` the next helper is judged by the new mode: the person put the Thread in plan, and a helper that edits is held back.
+    let (server, _kept) = seat(Some(SAFE));
+    say(&server, MANAGER, &settings(Some("auto")));
+    assert!(!refused(&server, EDITS_LINE));
+    say(&server, MANAGER, &settings(Some("plan")));
+    assert!(refused(&server, EDITS_LINE));
 }
 
 #[test]
@@ -236,11 +263,13 @@ fn an_approving_thread_stays_full_and_a_mode_that_no_row_names_is_read_by_the_wo
     let (server, _kept) = seat(Some(approving));
     say(&server, MANAGER, &settings(Some("plan")));
     assert!(!refused(&server, FULL_LINE), "`--approve all` answers every ask, and leaving plan mode is one");
+    // Mended to the NEW fact (fix130, g1): this used `auto` as the mode that no row names; it is a row now (`a_manager_in_auto_...` below), so the mode
+    // here is `manual`, Claude Code's word for `default`, which the adapter does not offer and no row names.
     let (server, _kept) = seat(Some(FULL));
-    say(&server, MANAGER, &settings(Some("auto")));
-    assert!(!refused(&server, FULL_LINE), "`auto` is no row, so the words decide");
+    say(&server, MANAGER, &settings(Some("manual")));
+    assert!(!refused(&server, FULL_LINE), "`manual` is no row, so the words decide");
     let (server, _kept) = seat(Some(SAFE));
-    say(&server, MANAGER, &settings(Some("auto")));
+    say(&server, MANAGER, &settings(Some("manual")));
     assert!(refused(&server, FULL_LINE));
 }
 
@@ -371,9 +400,13 @@ fn worktree_new_agent_is_judged_by_the_mode_that_the_list_of_panes_gives_its_man
     // Started plain and put in a wider mode: up to that mode, and not past it.
     assert_eq!(line_says(&listed(Some("bypassPermissions")), &[line], SAFE), Ok(()));
     assert_eq!(line_says(&listed(Some("default")), &[line], SAFE), Err(refusal_in("default")));
-    // A mode that no row of the card names is read by the words.
-    assert_eq!(line_says(&listed(Some("auto")), &[line], FULL), Ok(()));
-    assert!(line_says(&listed(Some("auto")), &[line], SAFE).is_err());
+    // A mode that no row of the card names is read by the words (`manual` is Claude Code's word for `default`, and no id of the adapter).
+    assert_eq!(line_says(&listed(Some("manual")), &[line], FULL), Ok(()));
+    assert!(line_says(&listed(Some("manual")), &[line], SAFE).is_err());
+    // `auto` is a row since fix130 (g1), and is `Edits`: it holds back a helper that asks for full access, though the Manager was started with the bypass
+    // (the mode takes the place of the words), and lets through a helper that asks for edits only.
+    assert_eq!(line_says(&listed(Some("auto")), &[line], FULL), Err(refusal_in("auto")));
+    assert_eq!(line_says(&listed(Some("auto")), &["sh -c 'claude --permission-mode acceptEdits'"], SAFE), Ok(()));
 }
 
 #[test]
