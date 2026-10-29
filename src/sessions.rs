@@ -36,6 +36,8 @@ mod codex_fixture;
 mod digest_tests;
 #[cfg(test)]
 mod dsh_screen_tests;
+#[cfg(test)]
+mod no_turn_tests;
 mod live;
 // What the last exchanges of a session said, read from the agent's own file at the moment a Thread goes back to it (build89).
 pub mod tail;

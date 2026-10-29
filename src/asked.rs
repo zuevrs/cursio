@@ -405,7 +405,19 @@ pub fn save(dir: &Path, cache: &Cache) -> std::io::Result<()> {
 /// The chat list's name for dsh, the DeepSeek Harness.
 const DSH: &str = "dsh";
 
-pub(crate) use crate::vendors::dsh::{dsh_project_key, dsh_segment, dsh_sessions, dsh_time, iso_of};
+pub(crate) use crate::vendors::dsh::{dsh_project_key, dsh_segment, dsh_session_has_no_turn, dsh_sessions, dsh_time, iso_of};
+
+/// Takes out of what dsh said the sessions that nothing was said in: `session/new` writes a session folder at once, and dsh's list has it with no title
+/// and no time (the canary of 2026-10-29), so a row called `Session 1f2e3d4c...` for every Thread that was opened and left would be all there is to see
+/// (fix130, g5). A session whose log is not there or cannot be read stays, and no file is touched: it is only not listed.
+pub(crate) fn dsh_without_empty_logs(sessions: &Path, said: &mut Vec<Said>) {
+    said.retain(|session| !dsh_session_has_no_turn(sessions, &session.cwd, &session.id));
+}
+
+/// The same, for sessions as they are told over the connection to another computer.
+pub(crate) fn dsh_listed_without_empty_logs(sessions: &Path, listed: &mut Vec<Listed>) {
+    listed.retain(|session| !dsh_session_has_no_turn(sessions, &session.cwd, &session.session_id));
+}
 
 /// The sessions that dsh said it had, with the time of the ones it gave none for, from what it keeps in `sessions`.
 fn dsh_times(sessions: &Path, said: &mut [Said]) {
@@ -538,6 +550,7 @@ pub fn refresh(dir: &Path, command: Command, root: &Path, asker: &Asker, within:
         && let Ok(said) = &mut said
     {
         dsh_times(&dsh_sessions(), said);
+        dsh_without_empty_logs(&dsh_sessions(), said);
     }
     keep(dir, None, root, asker, said)
 }
@@ -551,6 +564,7 @@ pub fn refresh_direct(dir: &Path, root: &Path, asker: &Asker, within: Duration) 
         && let Ok(said) = &mut said
     {
         dsh_times(&dsh_sessions(), said);
+        dsh_without_empty_logs(&dsh_sessions(), said);
     }
     keep(dir, None, root, asker, said)
 }
@@ -693,6 +707,7 @@ impl Place {
         // Said before the folders are told as they were asked about: dsh keeps them by the folder it knows.
         if name == DSH {
             dsh_listed_times(&dsh_sessions(), &mut listed);
+            dsh_listed_without_empty_logs(&dsh_sessions(), &mut listed);
         }
         if let Ok(real) = root.canonicalize()
             && real != root
