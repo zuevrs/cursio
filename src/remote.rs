@@ -17,7 +17,7 @@ use std::os::unix::process::CommandExt as _;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{self, RecvTimeoutError};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -28,8 +28,14 @@ const CONNECT: Duration = Duration::from_secs(25);
 const KEEP: usize = 4000;
 /// How long to wait for the end of what ssh had to say, once it is gone.
 const LAST_WORDS: Duration = Duration::from_millis(500);
-/// How much a login may print before the line that matters.
-const BANNER: usize = 256 * 1024;
+/// How many lines of a login's own talk (a motd, `Last login`, an `echo` in a dotfile) are skipped before the line that says Cursio is there,
+/// and how many bytes of it. A person's login prints a handful of lines, a long motd forty; a login that prints more than a screen is one
+/// that does not stop (a loop, `yes`, a `tail -f` in `~/.zshenv`), and no waiting ends it, so the connection is ended at the bound and the
+/// person is told why at once (`TALKING_LOGIN`), and not after the 25 seconds that a silent computer is given. The bytes bound is for the
+/// lines that are long and few: with a bound of lines alone, 64 lines of a megabyte each would be held; with bytes alone, a login that
+/// prints a million empty lines would be read for as long as it takes. It was 256 KiB and no lines until `fix129` (c7).
+const GREETING_LINES: usize = 64;
+const GREETING_BYTES: usize = 64 * 1024;
 /// A stop flag that is never set: for what nobody gives up on.
 static NEVER: AtomicBool = AtomicBool::new(false);
 
@@ -234,6 +240,11 @@ pub const NOT_THERE: &str = "Cursio is not installed on that computer, or is not
 /// this is the sentence that carries the way on, and a longer one (`NOT_THERE` and what to do) was cut in the middle of its last
 /// words at the edge of the card (`P2-12`). The words of the config (`command`) are in `Needs::hint`, for the command line.
 pub const NOT_ON_THE_COMPUTER: &str = "Cursio is not on that computer. Install it there, or tell Cursio where it is.";
+
+/// What is said when a computer prints text as a login begins and never gets to the line that says Cursio is there: Cursio cannot tell
+/// that text from its own conversation, so it will not talk through it, and what mends it is in the person's own files there.
+pub const TALKING_LOGIN: &str =
+    "that computer prints text when a login begins (a line in ~/.zshenv or ~/.zprofile): Cursio cannot talk through it";
 
 /// Whether what went wrong in reaching a machine is that Cursio is not there.
 pub fn is_missing(problem: &str) -> bool {
@@ -1307,48 +1318,42 @@ pub(crate) fn connect_with(program: &str, machine: &MachineConfig, timeout: Dura
             })?;
     }
 
-    // The far end's first line that says it is ready; what comes before it is
-    // the login's own talk.
+    // The far end's first line that says it is ready; what comes before it is the login's own talk. How much of it came is counted, so
+    // that a connection that ends without the line can say that the far end talked, and was not silent.
+    let talked = Arc::new(AtomicUsize::new(0));
     let (found, ready) = mpsc::channel();
-    // Set when the login talked more than is read of it, which is not the far end closing the line: the failure says what happened.
-    let too_long = Arc::new(AtomicBool::new(false));
-    let banner_too_long = too_long.clone();
-    std::thread::Builder::new()
-        .name("ssh waits".into())
-        .spawn(move || {
-            let mut reader = BufReader::new(stdout);
-            let mut line = Vec::new();
-            let mut skipped = 0;
-            // No more than the banner, and the ready line after it, is read at all: a login that prints for ever without ending a
-            // line is neither held in memory nor waited for until the time is out.
-            let mut banner = (&mut reader).take(BANNER as u64 + 1024);
-            loop {
-                match crate::far::read_line_capped(&mut banner, &mut line, BANNER) {
-                    Ok(crate::far::LineRead::Long) => {
-                        banner_too_long.store(true, Ordering::Release);
-                        break;
-                    }
-                    // The end of what is read is the end of the line, or the bound on all of it.
-                    Ok(crate::far::LineRead::End) | Err(_) => {
-                        banner_too_long.store(banner.limit() == 0, Ordering::Release);
-                        break;
-                    }
-                    Ok(crate::far::LineRead::Line) => {
-                        let text = String::from_utf8_lossy(&line);
-                        if stdio::is_ready_line(&text) || stdio::is_glued_ready_line(&text) {
-                            let _ = found.send(reader);
-                            return;
-                        }
-                        skipped += line.len() + 1;
-                        if skipped > BANNER {
-                            banner_too_long.store(true, Ordering::Release);
-                            break;
+    {
+        let talked = talked.clone();
+        std::thread::Builder::new()
+            .name("ssh waits".into())
+            .spawn(move || {
+                let mut reader = BufReader::new(Counting { inner: stdout, seen: talked });
+                let mut line = Vec::new();
+                let (mut lines, mut skipped) = (0, 0);
+                // No more than the bound of the login's talk, and the ready line after it, is read at all: a login that prints for ever
+                // without ending a line is neither held in memory nor waited for until the time is out.
+                let mut banner = (&mut reader).take(GREETING_BYTES as u64 + 1024);
+                loop {
+                    match crate::far::read_line_capped(&mut banner, &mut line, GREETING_BYTES) {
+                        Ok(crate::far::LineRead::End | crate::far::LineRead::Long) | Err(_) => break,
+                        Ok(crate::far::LineRead::Line) => {
+                            let text = String::from_utf8_lossy(&line);
+                            // A ready line that a login's last word is glued to is the line too (`night_computer_wire_hostile`, r122).
+                            if stdio::is_ready_line(&text) || stdio::is_glued_ready_line(&text) {
+                                let _ = found.send(reader);
+                                return;
+                            }
+                            lines += 1;
+                            skipped += line.len() + 1;
+                            if lines > GREETING_LINES || skipped > GREETING_BYTES {
+                                break;
+                            }
                         }
                     }
                 }
-            }
-            // `found` is dropped without a word: it did not come.
-        })?;
+                // `found` is dropped without a word: it did not come.
+            })?;
+    }
 
     match ready.recv_timeout(timeout) {
         Ok(reader) => {
@@ -1372,18 +1377,34 @@ pub(crate) fn connect_with(program: &str, machine: &MachineConfig, timeout: Dura
             // hold the pipe open after ssh itself is gone.
             let _ = listened.recv_timeout(LAST_WORDS);
             let said = said.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone();
-            let mut message = explain(&said, &machine.host);
-            if timed_out && said.trim().is_empty() {
-                message = format!(
-                    "{} did not answer within {} seconds",
-                    machine.host,
-                    timeout.as_secs()
-                );
-            } else if too_long.load(Ordering::Acquire) && said.trim().is_empty() {
-                message = format!("{} talked for more than {} KiB before Cursio was ready", machine.host, BANNER / 1024);
-            }
+            // What ssh and the far end said on the error output is the answer when there is any (without ssh's own note that it added a
+            // key to its list). With none, a far end that talked and never said the line is a login that talks, and one that said
+            // nothing and was waited for is a computer that did not answer.
+            let message = if spoken(&said).next().is_some() {
+                explain(&said, &machine.host)
+            } else if talked.load(Ordering::SeqCst) > 0 {
+                TALKING_LOGIN.to_string()
+            } else if timed_out {
+                format!("{} did not answer within {} seconds", machine.host, timeout.as_secs())
+            } else {
+                explain(&said, &machine.host)
+            };
             Err(io::Error::other(message))
         }
+    }
+}
+
+/// A reader that counts the bytes that pass through it, for a connection that must say whether the far end talked.
+struct Counting<R> {
+    inner: R,
+    seen: Arc<AtomicUsize>,
+}
+
+impl<R: Read> Read for Counting<R> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let read = self.inner.read(buf)?;
+        self.seen.fetch_add(read, Ordering::SeqCst);
+        Ok(read)
     }
 }
 
@@ -1821,8 +1842,12 @@ mod tests {
     #[test]
     fn a_login_that_prints_forever_is_not_waited_for() {
         let fake = Fake::new("ssh-chatty", "yes 'blah blah blah blah blah blah'");
+        let started = std::time::Instant::now();
         let error = connect_with(fake.program(), &machine(), Duration::from_secs(10)).unwrap_err();
-        assert!(!error.to_string().is_empty());
+        // Mended to the new fact (fix129, c7): the bound of lines ends it at once, and the person is told what it is. It was only
+        // that the error was not empty, and a login that prints for ever was said to have closed the connection without saying why.
+        assert_eq!(error.to_string(), TALKING_LOGIN);
+        assert!(started.elapsed() < Duration::from_secs(5), "it was waited for {:?}", started.elapsed());
     }
 
     #[test]
@@ -1841,10 +1866,9 @@ mod tests {
         let talked = std::fs::metadata(&began).and_then(|meta| meta.modified()).expect("the stand-in ran").elapsed().unwrap_or_default();
         let _ = std::fs::remove_file(&began);
         assert!(talked < Duration::from_secs(5), "it was waited for {talked:?} after the far end began: {error}");
-        // The pin said `without saying why`, which told a person that the far end had closed the connection when it was the window that cut
-        // the line at the bound; the audit of the wire (`night_computer_wire_hostile`, B) mended it to the new fact: the words say that the
-        // login talked more than is read of it.
-        assert!(error.to_string().contains("talked for more than 256 KiB before Cursio was ready"), "it ended for another reason than the long line: {error}");
+        // Mended to the new fact (fix129, c7): it was `without saying why`, which is what a far end that talks and never says the line
+        // looked like. It is told as the login that talks now; that it ended by the long line and not by the clock is the time above.
+        assert_eq!(error.to_string(), TALKING_LOGIN, "it ended for another reason than the long line: {error}");
     }
 
     /// A folder of its own for a test of putting a program somewhere, and the

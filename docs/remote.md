@@ -9,6 +9,13 @@ Cursio runs `cursio --stdio` on the other computer over `ssh`, which joins its i
 but `ssh` is needed between the two, and `ssh` does the login with whatever keys, agent and settings you have for it. The names
 of your own `~/.ssh/config` `Host` entries are offered in the palette.
 
+A login that prints text (an `echo` in `~/.zshenv`, a message of the day, `Last login`) is skipped over: Cursio waits for its own
+first line and lets what comes before it go by, as far as 64 lines or 64 KiB. A person's login says a few lines and a long message of the
+day forty, so more than that is a login that does not stop (a loop, a `tail -f` in a dotfile), which no waiting mends, and the
+connection is ended at once with `that computer prints text when a login begins (a line in ~/.zshenv or ~/.zprofile): Cursio cannot
+talk through it`, and not after the 25 seconds that a computer that says nothing is given. Print such text only when the shell is
+interactive (`[[ -o interactive ]]` in zsh).
+
 The other computer needs a Cursio. On a Linux computer it is the part with no window:
 
 ```sh
