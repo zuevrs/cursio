@@ -104,6 +104,11 @@ fn a_program_that_never_ends_is_waited_for_a_bounded_time_and_ended_with_what_it
     let said = within(30, move || mcp_setup::run(&program, &words(&["mcp", "add"])));
     let (own, child) = (pid_in(&own), pid_in(&child));
     let ended = said.is_some();
+    // The call has ended the program's group by the time it is back, but a kill is a signal and not yet a death: what the program started
+    // is an orphan by then (the system's first process takes it over and reaps it), and a loaded machine does that a few milliseconds
+    // late, or a few seconds (the gate's shard once read `own false, child true` at the instant the call came back). So the two are given
+    // time to be gone, and the test says which of them is not.
+    let (own_stayed, child_stayed) = (own.is_some_and(|pid| !gone_within(pid, GONE_WITHIN)), child.is_some_and(|pid| !gone_within(pid, GONE_WITHIN)));
     // whatever happened, the test does not leave the program of its own behind
     let kill = |pid: Option<i32>| {
         if let Some(pid) = pid {
@@ -111,7 +116,6 @@ fn a_program_that_never_ends_is_waited_for_a_bounded_time_and_ended_with_what_it
             unsafe { libc::kill(pid, libc::SIGKILL) };
         }
     };
-    let (own_was_alive, child_was_alive) = (own.is_some_and(|pid| !gone_now(pid)), child.is_some_and(|pid| !gone_now(pid)));
     kill(own);
     kill(child);
     assert!(ended, "the call is not bounded: it was still waiting for a program that never ends after {:?}", started.elapsed());
@@ -119,12 +123,29 @@ fn a_program_that_never_ends_is_waited_for_a_bounded_time_and_ended_with_what_it
     let why = said.unwrap_err();
     one_line(&why).unwrap_or_else(|fault| panic!("what is told is not a line of words ({fault}): {why:?}"));
     assert!(why.contains("did not") || why.contains("no answer") || why.contains("too long") || why.contains("gave up"), "it says it ended the wait: {why}");
-    assert!(!own_was_alive && !child_was_alive, "the program and what it started were still running when the call was over (own {own_was_alive}, child {child_was_alive})");
+    assert!(!own_stayed && !child_stayed, "the program and what it started were still running {GONE_WITHIN:?} after the call was over (own {own_stayed}, child {child_stayed})");
 }
+
+/// How long what the call ended is given to be gone, after the call is back: a death that the kernel and the system's first process finish is
+/// milliseconds on a quiet machine. It is a wait that ends the moment both are gone, so a machine that is quick does not pay it.
+const GONE_WITHIN: Duration = Duration::from_secs(10);
 
 fn gone_now(pid: i32) -> bool {
     // SAFETY: signal 0 only asks whether the process is there.
     unsafe { libc::kill(pid, 0) != 0 }
+}
+
+/// Whether the process is gone, looked for again until `within` is over: a process that was sent SIGKILL is there until the kernel has taken it
+/// down, and a zombie is there until whoever it belongs to has asked for it (`kill` with no signal is no error for either).
+fn gone_within(pid: i32, within: Duration) -> bool {
+    let deadline = Instant::now() + within;
+    while !gone_now(pid) {
+        if Instant::now() >= deadline {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    true
 }
 
 #[test]
