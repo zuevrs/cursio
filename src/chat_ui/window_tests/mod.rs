@@ -236,3 +236,8 @@ mod side_fit;
 mod interactions_over;
 mod preview_swap;
 mod ask_attach_set;
+
+// The rows of the Thread list at the sizes of a real person (`night_scaling_not_quadratic`): they need what a window test has, so the file is kept with the
+// other rows in `src/scale_audit_tests/` and reached from here.
+#[path = "../../scale_audit_tests/thread_view.rs"]
+mod scale_thread_view;

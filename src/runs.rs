@@ -123,10 +123,16 @@ pub fn load(path: &Path) -> Vec<Run> {
         return Vec::new();
     };
     let mut runs: Vec<Run> = Vec::new();
+    // Where each run stands, by its id: a file that was not tidied holds a line for each thing that changed in each of thousands of runs, and a
+    // look through the runs for every line is the square of that (a file of 10 MB took a second).
+    let mut places: std::collections::HashMap<u64, usize> = std::collections::HashMap::new();
     for run in text.lines().filter_map(|line| serde_json::from_str::<Run>(line).ok()) {
-        match runs.iter().position(|one| one.id == run.id) {
-            Some(at) => runs[at] = run,
-            None => runs.push(run),
+        match places.get(&run.id) {
+            Some(&at) => runs[at] = run,
+            None => {
+                places.insert(run.id, runs.len());
+                runs.push(run);
+            }
         }
     }
     runs.sort_by_key(|run| run.id);

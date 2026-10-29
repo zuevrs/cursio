@@ -287,22 +287,29 @@ pub fn sections(rows: &[Row], activity: bool, others: &[String]) -> Vec<Section>
     let mut sections = Vec::new();
     for machine in machines {
         let mut groups: Vec<Group> = Vec::new();
+        // Where each group is, by what puts a row in it (the pinned group is one for all projects), so that a row finds its group at once and a
+        // list of hundreds of tabs in dozens of projects is not read through its groups once for every tab.
+        let mut places: std::collections::HashMap<(bool, Option<&std::path::Path>), usize> = std::collections::HashMap::new();
         for (at, row) in rows.iter().enumerate() {
             if row.machine != machine || !is_listed(row, activity) {
                 continue;
             }
-            match groups.iter_mut().find(|group| group.pinned == row.pinned && (row.pinned || group.project == row.project)) {
-                Some(group) => group.rows.push(at),
-                None => groups.push(Group {
-                    project: if row.pinned { None } else { row.project.clone() },
-                    name: match (row.pinned, row.project.as_deref()) {
-                        (true, _) => PINNED.to_string(),
-                        (false, project) => project.map_or_else(|| OTHER.to_string(), crate::projects::name_of),
-                    },
-                    rows: vec![at],
-                    headed: true,
-                    pinned: row.pinned,
-                }),
+            let key = (row.pinned, if row.pinned { None } else { row.project.as_deref() });
+            match places.get(&key) {
+                Some(&place) => groups[place].rows.push(at),
+                None => {
+                    places.insert(key, groups.len());
+                    groups.push(Group {
+                        project: if row.pinned { None } else { row.project.clone() },
+                        name: match (row.pinned, row.project.as_deref()) {
+                            (true, _) => PINNED.to_string(),
+                            (false, project) => project.map_or_else(|| OTHER.to_string(), crate::projects::name_of),
+                        },
+                        rows: vec![at],
+                        headed: true,
+                        pinned: row.pinned,
+                    });
+                }
             }
         }
         if groups.is_empty() {

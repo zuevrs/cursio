@@ -843,6 +843,9 @@ mod outbound_tests;
 #[cfg(test)]
 mod cli_contract_tests;
 
+#[cfg(all(test, feature = "gui"))]
+mod scale_audit_tests;
+
 #[cfg(test)]
 mod words_insiders_tests;
 
