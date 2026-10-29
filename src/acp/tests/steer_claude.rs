@@ -758,8 +758,9 @@ fn the_window_is_told_whether_the_agent_takes_a_message_into_the_turn_and_its_se
     assert_eq!(codex.send_now_tip(), None);
 }
 
-/// `fix137` i10: the hidden one-off session of a question that Cursio asks for itself reads none of the person's settings files (`src/acp/write/`),
-/// and the Thread never does that: it is the person's own session, with the person's rules, hooks and plugins.
+/// `fix137` i10 was taken back (r127, the real check C48): a session that asks the adapter for NO settings files loses the sign-in of a person who
+/// keeps a token and a base URL in the `env` block of `~/.claude/settings.json`. So the Thread asks for all of the person's settings and says nothing
+/// of them in `session/new`, and so does the hidden one-off session (`src/acp/write/signin_tests.rs`).
 #[test]
 fn the_threads_own_session_asks_for_all_of_the_persons_settings_and_says_nothing_of_them() {
     for top_meta in [None, says_it_steers()] {
