@@ -59,6 +59,7 @@ mod tool_cancel;
 mod dsh_tool_titles;
 mod interactions;
 mod interactions_sweep;
+mod quiet_start;
 
 pub(super) fn options(interactive: bool) -> Options {
     Options {

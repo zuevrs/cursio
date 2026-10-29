@@ -111,7 +111,7 @@ impl Engine {
     /// and nothing else (what is not Cursio's is a program, and the agent starts none). `[]` where the Thread has no tools of its own, and
     /// where the door could not be opened (the footer says why).
     pub(super) fn door_servers(&mut self) -> Value {
-        self.say_left_out(false);
+        self.say_left_out();
         let Some(own) = self.own_server().cloned() else {
             return json!([]);
         };
@@ -137,20 +137,16 @@ impl Engine {
         }
     }
 
-    /// Says, once, what an agent that takes an address only is not given: the programs of the person's library and the ones that the folder
-    /// names. They are programs, and it starts none: only Cursio's own tools reach it, through the door.
-    pub(super) fn say_left_out(&mut self, folder_programs: bool) {
+    /// Says, once, what an agent that takes an address only is not given: the programs of the person's library. They are programs, and it
+    /// starts none: only Cursio's own tools reach it, through the door.
+    pub(super) fn say_left_out(&mut self) {
         if self.doorway.left_out_said {
             return;
         }
         let others: Vec<&str> = self.opts.mcp_servers.iter().filter(|server| server.name != crate::mcp_setup::NAME).map(|server| server.name.as_str()).collect();
-        let words = match (others.as_slice(), folder_programs) {
-            ([], false) => return,
-            ([], true) => format!(
-                "{} takes tools only at an address, so the programs that this folder names are left out: only Cursio's own tools are given to it.",
-                self.who
-            ),
-            (names, _) => format!(
+        let words = match others.as_slice() {
+            [] => return,
+            names => format!(
                 "{} takes tools only at an address, so {} left out: only Cursio's own tools are given to it.",
                 self.who,
                 left_out_names(names)
@@ -330,6 +326,28 @@ mod tests {
                 assert!(!words.contains("os error") && !words.to_lowercase().contains("door") && !words.contains("HTTP"), "{refusal:?}: {words}");
             }
         }
+    }
+
+    /// fix138: what an agent that takes an address only is not given is the Library's programs and nothing else. The files of a folder are not
+    /// a list that Cursio hands over (the agent reads them itself), so with Cursio's own server alone in the list nothing is said, and the note
+    /// of what is left out never speaks of a folder.
+    #[test]
+    fn nothing_is_said_of_what_is_left_out_when_the_list_is_cursios_own_alone_and_the_note_never_names_a_folder() {
+        let cursio = McpServerSpec { name: "cursio".into(), command: "/opt/cursio/cursio".into(), args: vec!["mcp".into(), "--panes".into()], env: Vec::new() };
+        let mut alone = engine();
+        alone.opts.mcp_servers = vec![cursio.clone()];
+        alone.doorway.by_door = true;
+        alone.door_servers();
+        assert!(alone.skipped_mcp_notes.is_empty(), "{:?}", alone.skipped_mcp_notes);
+
+        let mut with_library = engine();
+        with_library.opts.mcp_servers = vec![cursio, McpServerSpec { name: "db".into(), command: "/opt/db/server".into(), args: Vec::new(), env: Vec::new() }];
+        with_library.doorway.by_door = true;
+        with_library.door_servers();
+        with_library.door_servers();
+        assert_eq!(with_library.skipped_mcp_notes.len(), 1, "said once: {:?}", with_library.skipped_mcp_notes);
+        let note = &with_library.skipped_mcp_notes[0];
+        assert!(!note.to_lowercase().contains("folder") && !note.contains("this folder names"), "{note}");
     }
 
     #[test]
