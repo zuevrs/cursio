@@ -271,8 +271,7 @@ checksum = "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b"
 /// events, shows the count as a rail chip, and answers the `status` command with a toast and log.
 pub fn render_main_rs(id: &str) -> String {
     format!(
-        r#"#[allow(dead_code)]
-mod cursio_plugin;
+        r#"mod cursio_plugin;
 
 use cursio_plugin::{{Ctx, Error, Event, Init, InitReply, Plugin, RailChip, Tone}};
 use std::collections::BTreeMap;
@@ -619,4 +618,8 @@ mod tests {
 #[cfg(test)]
 #[path = "plugin_scaffold_edition_tests.rs"]
 mod edition_tests;
+
+#[cfg(test)]
+#[path = "plugin_scaffold_attrs_tests.rs"]
+mod attrs_tests;
 

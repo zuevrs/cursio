@@ -31,7 +31,7 @@ impl SettingsView {
         if self.plugins.install_field.is_none() {
             let field = cx.new(|cx| {
                 Field::new(
-                    "Git URL, owner/repo, folder, or catalogue name",
+                    "Git URL, owner/repo, folder, or catalog name",
                     theme,
                     13.0,
                     window,
