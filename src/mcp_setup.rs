@@ -10,10 +10,12 @@
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
 use crate::agents;
+use crate::graphemes;
 use crate::install::{self, Wrote};
 use crate::mcp::Options;
 use crate::vendors::McpConfigShape;
@@ -401,20 +403,66 @@ fn read(args: &[String]) -> Result<Asked, String> {
     Ok(Asked { agents, all, dry, serve: options.words() })
 }
 
-/// Runs a command of an agent's, and says how it came out.
-fn run(program: &Path, words: &[String]) -> Result<String, String> {
-    let output = Command::new(program)
-        .args(words)
-        .stdin(Stdio::null())
-        .output()
-        .map_err(|error| crate::io_words::not_started(program.display(), &error))?;
-    let said = |bytes: &[u8]| String::from_utf8_lossy(bytes).trim().to_string();
-    if output.status.success() {
-        Ok(said(&output.stdout))
-    } else {
-        let why = [said(&output.stderr), said(&output.stdout)].into_iter().find(|why| !why.is_empty());
-        Err(why.unwrap_or_else(|| format!("it failed ({})", output.status.code().unwrap_or(-1))))
+/// How long an agent's own program has to put Cursio on its list or take it off. It writes one entry into its own file, so a minute is a long
+/// time; a program that is waiting for a question or for the network is ended with everything it started, because the page of tools keeps
+/// its rows busy until this comes back. Two seconds in a test, which makes a program that never ends cheap to stand in for.
+fn patience() -> Duration {
+    if cfg!(test) { Duration::from_secs(2) } else { Duration::from_secs(60) }
+}
+
+/// What is kept of what a program said. The one line that is told of a failure is its first; the rest is read and let go, so that a program
+/// that says megabytes is not left waiting to say them, and Cursio does not hold them.
+const SAID_MOST: usize = 64 * 1024;
+
+/// How many letters the line that is told of a failure has, at the most: a row of the window, and a line of a terminal.
+const LINE_MOST: usize = 240;
+
+/// The first line with something in it of what a program said, for a row of the window and a line of a terminal: the secrets taken out
+/// (what a program says when it fails may repeat a line of the file it could not read), the controls gone (an escape would be run by
+/// the terminal that shows it), cut at a whole cluster with an ellipsis.
+fn first_line(bytes: &[u8]) -> String {
+    let text = crate::report::redact(String::from_utf8_lossy(bytes).trim());
+    let line = text.lines().map(str::trim).find(|line| !line.is_empty()).unwrap_or_default();
+    let spaced: String = line.chars().map(|letter| if letter.is_control() { ' ' } else { letter }).collect();
+    let line = spaced.split_whitespace().collect::<Vec<_>>().join(" ");
+    if graphemes::head(&line, LINE_MOST).len() == line.len() {
+        return line;
     }
+    let mut cut = graphemes::head(&line, LINE_MOST - 1).trim_end().to_string();
+    cut.push('\u{2026}');
+    cut
+}
+
+/// Runs a command of an agent's, and says how it came out. The program has no terminal to ask a person on (it leads a session of its own, as
+/// git does) and nothing to read, and it has `patience()` to end in: past that, it and what it started are ended. A failure is told in one
+/// line, the program's own words where it has any.
+pub(crate) fn run(program: &Path, words: &[String]) -> Result<String, String> {
+    let mut command = Command::new(program);
+    command.args(words).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    crate::gitops::lead_group(&mut command);
+    let deadline = Instant::now() + patience();
+    let mut child = crate::catalogue::spawn_until(&mut command, deadline)
+        .map_err(|error| crate::io_words::not_started(program.display(), &error))?;
+    let (out, err) = (crate::gitops::drain(child.stdout.take(), SAID_MOST), crate::gitops::drain(child.stderr.take(), SAID_MOST));
+    let status = loop {
+        out.poll_once();
+        err.poll_once();
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(5)),
+            _ => {
+                crate::gitops::end_group(&mut child);
+                return Err(format!("it did not answer in {}, and was ended", crate::elapsed::span(patience().as_secs())));
+            }
+        }
+    };
+    let until = Instant::now() + crate::gitops::GRACE;
+    let (out, err) = (out.take(until), err.take(until));
+    if status.success() {
+        return Ok(String::from_utf8_lossy(&out.bytes).trim().to_string());
+    }
+    let why = [first_line(&err.bytes), first_line(&out.bytes)].into_iter().find(|why| !why.is_empty());
+    Err(why.unwrap_or_else(|| format!("it failed ({})", status.code().unwrap_or(-1))))
 }
 
 fn shown(words: &[String]) -> String {
@@ -434,7 +482,7 @@ fn shown(words: &[String]) -> String {
 /// Puts Cursio on the list of an agent that has no command for it, or takes it
 /// off, by writing its file: the rest of the file is as it was, and the file
 /// itself is kept beside the new one.
-fn write_entry(agent: Agent, file: &Path, entry: Option<Value>) -> Result<Wrote, String> {
+pub(crate) fn write_entry(agent: Agent, file: &Path, entry: Option<Value>) -> Result<Wrote, String> {
     let key = agent.key();
     install::rewrite(file, |before| {
         let mut root: Value = match before.map(str::trim).filter(|text| !text.is_empty()) {
