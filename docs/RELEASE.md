@@ -26,7 +26,7 @@ Then download the files from the run's page (they come as one zip), unzip them, 
 ## B. Every release
 
 1. **Check the commit that will be tagged.** All the checks of the project pass on exactly that commit: the jobs of `CI` on GitHub, `cargo deny fetch && cargo deny --all-features check advisories` (a new advisory fails with no change of ours), the whole test run and the pictures check.
-2. **Set the version.** `Cargo.toml` says it, and `bundle.sh` copies it into the app. Change `Cargo.toml`, `Cargo.lock` and the sentence of `README.md` that says which alpha this is, together in one commit: `cargo test release_version_tests` says which one was forgotten. No scene, script or test is mended by hand; the last section of this page, "Bumping the version", lists every place that names the version and how each one follows. The tag must be `v` and then that text, or the run stops at once.
+2. **Set the version.** `Cargo.toml` says it, and `bundle.sh` copies it into the app. Change `Cargo.toml`, `Cargo.lock` and the sentence of `README.md` that says which alpha this is, together in one commit: `cargo test release_version_tests` says which one was forgotten. No scene, script or test is mended by hand, and only the pictures that show the digits are drawn again and approved; the last section of this page, "Bumping the version", lists every place that names the version and how each one follows. The tag must be `v` and then that text, or the run stops at once.
 3. **Push `main`** (the owner's word).
 4. **Tag, and push that tag by name** (the owner's word). `VERSION` is the version of `Cargo.toml`, the text that `cursio --version` says after the word `cursio`:
 
