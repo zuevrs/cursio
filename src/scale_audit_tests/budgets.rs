@@ -49,6 +49,10 @@ pub(crate) fn bound_of(budget: &Budget, slowness: f64) -> Duration {
     Duration::from_millis(budget.ms.saturating_mul(2)).max(FLOOR).mul_f64(slowness.max(1.0))
 }
 
+/// The rows that read a file, and so say `reads_files()`: their bound is scaled by the yardstick of files as well (`scale::yardstick_files`, fix139 i5).
+/// The test of every row that needs no window checks that a row says it exactly when it is here.
+pub(crate) const READS_FILES: [&str; 3] = ["sessions/tail_preview", "sessions/read_messages", "text/runs_load"];
+
 pub(crate) const BUDGETS: &[Budget] = &[
     // The log of a conversation: what `ChatLog::apply` does for each event.
     Budget { row: "thread/log_one_long_turn", n: 4000, ms: 234, exponent: LINEAR_TIME, reason: "", reads: "`ChatLog::turn_start` and `tool_at`: each result found its call by reading the whole turn (1.95 before `Scans::users_to` and `tool_places`)", run: Some(thread::log_one_long_turn) },
@@ -137,6 +141,25 @@ fn the_rows_that_need_no_window_stay_within_their_budgets() {
         let Some(run) = budget.run else { continue };
         let grown = run();
         assert_eq!(grown.row, budget.row, "the table names the row as the row does");
+        assert_eq!(grown.files.is_some(), READS_FILES.contains(&budget.row), "{}: a row says `reads_files()` exactly when the table says that it reads files", budget.row);
+        if let Err(why) = check(&grown) {
+            over.push(why);
+        }
+    }
+    assert!(over.is_empty(), "{} row(s) over their budget:\n{}", over.len(), over.join("\n"));
+}
+
+/// The rows that read files, and no other (fix139 i5): what the proof of the yardstick of files runs on the slow cores, beside sixteen burners, in
+/// place of the whole table (which takes an hour there). Each row prints its line with both readings of the machine; the test fails with the
+/// rows that are over their bounds, as the test above does.
+#[test]
+#[ignore = "the proof of the yardstick of files on the slow cores: by name, `--ignored --nocapture`, beside sixteen burners under `taskpolicy -b` (fix139 i5)"]
+fn the_rows_that_read_files_alone() {
+    let mut over = Vec::new();
+    for budget in BUDGETS.iter().filter(|budget| READS_FILES.contains(&budget.row)) {
+        let run = budget.run.expect("a row that reads files needs no window");
+        let grown = run();
+        assert!(grown.files.is_some(), "{}: a row that the table says reads files says `reads_files()`", budget.row);
         if let Err(why) = check(&grown) {
             over.push(why);
         }
@@ -178,6 +201,7 @@ fn measured(row: &str, largest: u64, slowness: f64) -> Grown {
         skipped: false,
         verdict: crate::testkit::scale::Verdict::Linear,
         slowness,
+        files: None,
     }
 }
 
@@ -240,4 +264,22 @@ fn work_that_burns_three_times_the_scaled_bound_fails_on_this_machine_and_work_t
     assert!(said.contains("of CPU at its largest size"), "{said}");
     let light = measured_with(now / 3);
     check(&light).unwrap_or_else(|why| panic!("a row that costs a third of the bound is within it: {why}"));
+}
+
+/// The same for a row that reads files (fix139 i5): its bound carries the yardstick of files as well, and that is no way out for a row that has
+/// become slower: CPU burnt at three times the bound that BOTH yardsticks have just set fails, and at a third of it passes.
+#[test]
+fn work_that_burns_three_times_the_bound_of_a_row_that_reads_files_fails_and_work_that_burns_less_than_half_of_it_passes() {
+    use crate::testkit::scale::{fixed, slowness_both, yardstick, yardstick_files};
+    let row = "sessions/tail_preview";
+    let budget = budget_of(row);
+    let now = bound_of(budget, slowness_both(yardstick(), Some(yardstick_files())));
+    let measured_with = |largest: Duration| {
+        fixed(row, budget.n).reads_files().grow(move |n| move || burn(largest.mul_f64(n as f64 / (16 * budget.n) as f64)))
+    };
+    let heavy = measured_with(now * 3);
+    let said = check(&heavy).expect_err("three times the bound is over it on any machine, with the factor of files in it too");
+    assert!(said.contains("of CPU at its largest size"), "{said}");
+    let light = measured_with(now / 3);
+    check(&light).unwrap_or_else(|why| panic!("a row that reads files and costs a third of the bound is within it: {why}"));
 }
