@@ -27,6 +27,23 @@ One JSON object a line: `{"t": 0.5, "d": "<", "line": "..."}`.
 
 A handshake file also holds the agent's `session/list` question and answer: that is what the recording tool asks, a Thread never does (the Sessions panel does), and the player leaves it out.
 
+## The nine agents
+
+Which of the nine agents of Cursio have a wire here, and why the others have none.
+`src/acp/tests/recorded_readme.rs` reads this table, and it fails when the table and the files in this folder are not the same.
+
+| Agent | Key | Wires | Not recorded |
+| --- | --- | --- | --- |
+| Claude Code | `claude` | `claude-0.99.0-handshake` | no turn yet |
+| Codex | `codex` | `codex-2.3.0-handshake` | no turn yet |
+| omp | `omp` | `omp-18.13.3-acp-handshake`, `omp-18.13.3-rpc-pong` | |
+| pi | `pi` | `pi-0.0.34-handshake-unsigned` | signed in: that needs an account |
+| Cursor Agent | `cursor` | none | its sessions are kept in a store that only it can edit, and the owner has not said yes |
+| OpenCode | `opencode` | none | the same: its sessions are kept in a store that only it can edit |
+| Gemini CLI | `gemini` | none | not installed on the machine that records |
+| Grok | `grok` | none | not installed on the machine that records |
+| dsh | `dsh` | `dsh-0.0.1-handshake`, `dsh-0.0.1-pong`, `dsh-0.0.1-cancel` | |
+
 ## Record another
 
 1. Put `tools/wires/tap.py` in front of the agent's command. It passes everything through unchanged and writes each line, both ways, to a file:
@@ -38,7 +55,7 @@ A handshake file also holds the agent's `session/list` question and answer: that
    `python3 tools/wires/scrub.py RAW -o src/acp/tests/wires/NAME.jsonl`.
    `--model NAME` (said again for each) and `--provider NAME` rename the models and the providers of the person (`model-a`, `provider-a`).
    `--drop-skills` leaves the skills that the person installed out of the lists of commands.
-4. Name it `AGENT-VERSION-WHAT`, as the others are, and add it to the table above.
+4. Name it `AGENT-VERSION-WHAT`, as the others are, and add it to the two tables above.
 5. Run `cargo test --locked --release --features offscreen acp::tests::wires_guard`. The guard fails if the file still has a home folder, an e-mail address, a key or a token, if a line is no JSON, or if the scrub would still change it.
 
 ## What the scrub does
