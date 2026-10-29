@@ -367,19 +367,33 @@ pub(crate) fn staging_file(staging: &Path, target: &Path) -> std::io::Result<std
     Ok(file)
 }
 
+/// Where a change to `path` goes: the file itself, or where a link at its place points. A link to nowhere is somebody's, and a file made
+/// in its place would end the link, so there is no place for it.
+fn target_of(path: &Path) -> Result<PathBuf, String> {
+    match path.canonicalize() {
+        Ok(resolved) => Ok(resolved),
+        Err(_) if std::fs::symlink_metadata(path).is_ok_and(|metadata| metadata.file_type().is_symlink()) => {
+            Err(format!("{} is a link to a file that is not there, so nothing is written to it", path.display()))
+        }
+        Err(_) => Ok(path.to_path_buf()),
+    }
+}
+
+/// A file that someone made read only (maybe to keep the agent from changing it) is theirs: the rename would take its place, with the
+/// mode, and a copy would be kept beside it, and nobody asked. It is refused before anything is made, and what to do first is said.
+fn refuse_read_only(path: &Path, target: &Path) -> Result<(), String> {
+    if std::fs::metadata(target).is_ok_and(|metadata| metadata.permissions().readonly()) {
+        return Err(format!("{} is read only, so nothing was changed; make it writable, then try again", path.display()));
+    }
+    Ok(())
+}
+
 fn rewrite_with(
     path: &Path,
     edit: impl FnOnce(Option<&str>) -> Result<Option<String>, String>,
     keep: Backup,
 ) -> Result<Wrote, String> {
-    let target = match path.canonicalize() {
-        Ok(resolved) => resolved,
-        // A link to nowhere is somebody's, and a file made in its place would end the link.
-        Err(_) if std::fs::symlink_metadata(path).is_ok_and(|metadata| metadata.file_type().is_symlink()) => {
-            return Err(format!("{} is a link to a file that is not there, so nothing is written to it", path.display()));
-        }
-        Err(_) => path.to_path_buf(),
-    };
+    let target = target_of(path)?;
     let _held = hold(&target);
     let before = match std::fs::read_to_string(&target) {
         Ok(text) => Some(text),
@@ -389,11 +403,7 @@ fn rewrite_with(
     let Some(after) = edit(before.as_deref()).map_err(|problem| format!("{} {problem}", path.display()))? else {
         return Ok(Wrote::Nothing);
     };
-    // A file that someone made read only (maybe to keep the agent from changing it) is theirs: the rename would take its place, with the
-    // mode, and a copy would be kept beside it, and nobody asked. It is refused before anything is made, and what to do first is said.
-    if std::fs::metadata(&target).is_ok_and(|metadata| metadata.permissions().readonly()) {
-        return Err(format!("{} is read only, so nothing was changed; make it writable, then try again", path.display()));
-    }
+    refuse_read_only(path, &target)?;
     // Whatever fails below, the file that was there is still as it was: the new one is made beside it and takes its place last.
     let io = |error: std::io::Error| format!("{}; nothing was changed", crate::io_words::cannot("write", path.display(), &error));
     if let Some(folder) = target.parent() {
@@ -586,15 +596,19 @@ pub(crate) fn change(
     edit: impl FnOnce(Option<&str>) -> Result<Option<String>, String>,
 ) -> Result<Done, String> {
     if dry {
-        let before = match std::fs::read_to_string(path.canonicalize().unwrap_or_else(|_| path.to_path_buf())) {
+        // The refusals of the real run, so that "would change" is never said of a file that the real run will not touch.
+        let target = target_of(path)?;
+        let before = match std::fs::read_to_string(&target) {
             Ok(text) => Some(text),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
             Err(error) => return Err(crate::io_words::cannot("read", path.display(), &error)),
         };
+        let after = edit(before.as_deref()).map_err(|problem| format!("{} {problem}", path.display()))?;
+        if after.is_some() {
+            refuse_read_only(path, &target)?;
+        }
         return Ok(Done::Would(
-            edit(before.as_deref())
-                .map_err(|problem| format!("{} {problem}", path.display()))?
-                .map(|after| (before.as_deref().map_or(0, |text| text.lines().count()), after.lines().count())),
+            after.map(|after| (before.as_deref().map_or(0, |text| text.lines().count()), after.lines().count())),
         ));
     }
     rewrite(path, edit).map(Done::Wrote)
@@ -864,7 +878,7 @@ fn usage_status(path: &Path, original: &Path) -> Result<String, String> {
 
 /// What the verb comes to for the status line of Claude Code's settings in `path`, with the status line of the user's set
 /// aside in `original`, and `program` for Cursio's.
-fn usage_command_at(path: &Path, original: &Path, program: &str, verb: &str, dry: bool) -> Told {
+pub(crate) fn usage_command_at(path: &Path, original: &Path, program: &str, verb: &str, dry: bool) -> Told {
     let problem = |problem: String| (Vec::new(), Some(problem));
     match verb {
         "status" => usage_status(path, original).map_or_else(problem, |line| (vec![line], None)),
