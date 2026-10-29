@@ -94,8 +94,9 @@ const MOST_LINE: usize = farwatch::MOST_WHY;
 /// The first line of what went wrong, whole: ssh's own words come first, and what to do about it after them.
 fn line_of(said: &str) -> &str {
     let line = said.lines().map(str::trim).find(|line| !line.is_empty()).unwrap_or("it failed without a word");
-    // `ssh: connect to host box port 22: Connection refused` is "Connection refused" where the computer is named already.
-    match line.strip_prefix("ssh: connect to host ") {
+    // `ssh: connect to host box port 22: Connection refused` is "Connection refused" where the computer is named already. `remote::explain`
+    // says it without ssh's own `ssh: ` (fix129, c6), and both are read.
+    match line.strip_prefix("ssh: connect to host ").or_else(|| line.strip_prefix("connect to host ")) {
         Some(rest) => rest.rsplit_once(": ").map_or(rest, |(_, why)| why),
         None => line,
     }
@@ -616,6 +617,8 @@ mod tests {
     #[test]
     fn what_went_wrong_is_said_in_a_line_and_ssh_does_not_name_the_computer_twice() {
         assert_eq!(first_line("ssh: connect to host box port 22: Connection refused\n\nme@box cannot be reached."), "Connection refused");
+        // What `remote::explain` makes of that line (it takes ssh's own `ssh: ` off) is read the same way.
+        assert_eq!(first_line(&remote::explain("ssh: connect to host box port 22: Connection refused", "me@box")), "Connection refused");
         assert_eq!(first_line("\n  me@box: Permission denied (publickey).\nmore"), "me@box: Permission denied (publickey).");
         assert_eq!(first_line(""), "it failed without a word");
         assert_eq!(first_line(&"x".repeat(300)).len(), 140);

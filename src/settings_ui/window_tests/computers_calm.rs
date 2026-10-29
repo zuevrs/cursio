@@ -114,7 +114,10 @@ fn a_computer_that_is_not_ready_says_why_in_one_sentence_with_one_action(cx: &mu
         });
         assert_eq!(Some(sentence), line, "computer {ix}: the sentence is the one `row_state` gives");
         assert_eq!(how_text, how, "computer {ix}: the advice is the one `row_state` gives");
-        assert!(details.is_some_and(|raw| raw.contains(said.lines().next().unwrap())), "computer {ix}: what ssh said, as it came, is kept for Details");
+        // What ssh said is kept as it came, but for its own `ssh: ` in front of a line, which `remote::explain` takes off (fix129, c6): no sentence
+        // that the person reads begins with the name of the program.
+        let first = said.lines().next().unwrap().trim_start_matches("ssh: ");
+        assert!(details.is_some_and(|raw| raw.contains(first)), "computer {ix}: what ssh said, as it came, is kept for Details");
         // One action, the one that mends it, beside the sentence and not on the line.
         let actions: Vec<&str> = ["try-machine", "install-machine", "behind-machine", "machine-wake", "howto-machine"]
             .into_iter()
