@@ -21,8 +21,8 @@ enum Line {
     NoFolder,
     NoFile,
     Empty,
-    NoLine,
-    OwnLine,
+    Without,
+    Own,
     OwnLineCrlf,
     OwnLineIsAString,
     OwnLineIsNotACommand,
@@ -45,8 +45,8 @@ const LINES: [Line; 21] = [
     Line::NoFolder,
     Line::NoFile,
     Line::Empty,
-    Line::NoLine,
-    Line::OwnLine,
+    Line::Without,
+    Line::Own,
     Line::OwnLineCrlf,
     Line::OwnLineIsAString,
     Line::OwnLineIsNotACommand,
@@ -71,8 +71,8 @@ impl Line {
             Line::NoFolder => "folder absent",
             Line::NoFile => "file absent",
             Line::Empty => "empty",
-            Line::NoLine => "no statusLine",
-            Line::OwnLine => "the person's own statusLine",
+            Line::Without => "no statusLine",
+            Line::Own => "the person's own statusLine",
             Line::OwnLineCrlf => "own statusLine, CRLF",
             Line::OwnLineIsAString => "statusLine is a string",
             Line::OwnLineIsNotACommand => "statusLine of another type",
@@ -150,11 +150,11 @@ fn place(state: Line, home: &Path) -> Placed {
             put(b"");
             wanted = None;
         }
-        Line::NoLine => {
+        Line::Without => {
             put(plain(&without).as_bytes());
             wanted = Some(plain(&without));
         }
-        Line::OwnLine => put(plain(&with_own).as_bytes()),
+        Line::Own => put(plain(&with_own).as_bytes()),
         Line::OwnLineCrlf => {
             let text = plain(&with_own).replace('\n', "\r\n");
             put(text.as_bytes());
@@ -304,12 +304,11 @@ fn exercise(state: Line) -> Broken {
             broken.ask("e", link1.target == bytes1, || "the target of the link has not the change".into());
         }
         // (d) the person's other keys are where they were
-        if let (Some(value), Some(wanted)) = (&value1, &placed.wanted) {
-            if let Ok(back) = serde_json::from_str::<Value>(wanted) {
+        if let (Some(value), Some(wanted)) = (&value1, &placed.wanted)
+            && let Ok(back) = serde_json::from_str::<Value>(wanted) {
                 let keys = |value: &Value| value.as_object().map(|map| map.keys().filter(|key| *key != "statusLine").cloned().collect::<Vec<_>>());
                 broken.ask("d", keys(value) == keys(&back), || "the person's keys were moved or dropped".into());
             }
-        }
         if uninst.1.is_none() {
             match (&placed.wanted, &bytes3) {
                 (Some(wanted), Some(back)) if wanted.as_bytes() != back.as_slice() => {

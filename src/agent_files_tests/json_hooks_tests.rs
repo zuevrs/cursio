@@ -67,11 +67,10 @@ fn exercise(kind: &Kind, state: State) -> (Broken, String) {
     for (what, told) in [("status", &status0), ("dry run", &dry), ("install", &inst1), ("status after", &status1), ("install again", &inst2), ("uninstall", &uninst), ("uninstall again", &uninst2)] {
         broken.words(what, told);
     }
-    if let Hooked::Unreadable(why) = &hooked0.0 {
-        if let Some(fault) = words_fault(why) {
+    if let Hooked::Unreadable(why) = &hooked0.0
+        && let Some(fault) = words_fault(why) {
             broken.0.push(("i", format!("the words of the status: {fault}")));
         }
-    }
     // (j) a dry run changes nothing, and refuses what the real one refuses (but for a file that cannot be written: the dry run does not look)
     broken.ask("j", after_dry == start, || "a dry run changed something".into());
     if dry.1.is_some() != inst1.1.is_some() {
@@ -148,11 +147,10 @@ fn exercise(kind: &Kind, state: State) -> (Broken, String) {
                 broken.ask("g", ours.iter().all(|(_, command)| *command == current), || "install did not bring the older entries up to date".into());
             }
         }
-        if state == State::OursTwice {
-            if let (Some(value), Some(before)) = (&value1, setup.before.as_deref().and_then(|bytes| serde_json::from_slice::<Value>(bytes).ok())) {
+        if state == State::OursTwice
+            && let (Some(value), Some(before)) = (&value1, setup.before.as_deref().and_then(|bytes| serde_json::from_slice::<Value>(bytes).ok())) {
                 broken.ask("g", commands(value, key).0.len() <= commands(&before, key).0.len(), || "install added a third copy".into());
             }
-        }
         if state == State::OursEdited && bytes1 != setup.before {
             broken.note("n-edit", "d", true, || "an entry of Cursio's that a person tuned by hand is put back to the current words by install, with no word of it".into());
         }

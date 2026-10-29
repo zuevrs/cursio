@@ -233,8 +233,8 @@ fn zsh_rc_file_against_every_state() {
 enum Script {
     NoFolder,
     FolderThere,
-    OlderScript,
-    SameScript,
+    Older,
+    Same,
     Link,
     LinkToNowhere,
     FileReadOnly,
@@ -247,8 +247,8 @@ enum Script {
 const SCRIPTS: [Script; 11] = [
     Script::NoFolder,
     Script::FolderThere,
-    Script::OlderScript,
-    Script::SameScript,
+    Script::Older,
+    Script::Same,
     Script::Link,
     Script::LinkToNowhere,
     Script::FileReadOnly,
@@ -263,8 +263,8 @@ impl Script {
         match self {
             Script::NoFolder => "no folder",
             Script::FolderThere => "folder there, no script",
-            Script::OlderScript => "an older script",
-            Script::SameScript => "the same script",
+            Script::Older => "an older script",
+            Script::Same => "the same script",
             Script::Link => "link into dotfiles",
             Script::LinkToNowhere => "link to nowhere",
             Script::FileReadOnly => "script read-only",
@@ -300,11 +300,11 @@ fn exercise_script(state: Script, reference: &[u8]) -> Broken {
     match state {
         Script::NoFolder => {}
         Script::FolderThere => std::fs::create_dir_all(&dir).unwrap(),
-        Script::OlderScript => {
+        Script::Older => {
             std::fs::create_dir_all(&dir).unwrap();
             std::fs::write(&file, "#compdef cursio\n# an older script\n").unwrap();
         }
-        Script::SameScript => {
+        Script::Same => {
             std::fs::create_dir_all(&dir).unwrap();
             std::fs::write(&file, reference).unwrap();
         }
