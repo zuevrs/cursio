@@ -722,7 +722,13 @@ pub(crate) fn dsh_past_sessions(
                 .and_then(|n| n.to_str())
                 .unwrap_or("dsh-session")
                 .to_string();
-            let (id, title) = dsh_head_info(&file_path, &fallback_id);
+            let (id, title, no_turn) = dsh_head_info(&file_path, &fallback_id);
+            // A log with its header and nothing that a person said is a session that nothing was said in: `session/new` writes it at once (the
+            // canary of 2026-10-29), and a row that is called `dsh session` for want of a title is clutter in `cursio sessions` and in Spend
+            // (fix130, g5). The file stays where it is: it is a person's, and it is only not listed.
+            if no_turn {
+                continue;
+            }
             out.push(crate::sessions::Past {
                 product: crate::sessions::Product::Dsh,
                 id,
@@ -772,14 +778,16 @@ fn best_dsh_session_file(entry: &Path) -> Option<PathBuf> {
     best.map(|(_, p)| p)
 }
 
-fn dsh_head_info(path: &Path, fallback_id: &str) -> (String, String) {
+/// The id and the title that the first lines of a log say, and whether nothing was said in it (`dsh_log_has_no_turn`; a log that cannot be read
+/// is not said to be that, and is kept as it was).
+fn dsh_head_info(path: &Path, fallback_id: &str) -> (String, String, bool) {
     let mut id = fallback_id.to_string();
     let mut title = String::from("dsh session");
     let Ok(bytes) = std::fs::read(path) else {
-        return (id, title);
+        return (id, title, false);
     };
     let Some(decoded) = crate::acp::dsh_history::decode_bytes(&bytes) else {
-        return (id, title);
+        return (id, title, false);
     };
     for line in decoded.lines().take(64) {
         let Ok(v) = serde_json::from_str::<Value>(line) else {
@@ -815,7 +823,54 @@ fn dsh_head_info(path: &Path, fallback_id: &str) -> (String, String) {
             }
         }
     }
-    (id, title)
+    (id, title, dsh_log_has_no_turn(&decoded))
+}
+
+/// How many records of a log `dsh_log_has_no_turn` looks at: a log of more than that is no header with a few records after it, whatever they are.
+const HEADER_LOG_AT_MOST: usize = 200;
+
+/// Whether a decoded log is one that nothing was said in: it has its `session` header, no `user/message` that a person wrote, and nothing that the reader which
+/// goes back into a session (`dsh_history::parse_jsonl`) would show. A `user/message` of a plugin (its source is not the user's: dsh's plugins put their context
+/// into the log that way) is no turn. The kind of a record is its `event`, else its `type`, as `dsh_head_info` reads it. `session/new` writes such a log at once,
+/// and dsh's own list has the session with no title and no time (the canary of 2026-10-29; fix130, g5). A text with no header, or that is not lines of JSON, is
+/// not said to be that: it may be a person's session in a shape that is not known here, and a session is never taken for empty on a guess. A real session
+/// ends the look at its first turn, so what this costs is the head of a log and no more.
+pub(crate) fn dsh_log_has_no_turn(text: &str) -> bool {
+    let mut header = false;
+    for (at, record) in text.lines().filter_map(|line| serde_json::from_str::<Value>(line).ok()).enumerate() {
+        if at >= HEADER_LOG_AT_MOST {
+            return false;
+        }
+        let kind = record.get("event").and_then(Value::as_str).or_else(|| record.get("type").and_then(Value::as_str));
+        header |= kind == Some("session");
+        if kind == Some("user/message") {
+            let data = record.get("data").unwrap_or(&record);
+            let source = data.get("source").or_else(|| data.pointer("/message/source")).and_then(|source| source.get("kind")).and_then(Value::as_str);
+            if source.is_none_or(|source| source == "user") {
+                return false;
+            }
+        }
+    }
+    header && crate::acp::dsh_history::parse_jsonl(text, 1).is_some_and(|history| history.updates.is_empty())
+}
+
+/// The largest log, in bytes on disk, that `dsh_session_has_no_turn` looks into. A log that nothing was said in is its header, a few hundred bytes; a bigger one
+/// is not read at all, so asking about a project with many long sessions costs a `stat` for each and no more.
+const EMPTY_LOG_AT_MOST: u64 = 64 * 1024;
+
+/// Whether the log of dsh's session `id` in `cwd`, kept under `sessions`, is one that nothing was said in (`dsh_log_has_no_turn`). A session whose log is not
+/// there, is big, or cannot be read is not said to be that. Nothing is written or taken away: the file is a person's.
+pub(crate) fn dsh_session_has_no_turn(sessions: &Path, cwd: &str, id: &str) -> bool {
+    let Some(file) = crate::acp::dsh_history::find_session_file(sessions, id, Path::new(cwd)) else {
+        return false;
+    };
+    let Ok(meta) = std::fs::metadata(&file) else {
+        return false;
+    };
+    if meta.len() > EMPTY_LOG_AT_MOST {
+        return false;
+    }
+    std::fs::read(&file).ok().and_then(|bytes| crate::acp::dsh_history::decode_bytes(&bytes)).is_some_and(|text| dsh_log_has_no_turn(&text))
 }
 
 /// The newest time of a file, or of a folder and of what is directly in it, in seconds since 1970. dsh appends to the log
