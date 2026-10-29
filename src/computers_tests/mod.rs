@@ -8,6 +8,7 @@
 
 mod not_there;
 mod stderr;
+mod sweep;
 mod update;
 mod words;
 

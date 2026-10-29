@@ -37,10 +37,38 @@ static NEVER: AtomicBool = AtomicBool::new(false);
 /// is no place, and `Command::new("ssh")` would look there, in the folder of a project), or what `CURSIO_SSH` says (tests use a stand-in
 /// for it).
 pub fn program() -> String {
+    #[cfg(test)]
+    if let Some(program) = PROGRAM_IN_TEST.with(|program| program.borrow().clone()) {
+        return program;
+    }
     std::env::var("CURSIO_SSH")
         .ok()
         .filter(|program| !program.trim().is_empty())
         .unwrap_or_else(|| crate::agents::on_path("ssh").to_string_lossy().into_owned())
+}
+
+#[cfg(test)]
+thread_local! {
+    /// The program a test stands in for ssh with, on the thread of the test: the environment is the whole process's, and tests run side
+    /// by side, so `CURSIO_SSH` cannot be set by one of them.
+    static PROGRAM_IN_TEST: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Makes `program()` say `program` on this thread until the guard is dropped (a pass or a panic alike).
+#[cfg(test)]
+pub(crate) fn program_in_test(program: &str) -> ProgramInTest {
+    PROGRAM_IN_TEST.with(|stands| *stands.borrow_mut() = Some(program.to_string()));
+    ProgramInTest
+}
+
+#[cfg(test)]
+pub(crate) struct ProgramInTest;
+
+#[cfg(test)]
+impl Drop for ProgramInTest {
+    fn drop(&mut self) {
+        PROGRAM_IN_TEST.with(|stands| *stands.borrow_mut() = None);
+    }
 }
 
 /// Text made safe to be one word of a POSIX shell.
@@ -1085,7 +1113,7 @@ pub(crate) fn connector_through(program: &str, machine: &MachineConfig, timeout:
 
 /// Starts ssh, waits for the far end to say it is ready, and returns the
 /// socket that is joined to it.
-fn connect_with(program: &str, machine: &MachineConfig, timeout: Duration) -> io::Result<UnixStream> {
+pub(crate) fn connect_with(program: &str, machine: &MachineConfig, timeout: Duration) -> io::Result<UnixStream> {
     let mut command = Command::new(program);
     command
         .args(ssh_args(machine))
