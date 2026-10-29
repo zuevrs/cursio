@@ -426,7 +426,14 @@ pub fn cursor_add(text: Option<&str>) -> Result<Option<(String, Vec<&'static str
             .or_insert_with(|| Value::Array(Vec::new()))
             .as_array_mut()
             .ok_or_else(|| format!("has hooks for {event} that are not a list"))?;
-        if entries.iter().any(|hook| is_ours(hook, "cursor")) {
+        if let Some(old) = entries.iter_mut().find(|hook| is_ours(hook, "cursor")) {
+            // Cursio's hook is there. One that an earlier build wrote may say less than this one's does (it did not reach an agent that
+            // runs outside a pane), as it may for the other agents, whose settings bring it up to date: it counts as added to.
+            let current = cursor_hook();
+            if *old != current {
+                *old = current;
+                added.push(event);
+            }
             continue;
         }
         entries.push(cursor_hook());
