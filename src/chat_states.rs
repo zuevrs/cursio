@@ -353,7 +353,7 @@ fn failure_of(log: &ChatLog) -> (String, Vec<String>) {
         Some(Item::Note { text, bad: false }) if !is_refusal(text) => text
             .lines()
             .map(str::trim)
-            .filter(|line| !line.is_empty())
+            .filter(|line| !line.is_empty() && !is_noise(line))
             .take(MOST_DETAILS)
             .map(|line| crate::graphemes::head(line, DETAIL_LINE).to_string())
             .collect(),
@@ -363,13 +363,20 @@ fn failure_of(log: &ChatLog) -> (String, Vec<String>) {
 }
 
 /// What a failure says, as a person reads it: without the program's own prefix, and without the id of the session, which what
-/// is drawn is about already. `Internal error (the reason)` is the name of a code and then the reason: the reason is what is said.
+/// is drawn is about already. `Internal error (the reason)` is the name of a code and then the reason: the reason is what is said. So is
+/// each of the five names that JSON-RPC gives its codes, in the two shapes that the agents use (`Invalid params (the reason)`, which is
+/// what the message and its details make, and `Invalid params: the reason`, which an agent writes as its message): the real words of the
+/// six agents that were asked for a session that is not there are in `failed_load_tests`.
 pub fn failure_words(raw: &str, session: Option<&str>) -> String {
     let text = raw.trim();
     let text = text.strip_prefix("no session: ").unwrap_or(text);
-    let text = text.strip_prefix("Internal error (").and_then(|rest| rest.strip_suffix(')')).unwrap_or(text);
+    let text = without_code_name(text);
     let mut text = text.trim().to_string();
     if let Some(id) = session.filter(|id| !id.is_empty()) {
+        // The id in quotes, wherever it stands (`Session "ID" not found`, Cursor Agent's words): what is drawn is about that session already.
+        for quoted in [format!("\"{id}\""), format!("'{id}'"), format!("`{id}`")] {
+            text = text.replace(&format!(" {quoted}"), "").replace(&quoted, "").trim().to_string();
+        }
         for tail in [format!(": {id}"), format!(" ({id})"), format!(" {id}")] {
             if let Some(shorter) = text.strip_suffix(&tail) {
                 text = shorter.trim_end().to_string();
@@ -377,6 +384,37 @@ pub fn failure_words(raw: &str, session: Option<&str>) -> String {
         }
     }
     text
+}
+
+/// The names that JSON-RPC gives its own codes (`-32700` to `-32603`): an agent puts one in front of what happened, and it says nothing to a person.
+const CODE_NAMES: [&str; 5] = ["Parse error", "Invalid request", "Method not found", "Invalid params", "Internal error"];
+
+/// `text` without the name of a code at its front, in either shape: `Name (the reason)` and `Name: the reason`. A name that stands alone (or with
+/// nothing after the colon) is all that was said, and stays.
+fn without_code_name(text: &str) -> &str {
+    for name in CODE_NAMES {
+        let Some(head) = text.get(..name.len()).filter(|head| head.eq_ignore_ascii_case(name)) else { continue };
+        let rest = &text[head.len()..];
+        if let Some(reason) = rest.strip_prefix(" (").and_then(|inner| inner.strip_suffix(')')) {
+            return reason.trim();
+        }
+        if let Some(reason) = rest.strip_prefix(':').map(str::trim).filter(|reason| !reason.is_empty()) {
+            return reason;
+        }
+    }
+    text
+}
+
+/// Whether a line that the program printed with its failure is noise that no person can use, and does not stand behind `Details`: the end of
+/// a dump that was printed in the middle (`}`, `} {`, `},`: a line of nothing but brackets), a line of an adapter's own debug log (`[session/create]
+/// sessionId=... durationMs=12`), and the first fields of an error object that was dumped as it came (`code: -32602,`, `data: {`). What is left
+/// of such a dump (`message: 'Invalid params',`) is the program's own words, and stays.
+fn is_noise(line: &str) -> bool {
+    let line = line.trim();
+    let only_brackets = line.chars().all(|ch| ch.is_whitespace() || matches!(ch, '{' | '}' | '[' | ']' | '(' | ')' | ',' | ';'));
+    let code = line.strip_prefix("code:").is_some_and(|rest| rest.trim_start().starts_with("-32"));
+    let data = line.strip_prefix("data:").is_some_and(|rest| rest.trim_start().starts_with('{'));
+    only_brackets || code || data || line.starts_with("[session/")
 }
 
 /// What the window says under the buttons of the card of a Thread that did not open when Enter was pressed with something written in the
@@ -398,12 +436,12 @@ fn refusal_of(log: &ChatLog) -> Option<String> {
 }
 
 /// What the card of a Thread that did not open lists behind `Details`: what the program said as it said it, where the line leaves some of it
-/// out, and then what it printed. No line twice, and not more than `MOST_DETAILS` of them.
+/// out, and then what it printed. No line twice, none that is noise (`is_noise`), and not more than `MOST_DETAILS` of them.
 fn detail_lines(words: &str, printed: &[String]) -> Vec<String> {
     let said = plain_error(words).details;
     let mut lines: Vec<String> = Vec::new();
     for line in said.lines().map(str::trim).filter(|line| !line.is_empty()).map(|line| crate::graphemes::head(line, DETAIL_LINE).to_string()).chain(printed.iter().cloned()) {
-        if !lines.contains(&line) {
+        if !is_noise(&line) && !lines.contains(&line) {
             lines.push(line);
         }
     }
@@ -1798,6 +1836,8 @@ impl Render for States {
 #[cfg(test)]
 mod hostile_tests;
 #[cfg(test)]
+mod failed_load_tests;
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::chat::Event;
@@ -2488,6 +2528,8 @@ mod tests {
 
 #[cfg(all(test, feature = "offscreen"))]
 mod window_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod failed_load_window_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod dead_ends_tests;
 #[cfg(all(test, feature = "offscreen"))]
