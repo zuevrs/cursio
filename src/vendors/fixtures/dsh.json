@@ -1,0 +1,24 @@
+{
+  "_facts": {
+    "agent": "deepseek-harness-acp",
+    "version": "0.0.1",
+    "program": "dsh 0.1.5-rc.2, started as `dsh --profile acp`",
+    "read": "2026-10-29, the canary's zero-token run: initialize and session/new, never a prompt",
+    "keeps": "ids and names only: no paths, no descriptions, no model names (the models are written model-a and model-b; the group is group-a). This session/new has NO `modes` and NO option `mode`"
+  },
+  "sessionId": "session-a",
+  "configOptions": [
+    {"id": "model", "name": "Model", "category": "model", "type": "select", "currentValue": "[\"group-a\",\"model-a\"]", "options": [
+      {"group": "group-a", "name": "Group A", "options": [
+        {"value": "[\"group-a\",\"model-a\"]", "name": "model-a"},
+        {"value": "[\"group-a\",\"model-b\"]", "name": "model-b"}
+      ]}
+    ]},
+    {"id": "reasoning_effort", "name": "Reasoning effort", "category": "thought_level", "type": "select", "currentValue": "high", "options": [
+      {"value": "off", "name": "Off"},
+      {"value": "low", "name": "Low"},
+      {"value": "high", "name": "High"},
+      {"value": "max", "name": "Max"}
+    ]}
+  ]
+}

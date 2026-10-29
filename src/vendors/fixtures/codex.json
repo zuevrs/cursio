@@ -1,0 +1,44 @@
+{
+  "_facts": {
+    "agent": "@agentclientprotocol/codex-acp",
+    "version": "2.3.0",
+    "program": "codex-cli 0.164.0",
+    "read": "2026-10-29, the canary's zero-token run: initialize and session/new, never a prompt (Codex was not signed in on that Mac and session/new still answered)",
+    "keeps": "ids and names only: no paths, no descriptions, no model names (the models are written model-a and model-b; the 44 ids of `models.availableModels` are not kept)"
+  },
+  "sessionId": "session-a",
+  "modes": {
+    "currentModeId": "agent",
+    "availableModes": [
+      {"id": "read-only", "name": "Read-only"},
+      {"id": "workspace-write", "name": "Workspace access"},
+      {"id": "agent", "name": "Auto review"},
+      {"id": "agent-full-access", "name": "Full access"}
+    ]
+  },
+  "configOptions": [
+    {"id": "mode", "name": "Mode", "category": "mode", "type": "select", "currentValue": "agent", "options": [
+      {"value": "read-only", "name": "Read-only"},
+      {"value": "workspace-write", "name": "Workspace access"},
+      {"value": "agent", "name": "Auto review"},
+      {"value": "agent-full-access", "name": "Full access"}
+    ]},
+    {"id": "collaboration_mode", "name": "Collaboration mode", "category": "collaboration_mode", "type": "select", "currentValue": "default", "options": [
+      {"value": "default", "name": "Default"},
+      {"value": "plan", "name": "Plan"}
+    ]},
+    {"id": "model", "name": "Model", "category": "model", "type": "select", "currentValue": "model-a", "options": [
+      {"value": "model-a", "name": "model-a"},
+      {"value": "model-b", "name": "model-b"}
+    ]},
+    {"id": "reasoning_effort", "name": "Reasoning effort", "category": "thought_level", "type": "select", "currentValue": "ultra", "options": [
+      {"value": "low", "name": "Low"},
+      {"value": "medium", "name": "Medium"},
+      {"value": "high", "name": "High"},
+      {"value": "xhigh", "name": "Xhigh"},
+      {"value": "max", "name": "Max"},
+      {"value": "ultra", "name": "Ultra"}
+    ]},
+    {"id": "fast-mode", "name": "Fast mode", "category": "model_config", "type": "boolean", "currentValue": false}
+  ]
+}
