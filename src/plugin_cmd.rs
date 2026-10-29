@@ -347,7 +347,7 @@ fn enable(rest: &[String]) -> Result<i32, String> {
     std::io::stdin()
         .lock()
         .read_line(&mut typed)
-        .map_err(|e| format!("failed to read confirmation: {e}"))?;
+        .map_err(|e| format!("failed to read confirmation: {}", crate::io_words::why(&e)))?;
     if typed.trim() != id {
         return Err("confirmation did not match: plugin was not enabled".to_string());
     }
@@ -359,7 +359,7 @@ fn enable(rest: &[String]) -> Result<i32, String> {
                 enabled: true,
                 from_pane: false,
             })
-            .map_err(|e| e.to_string())?
+            .map_err(|e| control::server_words(&e))?
         {
             Reply::Plugins { .. } => {
                 println!("{id}: enabled");
@@ -376,7 +376,7 @@ fn enable(rest: &[String]) -> Result<i32, String> {
                 approvals.approve(id, sha, "cli", plugin_host::now_ms() / 1000);
                 // What was looked at above is what is approved: the program as it was when the person read the Run line.
                 approvals.look_at_files(id, Some(sha), disc.run_sha256.as_deref());
-                approvals.save(&data_dir).map_err(|e| e.to_string())?;
+                approvals.save(&data_dir).map_err(|e| format!("cannot save the approval: {}", crate::io_words::why(&e)))?;
             }
             config_edit::set_plugin_enabled(id, true)?;
             if plugin_host::resolve_run_argv(manifest, &dir).is_err()
@@ -410,7 +410,7 @@ fn disable(rest: &[String]) -> Result<i32, String> {
                 enabled: false,
                 from_pane,
             })
-            .map_err(|e| e.to_string())?
+            .map_err(|e| control::server_words(&e))?
         {
             Reply::Plugins { .. } => {
                 let _ = crate::library_skills::forget_plugin_skills(
@@ -442,11 +442,10 @@ fn reload(rest: &[String]) -> Result<i32, String> {
     let [id] = args.words.as_slice() else {
         return Err("which plugin? `cursio plugin reload ID`".to_string());
     };
-    let mut line =
-        Line::open(true).map_err(|e| format!("no session server to reload `{id}` ({e})"))?;
+    let mut line = Line::open(true).map_err(|e| format!("cannot reload `{id}`: {}", control::server_words(&e)))?;
     match line
         .call(&Request::PluginReload { id: id.clone() })
-        .map_err(|e| e.to_string())?
+        .map_err(|e| control::server_words(&e))?
     {
         Reply::Plugins { .. } => {
             println!("{id}: reloaded");
@@ -491,14 +490,20 @@ fn diagnose_plugin_in(p: &PluginSummary, data_dir: &std::path::Path) -> (bool, S
         // A plugin that is off because its last build failed is not "off, run enable": enabling builds it again, and the source is what
         // is wrong (fix132 r3, F21). The words say where the compiler's text is and what to do, from the record and with no new build.
         PluginStatus::Off => match build_trouble(p.last_build.as_ref()) {
-            Some(BuildTrouble::Failed) => (
-                false,
-                format!(
-                    "the last build failed (see {}): fix the source and run cursio plugin build {}",
-                    crate::plugin_build::build_log_path(data_dir, &p.id).display(),
-                    p.id
-                ),
-            ),
+            Some(BuildTrouble::Failed) => {
+                let log = crate::plugin_build::build_log_path(data_dir, &p.id);
+                let said = p.last_build.as_ref().and_then(|last| last.message.as_deref()).map(|said| crate::plugin_proto::shown(said, 160));
+                let words = if log.is_file() {
+                    format!("the last build failed (see {}): fix the source and run cursio plugin build {}", log.display(), p.id)
+                } else if let Some(said) = said.filter(|said| !said.is_empty()) {
+                    // A build that could not even run (no cargo, no folder) writes no log: what it said is the whole story, and the source is not
+                    // what to fix.
+                    format!("the last build could not run ({said}): run cursio plugin build {} again when that is mended", p.id)
+                } else {
+                    format!("the last build failed and left no log: run cursio plugin build {} again", p.id)
+                };
+                (false, words)
+            }
             Some(BuildTrouble::TimedOut) => (
                 false,
                 format!(
@@ -730,15 +735,14 @@ pub fn parse_run_args(rest: &[String]) -> Result<(String, String, Vec<String>, b
 
 fn run(rest: &[String]) -> Result<i32, String> {
     let (id, name, args, json_flag) = parse_run_args(rest)?;
-    let mut line =
-        Line::open(true).map_err(|e| format!("no session server to run `{id} {name}` ({e})"))?;
+    let mut line = Line::open(true).map_err(|e| format!("cannot run `{id} {name}`: {}", control::server_words(&e)))?;
     match line
         .call(&Request::PluginCli {
             id: id.clone(),
             name: name.clone(),
             args,
         })
-        .map_err(|e| e.to_string())?
+        .map_err(|e| control::server_words(&e))?
     {
         Reply::PluginCliResult {
             stdout,

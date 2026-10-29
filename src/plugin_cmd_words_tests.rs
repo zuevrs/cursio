@@ -39,40 +39,65 @@ fn list_says_build_failed_for_a_plugin_that_is_off_because_its_last_build_failed
     }
 }
 
+/// A folder of the test's own, named by the process and the moment, that is not made until the test makes it.
+fn scratch(name: &str) -> PathBuf {
+    std::env::temp_dir().join(format!("cursio-plugin-words-{name}-{}-{}", std::process::id(), std::time::UNIX_EPOCH.elapsed().map_or(0, |gone| gone.as_nanos())))
+}
+
 #[test]
 fn doctor_names_the_log_and_the_way_on_for_an_off_plugin_whose_last_build_failed_and_does_not_send_it_to_enable() {
-    let data = Path::new("/scratch/cursio-data");
-    let log = "/scratch/cursio-data/plugins/demo/build.log";
-    let (ok, words) = diagnose_plugin_in(&plugin(PluginStatus::Off, Some(build(false, Some("failed")))), data);
+    // The log that `plugin build` writes is there, as it is where a build ran and failed.
+    let data = scratch("doctor");
+    let log = crate::plugin_build::build_log_path(&data, "demo");
+    std::fs::create_dir_all(log.parent().unwrap()).unwrap();
+    std::fs::write(&log, "error[E0432]: unresolved import\n").unwrap();
+    assert!(log.ends_with("plugins/demo/build.log"), "{}", log.display());
+    let log = log.display().to_string();
+
+    let (ok, words) = diagnose_plugin_in(&plugin(PluginStatus::Off, Some(build(false, Some("failed")))), &data);
     assert!(!ok, "a plugin that cannot be built is not well");
     assert_eq!(words, format!("the last build failed (see {log}): fix the source and run cursio plugin build demo"));
     assert!(!words.contains("enable"), "enable builds it again and fails again: {words}");
 
-    let (ok, words) = diagnose_plugin_in(&plugin(PluginStatus::Off, Some(build(false, Some("timeout")))), data);
+    let (ok, words) = diagnose_plugin_in(&plugin(PluginStatus::Off, Some(build(false, Some("timeout")))), &data);
     assert!(!ok);
     assert_eq!(words, format!("the last build did not end in time (see {log}): run cursio plugin build demo again"));
 
     // What never failed keeps the old words, and enable is the way on.
     for (what, last) in [("never built", Some(build(false, Some("not built")))), ("built", Some(build(true, Some("ok")))), ("nothing to build", None)] {
-        let (ok, words) = diagnose_plugin_in(&plugin(PluginStatus::Off, last), data);
+        let (ok, words) = diagnose_plugin_in(&plugin(PluginStatus::Off, last), &data);
         assert!(ok, "{what}");
         assert_eq!(words, "off (run `cursio plugin enable demo` to turn it on)", "{what}");
     }
 
     // A plugin that is not off says what it said before, whatever the old record is.
-    let (ok, words) = diagnose_plugin_in(&plugin(PluginStatus::Running, Some(build(false, Some("failed")))), data);
+    let (ok, words) = diagnose_plugin_in(&plugin(PluginStatus::Running, Some(build(false, Some("failed")))), &data);
     assert!(ok);
     assert_eq!(words, "running");
+    let _ = std::fs::remove_dir_all(&data);
 }
 
 #[test]
-fn the_doctors_words_come_from_the_record_and_start_no_build_and_write_nothing() {
-    let nowhere = std::env::temp_dir().join(format!("cursio-doctor-words-{}-{}", std::process::id(), std::time::UNIX_EPOCH.elapsed().map_or(0, |gone| gone.as_nanos())));
+fn a_build_that_could_not_run_has_no_log_and_the_doctor_says_what_it_said_instead_of_a_file_that_is_not_there() {
+    let nowhere = scratch("no-log");
     assert!(!nowhere.exists());
-    let (_, words) = diagnose_plugin_in(&plugin(PluginStatus::Off, Some(build(false, Some("failed")))), &nowhere);
-    assert!(words.starts_with("the last build failed (see "), "{words}");
-    assert!(words.contains(&format!("{}", nowhere.join("plugins").join("demo").join("build.log").display())), "the log that `plugin build` writes: {words}");
-    assert!(!nowhere.exists(), "the words are read from the record: nothing was built and nothing was made");
+    let said = "plugin build needs Rust (cargo was not found); get it from rustup.rs";
+    let mut last = build(false, Some("failed"));
+    last.message = Some(said.to_string());
+    let (ok, words) = diagnose_plugin_in(&plugin(PluginStatus::Off, Some(last.clone())), &nowhere);
+    assert!(!ok);
+    assert_eq!(words, format!("the last build could not run ({said}): run cursio plugin build demo again when that is mended"));
+    assert!(!words.contains("fix the source") && !words.contains("build.log"), "the source is not what is wrong, and there is no log: {words}");
+    // What a record holds is what a stranger may have written: it is made fit for a terminal.
+    last.message = Some("bad\u{1b}[31m   news".to_string());
+    let (_, words) = diagnose_plugin_in(&plugin(PluginStatus::Off, Some(last.clone())), &nowhere);
+    assert!(!words.contains('\u{1b}') && words.contains("bad [31m news"), "{words:?}");
+    // No words at all in the record.
+    last.message = None;
+    let (_, words) = diagnose_plugin_in(&plugin(PluginStatus::Off, Some(last)), &nowhere);
+    assert_eq!(words, "the last build failed and left no log: run cursio plugin build demo again");
+    // The words are read from the record: nothing was built and nothing was made.
+    assert!(!nowhere.exists());
 }
 
 #[test]

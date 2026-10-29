@@ -847,7 +847,7 @@ pub fn hook_command(args: &[String]) -> i32 {
         };
         if let Err(error) = told
             && std::env::var_os("CURSIO_DEBUG").is_some() {
-                eprintln!("cursio: hook: {error}");
+                eprintln!("cursio: hook: {}", crate::io_words::why(&error));
             }
         // A turn begins or ends: the project is kept as it is, after the pane was told. Nothing, unless the config says so.
         if let Some(edge) = edge {
@@ -857,7 +857,7 @@ pub fn hook_command(args: &[String]) -> i32 {
         && let Err(error) = tell_outside(agent, socket, report, read(report))
         && std::env::var_os("CURSIO_DEBUG").is_some()
     {
-        eprintln!("cursio: hook: {error}");
+        eprintln!("cursio: hook: {}", crate::io_words::why(&error));
     }
     if let Some(reply) = session_start_reply(agent, report.as_ref(), target.is_some(), || config::Config::load().0.tell_agents)
         .or_else(|| reply_of(agent, report.as_ref()).map(str::to_string))

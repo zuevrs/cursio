@@ -570,7 +570,7 @@ fn main() {
     match verb {
         Some("--daemon") => {
             if let Err(error) = server::run_daemon() {
-                eprintln!("cursio: session server: {error}");
+                eprintln!("cursio: session server: {}", crate::io_words::why(&error));
                 std::process::exit(1);
             }
         }
@@ -799,7 +799,7 @@ fn on_machine_with(
             done.code
         }
         Err(error) => {
-            let _ = writeln!(err, "cursio: {}: {error}", machine.name);
+            let _ = writeln!(err, "cursio: {}: {}", machine.name, crate::io_words::why(&error));
             1
         }
     })
