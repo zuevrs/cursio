@@ -319,28 +319,137 @@ fn a_session_that_holds_less_than_the_rows_say_ends_the_preview_and_shows_what_t
     assert!(cx.update(|cx| view.read(cx).states.read(cx).hides_the_list(cx)), "the card of the load is over the room again, and what the list holds is not seen");
 }
 
-/// A session of twenty thousand updates takes the place of the rows in a few milliseconds of the window's own work (13 ms of CPU time in this
-/// test, which is built without optimisation, and the app's is far less), so what the clock's stage `replay_quiet` to `swap_done` shows (a frame
-/// or two, and the pipe) is not this work. The time is the thread's CPU time, so a loaded machine does not count; the bound is ten times what was seen.
-#[gpui_kit::test]
-fn the_swap_of_a_session_of_twenty_thousand_updates_costs_the_window_a_few_milliseconds(cx: &mut TestAppContext) {
-    use crate::testkit::mutate::thread_cpu_time;
-    let _clock = widgets::step_clock_in_test();
-    let (_guard, handle, terminal, view) = omp_window(cx, Begins::Asked("s-1"), vec![Event::Reset, hello(false, Some("s-1")), preview_of(9992..10_000)]);
+/// The thread's CPU time that `work` took, and what it gave.
+fn cpu<T>(work: impl FnOnce() -> T) -> (T, Duration) {
+    let began = crate::testkit::mutate::thread_cpu_time();
+    let made = work();
+    (made, crate::testkit::mutate::thread_cpu_time().saturating_sub(began))
+}
+
+/// What a Thread did to come to show a session of twenty thousand updates, from the replay that the program has told until the frames after the
+/// agent is up. `spent` is the thread's CPU time; the rest are counts of the work that is dear (a row built, an answer read for its words by the
+/// strip of the Thread's messages, a time that the strip made its lists), which a loaded or a swapping machine does not change.
+#[derive(Debug)]
+struct Showing {
+    spent: Duration,
+    rows: usize,
+    answers: usize,
+    lists: usize,
+}
+
+/// The window over the pane of a Thread that goes back to a session of twenty thousand updates, shown to the end: the program tells the replay and
+/// then that the agent is up. With `preview` the last rows that were read from the agent's file stand meanwhile and the agent's coming up is the
+/// swap; with none the Thread has the card of the load and the session is the first thing it shows, which is what the swap is to cost no more than.
+fn show_session(cx: &mut TestAppContext, preview: bool) -> Showing {
+    let mut first = vec![Event::Reset, hello(false, Some("s-1"))];
+    if preview {
+        first.push(preview_of(9992..10_000));
+    }
+    let (_guard, handle, terminal, view) = omp_window(cx, Begins::Asked("s-1"), first);
     size_to(cx, handle, 1000.0, 700.0);
     hear(cx, &terminal, &view, vec![Event::Loading { total: 20_000 }]);
     hear(cx, &terminal, &view, replay_of(0..10_000));
-    settle(cx, handle);
-    let began = thread_cpu_time();
-    hear(cx, &terminal, &view, up());
-    let swap = thread_cpu_time().saturating_sub(began);
-    let began = thread_cpu_time();
-    settle(cx, handle);
-    let frames = thread_cpu_time().saturating_sub(began);
+    crate::chat_ui::history_rail::reset_scans();
+    let ((), spent) = cpu(|| {
+        settle(cx, handle);
+        hear(cx, &terminal, &view, up());
+        settle(cx, handle);
+    });
     assert_eq!(cx.update(|cx| terminal.read(cx).chat().unwrap().items.len()), 20_000, "the agent's twenty thousand updates are the Thread");
     assert!(cx.update(|cx| view.read(cx).list.read(cx).is_following_tail()), "and the list goes on following the end");
-    assert!(swap < std::time::Duration::from_millis(150), "the swap took {swap:?} of the window's own time");
-    assert!(frames < std::time::Duration::from_millis(150), "the four frames after it took {frames:?}");
+    let scans = crate::chat_ui::history_rail::scans();
+    Showing { spent, rows: cx.update(|cx| view.read(cx).rows.len()), answers: scans.answers, lists: scans.lists }
+}
+
+/// How many times what the session costs a Thread with no preview the swap may cost. A swap and a load do the same work (the same rows, the same
+/// answers read for the strip, once), so on one machine at one time the two cost about the same; the room is for what comes between the two
+/// runs, and a stall that is worth the name is several times more.
+const MULTIPLE: u32 = 4;
+
+/// Whether `swap` is no more than a Thread that loaded the session spends, by the counts first and then by the time: a count is the same on
+/// any machine, which is why a swap that builds every row (what a cut of a long Thread, `chat_msgs::first_from`, is for) is told by it and not by
+/// the clock, to which it adds a tenth.
+fn verdict(swap: &Showing, reference: &Showing) -> Result<(), String> {
+    if swap.rows > reference.rows {
+        return Err(format!("the swap built {} rows, where a Thread that loaded the session builds {}", swap.rows, reference.rows));
+    }
+    if swap.answers > reference.answers {
+        return Err(format!("the strip read {} answers for the swap, where it reads {} for a Thread that loaded the session", swap.answers, reference.answers));
+    }
+    if swap.lists > reference.lists {
+        return Err(format!("the strip made its lists {} times for the swap, where it makes them {} for a Thread that loaded the session", swap.lists, reference.lists));
+    }
+    if swap.spent > reference.spent * MULTIPLE {
+        return Err(format!(
+            "the swap took {:?} of the window's own time, more than {MULTIPLE} times the {:?} that a Thread with no preview takes for the same session",
+            swap.spent, reference.spent
+        ));
+    }
+    Ok(())
+}
+
+/// How many times the swap and a load are measured, one after the other, before the bound is given up: a stall is there in every try, and a
+/// blip of the machine (another build starts, memory is short for a moment) in one. The counts do not change from try to try.
+const TRIES: usize = 3;
+
+/// A session of twenty thousand updates takes the place of the rows for no more than a load of the same session costs: the same rows, each answer
+/// read once, and in the thread's CPU time within `MULTIPLE` times what a Thread with no preview spends on it, measured on this thread right before.
+/// The first form of this test bound the swap at 150 ms (it took 13 ms when it was written; a quiet run now spends 80 to 100 ms in the same
+/// stretch, most of it in the frame that is drawn with the swap, where the strip reads the ten thousand answers). That bound failed on a machine
+/// that swaps with no change in the code (166 ms in the gate, 322 to 464 ms alone, and on the binary that had passed it): the page faults of a
+/// machine that is short of memory count as the thread's CPU time, so a number of milliseconds says what the machine had to give and not what the
+/// window did. What the same session costs a Thread that loaded it is taken from the same machine at the same moment, and the rows and the answers
+/// are counted, which no machine changes.
+#[gpui_kit::test]
+fn the_swap_of_a_session_of_twenty_thousand_updates_costs_the_window_a_few_milliseconds(cx: &mut TestAppContext) {
+    let _clock = widgets::step_clock_in_test();
+    let mut told = Vec::new();
+    for _ in 0..TRIES {
+        let reference = show_session(cx, false);
+        let swap = show_session(cx, true);
+        // What a run saw, for the one who reads a run with `--nocapture` (the ten runs and the one under load of a hunt).
+        eprintln!("swap_cost: the swap {swap:?}; a load {reference:?}");
+        match verdict(&swap, &reference) {
+            Ok(()) => return,
+            Err(words) => told.push(format!("{words}: the swap {swap:?}, a load {reference:?}")),
+        }
+    }
+    panic!("in each of {TRIES} tries: {told:#?}");
+}
+
+/// The bound is not empty: a swap that is put back to the slow path, which builds every row of the session and not the end of it (the seam
+/// `view_swap::build_every_row`, which only a test can turn on), is told by it. By the count, which is the sharp part: the twenty thousand rows
+/// add a tenth to the time of the swap, which no bound of the time can tell from a machine that is a tenth slower.
+#[gpui_kit::test]
+fn the_bound_of_the_swap_tells_a_swap_that_builds_every_row_of_the_session(cx: &mut TestAppContext) {
+    let _clock = widgets::step_clock_in_test();
+    let reference = show_session(cx, false);
+    let slow = {
+        let _slow = crate::chat_ui::view_swap::build_every_row();
+        show_session(cx, true)
+    };
+    assert_eq!(slow.rows, 20_000, "the slow path builds the twenty thousand rows");
+    let words = verdict(&slow, &reference).expect_err("the swap that builds every row is more than a load");
+    assert!(words.contains("20000 rows"), "{words}");
+}
+
+/// The time's part of the bound is a multiple and nothing else: a machine that takes ten times as long at both is judged as it was, and a swap
+/// that costs more than `MULTIPLE` times a load is told on any machine.
+#[test]
+fn the_time_of_the_swap_is_judged_by_what_a_load_of_the_same_session_took_and_not_by_a_number_of_milliseconds() {
+    let shown = |millis: u64| Showing { spent: Duration::from_millis(millis), rows: 300, answers: 10_000, lists: 1 };
+    for slower in [1, 3, 10, 50] {
+        assert!(verdict(&shown(100 * slower), &shown(130 * slower)).is_ok(), "a swap that costs less than a load is within the bound at {slower} times");
+        assert!(verdict(&shown(130 * slower * MULTIPLE as u64), &shown(130 * slower)).is_ok(), "and exactly the multiple is the edge");
+        let words = verdict(&shown(130 * slower * MULTIPLE as u64 + 1), &shown(130 * slower)).expect_err("more than the multiple is told");
+        assert!(words.contains(&format!("more than {MULTIPLE} times")), "{words}");
+    }
+    let mut more = shown(100);
+    more.answers = 20_000;
+    assert!(verdict(&more, &shown(130)).unwrap_err().contains("20000 answers"), "an answer that is read twice is told whatever the clock says");
+    let mut more = shown(100);
+    more.lists = 2;
+    assert!(verdict(&more, &shown(130)).unwrap_err().contains("2 times"), "so is a second making of the lists");
 }
 
 /// A Thread that was opened at a message that a search found (`show_hit`, find anything) waits for the whole conversation: the rows of a preview

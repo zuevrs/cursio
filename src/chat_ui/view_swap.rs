@@ -19,6 +19,38 @@ use std::ops::Range;
 /// How long a preview may stand before the way back to the Terminal is offered on the field's top edge, as the card of a start offers it.
 pub(super) const OFFERS_BACK_AFTER: Duration = Duration::from_secs(3);
 
+/// Where the rows of a swap are built from: the cut of a long conversation (`chat_msgs::first_from`), which is what lets a session of thousands of
+/// items cost what its last rows cost.
+#[cfg(not(test))]
+fn built_from(items: &[Item]) -> usize {
+    chat_msgs::first_from(items)
+}
+
+/// The same, with a seam for a test (`build_every_row`): a swap that is put back to the slow path builds every row of the session, and the test
+/// of what a swap costs (`window_tests::preview_swap`) must say so then. Nothing else uses it.
+#[cfg(test)]
+fn built_from(items: &[Item]) -> usize {
+    if EVERY_ROW.with(std::cell::Cell::get) { 0 } else { chat_msgs::first_from(items) }
+}
+
+#[cfg(test)]
+thread_local! {
+    static EVERY_ROW: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Puts the swaps of this thread on the slow path while the returned guard lives (a test of the bound of the swap's cost).
+#[cfg(test)]
+pub(super) fn build_every_row() -> impl Drop {
+    struct Back;
+    impl Drop for Back {
+        fn drop(&mut self) {
+            EVERY_ROW.with(|on| on.set(false));
+        }
+    }
+    EVERY_ROW.with(|on| on.set(true));
+    Back
+}
+
 /// The list of rows is made the new one by replacing only what lies between the rows that both lists have: `pairs` are those rows, in the old list
 /// and in the new one, in order and of the same number. Whether the list has the `new_count` rows that it is to have when this is done.
 fn splice_between(
@@ -58,7 +90,7 @@ impl ChatView {
         // kept for this session is the older wish.
         let place = self.reading_place(cx).and_then(|at| self.terminal.read(cx).chat().and_then(|log| log.after_swap(at)));
         let Some(log) = self.terminal.read(cx).chat() else { return };
-        let from = chat_msgs::first_from(&log.items);
+        let from = built_from(&log.items);
         let heads = log.voice_starts();
         let tree = chat_tools::Tree::of(&log.items);
         let history = log.history;
