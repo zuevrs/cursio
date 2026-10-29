@@ -1015,11 +1015,52 @@ fn turns_of(all: &[Checkpoint]) -> Vec<Turn> {
 
 /// The latest checkpoint of a scope with this label.
 pub fn find(root: &Path, scope: &str, label: &str) -> Result<Checkpoint> {
-    list(root, scope)?
-        .into_iter()
-        .rev()
-        .find(|one| one.label == label)
-        .ok_or_else(|| Error::Missing(format!("{scope} has no checkpoint called {label}")))
+    let all = list(root, scope)?;
+    match all.iter().rev().find(|one| one.label == label) {
+        Some(one) => Ok(one.clone()),
+        None => Err(Error::Missing(no_checkpoint_words(scope, label, &all))),
+    }
+}
+
+/// How many names a sentence about what a scope has gives before it says how many more there are.
+const MOST_NAMED: usize = 5;
+
+/// Items as a sentence names them: `a`, `a and b`, `a, b and c`. Of more than `most`, the latest `most` and `and 7 more (cursio checkpoint list)`:
+/// a long-lived scope has hundreds, and what a person just did is at the end of them.
+fn sentence_list(items: &[String], most: usize) -> String {
+    let shown = items.len().min(most);
+    let (hidden, shown) = (items.len() - shown, &items[items.len() - shown..]);
+    if hidden > 0 {
+        return format!("{} and {hidden} more (cursio checkpoint list)", shown.join(", "));
+    }
+    match shown {
+        [] => String::new(),
+        [only] => only.clone(),
+        [first @ .., last] => format!("{} and {last}", first.join(", ")),
+    }
+}
+
+/// The labels that a scope has, each once, in the order of their latest: `find` takes the latest of a label that was made again.
+fn distinct_labels(all: &[Checkpoint]) -> Vec<String> {
+    let mut labels: Vec<String> = Vec::new();
+    for one in all {
+        labels.retain(|label| *label != one.label);
+        labels.push(one.label.clone());
+    }
+    labels
+}
+
+/// What a verb says of a label that its scope does not have: what the scope has instead (F23: `diff 1 2` took the numbers of the list for names,
+/// and said only that there was no such checkpoint).
+fn no_checkpoint_words(scope: &str, label: &str, all: &[Checkpoint]) -> String {
+    if all.is_empty() {
+        return no_checkpoints_words(scope);
+    }
+    format!("no checkpoint called {label} in {scope}; its checkpoints are {}", sentence_list(&distinct_labels(all), MOST_NAMED))
+}
+
+fn no_checkpoints_words(scope: &str) -> String {
+    format!("{scope} has no checkpoints (cursio checkpoint list shows what the project has)")
 }
 
 // ---- what changed -----------------------------------------------------------------------------------------------
@@ -2020,17 +2061,53 @@ fn tree_of(root: &Path, scope: &str, label: &str) -> Result<(String, String)> {
     Ok((one.tree, one.commit))
 }
 
-/// The turn that a word names: a number, or `last` for the latest that has an end.
-fn turn_named(root: &Path, scope: &str, word: Option<&str>) -> Result<Turn> {
-    let all = turns(root, scope)?;
+/// The turn that a word names: a number, or `last` for the latest that has an end. `verb` is `diff` or `undo`, for what the words say to do instead.
+fn turn_named(root: &Path, scope: &str, word: Option<&str>, verb: &str) -> Result<Turn> {
+    let checkpoints = list(root, scope)?;
+    let all = turns_of(&checkpoints);
     let found = match word {
         None | Some("last") => all.into_iter().rev().find(|turn| turn.end.is_some()),
-        Some(number) => {
-            let number: u32 = number.parse().map_err(|_| Error::Missing(format!("`{number}` is not a turn number")))?;
-            all.into_iter().find(|turn| turn.n == number)
-        }
+        Some(word) => match word.parse::<u32>() {
+            Ok(number) => all.into_iter().find(|turn| turn.n == number),
+            Err(_) => return Err(Error::Missing(not_a_turn_words(scope, word, verb, &checkpoints))),
+        },
     };
-    found.ok_or_else(|| Error::Missing(format!("{scope} has no such turn")))
+    found.ok_or_else(|| Error::Missing(no_turn_words(scope, word, verb, &checkpoints)))
+}
+
+/// What a verb that wants a turn says when the scope has none, or not the one that was named (F23: `manual has no such turn` said nothing of
+/// what `manual` has, and the person who had saved by hand did not know that a turn is made by an agent's turn).
+fn no_turn_words(scope: &str, word: Option<&str>, verb: &str, all: &[Checkpoint]) -> String {
+    if all.is_empty() {
+        return no_checkpoints_words(scope);
+    }
+    let turns = turns_of(all);
+    if turns.is_empty() {
+        let instead = if verb == "diff" { "use diff A B, or diff A now" } else { "use undo A B" };
+        return format!(
+            "{scope} has no turn (a turn is made by an agent's turn); its checkpoints are {}: {instead}",
+            sentence_list(&distinct_labels(all), MOST_NAMED)
+        );
+    }
+    let numbers: Vec<String> = turns.iter().map(|turn| turn.n.to_string()).collect();
+    let numbers = sentence_list(&numbers, MOST_NAMED);
+    match word {
+        None | Some("last") => format!("{scope} has no turn that has ended yet; its turns are {numbers}"),
+        Some(number) => format!("{scope} has no turn {number}; its turns are {numbers}"),
+    }
+}
+
+/// What a verb says of a word that is no turn number: a label of the scope is a checkpoint, and what to type for one is said; a word that is
+/// neither says what the scope has.
+fn not_a_turn_words(scope: &str, word: &str, verb: &str, all: &[Checkpoint]) -> String {
+    if all.iter().any(|one| one.label == word) {
+        let instead = if verb == "diff" { format!("use diff {word} now, or diff {word} B") } else { "use undo A B".to_string() };
+        return format!("`{word}` is a checkpoint and not a turn number: {instead}");
+    }
+    if all.is_empty() {
+        return format!("`{word}` is not a turn number, and {scope} has no checkpoints (cursio checkpoint list shows what the project has)");
+    }
+    format!("`{word}` is not a turn number or a checkpoint of {scope}; its checkpoints are {}", sentence_list(&distinct_labels(all), MOST_NAMED))
 }
 
 /// `cursio checkpoint ...`.
@@ -2118,7 +2195,7 @@ fn run_command(sub: &str, cli: &Cli, root: &Path) -> Result<i32> {
             let (a, b, title) = match cli.words.as_slice() {
                 [a, b] => (tree_of(root, &scope, a)?, tree_of(root, &scope, b)?, format!("{a} to {b} of {scope}")),
                 words if words.len() <= 1 => {
-                    let turn = turn_named(root, &scope, words.first().map(String::as_str))?;
+                    let turn = turn_named(root, &scope, words.first().map(String::as_str), "diff")?;
                     let start = turn.start.clone().ok_or_else(|| Error::Missing(format!("turn {} has no start", turn.n)))?;
                     let end = match &turn.end {
                         Some(end) => (end.tree.clone(), end.commit.clone()),
@@ -2163,7 +2240,7 @@ fn run_command(sub: &str, cli: &Cli, root: &Path) -> Result<i32> {
                 // The pair of an undo, to take it back: `undo 3-before-undo 3-after-undo`.
                 [a, b] => (find(root, &scope, a)?, find(root, &scope, b)?),
                 words if words.len() <= 1 => {
-                    let turn = turn_named(root, &scope, words.first().map(String::as_str))?;
+                    let turn = turn_named(root, &scope, words.first().map(String::as_str), "undo")?;
                     match (turn.start, turn.end) {
                         (Some(start), Some(end)) => (start, end),
                         _ => return Err(Error::Missing(format!("turn {} has not ended: there is nothing to take back yet", turn.n))),
@@ -2223,3 +2300,5 @@ fn run_command(sub: &str, cli: &Cli, root: &Path) -> Result<i32> {
 mod tests;
 #[cfg(test)]
 mod project_tests;
+#[cfg(test)]
+mod scope_words_tests;
