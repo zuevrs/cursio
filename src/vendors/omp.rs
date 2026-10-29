@@ -874,9 +874,18 @@ pub(crate) fn try_omp_role_slash(line: &str) -> Option<VendorSlashOutcome> {
     }
 }
 
+/// The events of `omp --mode rpc` that the Thread has no word for, by their `type`: the frames of the recorded wire
+/// (`src/acp/tests/wires/omp-18.13.3-rpc-pong.jsonl`) that `RpcEvent` does not read. The list is short on purpose: a name is added when an
+/// event of omp is seen that the Thread has nothing to say of, and a test ties the list to that wire.
+pub const UNWORDED_EVENTS: &[&str] = &["advisor_cost_changed"];
+
 impl VendorAcpQuirks for OmpQuirks {
     fn is_signed_out_error(&self, code: i64, data: Option<&Value>) -> bool {
         signed_out(code, data)
+    }
+
+    fn unworded_events(&self) -> &'static [&'static str] {
+        UNWORDED_EVENTS
     }
 
     fn normalize_shell_output(
