@@ -16,6 +16,8 @@ Cursio is in alpha, so a version can change how something works. These notes lis
 - Typing `@` in a Thread's field also offers the project's earlier Threads (`@thread:` lists only them); the one you pick becomes a `Thread: NAME` chip and the agent gets a bounded excerpt of it, and an agent that is given Cursio's tools can read the last rows of an earlier Thread with `thread_read`.
 - A Thread that did not open gets a `Continue from a summary` button (and a palette command) that starts a new session of the same agent in the same pane with a summary in the field, not sent; `Switch account` on a limit's line now does the same on the other account, where it used to repeat the failed turn.
 - The card of an agent's question has an Attach button and takes a pasted picture or dropped files, at most 5 files of 10 MB for the answer, and the agent is told their paths once; a paged set of questions takes files for each question.
+- When an agent is at work and has said nothing for a minute, the line under the Thread now says so (`no word from Claude Code for 1m 5s`), so a turn that has gone quiet no longer looks the same as one that is busy.
+- A Thread that cannot load its session says why in plain words for each agent, and a session that omp does not have is told as that and no longer opens as an empty Thread that looks like the old one.
 
 ### Terminal
 
@@ -75,6 +77,7 @@ Cursio is in alpha, so a version can change how something works. These notes lis
 - In an omp Thread, `/history` (or Control-R in the field) lists every prompt typed in any of its sessions, newest first, to put one back in the field without sending it, and `/session`, `/usage`, `/jobs` and `/hotkeys` open small windows that say what the Thread knows of each.
 - In an omp Thread, `/tree`, `/branch` and Escape twice on an empty field open one list of the session's turns, titled `Session tree` for the first and `Rewind` for the other two, and Return on a turn takes the Thread back to just before it and puts that turn's words in the field; a turn that cannot be gone back to says why and the list stays open.
 - A Thread of dsh now gets Cursio's tools at an address, which its profile takes where it refused a program, and an agent that has no question tool of its own can ask you through Cursio's `ask_user_question`, as a card like any other question.
+- When a helper is refused because of the cap on helpers or because it would start with more power than its Manager, the refusal is one plain sentence that names the limit and where to change it, and what goes to an agent never tells it to change a limit.
 
 ### Computers
 
@@ -88,6 +91,7 @@ Cursio is in alpha, so a version can change how something works. These notes lis
 - Turning a plugin on says how it builds and where it came from, and an agent in a pane can no longer build or develop a plugin that has a source.
 - The first Thread in a folder whose `.mcp.json` or `.cursor/mcp.json` names tool programs shows one card before the agent starts, with `Not now` and `Allow`, because such a program runs with your rights; until you allow it the agent is not handed them.
 - The address field of the browser panel searches the web for what is not an address (DuckDuckGo), a bare address of your own computer or network is opened as http and every other name as https, and the back and forward buttons of a mouse go back and forward.
+- `cursio plugin new` makes a plugin that builds (Rust edition 2024, Rust 1.88 or newer), `cursio plugin list` says `build failed` for a plugin whose last build did not work and `cursio plugin doctor` names the log to read; the shell completions offer every subcommand of `cursio plugin`.
 
 ### The window
 
@@ -101,6 +105,7 @@ Cursio is in alpha, so a version can change how something works. These notes lis
 - A split grows the new pane out of the old one and a closed pane melts into its neighbour in about 0.2 seconds, and a pane whose agent finished out of sight wears a ring in its dot's colour until you come to it (neither moves with reduced motion).
 - ⌘1 to ⌘9 select a tab on a French AZERTY keyboard without Shift.
 - The pulse, the turning ring and the grid of dots that show an agent at work are drawn 24, 24 and 12 times a second on a timer instead of at every refresh of the display (a test window measured 60 or 120 frames a second before and 23.5 and 11.5 after).
+- A window with many tabs no longer lets its tab strip flicker between showing and hiding the list of all tabs when the width is a few points short for both; the strip decides once, from the room without the list, and a window that is at rest asks for no more frames.
 
 ### The first run and the update
 
@@ -114,6 +119,9 @@ Cursio is in alpha, so a version can change how something works. These notes lis
 - `cursio git` can wait for the checks of a pull request (`checks --wait`, with `--timeout SECONDS`, ending at once when a check fails), show more lines around a change (`diff --context N`) and clean up branches (`branches --gone --merged`, a dry run until `--yes`, and `restore`).
 - Every `cursio` command answers `--help`, says in words when no server answers, ends quietly on a closed pipe, refuses an option it does not have, and prints `--json` with one set of keys.
 - `cursio restart PANE` restarts a pane's shell, and `cursio adapters` lists and puts on this Mac the adapters of Claude Code, Codex and pi.
+- `cursio agent list` asks every agent at the same time, so nine agents that each take 0.3 s answer in about 0.4 s, and in 0.04 s when it was asked a moment before.
+- A file, a folder or a program that cannot be opened is told in words (`no such file`, `permission denied`) and never as `(os error 2)`; the same words stand in the plugin, hook, worktree and Computer commands.
+- When the network is down the commands that talk to GitHub say that GitHub could not be reached, and the loop that watches a pull request waits for the connection to come back instead of giving up; `cursio checkpoint` says what it did in plain words for each of its verbs, with the same exit codes.
 
 ## 0.1.0-alpha.1 - 2026-10-26
 
