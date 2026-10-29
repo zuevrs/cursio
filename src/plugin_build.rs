@@ -247,6 +247,23 @@ pub fn build_words(build: Option<&[String]>, plugin_dir: &Path) -> Option<String
     Some(crate::plugin_proto::shown(&words, crate::plugin_proto::SHOWN_AT_MOST))
 }
 
+/// What a build that did not start says (fix132 r4, F18: it was `failed to start build `cargo` in DIR: No such file or directory (os error 2)`).
+/// A plugin is a Rust program, so the program that is not there is nearly always `cargo` (or the `rustc` it runs): that is said as what to get,
+/// not as an errno. Another program that a plugin's own `build` line names is told by `io_words::not_started`, and a folder that is gone says so
+/// (a missing working folder is `NotFound` too, and a program that is there must not be called missing for it).
+pub(crate) fn build_start_failure(program: &str, plugin_dir: &Path, error: &std::io::Error) -> String {
+    if error.kind() == std::io::ErrorKind::NotFound {
+        if !plugin_dir.is_dir() {
+            return format!("plugin build could not start: the plugin's folder {} is not there", plugin_dir.display());
+        }
+        let name = Path::new(program).file_name().and_then(|name| name.to_str()).unwrap_or(program);
+        if matches!(name, "cargo" | "rustc") {
+            return format!("plugin build needs Rust ({name} was not found); get it from rustup.rs");
+        }
+    }
+    format!("plugin build could not start in {}: {}", plugin_dir.display(), crate::io_words::not_started(program, error))
+}
+
 /// Runs the plugin's `build` command in `plugin_dir` using the scrubbed build environment,
 /// enforces `budgets.build_timeout` (killing the process group on timeout), and writes
 /// `<data_dir>/plugins/<id>/build.log` and `build.json`.
@@ -270,7 +287,7 @@ pub fn build_plugin_dir(
 
     let p_data = plugin_data_dir(data_dir, id);
     fs::create_dir_all(&p_data)
-        .map_err(|e| format!("failed to create {}: {e}", p_data.display()))?;
+        .map_err(|e| format!("failed to create {}: {}", p_data.display(), crate::io_words::why(&e)))?;
     let log_path = build_log_path(data_dir, id);
 
     let env = build_env_from_process(id, plugin_dir);
@@ -290,9 +307,7 @@ pub fn build_plugin_dir(
         .stderr(Stdio::piped())
         .process_group(0);
 
-    let mut child = cmd
-        .spawn()
-        .map_err(|e| format!("failed to start build `{program}` in {}: {e}", plugin_dir.display()))?;
+    let mut child = cmd.spawn().map_err(|e| build_start_failure(program, plugin_dir, &e))?;
     let pid = child.id();
     let stdout = child.stdout.take().expect("piped stdout");
     let stderr = child.stderr.take().expect("piped stderr");
@@ -342,7 +357,7 @@ pub fn build_plugin_dir(
             }
             Err(e) => {
                 kill_process_group(pid, Some(child), budgets.kill_grace);
-                return Err(format!("error waiting for build of `{id}`: {e}"));
+                return Err(format!("error waiting for build of `{id}`: {}", crate::io_words::why(&e)));
             }
         }
     }

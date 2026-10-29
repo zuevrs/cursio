@@ -1080,7 +1080,7 @@ pub fn save_plugin_kv(data_dir: &Path, id: &str, kv: &BTreeMap<String, Value>) -
     // A table that cannot be read is read as an empty one, and this save would take it away with whatever it held: it is kept first.
     crate::atomic_file::keep_what_cannot_be_read::<BTreeMap<String, Value>>(&path);
     crate::scrollsave::write_atomic_file(&path, &bytes, 0o600)
-        .map_err(|e| (ERR_REFUSED.to_string(), format!("failed to write kv.json: {e}")))
+        .map_err(|e| (ERR_REFUSED.to_string(), format!("failed to write kv.json: {}", crate::io_words::why(&e))))
 }
 
 // ---- Pure Engine & Host trait -----------------------------------------------
@@ -3651,7 +3651,7 @@ fn run_supervisor(setup: Setup, rx: Receiver<ControlMsg>, self_tx: Sender<Contro
                         // The person turns on the program that is there now: its files are pinned with the manifest, at once.
                         approvals.look_at_files(&id, Some(sha), disc.run_sha256.as_deref());
                         if let Err(e) = approvals.save(&setup.data_dir) {
-                            let _ = reply.send(Err(format!("failed to save approval: {e}")));
+                            let _ = reply.send(Err(format!("failed to save approval: {}", crate::io_words::why(&e))));
                             continue;
                         }
                     }
@@ -4269,7 +4269,7 @@ fn apply_effects(
                         follow_up.extend(engine.fail_plugin(
                             &id,
                             run_id,
-                            format!("failed to start `{}`: {err}", program.display()),
+                            format!("failed to start `{}`: {}", program.display(), crate::io_words::why(&err)),
                             false,
                             now,
                         ));

@@ -1233,7 +1233,7 @@ pub fn connect_to(machine: Option<&MachineConfig>, start: bool) -> Result<Line, 
         None => Line::open(start).map_err(|error| server_words(&error)),
         Some(machine) => remote::connect_machine(machine)
             .and_then(Line::over)
-            .map_err(|error| format!("{}: {error}", machine.name)),
+            .map_err(|error| format!("{}: {}", machine.name, crate::io_words::why(&error))),
     }
 }
 
@@ -1859,7 +1859,7 @@ fn send(rest: &[String]) -> Done {
     let text: Vec<&String> = words.collect();
     let text = if text.len() == 1 && text[0] == "-" {
         let mut piped = String::new();
-        std::io::stdin().read_to_string(&mut piped).map_err(|error| error.to_string())?;
+        std::io::stdin().read_to_string(&mut piped).map_err(|error| crate::io_words::cannot("read", "what was piped in", &error))?;
         piped.trim_end_matches('\n').to_string()
     } else {
         text.iter().map(|word| word.as_str()).collect::<Vec<_>>().join(" ")
@@ -3602,7 +3602,7 @@ fn agent_prompt(rest: &[String]) -> Done {
     let text: Vec<&str> = words.map(String::as_str).collect();
     let text = if text == ["-"] {
         let mut piped = String::new();
-        std::io::stdin().read_to_string(&mut piped).map_err(|error| error.to_string())?;
+        std::io::stdin().read_to_string(&mut piped).map_err(|error| crate::io_words::cannot("read", "what was piped in", &error))?;
         piped.trim_end_matches('\n').to_string()
     } else {
         text.join(" ")

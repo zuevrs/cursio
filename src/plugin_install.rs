@@ -492,7 +492,7 @@ fn run_git_with(
         cmd.current_dir(dir);
     }
 
-    let mut child = cmd.spawn().map_err(|e| format!("failed to spawn git: {e}"))?;
+    let mut child = cmd.spawn().map_err(|e| crate::io_words::not_started("git", &e))?;
     let pid = child.id();
     let stdout_pipe = child.stdout.take();
     let stderr_pipe = child.stderr.take();
@@ -553,7 +553,7 @@ fn run_git_with(
 
 fn make_staging_dir(data_dir: &Path) -> Result<PathBuf, String> {
     let base = data_dir.join("plugins").join(".staging");
-    fs::create_dir_all(&base).map_err(|e| format!("create {}: {e}", base.display()))?;
+    fs::create_dir_all(&base).map_err(|e| format!("create {}: {}", base.display(), crate::io_words::why(&e)))?;
     let seq = STAGING_SEQ.fetch_add(1, Ordering::Relaxed);
     let name = format!("stage-{}-{}-{seq}", std::process::id(), now_ms());
     let dir = base.join(name);
@@ -661,7 +661,7 @@ fn tree_too_big(total_bytes: u64, max_total_bytes: u64) -> String {
 /// inside it (Cursio's own data folder is inside a home folder, and a copy of a folder into itself goes on until the path is too long), and
 /// that the caps are counted as the copy is made.
 pub(crate) fn copy_source_tree(src: &Path, dst: &Path, limits: CopyLimits) -> Result<(), String> {
-    let from = fs::canonicalize(src).map_err(|e| format!("resolve {}: {e}", src.display()))?;
+    let from = fs::canonicalize(src).map_err(|e| format!("resolve {}: {}", src.display(), crate::io_words::why(&e)))?;
     if let (Some(parent), Some(name)) = (dst.parent(), dst.file_name())
         && let Ok(parent) = fs::canonicalize(parent)
         && parent.join(name).starts_with(&from)
@@ -674,15 +674,15 @@ pub(crate) fn copy_source_tree(src: &Path, dst: &Path, limits: CopyLimits) -> Re
 /// The one copy: `root` is the folder the copy began in (what a refusal names its files from), `limits` is the caps of a source folder
 /// where there are some, and `spent` is what the copy has taken so far, as bytes and as entries.
 fn copy_tree(src: &Path, dst: &Path, root: &Path, limits: Option<&CopyLimits>, spent: &mut (u64, usize)) -> Result<(), String> {
-    fs::create_dir_all(dst).map_err(|e| format!("create {}: {e}", dst.display()))?;
-    let entries = fs::read_dir(src).map_err(|e| format!("read {}: {e}", src.display()))?;
+    fs::create_dir_all(dst).map_err(|e| format!("create {}: {}", dst.display(), crate::io_words::why(&e)))?;
+    let entries = fs::read_dir(src).map_err(|e| format!("read {}: {}", src.display(), crate::io_words::why(&e)))?;
     for entry in entries {
-        let entry = entry.map_err(|e| format!("read entry in {}: {e}", src.display()))?;
+        let entry = entry.map_err(|e| format!("read entry in {}: {}", src.display(), crate::io_words::why(&e)))?;
         let name = entry.file_name();
         let src_path = entry.path();
         let dst_path = dst.join(&name);
         let meta = fs::symlink_metadata(&src_path)
-            .map_err(|e| format!("stat {}: {e}", src_path.display()))?;
+            .map_err(|e| format!("stat {}: {}", src_path.display(), crate::io_words::why(&e)))?;
         let ft = meta.file_type();
         if let Some(limits) = limits {
             spent.1 += 1;
@@ -692,10 +692,10 @@ fn copy_tree(src: &Path, dst: &Path, root: &Path, limits: Option<&CopyLimits>, s
         }
         if ft.is_symlink() {
             let target = fs::read_link(&src_path)
-                .map_err(|e| format!("readlink {}: {e}", src_path.display()))?;
+                .map_err(|e| format!("readlink {}: {}", src_path.display(), crate::io_words::why(&e)))?;
             #[cfg(unix)]
             std::os::unix::fs::symlink(&target, &dst_path)
-                .map_err(|e| format!("symlink {}: {e}", dst_path.display()))?;
+                .map_err(|e| format!("symlink {}: {}", dst_path.display(), crate::io_words::why(&e)))?;
         } else if ft.is_dir() {
             copy_tree(&src_path, &dst_path, root, limits, spent)?;
         } else if ft.is_file() {
@@ -710,7 +710,7 @@ fn copy_tree(src: &Path, dst: &Path, root: &Path, limits: Option<&CopyLimits>, s
                 }
             }
             fs::copy(&src_path, &dst_path)
-                .map_err(|e| format!("copy {}: {e}", src_path.display()))?;
+                .map_err(|e| format!("copy {}: {}", src_path.display(), crate::io_words::why(&e)))?;
         }
     }
     Ok(())
@@ -744,7 +744,7 @@ pub fn validate_staged_plugin(
     max_file_bytes: u64,
 ) -> Result<PluginManifest, String> {
     let canon_root = fs::canonicalize(staging_dir)
-        .map_err(|e| format!("resolve staging folder {}: {e}", staging_dir.display()))?;
+        .map_err(|e| format!("resolve staging folder {}: {}", staging_dir.display(), crate::io_words::why(&e)))?;
 
     let mut total_bytes: u64 = 0;
     validate_tree_walk(
@@ -796,20 +796,20 @@ fn validate_tree_walk(
     max_total_bytes: u64,
     max_file_bytes: u64,
 ) -> Result<(), String> {
-    let entries = fs::read_dir(current).map_err(|e| format!("read {}: {e}", current.display()))?;
+    let entries = fs::read_dir(current).map_err(|e| format!("read {}: {}", current.display(), crate::io_words::why(&e)))?;
     for entry in entries {
-        let entry = entry.map_err(|e| format!("read entry in {}: {e}", current.display()))?;
+        let entry = entry.map_err(|e| format!("read entry in {}: {}", current.display(), crate::io_words::why(&e)))?;
         let path = entry.path();
         let rel = path.strip_prefix(root).unwrap_or(&path);
         if rel.components().any(|c| matches!(c, Component::ParentDir)) {
             return Err(format!("refused: path `{}` contains `..`", rel.display()));
         }
         let meta = fs::symlink_metadata(&path)
-            .map_err(|e| format!("stat {}: {e}", rel.display()))?;
+            .map_err(|e| format!("stat {}: {}", rel.display(), crate::io_words::why(&e)))?;
         let ft = meta.file_type();
         if ft.is_symlink() {
             let target = fs::read_link(&path)
-                .map_err(|e| format!("readlink {}: {e}", rel.display()))?;
+                .map_err(|e| format!("readlink {}: {}", rel.display(), crate::io_words::why(&e)))?;
             if target.is_absolute() {
                 if !target.starts_with(root) {
                     return Err(format!(
@@ -1042,13 +1042,13 @@ pub fn install_plugin(
     };
 
     fs::create_dir_all(&opts.plugins_dir)
-        .map_err(|e| format!("create {}: {e}", opts.plugins_dir.display()))?;
+        .map_err(|e| format!("create {}: {}", opts.plugins_dir.display(), crate::io_words::why(&e)))?;
     let dest_dir = opts.plugins_dir.join(&manifest.id);
     if let Err(e) = fs::rename(&staging_dir, &dest_dir) {
         // Fallback if staging_dir and plugins_dir are on different filesystems.
         if let Err(copy_err) = copy_tree_preserving_symlinks(&staging_dir, &dest_dir) {
             let _ = fs::remove_dir_all(&staging_dir);
-            return Err(format!("move staged plugin to {}: {e} ({copy_err})", dest_dir.display()));
+            return Err(format!("move staged plugin to {}: {} ({copy_err})", dest_dir.display(), crate::io_words::why(&e)));
         }
         let _ = fs::remove_dir_all(&staging_dir);
     }
@@ -1239,7 +1239,7 @@ pub fn create_snapshot(id: &str, plugin_dir: &Path, data_dir: &Path) -> Result<P
         return Err(no_such_plugin(id));
     }
     let base = snapshots_dir_for(data_dir, id);
-    fs::create_dir_all(&base).map_err(|e| format!("create {}: {e}", base.display()))?;
+    fs::create_dir_all(&base).map_err(|e| format!("create {}: {}", base.display(), crate::io_words::why(&e)))?;
 
     let existing = list_snapshots(data_dir, id);
     let max_prev = existing
@@ -1249,11 +1249,11 @@ pub fn create_snapshot(id: &str, plugin_dir: &Path, data_dir: &Path) -> Result<P
         .unwrap_or(0);
     let ts = now_ms().max(max_prev.saturating_add(1));
     let snap_dir = base.join(ts.to_string());
-    fs::create_dir_all(&snap_dir).map_err(|e| format!("create {}: {e}", snap_dir.display()))?;
+    fs::create_dir_all(&snap_dir).map_err(|e| format!("create {}: {}", snap_dir.display(), crate::io_words::why(&e)))?;
 
-    let entries = fs::read_dir(plugin_dir).map_err(|e| format!("read {}: {e}", plugin_dir.display()))?;
+    let entries = fs::read_dir(plugin_dir).map_err(|e| format!("read {}: {}", plugin_dir.display(), crate::io_words::why(&e)))?;
     for entry in entries {
-        let entry = entry.map_err(|e| format!("read entry in {}: {e}", plugin_dir.display()))?;
+        let entry = entry.map_err(|e| format!("read entry in {}: {}", plugin_dir.display(), crate::io_words::why(&e)))?;
         let name = entry.file_name();
         let name_str = name.to_string_lossy();
         if name_str == ".git" || name_str == "target" {
@@ -1262,19 +1262,19 @@ pub fn create_snapshot(id: &str, plugin_dir: &Path, data_dir: &Path) -> Result<P
         let src_path = entry.path();
         let dst_path = snap_dir.join(&name);
         let meta = fs::symlink_metadata(&src_path)
-            .map_err(|e| format!("stat {}: {e}", src_path.display()))?;
+            .map_err(|e| format!("stat {}: {}", src_path.display(), crate::io_words::why(&e)))?;
         let ft = meta.file_type();
         if ft.is_symlink() {
             let target = fs::read_link(&src_path)
-                .map_err(|e| format!("readlink {}: {e}", src_path.display()))?;
+                .map_err(|e| format!("readlink {}: {}", src_path.display(), crate::io_words::why(&e)))?;
             #[cfg(unix)]
             std::os::unix::fs::symlink(&target, &dst_path)
-                .map_err(|e| format!("symlink {}: {e}", dst_path.display()))?;
+                .map_err(|e| format!("symlink {}: {}", dst_path.display(), crate::io_words::why(&e)))?;
         } else if ft.is_dir() {
             copy_tree_preserving_symlinks(&src_path, &dst_path)?;
         } else if ft.is_file() {
             fs::copy(&src_path, &dst_path)
-                .map_err(|e| format!("copy {}: {e}", src_path.display()))?;
+                .map_err(|e| format!("copy {}: {}", src_path.display(), crate::io_words::why(&e)))?;
         }
     }
 
@@ -1293,10 +1293,10 @@ pub fn create_snapshot(id: &str, plugin_dir: &Path, data_dir: &Path) -> Result<P
             if bin_src.is_file() && !bin_dst.exists() {
                 if let Some(parent) = bin_dst.parent() {
                     fs::create_dir_all(parent)
-                        .map_err(|e| format!("create {}: {e}", parent.display()))?;
+                        .map_err(|e| format!("create {}: {}", parent.display(), crate::io_words::why(&e)))?;
                 }
                 fs::copy(&bin_src, &bin_dst)
-                    .map_err(|e| format!("copy binary {}: {e}", bin_src.display()))?;
+                    .map_err(|e| format!("copy binary {}: {}", bin_src.display(), crate::io_words::why(&e)))?;
             }
         }
     }
@@ -1305,7 +1305,7 @@ pub fn create_snapshot(id: &str, plugin_dir: &Path, data_dir: &Path) -> Result<P
     let src_json = source_record_path(data_dir, id);
     if src_json.is_file() {
         fs::copy(&src_json, snap_dir.join("source.json"))
-            .map_err(|e| format!("copy source.json to snapshot: {e}"))?;
+            .map_err(|e| format!("copy source.json to snapshot: {}", crate::io_words::why(&e)))?;
     }
 
     // Rotate snapshots: keep only the newest `MAX_SNAPSHOTS_PER_PLUGIN` (3).
@@ -1369,13 +1369,13 @@ pub fn restore_newest_snapshot(
         }
     } else {
         fs::create_dir_all(plugin_dir)
-            .map_err(|e| format!("create {}: {e}", plugin_dir.display()))?;
+            .map_err(|e| format!("create {}: {}", plugin_dir.display(), crate::io_words::why(&e)))?;
     }
 
     // Copy snapshot files (except `source.json`) back into `plugin_dir`.
-    let snap_entries = fs::read_dir(newest).map_err(|e| format!("read {}: {e}", newest.display()))?;
+    let snap_entries = fs::read_dir(newest).map_err(|e| format!("read {}: {}", newest.display(), crate::io_words::why(&e)))?;
     for entry in snap_entries {
-        let entry = entry.map_err(|e| format!("read entry in {}: {e}", newest.display()))?;
+        let entry = entry.map_err(|e| format!("read entry in {}: {}", newest.display(), crate::io_words::why(&e)))?;
         let name = entry.file_name();
         if name.to_string_lossy() == "source.json" {
             continue;
@@ -1383,19 +1383,19 @@ pub fn restore_newest_snapshot(
         let src_path = entry.path();
         let dst_path = plugin_dir.join(&name);
         let meta = fs::symlink_metadata(&src_path)
-            .map_err(|e| format!("stat {}: {e}", src_path.display()))?;
+            .map_err(|e| format!("stat {}: {}", src_path.display(), crate::io_words::why(&e)))?;
         let ft = meta.file_type();
         if ft.is_symlink() {
             let target = fs::read_link(&src_path)
-                .map_err(|e| format!("readlink {}: {e}", src_path.display()))?;
+                .map_err(|e| format!("readlink {}: {}", src_path.display(), crate::io_words::why(&e)))?;
             #[cfg(unix)]
             std::os::unix::fs::symlink(&target, &dst_path)
-                .map_err(|e| format!("symlink {}: {e}", dst_path.display()))?;
+                .map_err(|e| format!("symlink {}: {}", dst_path.display(), crate::io_words::why(&e)))?;
         } else if ft.is_dir() {
             copy_tree_preserving_symlinks(&src_path, &dst_path)?;
         } else if ft.is_file() {
             fs::copy(&src_path, &dst_path)
-                .map_err(|e| format!("copy {}: {e}", src_path.display()))?;
+                .map_err(|e| format!("copy {}: {}", src_path.display(), crate::io_words::why(&e)))?;
         }
     }
 
@@ -1757,7 +1757,7 @@ fn load_one_catalog(
     let expanded = expand_tilde(s);
     if expanded.is_dir() && expanded.join("index.toml").is_file() {
         let raw = fs::read_to_string(expanded.join("index.toml"))
-            .map_err(|e| format!("read {}: {e}", expanded.join("index.toml").display()))?;
+            .map_err(|e| format!("read {}: {}", expanded.join("index.toml").display(), crate::io_words::why(&e)))?;
         return parse_catalog_index(&raw, s);
     }
 
@@ -1786,7 +1786,7 @@ fn load_one_catalog(
             let _ = fs::remove_dir_all(&cache_dir);
         }
         if let Some(parent) = cache_dir.parent() {
-            fs::create_dir_all(parent).map_err(|e| format!("create {}: {e}", parent.display()))?;
+            fs::create_dir_all(parent).map_err(|e| format!("create {}: {}", parent.display(), crate::io_words::why(&e)))?;
         }
         let cache_str = cache_dir.to_string_lossy().into_owned();
         run_git_command(
@@ -1811,7 +1811,7 @@ fn load_one_catalog(
     }
 
     let raw = fs::read_to_string(cache_dir.join("index.toml"))
-        .map_err(|e| format!("missing index.toml ({e})"))?;
+        .map_err(|e| format!("missing index.toml ({})", crate::io_words::why(&e)))?;
     parse_catalog_index(&raw, s)
 }
 
