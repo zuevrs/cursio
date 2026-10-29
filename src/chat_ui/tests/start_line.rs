@@ -3,7 +3,7 @@
 //! pictures has it from the first frame, and that it is gone in the frame in which the agent is up. `window_tests::start_line` draws it.
 
 use crate::chat::{ChatLog, Event};
-use crate::chat_ui::live_line::{Facts, Live, facts_for_frame, start_facts};
+use crate::chat_ui::live_line::{Facts, Live, facts_for_frame, start_facts, start_steady};
 use std::time::{Duration, Instant};
 
 fn at(base: Instant, ms: u64) -> Instant {
@@ -136,6 +136,20 @@ fn a_run_of_pictures_has_it_from_its_first_frame_and_asks_for_no_frame() {
     let shown = laid.line.expect("the picture has the line in its first frame");
     assert_eq!(shown.line.verb, "Starting");
     assert!(!laid.frames, "and nothing asks for a frame");
+}
+
+#[test]
+fn a_run_that_a_script_drives_has_the_line_from_its_first_frame_too_unless_it_steps_the_clock() {
+    // (a run of pictures, the clock stepped by hand, a script drives the window) -> whether the line is there from the first frame.
+    for (pictures, stepped, scripted, want) in [
+        (false, false, false, false), // a window that a person uses: it draws every frame, and the line waits 300 ms as it was told
+        (true, false, false, true),   // a run of pictures that is not stepped
+        (false, false, true, true),   // a script: it draws only where a step looks, so a wait counted on drawn frames would come late
+        (true, false, true, true),    // the golden check is both
+        (false, true, true, false),   // a script that steps the clock: the wait is counted on that clock, which is exact
+    ] {
+        assert_eq!(start_steady(pictures, stepped, scripted), want, "pictures {pictures}, stepped {stepped}, scripted {scripted}");
+    }
 }
 
 #[test]

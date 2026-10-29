@@ -163,7 +163,8 @@ pub(super) struct Facts {
     pub secs: u64,
     /// A run that takes pictures to keep (and does not step the clock by hand): the line is there from the first frame and says what the agent does
     /// in that frame. Such a run draws only where a script looks, so a wait counted on the frames that are drawn would make a picture depend on how
-    /// long the script took between two looks (the Dark one without the line and the Light one, a moment later, with it).
+    /// long the script took between two looks (the Dark one without the line and the Light one, a moment later, with it). The line of the START has it
+    /// in any run that a script drives and does not step (`start_steady`).
     pub steady: bool,
     /// The clock is stepped by hand (`CURSIO_MOTION=step`): the seconds of the turn are then counted on that clock, as the waits are, and not
     /// read from the real one that a script does not move.
@@ -223,7 +224,23 @@ pub(super) fn start_facts(log: &crate::chat::ChatLog, link_down: bool, covered: 
     let agent = agent_of(log, command);
     let who = if log.who.trim().is_empty() { agent } else { log.who.as_str() };
     let (steady, stepped) = clock_modes();
+    let steady = start_steady(steady, stepped, scripted());
     Some(Facts { doing: Some(super::cards::starting_words_for(who, preparing)), secs: 0, steady, stepped, news: log.news, agent })
+}
+
+/// Whether a script drives this window (`CURSIO_SCRIPT`). Such a run draws only where a step looks, so nothing is drawn because time went by: a wait
+/// that is counted on the frames that are drawn comes late by as long as the script waited without a step (found by `adapter_install_gui` and
+/// `silent_agent_gui`, which look once after one long wait and found no line). A window that nobody drives draws every frame and counts them.
+fn scripted() -> bool {
+    static SCRIPTED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *SCRIPTED.get_or_init(|| std::env::var_os("CURSIO_SCRIPT").is_some())
+}
+
+/// Whether the line of the start is there from the first frame that sees the agent starting (`Facts::steady`): in a run of pictures that is not
+/// stepped (`steady`, from `clock_modes`) and in a run that a script drives and does not step. The wait of the line (`COME_AFTER`) is for a person's
+/// eye, and a script looks only where it says; a run that moves the clock by hand (`stepped`) counts the wait on that clock, which is exact.
+pub(super) fn start_steady(steady: bool, stepped: bool, scripted: bool) -> bool {
+    steady || (scripted && !stepped)
 }
 
 /// What a frame has to say: the agent at work, or the agent on its way up (`start_facts`), and none of the two where the line may not stand.
