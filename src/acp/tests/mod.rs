@@ -666,3 +666,4 @@ mod recorded_omp_rpc;
 mod recorded_readme;
 mod real_options;
 mod strict;
+mod strict_modes;
