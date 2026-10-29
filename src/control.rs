@@ -2378,7 +2378,7 @@ fn finish_report(line: &mut Line, pane: u32, wait: &Wait, ended: Ended) -> Done 
             }
         }
         Ended::TimedOut(info) => {
-            eprintln!("cursio: not in time; it is {}", describe(&info));
+            eprintln!("{}", not_in_time_words(&info));
             EXIT_TIMEOUT
         }
         Ended::Exited(code) => {
@@ -2390,6 +2390,25 @@ fn finish_report(line: &mut Line, pane: u32, wait: &Wait, ended: Ended) -> Done 
             EXIT_EXITED
         }
     })
+}
+
+/// What a wait that ran out of time says of the pane (the exit is 124 whatever the words are). A pane that no agent has said anything
+/// about has no state to be late with, and `it is -` told a person nothing (`fix129`, F10, a wait on a plain shell of another computer):
+/// the words say that there is no agent to wait for, and what the pane is, a plain shell or the program that is in it. What an agent
+/// said, and a pane whose program ended, are told as they were.
+pub(crate) fn not_in_time_words(pane: &PaneInfo) -> String {
+    if pane.status.is_some() || pane.exited.is_some() {
+        return format!("cursio: not in time; it is {}", describe(pane));
+    }
+    let process = pane.process.trim();
+    let what = if crate::procinfo::is_shell(process) {
+        " (it is a plain shell)".to_string()
+    } else if process.is_empty() {
+        String::new()
+    } else {
+        format!(" (it runs {})", clip(process, 40))
+    };
+    format!("cursio: not in time; the pane has no agent to wait for{what}")
 }
 
 /// A pane's state, and what it said with it.
