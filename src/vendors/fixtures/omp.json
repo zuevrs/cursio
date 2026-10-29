@@ -1,0 +1,34 @@
+{
+  "_facts": {
+    "agent": "omp acp",
+    "version": "18.13.3",
+    "program": "omp 18.13.3",
+    "read": "2026-10-29, the canary's zero-token run: initialize and session/new, never a prompt",
+    "keeps": "ids and names only: no paths, no descriptions, no model names (the models are written model-a and model-b)"
+  },
+  "sessionId": "session-a",
+  "modes": {
+    "currentModeId": "default",
+    "availableModes": [
+      {"id": "default", "name": "Default"},
+      {"id": "plan", "name": "Plan"}
+    ]
+  },
+  "configOptions": [
+    {"id": "mode", "name": "Mode", "category": "mode", "type": "select", "currentValue": "default", "options": [
+      {"value": "default", "name": "Default"},
+      {"value": "plan", "name": "Plan"}
+    ]},
+    {"id": "model", "name": "Model", "category": "model", "type": "select", "currentValue": "model-a", "options": [
+      {"value": "model-a", "name": "model-a"},
+      {"value": "model-b", "name": "model-b"}
+    ]},
+    {"id": "thinking", "name": "Thinking", "category": "thought_level", "type": "select", "currentValue": "high", "options": [
+      {"value": "off", "name": "Off"},
+      {"value": "auto", "name": "Auto"},
+      {"value": "low", "name": "low"},
+      {"value": "medium", "name": "medium"},
+      {"value": "high", "name": "high"}
+    ]}
+  ]
+}
