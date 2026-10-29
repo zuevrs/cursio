@@ -334,9 +334,11 @@ pub enum Needs {
 /// login or a Cursio that is missing, as the words alone would say).
 fn is_ssh_own_line(line: &str) -> bool {
     let lower = line.trim_start().to_lowercase();
-    ["could not chdir to home directory", "no such identity", "load key ", "control socket connect(", "warning: identity file"]
-        .iter()
-        .any(|own| lower.starts_with(own))
+    lower.starts_with("could not chdir to home directory")
+        || lower.starts_with("no such identity")
+        || lower.starts_with("load key ")
+        || lower.starts_with("control socket connect(")
+        || lower.starts_with("warning: identity file")
 }
 
 /// What a complaint says is wrong, when it is one of the things that a person has to see to. The words of ssh, of the far
@@ -518,10 +520,10 @@ fn own_file_advice(said: &str, host: &str) -> Option<String> {
              format that this ssh is too old for, or can be read only by someone else (`chmod 600` it). Use the other file of the pair, \
              the one without `.pub`, or make the key again with `ssh-keygen`."
         )
-    } else if starts(&["control socket connect("]) {
+    } else if lines.iter().any(|line| line.starts_with("control socket connect(")) {
         format!(
             "{host} cannot be reached through the shared connection that `ControlPath` names above: it is not there. Take the \
-             `ControlPath` lines out of the `Host` entry in ~/.ssh/config, or make the folder that the socket is in."
+             `ControlPath` lines out of the `Host` entry in ~/.ssh/config, or make the folder where the `ControlPath` file is meant to be."
         )
     } else {
         return None;
@@ -566,7 +568,7 @@ fn way_advice(said: &str, host: &str) -> Option<String> {
         format!("{host} cannot be reached: it is down, or switched off. Is it on?")
     } else if has(&["connection closed by", "connection reset by", "closed by remote host", "kex_exchange_identification"]) {
         format!(
-            "{host} closed the connection. Something there shuts the door (a limit on how many logins may be open, a firewall, or its \
+            "{host} closed the connection. Something there ends it (a limit on how many logins may be open, a firewall, or its \
              ssh server starting again): try again in a minute. `ssh -v {host}` in a terminal says more."
         )
     } else if has(&["broken pipe", "not responding"]) {

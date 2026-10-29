@@ -16,9 +16,13 @@ fn plain(said: &str) {
 fn what_a_login_prints_before_the_far_end_is_ready_is_skipped_and_the_window_is_not_slowed() {
     let cases: &[(&str, &str)] = &[
         ("one-line", "echo 'Welcome to devbox'"),
+        // Mended to the new fact (r123, fix129 c7): the talk before the ready line is skipped up to 64 lines and 64 KiB, so each case that is
+        // to be SKIPPED is under both (it was 200 lines, a line of 200 KiB and 1,000 blank lines under the old bound of 256 KiB). What is over
+        // them is refused at once and in words: `a_login_that_talks_more_than_is_skipped_is_refused_at_once_and_in_words` below, and
+        // `computers_tests::login` for the bound itself.
         (
-            "motd-200",
-            "i=0; while [ $i -lt 200 ]; do echo \"line $i of the message of the day, which is long enough to be a line\"; i=$((i+1)); done",
+            "motd-60",
+            "i=0; while [ $i -lt 60 ]; do echo \"line $i of the message of the day, which is long enough to be a line\"; i=$((i+1)); done",
         ),
         ("nul-bytes", "printf '\\000\\000\\000\\000\\n'"),
         ("frame-start", "printf '\\003\\377\\377\\377\\377\\n\\002\\000\\000\\000\\000\\n'"),
@@ -26,9 +30,9 @@ fn what_a_login_prints_before_the_far_end_is_ready_is_skipped_and_the_window_is_
         ("warning-on-stderr", "echo 'Warning: Permanently added devbox to the list of known hosts.' >&2"),
         ("carriage-returns", "printf 'Welcome\\r\\nline two\\r\\n\\r\\n'"),
         ("not-text", "printf '\\377\\376 banner \\300\\n'"),
-        ("a-long-line", "head -c 204800 /dev/zero | tr '\\000' 'x'; echo"),
+        ("a-long-line", "head -c 40960 /dev/zero | tr '\\000' 'x'; echo"),
         ("a-flood-on-stderr", "head -c 3000000 /dev/zero | tr '\\000' 'e' >&2"),
-        ("blank-lines", "i=0; while [ $i -lt 1000 ]; do echo; i=$((i+1)); done"),
+        ("blank-lines", "i=0; while [ $i -lt 60 ]; do echo; i=$((i+1)); done"),
         ("a-lookalike", "echo 'cursio-stdio-readyish'; echo '  cursio-stdio-ready 2'"),
     ];
     for (name, before) in cases {
@@ -38,6 +42,25 @@ fn what_a_login_prints_before_the_far_end_is_ready_is_skipped_and_the_window_is_
         assert_eq!(session.server_id(), 7, "{name}: the welcome that came after the talk is the server's");
         let longest = longest_call_least(&session);
         assert!(longest < Duration::from_millis(50), "{name}: a call of the window's own thread took {longest:?}");
+    }
+}
+
+#[test]
+fn a_login_that_talks_more_than_is_skipped_is_refused_at_once_and_in_words() {
+    // The cases that the test above skips, made longer than the bound of 64 lines and of 64 KiB (r123, fix129 c7): the connection is not
+    // made, it is not waited for, and the words say that the login talks. No call of the window's own thread is held up by it.
+    for (name, before) in [
+        ("motd-200", "i=0; while [ $i -lt 200 ]; do echo \"line $i of the message of the day, which is long enough to be a line\"; i=$((i+1)); done"),
+        ("a-long-line", "head -c 204800 /dev/zero | tr '\\000' 'x'; echo"),
+        ("blank-lines", "i=0; while [ $i -lt 1000 ]; do echo; i=$((i+1)); done"),
+    ] {
+        let far = StandIn::after(name, before);
+        let began = Instant::now();
+        let failed = far.session(Duration::from_secs(20), Pace::FAR).err().unwrap_or_else(|| panic!("{name}: a login that talks that much is not a connection"));
+        assert!(began.elapsed() < Duration::from_secs(10), "{name}: the window waited {:?} for a login that was cut at once", began.elapsed());
+        let said = failed.to_string();
+        plain(&said);
+        assert!(said.contains(remote::TALKING_LOGIN), "{name}: {said}");
     }
 }
 
@@ -68,7 +91,8 @@ fn a_banner_that_never_ends_is_cut_at_a_size_and_says_so() {
     let said = failed.to_string();
     plain(&said);
     assert!(!said.contains("closed the connection"), "the window cut it, the far end did not close it: {said}");
-    assert!(said.contains("before Cursio was ready"), "the words do not say what happened: {said}");
+    // Mended to the new fact (r123, fix129 c7): it was `before Cursio was ready`; it is the login that talks now.
+    assert!(said.contains(remote::TALKING_LOGIN), "the words do not say what happened: {said}");
     assert!(said.len() < 2000, "a message of {} bytes", said.len());
 
     // Lines for ever: the same cut, and no ghost of the far end left running.
@@ -83,7 +107,7 @@ fn a_banner_that_never_ends_is_cut_at_a_size_and_says_so() {
     assert!(began.elapsed() < Duration::from_secs(10), "{:?}", began.elapsed());
     let said = failed.to_string();
     plain(&said);
-    assert!(said.contains("before Cursio was ready"), "{said}");
+    assert!(said.contains(remote::TALKING_LOGIN), "{said}");
     let pid = far.pid().expect("the stand-in began");
     assert!(within(Duration::from_secs(5), || !alive(pid)), "the far end that talked for ever is still running");
 }
