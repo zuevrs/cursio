@@ -36,11 +36,10 @@ Cursio is in alpha, so a version can change how something works. These notes lis
 
 ### Files and Changes
 
-- A CSV or TSV file opens in the viewer as a table and a PDF as its pages, and the Files tree has an icon for each.
+- A CSV or TSV file opens in the viewer as a table and a PDF as its pages, and the Files tree has an icon for each; a long name in the Files panel is cut in the middle and keeps its extension.
 - In the diff of a change, `z` opens twenty more lines on each side of the piece you are reading and ⇧`z` opens every stretch whole, as far as there is room (`Show more lines` in the palette does the first), at most 600 lines open, and `cursio git diff --context N` does the same on the command line.
 - The Changes panel has a picker of the Thread's turns (`Turn 3 of 7`, with arrows and a menu): an older turn shows what that turn changed, read only, and the newest shows what is changed now.
 - A file in Changes can be ticked as viewed: its row goes quiet, the head says `n of m viewed`, a file that changed since it was viewed counts as not viewed again, and ⌥⌘V goes to the next file that is not viewed.
-- A long name in the Files panel is cut in the middle and keeps its extension.
 - The viewer's Open button no longer runs a `.command`, `.app`, `.pkg` or other program file when it is pressed: such a file is opened as text or shown in Finder.
 
 ### Branch and pull requests
@@ -62,6 +61,7 @@ Cursio is in alpha, so a version can change how something works. These notes lis
 ### Settings
 
 - Settings has a Keyboard page: every command is a row whose keys you record by pressing them, and add, take away or put back (a key that another command has says which and offers to take it), presets bring the keys of Ghostty, kitty or tmux after showing what would change, and `keymap_prefix` makes a prefix key and the key after it a command, as in tmux.
+- A command's key can also be a modifier tapped twice (`double-cmd`, `double-alt`, `double-ctrl` or `double-shift` in `[keys]`, which the Keyboard page records when you tap it twice): the two taps are 300 ms apart at most, no command has one until you give it, and it works in Cursio's own windows only.
 - Some settings can differ for one Project: the Notifications, Agents and Tools pages offer `All projects | This project: NAME` for eight of them (the default agent of a new Thread, Cursio's tools for Threads, checkpoints and five notification settings), kept under `[projects."/folder"]` in the config file, and a Project can lower Cursio's tools but not raise them.
 - Cursio follows the system's Reduce transparency (it turns the window's glass off) and Increase contrast (firmer edges and dividers), and `reduce_motion = "auto"`, `"on"` or `"off"` in the config file says what to do about motion over what the system asks.
 - `Keep the Mac awake` in Settings, Appearance (`keep_awake`, off by default) stops the Mac's idle sleep while any agent is working; closing the lid still sleeps it.
@@ -73,6 +73,7 @@ Cursio is in alpha, so a version can change how something works. These notes lis
 
 - In an omp Thread, `/resume`, `/model` and `/settings` open sheets of omp's own windows over the Thread (sessions to go back to, models with their facts, its settings), a session picked there opens in the same Thread, and 28 other commands of omp's screen that its protocol cannot run are held with a note instead of going to the model.
 - In an omp Thread, `/history` (or Control-R in the field) lists every prompt typed in any of its sessions, newest first, to put one back in the field without sending it, and `/session`, `/usage`, `/jobs` and `/hotkeys` open small windows that say what the Thread knows of each.
+- In an omp Thread, `/tree`, `/branch` and Escape twice on an empty field open one list of the session's turns, titled `Session tree` for the first and `Rewind` for the other two, and Return on a turn takes the Thread back to just before it and puts that turn's words in the field; a turn that cannot be gone back to says why and the list stays open.
 - A Thread of dsh now gets Cursio's tools at an address, which its profile takes where it refused a program, and an agent that has no question tool of its own can ask you through Cursio's `ask_user_question`, as a card like any other question.
 
 ### Computers
@@ -91,8 +92,9 @@ Cursio is in alpha, so a version can change how something works. These notes lis
 ### The window
 
 - `Park pane` (⌃⇧↓, or dropping a pane on the pile) takes a pane out of its tab and leaves its program running: it stands as a card in a pile in the corner (the six newest and a count), a click on a card, or ⌃⇧↑ to fan the pile and Up to deal one, brings it back, and the pile is kept across a restart.
-- `Pop out pane` (⌃⌘P, a button in the pane's head, the pane's menu and the palette) lets a pane stand over the others in a corner of its tab, in its own frame, still running and taking keys.
+- `Picture in picture` (⌃⌘P, a button in the pane's head and a line of the pane's menu; `Pop out pane` in the palette) lets a pane stand over the others in a corner of its tab, in its own frame, still running and taking keys, and the same key, `Return to split`, puts it back.
 - A pane can be resized with ⌃⌘ and an arrow and moved with ⌥⇧⌘ and an arrow, and a pane carried by its head shows the half it would take, swaps places when dropped on the middle of another, and merges a tab's only pane into the tab it is dropped on.
+- A right click on a pane's screen or on its head opens one menu with a small picture on each line and its key where it has one (for a Terminal pane: Copy and Ask agent when text is selected, Paste, Select all, Split right, Split down, Picture in picture, Zoom pane, `Move to…`, Find, Open scrollback in editor, Clear screen, Restart shell and Close pane), and the head's menu has all of them plus the lines that only the head has.
 - Closing the last tab no longer quits Cursio: the window stays open and says `No tabs open`, with New Thread (⌘T) and New Terminal (⌥⌘T) beside it, and Quit still ends the app.
 - The menu of a tab has a Color row of eight colours, Rename Tab has a key (⇧⌘R), and a tab moves along the strip with ⌃⇧, to the left and ⌃⇧. to the right.
 - `Lock tabs` in the menu of a Project's name (a right click on its chip in the bar or its group in the sidebar), and `Lock project tabs` in the palette, make its tabs close like a pinned tab does, after one ask; a small padlock shows it and the lock is kept for the folder.
