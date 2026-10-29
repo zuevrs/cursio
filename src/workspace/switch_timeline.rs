@@ -43,6 +43,8 @@ pub(super) struct Seen {
     pub(super) rows: bool,
     /// The agent of the Thread can be talked to.
     pub(super) ready: bool,
+    /// The field of the Thread takes words: the agent is up, or it is starting and a message waits for it (build81, `b2`).
+    pub(super) field: bool,
     /// The rows that stand are the preview read from the agent's file (`ChatLog::previewing`).
     pub(super) preview: bool,
     /// The replay took the place of the preview, or the preview was taken away (`ChatLog::swaps`).
@@ -91,6 +93,9 @@ fn advance(going: &mut HashMap<PaneId, Going>, id: PaneId, seen: Option<Seen>, n
         let way = this.clock.way();
         let mut ended = seen.is_none() || ms >= GIVE_UP.as_millis() as u64;
         if let Some(seen) = seen {
+            if seen.field && way != Way::ToTerminal {
+                this.clock.mark(Stage::FieldReady, ms);
+            }
             if seen.rows && way != Way::ToTerminal {
                 this.clock.mark(Stage::FirstRow, ms);
             }
@@ -169,13 +174,14 @@ impl Workspace {
     fn look_at_start(&mut self, id: PaneId, cx: &mut Context<Self>) -> bool {
         let seen = self.panes.get(&id).map(|pane| {
             let terminal = pane.terminal.read(cx);
-            let (rows, ready, preview, swapped) =
-                terminal.chat().map_or((false, false, false, false), |log| (!log.items.is_empty(), log.ready, log.previewing(), log.swaps > 0));
+            let (rows, ready, field, preview, swapped) = terminal.chat().map_or((false, false, false, false, false), |log| {
+                (!log.items.is_empty(), log.ready, log.ready || crate::chat_states::takes_words_while_starting(log), log.previewing(), log.swaps > 0)
+            });
             let mode = terminal.mode();
             let ran = terminal.program_began().elapsed().unwrap_or_default();
             let screen_up =
                 switch_cover::screen_is_up(mode.contains(TermMode::ALT_SCREEN), !mode.contains(TermMode::SHOW_CURSOR), terminal.process.as_deref(), ran);
-            Seen { rows, ready, preview, swapped, screen_up }
+            Seen { rows, ready, field, preview, swapped, screen_up }
         });
         let gone = seen.is_none();
         let kept = GOING.with(|all| advance(&mut all.borrow_mut(), id, seen, Instant::now()));
