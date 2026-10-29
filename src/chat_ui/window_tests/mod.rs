@@ -199,6 +199,7 @@ mod start_line_anew;
 mod held_messages;
 mod start_line;
 mod switch_first_frame;
+mod ways_up;
 mod family_offers;
 mod letter_on_words;
 mod live_line;
