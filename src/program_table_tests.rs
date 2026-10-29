@@ -32,7 +32,9 @@ const SOURCES: [(&str, &str); 11] = [
 /// starts what. The calls that the tests make are not here.
 const PROGRAMS: &[(&str, usize, &str, &str)] = &[
     ("src/acp/cli.rs", 2, "find", "`start_agent_in` starts the agent's own command line and `run_login_within` its sign-in line: the first word of each goes through `agents::on_path`"),
-    ("src/acp/omp_rpc.rs", 1, "named+find", "`StdioMcpClient::spawn` starts a tool server by the `command` of its own entry in the session's list (the folder's, once it was allowed, and the Library's): a bare name is found by `agents::way_to` in `agents::search_dirs` and a server that no place has is left out; a way with a slash is run as the entry says"),
+    // fix138: the card that held a folder's own programs until a person allowed them is gone, so the session's list holds Cursio's own server and the
+    // Library's only (this row said "the folder's, once it was allowed, and the Library's"); the count and the kind of the row did not change.
+    ("src/acp/omp_rpc.rs", 1, "named+find", "`StdioMcpClient::spawn` starts a tool server by the `command` of its own entry in the session's list (Cursio's own and the Library's; the files of a folder are the agent's to read): a bare name is found by `agents::way_to` in `agents::search_dirs` and a server that no place has is left out; a way with a slash is run as the entry says"),
     ("src/adapters.rs", 1, "find", "`run_tool` runs the `npm` that stands beside the `npx` that `find_in` found in a folder of the PATH named from the root (`tools_in`), to install an adapter's package or ask what version it is"),
     ("src/agents.rs", 1, "shell", "`login_shell_output` runs the person's login shell, as its callers chose it from `$SHELL`, with a small script of their own: which agents it finds, what `codex --help` says, its `fpath`"),
     ("src/asked.rs", 1, "own", "`command_for` runs this program (`Place::exe` is `current_exe`; a `Place` whose `exe` is not a way from the root runs nothing, `Place::command`) to ask an agent which sessions it has"),
