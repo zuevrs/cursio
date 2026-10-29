@@ -20,7 +20,8 @@ const DEEPEST: usize = 200;
 /// How many characters of a string are said back in a failure.
 const SAID: usize = 24;
 
-/// The keywords that a walk reads.
+/// The keywords that a walk reads (only the tests ask: they prove that the two copies of the schema use no other).
+#[cfg(test)]
 pub(crate) const HANDLED: &[&str] = &[
     "$ref", "type", "const", "enum", "minimum", "maximum", "minLength", "required", "properties", "additionalProperties", "items", "allOf", "anyOf",
     "oneOf", "not",
@@ -28,6 +29,7 @@ pub(crate) const HANDLED: &[&str] = &[
 
 /// The keywords that the schema has and a walk does not read: notes for a person, hints for the code that makes readers, and one
 /// (`unevaluatedProperties: true`) that says what is the default.
+#[cfg(test)]
 pub(crate) const ANNOTATIONS: &[&str] = &[
     "$schema", "$defs", "title", "description", "default", "format", "discriminator", "unevaluatedProperties", "x-side", "x-method", "x-docs-ignore",
     "x-deserialize-default-on-error", "x-deserialize-default-on-null", "x-deserialize-skip-invalid-items",
@@ -46,7 +48,7 @@ pub(crate) struct Fail {
     pub(crate) at: Vec<Seg>,
     pub(crate) why: String,
     /// What a `const` wanted, when that is what failed: a union of variants that are told apart by a tag says that the tag is none of theirs.
-    tag: Option<Value>,
+    tag: Option<Box<Value>>,
     /// Whether it is the failure of a union (none of its variants fits), which an outer union does not wrap again.
     union: bool,
 }
@@ -215,7 +217,7 @@ impl<'a> Walker<'a> {
         if let Some(wanted) = schema.get("const")
             && wanted != value
         {
-            out.push(Fail { at: at.clone(), why: format!("wants {}, got {}", describe(wanted), describe(value)), tag: Some(wanted.clone()), union: false });
+            out.push(Fail { at: at.clone(), why: format!("wants {}, got {}", describe(wanted), describe(value)), tag: Some(Box::new(wanted.clone())), union: false });
         }
         if let Some(allowed) = schema.get("enum").and_then(Value::as_array)
             && !allowed.contains(value)
@@ -337,7 +339,7 @@ impl<'a> Walker<'a> {
         {
             let mut wanted: Vec<&Value> = Vec::new();
             for (_, fails) in failed {
-                if let Some(tag) = fails.first().and_then(|fail| fail.tag.as_ref())
+                if let Some(tag) = fails.first().and_then(|fail| fail.tag.as_deref())
                     && !wanted.contains(&tag)
                 {
                     wanted.push(tag);

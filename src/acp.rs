@@ -41,7 +41,7 @@ mod wire;
 #[cfg(feature = "gui")]
 mod write;
 mod unknown_tool;
-#[cfg(test)]
+#[cfg(any(test, feature = "offscreen"))]
 pub(crate) mod strict;
 
 use std::collections::{HashMap, VecDeque};
