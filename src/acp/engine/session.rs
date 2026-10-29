@@ -126,6 +126,7 @@ impl Engine {
         if self.chat.on {
             self.window(&mut out, chat::Event::Rewindable { can: false });
             self.window(&mut out, chat::Event::Steerable { can: false });
+            self.tell_takes_in_turn(&mut out);
         }
         self.initialize(&mut out);
         out
@@ -194,6 +195,8 @@ impl Engine {
         self.doorway.learn(can, card);
         // A window that is told that it can makes a button of it; it is told once per connection, and again to a window that comes later.
         self.window(out, chat::Event::Forkable { can: self.can_fork });
+        // And whether it takes a message into the turn that is at work, which is what its Send now does where its card has the request for it.
+        self.tell_takes_in_turn(out);
         // And whether it takes pictures, so that one that it would not take is not offered to it.
         self.window(out, chat::Event::Takes { image: self.can_image });
         // And whether it can be let go of while the Thread is quiet and be brought back from its session (`asleep.rs`).

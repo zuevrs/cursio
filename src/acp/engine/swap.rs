@@ -63,6 +63,7 @@ impl Engine {
         self.chat.rewindable = old.rewindable.clone();
         self.chat.steerable = old.steerable.clone();
         self.chat.takes = old.takes.clone();
+        self.chat.takes_in_turn = old.takes_in_turn.clone();
         self.chat.quiet = old.quiet.clone();
         self.chat.models = old.models.clone();
         self.swap = Some(Swap {
