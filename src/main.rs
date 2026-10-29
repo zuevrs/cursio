@@ -735,31 +735,54 @@ fn verb_help(verb: &str) -> Option<String> {
 /// Cursio on that machine runs it, and what it prints is printed here. Says how
 /// it ended; `None` when no machine was named, and the command is for this one.
 fn on_machine(command: &str, rest: &[String]) -> Option<i32> {
+    on_machine_with(&remote::program(), &config::Config::load, command, rest, &mut std::io::stderr())
+}
+
+/// `on_machine` with what it asks of the world given: the ssh to run, the way the config is read (and only when a Computer is named: a
+/// command that names none has no use for it here) and where the words go, so that a test runs it with a stand-in for each.
+///
+/// The far Cursio's standard output is this program's own (`remote::exec` hands it down), and what it said on its standard error is written
+/// to `err` after it has ended, as it came: a command that fails there fails here in the same words, and its exit code is kept. Only an end
+/// that was ssh's own (255, when ssh could not do its part) has no far words to give, and is told in `remote::explain`'s.
+fn on_machine_with(
+    program: &str,
+    load: &dyn Fn() -> (config::Config, Option<String>),
+    command: &str,
+    rest: &[String],
+    err: &mut dyn std::io::Write,
+) -> Option<i32> {
+    // A write that fails (a closed pipe) is not a reason to stop saying the rest, nor to panic as `eprintln!` would.
+    let mut say = |text: &str| {
+        let _ = writeln!(err, "{text}");
+    };
     let (machine, words) = match control::take_machine(rest) {
         Ok(taken) => taken,
         Err(message) => {
-            eprintln!("cursio: {message}");
+            say(&format!("cursio: {message}"));
             return Some(2);
         }
     };
     let name = machine?;
-    let (config, problem) = config::Config::load();
+    let (config, problem) = load();
     if let Some(problem) = problem {
-        eprintln!("cursio: {problem}");
+        say(&format!("cursio: {problem}"));
     }
     let machine = match control::find_machine(&config, &name) {
         Ok(machine) => machine,
         Err(message) => {
-            eprintln!("cursio: {message}");
+            say(&format!("cursio: {message}"));
             return Some(2);
         }
     };
     let mut args = vec![command.to_string()];
     args.extend(words);
-    Some(match remote::exec(&machine, &args, true) {
-        Ok(done) => done.code,
+    Some(match remote::exec_with(program, &machine, &args, true) {
+        Ok(done) => {
+            let _ = err.write_all(done.stderr.as_bytes());
+            done.code
+        }
         Err(error) => {
-            eprintln!("cursio: {}: {error}", machine.name);
+            let _ = writeln!(err, "cursio: {}: {error}", machine.name);
             1
         }
     })
@@ -848,6 +871,9 @@ mod scale_audit_tests;
 
 #[cfg(test)]
 mod words_insiders_tests;
+
+#[cfg(test)]
+mod computers_tests;
 
 #[cfg(test)]
 mod tests {
