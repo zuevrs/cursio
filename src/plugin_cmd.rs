@@ -1198,3 +1198,8 @@ mod plugin_turn_on_tests;
 #[path = "plugin_cmd_words_tests.rs"]
 mod plugin_cmd_words_tests;
 
+// The texts that teach the plugin path name only commands and flags that the binary has (fix132 r7).
+#[cfg(test)]
+#[path = "plugin_teaching_tests.rs"]
+mod plugin_teaching_tests;
+
