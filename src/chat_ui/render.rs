@@ -134,7 +134,7 @@ impl Render for ChatView {
         // `live_line`). A frame is asked for while it comes, changes its words or moves the room, unless the clock is stepped by hand.
         let laid = {
             let term = terminal.read(cx);
-            let facts = term.chat().and_then(|log| live_line::facts(log, term.reconnecting || term.lost));
+            let facts = term.chat().and_then(|log| live_line::facts(log, term.reconnecting || term.lost, term.chat_command()));
             // A turn that failed and is sent again by itself says so in the line (`build53_retry_after_failure`).
             let tries = term.chat().and_then(|log| log.retrying);
             self.live.lay_with(facts.as_ref(), tries, live_line::clock(), widgets::moves())

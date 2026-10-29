@@ -16,7 +16,7 @@ fn tries(attempt: u32, left: Option<u64>) -> Option<Retrying> {
 }
 
 fn facts(doing: Option<&str>, secs: u64) -> Facts {
-    Facts { doing: doing.map(str::to_string), secs, steady: false }
+    Facts { doing: doing.map(str::to_string), secs, ..Facts::default() }
 }
 
 #[test]
