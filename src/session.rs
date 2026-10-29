@@ -3749,10 +3749,11 @@ sleep 30
             }
             assert_eq!(crate::asked::refusal_of(pane).is_some(), wanted, "pane {pane}");
         };
-        // The sentence is the one the server says since fix92 (t1): the cap counts the agents at work.
+        // The sentence is the one the server says since fix92 (t1), the cap counts the agents at work, and since fix132 (r1) it names the agent's own
+        // ways and says that the limit is the person's, where it once said to raise the number.
         server.say(&Reply::Refused {
             parent: 130,
-            message: "refused: pane 130 already started 6 agents that are still at work (starting, working or waiting for you); helpers that are finished do not count, so wait for one to finish, or raise `orchestration.max_children` in config.toml or Settings".into(),
+            message: "refused: pane 130 already started 6 agents that are still at work (starting, working or waiting for you); helpers that are finished do not count, so wait for one to finish, do the work yourself, or tell the person. The limit (`orchestration.max_children`) is the person's: Cursio's own settings and config.toml are not yours to change".into(),
         });
         until_is(true, 130);
         assert!(crate::asked::refusal_of(131).is_none(), "only the pane that asked has it");

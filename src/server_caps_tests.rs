@@ -154,7 +154,7 @@ fn finished_helpers_that_are_kept_open_fill_the_second_ceiling_and_the_words_say
         assert_eq!(
             refused,
             format!(
-                "refused: pane 4200 already started {open} agents and keeps all of them open ({open} finished or idle); at most 24 may stay open (four times `orchestration.max_children`, up to 64), so close the finished ones with `pane_close` (`cursio close`), or raise `orchestration.max_children` in config.toml or Settings"
+                "refused: pane 4200 already started {open} agents and keeps all of them open ({open} finished or idle); at most 24 may stay open (four times `orchestration.max_children`, up to 64), so close the finished ones with `pane_close` (`cursio close`), do the work yourself, or tell the person. The limit (`orchestration.max_children`) is the person's: Cursio's own settings and config.toml are not yours to change"
             )
         );
     }
@@ -174,13 +174,16 @@ fn finished_helpers_that_are_kept_open_fill_the_second_ceiling_and_the_words_say
 }
 
 #[test]
-fn the_second_ceiling_does_not_tell_a_person_to_raise_max_children_when_that_cannot_help() {
-    // 16 helpers at a time is the most that four times it keeps under 64: from there the number is the most, and raising does nothing.
+fn the_second_ceiling_never_tells_the_agent_to_raise_max_children_whether_that_could_help_or_not() {
+    // Mended to the NEW fact (fix132 r1): the refusal went to an agent, and a real omp Manager took "or raise `orchestration.max_children` in
+    // config.toml or Settings" for an instruction to itself and wrote the person's own file. It no longer names that way at ANY ceiling.
+    // 16 helpers at a time is the most that four times it keeps under 64: from there the number is the most, and raising would do nothing.
     let (server, _keyboards) = family(&all(64, DONE));
     let refused = judged(&server, &orch(16)).unwrap_err();
     assert!(refused.contains("at most 64 may stay open") && refused.contains("`pane_close`") && !refused.contains("raise"), "{refused}");
     let refused = judged(&server, &orch(15)).unwrap_err();
-    assert!(refused.contains("at most 60 may stay open") && refused.contains("or raise `orchestration.max_children`"), "{refused}");
+    assert!(refused.contains("at most 60 may stay open") && refused.contains("`pane_close`") && !refused.contains("raise"), "{refused}");
+    assert!(refused.contains("is the person's: Cursio's own settings and config.toml are not yours to change"), "{refused}");
     // When nothing is finished, closing is no advice: they are all at work, and the words say to wait.
     let (server, _keyboards) = family(&all(64, WORKING));
     let refused = judged(&server, &orch(100)).unwrap_err();
