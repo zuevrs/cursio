@@ -1,0 +1,205 @@
+//! The list of the agents, asked together and kept (fix131 r6): the programs are asked for their version at the same time, and what one said
+//! is not asked again while it is the same file. The programs are stand-ins of the tests' own, scripts in a folder of the test's: no agent is run.
+
+use super::*;
+use std::time::SystemTime;
+
+/// How long a stand-in is given: a program that is run for the first time is held back by the system's security software, and the test asks
+/// what the stand-ins say and not how soon they start.
+const STAND_IN_WITHIN: Duration = Duration::from_secs(60);
+
+fn folder(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("cursio-versions-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("bin")).unwrap();
+    std::fs::create_dir_all(dir.join("home")).unwrap();
+    dir
+}
+
+/// A stand-in that says `said` for `--version` and writes a line to `count` each time that it is run.
+fn counting(dir: &Path, name: &str, said: &str, count: &Path) -> PathBuf {
+    crate::testkit::stage::executable(
+        &dir.join("bin").join(name),
+        format!("#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then echo run >> '{}'; echo '{said}'; fi\n", count.display()),
+    )
+}
+
+fn runs(count: &Path) -> usize {
+    std::fs::read_to_string(count).map_or(0, |text| text.lines().count())
+}
+
+/// The list as a person's window has it, kept in `file`.
+fn list(dir: &Path, file: &Path) -> Vec<RosterEntry> {
+    agent_roster_with(&Config::default(), &[dir.join("bin")], Some(&dir.join("home")), STAND_IN_WITHIN, Some(file))
+}
+
+fn version_of(roster: &[RosterEntry], id: &str) -> Option<String> {
+    roster.iter().find(|entry| entry.id == id).and_then(|entry| entry.version.clone())
+}
+
+fn set_changed(program: &Path, to: SystemTime) {
+    std::fs::File::options().write(true).open(program).unwrap().set_modified(to).unwrap();
+}
+
+#[test]
+fn the_second_list_does_not_start_a_program_that_is_the_file_it_was() {
+    let dir = folder("second");
+    let (file, count) = (dir.join("versions.json"), dir.join("count"));
+    counting(&dir, "pi", "pi 1.0", &count);
+    let cold = list(&dir, &file);
+    assert_eq!(version_of(&cold, "pi").as_deref(), Some("pi 1.0"));
+    assert_eq!(runs(&count), 1);
+    assert!(file.exists(), "what pi said is kept");
+    let warm = list(&dir, &file);
+    assert_eq!(runs(&count), 1, "pi was not started again");
+    assert_eq!(warm, cold, "the list is the same list");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn an_upgraded_program_is_asked_again_by_its_size_and_by_its_time() {
+    let dir = folder("upgrade");
+    let (file, count) = (dir.join("versions.json"), dir.join("count"));
+    counting(&dir, "pi", "pi 1.0", &count);
+    list(&dir, &file);
+    // A longer script is another size.
+    counting(&dir, "pi", "pi 12.0.1", &count);
+    assert_eq!(version_of(&list(&dir, &file), "pi").as_deref(), Some("pi 12.0.1"));
+    assert_eq!(runs(&count), 2);
+    // The same size, as the next version of a program often is, and another time of change.
+    let program = counting(&dir, "pi", "pi 12.0.2", &count);
+    set_changed(&program, SystemTime::now() + Duration::from_secs(5));
+    assert_eq!(version_of(&list(&dir, &file), "pi").as_deref(), Some("pi 12.0.2"));
+    assert_eq!(runs(&count), 3);
+    // And what it said last is what is kept.
+    assert_eq!(version_of(&list(&dir, &file), "pi").as_deref(), Some("pi 12.0.2"));
+    assert_eq!(runs(&count), 3);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_program_that_did_not_answer_in_time_is_not_kept_and_is_asked_at_the_next_list() {
+    let dir = folder("silent");
+    let (file, count) = (dir.join("versions.json"), dir.join("count"));
+    crate::testkit::stage::executable(
+        &dir.join("bin").join("pi"),
+        format!("#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then echo run >> '{}'; sleep 30; fi\n", count.display()),
+    );
+    let slow = agent_roster_with(&Config::default(), &[dir.join("bin")], Some(&dir.join("home")), Duration::from_millis(300), Some(&file));
+    assert_eq!(version_of(&slow, "pi"), None, "version unknown, as it was");
+    assert!(slow.iter().any(|entry| entry.id == "pi" && entry.installed));
+    assert!(!file.exists(), "nothing was said, so nothing is kept");
+    counting(&dir, "pi", "pi 1.0", &count);
+    assert_eq!(version_of(&list(&dir, &file), "pi").as_deref(), Some("pi 1.0"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The file as `save` writes it, for a program that said `version` at `asked_at` while it was the file that it is now.
+fn written_for(program: &Path, version: &str, asked_at: u64) -> String {
+    use std::os::unix::fs::MetadataExt as _;
+    let meta = std::fs::metadata(program).unwrap();
+    let changed = u128::try_from(meta.mtime()).unwrap() * 1_000_000_000 + u128::try_from(meta.mtime_nsec()).unwrap();
+    format!(
+        "{{\"programs\":{{{:?}:{{\"size\":{},\"changed\":{changed},\"asked_at\":{asked_at},\"version\":{version:?}}}}}}}",
+        program.display().to_string(),
+        meta.len()
+    )
+}
+
+fn seconds_now() -> u64 {
+    SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap().as_secs()
+}
+
+#[test]
+fn a_kept_answer_is_trusted_for_a_day_and_not_longer() {
+    let dir = folder("a-day");
+    let (file, count) = (dir.join("versions.json"), dir.join("count"));
+    let program = counting(&dir, "pi", "pi 1.0", &count);
+    // What a shim does: the program under it is another, and the file that says its name is the same one. A day is how long that is believed.
+    std::fs::write(&file, written_for(&program, "pi 0.1", seconds_now() - 60)).unwrap();
+    assert_eq!(version_of(&list(&dir, &file), "pi").as_deref(), Some("pi 0.1"), "an answer from a minute ago is the answer");
+    assert_eq!(runs(&count), 0);
+    std::fs::write(&file, written_for(&program, "pi 0.1", seconds_now() - 25 * 60 * 60)).unwrap();
+    assert_eq!(version_of(&list(&dir, &file), "pi").as_deref(), Some("pi 1.0"), "one from the day before is asked again");
+    assert_eq!(runs(&count), 1);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_file_that_cannot_be_read_or_written_is_no_error_and_the_list_is_the_one_that_was_asked_for() {
+    let dir = folder("broken");
+    let count = dir.join("count");
+    counting(&dir, "pi", "pi 1.0", &count);
+    // Not what `save` writes, and a file of another kind that is far too big.
+    for junk in [b"not json at all".to_vec(), b"{\"programs\":{\"/x\":{\"size\":\"big\"}}}".to_vec(), vec![b' '; 300 * 1024], b"null".to_vec()] {
+        let file = dir.join("versions.json");
+        std::fs::write(&file, &junk).unwrap();
+        let before = runs(&count);
+        assert_eq!(version_of(&list(&dir, &file), "pi").as_deref(), Some("pi 1.0"));
+        assert_eq!(runs(&count), before + 1, "asked, as it was before the file");
+        let kept = std::fs::read_to_string(&file).unwrap();
+        assert!(kept.contains("pi 1.0"), "and what it said is kept in its place: {kept}");
+    }
+    // A folder where the file should be, and a file where its folder should be: it is read as nothing and cannot be written.
+    let plain = dir.join("plain");
+    std::fs::write(&plain, "x").unwrap();
+    for file in [dir.join("home"), plain.join("versions.json")] {
+        let before = runs(&count);
+        assert_eq!(version_of(&list(&dir, &file), "pi").as_deref(), Some("pi 1.0"));
+        assert_eq!(runs(&count), before + 1);
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn two_programs_that_each_wait_a_second_are_listed_together_in_under_a_second_and_a_half() {
+    let dir = folder("together");
+    let log = dir.join("log");
+    for name in ["omp", "pi"] {
+        crate::testkit::stage::executable(
+            &dir.join("bin").join(name),
+            format!(
+                "#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then echo 'start {name}' >> '{log}'; sleep 1; echo 'end {name}' >> '{log}'; echo '{name} 1.0'; fi\n",
+                log = log.display()
+            ),
+        );
+        // Run once with nothing asked: the first run of a program is held back by the system, and it is not what is timed.
+        crate::testkit::stage::first_run(&dir.join("bin").join(name));
+    }
+    let began = Instant::now();
+    let roster = agent_roster_with(&Config::default(), &[dir.join("bin")], Some(&dir.join("home")), STAND_IN_WITHIN, None);
+    let took = began.elapsed();
+    assert_eq!(version_of(&roster, "omp").as_deref(), Some("omp 1.0"));
+    assert_eq!(version_of(&roster, "pi").as_deref(), Some("pi 1.0"));
+    // Both began before either ended: that is the proof, whatever the load of the Mac does to the clock.
+    let said: Vec<String> = std::fs::read_to_string(&log).unwrap().lines().map(str::to_string).collect();
+    assert!(said[..2].iter().all(|line| line.starts_with("start ")), "{said:?}");
+    assert!(took < Duration::from_millis(1600), "one after the other would be two seconds: {took:?}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn what_is_kept_is_bounded_and_the_newest_answer_stays() {
+    let dir = folder("bounded");
+    let file = dir.join("versions.json");
+    let kept = versions::Versions::open(&file);
+    let mut last = PathBuf::new();
+    for number in 0..80 {
+        last = dir.join("bin").join(format!("program-{number:02}"));
+        std::fs::write(&last, format!("{number}")).unwrap();
+        assert_eq!(kept.version_of(&last, || Some(format!("v{number}"))), Some(format!("v{number}")));
+    }
+    kept.save();
+    let book: serde_json::Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    let programs = book["programs"].as_object().unwrap();
+    assert_eq!(programs.len(), 64);
+    assert!(programs.contains_key(&last.to_string_lossy().into_owned()), "the last one asked is kept");
+    // And a program that cannot be looked at is asked every time and never kept.
+    let gone = dir.join("bin").join("not-there");
+    let mut asked = 0;
+    for _ in 0..2 {
+        assert_eq!(kept.version_of(&gone, || { asked += 1; Some("x 1".into()) }), Some("x 1".into()));
+    }
+    assert_eq!(asked, 2);
+    let _ = std::fs::remove_dir_all(&dir);
+}

@@ -1,0 +1,131 @@
+//! What a program said when it was asked for its version, kept between two runs of `cursio agent list` (fix131 r6).
+//!
+//! An agent's program takes from a fraction of a second to a few seconds to say `--version` (it is often a script that starts a runtime, and
+//! the system's security software looks at every start), and the answer does not change until the program does. So the answer is kept by what
+//! the program IS on the disk: its path, its size and the time it was last changed. An upgrade changes the file, and the next list asks again.
+//! Two things that the key cannot see are why an answer is also trusted for a day only: a shim (mise, volta, pyenv) keeps its own size and time
+//! when the program under it is upgraded, and a program that is taken away and put back by a copy that keeps the time.
+//!
+//! Only an answer is kept: a program that did not say its version in time, or said it with an error, is asked again at the next list, for
+//! it may have been slow because the Mac was busy. The file is Cursio's own and is written by `atomic_file`, whole or not at all; one that
+//! cannot be read or written is no error, the list is asked for as it was before the file was thought of.
+
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+/// How long a kept answer is trusted at the most.
+const TRUSTED_FOR: Duration = Duration::from_secs(24 * 60 * 60);
+
+/// The most programs that the file holds: the oldest answers go first. There are nine agents and a few places each is found in, so this is
+/// room for every Mac and a bound for the file of one that has moved its programs about for years.
+const MOST_KEPT: usize = 64;
+
+/// The most bytes of the file that are read: what one of ours is is a few kilobytes, and a file of another kind in its place is not read to the end.
+const MOST_READ: u64 = 256 * 1024;
+
+/// What a program was when it said its version, and what it said.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+struct Kept {
+    size: u64,
+    /// The time the file was last changed, in nanoseconds since 1970.
+    changed: u128,
+    /// When it was asked, in seconds since 1970.
+    asked_at: u64,
+    version: String,
+}
+
+/// The file as it is written.
+#[derive(Default, Serialize, Deserialize)]
+struct Book {
+    #[serde(default)]
+    programs: BTreeMap<String, Kept>,
+}
+
+/// The answers that are known now and the file that they come from and go back to.
+pub(super) struct Versions {
+    file: PathBuf,
+    /// What is known, and whether it is more than the file holds.
+    known: Mutex<(Book, bool)>,
+}
+
+impl Versions {
+    /// What the file at `file` holds, or nothing where it is not there or is not ours to read.
+    pub(super) fn open(file: &Path) -> Versions {
+        let book = read_book(file).unwrap_or_default();
+        Versions { file: file.to_path_buf(), known: Mutex::new((book, false)) }
+    }
+
+    /// The version that `program` says: what was kept of it while it is still the file that said it, else what `ask` finds out (and keeps).
+    /// `ask` is run with nothing held, so that the programs of one list are asked together.
+    pub(super) fn version_of(&self, program: &Path, ask: impl FnOnce() -> Option<String>) -> Option<String> {
+        let stamp = stamp_of(program);
+        let key = program.to_string_lossy().into_owned();
+        let now = seconds_now();
+        if let Some((size, changed)) = stamp
+            && let Ok(held) = self.known.lock()
+            && let Some(kept) = held.0.programs.get(&key)
+            && kept.size == size
+            && kept.changed == changed
+            && now.saturating_sub(kept.asked_at) < TRUSTED_FOR.as_secs()
+        {
+            return Some(kept.version.clone());
+        }
+        let version = ask();
+        if let (Some(version), Some((size, changed))) = (&version, stamp)
+            && let Ok(mut held) = self.known.lock()
+        {
+            held.0.programs.insert(key, Kept { size, changed, asked_at: now, version: version.clone() });
+            while held.0.programs.len() > MOST_KEPT {
+                let oldest = held.0.programs.iter().min_by_key(|(_, kept)| kept.asked_at).map(|(key, _)| key.clone());
+                match oldest {
+                    Some(oldest) => held.0.programs.remove(&oldest),
+                    None => break,
+                };
+            }
+            held.1 = true;
+        }
+        version
+    }
+
+    /// Puts what is known in the file when it is more than the file holds. A file that cannot be written is left as it is: the list that was
+    /// just made is no worse for it.
+    pub(super) fn save(&self) {
+        let Ok(held) = self.known.lock() else { return };
+        if !held.1 {
+            return;
+        }
+        let Ok(bytes) = serde_json::to_vec(&held.0) else { return };
+        let _ = crate::atomic_file::write(&self.file, &bytes, crate::atomic_file::PRIVATE);
+    }
+}
+
+/// The size and the time of change of the file that `program` stands for (a link is followed: it is the file that is run), or nothing where
+/// it cannot be looked at, which keeps nothing and asks every time.
+fn stamp_of(program: &Path) -> Option<(u64, u128)> {
+    let meta = std::fs::metadata(program).ok()?;
+    let changed = meta.modified().ok()?.duration_since(UNIX_EPOCH).ok()?.as_nanos();
+    Some((meta.len(), changed))
+}
+
+fn seconds_now() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |since| since.as_secs())
+}
+
+/// The file's answers, or none when it is not there, is too big, or is not what `save` writes.
+fn read_book(file: &Path) -> Option<Book> {
+    use std::io::Read as _;
+    let mut bytes = Vec::new();
+    std::fs::File::open(file).ok()?.take(MOST_READ + 1).read_to_end(&mut bytes).ok()?;
+    if bytes.len() as u64 > MOST_READ {
+        return None;
+    }
+    serde_json::from_slice(&bytes).ok()
+}
+
+/// Where the answers are kept: in Cursio's own folder (`CURSIO_HOME` moves it, as it moves every file of ours).
+pub(super) fn file() -> PathBuf {
+    crate::config::data_dir().join("program-versions.json")
+}

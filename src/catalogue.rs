@@ -1546,11 +1546,15 @@ fn signed_in_for_roster(
     "unknown"
 }
 
-/// The nine known coding agents, probed on `PATH` and in `HOME`.
+#[path = "catalogue_versions.rs"]
+mod versions;
+
+/// The nine known coding agents, probed on `PATH` and in `HOME`. What a program said of its version is kept in Cursio's folder (see
+/// `versions`), so that the next list does not start it again while it is the same file.
 pub fn agent_roster(config: &Config) -> Vec<RosterEntry> {
     let dirs = crate::agents::search_dirs();
     let home = std::env::var_os("HOME").map(PathBuf::from);
-    agent_roster_in(config, &dirs, home.as_deref(), VERSION_WITHIN)
+    agent_roster_with(config, &dirs, home.as_deref(), VERSION_WITHIN, Some(&versions::file()))
 }
 
 /// The nine known coding agents, probed in `dirs` and `home`, each program given `within` to say its version and whether it is
@@ -1559,6 +1563,22 @@ pub fn agent_roster(config: &Config) -> Vec<RosterEntry> {
 /// when many tests start such programs at once the last of them waits for seconds, and a test asks what a program says and not how
 /// soon it starts.
 pub fn agent_roster_in(config: &Config, dirs: &[PathBuf], home: Option<&Path>, within: Duration) -> Vec<RosterEntry> {
+    agent_roster_with(config, dirs, home, within, None)
+}
+
+/// `agent_roster_in`, with the file that the answers of `--version` are kept in (`None`: nothing is kept, every program is asked). Each
+/// program is asked on a thread of its own with its own `within`, so the list takes as long as the slowest program and not the sum of them
+/// (a program that does not answer in time says `version unknown`, as it did); a program that is the file it was when it said its version
+/// is not asked at all. A file that cannot be read or written is no error.
+pub(crate) fn agent_roster_with(
+    config: &Config,
+    dirs: &[PathBuf],
+    home: Option<&Path>,
+    within: Duration,
+    kept: Option<&Path>,
+) -> Vec<RosterEntry> {
+    let versions = kept.map(versions::Versions::open);
+    let versions = versions.as_ref();
     let candidates = crate::agents::candidates(config);
     let mut programs: Vec<&str> = candidates.iter().flat_map(crate::agents::Agent::programs).collect();
     for vendor in crate::vendors::VendorId::ALL {
@@ -1568,7 +1588,7 @@ pub fn agent_roster_in(config: &Config, dirs: &[PathBuf], home: Option<&Path>, w
     programs.sort_unstable();
     programs.dedup();
     let found = crate::agents::installed(&programs, dirs);
-    std::thread::scope(|scope| {
+    let roster = std::thread::scope(|scope| {
         let handles: Vec<_> = crate::vendors::VendorId::ALL
             .iter()
             .copied()
@@ -1578,9 +1598,13 @@ pub fn agent_roster_in(config: &Config, dirs: &[PathBuf], home: Option<&Path>, w
                     let spec = vendor.spec();
                     let binary_path = crate::agents::find(spec.tui_binary, dirs);
                     let installed = binary_path.is_some();
-                    let version = binary_path
-                        .as_deref()
-                        .and_then(|path| version_of_binary_within(path, &["--version"], within));
+                    let version = binary_path.as_deref().and_then(|path| {
+                        let ask = || version_of_binary_within(path, &["--version"], within);
+                        match versions {
+                            Some(versions) => versions.version_of(path, ask),
+                            None => ask(),
+                        }
+                    });
                     let words = [spec.tui_binary.to_string()];
                     let opens = if installed {
                         match crate::agents::start_line(&words, config, found) {
@@ -1618,12 +1642,20 @@ pub fn agent_roster_in(config: &Config, dirs: &[PathBuf], home: Option<&Path>, w
             })
             .collect();
         handles.into_iter().filter_map(|handle| handle.join().ok()).collect()
-    })
+    });
+    if let Some(versions) = versions {
+        versions.save();
+    }
+    roster
 }
 
 #[cfg(test)]
 #[path = "catalogue_roster_tests.rs"]
 mod roster_tests;
+
+#[cfg(test)]
+#[path = "catalogue_versions_tests.rs"]
+mod versions_tests;
 
 #[cfg(test)]
 #[path = "catalogue_talk_tests.rs"]
