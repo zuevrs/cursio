@@ -661,6 +661,49 @@ mod tests {
         event.paths.iter().any(|path| path.ends_with(name))
     }
 
+    /// Whether an event is about the files of a storm and about nothing else: what a build writes (the target folder), what a commit writes (the
+    /// objects of git) and what a build prints (a log that the project's own rules leave out). The sorting is asked about these and about no other
+    /// event that was heard in the same time: a write of the project's own (the index, a source file, the files that say what is left out) that the
+    /// system tells late on a machine that is busy is news, as it should be, and is of an earlier write and not of the storm.
+    fn is_the_storms(event: &Event, root: &Path) -> bool {
+        !event.paths.is_empty()
+            && event.paths.iter().all(|path| {
+                path.starts_with(root.join("target")) || path.starts_with(root.join(".git").join("objects")) || path.extension().is_some_and(|kind| kind == "log")
+            })
+    }
+
+    fn told_of(kind: EventKind, paths: &[&str], root: &Path) -> Event {
+        paths.iter().fold(Event::new(kind), |event, path| event.add_path(root.join(path)))
+    }
+
+    #[test]
+    fn an_event_is_the_storms_when_every_path_of_it_is_of_the_storm_and_no_other_late_write_is() {
+        let root = PathBuf::from("/cursio-watch-kind");
+        let write = EventKind::Modify(ModifyKind::Data(::notify::event::DataChange::Content));
+        for storm in [&["target/build0/f1.o"][..], &["target"], &[".git/objects/ab/cdef0"], &["build0.log"], &["target/build0/f1.o", "target/build0/f2.o"]] {
+            assert!(is_the_storms(&told_of(write, storm, &root), &root), "{storm:?} is the storm's");
+        }
+        for late in [
+            &[".git/index"][..],
+            &["src/main.rs"],
+            &[".gitignore"],
+            &[".git/info/exclude"],
+            &[".git/HEAD"],
+            &["zz-end0"],
+            &["zz-live"],
+            &["target/build0/f1.o", "src/main.rs"],
+            &["src/log"],
+            &[],
+        ] {
+            assert!(!is_the_storms(&told_of(write, late, &root), &root), "{late:?} is no part of the storm: it is of an earlier write");
+        }
+        // A folder that only has `target` in its name is no target folder.
+        assert!(!is_the_storms(&told_of(write, &["targets/x.o"], &root), &root));
+        // What is said to be of the storm and is news by the rules is a fault of the rules, and this is what the test is for.
+        let mut rules = Rules::new(root.clone(), root.join(".git"));
+        assert!(rules.hears(&told_of(write, &["src/main.rs"], &root)), "a source file is news");
+    }
+
     #[test]
     fn the_system_tells_when_a_file_is_written_and_a_build_is_not_told_of() {
         let root = project("system");
@@ -719,7 +762,18 @@ mod tests {
             "the system told of nothing of the files of a storm of two thousand in three tries, only: {:?}",
             told.iter().take(3).collect::<Vec<_>>()
         );
-        let news: Vec<&&Event> = named.iter().filter(|event| rules.hears(event)).collect();
-        assert!(news.is_empty(), "a build was told of ({} of {} things told): {:?}", news.len(), named.len(), news.iter().take(3).collect::<Vec<_>>());
+        // The storm's own events are asked about. What else was heard in the time (a write of the project's, told late) is news by the rules, and
+        // is counted and said, and never taken for a build's.
+        let storm: Vec<&&Event> = named.iter().filter(|event| is_the_storms(event, &root)).collect();
+        let news: Vec<&&&Event> = storm.iter().filter(|event| rules.hears(event)).collect();
+        assert!(
+            news.is_empty(),
+            "a build was told of ({} of {} things of the storm, {} told in all, and {} of them of other writes): {:?}",
+            news.len(),
+            storm.len(),
+            named.len(),
+            named.len() - storm.len(),
+            news.iter().take(3).collect::<Vec<_>>()
+        );
     }
 }
