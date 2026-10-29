@@ -1724,6 +1724,8 @@ fn is_service_busy(lower: &str) -> bool {
     if ["overloaded", "service unavailable", "bad gateway", "gateway timeout", "internal server error", "upstream server error"].iter().any(|phrase| lower.contains(phrase)) {
         return true;
     }
+        // omp's own protocol begins a new session for an id it does not have, and the engine says so in these words (fix131 r2).
+        "does not have the session",
     ["500", "502", "503", "504", "520", "522", "524", "529"].iter().any(|code| has_status(lower, code, &["http", "status", "error", "gateway", "unavailable", "timeout", "server"]))
 }
 

@@ -551,6 +551,23 @@ impl Engine {
         self.session_ready(result, out);
     }
 
+    /// The session that `--resume` asked for, when omp's own protocol (`omp_rpc`) answered the resume with a session of ANOTHER id. omp does
+    /// not refuse an id it does not have: it begins a new session of its own and says nothing, so the Thread looked like the old one and was a
+    /// new one (the real check of 2026-10-29, C14: `hello ready`, then `resumed loaded`, and no word of it). Every other agent answers an id it
+    /// does not have with an error, which `session_failed` words as `no session: ...` (their six real answers are the table of
+    /// `chat_states/failed_load_tests.rs`), and so does `omp acp`. That is why only this dialect is looked at: the cards of the others
+    /// (`vendors/*.rs`: `acp_quirks`, `wake`, `session_exists`; read for this) say nothing of an agent that answers a resume with a new id on
+    /// purpose, and one that did would have to say it in its card, so their answers stay as they were. omp names a session by its file or by
+    /// the id inside the file's name and answers with the id, so an id that holds the other is the same session. A fork is made of a new id by
+    /// design, and a swap (`swap.rs`) has its own way back when omp cannot open the session.
+    fn resume_began_another(&self, result: &Value) -> Option<String> {
+        let asked = self.opts.resume.as_deref().filter(|asked| {
+            !asked.is_empty() && self.opts.omp_rpc && self.swap.is_none() && self.opts.fork.is_none() && self.forked.is_none()
+        })?;
+        let made = text(result, "sessionId").filter(|made| !made.is_empty())?;
+        (!asked.contains(made) && !made.contains(asked)).then(|| asked.to_string())
+    }
+
     pub(super) fn session_ready(&mut self, result: Value, out: &mut Vec<Out>) {
         // The agent that was let go of loaded the session of the Thread: the window has the rows, and is only told that it is up.
         if self.waking {
@@ -565,6 +582,10 @@ impl Engine {
             self.fatal("the agent began no session".to_string(), out);
             return;
         };
+        if let Some(asked) = self.resume_began_another(&result) {
+            let name = self.vendor().map_or_else(|| self.who.clone(), |card| card.display_name.to_string());
+            return self.fatal(format!("no session: {name} does not have the session {asked}"), out);
+        }
         // The last of what the user said that was told again is whole now.
         for draw in self.transcript.whole_asked() {
             self.show(draw, out);
