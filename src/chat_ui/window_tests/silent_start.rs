@@ -35,6 +35,16 @@ fn drawn(window: &mut Window, cx: &mut App) -> Boxes {
     boxes_drawn()
 }
 
+/// The window after the line of the start has come: it comes 300 ms after the first frame (`live_line::COME_AFTER`, build81 b3), so this draws a
+/// first frame, lets 300 ms of the motion clock go by and returns the frame in which the line is there. The wait for the silent line is counted
+/// from that frame, since the line is only built then.
+fn drawn_with_the_line(window: &mut Window, cx: &mut App) -> Boxes {
+    let first = drawn(window, cx);
+    assert!(steady() || !first.contains_key("chat-starting"), "the first frame of a start has no line yet: {:?}", first.keys().collect::<Vec<_>>());
+    widgets::advance_clock(Duration::from_millis(300));
+    drawn(window, cx)
+}
+
 /// A window over the Thread of `who`, asked for and not up: a `Reset`, and a `Hello` that is not ready.
 fn starting(cx: &mut TestAppContext, who: &str) -> (WindowGuard, AnyWindowHandle, Entity<Terminal>, Entity<ChatView>) {
     slash_window(cx, vec![Event::Reset, Event::Hello { who: who.into(), cwd: "/w".into(), ready: false, session: None }])
@@ -79,7 +89,7 @@ fn an_agent_that_has_said_nothing_for_a_while_gets_one_more_line_in_the_words_of
         // Its words are known from the start of the wait, and are the ones that are drawn at the end of it.
         assert_eq!(cx.update(|cx| view.read(cx).silent_describe(cx)).as_deref(), Some(words), "{who}");
         cx.update_window(handle, |_, window, cx| {
-            let first = drawn(window, cx);
+            let first = drawn_with_the_line(window, cx);
             let (field, line) = (at(&first, "chat-field"), at(&first, "chat-starting"));
             assert!(!first.contains_key("chat-starting-silent"), "{who}: nothing more is said at first: {:?}", first.keys().collect::<Vec<_>>());
             widgets::advance_clock(Duration::from_secs(19));
@@ -116,7 +126,7 @@ fn the_wait_is_twenty_seconds_unless_a_script_shortens_it() {
 fn the_line_goes_with_the_agents_first_word(cx: &mut TestAppContext) {
     let (_guard, handle, terminal, view) = starting(cx, "pi");
     cx.update_window(handle, |_, window, cx| {
-        drawn(window, cx);
+        drawn_with_the_line(window, cx);
         widgets::advance_clock(Duration::from_secs(21));
         let waiting = drawn(window, cx);
         assert_eq!(waiting.contains_key("chat-starting-silent"), !steady(), "{:?}", waiting.keys().collect::<Vec<_>>());
@@ -137,14 +147,15 @@ fn the_wait_counts_from_the_start_and_begins_again_for_a_start_that_follows(cx: 
     }
     let (_guard, handle, terminal, _view) = starting(cx, "pi");
     cx.update_window(handle, |_, window, cx| {
-        drawn(window, cx);
+        drawn_with_the_line(window, cx);
         widgets::advance_clock(Duration::from_secs(21));
         assert!(drawn(window, cx).contains_key("chat-starting-silent"));
-        // The agent comes up and its Thread is begun again: a new start is a new wait, with no line at its first frame.
+        // The agent comes up and its Thread is begun again: a new start is a new wait, with no line at its first frame (and, since build81 b3, none
+        // for the 300 ms that every start waits before its line comes).
         terminal.update(cx, |terminal, cx| terminal.hears(&[Event::Hello { who: "pi".into(), cwd: "/w".into(), ready: true, session: Some("s1".into()) }], cx));
         assert!(!drawn(window, cx).contains_key("chat-starting-silent"));
         terminal.update(cx, |terminal, cx| terminal.hears(&[Event::Reset, Event::Hello { who: "pi".into(), cwd: "/w".into(), ready: false, session: None }], cx));
-        let again = drawn(window, cx);
+        let again = drawn_with_the_line(window, cx);
         assert!(again.contains_key("chat-starting") && !again.contains_key("chat-starting-silent"), "{:?}", again.keys().collect::<Vec<_>>());
         widgets::advance_clock(Duration::from_secs(21));
         assert!(drawn(window, cx).contains_key("chat-starting-silent"));
@@ -193,7 +204,9 @@ fn the_window_is_asked_for_a_frame_at_the_end_of_the_wait(cx: &mut TestAppContex
         let seen = looks.clone();
         let _watch = cx.update(|cx| cx.observe(&view, move |_, _| seen.set(seen.get() + 1)));
         cx.update_window(handle, |_, window, cx| {
-            drawn(window, cx);
+            // Mended by build81 b3: the line of the start is built 300 ms after the first frame, and the look at the end of the wait is asked for
+            // by the line, so the frame in which the line comes is drawn first.
+            drawn_with_the_line(window, cx);
         })
         .unwrap();
         cx.run_until_parked();
