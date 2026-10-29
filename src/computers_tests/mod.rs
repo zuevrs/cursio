@@ -8,6 +8,7 @@
 
 mod not_there;
 mod stderr;
+mod update;
 
 use crate::config::{Config, MachineConfig};
 use crate::testkit::scratch::Scratch;

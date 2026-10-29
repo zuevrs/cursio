@@ -157,7 +157,7 @@ Cursio is a terminal cockpit and session server for coding agents. Any outer cod
 
 ## 7. Remote Machines (`--machine`, `machine update`)
 - Pass `--machine <name>` to any command above to target a remote SSH host configured in `~/.config/cursio/config.toml`.
-- `cursio machine update <name> [--json]`: Compare local and remote `CURSIO_BUILD` / architecture and atomically stream and switch `~/.cursio/bin/cursio` on the remote host.
+- `cursio machine update <name> [--json]`: Compare local and remote `CURSIO_BUILD` / architecture and atomically stream and switch the build that Computer runs (`~/.cursio/bin/current`). A Computer whose entry has a `command` runs that program and an update does not change it: nothing is sent, the words say `NAME runs PATH: the update did not change it`, and it ends with `1` (`--json`: `sent` and `up_to_date` are `false` and `message` has the words).
 
 ## 8. Plugins (`plugin`)
 - `cursio plugin list [--json]` / `cursio plugin reload <id>` / `cursio plugin logs <id> [-n <lines>]` / `cursio plugin disable <id>` / `cursio plugin doctor [--json]`: Inspect, reload, read logs of, disable, and diagnose plugins in `~/.config/cursio/plugins/<id>`. Cursio's own commands keep an agent from turning a plugin on (`cursio plugin enable <id>` refuses in an agent pane; the person turns it on in their own terminal or in Settings -> Plugins in the window).
@@ -2879,26 +2879,60 @@ fn machine_cmd(rest: &[String]) -> Done {
         eprintln!("cursio: {problem}");
     }
     let machine = find_machine(&config, target_name)?;
-    let outcome = crate::remote_update::check_and_update_remote(&machine)?;
-    if args.flag(&["--json"]) {
-        println!("{}", serde_json::to_string_pretty(&machine_update_json(&machine, &outcome)).unwrap_or_default());
-    } else {
-        println!("{}", outcome.words(&machine.name));
+    let updated = crate::remote_update::check_and_update_remote(&machine)?;
+    let (out, err, code) = machine_update_said(&machine, &updated, args.flag(&["--json"]));
+    if !out.is_empty() {
+        println!("{out}");
     }
-    Ok(0)
+    if !err.is_empty() {
+        eprintln!("{err}");
+    }
+    Ok(code)
 }
 
-/// The document of `cursio machine update NAME --json`: one key set whether anything was sent or not (`previous` is `null` when there was none).
-fn machine_update_json(machine: &MachineConfig, outcome: &crate::remote_update::Outcome) -> Value {
-    json!({
-        "machine": machine.name,
-        "host": machine.host,
-        "build": outcome.build,
-        "previous": outcome.previous,
-        "sent": outcome.sent,
-        "up_to_date": outcome.nothing,
-        "pruned": outcome.pruned,
-    })
+/// What `cursio machine update NAME` writes on its standard output and on its standard error, and how it ends. A build that was put there
+/// or was there already says so on the output and ends with 0. A Computer that runs a program of its own (its `command`) was not changed:
+/// its words are on the error output, or in the `message` of the document with `--json` (the document is on the output as always), and it ends
+/// with 1, so that a script that updates its Computers does not take it for one that is up to date.
+pub(crate) fn machine_update_said(machine: &MachineConfig, updated: &crate::remote_update::Updated, json: bool) -> (String, String, i32) {
+    use crate::remote_update::Updated;
+    let document = || serde_json::to_string_pretty(&machine_update_json(machine, updated)).unwrap_or_default();
+    match updated {
+        Updated::Put(_) if json => (document(), String::new(), 0),
+        Updated::Put(outcome) => (outcome.words(&machine.name), String::new(), 0),
+        Updated::Own(_) if json => (document(), String::new(), 1),
+        Updated::Own(words) => (String::new(), format!("cursio: {words}"), 1),
+    }
+}
+
+/// The document of `cursio machine update NAME --json`: one key set whether anything was sent or not, or the Computer was not changed
+/// (`previous` is `null` when there was none, and so is `message`, which has the words of an update that did not change what the Computer
+/// runs). `build` is the one that was put there or was there already, and for a Computer that runs a program of its own the one that an
+/// update would have put (this program's): `sent` and `up_to_date` are false then, as nothing was asked of it.
+pub(crate) fn machine_update_json(machine: &MachineConfig, updated: &crate::remote_update::Updated) -> Value {
+    use crate::remote_update::Updated;
+    match updated {
+        Updated::Put(outcome) => json!({
+            "machine": machine.name,
+            "host": machine.host,
+            "build": outcome.build,
+            "previous": outcome.previous,
+            "sent": outcome.sent,
+            "up_to_date": outcome.nothing,
+            "pruned": outcome.pruned,
+            "message": Value::Null,
+        }),
+        Updated::Own(words) => json!({
+            "machine": machine.name,
+            "host": machine.host,
+            "build": crate::BUILD,
+            "previous": Value::Null,
+            "sent": false,
+            "up_to_date": false,
+            "pruned": 0,
+            "message": words,
+        }),
+    }
 }
 
 // ---- agents ----------------------------------------------------------------------------------
