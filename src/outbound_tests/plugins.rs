@@ -50,7 +50,7 @@ fn plugin_repo(root: &Path, id: &str, build: Option<&[&str]>) -> PathBuf {
     repo
 }
 
-/// What the install is given: folders of the test's own for the plugins and for Cursio's data, no catalogue, a person at the keyboard.
+/// What the install is given: folders of the test's own for the plugins and for Cursio's data, no catalog, a person at the keyboard.
 fn options(root: &Path) -> InstallOptions {
     InstallOptions {
         plugins_dir: root.join("config").join("plugins"),

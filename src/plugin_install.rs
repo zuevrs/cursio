@@ -329,9 +329,10 @@ fn validate_ref_arg(ref_: &str) -> Result<(), String> {
 /// they say what happened in plain words and what to give instead: no config key, no backticks, no command to type.
 const SOURCE_GOES_UP: &str = "Give the whole path: a source cannot use \u{201c}..\u{201d} to go up a folder";
 /// What an empty source is told (the page does not send one, but the command line and an agent's tool can).
-const SOURCE_EMPTY: &str = "Nothing to install from: give a git address, owner/repo, a folder or a catalogue name";
-/// What a name is told when there is no catalogue to look it up in.
-const NO_CATALOGUE: &str = "No catalogue is set up yet: give a git address, owner/repo or a folder";
+const SOURCE_EMPTY: &str = "Nothing to install from: give a git address, owner/repo, a folder or a catalog name";
+/// What a name is told when there is no catalog to look it up in. One spelling, `catalog`, in every word of the plugin commands, their
+/// config key (`[plugins] catalogs`) and the docs (fix132 r3, F22: the sentences said `catalogue`, the key and the code said `catalog`).
+const NO_CATALOG: &str = "No catalog is set up yet: give a git address, owner/repo or a folder";
 
 fn resolve_source(raw: &str, opts: &InstallOptions) -> Result<ResolvedSource, String> {
     let s = raw.trim();
@@ -399,17 +400,17 @@ fn resolve_source(raw: &str, opts: &InstallOptions) -> Result<ResolvedSource, St
         });
     }
 
-    Err("That is not a git address, owner/repo, folder or catalogue name".to_string())
+    Err("That is not a git address, owner/repo, folder or catalog name".to_string())
 }
 
 fn resolve_bare_name_in_catalogs(name: &str, opts: &InstallOptions) -> Result<ResolvedSource, String> {
     if opts.catalogs.is_empty() {
-        return Err(NO_CATALOGUE.to_string());
+        return Err(NO_CATALOG.to_string());
     }
     let (entries, _warnings) = load_all_catalogs(opts, false);
     let matches: Vec<&CatalogEntry> = entries.iter().filter(|e| e.id == name).collect();
     match matches.as_slice() {
-        [] => Err(format!("No plugin called \u{201c}{name}\u{201d} in your catalogues")),
+        [] => Err(format!("No plugin called \u{201c}{name}\u{201d} in your catalogs")),
         [only] => {
             let mut resolved = resolve_source(&only.source, &InstallOptions {
                 catalogs: Vec::new(),
@@ -577,7 +578,7 @@ fn clone_git_to_staging(
 ) -> Result<String, String> {
     let staging_str = staging_dir.to_string_lossy().into_owned();
     if let Some(r) = ref_ {
-        // The ref is not only what `--ref` said (which `install_plugin` has asked of already): a catalogue entry has one of its own (128 letters)
+        // The ref is not only what `--ref` said (which `install_plugin` has asked of already): a catalog entry has one of its own (128 letters)
         // and an old `source.json` keeps the one it was installed with. Git reads a word that begins with a dash as an option wherever it
         // stands, so `fetch origin --upload-pack=PROGRAM` below would run PROGRAM, as this person, for a source that is a folder of this
         // computer, before anything of the plugin has been looked at.
@@ -655,7 +656,7 @@ fn tree_too_big(total_bytes: u64, max_total_bytes: u64) -> String {
     )
 }
 
-/// Copies the folder that a plugin is installed or updated FROM into `dst`. The folder is the person's to name (or a catalogue entry's:
+/// Copies the folder that a plugin is installed or updated FROM into `dst`. The folder is the person's to name (or a catalog entry's:
 /// `~` and `/` are paths), so two things are asked that the tree copied by `copy_tree_preserving_symlinks` needs not: that `dst` is not
 /// inside it (Cursio's own data folder is inside a home folder, and a copy of a folder into itself goes on until the path is too long), and
 /// that the caps are counted as the copy is made.
@@ -1218,6 +1219,16 @@ pub fn list_snapshots(data_dir: &Path, id: &str) -> Vec<PathBuf> {
         .collect();
     pairs.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
     pairs.into_iter().map(|(_, _, p)| p).collect()
+}
+
+/// What `source.json` holds as the revision of a plugin that was copied from a folder: nothing is versioned there, so no line about an
+/// update or a rollback of it can name a revision (`updated folder -> folder` told nobody anything).
+pub const FOLDER_REV: &str = "folder";
+
+/// When the newest snapshot of `id` was made, in milliseconds since 1970 (its folder is named for the moment): the copy that
+/// `cursio plugin rollback` brings back.
+pub fn newest_snapshot_ms(data_dir: &Path, id: &str) -> Option<u64> {
+    list_snapshots(data_dir, id).last()?.file_name()?.to_str()?.parse().ok()
 }
 
 /// Creates a snapshot of `<plugins_dir>/<id>` inside `<data_dir>/plugins/.snapshots/<id>/<timestamp>/`:
@@ -2049,7 +2060,7 @@ title = "Ping"
         let root = make_temp_dir("source_words");
         let a_file = root.join("a-file.txt");
         fs::write(&a_file, "this is not a folder").unwrap();
-        let no_catalogue = test_opts(&root);
+        let no_catalog = test_opts(&root);
 
         let index = |id: &str, name: &str| {
             format!("[[plugin]]\nid = \"{id}\"\nname = \"{name}\"\ndescription = \"x\"\nsource = \"owner/{id}\"\n")
@@ -2059,28 +2070,29 @@ title = "Ping"
         fs::create_dir_all(&two).unwrap();
         fs::write(one.join("index.toml"), index("ci-watch", "CI Watcher")).unwrap();
         fs::write(two.join("index.toml"), index("ci-watch", "CI Watcher Fork")).unwrap();
-        let mut one_catalogue = test_opts(&root);
-        one_catalogue.catalogs = vec![one.to_string_lossy().into_owned()];
-        let mut two_catalogues = one_catalogue.clone();
-        two_catalogues.catalogs.push(two.to_string_lossy().into_owned());
-        let (entries, _) = load_all_catalogs(&two_catalogues, false);
+        let mut one_catalog = test_opts(&root);
+        one_catalog.catalogs = vec![one.to_string_lossy().into_owned()];
+        let mut two_catalogs = one_catalog.clone();
+        two_catalogs.catalogs.push(two.to_string_lossy().into_owned());
+        let (entries, _) = load_all_catalogs(&two_catalogs, false);
         let named_in: Vec<String> = entries.iter().filter(|entry| entry.id == "ci-watch").map(|entry| entry.catalog.clone()).collect();
-        assert_eq!(named_in.len(), 2, "both catalogues name ci-watch: {entries:?}");
+        assert_eq!(named_in.len(), 2, "both catalogs name ci-watch: {entries:?}");
 
         let both = format!(
             "\u{201c}ci-watch\u{201d} is in both \u{201c}{}\u{201d} and \u{201c}{}\u{201d}: install it by its git address instead",
             named_in[0], named_in[1]
         );
         let table: Vec<(String, &InstallOptions, String)> = vec![
-            ("   ".into(), &no_catalogue, "Nothing to install from: give a git address, owner/repo, a folder or a catalogue name".into()),
-            ("../elsewhere".into(), &no_catalogue, "Give the whole path: a source cannot use \u{201c}..\u{201d} to go up a folder".into()),
-            ("/no/such/folder-here".into(), &no_catalogue, "That folder does not exist".into()),
-            ("./nope".into(), &no_catalogue, "That folder does not exist".into()),
-            (a_file.to_string_lossy().into_owned(), &no_catalogue, "That is not a folder or a git repository".into()),
-            ("a/b/c".into(), &no_catalogue, "That is not a git address, owner/repo, folder or catalogue name".into()),
-            ("ci-watch".into(), &no_catalogue, "No catalogue is set up yet: give a git address, owner/repo or a folder".into()),
-            ("missing".into(), &one_catalogue, "No plugin called \u{201c}missing\u{201d} in your catalogues".into()),
-            ("ci-watch".into(), &two_catalogues, both),
+            // Mended to the NEW fact (fix132 r3, F22): the old rows said `catalogue`, the one spelling is `catalog` now.
+            ("   ".into(), &no_catalog, "Nothing to install from: give a git address, owner/repo, a folder or a catalog name".into()),
+            ("../elsewhere".into(), &no_catalog, "Give the whole path: a source cannot use \u{201c}..\u{201d} to go up a folder".into()),
+            ("/no/such/folder-here".into(), &no_catalog, "That folder does not exist".into()),
+            ("./nope".into(), &no_catalog, "That folder does not exist".into()),
+            (a_file.to_string_lossy().into_owned(), &no_catalog, "That is not a folder or a git repository".into()),
+            ("a/b/c".into(), &no_catalog, "That is not a git address, owner/repo, folder or catalog name".into()),
+            ("ci-watch".into(), &no_catalog, "No catalog is set up yet: give a git address, owner/repo or a folder".into()),
+            ("missing".into(), &one_catalog, "No plugin called \u{201c}missing\u{201d} in your catalogs".into()),
+            ("ci-watch".into(), &two_catalogs, both),
         ];
         for (source, opts, expected) in table {
             let said = match resolve_source(&source, opts) {
