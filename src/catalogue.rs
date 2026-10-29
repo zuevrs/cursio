@@ -1561,7 +1561,8 @@ pub fn agent_roster(config: &Config) -> Vec<RosterEntry> {
 /// signed in (what does not answer in time is shown as unknown). A person's window waits `VERSION_WITHIN`; a test hands a long time,
 /// for a program that has never run before is looked at by the system's security software one at a time over the whole Mac, so
 /// when many tests start such programs at once the last of them waits for seconds, and a test asks what a program says and not how
-/// soon it starts.
+/// soon it starts. Only the tests ask for the list with nothing kept: the window and the verb take `agent_roster`.
+#[cfg(test)]
 pub fn agent_roster_in(config: &Config, dirs: &[PathBuf], home: Option<&Path>, within: Duration) -> Vec<RosterEntry> {
     agent_roster_with(config, dirs, home, within, None)
 }
