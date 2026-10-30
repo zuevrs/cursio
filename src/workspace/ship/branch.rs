@@ -427,7 +427,7 @@ impl Workspace {
     }
 
     /// An ask of the agent about the branch of this folder: its words go on the line of the agent for the person to read and send.
-    fn branch_ask_agent(&mut self, ask: super::git_asks::Ask, root: &Path, window: &mut Window, cx: &mut Context<Self>) {
+    pub(in crate::workspace) fn branch_ask_agent(&mut self, ask: super::git_asks::Ask, root: &Path, window: &mut Window, cx: &mut Context<Self>) {
         match self.branch_git(root) {
             Some(git) => self.ask_the_agent_of(ask, &git, window, cx),
             None => self.say_here("That ask does not fit the project as it is now.".to_string(), true, cx),

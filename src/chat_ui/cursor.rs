@@ -1543,7 +1543,13 @@ impl ChatView {
             forget_named("chat-git-commit");
         }
         // Where the branch stands, in one chip (`branch_chip`): the window says what, or that there is nothing to say.
-        let branch = self.branch_chip(cx);
+        // ... except where the line offers the sheet of the pull request: the chip says `Create pull request` too then, and it is one offer.
+        let branch = if git.bar.as_ref().is_some_and(|bar| bar.step == GitStep::CreatePullRequest) {
+            forget_named("chat-above-branch");
+            None
+        } else {
+            self.branch_chip(cx)
+        };
         if !wants.commit && localhost.is_none() && branch.is_none() && git.bar.is_none() {
             return None;
         }

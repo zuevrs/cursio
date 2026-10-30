@@ -442,7 +442,8 @@ fn a_branch_of_its_own_with_nothing_to_follow_is_pushed_for_the_first_time_and_f
     assert_eq!(git(&repo, &["rev-parse", "--abbrev-ref", "feature@{u}"]), "origin/feature", "the first push says what the branch follows, as the panel's does");
     let (note, bad) = note_of(cx, &scene, PANE).expect("the pane says what was done");
     assert_eq!((note.as_str(), bad), ("Pushed feature to origin, and it follows it now", false));
-    until_step(cx, &scene, PANE, None);
+    // Pushed, and GitHub knows no pull request for it: the line goes on to the next step (g3 moved this: it said nothing before it).
+    until_step(cx, &scene, PANE, Some(GitStep::CreatePullRequest));
     let _ = fs::remove_dir_all(repo.parent().unwrap());
 }
 
@@ -593,8 +594,130 @@ fn a_push_the_remote_refuses_is_said_in_words_and_the_line_stays_to_try_again(cx
 fn the_word_of_a_push_under_way_is_the_panels_own(cx: &mut TestAppContext) {
     // The line says `Pushing…` while the push runs, in the word of the button that the panel has for it, and has no button then.
     let words = crate::workspace::ship::Do::Push { first: false }.doing();
-    let busy = crate::chat_ui::git_plan(&crate::chat_ui::GitFacts { pushing: true, pushable: true, follows: true, ahead: 1, ..Default::default() }).expect("a line");
+    let busy = crate::chat_ui::git_plan(&crate::chat_ui::GitFacts { pushing: true, pushable: true, follows: true, ahead: 1, touched: true, ..Default::default() }).expect("a line");
     assert_eq!(busy.words, words);
     assert!(busy.busy);
     let _ = cx;
+}
+
+// ---- g3: Create pull request --------------------------------------------------------------------------------------------------------------
+
+/// A repository whose branch `feature` is pushed (it follows `origin/feature`) with one commit of its own: `(repository, remote)`.
+fn pushed_feature(name: &str) -> (PathBuf, PathBuf) {
+    let (repo, remote) = published(name);
+    git(&repo, &["checkout", "-q", "-b", "feature"]);
+    commit_a(&repo, "two\n", "Change a");
+    git(&repo, &["push", "-q", "-u", "origin", "feature"]);
+    (repo, remote)
+}
+
+/// The words in the line of the agent for the Thread of `pane`.
+fn said_in_the_line(cx: &mut TestAppContext, scene: &Scene, pane: PaneId) -> String {
+    cx.update(|cx| scene.workspace.read(cx).panes[&pane].chat.as_ref().map(|chat| chat.read(cx).draft(cx)).unwrap_or_default())
+}
+
+#[gpui_kit::test]
+fn a_pushed_branch_with_no_pull_request_offers_the_sheet_and_the_press_opens_it_and_makes_nothing(cx: &mut TestAppContext) {
+    let (gh, (repo, _remote)) = (StandIn::new("g3-sheet"), pushed_feature("sheet"));
+    let scene = scene(cx, (1280.0, 800.0), &repo, &[PANE], true);
+    hear(cx, &scene, PANE, &edited(&repo, &["a.txt"]));
+
+    until_step(cx, &scene, PANE, Some(GitStep::CreatePullRequest));
+    assert_eq!(bar_of(cx, &scene, PANE), Some((GitStep::CreatePullRequest, "No pull request yet".to_string(), false)));
+    let names = show(cx, &scene, "chat-git-", "chat-git-bar");
+    assert!((names["chat-git-pr"][3] - 24.0).abs() < 0.6, "the button is 24 points tall: {names:?}");
+    assert_eq!(names.keys().filter(|name| name.as_str() != "chat-git-bar").collect::<Vec<_>>(), ["chat-git-pr"], "ONE button: {names:?}");
+    assert!(!drawn(cx, scene.handle, "chat-above-").iter().any(|name| name == "chat-above-branch"), "the chip says the same, so it is not said twice");
+    assert!(!cx.update(|cx| scene.workspace.read(cx).files.open), "the panel is shut until the button is pressed");
+
+    press_git(cx, &scene, "chat-git-pr");
+    for _ in 0..80 {
+        beat(cx, &scene);
+        if cx.update(|cx| scene.workspace.read(cx).files.card.ship.sheet.is_some()) {
+            break;
+        }
+    }
+    let (sheet, open, view) = cx.update(|cx| {
+        let ws = scene.workspace.read(cx);
+        (ws.files.card.ship.sheet.is_some(), ws.files.open, ws.files.card.view)
+    });
+    assert!(sheet && open && view == card::View::Changes, "the sheet of the panel is open over the panel: {sheet} {open} {view:?}");
+    settle(cx, &scene);
+    assert!(!gh.calls().iter().any(|call| call.starts_with("pr create")), "nothing is made by the press: {:?}", gh.calls());
+
+    // The sheet put away, nothing was made: the line still offers it.
+    cx.update_window(scene.handle, |_, window, cx| scene.workspace.update(cx, |ws, cx| ws.ship_close_sheet(window, cx))).expect("the window is open");
+    cx.run_until_parked();
+    assert_eq!(step_of(cx, &scene, PANE), Some(GitStep::CreatePullRequest));
+    let _ = fs::remove_dir_all(repo.parent().unwrap());
+}
+
+#[gpui_kit::test]
+fn where_a_pull_request_exists_the_line_is_gone_and_the_chip_says_how_it_stands(cx: &mut TestAppContext) {
+    let (gh, (repo, _remote)) = (StandIn::new("g3-exists"), pushed_feature("exists"));
+    gh.view(&view_of(7, "feature", "MERGEABLE", &passed()));
+    let scene = scene(cx, (1280.0, 800.0), &repo, &[PANE], true);
+    hear(cx, &scene, PANE, &edited(&repo, &["a.txt"]));
+    // The chip is the sign that GitHub has answered.
+    for _ in 0..80 {
+        beat(cx, &scene);
+        if drawn(cx, scene.handle, "chat-above-").iter().any(|name| name == "chat-above-branch") {
+            break;
+        }
+    }
+    assert!(drawn(cx, scene.handle, "chat-above-").iter().any(|name| name == "chat-above-branch"), "the chip says where the pull request stands");
+    assert_eq!(step_of(cx, &scene, PANE), None, "a pull request exists: nothing is offered");
+    assert!(!drawn_line(cx, &scene));
+    let _ = fs::remove_dir_all(repo.parent().unwrap());
+}
+
+#[gpui_kit::test]
+fn where_gh_is_missing_no_pull_request_is_offered_though_the_branch_is_pushed(cx: &mut TestAppContext) {
+    let (_no_gh, (repo, _remote)) = (NoGh::new(), pushed_feature("no-gh"));
+    let scene = scene(cx, (1280.0, 800.0), &repo, &[PANE], true);
+    hear(cx, &scene, PANE, &edited(&repo, &["a.txt"]));
+    until_known(cx, &scene, PANE);
+    settle(cx, &scene);
+    assert_eq!(step_of(cx, &scene, PANE), None, "gh cannot be asked: no sheet is offered that would only say so");
+    assert!(!drawn_line(cx, &scene));
+    let _ = fs::remove_dir_all(repo.parent().unwrap());
+}
+
+#[gpui_kit::test]
+fn where_there_is_no_room_for_the_panel_the_press_fills_the_line_of_the_agent_as_the_chip_does_and_sends_nothing(cx: &mut TestAppContext) {
+    let (gh, (repo, _remote)) = (StandIn::new("g3-narrow"), pushed_feature("narrow"));
+    let scene = scene(cx, (360.0, 800.0), &repo, &[PANE], true);
+    hear(cx, &scene, PANE, &edited(&repo, &["a.txt"]));
+    until_step(cx, &scene, PANE, Some(GitStep::CreatePullRequest));
+    assert_eq!(said_in_the_line(cx, &scene, PANE), "");
+
+    press_git(cx, &scene, "chat-git-pr");
+    let said = said_in_the_line(cx, &scene, PANE);
+    assert!(said.to_lowercase().contains("pull request"), "the agent is asked, in the line, for the pull request: {said:?}");
+    assert!(!cx.update(|cx| scene.workspace.read(cx).files.card.ship.sheet.is_some()), "there is no panel for a sheet to stand over");
+    assert!(!gh.calls().iter().any(|call| call.starts_with("pr create")));
+    let _ = fs::remove_dir_all(repo.parent().unwrap());
+}
+
+#[gpui_kit::test]
+fn a_tag_that_is_named_like_the_branch_does_not_stop_the_push_or_the_offer_that_comes_after_it(cx: &mut TestAppContext) {
+    // `feature` is a branch AND a tag, on the older commit: a name that git has to be told apart (`refs/heads/`).
+    let (_gh, (repo, remote)) = (StandIn::new("g3-tagged"), published("tagged"));
+    git(&repo, &["checkout", "-q", "-b", "feature"]);
+    git(&repo, &["tag", "feature", "main"]);
+    commit_a(&repo, "two\n", "Change a");
+    let scene = scene(cx, (1280.0, 800.0), &repo, &[PANE], true);
+    hear(cx, &scene, PANE, &edited(&repo, &["a.txt"]));
+    until_step(cx, &scene, PANE, Some(GitStep::Push));
+
+    press_git(cx, &scene, "chat-git-push");
+    for _ in 0..80 {
+        beat(cx, &scene);
+        if !on_remote(&remote, "refs/heads/feature").is_empty() {
+            break;
+        }
+    }
+    assert_eq!(on_remote(&remote, "refs/heads/feature"), ["Change a", "Start"], "the branch went, not the tag");
+    until_step(cx, &scene, PANE, Some(GitStep::CreatePullRequest));
+    let _ = fs::remove_dir_all(repo.parent().unwrap());
 }

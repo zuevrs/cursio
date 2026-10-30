@@ -15,6 +15,8 @@ pub enum GitStep {
     Commit,
     /// What was committed goes to the remote: the Changes panel's own push, with its guards (a branch that follows nothing is pushed, and follows it).
     Push,
+    /// What was pushed has no pull request: the sheet of the Changes panel in which one is made (nothing is made before its own button).
+    CreatePullRequest,
 }
 
 impl GitStep {
@@ -23,6 +25,7 @@ impl GitStep {
         match self {
             GitStep::Commit => "Commit",
             GitStep::Push => "Push",
+            GitStep::CreatePullRequest => "Create pull request",
         }
     }
 
@@ -31,6 +34,7 @@ impl GitStep {
         match self {
             GitStep::Commit => "chat-git-commit",
             GitStep::Push => "chat-git-push",
+            GitStep::CreatePullRequest => "chat-git-pr",
         }
     }
 
@@ -40,6 +44,7 @@ impl GitStep {
             GitStep::Commit => ("Commit what the agent changed", Some("Opens the commit box with its files in it")),
             // The words of the Changes panel's own push (`ship_view`): what the first push does is said once, here.
             GitStep::Push => ("Push to the remote", Some("The first push sets what this branch follows")),
+            GitStep::CreatePullRequest => ("Make the pull request", Some("Opens the sheet to write it: nothing is made before you press Create")),
         }
     }
 }
@@ -66,6 +71,24 @@ pub struct GitFacts {
     pub remote: bool,
     /// A push that the line made is under way.
     pub pushing: bool,
+    /// The Thread changed a file of this folder: the line is about what the agent did, so a Thread that did not has nothing to say of the branch.
+    pub touched: bool,
+    /// What GitHub said of a pull request for the branch.
+    pub pr: PullRequest,
+}
+
+/// What is known of the pull request of the branch.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PullRequest {
+    /// GitHub was not asked yet.
+    #[default]
+    Unasked,
+    /// GitHub says that the branch has none.
+    Missing,
+    /// It has one (open, merged or closed: the chip says which).
+    Exists,
+    /// GitHub could not be asked: no `gh`, not signed in, no remote of its kind, or it failed.
+    Unusable,
 }
 
 /// What the line says: the step it offers and the words before the button.
@@ -98,6 +121,10 @@ pub fn plan(facts: &GitFacts) -> Option<GitBar> {
     if facts.uncommitted > 0 {
         return if facts.handed { None } else { bar(GitStep::Commit, "Not committed".to_string()) };
     }
+    // The line is about what the agent did here: a Thread that changed no file of the folder says nothing of the branch.
+    if !facts.touched {
+        return None;
+    }
     if facts.pushing {
         return Some(GitBar { step: GitStep::Push, words: "Pushing\u{2026}".to_string(), busy: true });
     }
@@ -109,6 +136,10 @@ pub fn plan(facts: &GitFacts) -> Option<GitBar> {
         if !facts.follows && facts.own_commits && facts.remote {
             return bar(GitStep::Push, "Not pushed yet".to_string());
         }
+    }
+    // Pushed, with commits of its own, and GitHub says that there is no pull request for it.
+    if facts.follows && facts.ahead == 0 && facts.own_commits && facts.pr == PullRequest::Missing {
+        return bar(GitStep::CreatePullRequest, "No pull request yet".to_string());
     }
     None
 }
@@ -178,12 +209,12 @@ mod tests {
 
     /// A branch that follows another and has `ahead` commits that it does not.
     fn ahead(ahead: usize) -> GitFacts {
-        GitFacts { follows: true, ahead, pushable: ahead > 0, own_commits: true, remote: true, ..GitFacts::default() }
+        GitFacts { follows: true, ahead, pushable: ahead > 0, own_commits: true, remote: true, touched: true, ..GitFacts::default() }
     }
 
     /// A branch of its own that follows nothing yet.
     fn unpublished() -> GitFacts {
-        GitFacts { pushable: true, own_commits: true, remote: true, ..GitFacts::default() }
+        GitFacts { pushable: true, own_commits: true, remote: true, touched: true, ..GitFacts::default() }
     }
 
     #[test]
@@ -235,5 +266,37 @@ mod tests {
         assert!(busy.busy);
         assert_eq!(busy.words, "Pushing\u{2026}");
         assert_eq!(plan(&GitFacts { pushing: true, ..facts(2) }).map(|bar| bar.step), Some(GitStep::Commit), "files to commit come before it");
+    }
+
+    /// A branch that is pushed (it follows, nothing ahead), with commits of its own, and GitHub says it has no pull request.
+    fn pushed() -> GitFacts {
+        GitFacts { follows: true, own_commits: true, remote: true, touched: true, pr: PullRequest::Missing, ..GitFacts::default() }
+    }
+
+    #[test]
+    fn a_pushed_branch_that_has_no_pull_request_is_offered_the_sheet_to_make_one() {
+        let bar = plan(&pushed()).expect("a step");
+        assert_eq!((bar.step, bar.words.as_str(), bar.busy), (GitStep::CreatePullRequest, "No pull request yet", false));
+        assert_eq!(GitStep::CreatePullRequest.label(), "Create pull request");
+        assert_eq!(GitStep::CreatePullRequest.probe(), "chat-git-pr");
+    }
+
+    #[test]
+    fn no_pull_request_is_offered_where_one_exists_or_cannot_be_asked_for_or_the_branch_is_not_pushed_or_has_nothing_of_its_own() {
+        assert_eq!(plan(&GitFacts { pr: PullRequest::Exists, ..pushed() }), None, "one exists: the chip says how it stands");
+        assert_eq!(plan(&GitFacts { pr: PullRequest::Unusable, ..pushed() }), None, "no gh, not signed in, no GitHub remote: not offered");
+        assert_eq!(plan(&GitFacts { pr: PullRequest::Unasked, ..pushed() }), None, "GitHub has not said yet");
+        assert_eq!(plan(&GitFacts { follows: false, ..pushed() }), None, "not pushed: GitHub does not know the branch");
+        assert_eq!(plan(&GitFacts { own_commits: false, ..pushed() }), None, "the base itself, or a branch with nothing new on it");
+        assert_eq!(plan(&GitFacts { ahead: 2, pushable: true, ..pushed() }).map(|bar| bar.step), Some(GitStep::Push), "commits that are not pushed come first");
+        assert_eq!(plan(&GitFacts { uncommitted: 1, ..pushed() }).map(|bar| bar.step), Some(GitStep::Commit), "so do files that are not committed");
+    }
+
+    #[test]
+    fn a_thread_that_changed_no_file_of_the_folder_has_nothing_to_say_of_its_branch() {
+        assert_eq!(plan(&GitFacts { touched: false, ..pushed() }), None);
+        assert_eq!(plan(&GitFacts { touched: false, ..ahead(2) }), None);
+        assert_eq!(plan(&GitFacts { touched: false, ..unpublished() }), None);
+        assert_eq!(plan(&GitFacts { touched: false, ..facts(2) }).map(|bar| bar.step), Some(GitStep::Commit), "files that wait are the Thread's by their being asked for");
     }
 }
