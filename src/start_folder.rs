@@ -3,10 +3,12 @@
 //! come all the same), and the wrong one for a person's own word. `cursio spawn --cwd typo --run 'make clean'` ran in whatever folder the server
 //! was in, and nothing said so. The doors that name a folder (`Server::launch`: `spawn`, `agent start`, a plugin's spawn, a helper that is
 //! brought back; `Server::open_tab_with`: `tab new`) ask here first and refuse in these words. A pane that a window starts for itself does not
-//! come through here: its fallback stays, and the window says it (`Workspace::restore`).
+//! come through here: its fallback stays, and the window says it (`Workspace::restore`). `cursio acp --cwd` says a folder that is gone in the same
+//! words (`is_folder`; b438).
 
 use crate::io_words;
 use std::io::ErrorKind;
+use std::path::Path;
 
 /// Nothing when `typed` is a folder to start in; else the words of a refusal that name it as it was written (`~` is the home of this computer,
 /// which is where the server runs), then why, in the words of `io_words`: `~/work/typo is not a folder: it is not there`. A word of no letters
@@ -16,13 +18,18 @@ pub fn check(typed: &str) -> Result<(), String> {
     if typed.is_empty() {
         return Ok(());
     }
-    let path = crate::worktree::expand(typed, crate::procinfo::home().as_deref());
-    match std::fs::metadata(&path) {
+    is_folder(Path::new(&crate::worktree::expand(typed, crate::procinfo::home().as_deref())), typed)
+}
+
+/// The same for a path that is whole already (a `--cwd` that `cursio acp` made absolute): nothing when it is a folder, else the words of
+/// `check`, naming `shown`.
+pub fn is_folder(path: &Path, shown: &str) -> Result<(), String> {
+    match std::fs::metadata(path) {
         Ok(meta) if meta.is_dir() => Ok(()),
         // A path that runs through a file already says what is wrong with it: the cause would only say it again.
-        Ok(_) => Err(format!("{typed} is not a folder")),
-        Err(error) if error.kind() == ErrorKind::NotADirectory => Err(format!("{typed} is not a folder")),
-        Err(error) => Err(format!("{typed} is not a folder: {}", io_words::why(&error))),
+        Ok(_) => Err(format!("{shown} is not a folder")),
+        Err(error) if error.kind() == ErrorKind::NotADirectory => Err(format!("{shown} is not a folder")),
+        Err(error) => Err(format!("{shown} is not a folder: {}", io_words::why(&error))),
     }
 }
 

@@ -285,6 +285,11 @@ pub fn command(args: &[String]) -> i32 {
             return 2;
         }
     };
+    // A folder that is not there is said alone: the line was right, and the usage is for a line that is not (b438).
+    if let Some(line) = folder_line(&options.cwd) {
+        eprintln!("{line}");
+        return 2;
+    }
     if options.list {
         return super::list::run(options);
     }
