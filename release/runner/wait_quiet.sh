@@ -348,7 +348,13 @@ show_status() {
   [ "$busy" = 0 ] || exit 3
 }
 
-MY_HOLDER=$(find_holder)
+# The holder is looked for only where it matters: to take or let go of the lock, and in `status` when there is a lock to compare it with
+# (a call of ps for nothing is a call of ps).
+MY_HOLDER=none
+case "${1:-wait}" in
+  wait | release) MY_HOLDER=$(find_holder) ;;
+  status) [ -d "$LOCK" ] && MY_HOLDER=$(find_holder) ;;
+esac
 
 case "${1:-wait}" in
   wait) wait_for_the_mini ;;
