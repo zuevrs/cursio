@@ -401,10 +401,15 @@ impl Workspace {
         }
     }
 
-    /// Restores the keyboard to the control that had it before the menu opened, or to the current pane.
+    /// Restores the keyboard to the control that had it before the menu opened, or to the current pane. A control that is not drawn any more
+    /// (a key opened another tab while the menu stood open, and the pane that held the keyboard is behind it) is no keyboard at all: the window
+    /// had no key context and every shortcut was dead until a click (window monkey, seed 2092). The pane in front takes it then.
     pub(super) fn restore_menu_return_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(focus) = self.menu_return_focus.take() {
             window.focus(&focus, cx);
+            if window.context_stack().is_empty() {
+                self.focus_current(window, cx);
+            }
         } else {
             self.focus_current(window, cx);
         }
