@@ -9,10 +9,12 @@
 //!   and the panel to its folder, and waits for the panel to have read it (`Hold`).
 //! - `Push` is the panel's push: the same guards (`push_row`), the same command (`Do::Push` through `ship::ask`, here and not through
 //!   `ship_run`, which is bound to the folder that the panel shows), the same words for what it did and for what went wrong (`explain`).
+//! - `Create pull request` is the panel's sheet (`ship_open_sheet`), opened over the panel where there is room for it, and the chip's own
+//!   second door (the line of the agent is filled, and not sent) where there is none (`branch_do`). Nothing is made but by the sheet's button.
 
 use super::ship::{Do, Place, ask, explain, field, place_of, push_row, pushed_note};
 use super::*;
-use crate::chat_ui::{GitFacts, GitStep, GitView, git_plan};
+use crate::chat_ui::{GitFacts, GitStep, GitView, PullRequest, git_plan};
 use crate::gitops;
 use std::collections::HashMap;
 
@@ -61,6 +63,8 @@ struct Hold {
     since: Instant,
     /// What was not staged was asked to be (once: a refusal is not asked again in a loop).
     staged: bool,
+    /// It is the sheet of the pull request that the press is for, and not the commit: there is nothing to stage.
+    sheet: bool,
 }
 
 /// What the window keeps for the lines over the fields of its Threads.
@@ -112,6 +116,11 @@ impl Said {
         found
     }
 
+    /// The Thread changed a file in this project, whether or not it is still not committed.
+    pub(in crate::workspace) fn any(&self) -> bool {
+        !self.from_root.is_empty() || !self.from_where_it_stood.is_empty()
+    }
+
     /// Whether a file that git lists is one that the Thread changed. Git says a path from the root of the project; a folder that is all new is
     /// one entry of git's, and its path ends with `/`, so what the agent wrote in it is in it.
     pub(in crate::workspace) fn has(&self, file: &gitops::File) -> bool {
@@ -141,6 +150,7 @@ impl Workspace {
         let bars = &self.files.card.ship.bars;
         let Some(Ok(status)) = bars.folders.get(&root).and_then(|looked| looked.status.as_ref()) else { return GitView::default() };
         let said = Said::new(&root, said);
+        let touched = said.any();
         let listed: Vec<String> = status.files.iter().filter(|file| said.has(file)).map(|file| file.path.clone()).collect();
         let items = bars.marks.get(&id).map_or(0, |mark| mark.0);
         let handed = bars.handed.get(&id).is_some_and(|handed| handed.root == root && handed.items == items && handed.files == listed);
@@ -158,6 +168,13 @@ impl Workspace {
             // GitHub not heard yet, or it said that no remote of its kind is there: a first push waits (it would have nowhere to go).
             remote: folder.and_then(|folder| folder.pr.as_ref()).is_some_and(|pr| !matches!(pr, Err(gitops::Error::NoGithubRemote))),
             pushing: bars.acting.as_ref().is_some_and(|acting| acting.root == root),
+            touched,
+            pr: match folder.and_then(|folder| folder.pr.as_ref()) {
+                None => PullRequest::Unasked,
+                Some(Ok(None)) => PullRequest::Missing,
+                Some(Ok(Some(_))) => PullRequest::Exists,
+                Some(Err(_)) => PullRequest::Unusable,
+            },
         };
         GitView { known: true, bar: git_plan(&facts) }
     }
@@ -317,7 +334,26 @@ impl Workspace {
         match step {
             GitStep::Commit => self.git_bar_commit(id, root, window, cx),
             GitStep::Push => self.git_bar_push(id, root, cx),
+            GitStep::CreatePullRequest => self.git_bar_pull_request(root, window, cx),
         }
+    }
+
+    /// `Create pull request`: the sheet of the panel, over the panel brought to the folder of this Thread, or, where there is no room for the
+    /// panel, what the chip does there: the line of the agent is filled with what to ask of it, and not sent. Nothing is made here.
+    fn git_bar_pull_request(&mut self, root: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        // Whether the panel would be drawn is asked as if it were open, as the chip asks it (`branch_open`).
+        let was = std::mem::replace(&mut self.files.open, true);
+        let room = self.dock_drawn(files_panel::Side::Right, window);
+        self.files.open = was;
+        if !room {
+            self.branch_ask_agent(super::git_asks::Ask::PullRequest, &root, window, cx);
+            return;
+        }
+        self.files.card.ship.bars.hold = Some(Hold { root, files: Vec::new(), since: Instant::now(), staged: true, sheet: true });
+        self.files.card.changes_scope = card::ReviewScope::BranchVsBase;
+        self.files.card.ship.stale = true;
+        self.card_open(card::View::Changes, window, cx);
+        cx.notify();
     }
 
     /// `Push`: the panel's own push, for this folder, whatever the panel shows. What the panel refuses is refused in its words, and what the
@@ -403,7 +439,7 @@ impl Workspace {
         }
         let items = bars.marks.get(&id).map_or(0, |mark| mark.0);
         bars.handed.insert(id, Handed { root: root.clone(), files: files.clone(), items });
-        bars.hold = Some(Hold { root, files, since: Instant::now(), staged: false });
+        bars.hold = Some(Hold { root, files, since: Instant::now(), staged: false, sheet: false });
         // The panel shows the commit of the folder that is in front, and what it knows of it is read again.
         self.files.card.changes_scope = card::ReviewScope::Uncommitted;
         self.files.card.ship.stale = true;
@@ -426,6 +462,11 @@ impl Workspace {
             && ship.shown.as_deref() == Some(hold.root.as_path());
         let Some(read) = ship.read.as_ref().filter(|read| read.root == hold.root) else { return };
         if !showing || ship.busy.is_some() {
+            return;
+        }
+        if hold.sheet {
+            self.files.card.ship.bars.hold = None;
+            self.ship_open_sheet(window, cx);
             return;
         }
         if !hold.staged {
