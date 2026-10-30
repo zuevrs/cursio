@@ -49,6 +49,8 @@ mod table_tests;
 mod pages_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod open_door_tests;
+#[cfg(test)]
+mod front_matter_tests;
 
 /// What is known of the file that is looked at.
 pub(super) enum Shown {
