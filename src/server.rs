@@ -6008,6 +6008,11 @@ mod start_folder_tests;
 #[path = "server_hook_order_tests.rs"]
 mod hook_order_tests;
 
+/// Two windows that have one pane open: the size is the one of the window that spoke last, and the other is not told (b472).
+#[cfg(test)]
+#[path = "server_two_windows_tests.rs"]
+mod two_windows_tests;
+
 fn start_daemon() -> std::io::Result<()> {
     use std::os::unix::process::CommandExt as _;
     use std::process::{Command, Stdio};
