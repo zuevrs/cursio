@@ -135,6 +135,30 @@ impl Engine {
         self.tell(Told { state: Some(AgentState::Working), task: Some(task), ..Told::default() }, out);
     }
 
+    /// A turn that is a compaction keeps what the agent says in it out of the Thread (`show`), and when it is over says it: a short status as one
+    /// quiet note (returned), any other words as they were said. It is over too when the agent takes a message into it (`steer_answered`): what
+    /// it says from then on is the answer to that message, and is not held back. A turn that is no compaction does nothing here.
+    fn shut_compaction(&mut self, out: &mut Vec<Out>) -> Option<(String, bool)> {
+        if !std::mem::replace(&mut self.compacting, false) {
+            return None;
+        }
+        let answer = self.transcript.answer().to_string();
+        match dialect::compaction_note(&answer) {
+            Some((note, bad)) => {
+                self.window(out, chat::Event::Note { text: note.clone(), bad });
+                let line = if bad { self.look.red(&note) } else { self.look.dim(&note) };
+                self.line(out, Block::Tool, &line);
+                Some((note, bad))
+            }
+            None => {
+                if !answer.is_empty() {
+                    self.show(Draw::Said { text: answer, fresh: false }, out);
+                }
+                None
+            }
+        }
+    }
+
     pub(super) fn turn_over(&mut self, result: Result<Value, Failure>, out: &mut Vec<Out>) {
         // A turn that failed in a way that may pass is not over: it waits, and is sent again (`retry`).
         let Some(result) = self.try_again(result, out) else {
@@ -172,26 +196,7 @@ impl Engine {
                 self.fail_pending_steer(steer, "the turn ended before the agent took it", out);
             }
         }
-        let compacting = std::mem::replace(&mut self.compacting, false);
-        let compact_note = if compacting {
-            let answer = self.transcript.answer().to_string();
-            match dialect::compaction_note(&answer) {
-                Some((note, bad)) => {
-                    self.window(out, chat::Event::Note { text: note.clone(), bad });
-                    let line = if bad { self.look.red(&note) } else { self.look.dim(&note) };
-                    self.line(out, Block::Tool, &line);
-                    Some((note, bad))
-                }
-                None => {
-                    if !answer.is_empty() {
-                        self.show(Draw::Said { text: answer, fresh: false }, out);
-                    }
-                    None
-                }
-            }
-        } else {
-            None
-        };
+        let compact_note = self.shut_compaction(out);
         let took = self.now.saturating_sub(self.turn_began);
         let (reason, good) = match &result {
             Ok(value) => {
@@ -581,6 +586,8 @@ impl Engine {
                 if let Some(turn_id) = text(result, "turnId").map(str::trim).filter(|s| !s.is_empty()) {
                     self.agent_turn_id = Some(turn_id.to_string());
                 }
+                // The agent took the message into the turn: if that was a compaction, what it says now answers the message.
+                self.shut_compaction(out);
             }
             SteerWay::Session => match text(result, "outcome") {
                 Some("promptRequired") => self.give_back_steer(steer, out),
@@ -591,7 +598,10 @@ impl Engine {
                     self.note(out, &shown);
                     self.window(out, chat::Event::Note { text: words, bad: false });
                 }
-                _ => {}
+                // `injected`: the message is in the turn that goes on, and if that is a compaction, what the agent says now answers it.
+                _ => {
+                    self.shut_compaction(out);
+                }
             },
         }
     }
