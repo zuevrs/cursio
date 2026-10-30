@@ -158,6 +158,17 @@ fn a_helper_that_asks_for_more_than_the_mode_its_manager_is_in_has_is_refused_wi
     assert!(said.is_ascii() && !said.contains("os error"), "{said}");
 }
 
+#[test]
+fn a_folder_that_a_start_is_asked_to_begin_in_and_is_gone_is_told_in_words_by_every_door() {
+    // b438: `cursio acp --cwd DIR` said `DIR: No such file or directory (os error 2)` and the whole usage; b436: `spawn`, `agent start` and
+    // `tab new` started in the folder of the server and said nothing. Now the doors say one thing, from one function (`start_folder`).
+    let gone = "/nonexistent/cursio-error-words/work";
+    let said = crate::acp::folder_line(std::path::Path::new(gone)).expect("a folder that is not there is something to say");
+    assert_eq!(said, format!("cursio: acp: {gone} is not a folder: it is not there"));
+    assert!(!said.contains("os error") && !said.contains("usage") && !said.contains('\n'), "{said}");
+    assert_eq!(crate::start_folder::check(gone), Err(format!("{gone} is not a folder: it is not there")));
+}
+
 // The places of the plugin commands, the hooks, the worktrees, the checkpoints and the machine verbs (fix132 r4).
 #[path = "error_words_plugins_tests.rs"]
 mod plugins;

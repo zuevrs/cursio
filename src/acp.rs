@@ -73,7 +73,7 @@ pub(crate) use self::engine::{Engine, Ev, learned_settings};
 pub use self::list::{Listed, list_within, seconds_of, usable_id};
 pub(crate) use self::options::Approve;
 #[cfg(test)]
-pub(crate) use self::options::{Options, parse_args};
+pub(crate) use self::options::{Options, folder_line, parse_args};
 #[cfg(test)]
 pub(crate) use self::wire::parse;
 #[cfg(all(test, feature = "gui"))]

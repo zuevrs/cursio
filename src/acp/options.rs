@@ -166,13 +166,29 @@ usage: cursio acp [options] -- AGENT [ARGS…]
   cursio acp --approve read --prompt 'what does this folder do?' --once -- AGENT
 ";
 
+/// What `command` says on its error output when the folder that the agent is to work in is not one, or none: ONE line, in words and with nothing
+/// of the usage, for the line was right and the folder is what is not (b438). A folder that is not there is said as every start in a folder
+/// says it (`start_folder`); an empty one is the folder that this was run in, which is gone, and the system says why it has none.
+pub fn folder_line(cwd: &Path) -> Option<String> {
+    let words = if cwd.as_os_str().is_empty() {
+        match std::env::current_dir() {
+            Err(error) => format!("no folder to work in: {}", crate::io_words::why(&error)),
+            Ok(_) => "no folder to work in".to_string(),
+        }
+    } else {
+        crate::start_folder::is_folder(cwd, &cwd.display().to_string()).err()?
+    };
+    Some(format!("cursio: acp: {words}"))
+}
+
 /// What the command line comes to.
 pub fn parse_args(args: &[String], interactive: bool, color: bool, width: usize) -> Result<Options, String> {
     super::tools::remember_parsed_scope(None);
     remember_parsed_model(None);
     let mut options = Options {
         command: Vec::new(),
-        cwd: std::env::current_dir().map_err(|error| format!("no folder to work in: {error}"))?,
+        // None where this was run in a folder that is gone: `folder_line` says so.
+        cwd: std::env::current_dir().unwrap_or_default(),
         approve: Approve::Ask,
         prompt: None,
         once: false,
@@ -206,8 +222,9 @@ pub fn parse_args(args: &[String], interactive: bool, color: bool, width: usize)
             }
             "--cwd" => {
                 let dir = PathBuf::from(value("--cwd")?);
-                options.cwd = std::fs::canonicalize(&dir)
-                    .map_err(|error| format!("{}: {error}", dir.display()))?;
+                // A folder that is not there is no mistake of the line: `command` says it, alone and in words (`folder_line`), so here the
+                // path is only made whole (b438).
+                options.cwd = std::fs::canonicalize(&dir).unwrap_or_else(|_| std::path::absolute(&dir).unwrap_or(dir));
             }
             "--approve" => {
                 let word = value("--approve")?;
