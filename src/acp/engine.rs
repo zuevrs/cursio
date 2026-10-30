@@ -1204,7 +1204,7 @@ impl Engine {
                 stopped: stopped || (!*ok && (self.cancelling.is_some() || dialect::is_aborted_details(details))),
             },
             Draw::Plan(steps) => chat::Event::Plan { steps: steps.clone() },
-            Draw::Asked(text) => chat::Event::User { text: text.clone(), queued: false, files: Vec::new() },
+            Draw::Asked(text, files) => chat::Event::User { text: text.clone(), queued: false, files: files.clone() },
             Draw::Output { id, lines } => chat::Event::Output { id: id.clone(), lines: lines.clone() },
         };
         self.window(out, event);
