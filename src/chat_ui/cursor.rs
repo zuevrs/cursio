@@ -330,6 +330,12 @@ impl Spans {
         self.ends.iter().rfind(|(ix, ..)| *ix == last).map(|(_, top, bottom)| ((bottom - self.bottom).max(0.0), bottom - top))
     }
 
+    /// How far the bottom of the last row of the item `last` is below the bottom of the list, as the last frame drew them: the same number as
+    /// `end_of`'s first, except that where the room under the row is in view it is less than nothing and says how much of it there is.
+    pub(super) fn end_gap(&self, last: usize) -> Option<f32> {
+        self.ends.iter().rfind(|(ix, ..)| *ix == last).map(|(_, _, bottom)| bottom - self.bottom)
+    }
+
     /// Where the top of the list is, in the window, as the last frame drew it.
     pub(super) fn top(&self) -> f32 {
         self.top
@@ -1996,6 +2002,18 @@ mod tests {
         spans.note(8, 560.0, 640.0);
         assert_eq!(spans.end_of(8), Some((40.0, 80.0)), "40 points below the bottom, and 80 high");
         assert_eq!(spans.end_of(9), None, "a last row that was not drawn is far");
+    }
+
+    #[test]
+    fn the_gap_to_the_end_keeps_the_room_that_the_distance_to_it_leaves_out() {
+        let mut spans = Spans::default();
+        spans.begin(100.0, 600.0);
+        spans.note(8, 450.0, 520.0);
+        assert_eq!(spans.end_gap(8), Some(-80.0), "a last row that ends 80 points above the bottom has 80 points of room under it");
+        spans.begin(100.0, 600.0);
+        spans.note(8, 560.0, 640.0);
+        assert_eq!(spans.end_gap(8), Some(40.0), "and one that ends 40 points below it is that far from the end");
+        assert_eq!(spans.end_gap(9), None, "a last row that was not drawn has none");
     }
 
     #[test]

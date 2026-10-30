@@ -276,6 +276,12 @@ impl Page {
         (self.holds() || self.room_left) && end.is_some_and(|(below, _)| below < SIGHT)
     }
 
+    /// Whether the end of the list is the page's: a page holds, or the room that it gave is left as it was while the reader is up in the
+    /// Thread. What the page decides about the end is not for a reader's press on a row to take back (`near_end`).
+    pub(super) fn owns_the_end(&self) -> bool {
+        self.holds() || self.room_left
+    }
+
     /// The room under the end is the one that a page gave, and stays as it was while the reader is up in the Thread, or it is not (see
     /// `reads_end`): said by `rest::room_now` in every frame that has no page.
     pub(super) fn leaves_room(&mut self, left: bool) {
