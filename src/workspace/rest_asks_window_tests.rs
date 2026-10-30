@@ -20,8 +20,9 @@
 //! the library's scrollbar coming into view on each terminal screen (`gpui-base-0.7.3/src/scrollbar.rs`: `visibility.running` and the width's
 //! `running` each ask for a frame), which takes the 300 ms of its `enter` by the REAL clock, so a test that steps the clock faster than real time
 //! sees it last 1.5 to 2.7 s (a step of a small window costs 2.5 ms of real time, one of seven tabs 10 ms, and 300 ms is a hundred steps or
-//! thirty); only screens are told, never the window, its strip or its bar; with reduced motion it is the first step and no more
-//! (`the_asks_of_a_window_of_terminals_...`, the last test). It is not of the seven tabs: a window of ONE terminal has it too, and "a window of
+//! thirty, and on a machine that is loaded a step costs more than the 300 ms and it is ONE: the gate saw `[(16, 11)]` in b432, so the last test
+//! holds the window to the steps that its own trace of real time says the entrance owed, and to no number of them); only screens are told, never
+//! the window, its strip or its bar; with reduced motion it is the first step and no more (`the_asks_of_a_window_of_terminals_...`, the last test). It is not of the seven tabs: a window of ONE terminal has it too, and "a window of
 //! one tab has none" was said of the Thread scene of the first tests, which has no terminal screen. The second is the scrollbar's timer: that
 //! is a fault of the test's clocks, not of the window: the bar reads the real clock (`Instant::now`) for when the list
 //! last moved, the timer runs on the stepped one, and a test that takes less than 2 s of real time sees a hold that never ends and a timer that
@@ -95,6 +96,10 @@ const TASKS_AT_MOST: usize = 2_000;
 /// draw of the window, a tenth of a second or more in a test build, so the count of tasks alone would let a loop run for minutes; a step that
 /// is not in a loop takes a few milliseconds, and a load of a hundred does not make it twenty seconds.
 const STEP_AT_MOST: Duration = Duration::from_secs(20);
+
+/// A frame is held to have been drawn inside the scrollbar's entrance only when it was drawn with more than this part of the entrance (a tenth)
+/// still to go, so that the two readings of the real clock, the library's and the test's, may differ by a little without a red.
+const ENTRANCE_SLACK_PARTS: u32 = 10;
 
 type Scene = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>);
 
@@ -253,9 +258,21 @@ struct Seen {
     /// For a run that ends once the window is quiet (`run` with `until_quiet`): the millisecond of its last ask, when nothing but a screen asked
     /// for the `QUIET_FOR_MS` after it. None when it never came to rest within `LONGEST_MS`.
     rested: Option<u64>,
+    /// How much REAL time had passed since the run began when each step ended, its draw included: the first is the frame drawn before step 1, the
+    /// next is step 1, and so on. The library's animations read the real clock, so this is what tells how many steps one of them is owed.
+    ended: Vec<Duration>,
 }
 
 impl Seen {
+    /// The steps (milliseconds of the stepped clock, as in `callbacks`) that an animation of `length` in REAL time still owes an ask, when it
+    /// began no earlier than `lead` before the run did: the frame that comes before a step asked for it if that frame was drawn while the
+    /// animation had more than `slack` to go. A machine that is slow enough owes none, and a quick one owes many; what is owed is read from
+    /// the run's own trace, so no number of steps is assumed.
+    fn owed_by_animation(&self, lead: Duration, length: Duration, slack: Duration, hz: u32) -> Vec<u64> {
+        let owed = self.ended.iter().enumerate().take_while(|(_, ended)| lead + **ended + slack < length);
+        owed.map(|(before, _)| (before as u64 + 1) * 1000 / u64::from(hz)).collect()
+    }
+
     /// The millisecond of the last ask that was not a screen's, if there was one.
     fn last_ask(&self) -> Option<u64> {
         let told = self.told.iter().filter(|(_, who)| *who != "a screen").map(|(at, _)| *at);
@@ -295,11 +312,13 @@ fn run(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Work
     let now = Rc::new(Cell::new(0u64));
     let asks = watch_all(cx, workspace, &now);
     let step = Duration::from_secs_f64(1.0 / f64::from(hz));
-    let mut seen = Seen { told: Vec::new(), callbacks: Vec::new(), drawn: 0, rested: None };
+    let mut seen = Seen { told: Vec::new(), callbacks: Vec::new(), drawn: 0, rested: None, ended: Vec::new() };
     let mut counted = 0usize;
     let (mut counted_not_screens, mut last_ask) = (0usize, 0u64);
     let mut over = false;
+    let began = std::time::Instant::now();
     cx.update_window(handle, |_, window, cx| window.render_frame(cx)).expect("the window is open");
+    seen.ended.push(began.elapsed());
     for n in 1..=(u64::from(hz) * if until_quiet { LONGEST_MS } else { RUN_MS } / 1000) {
         cx.executor().advance_clock(step);
         crate::widgets::advance_clock(step);
@@ -334,6 +353,7 @@ fn run(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Work
             cx.update_window(handle, |_, window, cx| window.render_frame(cx)).expect("the window is open");
             park(cx)?;
         }
+        seen.ended.push(began.elapsed());
         if until_quiet && now.get() >= QUIET_FROM_MS && now.get() >= last_ask + QUIET_FOR_MS {
             seen.rested = Some(last_ask);
             break;
@@ -495,9 +515,11 @@ fn the_asks_of_a_window_of_terminals_after_it_comes_up_are_the_scrollbars_of_its
     }
     let _clock = crate::widgets::step_clock_in_test();
     for (label, reduced) in [("with motion", false), ("with motion reduced", true)] {
+        let scene_began = std::time::Instant::now();
         let (guard, handle, workspace) = a_window_of_tabs(cx, 7, 5, 125);
         let _ = strip_reports(cx, handle, &workspace, 1100.0, 6);
         cx.update(|cx| cx.set_reduce_motion(reduced));
+        let lead = scene_began.elapsed();
         let seen = run(cx, handle, &workspace, 60, None, true);
         cx.update_window(handle, |_, window, _| window.remove_window()).expect("the window is open");
         let _ = park(cx);
@@ -513,8 +535,15 @@ fn the_asks_of_a_window_of_terminals_after_it_comes_up_are_the_scrollbars_of_its
             // hold of 2 s ends, as in the tests above).
             assert!(seen.callbacks.iter().all(|(at, _)| *at <= 1000 / 60 + 1), "{label}: nothing is left for the next refresh after the first frame: {:?}", seen.callbacks);
         } else {
-            // The scrollbar comes in over its 300 ms: it asks at each step for a while, and then the window is at rest (the run ended by rest).
-            assert!(seen.callbacks.len() > 2, "{label}: the scrollbars' motion asked for frames: {:?}", seen.callbacks);
+            // The scrollbar comes in over its `enter`, which the library times by the REAL clock, so how many steps of the stepped clock it asks at
+            // follows the speed of the machine (23 on a quiet one, one on a loaded one, b432) and no number of steps is held to. What is held to it
+            // is what the run's own trace says it owed: a step whose frame before it was drawn well inside the entrance, which began no earlier than
+            // the scene did, must have asked. A machine too slow to owe a step owes none and says so. Then the window is at rest (the run ended by rest).
+            let enter = cx.update(|cx| gpui_kit::base::Theme::global(cx).scrollbar.motion().enter());
+            let owed = seen.owed_by_animation(lead, enter, enter / ENTRANCE_SLACK_PARTS, 60);
+            let missing: Vec<u64> = owed.iter().copied().filter(|at| !seen.callbacks.iter().any(|(asked, _)| asked == at)).collect();
+            eprintln!("rest asks: seven tabs {label}: the entrance of {enter:?} left room for {} steps on this machine ({lead:?} to come up), and {} of them asked", owed.len(), owed.len() - missing.len());
+            assert!(missing.is_empty(), "{label}: the scrollbars' entrance of {enter:?} began no earlier than the scene, which was up {lead:?} before the run; the steps at {missing:?} ms were drawn inside it and asked for nothing (asked at {:?})", seen.callbacks);
             assert!(seen.rested.is_some(), "{label}: the window came to rest: it drew {} frames, the last ask at {:?} ms", seen.drawn, seen.last_ask());
         }
     }
