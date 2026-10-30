@@ -6002,6 +6002,12 @@ mod refusal_words_tests;
 #[path = "server_start_folder_tests.rs"]
 mod start_folder_tests;
 
+/// The order of what a hook says (b458): a report is applied before `tell` returns, so an agent that waits for each of its hooks has no two in
+/// flight and a Stop is never undone by a tool report that comes after it.
+#[cfg(test)]
+#[path = "server_hook_order_tests.rs"]
+mod hook_order_tests;
+
 fn start_daemon() -> std::io::Result<()> {
     use std::os::unix::process::CommandExt as _;
     use std::process::{Command, Stdio};
