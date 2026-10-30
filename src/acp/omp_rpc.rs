@@ -1583,15 +1583,23 @@ pub fn translate_event_to_acp(session_id: &str, event: &RpcEvent, elicit_id: u64
                 "reason": reason,
             }),
         )],
+        // An end with no summary says why in a notice first, and then that the compaction is over: a message that waited for it is let go
+        // after the notice (`Engine::compaction_said`), as it is after the note of one that finished.
         RpcEvent::AutoCompactionEnd { result, aborted, error_message, skipped, .. } => {
             if let Some(err) = error_message.as_deref().filter(|s| !s.is_empty()) {
-                vec![session_update_notice(
-                    session_id,
-                    json!({"sessionUpdate": "notice", "level": "error", "message": format!("Compaction failed: {err}")}),
-                )]
+                vec![
+                    session_update_notice(
+                        session_id,
+                        json!({"sessionUpdate": "notice", "level": "error", "message": format!("Compaction failed: {err}")}),
+                    ),
+                    session_update_notice(session_id, json!({"sessionUpdate": "compaction_update", "status": "failed"})),
+                ]
             } else if *aborted || skipped == &Some(true) {
                 let msg = if *aborted { "Compaction aborted" } else { "Compaction skipped" };
-                vec![session_update_notice(session_id, json!({"sessionUpdate": "notice", "level": "info", "message": msg}))]
+                vec![
+                    session_update_notice(session_id, json!({"sessionUpdate": "notice", "level": "info", "message": msg})),
+                    session_update_notice(session_id, json!({"sessionUpdate": "compaction_update", "status": "cancelled"})),
+                ]
             } else {
                 let mut update = json!({"sessionUpdate": "compaction_update", "status": "completed"});
                 if let Some(before) = result.get("tokensBefore").and_then(|v| v.as_u64().or_else(|| v.as_f64().map(|f| f.round() as u64))) {
