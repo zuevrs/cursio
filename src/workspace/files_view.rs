@@ -494,6 +494,21 @@ impl Workspace {
                     .into_any_element(),
             },
         };
+        let mut body_box = div().flex_1().min_h_0().flex().flex_col().child(body);
+        // Where the Changes view says one sentence in place of its list, the body of the card holds the list's keyboard handle, and Escape gives the
+        // keyboard back to the pane. A handle that no element holds is no keyboard at all (the window has no key context and every key of it is
+        // dead until a click: the window monkey, seed 1010), and the key of the panel takes the handle at once, before git has answered too.
+        if view == card::View::Changes && !self.changes_list_is_drawn() {
+            let handle = self.card_stop_handle("changes-list", cx);
+            body_box = body_box.key_context(crate::controls::stop_context("changes-list")).track_focus(&handle).on_key_down(cx.listener(
+                |this, event: &KeyDownEvent, window, cx| {
+                    if event.keystroke.key == "escape" {
+                        cx.stop_propagation();
+                        this.focus_current(window, cx);
+                    }
+                },
+            ));
+        }
         let card = self
             .dock_card("files", rect)
             .child(header)
@@ -501,7 +516,7 @@ impl Workspace {
             // Another view comes in with a short fade where motion is wanted; where it is not, this is the body as it is.
             .child(widgets::eased(
                 widgets::moves(),
-                div().flex_1().min_h_0().flex().flex_col().child(body),
+                body_box,
                 ("card-body", view as usize),
                 widgets::Motion::FAST,
                 |body: gpui_kit::Div, done| body.opacity(done),
