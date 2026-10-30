@@ -1359,6 +1359,31 @@ impl Transcript {
         self.tools.values().any(|tool| !tool.ended && tool.kind == "execute" && tool.status == "in_progress")
     }
 
+    /// What the shell commands of this turn gave back, as the agent told it: the words of `rawOutput` and the text of `content` of each call of
+    /// the kind that runs one, in no order (the calls of the turns before were let go as this one began: `began_turn`). For a card that knows the
+    /// words of its agent for a command that a Stop leaves running (`stop_leaves_commands_note`) and looks for them there; the calls of other
+    /// kinds are not read, so that a file that holds the words is never taken for the agent's saying them.
+    pub(super) fn command_results(&self) -> Vec<&str> {
+        fn texts_of<'a>(value: &'a Value, depth: usize, into: &mut Vec<&'a str>) {
+            match value {
+                Value::String(text) => into.push(text),
+                Value::Array(items) if depth > 0 => items.iter().for_each(|item| texts_of(item, depth - 1, into)),
+                Value::Object(map) if depth > 0 => map.values().for_each(|inner| texts_of(inner, depth - 1, into)),
+                _ => {}
+            }
+        }
+        let mut texts = Vec::new();
+        for tool in self.tools.values().filter(|tool| tool.kind == "execute") {
+            if let Some(output) = &tool.output {
+                texts_of(output, 4, &mut texts);
+            }
+            for block in &tool.content {
+                texts_of(block, 4, &mut texts);
+            }
+        }
+        texts
+    }
+
     /// Every call that is not ended is, now: a turn was cancelled. Which they
     /// were is given back, as `Draw::Ended` would have said it.
     pub(super) fn cancel_all(&mut self) -> Vec<Draw> {

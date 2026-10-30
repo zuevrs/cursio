@@ -333,6 +333,17 @@ pub struct VendorSlashOutcome {
     pub bad: bool,
 }
 
+/// What a card may read of the turn that a Stop ended, for the notes that it may say under the Stop (`VendorAcpQuirks::stop_leaves_commands_note`).
+/// It is what the engine knew when the Stop came and nothing more: a card never reads the rest of the Thread.
+pub struct StoppedTurn<'a> {
+    /// Whether a shell command was running (begun and not ended) when the Stop came.
+    pub command_ran: bool,
+    /// What each shell command of the turn gave back, as the agent told it (the words of its `rawOutput` and the text of its `content`), in no
+    /// order: a card that knows the words of its agent's own adapter for a command that a Stop leaves behind looks for them here, and a result
+    /// that does not begin with them is not theirs (a command that prints the words, `rg` over a file that holds them, is not a command that was moved).
+    pub command_results: Vec<&'a str>,
+}
+
 /// Single-agent ACP wire quirks, custom JSON-RPC methods, settings synthesis, and option-label overrides.
 pub trait VendorAcpQuirks: Send + Sync {
     /// Handles a vendor-specific incoming JSON-RPC request (`id.is_some()`) or notification (`id.is_none()`).
@@ -467,10 +478,12 @@ pub trait VendorAcpQuirks: Send + Sync {
         false
     }
 
-    /// What to say once under a Stop that came while a shell command of the agent was running, for an agent whose Stop ends the turn and
-    /// leaves that command running (Codex: it goes on as a background terminal of the Thread's own Codex). `None` for an agent
-    /// whose Stop ends its commands too, which is what a person takes a Stop to do.
-    fn stop_leaves_commands_note(&self) -> Option<&'static str> {
+    /// What to say once under a Stop, for an agent whose Stop ends the turn and leaves a shell command running. Codex's card says it when a
+    /// command was running as the Stop came (it goes on as a background terminal of the Thread's own Codex); Claude Code's says it when a
+    /// command of the turn ended with the words of its own adapter for a command that it moved to the background, which the turn's Stop does not
+    /// end either (`fix143`, b426). `None` for an agent whose Stop ends its commands too, which is what a person takes a Stop to do, and for
+    /// a Stop with nothing of the kind to say.
+    fn stop_leaves_commands_note(&self, _turn: &StoppedTurn<'_>) -> Option<&'static str> {
         None
     }
 
