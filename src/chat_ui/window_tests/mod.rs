@@ -253,3 +253,4 @@ mod inline_code_double_click;
 mod follow_idle;
 mod answer_copy;
 mod pasted_pictures_kept;
+mod user_link_box;
