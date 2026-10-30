@@ -721,3 +721,151 @@ fn a_tag_that_is_named_like_the_branch_does_not_stop_the_push_or_the_offer_that_
     until_step(cx, &scene, PANE, Some(GitStep::CreatePullRequest));
     let _ = fs::remove_dir_all(repo.parent().unwrap());
 }
+
+// ---- g4: /stage and /commit ----------------------------------------------------------------------------------------------------------------
+
+/// A typed `/stage` or `/commit` in the Thread of `pane`, as the Thread passes it to its window.
+fn ask_the_window(cx: &mut TestAppContext, scene: &Scene, pane: PaneId, what: crate::chat_ui::GitAsk) {
+    cx.update(|cx| {
+        let chat = scene.workspace.read(cx).panes[&pane].chat.clone().expect("a Thread");
+        chat.update(cx, |_, cx| cx.emit(crate::chat_ui::ChatEvent::GitAsk(what)));
+    });
+    cx.run_until_parked();
+}
+
+/// The notes of the Thread's own kind, in order, with whether each is a trouble.
+fn notes_of_the_thread(cx: &mut TestAppContext, scene: &Scene, pane: PaneId) -> Vec<(String, bool)> {
+    cx.update(|cx| {
+        let terminal = scene.workspace.read(cx).panes[&pane].terminal.clone();
+        terminal
+            .read(cx)
+            .chat()
+            .map(|log| log.items.iter().filter_map(|item| if let crate::chat::Item::Note { text, bad } = item { Some((text.clone(), *bad)) } else { None }).collect())
+            .unwrap_or_default()
+    })
+}
+
+/// Frames until the Thread has `count` notes of its own kind.
+fn until_notes(cx: &mut TestAppContext, scene: &Scene, pane: PaneId, count: usize) -> Vec<(String, bool)> {
+    for _ in 0..80 {
+        beat(cx, scene);
+        if notes_of_the_thread(cx, scene, pane).len() >= count {
+            break;
+        }
+    }
+    notes_of_the_thread(cx, scene, pane)
+}
+
+#[gpui_kit::test]
+fn stage_puts_the_files_of_the_thread_in_the_next_commit_and_the_thread_says_so(cx: &mut TestAppContext) {
+    let (_gh, repo) = (StandIn::new("g4-stage"), dirty("slash-stage"));
+    fs::write(repo.join("c.txt"), "somebody else's\n").unwrap();
+    let scene = scene(cx, (1280.0, 800.0), &repo, &[PANE], true);
+    hear(cx, &scene, PANE, &edited(&repo, &["a.txt"]));
+    until_step(cx, &scene, PANE, Some(GitStep::Commit));
+    assert!(staged(&repo).is_empty());
+
+    ask_the_window(cx, &scene, PANE, crate::chat_ui::GitAsk::Stage);
+    let notes = until_notes(cx, &scene, PANE, 1);
+    assert_eq!(notes, [("Staged a.txt".to_string(), false)], "one note of the Thread's own kind");
+    assert_eq!(staged(&repo), ["a.txt"], "what the Thread changed, and nothing else");
+    assert!(git(&repo, &["status", "--porcelain"]).contains("?? c.txt"), "what was not the Thread's is where it was");
+    assert!(!cx.update(|cx| scene.workspace.read(cx).files.open), "no panel is opened for it");
+
+    // Again: nothing is left to stage, and it says so.
+    ask_the_window(cx, &scene, PANE, crate::chat_ui::GitAsk::Stage);
+    let notes = until_notes(cx, &scene, PANE, 2);
+    assert_eq!(notes[1], ("Already staged: 1 file".to_string(), false));
+    let _ = fs::remove_dir_all(&repo);
+}
+
+#[gpui_kit::test]
+fn commit_with_words_commits_the_files_of_the_thread_with_them_for_its_message(cx: &mut TestAppContext) {
+    let (_gh, repo) = (StandIn::new("g4-commit"), dirty("slash-commit"));
+    fs::write(repo.join("c.txt"), "somebody else's\n").unwrap();
+    let scene = scene(cx, (1280.0, 800.0), &repo, &[PANE], true);
+    hear(cx, &scene, PANE, &edited(&repo, &["a.txt"]));
+    until_step(cx, &scene, PANE, Some(GitStep::Commit));
+
+    ask_the_window(cx, &scene, PANE, crate::chat_ui::GitAsk::Commit("Fix the line".to_string()));
+    let notes = until_notes(cx, &scene, PANE, 1);
+    assert_eq!(subjects(&repo), ["Fix the line", "Start"]);
+    assert_eq!(git(&repo, &["show", "--name-only", "--format=", "HEAD"]), "a.txt", "the commit holds the Thread's file alone");
+    assert!(git(&repo, &["status", "--porcelain"]).contains("?? c.txt"));
+    let [(note, bad)] = notes.as_slice() else { panic!("one note: {notes:?}") };
+    assert!(!bad && note.starts_with("Committed ") && note.ends_with(": Fix the line"), "{note:?}");
+    until_step(cx, &scene, PANE, None);
+    let _ = fs::remove_dir_all(&repo);
+}
+
+#[gpui_kit::test]
+fn commit_with_no_words_takes_the_message_that_the_panels_box_holds_and_else_says_what_to_do_and_changes_nothing(cx: &mut TestAppContext) {
+    let (_gh, repo) = (StandIn::new("g4-box"), dirty("slash-box"));
+    let scene = scene(cx, (1280.0, 800.0), &repo, &[PANE], true);
+    hear(cx, &scene, PANE, &edited(&repo, &["a.txt"]));
+    until_step(cx, &scene, PANE, Some(GitStep::Commit));
+
+    // No words and nothing in the box: told what to do, and the files are left as they were.
+    ask_the_window(cx, &scene, PANE, crate::chat_ui::GitAsk::Commit(String::new()));
+    let notes = until_notes(cx, &scene, PANE, 1);
+    assert_eq!(notes, [("Say what it is for: /commit and a few words".to_string(), true)]);
+    assert!(staged(&repo).is_empty() && subjects(&repo) == ["Start"], "nothing was staged or committed");
+
+    // The panel shows the folder, and a message is written in its box (as `Write it for me` writes it): that is the message.
+    cx.update_window(scene.handle, |_, window, cx| {
+        scene.workspace.update(cx, |ws, cx| {
+            ws.files.card.changes_scope = card::ReviewScope::Uncommitted;
+            ws.card_open(card::View::Changes, window, cx);
+        })
+    })
+    .expect("the window is open");
+    for _ in 0..12 {
+        beat(cx, &scene);
+    }
+    cx.update_window(scene.handle, |_, window, cx| {
+        scene.workspace.update(cx, |ws, cx| {
+            let message = ws.files.card.ship.message.clone().expect("the commit box");
+            message.update(cx, |message, cx| message.set_value("Written for me", window, cx));
+        })
+    })
+    .expect("the window is open");
+    ask_the_window(cx, &scene, PANE, crate::chat_ui::GitAsk::Commit(String::new()));
+    let notes = until_notes(cx, &scene, PANE, 2);
+    assert_eq!(subjects(&repo), ["Written for me", "Start"]);
+    assert!(notes[1].0.ends_with(": Written for me") && !notes[1].1, "{notes:?}");
+    let _ = fs::remove_dir_all(&repo);
+}
+
+#[gpui_kit::test]
+fn a_hook_that_says_no_is_told_in_words_and_nothing_is_committed(cx: &mut TestAppContext) {
+    use std::os::unix::fs::PermissionsExt;
+    let (_gh, repo) = (StandIn::new("g4-hook"), dirty("slash-hook"));
+    let hooks = repo.join("hooks-here");
+    fs::create_dir_all(&hooks).unwrap();
+    fs::write(hooks.join("pre-commit"), "#!/bin/sh\necho 'no commits today' >&2\nexit 1\n").unwrap();
+    fs::set_permissions(hooks.join("pre-commit"), fs::Permissions::from_mode(0o755)).unwrap();
+    git(&repo, &["config", "core.hooksPath", hooks.to_str().unwrap()]);
+    let scene = scene(cx, (1280.0, 800.0), &repo, &[PANE], true);
+    hear(cx, &scene, PANE, &edited(&repo, &["a.txt"]));
+    until_step(cx, &scene, PANE, Some(GitStep::Commit));
+
+    ask_the_window(cx, &scene, PANE, crate::chat_ui::GitAsk::Commit("Try it".to_string()));
+    let notes = until_notes(cx, &scene, PANE, 1);
+    assert_eq!(notes, [("a git hook stopped it: no commits today".to_string(), true)], "the hook's own words, in a red note");
+    assert_eq!(subjects(&repo), ["Start"], "nothing was committed");
+    let _ = fs::remove_dir_all(&repo);
+}
+
+#[gpui_kit::test]
+fn when_no_file_the_thread_changed_is_waiting_stage_and_commit_say_so_quietly_and_do_nothing(cx: &mut TestAppContext) {
+    let (_gh, repo) = (StandIn::new("g4-nothing"), dirty("slash-nothing"));
+    let scene = scene(cx, (1280.0, 800.0), &repo, &[PANE], true);
+    // The Thread changed `b.txt`, which is committed as it is: a.txt is changed, and is not the Thread's.
+    hear(cx, &scene, PANE, &edited(&repo, &["b.txt"]));
+    until_known(cx, &scene, PANE);
+    ask_the_window(cx, &scene, PANE, crate::chat_ui::GitAsk::Stage);
+    let notes = until_notes(cx, &scene, PANE, 1);
+    assert_eq!(notes, [("Nothing to stage: no file this Thread changed is waiting".to_string(), false)]);
+    assert!(staged(&repo).is_empty());
+    let _ = fs::remove_dir_all(&repo);
+}

@@ -396,11 +396,15 @@ pub enum Builtin {
     Fork,
     Undo,
     Diff,
+    /// `/stage`: the files this Thread changed are put in the next commit (`g4`; the window does it, in a repository).
+    Stage,
+    /// `/commit`: the same, and the commit, with the words after the name for its message.
+    Commit,
 }
 
 impl Builtin {
     /// All of them, in the order that the menu lists them.
-    pub const ALL: [Builtin; 10] = [
+    pub const ALL: [Builtin; 12] = [
         Builtin::Model,
         Builtin::Thinking,
         Builtin::Mode,
@@ -411,6 +415,8 @@ impl Builtin {
         Builtin::Fork,
         Builtin::Undo,
         Builtin::Diff,
+        Builtin::Stage,
+        Builtin::Commit,
     ];
 
     /// The names it answers to, its own first.
@@ -426,6 +432,8 @@ impl Builtin {
             Builtin::Fork => &["fork"],
             Builtin::Undo => &["undo", "revert"],
             Builtin::Diff => &["diff", "changes"],
+            Builtin::Stage => &["stage"],
+            Builtin::Commit => &["commit"],
         }
     }
 
@@ -442,7 +450,15 @@ impl Builtin {
             Builtin::Fork => "Branch this Thread into a new tab",
             Builtin::Undo => "Go back to before your last message",
             Builtin::Diff => "Open the changes of the project",
+            Builtin::Stage => "Stage the files this Thread changed",
+            Builtin::Commit => "Commit the files this Thread changed",
         }
+    }
+
+    /// It is a step of git for the folder of the Thread (`g4`). The agent's own `/commit`, and a skill of that name, are theirs where they
+    /// exist: a person who has one keeps it, and the window offers its own only where nothing of the name is there already.
+    pub fn is_git(self) -> bool {
+        matches!(self, Builtin::Stage | Builtin::Commit)
     }
 
     /// The one that goes by `name`, in any case.
@@ -606,6 +622,8 @@ pub struct Talk {
     /// has one wherever its program is, but dsh: its screen is a profile in dsh's home that the person makes, and that home is looked
     /// into on this computer only (a dsh on another computer is a Thread, as far as this window can tell).
     pub screen: bool,
+    /// The folder of the Thread is a git repository that git has said how it stands (`/stage` and `/commit` are for such a folder).
+    pub git: bool,
 }
 
 impl Talk {
@@ -619,6 +637,7 @@ impl Talk {
             last_user: log.items.iter().rposition(|item| matches!(item, Item::User { queued: false, .. })),
             working: log.working.is_some(),
             screen: Product::named(&log.who).is_some_and(|product| product.has_screen(local)),
+            git: false,
         }
     }
 
@@ -673,6 +692,8 @@ pub fn builtins(talk: &Talk) -> Vec<Builtin> {
             Builtin::Fork => talk.terminal().is_some() && talk.last_user.is_some(),
             Builtin::Undo => talk.last_user.is_some(),
             Builtin::Diff => true,
+            // In a repository, and where the agent has no command of the name (a skill of the name is looked for where the skills are known).
+            Builtin::Stage | Builtin::Commit => talk.git && !talk.has(&[], builtin.names()[0]),
         })
         .collect()
 }
@@ -744,7 +765,7 @@ fn screen_only(talk: &Talk) -> impl Iterator<Item = &'static &'static str> {
 /// without the names that the window's own took), and the commands of the agent's screen, once something is typed that they begin with.
 pub fn offers(talk: &Talk, skills: &[Skill], typed: &str, most: usize) -> Vec<Offer> {
     let typed = typed.to_lowercase();
-    let own = builtins(talk);
+    let own: Vec<Builtin> = builtins(talk).into_iter().filter(|which| !(which.is_git() && talk.has(skills, which.names()[0]))).collect();
     let taken = |name: &str| own.iter().any(|which| which.names().iter().any(|known| known.eq_ignore_ascii_case(name)));
     let footer = talk.footer();
     let mut first: Vec<(u8, usize, Offer)> = Vec::new();
@@ -820,7 +841,7 @@ pub fn said(talk: &Talk, skills: &[Skill], text: &str) -> Said {
         if which.is_said() {
             return Said::Agent;
         }
-        if builtins(talk).contains(&which) {
+        if builtins(talk).contains(&which) && !(which.is_git() && talk.has(skills, name)) {
             return Said::Own(which, words.to_string());
         }
         return if talk.has(skills, name) { Said::Agent } else { Said::Cannot(cannot(which, talk)) };
@@ -865,6 +886,8 @@ fn cannot(which: Builtin, talk: &Talk) -> String {
         Builtin::Model => format!("{who} has no model to switch."),
         Builtin::Thinking => format!("{who} has no thinking level to set."),
         Builtin::Mode => format!("{who} has no mode to change."),
+        Builtin::Stage => "This folder has no git repository to stage in.".to_string(),
+        Builtin::Commit => "This folder has no git repository to commit in.".to_string(),
         Builtin::Compact | Builtin::Diff => format!("/{} is not available in this Thread.", which.names()[0]),
     }
 }
@@ -1191,6 +1214,8 @@ mod omp_window_tests;
 mod omp_door_tests;
 #[cfg(test)]
 mod thread_tests;
+#[cfg(test)]
+mod git_words_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1562,7 +1587,7 @@ mod tests {
     /// A thread of `who` whose screen is there wherever the agent is one that Cursio knows: the fact is the stand-in's, so that no test of the
     /// menu reads the dsh home of the person who runs it (`dsh_screen_tests` says what happens where dsh has none).
     fn talk(who: &str, settings: Vec<Setting>, commands: Vec<Command>) -> Talk {
-        Talk { who: who.into(), ready: true, settings, commands, last_user: Some(1), working: false, screen: Product::named(who).is_some() }
+        Talk { who: who.into(), ready: true, settings, commands, last_user: Some(1), working: false, screen: Product::named(who).is_some(), git: false }
     }
 
     fn claude() -> Talk {
@@ -1623,8 +1648,11 @@ mod tests {
         let fresh = Talk { last_user: None, ..talk("Claude", vec![], vec![]) };
         assert_eq!(builtins(&fresh), [Builtin::Compact, Builtin::New, Builtin::Diff]);
         // Every one of them, for an agent that has what they need.
-        let every = talk("Codex", vec![models(), levels(), modes(), setting("fast-mode", "", "false", &[("true", "On"), ("false", "Off")])], vec![]);
+        let every = Talk { git: true, ..talk("Codex", vec![models(), levels(), modes(), setting("fast-mode", "", "false", &[("true", "On"), ("false", "Off")])], vec![]) };
         assert_eq!(builtins(&every), Builtin::ALL.to_vec());
+        // The two steps of git are the window's only where git has said how the folder stands: in a folder that is no repository there is nothing to stage.
+        let no_git = builtins(&Talk { git: false, ..every });
+        assert_eq!(no_git, Builtin::ALL.iter().copied().filter(|each| !matches!(each, Builtin::Stage | Builtin::Commit)).collect::<Vec<_>>());
         // An agent that is not one of the eight has no terminal to start another thread in, and no compacting of its own.
         assert_eq!(builtins(&helper()), [Builtin::Model, Builtin::Mode, Builtin::Plan, Builtin::Undo, Builtin::Diff]);
         // dsh has a screen of its own now, so its pane starts the next Thread and a branch by it, as the others' do.
