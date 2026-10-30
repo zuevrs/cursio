@@ -19,14 +19,15 @@ pub struct Added {
 /// What a pull request into `base` is compared with. The remote's own branch where the project has it, because that is what GitHub
 /// compares with, and the local branch of the same name may be behind it or ahead of it; else the branch by the name it has here, else a
 /// name that already says where it is (`origin/main`). A name that is not one a branch can have, and one that no branch has, is refused
-/// before git is given it.
+/// before git is given it. What is given back is the branch's WHOLE name (`refs/heads/dev`): a tag of the same name would be read first
+/// for the short one (b439, `base_ref`).
 fn against(root: &Path, base: &str) -> Result<String, Error> {
     if !branch_name(base) {
         return Err(Error::BadName { name: base.to_string() });
     }
-    for (full, name) in [(format!("refs/remotes/origin/{base}"), format!("origin/{base}")), (format!("refs/heads/{base}"), base.to_string()), (format!("refs/remotes/{base}"), base.to_string())] {
+    for full in [format!("refs/remotes/origin/{base}"), format!("refs/heads/{base}"), format!("refs/remotes/{base}")] {
         if git(root, &["rev-parse", "--verify", "--quiet", &full], QUICK, true, None)?.ok() {
-            return Ok(name);
+            return Ok(full);
         }
     }
     Err(Error::BadName { name: base.to_string() })

@@ -202,7 +202,10 @@ fn a_merge_that_git_cannot_make_is_unknown_and_not_a_guess() {
         assert_eq!(probe_with(&program, &place.dir, "main", Duration::from_secs(30)).unwrap(), Probe::Unknown { base: "main".into() }, "{name}");
         // It was the merge that failed: a probe that gave up sooner would pass this test for the wrong reason.
         let asked = std::fs::read_to_string(place.dir.join(format!("{name}-git.calls"))).unwrap();
-        assert_eq!(asked.lines().count(), 3, "{name}: the version, the commits, and the merge: {asked}");
+        // Mended to the new fact (b439): the base's name is looked for among the branches first (`for-each-ref`), so that a tag of its name is not
+        // read for it, and that is a call more than the three there were.
+        assert_eq!(asked.lines().count(), 4, "{name}: the version, the branches of the base's name, the commits, and the merge: {asked}");
+        assert!(asked.lines().nth(1).unwrap().contains("for-each-ref --format=%(refname) refs/heads/main refs/remotes/main"), "{name}: {asked}");
         assert!(asked.lines().last().unwrap().contains("merge-tree --write-tree --name-only --no-messages -z"), "{name}: {asked}");
     }
 }
