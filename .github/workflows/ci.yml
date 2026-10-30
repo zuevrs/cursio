@@ -2,16 +2,20 @@ name: CI
 
 # What runs where, and why:
 #
-# * Linux, on every push: the part of Cursio that has no window (the session
-#   server, the CLI, the remote install). It is cheap, and it is what runs on a
-#   far computer.
-# * macOS, by hand, on a version tag, and once a week: the window and
-#   everything else. The first build of the window's libraries takes a while,
-#   and macOS minutes cost ten times as much as Linux ones in a private
-#   repository; when the repository is public, add `push` and `pull_request`
-#   to `on:` and let it run every time.
-# * The dependencies, on every push and once a week: licences, known
-#   vulnerabilities and where the code comes from (see deny.toml).
+# * Where. The repository variable CI_RUNS_ON says it. With none, every job runs on GitHub's own machines (Ubuntu 24.04, macOS 15), as
+#   it always did. Set to ["self-hosted","cursio-mini"], every job runs on our own Mac, on the runner that release/runner/runner_mini.sh
+#   puts there (release/RUNNER.md says what that runner is, what it can reach, and what to do before the repository is public). To go
+#   back, delete the variable. Only what belongs to one kind of machine says so in its own `if:`.
+# * Linux, on every push: the part of Cursio that has no window (the session server, the CLI, the remote install). It is cheap, and it
+#   is what runs on a far computer. On our own Mac it also checks the Linux target, as the local gate does.
+# * macOS, on every push and on every pull request of THIS repository when CI_RUNS_ON is set: our own Mac costs nothing a minute. With
+#   no variable it stays as it was, by hand, on a version tag and once a week, because GitHub's macOS minutes cost ten times as much as
+#   Linux ones in a private repository. (A public repository pays nothing for them: then delete the second half of that `if:`.)
+# * The dependencies, on every push and once a week: licences, known vulnerabilities and where the code comes from (see deny.toml).
+#
+# A pull request from a FORK never runs on our own Mac (it would be a stranger's code on our machine): the `if:` of every job says so,
+# and no workflow here uses pull_request_target. A job on our own Mac first waits while the Mac is marked quiet for a measurement, and
+# takes the one lock so that two jobs never run together (release/runner/wait_quiet.sh).
 
 on:
   push:
@@ -37,37 +41,87 @@ permissions:
 jobs:
   linux:
     name: Linux (no window)
-    runs-on: ubuntu-24.04
+    if: vars.CI_RUNS_ON == '' || github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '["ubuntu-24.04"]') }}
     steps:
       - uses: actions/checkout@v4
         with:
           # The run's token stays out of .git/config: cargo runs the build scripts of every crate, and none of them needs it.
           persist-credentials: false
+      - name: Wait for a quiet Mac
+        if: runner.environment == 'self-hosted'
+        run: bash release/runner/wait_quiet.sh
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: ${{ env.RUST_VERSION }}
           components: clippy
+      # Our own Mac: cargo goes through mbx (the machine's shared build cache and its pool of compilers, as the local gate does), and
+      # the tests get a settings file of their own, empty, as a runner of GitHub's has (they read the settings of whoever runs them).
+      - name: This Mac's build tools
+        if: runner.environment == 'self-hosted'
+        shell: bash
+        run: |
+          shim="$HOME/Library/Application Support/mbx/bin"
+          if [ -x "$shim/cargo" ]; then
+            echo "$shim" >> "$GITHUB_PATH"
+            echo "cargo goes through mbx"
+          else
+            echo "::warning::there is no mbx shim at $shim: the build goes on with plain cargo"
+          fi
+          : > "$RUNNER_TEMP/cursio-config.toml"
+          echo "CURSIO_CONFIG=$RUNNER_TEMP/cursio-config.toml" >> "$GITHUB_ENV"
       - uses: Swatinem/rust-cache@v2
+        if: runner.environment == 'github-hosted'
       - name: Clippy
         run: cargo clippy --locked --release --all-targets --no-default-features -- -D warnings
       - name: Tests
         run: cargo test --locked --release --no-default-features
+      # What the local gate does for the Linux computers: GitHub's Linux runner builds that target natively and needs neither step.
+      - name: Linux target (our own Mac)
+        if: runner.environment == 'self-hosted'
+        run: rustup target add x86_64-unknown-linux-gnu
+      - name: Clippy for the Linux target (our own Mac)
+        if: runner.environment == 'self-hosted'
+        run: cargo clippy --locked --release --no-default-features --target x86_64-unknown-linux-gnu --all-targets -- -D warnings
+      - name: Let the Mac go
+        if: always() && runner.environment == 'self-hosted'
+        run: bash release/runner/wait_quiet.sh release
 
   macos:
     name: macOS (window and everything)
-    # Not on every push: see the note at the top.
-    if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || startsWith(github.ref, 'refs/tags/v')
-    runs-on: macos-15
+    # Held back by the cost of GitHub's macOS minutes only when the job runs there: see the note at the top.
+    if: >-
+      (vars.CI_RUNS_ON == '' || github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+      && (vars.CI_RUNS_ON != '' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || startsWith(github.ref, 'refs/tags/v'))
+    runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '["macos-15"]') }}
     steps:
       - uses: actions/checkout@v4
         with:
           # The run's token stays out of .git/config: cargo runs the build scripts of every crate, and none of them needs it.
           persist-credentials: false
+      - name: Wait for a quiet Mac
+        if: runner.environment == 'self-hosted'
+        run: bash release/runner/wait_quiet.sh
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: ${{ env.RUST_VERSION }}
           components: clippy
+      # Our own Mac: as in the Linux job above.
+      - name: This Mac's build tools
+        if: runner.environment == 'self-hosted'
+        shell: bash
+        run: |
+          shim="$HOME/Library/Application Support/mbx/bin"
+          if [ -x "$shim/cargo" ]; then
+            echo "$shim" >> "$GITHUB_PATH"
+            echo "cargo goes through mbx"
+          else
+            echo "::warning::there is no mbx shim at $shim: the build goes on with plain cargo"
+          fi
+          : > "$RUNNER_TEMP/cursio-config.toml"
+          echo "CURSIO_CONFIG=$RUNNER_TEMP/cursio-config.toml" >> "$GITHUB_ENV"
       - uses: Swatinem/rust-cache@v2
+        if: runner.environment == 'github-hosted'
       # With `--features offscreen`, the shape the tests are written for (docs/REFERENCE.md): many test modules use what
       # `gpui-kit/test-support` gives, so the plain window shape does not compile its own test target.
       - name: Clippy
@@ -77,15 +131,36 @@ jobs:
       # reads the machine: mend the test, and do not skip it.
       - name: Tests
         run: cargo test --locked --release --features offscreen
+      - name: Let the Mac go
+        if: always() && runner.environment == 'self-hosted'
+        run: bash release/runner/wait_quiet.sh release
 
   dependencies:
     name: Dependencies (licences, advisories, sources)
-    runs-on: ubuntu-24.04
+    if: vars.CI_RUNS_ON == '' || github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '["ubuntu-24.04"]') }}
     steps:
       - uses: actions/checkout@v4
         with:
           # The run's token stays out of .git/config: cargo runs the build scripts of every crate, and none of them needs it.
           persist-credentials: false
+      - name: Wait for a quiet Mac
+        if: runner.environment == 'self-hosted'
+        run: bash release/runner/wait_quiet.sh
       - uses: EmbarkStudios/cargo-deny-action@v2
+        if: runner.environment == 'github-hosted'
         with:
           command: check
+      # That action is a container, which a Mac cannot run. Our own Mac installs cargo-deny itself, once, and keeps it (the newest
+      # release of the 0.18 line or later at the time; `cargo install --locked --force cargo-deny` takes it forward), and runs what the
+      # action runs: `cargo deny --all-features check`.
+      - name: cargo-deny (our own Mac)
+        if: runner.environment == 'self-hosted'
+        shell: bash
+        run: |
+          command -v cargo-deny > /dev/null 2>&1 || cargo install --locked cargo-deny
+          cargo deny --version
+          cargo deny --all-features check
+      - name: Let the Mac go
+        if: always() && runner.environment == 'self-hosted'
+        run: bash release/runner/wait_quiet.sh release

@@ -2,11 +2,21 @@
 
 This page is for whoever makes a release of Cursio: a dmg for Macs with Apple silicon, on GitHub.
 
-A release starts with a **tag** `vX.Y.Z` (or `vX.Y.Z-alpha.N` for a test version) on a commit that is already on GitHub and already checked. The tag starts the workflow `Release` (`.github/workflows/release.yml`). It builds `Cursio-X.Y.Z-arm64.dmg` on a GitHub Mac and leaves a **draft** release in this same repository, made with the run's own token: there is no token and no variable to make. A person reads the draft and presses **Publish**. Nothing is public before that. While the repository is private, only the people who have access to it see the release.
+A release starts with a **tag** `vX.Y.Z` (or `vX.Y.Z-alpha.N` for a test version) on a commit that is already on GitHub and already checked. The tag starts the workflow `Release` (`.github/workflows/release.yml`). It builds `Cursio-X.Y.Z-arm64.dmg` on a Mac (a GitHub Mac, or our own Mac mini: see "Where the dmg is built" below) and leaves a **draft** release in this same repository, made with the run's own token: there is no token to make. A person reads the draft and presses **Publish**. Nothing is public before that. While the repository is private, only the people who have access to it see the release.
 
 Pushing `main`, pushing a tag and pressing Publish are the owner's to do, or to say yes to.
 
 What goes into a release, always these five files: the dmg, its `.sha256`, `SHA256SUMS`, `THIRD-PARTY-LICENSES.txt` and `INSTALL.md`.
+
+## Where the dmg is built
+
+On a GitHub Mac, unless the repository variable `CI_RUNS_ON` is set. Set to `["self-hosted","cursio-mini"]`, the same workflow runs on our own Mac mini, on the runner that `release/RUNNER.md` describes (what it is, what it can reach, how to install and remove it, and what to do before the repository is public). On the Mac mini:
+
+- the dmg is built from a clean checkout with plain cargo, the way a person builds it there by hand, and it is **unsigned**: that run never signs and never notarizes, whatever secrets exist;
+- `SHA256SUMS`, the `.sha256` of the dmg and the notes are made by the same steps as on a GitHub Mac, and the same five files are kept on the run's page and in the draft;
+- the job waits while the Mac is marked quiet for a measurement (90 minutes at most), so a release started on a busy day may start late; the job's limit of 150 minutes counts that wait too;
+- what the owner does to publish is the same as anywhere (step 8 below): untick `Set as a pre-release`, tick `Set as the latest release`, press the green button;
+- to go back to GitHub's Macs, delete the variable.
 
 ## A. Once, before the first release
 
@@ -78,7 +88,8 @@ Nothing here is in `release.yml` yet, because no secret exists yet. Do the three
 - **`Apple did not accept`:** Apple's log is printed in the step. The usual causes are a file that is not signed, no hardened runtime, no secure timestamp.
 - **The job `DRAFT release` stops** (the run is not allowed to write to the repository: Settings, Actions, General, Workflow permissions; or a release of that tag that is already there): mend it, then on the run's page click **Re-run failed jobs**. The build is not made again. To use a tag a second time, delete the draft in the web page first. A published release is never replaced under the same tag.
 - **The first run after the line `--remap-path-prefix` was added is slow, once:** the Build step of `release.yml` gives cargo `RUSTFLAGS=--remap-path-prefix=$HOME/.cargo=/cargo` (one flag, and nothing else may be added to it without a new look), so that the app and the two programs for Linux computers name the files of their libraries `/cargo/registry/...` and not with the build account's home folder. That is another build for cargo, so the first run compiles every crate again: the cache holds crates built without the flag, and cargo does not use them. If every later run is still that slow, the cache entry of this `Cargo.lock` was written before the flag and is not written again: add the line `key: remap` under `shared-key: release` of the cache step once, which makes a new entry.
-- **The build is slow, or over the free minutes:** in a private repository macOS minutes count ten times (the head of `.github/workflows/ci.yml`). A public repository pays nothing.
+- **The build is slow, or over the free minutes:** in a private repository macOS minutes count ten times (the head of `.github/workflows/ci.yml`). A public repository pays nothing. On our own Mac mini (see "Where the dmg is built") they cost nothing.
+- **A job on the Mac mini stays at `Wait for a quiet Mac`:** the Mac is marked quiet for a measurement, or another job holds its one lock. `bash release/runner/wait_quiet.sh status` says which and for how long; after 90 minutes the job fails with a plain line, and **Re-run failed jobs** starts it again. `bash release/runner/runner_mini.sh status` says whether the runner is alive.
 
 ## Bumping the version
 
