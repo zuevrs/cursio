@@ -19,6 +19,7 @@ mod tool_titles;
 mod tools;
 mod picture_alone;
 mod send_now_compact;
+mod folder_removed;
 mod steer_files;
 mod mcp_library;
 mod turns;

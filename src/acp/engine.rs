@@ -5,6 +5,7 @@ mod updates;
 mod keep;
 mod swap;
 mod account;
+mod folder;
 mod retry;
 mod asleep;
 mod door;
@@ -737,6 +738,8 @@ pub struct Engine {
     pub(super) held_wakes_dropped: usize,
     /// Whether the active turn was started by a `/compact` prompt.
     pub(super) compacting: bool,
+    /// Whether the folder of the Thread was on the disk as the engine began: only then can it be removed from under it (`folder.rs`).
+    pub(super) folder_was_there: bool,
     /// Last `Done`/`Error` message seen per child pane since that child last worked, used to coalesce duplicate end wakes.
     pub(super) ended_children: HashMap<u32, Option<String>>,
     /// Last cumulative `(usage, cost_nanos)` reported by `usage_update` in this session, for computing the delta.
@@ -805,6 +808,7 @@ impl Engine {
             .clone()
             .or_else(|| opts.command.first().map(|program| base_name(program)))
             .unwrap_or_default();
+        let folder_was_there = opts.cwd.is_dir();
         Engine {
             opts,
             look,
@@ -871,6 +875,7 @@ impl Engine {
             held_wakes: VecDeque::new(),
             held_wakes_dropped: 0,
             compacting: false,
+            folder_was_there,
             ended_children: HashMap::new(),
             last_usage: None,
             still_starting_said: false,
