@@ -37,3 +37,5 @@ pub(in crate::chat_ui) use slot::Slot;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod running_tests;
