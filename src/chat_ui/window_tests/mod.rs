@@ -246,3 +246,4 @@ mod ask_attach_set;
 mod scale_thread_view;
 mod real_dsh_bar;
 mod real_switches;
+mod quiet_caret;
