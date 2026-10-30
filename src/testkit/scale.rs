@@ -15,9 +15,10 @@
 //!
 //! A budget is a number of milliseconds of CPU that was measured on the Mac mini, and a machine that is slower than the mini (a laptop that is
 //! swapping, a build that runs beside) costs every row more with nothing changed in the code: its exponent stays a loop's and its CPU goes up by
-//! a factor. `yardstick` is how much slower THIS machine is right now, read on the thread's own CPU clock from a fixed piece of work that is no
-//! part of the app, and `Row::grow` keeps the largest reading that it saw (`Grown::slowness`) so that `budgets::check` scales its bound by it. The
-//! exponents are ratios and need no scaling.
+//! a factor. `yardstick` is how much slower a core THIS machine gives a thread than the mini's quick core, right now: read on the thread's own CPU
+//! clock from a fixed piece of work that is no part of the app, and the LEAST of several readings, so that it follows how quick the core is and not how
+//! many others the thread shares it with. `Row::grow` keeps the largest reading that it saw (`Grown::slowness`) so that `budgets::check` scales its bound
+//! by it. The exponents are ratios and need no scaling.
 //!
 //! Every row prints one line, `SCALE row | n | cpu | peak | exponent time | exponent memory | verdict | machine`, so that a run with `--nocapture` is the table.
 
@@ -73,24 +74,25 @@ const RUNS: usize = 3;
 
 // ---- the yardstick ----------------------------------------------------------------------------------------------------------------------
 
-/// What `yardstick()` reads on the Mac mini (macOS 15, 4 quick cores and 6 slow ones: the machine that the table of
-/// `scale_audit_tests/budgets.rs` was measured on), in microseconds: 800, written on 2026-10-29 (fix134 t2). It is UNDER what the mini reads
-/// in the load that the gate runs it in, on purpose: at load 12 to 17 the median of 200 readings was 1.2 to 1.4 ms, the ninetieth 1.4 to
-/// 1.9 ms and the most 1.6 to 2.2 ms, and a thread alone on a quick core read 0.5 ms (the least). A thread that the system keeps on the slow
-/// cores (`taskpolicy -b`) read 1.3 to 3.0 ms, and 1.5 to 4.4 ms with a crowd of jobs beside it, while its rows cost 2.4 to 4.3 times the
-/// figures of the table (1.2 to 2.1 times their bounds, the range of the six rows that failed on a laptop in r123), and the yardstick keeps
-/// no step with them: rows that read a file or draw a window cost that machine 20 to 100 percent more than its reading says. Four runs of the
-/// six budget tests were made (the slow cores alone, with a crowd of jobs, with sixteen burners; and the cores of the gate under a load of 60),
-/// and each figure was tried against their readings: with 1,300 here three rows of the window stood over their bounds, with 1,000 one row of the
-/// table did (`sessions/tail_preview`, which reads 8 MiB of a file: it cost 3.7 times its figure and the yardstick said 1.5), with 800 none did
-/// (the least room was 4 percent for that row, and 34 percent or more for every other row). The price is that the mini in the gate's load gets a factor of
-/// 1.5 to 1.75 and is held to three times the table instead of two, and that a quiet mini (a reading under 0.8 ms) is held to the table's two.
-/// A reading under it is a factor of 1, never less (see `slowness_of`), so no bound is ever tighter than the mini's.
+/// What `yardstick()` reads on a quick core of the Mac mini (macOS 15, 4 quick cores and 6 slow ones: the machine that the table of
+/// `scale_audit_tests/budgets.rs` was measured on), in microseconds: 500, written on 2026-10-30 (fix143 i5, b431). The yardstick is the THIRD SMALLEST
+/// of 15 readings of the same work (it was the median of five until then, with 800 here), so it says how quick the core is that the thread has and
+/// little of how many others are on it: a reading in which the thread was not run for a moment, or in which a loop beside it took its cache, no
+/// longer decides. Beside sixteen busy loops on the slow cores the old one read 2.0 ms at the median, 3.8 at the ninetieth and 7.1 at the most, and a
+/// row that cost twice the table was given 7 times it (fix139 i5); this one reads 1.3 ms, 2.0 and 3.8. The medians of 40 readings of this one: 0.47 ms on a
+/// quick core when the mini is quiet (the most 0.49), 1.08 on the slow cores (`taskpolicy -b`), 1.3 on them beside the loops, 0.55 at `nice -n 19` beside
+/// 48 loops (the ninetieth 0.71: the thread is on a quick core most of the time and on a slow one now and then). 500 is a little over what a quick core
+/// reads when it is quiet, so that a quiet mini is held to the table's two and no bound is tighter than the mini's, and a slow core is given 2.2 to 2.6
+/// times that, where the rows cost the thread 2.4 to 6 times their figures (the larger numbers are beside other jobs that fill the memory, which the
+/// readings follow as well). Seven rows of the table, three times each, with this reading and the old one between the same runs, on the slow cores,
+/// beside sixteen loops and beside 48 at `nice -n 19`: the room (the bound over what the row cost; under 1 is a red test) was never under 1.5, as
+/// the old one's was never, and at the most 3.7, where the old one's was 9.6. A reading under 500 is a factor of 1, never less (see `slowness_of`).
 /// To read it again, on the mini, beside the load of the gate: `cargo test --locked --release --features offscreen
-/// testkit::scale::tests::the_yardstick_of_this_machine -- --ignored --nocapture`, and write two thirds of the `median` of the line
-/// `YARDSTICK` here with the date, then run the six budget tests under `taskpolicy -b` (the names are in the commit of fix134 t2).
+/// testkit::scale::tests::the_yardstick_of_this_machine -- --ignored --nocapture`, and write the `median` of the line `YARDSTICK` that a quiet quick
+/// core gives, a little rounded up, with the date; then run the budget tests under `taskpolicy -b` and beside sixteen busy loops, and read the room of
+/// every row from its line `SCALE` (the cost of the largest size over the bound that its factor gives).
 pub const YARDSTICK_OF_THE_MINI: Duration = Duration::from_micros(YARDSTICK_OF_THE_MINI_US);
-const YARDSTICK_OF_THE_MINI_US: u64 = 800;
+const YARDSTICK_OF_THE_MINI_US: u64 = 500;
 
 /// The words of the yardstick's table: 2 MiB, which is more than the nearest cache of a core holds, so that each step may wait for memory.
 const YARD_WORDS: usize = 1 << 18;
@@ -102,8 +104,18 @@ const YARD_STEPS: usize = 60_000;
 /// short of memory spends its time here, and the rows of the audit allocate all the time, so a yardstick with no fresh page would not see it.
 const YARD_FRESH: usize = 4 << 20;
 
-/// The readings of one `yardstick()`, of which the median is kept (a thread that was not run for a moment is in one of them, and a slow machine in all).
+/// The readings of one `yardstick_files()`, of which the median is kept (a thread that was not run for a moment is in one of them, and a slow machine in all).
 const YARD_READINGS: usize = 5;
+
+/// The readings of one `yardstick()`, of which the third smallest is kept (`kept_of`). Many, so that some of them are free of what the load does to a
+/// thread (it is taken off its core for a while, a loop beside it takes its cache): fix143 i5 found that with the median of five, which was kept
+/// before, a thread on the slow cores beside sixteen busy loops read 2.0 ms at the median and 7.1 ms at the most, while its rows cost 2 times the table.
+const YARD_COMPUTE_READINGS: usize = 15;
+
+/// Which of the readings, counting from the least, `yardstick()` keeps: the third. The least would be one reading that was quicker than the rest by
+/// chance (the clock is not exact under a few hundred microseconds, and a thread that moves to a quicker core between two readings is a quick core
+/// for one of them), and two such readings do not come together.
+const YARD_COMPUTE_KEPT: usize = 2;
 
 thread_local! {
     /// The table of the yardstick, made on the first reading of a thread and not counted in it.
@@ -142,22 +154,28 @@ fn yard_work(table: &mut [u64]) -> u64 {
     yard_walk(table, YARD_STEPS) ^ yard_pages(YARD_FRESH)
 }
 
-/// How long the thread's own CPU clock says a fixed piece of work (`yard_work`: a few milliseconds of integer and memory work) takes right now.
-/// It is the median of `YARD_READINGS` readings after one that is thrown away (the clock and the caches are warm, and the table is made).
+/// The reading that `yardstick()` keeps of the readings of one go: the `YARD_COMPUTE_KEPT`-th from the least.
+fn kept_of(readings: &mut [Duration]) -> Duration {
+    readings.sort();
+    readings[YARD_COMPUTE_KEPT.min(readings.len().saturating_sub(1))]
+}
+
+/// How long the thread's own CPU clock says a fixed piece of work (`yard_work`: a few milliseconds of integer and memory work) takes right now, on
+/// the core that the thread has: the third smallest of `YARD_COMPUTE_READINGS` readings, after one that is thrown away (the clock and the caches are
+/// warm, and the table is made). It follows how quick the core is and, little, how many others share it (see `YARDSTICK_OF_THE_MINI`).
 pub fn yardstick() -> Duration {
     YARD.with_borrow_mut(|table| {
         if table.is_empty() {
             *table = vec![1; YARD_WORDS];
         }
         black_box(yard_work(table));
-        let mut readings = [Duration::ZERO; YARD_READINGS];
+        let mut readings = [Duration::ZERO; YARD_COMPUTE_READINGS];
         for reading in &mut readings {
             let began = clock();
             black_box(yard_work(table));
             *reading = clock().saturating_sub(began);
         }
-        readings.sort();
-        readings[YARD_READINGS / 2]
+        kept_of(&mut readings)
     })
 }
 
@@ -681,6 +699,31 @@ mod tests {
     }
 
     #[test]
+    fn the_yardstick_keeps_a_low_reading_of_many_so_that_a_load_that_took_the_thread_off_its_core_is_not_a_slow_machine() {
+        let ms = Duration::from_millis;
+        // A quick core in the middle of a load: ten readings were of a thread that was off its core for a while or whose cache was taken (4 to 9
+        // ms), five were the core's own (1 ms). The median of these says 5 ms, which is what the unlucky readings say, and the third smallest does
+        // not (b431).
+        let mut loaded = [ms(5), ms(1), ms(9), ms(1), ms(7), ms(1), ms(6), ms(1), ms(8), ms(5), ms(1), ms(9), ms(6), ms(7), ms(4)];
+        assert_eq!(loaded.len(), YARD_COMPUTE_READINGS);
+        assert_eq!(kept_of(&mut loaded), ms(1), "the core's own speed shows in its quickest readings");
+        // A slow core is slow in every reading, and that is what the machine is: the kept reading is slow.
+        assert_eq!(kept_of(&mut [ms(4); YARD_COMPUTE_READINGS]), ms(4));
+        // One reading that was quicker than all the rest is chance, and it does not decide; two quick ones are a core that is.
+        let mut once = [ms(5); YARD_COMPUTE_READINGS];
+        once[7] = ms(1);
+        assert_eq!(kept_of(&mut once), ms(5), "one quick reading among slow ones is not the machine");
+        let mut twice = once;
+        twice[3] = ms(1);
+        assert_eq!(kept_of(&mut twice), ms(5), "nor are two: the third decides");
+        twice[11] = ms(1);
+        assert_eq!(kept_of(&mut twice), ms(1), "three quick readings are a quick core");
+        // The order of the readings does not matter, and there is no panic for a short list.
+        assert_eq!(kept_of(&mut [ms(3), ms(1), ms(2)]), ms(3));
+        assert_eq!(kept_of(&mut [ms(2)]), ms(2));
+    }
+
+    #[test]
     fn the_yardstick_of_files_reads_a_fixed_piece_of_work_over_a_file_and_the_folder_goes_with_the_thread() {
         let reading = yardstick_files();
         assert!(reading > Duration::ZERO, "8 MiB read from a file cost the thread some CPU");
@@ -731,7 +774,7 @@ mod tests {
         format!("least {} us | tenth {} us | median {} us | ninetieth {} us | most {} us | of {} readings", us(0), us(seen.len() / 10), us(seen.len() / 2), us(seen.len() * 9 / 10), us(seen.len() - 1), seen.len())
     }
 
-    /// Reads the yardstick many times, a moment apart, and says what to write in `YARDSTICK_OF_THE_MINI`; then the yardstick of files the same way
+    /// Reads the yardstick many times, a moment apart, and says what to write in `YARDSTICK_OF_THE_MINI` (the `median` on a quiet quick core, rounded up); then the yardstick of files the same way
     /// (the line `YARDFILES`, for `FILE_YARDSTICK_OF_THE_MINI`: fix139 i5); then the two parts of the first on their own (the walk and the fresh
     /// pages) and other sizes of each, which is what chose `YARD_STEPS` and `YARD_FRESH` (fix134 t2).
     #[test]
