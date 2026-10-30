@@ -358,6 +358,10 @@ impl Engine {
             return;
         }
         let Phase::Turn(_) = self.phase else {
+            // No turn to stop: what the Thread says is at work may be the goal of the agent, which a Stop pauses (`goal.rs`).
+            if drop_waiting && self.phase == Phase::Idle {
+                self.stop_goal(out);
+            }
             return;
         };
         // A turn that waits to be sent again has nothing at the agent to stop: the wait ends, with the card that it would have ended with.

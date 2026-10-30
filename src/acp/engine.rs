@@ -11,6 +11,7 @@ mod asleep;
 mod door;
 mod tool_ask;
 mod compaction;
+mod goal;
 
 #[cfg(test)]
 pub(crate) use self::session::learned_settings;
