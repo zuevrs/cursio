@@ -65,9 +65,12 @@ fn the_command_line_says_what_to_run_and_how() {
     let options = parse_args(&words("--name dsh -- agent"), false, false, 80).unwrap();
     assert_eq!(options.name.as_deref(), Some("dsh"));
     assert_eq!(parse_args(&words("-- agent"), false, false, 80).unwrap().name, None);
-    for bad in ["", "--bogus -- a", "--approve sometimes -- a", "--once -- a", "--approve", "--name", "--cwd /no/such/place -- a"] {
+    for bad in ["", "--bogus -- a", "--approve sometimes -- a", "--once -- a", "--approve", "--name"] {
         assert!(parse_args(&words(bad), false, false, 80).is_err(), "{bad}");
     }
+    // Mended to the new fact (b438): a folder that is gone is no mistake of the line, so it is not in the list above. `command` says it, alone
+    // and in words, and the usage is for the lines above (`folder_gone.rs`).
+    assert!(parse_args(&words("--cwd /no/such/place -- a"), false, false, 80).is_ok());
     assert_eq!(parse_args(&words("--help"), false, false, 80).unwrap_err(), "");
     assert_eq!(Approve::parse("ALL"), Some(Approve::All));
     assert_eq!(Approve::parse("maybe"), None);
