@@ -1,10 +1,12 @@
-//! A list that is not drawn does not hold the keyboard (fix140, the window monkey, seed 1010).
+//! The keyboard handle of the Changes panel always has an element that holds it (fix140, the window monkey, seed 1010; mended again in r130).
 //!
-//! `FocusChanges` (⌥⌘C, "Show what changed") puts the keyboard on the changes list of the right panel. The list is drawn only when git has
-//! been read; in a folder that is no repository, where git is not installed or where it failed with nothing read, the panel says one
-//! sentence in its place. A handle that no element holds is no keyboard at all: the window had no key context, every shortcut of it was
-//! dead, and only a click gave the keys back. While git is still being asked the list is on its way, and the key takes its handle at once
-//! (r130: the first mend took the keyboard back to the pane in that state too, and `keys_panels_gui.sh` caught it).
+//! `FocusChanges` (⌥⌘C, "Show what changed") puts the keyboard on the handle of the changes list of the right panel. The list is drawn only
+//! where git has been read; in a folder that is no repository, where git is not installed, where it failed with nothing read, and while git is
+//! still being asked, the panel says one sentence in its place. A handle that no element holds is no keyboard at all: the window had no key
+//! context, every shortcut of it was dead, and only a click gave the keys back. The first mend of the monkey's finding kept the keyboard with the
+//! pane wherever the list was not drawn at the moment of the key; that broke the key pressed at once on a panel that has not read git yet
+//! (`keys_panels_gui.sh` and `files_keys_gui.sh`: the list comes a moment later and the keyboard was not in it). So the key takes the handle
+//! always, and the body of the card holds it where the list does not (`files_view`), with Escape as the way back to the pane.
 
 use super::*;
 use crate::gitops;
@@ -34,34 +36,95 @@ fn window_of_a_folder_without_git(cx: &mut TestAppContext) -> (crate::probe::Win
     })
 }
 
-#[gpui_kit::test]
-fn show_what_changed_in_a_folder_with_no_repository_leaves_the_keyboard_in_the_pane(cx: &mut TestAppContext) {
-    let (_guard, handle, view) = window_of_a_folder_without_git(cx);
+/// What the window says about its keyboard after the key: whether the handle of the changes list has it, whether the pane has it, and the
+/// contexts of the keys (a window with no key context has none of "Workspace").
+fn keyboard_of(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Workspace>) -> (bool, bool, String) {
     cx.update_window(handle, |_, window, cx| {
-        window.press("cmd-alt-c", cx);
+        let ws = view.read(cx);
+        (
+            ws.card_stop_handle("changes-list", cx).is_focused(window),
+            ws.panes.get(&1).unwrap().view.read(cx).focus.is_focused(window),
+            window.context_stack().iter().map(|context| format!("{context:?}")).collect::<Vec<_>>().join(" "),
+        )
+    })
+    .unwrap()
+}
+
+fn press_and_draw(cx: &mut TestAppContext, handle: AnyWindowHandle, key: &'static str) {
+    cx.update_window(handle, |_, window, cx| {
+        window.press(key, cx);
         window.render_frame(cx);
         window.render_frame(cx);
     })
     .unwrap();
-    let (panel_shows_changes, pane_has_keyboard, contexts) = cx
-        .update_window(handle, |_, window, cx| {
-            let ws = view.read(cx);
-            (
-                ws.files.open && ws.files.card.view == card::View::Changes,
-                ws.panes.get(&1).unwrap().view.read(cx).focus.is_focused(window),
-                window.context_stack().iter().map(|context| format!("{context:?}")).collect::<Vec<_>>().join(" "),
-            )
-        })
-        .unwrap();
-    assert!(panel_shows_changes, "the panel opens on the changes, as the key says");
-    assert!(pane_has_keyboard, "there is no list to walk, so the keyboard stays with the pane");
-    assert!(contexts.contains("Workspace"), "and the keys of the window still have a place to go to: {contexts:?}");
 }
 
-/// What `card_changes` draws, as the keyboard has to know it: the list is held where git has been read and while it is still being asked, and a
-/// sentence that stays (no folder, no repository, no git, a failure with nothing read) holds none.
 #[gpui_kit::test]
-fn the_changes_list_counts_as_drawn_while_git_is_asked_and_not_where_a_sentence_stays(cx: &mut TestAppContext) {
+fn show_what_changed_in_a_folder_with_no_repository_puts_the_keyboard_where_an_element_holds_it(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = window_of_a_folder_without_git(cx);
+    press_and_draw(cx, handle, "cmd-alt-c");
+    let panel_shows_changes = view.read_with(cx, |ws, _| ws.files.open && ws.files.card.view == card::View::Changes);
+    let (on_the_handle, on_the_pane, contexts) = keyboard_of(cx, handle, &view);
+    assert!(panel_shows_changes, "the panel opens on the changes, as the key says");
+    assert!(on_the_handle, "the key takes the handle of the list, as it always did, and the body of the card holds it where the sentence is");
+    assert!(!on_the_pane, "the keyboard is in the panel and not in the pane");
+    assert!(contexts.contains("Workspace"), "and the keys of the window still have a place to go to (a handle that nothing holds has none): {contexts:?}");
+}
+
+#[gpui_kit::test]
+fn escape_from_the_sentence_of_the_changes_panel_gives_the_keyboard_back_to_the_pane(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = window_of_a_folder_without_git(cx);
+    press_and_draw(cx, handle, "cmd-alt-c");
+    press_and_draw(cx, handle, "escape");
+    let (on_the_handle, on_the_pane, contexts) = keyboard_of(cx, handle, &view);
+    assert!(!on_the_handle, "Escape leaves the panel");
+    assert!(on_the_pane, "and the pane has the keyboard again");
+    assert!(contexts.contains("Workspace"), "{contexts:?}");
+}
+
+/// The key pressed at once, before git has answered (`keys_panels_gui.sh`: the first press of the key on a panel that has not read git yet): the
+/// panel says it reads, the handle is taken and held, and the list that comes with the answer finds the keyboard on its handle.
+#[gpui_kit::test]
+fn show_what_changed_before_git_has_answered_takes_the_handle_and_the_list_that_comes_holds_it(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = window_of_a_folder_without_git(cx);
+    view.update(cx, |ws, _| {
+        ws.files.card.ship.trouble = None;
+        ws.files.card.ship.read = None;
+    });
+    press_and_draw(cx, handle, "cmd-alt-c");
+    let (on_the_handle, on_the_pane, contexts) = keyboard_of(cx, handle, &view);
+    assert!(on_the_handle && !on_the_pane, "the handle has the keyboard while git is still being asked");
+    assert!(contexts.contains("Workspace"), "{contexts:?}");
+    view.update(cx, |ws, _| {
+        let root = ws.files.tree.as_ref().unwrap().root().to_path_buf();
+        ws.files.card.ship.read = Some(ship::Read {
+            root,
+            status: gitops::Status {
+                branch: gitops::Branch { name: Some("main".to_string()), oid: None, upstream: None, ahead: 0, behind: 0 },
+                files: Vec::new(),
+                more: 0,
+            },
+            branch_changes: None,
+            at: std::time::Instant::now(),
+            of: Vec::new(),
+            settled: Vec::new(),
+        });
+    });
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+    let (on_the_handle, _, contexts) = keyboard_of(cx, handle, &view);
+    assert!(view.read_with(cx, |ws, _| ws.changes_list_is_drawn()), "git answered: the list is drawn");
+    assert!(on_the_handle, "the list holds the handle that the key took before it came");
+    assert!(contexts.contains("Workspace"), "{contexts:?}");
+}
+
+/// What `card_changes` draws, as the body of the card has to know it: the list holds the handle only where git has been read; every sentence (no
+/// folder, no repository, no git, git still being asked, a failure with nothing read) leaves it to the body of the card.
+#[gpui_kit::test]
+fn the_changes_list_holds_the_handle_only_where_git_has_been_read(cx: &mut TestAppContext) {
     let (_guard, _handle, view) = window_of_a_folder_without_git(cx);
     let failed = || Some(gitops::Error::Failed { code: Some(1), output: "boom".into() });
     let mut drawn = |tree: bool, trouble: Option<gitops::Error>, read: bool| {
@@ -90,6 +153,6 @@ fn the_changes_list_counts_as_drawn_while_git_is_asked_and_not_where_a_sentence_
     assert!(!drawn(true, Some(gitops::Error::NoGit), false), "no git on the computer: one sentence says so");
     assert!(!drawn(true, failed(), false), "git failed and nothing was read: the sentence with the button to try again");
     assert!(drawn(true, failed(), true), "git failed after an earlier read: the list of that read is still drawn");
-    assert!(drawn(true, None, false), "git is still being asked: the list is on its way and the key takes its handle now (keys_panels_gui.sh)");
+    assert!(!drawn(true, None, false), "git is still being asked: the panel says it reads, and the body of the card holds the handle until the list comes");
     assert!(drawn(true, None, true), "git has been read: the list is drawn");
 }

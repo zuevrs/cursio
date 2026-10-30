@@ -1814,28 +1814,21 @@ impl Workspace {
         out
     }
 
-    /// Whether `card_changes` draws the list that holds the keyboard of the panel (`card-changes-list`), or is about to: it does where git has been
-    /// read, and while git is still being asked (the list comes with the answer, and the handle waits for it as it always did), and not where the
-    /// panel says one sentence that stays (no folder, no repository, no git, a failure with nothing read). Keep it as that function is.
+    /// Whether `card_changes` draws the list (`card-changes-list`) that holds the keyboard handle of the panel: it does where git has been read, and
+    /// not where the panel says one sentence in its place (no folder, no repository, no git, the answer still to come, a failure with nothing read).
+    /// Where it does not, the sentence's own container holds that handle (`files_view`, the body of the card), so that the handle is never one that
+    /// no element holds. Keep it as `card_changes` is: the two must say the same thing, or two elements hold one handle, or none does.
     pub(in crate::workspace) fn changes_list_is_drawn(&self) -> bool {
         let ship = &self.files.card.ship;
-        self.files.tree.is_some()
-            && !matches!(ship.trouble, Some(gitops::Error::NotARepo | gitops::Error::NoGit))
-            && (ship.read.is_some() || ship.trouble.is_none())
+        self.files.tree.is_some() && !matches!(ship.trouble, Some(gitops::Error::NotARepo | gitops::Error::NoGit)) && ship.read.is_some()
     }
 
     /// Opens the Changes panel if closed and puts keyboard focus on its changes list, selecting the peeked change or the current pick.
+    /// The handle is taken at once, also where the list is not drawn yet or at all: what holds it then is the panel's body (see
+    /// `changes_list_is_drawn`), so the keyboard is always somewhere the keys of the window can go from (the window monkey, seed 1010, found
+    /// a handle that nothing held), and where the list comes a moment later the handle is its (`keys_panels_gui.sh`, `files_keys_gui.sh`).
     pub(in crate::workspace) fn focus_changes_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.card_open(super::View::Changes, window, cx);
-        // Where the panel says a sentence that stays in place of the list, a handle that no element holds is no keyboard at all: the window had no
-        // key context and every key of it was dead until a click (found by the window monkey, seed 1010). The keyboard stays with the pane there.
-        // While git is still being asked the list is on its way, and the handle is taken now (r130: `keys_panels_gui.sh` is the first press of
-        // the key on a panel that has not read git yet).
-        if !self.changes_list_is_drawn() {
-            self.focus_current(window, cx);
-            cx.notify();
-            return;
-        }
         let rows = self.ship_visual_rows();
         if !rows.is_empty() {
             let review_scope = self.files.card.changes_scope;
