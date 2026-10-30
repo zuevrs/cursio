@@ -492,7 +492,9 @@ impl Engine {
         let expected_turn = self.agent_turn_id.clone().unwrap_or_else(|| turn_id.to_string());
         let session = self.session.clone().unwrap_or_default();
         let notice_msg = vendor.acp_quirks.promote_queued_notice(self.opts.omp_rpc, &saying.text);
-        let request_msg = if self.opts.omp_rpc {
+        // Codex's request carries the words of a message and nothing else: a message that has files goes the way that every agent has (the turn is
+        // stopped, and the message goes as a prompt, with its files), and never as a steer that drops them while the Thread shows it as sent with them.
+        let request_msg = if self.opts.omp_rpc || !saying.files.is_empty() {
             None
         } else {
             vendor.acp_quirks.steer_turn_request(&session, &expected_turn, &saying.text)
