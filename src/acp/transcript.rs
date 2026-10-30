@@ -171,11 +171,11 @@ pub(super) fn notes_left_out_words() -> String {
 /// How many lines of a plan are shown; it is long, and what is shown of it is to judge by.
 pub(super) const MOST_PLAN: usize = 40;
 pub(super) const MOST_LINE: usize = 160;
-/// How long the line of a kept picture may be: the address of a file of the user's own `$TMPDIR` (at most a path, which percent-encoding can triple).
+/// How long the line of a kept picture may be: the address of a file in the folder of the user's own data (at most a path, which percent-encoding can triple).
 const MOST_PICTURE_LINE: usize = 4096;
 
 /// Whether this line of what a tool gave back is only the address of a picture that was kept (`picture_text` wrote it). It is not cut at
-/// `MOST_LINE` like the words are: a `$TMPDIR` that is long, or a folder with spaces in its name, makes the address longer than a line of a
+/// `MOST_LINE` like the words are: a home folder that is long, or a folder with spaces in its name (`Application Support` is one), makes the address longer than a line of a
 /// card, and the card then has no picture and a line of words that begins with `![image](file:///`.
 fn is_kept_picture(line: &str) -> bool {
     let line = line.trim_end();
@@ -225,13 +225,12 @@ const MOST_ASK_IMAGE: u64 = 10 << 20;
 /// How long an inline `data:image/...;base64,...` string on `AskPicture` may be (128 KiB).
 const MOST_DATA_URI: usize = 128 * 1024;
 
-/// Where the pictures that a tool or an agent gave are kept: among the temporary files. A test build keeps them with the other folders of
-/// the test process, which go when it ends.
+/// Where the pictures that a tool or an agent gave are kept: in the folder of Cursio's own data, which nothing clears but the cap of
+/// `kept_pictures`. They were among the temporary files, which the system clears in time, and a Thread that was loaded from its history, or
+/// that was open a week, showed an empty sign where a picture had been (b449). A test build keeps them in the data folder of the test process,
+/// which goes when it ends.
 fn images_dir() -> std::path::PathBuf {
-    #[cfg(test)]
-    return crate::testkit::scratch::process_dir("cursio-images");
-    #[cfg(not(test))]
-    std::env::temp_dir().join("cursio-images")
+    crate::kept_pictures::images_dir()
 }
 
 /// The file that the picture of an `image` block is kept in. A picture is kept only if it says that it is a kind that is shown as it is
@@ -241,7 +240,7 @@ fn kept_picture(content: &Value) -> Option<std::path::PathBuf> {
     keep_picture(&bytes, extension, &images_dir()).ok()
 }
 
-/// An `AskPicture` from a base64 `image` content block, saved in `$TMPDIR/cursio-images` with a bounded `data_uri`.
+/// An `AskPicture` from a base64 `image` content block, saved in the folder of the pictures (`images_dir`) with a bounded `data_uri`.
 fn kept_ask_picture(content: &Value) -> Option<crate::chat::AskPicture> {
     let (extension, mime, bytes) = decoded_picture_block(content)?;
     let path = keep_picture(&bytes, extension, &images_dir()).ok()?;
@@ -273,7 +272,7 @@ fn decoded_picture_block(content: &Value) -> Option<(&'static str, &'static str,
 }
 
 /// Scans `text` for Markdown images `![alt](target)` that resolve to a safe local raster picture inside `cwd` or
-/// `$TMPDIR/cursio-images`, strips the valid tokens from the returned text, and returns at most four `AskPicture`s.
+/// the folder of the pictures (`images_dir`, or the one that held them before), strips the valid tokens from the returned text, and returns at most four `AskPicture`s.
 pub(crate) fn extract_pictures(text: &str, cwd: &std::path::Path) -> (String, Vec<crate::chat::AskPicture>) {
     let mut kept = String::with_capacity(text.len());
     let mut pictures = Vec::new();
@@ -381,8 +380,8 @@ fn resolve_ask_picture(alt: &str, target: &str, cwd: &std::path::Path) -> Option
     };
     let canonical = std::fs::canonicalize(&joined).ok()?;
     let in_cwd = std::fs::canonicalize(cwd).is_ok_and(|base| canonical.starts_with(base));
-    let images_dir = images_dir();
-    let in_images = std::fs::canonicalize(&images_dir).is_ok_and(|base| canonical.starts_with(base));
+    // The folder of the pictures, and the one that held them before (an old message may still point at a picture there).
+    let in_images = [images_dir(), crate::kept_pictures::old_images_dir()].iter().any(|dir| std::fs::canonicalize(dir).is_ok_and(|base| canonical.starts_with(base)));
     if !in_cwd && !in_images {
         return None;
     }
@@ -584,9 +583,10 @@ fn paeth(a: u8, b: u8, c: u8) -> u8 {
 }
 
 /// A picture as a file in `dir`, named by what it is made of so that the same picture twice is the one file, and the user's alone: what
-/// an agent shows may be private. `dir` is among the temporary files, where everyone can write and another user can make the folder first,
-/// so one that is not the user's own, or that others can write in, is refused before anything is written in it. The file is written to a
-/// name of its own and renamed, so that what is there under its name is whole.
+/// an agent shows may be private. `dir` is the user's own folder as a rule; one that is not, or that others can write in (another user can
+/// make a folder among the temporary files first), is refused before anything is written in it. The file is written to a name of its own
+/// and renamed, so that what is there under its name is whole. It is then the newest picture of its folder, which is held to its cap
+/// (`kept_pictures`).
 fn keep_picture(bytes: &[u8], extension: &str, dir: &std::path::Path) -> std::io::Result<std::path::PathBuf> {
     use std::os::unix::fs::{DirBuilderExt as _, MetadataExt as _};
     std::fs::DirBuilder::new().recursive(true).mode(0o700).create(dir)?;
@@ -600,6 +600,7 @@ fn keep_picture(bytes: &[u8], extension: &str, dir: &std::path::Path) -> std::io
     if !std::fs::symlink_metadata(&path).is_ok_and(|meta| meta.is_file() && meta.len() == bytes.len() as u64) {
         crate::scrollsave::write_atomic_file(&path, bytes, 0o600)?;
     }
+    crate::kept_pictures::kept(&path, dir);
     Ok(path)
 }
 
