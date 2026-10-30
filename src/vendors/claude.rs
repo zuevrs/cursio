@@ -323,6 +323,20 @@ impl VendorAcpQuirks for ClaudeQuirks {
     fn one_off_session_meta(&self) -> Option<Value> {
         Some(json!({"claudeCode": {"options": {"tools": []}}}))
     }
+
+    /// The program that Claude Code's SDK starts for every session: a file of 276 MB at the root of the platform package, which the SDK
+    /// brings as an optional package of its own for each machine (`@anthropic-ai/claude-agent-sdk-darwin-arm64/claude` is the one that was
+    /// seen on disk and timed, with `claude-agent-acp` 0.99.0). The names of the other machines follow the same pattern and were not
+    /// seen: a file that is not there is never run (a Linux with musl has `-musl` packages of its own, and has none run).
+    fn native_program(&self, os: &str, arch: &str) -> Option<&'static str> {
+        Some(match (os, arch) {
+            ("macos", "aarch64") => "@anthropic-ai/claude-agent-sdk-darwin-arm64/claude",
+            ("macos", "x86_64") => "@anthropic-ai/claude-agent-sdk-darwin-x64/claude",
+            ("linux", "x86_64") => "@anthropic-ai/claude-agent-sdk-linux-x64/claude",
+            ("linux", "aarch64") => "@anthropic-ai/claude-agent-sdk-linux-arm64/claude",
+            _ => return None,
+        })
+    }
 }
 
 impl VendorHooks for ClaudeHooks {

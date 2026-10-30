@@ -25,8 +25,8 @@ pub const SCHEMA: u32 = 1;
 /// method and no way to ask which ones a card replaced. `cards_tests` reads the source of every card and fails when a card overrides a
 /// method that is not named here, or the other way round, so this table cannot go stale unseen.
 const QUIRKS: [(VendorId, &[&str]); 9] = [
-    (VendorId::Claude, &["steer_into_turn_request", "one_off_session_meta"]),
-    (VendorId::Codex, &["steer_turn_request", "stop_leaves_commands_note"]),
+    (VendorId::Claude, &["steer_into_turn_request", "one_off_session_meta", "native_program"]),
+    (VendorId::Codex, &["steer_turn_request", "stop_leaves_commands_note", "native_program"]),
     (
         VendorId::Omp,
         &[
