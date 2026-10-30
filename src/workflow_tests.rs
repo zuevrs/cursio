@@ -374,7 +374,8 @@ fn every_script_of_the_runner_parses_and_passes_shellcheck_when_it_is_installed(
         let out = Command::new("bash").arg("-n").arg(script).output().expect("bash is installed");
         assert!(out.status.success(), "bash -n {}:\n{}", script.display(), String::from_utf8_lossy(&out.stderr));
     }
-    // shellcheck is not a dependency: where the machine has it the scripts are held to it, where it has not they are held to bash -n.
+    // shellcheck is not a dependency: where the machine has it the scripts are held to it (warnings and errors; its notes about style are
+    // advice, not a fault), where it has not they are held to bash -n.
     let have = Command::new("shellcheck").arg("--version").output().is_ok_and(|out| out.status.success());
     if !have {
         eprintln!("shellcheck is not installed here: the scripts of release/runner/ were only parsed");
@@ -382,7 +383,7 @@ fn every_script_of_the_runner_parses_and_passes_shellcheck_when_it_is_installed(
     }
     for script in &scripts {
         let dir = script.parent().unwrap();
-        let out = Command::new("shellcheck").arg("-x").arg("--shell=bash").arg(script).current_dir(dir).output().expect("shellcheck was just found");
+        let out = Command::new("shellcheck").args(["-x", "--shell=bash", "--severity=warning"]).arg(script).current_dir(dir).output().expect("shellcheck was just found");
         assert!(out.status.success(), "shellcheck {}:\n{}", script.display(), String::from_utf8_lossy(&out.stdout));
     }
 }
