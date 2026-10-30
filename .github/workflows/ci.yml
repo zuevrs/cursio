@@ -28,7 +28,10 @@ on:
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  # A pull request's new push replaces its old run. A push to main does not: on our one runner a run takes most of an hour, so cancelling it at
+  # every landing left no tip with a verdict. A run that has begun finishes; the one that is still waiting is replaced by a newer one, so the
+  # newest tip is always the next to be tested.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   CARGO_TERM_COLOR: always
@@ -93,9 +96,12 @@ jobs:
   macos:
     name: macOS (window and everything)
     # Held back by the cost of GitHub's macOS minutes only when the job runs there: see the note at the top.
+    # A pull request of Dependabot's does not take the one runner for this job (one held it for 13 minutes in front of main's own run on
+    # 2026-10-30): Linux and the dependencies still run for it, and a bump is tried on a Mac of ours before it is merged.
     if: >-
       (vars.CI_RUNS_ON == '' || github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
       && (vars.CI_RUNS_ON != '' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || startsWith(github.ref, 'refs/tags/v'))
+      && github.actor != 'dependabot[bot]'
     runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '["macos-15"]') }}
     steps:
       - uses: actions/checkout@v4
