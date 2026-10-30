@@ -40,6 +40,7 @@ fn issue(title: &str, body: &str, labels: &[&str]) -> gitops::Item {
         body: body.into(),
         url: "https://github.com/o/r/issues/7".into(),
         labels: labels.iter().map(|label| label.to_string()).collect(),
+        state: "open".into(),
     }
 }
 

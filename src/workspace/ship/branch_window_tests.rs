@@ -656,3 +656,6 @@ mod door_window_tests;
 // The line over the field that offers the next step of git (`build95_git_where_the_thread_is`) uses the stand-ins of this file.
 #[path = "git_bar_window_tests.rs"]
 mod git_bar_window_tests;
+// The chips of the links to the project's own issues and pull requests (`g5`) use the same stand-ins and a few of that file's helpers.
+#[path = "issue_chips_window_tests.rs"]
+mod issue_chips_window_tests;

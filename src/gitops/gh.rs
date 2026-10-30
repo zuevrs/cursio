@@ -556,7 +556,7 @@ pub fn pr_merge(root: &Path, number: u64) -> Result<(), Error> {
 // ---- an issue or a pull request that someone else wrote ------------------------------
 
 /// What is asked of `gh issue view` and `gh pr view` for one that is to be handed to an agent.
-const ITEM_FIELDS: &str = "number,title,body,url,labels";
+const ITEM_FIELDS: &str = "number,title,body,url,labels,state";
 /// The most digits of a number: GitHub's are far below a billion.
 const MOST_DIGITS: usize = 9;
 
@@ -578,6 +578,9 @@ pub struct Item {
     pub body: String,
     pub url: String,
     pub labels: Vec<String>,
+    /// How it stands on GitHub, in lower case (`open`, `closed`, `merged`); empty where `gh` did not say (an older `cursio` on a computer).
+    #[serde(default)]
+    pub state: String,
 }
 
 /// An issue or a pull request as a person names it: by its number (`123`, `#123`) or by its address on GitHub.
@@ -633,6 +636,8 @@ struct RawItem {
     url: Option<String>,
     #[serde(default)]
     labels: Option<Vec<RawLabel>>,
+    #[serde(default)]
+    state: Option<String>,
 }
 
 #[derive(Deserialize, Default)]
@@ -652,7 +657,44 @@ pub fn parse_item(printed: &str, kind: ItemKind) -> Result<Item, Error> {
         body: raw.body.unwrap_or_default(),
         url: raw.url.unwrap_or_default().trim().to_string(),
         labels: raw.labels.unwrap_or_default().into_iter().filter_map(|label| label.name).map(|name| name.trim().to_string()).filter(|name| !name.is_empty()).collect(),
+        state: raw.state.unwrap_or_default().trim().to_ascii_lowercase(),
     })
+}
+
+/// The `(owner, name)` of the GitHub repository that a remote's address is, in lower case: `https://github.com/o/r(.git)`,
+/// `git@github.com:o/r.git`, `ssh://git@github.com/o/r.git`. None for any other host, and for an address that is not made of the two
+/// plain names (a link that GitHub would not tell from another, or that a shell or `gh` could take for something else).
+pub fn github_repo_of(address: &str) -> Option<(String, String)> {
+    let address = address.trim();
+    let path = if let Some(rest) = address.strip_prefix("git@github.com:") {
+        rest
+    } else {
+        let rest = address.strip_prefix("https://").or_else(|| address.strip_prefix("ssh://")).or_else(|| address.strip_prefix("git://"))?;
+        // `user@` or `user:token@` in front of the host is not a part of the repository.
+        let rest = rest.rsplit_once('@').filter(|(before, _)| !before.contains('/')).map_or(rest, |(_, after)| after);
+        rest.strip_prefix("github.com/")?
+    };
+    let path = path.trim_end_matches('/');
+    let path = path.strip_suffix(".git").unwrap_or(path);
+    let (owner, repo) = path.split_once('/')?;
+    let clean = |part: &str| !part.is_empty() && part.len() <= 100 && !part.starts_with(['-', '.']) && part.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'));
+    (clean(owner) && clean(repo)).then(|| (owner.to_ascii_lowercase(), repo.to_ascii_lowercase()))
+}
+
+/// The GitHub repositories that the remotes of a folder are, once each (`github_repo_of`): what a link to an issue or a pull request has to
+/// be of to be the project's own. No remote, no git and a folder that is not a repository say none.
+pub fn github_repos(root: &Path) -> Vec<(String, String)> {
+    let Ok(ran) = super::git(root, &["config", "--get-regexp", r"^remote\..*\.url$"], super::QUICK, true, None) else { return Vec::new() };
+    let mut found: Vec<(String, String)> = Vec::new();
+    for line in ran.out().lines() {
+        let Some((_, address)) = line.split_once(' ') else { continue };
+        if let Some(repo) = github_repo_of(address)
+            && !found.contains(&repo)
+        {
+            found.push(repo);
+        }
+    }
+    found
 }
 
 /// One issue or pull request, by what `named` made of what the person said. The arguments are a list and the one that is the address
@@ -932,6 +974,61 @@ mod tests {
     }
 
     #[test]
+    fn the_address_of_a_remote_says_which_github_repository_it_is_or_none() {
+        let of = |address: &str| github_repo_of(address).map(|(owner, repo)| format!("{owner}/{repo}"));
+        for address in [
+            "https://github.com/Acme/Widgets.git",
+            "https://github.com/acme/widgets",
+            "https://github.com/acme/widgets/",
+            "https://user:token@github.com/acme/widgets.git",
+            "git@github.com:acme/widgets.git",
+            "ssh://git@github.com/acme/widgets.git",
+            "git://github.com/acme/widgets.git",
+        ] {
+            assert_eq!(of(address).as_deref(), Some("acme/widgets"), "{address}");
+        }
+        for address in [
+            "",
+            "https://gitlab.com/acme/widgets.git",
+            "https://github.com.evil.example/acme/widgets.git",
+            "git@gitlab.com:acme/widgets.git",
+            "https://github.com/acme",
+            "https://github.com/acme/widgets/extra",
+            "https://github.com/-acme/widgets",
+            "https://github.com/acme/wid gets",
+            "https://github.com/acme/widgets@weird",
+            "/Users/me/code/widgets",
+            "file:///tmp/widgets.git",
+        ] {
+            assert_eq!(of(address), None, "{address}");
+        }
+    }
+
+    #[test]
+    fn the_github_repositories_of_a_folder_are_those_of_its_remotes_once_each() {
+        let Some((place, repo)) = project("ghrepos") else { return };
+        assert!(github_repos(&repo).is_empty(), "no remote, no repository");
+        place.git(&repo, &["remote", "add", "origin", "https://github.com/Acme/Widgets.git"]);
+        place.git(&repo, &["remote", "add", "fork", "git@github.com:me/widgets.git"]);
+        place.git(&repo, &["remote", "add", "again", "https://github.com/acme/widgets"]);
+        place.git(&repo, &["remote", "add", "lab", "https://gitlab.com/acme/widgets.git"]);
+        assert_eq!(github_repos(&repo), [("acme".to_string(), "widgets".to_string()), ("me".to_string(), "widgets".to_string())]);
+        assert!(github_repos(&place.dir.join("not-here")).is_empty(), "a folder that is not there has none");
+    }
+
+    #[test]
+    fn what_gh_prints_of_the_state_of_an_item_is_kept_in_lower_case_and_missing_is_empty() {
+        let issue = parse_item(r#"{"number":12,"title":"t","state":"OPEN"}"#, ItemKind::Issue).unwrap();
+        assert_eq!(issue.state, "open");
+        let merged = parse_item(r#"{"number":7,"title":"t","state":" MERGED "}"#, ItemKind::Pull).unwrap();
+        assert_eq!(merged.state, "merged");
+        let older = parse_item(r#"{"number":3,"title":"t"}"#, ItemKind::Pull).unwrap();
+        assert_eq!(older.state, "", "an older answer has none");
+        let from_a_computer: Item = serde_json::from_str(r#"{"kind":"issue","number":1,"title":"t","body":"","url":"u","labels":[]}"#).unwrap();
+        assert_eq!(from_a_computer.state, "", "and a server that does not say it is still read");
+    }
+
+    #[test]
     fn a_pull_request_is_made_with_the_title_and_body_given_and_its_address_comes_back() {
         let Some((place, repo)) = project("ghcreate") else { return };
         place.gh_says("https://github.com/o/r/pull/77\n", "Warning: 1 uncommitted change", 0);
@@ -1007,11 +1104,11 @@ mod tests {
         place.gh_says(ISSUE, "", 0);
         let item = issue_view(&repo, &named_ok("12")).unwrap();
         assert_eq!((item.kind, item.number), (ItemKind::Issue, 12));
-        assert_eq!(place.gh_args(), [vec!["issue", "view", "12", "--json", "number,title,body,url,labels"]]);
+        assert_eq!(place.gh_args(), [vec!["issue", "view", "12", "--json", "number,title,body,url,labels,state"]]);
         place.gh_forget();
         let pull = pull_view(&repo, &named_ok("https://github.com/o/r/pull/12?x=1")).unwrap();
         assert_eq!((pull.kind, pull.number), (ItemKind::Pull, 12));
-        assert_eq!(place.gh_args(), [vec!["pr", "view", "https://github.com/o/r/pull/12", "--json", "number,title,body,url,labels"]]);
+        assert_eq!(place.gh_args(), [vec!["pr", "view", "https://github.com/o/r/pull/12", "--json", "number,title,body,url,labels,state"]]);
 
         place.gh_says("", "GraphQL: Could not resolve to an issue or pull request with the number of 99. (repository.issue)", 1);
         let missing = issue_view(&repo, &named_ok("99")).unwrap_err();

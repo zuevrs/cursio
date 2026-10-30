@@ -988,6 +988,8 @@ pub(super) struct Pills {
     /// What the line that offers the next step of git asks the window (`git_bar`), and the files it asks about, looked at when `changes` was.
     pub(super) git: super::git_bar::GitHold,
     paths: Vec<String>,
+    /// How many rows of the Thread were looked at for links to issues and pull requests (`issue_chip::scan`).
+    pub(super) links: usize,
 }
 
 impl Pills {

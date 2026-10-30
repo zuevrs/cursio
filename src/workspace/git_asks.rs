@@ -373,7 +373,7 @@ const HAND_OFF_HINT: &str = "Which issue or pull request? Type its number (123) 
 
 /// An issue or a pull request, asked of GitHub through `cursio git` (the one way the window asks for git and `gh`, here or on the
 /// computer of the tab): a bare number is an issue first, and a pull request when there is no issue of that number.
-fn read_item(place: &ship::Place, root: &Path, named: &gitops::Named) -> Result<gitops::Item, gitops::Error> {
+pub(super) fn read_item(place: &ship::Place, root: &Path, named: &gitops::Named) -> Result<gitops::Item, gitops::Error> {
     let arg = named.arg.clone();
     let first = if named.kind == Some(gitops::ItemKind::Pull) { ship::Do::PullView(arg.clone()) } else { ship::Do::IssueView(arg.clone()) };
     let said = match ship::ask(place, root, &first) {
@@ -730,6 +730,7 @@ mod tests {
             body: body.into(),
             url: format!("https://github.com/o/r/{}/{number}", if kind == gitops::ItemKind::Issue { "issues" } else { "pull" }),
             labels: vec!["bug".into(), "help wanted".into()],
+            state: "open".into(),
         }
     }
 

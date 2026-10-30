@@ -180,6 +180,9 @@ pub(crate) mod carry_summary;
 // window gives the Thread a source for it (`set_git_source`) and a press goes back as `ChatEvent::GitBar`.
 mod git_bar;
 pub use git_bar::{GitAsk, GitFacts, GitStep, GitView, PullRequest, plan as git_plan};
+// The chip of a link to an issue or a pull request of the project's own GitHub remote (`g5`, `build95_git_where_the_thread_is`): the window reads what
+// GitHub says of the links that a Thread holds (`ChatEvent::IssueRefs`), and what it said is kept for the Markdown of the answers (`issue_chip::extensions`).
+pub(crate) mod issue_chip;
 
 // The scale that the conversation is set on. Every room between rows, every padding and every gap is one of these five steps, so
 // that the rhythm is the same wherever it is looked at: a tight list (S1), the gap inside a row (S2), the gap between the rows of a
@@ -772,6 +775,9 @@ pub enum ChatEvent {
     GitBar(GitStep),
     /// A typed `/stage` or `/commit`: the window does it for the folder of the Thread and says what it did in a note of the Thread.
     GitAsk(GitAsk),
+    /// The Thread holds links to issues and pull requests, of any repository, that were not looked at: the window reads the ones of its own
+    /// remote and keeps what GitHub says (`issue_chip`, `Workspace::issue_chips_read`).
+    IssueRefs(Vec<issue_chip::Ref>),
 }
 
 impl EventEmitter<ChatEvent> for ChatView {}

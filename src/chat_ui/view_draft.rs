@@ -511,6 +511,8 @@ impl ChatView {
         if self.states.read(cx).hides_the_list(cx) {
             return;
         }
+        // The links to issues and pull requests that came with the last answers are told to the window, once, when the Thread rests (`g5`).
+        self.links_look(cx);
         let Some(log) = self.terminal.read(cx).chat() else {
             return;
         };
