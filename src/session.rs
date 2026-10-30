@@ -760,6 +760,10 @@ struct Shared {
     /// The presses of Bring back that the server has not answered, oldest first, each with the Manager, the helper's entry and when it was
     /// sent: the server answers a start in the order of the starts, and a window starts nothing else with `Launch`.
     backs: Mutex<std::collections::VecDeque<(u32, u64, Instant)>>,
+    /// How many bytes the server has said to this window, counted as they come in and not when a frame is whole, and kept across the mends.
+    /// A pane with a long history is sent as ONE frame, and a line that is slow is a long while in bringing it: the heartbeat reads this to tell
+    /// a line that is slow from one that is silent (`watch`).
+    received: AtomicU64,
 }
 
 /// A connection that has been greeted.
@@ -1002,6 +1006,7 @@ impl Session {
             wake: Mutex::new(open.wake),
             tabs_opened: Mutex::new(Vec::new()),
             backs: Mutex::new(std::collections::VecDeque::new()),
+            received: AtomicU64::new(0),
         });
         Session::listen(&shared, open.reader)?;
         // The managers and any parent with children that were there already: what their panes did is asked for, and told as it goes on.
@@ -1276,6 +1281,7 @@ impl Session {
                 wake: Mutex::new(None),
                 tabs_opened: Mutex::new(Vec::new()),
                 backs: Mutex::new(std::collections::VecDeque::new()),
+                received: AtomicU64::new(0),
             }),
         }
     }
@@ -1774,20 +1780,37 @@ fn ask_after_key(shared: &Shared) {
     ask_alive(shared);
 }
 
+/// The fewest bytes a second that a line must bring for the heartbeat to take it as alive when no frame has been whole for a while: a pane with a
+/// long history is sent as one frame (`Server::attach`), and a line that is slow is a long while in bringing it, and was cut as a silent one, looked
+/// for again and sent the picture again from its first byte, for ever (b469). A drip of a byte every 100 ms brings a hundredth of this and is cut
+/// as it was (`a_drip_that_never_completes_a_frame_is_cut_at_the_pace_of_the_line`).
+const LIVE_BYTES_A_SECOND: f64 = 1024.0;
+
+/// Whether a line that brought `brought` bytes in `took` is bringing at least `LIVE_BYTES_A_SECOND`.
+fn brings_enough(brought: u64, took: Duration) -> bool {
+    brought > 0 && brought as f64 >= LIVE_BYTES_A_SECOND * took.as_secs_f64()
+}
+
 /// Starts the thread that asks a far server whether it is there when it has been quiet for `quiet`, and cuts the
 /// connection when it does not answer within `answer`: a connection that the network broke without a word, or that a
 /// sleeping computer left behind, looks like a quiet one until something is asked of it. It also notices that the
-/// computer slept, and asks at once.
+/// computer slept, and asks at once. A line that is bringing at least `LIVE_BYTES_A_SECOND` is heard from, though
+/// the frame that it is bringing is not whole.
 fn watch(shared: &Arc<Shared>, quiet: Duration, answer: Duration) -> std::io::Result<()> {
     let shared = shared.clone();
     std::thread::Builder::new().name("session watches".into()).spawn(move || {
         let (mut steady, mut wall) = (Instant::now(), SystemTime::now());
+        let mut counted = shared.received.load(Ordering::Relaxed);
         while !shared.closed.load(Ordering::Acquire) {
             // Often enough to say that the computer does not answer within a quarter of the time that is waited for that.
             let unanswered = lock(&shared.feel.waits).0;
             std::thread::sleep((quiet / 4).min(unanswered / 4).clamp(Duration::from_millis(50), Duration::from_secs(1)));
             let (now_steady, now_wall) = (Instant::now(), SystemTime::now());
             let woke = slept(now_wall.duration_since(wall).unwrap_or_default(), now_steady.duration_since(steady));
+            // What came since the last look, at no less than the floor for the time that has passed.
+            let (received, took) = (shared.received.load(Ordering::Relaxed), now_steady.duration_since(steady));
+            let bringing = brings_enough(received.saturating_sub(counted), took);
+            counted = received;
             (steady, wall) = (now_steady, now_wall);
             if woke {
                 // Whatever was asked before the sleep is not the question now: the server is asked after at once, and
@@ -1795,6 +1818,8 @@ fn watch(shared: &Arc<Shared>, quiet: Duration, answer: Duration) -> std::io::Re
                 *lock(&shared.pulse) =
                     Pulse { heard: now_steady.checked_sub(quiet).unwrap_or(now_steady), asked: None, probe: None };
                 shared.nudge.ring();
+            } else if bringing {
+                heard(&shared);
             }
             if !matches!(*lock(&shared.link), Link::Up(_)) {
                 continue;
@@ -2171,10 +2196,26 @@ fn presses_wait(shared: &Shared) -> bool {
     !held.is_empty()
 }
 
+/// A reader that adds what it reads to a count that the heartbeat looks at (`Shared::received`).
+struct Counting<'a, R> {
+    inner: &'a mut R,
+    total: &'a AtomicU64,
+}
+
+impl<R: std::io::Read> std::io::Read for Counting<'_, R> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let read = self.inner.read(buf)?;
+        self.total.fetch_add(read as u64, Ordering::Relaxed);
+        Ok(read)
+    }
+}
+
 /// Reads from the server until the conversation breaks.
 fn listen_until_broken(shared: &Shared, reader: &mut BufReader<UnixStream>) {
     let sink = |pane: u32| lock(&shared.sinks).get(&pane).cloned();
-    while let Ok(frame) = wire::read_raw(reader).and_then(|raw| raw.into_outgoing()) {
+    while let Ok(frame) =
+        wire::read_raw(&mut Counting { inner: &mut *reader, total: &shared.received }).and_then(|raw| raw.into_outgoing())
+    {
         heard(shared);
         match frame {
             Outgoing::Output { pane, data } => {
@@ -4403,3 +4444,8 @@ mod hostile_stream_tests;
 #[cfg(test)]
 #[path = "session_hostile_reconnect_tests.rs"]
 mod hostile_reconnect_tests;
+
+/// A line that is slow but brings the picture of a pane all the time, and a first connection that is refused once (b469).
+#[cfg(test)]
+#[path = "session_slow_snapshot_tests.rs"]
+mod slow_snapshot_tests;
