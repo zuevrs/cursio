@@ -224,7 +224,8 @@ inspect_lock() {
 }
 
 lock_words() {
-  local base="the CI lock is held by run ${O_run:-none}, job ${O_job:-none} since $(hhmm "$LOCK_SINCE")"
+  local base
+  base="the CI lock is held by run ${O_run:-none}, job ${O_job:-none} since $(hhmm "$LOCK_SINCE")"
   case "$LOCK_KIND" in
     unnamed) echo "the CI lock has no name on it" ;;
     mine) echo "the CI lock is this job's" ;;
