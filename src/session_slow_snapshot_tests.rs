@@ -44,8 +44,8 @@ fn a_line_that_brings_a_kilobyte_a_second_is_alive_and_a_drip_is_not() {
     assert!(!brings_enough(0, Duration::ZERO));
 }
 
-#[test]
-fn a_snapshot_that_is_slow_to_come_is_waited_for_and_the_line_is_not_cut() {
+/// One try at the slow picture: what it found wrong, in words, or nothing.
+fn slow_picture_once() -> Result<(), String> {
     let (far, _inputs) = far_with_a_picture(Filter::Slow(4_000));
     let session = far.session(QUIET, QUIET).expect("a real server of this build");
     let mut news = session.news();
@@ -54,13 +54,43 @@ fn a_snapshot_that_is_slow_to_come_is_waited_for_and_the_line_is_not_cut() {
     look(&session);
     let came = within(Duration::from_secs(10), || screen_of(&sink).contains(LAST));
     let connects = far.connects.load(Ordering::SeqCst);
-    assert!(came, "the picture of the pane never came through a line of 4,000 bytes a second: {connects} connections in {:?}", began.elapsed());
+    if !came {
+        return Err(format!("the picture of the pane never came through a line of 4,000 bytes a second: {connects} connections in {:?}", began.elapsed()));
+    }
     // 2.5 s of the line itself: what is waited for is the picture and not a number of cuts and tries of it (a slow machine is given three times).
-    assert!(began.elapsed() < Duration::from_secs(8), "ten thousand bytes took {:?} at 4,000 a second", began.elapsed());
-    assert_eq!(connects, 1, "a line that was bringing the picture was cut and looked for again");
-    assert_eq!(session.condition(), Condition::Up);
-    assert!(links(&mut news).is_empty(), "the window was told that the line was lost, while it was bringing the picture");
-    assert!(!session.is_quiet(), "the window says that the computer does not answer, while it was bringing the picture");
+    if began.elapsed() >= Duration::from_secs(8) {
+        return Err(format!("ten thousand bytes took {:?} at 4,000 a second", began.elapsed()));
+    }
+    if connects != 1 {
+        return Err(format!("a line that was bringing the picture was cut and looked for again ({connects} connections)"));
+    }
+    if session.condition() != Condition::Up {
+        return Err(format!("the line is {:?} and not up", session.condition()));
+    }
+    if !links(&mut news).is_empty() {
+        return Err("the window was told that the line was lost, while it was bringing the picture".into());
+    }
+    if session.is_quiet() {
+        return Err("the window says that the computer does not answer, while it was bringing the picture".into());
+    }
+    Ok(())
+}
+
+#[test]
+fn a_snapshot_that_is_slow_to_come_is_waited_for_and_the_line_is_not_cut() {
+    // What this pins is certain, not a matter of luck: before b469 a line that was bringing the picture was cut EVERY time and the picture was sent
+    // again from its first byte, for ever (5 connections in 10 s). What a loaded machine adds is a pause of the thread that counts the bytes, or of
+    // the server's, that is longer than the heartbeat's 0.3 s: run 41088504840 of CI on our own runner (nice 10, beside six workers) failed this one
+    // test of 13,177 once, with that very message. So a try that is cut is made again, up to three times, each with a server of its own, and the test
+    // fails only when every try is cut, as the fault would cut it.
+    let mut found = Vec::new();
+    for _ in 0..3 {
+        match slow_picture_once() {
+            Ok(()) => return,
+            Err(why) => found.push(why),
+        }
+    }
+    panic!("the picture was cut in each of three tries: {}", found.join(" | "));
 }
 
 #[test]
