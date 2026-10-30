@@ -974,6 +974,8 @@ pub(super) struct Ship {
     pub popover: Option<Popover>,
     /// What "Write it for me" is doing, and what it said when it gave nothing.
     pub write: super::ship_text::Writing,
+    /// What git says of the folder of each Thread in front, for the line over its field (`git_bar`).
+    pub bars: super::git_bar::Bars,
     /// A test asks for the polls of the branches by saying so: a window test must never reach a real `gh`.
     #[cfg(test)]
     pub branches_on: bool,

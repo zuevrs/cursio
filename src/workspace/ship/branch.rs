@@ -156,7 +156,7 @@ impl Workspace {
     }
 
     /// Called with every frame: learns whether the window can be seen (and when that changes, to look again), and looks at the folders.
-    pub(in crate::workspace) fn branch_follow(&mut self, window: &Window, cx: &mut Context<Self>) {
+    pub(in crate::workspace) fn branch_follow(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.files.card.ship.watching.is_none() {
             let this = cx.entity().downgrade();
             self.files.card.ship.watching = Some(window.observe_window_visibility(move |visibility, _, cx| {
@@ -168,6 +168,8 @@ impl Workspace {
             self.files.card.ship.visible = visible;
         }
         self.branch_tick(cx);
+        // What git says of the same folders, for the line over the field of each Thread (`git_bar`), and a press of it that waits for the panel.
+        self.git_bar_follow(window, cx);
     }
 
     /// The window was shown or hidden: what was not asked while it was hidden is asked when it is shown.
