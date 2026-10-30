@@ -672,3 +672,4 @@ mod strict_wires;
 mod steer_claude;
 mod omp_note_by_name;
 mod omp_unworded_events;
+mod failure_secrets;

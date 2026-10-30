@@ -921,8 +921,12 @@ impl Engine {
             Ev::Noise(line) | Ev::Log(line) => {
                 if !line.trim().is_empty() && !self.is_unworded_event(&line) {
                     // Kept for the words of an end nobody expected (and shown, for they are the agent's own): the last few lines,
-                    // and the head of each, inert.
-                    let line = crate::graphemes::head(&inert(&line), MOST_LOG_LINE).to_string();
+                    // and the head of each, inert, and with the keys taken out (b437): the card of a failure shows them and the Thread
+                    // saves them, and an agent that fails on its key often prints it. What is looked at is a little more than what is
+                    // kept, so that a key that stands at the bound is whole to the redaction before the line is cut.
+                    let plain = inert(&line);
+                    let looked_at = crate::graphemes::head(&plain, MOST_LOG_LINE * 4);
+                    let line = crate::graphemes::head(&crate::report::redact(looked_at), MOST_LOG_LINE).to_string();
                     if self.first_printed.len() < FIRST_PRINTED {
                         self.first_printed.push(line.clone());
                     }
