@@ -55,14 +55,13 @@ const OWED: &[(&str, usize, &str)] = &[];
 
 /// The places that the second reading found (`fix139`, i4, b416: a bound kept in a name, a ratio of two wall-clock times) and that were NOT
 /// mended in that task, because a mend that holds the same fact to something else was more than a line or two: a file, how many, what and why.
-/// They are in the report of the task with their lines. Like `STAY` it only shrinks: a row is never added, `SEEN_AT_MOST` is the total that it
-/// had, and a place that is mended takes its number down in both.
-const SEEN: &[(&str, usize, &str)] = &[
-    ("src/hooks.rs", 1, "the best of five calls of a hook to a socket that is listened at, held to the hook's own deadline `OUTSIDE_WITHIN` (150 ms, a name that the first reading did not follow): a stall has to hit all five, and the bound is the product's own, which the test is about"),
-];
+/// It is EMPTY since the task `fix143` (`i4`, `b430`): the one place that was left, a hook's call to a server that listens, held to the hook's own
+/// deadline `OUTSIDE_WITHIN`, is a count now (a call that gets through was inside the deadline, because `tell_within` says `TimedOut` when it was
+/// not, and every call puts ONE word to the server). Nothing is owed, a row is never added, and a new test takes one of the ways that the doc names.
+const SEEN: &[(&str, usize, &str)] = &[];
 
-/// How many assertions `SEEN` allowed when it was made. The table only shrinks, so this only goes down.
-const SEEN_AT_MOST: usize = 1;
+/// How many assertions `SEEN` allowed when it was made. The table only shrinks, so this only goes down, and it ended at none.
+const SEEN_AT_MOST: usize = 0;
 
 /// The text of a Rust file with its comments and the insides of its strings and characters blanked (newlines kept, so a line is the line
 /// of the file): what is searched is code only, never a sentence of a comment or a sample in a string.
@@ -611,7 +610,12 @@ fn sources(dir: &Path, found: &mut Vec<PathBuf>) {
 #[test]
 fn a_test_holds_no_measured_time_under_250_ms_but_in_the_places_that_were_looked_at_and_the_table_only_shrinks() {
     assert!(OWED.is_empty(), "OWED ended empty in the task fix134 and a row is never added: a new test takes one of the ways that the doc names");
-    assert!(SEEN.iter().map(|row| row.1).sum::<usize>() <= SEEN_AT_MOST, "SEEN only shrinks: a row is never added to it, and SEEN_AT_MOST only goes down");
+    let seen: usize = SEEN.iter().map(|row| row.1).sum();
+    // The cap is 0 since the table ended empty (fix143 i4), so clippy reads `<=` as `==`. The rule of the table is "at most the cap, and the cap only
+    // goes down", so the comparison keeps those words.
+    #[allow(clippy::absurd_extreme_comparisons, reason = "the cap of the table is 0 now and the guard says `at most`, which is what it checks")]
+    let within_the_cap = seen <= SEEN_AT_MOST;
+    assert!(within_the_cap, "SEEN only shrinks: a row is never added to it, and SEEN_AT_MOST only goes down");
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let mut files = Vec::new();
     sources(&root.join("src"), &mut files);
