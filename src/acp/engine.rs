@@ -679,6 +679,9 @@ pub struct Engine {
     /// What the agent can do with a session of an earlier time, and with a picture, as it said.
     can_load: bool,
     can_resume: bool,
+    /// The agent takes more folders for a session than the one it works in (`sessionCapabilities.additionalDirectories`): the git folders of
+    /// a Worktree are told to it that way (`session.rs`, `extra_dirs`).
+    can_extra_dirs: bool,
     can_image: bool,
     /// The agent takes the text of a file in the message itself (`promptCapabilities.embeddedContext`), as an embedded resource.
     can_embed: bool,
@@ -847,6 +850,7 @@ impl Engine {
             changes: HashMap::new(),
             can_load: false,
             can_resume: false,
+            can_extra_dirs: false,
             can_image: false,
             can_embed: false,
             replaying: false,

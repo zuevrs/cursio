@@ -21,6 +21,7 @@ mod dialect;
 mod direct;
 pub(crate) mod dsh_history;
 mod engine;
+mod git_roots;
 #[cfg(test)]
 mod fuzz;
 mod list;

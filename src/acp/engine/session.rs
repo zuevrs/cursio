@@ -184,6 +184,7 @@ impl Engine {
         let can = result.get("agentCapabilities").unwrap_or(&Value::Null);
         self.can_load = can.get("loadSession").and_then(Value::as_bool).unwrap_or(false);
         self.can_resume = can.get("sessionCapabilities").and_then(|sessions| sessions.get("resume")).is_some_and(|resume| !resume.is_null());
+        self.can_extra_dirs = can.get("sessionCapabilities").and_then(|sessions| sessions.get("additionalDirectories")).is_some_and(|dirs| !dirs.is_null());
         let prompts = can.get("promptCapabilities").unwrap_or(&Value::Null);
         self.can_image = prompts.get("image").and_then(Value::as_bool).unwrap_or(false);
         self.can_embed = prompts.get("embeddedContext").and_then(Value::as_bool).unwrap_or(false);
@@ -394,6 +395,19 @@ impl Engine {
         self.preview = Some(gate);
     }
 
+    /// The request with the folders that the agent is told are its to write besides the one it works in (`additionalDirectories`): the git folders of
+    /// a Worktree, which lie outside it and which a commit writes (`git_roots`, b444). Only an agent that says it takes the field is told, and only
+    /// when there is something to tell, so the request of every other folder is as it was.
+    fn with_extra_dirs(&self, mut params: Value) -> Value {
+        if self.can_extra_dirs {
+            let roots = super::super::git_roots::of(&self.opts.cwd);
+            if !roots.is_empty() {
+                params["additionalDirectories"] = json!(roots.iter().map(|dir| dir.to_string_lossy()).collect::<Vec<_>>());
+            }
+        }
+        params
+    }
+
     pub(super) fn new_session(&mut self, out: &mut Vec<Out>) {
         let id = self.next_id();
         let cwd = self.opts.cwd.to_string_lossy().into_owned();
@@ -409,7 +423,7 @@ impl Engine {
                         out.push(Out::Screen(format!("{}\r\n", self.look.dim(&words))));
                         self.fork_fallback_note = Some(words);
                         self.enter(Phase::Session(id));
-                        out.push(Out::Agent(request(id, "session/new", json!({"cwd": cwd, "mcpServers": servers}))));
+                        out.push(Out::Agent(request(id, "session/new", self.with_extra_dirs(json!({"cwd": cwd, "mcpServers": servers})))));
                         return;
                     }
                     return self.fatal(format!("{} cannot fork a session", self.who), out);
@@ -420,12 +434,13 @@ impl Engine {
                 } else {
                     json!({"sessionId": source, "cwd": cwd, "mcpServers": servers})
                 };
+                let params = self.with_extra_dirs(params);
                 self.enter(Phase::Session(id));
                 out.push(Out::Agent(request(id, method, params)));
                 return;
             }
             self.enter(Phase::Session(id));
-            out.push(Out::Agent(request(id, "session/new", json!({"cwd": cwd, "mcpServers": servers}))));
+            out.push(Out::Agent(request(id, "session/new", self.with_extra_dirs(json!({"cwd": cwd, "mcpServers": servers})))));
             return;
         };
         // Going back to a session: the agent tells what was said in it (`session/load`) where it can, and where it
@@ -445,7 +460,7 @@ impl Engine {
             self.window(out, chat::Event::Preview { rows: Vec::new() });
         }
         self.enter(Phase::Session(id));
-        out.push(Out::Agent(request(id, method, json!({"sessionId": earlier, "cwd": cwd, "mcpServers": servers}))));
+        out.push(Out::Agent(request(id, method, self.with_extra_dirs(json!({"sessionId": earlier, "cwd": cwd, "mcpServers": servers})))));
     }
 
     /// The agent made a session of the one it was asked to fork. What was said in it is shown by going back to it (`session/load`) where

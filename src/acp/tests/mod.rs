@@ -64,6 +64,7 @@ mod dsh_tool_titles;
 mod interactions;
 mod interactions_sweep;
 mod quiet_start;
+mod extra_dirs;
 
 pub(super) fn options(interactive: bool) -> Options {
     Options {
