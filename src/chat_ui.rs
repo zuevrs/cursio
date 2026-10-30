@@ -570,23 +570,35 @@ fn refusal_words(name: &str, size: u64, picture: bool, who: &str) -> Option<Stri
 }
 
 /// What shows over the chip of a picture while the pointer rests on it: the picture, larger than the chip can show it, and under it the
-/// name of its file where the chip calls it something else (a pasted picture is `Pasted image`).
+/// name of its file where the chip calls it something else (a pasted picture is `Pasted image`). Where the file is not there any more (a
+/// person removed it, a tidy took it, the system cleared the folder that an old message names) the words say so in the place of the picture:
+/// the picture of a file that cannot be read is an empty box of the same size.
 struct PicturePreview {
     path: PathBuf,
     caption: Option<String>,
+    gone: bool,
     theme: Theme,
 }
 
 impl Render for PicturePreview {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         use gpui_kit::{ObjectFit, StyledImage as _, img};
+        let picture = if self.gone {
+            named(
+                div().w(px(280.0)).py(px(S1)).text_size(px(META)).text_color(dim(self.theme)).child("The picture is no longer on the disk"),
+                || "chat-picture-gone".to_string(),
+            )
+            .into_any_element()
+        } else {
+            img(crate::picture_cache::source(self.path.clone())).w(px(280.0)).h(px(200.0)).rounded(px(crate::design::R_SMALL)).object_fit(ObjectFit::Contain).into_any_element()
+        };
         // The gap from the pointer is part of what a tooltip is given (see `widgets::Tip`).
         div().p(px(12.0)).child(
             div()
                 .p(px(S1))
                 .rounded(px(CARD))
                 .tone(&self.theme, Tone::Floating)
-                .child(img(crate::picture_cache::source(self.path.clone())).w(px(280.0)).h(px(200.0)).rounded(px(crate::design::R_SMALL)).object_fit(ObjectFit::Contain))
+                .child(picture)
                 .children(self.caption.clone().map(|name| {
                     named(
                         div().w(px(280.0)).pt(px(S1)).truncate().text_size(px(META)).text_color(dim(self.theme)).child(SharedString::from(name)),
@@ -601,13 +613,16 @@ impl Render for PicturePreview {
 fn picture_tip(path: PathBuf, caption: Option<String>, theme: Theme) -> impl Fn(&mut Window, &mut App) -> gpui_kit::AnyView + 'static {
     move |_, cx| {
         let (path, caption) = (path.clone(), caption.clone());
-        cx.new(|_| PicturePreview { path, caption, theme }).into()
+        // Looked at when the pointer has come to rest and the larger picture is asked for, not at each frame of the row.
+        let gone = !path.exists();
+        cx.new(|_| PicturePreview { path, caption, gone, theme }).into()
     }
 }
 
-/// Where the pictures that were pasted are kept: among the temporary files of the user, which the system clears in time.
+/// Where the pictures that were pasted are kept: in the folder of Cursio's own data, which nothing clears but the cap of `kept_pictures`. They were
+/// among the temporary files of the user, which the system clears in time, and a message that was sent keeps only the path of its picture.
 fn pasted_dir() -> PathBuf {
-    std::env::temp_dir().join("cursio-pasted")
+    crate::kept_pictures::pasted_dir()
 }
 
 /// Where what an `@` mention read (the changes, the terminal, a page) is kept, the same way.
@@ -625,14 +640,19 @@ fn context_dir() -> PathBuf {
 /// Among the temporary files, where everyone can write, another user can make the folder first: one that is not the user's own or
 /// that others can write in is refused, before anything is read from it or written in it.
 fn keep_picture(picture: &Picture, dir: &Path) -> std::io::Result<PathBuf> {
-    keep_file(&picture.bytes, "pasted", picture.extension, dir)
+    let path = keep_file(&picture.bytes, "pasted", picture.extension, dir)?;
+    // It is the newest picture of its folder, and the folder is held to its cap (`kept_pictures`).
+    crate::kept_pictures::kept(&path, dir);
+    Ok(path)
 }
 
 /// Whether this file is a picture that was pasted into the field (`keep_picture`): it is in the folder of those, under the name that the
-/// window made for it.
+/// window made for it. A message that was sent before the pictures were moved to the folder of the data names a file in the old folder, and
+/// that is a pasted picture too.
 fn is_pasted(path: &str, dir: &Path) -> bool {
     let path = Path::new(path);
-    path.parent() == Some(dir) && path.file_name().and_then(|name| name.to_str()).is_some_and(|name| name.starts_with("pasted-"))
+    path.parent().is_some_and(|parent| parent == dir || parent == crate::kept_pictures::old_pasted_dir())
+        && path.file_name().and_then(|name| name.to_str()).is_some_and(|name| name.starts_with("pasted-"))
 }
 
 /// What each file of one message is called on its card where it is a picture that was pasted. The window made its name from what the
@@ -672,7 +692,7 @@ fn keep_file(bytes: &[u8], stem: &str, extension: &str, dir: &Path) -> std::io::
     // Whole or not at all, as `install::rewrite` writes a file: the bytes go to a file of their own beside it, which takes the name by a
     // rename, so that a write that is cut short (a full disk, a crash) leaves no half of a file under the name that a chip stands for.
     // What is under the name already (the half that an older write left, a link) is replaced by the rename and not followed. Not synced to
-    // the disk: it is a temporary file, which the system clears in time, and a sync of 20 MB is what a paste would wait for.
+    // the disk: a sync of 20 MB is what a paste would wait for, and a file that a crash left short is written again (its size is not the bytes').
     static MADE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let staging = dir.join(format!(".{stem}-{}-{}.part", std::process::id(), MADE.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
     let written = std::fs::OpenOptions::new()

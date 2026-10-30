@@ -131,15 +131,17 @@ fn a_program_with_no_home_in_its_environment_has_the_home_of_the_password_file_a
 /// name that is made of a process number is a name that another account can make first. A NEW use is a reason to read this item again: it
 /// takes a row, with the way that it keeps a folder or a file that someone else made from being the one that it writes in.
 const TEMP_PLACES: &[(&str, usize, &str)] = &[
-    ("acp/transcript.rs", 1, "the pictures of a Thread: the folder is looked at for its owner and its mode before a file is made in it"),
+    // b449 moved the pictures of a Thread and the pasted ones out of the temporary folder, where the system tidied them, into the data folder: the row of
+    // `acp/transcript.rs` is gone, `chat_ui.rs` keeps only its `@` mention, and `kept_pictures.rs` names the old folders.
     ("acp/write.rs", 1, "the folder that an agent is asked in to write a commit or a pull request text: atomic_file::fresh_private_folder, new by mkdir 0700, taken away at the end"),
     ("browser.rs", 1, "a picture of a page: a folder for the user's uid, looked at for its owner and its mode, and files made with create_new and 0600"),
     ("browser/viewer.rs", 1, "the diagnostic log that CURSIO_LOG=1 asks for: made 0600 through atomic_file::append_private"),
     ("chat.rs", 1, "what an @ mention read: written through chat_ui's keep_file, which refuses a folder that is not the user's alone"),
-    ("chat_ui.rs", 2, "pasted pictures and what an @ mention read: keep_file refuses a folder that is not the user's alone, and writes by create_new 0600"),
+    ("chat_ui.rs", 1, "what an @ mention read: keep_file refuses a folder that is not the user's alone, and writes by create_new 0600"),
     ("checkpoint.rs", 1, "the folder that the ignore files of a checkpoint are put in: atomic_file::fresh_private_folder, new by mkdir 0700"),
     ("codex_bridge.rs", 3, "the folder of the side-channel sockets of the relays (peer::private_folder, then the owner of the socket is looked at by peer::own_socket), the same folder name under /tmp when a long TMPDIR leaves no room in a socket's address (steer_socket_in, fix107 s3: made and looked at in the same way), and Codex's own daemon folder, whose socket is looked at by check_socket"),
     ("gitops/probe.rs", 2, "the quarantine of a probe is made by mkdir 0700 and a taken name is skipped; the sweep takes away only what it made"),
+    ("kept_pictures.rs", 2, "the two folders that held the pasted pictures and the pictures of a Thread before they moved into the data folder: only named, so that a message from before still knows its picture and a picture there can still be read; nothing is made, written or taken away in them (the files are kept in the data folder, and keep_picture refuses a folder that is not the user's alone)"),
     ("mcp.rs", 1, "the picture that a tool takes: create_new 0600 (browser::save_shot_to), a link under the name is not followed"),
     ("screen.rs", 1, "the default file of `cursio screen shot`, which runs only on a Mac, where the temporary folder is the person's own"),
     ("sessions/one_off.rs", 1, "a test of a NAME only (whether a folder is a `cursio-write-PID-N` straight under the temporary folder, so that the lists of sessions leave a one-off out): it makes, opens and removes nothing; the sweep that does remove takes only a plain file of an agent's own folder, written since the question began, of the folder that acp/write.rs made new, with the mark in its first records"),
