@@ -6,6 +6,19 @@ fn pane_draft_key(machine: &str, pane: u32) -> String {
 }
 
 impl ChatView {
+    /// Puts the caret of the field at the end of `text` and leaves the keyboard where it was. The kit's `set_cursor_position` also focuses the
+    /// field, and what calls this is the program speaking (the messages that waited come back after a Stop, a saved draft comes back once the
+    /// session is known), which is also the program of a Thread in a tab that is not in front: it took the keyboard to a field that is not
+    /// drawn, and every key of the window was dead until a click (found by the window monkey, seed 1016).
+    fn caret_to_end_quietly(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let kept = window.focused(cx);
+        self.composer.update(cx, |input, cx| input.set_cursor_position(end_of(text), window, cx));
+        match kept {
+            Some(handle) => window.focus(&handle, cx),
+            None => window.blur(cx),
+        }
+    }
+
     /// What the empty field says: whom it is that is written to. A question that can be answered in words has a field of its own in its
     /// card (see `ask_dock`): the field here is for what the user says to the agent, whatever is asked.
     pub(super) fn address(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -31,10 +44,8 @@ impl ChatView {
                     draft.push_str(&more);
                 }
             }
-            self.composer.update(cx, |input, cx| {
-                input.set_value(draft.clone(), window, cx);
-                input.set_cursor_position(end_of(&draft), window, cx);
-            });
+            self.composer.update(cx, |input, cx| input.set_value(draft.clone(), window, cx));
+            self.caret_to_end_quietly(&draft, window, cx);
             self.empty = draft.trim().is_empty();
             // The files that went along with them come back on the field too, after the ones that are on it (as for a message that waited and
             // is taken back to be edited: `queue_edit`); one that is gone is left out, as for any attach.
@@ -453,10 +464,8 @@ impl ChatView {
             return;
         };
         if !saved.text.trim().is_empty() {
-            self.composer.update(cx, |input, cx| {
-                input.set_value(saved.text.clone(), window, cx);
-                input.set_cursor_position(end_of(&saved.text), window, cx);
-            });
+            self.composer.update(cx, |input, cx| input.set_value(saved.text.clone(), window, cx));
+            self.caret_to_end_quietly(&saved.text, window, cx);
             self.empty = false;
         }
         for path_str in saved.files {
