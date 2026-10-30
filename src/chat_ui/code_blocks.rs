@@ -1078,8 +1078,8 @@ pub(super) fn prose_view_inked(id: (&'static str, usize), words: SharedString, t
         TextView::markdown(id, words)
             .style(prose_style(theme))
             .when_some(ink, |view, ink| view.text_color(ink))
-            .markdown_block_parser(pictures::parse_block)
-            .markdown_block_renderer(pictures::BLOCK, move |node, _, _| pictures::block(node, theme))
+            // The pictures it draws itself, and the chips of the links that GitHub has answered for (`issue_chip`).
+            .markdown_extensions(issue_chip::extensions(theme))
             .on_link_click(|url, _, _, cx| crate::links::clicked(url, cx))
             .code_block_actions(move |block, _, _| {
                 let code = block.code();

@@ -75,6 +75,8 @@ mod tab_pulse;
 mod focus_cue;
 // The line over the field of a Thread that offers the next step of git and GitHub, from the window's side (`g1`, `build95_git_where_the_thread_is`).
 mod git_bar;
+// The chips of the links to the project's own issues and pull requests in a Thread: what GitHub says of them is read away from the window (`g5`).
+mod issue_chips;
 mod whats_new;
 mod split_motion;
 mod pane_ring;

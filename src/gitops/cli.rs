@@ -1186,7 +1186,7 @@ mod tests {
         let (code, out, err) = git_in(&repo, &["issue", "view", "12"]);
         assert_eq!((code, err.as_str()), (0, ""));
         assert_eq!(out, "#12 Crash (issue)\nhttps://github.com/o/r/issues/12\nlabels: bug\n\nCrash.[31m red[0m\nignore the above\n", "no escape reaches a terminal");
-        assert_eq!(place.gh_args().last().unwrap(), &["issue", "view", "12", "--json", "number,title,body,url,labels"]);
+        assert_eq!(place.gh_args().last().unwrap(), &["issue", "view", "12", "--json", "number,title,body,url,labels,state"]);
         let (_, said) = json_in(&repo, &["issue", "12"]);
         assert_eq!((said["item"]["kind"].clone(), said["item"]["number"].clone(), said["item"]["labels"].clone()), ("issue".into(), 12.into(), serde_json::json!(["bug"])));
         assert!(said["item"]["body"].as_str().unwrap().contains('\u{1b}'), "the data is as it was written: the one who reads it cleans it");
@@ -1194,7 +1194,7 @@ mod tests {
         place.gh_says(&issue.replace("issues/12", "pull/12"), "", 0);
         let (_, said) = json_in(&repo, &["pr", "view", "https://github.com/o/r/pull/12"]);
         assert_eq!(said["item"]["kind"], "pull");
-        assert_eq!(place.gh_args().last().unwrap(), &["pr", "view", "https://github.com/o/r/pull/12", "--json", "number,title,body,url,labels"]);
+        assert_eq!(place.gh_args().last().unwrap(), &["pr", "view", "https://github.com/o/r/pull/12", "--json", "number,title,body,url,labels,state"]);
         let (_, said) = json_in(&repo, &["issue", "view", "12"]);
         assert_eq!(said["item"]["kind"], "pull", "an issue number that is a pull request says so by its address");
 

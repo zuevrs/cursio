@@ -89,6 +89,10 @@ pub use probe::{Probe, probe};
 #[cfg(feature = "gui")]
 pub use cli::answer;
 pub use gh::{Check, CheckState, Checks, ItemKind, Mergeable, Pr, PrState, Review, Summary, checks, issue_view, named, pr_create, pr_for_branch, pr_merge, pull_view};
+/// The GitHub repositories that the remotes of a folder are: what the window reads to tell which links of a Thread are of its own project (the
+/// chips of `chat_ui::issue_chip`). The headless server has no Thread to look at.
+#[cfg(feature = "gui")]
+pub use gh::github_repos;
 /// What the window hands over: an issue or a pull request that somebody wrote, and a person's words for one. The headless server reads them
 /// through `cursio git` and has no window to name them in.
 #[cfg(feature = "gui")]

@@ -260,3 +260,4 @@ mod anchor_above;
 mod draft_marked_text;
 mod duplicate_results;
 mod git_slash;
+mod issue_chips;
