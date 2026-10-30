@@ -20,6 +20,9 @@
 //!                              when it answers it becomes `current` (`proved`); the old folder is kept a day for what still runs from it
 //!   `claude.skip`              a folder that ended before it answered: it is not installed again
 //!   `claude.checked`           when a newer one was last looked for (seconds)
+//!   `claude.warmed`            the folder whose native program was run once after the folder was put in place (`warm_in_background`): macOS
+//!                              looks at a program that npm has just written the first time it runs, which costs seconds (Codex 10.0 s, Claude
+//!                              Code 7.6 s, then 0.05 s), so it is run once for each version, in the background, and not by the first Thread
 //!   `claude.lock`              who is installing it (a process and a time), so that two windows do not do it twice
 //!
 //! Which agents go through a package is in the cards of `vendors` (`default_acp_command` that begins with `npx -y`): Claude Code, Codex
@@ -35,6 +38,7 @@ use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::os::unix::process::CommandExt;
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -433,6 +437,15 @@ thread_local! {
 /// How much nicer than the window an install that nobody waits for runs (`nice`, up to 19 in all).
 const NICE_AHEAD: i32 = 10;
 
+/// Makes a program that was just started `NICE_AHEAD` nicer than this process, up to 19: the priority of what nobody waits for.
+fn lower_priority(pid: u32) {
+    // SAFETY: this only reads the priority of this process and changes that of the one just made; what it starts after this takes it from it.
+    unsafe {
+        let own = libc::getpriority(libc::PRIO_PROCESS, 0);
+        libc::setpriority(libc::PRIO_PROCESS, pid as libc::id_t, (own + NICE_AHEAD).min(19));
+    }
+}
+
 struct Ran {
     out: String,
     err: String,
@@ -455,11 +468,7 @@ fn run_tool(program: &Path, args: &[&OsStr], home: &Path, within: Duration, prog
             .process_group(0)
             .spawn()?;
         if LOWER.with(Cell::get) {
-            // SAFETY: this only reads the priority of this process and changes that of the one just made; what it starts after this takes it from it.
-            unsafe {
-                let own = libc::getpriority(libc::PRIO_PROCESS, 0);
-                libc::setpriority(libc::PRIO_PROCESS, child.id() as libc::id_t, (own + NICE_AHEAD).min(19));
-            }
+            lower_priority(child.id());
         }
         let (begun, mut told) = (Instant::now(), Instant::now());
         let status = loop {
@@ -583,11 +592,107 @@ fn install_package(w: &Where, tools: &Tools, adapter: &Adapter, spec: &str, prog
         if bin_of(&target, &adapter.package).is_none() {
             let _ = fs::remove_dir_all(&target);
             fs::rename(&temp, &target)?;
+            // A folder that was just put in place holds a program that no one has run: the system looks at it the first time, which costs seconds.
+            // It is done here, in the background, so that the first Thread of the agent does not pay it (the install's result is not held back).
+            warm_in_background(w, adapter, &folder);
         }
         Ok(folder)
     })();
     let _ = fs::remove_dir_all(&temp);
     result
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------------
+// The first run of the native program (fix143, i1).
+
+/// How long the first run of a native program may take before it is ended: it is `--version`, which ended in 10 s at the worst on a Mac at a
+/// load of 30, so a minute is a program that has hung and is not waited for.
+const WARM_WITHIN: Duration = Duration::from_secs(60);
+
+/// What one first run came to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Warmed {
+    /// The program ran and ended by itself, whatever it said.
+    Ended,
+    /// It was still going when the clock ran out and was ended, with everything it had started.
+    Killed,
+    /// It could not be started.
+    NotStarted,
+}
+
+/// The threads that run a first run (`warm_in_background`), kept so that the command line, which ends its process when it is done, can wait for
+/// them (`finish_warming`) and a window, which goes on, never does.
+static WARMING: Mutex<Vec<std::thread::JoinHandle<()>>> = Mutex::new(Vec::new());
+
+/// The native program of this adapter that `folder` holds for a machine, when it is there and can be run: the file that the agent's card names
+/// (`VendorAcpQuirks::native_program`) and nothing else. The folder is never searched, and no other program of it is taken.
+pub(crate) fn native_program_in(home: &Path, folder: &str, adapter: &Adapter, os: &str, arch: &str) -> Option<PathBuf> {
+    let relative = vendors::by_key(adapter.name)?.spec().acp_quirks.native_program(os, arch)?;
+    // The card's word is trusted, and a way out of the package is still never taken.
+    if !Path::new(relative).components().all(|part| matches!(part, Component::Normal(_))) {
+        return None;
+    }
+    let program = home.join(folder).join("node_modules").join(relative);
+    is_program(&program).then_some(program)
+}
+
+/// Decides that the first run of `folder`'s native program is to be done, and says so on the disk at once (`NAME.warmed`), so that it is done once
+/// for each version however many ask: a second window, a start again. None where there is nothing to run: the direct start is `off`, the card names
+/// no program for this machine (or none at all, as pi's), the file is not there, or the mark says this folder was done.
+pub(crate) fn claim_warm(w: &Where, adapter: &Adapter, folder: &str, os: &str, arch: &str, off: bool) -> Option<PathBuf> {
+    if off || read_folder(&w.home, adapter.name, "warmed").as_deref() == Some(folder) {
+        return None;
+    }
+    let program = native_program_in(&w.home, folder, adapter, os, arch)?;
+    write_pointer(&w.home, adapter.name, "warmed", folder).ok()?;
+    Some(program)
+}
+
+/// Runs `program --version` once, at the lower priority of what nobody waits for, its words thrown away, in a group of its own so that the clock
+/// ends all of it: a program that is still going after `within` is ended.
+pub(crate) fn warm_run(program: &Path, within: Duration) -> Warmed {
+    let Ok(mut child) = Command::new(program).arg("--version").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).process_group(0).spawn() else {
+        return Warmed::NotStarted;
+    };
+    lower_priority(child.id());
+    let begun = Instant::now();
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => return Warmed::Ended,
+            Ok(None) if begun.elapsed() <= within => {}
+            // The clock is out, or the program cannot be asked any more: either way it is not left behind.
+            _ => {
+                // SAFETY: the group is the one this made for the program.
+                unsafe { libc::kill(-(child.id() as i32), libc::SIGKILL) };
+                let _ = child.wait();
+                return Warmed::Killed;
+            }
+        }
+        std::thread::sleep(Duration::from_millis(LOOK_EVERY_MS));
+    }
+}
+
+/// After an install that put a new folder in place: the one native program of the adapter is run once with `--version`, in the background, so that
+/// no Thread pays for the system's first look at it. Nothing waits for it: the install's result is back at once, and a Thread that starts the agent
+/// meanwhile pays the same look side by side with this one, so nothing is lost.
+fn warm_in_background(w: &Where, adapter: &Adapter, folder: &str) {
+    let Some(program) = claim_warm(w, adapter, folder, std::env::consts::OS, std::env::consts::ARCH, off()) else { return };
+    let spawned = std::thread::Builder::new().name("adapters-warm".into()).spawn(move || {
+        let _ = warm_run(&program, WARM_WITHIN);
+    });
+    if let (Ok(handle), Ok(mut running)) = (spawned, WARMING.lock()) {
+        running.retain(|thread| !thread.is_finished());
+        running.push(handle);
+    }
+}
+
+/// Waits for the first runs that are under way (each is ended by its own clock at the latest). For the command line only: its process ends when it is
+/// done, which would cut off a first run that has begun, and the first run is the point of the install; a window goes on and never waits.
+fn finish_warming() {
+    let running = WARMING.lock().map(|mut running| std::mem::take(&mut *running)).unwrap_or_default();
+    for thread in running {
+        let _ = thread.join();
+    }
 }
 
 /// An adapter that is ready to start: the folder, installing it first when there is none. It waits for another start that is doing the
@@ -788,6 +893,11 @@ pub(crate) fn tidy_at(home: &Path, adapter: &Adapter, now: SystemTime) {
         } else if is_folder_name(&name, adapter.name) && path.is_dir() && current.as_deref() != Some(&name) && next.as_deref() != Some(&name) && age(&path) > KEEP_OLD_FOR {
             let _ = fs::remove_dir_all(&path);
         }
+    }
+    // The mark of the first run goes with its folder: a folder of the same version that is put in place again is new on the disk, and the system
+    // looks at its program again.
+    if read_folder(home, adapter.name, "warmed").is_some_and(|done| !home.join(done).is_dir()) {
+        remove_pointer(home, adapter.name, "warmed");
     }
 }
 
@@ -999,6 +1109,8 @@ pub fn command(args: &[String]) -> i32 {
                     }
                 }
             }
+            // The result of each install is said by now: only the first run of a new program is left, and the process does not end before it has.
+            finish_warming();
             code
         }
         Some("path") => match chosen_adapters(name) {
@@ -1035,3 +1147,7 @@ pub fn command(args: &[String]) -> i32 {
 #[cfg(test)]
 #[path = "adapters_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "adapters_warm_tests.rs"]
+mod warm_tests;

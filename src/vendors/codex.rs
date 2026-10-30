@@ -350,6 +350,19 @@ impl VendorAcpQuirks for CodexQuirks {
     fn stop_leaves_commands_note(&self) -> Option<&'static str> {
         Some("The command it started goes on. Ask Codex to end it, or close this Thread.")
     }
+
+    /// The `codex` that Codex's adapter starts: `@openai/codex` is a small script that finds it in the platform package of the machine
+    /// (`PLATFORM_PACKAGE_BY_TARGET` in its own `bin/codex.js`, read from the real 2.5.0 install: all four rows below are its words), under
+    /// `vendor/TARGET/bin/`. `codex-voice-host` and `codex-code-mode-host` stand in the same folder and are hosts that are never asked anything.
+    fn native_program(&self, os: &str, arch: &str) -> Option<&'static str> {
+        Some(match (os, arch) {
+            ("macos", "aarch64") => "@openai/codex-darwin-arm64/vendor/aarch64-apple-darwin/bin/codex",
+            ("macos", "x86_64") => "@openai/codex-darwin-x64/vendor/x86_64-apple-darwin/bin/codex",
+            ("linux", "x86_64") => "@openai/codex-linux-x64/vendor/x86_64-unknown-linux-musl/bin/codex",
+            ("linux", "aarch64") => "@openai/codex-linux-arm64/vendor/aarch64-unknown-linux-musl/bin/codex",
+            _ => return None,
+        })
+    }
 }
 
 impl VendorHooks for CodexHooks {
