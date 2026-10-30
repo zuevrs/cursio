@@ -18,6 +18,12 @@ impl Engine {
         }
         // What waited was told of when it was said; a queue that came back on `session/load` waits for the person to press send.
         if !self.queue_paused
+            && !self.queue.is_empty()
+            && let Some(shown) = self.folder_removed()
+        {
+            self.refuse_queue_in_removed_folder(&shown, out);
+        }
+        if !self.queue_paused
             && let Some(mut prompt) = self.queue.pop_front()
         {
             if prompt.wake {
@@ -218,12 +224,11 @@ impl Engine {
                 let line = format!("{who} is not signed in: start {who} in a pane and use /login, or set the provider's key");
                 (self.look.red("\u{2717}"), line.clone(), AgentState::Error, line)
             }
-            (Err(failure), _) => (
-                self.look.red("\u{2717}"),
-                format!("it failed: {}", failure.said()),
-                AgentState::Error,
-                failure.said(),
-            ),
+            (Err(failure), _) => {
+                // The agent's words about a shell that could not start are not the cause when the folder is gone.
+                let said = self.removed_folder_failure(&failure.said()).unwrap_or_else(|| failure.said());
+                (self.look.red("\u{2717}"), format!("it failed: {said}"), AgentState::Error, said)
+            }
             (_, "end_turn") => {
                 let answer = compact_note
                     .as_ref()
@@ -871,6 +876,14 @@ impl Engine {
         }
         // A message that comes while a failed turn waits to be sent again ends the wait, and goes before the try (`retry`).
         self.stop_waiting_for_message(out);
+        // A Thread whose folder was removed from outside has nowhere for the agent to work: the message is given back, not shown as sent.
+        if matches!(self.phase, Phase::Idle | Phase::Asleep)
+            && self.queue.is_empty()
+            && let Some(shown) = self.folder_removed()
+        {
+            self.refuse_in_removed_folder(&shown, Saying { text: line, files, wake: false }, out);
+            return;
+        }
         // A window is told of it as it is said: what has to wait is shown waiting (and so does what is said to a side before it reads only). So are words that find the agent on another account than the
         // one in use: it is begun again first (`begin_turn`), and the note of the change is put above the words that wait for it (`ChatLog::tail`).
         let free = self.phase == Phase::Idle && self.queue.is_empty();

@@ -158,6 +158,18 @@ fn the_kinds_of_notes() -> Vec<(&'static str, Event, Place)> {
         ),
         ("a message that was not sent", note("not sent: too long", true), Place::Row("not sent: too long", None, true)),
         (
+            "a folder that was removed under the thread",
+            note(
+                "The folder of this Thread is gone. Start a new Thread in the project to go on.\n~/work/task-7 is not there any more. Your message was not sent: it is back in the field.",
+                true,
+            ),
+            Place::Row(
+                "The folder of this Thread is gone.",
+                Some("Start a new Thread in the project to go on.\n~/work/task-7 is not there any more. Your message was not sent: it is back in the field."),
+                true,
+            ),
+        ),
+        (
             "a turn whose way back was lost",
             note("This turn cannot be undone\nThe folder is too big for undo to keep.\nTo keep more, raise a key.", true),
             Place::Row("This turn cannot be undone", Some("The folder is too big for undo to keep.\nTo keep more, raise a key."), true),
