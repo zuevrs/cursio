@@ -286,6 +286,9 @@ mod changes_keyboard_tests;
 // A pane that is restored into a folder that is gone says so on its screen (fix146, b436).
 #[cfg(all(test, feature = "offscreen"))]
 mod restore_gone_folder_tests;
+// The bar's menu gives the keyboard back to a pane that is drawn (fix145, c7: the monkey's seed 2092).
+#[cfg(all(test, feature = "offscreen"))]
+mod menu_keyboard_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
