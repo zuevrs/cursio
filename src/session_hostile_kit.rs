@@ -218,6 +218,9 @@ pub(super) enum Filter {
     Glued,
     /// The window is hung up on after this many bytes: a line that drops in the middle of a frame.
     CutAfter(usize),
+    /// About this many bytes in a second and no more, from the first byte to the last: a line that is slow and goes on, as a throttled pipe
+    /// is. The valve stops it within a hundredth of a second, and what was not passed waits behind it.
+    Slow(usize),
 }
 
 /// A real server of this build with no pane, and a way to a window that goes through a `Filter` that a test can change.
@@ -356,6 +359,19 @@ fn pass_down(mut from: UnixStream, mut to: UnixStream, filter: Filter, valve: Ar
                     let _ = to.shutdown(std::net::Shutdown::Both);
                     let _ = from.shutdown(std::net::Shutdown::Both);
                     return;
+                }
+                result
+            }
+            Filter::Slow(rate) => {
+                let slice = (*rate / 100).max(1);
+                let mut result = Ok(());
+                while !queue.is_empty() && !valve.load(Ordering::SeqCst) {
+                    let piece: Vec<u8> = queue.drain(..queue.len().min(slice)).collect();
+                    result = to.write_all(&piece);
+                    if result.is_err() {
+                        break;
+                    }
+                    std::thread::sleep(Duration::from_millis(10));
                 }
                 result
             }

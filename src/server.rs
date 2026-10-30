@@ -6013,6 +6013,11 @@ mod hook_order_tests;
 #[path = "server_two_windows_tests.rs"]
 mod two_windows_tests;
 
+/// The first picture of a pane with a history of a hundred thousand rows is one frame that holds all of it (b469).
+#[cfg(test)]
+#[path = "server_big_attach_tests.rs"]
+mod big_attach_tests;
+
 fn start_daemon() -> std::io::Result<()> {
     use std::os::unix::process::CommandExt as _;
     use std::process::{Command, Stdio};
