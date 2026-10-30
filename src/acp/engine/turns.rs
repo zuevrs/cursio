@@ -16,7 +16,9 @@ impl Engine {
         if let Some(prompt) = self.opts.prompt.take() {
             return self.begin_turn(Saying::words(prompt), true, true, out);
         }
-        // What waited was told of when it was said; a queue that came back on `session/load` waits for the person to press send.
+        // What waited was told of when it was said; a queue that came back on `session/load` waits for the person to press send, and what was said
+        // while the agent compacts by itself waits for the end of that (`compaction.rs`).
+        let held = self.waits_for_compaction() && !self.queue.is_empty();
         if !self.queue_paused
             && !self.queue.is_empty()
             && let Some(shown) = self.folder_removed()
@@ -24,6 +26,7 @@ impl Engine {
             self.refuse_queue_in_removed_folder(&shown, out);
         }
         if !self.queue_paused
+            && !held
             && let Some(mut prompt) = self.queue.pop_front()
         {
             if prompt.wake {
@@ -38,7 +41,7 @@ impl Engine {
             self.save_queue();
             return self.begin_turn(prompt, echo, false, out);
         }
-        if self.input_ended && !self.opts.interactive {
+        if self.input_ended && !self.opts.interactive && !held {
             self.leave(0, out);
             return;
         }
@@ -475,8 +478,11 @@ impl Engine {
                 self.cancelling = Some(self.now);
             }
             Phase::Turn(_) if stop => self.cancel_turn(false, out),
-            // Nothing is at work: it is what comes next, and is begun.
-            Phase::Idle => self.next(out),
+            // Nothing is at work: it is what comes next, and is begun, also when the agent compacts by itself: it is the person's word.
+            Phase::Idle => {
+                self.compaction_given_up();
+                self.next(out)
+            }
             // The agent is starting, or the person is signing in: it waits where it is, first in line.
             _ => {}
         }
@@ -734,7 +740,7 @@ impl Engine {
             self.held_wakes.push_back(report);
             return;
         }
-        if self.phase == Phase::Idle && self.queue.is_empty() && !self.queue_paused {
+        if self.phase == Phase::Idle && self.queue.is_empty() && !self.queue_paused && !self.waits_for_compaction() {
             self.begin_turn(Saying::wake(report), false, false, out);
         } else {
             // Queue behind the current turn without steering (`omp/follow_up` or `session/cancel`) and without
@@ -886,7 +892,7 @@ impl Engine {
         }
         // A window is told of it as it is said: what has to wait is shown waiting (and so does what is said to a side before it reads only). So are words that find the agent on another account than the
         // one in use: it is begun again first (`begin_turn`), and the note of the change is put above the words that wait for it (`ChatLog::tail`).
-        let free = self.phase == Phase::Idle && self.queue.is_empty();
+        let free = self.phase == Phase::Idle && self.queue.is_empty() && !self.waits_for_compaction();
         let moved = free && self.session.is_some() && self.account_moved().is_some();
         let waits = !free || moved || self.side_wait;
         self.window(out, chat::Event::User { text: line.clone(), queued: waits, files: files.clone() });
@@ -976,6 +982,7 @@ impl Engine {
         }
         // A failed turn that waits is sent again when its time comes, and is told how long is left (`retry`).
         self.again_tick(out);
+        self.compaction_tick(out);
         // Nothing is written while the terminal is somebody else's: not even what a window does not show.
         if self.chat.on && self.phase != Phase::Login && self.now.saturating_sub(self.chat.beat) >= BEAT {
             self.chat.beat = self.now;

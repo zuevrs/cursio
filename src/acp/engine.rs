@@ -10,6 +10,7 @@ mod retry;
 mod asleep;
 mod door;
 mod tool_ask;
+mod compaction;
 
 #[cfg(test)]
 pub(crate) use self::session::learned_settings;
@@ -616,6 +617,10 @@ pub(super) const CHANGE_WITHIN: Duration = Duration::from_secs(30);
 const PASTE_THEN_RETURN: Duration = Duration::from_millis(1500);
 /// How long a cancelled turn may take to end before it is said.
 const CANCEL_TAKES: Duration = Duration::from_secs(10);
+/// How long what a person said waits for an agent that compacts its context by itself, counted from the last time the agent said it does
+/// (`self_compacting`). The model reads a whole context and writes its summary, which takes it a minute or two; an agent that never says the
+/// compaction is over must not keep a person's message for ever, and "Send now" ends the wait at any time.
+const SELF_COMPACTION_WITHIN: Duration = Duration::from_secs(300);
 /// A session that another program still holds is asked for again after this long, and so many times: long enough for a
 /// closing holder (`cli::end_group`, < 2 s) to let go on a form switch or restart, while a live holder reaches the
 /// failed card in about ten seconds instead of eighty.
@@ -743,6 +748,10 @@ pub struct Engine {
     pub(super) compacting: bool,
     /// Whether the folder of the Thread was on the disk as the engine began: only then can it be removed from under it (`folder.rs`).
     pub(super) folder_was_there: bool,
+    /// Since when the agent compacts its context by itself while no turn is open (the time of its last `compaction_update` that is in progress,
+    /// said when the Thread was idle). What is said in that time waits in the queue and goes when the compaction ends, because an agent may
+    /// refuse a prompt that comes then (`compaction.rs`). A turn that begins takes it away (`enter`).
+    self_compacting: Option<Duration>,
     /// Last `Done`/`Error` message seen per child pane since that child last worked, used to coalesce duplicate end wakes.
     pub(super) ended_children: HashMap<u32, Option<String>>,
     /// Last cumulative `(usage, cost_nanos)` reported by `usage_update` in this session, for computing the delta.
@@ -880,6 +889,7 @@ impl Engine {
             held_wakes_dropped: 0,
             compacting: false,
             folder_was_there,
+            self_compacting: None,
             ended_children: HashMap::new(),
             last_usage: None,
             still_starting_said: false,
@@ -1007,6 +1017,10 @@ impl Engine {
         // the characters that it drops is said once more (`still_starting`).
         if matches!(phase, Phase::Init(_)) {
             self.still_starting_said = false;
+        }
+        // The wait for a compaction is of an idle Thread: a turn, a restart or a sleep that begins ends it.
+        if phase != Phase::Idle {
+            self.self_compacting = None;
         }
         self.phase = phase;
         self.since = self.now;
