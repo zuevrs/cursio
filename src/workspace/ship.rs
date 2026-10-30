@@ -595,6 +595,17 @@ pub(super) struct PushRow {
     pub upstream: Option<String>,
 }
 
+/// What a push says it did, in a line: the panel notes it under its button and the line over a Thread's field says it in the corner of the pane,
+/// both in these words.
+pub(super) fn pushed_note(value: &Value, what: &Do) -> Option<String> {
+    let pushed = field::<gitops::Pushed>(value, "pushed")?;
+    Some(match (pushed.up_to_date, matches!(what, Do::Push { first: true })) {
+        (true, _) => format!("{} is up to date on {}", pushed.branch, pushed.remote),
+        (false, true) => format!("Pushed {} to {}, and it follows it now", pushed.branch, pushed.remote),
+        (false, false) => format!("Pushed {} to {}", pushed.branch, pushed.remote),
+    })
+}
+
 pub(super) fn push_row(branch: &gitops::Branch) -> PushRow {
     let name = branch.name.clone();
     let followed = branch.upstream.clone();
@@ -1587,13 +1598,7 @@ impl Workspace {
                         }
                     }
                     Do::Push { .. } | Do::Force => {
-                        let pushed = field::<gitops::Pushed>(&value, "pushed");
-                        let note = pushed.map(|pushed| match (pushed.up_to_date, matches!(what, Do::Push { first: true })) {
-                            (true, _) => format!("{} is up to date on {}", pushed.branch, pushed.remote),
-                            (false, true) => format!("Pushed {} to {}, and it follows it now", pushed.branch, pushed.remote),
-                            (false, false) => format!("Pushed {} to {}", pushed.branch, pushed.remote),
-                        });
-                        ship.noted(&root, note);
+                        ship.noted(&root, pushed_note(&value, &what));
                         ship.stale = true;
                         // What the checks say is of what was pushed.
                         ship.prs.watcher.nudge();

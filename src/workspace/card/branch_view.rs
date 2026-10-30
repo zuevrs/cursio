@@ -243,7 +243,7 @@ fn pr_chip(pr: &Pr) -> BranchChip {
 }
 
 /// Whether the branch has commits of its own beside its base: what a pull request would be about.
-fn has_own_commits(graph: &Graph) -> bool {
+pub(in crate::workspace) fn has_own_commits(graph: &Graph) -> bool {
     graph.branch.is_some() && graph.rows.iter().any(|row| row.lane == Lane::Branch)
 }
 
