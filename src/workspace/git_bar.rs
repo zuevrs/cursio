@@ -12,7 +12,7 @@
 //! - `Create pull request` is the panel's sheet (`ship_open_sheet`), opened over the panel where there is room for it, and the chip's own
 //!   second door (the line of the agent is filled, and not sent) where there is none (`branch_do`). Nothing is made but by the sheet's button.
 
-use super::ship::{Do, Place, ask, explain, field, place_of, push_row, pushed_note};
+use super::ship::{Do, Place, ask, commit_block, explain, field, place_of, push_row, pushed_note};
 use super::*;
 use crate::chat_ui::{GitFacts, GitStep, GitView, PullRequest, git_plan};
 use crate::gitops;
@@ -51,6 +51,8 @@ struct Handed {
 /// A push that the line made, under way: one thing at a time, and the line says so.
 struct Acting {
     root: PathBuf,
+    /// It is a push (the line says `Pushing\u{2026}`), and not a `/stage` or a `/commit`.
+    push: bool,
     _work: Task<()>,
 }
 
@@ -167,7 +169,7 @@ impl Workspace {
             own_commits: folder.and_then(|folder| folder.graph.as_ref()).and_then(|graph| graph.as_ref().ok()).is_some_and(card::branch_view::has_own_commits),
             // GitHub not heard yet, or it said that no remote of its kind is there: a first push waits (it would have nowhere to go).
             remote: folder.and_then(|folder| folder.pr.as_ref()).is_some_and(|pr| !matches!(pr, Err(gitops::Error::NoGithubRemote))),
-            pushing: bars.acting.as_ref().is_some_and(|acting| acting.root == root),
+            pushing: bars.acting.as_ref().is_some_and(|acting| acting.push && acting.root == root),
             touched,
             pr: match folder.and_then(|folder| folder.pr.as_ref()) {
                 None => PullRequest::Unasked,
@@ -377,7 +379,7 @@ impl Workspace {
             let said = cx.background_executor().spawn(async move { ask(&place, &at, &how) }).await;
             let _ = this.update(cx, |this, cx| this.git_bar_pushed(id, asked, what, said, cx));
         });
-        self.files.card.ship.bars.acting = Some(Acting { root, _work: work });
+        self.files.card.ship.bars.acting = Some(Acting { root, push: true, _work: work });
         cx.notify();
     }
 
@@ -489,6 +491,8 @@ impl Workspace {
         cx.notify();
     }
 }
+
+mod slash;
 
 #[cfg(test)]
 mod tests {

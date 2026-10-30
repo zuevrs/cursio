@@ -145,6 +145,15 @@ pub fn plan(facts: &GitFacts) -> Option<GitBar> {
 }
 
 /// What the pills keep for the line: where to ask.
+/// What a typed `/stage` or `/commit` asks of the window for the files of the Thread (`g4`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum GitAsk {
+    /// The files that the Thread changed are put in the next commit.
+    Stage,
+    /// The same, and the commit, with these words for its message (none: what the panel's commit box holds for the folder).
+    Commit(String),
+}
+
 #[derive(Default)]
 pub(super) struct GitHold {
     source: Option<GitSource>,
@@ -196,6 +205,16 @@ impl ChatView {
             .child(words)
             .child(div().id("chat-git-tip").flex_none().tooltip(widgets::tip(title, hint, None, theme)).child(button));
         named(line, || "chat-git-bar".to_string()).into_any_element()
+    }
+}
+
+impl ChatView {
+    /// The window says what it did for a step of git that was typed: in a note of the Thread's own kind, which is not a row of the agent's,
+    /// quiet where it only tells and red where it was refused.
+    pub fn put_note(&mut self, words: &str, bad: bool, cx: &mut Context<Self>) {
+        self.terminal.update(cx, |terminal, cx| terminal.chat_put(Item::Note { text: words.to_string(), bad }, cx));
+        self.sync(cx);
+        self.list.update(cx, |list, cx| list.scroll_to_end(cx));
     }
 }
 

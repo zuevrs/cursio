@@ -179,7 +179,7 @@ pub(crate) mod carry_summary;
 // The line over the field that offers the one step of git and GitHub that the folder of the Thread waits for (`g1`, `build95_git_where_the_thread_is`): the
 // window gives the Thread a source for it (`set_git_source`) and a press goes back as `ChatEvent::GitBar`.
 mod git_bar;
-pub use git_bar::{GitFacts, GitStep, GitView, PullRequest, plan as git_plan};
+pub use git_bar::{GitAsk, GitFacts, GitStep, GitView, PullRequest, plan as git_plan};
 
 // The scale that the conversation is set on. Every room between rows, every padding and every gap is one of these five steps, so
 // that the rhythm is the same wherever it is looked at: a tight list (S1), the gap inside a row (S2), the gap between the rows of a
@@ -770,6 +770,8 @@ pub enum ChatEvent {
     /// The button of the line over the field that offers the next step of git and GitHub was pressed (`git_bar`): the window does it with the
     /// door that the Changes panel has for it (`Workspace::git_bar_press`).
     GitBar(GitStep),
+    /// A typed `/stage` or `/commit`: the window does it for the folder of the Thread and says what it did in a note of the Thread.
+    GitAsk(GitAsk),
 }
 
 impl EventEmitter<ChatEvent> for ChatView {}

@@ -80,6 +80,8 @@ impl Workspace {
                 ChatEvent::Branch(from) => this.branch_open(id, *from, window, cx),
                 // The button of the line over the field (`git_bar`): the step of git that the folder of this Thread waits for, by the panel's own door.
                 ChatEvent::GitBar(step) => this.git_bar_press(id, *step, window, cx),
+                // A typed `/stage` or `/commit`: the folder of this Thread, by the same doors, and a note in the Thread that says what was done.
+                ChatEvent::GitAsk(ask) => this.git_slash(id, ask.clone(), cx),
                 ChatEvent::ForkFrom(ix) => {
                     this.note_focus(id, cx);
                     this.fork_pane_from(id, *ix, window, cx);
