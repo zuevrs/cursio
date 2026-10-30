@@ -109,10 +109,14 @@ fn step_at(all: &[Step], number: usize) -> Option<&Step> {
 fn the_reader_of_the_workflows_finds_every_step() {
     let ci = steps(&read(CI));
     let release = steps(&read(RELEASE));
-    assert_eq!(ci.len(), 12, "ci.yml has twelve steps (five, five and two); the reader found {}", ci.len());
-    assert_eq!(release.len(), 20, "release.yml has twenty steps (eighteen and two); the reader found {}", release.len());
+    // fix147 (CI on our own Mac): every job of ci.yml gained a step that waits for a quiet Mac and one that lets it go, the Linux and macOS
+    // jobs the Mac's build tools, the Linux job the Linux target and its clippy, the dependencies job cargo-deny of its own: twenty-three steps
+    // (ten, eight and five), fifteen of them with a `run:`. The dmg job gained the same two guards: twenty-two steps in release.yml (twenty
+    // and two), seventeen with a `run:`.
+    assert_eq!(ci.len(), 23, "ci.yml has twenty-three steps (ten, eight and five); the reader found {}", ci.len());
+    assert_eq!(release.len(), 22, "release.yml has twenty-two steps (twenty and two); the reader found {}", release.len());
     let runs = ci.iter().chain(&release).filter(|step| step.value_of("run").is_some()).count();
-    assert_eq!(runs, 19, "four steps of ci.yml and fifteen of release.yml have a `run:`; the reader found {runs}");
+    assert_eq!(runs, 32, "fifteen steps of ci.yml and seventeen of release.yml have a `run:`; the reader found {runs}");
 }
 
 /// `actions/checkout` leaves the run's token in `.git/config` unless it is told not to, and every later step (cargo runs the `build.rs`
@@ -294,7 +298,9 @@ fn cargo_is_run_with_the_lock_in_every_workflow() {
             }
         }
     }
-    assert_eq!(seen, 5, "the workflows run cargo five times (clippy and test twice in ci.yml, build in release.yml): {seen}");
+    // fix147: on our own Mac the Linux job also runs clippy for the Linux target, and the dependencies job installs cargo-deny (`cargo install
+    // --locked`): seven lines (clippy and test in the Linux job and the macOS job, the Linux target's clippy, the install, and build in release.yml).
+    assert_eq!(seen, 7, "the workflows run cargo seven times (clippy, test and the Linux target's clippy, clippy and test, the install of cargo-deny in ci.yml, build in release.yml): {seen}");
 }
 
 /// What is copied into the app, named one by one: the program, two icons, the compiled icon, the two programs for Linux computers. A copy of a

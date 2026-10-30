@@ -262,7 +262,8 @@ fn permissions_stand_at_the_top_and_only_the_draft_may_write() {
 #[test]
 fn nothing_that_runs_on_our_mac_reads_a_secret() {
     // ci.yml holds no secret at all. In release.yml the six optional signing secrets are named only in the job that builds, and the switch
-    // turns signing off for it when a self-hosted runner is named, so a run on the Mac never signs and never receives a key.
+    // turns signing off for it whenever the variable names a runner (a job's own `env` cannot ask `runner.environment`, so it asks the
+    // variable, which also holds for a self-hosted label that does not say `self-hosted`): a run on the Mac never signs and uses no key.
     assert!(!read(".github/workflows/ci.yml").contains("secrets."), "ci.yml names no secret");
     let release = read(".github/workflows/release.yml");
     let all = jobs(&release);
@@ -270,7 +271,7 @@ fn nothing_that_runs_on_our_mac_reads_a_secret() {
     assert!(!draft.lines.iter().any(|line| line.contains("secrets.")), "the draft job reads no secret: it has the run's own token");
     let dmg = the_job(&all, "dmg");
     let sign = dmg.lines.iter().find(|line| line.trim_start().starts_with("SIGN:")).expect("the dmg job has the SIGN switch");
-    assert!(sign.contains("!contains(vars.CI_RUNS_ON, 'self-hosted')"), "SIGN is false when the switch names a self-hosted runner: {sign}");
+    assert!(sign.contains("vars.CI_RUNS_ON == ''"), "SIGN is false whenever the switch names a runner of ours: {sign}");
     assert!(sign.contains("github.event_name != 'pull_request'"), "SIGN is false for a pull request: {sign}");
 }
 
