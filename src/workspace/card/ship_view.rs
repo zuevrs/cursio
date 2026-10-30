@@ -1814,9 +1814,23 @@ impl Workspace {
         out
     }
 
+    /// Whether `card_changes` draws the list that holds the keyboard of the panel (`card-changes-list`): it does where git has been read, and not
+    /// where the panel says one sentence in its place (no folder, no repository, no git, the answer still to come). Keep it as that function is.
+    fn changes_list_is_drawn(&self) -> bool {
+        let ship = &self.files.card.ship;
+        self.files.tree.is_some() && !matches!(ship.trouble, Some(gitops::Error::NotARepo | gitops::Error::NoGit)) && ship.read.is_some()
+    }
+
     /// Opens the Changes panel if closed and puts keyboard focus on its changes list, selecting the peeked change or the current pick.
     pub(in crate::workspace) fn focus_changes_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.card_open(super::View::Changes, window, cx);
+        // Where the panel says a sentence in place of the list, a handle that no element holds is no keyboard at all: the window had no key
+        // context and every key of it was dead until a click (found by the window monkey, seed 1010). The keyboard stays with the pane there.
+        if !self.changes_list_is_drawn() {
+            self.focus_current(window, cx);
+            cx.notify();
+            return;
+        }
         let rows = self.ship_visual_rows();
         if !rows.is_empty() {
             let review_scope = self.files.card.changes_scope;
