@@ -136,16 +136,16 @@ impl Calls<'_> {
     }
 }
 
-/// The trunk of the repository, as the name of a ref that exists: the first of the usual ones, in one call.
+/// The trunk of the repository, as the WHOLE name of a ref that exists (`refs/heads/main`, not `main`: a tag of the same name would be read
+/// first for the short one, b439): the first of the usual ones, in one call.
 fn trunk_of(calls: &Calls, root: &Path) -> Result<Option<String>, Unknown> {
-    let names = ["main", "master", "origin/main", "origin/master"];
     let refs = ["refs/heads/main", "refs/heads/master", "refs/remotes/origin/main", "refs/remotes/origin/master"];
     let mut args = vec!["for-each-ref", "--format=%(refname)"];
     args.extend_from_slice(&refs);
     let Some(ran) = calls.git(root, &args)? else { return Ok(None) };
     let said = ran.out();
     let there: Vec<&str> = said.lines().map(str::trim).collect();
-    Ok(refs.iter().zip(names).find(|(name, _)| there.contains(name)).map(|(_, short)| short.to_string()))
+    Ok(refs.into_iter().find(|name| there.contains(name)).map(str::to_string))
 }
 
 /// The paths that one Worktree changed, as bytes, and whether the list was cut.

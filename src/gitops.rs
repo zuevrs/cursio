@@ -28,6 +28,10 @@ use std::time::{Duration, Instant};
 pub mod branches;
 #[cfg(test)]
 mod branches_tests;
+/// What the name of a base branch is to git, whole, so that a tag of the same name is not read for it (b439).
+mod base_ref;
+#[cfg(test)]
+mod base_tag_tests;
 mod cli;
 /// The unchanged lines around the changes of a file (`Show 20 more lines`): the stretches between the pieces of a diff and what is opened.
 pub mod context;
@@ -1173,8 +1177,11 @@ pub fn base_merge_oid(root: &Path) -> Result<(String, Oid), Error> {
             candidates.push(default.to_string());
         }
     }
+    // Each is a branch, so git is given its whole name: a tag of the same name would be read first for a short one (`base_ref`).
+    let names: Vec<&str> = candidates.iter().map(String::as_str).collect();
+    let branches = base_ref::Branches::find(&names, |args| git(root, args, QUICK, true, None).ok().filter(Ran::ok).map(|ran| ran.out()));
     for cand in &candidates {
-        if let Ok(ran) = git_ok(root, &["merge-base", cand, "HEAD"], QUICK, true, None) {
+        if let Ok(ran) = git_ok(root, &["merge-base", &branches.full(cand), "HEAD"], QUICK, true, None) {
             let oid = ran.out().trim().to_string();
             if !oid.is_empty() && oid.chars().all(|c| c.is_ascii_hexdigit()) {
                 return Ok((cand.clone(), oid));
@@ -1201,7 +1208,7 @@ pub fn base_standing(root: &Path) -> Result<Option<Base>, Error> {
     if name == "HEAD" {
         return Ok(None);
     }
-    let range = format!("HEAD..{name}");
+    let range = format!("HEAD..{}", base_ref::full(root, &name));
     let behind = git_ok(root, &["rev-list", "--count", &range], QUICK, true, None)?.out().trim().parse().unwrap_or(0);
     Ok(Some(Base { name, behind }))
 }

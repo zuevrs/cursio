@@ -382,11 +382,13 @@ fn ask(program: &Path, root: &Path, base: &str, patience: Duration) -> Result<Pr
     if !version.ok() || !has_write_tree(&version.out()) {
         return Err(Stop::Unknown);
     }
+    // The base is a branch, so git is given the branch's whole name: a tag of the same name would be read first for a short one (`base_ref`).
+    let whole = base_ref::Branches::find(&[base], |args| asking.git(args, &[]).ok().filter(Ran::ok).map(|ran| ran.out())).full(base);
     // Where the repository keeps its objects (the shared folder, for a linked worktree), the top of the project, and the two commits as
     // they are now: the merge and the log after it are of these and not of two names that a commit could move in between. The top is
     // there because `merge-tree` says a path that clashes from the folder it is run in (`a.txt` for `sub/a.txt`, run in `sub`), so what
     // is asked after this is asked from the top, where a path is the project's own.
-    let base_commit = format!("{base}^{{commit}}");
+    let base_commit = format!("{whole}^{{commit}}");
     let ran = asking.git(&["rev-parse", "--path-format=absolute", "--git-path", "objects", "--show-toplevel", "HEAD^{commit}", &base_commit], &[])?;
     if !ran.ok() {
         // The first line of what git complained of: `fatal: ambiguous argument 'nosuch^{commit}': unknown revision`, not what it printed before.

@@ -211,7 +211,8 @@ pub fn graph(root: &Path, base: &str) -> Result<Graph, Error> {
     if !branch_name(base) {
         return Err(Error::BadName { name: crate::graphemes::head(base, 200).to_string() });
     }
-    let range = format!("{base}...HEAD");
+    // The base is a branch, so git is given the branch's whole name: a tag of the same name would be read first for a short one (`base_ref`).
+    let range = format!("{}...HEAD", base_ref::full(root, base));
     let most = format!("-n{READ}");
     let args = ["log", &most, "--no-color", "--no-show-signature", "--encoding=UTF-8", "--date-order", "--boundary", "--left-right", FORMAT, &range, "--"];
     let ran = git(root, &args, QUICK, true, None)?;
