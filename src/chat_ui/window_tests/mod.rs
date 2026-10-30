@@ -257,3 +257,4 @@ mod user_link_box;
 mod mermaid_rows;
 mod answer_angles;
 mod anchor_above;
+mod draft_marked_text;
