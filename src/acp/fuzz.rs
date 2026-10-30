@@ -100,7 +100,7 @@ fn detail_text(detail: &Detail) -> Option<&str> {
 
 fn draw_texts(draw: &Draw) -> Vec<&str> {
     match draw {
-        Draw::Said { text, .. } | Draw::Thought(text) | Draw::Asked(text) => vec![text.as_str()],
+        Draw::Said { text, .. } | Draw::Thought(text) | Draw::Asked(text, _) => vec![text.as_str()],
         Draw::Began { id, title, kind, .. } | Draw::Info { id, title, kind, .. } => vec![id, title, kind],
         Draw::Ended { id, title, details, .. } => {
             let mut all = vec![id.as_str(), title.as_str()];
