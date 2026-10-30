@@ -66,6 +66,7 @@ mod interactions_sweep;
 mod quiet_start;
 mod extra_dirs;
 mod self_compaction;
+mod goal_stop;
 
 pub(super) fn options(interactive: bool) -> Options {
     Options {
