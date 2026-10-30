@@ -28,6 +28,8 @@ mod hidden_untracked_tests;
 mod complaint_tests;
 #[cfg(test)]
 mod disk_failure_tests;
+#[cfg(test)]
+mod origin_base_tests;
 /// The name of a task from what it was asked to do: the window asks for it, and so does a start that gives a helper a Worktree of its own
 /// (`helper_worktree.rs`, which is in the build without a window too).
 mod name;
@@ -493,7 +495,8 @@ pub struct Plan {
     pub project: Project,
     pub name: String,
     pub branch: String,
-    /// What it is made from, as it was asked for (a branch, a tag, a commit), and the commit that is.
+    /// What it is made from, as it was asked for (a branch, a tag, a commit) or, when it begins at the remote's branch (the local one is behind
+    /// it, or there is none), as `origin/<branch>`; and the commit that is.
     pub base: String,
     pub base_commit: String,
     pub path: PathBuf,
@@ -506,6 +509,31 @@ fn plain(word: &str) -> bool {
     !word.is_empty() && !word.starts_with('-') && !word.contains(['\0', '\n', '\r'])
 }
 
+/// Where a task that is asked to begin at `base` begins, and what it is then called: the commit, and `base` itself or `origin/<base>` when the
+/// commit is the remote's (so that the name is one that git finds again, and a task is counted against what it began at: `state_of`).
+///
+/// A branch that the remote has further on (the local one is an ancestor of it: nobody here has committed on it since) begins where the
+/// remote's is, as the last fetch left it; nothing is fetched, there is no network. A local branch that is level with the remote's, ahead of
+/// it or gone another way is the person's word and is kept. A tag, a commit and `HEAD` have no remote twin of that name and are kept too. A
+/// branch that only the remote has is taken from there.
+fn start_of(top: &Path, base: &str) -> Option<(String, String)> {
+    let commit_of = |rev: &str| ask(top, &["rev-parse", "--verify", "--quiet", &format!("{rev}^{{commit}}")]).ok().filter(|commit| !commit.is_empty());
+    let remote = format!("origin/{base}");
+    let theirs = commit_of(&remote);
+    let Some(mine) = commit_of(base) else {
+        return theirs.map(|commit| (remote, commit));
+    };
+    if let Some(commit) = theirs
+        && commit != mine
+        && yes(top, &["show-ref", "--verify", "--quiet", &format!("refs/heads/{base}")])
+        && yes(top, &["show-ref", "--verify", "--quiet", &format!("refs/remotes/{remote}")])
+        && yes(top, &["merge-base", "--is-ancestor", &mine, &commit])
+    {
+        return Some((remote, commit));
+    }
+    Some((base.to_string(), mine))
+}
+
 /// What a task would be, or why it cannot: the name is one folder, the base is a commit, the branch is a new one and
 /// is a name that git takes, and the folder is not there. Nothing is made.
 pub fn plan(project: &Project, name: &str, base: Option<&str>, options: &Options) -> Result<Plan, String> {
@@ -516,13 +544,9 @@ pub fn plan(project: &Project, name: &str, base: Option<&str>, options: &Options
         return Err(format!("{base:?} is not a branch, a tag or a commit"));
     }
     // A branch of the repository, a tag or a commit; and a branch that only the remote has is taken from there.
-    let base_commit = [base.clone(), format!("origin/{base}")]
-        .iter()
-        .find_map(|rev| ask(&project.top, &["rev-parse", "--verify", "--quiet", &format!("{rev}^{{commit}}")]).ok())
-        .filter(|commit| !commit.is_empty())
-        .ok_or_else(|| {
-            if project.without_commits() { NO_COMMITS.to_string() } else { format!("there is no branch, tag or commit called {base}") }
-        })?;
+    let (base, base_commit) = start_of(&project.top, &base).ok_or_else(|| {
+        if project.without_commits() { NO_COMMITS.to_string() } else { format!("there is no branch, tag or commit called {base}") }
+    })?;
     let branch = match options.branch.as_deref().map(str::trim).filter(|branch| !branch.is_empty()) {
         Some(branch) => branch.to_string(),
         None => format!("{BRANCH_PREFIX}{name}"),
@@ -1389,14 +1413,20 @@ fn copied_as_given(entry: &Entry, path: &str) -> bool {
     }
 }
 
-/// How an entry stands, asked of git. A base that is gone is replaced by where the project is. What is asked of the
+/// How an entry stands, asked of git. A base that is gone is replaced by where the project is; a base that only the remote has (a task that was
+/// made on one before its mark said `origin/`) is counted against the remote's. What is asked of the
 /// branches is asked in the project, so that it can be asked of a task whose folder is gone; what has changed is
 /// only in the folder.
 pub fn state_of(entry: &Entry, main: &Entry) -> State {
     let base = entry
         .base
         .clone()
-        .filter(|base| plain(base) && yes(&main.path, &["rev-parse", "--verify", "--quiet", &format!("{base}^{{commit}}")]))
+        .filter(|base| plain(base))
+        .and_then(|base| {
+            [base.clone(), format!("origin/{base}")]
+                .into_iter()
+                .find(|rev| yes(&main.path, &["rev-parse", "--verify", "--quiet", &format!("{rev}^{{commit}}")]))
+        })
         .or_else(|| main.branch.clone())
         .unwrap_or_else(|| main.head.clone());
     // The tip is its branch, or where its head is when it has none.
