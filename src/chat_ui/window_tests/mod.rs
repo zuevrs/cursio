@@ -126,6 +126,7 @@ mod dead_ends;
 mod history_rail;
 mod strip_reach;
 mod picture_alone;
+mod folder_removed;
 mod strip_narrow;
 mod strip_left;
 mod strip_lists;
