@@ -1540,33 +1540,42 @@ mod tests {
     fn a_connection_that_is_refused_again_and_again_is_tried_less_and_less_often() {
         let dials = Arc::new(AtomicUsize::new(0));
         let counted = dials.clone();
+        // The first while is five seconds, so that a busy machine that comes late to a check below never finds it over (it failed in CI, on
+        // a runner with a load of ten, with whiles of 200 ms and sleeps of 230 ms); each while is then taken as gone by moving the failure
+        // back in time, and not by waiting for it.
         let far = Far::over(
             "devbox".into(),
-            Duration::from_millis(200),
+            Duration::from_secs(5),
             Arc::new(move || {
                 counted.fetch_add(1, Ordering::SeqCst);
                 Err(io::Error::other("refused"))
             }),
         );
         let tried = || dials.load(Ordering::SeqCst);
+        let back_in_time = |seconds: u64| {
+            let mut state = far.state();
+            let State::Down(at, ..) = &mut *state else { panic!("the connection is down") };
+            *at = at.checked_sub(Duration::from_secs(seconds)).expect("the clock has run long enough");
+        };
         assert!(far.ask(Question::Home).is_err());
         assert_eq!(tried(), 1);
         assert!(far.ask(Question::Home).is_err());
         assert_eq!(tried(), 1, "not tried again at once");
-        // After the first while it is tried again; the next while is twice as long.
-        std::thread::sleep(Duration::from_millis(230));
+        // After the first while (5 s) it is tried again; the next while (10 s) is twice as long.
+        back_in_time(6);
         assert!(far.ask(Question::Home).is_err());
         assert_eq!(tried(), 2);
-        std::thread::sleep(Duration::from_millis(230));
+        back_in_time(6);
         assert!(far.ask(Question::Home).is_err());
         assert_eq!(tried(), 2, "the while is longer the second time");
-        std::thread::sleep(Duration::from_millis(200));
+        back_in_time(6);
         assert!(far.ask(Question::Home).is_err());
         assert_eq!(tried(), 3);
-        // However many times it failed, the while has an end.
-        assert_eq!(far.pause(1), Duration::from_millis(200));
-        assert_eq!(far.pause(3), Duration::from_millis(800));
-        assert_eq!(far.pause(40), LONGEST);
+        // However many times it failed, the while has an end. (This is arithmetic on a connection that is never asked: nothing waits.)
+        let quick = Far::over("devbox".into(), Duration::from_millis(200), Arc::new(|| Err(io::Error::other("x"))));
+        assert_eq!(quick.pause(1), Duration::from_millis(200));
+        assert_eq!(quick.pause(3), Duration::from_millis(800));
+        assert_eq!(quick.pause(40), LONGEST);
         let patient = Far::over("devbox".into(), Duration::from_secs(90), Arc::new(|| Err(io::Error::other("x"))));
         assert_eq!(patient.pause(5), Duration::from_secs(90), "never shorter than what was asked for");
     }

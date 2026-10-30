@@ -1419,17 +1419,22 @@ fn a_hunk_that_the_cut_of_a_long_diff_ends_in_is_never_applied_in_part() {
     matrix.end();
 }
 
+/// Eight thousand new files are two and a half times what the status lists (`MOST_FILES`), which is what the cut needs; the pure count of
+/// twenty thousand is in `gitops::tests` (the table with `20_000` in it, no disk). The count was twenty thousand on the real disk until the
+/// macOS job of CI, on the Mac mini that also runs the workers (the runner is at nice 10), took more than the three minutes that `stage_all`
+/// is given for 20,000 loose objects (2026-10-30, run 41071561448: 5 s when the Mac is quiet, over 180 s under a load of ten and more). The
+/// bound of the program is the same; the test no longer asks the disk of a busy machine for more than it needs.
 #[test]
-fn twenty_thousand_new_files_in_one_folder_are_looked_at_and_staged_within_their_bounds() {
+fn many_new_files_in_one_folder_are_looked_at_and_staged_within_their_bounds() {
     let Some(place) = Place::new("unhappy-many") else { return };
     let lab = Lab::new(&place);
     let plain = base(&lab);
     let (_world, repo) = plain_world(&lab, &plain);
-    let count = 20_000;
+    let count = 8_000;
     for number in 0..count {
         fs::write(repo.join(format!("dir/f{number:05}.txt")), format!("file {number}\n")).unwrap();
     }
-    let mut matrix = Matrix::new("20,000 files");
+    let mut matrix = Matrix::new("8,000 files");
     let size = count as u64 * 40;
     matrix.cell("status", size, || {
         let found = status(&repo).map_err(|error| error.to_string())?;
