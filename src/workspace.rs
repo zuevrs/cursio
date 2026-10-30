@@ -283,6 +283,9 @@ mod wall_bound_window_tests;
 // What the window monkey found with the keys of a hand (fix140), cut down and mended.
 #[cfg(all(test, feature = "offscreen"))]
 mod changes_keyboard_tests;
+// A pane that is restored into a folder that is gone says so on its screen (fix146, b436).
+#[cfg(all(test, feature = "offscreen"))]
+mod restore_gone_folder_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};

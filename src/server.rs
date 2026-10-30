@@ -3927,6 +3927,10 @@ impl Server {
             }
         }
         self.check_caps(launch.parent_pane)?;
+        // A folder that is not there is refused, not started in the folder of the server (b436): the start is the person's word.
+        if let Some(cwd) = launch.cwd.as_deref() {
+            crate::start_folder::check(cwd)?;
+        }
         let name = match launch.name.as_deref().map(wire::tidy_name) {
             Some(None) => return Err("that is not a name".into()),
             Some(Some(name)) => {
@@ -4063,6 +4067,12 @@ impl Server {
             }
             None => None,
         };
+        // Every pane's folder is looked at before the first pane starts: a tab is made whole or not at all (b436).
+        for launch in &spec.panes {
+            if let Some(cwd) = launch.cwd.as_deref() {
+                crate::start_folder::check(cwd)?;
+            }
+        }
         let tab_id = self.next_tab.fetch_add(1, Ordering::Relaxed);
         let mut pane_ids = Vec::with_capacity(spec.panes.len());
         for launch in spec.panes {
@@ -5986,6 +5996,11 @@ mod disk_failure_tests;
 #[cfg(test)]
 #[path = "server_refusal_words_tests.rs"]
 mod refusal_words_tests;
+
+/// A start by name in a folder that is not there is refused and starts nothing, a tab as a whole (b436, fix146).
+#[cfg(test)]
+#[path = "server_start_folder_tests.rs"]
+mod start_folder_tests;
 
 fn start_daemon() -> std::io::Result<()> {
     use std::os::unix::process::CommandExt as _;
@@ -9608,7 +9623,8 @@ sleep 6
             panes: cmds
                 .iter()
                 .map(|c| Launch {
-                    cwd: Some("/work".into()),
+                    // A folder that is there: a start in one that is not is refused (b436), and a tab whole.
+                    cwd: Some(std::env::temp_dir().to_string_lossy().into_owned()),
                     name: None,
                     input: Some(format!("{c}\r")),
                     parent_pane: Some(10),
@@ -9678,7 +9694,8 @@ sleep 6
             layout: Some("row".into()),
             panes: ["a", "b"]
                 .iter()
-                .map(|c| Launch { cwd: Some("/work".into()), name: None, input: Some(format!("{c}\r")), parent_pane: None, idem: None })
+                // The folder is one that is there: a start in one that is not is refused (b436).
+                .map(|c| Launch { cwd: Some(std::env::temp_dir().to_string_lossy().into_owned()), name: None, input: Some(format!("{c}\r")), parent_pane: None, idem: None })
                 .collect(),
             focus: true,
             idem: None,
