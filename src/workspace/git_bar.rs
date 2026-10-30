@@ -7,8 +7,10 @@
 //!   panel's own `Do::Stage`, and then the box is where the person is, or, where a message is written in it already (by hand or by
 //!   `Write it for me`), the commit is made. The panel shows the project of the pane in front, so a press first brings the pane to the front
 //!   and the panel to its folder, and waits for the panel to have read it (`Hold`).
+//! - `Push` is the panel's push: the same guards (`push_row`), the same command (`Do::Push` through `ship::ask`, here and not through
+//!   `ship_run`, which is bound to the folder that the panel shows), the same words for what it did and for what went wrong (`explain`).
 
-use super::ship::{Do, Place, ask, field, place_of};
+use super::ship::{Do, Place, ask, explain, field, place_of, push_row, pushed_note};
 use super::*;
 use crate::chat_ui::{GitFacts, GitStep, GitView, git_plan};
 use crate::gitops;
@@ -44,6 +46,12 @@ struct Handed {
     items: usize,
 }
 
+/// A push that the line made, under way: one thing at a time, and the line says so.
+struct Acting {
+    root: PathBuf,
+    _work: Task<()>,
+}
+
 /// What a press waits for.
 #[derive(Clone)]
 struct Hold {
@@ -63,6 +71,7 @@ pub(in crate::workspace) struct Bars {
     marks: HashMap<PaneId, (usize, bool)>,
     handed: HashMap<PaneId, Handed>,
     hold: Option<Hold>,
+    acting: Option<Acting>,
 }
 
 /// What the agent said of the files it changed, ready to be held against what git lists: the paths that begin at the root of the project (cut
@@ -70,6 +79,11 @@ pub(in crate::workspace) struct Bars {
 pub(in crate::workspace) struct Said {
     from_root: Vec<PathBuf>,
     from_where_it_stood: Vec<PathBuf>,
+}
+
+/// Whether the branch is at another commit than the last look said (a first look moves nothing: there is no commit to leave).
+fn head_moved(before: Option<&Result<gitops::Status, gitops::Error>>, now: &gitops::Status) -> bool {
+    matches!(before, Some(Ok(before)) if before.branch.oid != now.branch.oid)
 }
 
 /// A path with the one link that every Mac has taken out: `/private/var` is `/var`. A project reached by another link is told by the
@@ -130,7 +144,21 @@ impl Workspace {
         let listed: Vec<String> = status.files.iter().filter(|file| said.has(file)).map(|file| file.path.clone()).collect();
         let items = bars.marks.get(&id).map_or(0, |mark| mark.0);
         let handed = bars.handed.get(&id).is_some_and(|handed| handed.root == root && handed.items == items && handed.files == listed);
-        let facts = GitFacts { uncommitted: listed.len(), handed, conflicted: status.conflicted().next().is_some() };
+        let folder = self.files.card.ship.folders.get(&root);
+        let row = push_row(&status.branch);
+        let facts = GitFacts {
+            uncommitted: listed.len(),
+            handed,
+            conflicted: status.conflicted().next().is_some(),
+            follows: status.branch.upstream.is_some(),
+            ahead: status.branch.ahead,
+            behind: status.branch.behind,
+            pushable: row.block.is_none(),
+            own_commits: folder.and_then(|folder| folder.graph.as_ref()).and_then(|graph| graph.as_ref().ok()).is_some_and(card::branch_view::has_own_commits),
+            // GitHub not heard yet, or it said that no remote of its kind is there: a first push waits (it would have nowhere to go).
+            remote: folder.and_then(|folder| folder.pr.as_ref()).is_some_and(|pr| !matches!(pr, Err(gitops::Error::NoGithubRemote))),
+            pushing: bars.acting.as_ref().is_some_and(|acting| acting.root == root),
+        };
         GitView { known: true, bar: git_plan(&facts) }
     }
 
@@ -167,6 +195,7 @@ impl Workspace {
         bars.handed.retain(|id, _| front.iter().any(|(shown, _, _)| shown == id));
         let mut asks: Vec<PathBuf> = Vec::new();
         let mut waits: Vec<(PathBuf, Duration)> = Vec::new();
+        let mut moved: Vec<PathBuf> = Vec::new();
         let mut news = false;
         for (id, root, mark) in &front {
             let before = bars.marks.insert(*id, *mark);
@@ -176,6 +205,9 @@ impl Workspace {
                 && looked.at.is_none_or(|ours| *at > ours)
             {
                 news |= looked.status.as_ref().and_then(|said| said.as_ref().ok()) != Some(status);
+                if head_moved(looked.status.as_ref(), status) && !moved.contains(root) {
+                    moved.push(root.clone());
+                }
                 looked.status = Some(Ok(status.clone()));
                 looked.at = Some(*at);
             }
@@ -200,9 +232,22 @@ impl Workspace {
         for root in asks {
             self.git_bar_look(&root, place.clone(), cx);
         }
+        for root in moved {
+            self.git_bar_commits_moved(&root, cx);
+        }
         if news {
             cx.notify();
         }
+    }
+
+    /// The branch is at another commit than it was (a commit of the panel's, a pull, an undo): the commits that the folder holds for the line
+    /// (`own_commits`) are read again soon and not at the two minutes that a quiet folder is left for, or the line would say `Commit` or
+    /// nothing for a while after a commit that it has just seen, and not the `Push` that is the next step.
+    fn git_bar_commits_moved(&mut self, root: &Path, cx: &mut Context<Self>) {
+        if let Some(folder) = self.files.card.ship.folders.get_mut(root) {
+            folder.watcher.nudge();
+        }
+        self.branch_tick(cx);
     }
 
     /// Git is asked, away from the window, how the folder stands.
@@ -229,6 +274,7 @@ impl Workspace {
         looked.reading = None;
         looked.at = Some(Instant::now());
         let news = looked.status.as_ref() != Some(&said);
+        let moved = said.as_ref().is_ok_and(|status| head_moved(looked.status.as_ref(), status));
         looked.status = Some(said);
         // The folder is looked at again after a while, and the window is drawn for it then, though nothing else moves.
         let asked = root.clone();
@@ -241,6 +287,9 @@ impl Workspace {
                 cx.notify();
             });
         }));
+        if moved {
+            self.git_bar_commits_moved(&root, cx);
+        }
         if news {
             cx.notify();
         }
@@ -267,7 +316,78 @@ impl Workspace {
         let Some(root) = self.branch_folder_of(id) else { return };
         match step {
             GitStep::Commit => self.git_bar_commit(id, root, window, cx),
+            GitStep::Push => self.git_bar_push(id, root, cx),
         }
+    }
+
+    /// `Push`: the panel's own push, for this folder, whatever the panel shows. What the panel refuses is refused in its words, and what the
+    /// push did, or why it did not, is said in the corner of the pane in the words that the panel says them in.
+    fn git_bar_push(&mut self, id: PaneId, root: PathBuf, cx: &mut Context<Self>) {
+        let bars = &self.files.card.ship.bars;
+        if bars.acting.is_some() {
+            return;
+        }
+        let Some(Ok(status)) = bars.folders.get(&root).and_then(|looked| looked.status.as_ref()) else { return };
+        let row = push_row(&status.branch);
+        if let Some(why) = row.block {
+            self.say_note(id, why.to_string(), true, TROUBLED, true, cx);
+            return;
+        }
+        let Ok(place) = place_of(&self.config, self.machine.as_deref()) else { return };
+        let what = Do::Push { first: row.first };
+        let asked = root.clone();
+        let work = cx.spawn(async move |this, cx| {
+            let (at, how) = (asked.clone(), what.clone());
+            let said = cx.background_executor().spawn(async move { ask(&place, &at, &how) }).await;
+            let _ = this.update(cx, |this, cx| this.git_bar_pushed(id, asked, what, said, cx));
+        });
+        self.files.card.ship.bars.acting = Some(Acting { root, _work: work });
+        cx.notify();
+    }
+
+    /// The push came back: what it did is said as the panel says it, the folder is known as it stands now, and what the checks say is asked
+    /// for what was pushed.
+    fn git_bar_pushed(&mut self, id: PaneId, root: PathBuf, what: Do, said: Result<serde_json::Value, gitops::Error>, cx: &mut Context<Self>) {
+        let ship = &mut self.files.card.ship;
+        ship.bars.acting = None;
+        match said {
+            Err(error) => {
+                let (words, command) = explain(&error);
+                let line = match command {
+                    Some(command) => format!("{words} {command}"),
+                    None => words,
+                };
+                ship.stale = true;
+                self.say_note(id, line, true, TROUBLED, true, cx);
+            }
+            Ok(value) => {
+                let note = pushed_note(&value, &what);
+                // The answer has how the folder stands now: the line follows it at once.
+                match field::<gitops::Status>(&value, "status") {
+                    Some(status) => {
+                        if let Some(looked) = ship.bars.folders.get_mut(&root) {
+                            looked.status = Some(Ok(status));
+                            looked.at = Some(Instant::now());
+                        }
+                    }
+                    None => {
+                        if let Some(looked) = ship.bars.folders.get_mut(&root) {
+                            looked.due = true;
+                        }
+                    }
+                }
+                ship.stale = true;
+                // What the checks say is of what was pushed (as the panel's push does), and so is whether the branch has a pull request now.
+                ship.prs.watcher.nudge();
+                if let Some(folder) = ship.folders.get_mut(&root) {
+                    folder.watcher.nudge();
+                }
+                if let Some(note) = note {
+                    self.say_note(id, note, false, SETTLED, true, cx);
+                }
+            }
+        }
+        cx.notify();
     }
 
     /// `Commit`: the files of the Thread that git lists are put in the next commit, in the panel's own way, and the panel's commit box is

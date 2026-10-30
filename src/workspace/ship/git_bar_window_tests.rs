@@ -4,7 +4,9 @@
 //! at the folder. What is pinned: the line is there after a turn that changed files that are not committed, with ONE text button, and not
 //! where the folder is no repository, nothing was changed, the agent works, or the commit was handed on; the button is a door that already
 //! exists (the Changes panel's commit, with the Thread's files in the next commit), never a git step of its own; it goes when the files
-//! are committed or undone.
+//! are committed or undone. `Push` is there when nothing waits to be committed and the branch is ahead of what it follows (or has none and
+//! a remote that GitHub knows), pushes by the panel's own guards and command, and goes when it is pushed; never for a branch that has fallen
+//! behind, a detached head or a folder with no remote.
 //!
 //! This file is a child of `branch_window_tests` and uses its stand-ins (`scene`, `StandIn`, `until`, `show`).
 
@@ -35,7 +37,7 @@ fn edited(cwd: &Path, files: &[&str]) -> Vec<Event> {
 }
 
 /// The Thread of `pane` is told what it did.
-fn hear(cx: &mut TestAppContext, scene: &Scene, pane: PaneId, events: &[Event]) {
+pub(super) fn hear(cx: &mut TestAppContext, scene: &Scene, pane: PaneId, events: &[Event]) {
     cx.update(|cx| {
         let terminal = scene.workspace.read(cx).panes[&pane].terminal.clone();
         terminal.update(cx, |terminal, cx| terminal.hears(events, cx));
@@ -52,7 +54,7 @@ fn who(dir: &Path) {
 }
 
 /// A repository on `main` with one commit (`a.txt`, `b.txt`), and `a.txt` changed in the folder, not committed.
-fn dirty(name: &str) -> PathBuf {
+pub(super) fn dirty(name: &str) -> PathBuf {
     let dir = temp().join(format!("cursio-git-bar-{name}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
@@ -96,7 +98,7 @@ fn press_git(cx: &mut TestAppContext, scene: &Scene, name: &str) {
 
 /// One frame, and a moment of the wall clock: what is asked of git runs in a process of its own, which no frame waits for, so a loop that
 /// waits for it gives it real time (a cold `git` takes long to start, the first time on a Mac).
-fn beat(cx: &mut TestAppContext, scene: &Scene) {
+pub(super) fn beat(cx: &mut TestAppContext, scene: &Scene) {
     frame(cx, scene);
     std::thread::sleep(Duration::from_millis(25));
 }
@@ -338,4 +340,261 @@ fn a_repository_with_no_commit_yet_offers_the_files_of_the_thread(cx: &mut TestA
     }
     assert_eq!(staged(&repo), ["a.txt"], "the first commit of a repository is made the same way");
     let _ = fs::remove_dir_all(&repo);
+}
+
+// ---- g2: Push ------------------------------------------------------------------------------------------------------------------------------
+
+/// A repository on `main` that follows a bare repository of the test's own, with its one commit pushed: `(repository, remote)`.
+fn published(name: &str) -> (PathBuf, PathBuf) {
+    let base = temp().join(format!("cursio-git-bar-{name}-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&base);
+    let (repo, remote) = (base.join("repo"), base.join("remote.git"));
+    fs::create_dir_all(&repo).unwrap();
+    git(&base, &["init", "-q", "--bare", "-b", "main", "remote.git"]);
+    git(&repo, &["init", "-q", "-b", "main"]);
+    who(&repo);
+    fs::write(repo.join("a.txt"), "one\n").unwrap();
+    fs::write(repo.join("b.txt"), "other\n").unwrap();
+    git(&repo, &["add", "."]);
+    git(&repo, &["commit", "-q", "-m", "Start"]);
+    git(&repo, &["remote", "add", "origin", remote.to_str().unwrap()]);
+    git(&repo, &["push", "-q", "-u", "origin", "main"]);
+    (repo, remote)
+}
+
+/// A commit of `a.txt` in the folder, as the agent would have made it (committed: what the Thread changed is not waiting any more).
+fn commit_a(repo: &Path, text: &str, subject: &str) {
+    fs::write(repo.join("a.txt"), text).unwrap();
+    git(repo, &["commit", "-q", "-am", subject]);
+}
+
+/// The subjects of the commits of `branch` on the remote, newest first, or none where it has no such branch.
+fn on_remote(remote: &Path, branch: &str) -> Vec<String> {
+    let out = std::process::Command::new("git").arg("-C").arg(remote).args(["log", "--format=%s", branch]).output().expect("git runs");
+    String::from_utf8_lossy(&out.stdout).lines().map(str::to_string).collect()
+}
+
+/// What the line says now, whole: its step and its words.
+fn bar_of(cx: &mut TestAppContext, scene: &Scene, pane: PaneId) -> Option<(GitStep, String, bool)> {
+    cx.update(|cx| {
+        let ws = scene.workspace.read(cx);
+        let said = ws.panes[&pane].chat.as_ref().map(|chat| chat.read(cx).changed_paths(cx)).unwrap_or_default();
+        ws.git_view_of(pane, &said).bar.map(|bar| (bar.step, bar.words, bar.busy))
+    })
+}
+
+/// What the pane says in its note now, with whether it is a trouble.
+fn note_of(cx: &mut TestAppContext, scene: &Scene, pane: PaneId) -> Option<(String, bool)> {
+    cx.update(|cx| scene.workspace.read(cx).panes[&pane].note.as_ref().map(|note| (note.text.clone(), note.bad)))
+}
+
+#[gpui_kit::test]
+fn a_branch_that_is_ahead_of_what_it_follows_offers_push_and_a_press_pushes_by_the_panels_own_door(cx: &mut TestAppContext) {
+    let (_gh, (repo, remote)) = (StandIn::new("g2-ahead"), published("ahead"));
+    commit_a(&repo, "two\n", "Change a");
+    let scene = scene(cx, (1280.0, 800.0), &repo, &[PANE], true);
+    hear(cx, &scene, PANE, &edited(&repo, &["a.txt"]));
+
+    until_step(cx, &scene, PANE, Some(GitStep::Push));
+    assert_eq!(bar_of(cx, &scene, PANE), Some((GitStep::Push, "1 commit not pushed".to_string(), false)));
+    let names = show(cx, &scene, "chat-git-", "chat-git-bar");
+    assert!((names["chat-git-push"][3] - 24.0).abs() < 0.6, "the button is 24 points tall: {names:?}");
+    assert_eq!(names.keys().filter(|name| name.as_str() != "chat-git-bar").collect::<Vec<_>>(), ["chat-git-push"], "ONE button: {names:?}");
+    assert!(!cx.update(|cx| scene.workspace.read(cx).files.open), "nothing opens for a push");
+    assert_eq!(on_remote(&remote, "main"), ["Start"], "nothing is pushed before the press");
+
+    press_git(cx, &scene, "chat-git-push");
+    for _ in 0..80 {
+        beat(cx, &scene);
+        if on_remote(&remote, "main").len() == 2 {
+            break;
+        }
+    }
+    assert_eq!(on_remote(&remote, "main"), ["Change a", "Start"], "the commit is on the remote");
+    until_step(cx, &scene, PANE, None);
+    settle(cx, &scene);
+    assert!(!drawn_line(cx, &scene), "pushed: the line is gone");
+    let (note, bad) = note_of(cx, &scene, PANE).expect("the pane says what was done");
+    assert_eq!((note.as_str(), bad), ("Pushed main to origin", false), "in the words of the panel's own push");
+    let _ = fs::remove_dir_all(repo.parent().unwrap());
+}
+
+#[gpui_kit::test]
+fn a_branch_of_its_own_with_nothing_to_follow_is_pushed_for_the_first_time_and_follows_the_remote_after_it(cx: &mut TestAppContext) {
+    let (_gh, (repo, remote)) = (StandIn::new("g2-first"), published("first"));
+    git(&repo, &["checkout", "-q", "-b", "feature"]);
+    commit_a(&repo, "two\n", "Change a");
+    let scene = scene(cx, (1280.0, 800.0), &repo, &[PANE], true);
+    hear(cx, &scene, PANE, &edited(&repo, &["a.txt"]));
+
+    until_step(cx, &scene, PANE, Some(GitStep::Push));
+    assert_eq!(bar_of(cx, &scene, PANE), Some((GitStep::Push, "Not pushed yet".to_string(), false)));
+    assert!(on_remote(&remote, "feature").is_empty());
+
+    press_git(cx, &scene, "chat-git-push");
+    for _ in 0..80 {
+        beat(cx, &scene);
+        if on_remote(&remote, "feature").len() == 2 {
+            break;
+        }
+    }
+    assert_eq!(on_remote(&remote, "feature"), ["Change a", "Start"]);
+    assert_eq!(git(&repo, &["rev-parse", "--abbrev-ref", "feature@{u}"]), "origin/feature", "the first push says what the branch follows, as the panel's does");
+    let (note, bad) = note_of(cx, &scene, PANE).expect("the pane says what was done");
+    assert_eq!((note.as_str(), bad), ("Pushed feature to origin, and it follows it now", false));
+    until_step(cx, &scene, PANE, None);
+    let _ = fs::remove_dir_all(repo.parent().unwrap());
+}
+
+/// A quiet folder is read again for its commits and for GitHub every two minutes; a commit that the line has just seen made is no reason to
+/// wait that long, or the line would not say `Push` for a while after the commit that is the reason for it (found with the script, where the
+/// panel's own Commit was pressed and the line stayed without a word for the 20 seconds that the script waited).
+#[gpui_kit::test]
+fn a_commit_that_the_line_sees_made_brings_the_next_read_of_the_commits_forward(cx: &mut TestAppContext) {
+    let (_gh, (repo, _remote)) = (StandIn::new("g2-soon"), published("soon"));
+    git(&repo, &["checkout", "-q", "-b", "feature"]);
+    fs::write(repo.join("a.txt"), "two\n").unwrap();
+    let scene = scene(cx, (1280.0, 800.0), &repo, &[PANE], true);
+    hear(cx, &scene, PANE, &edited(&repo, &["a.txt"]));
+    until_step(cx, &scene, PANE, Some(GitStep::Commit));
+    // How long until the folder is read for its commits again.
+    let wait = |cx: &mut TestAppContext| -> Option<Duration> {
+        cx.update(|cx| {
+            let ws = scene.workspace.read(cx);
+            let root = ws.branch_folder_of(PANE)?;
+            ws.files.card.ship.folders.get(&root)?.watcher.next_in(std::time::Instant::now())
+        })
+    };
+    for _ in 0..80 {
+        beat(cx, &scene);
+        if wait(cx).is_some_and(|left| left > Duration::from_secs(60)) {
+            break;
+        }
+    }
+    assert!(wait(cx).is_some_and(|left| left > Duration::from_secs(60)), "the folder was read once, and the next read is a quiet folder's: {:?}", wait(cx));
+
+    git(&repo, &["commit", "-q", "-am", "Change a"]);
+    hear(cx, &scene, PANE, &[Event::Said { text: "Committed.".into(), fresh: true }, Event::Done { how: How::Fine, words: "done".into(), secs: 1 }]);
+    for _ in 0..80 {
+        beat(cx, &scene);
+        if wait(cx).is_some_and(|left| left <= Duration::from_secs(15)) {
+            break;
+        }
+    }
+    assert!(wait(cx).is_some_and(|left| left <= Duration::from_secs(15)), "the branch moved to a commit the line had not seen: the commits are read within 15 s, not 2 min: {:?}", wait(cx));
+    let _ = fs::remove_dir_all(repo.parent().unwrap());
+}
+
+#[gpui_kit::test]
+fn nothing_is_offered_to_push_where_files_wait_to_be_committed_or_the_branch_is_up_to_date_or_has_fallen_behind(cx: &mut TestAppContext) {
+    let (_gh, (repo, remote)) = (StandIn::new("g2-none"), published("none"));
+    // Up to date, and the Thread changed a file that is committed and pushed: nothing is waited for.
+    let scene = scene(cx, (1280.0, 800.0), &repo, &[PANE], true);
+    hear(cx, &scene, PANE, &edited(&repo, &["a.txt"]));
+    until_known(cx, &scene, PANE);
+    settle(cx, &scene);
+    assert_eq!(step_of(cx, &scene, PANE), None, "up to date: nothing to push");
+
+    // A commit that is not pushed AND a file that is not committed: the commit comes first, and no push beside it.
+    commit_a(&repo, "two\n", "Change a");
+    fs::write(repo.join("b.txt"), "changed\n").unwrap();
+    hear(cx, &scene, PANE, &edited(&repo, &["b.txt"]));
+    until_step(cx, &scene, PANE, Some(GitStep::Commit));
+    settle(cx, &scene);
+    assert!(!spots(cx, scene.handle, "chat-git-").contains_key("chat-git-push"), "one button at a time");
+    git(&repo, &["checkout", "--", "b.txt"]);
+    hear(cx, &scene, PANE, &[Event::Said { text: "Put it back.".into(), fresh: true }, Event::Done { how: How::Fine, words: "done".into(), secs: 1 }]);
+    until_step(cx, &scene, PANE, Some(GitStep::Push));
+
+    // The remote moved on (another clone pushed a commit) and this branch has one that the remote does not: behind AND ahead. Git would
+    // refuse the push and the panel pulls first, so the line offers none.
+    let other = repo.parent().unwrap().join("other");
+    git(repo.parent().unwrap(), &["clone", "-q", remote.to_str().unwrap(), "other"]);
+    who(&other);
+    fs::write(other.join("c.txt"), "from the other clone\n").unwrap();
+    git(&other, &["add", "."]);
+    git(&other, &["commit", "-q", "-m", "Elsewhere"]);
+    git(&other, &["push", "-q", "origin", "main"]);
+    git(&repo, &["fetch", "-q", "origin"]);
+    hear(cx, &scene, PANE, &[Event::Said { text: "Fetched.".into(), fresh: true }, Event::Done { how: How::Fine, words: "done".into(), secs: 1 }]);
+    until_step(cx, &scene, PANE, None);
+    settle(cx, &scene);
+    assert!(!drawn_line(cx, &scene), "behind the remote: no push is offered");
+    assert_eq!(on_remote(&remote, "main"), ["Elsewhere", "Start"], "and nothing was pushed");
+    let _ = fs::remove_dir_all(repo.parent().unwrap());
+}
+
+// A window test makes ONE window: the lock that serialises them is held until the test ends, so a second `scene` in a test never returns.
+
+#[gpui_kit::test]
+fn a_detached_head_is_not_offered_a_push(cx: &mut TestAppContext) {
+    // The panel's own guard says "HEAD is not on a branch", and the line offers nothing.
+    let (_gh, (repo, _remote)) = (StandIn::new("g2-detached"), published("detached-push"));
+    commit_a(&repo, "two\n", "Change a");
+    git(&repo, &["checkout", "-q", "--detach"]);
+    let scene = scene(cx, (1280.0, 800.0), &repo, &[PANE], true);
+    hear(cx, &scene, PANE, &edited(&repo, &["a.txt"]));
+    until_known(cx, &scene, PANE);
+    settle(cx, &scene);
+    assert_eq!(step_of(cx, &scene, PANE), None, "a detached head has no branch to push");
+    assert!(!drawn_line(cx, &scene));
+    let _ = fs::remove_dir_all(repo.parent().unwrap());
+}
+
+#[gpui_kit::test]
+fn a_folder_whose_remote_github_does_not_know_is_offered_no_first_push_but_a_branch_that_follows_something_is_pushed_as_ever(cx: &mut TestAppContext) {
+    // gh says that the folder has no remote of its kind: the first push of a branch of its own waits, and a push of a branch that follows
+    // something does not need to ask GitHub at all.
+    let (gh, (repo, remote)) = (StandIn::new("g2-no-remote"), published("noremote"));
+    fs::write(gh.dir.join("view-err"), "no git remotes found").unwrap();
+    git(&repo, &["checkout", "-q", "-b", "feature"]);
+    commit_a(&repo, "two\n", "Change a");
+    let scene = scene(cx, (1280.0, 800.0), &repo, &[PANE], true);
+    hear(cx, &scene, PANE, &edited(&repo, &["a.txt"]));
+    until_known(cx, &scene, PANE);
+    settle(cx, &scene);
+    assert_eq!(step_of(cx, &scene, PANE), None, "no remote that GitHub knows: no first push is offered");
+    assert!(on_remote(&remote, "feature").is_empty());
+    git(&repo, &["push", "-q", "-u", "origin", "feature"]);
+    commit_a(&repo, "three\n", "Change a again");
+    hear(cx, &scene, PANE, &[Event::Said { text: "More.".into(), fresh: true }, Event::Done { how: How::Fine, words: "done".into(), secs: 1 }]);
+    until_step(cx, &scene, PANE, Some(GitStep::Push));
+    let _ = fs::remove_dir_all(repo.parent().unwrap());
+}
+
+#[gpui_kit::test]
+fn a_push_the_remote_refuses_is_said_in_words_and_the_line_stays_to_try_again(cx: &mut TestAppContext) {
+    use std::os::unix::fs::PermissionsExt;
+    let (_gh, (repo, remote)) = (StandIn::new("g2-refused"), published("refused"));
+    let hook = remote.join("hooks").join("pre-receive");
+    fs::write(&hook, "#!/bin/sh\necho 'no pushes today' >&2\nexit 1\n").unwrap();
+    fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
+    commit_a(&repo, "two\n", "Change a");
+    let scene = scene(cx, (1280.0, 800.0), &repo, &[PANE], true);
+    hear(cx, &scene, PANE, &edited(&repo, &["a.txt"]));
+    until_step(cx, &scene, PANE, Some(GitStep::Push));
+
+    press_git(cx, &scene, "chat-git-push");
+    for _ in 0..80 {
+        beat(cx, &scene);
+        if note_of(cx, &scene, PANE).is_some() {
+            break;
+        }
+    }
+    let (note, bad) = note_of(cx, &scene, PANE).expect("the pane says what went wrong");
+    assert!(bad && !note.is_empty() && !note.contains("os error"), "a trouble, in words: {note:?}");
+    assert_eq!(on_remote(&remote, "main"), ["Start"], "nothing reached the remote");
+    until_step(cx, &scene, PANE, Some(GitStep::Push));
+    assert!(show(cx, &scene, "chat-git-", "chat-git-bar").contains_key("chat-git-push"), "the button is still there, to try again");
+    let _ = fs::remove_dir_all(repo.parent().unwrap());
+}
+
+#[gpui_kit::test]
+fn the_word_of_a_push_under_way_is_the_panels_own(cx: &mut TestAppContext) {
+    // The line says `Pushing…` while the push runs, in the word of the button that the panel has for it, and has no button then.
+    let words = crate::workspace::ship::Do::Push { first: false }.doing();
+    let busy = crate::chat_ui::git_plan(&crate::chat_ui::GitFacts { pushing: true, pushable: true, follows: true, ahead: 1, ..Default::default() }).expect("a line");
+    assert_eq!(busy.words, words);
+    assert!(busy.busy);
+    let _ = cx;
 }

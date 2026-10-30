@@ -1,5 +1,5 @@
 //! The line over the field that names the one step of git and GitHub that the folder of a Thread waits for, with ONE text button for it:
-//! `Commit` once the agent has changed files that are not committed. What it needs is the window's to know (git is read for the folder of
+//! `Commit` once the agent has changed files that are not committed, `Push` when what was committed is not on the remote. What it needs is the window's to know (git is read for the folder of
 //! the pane, away from the window), so the window hands the Thread a source to ask, as it does for the chip of the branch (`branch_chip`);
 //! this file holds the rule that picks the step from what is known (`plan`), its words, and its drawing. A press goes back as
 //! `ChatEvent::GitBar`, and each step is a door that already exists in the window (`workspace/git_bar.rs` names it): the line has no git of
@@ -13,6 +13,8 @@ use std::rc::Rc;
 pub enum GitStep {
     /// What the Thread changed is committed: the Changes panel's own commit, with the files in it.
     Commit,
+    /// What was committed goes to the remote: the Changes panel's own push, with its guards (a branch that follows nothing is pushed, and follows it).
+    Push,
 }
 
 impl GitStep {
@@ -20,6 +22,7 @@ impl GitStep {
     pub fn label(self) -> &'static str {
         match self {
             GitStep::Commit => "Commit",
+            GitStep::Push => "Push",
         }
     }
 
@@ -27,6 +30,7 @@ impl GitStep {
     pub fn probe(self) -> &'static str {
         match self {
             GitStep::Commit => "chat-git-commit",
+            GitStep::Push => "chat-git-push",
         }
     }
 
@@ -34,6 +38,8 @@ impl GitStep {
     fn tip(self) -> (&'static str, Option<&'static str>) {
         match self {
             GitStep::Commit => ("Commit what the agent changed", Some("Opens the commit box with its files in it")),
+            // The words of the Changes panel's own push (`ship_view`): what the first push does is said once, here.
+            GitStep::Push => ("Push to the remote", Some("The first push sets what this branch follows")),
         }
     }
 }
@@ -47,6 +53,19 @@ pub struct GitFacts {
     pub handed: bool,
     /// Files are in conflict: nothing is offered until they are settled.
     pub conflicted: bool,
+    /// The branch follows a branch of the remote, and how far ahead and behind it it is.
+    pub follows: bool,
+    pub ahead: usize,
+    pub behind: usize,
+    /// The Changes panel's own guard of a push lets one through (`ship::push_row`: HEAD is on a branch with a commit, and a branch that follows
+    /// something has something to send).
+    pub pushable: bool,
+    /// The branch has commits of its own beside its base.
+    pub own_commits: bool,
+    /// A first push has somewhere to go: GitHub was asked and did not say that the folder has no remote of its kind.
+    pub remote: bool,
+    /// A push that the line made is under way.
+    pub pushing: bool,
 }
 
 /// What the line says: the step it offers and the words before the button.
@@ -54,6 +73,8 @@ pub struct GitFacts {
 pub struct GitBar {
     pub step: GitStep,
     pub words: String,
+    /// The step is being done: the words say so and the button is not there to be pressed twice.
+    pub busy: bool,
 }
 
 /// What the window answers for one pane: whether git has said where the folder stands (then the old offer to ask the agent to commit, over
@@ -67,13 +88,27 @@ pub struct GitView {
 /// How the window answers the line of one pane, given the files the Thread changed (paths as the agent said them).
 pub type GitSource = Rc<dyn Fn(&App, &[String]) -> GitView>;
 
-/// The step that is waited for, or none. The one rule: a step is offered when the thing before it is done.
+/// The step that is waited for, or none. The one rule: a step is offered when the thing before it is done, so that nothing comes while
+/// files wait to be committed, and a push is not offered to a branch that has fallen behind (git would refuse it, and the panel pulls first).
 pub fn plan(facts: &GitFacts) -> Option<GitBar> {
+    let bar = |step, words: String| Some(GitBar { step, words, busy: false });
     if facts.conflicted {
         return None;
     }
     if facts.uncommitted > 0 {
-        return (!facts.handed).then(|| GitBar { step: GitStep::Commit, words: "Not committed".to_string() });
+        return if facts.handed { None } else { bar(GitStep::Commit, "Not committed".to_string()) };
+    }
+    if facts.pushing {
+        return Some(GitBar { step: GitStep::Push, words: "Pushing\u{2026}".to_string(), busy: true });
+    }
+    if facts.pushable && facts.behind == 0 {
+        if facts.follows && facts.ahead > 0 {
+            let word = if facts.ahead == 1 { "commit" } else { "commits" };
+            return bar(GitStep::Push, format!("{} {word} not pushed", crate::diff::thousands(facts.ahead)));
+        }
+        if !facts.follows && facts.own_commits && facts.remote {
+            return bar(GitStep::Push, "Not pushed yet".to_string());
+        }
     }
     None
 }
@@ -107,6 +142,10 @@ impl ChatView {
         let theme = self.theme;
         let view = cx.entity().downgrade();
         let step = bar.step;
+        let words = div().flex_none().whitespace_nowrap().text_size(px(META)).text_color(dim(theme)).child(SharedString::from(bar.words.clone()));
+        if bar.busy {
+            return named(div().flex_none().h(px(PILL)).flex().items_center().px(px(S2)).child(words), || "chat-git-bar".to_string()).into_any_element();
+        }
         let button = widgets::button((step.probe(), 0usize), step.label(), widgets::Kind::Quiet, theme)
             .h(px(PILL))
             .px(px(S2))
@@ -123,7 +162,7 @@ impl ChatView {
             .flex()
             .items_center()
             .gap(px(S1))
-            .child(div().flex_none().whitespace_nowrap().text_size(px(META)).text_color(dim(theme)).child(SharedString::from(bar.words.clone())))
+            .child(words)
             .child(div().id("chat-git-tip").flex_none().tooltip(widgets::tip(title, hint, None, theme)).child(button));
         named(line, || "chat-git-bar".to_string()).into_any_element()
     }
@@ -137,11 +176,22 @@ mod tests {
         GitFacts { uncommitted, ..GitFacts::default() }
     }
 
+    /// A branch that follows another and has `ahead` commits that it does not.
+    fn ahead(ahead: usize) -> GitFacts {
+        GitFacts { follows: true, ahead, pushable: ahead > 0, own_commits: true, remote: true, ..GitFacts::default() }
+    }
+
+    /// A branch of its own that follows nothing yet.
+    fn unpublished() -> GitFacts {
+        GitFacts { pushable: true, own_commits: true, remote: true, ..GitFacts::default() }
+    }
+
     #[test]
     fn files_the_thread_changed_and_nobody_committed_are_offered_to_commit() {
         let bar = plan(&facts(3)).expect("a step");
         assert_eq!(bar.step, GitStep::Commit);
         assert_eq!(bar.words, "Not committed");
+        assert!(!bar.busy);
         assert_eq!(GitStep::Commit.label(), "Commit");
         assert_eq!(GitStep::Commit.probe(), "chat-git-commit");
     }
@@ -151,5 +201,39 @@ mod tests {
         assert_eq!(plan(&facts(0)), None, "committed or undone: the line is gone");
         assert_eq!(plan(&GitFacts { conflicted: true, ..facts(2) }), None, "files in conflict are for the person to settle");
         assert_eq!(plan(&GitFacts { handed: true, ..facts(2) }), None, "it never asks twice for the same files");
+        assert_eq!(plan(&GitFacts { handed: true, uncommitted: 2, ..ahead(2) }), None, "and no Push comes after it while files still wait to be committed");
+    }
+
+    #[test]
+    fn a_branch_that_is_ahead_of_what_it_follows_is_offered_a_push_that_says_how_many() {
+        let one = plan(&ahead(1)).expect("a step");
+        assert_eq!((one.step, one.words.as_str()), (GitStep::Push, "1 commit not pushed"));
+        let many = plan(&ahead(1200)).expect("a step");
+        assert_eq!(many.words, "1,200 commits not pushed", "a count has its thousands told apart, as every count of the window does");
+        assert_eq!(GitStep::Push.label(), "Push");
+        assert_eq!(GitStep::Push.probe(), "chat-git-push");
+    }
+
+    #[test]
+    fn a_branch_of_its_own_that_follows_nothing_is_offered_its_first_push_where_there_is_a_remote_for_it() {
+        let first = plan(&unpublished()).expect("a step");
+        assert_eq!((first.step, first.words.as_str()), (GitStep::Push, "Not pushed yet"));
+        assert_eq!(plan(&GitFacts { remote: false, ..unpublished() }), None, "no remote that GitHub knows of, or nothing heard yet: the first push waits");
+        assert_eq!(plan(&GitFacts { own_commits: false, ..unpublished() }), None, "no commit of its own: the base is nobody's to push");
+    }
+
+    #[test]
+    fn no_push_is_offered_where_the_panel_would_refuse_it_or_the_branch_has_fallen_behind() {
+        assert_eq!(plan(&GitFacts { pushable: false, ..ahead(2) }), None, "the panel's own guard says no: detached head, no commit, nothing new");
+        assert_eq!(plan(&GitFacts { behind: 1, ..ahead(2) }), None, "behind and ahead: git would refuse, and the panel pulls first");
+        assert_eq!(plan(&GitFacts { ahead: 0, pushable: false, follows: true, ..GitFacts::default() }), None, "up to date: nothing to push");
+    }
+
+    #[test]
+    fn while_a_push_is_under_way_the_line_says_so_and_has_no_button_to_press_twice() {
+        let busy = plan(&GitFacts { pushing: true, ..ahead(1) }).expect("a line");
+        assert!(busy.busy);
+        assert_eq!(busy.words, "Pushing\u{2026}");
+        assert_eq!(plan(&GitFacts { pushing: true, ..facts(2) }).map(|bar| bar.step), Some(GitStep::Commit), "files to commit come before it");
     }
 }
