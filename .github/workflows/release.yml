@@ -107,7 +107,10 @@ jobs:
           fi
           echo "mode $MODE, signing $SIGN (signing secrets set: $set_count of 6)" | tee -a "$GITHUB_STEP_SUMMARY"
 
+      # Not on our own Mac: its toolchain is the machine's own (it has the two Linux targets) and the action would reinstall it under the
+      # workers with the minimal profile, which took clippy out of it on 2026-10-30.
       - uses: dtolnay/rust-toolchain@master
+        if: runner.environment == 'github-hosted'
         with:
           toolchain: ${{ env.RUST_VERSION }}
           # The two programs that "Install there" puts on a Linux computer: bundle.sh builds them when these targets exist.

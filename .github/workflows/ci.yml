@@ -51,7 +51,10 @@ jobs:
       - name: Wait for a quiet Mac
         if: runner.environment == 'self-hosted'
         run: bash release/runner/wait_quiet.sh
+      # GitHub's machines have no compiler of ours: this action installs it. Not on our own Mac: its toolchain is the machine's own, the
+      # workers and the gate build with it, and the action reinstalls it with the minimal profile (it took clippy out of it under them).
       - uses: dtolnay/rust-toolchain@master
+        if: runner.environment == 'github-hosted'
         with:
           toolchain: ${{ env.RUST_VERSION }}
           components: clippy
@@ -102,7 +105,10 @@ jobs:
       - name: Wait for a quiet Mac
         if: runner.environment == 'self-hosted'
         run: bash release/runner/wait_quiet.sh
+      # GitHub's machines have no compiler of ours: this action installs it. Not on our own Mac: its toolchain is the machine's own, the
+      # workers and the gate build with it, and the action reinstalls it with the minimal profile (it took clippy out of it under them).
       - uses: dtolnay/rust-toolchain@master
+        if: runner.environment == 'github-hosted'
         with:
           toolchain: ${{ env.RUST_VERSION }}
           components: clippy
