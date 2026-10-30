@@ -286,11 +286,20 @@ impl Workspace {
                         Some(saved) if self.machine.is_none() => (None, None, Some(saved)),
                         _ => (None, None, None),
                     };
+                    // The server starts a pane whose folder is gone where it is itself, so that the pane comes all the same; the pane says it
+                    // (b436). A folder on another computer is for its shell to say.
+                    let gone_note = cwd
+                        .map(Path::new)
+                        .filter(|dir| self.machine.is_none() && !dir.is_dir())
+                        .map(|dir| format!("{} is not there any more, so this pane started somewhere else", projects::shown(dir, crate::procinfo::home().as_deref())));
                     let made = self.spawn_pane(cwd.map(PathBuf::from), input, window, cx);
                     // What the pane that ended had on its screen is shown in the one that takes its place.
                     if let Some(taking_over) = self.panes.get(&made) {
                         taking_over.terminal.update(cx, |terminal, cx| {
                             terminal.revive = Some(pane);
+                            if let Some(ref note) = gone_note {
+                                terminal.note_quiet_line(note, cx);
+                            }
                             if let Some(ref note) = fallback_note {
                                 terminal.note_quiet_line(note, cx);
                             }

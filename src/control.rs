@@ -17,6 +17,7 @@ use crate::vendors::power::{self, Level};
 use crate::wire::{AgentState, Launch, PaneExplain, PaneInfo, Reply, Request, TabSpec};
 use serde_json::{Value, json};
 use std::io::Read as _;
+use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
@@ -1291,6 +1292,23 @@ fn here() -> Option<String> {
     std::env::current_dir().ok().map(|dir| dir.to_string_lossy().into_owned())
 }
 
+/// The folder that a start is asked to begin in: what `--cwd` says, else the folder this command is run in. The server is somewhere else (a
+/// standalone one reads a folder from where it was started), so a path from here is made whole before it is sent; a whole one, a `~` and
+/// anything about another computer go as they were typed. A word of no letters names no folder (b436).
+fn folder_given(args: &Args, machine: Option<&MachineConfig>) -> Option<String> {
+    match args.option(&["--cwd"]).map(str::trim).filter(|typed| !typed.is_empty()) {
+        Some(typed) if machine.is_none() && !typed.starts_with('~') && !Path::new(typed).is_absolute() => match std::env::current_dir() {
+            Ok(here) => Some(here.join(typed).components().collect::<PathBuf>().to_string_lossy().into_owned()),
+            // No folder to measure from: the server is left to say that the word is no folder.
+            Err(_) => Some(typed.to_string()),
+        },
+        Some(typed) => Some(typed.to_string()),
+        // This computer's folders are of no use to another one.
+        None if machine.is_some() => None,
+        None => here(),
+    }
+}
+
 /// The pane in the environment (`CURSIO_PANE`), regardless of `--machine`.
 fn env_pane() -> Option<u32> {
     std::env::var("CURSIO_PANE").ok()?.trim().parse().ok()
@@ -1810,7 +1828,7 @@ fn spawn(rest: &[String]) -> Done {
 /// computer). Apart from `spawn` so that a test can say what a start on another computer carries.
 fn spawn_launch(args: &Args, caller: Option<u32>, machine: Option<&MachineConfig>) -> Launch {
     Launch {
-        cwd: args.option(&["--cwd"]).map(str::to_string).or_else(here),
+        cwd: folder_given(args, machine),
         name: args.option(&["--name"]).map(str::to_string),
         input: args.option(&["--run"]).map(|command| format!("{command}\r")),
         parent_pane: remote_safe_parent(caller, machine),
@@ -2593,7 +2611,7 @@ fn tab_new(rest: &[String]) -> Done {
         None => None,
         Some(raw) => Some(parse_tab_ratio(raw)?),
     };
-    let cwd = args.option(&["--cwd"]).map(str::to_string).or_else(here);
+    let cwd = folder_given(&args, machine());
     let name = args.option(&["--name"]).map(str::to_string);
     let caller = env_pane();
     check_machine_parent_caps(caller)?;
@@ -3586,7 +3604,7 @@ fn panes_before(line: &mut Line, keyed: bool) -> Vec<u32> {
 /// `machine` (none: this computer). Apart from `agent_start` so that a test can say what a start on another computer carries.
 fn agent_start_launch(args: &Args, command: &str, caller: Option<u32>, machine: Option<&MachineConfig>) -> Launch {
     Launch {
-        cwd: args.option(&["--cwd"]).map(str::to_string).or_else(here),
+        cwd: folder_given(args, machine),
         name: args.option(&["--name"]).map(str::to_string),
         input: Some(format!("{command}\r")),
         parent_pane: remote_safe_parent(caller, machine),
@@ -4649,3 +4667,7 @@ mod restart_tests;
 
 #[cfg(test)]
 mod text_folding_tests;
+
+/// The folder that `--cwd` names reaches the server whole (b436).
+#[cfg(test)]
+mod folder_given_tests;

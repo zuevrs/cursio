@@ -101,6 +101,7 @@ mod session_index;
 mod sha256;
 mod shellint;
 mod snapshot;
+mod start_folder;
 mod stdio;
 mod stop_watch;
 mod suggest;
