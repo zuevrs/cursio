@@ -34,6 +34,8 @@ mod dsh_screen_tests;
 mod merge_poll_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod archive_order_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod origin_base_words_tests;
 
 /// How long Archive Task waits, when the panes of a task are closed, for what they ran to end before it asks git for the folder. The server
 /// hangs a pane's programs up and kills what ignores that after 2 s (`close_one`), so 3 s is the time to let them end and a little over.
