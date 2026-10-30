@@ -907,6 +907,9 @@ mod release_version_tests;
 mod workflow_tests;
 
 #[cfg(test)]
+mod term_combining_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use std::collections::{BTreeMap, BTreeSet};
