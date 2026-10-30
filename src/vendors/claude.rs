@@ -1,6 +1,6 @@
 //! Vendor specification for Claude Code.
 
-use super::{McpCliSetup, McpConfigShape, SessionFold, VendorAcpQuirks, VendorHooks, VendorId, VendorSessionStore, VendorSpec};
+use super::{McpCliSetup, McpConfigShape, SessionFold, StoppedTurn, VendorAcpQuirks, VendorHooks, VendorId, VendorSessionStore, VendorSpec};
 use super::settings_sheet::{Counted, FileFormat, KeyKind, Rule, RuleBase, SettingKey, SettingsFile, Skip, folder_file, project_file, word};
 use super::SettingsSheet;
 use crate::hooks::{Told, Verdict, run_for, step, text, wants};
@@ -301,6 +301,20 @@ const SHEET: SettingsSheet = SettingsSheet {
     note: None,
 };
 
+/// How the result of a command begins when Claude Code moved it to the background so that a message could reach the agent (Send now, `fix137`
+/// i1): `Command was moved to the background (ID: b5x7dnp52) so that a message that arrived while it was running can reach you; it was not
+/// interrupted. ...`, in the row of the command, which ends `completed` with those words (recorded with the real adapter 0.99.0, C49 and C52 of
+/// `.par/ref/real_checks_2026-10-29.md`). The part before the number of the task is all that is kept: the rest of the sentence is the adapter's to change.
+const MOVED_TO_THE_BACKGROUND: &str = "Command was moved to the background (ID: ";
+
+/// Whether this result of a command is the adapter's words for a command that it moved to the background: the result BEGINS with them, as the
+/// row's `rawOutput` does, or as its `content` does inside the fence of a console that the adapter puts around what a command printed.
+fn is_a_command_moved_to_the_background(result: &str) -> bool {
+    let body = result.trim_start();
+    let body = body.strip_prefix("```console").unwrap_or(body).trim_start();
+    body.starts_with(MOVED_TO_THE_BACKGROUND)
+}
+
 impl VendorAcpQuirks for ClaudeQuirks {
     /// Claude Code's adapter (`claude-agent-acp` 0.99.0) takes a message into the turn that runs by `_session/steering`, and says so in
     /// `initialize` (`_meta.steering.supported`, a sibling of `agentCapabilities`). The command that a turn was running is moved to the
@@ -322,6 +336,20 @@ impl VendorAcpQuirks for ClaudeQuirks {
     /// A Thread never asks it: it is the person's own session, with tools.
     fn one_off_session_meta(&self) -> Option<Value> {
         Some(json!({"claudeCode": {"options": {"tools": []}}}))
+    }
+
+    /// A Stop ends Claude Code's turn and the command that the turn was waiting for, and not a command that Send now moved to the background
+    /// (seen with the real adapter, C52, 2026-10-29: the Stop ended the turn in 0.9 s, and the sleeper that the steer had moved was alive after it).
+    /// The words are the adapter's own, read from the command's result in the turn, never a guess: the Thread says nothing for a command that was
+    /// never moved. It does not say whether the command still runs (the adapter tells the model when it ends, and the Thread is not told), so the
+    /// line says what the Stop did not do. It offers the two ways that Codex's line does; that closing the Thread ends a background task of
+    /// Claude Code was NOT tried with the real adapter (only the orchestrator starts a real agent), and asking the agent to end it was (C49:
+    /// the model's own `TaskStop`).
+    fn stop_leaves_commands_note(&self, turn: &StoppedTurn<'_>) -> Option<&'static str> {
+        turn.command_results
+            .iter()
+            .any(|result| is_a_command_moved_to_the_background(result))
+            .then_some("The command it moved to the background goes on. Ask Claude Code to end it, or close this Thread.")
     }
 
     /// The program that Claude Code's SDK starts for every session: a file of 276 MB at the root of the platform package, which the SDK

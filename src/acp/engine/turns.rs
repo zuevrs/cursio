@@ -380,8 +380,12 @@ impl Engine {
         }
         // What the tool that asks the person kept for a call that has not come back goes with the turn that was stopped, and said nothing of it.
         self.drop_kept_answers(false, out);
-        // Whether a shell command was running when the Stop came: asked before the calls are ended, for the note under the Stop (below).
-        let command_runs = self.transcript.command_runs();
+        // What the card says of the commands that this Stop leaves running, if it says anything: asked before the calls are ended, for the note
+        // under the Stop (below).
+        let command_note = self.vendor().and_then(|vendor| {
+            let turn = crate::vendors::StoppedTurn { command_ran: self.transcript.command_runs(), command_results: self.transcript.command_results() };
+            vendor.acp_quirks.stop_leaves_commands_note(&turn)
+        });
         for draw in self.transcript.cancel_all() {
             self.window_draws(&draw, true, out);
         }
@@ -391,18 +395,15 @@ impl Engine {
         self.window_works(out, Some(chat::CANCELLING.to_string()));
         let shown = self.look.dim("\u{25a0} cancelling\u{2026}");
         self.line(out, Block::Tool, &shown);
-        self.command_goes_on_note(command_runs, out);
+        self.command_goes_on_note(command_note, out);
         self.dropped_note(dropped, out);
     }
 
-    /// An agent whose card says that its Stop leaves a running command running (`stop_leaves_commands_note`: Codex) is said to have left it,
-    /// once, under the Stop that came while one ran. The Thread keeps the note (the agent is up: `ChatLog` drops only what was said while it
-    /// started), and the screen says it as it says what else a Stop did.
-    fn command_goes_on_note(&mut self, command_runs: bool, out: &mut Vec<Out>) {
-        if !command_runs {
-            return;
-        }
-        let Some(words) = self.vendor().and_then(|vendor| vendor.acp_quirks.stop_leaves_commands_note()) else {
+    /// An agent whose card says that its Stop leaves a running command running (`stop_leaves_commands_note`: Codex, and Claude Code for a command
+    /// that Send now moved to the background) is said to have left it, once, under the Stop. The Thread keeps the note (the agent is up:
+    /// `ChatLog` drops only what was said while it started), and the screen says it as it says what else a Stop did.
+    fn command_goes_on_note(&mut self, note: Option<&'static str>, out: &mut Vec<Out>) {
+        let Some(words) = note else {
             return;
         };
         self.window(out, chat::Event::Note { text: words.to_string(), bad: false });
