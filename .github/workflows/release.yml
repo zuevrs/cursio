@@ -14,6 +14,12 @@
 #
 # The draft is made in THIS repository with the run's own token: there is no variable and no secret to set for it.
 #
+# Where it runs: on GitHub's own machines (macOS 15, Ubuntu 24.04), unless the repository variable CI_RUNS_ON names another runner, a JSON
+# list as in ["self-hosted","cursio-mini"]: the Mac mini, with the runner that release/runner/runner_mini.sh puts there (release/RUNNER.md).
+# On that Mac the dmg is built the way a person builds it there (plain cargo, a clean tree, no cache action), it is NEVER signed or
+# notarized (SIGN is false whenever CI_RUNS_ON is set: the signing secrets are never used on our own Mac), and it waits while the Mac is
+# marked quiet for a measurement. A pull request from a fork never runs there. To go back to GitHub's machines, delete the variable.
+#
 # How a run starts:
 #   * a tag v*, pushed: build, and make a DRAFT release. Nothing is public until a person presses Publish on the release's page.
 #     The tag must be v<the version in Cargo.toml>, or the run stops at once (release/check_tag.sh).
@@ -24,7 +30,8 @@
 # Never on an ordinary push or pull request.
 #
 # ci.yml also starts its macOS job on a v* tag (clippy and tests, at the same commit): two macOS runs for one tag, at ten times the
-# price of Linux in a private repository. To stop that, take startsWith(github.ref, 'refs/tags/v') out of the `if:` of that job.
+# price of Linux in a private repository. To stop that, take startsWith(github.ref, 'refs/tags/v') out of the `if:` of that job. (With
+# CI_RUNS_ON set that job runs on every push and pull request anyway, on our own Mac, one job after the other.)
 
 name: Release
 
@@ -53,8 +60,10 @@ permissions:
 jobs:
   dmg:
     name: dmg (macOS, Apple silicon)
+    if: vars.CI_RUNS_ON == '' || github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     # macos-15 is arm64 with 3 cores and 7 GB. Its default Xcode has the 15.5 SDK that the Mac mini builds and tests with.
-    runs-on: macos-15
+    runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '["macos-15"]') }}
+    # On the Mac mini the limit also counts the wait for a quiet Mac (90 minutes at most), not only the build.
     timeout-minutes: 150
     outputs:
       mode: ${{ steps.ver.outputs.mode }}
@@ -71,13 +80,18 @@ jobs:
       # CURSIO_LINUX: "0" # take the first # away to make the app without the programs for Linux computers (see "Look at what was made")
       # Which of the six exist, as the words true and false in the order of the list at the top: a secret itself is never put where a log could show it.
       SECRETS_SET: ${{ format('{0} {1} {2} {3} {4} {5}', secrets.MACOS_CERT_P12_BASE64 != '', secrets.MACOS_CERT_PASSWORD != '', secrets.MACOS_SIGN_IDENTITY != '', secrets.NOTARY_KEY_P8_BASE64 != '', secrets.NOTARY_KEY_ID != '', secrets.NOTARY_ISSUER_ID != '') }}
-      # Sign and notarize: all six exist and this is not a pull request. A tag push is a draft; by hand it is what the form says; else a trial.
-      SIGN: ${{ github.event_name != 'pull_request' && secrets.MACOS_CERT_P12_BASE64 != '' && secrets.MACOS_CERT_PASSWORD != '' && secrets.MACOS_SIGN_IDENTITY != '' && secrets.NOTARY_KEY_P8_BASE64 != '' && secrets.NOTARY_KEY_ID != '' && secrets.NOTARY_ISSUER_ID != '' }}
+      # Sign and notarize: all six exist, this is not a pull request, and CI_RUNS_ON is not set (a run on our own Mac never signs, whatever its
+      # label is; the job-level env cannot ask `runner.environment`, so the variable is asked). A tag push is a draft; by hand it is what the
+      # form says; else a trial.
+      SIGN: ${{ github.event_name != 'pull_request' && vars.CI_RUNS_ON == '' && secrets.MACOS_CERT_P12_BASE64 != '' && secrets.MACOS_CERT_PASSWORD != '' && secrets.MACOS_SIGN_IDENTITY != '' && secrets.NOTARY_KEY_P8_BASE64 != '' && secrets.NOTARY_KEY_ID != '' && secrets.NOTARY_ISSUER_ID != '' }}
       MODE: ${{ github.event_name == 'push' && 'draft' || (github.event_name == 'workflow_dispatch' && inputs.mode) || 'trial' }}
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Wait for a quiet Mac
+        if: runner.environment == 'self-hosted'
+        run: bash release/runner/wait_quiet.sh
 
       - name: Version and names
         id: ver
@@ -98,7 +112,9 @@ jobs:
           toolchain: ${{ env.RUST_VERSION }}
           # The two programs that "Install there" puts on a Linux computer: bundle.sh builds them when these targets exist.
           targets: x86_64-unknown-linux-musl,aarch64-unknown-linux-musl
+      # Not on our own Mac: a release is built there from a clean tree with plain cargo, the way it is built there by hand, never from a cache.
       - uses: Swatinem/rust-cache@v2
+        if: runner.environment == 'github-hosted'
         with:
           shared-key: release
 
@@ -300,7 +316,15 @@ jobs:
             echo
             echo "SHA-256 of the dmg: \`$(cut -d' ' -f1 "dist/$dmg.sha256")\`. SHA256SUMS lists the dmg and the two text files of this release; to check them, save them in one folder and run \`shasum -a 256 -c SHA256SUMS\` there."
             echo
-            echo "**WHAT CHANGED: write it here, then press Publish.**"
+            # The notes of a version that has a text in the tree (release/WHAT_CHANGED_alpha2.md for 0.1.0-alpha.2) go in as they are; with
+            # no text, the old line.
+            suffix="${VERSION##*-}"
+            suffix="${suffix//./}"
+            if [ "$suffix" != "$VERSION" ] && [ -f "release/WHAT_CHANGED_$suffix.md" ]; then
+              cat "release/WHAT_CHANGED_$suffix.md"
+            else
+              echo "**WHAT CHANGED: write it here, then press Publish.**"
+            fi
           } > dist/RELEASE_NOTES.md
           {
             echo "### Files"
@@ -322,14 +346,18 @@ jobs:
         shell: bash
         run: security delete-keychain "$KEYCHAIN" || true
 
+      - name: Let the Mac go
+        if: always() && runner.environment == 'self-hosted'
+        run: bash release/runner/wait_quiet.sh release
+
   # The draft release is its own job, for two reasons. The build above never holds a right to write; this one holds it and runs nothing but
   # `gh`. And when it fails (a token that is not allowed, a draft of that tag that is already there), "Re-run failed jobs" tries again in a
   # minute, without building the app a second time.
   draft:
     name: DRAFT release
     needs: dmg
-    if: needs.dmg.outputs.mode == 'draft'
-    runs-on: ubuntu-24.04
+    if: needs.dmg.outputs.mode == 'draft' && (vars.CI_RUNS_ON == '' || github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '["ubuntu-24.04"]') }}
     timeout-minutes: 15
     permissions:
       contents: write
@@ -354,8 +382,9 @@ jobs:
           for f in "$dmg" "$dmg.sha256" SHA256SUMS THIRD-PARTY-LICENSES.txt INSTALL.md RELEASE_NOTES.md; do
             [ -f "$f" ] || { echo "::error::$f is not among the files of the build"; exit 1; }
           done
-          # The files went through an upload and a download: they are still what was made.
-          sha256sum -c SHA256SUMS
+          # The files went through an upload and a download: they are still what was made. (shasum is on a Mac and on Ubuntu; sha256sum is
+          # only on the second, and this job runs on either, see CI_RUNS_ON at the top.)
+          shasum -a 256 -c SHA256SUMS
           # This repository, with this run's own token (the job holds contents: write); nothing else is set up for it.
           repo="$THIS_REPO"
           export GH_TOKEN="$THIS_TOKEN"
