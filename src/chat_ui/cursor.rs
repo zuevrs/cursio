@@ -949,6 +949,24 @@ pub(super) fn session_changes(items: &[Item]) -> (usize, usize, usize) {
     (files.len(), added, removed)
 }
 
+/// The files that the conversation changed, in the order they were first changed, as the agent said them (one that was changed in more than one
+/// turn is listed once). The same turns that `session_changes` counts: the line over the field that offers to commit asks git about these.
+pub(super) fn session_paths(items: &[Item]) -> Vec<String> {
+    let mut seen: HashSet<&str> = HashSet::new();
+    let mut paths = Vec::new();
+    for (at, item) in items.iter().enumerate() {
+        if !matches!(item, Item::Footer { .. }) {
+            continue;
+        }
+        for (path, _, _) in turn_counts(items, at) {
+            if seen.insert(path) {
+                paths.push(path.to_string());
+            }
+        }
+    }
+    paths
+}
+
 /// The footer of the last turn that changed files, which is the item whose row has the card of the changes (`edits_card`): what the offer
 /// to commit over the field stands in for.
 pub(super) fn last_changes_card(items: &[Item]) -> Option<usize> {
@@ -967,6 +985,9 @@ pub(super) struct Pills {
     asked: Option<(usize, usize, usize)>,
     /// What the chip of the branch asks the window, and where it was drawn (`branch_chip`).
     pub(super) branch: super::branch_chip::BranchHold,
+    /// What the line that offers the next step of git asks the window (`git_bar`), and the files it asks about, looked at when `changes` was.
+    pub(super) git: super::git_bar::GitHold,
+    paths: Vec<String>,
 }
 
 impl Pills {
@@ -976,6 +997,7 @@ impl Pills {
             self.seen = Some(items.len());
             self.changes = session_changes(items);
             self.card = last_changes_card(items);
+            self.paths = session_paths(items);
         }
         (self.changes.0 > 0 && self.asked != Some(self.changes)).then_some(self.changes)
     }
@@ -983,6 +1005,11 @@ impl Pills {
     /// The item whose row has the card of the changes that `due` is about, as it was looked at.
     pub(super) fn card(&self) -> Option<usize> {
         self.card
+    }
+
+    /// The files that the conversation changed, as `due` last looked.
+    pub(super) fn paths(&self) -> &[String] {
+        &self.paths
     }
 
     /// A commit was asked for what is changed now.
@@ -1504,18 +1531,28 @@ impl ChatView {
             return None;
         }
         let card_in_view = card.is_some_and(|card| self.spans.borrow_mut().watch(card));
-        let wants = super::strip::strip_wants(card_in_view, false, due_changes.is_some());
+        // The next step of git for this folder (`git_bar`): where git has said how the folder stands, the line is the place of the old offer to
+        // ask the agent to commit, which would be a second one (and, once the files are committed by hand, a stale one).
+        let git = self.git_view_now(cx);
+        let wants = super::strip::strip_wants(card_in_view, false, due_changes.is_some() && !git.known);
         if !wants.commit {
             forget_named("chat-above-commit");
         }
+        if git.bar.is_none() {
+            forget_named("chat-git-bar");
+            forget_named("chat-git-commit");
+        }
         // Where the branch stands, in one chip (`branch_chip`): the window says what, or that there is nothing to say.
         let branch = self.branch_chip(cx);
-        if !wants.commit && localhost.is_none() && branch.is_none() {
+        if !wants.commit && localhost.is_none() && branch.is_none() && git.bar.is_none() {
             return None;
         }
         let ground = field_ground(theme);
         let view = cx.entity().downgrade();
         let mut row = div().w_full().min_w_0().flex().flex_wrap().items_center().gap_x(px(S2)).gap_y(px(S1)).pb(px(S2));
+        if let Some(bar) = git.bar.as_ref() {
+            row = row.child(self.git_line(bar, cx));
+        }
         if wants.commit {
             let look = ButtonCustomVariant::new(cx).color(ground).foreground(theme.text).hover(theme.pill_hover).active(crate::design::press(&theme));
             let commit = Button::new("chat-above-commit-pill")

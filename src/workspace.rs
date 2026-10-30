@@ -73,6 +73,8 @@ mod park;
 mod empty_window;
 mod tab_pulse;
 mod focus_cue;
+// The line over the field of a Thread that offers the next step of git and GitHub, from the window's side (`g1`, `build95_git_where_the_thread_is`).
+mod git_bar;
 mod whats_new;
 mod split_motion;
 mod pane_ring;

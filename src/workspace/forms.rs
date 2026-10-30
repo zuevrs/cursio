@@ -34,6 +34,8 @@ impl Workspace {
             let agents = workspace.clone();
             // What the chip over the field says of the branch of the folder this pane is in (the window asks GitHub and git for it).
             let branch = workspace.clone();
+            // What git says of that folder for the line over the field that offers the next step (a commit, a push, a pull request).
+            let git = workspace.clone();
             chat.update(cx, |chat, cx| {
                 chat.set_terminal_source(std::rc::Rc::new(move |cx: &gpui_kit::App, lines| workspace.upgrade()?.read(cx).nearest_terminal(id, lines, cx)));
                 chat.set_family_source(std::rc::Rc::new(move |cx: &gpui_kit::App| {
@@ -52,6 +54,9 @@ impl Workspace {
                 chat.set_menu_source(std::rc::Rc::new(move |cx: &gpui_kit::App| open.upgrade().is_some_and(|workspace| workspace.read(cx).pane_menu_is_open(id))));
                 chat.set_agents_source(std::rc::Rc::new(move |cx: &gpui_kit::App| agents.upgrade()?.read(cx).agent_list_for(id, cx)));
                 chat.set_branch_source(std::rc::Rc::new(move |cx: &gpui_kit::App| branch.upgrade()?.read(cx).branch_chip_of(id)));
+                chat.set_git_source(std::rc::Rc::new(move |cx: &gpui_kit::App, said: &[String]| {
+                    git.upgrade().map(|workspace| workspace.read(cx).git_view_of(id, said)).unwrap_or_default()
+                }));
                 chat.set_side_source(self.side_maker());
                 chat.set_machine(self.machine.clone(), cx);
                 chat.set_plugin_actions(super::plugins::composer_actions_of(&self.plugins), cx);
@@ -73,6 +78,8 @@ impl Workspace {
                 }
                 // The chip over the field that says where the branch stands: the Branch view, in the panel or as a popover from the chip.
                 ChatEvent::Branch(from) => this.branch_open(id, *from, window, cx),
+                // The button of the line over the field (`git_bar`): the step of git that the folder of this Thread waits for, by the panel's own door.
+                ChatEvent::GitBar(step) => this.git_bar_press(id, *step, window, cx),
                 ChatEvent::ForkFrom(ix) => {
                     this.note_focus(id, cx);
                     this.fork_pane_from(id, *ix, window, cx);
