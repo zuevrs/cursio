@@ -300,9 +300,14 @@ fn every_job_that_checks_out_starts_with_the_quiet_guard_and_lets_go_at_the_end(
 #[test]
 fn what_is_for_githubs_image_stays_off_our_own_runner() {
     let mut caches = 0;
+    let mut toolchains = 0;
     for (path, text) in workflows() {
         for job in jobs(&text) {
             for step in job.steps() {
+                if uses(&step, "dtolnay/rust-toolchain@") {
+                    toolchains += 1;
+                    assert_eq!(field(&step, "if").as_deref(), Some("runner.environment == 'github-hosted'"), "{path}: job `{}`: the toolchain action reinstalls the compiler of the machine it runs on with the minimal profile, which took clippy out of the mini's own toolchain under its workers (2026-10-30 16:50); our own Mac keeps its toolchain", job.id);
+                }
                 if uses(&step, "Swatinem/rust-cache@") {
                     caches += 1;
                     assert_eq!(field(&step, "if").as_deref(), Some("runner.environment == 'github-hosted'"), "{path}: job `{}`: the cache action is for GitHub's runners (the mini has mbx's own cache)", job.id);
@@ -314,6 +319,7 @@ fn what_is_for_githubs_image_stays_off_our_own_runner() {
         }
     }
     assert_eq!(caches, 3, "the cache action is used by the linux, macos and dmg jobs, and by no other");
+    assert_eq!(toolchains, 3, "the toolchain action is used by the linux, macos and dmg jobs, and by no other");
     let ci = read(".github/workflows/ci.yml");
     let all = jobs(&ci);
     let dependencies = the_job(&all, "dependencies");
