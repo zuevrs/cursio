@@ -50,9 +50,56 @@ const PAGE_MOST: usize = 256 * 1024;
 /// The text of a Markdown file, as the page that the library sets, when the file can be one: it is Markdown, it was read to its end,
 /// and it is no more than `PAGE_MOST`. The rows of a table that have no pipe at the start have one given them, as in a Thread (the
 /// library drops the rows that begin with a mark): the page is only what the library reads, the raw lines of the file are not touched.
+/// The front matter of a file (a `SKILL.md`, an `AGENTS.md` with a header) is a quiet block of code at the head of the page: the library
+/// has no front matter of its own and reads `---`, a line, `---` as a rule and a big heading (`b434`).
 pub(in crate::workspace) fn page_of(path: &Path, text: &str, cut: bool) -> Option<SharedString> {
     let markdown = Lang::from_path(path) == Some(Lang::Markdown);
-    (markdown && !cut && text.len() <= PAGE_MOST).then(|| SharedString::from(crate::chat_ui::with_leading_pipes(text).into_owned()))
+    (markdown && !cut && text.len() <= PAGE_MOST).then(|| {
+        let (header, body) = front_matter(text).map_or((None, text), |(header, body)| (Some(header), body));
+        let mut page = header.map(block_of_header).unwrap_or_default();
+        page.push_str(&crate::chat_ui::with_leading_pipes(body));
+        SharedString::from(page)
+    })
+}
+
+/// The front matter at the head of a Markdown file and the rest of the file after it: a first line that is only `---`, lines that read as
+/// YAML, and the next line that is only `---`. A file that opens with a rule and has words after it, or whose block is never closed, has none.
+fn front_matter(text: &str) -> Option<(&str, &str)> {
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+    let first = text.split_inclusive('\n').next().filter(|line| line.trim_end() == "---")?;
+    let mut at = first.len();
+    for line in text[at..].split_inclusive('\n') {
+        if line.trim_end() == "---" {
+            let header = &text[first.len()..at];
+            return header.lines().all(reads_as_yaml).then(|| (header, &text[at + line.len()..]));
+        }
+        at += line.len();
+    }
+    None
+}
+
+/// Whether a line can be a line of a YAML header: empty, a comment, a line that goes on with the one before, an item of a list, or `key:`
+/// with its value after a space. A line of plain words is not, and a file that has one between two rules is not given a header.
+fn reads_as_yaml(line: &str) -> bool {
+    let line = line.trim_end();
+    line.is_empty()
+        || line.starts_with(['#', ' ', '\t'])
+        || line == "-"
+        || line.starts_with("- ")
+        || line.split_once(':').is_some_and(|(key, rest)| !key.is_empty() && (rest.is_empty() || rest.starts_with(' ')))
+}
+
+/// The front matter as the page holds it: a block of YAML code, in a fence longer than any run of backticks inside it. Nothing for a header
+/// with nothing in it.
+fn block_of_header(header: &str) -> String {
+    let header = header.replace("\r\n", "\n");
+    let header = header.trim_matches('\n');
+    if header.trim().is_empty() {
+        return String::new();
+    }
+    let longest = header.split(|letter| letter != '`').map(str::len).max().unwrap_or(0);
+    let fence = "`".repeat((longest + 1).max(3));
+    format!("{fence}yaml\n{header}\n{fence}\n")
 }
 
 /// How a Markdown file is shown: as the text it is written in, which has the numbers of its lines and can be picked from, or as
