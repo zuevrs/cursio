@@ -151,14 +151,15 @@ jobs:
         if: runner.environment == 'github-hosted'
         with:
           command: check
-      # That action is a container, which a Mac cannot run. Our own Mac installs cargo-deny itself, once, and keeps it (the newest
-      # release of the 0.18 line or later at the time; `cargo install --locked --force cargo-deny` takes it forward), and runs what the
-      # action runs: `cargo deny --all-features check`.
+      # That action is a container, which a Mac cannot run. Our own Mac installs cargo-deny itself, once, and keeps it: the newest 0.18.x,
+      # the line that the action's v2 gave (deny.toml names no version). One that is on the Mac already is used as it is, and the log says
+      # which. A newer line is a deliberate step: change the number here and look at what deny.toml needs. The step runs what the action
+      # runs: `cargo deny --all-features check`.
       - name: cargo-deny (our own Mac)
         if: runner.environment == 'self-hosted'
         shell: bash
         run: |
-          command -v cargo-deny > /dev/null 2>&1 || cargo install --locked cargo-deny
+          command -v cargo-deny > /dev/null 2>&1 || cargo install --locked cargo-deny --version '^0.18'
           cargo deny --version
           cargo deny --all-features check
       - name: Let the Mac go
