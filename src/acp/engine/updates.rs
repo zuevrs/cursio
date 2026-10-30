@@ -371,6 +371,8 @@ impl Engine {
                     self.window_works(out, Some(doing.clone()));
                     self.tell(Told { state: Some(AgentState::Working), activity: Some(doing), ..Told::default() }, out);
                 }
+                // What is said while the agent compacts with no turn open waits for its end, after the note of it (`compaction.rs`).
+                self.compaction_said(status, out);
                 return;
             }
             Some("notice") => {
