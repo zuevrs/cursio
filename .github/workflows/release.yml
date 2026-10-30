@@ -86,7 +86,7 @@ jobs:
       SIGN: ${{ github.event_name != 'pull_request' && vars.CI_RUNS_ON == '' && secrets.MACOS_CERT_P12_BASE64 != '' && secrets.MACOS_CERT_PASSWORD != '' && secrets.MACOS_SIGN_IDENTITY != '' && secrets.NOTARY_KEY_P8_BASE64 != '' && secrets.NOTARY_KEY_ID != '' && secrets.NOTARY_ISSUER_ID != '' }}
       MODE: ${{ github.event_name == 'push' && 'draft' || (github.event_name == 'workflow_dispatch' && inputs.mode) || 'trial' }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - name: Wait for a quiet Mac

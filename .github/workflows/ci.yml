@@ -44,7 +44,7 @@ jobs:
     if: vars.CI_RUNS_ON == '' || github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '["ubuntu-24.04"]') }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           # The run's token stays out of .git/config: cargo runs the build scripts of every crate, and none of them needs it.
           persist-credentials: false
@@ -98,7 +98,7 @@ jobs:
       && (vars.CI_RUNS_ON != '' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || startsWith(github.ref, 'refs/tags/v'))
     runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '["macos-15"]') }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           # The run's token stays out of .git/config: cargo runs the build scripts of every crate, and none of them needs it.
           persist-credentials: false
@@ -146,7 +146,7 @@ jobs:
     if: vars.CI_RUNS_ON == '' || github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '["ubuntu-24.04"]') }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           # The run's token stays out of .git/config: cargo runs the build scripts of every crate, and none of them needs it.
           persist-credentials: false
