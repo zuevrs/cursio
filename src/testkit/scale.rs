@@ -85,7 +85,7 @@ const RUNS: usize = 3;
 /// table did (`sessions/tail_preview`, which reads 8 MiB of a file: it cost 3.7 times its figure and the yardstick said 1.5), with 800 none did
 /// (the least room was 4 percent for that row, and 34 percent or more for every other row). The price is that the mini in the gate's load gets a factor of
 /// 1.5 to 1.75 and is held to three times the table instead of two, and that a quiet mini (a reading under 0.8 ms) is held to the table's two.
-/// A reading under it is a factor of 1, never less (see `slowness`), so no bound is ever tighter than the mini's.
+/// A reading under it is a factor of 1, never less (see `slowness_of`), so no bound is ever tighter than the mini's.
 /// To read it again, on the mini, beside the load of the gate: `cargo test --locked --release --features offscreen
 /// testkit::scale::tests::the_yardstick_of_this_machine -- --ignored --nocapture`, and write two thirds of the `median` of the line
 /// `YARDSTICK` here with the date, then run the six budget tests under `taskpolicy -b` (the names are in the commit of fix134 t2).
@@ -159,12 +159,6 @@ pub fn yardstick() -> Duration {
         readings.sort();
         readings[YARD_READINGS / 2]
     })
-}
-
-/// How many times slower than the mini this machine runs a thread now: `yardstick()` over what the mini reads, and never under 1, so that a bound
-/// is never tighter than the mini's however quick the machine is.
-pub fn slowness() -> f64 {
-    slowness_of(yardstick(), YARDSTICK_OF_THE_MINI)
 }
 
 /// The factor for a reading of the yardstick against the mini's: the ratio, and 1 when the reading is the mini's or less (or when there is no
@@ -386,11 +380,13 @@ pub struct Row<'a> {
     ceiling: usize,
     /// The row reads files: its bound is scaled by the yardstick of files too.
     files: bool,
+    /// Where the row reads the yardstick of compute: `yardstick`, unless a test of the audit's own proofs says another (`Row::reading_from`).
+    reading: fn() -> Duration,
 }
 
 /// Begins a row: `n` is the size that the row hopes to cost a few milliseconds at (it is made larger when it does not).
 pub fn row(name: &str, n: usize) -> Row<'_> {
-    Row { name, n, guard: GUARD, ceiling: usize::MAX / 64, files: false }
+    Row { name, n, guard: GUARD, ceiling: usize::MAX / 64, files: false, reading: yardstick }
 }
 
 /// A row that keeps its size: `n` is the size and a first run under `NOISE` does not make it larger. The budgets of `scale_audit_tests` are kept to
@@ -419,9 +415,16 @@ impl Row<'_> {
         self
     }
 
+    /// The yardstick of compute is read from `reading` and not from `yardstick`: for a test that makes the machine move while a row is measured, as a
+    /// load does that moves a thread between a quick core and a slow one (`scale_audit_tests::budgets`, b425), which no run on a real machine does on demand.
+    pub fn reading_from(mut self, reading: fn() -> Duration) -> Self {
+        self.reading = reading;
+        self
+    }
+
     /// Runs the work at the three sizes and prints the line.
     pub fn grow<F: FnOnce() -> R, R>(self, work: impl Fn(usize) -> F) -> Grown {
-        let mut machine = yardstick();
+        let mut machine = (self.reading)();
         let mut machine_files = self.files.then(yardstick_files);
         let mut n = self.n.max(1);
         for _ in 0..GROWTHS {
@@ -440,7 +443,7 @@ impl Row<'_> {
         for (step, size) in sizes.iter().enumerate() {
             if step == 2 {
                 // The machine may have become slower while the first two sizes were run, and the largest costs most.
-                machine = machine.max(yardstick());
+                machine = machine.max((self.reading)());
                 machine_files = machine_files.map(|before| before.max(yardstick_files()));
                 // What the first two sizes say the third costs, from the slope between them: a run that would cost more than the guard is not made.
                 // The guard is the mini's, and a machine that is slower than the mini is given as much more as the yardstick says: a row that is a
@@ -474,7 +477,7 @@ impl Row<'_> {
             exponent(cpu[0].as_secs_f64(), cpu[1].as_secs_f64(), 4.0),
             if skipped { time } else { exponent(cpu[1].as_secs_f64(), cpu[2].as_secs_f64(), 4.0) },
         ];
-        machine = machine.max(yardstick());
+        machine = machine.max((self.reading)());
         machine_files = machine_files.map(|before| before.max(yardstick_files()));
         let slowness = slowness_both(machine, machine_files);
         let grown = Grown { row: self.name.to_string(), n: sizes, cpu, peak, time, memory, legs, skipped, verdict: verdict_of(time, memory), slowness, files: machine_files };

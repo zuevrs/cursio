@@ -5,7 +5,7 @@
 //! The table says for each row the CPU of its LARGEST size at opt-level 0: the most that any run of 2026-10-29 showed on the Mac mini, whose load went
 //! from 5 to 17 meanwhile (the thread's own CPU clock is robust to a load and not immune to one; each figure is the median of three runs,
 //! `testkit::scale`). The bound is twice that, never under `FLOOR` (below a few tens of milliseconds the clock and the allocator are not exact),
-//! TIMES how much slower than the mini this machine runs a thread while the row is measured (`scale::slowness`, the yardstick of fix134 t2: a
+//! TIMES how much slower than the mini this machine runs a thread while the row is measured (`scale::slowness_both`, the yardstick of fix134 t2: a
 //! fixed piece of work that is no part of the app, read on the thread's CPU clock; a laptop that swaps cost the six rows that failed on it in
 //! r123 1.2 to 2 times their bounds, which is 2.4 to 4 times the table's figure, with no change in the code, and a bound that was twice the
 //! figure could never be met there). The factor is never under 1,
@@ -42,7 +42,7 @@ pub(crate) struct Budget {
 /// A bound is never under this: below it, noise decides.
 pub(crate) const FLOOR: Duration = Duration::from_millis(20);
 
-/// The CPU that a row may cost at its largest size on a machine that runs a thread `slowness` times slower than the mini does (`scale::slowness`):
+/// The CPU that a row may cost at its largest size on a machine that runs a thread `slowness` times slower than the mini does (`scale::slowness_both`):
 /// twice the table's figure, never under `FLOOR`, times `slowness`, which counts as 1 when it is less, so that the bound is never tighter than
 /// the mini's.
 pub(crate) fn bound_of(budget: &Budget, slowness: f64) -> Duration {
@@ -248,38 +248,142 @@ fn burn(target: Duration) {
     std::hint::black_box(word);
 }
 
-/// The proof that the yardstick has not loosened the audit: a row of the table (its name and its first size, with CPU burnt in place of the work of
-/// the app, in proportion to the size so that it is a loop) is measured for real, and it fails when it costs three times the bound of THIS machine,
-/// the bound that the yardstick has just scaled, and passes when it costs less than half of it. A `thread::sleep` would cost nothing on a CPU clock.
+/// How far the bound may move between the readings of the yardstick that size the work of a proof below and the readings that `grow` takes while it
+/// measures that work (it keeps the largest), and the proof still hold: the work is three times the bound or a third of it, so a bound that moved
+/// by three times is the work itself, and two times is as far as the work still stands half as far again from the bound as it was sized to (heavy work
+/// is then 1.5 times the bound, light work 0.67 of it), which is more than a CPU clock's overshoot of a burn can eat; a bound that moved by more is no
+/// longer the one that the work was sized by, and the verdict is no longer the audit's to give.
+/// A load that moves a thread between a quick core and a slow one makes the yardstick read several times more on the slow one (0.5 ms on a quick
+/// core of the mini and 1.3 to 4.4 ms on a slow one, fix134 t2), and one reading is no steadier than that against the next (b425: the proof failed
+/// in the gate of r127 and passed alone).
+const STEADY: f64 = 2.0;
+
+/// How many readings of the yardstick `Row::grow` takes of a row and keeps the largest of (at the start, before the largest size and at the end): the
+/// proof sizes its work by the largest of as many, so that the two are the same kind of number.
+const GROW_READS: usize = 3;
+
+/// How many times a proof is made again, with the work sized anew, when the yardstick moved by `STEADY` or more between its readings, before it
+/// says so and fails: a machine that does it ten times in a row is not one that this proof can be made on.
+const TRIES: usize = 10;
+
+/// What one try of the proof saw: how far the bound moved from the one that sized the work, for each half, and the two rows as `grow` measured them.
+struct Try {
+    moved: [f64; 2],
+    heavy: Grown,
+    light: Grown,
+}
+
+impl Try {
+    /// Whether the bound that `grow` used is within `STEADY` times of the one that sized the work, either way, for both halves.
+    fn is_steady(&self) -> bool {
+        self.moved.iter().all(|ratio| 1.0 / STEADY < *ratio && *ratio < STEADY)
+    }
+}
+
+/// One try of the proof: a row of the table (its name and its first size, with CPU burnt in place of the work of the app, in proportion to the size so
+/// that it is a loop) is measured for real at three times the bound of THIS machine, the bound that one reading of the yardstick (`reading`) has just
+/// scaled, and at a third of it. A `thread::sleep` would cost nothing on a CPU clock. `grow` reads the yardstick again, and `check` holds the rows to what
+/// it kept.
+fn try_the_burn(row: &str, reads_files: bool, reading: fn() -> Duration) -> Try {
+    use crate::testkit::scale::{fixed, slowness_both, yardstick_files};
+    let budget = budget_of(row);
+    let measured_with = |largest: Duration| {
+        let sized = fixed(row, budget.n).reading_from(reading);
+        let sized = if reads_files { sized.reads_files() } else { sized };
+        sized.grow(move |n| move || burn(largest.mul_f64(n as f64 / (16 * budget.n) as f64)))
+    };
+    let largest_of = |read: fn() -> Duration| (0..GROW_READS).map(|_| read()).max().expect("some readings");
+    let now = bound_of(budget, slowness_both(largest_of(reading), reads_files.then(|| largest_of(yardstick_files))));
+    let heavy = measured_with(now * 3);
+    let light = measured_with(now / 3);
+    let moved = [&heavy, &light].map(|grown| bound_of(budget, grown.slowness).as_secs_f64() / now.as_secs_f64());
+    eprintln!("burn proof of {row}: the bound was {moved:.2?} times the one that sized the work (the try counts between {:.2} and {STEADY})", 1.0 / STEADY);
+    Try { moved, heavy, light }
+}
+
+/// The proof that the yardstick has not loosened the audit: the work of `try_the_burn` fails at three times the bound of this machine and passes at a
+/// third of it. The work is sized by one reading of the yardstick and measured under the largest of the ones that `grow` takes, so a try in which the two
+/// bounds are `STEADY` times apart or more says nothing of the audit and is made again (b425); every other try holds the proof to the letter. Gives the
+/// number of the try that did.
+fn the_burn_is_held_to_the_bound(row: &str, reads_files: bool, reading: fn() -> Duration, tries: usize) -> usize {
+    for attempt in 1..=tries {
+        let seen = try_the_burn(row, reads_files, reading);
+        if !seen.is_steady() {
+            continue;
+        }
+        let said = check(&seen.heavy).expect_err("three times the bound is over it on any machine");
+        assert!(said.contains("of CPU at its largest size"), "{said}");
+        check(&seen.light).unwrap_or_else(|why| panic!("a row that costs a third of the bound is within it: {why}"));
+        return attempt;
+    }
+    panic!("the yardstick moved the bound by {STEADY} times or more between its readings in each of {tries} tries of {row}: this machine is too unsteady for the proof");
+}
+
 #[test]
 fn work_that_burns_three_times_the_scaled_bound_fails_on_this_machine_and_work_that_burns_less_than_half_of_it_passes() {
-    let row = "rail/sidebar_sections";
-    let budget = budget_of(row);
-    let now = bound_of(budget, crate::testkit::scale::slowness());
-    let measured_with = |largest: Duration| {
-        crate::testkit::scale::fixed(row, budget.n).grow(move |n| move || burn(largest.mul_f64(n as f64 / (16 * budget.n) as f64)))
-    };
-    let heavy = measured_with(now * 3);
-    let said = check(&heavy).expect_err("three times the bound is over it on any machine");
-    assert!(said.contains("of CPU at its largest size"), "{said}");
-    let light = measured_with(now / 3);
-    check(&light).unwrap_or_else(|why| panic!("a row that costs a third of the bound is within it: {why}"));
+    the_burn_is_held_to_the_bound("rail/sidebar_sections", false, crate::testkit::scale::yardstick, TRIES);
 }
 
 /// The same for a row that reads files (fix139 i5): its bound carries the yardstick of files as well, and that is no way out for a row that has
 /// become slower: CPU burnt at three times the bound that BOTH yardsticks have just set fails, and at a third of it passes.
 #[test]
 fn work_that_burns_three_times_the_bound_of_a_row_that_reads_files_fails_and_work_that_burns_less_than_half_of_it_passes() {
-    use crate::testkit::scale::{fixed, slowness_both, yardstick, yardstick_files};
-    let row = "sessions/tail_preview";
-    let budget = budget_of(row);
-    let now = bound_of(budget, slowness_both(yardstick(), Some(yardstick_files())));
-    let measured_with = |largest: Duration| {
-        fixed(row, budget.n).reads_files().grow(move |n| move || burn(largest.mul_f64(n as f64 / (16 * budget.n) as f64)))
-    };
-    let heavy = measured_with(now * 3);
-    let said = check(&heavy).expect_err("three times the bound is over it on any machine, with the factor of files in it too");
-    assert!(said.contains("of CPU at its largest size"), "{said}");
-    let light = measured_with(now / 3);
-    check(&light).unwrap_or_else(|why| panic!("a row that reads files and costs a third of the bound is within it: {why}"));
+    the_burn_is_held_to_the_bound("sessions/tail_preview", true, crate::testkit::scale::yardstick, TRIES);
+}
+
+thread_local! {
+    /// What the yardstick of the test below reads, one reading after the other in microseconds; when they are used up the last one is read for ever.
+    static PROGRAMMED: std::cell::RefCell<std::collections::VecDeque<u64>> = const { std::cell::RefCell::new(std::collections::VecDeque::new()) };
+}
+
+fn programmed(readings: &[u64]) {
+    PROGRAMMED.with_borrow_mut(|left| *left = readings.iter().copied().collect());
+}
+
+fn programmed_reading() -> Duration {
+    PROGRAMMED.with_borrow_mut(|left| {
+        let now = *left.front().expect("a reading was programmed");
+        if left.len() > 1 {
+            left.pop_front();
+        }
+        Duration::from_micros(now)
+    })
+}
+
+/// The hostile case of b425: the machine reads 0.5 ms (a factor of 1, a quick core of the mini) when the work is sized and 4 ms (a factor of 5, the slow
+/// cores beside a load) while it is measured. The proof as it was made one try, and that try said that three times the bound is WITHIN the bound of five
+/// times it: the proof failed on a machine that had done nothing wrong. Now such a try is not counted and the next one, on a machine that holds still,
+/// is.
+#[test]
+fn a_yardstick_that_moves_while_the_work_is_measured_makes_the_proof_be_made_again_and_never_a_false_verdict() {
+    let row = "text/highlight_spans";
+    // 9 readings are asked for in a try: `GROW_READS` that size the work, and `GROW_READS` for each half that `grow` measures.
+    let sized_then_measured = [500, 500, 500, 4000, 4000, 4000, 4000, 4000, 4000];
+    programmed(&[&sized_then_measured[..], &[500]].concat());
+    let first = try_the_burn(row, false, programmed_reading);
+    assert!(!first.is_steady(), "a bound that moved five times is not the one that sized the work: {:?}", first.moved);
+    assert!(
+        check(&first.heavy).is_ok(),
+        "what the proof as it stood would have asserted fails here: work of three times the bound of the machine as it was sized is within the bound of the machine as it was measured"
+    );
+    // The same machine, as the proof now meets it: the first try is let go, and the second, with the machine at 0.5 ms all through, counts and holds.
+    programmed(&[&sized_then_measured[..], &[500]].concat());
+    assert_eq!(the_burn_is_held_to_the_bound(row, false, programmed_reading, TRIES), 2);
+    // A machine that never holds still is told so, and no verdict is made of it.
+    programmed(&[&sized_then_measured[..], &sized_then_measured[..]].concat());
+    let said = std::panic::catch_unwind(|| the_burn_is_held_to_the_bound(row, false, programmed_reading, 2)).expect_err("a machine that moves in each of the tries");
+    let said = said.downcast_ref::<String>().cloned().unwrap_or_default();
+    assert!(said.contains("too unsteady for the proof"), "{said}");
+}
+
+#[test]
+fn a_try_counts_when_the_bound_is_within_twice_the_one_that_sized_the_work_either_way() {
+    let steady = |moved: [f64; 2]| Try { moved, heavy: measured("text/highlight_spans", 1, 1.0), light: measured("text/highlight_spans", 1, 1.0) }.is_steady();
+    assert!(steady([1.0, 1.0]));
+    assert!(steady([1.9, 0.51]));
+    assert!(!steady([2.0, 1.0]), "two times is the edge: heavy work is then 1.5 times the bound and light work 0.67 of it");
+    assert!(!steady([1.0, 0.5]));
+    assert!(!steady([3.0, 1.0]), "three times is the work itself: the verdict is then the machine's");
+    assert!(!steady([5.0, 5.0]));
+    assert!(!steady([0.1, 1.0]));
 }
