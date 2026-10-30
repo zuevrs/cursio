@@ -1180,6 +1180,34 @@ mod tests {
         Some((path, heard))
     }
 
+    /// How many calls of the hook are made to a server that is listening.
+    const CALLS: usize = 5;
+
+    /// The most times that a call is tried again when it runs out of time, before the test says that none of them got through.
+    const MOST_TRIES: usize = 40;
+
+    /// What a call says when the hook gave up on the server: `TimedOut`, or `WouldBlock`, which is what a read or a write that ran out of its time
+    /// says on a Unix.
+    fn gave_up(error: &std::io::Error) -> bool {
+        matches!(error.kind(), std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock)
+    }
+
+    /// Calls `tell_outside` until one call gets through, and says how many calls that took. A call that gave up is the hook doing what it is meant to
+    /// do with a server that did not answer within `OUTSIDE_WITHIN` (the word is of use to nobody late), which a machine that gave the server's
+    /// thread no time for that long makes it do, so the call is made again; any other fault is a fault, and `MOST_TRIES` of them in a row is a hook
+    /// that cannot tell a server that listens. The word of a call that gave up was written before the hook waited, so the server hears it too: the
+    /// caller counts the words by the calls.
+    fn told_until_it_got_through(path: &std::path::Path, report: &Value, verdict: impl Fn() -> Verdict) -> usize {
+        for tried in 1..=MOST_TRIES {
+            match tell_outside("claude", path, report, verdict()) {
+                Ok(()) => return tried,
+                Err(error) if gave_up(&error) => {}
+                Err(error) => panic!("the hook failed with something that is not its own deadline: {error}"),
+            }
+        }
+        panic!("none of {MOST_TRIES} calls to a server that was listening got through within its deadline")
+    }
+
     #[test]
     fn an_agent_outside_a_pane_is_told_to_a_server_that_is_listening_with_who_and_where_it_is() {
         let Some((path, heard)) = listening("told") else { return };
@@ -1190,20 +1218,16 @@ mod tests {
             "tool_name": "Bash",
             "tool_input": {"command": "ls"},
         });
-        let mut first = None;
-        let best = (0..5)
-            .map(|_| {
-                let started = Instant::now();
-                tell_outside("claude", &path, &report, with_session(claude(&report), &report)).unwrap();
-                let elapsed = started.elapsed();
-                let req = heard.recv_timeout(Duration::from_secs(2)).unwrap();
-                first.get_or_insert(req);
-                elapsed
-            })
-            .min()
-            .unwrap();
-        assert!(best < OUTSIDE_WITHIN, "{best:?}");
-        let Request::Outside { agent, key, state, message, session, cwd, host, pid, .. } = first.unwrap() else {
+        // No clock decides this test (b430): the hook's own deadline is `tell_within`'s, which gives up (`TimedOut` or `WouldBlock`) when the server
+        // did not answer in time, so a call that got through (`Ok`) was inside it. Five calls get through, and each of all the calls put ONE word to
+        // the server.
+        let mut tried = 0;
+        for _ in 0..CALLS {
+            tried += told_until_it_got_through(&path, &report, || with_session(claude(&report), &report));
+        }
+        let words: Vec<Request> = (0..tried).map(|_| heard.recv_timeout(Duration::from_secs(5)).expect("each call put its word to the server")).collect();
+        assert!(heard.try_recv().is_err(), "no call put its word twice");
+        let Some(Request::Outside { agent, key, state, message, session, cwd, host, pid, .. }) = words.into_iter().next() else {
             panic!("not the word");
         };
         assert_eq!((agent.as_str(), key.as_str()), ("Claude Code", "claude:0b1c-22"));
@@ -1211,13 +1235,58 @@ mod tests {
         assert!(message.is_some_and(|message| message.contains("Bash") || message.contains("ls")));
         assert!(!host.is_empty() && pid.is_some_and(|pid| pid > 1));
         // The end of a session says no state; a helper's words, and what means nothing, say nothing at all.
-        tell_outside("claude", &path, &report, Verdict::Clear).unwrap();
-        let Request::Outside { state, .. } = heard.recv_timeout(Duration::from_secs(2)).unwrap() else { panic!() };
-        assert_eq!(state, None);
+        let tried = told_until_it_got_through(&path, &report, || Verdict::Clear);
+        for _ in 0..tried {
+            let Request::Outside { state, .. } = heard.recv_timeout(Duration::from_secs(5)).unwrap() else { panic!() };
+            assert_eq!(state, None);
+        }
         tell_outside("claude", &path, &report, Verdict::Nothing).unwrap();
         let helper = Told { state: Some(AgentState::Working), subagent: Some(SubagentNote::default()), ..Told::default() };
         tell_outside("claude", &path, &report, Verdict::Say(helper)).unwrap();
         assert!(heard.recv_timeout(Duration::from_millis(300)).is_err(), "nothing more was said");
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    /// A server that is listening, hears the word and never answers it: the connection is held open and silent until `release` is dropped.
+    fn stalled(name: &str) -> Option<(PathBuf, std::sync::mpsc::Sender<()>)> {
+        let dir = crate::testkit::scratch::socket_folder(&format!("hook-{name}"), "cursio.sock");
+        let path = dir.join("cursio.sock");
+        let listener = match std::os::unix::net::UnixListener::bind(&path) {
+            Ok(listener) => listener,
+            Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => {
+                println!("SKIPPED: this place does not let a program listen on a socket ({error})");
+                return None;
+            }
+            Err(error) => panic!("{error}"),
+        };
+        let (release, held) = std::sync::mpsc::channel::<()>();
+        std::thread::spawn(move || {
+            if let Ok((stream, _)) = listener.accept() {
+                let mut reader = std::io::BufReader::new(stream);
+                let _ = crate::wire::read_raw(&mut reader);
+                let _ = crate::wire::read_raw(&mut reader);
+                let _ = held.recv();
+            }
+        });
+        Some((path, release))
+    }
+
+    /// The point of the hook's deadline, which the test above leaves to `tell_within` (b430): an agent outside Cursio is not held up by a server
+    /// that hears the word and never answers. The call gives up and says so; it does not wait for ever. It runs on a thread of its own, so that a
+    /// hook that did wait fails this test in its own words after thirty seconds and does not stand in it. No clock bounds how long the call took.
+    #[test]
+    fn a_hook_that_tells_a_server_that_never_answers_gives_up_at_its_deadline_and_does_not_wait_for_ever() {
+        let Some((path, release)) = stalled("silent") else { return };
+        let (done, ended) = std::sync::mpsc::channel();
+        let there = path.clone();
+        std::thread::spawn(move || {
+            let report = json!({"hook_event_name": "Stop", "session_id": "s"});
+            let _ = done.send(tell_outside("claude", &there, &report, with_session(claude(&report), &report)).map_err(|error| error.kind()));
+        });
+        let said = ended.recv_timeout(Duration::from_secs(30));
+        drop(release);
+        let said = said.expect("the hook waited thirty seconds for a server that never answers");
+        assert!(matches!(said, Err(std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock)), "the hook gives up and says so: {said:?}");
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }
 
