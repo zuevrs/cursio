@@ -18,6 +18,7 @@ mod tool_pictures;
 mod tool_titles;
 mod tools;
 mod picture_alone;
+mod send_now_compact;
 mod mcp_library;
 mod turns;
 mod perf_thread;
