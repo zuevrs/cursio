@@ -1089,7 +1089,7 @@ pub(super) fn prose_view_inked(id: (&'static str, usize), words: SharedString, t
             })
     };
     if words.len() <= MOST_PIECE {
-        return build(id.into(), words).into_any_element();
+        return build(id.into(), angles::shared(words)).into_any_element();
     }
     in_pieces(id, words.as_ref(), |id, words| build(id, SharedString::from(words)))
 }
@@ -1099,7 +1099,9 @@ pub(super) fn prose_view_inked(id: (&'static str, usize), words: SharedString, t
 /// views are told apart by the id of the whole and the place of the piece; a selection of words goes on within a piece and stops
 /// at its end (the views know nothing of each other), which only a text of more than 16 KiB in one block can meet.
 pub(crate) fn in_pieces(id: (&'static str, usize), words: &str, view: impl Fn(gpui_kit::ElementId, String) -> TextView) -> AnyElement {
-    let parts = pieces(words);
+    // The words in angle brackets that are no tags are marked before the text is cut, so that the marking sees the whole of it (`angles`).
+    let words = angles::kept(words);
+    let parts = pieces(&words);
     if let [only] = parts[..] {
         return view(id.into(), only.to_string()).into_any_element();
     }

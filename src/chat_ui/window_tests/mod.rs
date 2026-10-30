@@ -255,3 +255,4 @@ mod answer_copy;
 mod pasted_pictures_kept;
 mod user_link_box;
 mod mermaid_rows;
+mod answer_angles;

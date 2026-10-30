@@ -124,6 +124,8 @@ mod cards;
 use cards::*;
 // The pictures that go along with a message: one row of small square thumbnails, and which attachment is which.
 mod media_row;
+// The words in angle brackets that are not tags (`Vec<String>`, `<your-key>`), set so that the library shows them as they were written.
+mod angles;
 // A reader a few points from the end of the Thread who opens or shuts a row stays at its end.
 mod near_end;
 mod code_blocks;
