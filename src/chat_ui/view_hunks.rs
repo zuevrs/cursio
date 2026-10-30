@@ -277,8 +277,9 @@ impl ChatView {
         }
     }
 
-    /// Opens what a row has to show, or closes it.
+    /// Opens what a row has to show, or closes it. A reader who is near the end stays at it (`near_end`).
     pub(super) fn toggle(&mut self, key: &str, row: usize, cx: &mut Context<Self>) {
+        let near = self.near_the_end(cx);
         if !self.flipped.remove(key) {
             self.flipped.insert(key.to_string());
         }
@@ -289,6 +290,7 @@ impl ChatView {
                 list.remeasure_items(rows, cx);
             });
         }
+        self.keep_the_end(near, cx);
         cx.notify();
     }
 

@@ -153,6 +153,12 @@ impl Marks {
         self.card.get()
     }
 
+    /// The room that the last frame meant to leave under the end of the conversation: where the room was going to, none when it had none or no
+    /// frame has known it. It is room and not distance to a reader who is up in the Thread (`near_end`).
+    pub(super) fn room_to(&self) -> f32 {
+        self.to.get().unwrap_or(0.0)
+    }
+
     /// Whether the room that the last frame laid out is not the one the measures of the last frame call for.
     fn stale(&self) -> bool {
         if self.paged.get() {

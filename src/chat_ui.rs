@@ -124,6 +124,8 @@ mod cards;
 use cards::*;
 // The pictures that go along with a message: one row of small square thumbnails, and which attachment is which.
 mod media_row;
+// A reader a few points from the end of the Thread who opens or shuts a row stays at its end.
+mod near_end;
 mod code_blocks;
 pub(crate) use code_blocks::{in_pieces, prose_style};
 use code_blocks::*;
