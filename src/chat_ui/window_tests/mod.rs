@@ -251,3 +251,4 @@ mod real_switches;
 mod quiet_caret;
 mod inline_code_double_click;
 mod follow_idle;
+mod answer_copy;
