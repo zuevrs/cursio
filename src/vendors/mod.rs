@@ -488,6 +488,18 @@ pub trait VendorAcpQuirks: Send + Sync {
     fn unworded_events(&self) -> &'static [&'static str] {
         &[]
     }
+
+    /// The ONE native program that this agent's adapter package brings for a machine, as a path under the adapter's `node_modules`, given the
+    /// machine's `std::env::consts::OS` and `ARCH` (`macos` or `linux`, `aarch64` or `x86_64`). It is the program that the agent really runs
+    /// (Codex's `codex`, Claude Code's `claude`), and the first run of a program that npm has just written to the disk costs macOS seconds,
+    /// once (fix143 i1, by hand with the real packages: `codex --version` 10.0 s and then 0.05 s, `claude` 7.6 s and then 0.04 s on a Mac at
+    /// a load of 30; 1.34 s and 0.01 s on a quiet one). `adapters::warm` runs it once for each new folder, so that a Thread does not pay it.
+    /// A fact of this card only: nothing searches a folder for big files, and no other program of the package is ever run (Codex's
+    /// `codex-voice-host` and `codex-code-mode-host` are hosts that must not be asked anything). `None` for an agent whose package has no
+    /// native program (pi) and for a machine that the package has none for.
+    fn native_program(&self, _os: &str, _arch: &str) -> Option<&'static str> {
+        None
+    }
 }
 
 pub struct NoQuirks;
