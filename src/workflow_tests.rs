@@ -1,0 +1,420 @@
+//! The shape of the two workflows now that a job may run on our own Mac (fix147). The runner of every job is chosen by a repository
+//! variable; a job that can reach our Mac never runs for a fork; the first thing such a job does, after the checkout that brings the
+//! script, is wait for the quiet window; and the scripts that set the runner up are scripts that at least parse.
+//!
+//! A job on a self-hosted runner runs the code of whoever can push to the repository, so a line of these files that moves any of this is
+//! a new fact for the owner to look at, not a quiet edit (`release/RUNNER.md` says why, and what to do before the repository is public).
+//! The files are read as text, with the few patterns that matter: no YAML crate is a dependency and the shape of the files is simple
+//! enough that a line reader is the whole parser. `outbound_tests::release` pins the other half (the actions, the token, the secrets).
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+fn root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).to_path_buf()
+}
+
+fn read(rel: &str) -> String {
+    std::fs::read_to_string(root().join(rel)).unwrap_or_else(|why| panic!("{rel} was not read: {why}"))
+}
+
+/// Every workflow file as (path from the root, text), in the order of the names.
+fn workflows() -> Vec<(String, String)> {
+    let dir = root().join(".github/workflows");
+    let mut out: Vec<(String, String)> = std::fs::read_dir(&dir)
+        .unwrap_or_else(|why| panic!("{} was not read: {why}", dir.display()))
+        .filter_map(|entry| entry.ok())
+        .map(|entry| entry.path())
+        .filter(|path| matches!(path.extension().and_then(|e| e.to_str()), Some("yml" | "yaml")))
+        .map(|path| {
+            let rel = format!(".github/workflows/{}", path.file_name().unwrap().to_string_lossy());
+            let text = read(&rel);
+            (rel, text)
+        })
+        .collect();
+    out.sort();
+    assert!(!out.is_empty(), "no workflow files");
+    out
+}
+
+fn indent(line: &str) -> usize {
+    line.len() - line.trim_start().len()
+}
+
+/// The fork guard of `release/RUNNER.md`: a pull request from a fork never reaches our own machine.
+const FORK_GUARD: &str = "github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository";
+
+/// A job: its id and its lines (a line that is only a comment and a blank line taken out), from the one after `  id:` to the next job.
+struct Job {
+    id: String,
+    lines: Vec<String>,
+}
+
+fn jobs(text: &str) -> Vec<Job> {
+    let mut out: Vec<Job> = Vec::new();
+    let mut in_jobs = false;
+    for line in text.lines() {
+        if line.trim().is_empty() || line.trim_start().starts_with('#') {
+            continue;
+        }
+        if indent(line) == 0 {
+            in_jobs = line.trim_end() == "jobs:";
+            continue;
+        }
+        if !in_jobs {
+            continue;
+        }
+        if indent(line) == 2 && line.trim_end().ends_with(':') {
+            out.push(Job { id: line.trim().trim_end_matches(':').to_string(), lines: Vec::new() });
+        } else if let Some(job) = out.last_mut() {
+            job.lines.push(line.to_string());
+        }
+    }
+    out
+}
+
+/// A value without the words of a block scalar's first line, and without a comment after it.
+fn clean(value: &str) -> String {
+    let value = value.split(" #").next().unwrap_or("").trim();
+    let value = ["|-", ">-", "|", ">"].iter().fold(value, |left, mark| if left == *mark { "" } else { left });
+    value.to_string()
+}
+
+impl Job {
+    /// The value of a key of the job itself (four spaces in), joined over the deeper lines that continue it.
+    fn key(&self, key: &str) -> Option<String> {
+        let head = format!("    {key}:");
+        let at = self.lines.iter().position(|line| line.starts_with(&head))?;
+        let mut value = clean(&self.lines[at][head.len()..]);
+        for line in &self.lines[at + 1..] {
+            if indent(line) <= 4 {
+                break;
+            }
+            if !value.is_empty() {
+                value.push(' ');
+            }
+            value.push_str(line.trim());
+        }
+        Some(value)
+    }
+
+    /// The steps: each is the lines from its `- ` (six spaces in) to the line before the next step.
+    fn steps(&self) -> Vec<Vec<String>> {
+        let Some(at) = self.lines.iter().position(|line| line.trim_end() == "    steps:") else { return Vec::new() };
+        let mut out: Vec<Vec<String>> = Vec::new();
+        for line in &self.lines[at + 1..] {
+            if indent(line) <= 4 {
+                break;
+            }
+            if indent(line) == 6 && line.trim_start().starts_with("- ") {
+                out.push(Vec::new());
+            }
+            if let Some(step) = out.last_mut() {
+                step.push(line.to_string());
+            }
+        }
+        out
+    }
+}
+
+/// The value of a key of a step, joined over the deeper lines that continue it. The keys of a step stand eight spaces in, the first of
+/// them on the dash line (six spaces and `- `).
+fn field(step: &[String], key: &str) -> Option<String> {
+    let head = format!("{key}:");
+    for (at, line) in step.iter().enumerate() {
+        let (key_indent, text) = match line.trim_start().strip_prefix("- ") {
+            Some(rest) if indent(line) == 6 => (8, rest),
+            _ => (indent(line), line.trim_start()),
+        };
+        let Some(rest) = text.strip_prefix(&head).filter(|_| key_indent == 8) else { continue };
+        let mut value = clean(rest);
+        for deeper in &step[at + 1..] {
+            if indent(deeper) <= 8 {
+                break;
+            }
+            if !value.is_empty() {
+                value.push(' ');
+            }
+            value.push_str(deeper.trim());
+        }
+        return Some(value);
+    }
+    None
+}
+
+fn uses(step: &[String], action: &str) -> bool {
+    field(step, "uses").is_some_and(|value| value.starts_with(action))
+}
+
+/// The label that a switch falls back to, when `value` is `${{ fromJSON(vars.CI_RUNS_ON || '["label"]') }}` (or with `CI_RUNS_ON_MAC`).
+fn switch_label(value: &str) -> Option<String> {
+    let rest = value.strip_prefix("${{ fromJSON(vars.")?;
+    let rest = rest.strip_prefix("CI_RUNS_ON_MAC").or_else(|| rest.strip_prefix("CI_RUNS_ON"))?;
+    let label = rest.strip_prefix(" || '[\"")?.strip_suffix("\"]') }}")?;
+    Some(label.to_string())
+}
+
+/// What each job fell back to before the switch, and still does with no variable set: GitHub's own runners.
+const HOSTED_LABELS: &[(&str, &str, &str)] = &[
+    (".github/workflows/ci.yml", "linux", "ubuntu-24.04"),
+    (".github/workflows/ci.yml", "macos", "macos-15"),
+    (".github/workflows/ci.yml", "dependencies", "ubuntu-24.04"),
+    (".github/workflows/release.yml", "dmg", "macos-15"),
+    (".github/workflows/release.yml", "draft", "ubuntu-24.04"),
+];
+
+/// The jobs that have no checkout and so no guard: the guard is a script of the repository. The draft release runs nothing but `gh`
+/// and holds the one right to write (`outbound_tests::release` pins that it checks nothing out).
+const NO_CHECKOUT: &[(&str, &str)] = &[(".github/workflows/release.yml", "draft")];
+
+fn the_job<'a>(all: &'a [Job], id: &str) -> &'a Job {
+    all.iter().find(|job| job.id == id).unwrap_or_else(|| panic!("no job `{id}`"))
+}
+
+#[test]
+fn every_runs_on_goes_through_the_variable_and_falls_back_to_githubs_own_runner() {
+    let mut seen = 0;
+    for (path, text) in workflows() {
+        for job in jobs(&text) {
+            let value = job.key("runs-on").unwrap_or_else(|| panic!("{path}: job `{}` has no runs-on", job.id));
+            let label = switch_label(&value).unwrap_or_else(|| {
+                panic!("{path}: job `{}` runs-on is `{value}`; it is to be `${{{{ fromJSON(vars.CI_RUNS_ON || '[\"label\"]') }}}}` so that a variable can send it to our own machine", job.id)
+            });
+            let want = HOSTED_LABELS
+                .iter()
+                .find(|(file, id, _)| *file == path && *id == job.id)
+                .unwrap_or_else(|| panic!("{path}: job `{}` is new: add it to HOSTED_LABELS with the runner it falls back to", job.id));
+            assert_eq!(label, want.2, "{path}: job `{}` falls back to `{label}`: with no variable set it must behave as it did", job.id);
+            seen += 1;
+        }
+    }
+    assert_eq!(seen, HOSTED_LABELS.len(), "a job of HOSTED_LABELS is gone, or one was not read");
+}
+
+#[test]
+fn no_workflow_uses_pull_request_target() {
+    // That event runs the BASE branch's file with the base repository's token and secrets for a stranger's pull request: on a runner that
+    // is ours it would hand the Mac to whoever opens one. Comment lines may say the word; no other line may.
+    for (path, text) in workflows() {
+        let at = text.lines().position(|line| !line.trim_start().starts_with('#') && line.contains("pull_request_target"));
+        assert!(at.is_none(), "{path} line {}: pull_request_target is not used (release/RUNNER.md says why)", at.unwrap_or(0) + 1);
+    }
+}
+
+/// The events under `on:` (block form only: a file that writes them in another form is not understood by this reader, and says so).
+fn events(path: &str, text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut inside = false;
+    for line in text.lines() {
+        if line.trim().is_empty() || line.trim_start().starts_with('#') {
+            continue;
+        }
+        if indent(line) == 0 {
+            assert!(!line.starts_with("on:") || line.trim_end() == "on:", "{path}: `on:` is written in a form this reader does not know; use the block form");
+            inside = line.trim_end() == "on:";
+            continue;
+        }
+        if inside && indent(line) == 2 {
+            out.push(line.trim().trim_end_matches(':').to_string());
+        }
+    }
+    assert!(!out.is_empty(), "{path}: no events under on:");
+    out
+}
+
+#[test]
+fn a_job_that_can_run_for_a_pull_request_has_the_fork_guard() {
+    let mut checked = 0;
+    for (path, text) in workflows() {
+        if !events(&path, &text).iter().any(|event| event == "pull_request") {
+            continue;
+        }
+        for job in jobs(&text) {
+            let condition = job.key("if").unwrap_or_default();
+            assert!(
+                condition.contains(FORK_GUARD),
+                "{path}: job `{}` can run for a pull request and has no fork guard; its `if:` is `{condition}` and must hold `{FORK_GUARD}`",
+                job.id
+            );
+            checked += 1;
+        }
+    }
+    assert!(checked >= 5, "the two workflows have a pull_request trigger and five jobs; only {checked} were read");
+}
+
+#[test]
+fn permissions_stand_at_the_top_and_only_the_draft_may_write() {
+    for (path, text) in workflows() {
+        let lines: Vec<&str> = text.lines().filter(|line| !line.trim().is_empty() && !line.trim_start().starts_with('#')).collect();
+        let at = lines.iter().position(|line| line.trim_end() == "permissions:");
+        let at = at.unwrap_or_else(|| panic!("{path}: no `permissions:` at the top of the file"));
+        assert_eq!(lines[at + 1].trim_end(), "  contents: read", "{path}: the permissions at the top are `contents: read`");
+        for job in jobs(&text) {
+            if job.lines.iter().any(|line| line.trim_end() == "    permissions:") {
+                assert_eq!((path.as_str(), job.id.as_str()), (".github/workflows/release.yml", "draft"), "{path}: job `{}` asks for permissions of its own", job.id);
+                let at = job.lines.iter().position(|line| line.trim_end() == "    permissions:").unwrap();
+                assert_eq!(job.lines[at + 1].trim_end(), "      contents: write", "the draft's one extra right is contents: write, and it says nothing else");
+            }
+        }
+    }
+}
+
+#[test]
+fn nothing_that_runs_on_our_mac_reads_a_secret() {
+    // ci.yml holds no secret at all. In release.yml the six optional signing secrets are named only in the job that builds, and the switch
+    // turns signing off for it when a self-hosted runner is named, so a run on the Mac never signs and never receives a key.
+    assert!(!read(".github/workflows/ci.yml").contains("secrets."), "ci.yml names no secret");
+    let release = read(".github/workflows/release.yml");
+    let all = jobs(&release);
+    let draft = the_job(&all, "draft");
+    assert!(!draft.lines.iter().any(|line| line.contains("secrets.")), "the draft job reads no secret: it has the run's own token");
+    let dmg = the_job(&all, "dmg");
+    let sign = dmg.lines.iter().find(|line| line.trim_start().starts_with("SIGN:")).expect("the dmg job has the SIGN switch");
+    assert!(sign.contains("!contains(vars.CI_RUNS_ON, 'self-hosted')"), "SIGN is false when the switch names a self-hosted runner: {sign}");
+    assert!(sign.contains("github.event_name != 'pull_request'"), "SIGN is false for a pull request: {sign}");
+}
+
+#[test]
+fn every_job_that_checks_out_starts_with_the_quiet_guard_and_lets_go_at_the_end() {
+    for (path, text) in workflows() {
+        for job in jobs(&text) {
+            let steps = job.steps();
+            let at = steps.iter().position(|step| uses(step, "actions/checkout@"));
+            let Some(at) = at else {
+                assert!(NO_CHECKOUT.contains(&(path.as_str(), job.id.as_str())), "{path}: job `{}` has no checkout, so no guard; name it in NO_CHECKOUT after a look", job.id);
+                assert!(!steps.iter().flatten().any(|line| line.contains("wait_quiet")), "{path}: job `{}` has no checkout and cannot run the guard", job.id);
+                continue;
+            };
+            assert_eq!(at, 0, "{path}: job `{}`: the checkout is the first step (the guard is a file of the repository)", job.id);
+            let guard = steps.get(1).unwrap_or_else(|| panic!("{path}: job `{}` has no step after the checkout", job.id));
+            assert_eq!(field(guard, "run").as_deref(), Some("bash release/runner/wait_quiet.sh"), "{path}: job `{}`: the step after the checkout waits for the quiet mini", job.id);
+            assert_eq!(field(guard, "if").as_deref(), Some("runner.environment == 'self-hosted'"), "{path}: job `{}`: the guard is for our own runner only", job.id);
+            let last = steps.last().unwrap();
+            assert_eq!(field(last, "run").as_deref(), Some("bash release/runner/wait_quiet.sh release"), "{path}: job `{}`: the last step lets the lock go", job.id);
+            assert_eq!(field(last, "if").as_deref(), Some("always() && runner.environment == 'self-hosted'"), "{path}: job `{}`: the lock is let go also when the job fails or is cancelled", job.id);
+        }
+    }
+}
+
+#[test]
+fn what_is_for_githubs_image_stays_off_our_own_runner() {
+    let mut caches = 0;
+    for (path, text) in workflows() {
+        for job in jobs(&text) {
+            for step in job.steps() {
+                if uses(&step, "Swatinem/rust-cache@") {
+                    caches += 1;
+                    assert_eq!(field(&step, "if").as_deref(), Some("runner.environment == 'github-hosted'"), "{path}: job `{}`: the cache action is for GitHub's runners (the mini has mbx's own cache)", job.id);
+                }
+                if uses(&step, "EmbarkStudios/cargo-deny-action@") {
+                    assert_eq!(field(&step, "if").as_deref(), Some("runner.environment == 'github-hosted'"), "{path}: job `{}`: that action is a container; it cannot run on a Mac", job.id);
+                }
+            }
+        }
+    }
+    assert_eq!(caches, 3, "the cache action is used by the linux, macos and dmg jobs, and by no other");
+    let ci = read(".github/workflows/ci.yml");
+    let all = jobs(&ci);
+    let dependencies = the_job(&all, "dependencies");
+    let installs = dependencies.steps().into_iter().find(|step| step.iter().any(|line| line.contains("cargo install --locked cargo-deny")));
+    let installs = installs.expect("the dependencies job installs cargo-deny on our own machine");
+    assert_eq!(field(&installs, "if").as_deref(), Some("runner.environment == 'self-hosted'"), "installing cargo-deny is for our own runner");
+}
+
+#[test]
+fn the_linux_job_also_checks_the_linux_target_on_our_mac() {
+    // What `par gate --full --only h` does for the Linux cross clippy; GitHub's Linux runner builds that target natively and needs neither line.
+    let ci = read(".github/workflows/ci.yml");
+    let all = jobs(&ci);
+    let linux = the_job(&all, "linux").steps();
+    let at_add = linux.iter().position(|step| step.iter().any(|line| line.contains("rustup target add x86_64-unknown-linux-gnu"))).expect("a step adds the Linux target");
+    let at_clippy = linux.iter().position(|step| step.iter().any(|line| line.contains("--target x86_64-unknown-linux-gnu"))).expect("a step runs clippy for the Linux target");
+    assert!(at_add < at_clippy, "the target is added before it is checked");
+    for at in [at_add, at_clippy] {
+        assert_eq!(field(&linux[at], "if").as_deref(), Some("runner.environment == 'self-hosted'"), "the Linux target is checked on our own machine only");
+    }
+    let line = field(&linux[at_clippy], "run").unwrap();
+    assert_eq!(line, "cargo clippy --locked --release --no-default-features --target x86_64-unknown-linux-gnu --all-targets -- -D warnings", "the same command as the gate's");
+}
+
+#[test]
+fn the_macos_job_runs_on_every_push_and_pull_request_when_the_switch_is_set() {
+    let ci = read(".github/workflows/ci.yml");
+    let all = jobs(&ci);
+    let condition = the_job(&all, "macos").key("if").expect("the macos job has an `if:`");
+    assert!(condition.contains("vars.CI_RUNS_ON != ''"), "with the variable set the macOS job is not held back by the cost reason: {condition}");
+    for old in ["workflow_dispatch", "schedule", "refs/tags/v"] {
+        assert!(condition.contains(old), "with no variable it still runs for `{old}` as before: {condition}");
+    }
+    let on = events(".github/workflows/ci.yml", &ci);
+    assert!(on.iter().any(|event| event == "push") && on.iter().any(|event| event == "pull_request"), "ci.yml starts on a push and on a pull request: {on:?}");
+}
+
+/// The scripts of `release/runner/`, by name.
+fn runner_scripts() -> Vec<PathBuf> {
+    let dir = root().join("release/runner");
+    let mut out: Vec<PathBuf> = std::fs::read_dir(&dir)
+        .unwrap_or_else(|why| panic!("{} was not read: {why}", dir.display()))
+        .filter_map(|entry| entry.ok())
+        .map(|entry| entry.path())
+        .filter(|path| path.extension().and_then(|e| e.to_str()) == Some("sh"))
+        .collect();
+    out.sort();
+    out
+}
+
+#[test]
+fn every_script_of_the_runner_parses_and_passes_shellcheck_when_it_is_installed() {
+    let scripts = runner_scripts();
+    let names: Vec<String> = scripts.iter().map(|path| path.file_name().unwrap().to_string_lossy().to_string()).collect();
+    for need in ["runner_mini.sh", "wait_quiet.sh", "test_runner_mini.sh", "test_wait_quiet.sh"] {
+        assert!(names.iter().any(|name| name == need), "release/runner/{need} is missing; there are {names:?}");
+    }
+    for script in &scripts {
+        let out = Command::new("bash").arg("-n").arg(script).output().expect("bash is installed");
+        assert!(out.status.success(), "bash -n {}:\n{}", script.display(), String::from_utf8_lossy(&out.stderr));
+    }
+    // shellcheck is not a dependency: where the machine has it the scripts are held to it, where it has not they are held to bash -n.
+    let have = Command::new("shellcheck").arg("--version").output().is_ok_and(|out| out.status.success());
+    if !have {
+        eprintln!("shellcheck is not installed here: the scripts of release/runner/ were only parsed");
+        return;
+    }
+    for script in &scripts {
+        let dir = script.parent().unwrap();
+        let out = Command::new("shellcheck").arg("-x").arg("--shell=bash").arg(script).current_dir(dir).output().expect("shellcheck was just found");
+        assert!(out.status.success(), "shellcheck {}:\n{}", script.display(), String::from_utf8_lossy(&out.stdout));
+    }
+}
+
+#[test]
+fn the_runner_tool_pins_what_it_downloads_in_its_first_lines() {
+    let tool = read("release/runner/runner_mini.sh");
+    let head: Vec<&str> = tool.lines().take(40).collect();
+    let version = head.iter().find_map(|line| line.strip_prefix("RUNNER_VERSION=")).expect("RUNNER_VERSION is among the first lines");
+    let version = version.trim_matches('"');
+    assert!(version.split('.').count() == 3 && version.split('.').all(|part| !part.is_empty() && part.chars().all(|c| c.is_ascii_digit())), "a version like 2.338.2: {version}");
+    let sum = head.iter().find_map(|line| line.strip_prefix("RUNNER_SHA256=")).expect("RUNNER_SHA256 is among the first lines");
+    let sum = sum.trim_matches('"');
+    assert!(sum.len() == 64 && sum.chars().all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase()), "a sha-256 in lower case hex: {sum}");
+    assert!(tool.contains("osx-arm64"), "the download is the one for Apple silicon");
+}
+
+#[test]
+fn the_release_page_and_the_runner_page_say_the_same_about_where_the_dmg_is_built() {
+    let release = read("docs/RELEASE.md");
+    let runner = read("release/RUNNER.md");
+    for (name, page) in [("docs/RELEASE.md", &release), ("release/RUNNER.md", &runner)] {
+        for needle in ["Mac mini", "CI_RUNS_ON", "unsigned", "SHA256SUMS", "never signs"] {
+            assert!(page.contains(needle), "{name} does not say `{needle}`");
+        }
+    }
+    assert!(release.contains("release/RUNNER.md"), "the release page points to the runner page");
+    // What the owner does to publish is his, and the same on both pages: untick pre-release, tick latest.
+    for (name, page) in [("docs/RELEASE.md", &release), ("release/RUNNER.md", &runner)] {
+        assert!(page.contains("Set as a pre-release") && page.contains("Set as the latest release"), "{name} names the two boxes of the publish step");
+    }
+    for needle in ["runner_mini.sh remove", "Require approval for all outside collaborators", "B8"] {
+        assert!(runner.contains(needle), "release/RUNNER.md does not say `{needle}`");
+    }
+}
