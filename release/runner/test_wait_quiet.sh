@@ -33,11 +33,37 @@ HOLDER=$$              # the pid that stands for "this job": the test itself, wh
 MARK="$T/marker.json"
 LOCK="$T/lock"
 
+# The ps of every run of the guard here is a stand-in (the real one is not used: it is not allowed everywhere, it may be a wrapper that
+# prints its complaint on its standard output, and its answer is not ours to set). This one has a table of processes: pid 4001 is a sleep,
+# whose parent 4002 is a Runner.Worker, whose parent 4003 is launchd; any other pid is not there. $T/noisy/ps is the other kind: a ps that
+# is not allowed and says so on its standard output, as a wrapper does.
+mkdir -p "$T/bin" "$T/noisy"
+cat >"$T/bin/ps" <<'EOF'
+#!/bin/sh
+# ps -o ppid= -p N | ps -o comm= -p N | ps -p N -o pid=
+want=""; field=""
+while [ $# -gt 0 ]; do
+  case "$1" in -p) want=$2; shift ;; -o) field=$2; shift ;; esac
+  shift
+done
+case "$field" in
+  ppid=) case "$want" in 4001) echo 4002 ;; 4002) echo ${STAND_IN_ABOVE:-4003} ;; 4003) echo 1 ;; *) echo 4001 ;; esac ;;
+  comm=) case "$want" in 4001) echo /bin/sleep ;; 4002) echo ${STAND_IN_NAME:-/Users/someone/actions-runner/bin/Runner.Worker} ;; 4003) echo /sbin/launchd ;; esac ;;
+  pid=) case "$want" in 4001|4002|4003) echo "$want" ;; esac ;;
+esac
+EOF
+cat >"$T/noisy/ps" <<'EOF'
+#!/bin/sh
+echo "ps: /bin/ps: Operation not permitted"
+exit 126
+EOF
+chmod +x "$T/bin/ps" "$T/noisy/ps"
+
 # g WORD [VAR=value ...]: the guard with the stand-in clock, on the scratch marker and lock. OUT, ERR and RC say what came out.
 g() {
   local word=$1
   shift
-  OUT=$(env PAR_QUIET_FILE="$MARK" WAIT_QUIET_LOCK="$LOCK" PAR_QUIET_NOW="$NOW" WAIT_QUIET_HOLDER="$HOLDER" "$@" bash "$guard" "$word" 2>"$T/err")
+  OUT=$(env PATH="$T/bin:$PATH" PAR_QUIET_FILE="$MARK" WAIT_QUIET_LOCK="$LOCK" PAR_QUIET_NOW="$NOW" WAIT_QUIET_HOLDER="$HOLDER" "$@" bash "$guard" "$word" 2>"$T/err")
   RC=$?
   ERR=$(cat "$T/err")
 }
@@ -46,7 +72,7 @@ g() {
 greal() {
   local word=$1
   shift
-  OUT=$(env -u PAR_QUIET_NOW PAR_QUIET_FILE="$MARK" WAIT_QUIET_LOCK="$LOCK" WAIT_QUIET_HOLDER="$HOLDER" "$@" bash "$guard" "$word" 2>"$T/err")
+  OUT=$(env -u PAR_QUIET_NOW PATH="$T/bin:$PATH" PAR_QUIET_FILE="$MARK" WAIT_QUIET_LOCK="$LOCK" WAIT_QUIET_HOLDER="$HOLDER" "$@" bash "$guard" "$word" 2>"$T/err")
   RC=$?
   ERR=$(cat "$T/err")
 }
@@ -171,6 +197,15 @@ has "it says so" "$OUT" "took over a stale lock"
 has "and why" "$OUT" "that job has ended"
 is "the lock is the new job's now" "$(owner holder)" 4001
 no_lock
+lock_of 999 linux "$(dead_pid)" $((T0 - 100))
+g wait WAIT_QUIET_HOLDER=4001 PATH="$T/noisy:$PATH"
+is "a ps that only complains on its standard output does not keep a job that has ended alive" "$RC" 0
+has "its lock is taken over all the same" "$OUT" "took over a stale lock"
+no_lock
+lock_of 999 linux "$(alive_pid)" $((T0 - 100))
+g wait WAIT_QUIET_LIMIT=60 WAIT_QUIET_HOLDER=4001 PATH="$T/noisy:$PATH"
+is "and a job that is running is still held by kill -0 alone" "$RC" 1
+no_lock
 lock_of 999 linux "$(alive_pid)" $((T0 - 10801))
 g wait WAIT_QUIET_HOLDER=4001
 is "a lock older than three hours is taken over even if its job seems alive" "$RC" 0
@@ -247,30 +282,17 @@ g help
 has "help says what the script is for" "$OUT" "wait_quiet.sh: what a CI job does first on the Mac mini"
 
 echo "== the job's holder is found above the script"
-mkdir -p "$T/bin"
-# A stand-in ps with a table of processes: the script itself is the one that is not in it; its parent is 4001, which is a sleep, whose
-# parent 4002 is a Runner.Worker. (The real ps is not used: it is not allowed everywhere, and its answer is not ours to set.)
-cat >"$T/bin/ps" <<'EOF'
-#!/bin/sh
-# ps -o ppid= -p N | ps -o comm= -p N | ps -p N -o pid=
-want=""; field=""
-while [ $# -gt 0 ]; do
-  case "$1" in -p) want=$2; shift ;; -o) field=$2; shift ;; esac
-  shift
-done
-case "$field" in
-  ppid=) case "$want" in 4001) echo 4002 ;; 4002) echo ${STAND_IN_ABOVE:-4003} ;; 4003) echo 1 ;; *) echo 4001 ;; esac ;;
-  comm=) case "$want" in 4001) echo /bin/sleep ;; 4002) echo ${STAND_IN_NAME:-/Users/someone/actions-runner/bin/Runner.Worker} ;; 4003) echo /sbin/launchd ;; esac ;;
-  pid=) case "$want" in 4001|4002|4003) echo "$want" ;; esac ;;
-esac
-EOF
-chmod +x "$T/bin/ps"
+# The stand-in ps (made at the top of this file) has a table of processes: the script itself is the one that is not in it; its parent is
+# 4001, which is a sleep, whose parent 4002 is a Runner.Worker.
 no_lock
 OUT=$(env -u WAIT_QUIET_HOLDER PATH="$T/bin:$PATH" PAR_QUIET_FILE="$MARK" WAIT_QUIET_LOCK="$LOCK" PAR_QUIET_NOW="$T0" bash "$guard" wait 2>&1)
 is "a Runner.Worker two levels up is the holder" "$(owner holder)" 4002
 no_lock
 OUT=$(env -u WAIT_QUIET_HOLDER STAND_IN_NAME=/usr/bin/other PATH="$T/bin:$PATH" PAR_QUIET_FILE="$MARK" WAIT_QUIET_LOCK="$LOCK" PAR_QUIET_NOW="$T0" bash "$guard" wait 2>&1)
 is "no Runner.Worker above: the holder is none" "$(owner holder)" none
+no_lock
+OUT=$(env -u WAIT_QUIET_HOLDER PATH="$T/noisy:$PATH" PAR_QUIET_FILE="$MARK" WAIT_QUIET_LOCK="$LOCK" PAR_QUIET_NOW="$T0" bash "$guard" wait 2>&1)
+is "a ps that only complains on its standard output: the holder is none (a complaint is no pid)" "$(owner holder)" none
 no_lock
 
 echo "== with the real clock"
@@ -298,7 +320,7 @@ i=0
 while [ "$i" -lt 6 ]; do
   i=$((i + 1))
   pid=$(alive_pid)
-  ( env -u PAR_QUIET_NOW PAR_QUIET_FILE="$MARK" WAIT_QUIET_LOCK="$LOCK" WAIT_QUIET_HOLDER="$pid" WAIT_QUIET_POLL=1 WAIT_QUIET_LIMIT=3 bash "$guard" wait >"$T/job$i.out" 2>"$T/job$i.err"; echo $? >"$T/job$i.rc" ) &
+  ( env -u PAR_QUIET_NOW PATH="$T/bin:$PATH" PAR_QUIET_FILE="$MARK" WAIT_QUIET_LOCK="$LOCK" WAIT_QUIET_HOLDER="$pid" WAIT_QUIET_POLL=1 WAIT_QUIET_LIMIT=3 bash "$guard" wait >"$T/job$i.out" 2>"$T/job$i.err"; echo $? >"$T/job$i.rc" ) &
   BG="$BG $!"
 done
 wait

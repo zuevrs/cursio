@@ -38,7 +38,8 @@ runner_mini.sh: the GitHub Actions runner of the Mac mini (version $RUNNER_VERSI
   bash runner_mini.sh install --url https://github.com/OWNER/REPO [--name NAME] [--replace] [--proxy URL] [--dry-run]
       Downloads the runner (the sum is checked), unpacks it into ~/actions-runner, registers it with the token that comes on
       standard input, and installs ONE LaunchAgent that starts it at login and again if it stops (low priority: nice 10, background).
-      Run twice it does what it did the first time and no more. --replace registers it again under the same name.
+      Run twice it does what it did the first time and no more. --replace registers it again under the same name. A runner that is
+      already registered under this name for this address (one that was set up by hand) keeps its registration and needs no token.
   bash runner_mini.sh status [--dry-run]
       Is the listener alive, its version, the last job's time. Counts only, never a process's command line. Exit 0 when it runs.
   bash runner_mini.sh stop [--now] [--dry-run]       Unloads the agent and keeps it off. A running job stops the command unless --now.
@@ -313,7 +314,7 @@ cmd_install() {
       say "  1. download $RUNNER_ARCHIVE from github.com/actions/runner, check its sha-256 against the pinned one (refuse it if it differs) and unpack it into $RUNNER_HOME"
     fi
     if registered && [ -z "$REPLACE_FLAG" ]; then
-      say "  2. leave the registration that is there ('$(runner_json agentName)' for $(runner_json gitHubUrl))"
+      say "  2. leave the registration that is there ('$(runner_json agentName)' for $(runner_json gitHubUrl)), and write the PATH of the jobs ($RUN_PATH) into its .path file"
     else
       say "  2. register the runner '$NAME' with the label $RUNNER_LABEL for $URL, with the token that comes on standard input${REPLACE_FLAG:+ (replacing the old registration of that name)}"
     fi
@@ -324,7 +325,9 @@ cmd_install() {
   fi
   check_platform
   need_tools curl shasum tar launchctl pgrep
-  read_token
+  # A token is asked for only when the runner is going to be registered: one that is already registered (by hand, say) needs none to be
+  # put under launchd, and a token that is made and not used is a token for nothing.
+  if ! registered || [ -n "$REPLACE_FLAG" ]; then read_token; fi
   if [ "$(count_of Runner.Listener)" -gt 0 ] && ! agent_loaded; then
     die "a runner is already running here that launchd does not own (started by hand with run.sh?). Stop it first (Ctrl-C in its window; or, when no job runs ('pgrep -x Runner.Worker' says nothing), 'pkill -x Runner.Listener'), then run install again."
   fi
@@ -343,6 +346,8 @@ cmd_install() {
       die "this runner is already registered as '$old_name' for $old_url, not as '$NAME' for $URL: say --replace to register it again"
     fi
     say "the runner is already registered as '$old_name' for $old_url: left as it is"
+    # The jobs' PATH is this tool's, whoever registered the runner: one that was set up by hand keeps the PATH of the shell it was set up in.
+    printf '%s' "$RUN_PATH" >"$RUNNER_HOME/.path"
   else
     if registered; then
       agent_loaded && launchctl bootout "$DOMAIN/$AGENT_LABEL" >/dev/null 2>&1
