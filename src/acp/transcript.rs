@@ -19,8 +19,9 @@ pub enum Draw {
     Ended { id: String, title: String, ok: bool, details: Vec<Detail> },
     /// What it means to do, as it is now.
     Plan(Vec<Step>),
-    /// What the user said, told again: when a session is gone back to, the agent says what was said in it.
-    Asked(String),
+    /// What the user said, told again: when a session is gone back to, the agent says what was said in it. Its words, and the files that
+    /// hold the pictures that went with it (a message of only pictures has no words).
+    Asked(String, Vec<String>),
     /// What a tool printed, as much of it as is kept, when the lines of its `Ended` leave some out: told after it.
     Output { id: String, lines: Vec<Detail> },
 }
@@ -120,8 +121,9 @@ pub struct Transcript {
     message: Option<String>,
     /// What it said since its last step: the answer, if this is the last.
     said: String,
-    /// What the user said, as the agent tells it again (see `Draw::Asked`): in pieces, until it is whole.
-    asked: Option<(Option<String>, String)>,
+    /// What the user said, as the agent tells it again (see `Draw::Asked`): in pieces, until it is whole. Its id, its words and the files
+    /// of its pictures.
+    asked: Option<(Option<String>, String, Vec<String>)>,
 }
 
 pub(super) const MOST_DETAIL: usize = 8;
@@ -214,6 +216,8 @@ fn picture_text(content: &Value) -> String {
     }
 }
 
+/// How many pictures of one message of the user's are kept as files of it when the agent tells it again; the others are `[image]` in its words.
+const MOST_ASKED_PICTURES: usize = 16;
 /// How many pictures at most go with one question or permission request.
 const MOST_ASK_PICTURES: usize = 4;
 /// How large a picture file referenced from a question prompt may be (10 MiB).
@@ -901,16 +905,23 @@ impl Transcript {
         let id = text(update, "messageId").map(str::to_string);
         // Another message than the one that was told: that one is whole.
         let mut draws = Vec::new();
-        if self.asked.as_ref().is_some_and(|(was, _)| id.is_some() && was.is_some() && *was != id) {
+        if self.asked.as_ref().is_some_and(|(was, ..)| id.is_some() && was.is_some() && *was != id) {
             draws = self.whole_asked();
         }
         let content = update.get("content");
-        let piece = block_text(content);
+        // A picture that was kept is a file of the message, as it was when it was sent, and not the address of a file among the words of it.
+        let picture = content.is_some_and(|content| text(content, "type") == Some("image"));
+        let room = self.asked.as_ref().map_or(0, |(_, _, files)| files.len()) < MOST_ASKED_PICTURES;
+        if picture && room && let Some(file) = content.and_then(kept_picture).and_then(|path| path.to_str().map(str::to_string)) {
+            self.asked.get_or_insert((id, String::new(), Vec::new())).2.push(file);
+            return draws;
+        }
+        let piece = if picture && !room { "[image]".to_string() } else { block_text(content) };
         if piece.is_empty() {
             return draws;
         }
         let words = matches!(content.and_then(|content| text(content, "type")), Some("text") | None);
-        let (_, said) = self.asked.get_or_insert((id, String::new()));
+        let (_, said, _) = self.asked.get_or_insert((id, String::new(), Vec::new()));
         // What is not words (a picture, a file) is on a line of its own.
         if !said.is_empty() && !words {
             said.push('\n');
@@ -927,7 +938,7 @@ impl Transcript {
     /// What the user said, as far as it was told, as one message.
     pub fn whole_asked(&mut self) -> Vec<Draw> {
         match self.asked.take() {
-            Some((_, said)) if !said.trim().is_empty() => {
+            Some((_, said, files)) if !said.trim().is_empty() || !files.is_empty() => {
                 // A new turn begins: drop ended tools from prior turns so a long session replay
                 // does not hit the per-turn MOST_TOOLS cap across the whole conversation.
                 self.tools.retain(|_, tool| !tool.ended);
@@ -935,7 +946,7 @@ impl Transcript {
                 if is_subagent_wake_prompt(&said) {
                     Vec::new()
                 } else {
-                    vec![Draw::Asked(cut(&said, MOST_ASKED))]
+                    vec![Draw::Asked(cut(&said, MOST_ASKED), files)]
                 }
             }
             _ => Vec::new(),
@@ -1489,7 +1500,7 @@ mod tests {
                 "content": { "type": "text", "text": user_text }
             }));
             draws.extend(transcript.whole_asked());
-            assert_eq!(draws, vec![Draw::Asked(user_text.to_string())]);
+            assert_eq!(draws, vec![Draw::Asked(user_text.to_string(), Vec::new())]);
         }
     }
 }

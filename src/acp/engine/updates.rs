@@ -575,7 +575,7 @@ impl Engine {
             return;
         }
         if !self.is_replaying()
-            && let Draw::Asked(words) = &draw
+            && let Draw::Asked(words, _) = &draw
             && let Some(pos) = self.steered.iter().position(|s| s == words)
         {
             self.steered.remove(pos);
@@ -628,8 +628,13 @@ impl Engine {
                     }
                 }
             }
-            Draw::Asked(words) => {
-                let shown = format!("{}{}", self.look.bold("\u{203a} "), cut(&words.replace('\n', " "), self.room()));
+            Draw::Asked(words, files) => {
+                // The screen has no pictures: each one is said as `[image]`, after the words.
+                let mut said = words.replace('\n', " ");
+                for _ in &files {
+                    said.push_str(if said.is_empty() { "[image]" } else { " [image]" });
+                }
+                let shown = format!("{}{}", self.look.bold("\u{203a} "), cut(&said, self.room()));
                 self.line(out, Block::Prompt, &shown);
             }
             Draw::Ended { ok, details, .. } => {
