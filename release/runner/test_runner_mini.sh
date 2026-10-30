@@ -358,9 +358,19 @@ is "no unload either" "$(logged '^launchctl bootout')" 0
 is "every file is as it was after the first (the same bytes) and no new one" "$(snap)" "$SNAP1"
 canary_nowhere "the second install" "$CANARY2"
 reset_log
+tool_run "" install --url "$URL"
+is "a third install with NOTHING on standard input: the runner is registered, so no token is wanted" "$RC" 0
+has "it says the registration is left as it is" "$OUT" "the runner is already registered as 'cursio-mini' for $URL: left as it is"
+is "and no config.sh ran" "$(logged '^config.sh')" 0
+is "and every file is still as it was" "$(snap)" "$SNAP1"
+reset_log
 tool_run "$CANARY" install --url "$URL2"
 is "another address without --replace is refused" "$RC" 1
 has "and says so" "$ERR" "is already registered as 'cursio-mini' for $URL, not as 'cursio-mini' for $URL2: say --replace"
+is "and nothing changed" "$(snap)" "$SNAP1"
+tool_run "" install --url "$URL2" --replace
+is "--replace wants a token, as a first install does" "$RC" 1
+has "and says so" "$ERR" "no token came in"
 is "and nothing changed" "$(snap)" "$SNAP1"
 set_count Runner.Worker 1
 tool_run "$CANARY" install --url "$URL2" --replace
@@ -424,6 +434,30 @@ tool_run "" start
 is "start again ends well" "$RC" 0
 has "and says it is loaded" "$OUT" "the agent is already loaded"
 is "without loading it a second time" "$(logged '^launchctl bootstrap')" 0
+reset_log
+
+echo "== a runner that was set up by hand is put under launchd with no token"
+# The state of the real mini before the first install: the runner is unpacked and registered (by hand, for the same address under the same
+# name) and there is no agent. The agent is taken away here and `install` brings it back.
+SNAP_AGENT=$(snap)
+tool_run "" stop
+is "(set up) the agent is unloaded" "$RC" 0
+rm -f "$PLIST"
+printf '%s' "/usr/bin:/bin" >"$H/actions-runner/.path"
+is "(set up) its file is gone, the runner stays unpacked and registered, and its .path is a shell's" "$([ -e "$PLIST" ] && echo yes || echo no)$([ -f "$H/actions-runner/.runner" ] && echo yes || echo no)$(cat "$H/actions-runner/.path")" "noyes/usr/bin:/bin"
+tool_run "" install --url "$URL2" --dry-run
+has "its dry run says the .path is written" "$OUT" "and write the PATH of the jobs ($H/.cargo/bin:$H/.local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin) into its .path file"
+is "and changed nothing" "$(cat "$H/actions-runner/.path")$([ -e "$PLIST" ] && echo yes || echo no)" "/usr/bin:/binno"
+reset_log
+tool_run "" install --url "$URL2"
+is "install with NOTHING on standard input is enough for it" "$RC" 0
+has "it leaves the registration as it is" "$OUT" "the runner is already registered as 'cursio-mini' for $URL2: left as it is"
+is "and gives the jobs this tool's PATH" "$(cat "$H/actions-runner/.path")" "$H/.cargo/bin:$H/.local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+is "no config.sh ran" "$(logged '^config.sh')" 0
+is "nothing was downloaded" "$(logged '^curl ')" 0
+is "the agent is loaded" "$([ -f "$T/state/launchd.loaded" ] && echo yes)" yes
+is "and no longer kept off" "$([ -f "$T/state/launchd.disabled" ] && echo yes || echo no)" no
+is "the folder is as it was with the agent in it (the same files, the same bytes)" "$(snap)" "$SNAP_AGENT"
 reset_log
 
 echo "== remove leaves nothing but the toolchain"

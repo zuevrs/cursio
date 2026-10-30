@@ -150,7 +150,7 @@ find_holder() {
   fi
   while [ "$n" -lt 12 ]; do
     p=$(ps -o ppid= -p "$p" 2>/dev/null | tr -d ' ')
-    case "$p" in '' | 0 | 1) break ;; esac
+    case "$p" in '' | 0 | 1 | *[!0-9]*) break ;; esac
     name=$(ps -o comm= -p "$p" 2>/dev/null)
     case "${name##*/}" in
       Runner.Worker)
@@ -163,9 +163,11 @@ find_holder() {
   echo none
 }
 
-# kill -0 is a builtin (no program is started) and says yes for a process of this user; ps says yes for any user's.
+# kill -0 is a builtin (no program is started) and says yes for a process of this user; ps says yes for any user's, and only an answer that is
+# exactly the pid counts: a ps that is not allowed here, or a wrapper around it, may print a line of complaint on its standard output.
 alive() {
-  kill -0 "$1" 2>/dev/null || [ -n "$(ps -p "$1" -o pid= 2>/dev/null)" ]
+  kill -0 "$1" 2>/dev/null && return 0
+  [ "$(ps -p "$1" -o pid= 2>/dev/null | tr -d ' ')" = "$1" ]
 }
 
 # Sets O_run, O_attempt, O_job, O_holder and O_since from the name that a job wrote in its lock.
