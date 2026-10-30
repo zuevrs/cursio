@@ -172,6 +172,10 @@
 //!                     `CURSIO_SCRIPT_WAITS_LOG=FILE` adds a line to FILE for each give-up (the census of a suite)
 //! bench start ...     the long chat's frame-time and resident-memory measurement, a word after `bench` instead of a count
 //!                     (`start`, `draw`, `wait_ready`, `scroll`, `scroll_while_working`, `hover`, `resize`, `fold`, `report LABEL FILE`)
+//! serve DIR [IDLE_MS]   the last step of a script that is FED while it runs (the monkey): when the steps in hand are done, the run waits for the
+//!                     file DIR/chunk-0001.txt, runs its lines, writes DIR/chunk-0001.done, waits for chunk-0002.txt and so on, so that the one who
+//!                     feeds it reads what the window shows (`describe`, `controls ... fresh`) before it writes the next chunk. No chunk for
+//!                     IDLE_MS (60000 when left out) and the app ends. `serve.rs`
 //! tick 50             step the virtual motion clock (`widgets::advance_clock`) by 50 ms and draw one frame (`CURSIO_MOTION=step`)
 //! motionstrip /tmp/m 0 50 100 150   step the virtual clock through non-decreasing offsets from its start, render
 //!                     `/tmp/m-<t>.png` at each offset, stitch `/tmp/m.png` with 2 px `#2a2d36` separators, and write
@@ -588,7 +592,8 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
     let shell = shell.downgrade();
 
     cx.spawn(async move |cx| {
-        for line in script.lines() {
+        let mut feed = serve::Feed::new(&script);
+        while let Some(line) = feed.next(cx).await {
             let line = line.trim_end();
             if line.is_empty() || line.starts_with('#') {
                 continue;
@@ -2159,6 +2164,12 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                     }
                     Err(why) => eprintln!("cursio: track: {why}"),
                 },
+                // What comes after the steps in hand is read from the files of a folder (`serve.rs`).
+                "serve" => {
+                    if let Err(why) = feed.serve(rest) {
+                        eprintln!("cursio: serve: {why}");
+                    }
+                }
                 other => eprintln!("cursio: unknown script step {other:?}"),
             }
         }
@@ -3380,3 +3391,4 @@ mod waitctl;
 mod idle_sleep_tests;
 #[cfg(feature = "offscreen")]
 mod why_not;
+mod serve;
