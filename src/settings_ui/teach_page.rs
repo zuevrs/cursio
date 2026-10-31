@@ -26,7 +26,7 @@ pub(super) const NAME_TABS_WORDS: &str = "name names naming tab tabs title label
 /// Title of the master switch of remote control (`remote_control`, `build105`, t6), and what a search finds it by.
 pub(super) const REMOTE_CONTROL: &str = "Let agents control Cursio";
 pub(super) const REMOTE_CONTROL_WORDS: &str =
-    "remote control master switch agents programs allow shut off cap limit focus start tools thread remote_control";
+    "remote control master switch agents programs allow shut off cap limit focus start tools thread remote_control"; // words-allow: search words are matched in lower case and never shown: a person who types `thread` finds the switch that covers a Thread's tools
 /// What the two switches that the master shuts say under their title while it is off; the control at the right of the row says `Off`.
 pub(super) const SHUT_BY_MASTER: &str = "Off while remote control is off";
 /// What a search finds the two switches that the master shuts by.
