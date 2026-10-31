@@ -146,6 +146,17 @@ impl Goto {
     fn visit_rank(&self, tab: u64) -> usize {
         self.visited.iter().position(|id| *id == tab).unwrap_or(usize::MAX)
     }
+
+    /// The tabs that were in front, the one in front last first, at most `VISITED` of them: closing the tab in front reads it for the tab
+    /// the person came from (`tab_history`).
+    pub(super) fn visited(&self) -> &[u64] {
+        &self.visited
+    }
+
+    /// A tab is closed: it is no place to return to.
+    pub(super) fn forget_tab(&mut self, tab: u64) {
+        self.visited.retain(|id| *id != tab);
+    }
 }
 
 impl Workspace {
