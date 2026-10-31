@@ -3191,6 +3191,8 @@ mod tests {
     mod gone_words;
     #[cfg(feature = "offscreen")]
     mod idle_rings;
+    #[cfg(feature = "offscreen")]
+    mod keys;
 
     fn agent(pane: u32, look: Look) -> Agent {
         rail::reset_slot(&(None, pane));
