@@ -118,6 +118,7 @@ impl Workspace {
             Command::CleanUpBranches => self.open_cleanup_branches(window, cx),
             Command::SessionNote => self.session_note_command(window, cx),
             Command::ShowMoreLines => self.peek_show_more_command(window, cx),
+            Command::OpenFileAtRevision => self.open_file_at_revision(window, cx),
             Command::Commit => self.ship_goto_message(window, cx),
             Command::Push => {
                 self.card_open(card::View::Changes, window, cx);

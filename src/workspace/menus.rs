@@ -663,6 +663,10 @@ impl Workspace {
         }
         if !dir && changed {
             items.push(item("Show what changed", "diff", FilesDo::Diff));
+            // What the last commit has of it, beside what changed: a file of this Mac only (the git of another computer is not asked from here).
+            if !far {
+                items.push(item("View at HEAD", "view-head", FilesDo::ViewAtHead));
+            }
         }
         if far {
             // What is on another computer is not for the Finder or the apps of this Mac: a file of it is brought here first.
@@ -714,6 +718,7 @@ impl Workspace {
                 self.open_in_editor(crate::editor::Which::Chosen, path.clone(), line, cx)
             }
             FilesDo::PreviewEdit => self.preview_edit(window, cx),
+            FilesDo::ViewAtHead => self.preview_open_at(&path, "HEAD", window, cx),
             FilesDo::CopyPath | FilesDo::CopyRelative => {
                 let root = self.files.tree.as_ref().map(|tree| tree.root()).or_else(|| self.preview_project_root());
                 let text = match (what, root) {

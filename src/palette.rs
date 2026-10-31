@@ -345,6 +345,9 @@ pub enum Command {
     /// `cursio read`, `cursio send` and the like take as PANE. The pane's menu has the same line (`workspace/pane_number.rs`). Listed where a pane
     /// has the keyboard.
     CopyPaneNumber,
+    /// The file that is open in the viewer, as it was at `HEAD`, at the branch the project grows from, or at one of the last commits that touched it:
+    /// a list to pick from, then the file read only (`workspace/card/preview/at_revision.rs`). Listed while a file of this Mac is open in the viewer.
+    OpenFileAtRevision,
 }
 
 impl Command {
@@ -490,6 +493,7 @@ impl Command {
         Command::MoveTabUp,
         Command::MoveTabDown,
         Command::CopyPaneNumber,
+        Command::OpenFileAtRevision,
     ];
 
     pub fn title(self) -> &'static str {
@@ -635,6 +639,7 @@ impl Command {
             Command::MoveTabUp => "Move tab up",
             Command::MoveTabDown => "Move tab down",
             Command::CopyPaneNumber => "Copy pane number",
+            Command::OpenFileAtRevision => "Open file at revision...",
         }
     }
 
@@ -717,6 +722,7 @@ impl Command {
             | Command::SessionNote
             | Command::ShowMoreLines
             | Command::FoldAllProjects
+            | Command::OpenFileAtRevision
             | Command::MarkAgent
             | Command::ChangeTheme
             | Command::ToggleGlass
@@ -812,6 +818,7 @@ impl Command {
                 | Command::InsertPrompt
                 | Command::RunSchedule
                 | Command::NewChatWith
+                | Command::OpenFileAtRevision
         )
     }
 
@@ -973,6 +980,7 @@ impl Command {
             Command::MoveTabUp => "move tab up higher earlier above reorder shift order list sidebar vertical",
             Command::MoveTabDown => "move tab down lower later below reorder shift order list sidebar vertical",
             Command::CopyPaneNumber => "copy pane number id which cursio ps whoami read send keys target address agent helper clipboard identifier",
+            Command::OpenFileAtRevision => "file revision commit version history git show view older previous earlier head base branch read only preview as it was at",
         }
     }
 }
@@ -1074,6 +1082,8 @@ pub enum Choice {
     /// A message of a Thread that says the words that were typed (the index of the words, `session_index`): the Thread is gone back to,
     /// and shown at the message. Never kept among what was picked lately (`key` is none): what was typed to find it is not a thing to keep.
     Words(Box<crate::session_index::Hit>),
+    /// A file of the project as it was at a revision: the file, and the revision as it is given to git (`HEAD`, a branch's whole name, a commit's hash).
+    Revision { path: PathBuf, rev: String },
 }
 
 impl Choice {
@@ -1095,7 +1105,13 @@ impl Choice {
             Choice::File(_) => Kind::File,
             Choice::History(_) => Kind::History,
             Choice::Words(_) => Kind::Words,
-            Choice::Scheme(_) | Choice::More { .. } | Choice::Prefix(_) | Choice::Closed(_) | Choice::Prompt(_) | Choice::Schedule(_) => return None,
+            Choice::Scheme(_)
+            | Choice::More { .. }
+            | Choice::Prefix(_)
+            | Choice::Closed(_)
+            | Choice::Prompt(_)
+            | Choice::Schedule(_)
+            | Choice::Revision { .. } => return None,
         })
     }
 
@@ -1595,6 +1611,20 @@ impl Entry {
         }
     }
 
+    /// A revision that a file can be shown at: what it is called, and what it is.
+    pub fn revision(path: &Path, revision: &crate::gitops::Revision) -> Entry {
+        Entry {
+            choice: Choice::Revision { path: path.to_path_buf(), rev: revision.rev.clone() },
+            title: revision.name.clone(),
+            detail: Some(revision.detail.clone()),
+            keywords: "revision commit version history older previous earlier view file show git".to_string(),
+            urgent: false,
+            tint: None,
+            show: Show::Nothing,
+            copy: None,
+        }
+    }
+
     pub fn tab(index: usize, heading: &str, folder: Option<&str>) -> Entry {
         Entry {
             choice: Choice::Tab(index),
@@ -1820,6 +1850,12 @@ impl Palette {
     /// A palette of the schedules of the config, to run one now. `nothing` is what is said when there are none.
     pub fn schedules(entries: Vec<Entry>, nothing: String, theme: Theme, window: &mut Window, cx: &mut Context<Self>) -> Self {
         Self::build(entries, "Run an automation", None, Some(nothing), theme, window, cx)
+    }
+
+    /// A palette of the revisions that a file can be shown at (`HEAD`, the branch the project grows from, the last commits that touched it), to pick one.
+    /// `nothing` is what is said when there are none.
+    pub fn revisions(entries: Vec<Entry>, nothing: String, theme: Theme, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        Self::build(entries, "Show the file at", None, Some(nothing), theme, window, cx)
     }
 
     /// A palette of the agents that can be chatted with, the ones that are ready first, to start a chat with one.
@@ -2558,6 +2594,7 @@ fn probe_name(choice: &Choice, counts: &mut HashMap<&'static str, usize>) -> Str
         Choice::Closed(_) => "closed",
         Choice::Prompt(_) => "prompt",
         Choice::Schedule(_) => "schedule",
+        Choice::Revision { .. } => "revision",
         // `ctl palette-family-parent`: they are not counted among the commands, whose places stay as they were.
         Choice::Family { started: false, .. } => return "palette-family-parent".to_string(),
         Choice::Family { started: true, .. } => return "palette-family-started".to_string(),
@@ -2772,6 +2809,7 @@ fn icon_for(choice: &Choice) -> &'static str {
         Choice::Tab(_) | Choice::History(_) | Choice::Closed(_) => assets::PROMPT,
         Choice::Machine(_) | Choice::SshHost(_) => assets::SERVER,
         Choice::Schedule(_) => assets::PLAY,
+        Choice::Revision { .. } => assets::HISTORY,
         Choice::Teach(_) | Choice::Switch { .. } => assets::BOT,
         Choice::Family { .. } => assets::GIT_BRANCH,
         Choice::PluginCommand { .. } | Choice::PluginPanel { .. } => assets::ZAP,
@@ -3255,6 +3293,7 @@ impl Palette {
         let mut keys = match &row.entry.choice {
             Choice::Tab(_) | Choice::Family { .. } => vec![(ENTER, "go to")],
             Choice::Closed(_) => vec![(ENTER, "reopen")],
+            Choice::Revision { .. } => vec![(ENTER, "show the file")],
             Choice::Session(_) => vec![(ENTER, "resume"), (WITH_COMMAND, "split")],
             Choice::Words(_) => vec![(ENTER, "open the Thread"), (WITH_COMMAND, "split")],
             Choice::File(_) => vec![(ENTER, "mention")],
@@ -4036,7 +4075,8 @@ mod tests {
     #[test]
     fn only_the_commands_that_show_a_list_have_a_chevron() {
         let lists: Vec<Command> = Command::ALL.iter().copied().filter(|command| command.opens_a_list()).collect();
-        assert_eq!(lists.len(), 10);
+        // Eleven since `Open file at revision...` (`build100_g3`, t5): it shows the revisions of a file to pick from.
+        assert_eq!(lists.len(), 11);
         for command in [
             Command::GoToTab,
             Command::GoToSession,
@@ -4048,6 +4088,7 @@ mod tests {
             Command::InsertPrompt,
             Command::RunSchedule,
             Command::NewChatWith,
+            Command::OpenFileAtRevision,
         ] {
             assert!(lists.contains(&command), "{command:?}");
         }

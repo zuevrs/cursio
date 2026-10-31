@@ -212,7 +212,7 @@ fn part_of(command: Command) -> Part {
         // Git, GitHub, a project's state.
         NewTask | ArchiveTask | CleanUpBranches | Commit | Push | CreatePullRequest | StageAll | AskCommit | AskCommitPush | AskPullRequest
         | AskReview | AskFixComments | AskConflicts | HandOffIssue | HandOffIssueHere | SessionNote | ShowMoreLines | NextUnviewed | MarkAllViewed
-        | ClearViewed => Part::Out(GIT),
+        | ClearViewed | OpenFileAtRevision => Part::Out(GIT),
         // Another program, or a file outside the test's home.
         OpenScrollbackInEditor | OpenGuide | ReleaseNotes | OpenInCursor | OpenInZed | OpenInVsCode | OpenInEditor | InstallCommandLine
         | ReportProblem | SaveSelectionAsPrompt => Part::Out(OPENS),
