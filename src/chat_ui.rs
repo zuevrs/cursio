@@ -186,6 +186,9 @@ pub(crate) mod issue_chip;
 // Where a paragraph that is longer than a row is cut into rows, so that the words, a span of code or a link and a cluster of letters stay whole
 // (`b476`).
 mod piece_cut;
+// When a message came, as this window saw it come, and the quiet time over its top edge while the pointer rests on it (`t1`, `t7` of
+// `build98_g2_threads_small_hands`).
+mod when;
 
 // The scale that the conversation is set on. Every room between rows, every padding and every gap is one of these five steps, so
 // that the rhythm is the same wherever it is looked at: a tight list (S1), the gap inside a row (S2), the gap between the rows of a
@@ -1083,6 +1086,8 @@ pub struct ChatView {
     /// When this view first saw the rows of a preview, which stand until the agent is up: the quiet way back to the Terminal is offered from
     /// `OFFERS_BACK_AFTER` on, as the card of a start offers it (`view_swap`).
     previewed: Option<Instant>,
+    /// When each message came, as this window saw it come, and what the pointer rests on (see `when`).
+    moments: when::Moments,
 }
 
 /// Cached conversation-wide summaries keyed by `ChatLog::told` so per-frame `render` does not scan all items.
@@ -1347,6 +1352,8 @@ impl ChatView {
         let swaps_at_first = terminal.read(cx).chat().map_or(0, |log| log.swaps);
         // A Thread that is made over rows that stand as a preview counts the wait for the way back from now.
         let previewed_at_first = terminal.read(cx).chat().is_some_and(|log| log.previewing() && !log.over).then(widgets::now);
+        // What is in the Thread when the view begins came when nobody here was looking: it has no time (see `when`).
+        let moments_at_first = when::Moments::begin(terminal.read(cx).chat().map_or(0, |log| log.items.len()));
         let read_mark = terminal
             .read(cx)
             .chat()
@@ -1541,6 +1548,7 @@ impl ChatView {
             side: Default::default(),
             swaps: swaps_at_first,
             previewed: previewed_at_first,
+            moments: moments_at_first,
         };
         if let Some(log) = view.terminal.read(cx).chat() {
             let said: Vec<(String, Vec<String>)> = log
