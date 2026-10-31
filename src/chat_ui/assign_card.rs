@@ -68,7 +68,8 @@ pub(super) fn of(tool: &Tool, view: &WeakEntity<ChatView>, theme: Theme, cx: &Ap
     let (words, left) = shown(&sent)?;
     let words = SharedString::from(words);
     let rest = (left > 0).then(|| SharedString::from(more_words(left)));
-    let build: Build = Rc::new(move |_: &mut Window, cx: &mut App| -> AnyView { cx.new(|_| Card { words: words.clone(), rest: rest.clone(), theme }).into() });
+    let door = view.clone();
+    let build: Build = Rc::new(move |_: &mut Window, cx: &mut App| -> AnyView { cx.new(|_| Card { words: words.clone(), rest: rest.clone(), theme, door: door.clone() }).into() });
     Some(build)
 }
 
@@ -77,6 +78,9 @@ struct Card {
     words: SharedString,
     rest: Option<SharedString>,
     theme: Theme,
+    /// The Thread the row belongs to: the way the prose sets a link's menu (`prose_view_shared`, build98 t2). The pointer is never on the card, so no link in it is pressed,
+    /// but the prose is set the one way everywhere.
+    door: WeakEntity<ChatView>,
 }
 
 impl Render for Card {
@@ -94,7 +98,7 @@ impl Render for Card {
                 .py(px(PAD_Y))
                 .rounded(px(widgets::TIP_RADIUS))
                 .tone(&theme, Tone::Floating)
-                .child(div().w_full().child(prose_view_shared(("assign-card-words", 0), self.words.clone(), theme)))
+                .child(div().w_full().child(prose_view_shared(("assign-card-words", 0), self.words.clone(), theme, &self.door)))
                 .when_some(self.rest.clone(), |this, rest| {
                     this.child(named(div().text_size(px(THREAD_META)).text_color(dim(theme)).child(rest), || "assign-card-more".to_string()))
                 }),
