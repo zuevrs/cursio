@@ -394,8 +394,22 @@ fn kin_row(kin: &Kin, event: Event, answer: Option<(Entity<Field>, bool)>, theme
         // The two words stand against each other with no gap of the row's: each has its own air (the press area is wider than the letters), so
         // the letters are 16 points apart, and in the narrowest pane (230 points, a window of 560) the row still has its room.
         .child(div().flex().flex_none().items_center().child(open).children(stop));
+    // What it runs on, in the agent's own words, quiet under its name: the dot's room and the gap of the row before it, so that it stands under the name.
+    let how = kin.how.as_deref().map(|how| {
+        div().w_full().min_w_0().pl(px(14.0 + anatomy::GAP)).child(named(
+            div()
+                .w_full()
+                .min_w_0()
+                .truncate()
+                .text_size(px(anatomy::SUB))
+                .line_height(px(anatomy::SUB_LINE))
+                .text_color(theme.text_faint)
+                .child(SharedString::from(how.to_string())),
+            move || format!("chat-family-how-{pane}"),
+        ))
+    });
     let under = asking.then(|| ask_under(kin, answer, theme, view));
-    named(div().w_full().flex().flex_col().gap(px(anatomy::ROW_GAP)).child(line).children(under), move || names(pane)[0].clone()).into_any_element()
+    named(div().w_full().flex().flex_col().gap(px(anatomy::ROW_GAP)).child(line).children(how).children(under), move || names(pane)[0].clone()).into_any_element()
 }
 
 /// What stands under the row of a pane that asks: its question, and what the person does about it. An ask that offers things to press has

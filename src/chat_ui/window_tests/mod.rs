@@ -269,3 +269,4 @@ mod mermaid_copy;
 mod message_time;
 mod small_hands;
 mod picture_viewer_sheet;
+mod family_how;

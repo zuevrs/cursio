@@ -15,7 +15,7 @@ use std::rc::Rc;
 type Boxes = BTreeMap<String, (f32, f32, f32, f32)>;
 
 fn kin(pane: u32, name: &str, look: Look, said: Option<&str>) -> Kin {
-    Kin { pane, name: name.into(), look, said: said.map(str::to_string), offers: None }
+    Kin { pane, name: name.into(), look, said: said.map(str::to_string), offers: None, how: None }
 }
 
 /// The bar of one agent at work.
