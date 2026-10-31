@@ -344,12 +344,15 @@ impl VendorAcpQuirks for ClaudeQuirks {
     /// never moved. It does not say whether the command still runs (the adapter tells the model when it ends, and the Thread is not told), so the
     /// line says what the Stop did not do. It offers the two ways that Codex's line does; that closing the Thread ends a background task of
     /// Claude Code was NOT tried with the real adapter (only the orchestrator starts a real agent), and asking the agent to end it was (C49:
-    /// the model's own `TaskStop`).
+    /// the model's own `TaskStop`). The first sentence is what a narrow pane shows of a note and the rest is behind `Details` (`chat_ui/notes.rs`):
+    /// it was `The command it moved to the background goes on.`, 47 letters, which a pane of 410 points cut at `The command it moved to the
+    /// background…` with the words that matter behind the button (b474, `stop_note_narrow.rs`), so it says only that the command goes on, in
+    /// 20 letters, and what the Stop did not touch is the second sentence.
     fn stop_leaves_commands_note(&self, turn: &StoppedTurn<'_>) -> Option<&'static str> {
         turn.command_results
             .iter()
             .any(|result| is_a_command_moved_to_the_background(result))
-            .then_some("The command it moved to the background goes on. Ask Claude Code to end it, or close this Thread.")
+            .then_some("The command goes on. It was moved to the background. Ask Claude Code to end it, or close this Thread.")
     }
 
     /// The program that Claude Code's SDK starts for every session: a file of 276 MB at the root of the platform package, which the SDK

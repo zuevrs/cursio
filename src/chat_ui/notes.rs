@@ -193,14 +193,7 @@ pub(super) fn row(ix: usize, text: &str, bad: bool, theme: Theme, view: &WeakEnt
     let (expanded, room, seen) = view
         .read_with(cx, |this, _| (this.is_open(&format!("note-{ix}"), false), this.note_room.get(), this.note_room.clone()))
         .unwrap_or_default();
-    // Until the list has said how wide it is, a line is as long as one of a pane of 360 points. `Details` is as wide as its word (and the
-    // room at its two sides), and the gap before it.
-    let look = if room > 0.0 {
-        let button = (measured(window, DETAILS) + 2.0 * S1).max(PILL) + S2;
-        look_in(text, &|line, details| measured(window, line) + SLACK <= room - if details { button } else { 0.0 })
-    } else {
-        look_of(text)
-    };
+    let look = look_at(text, window, room);
     let ink = ink_of(bad, theme);
     let words = move |at: usize, said: &str| {
         div()
@@ -225,6 +218,17 @@ pub(super) fn row(ix: usize, text: &str, bad: bool, theme: Theme, view: &WeakEnt
     let rule = (!bad && text == super::carry_summary::EARLIER_SESSION)
         .then(|| named(design::divider(&theme, Tone::Ground).mb(px(S2)), move || format!("chat-earlier-rule-{ix}")));
     div().w_full().relative().flex().flex_col().child(width_mark(&seen, view)).children(rule).child(line).children(more).into_any_element()
+}
+
+/// What a note shows in a pane whose line is `room` points wide, the words measured in the window's own font (b474: a test reads what the line
+/// of a note says at a width, which is what `row` draws). Until the list has said how wide it is (`room` is 0), a line is as long as one of a
+/// pane of 360 points. `Details` is as wide as its word (and the room at its two sides), and the gap before it.
+pub(super) fn look_at(text: &str, window: &Window, room: f32) -> Look {
+    if room <= 0.0 {
+        return look_of(text);
+    }
+    let button = (measured(window, DETAILS) + 2.0 * S1).max(PILL) + S2;
+    look_in(text, &|line, details| measured(window, line) + SLACK <= room - if details { button } else { 0.0 })
 }
 
 /// The colour of a note's words: the quiet ink of the theme, and red only for a failure.

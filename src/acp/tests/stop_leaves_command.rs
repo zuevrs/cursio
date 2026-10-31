@@ -17,7 +17,7 @@ fn card_note(id: VendorId) -> Option<&'static str> {
 const MOVED_WORDS: &str = "Command was moved to the background (ID: b5x7dnp52) so that a message that arrived while it was running can reach you; it was not interrupted. Output is being written to: /tmp/work/tasks/b5x7dnp52.output. You will be notified when it completes. If it is still running after 30m in the background, it will be stopped and you will be notified. It is running now: do not start a second copy while it runs. If it is no longer needed, stop it with TaskStop. To check interim output, use Read on that file path.";
 
 /// The words that Claude Code's card says under a Stop.
-const CLAUDE_WORDS: &str = "The command it moved to the background goes on. Ask Claude Code to end it, or close this Thread.";
+const CLAUDE_WORDS: &str = "The command goes on. It was moved to the background. Ask Claude Code to end it, or close this Thread.";
 
 /// The end of a command's row as the adapter tells it when it moved the command to the background: `completed`, with its words in `rawOutput` and in
 /// the fence of a console in `content`.

@@ -347,8 +347,11 @@ impl VendorAcpQuirks for CodexQuirks {
     /// Codex's Stop ends the turn and not the shell command it started: that goes on as a background terminal of the Thread's own Codex
     /// (seen live on 2026-10-22: 26 s and more after the Stop). Closing the Thread ended it at once, and so did asking Codex to end it
     /// (9 s). Codex's `/stop` in a Terminal is another Codex's and does not reach it, so the note does not send the person there.
+    /// The first sentence is what the Thread shows on the line of the note (the rest stands behind `Details`), so it is short: as
+    /// `The command it started goes on.`, 31 letters, it was cut to `The command it started…` in a pane of 300 points, with nothing on the
+    /// line that said that the command goes on (b474, as Claude Code's note was cut at 410).
     fn stop_leaves_commands_note(&self, turn: &StoppedTurn<'_>) -> Option<&'static str> {
-        turn.command_ran.then_some("The command it started goes on. Ask Codex to end it, or close this Thread.")
+        turn.command_ran.then_some("The command goes on. Ask Codex to end it, or close this Thread.")
     }
 
     /// The `codex` that Codex's adapter starts: `@openai/codex` is a small script that finds it in the platform package of the machine

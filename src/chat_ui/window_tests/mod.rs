@@ -261,3 +261,4 @@ mod draft_marked_text;
 mod duplicate_results;
 mod git_slash;
 mod issue_chips;
+mod stop_note_narrow;
