@@ -38,6 +38,8 @@ pub enum Command {
     NextWaiting,
     /// The quick-entry bar over every window: a field that takes the keyboard and nothing else. Again, it goes.
     QuickEntry,
+    /// The system turned light or dark (`system_look.rs`): the windows that follow it, in `auto` with a pair of looks of their own, change.
+    SystemLook,
 }
 
 impl Command {
@@ -59,6 +61,7 @@ impl Command {
             Command::PointAtScreen => 13,
             Command::NextWaiting => 14,
             Command::QuickEntry => 15,
+            Command::SystemLook => 16,
         }
     }
 
@@ -79,6 +82,7 @@ impl Command {
             13 => Command::PointAtScreen,
             14 => Command::NextWaiting,
             15 => Command::QuickEntry,
+            16 => Command::SystemLook,
             _ => return None,
         })
     }
@@ -346,10 +350,12 @@ mod tests {
             Command::PointAtScreen,
             Command::NextWaiting,
             Command::QuickEntry,
+            Command::SystemLook,
         ] {
             assert_eq!(Command::from_tag(command.tag()), Some(command));
         }
         assert_eq!(Command::from_tag(0), None);
-        assert_eq!(Command::from_tag(16), None);
+        // 16 was the first number that no command had; the system's look (`build104` t1) took it, and 17 is the first now.
+        assert_eq!(Command::from_tag(17), None);
     }
 }

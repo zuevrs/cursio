@@ -167,7 +167,7 @@ pub fn run() {
         let scheme = picked(std::env::var("CURSIO_THEME").ok())
             .or_else(|| picked(state.appearance.clone().filter(|_| session.persistent())))
             .unwrap_or(config.theme)
-            .scheme(system);
+            .scheme_in(system, config.theme_pair());
         let glass = access::glass_on(config.glass);
         let look = theme::Theme::from_scheme(scheme);
         theme::apply_component_theme(&if glass { look.glassy() } else { look }, cx);

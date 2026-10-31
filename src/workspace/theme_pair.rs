@@ -1,0 +1,41 @@
+//! A window in `auto` with looks of the person's own for the two sides of the system (`theme_light`, `theme_dark`) moves between them
+//! as the system turns light and dark, while it is open and with no restart. The system is watched by `system_look.rs` and told to
+//! the window by `Shell::system_look_changed`; here is what one window does with it.
+
+use super::*;
+use crate::theme::Appearance;
+
+/// What the system is in now: dark for its dark looks, light for every other.
+pub(crate) fn system_appearance(cx: &gpui_kit::App) -> Appearance {
+    match cx.window_appearance() {
+        gpui_kit::WindowAppearance::Dark | gpui_kit::WindowAppearance::VibrantDark => Appearance::Dark,
+        _ => Appearance::Light,
+    }
+}
+
+impl Workspace {
+    /// Whether the window moves with the system: `theme` is `auto`, either side of the pair is said, and no look was picked by hand
+    /// since (a pick is the person's word and holds until Auto is chosen again). Plain `auto` with no side said is what it always was, the
+    /// system's look when Cursio opened.
+    pub fn follows_the_system(&self) -> bool {
+        !self.appearance_chosen && self.config.theme == ThemeChoice::Auto && self.config.theme_pair().is_set()
+    }
+
+    /// The system is `system` now (it turned, or the pair in the file was edited): a window that follows it wears the look of that
+    /// side; any other window is left as it is. Nothing is written, the file says `auto` and goes on saying it. Whether the look changed.
+    pub fn follow_system(&mut self, system: Appearance, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if !self.follows_the_system() {
+            return false;
+        }
+        let scheme = self.config.theme_pair().scheme(system);
+        if self.theme.scheme == scheme.id {
+            self.look.remember(scheme);
+            return false;
+        }
+        // A look that the picker was trying on is not put back over this one.
+        self.look.settle();
+        self.set_scheme(scheme, window, cx);
+        self.look.remember(scheme);
+        true
+    }
+}

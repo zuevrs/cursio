@@ -203,11 +203,8 @@ impl Workspace {
 
     /// A scheme, light or dark, or what the system says, as it is chosen in the settings.
     pub fn choose_theme(&mut self, choice: ThemeChoice, window: &mut Window, cx: &mut Context<Self>) {
-        let system = match cx.window_appearance() {
-            gpui_kit::WindowAppearance::Dark | gpui_kit::WindowAppearance::VibrantDark => Appearance::Dark,
-            _ => Appearance::Light,
-        };
-        let scheme = choice.scheme(system);
+        let system = super::theme_pair::system_appearance(cx);
+        let scheme = choice.scheme_in(system, self.config.theme_pair());
         self.appearance_chosen = choice != ThemeChoice::Auto;
         self.look.settle();
         if self.theme.scheme != scheme.id {

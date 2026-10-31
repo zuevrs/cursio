@@ -65,6 +65,10 @@ mod dock_count;
 mod keys_agent;
 // The folder of the looks that a person writes by hand is listened to while the window is open (build101 t3).
 mod schemes_heard;
+// The windows that follow the system between two looks of the person's own (`build104` t1).
+mod system_look;
+#[cfg(all(test, feature = "offscreen"))]
+mod system_look_tests;
 use point_words::{picture_added_to, picture_on_the_line};
 use watching::{FarJob, Watching};
 
@@ -1379,6 +1383,10 @@ impl Shell {
                     workspace.update(cx, |workspace, cx| workspace.choose_theme(new.theme, window, cx));
                 }
             }
+        } else if new.theme == crate::config::ThemeChoice::Auto && new.theme_pair() != old.theme_pair() {
+            // The two looks that `auto` moves between were edited, in the settings or by hand: a window that follows the system puts on
+            // the one of the side the system is on.
+            self.system_look_changed(window, cx);
         }
         if new.glass != old.glass {
             for machine in &self.list {
@@ -1655,6 +1663,8 @@ impl Shell {
             self.register_shortcuts();
             // The Dock's icon is the light one or the dark one, as the Mac is.
             crate::dock_icon::follow_appearance();
+            // A window that moves between two looks of its own follows the Mac's light and dark (`theme_light`, `theme_dark`).
+            crate::system_look::watch();
             // Finder's Open in Cursio is answered by the app (`services.rs`).
             crate::services::install();
             // Without a Dock icon the menu bar is the only place to find Cursio.
@@ -1919,6 +1929,7 @@ impl Shell {
             }
             Command::Quit => self.quit(window, cx),
             Command::QuickEntry => self.toggle_quick_entry(window, cx),
+            Command::SystemLook => self.system_look_changed(window, cx),
         }
     }
 

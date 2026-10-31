@@ -155,7 +155,10 @@ impl SettingsView {
                 .collect::<Vec<_>>(),
         );
         let scheme = div().flex().items_center().gap(px(controls::MD)).child(self.scheme_swatches()).child(scheme);
-        vec![
+        // While Auto is the theme, the rows `Light` and `Dark` have a group of their own (`theme_pair.rs`), under Interface size and Density:
+        // the scripts of the suite click those two without scrolling in a window 700 high, so nothing may stand above them that was not there.
+        let pair = self.theme_pair_items(cx);
+        let mut items = vec![
             self.row_tall(
                 "Theme",
                 "Auto follows your Mac",
@@ -226,7 +229,12 @@ impl SettingsView {
                     || "import-terminal".to_string(),
                 ),
             ),
-        ]
+        ];
+        if !pair.is_empty() {
+            let at = items.iter().position(|item| matches!(item, Item::Heading("Tabs and menu bar"))).unwrap_or(items.len());
+            items.splice(at..at, std::iter::once(Item::Heading("Light and dark looks")).chain(pair));
+        }
+        items
     }
 
     pub(super) fn terminal_items(&self, window: &Window, cx: &mut Context<Self>) -> Vec<Item> {

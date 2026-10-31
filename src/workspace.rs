@@ -374,6 +374,10 @@ mod nav_history_tests;
 // F6 between the areas and the arrow keys of the list of the tabs, through the real input path (build99, t2 and t3).
 #[cfg(all(test, feature = "offscreen"))]
 mod focus_areas_tests;
+// The window that follows the system between two looks of the person's own (`build104` t1).
+pub(crate) mod theme_pair;
+#[cfg(all(test, feature = "offscreen"))]
+mod theme_pair_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
