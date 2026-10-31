@@ -3143,6 +3143,62 @@ pub enum NodeState {
     },
 }
 
+/// The most splits one inside another that a layout is written with. The file is JSON, serde_json reads brackets 128 deep, a split takes
+/// two of them, and the file, the tab and its root take a few: 61 splits were read back and 62 were not, and then every tab of the layout
+/// was set aside with it and the next start began clean (b462, `restore_deep_tests`).
+const MOST_SPLITS_DEEP: usize = 56;
+
+impl AxisState {
+    fn across(self) -> AxisState {
+        match self {
+            AxisState::Columns => AxisState::Rows,
+            AxisState::Rows => AxisState::Columns,
+        }
+    }
+}
+
+impl NodeState {
+    /// How many splits lie one inside another along the longest way down.
+    fn splits_deep(&self) -> usize {
+        match self {
+            NodeState::Leaf { .. } => 0,
+            NodeState::Split { first, second, .. } => 1 + first.splits_deep().max(second.splits_deep()),
+        }
+    }
+
+    /// The panes of the tree from the first to the last, each with the folder it was in.
+    fn panes_in_order(&self, into: &mut Vec<(u32, Option<String>)>) {
+        match self {
+            NodeState::Leaf { pane, cwd } => into.push((*pane, cwd.clone())),
+            NodeState::Split { first, second, .. } => {
+                first.panes_in_order(into);
+                second.panes_in_order(into);
+            }
+        }
+    }
+
+    /// The tree as it is written: as it stands while it is no deeper than a file can hold, else the same panes in the same order as halves
+    /// of halves with the two ways taking turns, which is as shallow as a tree of them can be. Every pane stays, and the shares go back to
+    /// even: that is worth less than the tabs of the person, which were all lost when the file could not be read.
+    fn readable(&self) -> NodeState {
+        if self.splits_deep() <= MOST_SPLITS_DEEP {
+            return self.clone();
+        }
+        fn halves(panes: &[(u32, Option<String>)], axis: AxisState) -> NodeState {
+            match panes {
+                [(pane, cwd)] => NodeState::Leaf { pane: *pane, cwd: cwd.clone() },
+                _ => {
+                    let (first, second) = panes.split_at(panes.len() / 2);
+                    NodeState::Split { axis, ratio: 0.5, first: Box::new(halves(first, axis.across())), second: Box::new(halves(second, axis.across())) }
+                }
+            }
+        }
+        let mut panes = Vec::new();
+        self.panes_in_order(&mut panes);
+        halves(&panes, AxisState::Columns)
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct TabState {
     pub root: NodeState,
@@ -3848,6 +3904,18 @@ fn write_state_file(
     use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _, PermissionsExt as _};
     use std::sync::atomic::{AtomicU64, Ordering};
     static NEXT: AtomicU64 = AtomicU64::new(0);
+    // A tab split so many times over that its file could not be read back is written as a shallower tree of the same panes (`MOST_SPLITS_DEEP`).
+    let readable;
+    let state = if state.tabs.iter().chain(&state.parked).any(|tab| tab.root.splits_deep() > MOST_SPLITS_DEEP) {
+        let mut kept = state.clone();
+        for tab in kept.tabs.iter_mut().chain(kept.parked.iter_mut()) {
+            tab.root = tab.root.readable();
+        }
+        readable = kept;
+        &readable
+    } else {
+        state
+    };
     // A link at the path (the layout kept in a repository of dotfiles) stays a link: the new file takes the place of the one that it
     // points at (`atomic_file::resolved`). What is kept by the path itself (the wake map) is still kept by that.
     let target = crate::atomic_file::resolved(path)?;
@@ -5745,3 +5813,6 @@ mod two_writers_tests;
 
 #[cfg(test)]
 mod bad_value_tests;
+
+#[cfg(test)]
+mod restore_deep_tests;

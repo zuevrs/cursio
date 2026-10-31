@@ -296,6 +296,12 @@ mod menu_keyboard_tests;
 // A window made narrow and wide again keeps its panes, their drafts, their places and an open menu (`fix150`, b450).
 #[cfg(all(test, feature = "offscreen"))]
 mod narrow_window_tests;
+// A tab split many times over comes back and is drawn (`fix150`, b462).
+#[cfg(all(test, feature = "offscreen"))]
+mod restore_deep_tests;
+// What is typed into a pane that was restored a moment ago, before its agent is up (`fix150`, b462).
+#[cfg(all(test, feature = "offscreen"))]
+mod restore_typing_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
