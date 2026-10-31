@@ -64,6 +64,16 @@ fn the_switches() -> Vec<Switch> {
         boolean("smooth_scroll", Pick::SmoothScroll, |config| config.terminal.smooth_scroll),
         boolean("overscroll", Pick::Overscroll, |config| config.terminal.overscroll),
         boolean("remote_echo", Pick::RemoteEcho, |config| config.terminal.remote_echo),
+        boolean("match_program_background", Pick::MatchProgramBackground, |config| config.terminal.match_program_background),
+        boolean("selection_round", Pick::SelectionRound, |config| config.terminal.selection_round),
+        Switch {
+            table: "terminal",
+            key: "padding_colour",
+            pick: |on| Pick::PaddingColour(if on { config::PaddingColour::Extend } else { config::PaddingColour::Background }),
+            on: toml::Value::String("extend".into()),
+            off: toml::Value::String("background".into()),
+            is_on: |config| config.terminal.padding_colour == config::PaddingColour::Extend,
+        },
         Switch {
             table: "",
             key: "clipboard_osc52",

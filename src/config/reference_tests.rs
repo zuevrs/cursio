@@ -23,6 +23,14 @@ const LINES: &[(&str, &str, &[&str])] = &[
     ("remote_echo", "| `[terminal]` |", &["`remote_echo` (on unless turned off)", "80 ms", "dim and underlined", "password", "never in a pane on this Mac"]),
     ("cell_width", "| `[font]` |", &["`cell_width`", "80 to 130 percent", "`\"100%\"` as it always was", "middle of its cell"]),
     ("thicken", "| `[font]` |", &["`thicken`", "`off`, `light` or `strong`", "a quarter or a half of a device pixel"]),
+    (
+        "match_program_background",
+        "| `[terminal]` |",
+        &["`match_program_background` (off unless asked for)", "alternate screen", "every cell of the edge", "gradient", "120 ms"],
+    ),
+    ("padding_colour", "| `[terminal]` |", &["`padding_colour` (`\"background\"` as it always was", "`\"extend\"`", "edge of each row", "last row", "four corners"]),
+    ("selection_round", "| `[terminal]` |", &["`selection_round` (off unless asked for)", "outline of the whole selection", "square where one line lies on another"]),
+    ("selection_bg", "| `[terminal]` |", &["`selection_bg` and `selection_fg`", "`\"#rrggbb\"`", "1.5 to 1", "2.5 to 1", "beside its field"]),
 ];
 
 fn row(start: &str) -> &'static str {

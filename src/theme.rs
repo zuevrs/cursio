@@ -1020,7 +1020,10 @@ fn to_rgb(color: Hsla) -> Rgb {
 /// The least that a hue of the terminal (red to cyan, normal and bright) may be to 1 on the terminal's own background, and the
 /// least that the selection may be, laid on it.
 const HUE_LEAST: f32 = 3.0;
-const SELECTION_LEAST: f32 = 1.5;
+pub const SELECTION_LEAST: f32 = 1.5;
+/// The least that the words of the terminal may read on the selection, to 1: the row "text in the selection" of the table of the look. A selection
+/// that a person chose (`selection_look`) is held to the same number as the look's own.
+pub const SELECTION_TEXT_LEAST: f32 = 2.5;
 
 /// The least that the terminal's text may read on a match that the find bar lights, as it is in a selection (3 to 1: a scheme whose own text is soft,
 /// Solarized's at 4.7 to 1 on its ground, cannot have a match that is seen and words on it at 4.5).
@@ -1356,8 +1359,8 @@ mod tests {
             pairs.push((format!("ANSI {at} on the terminal"), to_hsla(*hue), ground, 3.0));
         }
         let selected = over(theme.term.selection, ground);
-        pairs.push(("the selection on the terminal".to_string(), selected, ground, 1.5));
-        pairs.push(("text in the selection".to_string(), to_hsla(theme.term.fg), selected, 2.5));
+        pairs.push(("the selection on the terminal".to_string(), selected, ground, SELECTION_LEAST));
+        pairs.push(("text in the selection".to_string(), to_hsla(theme.term.fg), selected, SELECTION_TEXT_LEAST));
         pairs
     }
 

@@ -39,6 +39,15 @@ pub(super) const REMOTE_ECHO: (&str, &str) = (
     "Shows what you type at once when a computer is slow to answer",
     "echo at once remote computer ssh slow link latency lag typing dim underlined predictive local echo mosh pane letters",
 );
+/// What the rows of the pane's ground say under their titles, and the words a search for them goes by (the page and its search read the same).
+pub(super) const MATCH_BACKGROUND: (&str, &str) = (
+    "The band round a program's screen and the head take its colour",
+    "match program background colour color editor vim neovim helix emacs band padding border edge pane head whole screen alternate screen paints one colour theme",
+);
+pub(super) const PADDING_COLOUR: (&str, &str) = (
+    "The pane's own colour, or the colour of the cells at the edge",
+    "padding colour color band border edge extend background carried cells status line panel pane terminal round screen",
+);
 /// The overscroll's line while smooth scrolling is off: a pane that moves by whole rows has nothing to pull.
 const OVERSCROLL_IDLE: &str = "Does nothing while Smooth scrolling is off";
 
@@ -423,6 +432,8 @@ impl SettingsView {
         .into_iter()
         .chain(self.font_items(window, cx))
         .chain(self.cursor_items(cx))
+        .chain(self.ground_items(cx))
+        .chain(self.selection_items(window, cx))
         .chain([
             Item::Heading("History on disk"),
             self.row(
@@ -478,6 +489,34 @@ impl SettingsView {
             self.row("Blink", CURSOR_BLINK.0, CURSOR_BLINK.1, blink),
             self.row("Fade", self.fade_words(), CURSOR_FADE.1, fade),
         ]
+    }
+
+    /// The part of the Terminal page that is about what lies round the cells of a pane (`ground`): for now whether the pane takes the colour of
+    /// a program that paints its whole screen in one.
+    fn ground_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
+        let matched = self.switch("match-program-background", self.config.terminal.match_program_background, Pick::MatchProgramBackground, cx);
+        let padding = self.segments(
+            "padding-colour",
+            &[("Background", config::PaddingColour::Background), ("Extend", config::PaddingColour::Extend)],
+            self.config.terminal.padding_colour,
+            Pick::PaddingColour,
+            cx,
+        );
+        vec![
+            Item::Heading("Pane colours"),
+            self.row("Match the program's background", MATCH_BACKGROUND.0, MATCH_BACKGROUND.1, matched),
+            self.row("Padding colour", PADDING_COLOUR.0, PADDING_COLOUR.1, padding),
+        ]
+    }
+
+    /// What the rows of the pane's ground say, for tests and scripts.
+    pub(super) fn describe_ground(&self) -> String {
+        let terminal = &self.config.terminal;
+        format!(
+            "  pane ground: match the program's background {}, padding colour {}\n",
+            if terminal.match_program_background { "on" } else { "off" },
+            terminal.padding_colour.word()
+        )
     }
 
     /// What the fade row says under its title: what it does, or that it does nothing while the blink is off (the search table says the same).

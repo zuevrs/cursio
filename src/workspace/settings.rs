@@ -323,6 +323,28 @@ impl Workspace {
                 });
             }
         }
+        if crate::ground::Keys::of(&new.terminal) != crate::ground::Keys::of(&old.terminal) {
+            // What the pane wears round a program's screen follows the settings at once: a pane that is no longer to match its program has its own
+            // colour back in this frame, and one that is to match reads its program's screen at the next.
+            let keys = crate::ground::Keys::of(&new.terminal);
+            for pane in self.panes.values() {
+                pane.view.update(cx, |view, cx| {
+                    view.ground.set_keys(keys);
+                    cx.notify();
+                });
+            }
+            cx.notify();
+        }
+        if crate::selection_look::Keys::of(&new.terminal) != crate::selection_look::Keys::of(&old.terminal) {
+            // A selection that is on the screen takes the new corners and colours in its next frame.
+            let keys = crate::selection_look::Keys::of(&new.terminal);
+            for pane in self.panes.values() {
+                pane.view.update(cx, |view, cx| {
+                    view.selection_look = keys;
+                    cx.notify();
+                });
+            }
+        }
         if new.project_roots != old.project_roots {
             // What is looked for in is what the config says now.
             self.projects.scanning = None;

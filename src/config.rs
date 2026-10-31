@@ -465,6 +465,87 @@ impl<'de> Deserialize<'de> for CursorBlink {
     }
 }
 
+/// What the band round the cells of a pane is painted with, as `[terminal] padding_colour` says it (build108, t2). `background` (the usual) is
+/// the pane's own colour, as the band has always been; `extend` carries the colour of the cell at the edge of each row and each column out into
+/// it, so that a status line or a panel that a program paints to the edge of the screen runs on to the edge of the pane. No cell is changed:
+/// the colour is the one the cell has, and it is painted beside it (`ground`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PaddingColour {
+    #[default]
+    Background,
+    Extend,
+}
+
+impl PaddingColour {
+    /// The setting a word names, in any case; what is not one is none.
+    pub fn from_word(word: &str) -> Option<PaddingColour> {
+        match word.trim().to_ascii_lowercase().as_str() {
+            "background" => Some(PaddingColour::Background),
+            "extend" => Some(PaddingColour::Extend),
+            _ => None,
+        }
+    }
+
+    /// How the file says it.
+    pub fn word(self) -> &'static str {
+        match self {
+            PaddingColour::Background => "background",
+            PaddingColour::Extend => "extend",
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for PaddingColour {
+    /// A word that is neither is a mistake of the file, with its line (the other keys of the file are read as they are, `Config::parse_keeping_the_good_keys`).
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let value = toml::Value::deserialize(deserializer)?;
+        value
+            .as_str()
+            .and_then(PaddingColour::from_word)
+            .ok_or_else(|| serde::de::Error::custom(format!("padding_colour {value} is not \"background\" or \"extend\"")))
+    }
+}
+
+/// A colour that the file writes as `"#rrggbb"` or `"#rgb"`, as three bytes (`selection_bg`, `selection_fg`; build108, t3). What is not a colour is a
+/// mistake of the file with its line: a pane never guesses at a colour.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ColourSetting(pub [u8; 3]);
+
+impl ColourSetting {
+    /// The colour a text names: `#rrggbb` or `#rgb` (each digit twice), in any case, with the `#` or without it; what is not one is none. Only hex
+    /// digits count: a sign, a space inside, a letter of another script or an emoji is none (`u8::from_str_radix` alone takes a `+`).
+    pub fn from_text(text: &str) -> Option<ColourSetting> {
+        let text = text.trim();
+        let digits = text.strip_prefix('#').unwrap_or(text);
+        if !digits.chars().all(|digit| digit.is_ascii_hexdigit()) {
+            return None;
+        }
+        let part = |from: usize, len: usize| u8::from_str_radix(&digits[from..from + len], 16).ok();
+        match digits.len() {
+            6 => Some(ColourSetting([part(0, 2)?, part(2, 2)?, part(4, 2)?])),
+            3 => Some(ColourSetting([part(0, 1)? * 17, part(1, 1)? * 17, part(2, 1)? * 17])),
+            _ => None,
+        }
+    }
+
+    /// How the file says it: `#rrggbb`, in lower case.
+    pub fn hex(self) -> String {
+        let [red, green, blue] = self.0;
+        format!("#{red:02x}{green:02x}{blue:02x}")
+    }
+}
+
+impl<'de> Deserialize<'de> for ColourSetting {
+    /// A text that is not a colour is a mistake of the file, with its line (the other keys of the file are read as they are).
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let value = toml::Value::deserialize(deserializer)?;
+        value
+            .as_str()
+            .and_then(ColourSetting::from_text)
+            .ok_or_else(|| serde::de::Error::custom(format!("{value} is not a colour: write it as \"#rrggbb\"")))
+    }
+}
+
 /// The least and the most `font.line_height` may be.
 pub const LINE_HEIGHTS: (f32, f32) = (0.9, 1.6);
 /// The most families `font.fallback` may name.
@@ -703,6 +784,21 @@ pub struct TerminalConfig {
     pub lens_long: bool,
     /// When the bar over a pane's history is drawn: `automatic` (as it always was), `always` or `never` (`scrollbar`).
     pub scrollbar: ScrollbarSetting,
+    /// Whether the padding of a pane and its head take the colour of a program that paints its whole screen in one: while a program is on its
+    /// alternate screen (an editor, a file manager) and every cell of the edge of the screen has the same background, the band round it and
+    /// the head are that colour, and the pane's own colour is back the moment the program leaves (`ground`). Off, they are the pane's own.
+    pub match_program_background: bool,
+    /// What the band round the cells of a pane is painted with: the pane's own colour (`background`), or the colour of the cell at the edge of each
+    /// row and each column (`extend`). The band's corners stay the pane's own colour.
+    pub padding_colour: PaddingColour,
+    /// Whether the corners of a selection are round (`selection_look`): where the outline of the whole selection turns, and square where one line lies
+    /// on another. Off, they are square, as they have always been.
+    pub selection_round: bool,
+    /// The colour of the fill of a selection, `"#rrggbb"`; none is the look's own. A colour that cannot be told from the pane's colour, or that the pane's
+    /// text does not read on, is not used (`selection_look::verdict`), and the Settings page says why beside the field.
+    pub selection_bg: Option<ColourSetting>,
+    /// The colour of selected text, `"#rrggbb"`; none keeps each cell's own. A colour that does not read on the fill is not used.
+    pub selection_fg: Option<ColourSetting>,
 }
 
 /// The least and the most that `scroll_speed` may be: a quarter of what the wheel scrolls, to five times as much (Tern's 25 to 500 per cent).
@@ -793,6 +889,11 @@ impl Default for TerminalConfig {
             lens_stacktrace: true,
             lens_long: true,
             scrollbar: ScrollbarSetting::Automatic,
+            match_program_background: false,
+            padding_colour: PaddingColour::Background,
+            selection_round: false,
+            selection_bg: None,
+            selection_fg: None,
         }
     }
 }
@@ -2957,6 +3058,29 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # When the bar over a pane's history is drawn: "automatic" (while the history is moved or pointed at, fading after, as it always was), "always"
 # (whenever there is history to scroll) or "never" (the wheel and the keys still scroll).
 # scrollbar = "automatic"
+# Whether the band round a pane's screen and the head of the pane take the
+# colour of a program that paints its whole screen in one (an editor with a
+# theme of its own): while it is on its own screen and every cell of the edge of
+# the screen has the same background, the pane wears that colour, and its own
+# colour is back the moment the program leaves. A screen that is a gradient, or
+# whose edge is not all one colour, changes nothing.
+# match_program_background = false
+# What the band round the cells of a pane is painted with: "background" is the
+# pane's own colour, as it has always been; "extend" carries the colour of the
+# cell at the edge of each row and each column out into the band, so that a
+# status line or a panel that a program paints to the edge of the screen runs
+# on to the edge of the pane. The band's four corners stay the pane's colour.
+# padding_colour = "background"
+# Whether the corners of a selection are round. Where the outline of the whole
+# selection turns, the corner is round; where one line lies on another it
+# stays square.
+# selection_round = false
+# The colour of a selection's fill and of the selected text, each as "#rrggbb".
+# What is not said is the look's own. A colour that does not read is not used:
+# the fill has to be told from the pane's colour (1.5 to 1) and the text has to
+# read on the fill (2.5 to 1); Settings says so beside the field.
+# selection_bg = "#264f78"
+# selection_fg = "#ffffff"
 
 # [window]
 # width = 1180
@@ -6187,3 +6311,7 @@ mod lens_doors_tests;
 
 #[cfg(test)]
 mod scrollbar_tests;
+
+// The keys of the look of a pane's ground and selection (build108): what an empty file says, what the file's words give, the mistakes and the template.
+#[cfg(test)]
+mod ground_tests;

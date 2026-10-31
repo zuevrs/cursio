@@ -1594,9 +1594,19 @@ impl Workspace {
             })
             .child(controls)
             .when_some(progress, |head, (shown, since)| head.child(crate::progress_bar::bar(shown, since, id, &theme)));
+        // What a program that paints the whole edge of its screen in one colour makes of the pane's card (`match_program_background`, `ground`):
+        // the padding and the head take that colour, unless the words of the head could not be read on it, and then the head keeps the
+        // pane's own (a white editor in a dark window has a dark head).
+        let ground = pane.view.read(cx).ground.worn(&theme.term).filter(|_| !shows_chat);
+        let head_keeps_card = ground.is_some_and(|colour| !crate::ground::head_reads_on(&theme, colour));
         let head_focus = self.card_stop_handle(&format!("pane-head-{id}"), cx);
         let header = probe::named(
-            controls::key_stop(header.id(("pane-head", id)), &head_focus, SharedString::from(format!("pane-head-{id}")), &theme),
+            controls::key_stop(
+                header.when(head_keeps_card, |header| header.bg(theme.card).rounded_t(px(CARD_RADIUS))).id(("pane-head", id)),
+                &head_focus,
+                SharedString::from(format!("pane-head-{id}")),
+                &theme,
+            ),
             move || format!("pane-head-{id}"),
         );
         let body = self.pane_body(id, rect, focused, cx);
@@ -1612,7 +1622,7 @@ impl Workspace {
             .flex()
             .flex_col()
             .rounded(px(CARD_RADIUS))
-            .bg(theme.card)
+            .bg(ground.unwrap_or(theme.card))
             .border_1()
             .border_color(if focused && multiple {
                 theme.pane_focus

@@ -54,6 +54,7 @@ pub(super) const NOT_PRESSED: &[(&str, &str)] = &[
     ("voice-mode-*", "a segment: the pill of a tab whose root is 24 high"),
     ("keep-awake-*", "a segment: the pill of a tab whose root is 24 high"),
     ("editor-*", "a segment: the pill of a tab whose root is 24 high"),
+    ("padding-colour-*", "a segment: the pill of a tab whose root is 24 high (build108, t2: Background and Extend)"),
     // The presets of the Keyboard page (k4 of build83_keys_layer): one row of four segments. Named one by one, so that the Apply and Cancel buttons
     // of the look, which `key-preset-*` would also hide, stay held to the rule.
     ("key-preset-cursio", "a segment: the pill of a tab whose root is 24 high"),
@@ -85,6 +86,8 @@ pub(super) const NOT_PRESSED: &[(&str, &str)] = &[
     ("tools-agent-*", "the name and the word of where it stands, inside the row of an agent on the Tools page (tools-row-*), which takes the press"),
     ("tools-threads-*", "the name and the word of where it stands, inside the row of the Threads on the Tools page (tools-row-threads), which takes the press"),
     ("state-roots-empty-*", "the title and the hint of the empty block of the folders to look in: words, not a control"),
+    ("selection-bg-note", "the line under the fill's field that says why a colour is not used, or nothing (build108, t3): words, not a control"),
+    ("selection-fg-note", "the line under the text colour's field that says why a colour is not used, or nothing (build108, t3): words, not a control"),
 ];
 
 /// The pages that a person changes things on, as they are drawn with nothing set, by the name that the scripts give them.

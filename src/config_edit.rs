@@ -375,6 +375,18 @@ pub enum Pick {
     LensLong(bool),
     /// When the bar over a pane's history is drawn (`terminal.scrollbar`).
     TerminalScrollbar(config::ScrollbarSetting),
+    /// Whether the padding and the head of a pane take the colour of a program that paints its whole screen in one
+    /// (`terminal.match_program_background`: off unless the file says on).
+    MatchProgramBackground(bool),
+    /// What the band round the cells of a pane is painted with: the pane's own colour or the colours of the edge cells carried out into it
+    /// (`terminal.padding_colour`).
+    PaddingColour(config::PaddingColour),
+    /// Whether the corners of a selection are round (`terminal.selection_round`: off unless the file says on).
+    SelectionRound(bool),
+    /// The colour of a selection's fill, `#rrggbb` (`terminal.selection_bg`); none takes the key out of the file, which is the look's own.
+    SelectionBg(Option<config::ColourSetting>),
+    /// The colour of selected text (`terminal.selection_fg`), as the fill's.
+    SelectionFg(Option<config::ColourSetting>),
 }
 
 /// A number as it is written in the file: what was clicked to, and not the
@@ -644,6 +656,13 @@ impl Pick {
             Pick::LensStacktrace(on) => one("terminal", "lens_stacktrace", Setting::Bool(*on)),
             Pick::LensLong(on) => one("terminal", "lens_long", Setting::Bool(*on)),
             Pick::TerminalScrollbar(how) => one("terminal", "scrollbar", Setting::Text(how.word().to_string())),
+            Pick::MatchProgramBackground(on) => one("terminal", "match_program_background", Setting::Bool(*on)),
+            Pick::PaddingColour(colour) => one("terminal", "padding_colour", Setting::Text(colour.word().to_string())),
+            Pick::SelectionRound(on) => one("terminal", "selection_round", Setting::Bool(*on)),
+            Pick::SelectionBg(Some(colour)) => one("terminal", "selection_bg", Setting::Text(colour.hex())),
+            Pick::SelectionBg(None) => vec![Change::Unset { table: "terminal", key: "selection_bg" }],
+            Pick::SelectionFg(Some(colour)) => one("terminal", "selection_fg", Setting::Text(colour.hex())),
+            Pick::SelectionFg(None) => vec![Change::Unset { table: "terminal", key: "selection_fg" }],
         }
     }
 

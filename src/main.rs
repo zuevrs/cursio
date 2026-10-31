@@ -351,6 +351,12 @@ mod pdf_pages;
 mod reason;
 // `cursio actions`: every verb and every MCP tool as one list (`src/actions.rs` is the window's own actions) (build105, t7).
 mod action_list;
+// What a pane's padding and head are painted with while a program paints its whole screen in one colour (build108, t1).
+#[cfg(feature = "gui")]
+mod ground;
+// The look of a selection when its corners or its colours were chosen (build108, t3).
+#[cfg(feature = "gui")]
+mod selection_look;
 
 use wire::Request;
 
