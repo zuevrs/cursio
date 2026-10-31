@@ -341,6 +341,8 @@ mod lineage;
 mod cursor_kit;
 mod table_file;
 mod pdf_pages;
+#[cfg(feature = "gui")]
+mod reason;
 
 use wire::Request;
 

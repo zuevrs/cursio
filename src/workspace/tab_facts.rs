@@ -860,11 +860,16 @@ impl Workspace {
             None => (lead.pane, lead.look, ix),
         };
         // A tab with no agent has its folder where an agent's words are: that says where it is, and not how it stands.
+        // Why the pane that speaks waits for the person, where the window knows: the bare `Needs you` says it (`reason.rs`).
+        let reason = self.reason_of_pane(speaker).filter(|_| look == rail::Look::Waiting);
         let (said, held) = match agent_of(speaker) {
             Some(agent) => {
                 let sentence = agent.say_with(look, agent.message.as_deref(), |view| view.sentence());
-                (crate::sidebar::second_line(look, &sentence, agent.task.as_deref()), Some(agent.for_secs))
+                let said = crate::sidebar::second_line(look, &sentence, agent.task.as_deref());
+                (crate::reason::told_waiting(&said, reason, 160), Some(agent.for_secs))
             }
+            // A shell that waits for a password has nothing else to say of how it stands, and it says that.
+            None if reason == Some(crate::reason::Reason::Password) => (crate::reason::told(look.word(), reason, 160), None),
             None => (String::new(), None),
         };
         let step = self.tab_steps(spoken_in).pop().map(|(_, step)| step);
@@ -881,7 +886,9 @@ impl Workspace {
             .collect();
         let listed: Vec<PaneId> = programs.iter().map(|listed| listed.row.pane).collect();
         let procs = self.tab_proc_rows(ix, &listed, cx);
-        Some(CardState { line, asks: look == rail::Look::Waiting, programs, answer: asking.map(|(line, _)| line.pane), more, procs })
+        // A password is given in the pane, to the program that reads it, and never to a button of a card: no Answer for it.
+        let asks = look == rail::Look::Waiting && reason != Some(crate::reason::Reason::Password);
+        Some(CardState { line, asks, programs, answer: asking.map(|(line, _)| line.pane), more, procs })
     }
 
     /// The card of the tab at `ix`, for what shows when it is rested on, or none when the tab has nothing to say of itself.
@@ -1098,3 +1105,7 @@ mod said_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "tab_facts/author_tests.rs"]
 mod author_tests;
+
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "tab_facts/reason_tests.rs"]
+mod reason_tests;

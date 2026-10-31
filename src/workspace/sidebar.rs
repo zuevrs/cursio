@@ -626,11 +626,15 @@ impl Workspace {
                 let agent = lead.and_then(|badge| agent_of(badge.pane));
                 let look = lead.map_or(rail::Look::Idle, |badge| badge.look);
                 let (title, folder) = self.tab_label(ix, cx);
+                // Why the pane that speaks for the tab waits for the person, where the window knows: the bare `Needs you` says it (`reason.rs`).
+                let reason = lead.and_then(|badge| self.reason_of_pane(badge.pane)).filter(|_| look == rail::Look::Waiting);
                 let second = match agent {
                     Some(agent) => {
                         let line = agent.say_with(look, agent.message.as_deref(), |view| view.line());
-                        model::second_line(look, &line, agent.task.as_deref())
+                        crate::reason::told_waiting(&model::second_line(look, &line, agent.task.as_deref()), reason, 160)
                     }
+                    // A shell has its folder where an agent has its words, unless a program of it waits for a password: that is what it says.
+                    None if reason == Some(crate::reason::Reason::Password) => crate::reason::told(look.word(), reason, 160),
                     None => tabs::first_non_empty([folder.as_deref()], &title),
                 };
                 // A program that says how far it has got has the number before the words: it is what the row is looked at for.

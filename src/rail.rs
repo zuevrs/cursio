@@ -261,6 +261,12 @@ impl Agent {
         if self.gone.is_some() { "Unreachable" } else { self.look.word() }
     }
 
+    /// `word()`, and when it is the bare `Needs you` and the window knows why the pane waits for the person (`reason.rs`), the why after it, within
+    /// `most` characters: `Needs you: a password`.
+    pub fn told_word(&self, most: usize) -> String {
+        crate::reason::told(self.word(), reason_of(&self.key), most)
+    }
+
     /// What it is called in the rail: its seat, else what it is.
     pub fn title(&self) -> &str {
         crate::tabs::non_empty(self.seat.as_deref())
@@ -394,6 +400,8 @@ struct SlotControls {
     /// The panes that stand under each slot, as the last `set_family` found them: the card lists them, and the tile
     /// shows a dot for each.
     kids: std::collections::HashMap<Key, Vec<Agent>>,
+    /// Why each pane waits for the person, where the window knows (`reason.rs`, `set_reason`): a reason that is another counts in `doings` as well.
+    reason: std::collections::HashMap<Key, crate::reason::Reason>,
 }
 
 thread_local! {
@@ -552,6 +560,25 @@ pub fn set_progress(key: &Key, percent: Option<u8>) {
     });
 }
 
+/// Why the pane at `key` waits for the person, where the window knows (`reason::pick`): none for a pane that waits for nobody and for one whose
+/// reason is not known.
+pub fn reason_of(key: &Key) -> Option<crate::reason::Reason> {
+    SLOTS.with(|slots| slots.borrow().reason.get(key).copied())
+}
+
+/// Sets why the pane at `key` waits for the person; none forgets it. A reason that is another is news: the rail and the rows of the tabs are
+/// drawn again for it, since it is in no `Agent`.
+pub fn set_reason(key: &Key, reason: Option<crate::reason::Reason>) {
+    SLOTS.with(|slots| {
+        let mut slots = slots.borrow_mut();
+        let before = match reason {
+            Some(reason) => slots.reason.insert(key.clone(), reason),
+            None => slots.reason.remove(key),
+        };
+        slots.doings += u64::from(before != reason);
+    });
+}
+
 /// Extracts up to 2 clean, non-empty lines from the end of an agent's latest reply or output tail.
 pub fn last_reply_snippet(text: &str) -> Vec<String> {
     let mut tail: Vec<String> = text
@@ -607,6 +634,7 @@ pub fn retain_machine_slots(machine: Option<&str>, live: &std::collections::Hash
         slots.last_reply.retain(|key, _| keep(key));
         slots.doing.retain(|key, _| keep(key));
         slots.progress.retain(|key, _| keep(key));
+        slots.reason.retain(|key, _| keep(key));
         // A pane that began another and is closed leaves the other without a parent: it is a slot of its own again.
         slots.parents.retain(|child, parent| keep(child) && keep(parent));
         slots.open.retain(keep);
