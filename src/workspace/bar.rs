@@ -27,6 +27,12 @@ pub(super) fn strip_is_drawn(vertical: bool, covered: bool) -> bool {
     !vertical && !covered
 }
 
+/// Whether the close of a tab is drawn while the pointer is not on it (`build96`, t2): on the tab in front it is, so the tab that the person is
+/// on says how it is closed; on the others it comes with the pointer, as it did. The strip and the list of tabs both ask.
+pub(super) fn close_at_rest(front: bool) -> bool {
+    front
+}
+
 /// Whether the strip has the layout button (`Workspace::layout_toggle`) in a window this wide: only where the list that it leads to could
 /// be drawn (`sidebar::WINDOW_LEAST`). A narrower window has the strip whatever `tabs` says, so the button would be pressed and nothing
 /// would change that the person could see. The list's first row is drawn only that wide already, so it asks nothing.
@@ -512,15 +518,16 @@ impl Workspace {
                         // states are a step further than either.
                         let on = if active { Tone::Floating } else { Tone::Ground };
                         let close = controls::small_button(("tab-close", tab.id), assets::CLOSE, theme).on(on).lifted();
+                        // The tab in front has its close drawn at rest (`close_at_rest`); the others have it when the pointer is on them.
+                        let close = if close_at_rest(active) { close } else { close.shown_with(group) };
                         this.child(
-                            div().absolute().top(px(8.0)).right(px(4.0)).child(
-                                close
-                                    .shown_with(group)
-                                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                                        cx.stop_propagation();
-                                        this.request_close_tab(ix, window, cx);
-                                    })),
-                            ),
+                            div().absolute().top(px(8.0)).right(px(4.0)).child(probe::named(
+                                close.on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                                    cx.stop_propagation();
+                                    this.request_close_tab(ix, window, cx);
+                                })),
+                                move || format!("tab-close-{ix}"),
+                            )),
                         )
                     });
                 let chip = probe::named(chip, move || format!("tab-{ix}"));
