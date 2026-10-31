@@ -1072,6 +1072,9 @@ pub enum Cmd {
     TakeOver,
     /// The person hands control of the browser back to the agent.
     HandBack,
+    /// The files that the person chose in the system's picker for the chooser that `Header::FileChooser` offered, none when they cancelled.
+    /// Only the window that was offered the chooser answers it, and once; a command of the agent is refused (`run_unchecked`).
+    SetFiles { node: i64, paths: Vec<String> },
 }
 
 /// How long a forgotten control lease lasts without any input from the person before control goes back to the agent.
@@ -1200,6 +1203,7 @@ impl Cmd {
                 | Cmd::Navigate { .. }
                 | Cmd::InspectAt { .. }
                 | Cmd::InspectHover { .. }
+                | Cmd::SetFiles { .. }
         )
     }
 }
@@ -1687,6 +1691,7 @@ impl Host {
                 | Cmd::InspectHover { .. }
                 | Cmd::TakeOver
                 | Cmd::HandBack
+                | Cmd::SetFiles { .. }
         ) {
             let _ = self.tab();
             self.follow_new_tabs();
@@ -1718,6 +1723,7 @@ impl Host {
             }
             Cmd::TakeOver => Ok("taken over".to_string()),
             Cmd::HandBack => Ok("handed back".to_string()),
+            Cmd::SetFiles { .. } => Err("files are given to a page by the window of the person who chose them, and never by a command".to_string()),
             input @ (Cmd::InputMouse { .. }
             | Cmd::InputWheel { .. }
             | Cmd::InputKey { .. }
@@ -2277,6 +2283,12 @@ fn serve(profile: &str, headed: bool, idle: Duration) -> Result<(), String> {
                 continue;
             }
             if event.method == "Page.fileChooserOpened" {
+                // The person's own press behind it is answered by their window (`Host::chooser_opened`): nothing is dismissed or noted here.
+                if watcher.watching.load(Ordering::SeqCst) > 0
+                    && lock(&watcher.log).whose_chooser(None, Instant::now()) == viewer::chooser::Whose::Person
+                {
+                    continue;
+                }
                 let _ = watcher
                     .cdp
                     .call(event.session.as_deref(), "Page.handleFileChooser", json!({"action": "cancel"}));

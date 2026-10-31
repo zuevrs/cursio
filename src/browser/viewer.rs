@@ -14,6 +14,7 @@ use super::*;
 #[cfg(windows)]
 use crate::os_socket::Stream as UnixStream;
 
+pub mod chooser;
 pub mod passkey;
 
 /// How many of the agent's last actions are told.
@@ -47,6 +48,8 @@ pub struct AgentLog {
     pub errors_seq: u64,
     /// Who holds control of the browser (the agent by default, or a view of the person).
     pub lease: Lease,
+    /// Whose a file chooser is, and the ones that a window was offered and has not answered.
+    pub choosers: chooser::Choosers,
 }
 
 impl AgentLog {
@@ -54,6 +57,7 @@ impl AgentLog {
     pub fn begin(&mut self) {
         self.busy += 1;
         self.seq += 1;
+        self.choosers.acted(Instant::now());
     }
 
     /// It ends, and is said in `words` when there is anything to say of it.
@@ -107,6 +111,11 @@ impl AgentLog {
         }
     }
 
+    /// Whose a file chooser that the page opens now is, as `view` asks (`None`: whoever's it is).
+    pub fn whose_chooser(&self, view: Option<u64>, now: Instant) -> chooser::Whose {
+        self.choosers.whose(view, now)
+    }
+
     /// Renews the lease when `view` holds it and the person sends input.
     pub fn renew_lease(&mut self, view: u64, now: Instant) -> bool {
         self.expire_lease(now);
@@ -115,6 +124,7 @@ impl AgentLog {
 
     /// Releases the lease if the view that held it closed.
     pub fn close_view(&mut self, view: u64) -> bool {
+        self.choosers.closed(view);
         if self.lease.close_view(view) {
             self.seq += 1;
             true
@@ -801,6 +811,7 @@ impl Host {
                 | Cmd::ViewResize { .. }
                 | Cmd::TakeOver
                 | Cmd::HandBack
+                | Cmd::SetFiles { .. }
         );
         if !said {
             return self.run(cmd);
@@ -1184,7 +1195,8 @@ impl Host {
                 | Cmd::Reload
                 | Cmd::Tab { .. }
                 | Cmd::NewTab { .. }
-                | Cmd::CloseTab { .. } => {
+                | Cmd::CloseTab { .. }
+                | Cmd::SetFiles { .. } => {
                     let _ = actions.send(cmd);
                 }
                 _ => {
@@ -1220,6 +1232,12 @@ impl Host {
             | Cmd::Navigate { .. }
             | Cmd::InputStop => {
                 lock(&self.log).renew_lease(view_id, now);
+                // A button or a key that a page may answer with a file chooser: whose it is, if one opens, is read from this.
+                if matches!(&cmd, Cmd::InputMouse { kind, .. } if kind == "pressed" || kind == "released")
+                    || matches!(&cmd, Cmd::InputKey { kind, .. } if kind != "keyUp")
+                {
+                    lock(&self.log).choosers.pressed(view_id, now);
+                }
                 let hover_at = match &cmd {
                     Cmd::InputMouse { kind, x, y, button, .. } if kind == "moved" && button == "none" => Some((*x, *y)),
                     _ => None,
@@ -1235,6 +1253,13 @@ impl Host {
                 }
                 if look_after {
                     let _ = wake.send(Wake::Look);
+                }
+                self.touch();
+            }
+            Cmd::SetFiles { node, paths } => {
+                lock(&self.log).renew_lease(view_id, now);
+                if let Err(error) = self.set_files(view_id, node, &paths, now) {
+                    let _ = tell(out, &Header::Said { ok: false, text: error });
                 }
                 self.touch();
             }
@@ -1296,6 +1321,41 @@ impl Host {
         if self.evaluate(session, passkey::PAGE_TEXT).ok().as_ref().and_then(Value::as_str).is_some_and(passkey::asks_for_a_key) {
             let _ = tell(out, &Header::Passkey { url: url.to_string() });
         }
+    }
+
+    /// A page opened a file chooser, which the browser holds (`Page.setInterceptFileChooserDialog`) and says so. A press of this view's person is
+    /// behind it: the window is offered the chooser (`Header::FileChooser`) and answers it with the files it chose (`Cmd::SetFiles`). The person of
+    /// another window pressed: it is theirs, and this view says nothing. No press of a person is behind it (a script of the page, a click of the
+    /// agent), or it names no input to give files to: it is dismissed, as it always was, and the window says so.
+    fn chooser_opened(&self, event: &Event, session: &str, view_id: u64, out: &Arc<Mutex<UnixStream>>) {
+        let now = Instant::now();
+        let node = event.params.get("backendNodeId").and_then(Value::as_i64);
+        let whose = lock(&self.log).whose_chooser(Some(view_id), now);
+        if whose == chooser::Whose::Another {
+            return;
+        }
+        if let (chooser::Whose::Person, Some(node)) = (whose, node) {
+            lock(&self.log).choosers.offer(view_id, node, session, now);
+            let multiple = event.params.get("mode").and_then(Value::as_str) == Some("selectMultiple");
+            let _ = tell(out, &Header::FileChooser { node, multiple });
+            return;
+        }
+        let _ = self.cdp.call(Some(session), "Page.handleFileChooser", json!({"action": "cancel"}));
+        let _ = tell(out, &Header::Said { ok: false, text: "file chooser was dismissed".to_string() });
+    }
+
+    /// The files that a person chose for a chooser that their window was offered, given to the input that the page opened it for. An answer is
+    /// taken once from the window that was offered the chooser (`chooser::Choosers::answer`), so a node that nobody was offered, an answer that
+    /// comes twice, late or from another window, is refused here, and so is a choice that is not files (`chooser::checked`).
+    fn set_files(&self, view: u64, node: i64, paths: &[String], now: Instant) -> Result<(), String> {
+        let Some(session) = lock(&self.log).choosers.answer(view, node, now) else {
+            return Err("that file chooser is not waiting any more".to_string());
+        };
+        let files = chooser::checked(paths)?;
+        self.cdp
+            .call(Some(&session), "DOM.setFileInputFiles", json!({"files": files, "backendNodeId": node}))
+            .map(|_| ())
+            .map_err(|error| format!("the page did not take the files: {}", cut(&error, 120)))
     }
 
     /// A frame goes to the window, and the browser is told it is done with it.
@@ -1492,8 +1552,7 @@ impl Host {
                             Ok(())
                         }
                         "Page.fileChooserOpened" => {
-                            let _ = self.cdp.call(Some(&session), "Page.handleFileChooser", json!({"action": "cancel"}));
-                            let _ = tell(out, &Header::Said { ok: false, text: "file chooser was dismissed".to_string() });
+                            self.chooser_opened(&event, &session, view_id, out);
                             Ok(())
                         }
                         "Browser.downloadWillBegin" | "Page.downloadWillBegin" => {
@@ -2606,6 +2665,7 @@ mod tests {
 
     mod wire_doors_tests;
     mod passkey_tests;
+    mod chooser_tests;
 }
 
 #[cfg(test)]

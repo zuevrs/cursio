@@ -28,6 +28,8 @@ mod field_scheme_tests;
 mod keys_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod outside_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod chooser_tests;
 use area::Pick;
 
 /// How good the pictures are (JPEG quality): a page is read at this, and a frame is a few tens of kilobytes.
@@ -225,6 +227,8 @@ pub(super) struct Browser {
     /// the addresses whose card was dismissed (the last `PASSKEY_DISMISSED`).
     passkey: Option<String>,
     passkey_dismissed: Vec<String>,
+    /// Whether the system's picker is open for a file chooser of the page: one at a time.
+    picking: bool,
 }
 
 impl Browser {
@@ -265,6 +269,7 @@ impl Browser {
             said_clock: None,
             passkey: None,
             passkey_dismissed: Vec::new(),
+            picking: false,
         }
     }
 }
@@ -1301,6 +1306,7 @@ impl Workspace {
                         cx.notify();
                     }
                 }
+                Header::FileChooser { node, multiple } => self.browser_pick_files(node, multiple, cx),
                 Header::Bye { .. } | Header::Frame { .. } => {}
             },
             Event::Gone(why) => {
@@ -1383,6 +1389,39 @@ impl Workspace {
                 }
             }
         }));
+    }
+
+    /// The page wants files and it was the person's own press that asked (the browser says so: `Header::FileChooser`): the system's picker
+    /// opens, one at a time, and what it brings back, or nothing when it was cancelled, goes to the browser as the answer. The agent's tool
+    /// never gets here: the browser offers a chooser to this window only for a press of the person's, and dismisses every other.
+    fn browser_pick_files(&mut self, node: i64, multiple: bool, cx: &mut Context<Self>) {
+        if self.browser.picking {
+            return;
+        }
+        self.browser.picking = true;
+        let asked = cx.prompt_for_paths(gpui_kit::PathPromptOptions { files: true, directories: false, multiple, prompt: None });
+        cx.spawn(async move |this, cx| {
+            let chosen = asked.await;
+            let _ = this.update(cx, |this, cx| {
+                this.browser.picking = false;
+                let paths = match chosen {
+                    Ok(Ok(Some(paths))) => paths,
+                    _ => Vec::new(),
+                };
+                this.browser_files_chosen(node, &paths, cx);
+            });
+        })
+        .detach();
+    }
+
+    /// What the picker brought back goes to the browser, if there is one still. A name that is not text cannot be told to it: nothing goes, and
+    /// the person is told.
+    fn browser_files_chosen(&mut self, node: i64, paths: &[std::path::PathBuf], cx: &mut Context<Self>) {
+        let texts: Option<Vec<String>> = paths.iter().map(|path| path.to_str().map(str::to_string)).collect();
+        match texts {
+            Some(paths) => self.browser_send(Cmd::SetFiles { node, paths }),
+            None => self.browser_say("A file with that name cannot be given to a page".to_string(), cx),
+        }
     }
 
     /// Says something in the foot of the panel, for a few seconds.
