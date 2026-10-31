@@ -127,6 +127,8 @@ pub(super) enum HeaderMenuDo {
     FindInThread,
     /// Brings the agent of a Thread that sleeps back, as the chip does: the line for the chip that the head had no room for.
     Wake,
+    /// Puts the pane's number on the clipboard, as `cursio ps` prints it (`workspace/pane_number.rs`): a line every pane's menu has.
+    CopyPaneNumber,
 }
 
 /// The name of the head menu's line for an agent's settings: omp's keeps the name that its scripts click, and the sheets that read the
@@ -714,6 +716,8 @@ impl Workspace {
                 true,
             ));
         }
+        // The pane's own number, which `cursio ps` prints and `cursio read` and `cursio send` take: every pane has one to copy.
+        rows.push(("Copy pane number".to_string(), "copy-pane-number".to_string(), HeaderMenuDo::CopyPaneNumber, true));
         // The door to the agent's in-window settings sheet, when the pane shows a Thread of an agent that has one (`vendors::settings_door`).
         if shows_chat
             && let Some(label) = pane.chat.as_ref().and_then(|chat| chat.read(cx).settings_door(cx))
@@ -790,6 +794,7 @@ impl Workspace {
                 self.run_command(Command::Find, window, cx);
             }
             HeaderMenuDo::Wake => self.wake_thread(id, cx),
+            HeaderMenuDo::CopyPaneNumber => self.copy_pane_number(id, cx),
         }
         cx.notify();
     }

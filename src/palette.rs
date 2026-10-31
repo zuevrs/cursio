@@ -341,6 +341,10 @@ pub enum Command {
     MoveTabUp,
     /// The same, one row down (right along the top).
     MoveTabDown,
+    /// The number of the pane with the keyboard, put on the clipboard as `cursio ps` and `cursio whoami` print it (`control::pane_number`): what
+    /// `cursio read`, `cursio send` and the like take as PANE. The pane's menu has the same line (`workspace/pane_number.rs`). Listed where a pane
+    /// has the keyboard.
+    CopyPaneNumber,
 }
 
 impl Command {
@@ -485,6 +489,7 @@ impl Command {
         Command::FoldAllProjects,
         Command::MoveTabUp,
         Command::MoveTabDown,
+        Command::CopyPaneNumber,
     ];
 
     pub fn title(self) -> &'static str {
@@ -629,6 +634,7 @@ impl Command {
             Command::FoldAllProjects => "Fold all projects",
             Command::MoveTabUp => "Move tab up",
             Command::MoveTabDown => "Move tab down",
+            Command::CopyPaneNumber => "Copy pane number",
         }
     }
 
@@ -778,6 +784,7 @@ impl Command {
             | Command::MarkAllViewed
             | Command::ClearViewed
             | Command::ContinueFromSummary
+            | Command::CopyPaneNumber
             | Command::RestartShell => return None,
             Command::ZoomPane | Command::UnzoomPane => "zoom-pane",
             Command::PopOutPane | Command::ReturnPaneToSplit => "pop-out-pane",
@@ -965,6 +972,7 @@ impl Command {
             Command::FoldAllProjects => "collapse hide every all tabs projects group chip fold shrink fewer less clutter many other rest",
             Command::MoveTabUp => "move tab up higher earlier above reorder shift order list sidebar vertical",
             Command::MoveTabDown => "move tab down lower later below reorder shift order list sidebar vertical",
+            Command::CopyPaneNumber => "copy pane number id which cursio ps whoami read send keys target address agent helper clipboard identifier",
         }
     }
 }

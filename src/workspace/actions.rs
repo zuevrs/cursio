@@ -216,6 +216,11 @@ impl Workspace {
                     cx.emit(WorkspaceEvent::Tell("Session ID copied".to_string()));
                 }
             }
+            Command::CopyPaneNumber => {
+                if let Some(id) = self.tabs.get(self.active).map(|tab| tab.focused) {
+                    self.copy_pane_number(id, cx);
+                }
+            }
             // What is done to the manager mark of the pane in front (see `managers`); the palette lists the one that fits.
             Command::MakeManager | Command::UnmakeManager | Command::BriefManager => {
                 if let Some(id) = self.tabs.get(self.active).map(|tab| tab.focused) {

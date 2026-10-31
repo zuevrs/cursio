@@ -249,7 +249,7 @@ pub(super) fn pane_menu_lines(kind: PaneMenuKind, facts: PaneFacts) -> PaneMenuL
 fn head_line_icon(key: &str) -> Option<&'static str> {
     Some(match key {
         "find-in-thread" => assets::SEARCH,
-        "copy-session-id" => assets::COPY,
+        "copy-session-id" | "copy-pane-number" => assets::COPY,
         "services" => assets::PLUG,
         "agent-settings" | "omp-settings" => assets::SETTINGS,
         "processes" => assets::LIST,
