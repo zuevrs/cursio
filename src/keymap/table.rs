@@ -195,7 +195,8 @@ pub static ROWS: &[Row] = &[
         rebindable: false,
         ..row("quote-selection", "Quote the selection", Group::App, || Box::new(crate::chat_ui::QuoteSelection), &[at(crate::chat_ui::BAR_CONTEXT, &["cmd-l"])])
     },
-    row("open-settings", "Open settings", Group::App, || Box::new(OpenSettings), &[at(WORKSPACE, &["cmd-,"])]),
+    // The same key in the Settings' own context: pressed again while they have the keyboard, it puts them away.
+    row("open-settings", "Open settings", Group::App, || Box::new(OpenSettings), &[at(WORKSPACE, &["cmd-,"]), at("Settings", &["cmd-,"])]),
     row("find", "Find", Group::Find, || Box::new(OpenFind), &[at(WORKSPACE, &["cmd-f"])]),
     row("find-next", "Find next", Group::Find, || Box::new(FindNext), &[at(WORKSPACE, &["cmd-g"])]),
     row("find-previous", "Find previous", Group::Find, || Box::new(FindPrevious), &[at(WORKSPACE, &["cmd-shift-g"])]),

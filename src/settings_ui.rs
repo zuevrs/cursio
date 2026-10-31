@@ -1202,6 +1202,11 @@ impl SettingsView {
         window.focus(&self.focus, cx);
     }
 
+    /// Whether the keyboard is in the settings, in a field of them or on the sheet itself: the key that opens them closes them only then.
+    pub fn has_keyboard(&self, window: &Window, cx: &gpui_kit::App) -> bool {
+        self.focus.contains_focused(window, cx)
+    }
+
     /// What the settings say, for tests.
     pub fn describe(&self, cx: &gpui_kit::App) -> String {
         let config = &self.config;

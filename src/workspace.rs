@@ -312,6 +312,9 @@ mod popover_dismiss_tests;
 mod tab_history;
 #[cfg(all(test, feature = "offscreen"))]
 mod tab_history_tests;
+// The settings key pressed again closes the settings (`build96`, t7).
+#[cfg(all(test, feature = "offscreen"))]
+mod settings_toggle_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};

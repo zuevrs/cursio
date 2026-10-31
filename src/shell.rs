@@ -1122,10 +1122,15 @@ impl Shell {
         self.settings.clone()
     }
 
-    /// Opens the settings over the window, or brings them back to the keyboard.
+    /// Opens the settings over the window; with them open and the keyboard elsewhere it brings them back to it, and with the keyboard in them
+    /// it puts them away, as the palette's key does (`build96`, t7).
     pub fn open_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(settings) = &self.settings {
-            settings.update(cx, |settings, cx| settings.take_keyboard(window, cx));
+            if settings.read(cx).has_keyboard(window, cx) {
+                self.close_settings(window, cx);
+            } else {
+                settings.update(cx, |settings, cx| settings.take_keyboard(window, cx));
+            }
             return;
         }
         self.close_welcome(window, cx);
