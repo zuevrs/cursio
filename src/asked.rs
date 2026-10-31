@@ -17,7 +17,6 @@ use crate::sessions::Product;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::io::Read;
-use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -466,9 +465,10 @@ fn run_list(mut command: Command, within: Duration) -> Result<Vec<Listed>, Strin
     if crate::catalogue::refused_here() {
         return Err("cannot run it: not found".to_string());
     }
-    command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).process_group(0);
+    command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    crate::os_process::own_group(&mut command);
     let mut child = command.spawn().map_err(|error| format!("cannot run it: {}", crate::io_words::why(&error)))?;
-    let pid = child.id() as i32;
+    let pid = child.id() as crate::os_process::Pid;
     let printed = |pipe: Option<Box<dyn Read + Send>>| {
         std::thread::spawn(move || {
             let mut text = String::new();
@@ -488,18 +488,15 @@ fn run_list(mut command: Command, within: Duration) -> Result<Vec<Listed>, Strin
             Err(_) => break None,
         }
         if began.elapsed() >= within {
-            // SAFETY: signals the program that was just started, and the group of its own that it is the head of.
-            unsafe {
-                libc::kill(pid, libc::SIGTERM);
-            }
+            // Signals the program that was just started, and the group of its own that it is the head of.
+            let _ = crate::os_process::terminate(pid);
             let until = Instant::now() + Duration::from_secs(2);
             while Instant::now() < until && matches!(child.try_wait(), Ok(None)) {
                 std::thread::sleep(Duration::from_millis(20));
             }
-            // SAFETY: as above.
-            unsafe {
-                libc::kill(-pid, libc::SIGKILL);
-            }
+            let _ = crate::os_process::kill_hard_group(pid);
+            #[cfg(windows)]
+            let _ = child.kill();
             let _ = child.wait();
             let _ = (out.join(), err.join());
             return Err(format!("it did not answer in {}", crate::elapsed::span(within.as_secs())));

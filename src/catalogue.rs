@@ -18,7 +18,6 @@ use crate::welcome;
 use serde_json::{Value, json};
 use std::collections::HashSet;
 use std::io::{BufRead, BufReader, Read, Write};
-use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::mpsc;
@@ -333,20 +332,11 @@ fn output_of_binary_within(program: &Path, args: &[&str], within: Duration) -> O
         .env("TERM", "dumb")
         .env("NO_COLOR", "1")
         .env_remove("CURSIO_PANE");
-    // SAFETY: only `setsid` and async-signal-safe signal mask restoration run between fork and exec.
-    unsafe {
-        command.pre_exec(|| {
-            crate::pty::unblock_signals();
-            libc::setsid();
-            Ok(())
-        });
-    }
+    crate::os_process::lead_session(&mut command);
     let mut child = spawn_until(&mut command, deadline).ok()?;
-    let pid = child.id() as libc::pid_t;
+    let pid = child.id() as crate::os_process::Pid;
     let (Some(stdout), Some(stderr)) = (child.stdout.take(), child.stderr.take()) else {
-        unsafe {
-            libc::kill(-pid, libc::SIGKILL);
-        }
+        let _ = crate::os_process::kill_hard_group(pid);
         let _ = child.kill();
         let _ = child.wait();
         return None;
@@ -372,10 +362,8 @@ fn output_of_binary_within(program: &Path, args: &[&str], within: Duration) -> O
         }
         std::thread::sleep(Duration::from_millis(10));
     };
-    // SAFETY: `child` has not been waited on yet, so `-pid` is still its process group.
-    unsafe {
-        libc::kill(-pid, libc::SIGKILL);
-    }
+    // `child` has not been waited on yet, so `pid` is still the number of its process group.
+    let _ = crate::os_process::kill_hard_group(pid);
     if !exited {
         let _ = child.kill();
         let _ = child.wait();
@@ -1071,12 +1059,22 @@ fn first_line_of(text: &str) -> String {
 }
 
 /// Whether `pid` has exited, without reaping it (so its PID and process group `pid` cannot be reused before the group is signalled).
-pub(crate) fn has_exited_unreaped(pid: libc::pid_t) -> bool {
+#[cfg(unix)]
+pub(crate) fn has_exited_unreaped(pid: crate::os_process::Pid) -> bool {
     // SAFETY: `info` is zeroed before `waitid`, and `WNOWAIT | WNOHANG` only inspects the child's state without reaping it.
     unsafe {
         let mut info: libc::siginfo_t = std::mem::zeroed();
         libc::waitid(libc::P_PID, pid as libc::id_t, &mut info, libc::WEXITED | libc::WNOHANG | libc::WNOWAIT) == 0 && info.si_signo != 0
     }
+}
+
+/// On Windows a program that has ended keeps its number only while it is held, and the one question `std` answers (`Child::try_wait`) reaps it;
+/// asking by number needs `OpenProcess` and `GetExitCodeProcess` (M4). Until then it cannot tell, which is what a program that has not ended is
+/// told as: the caller waits out its time and ends the child itself.
+#[cfg(windows)]
+pub(crate) fn has_exited_unreaped(pid: crate::os_process::Pid) -> bool {
+    let _ = pid;
+    false
 }
 
 /// The handshake itself: runs the program with no terminal, in a group of its own, says `initialize` and (where the agent says that
@@ -1094,20 +1092,13 @@ pub fn talk_within(launch: &Launch, within: Duration) -> Reply {
         .env("TERM", "dumb")
         .env("NO_COLOR", "1")
         .env("PATH", path_for_agents());
-    // SAFETY: only `setsid` and the signal mask, which are async-signal-safe, are touched between fork and exec. A program with
-    // no terminal of its own cannot disturb ours, and its group can be ended whole.
-    unsafe {
-        command.pre_exec(|| {
-            crate::pty::unblock_signals();
-            libc::setsid();
-            Ok(())
-        });
-    }
+    // A program with no terminal of its own cannot disturb ours, and its group can be ended whole.
+    crate::os_process::lead_session(&mut command);
     let mut child = match spawn_until(&mut command, deadline) {
         Ok(child) => child,
         Err(error) => return Reply::Unstarted(format!("it could not be run: {}", crate::io_words::why(&error))),
     };
-    let pid = child.id() as libc::pid_t;
+    let pid = child.id() as crate::os_process::Pid;
     let (Some(mut stdin), Some(stdout), Some(stderr)) = (child.stdin.take(), child.stdout.take(), child.stderr.take()) else {
         let _ = child.kill();
         let _ = child.wait();
@@ -1135,10 +1126,8 @@ pub fn talk_within(launch: &Launch, within: Duration) -> Reply {
     drop(stdin);
     if !reaped {
         // What the program started is ended with it, and what is left holding a pipe is not waited for.
-        // SAFETY: `child` has not been reaped yet, so `-pid` is still the group that `setsid` made of it.
-        unsafe {
-            libc::kill(-pid, libc::SIGKILL);
-        }
+        // `child` has not been reaped yet, so `pid` is still the number of the group that `lead_session` made of it.
+        let _ = crate::os_process::kill_hard_group(pid);
         let _ = child.kill();
         let _ = child.wait();
     }
@@ -1151,7 +1140,7 @@ fn converse(
     heard: &Heard,
     within: Duration,
     child: &mut std::process::Child,
-    pid: libc::pid_t,
+    pid: crate::os_process::Pid,
     reaped: &mut bool,
 ) -> Reply {
     let deadline = Instant::now() + within;
@@ -1194,7 +1183,7 @@ enum Wait {
     Late,
 }
 
-fn wait_for_answer(heard: &Heard, id: u64, deadline: Instant, printed: &mut String, pid: libc::pid_t) -> Wait {
+fn wait_for_answer(heard: &Heard, id: u64, deadline: Instant, printed: &mut String, pid: crate::os_process::Pid) -> Wait {
     let mut saw_exit = false;
     loop {
         let Some(left) = deadline.checked_duration_since(Instant::now()) else {
@@ -1216,10 +1205,8 @@ fn wait_for_answer(heard: &Heard, id: u64, deadline: Instant, printed: &mut Stri
                 if saw_exit {
                     // The child itself has exited, so any remaining writer on stdout is a background grandchild in its
                     // group; ending the group closes the pipe so the reader thread can flush what the child printed.
-                    // SAFETY: `child` has not been reaped yet, so `-pid` is still its process group.
-                    unsafe {
-                        libc::kill(-pid, libc::SIGKILL);
-                    }
+                    // `child` has not been reaped yet, so `pid` is still the number of its process group.
+                    let _ = crate::os_process::kill_hard_group(pid);
                     return match read_rest(heard, id, deadline.min(Instant::now() + crate::gitops::GRACE), printed) {
                         Some(answer) => Wait::Answer(answer),
                         None => Wait::Closed,
@@ -1253,7 +1240,7 @@ fn read_rest(heard: &Heard, id: u64, until: Instant, printed: &mut String) -> Op
 }
 
 /// The agent ended before it answered: how, and what it printed on its error output (given a moment to arrive).
-fn ended(heard: &Heard, child: &mut std::process::Child, pid: libc::pid_t, reaped: &mut bool) -> Reply {
+fn ended(heard: &Heard, child: &mut std::process::Child, pid: crate::os_process::Pid, reaped: &mut bool) -> Reply {
     let until = Instant::now() + Duration::from_millis(1000);
     let exited = loop {
         if has_exited_unreaped(pid) {
@@ -1267,10 +1254,8 @@ fn ended(heard: &Heard, child: &mut std::process::Child, pid: libc::pid_t, reape
     };
     // Signal the group before reaping `child` so `pid` cannot have been reused by the OS, and so nothing in the group
     // holds the error pipe open while we wait for the reader thread.
-    // SAFETY: `child` has not been waited on yet, so `-pid` is still its process group.
-    unsafe {
-        libc::kill(-pid, libc::SIGKILL);
-    }
+    // `child` has not been waited on yet, so `pid` is still the number of its process group.
+    let _ = crate::os_process::kill_hard_group(pid);
     let code = if exited {
         child.wait().ok().and_then(|status| status.code())
     } else {

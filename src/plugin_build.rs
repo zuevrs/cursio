@@ -8,7 +8,6 @@ use crate::plugin_proto::{BuildStatus, PluginManifest};
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::{BufRead, BufReader};
-use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -304,8 +303,8 @@ pub fn build_plugin_dir(
         .envs(&env)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .process_group(0);
+        .stderr(Stdio::piped());
+    crate::os_process::own_group(&mut cmd);
 
     let mut child = cmd.spawn().map_err(|e| build_start_failure(program, plugin_dir, &e))?;
     let pid = child.id();
