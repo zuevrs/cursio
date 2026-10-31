@@ -424,7 +424,8 @@ pub struct FontConfig {
     pub family_named: bool,
     pub size: f32,
     /// The families a glyph that the main font lacks is drawn from, in order (symbols of Nerd Fonts, say). Left out, it
-    /// is the Nerd Font symbols that are installed; `[]` is none. Names that are not installed are skipped. Emoji and
+    /// is the Nerd Font symbols that are installed; `[]` is none. Names that are not installed are skipped. Cursio's own
+    /// copy of the Nerd Font symbols (`termfont::symbols`) comes last of them, unless the list is `[]`. Emoji and
     /// CJK come from the system's own list, which follows this one.
     pub fallback: Option<Vec<String>>,
     /// Whether the programming ligatures of the font (`->` `!=` `===`) are formed. Left out, it follows the family:

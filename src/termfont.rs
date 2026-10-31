@@ -4,12 +4,16 @@
 
 use crate::config::{FontConfig, LINE_HEIGHTS};
 
+/// The symbols that Cursio carries in its binary, the last of the families a pane draws a missing glyph from (build101 t2).
+pub mod symbols;
+
 /// What the panes have always used for a line, as a multiple of the font size; `font.line_height` multiplies it.
 pub const BASE_LINE: f32 = 1.32;
 
 /// The fallback families that Cursio asks for when the config says none: the symbols of the Nerd Fonts, which the
 /// system's own list does not know (emoji and CJK it does, and putting an emoji font first would turn the text
-/// symbols of a prompt, such as the check mark or the heart, into pictures).
+/// symbols of a prompt, such as the check mark or the heart, into pictures). The first of them is also the one that
+/// Cursio carries (`symbols`), so a Mac that has neither installed still has it, and `fallbacks` puts it last.
 pub const DEFAULT_FALLBACKS: [&str; 2] = ["Symbols Nerd Font Mono", "Symbols Nerd Font"];
 
 /// Families that are made with programming ligatures, as their names are written with the spaces and the case taken
@@ -73,7 +77,10 @@ pub fn installed_name(name: &str, installed: &[String]) -> Option<String> {
 }
 
 /// The families a pane draws a missing glyph from: the config's names, or Cursio's own when it names none, and only
-/// those that are installed, each once, as the system writes them.
+/// those that are installed, each once, as the system writes them. Then the symbols that Cursio carries (`symbols`: they
+/// are in `installed` once they were made known) come last, after the person's own list, so that a prompt's icons are
+/// pictures and not boxes on a Mac with no patched font. A list that names them keeps the place it gave them, and `[]`
+/// is none: the carried symbols too.
 pub fn fallbacks(font: &FontConfig, installed: &[String]) -> Vec<String> {
     let wanted: Vec<&str> = match &font.fallback {
         Some(names) => names.iter().map(String::as_str).collect(),
@@ -85,6 +92,20 @@ pub fn fallbacks(font: &FontConfig, installed: &[String]) -> Vec<String> {
             && !out.contains(&found)
         {
             out.push(found);
+        }
+    }
+    if font.fallback.as_ref().is_none_or(|names| !names.is_empty())
+        && let Some(carried) = installed_name(symbols::FAMILY, installed)
+    {
+        match out.iter().position(|name| *name == carried) {
+            // The default list names it first, and a patched family that is installed is asked before it.
+            Some(at) if font.fallback.is_none() => {
+                let carried = out.remove(at);
+                out.push(carried);
+            }
+            // The person's own list put it where they wanted it.
+            Some(_) => {}
+            None => out.push(carried),
         }
     }
     out
@@ -176,8 +197,20 @@ impl Look {
     }
 }
 
-/// The families the system has, once they were asked.
+/// The families the system has, once they were asked, and the symbols that Cursio carries (`listed` makes them known first).
 pub static INSTALLED: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+
+/// The families the system has and, when it does not have the symbols of Nerd Fonts, the copy that Cursio carries, which is made known
+/// to the text system and to macOS here, once, before anything asks for a font by name (`INSTALLED` is the only caller).
+#[cfg(not(test))]
+fn listed(text_system: &gpui_kit::TextSystem) -> Vec<String> {
+    let mut names = text_system.all_font_names();
+    // Asked before the copy is added, so that a family the person installed is told apart from ours and is the one that is used.
+    if installed_name(symbols::FAMILY, &names).is_none() && symbols::register(text_system) {
+        names.push(symbols::FAMILY.to_string());
+    }
+    names
+}
 
 #[cfg(test)]
 std::thread_local! {
@@ -228,7 +261,7 @@ pub fn installed(cx: &gpui_kit::App) -> &'static [String] {
     }
     #[cfg(not(test))]
     {
-        INSTALLED.get_or_init(|| cx.text_system().all_font_names())
+        INSTALLED.get_or_init(|| listed(cx.text_system()))
     }
 }
 
@@ -243,11 +276,18 @@ pub fn discover_monospace(text_system: &gpui_kit::TextSystem) -> Vec<String> {
     {
         static MONO: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
         MONO.get_or_init(|| {
-            let names = INSTALLED.get_or_init(|| text_system.all_font_names());
+            let names = INSTALLED.get_or_init(|| listed(text_system));
             monospace_families(text_system, names)
         })
         .clone()
     }
+}
+
+/// Whether a family may be offered as the font of the text of a pane before it is even measured: not a name the system keeps for itself (it
+/// begins with a dot), and not the font of pictures only that Cursio carries, which has no letter at all (the text system would only say so
+/// in the log, for it has no `m`).
+fn may_be_text(name: &str) -> bool {
+    !name.starts_with('.') && !name.eq_ignore_ascii_case(symbols::FAMILY)
 }
 
 /// The families of these that are monospace, asked of the font system, which loads each one: so it is done off the
@@ -256,7 +296,7 @@ pub fn discover_monospace(text_system: &gpui_kit::TextSystem) -> Vec<String> {
 pub fn monospace_families(text_system: &gpui_kit::TextSystem, names: &[String]) -> Vec<String> {
     names
         .iter()
-        .filter(|name| !name.starts_with('.'))
+        .filter(|name| may_be_text(name))
         .filter(|name| {
             let id = text_system.resolve_font(&gpui_kit::font(name.to_string()));
             is_monospace(|ch| text_system.advance(id, gpui_kit::px(100.0), ch).ok().map(|advance| f32::from(advance.width)))
@@ -333,6 +373,43 @@ mod tests {
         assert_eq!(fallbacks(&font, &there), ["Apple Color Emoji", "Symbols Nerd Font Mono"]);
         font.fallback = Some(Vec::new());
         assert!(fallbacks(&font, &there).is_empty(), "[] is none, whatever is installed");
+    }
+
+    #[test]
+    fn the_symbols_cursio_carries_come_last_after_what_a_person_named_and_never_when_the_list_is_empty() {
+        use symbols::FAMILY;
+        // The carried copy is in `installed` once it was made known (`listed`).
+        let there = installed(&["Menlo", "Apple Color Emoji", FAMILY]);
+        let mut font = FontConfig::default();
+        // Not said: the default list, and the carried family is its only symbols.
+        assert_eq!(fallbacks(&font, &there), [FAMILY]);
+        // A patched family of the person's own is asked first, whatever order the default list names them in; the carried one is last.
+        assert_eq!(fallbacks(&font, &installed(&["Menlo", "Symbols Nerd Font", FAMILY])), ["Symbols Nerd Font", FAMILY]);
+        // A list of their own comes first, whole and in its order, and the carried symbols follow it, also when none of the names is there.
+        font.fallback = Some(vec!["Apple Color Emoji".into(), "Nope".into()]);
+        assert_eq!(fallbacks(&font, &there), ["Apple Color Emoji", FAMILY]);
+        font.fallback = Some(vec!["Nope".into()]);
+        assert_eq!(fallbacks(&font, &there), [FAMILY]);
+        // A list that names the family keeps the place it gave it, and the family is not there twice.
+        font.fallback = Some(vec![FAMILY.to_ascii_uppercase(), "apple color emoji".into()]);
+        assert_eq!(fallbacks(&font, &there), [FAMILY, "Apple Color Emoji"]);
+        font.fallback = Some(vec!["Apple Color Emoji".into(), FAMILY.into(), "apple color emoji".into()]);
+        assert_eq!(fallbacks(&font, &there), ["Apple Color Emoji", FAMILY]);
+        // `[]` is none, the carried symbols too: it is how a person turns every fallback off.
+        font.fallback = Some(Vec::new());
+        assert!(fallbacks(&font, &there).is_empty());
+        // Not made known (the system refused it): a family that the system does not have is never asked for.
+        font.fallback = None;
+        assert!(fallbacks(&font, &installed(&["Menlo", "Apple Color Emoji"])).is_empty());
+        font.fallback = Some(vec!["Apple Color Emoji".into()]);
+        assert_eq!(fallbacks(&font, &installed(&["Menlo", "Apple Color Emoji"])), ["Apple Color Emoji"]);
+    }
+
+    #[test]
+    fn the_family_picker_never_offers_the_symbols_nor_a_name_the_system_keeps_for_itself_as_a_font_for_text() {
+        assert!(may_be_text("Menlo") && may_be_text("JetBrains Mono") && may_be_text("Symbols Nerd Font"), "a font of the person's own is a font, whatever it holds");
+        assert!(!may_be_text(symbols::FAMILY) && !may_be_text("SYMBOLS NERD FONT MONO") && !may_be_text("symbols nerd font mono"));
+        assert!(!may_be_text(".SF NS Mono") && !may_be_text(".AppleSystemUIFont"));
     }
 
     #[test]
