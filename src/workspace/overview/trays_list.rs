@@ -301,6 +301,13 @@ impl Workspace {
                     .clone()
                     .map(|name| div().min_w_0().max_w(px(LIST_PROJECT_MOST)).truncate().text_size(px(11.5)).text_color(theme.text_faint).child(SharedString::from(name))),
             )
+            // The Computer that the tab runs on, in the same quiet words as the project and after it (`card_host`): a tab of this Mac says none.
+            .children(face.host.clone().map(|name| {
+                probe::named(
+                    div().min_w_0().max_w(px(LIST_PROJECT_MOST)).truncate().text_size(px(11.5)).text_color(theme.text_faint).child(SharedString::from(name)),
+                    move || format!("overview-host-{ix}"),
+                )
+            }))
             .when(face.asks, |row| row.child(widgets::dot(ink, 6.0)));
         let sentence = div()
             .h(px(20.0))

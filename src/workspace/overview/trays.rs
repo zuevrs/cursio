@@ -573,9 +573,29 @@ struct Face {
     outcome: Vec<String>,
     /// The helpers of the Manager that are over, when this is the last card of its family: the block that stands under the card.
     closed: Option<closed::Block>,
+    /// The Computer that the tab runs on, when it is not this Mac: its name, quiet, at the foot of a card and in the line of a row (`t4`,
+    /// `build97_p3_threads_browser_computers`; `card_host`). None for a tab of this Mac.
+    host: Option<String>,
+}
+
+/// What a card of the grid says of a tab's name and folder, with the Computer after them in the same quiet words when the tab is not on this Mac
+/// (`Workspace::card_host`): `folder · devbox`, or `devbox` alone for a tab with no folder.
+pub(super) fn host_label(label: (String, Option<String>), host: Option<String>) -> (String, Option<String>) {
+    match host {
+        Some(host) => (label.0, Some(match label.1 {
+            Some(folder) => format!("{folder} \u{b7} {host}"),
+            None => host,
+        })),
+        None => label,
+    }
 }
 
 impl Workspace {
+    /// The Computer this window is of, for the quiet word on each card and row of a tab that is not on this Mac: none in a window of this Mac.
+    pub(in crate::workspace) fn card_host(&self) -> Option<String> {
+        self.machine.as_deref().map(str::trim).filter(|name| !name.is_empty()).map(str::to_string)
+    }
+
     /// How the card of the tab at `ix` stands in its family: under the head that began it, as the head of the tabs it began or as a
     /// manager (with what it says of what it began, which for a manager that began nothing is that nothing runs), or by itself.
     fn card_kin(&self, ix: usize, laid: &Laid, agents: &[rail::Agent]) -> Kin {
@@ -721,6 +741,7 @@ impl Workspace {
             counts,
             outcome,
             closed: self.closed_block(ix, laid),
+            host: self.card_host(),
         }
     }
 
@@ -945,6 +966,10 @@ impl Workspace {
             .child(div().min_w_0().truncate().text_color(ink).child(SharedString::from(face.foot.clone())))
             .child(div().flex_1())
             .children(face.project.clone().map(|name| div().max_w(px(96.0)).flex_shrink(2.0).truncate().child(SharedString::from(name))))
+            // The Computer that the tab runs on, in the same quiet words as the project and after it (`card_host`): a tab of this Mac says none.
+            .children(face.host.clone().map(|name| {
+                probe::named(div().max_w(px(96.0)).flex_shrink(2.0).truncate().child(SharedString::from(name)), move || format!("overview-host-{ix}"))
+            }))
             .children(counts.map(|counts| div().flex_none().child(SharedString::from(counts))))
             .children(self.cost_chip(&face.cost, ix));
 
@@ -1932,3 +1957,8 @@ mod quiet_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "trays_same_file_tests.rs"]
 mod same_file_tests;
+
+/// The Computer that a tab runs on, in the foot of its card, the line of its row and the title of its card in the grid (`t4`, `build97_p3_threads_browser_computers`).
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "trays_host_tests.rs"]
+mod host_tests;
