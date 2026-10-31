@@ -36,9 +36,9 @@ fn every_view_of_markdown_is_told_what_a_click_on_its_links_does() {
 /// Every place that hands an address or a file to the system, outside the tests, with how many times and where the address comes from.
 /// `links::open` shows a file of this Mac in Finder and never runs it, but it opens ANY other address, so what is given to it is checked at
 /// the door that gives it (the third column) or is a fixed address.
-const OPEN_DOORS: [(&str, usize, &str); 14] = [
-    ("src/chat_ui/ask_dock.rs", 1, "the file of a picture of an ask (`pictures::opens`), shown in Finder"),
-    ("src/chat_ui/pictures.rs", 1, "the file of a picture of a tool's card (`Prose::File`), shown in Finder"),
+const OPEN_DOORS: [(&str, usize, &str); 12] = [
+    // A deliberate change of `t4` (`build98_g2_threads_small_hands`): a press on the picture of an ask or of a tool's card looks at the picture in
+    // the window's own sheet (`PictureViewer`) and no longer hands its address to `links::open`; the two rows that said so are gone.
     ("src/chat_ui/rich.rs", 1, "the page of a fetch: `tools::page` takes only http and https"),
     ("src/guide.rs", 2, "the guide: the repository's page and a file of the program's own"),
     ("src/links.rs", 1, "the one place that calls the library's `open_url`, after the file of this Mac is shown instead"),

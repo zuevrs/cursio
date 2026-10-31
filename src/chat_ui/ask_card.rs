@@ -243,10 +243,13 @@ pub(crate) enum Act {
     /// The long question, or the long block, is shown whole (`true`) or cut again.
     WholeQuestion(bool),
     WholeCode(bool),
-    /// The picture at this place of the card was pressed: it is shown the way a file is. Nothing is answered.
+    /// The picture at this place of the card was pressed: it is looked at as large as the window goes (`PictureViewer`). Nothing is answered.
     OpenPicture(usize),
     /// The pager (an arrow, or the key at its side) goes to this question of the set. What is picked here is kept by the program.
     Step(usize),
+    /// The right button was let go on the picture at this place of the card, at this point of the window (rounded to whole points: an `Act`
+    /// is compared): the menu of the picture opens there (`picture_menu`).
+    PictureMenu(usize, i32, i32),
 }
 
 /// What a card sends once it is answered.

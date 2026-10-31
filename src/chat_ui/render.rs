@@ -830,6 +830,7 @@ impl Render for ChatView {
                 .children(placed)
                 .children(selection)
                 .children(self.msg_menu_layer(cx))
+                .children(self.small_menu_layer(cx))
                 .children(self.omp_sheet.as_ref().map(|open| open.sheet.clone()))
                 .children(self.agent_sheet.as_ref().map(|open| open.sheet.clone()))
                 .children(self.picker_sheet.as_ref().map(|open| open.sheet.clone()))

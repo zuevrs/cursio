@@ -926,14 +926,14 @@ pub(super) fn shared_block_view(
 ) -> AnyElement {
     let id = part_id(ix, at);
     match block {
-        SharedBlock::Prose(words) => prose_view_shared(("said", id), words.clone(), theme),
+        SharedBlock::Prose(words) => prose_view_shared(("said", id), words.clone(), theme, view),
         SharedBlock::Heading(level, words) => div()
             .w_full()
             .when(at > 0, |this| this.mt(px(S2)))
             .text_size(px(heading_size(*level)))
             .font_weight(FontWeight::SEMIBOLD)
             .line_height(relative(1.3))
-            .child(prose_view_shared(("said-head", id), words.clone(), theme))
+            .child(prose_view_shared(("said-head", id), words.clone(), theme, view))
             .into_any_element(),
         SharedBlock::Quote(words) => div()
             .w_full()
@@ -941,9 +941,9 @@ pub(super) fn shared_block_view(
             .border_l_2()
             .border_color(mix(pane(theme), theme.text, 0.3))
             .text_color(dim(theme))
-            .child(prose_view_shared(("said-quote", id), words.clone(), theme))
+            .child(prose_view_shared(("said-quote", id), words.clone(), theme, view))
             .into_any_element(),
-        SharedBlock::List(bullets) => shared_list_view(bullets, id, theme),
+        SharedBlock::List(bullets) => shared_list_view(bullets, id, theme, view),
         SharedBlock::Code { lang, code } => match visual::Visual::of_fence(lang) {
             Some(kind) => visual::card(kind, lang, code, id, open_block, theme, mono, view, cx),
             None => code_view(lang, code, id, theme, mono, view, cx),
@@ -986,7 +986,10 @@ pub(super) fn said_row(text: &str, ix: usize, writing: bool, theme: Theme, mono:
         .text_size(px(PROSE))
         .text_color(theme.text)
         .line_height(relative(PROSE_LINE))
-        .on_mouse_down(gpui_kit::MouseButton::Right, move |event: &gpui_kit::MouseDownEvent, window, cx| {
+        .on_mouse_down(gpui_kit::MouseButton::Right, |_, _, cx| cx.stop_propagation())
+        // The menu of the answer opens where the right button is let go, so that a link or a picture under it, whose own menu opens there
+        // (`link_menu`, `picture_menu`), is asked first.
+        .on_mouse_up(gpui_kit::MouseButton::Right, move |event: &gpui_kit::MouseUpEvent, window, cx| {
             cx.stop_propagation();
             on_menu.update(cx, |this, cx| this.open_msg_menu(ix, event.position, window, cx)).ok();
         })
@@ -1047,7 +1050,10 @@ pub(super) fn said_part_row(
         .text_size(px(PROSE))
         .text_color(theme.text)
         .line_height(relative(PROSE_LINE))
-        .on_mouse_down(gpui_kit::MouseButton::Right, move |event: &gpui_kit::MouseDownEvent, window, cx| {
+        .on_mouse_down(gpui_kit::MouseButton::Right, |_, _, cx| cx.stop_propagation())
+        // The menu of the answer opens where the right button is let go, so that a link or a picture under it, whose own menu opens there
+        // (`link_menu`, `picture_menu`), is asked first.
+        .on_mouse_up(gpui_kit::MouseButton::Right, move |event: &gpui_kit::MouseUpEvent, window, cx| {
             cx.stop_propagation();
             on_menu.update(cx, |this, cx| this.open_msg_menu(ix, event.position, window, cx)).ok();
         })
@@ -1096,21 +1102,26 @@ pub(super) fn said_part_row(
 }
 
 /// Paragraphs of Markdown, set by the library, with the way to copy a block of code that it sets itself.
-pub(super) fn prose_view_shared(id: (&'static str, usize), words: SharedString, theme: Theme) -> AnyElement {
-    prose_view_inked(id, words, theme, None)
+pub(super) fn prose_view_shared(id: (&'static str, usize), words: SharedString, theme: Theme, door: &WeakEntity<ChatView>) -> AnyElement {
+    prose_view_inked(id, words, theme, None, door)
 }
 
 /// The same, in the colour `ink` when there is one (the library sets the words of a view that has a style of its own in the text colour of
 /// the theme, whatever colour the box round it has: a quiet or a red line needs the colour on the view).
-pub(super) fn prose_view_inked(id: (&'static str, usize), words: SharedString, theme: Theme, ink: Option<gpui_kit::Hsla>) -> AnyElement {
+pub(super) fn prose_view_inked(id: (&'static str, usize), words: SharedString, theme: Theme, ink: Option<gpui_kit::Hsla>, door: &WeakEntity<ChatView>) -> AnyElement {
     let ix = id.1;
+    let door = door.clone();
     let build = move |id: gpui_kit::ElementId, words: SharedString| {
+        let door = door.clone();
         TextView::markdown(id, words)
             .style(prose_style(theme))
             .when_some(ink, |view, ink| view.text_color(ink))
             // The pictures it draws itself, and the chips of the links that GitHub has answered for (`issue_chip`).
-            .markdown_extensions(issue_chip::extensions(theme))
-            .on_link_click(|url, _, _, cx| crate::links::clicked(url, cx))
+            .markdown_extensions(issue_chip::extensions(theme, &door))
+            // The right button on a link is the menu of the link (`link_menu`); every other press is what it was.
+            .on_link_click(move |url, event, window, cx| {
+                if !link_menu::asked(&door, url, event, window, cx) { crate::links::clicked(url, cx) }
+            })
             .code_block_actions(move |block, _, _| {
                 let code = block.code();
                 let mut hasher = DefaultHasher::new();
@@ -1148,7 +1159,7 @@ pub(crate) fn in_pieces(id: (&'static str, usize), words: &str, view: impl Fn(gp
 }
 
 /// A list: each item stands in from the text by its depth, its marker is quiet, and the items are a little apart.
-pub(super) fn shared_list_view(bullets: &[SharedBullet], id: usize, theme: Theme) -> AnyElement {
+pub(super) fn shared_list_view(bullets: &[SharedBullet], id: usize, theme: Theme, door: &WeakEntity<ChatView>) -> AnyElement {
     div()
         .w_full()
         .flex()
@@ -1162,7 +1173,7 @@ pub(super) fn shared_list_view(bullets: &[SharedBullet], id: usize, theme: Theme
                 .pl(px(S2 + bullet.depth as f32 * S4))
                 // The box of a task is read as a word of the item, in the colour of its words, and the other markers are quiet.
                 .child(div().min_w(px(S4)).flex_none().text_color(if is_task_box(&bullet.marker) { theme.text } else { theme.text_faint }).child(bullet.marker.clone()))
-                .child(div().flex_1().min_w_0().child(prose_view_shared(("said-item", item_id(id, at)), bullet.text.clone(), theme)))
+                .child(div().flex_1().min_w_0().child(prose_view_shared(("said-item", item_id(id, at)), bullet.text.clone(), theme, door)))
         }))
         .into_any_element()
 }

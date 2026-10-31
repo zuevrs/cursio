@@ -60,7 +60,8 @@
 //! dump /tmp/s.txt     the visible screen as text
 //! history /tmp/h.txt  how many lines of history each terminal holds (a tab in the background lets go of most)
 //! selection /tmp/s.txt   the selected text
-//! clipboard /tmp/c.txt   the text on the clipboard; `clipboard set TEXT` puts
+//! clipboard /tmp/c.txt   the text on the clipboard (a picture reads as its kind and size,
+//!                     `<image png 69 bytes>`); `clipboard set TEXT` puts
 //!                     some there, `clipboard file /tmp/t.txt` puts the text of a file there
 //!                     as it is (its line breaks stay), and `clipboard image /tmp/p.png` puts a
 //!                     picture there, as a screenshot is (an offscreen build
@@ -1965,7 +1966,17 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                         }
                         continue;
                     }
-                    let text = cx.update(|cx| cx.read_from_clipboard().and_then(|item| item.text()));
+                    // A picture on the clipboard has no text: it reads as its kind and its size (`<image png 69 bytes>`), so that a script can tell
+                    // that `Copy image` put one there (`t3` of `build98_g2_threads_small_hands`).
+                    let text = cx.update(|cx| {
+                        let item = cx.read_from_clipboard()?;
+                        item.text().or_else(|| {
+                            item.entries().iter().find_map(|entry| match entry {
+                                gpui_kit::ClipboardEntry::Image(image) => Some(format!("<image {} {} bytes>", image.format.extension(), image.bytes.len())),
+                                _ => None,
+                            })
+                        })
+                    });
                     let _ = std::fs::write(rest, text.unwrap_or_else(|| "<none>".to_string()));
                 }
                 "selection" => {

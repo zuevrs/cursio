@@ -3536,6 +3536,7 @@ mod tests {
                     awake: super::awake::Awake::default(),
                     chosen: Default::default(),
                     colours: super::project_colour::Colours::default(),
+                    viewer: None,
                 }
             })
         }

@@ -874,6 +874,9 @@ pub(super) fn user_row(text: &str, files: &[String], ix: usize, item: &Item, the
         let thumbs = stand.thumbs.iter().map(|&at| {
             let name = format!("user-file-{}", ix * 100 + at);
             let thumb = media_row::thumbnail(&files[at], called[at].as_deref(), None, ("user-file-chip", ix * 100 + at), &name, None, theme);
+            // What the person sent has the menu of a picture at the right button and the viewer at a double click.
+            let (held, unseen) = (ThreadPicture::file(PathBuf::from(&files[at]), called[at].as_deref().unwrap_or("")), std::rc::Rc::new(std::cell::Cell::new(false)));
+            let thumb = picture_menu::looked_at(picture_menu::handed(thumb, held.clone(), view, &unseen), held, view, &unseen);
             named(thumb, move || name)
         });
         named(div().w_full().flex().flex_wrap().gap(px(media_row::GAP)).children(thumbs), move || format!("user-file-row-{ix}"))
@@ -1273,18 +1276,22 @@ pub(super) fn thought_row(text: &str, ix: usize, theme: Theme, view: &WeakEntity
         .flex_col()
         .child(div().flex().child(header))
         .when(show_body, |this| {
+            let door = view.clone();
             let build_view = move |id: gpui_kit::ElementId, words: String| {
+                let (pictures_door, links_door) = (door.clone(), door.clone());
                 TextView::markdown(id, words)
                     .style(prose_style(theme))
                     .markdown_block_parser(pictures::parse_block)
-                    .markdown_block_renderer(pictures::BLOCK, move |node, _, _| pictures::block(node, theme))
+                    .markdown_block_renderer(pictures::BLOCK, move |node, _, _| pictures::block(node, theme, &pictures_door))
                     .text_color(dim)
-                    .on_link_click(|url, _, _, cx| crate::links::clicked(url, cx))
+                    .on_link_click(move |url, event, window, cx| {
+                        if !link_menu::asked(&links_door, url, event, window, cx) { crate::links::clicked(url, cx) }
+                    })
             };
             let capped = capped_lines(text);
             let (before, para_gap, last, prefix_len) = split_thought_tail(&capped);
             let last_line = named(
-                div().w_full().child(in_pieces(("thinking-last", ix), last, build_view)),
+                div().w_full().child(in_pieces(("thinking-last", ix), last, &build_view)),
                 move || format!("chat-thought-line-{ix}"),
             );
             let last_el = widgets::eased(
@@ -1302,7 +1309,7 @@ pub(super) fn thought_row(text: &str, ix: usize, theme: Theme, view: &WeakEntity
                     .flex()
                     .flex_col()
                     .when(para_gap, |col| col.gap(px(BLOCK_GAP)))
-                    .child(in_pieces(("thinking", ix), before, build_view))
+                    .child(in_pieces(("thinking", ix), before, &build_view))
                     .child(last_el)
                     .into_any_element()
             };

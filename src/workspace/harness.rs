@@ -437,6 +437,10 @@ impl Workspace {
         out.push_str(&self.pill_report());
         out.push_str(&self.notice_report());
         out.push_str(&self.chain_hint_report());
+        // The sheet of a picture, while it is open: what it holds, for a script that cannot read the picture of it.
+        if let Some(viewer) = &self.viewer {
+            out.push_str(&viewer.read(cx).describe());
+        }
         // What hangs from the bar, while it is open: what it lists, for a script that cannot read the picture of it.
         if let Some(open) = &self.schedules_open {
             out.push_str("schedules popover: open\n");

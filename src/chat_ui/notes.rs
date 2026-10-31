@@ -202,7 +202,7 @@ pub(super) fn row(ix: usize, text: &str, bad: bool, theme: Theme, view: &WeakEnt
             .text_size(px(THREAD_META))
             .text_color(ink)
             .line_height(relative(1.5))
-            .child(prose_view_inked(("chat-note", part_id(ix, at)), SharedString::from(markdown_of(said)), theme, Some(ink)))
+            .child(prose_view_inked(("chat-note", part_id(ix, at)), SharedString::from(markdown_of(said)), theme, Some(ink), view))
     };
     let toggle = look.more.is_some().then(|| details_toggle(ix, expanded, theme, view, cx));
     let line = div()

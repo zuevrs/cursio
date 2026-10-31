@@ -489,7 +489,7 @@ fn lit(lines: &[Detail], most: usize, look: &Look, lang: Option<highlight::Lang>
     }
     let (addresses, words) = pictures::split_pictures(lines);
     details_lit(&words, most.min(MOST_CARD), look.theme, look.mono, lang)
-        .child(pictures::tool_pictures(&addresses, look.ix, look.theme, !words.is_empty()))
+        .child(pictures::tool_pictures(&addresses, look.ix, look.theme, !words.is_empty(), look.view))
         .into_any_element()
 }
 

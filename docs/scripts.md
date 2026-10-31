@@ -69,7 +69,8 @@ settingslibrary name fix   type into the form of Settings -> Library (`name`, `f
 dump /tmp/s.txt     the visible screen as text
 history /tmp/h.txt  how many lines of history each terminal holds (a tab in the background lets go of most)
 selection /tmp/s.txt   the selected text
-clipboard /tmp/c.txt   the text on the clipboard; `clipboard set TEXT` puts
+clipboard /tmp/c.txt   the text on the clipboard (a picture reads as its kind and
+                    size, `<image png 69 bytes>`); `clipboard set TEXT` puts
                     some there, and `clipboard image /tmp/p.png` puts a
                     picture there, as a screenshot is (an offscreen build
                     only: the real clipboard is the user's)

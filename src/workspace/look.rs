@@ -121,6 +121,9 @@ impl Workspace {
         if let Some(palette) = &self.palette {
             palette.update(cx, |palette, cx| palette.set_theme(theme, cx));
         }
+        if let Some(viewer) = &self.viewer {
+            viewer.update(cx, |viewer, cx| viewer.set_theme(theme, cx));
+        }
         if let Some(field) = &self.files.search {
             field.update(cx, |field, cx| field.set_theme(theme, cx));
         }

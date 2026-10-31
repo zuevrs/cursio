@@ -134,6 +134,8 @@ impl Workspace {
                     this.note_focus(id, cx);
                     this.carry_on_in_place(id, summary.clone(), window, cx);
                 }
+                // A picture of the Thread, asked to be looked at as large as the window goes: the sheet opens over the window.
+                ChatEvent::ViewPicture(picture) => this.open_viewer(picture.clone(), window, cx),
             });
             if let Some(pane) = self.panes.get_mut(&id) {
                 pane.chat = Some(chat);

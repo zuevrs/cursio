@@ -1,0 +1,108 @@
+//! The small menu of lines that the Thread opens where the right button is let go on something it can act on: a link (`link_menu`) or a
+//! picture (`picture_menu`). It is made as the menu of a message is (`stops.rs`) and its lines are the one look of every menu
+//! (`controls::menu_line`). It opens over the same full-window layer that takes the next click as "anywhere else", so only one menu of
+//! the Thread is open at a time: opening this one puts the message's own away, and the keyboard goes back to where it was when the
+//! menu goes.
+
+use super::*;
+use std::rc::Rc;
+
+/// One line of the menu: its words, the end of the name that a script presses it by (`{menu}-{name}`) and what it does.
+pub(super) struct Line {
+    pub(super) label: &'static str,
+    pub(super) name: &'static str,
+    pub(super) run: Rc<dyn Fn(&mut Window, &mut App)>,
+}
+
+impl Line {
+    pub(super) fn new(label: &'static str, name: &'static str, run: impl Fn(&mut Window, &mut App) + 'static) -> Self {
+        Line { label, name, run: Rc::new(run) }
+    }
+}
+
+/// The menu while it is open: its name (the one a script knows the panel by), where it stands, the library's menu and the ear for its
+/// being let go, and where the keyboard was.
+pub(super) struct Shown {
+    id: &'static str,
+    at: (f32, f32),
+    popup: Entity<PopupMenu>,
+    back_to: Option<FocusHandle>,
+    _let_go: Subscription,
+}
+
+impl ChatView {
+    /// Opens the menu `id` at `at` with these lines, in place of any menu of the Thread that is open. Nothing opens for no lines.
+    pub(super) fn open_small_menu(&mut self, id: &'static str, at: gpui_kit::Point<gpui_kit::Pixels>, lines: Vec<Line>, window: &mut Window, cx: &mut Context<Self>) {
+        if lines.is_empty() {
+            return;
+        }
+        self.close_msg_menu(window, cx);
+        // The keyboard comes back to where it was before the first menu, also when this one is opened over another of its kind.
+        let back_to = match self.small_menu.take() {
+            Some(old) => old.back_to,
+            None => window.focused(cx),
+        };
+        let (theme, view) = (self.theme, cx.entity().downgrade());
+        let popup = PopupMenu::build(window, cx, move |mut menu, _, _| {
+            menu = menu.min_w(px(196.0));
+            for line in lines {
+                let (label, name, run, on) = (line.label, line.name, line.run, view.clone());
+                menu = menu.item(
+                    PopupMenuItem::element(move |_, _| {
+                        named(crate::controls::menu_line(label, crate::controls::MenuLook::default(), true, theme), move || format!("{id}-{name}"))
+                    })
+                    .on_click(move |_, window, cx| {
+                        on.update(cx, |this, cx| this.close_small_menu(window, cx)).ok();
+                        run(window, cx);
+                    }),
+                );
+            }
+            menu
+        });
+        let let_go = cx.subscribe_in(&popup, window, |this, _, _: &gpui_kit::DismissEvent, window, cx| {
+            this.close_small_menu(window, cx);
+        });
+        let focus = gpui_kit::Focusable::focus_handle(&popup, cx);
+        window.focus(&focus, cx);
+        window.dispatch_action(Box::new(gpui_kit::base::actions::SelectDown), cx);
+        window.defer(cx, {
+            let focus = focus.clone();
+            move |window, cx| {
+                if !focus.is_focused(window) {
+                    window.focus(&focus, cx);
+                    window.dispatch_action(Box::new(gpui_kit::base::actions::SelectDown), cx);
+                }
+            }
+        });
+        self.small_menu = Some(Shown { id, at: (f32::from(at.x), f32::from(at.y)), popup, back_to, _let_go: let_go });
+        cx.notify();
+    }
+
+    /// Puts the menu away and gives the keyboard back to where it was.
+    pub(super) fn close_small_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(menu) = self.small_menu.take() {
+            match menu.back_to {
+                Some(focus) => window.focus(&focus, cx),
+                None => window.focus(&self.focus, cx),
+            }
+            cx.notify();
+        }
+    }
+
+    /// The menu, as a layer over the whole window, when one is open.
+    pub(super) fn small_menu_layer(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let menu = self.small_menu.as_ref()?;
+        let this = cx.entity();
+        let away: widgets::MenuDismiss = Rc::new(move |window, cx| {
+            this.update(cx, |this, cx| this.close_small_menu(window, cx));
+        });
+        Some(crate::controls::popup_layer(menu.id, &menu.popup, menu.at, away))
+    }
+
+    /// Says the menu of the Thread's small things is let go when the look changes: its rows are made in the old inks (as the message's).
+    pub(super) fn small_menu_retheme(&mut self, cx: &mut Context<Self>) {
+        if let Some(menu) = &self.small_menu {
+            menu.popup.update(cx, |_, cx| cx.emit(gpui_kit::DismissEvent));
+        }
+    }
+}
