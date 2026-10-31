@@ -211,11 +211,11 @@ const ROWS: &[Row] = &[
     },
     Row {
         file: "src/chat_ui/rest.rs",
-        calls: 2,
-        what: "the room at the end of the Thread, and the page that waits for the rows of a fold to stand still",
+        calls: 3,
+        what: "the room at the end of the Thread, the page that waits for the rows of a fold to stand still, and the room that gives up the height of a bar that came over the field",
         when: When::Moving,
         rate: Rate::Refresh,
-        reason: "`room.moving(now)` and `page.folding()` are false when the room is where it should be and the rows stand still",
+        reason: "`room.moving(now)`, `page.folding()` and `room.owing(now)` are false when the room is where it should be, the rows stand still and the room owes nothing to a bar",
     },
     Row {
         file: "src/chat_ui/rows.rs",

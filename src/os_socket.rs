@@ -663,7 +663,12 @@ mod tests {
         let mut got = Vec::new();
         let _ = silent.read_to_end(&mut got);
         assert!(got.is_empty());
-        assert!(began.elapsed() < Duration::from_secs(5), "the silent one was let go of after the wait: {:?}", began.elapsed());
+        // A connection that is held for ever ends at the read timeout of 10 s: the bound is stretched for a slow machine but never up to that.
+        assert!(
+            began.elapsed() < crate::testkit::slack_below(Duration::from_secs(5), Duration::from_secs(10)),
+            "the silent one was let go of after the wait: {:?}",
+            began.elapsed()
+        );
         // The server is still there for a right client.
         let _client = loopback::Stream::connect(&name).unwrap();
         assert!(server.join().unwrap());
@@ -733,7 +738,8 @@ mod tests {
         assert_eq!(listener.accept().unwrap_err().kind(), std::io::ErrorKind::WouldBlock);
         let late = loopback::Stream::connect(&name).unwrap();
         let mut got = None;
-        for _ in 0..200 {
+        let until = Instant::now() + crate::testkit::slack_for(Duration::from_secs(2));
+        while Instant::now() < until {
             match listener.accept() {
                 Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => std::thread::sleep(Duration::from_millis(10)),
                 other => {
@@ -822,7 +828,12 @@ mod tests {
         let mut client = loopback::Stream::connect(&name).unwrap();
         client.write_all(b"hi").unwrap();
         assert_eq!(&server.join().unwrap(), b"hi");
-        assert!(began.elapsed() < Duration::from_secs(10), "the client waited for the silent ones: {:?}", began.elapsed());
+        // Each silent connection is given 20 s: the bound is stretched for a slow machine but never up to that, or a wait for them would pass.
+        assert!(
+            began.elapsed() < crate::testkit::slack_below(Duration::from_secs(10), Duration::from_secs(20)),
+            "the client waited for the silent ones: {:?}",
+            began.elapsed()
+        );
         drop(silent);
     }
 
@@ -865,7 +876,8 @@ mod tests {
         assert!(TcpStream::connect((std::net::Ipv4Addr::LOCALHOST, port)).is_ok(), "the port answers while the listener is there");
         drop(listener);
         let mut gone = false;
-        for _ in 0..100 {
+        let until = Instant::now() + crate::testkit::slack_for(Duration::from_secs(5));
+        while Instant::now() < until {
             if TcpStream::connect((std::net::Ipv4Addr::LOCALHOST, port)).is_err() {
                 gone = true;
                 break;
