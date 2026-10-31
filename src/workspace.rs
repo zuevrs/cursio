@@ -333,6 +333,10 @@ mod settings_toggle_tests;
 // Tab takes the row that is lit in the palette and the one search, as Return does (`build96`, t9).
 #[cfg(all(test, feature = "offscreen"))]
 mod palette_tab_tests;
+// Who gave a tab its name: a program that names its pane (`cursio name`) never replaces a name that a person typed (`build105`, t1).
+mod tab_naming;
+#[cfg(all(test, feature = "offscreen"))]
+mod tab_naming_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
