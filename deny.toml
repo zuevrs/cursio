@@ -7,13 +7,16 @@
 # can change under us.
 
 [graph]
-# What is shipped: the Mac app, and the helpers it puts on other computers.
+# What is shipped: the Mac app, and the helpers it puts on other computers. The two Windows targets are here before anything for Windows
+# ships, so that the licences and the sources of what a Windows build would take in are looked at now and not on the day of the first one.
 targets = [
     "aarch64-apple-darwin",
     "x86_64-apple-darwin",
     "x86_64-unknown-linux-musl",
     "aarch64-unknown-linux-musl",
     "x86_64-unknown-linux-gnu",
+    "x86_64-pc-windows-msvc",
+    "aarch64-pc-windows-msvc",
 ]
 
 [advisories]
@@ -51,8 +54,6 @@ allow = [
     "0BSD",
     "BSL-1.0",
     "MPL-2.0",
-    # The licence of bzip2, as short and as free as BSD's.
-    "bzip2-1.0.6",
 ]
 confidence-threshold = 0.9
 
