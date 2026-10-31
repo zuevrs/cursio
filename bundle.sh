@@ -118,6 +118,7 @@ cat > "$app/Contents/Info.plist" <<PLIST
     <key>NSSupportsAutomaticGraphicsSwitching</key><true/>
     <key>NSMicrophoneUsageDescription</key><string>Cursio listens while you hold the dictation key, and only then, to type what you say into the terminal you are in.</string>
     <key>NSSpeechRecognitionUsageDescription</key><string>Cursio has the system turn what you say into text, to type it into the terminal you are in.</string>
+    <key>NSLocalNetworkUsageDescription</key><string>A program running in a Cursio terminal wants to use the local network. Cursio does not use the local network itself.</string>
     <key>CFBundleDocumentTypes</key>
     <array>
         <dict>
