@@ -63,6 +63,120 @@ struct Client {
     /// Whether it said it knows `Reply::TabShown` (`Request::Hello::tabs`). A window or a command line of an older build cannot read the
     /// word, and a word that cannot be read ends its conversation, so those are not told.
     tabs: bool,
+    /// What it is owed because its line could not keep up with a pane that prints (see `Lag`); its writer thread holds the other end.
+    lag: Arc<Lag>,
+}
+
+/// How long a window that is behind a pane may take nothing from its line before it counts as gone.
+const LAG_PATIENCE: Duration = Duration::from_secs(10);
+
+/// How much its writer thread gives a window's line at once: a window is judged by whether its line takes bytes, so a frame (a read of
+/// a pane is up to 128 KiB) goes in pieces that a slow line still takes in a few seconds, and one that takes nothing is seen.
+const LINE_PIECE: usize = 4096;
+
+/// What a window is owed because it could not keep up with the panes it looks at (b480). Each window has a queue of 1,024 frames that its
+/// writer thread empties into its line. A pane that printed more than the line carried filled it, and the thread that reads the pane (which
+/// holds the pane's lock) then waited for room, frame by frame and up to 10 s: the pane was held up by its slowest window, and with it the
+/// program that prints and every other window; a window that was slower still was cut, which its Computer answered by connecting again, being
+/// sent the whole picture from its first byte, and being cut again.
+///
+/// Now the output of a pane that does not fit is not queued. The window is OWED the pane, and the output that is queued for it, and the
+/// output that comes while it is owed, is let go of by its writer thread (`stale`): that is the oldest of what was printed, and the window
+/// is not cut for it. When the queue is empty the writer pays the debt with a picture of the pane as it is then, what `attach` sends
+/// (`Server::pay_owed`), and the output after the picture is queued as always. So a window that is behind is shown the pane less often and
+/// always as it is, and it loses nothing that it could have used: output that is older than a picture is what the picture is made of. The
+/// bound of what is held for a window is the same as before, 1,024 frames, and nothing is held for the debt but the number of the pane.
+///
+/// What is NOT let go of: the other frames of a window (what it is told in words, `Client::send`: they wait for room as before and a window
+/// that takes nothing for 10 s is cut), and the output of a pane that runs a Thread, which carries the Thread's own events and so cannot be
+/// shown less than all (`Pane::broadcast_output`). A window that is owed and whose line takes nothing for `patience` is cut as one that does
+/// not answer at all has always been: what is judged is the line's progress, not a full queue, so a slow line that moves is kept.
+struct Lag {
+    /// The panes whose output was not queued for the window, in the order that it was not.
+    owed: Mutex<Vec<u32>>,
+    /// Whether `owed` holds anything: the writer asks for every frame, and so without taking the lock.
+    owing: AtomicBool,
+    /// Whether a frame that wakes the writer is in the queue (see `Client::output`).
+    nudged: AtomicBool,
+    /// When the line last took bytes from the writer, and when the window began to be owed, in milliseconds since `born`.
+    moved: AtomicU64,
+    behind: AtomicU64,
+    born: Instant,
+    /// How long a window that is owed and whose line takes nothing is waited for.
+    patience: Duration,
+}
+
+impl Default for Lag {
+    fn default() -> Self {
+        Lag::new(LAG_PATIENCE)
+    }
+}
+
+impl Lag {
+    fn new(patience: Duration) -> Self {
+        Lag {
+            owed: Mutex::new(Vec::new()),
+            owing: AtomicBool::new(false),
+            nudged: AtomicBool::new(false),
+            moved: AtomicU64::new(0),
+            behind: AtomicU64::new(0),
+            born: Instant::now(),
+            patience,
+        }
+    }
+
+    fn now(&self) -> u64 {
+        self.born.elapsed().as_millis() as u64
+    }
+
+    fn owe(&self, pane: u32) {
+        let mut owed = lock(&self.owed);
+        if owed.is_empty() {
+            self.behind.store(self.now(), Ordering::Release);
+        }
+        if !owed.contains(&pane) {
+            owed.push(pane);
+        }
+        self.owing.store(true, Ordering::Release);
+    }
+
+    fn owes(&self, pane: u32) -> bool {
+        self.owing.load(Ordering::Acquire) && lock(&self.owed).contains(&pane)
+    }
+
+    fn owing(&self) -> bool {
+        self.owing.load(Ordering::Acquire)
+    }
+
+    /// The panes that are owed, copied, so that nothing is held while a pane's lock is taken.
+    fn owed(&self) -> Vec<u32> {
+        lock(&self.owed).clone()
+    }
+
+    fn forgive(&self, pane: u32) {
+        let mut owed = lock(&self.owed);
+        owed.retain(|owed| *owed != pane);
+        self.owing.store(!owed.is_empty(), Ordering::Release);
+    }
+
+    /// The line took bytes from the writer.
+    fn moved(&self) {
+        self.moved.store(self.now(), Ordering::Release);
+    }
+
+    /// Whether a window that is owed has had nothing taken by its line for longer than it is waited for: since the line last moved, or since
+    /// the debt began when that was earlier (a line that moved an hour ago is not a line that has stood for an hour while a debt grew).
+    fn gone(&self) -> bool {
+        self.owing() && {
+            let last = self.moved.load(Ordering::Acquire).max(self.behind.load(Ordering::Acquire));
+            self.now().saturating_sub(last) > self.patience.as_millis() as u64
+        }
+    }
+
+    /// Whether a frame that the writer took from the queue is output of a pane that the window is owed, which is let go of.
+    fn stale(&self, frame: &[u8]) -> bool {
+        self.owing() && wire::output_pane(frame).is_some_and(|pane| lock(&self.owed).contains(&pane))
+    }
 }
 
 impl Client {
@@ -88,6 +202,35 @@ impl Client {
                 Err(TrySendError::Disconnected(_)) => return false,
             }
         }
+    }
+
+    /// Queues what a pane's program printed. Where the pane may be shown less than all of it (`lag_ok`, see `Lag`), a window whose queue is
+    /// full is not waited for: it is owed the pane, the output is let go of, and the thread that reads the pane goes on. A window that is owed
+    /// and whose line takes nothing for as long as it is waited for is cut, as one that does not answer has always been.
+    fn output(&self, pane: u32, frame: Frame, lag_ok: bool) -> bool {
+        if !lag_ok {
+            return self.send(frame);
+        }
+        if !self.alive.load(Ordering::Acquire) {
+            return false;
+        }
+        if !self.lag.owes(pane) {
+            match self.out.try_send(frame) {
+                Ok(()) => return true,
+                Err(TrySendError::Disconnected(_)) => return false,
+                Err(TrySendError::Full(_)) => self.lag.owe(pane),
+            }
+        }
+        // The writer pays what is owed when its queue is empty, and a writer that waits for a frame is woken by one: a frame of no bytes, which
+        // is nothing to the line. One is in the queue at a time; when the queue is full the writer is at work and finds its end by itself.
+        if !self.lag.nudged.swap(true, Ordering::AcqRel) && self.out.try_send(Arc::new(Vec::new())).is_err() {
+            self.lag.nudged.store(false, Ordering::Release);
+        }
+        if self.lag.gone() {
+            self.disconnect();
+            return false;
+        }
+        true
     }
 
     fn reply(&self, reply: &Reply) -> bool {
@@ -1271,6 +1414,16 @@ impl Pane {
         }
     }
 
+    /// Tells the windows that look what the program printed, under the pane's lock (`inner`) as the order of the frames asks. A window that
+    /// cannot keep up is not waited for: it is shown the pane as it is when it can take it (`Lag`). A pane that runs a Thread is the exception:
+    /// its output carries the Thread's own events, which a picture of the screen does not hold, so a window that cannot keep up with it is
+    /// waited for as before (such a pane prints a line for each thing the agent does, not a screenful at once).
+    fn broadcast_output(&self, inner: &mut PaneInner, bytes: &[u8]) {
+        let frame = Arc::new(wire::output(self.id, bytes));
+        let lag_ok = self.chat.is_none() || inner.chat_over;
+        inner.subscribers.retain(|client| client.output(self.id, frame.clone(), lag_ok));
+    }
+
     /// The pane that started this one, or that the person gave it as its parent.
     fn parent(&self) -> Option<u32> {
         *lock(&self.parent_pane)
@@ -2253,6 +2406,21 @@ impl Server {
         }
     }
 
+    /// What a read of the program's output does to a test pane: the screen takes it and every window that looks is sent it, under the pane's
+    /// lock as the reader thread does (`feed_test_pane` only parses). A test of a window that cannot keep up with a busy pane prints with it.
+    #[cfg(test)]
+    pub(crate) fn print_test_pane(&self, id: u32, text: &str) {
+        if let Some(pane) = self.pane(id) {
+            let mut guard = lock(&pane.inner);
+            let inner = &mut *guard;
+            inner.parse_output(text.as_bytes());
+            inner.printed = Instant::now();
+            if !inner.subscribers.is_empty() {
+                pane.broadcast_output(inner, text.as_bytes());
+            }
+        }
+    }
+
     #[cfg(test)]
     pub(crate) fn say_test_pane(&self, id: u32, state: AgentState, agent: Option<&str>, message: Option<&str>) {
         if let Some(pane) = self.pane(id) {
@@ -2601,7 +2769,7 @@ impl Server {
             let inner = &mut *guard;
             inner.parser.advance(&mut inner.term, &bytes);
             if !inner.subscribers.is_empty() {
-                inner.broadcast(Arc::new(wire::output(pane.id, &bytes)));
+                pane.broadcast_output(inner, &bytes);
             }
         }
         if let Some(text) = spec.input.clone() {
@@ -2699,6 +2867,35 @@ impl Server {
                 }
             }
         }
+    }
+
+    /// Pays what a window is owed (`Lag`): each pane whose output was not queued for it is sent as it is now, as `attach` sends it, under the
+    /// pane's lock so that the output that comes after the picture is queued after it. Whether a picture was queued. Called by the window's own
+    /// writer thread when its queue is empty, so that the picture is the next frame and room for it is certain; a pane that is gone, and one
+    /// that the window no longer looks at, are owed nothing.
+    fn pay_owed(&self, client: &Arc<Client>) -> bool {
+        let mut paid = false;
+        for id in client.lag.owed() {
+            let Some(pane) = self.pane(id) else {
+                client.lag.forgive(id);
+                continue;
+            };
+            let mut guard = lock(&pane.inner);
+            let inner = &mut *guard;
+            if inner.subscribers.iter().any(|other| other.id == client.id) {
+                inner.wake();
+                inner.used_now();
+                let bytes = snapshot::snapshot(&mut inner.term, inner.title.as_deref());
+                let frame = wire::snapshot(id, inner.size.cols, inner.size.rows, &bytes);
+                if client.out.try_send(Arc::new(frame)).is_err() {
+                    // No room (the queue is not empty after all), or the window is gone: what is owed stays owed.
+                    continue;
+                }
+                paid = true;
+            }
+            client.lag.forgive(id);
+        }
+        paid
     }
 
     /// What an agent in a pane says about itself: kept for the pane, and
@@ -4993,6 +5190,7 @@ impl Server {
             native,
             feeds: AtomicBool::new(false),
             tabs,
+            lag: Arc::new(Lag::default()),
         });
         client.reply(&Reply::Welcome {
             version: wire::VERSION,
@@ -5008,15 +5206,46 @@ impl Server {
             reads: wire::reads(),
         });
         lock(&self.clients).push(client.clone());
+        let (lag, mine, server) = (client.lag.clone(), Arc::downgrade(&client), Arc::downgrade(self));
         std::thread::Builder::new()
             .name("client writes".into())
             .spawn(move || {
                 // Holds no reference to the client: it ends when the last
                 // one is gone.
                 let mut stream = write_half;
-                while let Ok(frame) = queue.recv() {
-                    if stream.write_all(&frame).is_err() {
-                        break;
+                'frames: loop {
+                    let frame = match queue.try_recv() {
+                        Ok(frame) => frame,
+                        Err(mpsc::TryRecvError::Disconnected) => break,
+                        Err(mpsc::TryRecvError::Empty) => {
+                            // Nothing is left to carry: a window that was not told what a pane printed is shown the pane as it is now
+                            // (see `Lag`), and the picture is in the queue when this goes round again.
+                            let paid = lag.owing() && matches!((server.upgrade(), mine.upgrade()), (Some(server), Some(client)) if server.pay_owed(&client));
+                            if paid {
+                                continue;
+                            }
+                            match queue.recv() {
+                                Ok(frame) => frame,
+                                Err(_) => break,
+                            }
+                        }
+                    };
+                    if frame.is_empty() {
+                        // The frame that wakes this thread when a window is owed something (`Client::output`).
+                        lag.nudged.store(false, Ordering::Release);
+                        continue;
+                    }
+                    if lag.stale(&frame) {
+                        // Older than the picture that the window is owed: it is not worth the line's time. Still, that the queue is
+                        // being worked off is what keeps the window from being counted as gone.
+                        lag.moved();
+                        continue;
+                    }
+                    for piece in frame.chunks(LINE_PIECE) {
+                        if stream.write_all(piece).is_err() {
+                            break 'frames;
+                        }
+                        lag.moved();
                     }
                 }
                 alive.store(false, Ordering::Release);
@@ -5106,7 +5335,7 @@ fn resize(pane: &Pane, inner: &mut PaneInner, size: Size) {
         if !painted.is_empty() {
             inner.parser.advance(&mut inner.term, &painted);
             if !inner.subscribers.is_empty() {
-                inner.broadcast(Arc::new(wire::output(pane.id, &painted)));
+                pane.broadcast_output(inner, &painted);
             }
         }
     }
@@ -5262,7 +5491,7 @@ fn read_pane(server: Arc<Server>, pane: Arc<Pane>, file: File) {
         #[cfg(test)]
         let later = if inner.stop_clock.is_some() { None } else { later };
         if !inner.subscribers.is_empty() {
-            inner.broadcast(Arc::new(wire::output(pane.id, bytes)));
+            pane.broadcast_output(inner, bytes);
         }
         drop(guard);
         if let Some(at) = later {
@@ -6017,6 +6246,11 @@ mod two_windows_tests;
 #[cfg(test)]
 #[path = "server_big_attach_tests.rs"]
 mod big_attach_tests;
+
+/// What a window is owed when its line cannot keep up with a pane that prints, and when one that moves nothing is cut (b480).
+#[cfg(test)]
+#[path = "server_lag_tests.rs"]
+mod lag_tests;
 
 fn start_daemon() -> std::io::Result<()> {
     use std::os::unix::process::CommandExt as _;

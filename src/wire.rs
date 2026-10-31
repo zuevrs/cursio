@@ -1240,6 +1240,15 @@ pub fn output(pane: u32, data: &[u8]) -> Vec<u8> {
     frame(OUTPUT, &[&pane.to_le_bytes(), data])
 }
 
+/// The pane that a frame of the program's output (`output`) is of, read from its head, and none for any other frame: what a server needs
+/// to let go of the output that a window that cannot keep up would only be shown again by a picture of the pane (b480, `Lag` in `server.rs`).
+pub fn output_pane(frame: &[u8]) -> Option<u32> {
+    match frame {
+        [OUTPUT, _, _, _, _, a, b, c, d, ..] => Some(u32::from_le_bytes([*a, *b, *c, *d])),
+        _ => None,
+    }
+}
+
 pub fn snapshot(pane: u32, cols: u16, rows: u16, data: &[u8]) -> Vec<u8> {
     frame(
         SNAPSHOT,
