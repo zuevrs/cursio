@@ -7,8 +7,14 @@ use crate::config::{CursorBlink, CursorShapeSetting};
 use std::path::Path;
 
 /// The text of a colour file that a config names (`import = ["~/.config/alacritty/themes/nord.toml"]`): only a file under
-/// the person's home, and a small one.
+/// the person's home, and a small one. The tests use this one: they have no use for the reason a file was turned away.
+#[cfg(test)]
 pub fn read_import(home: &Path, named: &str) -> Option<String> {
+    read_import_noting(home, named, &|_| {})
+}
+
+/// `read_import`, and a file that is there but is saved as UTF-16 is turned away with its reason given to `note` (it is not text that comes back).
+pub fn read_import_noting(home: &Path, named: &str, note: &dyn Fn(String)) -> Option<String> {
     let path = match named.strip_prefix("~/") {
         Some(rest) => home.join(rest),
         None => Path::new(named).to_path_buf(),
@@ -21,6 +27,10 @@ pub fn read_import(home: &Path, named: &str) -> Option<String> {
         return None;
     }
     let bytes = super::read_limited(&path, 64 * 1024).ok()?;
+    if let Some(line) = super::wide_line(&path, &bytes) {
+        note(line);
+        return None;
+    }
     Some(String::from_utf8_lossy(&bytes).into_owned())
 }
 
