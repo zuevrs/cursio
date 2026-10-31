@@ -8,17 +8,25 @@
 //! alone. A name in the temporary folder, which is anyone's, is never enough on its own (`private_folder` makes the one that is).
 
 use std::io;
+#[cfg(unix)]
 use std::os::fd::AsRawFd as _;
+#[cfg(unix)]
 use std::os::unix::fs::{DirBuilderExt as _, FileTypeExt as _, MetadataExt as _, PermissionsExt as _};
+#[cfg(unix)]
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::Path;
+// Where there is no Unix socket the same two names are the loopback socket with a key (`os_socket`), so that the code below reads the same.
+#[cfg(windows)]
+use crate::os_socket::{Listener as UnixListener, Stream as UnixStream};
 
+#[cfg(unix)]
 fn me() -> u32 {
     // SAFETY: geteuid cannot fail.
     unsafe { libc::geteuid() }
 }
 
 /// Whether the program on the other end of `stream` runs as the user who runs this one: a socket that takes what it is told is a shell.
+#[cfg(unix)]
 #[cfg(not(target_os = "linux"))]
 pub fn same_user(stream: &UnixStream) -> bool {
     let (mut uid, mut gid) = (0, 0);
@@ -28,6 +36,7 @@ pub fn same_user(stream: &UnixStream) -> bool {
 }
 
 /// Whether the program on the other end of `stream` runs as the user who runs this one: a socket that takes what it is told is a shell.
+#[cfg(unix)]
 #[cfg(target_os = "linux")]
 pub fn same_user(stream: &UnixStream) -> bool {
     // SAFETY: a zeroed credentials struct is a valid value, and the kernel fills it in through pointers that are valid for the call.
@@ -40,8 +49,17 @@ pub fn same_user(stream: &UnixStream) -> bool {
     }
 }
 
+/// Whether the program on the other end of `stream` runs as the user who runs this one. A loopback connection has no number of its other
+/// end to ask for; a stream that was handed out has said the key that a server keeps in the person's own folder (`os_socket`), and only a
+/// program that could read that file knows it, which is the same account.
+#[cfg(windows)]
+pub fn same_user(stream: &UnixStream) -> bool {
+    stream.peer_is_same_user()
+}
+
 /// Listens at `path` on a socket that only this user can reach. What stood at the name is taken away first (a stale socket; a link is
 /// taken away itself and never followed), and the file is made 0600 the moment it is there, in the words of the error when it cannot be.
+#[cfg(unix)]
 pub fn bind_private(path: &Path) -> io::Result<UnixListener> {
     let _ = std::fs::remove_file(path);
     let listener = UnixListener::bind(path)?;
@@ -52,8 +70,18 @@ pub fn bind_private(path: &Path) -> io::Result<UnixListener> {
     Ok(listener)
 }
 
+/// Listens at `path` on a port that only programs that know a key can use. What stood at the name is taken away first, as on Unix, and the
+/// file that takes its place (the port and the key) is written whole and for the person alone by `os_socket`, which is what the mode of the
+/// socket file is on Unix.
+#[cfg(windows)]
+pub fn bind_private(path: &Path) -> io::Result<UnixListener> {
+    let _ = std::fs::remove_file(path);
+    UnixListener::bind(path)
+}
+
 /// A folder that this user alone can enter: made (0700) when it is not there. One that is there must be this user's own and a folder, not a
 /// link, and is shut to the others if it was open; one that is somebody else's, or a link, is refused, for what is put in it is not safe.
+#[cfg(unix)]
 pub fn private_folder(dir: &Path) -> io::Result<()> {
     match std::fs::DirBuilder::new().mode(0o700).create(dir) {
         Ok(()) => {}
@@ -70,8 +98,27 @@ pub fn private_folder(dir: &Path) -> io::Result<()> {
     Ok(())
 }
 
+/// A folder that this user alone can enter: made when it is not there; one that is there must be a folder and not a link (a symbolic link or a
+/// junction, which lead anywhere), or it is refused. The standard library cannot read who owns a folder or who may enter it, so what keeps the
+/// other accounts out is where it is made: the folders that Cursio makes are under the person's own profile (`%LOCALAPPDATA%`, the temporary
+/// folder), which every other account is shut out of by the access list that they inherit. A folder that someone made elsewhere is as
+/// open as the place it is in.
+#[cfg(windows)]
+pub fn private_folder(dir: &Path) -> io::Result<()> {
+    match std::fs::create_dir(dir) {
+        Ok(()) => {}
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+        Err(error) => return Err(error),
+    }
+    if !std::fs::symlink_metadata(dir)?.is_dir() {
+        return Err(io::Error::new(io::ErrorKind::PermissionDenied, format!("{} is not a folder of this user's", dir.display())));
+    }
+    Ok(())
+}
+
 /// Whether `path` is a socket of this user's (not a link to one) in a folder of this user's that no one else can enter: the one kind of
 /// socket that a program of this one's is told what a person typed on.
+#[cfg(unix)]
 pub fn own_socket(path: &Path) -> bool {
     let Ok(meta) = std::fs::symlink_metadata(path) else { return false };
     let private_folder = path
@@ -81,7 +128,17 @@ pub fn own_socket(path: &Path) -> bool {
     meta.file_type().is_socket() && meta.uid() == me() && private_folder
 }
 
-#[cfg(test)]
+/// Whether `path` is the key file of a socket of this program's (a plain file, not a link) in a folder (not a link) that this program's own
+/// folders are made in: the one kind of socket that a program of this one's is told what a person typed on. The owner of the file is not
+/// looked at, for the standard library cannot read it; the folders that these files are made in are the person's own (`private_folder`).
+#[cfg(windows)]
+pub fn own_socket(path: &Path) -> bool {
+    let Ok(meta) = std::fs::symlink_metadata(path) else { return false };
+    let folder = path.parent().and_then(|dir| std::fs::symlink_metadata(dir).ok()).is_some_and(|dir| dir.is_dir());
+    meta.is_file() && folder
+}
+
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
     use crate::testkit::scratch::Scratch;
@@ -177,5 +234,46 @@ mod tests {
         assert!(!own_socket(&path));
         std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o710)).unwrap();
         assert!(!own_socket(&path), "no more may a group enter");
+    }
+}
+
+/// The tests of the Windows twins. They are compiled on Windows only; `cargo test` on macOS and Linux does not see them.
+#[cfg(all(test, windows))]
+mod windows_tests {
+    use super::*;
+    use crate::testkit::scratch::Scratch;
+
+    #[test]
+    fn a_program_that_connects_with_the_key_is_the_same_user_at_both_ends() {
+        let scratch = Scratch::new("peer-win-same");
+        let path = scratch.create().join("server.json");
+        let listener = bind_private(&path).unwrap();
+        let client = UnixStream::connect(&path).unwrap();
+        let (served, _) = listener.accept().unwrap();
+        assert!(same_user(&served) && same_user(&client));
+    }
+
+    #[test]
+    fn a_name_that_was_left_is_replaced_and_a_folder_at_it_is_not_a_key_file() {
+        let scratch = Scratch::new("peer-win-bind");
+        let dir = scratch.create();
+        let path = dir.join("server.json");
+        std::fs::write(&path, b"left behind").unwrap();
+        let _listener = bind_private(&path).unwrap();
+        assert!(own_socket(&path), "the key file of a listener is one to speak to");
+        assert!(!own_socket(&dir.join("nothing.json")), "nothing there");
+        assert!(!own_socket(dir), "a folder is not a key file");
+    }
+
+    #[test]
+    fn a_folder_is_made_and_a_file_is_not_one() {
+        let scratch = Scratch::new("peer-win-folder");
+        let dir = scratch.create();
+        let made = dir.join("made");
+        private_folder(&made).unwrap();
+        private_folder(&made).unwrap();
+        let file = dir.join("file");
+        std::fs::write(&file, b"x").unwrap();
+        assert!(private_folder(&file).is_err());
     }
 }
