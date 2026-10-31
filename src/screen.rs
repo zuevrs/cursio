@@ -653,6 +653,7 @@ fn log_path() -> PathBuf {
 const LOG_GROWS_TO: u64 = 256 * 1024;
 const LOG_KEEPS: usize = 600;
 
+#[cfg(unix)]
 fn stamp() -> String {
     let mut text = [0 as libc::c_char; 32];
     // SAFETY: plain calls of the C library, on memory of ours.
@@ -663,6 +664,15 @@ fn stamp() -> String {
         let length = libc::strftime(text.as_mut_ptr(), text.len(), c"%Y-%m-%d %H:%M:%S".as_ptr(), &local);
         text[..length].iter().map(|byte| *byte as u8 as char).collect()
     }
+}
+
+/// Windows: the C library's local time is not there to ask, and `cursio screen` is a Mac's (it is refused on Windows, `windows_not_yet` in
+/// `main.rs`), so this is only what lets the file be built, and it says UTC where the Unix one says nothing because it is the local time.
+#[cfg(windows)]
+fn stamp() -> String {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |since| since.as_secs() as i64);
+    let civil = crate::zone::Zone::utc().civil(now);
+    format!("{:04}-{:02}-{:02} {:02}:{:02}:{:02} UTC", civil.year, civil.month, civil.day, civil.hour, civil.minute, civil.second)
 }
 
 /// The log, cut to the last of what it said when it has grown. Whole or not at all: a plain write cuts the file to nothing first, and a
