@@ -52,5 +52,7 @@ mod side_fit;
 mod server_tool_names;
 mod connecting_words;
 mod mermaid_memory;
+mod long_paragraph_rows;
+mod piece_cut_places;
 use rows_and_slots::*;
 use code_and_blocks::*;

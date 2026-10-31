@@ -183,6 +183,9 @@ pub use git_bar::{GitAsk, GitFacts, GitStep, GitView, PullRequest, plan as git_p
 // The chip of a link to an issue or a pull request of the project's own GitHub remote (`g5`, `build95_git_where_the_thread_is`): the window reads what
 // GitHub says of the links that a Thread holds (`ChatEvent::IssueRefs`), and what it said is kept for the Markdown of the answers (`issue_chip::extensions`).
 pub(crate) mod issue_chip;
+// Where a paragraph that is longer than a row is cut into rows, so that the words, a span of code or a link and a cluster of letters stay whole
+// (`b476`).
+mod piece_cut;
 
 // The scale that the conversation is set on. Every room between rows, every padding and every gap is one of these five steps, so
 // that the rhythm is the same wherever it is looked at: a tight list (S1), the gap inside a row (S2), the gap between the rows of a

@@ -239,6 +239,24 @@ pub(super) struct CachedSaid {
     pub(super) ends_open: bool,
     pub(super) blocks: Arc<[SharedBlock]>,
     pub(super) block_sigs: Arc<[u64]>,
+    /// The last question that `first_part_with` was asked and its answer: the row of each part asks it in each frame while a find is open.
+    first_hit: Arc<std::sync::Mutex<Option<(String, usize)>>>,
+}
+
+impl CachedSaid {
+    /// `first_matching_part` of this answer, asked once for each query: an answer of a thousand parts has a row for each of them, each row asks
+    /// in each frame which part holds the word that is looked for, and the question reads the whole answer (b476).
+    pub(super) fn first_part_with(&self, query: &str) -> usize {
+        let mut last = self.first_hit.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        match last.as_ref() {
+            Some((asked, part)) if asked == query => *part,
+            _ => {
+                let part = first_matching_part(&self.blocks, query);
+                *last = Some((query.to_string(), part));
+                part
+            }
+        }
+    }
 }
 
 /// What the blocks of the answers are cached in, and how much of the answer that is being written is in view (`reveal`): the cut is read where
@@ -320,18 +338,21 @@ pub(super) fn hash_of<T: Hash + ?Sized>(value: &T) -> u64 {
     hasher.finish()
 }
 
+/// How many rows the paragraphs of `words` are at the least: one for each, and a paragraph of more than a piece (`MOST_PIECE`) is as many as
+/// the pieces that its length makes (`row_blocks_from` cuts it so). A paragraph is the lines between two blank ones.
 fn prose_paragraphs_count(words: &str) -> usize {
+    let rows_of = |bytes: usize| 1 + bytes.saturating_sub(1) / MOST_PIECE;
     let mut count = 0;
-    let mut in_para = false;
+    // The bytes of the paragraph that is being read, when one is.
+    let mut open: Option<usize> = None;
     for line in words.lines() {
         if line.trim().is_empty() {
-            in_para = false;
-        } else if !in_para {
-            count += 1;
-            in_para = true;
+            count += open.take().map_or(0, rows_of);
+        } else {
+            open = Some(open.map_or(line.len(), |bytes| bytes + 1 + line.len()));
         }
     }
-    count
+    count + open.map_or(0, rows_of)
 }
 
 fn row_blocks_count(raw: &[Block]) -> usize {
@@ -345,7 +366,8 @@ fn row_blocks_count(raw: &[Block]) -> usize {
 
 pub(super) fn might_split_said(text: &str) -> bool {
     if text.len() > SPLIT_BYTES {
-        return text.contains('\n');
+        // A text with no line end in it is one paragraph, which is more than one row when it is more than a piece (b476).
+        return text.len() > MOST_PIECE || text.contains('\n');
     }
     let mut max_blocks = 0usize;
     let mut fence: Option<(u8, usize)> = None;
@@ -416,6 +438,7 @@ fn finish_cached_said(
         ends_open,
         blocks: shared.into(),
         block_sigs: sigs.into(),
+        first_hit: Default::default(),
     };
     cache.borrow_mut().insert(ix, entry.clone());
     entry
@@ -669,26 +692,15 @@ pub(super) fn capped_lines(text: &str) -> String {
     with_leading_pipes(text).lines().map(|line| marks_capped(line, 0)).collect::<Vec<_>>().join("\n")
 }
 
-/// A text in pieces of at most `MOST_PIECE` bytes, to be handed to the library one at a time. A piece ends where a line does: at the
-/// last blank line of its second half when it has one (the library puts a gap there anyway), else at its last line end, else (a line
-/// longer than a piece) after its last space, else at the last whole character. What is shorter than a piece is one.
+/// A text in pieces of at most `MOST_PIECE` bytes, to be handed to the library one at a time, or to be a row each (`row_blocks_from`). A piece
+/// ends where a line does: at the last blank line of its second half when it has one (the library puts a gap there anyway), else at its last
+/// line end, else (a line longer than a piece) after its last space, else at the last whole cluster; in none of them inside a span of code or
+/// a link, or so that the next piece begins with what makes a block of it (`piece_cut`, b476). What is shorter than a piece is one.
 pub(super) fn pieces(text: &str) -> Vec<&str> {
     let mut out = Vec::new();
     let mut rest = text;
     while rest.len() > MOST_PIECE {
-        let mut end = MOST_PIECE;
-        while !rest.is_char_boundary(end) {
-            end -= 1;
-        }
-        let window = &rest[..end];
-        let cut = window
-            .rfind("\n\n")
-            .map(|at| at + 2)
-            .filter(|cut| *cut >= end / 2)
-            .or_else(|| window.rfind('\n').map(|at| at + 1))
-            .or_else(|| window.rfind(' ').map(|at| at + 1))
-            .unwrap_or(end);
-        let (piece, tail) = rest.split_at(cut);
+        let (piece, tail) = rest.split_at(super::piece_cut::piece_end(rest, MOST_PIECE));
         out.push(piece);
         rest = tail;
     }
@@ -797,6 +809,16 @@ pub(super) fn blocks(text: &str) -> Vec<Block> {
     out
 }
 
+/// A paragraph as the rows of the list: one row, or, when it is more than a piece (`MOST_PIECE`), a row for each piece (`pieces`). A paragraph
+/// of three million bytes was one row, and a frame laid out and painted all of it; now only the pieces in sight are (b476).
+fn push_paragraph(out: &mut Vec<Block>, words: String) {
+    if words.len() <= MOST_PIECE {
+        out.push(Block::Prose(words));
+    } else {
+        out.extend(pieces(&words).into_iter().map(|piece| Block::Prose(piece.to_string())));
+    }
+}
+
 fn row_blocks_from(raw: Vec<Block>) -> Vec<Block> {
     let mut out = Vec::with_capacity(raw.len());
     for block in raw {
@@ -804,7 +826,7 @@ fn row_blocks_from(raw: Vec<Block>) -> Vec<Block> {
             Block::Prose(words) => {
                 if !words.lines().any(|line| line.trim().is_empty()) {
                     if !words.is_empty() {
-                        out.push(Block::Prose(words));
+                        push_paragraph(&mut out, words);
                     }
                     continue;
                 }
@@ -812,7 +834,7 @@ fn row_blocks_from(raw: Vec<Block>) -> Vec<Block> {
                 for line in words.lines() {
                     if line.trim().is_empty() {
                         if !para.is_empty() {
-                            out.push(Block::Prose(para.join("\n")));
+                            push_paragraph(&mut out, para.join("\n"));
                             para.clear();
                         }
                     } else {
@@ -820,7 +842,7 @@ fn row_blocks_from(raw: Vec<Block>) -> Vec<Block> {
                     }
                 }
                 if !para.is_empty() {
-                    out.push(Block::Prose(para.join("\n")));
+                    push_paragraph(&mut out, para.join("\n"));
                 }
             }
             other => out.push(other),
@@ -1006,8 +1028,8 @@ pub(super) fn said_part_row(
             let hit = this
                 .find
                 .hit(ix)
-                .filter(|_| first_matching_part(&cached.blocks, this.find.query()) == part)
-                .or_else(|| this.hit_light(ix).filter(|_| first_matching_part(&cached.blocks, this.hit_word()) == part));
+                .filter(|_| cached.first_part_with(this.find.query()) == part)
+                .or_else(|| this.hit_light(ix).filter(|_| cached.first_part_with(this.hit_word()) == part));
             let who = (part == 0 && slot.head).then(|| log.author_of(ix).to_string());
             Some((slot, block, open_block, writing, arrival, hit, who))
         })
@@ -1018,7 +1040,7 @@ pub(super) fn said_part_row(
     };
     let on_menu = view.clone();
     let one = div()
-        .id(("chat-said-part", ix * 1000 + part))
+        .id(("chat-said-part", part_id(ix, part)))
         .w_full()
         .text_size(px(PROSE))
         .text_color(theme.text)
