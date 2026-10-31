@@ -72,6 +72,7 @@ cmd-k	cursio::TogglePalette	Chat
 cmd-k	cursio::TogglePalette	Palette
 cmd-l	cursio::QuoteSelection	SelectionBar
 cmd-,	cursio::OpenSettings	Workspace
+cmd-,	cursio::OpenSettings	Settings
 cmd-f	cursio::OpenFind	Workspace
 cmd-g	cursio::FindNext	Workspace
 cmd-shift-g	cursio::FindPrevious	Workspace
