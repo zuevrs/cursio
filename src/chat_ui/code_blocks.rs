@@ -1132,7 +1132,7 @@ pub(super) fn prose_view_inked(id: (&'static str, usize), words: SharedString, t
             })
     };
     if words.len() <= MOST_PIECE {
-        return build(id.into(), angles::shared(words)).into_any_element();
+        return build(id.into(), soft_breaks::shared(angles::shared(words))).into_any_element();
     }
     in_pieces(id, words.as_ref(), |id, words| build(id, SharedString::from(words)))
 }
@@ -1144,6 +1144,8 @@ pub(super) fn prose_view_inked(id: (&'static str, usize), words: SharedString, t
 pub(crate) fn in_pieces(id: (&'static str, usize), words: &str, view: impl Fn(gpui_kit::ElementId, String) -> TextView) -> AnyElement {
     // The words in angle brackets that are no tags are marked before the text is cut, so that the marking sees the whole of it (`angles`).
     let words = angles::kept(words);
+    // A single line break of the words is kept as a line break, and not as the space that Markdown reads it as (`soft_breaks`); the pieces are cut at line ends, after it.
+    let words = soft_breaks::keep_soft_breaks(&words);
     let parts = pieces(&words);
     if let [only] = parts[..] {
         return view(id.into(), only.to_string()).into_any_element();
