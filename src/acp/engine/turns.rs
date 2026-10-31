@@ -473,6 +473,9 @@ impl Engine {
             self.window(out, chat::Event::QueueMoved { from: i, to: i - 1 });
         }
         self.save_queue();
+        // The message goes when the turn has ended or at once, whatever the agent does with its context: a compaction that began inside the turn
+        // (b481) is waited for after the turn, and the message of a person who pressed Send now is not held for it.
+        self.compaction_given_up();
         match self.phase {
             Phase::Turn(_) if stop && self.cancelling.is_some() => {
                 // It was asked to stop and has not: it is asked again.
@@ -483,10 +486,7 @@ impl Engine {
             }
             Phase::Turn(_) if stop => self.cancel_turn(false, out),
             // Nothing is at work: it is what comes next, and is begun, also when the agent compacts by itself: it is the person's word.
-            Phase::Idle => {
-                self.compaction_given_up();
-                self.next(out)
-            }
+            Phase::Idle => self.next(out),
             // The agent is starting, or the person is signing in: it waits where it is, first in line.
             _ => {}
         }

@@ -749,9 +749,10 @@ pub struct Engine {
     pub(super) compacting: bool,
     /// Whether the folder of the Thread was on the disk as the engine began: only then can it be removed from under it (`folder.rs`).
     pub(super) folder_was_there: bool,
-    /// Since when the agent compacts its context by itself while no turn is open (the time of its last `compaction_update` that is in progress,
-    /// said when the Thread was idle). What is said in that time waits in the queue and goes when the compaction ends, because an agent may
-    /// refuse a prompt that comes then (`compaction.rs`). A turn that begins takes it away (`enter`).
+    /// Since when the agent compacts its context by itself (the time of its last `compaction_update` that is in progress, said when the Thread
+    /// was idle or in a turn that is not the person's `/compact`: the agent may say it a moment before it ends its turn, b481). What is said in
+    /// that time waits in the queue and goes when the compaction ends, because an agent may refuse a prompt that comes then (`compaction.rs`).
+    /// A turn that begins takes it away (`enter`), and the end of a turn does not.
     self_compacting: Option<Duration>,
     /// Last `Done`/`Error` message seen per child pane since that child last worked, used to coalesce duplicate end wakes.
     pub(super) ended_children: HashMap<u32, Option<String>>,
@@ -1019,7 +1020,8 @@ impl Engine {
         if matches!(phase, Phase::Init(_)) {
             self.still_starting_said = false;
         }
-        // The wait for a compaction is of an idle Thread: a turn, a restart or a sleep that begins ends it.
+        // The wait for a compaction is of a Thread at rest: a turn, a restart or a sleep that begins ends it (one that is said inside the turn
+        // is said after the turn began, and the turn's end leaves it alone).
         if phase != Phase::Idle {
             self.self_compacting = None;
         }
