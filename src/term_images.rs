@@ -8,6 +8,8 @@
 #[cfg(feature = "gui")]
 use std::sync::{Arc, OnceLock};
 
+mod files;
+
 /// Most images kept in one terminal's store before the oldest-used is evicted.
 pub const MAX_IMAGES: usize = 32;
 
@@ -160,6 +162,15 @@ impl Placement {
     }
 }
 
+/// Where the bytes of a transmitted Kitty picture are (`t`): in the payload (`d`, and the default), or in a file that the payload names
+/// (`f`; `t` too, which the terminal is to remove after it has read it). `O` and `S` say the part of a file that holds the picture.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Source {
+    medium: Option<u8>,
+    offset: u64,
+    size: Option<u64>,
+}
+
 /// In-progress multi-chunk Kitty transmission (`m=1` followed by `m=0`).
 #[derive(Clone, Debug, Default)]
 struct PendingKitty {
@@ -172,6 +183,7 @@ struct PendingKitty {
     height: u32,
     cols: Option<u16>,
     rows: Option<u16>,
+    source: Source,
     encoded: Vec<u8>,
 }
 
@@ -185,6 +197,10 @@ pub struct ImageStore {
     next_id: u32,
     next_placement_id: u32,
     pending_kitty: Option<PendingKitty>,
+    /// The pane's program runs on another computer, so a file that it names is there and not here (`set_files_elsewhere`).
+    elsewhere: bool,
+    /// Why the last picture that a program named by a file was not taken, until one is (`refusal`), and whether the person was told.
+    refused: Option<(String, bool)>,
     /// What the window drew of the images that have left the store, until it takes them (`take_retired`): there are never more than
     /// the images that were drawn between two frames, which are at most `MAX_IMAGES` and the ones they replaced.
     #[cfg(feature = "gui")]
@@ -194,6 +210,66 @@ pub struct ImageStore {
 impl ImageStore {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Says that the program of this pane runs on another computer (a pane of a Computer opened over ssh): a file that it names is on
+    /// that one, and the window, which reads for the store, is not there, so it reads none and says so (`refusal`). A pane whose
+    /// program runs on this computer, which is every pane until this is said, reads what the program could read itself.
+    pub fn set_files_elsewhere(&mut self, elsewhere: bool) {
+        self.elsewhere = elsewhere;
+    }
+
+    /// Why the last picture that a program named by a file was not taken (it is not a regular file, it is too large, it is under the
+    /// system's folders, it is on another computer ...), in words that go after a colon; none if the last one was taken, or none came.
+    #[cfg(test)]
+    pub fn refusal(&self) -> Option<&str> {
+        self.refused.as_ref().map(|(words, _)| words.as_str())
+    }
+
+    /// The words of the last refusal, once: a program that names a file that is refused again and again is told of it the first time,
+    /// and again when the words are others or a picture has been taken in between.
+    pub fn untold_refusal(&mut self) -> Option<String> {
+        let (words, told) = self.refused.as_mut()?;
+        (!std::mem::replace(told, true)).then(|| words.clone())
+    }
+
+    fn refused_for(&mut self, words: String) {
+        let told = self.refused.as_ref().is_some_and(|(before, told)| *before == words && *told);
+        self.refused = Some((words, told));
+    }
+
+    /// The bytes of a transmitted picture: the payload itself, or what the file that the payload names holds (`Source`).
+    fn bytes_of(&mut self, source: Source, payload: Vec<u8>) -> Option<Vec<u8>> {
+        let medium = match source.medium {
+            None | Some(b'd') => return Some(payload),
+            Some(medium @ (b'f' | b't')) => medium,
+            Some(b's') => {
+                self.refused_for("a picture in shared memory is not taken, send it as a file or directly".into());
+                return None;
+            }
+            Some(other) => {
+                self.refused_for(format!("the way {:?} of sending a picture is not known", char::from(other)));
+                return None;
+            }
+        };
+        if self.elsewhere {
+            self.refused_for("the file is on another computer than this one, send the picture directly".into());
+            return None;
+        }
+        match files::read(&payload, source.offset, source.size) {
+            Ok(taken) => {
+                self.refused = None;
+                // What the program made for the terminal is the terminal's to remove once it has read it, when the file is one it may.
+                if medium == b't' {
+                    files::remove_if_made_for_the_terminal(&taken.path);
+                }
+                Some(taken.bytes)
+            }
+            Err(words) => {
+                self.refused_for(words);
+                None
+            }
+        }
     }
 
     /// Notes what a removed image was drawn as. GPUI keeps the texture of every picture it has drawn until it is told to drop it, so an
@@ -437,6 +513,9 @@ impl ImageStore {
         let mut rows: Option<u16> = None;
         let mut more = false;
         let mut delete_what = b'a';
+        let mut medium: Option<u8> = None;
+        let mut offset: Option<u64> = None;
+        let mut size: Option<u64> = None;
 
         for pair in header.split(|&b| b == b',') {
             let Some(eq) = pair.iter().position(|&b| b == b'=') else { continue };
@@ -448,6 +527,9 @@ impl ImageStore {
             match k {
                 b"a" => action = val_str.chars().next(),
                 b"f" => format = val_str.parse().ok(),
+                b"t" => medium = v.first().copied(),
+                b"O" => offset = val_str.parse().ok(),
+                b"S" => size = val_str.parse().ok(),
                 b"o" => compression = v.first().copied(),
                 b"i" => id = val_str.parse().ok(),
                 b"p" => placement_id = val_str.parse().ok(),
@@ -485,10 +567,20 @@ impl ImageStore {
                 height: height.unwrap_or(0),
                 cols,
                 rows,
+                source: Source { medium, offset: offset.unwrap_or(0), size },
                 encoded: Vec::new(),
             });
             if let Some(a) = action {
                 pending.action = a;
+            }
+            if medium.is_some() {
+                pending.source.medium = medium;
+            }
+            if let Some(from) = offset {
+                pending.source.offset = from;
+            }
+            if size.is_some() {
+                pending.source.size = size;
             }
             if let Some(f) = format {
                 pending.format = f;
@@ -533,6 +625,7 @@ impl ImageStore {
                 finished.height,
                 finished.cols,
                 finished.rows,
+                finished.source,
                 &finished.encoded,
                 line,
                 col,
@@ -552,6 +645,7 @@ impl ImageStore {
                 height.unwrap_or(0),
                 cols,
                 rows,
+                Source { medium, offset: offset.unwrap_or(0), size },
                 data,
                 line,
                 col,
@@ -590,12 +684,15 @@ impl ImageStore {
         height: u32,
         cols: Option<u16>,
         rows: Option<u16>,
+        source: Source,
         encoded: &[u8],
         line: i32,
         col: u16,
         history_size: usize,
     ) -> Option<u32> {
+        // The payload is the picture, or the name of the file that holds it (`t=f`, `t=t`).
         let decoded = decode_base64(encoded)?;
+        let decoded = self.bytes_of(source, decoded)?;
         let raw = match compression {
             None => decoded,
             Some(b'z') => decompress_zlib(&decoded, MAX_BYTES)?,
@@ -663,6 +760,98 @@ impl ImageStore {
         let image_id = self.insert_image(None, PixelFormat::Png, w, h, raw)?;
         self.place_image(image_id, None, line, col, history_size, cols, rows, width_px, height_px);
         Some(image_id)
+    }
+}
+
+/// Whether a Kitty graphics payload (what follows `ESC _ G`) is a question (`a=q`): a program that wants to draw a picture asks whether
+/// the terminal does, and in which way a picture may be sent, before it sends one.
+pub fn is_query(payload: &[u8]) -> bool {
+    let header = payload.split(|&byte| byte == b';').next().unwrap_or_default();
+    header.split(|&byte| byte == b',').any(|pair| pair == b"a=q")
+}
+
+/// The answer to a Kitty graphics question (`ESC _ G a=q,i=31,s=1,v=1,t=d,f=24;AAAA ESC \`), as the protocol words it: `ESC _ G i=31;OK ESC \`,
+/// or the name of the error and what is wrong after a colon. A program that asks reads this before the device attributes that it sends
+/// after the question (`kitten icat`, `yazi`), and one that is told nothing draws no picture. Nothing is answered to a question that has
+/// no id to answer by, or to one that asked for quiet (`q=1` for no `OK`, `q=2` for no error either).
+///
+/// What is promised is what the window takes whatever computer the program is on: a picture sent in the payload, as 24-bit or 32-bit
+/// pixels or as a PNG. A picture named by a file is read when it is sent (`ImageStore`) and is not promised here: the file is on the
+/// computer of the program, which the window that draws it may not be, so a program that is told no sends the picture itself.
+pub fn query_reply(payload: &[u8]) -> Option<String> {
+    let (header, data) = match payload.iter().position(|&byte| byte == b';') {
+        Some(at) => (&payload[..at], &payload[at + 1..]),
+        None => (payload, &payload[payload.len()..]),
+    };
+    let (mut query, mut quiet, mut medium) = (false, 0_u8, b'd');
+    let (mut id, mut number, mut placement) = (None::<u32>, None::<u32>, None::<u32>);
+    let (mut format, mut width, mut height, mut compression) = (32_u32, 0_u32, 0_u32, None::<u8>);
+    for pair in header.split(|&byte| byte == b',') {
+        let Some(eq) = pair.iter().position(|&byte| byte == b'=') else { continue };
+        let (key, value) = (&pair[..eq], &pair[eq + 1..]);
+        let number_of = || std::str::from_utf8(value).ok().and_then(|text| text.parse::<u32>().ok());
+        match key {
+            b"a" => query = value == b"q",
+            b"i" => id = number_of(),
+            b"I" => number = number_of(),
+            b"p" => placement = number_of(),
+            b"q" => quiet = number_of().unwrap_or(0) as u8,
+            b"t" => medium = value.first().copied().unwrap_or(b'd'),
+            b"f" => format = number_of().unwrap_or(0),
+            b"s" => width = number_of().unwrap_or(0),
+            b"v" => height = number_of().unwrap_or(0),
+            b"o" => compression = value.first().copied(),
+            _ => {}
+        }
+    }
+    if !query || (id.is_none() && number.is_none()) {
+        return None;
+    }
+    let verdict = promise(medium, format, (width, height), compression, data);
+    let mut name = match (id, number) {
+        (Some(id), Some(number)) => format!("i={id},I={number}"),
+        (Some(id), None) => format!("i={id}"),
+        (None, number) => format!("I={}", number.unwrap_or(0)),
+    };
+    if let Some(placement) = placement {
+        name.push_str(&format!(",p={placement}"));
+    }
+    match (verdict, quiet) {
+        (Ok(()), 0) => Some(format!("\x1b_G{name};OK\x1b\\")),
+        (Err(error), 0 | 1) => Some(format!("\x1b_G{name};{error}\x1b\\")),
+        _ => None,
+    }
+}
+
+/// Whether a picture that a question describes is one that `ImageStore` takes, as the error that a program reads when it is not.
+fn promise(medium: u8, format: u32, (width, height): (u32, u32), compression: Option<u8>, data: &[u8]) -> Result<(), String> {
+    if medium != b'd' {
+        return Err("EINVAL:only a picture sent directly (t=d) is promised, a file is read when it is sent".into());
+    }
+    let bytes_per_pixel = match format {
+        24 => 3,
+        32 => 4,
+        100 => 0,
+        other => return Err(format!("EINVAL:the format {other} is not drawn")),
+    };
+    let bad = |words: &str| Err(format!("EINVAL:{words}"));
+    let decoded = decode_base64(data).filter(|bytes| !bytes.is_empty());
+    let Some(decoded) = decoded else { return bad("there is no picture in the data") };
+    let raw = match compression {
+        None => decoded,
+        Some(b'z') => match decompress_zlib(&decoded, MAX_BYTES) {
+            Some(raw) => raw,
+            None => return bad("the data is not compressed as o=z says"),
+        },
+        Some(_) => return bad("only o=z is known as a way to compress"),
+    };
+    if bytes_per_pixel == 0 {
+        return image_dimensions(&raw).map(|_| ()).ok_or_else(|| "EINVAL:the data is not a picture file".to_string());
+    }
+    let wanted = (width as usize).checked_mul(height as usize).and_then(|pixels| pixels.checked_mul(bytes_per_pixel));
+    match wanted {
+        Some(wanted) if (1..=MAX_IMAGE_DIM).contains(&width) && (1..=MAX_IMAGE_DIM).contains(&height) && wanted <= MAX_BYTES && raw.len() >= wanted => Ok(()),
+        _ => bad("the pixels do not fill the size that s and v say"),
     }
 }
 
@@ -1482,3 +1671,7 @@ mod tests {
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "term_images_retire_tests.rs"]
 mod retire_tests;
+
+#[cfg(test)]
+#[path = "term_images_kitty_media_tests.rs"]
+mod kitty_media_tests;

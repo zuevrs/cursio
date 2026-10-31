@@ -345,6 +345,11 @@ impl Sink {
                     piece,
                 );
                 self.found.changed();
+                // A picture that a program named by a file and the window did not take is said once in the pane, in red as a problem of
+                // the server is: without it the picture is not there and nothing says why.
+                if let Some(words) = lock(&self.images).untold_refusal() {
+                    self.proxy.send(Incoming::Problem(format!("a picture was not shown: {words}")));
+                }
                 for done in std::mem::take(&mut lock(&self.taps).finished) {
                     self.proxy.send(Incoming::CommandDone(done));
                 }
@@ -1151,6 +1156,8 @@ impl Session {
         // A server that gives no keys to chats is one that no chat can be heard from: its panes say so, once, if one tries.
         let unheard = (!self.shared.chat_tokens.load(Ordering::Acquire)).then(|| keys_missing(self.shared.reach.as_ref().map_or("", |reach| &reach.host)));
         sink.belongs_to(pane, unheard);
+        // The window reads the file that a program names for a picture, so only a program of this computer may name one.
+        lock(&sink.images).set_files_elsewhere(lock(&self.shared.machine).is_some());
         if self.shared.closed.load(Ordering::Acquire) {
             return;
         }
@@ -4454,3 +4461,7 @@ mod slow_snapshot_tests;
 #[cfg(test)]
 #[path = "session_slow_busy_pane_tests.rs"]
 mod slow_busy_pane_tests;
+/// A picture that a program names by a file: said when it is refused, and not asked of a pane of another computer (`fix150`, b461).
+#[cfg(test)]
+#[path = "session_kitty_files_tests.rs"]
+mod kitty_files_tests;
