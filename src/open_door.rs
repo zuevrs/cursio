@@ -14,9 +14,13 @@ use std::io::{ErrorKind, Read, Write};
 use std::os::unix::ffi::OsStrExt;
 #[cfg(any(feature = "gui", test))]
 use std::os::unix::ffi::OsStringExt;
+#[cfg(unix)]
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
+// Where the standard library has no Unix socket the same name is the loopback socket with a key (`os_socket`).
+#[cfg(windows)]
+use crate::os_socket::Stream as UnixStream;
 
 /// What the window is asked.
 #[derive(Clone, Debug, PartialEq, Eq)]

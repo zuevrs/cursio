@@ -10,9 +10,13 @@ use crate::open_door::Door;
 use crate::railplan::{PanelPlan, Policy, behaviour_words, level_words};
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader, Read, Write};
+#[cfg(unix)]
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
+// Where the standard library has no Unix socket the same name is the loopback socket with a key (`os_socket`).
+#[cfg(windows)]
+use crate::os_socket::Stream as UnixStream;
 
 /// Where the window listens for questions from the command line.
 pub fn socket_path() -> PathBuf {
@@ -201,9 +205,14 @@ pub fn serve(reply: impl Fn(&str) -> String + Send + 'static) -> std::io::Result
 }
 
 fn serve_at(path: &Path, reply: impl Fn(&str) -> String + Send + 'static) -> std::io::Result<()> {
+    #[cfg(unix)]
     use std::os::unix::fs::DirBuilderExt;
     if let Some(dir) = path.parent() {
+        #[cfg(unix)]
         std::fs::DirBuilder::new().recursive(true).mode(0o700).create(dir)?;
+        // Windows: the folder is under the person's own profile, which the other accounts are shut out of.
+        #[cfg(windows)]
+        std::fs::create_dir_all(dir)?;
     }
     // Another window of this user, here, answers already: it is the one that is asked.
     if UnixStream::connect(path).is_ok() {

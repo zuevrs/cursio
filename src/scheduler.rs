@@ -725,7 +725,7 @@ impl Live {
         let key = machine.unwrap_or_default().to_string();
         if !self.lines.contains_key(&key) {
             let line = match machine {
-                None => std::os::unix::net::UnixStream::connect(&self.socket)
+                None => crate::os_socket::Stream::connect(&self.socket)
                     .and_then(Line::over)
                     .map_err(|error| format!("the session server: {error}"))?,
                 Some(name) => {
@@ -836,7 +836,7 @@ impl Host for Live {
             let spawned = std::thread::Builder::new().name("schedule prompts".into()).spawn(move || {
                 let connect = || -> Result<Line, String> {
                     match machine.as_deref() {
-                        None => std::os::unix::net::UnixStream::connect(&socket)
+                        None => crate::os_socket::Stream::connect(&socket)
                             .and_then(Line::over)
                             .map_err(|error| format!("the session server: {error}")),
                         Some(name) => {

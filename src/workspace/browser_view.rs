@@ -373,7 +373,7 @@ fn button_of(button: MouseButton) -> Option<(i64, &'static str)> {
 
 /// How the panel got to the browser, found out away from the window.
 enum Reached {
-    Live(Link, std::os::unix::net::UnixStream),
+    Live(Link, crate::os_socket::Stream),
     Idle,
     NoBrowser,
     Failed(String),
@@ -1129,7 +1129,7 @@ impl Workspace {
 
     /// A view is open: a thread reads what the browser sends (and hands each picture over decoded), another writes what the
     /// person does, and a task of the window takes the news and acknowledges each frame as it is taken.
-    fn browser_live(&mut self, link: Link, stream: std::os::unix::net::UnixStream, cx: &mut Context<Self>) {
+    fn browser_live(&mut self, link: Link, stream: crate::os_socket::Stream, cx: &mut Context<Self>) {
         let link = Arc::new(link);
         let queued: Arc<Mutex<VecDeque<Event>>> = Arc::default();
         let (wake_tx, mut wake_rx) = futures::channel::mpsc::unbounded::<()>();
