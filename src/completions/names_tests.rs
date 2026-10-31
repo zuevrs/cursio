@@ -192,7 +192,7 @@ fn a_computer_without_a_server_or_with_a_slow_or_a_broken_one_says_nothing_and_e
         }
     }
     // Two waits of 300 ms, a long way from the five seconds that the hung server would have taken.
-    assert!(began.elapsed() < Duration::from_secs(4), "{:?}", began.elapsed());
+    assert!(began.elapsed() < crate::testkit::slack_below(Duration::from_secs(4), Duration::from_secs(5)), "{:?}", began.elapsed());
     // No machine is named by a config that names none.
     assert_eq!(said(Names::Machines, false, Duration::from_millis(300), three_panes, no_config).1, "");
 }
@@ -201,7 +201,7 @@ fn a_computer_without_a_server_or_with_a_slow_or_a_broken_one_says_nothing_and_e
 fn a_slow_answer_is_given_up_at_the_limit_a_quick_one_is_given_and_a_panic_is_nothing() {
     let began = Instant::now();
     assert_eq!(bounded(Duration::from_millis(50), || { std::thread::sleep(Duration::from_secs(5)); 1 }), None);
-    assert!(began.elapsed() < Duration::from_secs(2), "{:?}", began.elapsed());
+    assert!(began.elapsed() < crate::testkit::slack_below(Duration::from_secs(2), Duration::from_secs(5)), "{:?}", began.elapsed());
     assert_eq!(bounded(Duration::from_secs(5), || 7), Some(7));
     assert_eq!(bounded(Duration::from_secs(5), || -> u32 { panic!("odd") }), None);
 }

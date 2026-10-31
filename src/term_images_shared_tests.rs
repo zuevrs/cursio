@@ -279,7 +279,7 @@ fn a_file_or_an_object_that_holds_no_picture_is_refused_for_a_png_and_the_reason
     let mut store = ImageStore::new();
     assert_eq!(store.handle_kitty(&naming("a=T,f=100,t=s,i=4", name.as_bytes()), 0, 0, 0), None);
     assert_eq!(store.len(), 0);
-    assert_eq!(store.refusal().as_deref(), Some("the shared memory does not hold a picture"));
+    assert_eq!(store.refusal(), Some("the shared memory does not hold a picture"));
 }
 
 #[test]
@@ -323,7 +323,7 @@ fn a_link_to_dev_zero_and_a_file_that_has_gone_are_refused_at_once() {
     assert_eq!(store.handle_kitty(&naming_path("a=T,f=32,s=2048,v=2048,t=f,i=1", &link), 0, 0, 0), None);
     assert!(store.refusal().is_some_and(|why| why.contains("system folders")), "{:?}", store.refusal());
     assert_eq!(store.handle_kitty(&naming_path("a=T,f=100,t=f,i=2", &link), 0, 0, 0), None);
-    assert!(began.elapsed() < std::time::Duration::from_secs(10), "{:?}", began.elapsed());
+    assert!(began.elapsed() < crate::testkit::slack_for(std::time::Duration::from_secs(10)), "{:?}", began.elapsed());
     // A file that was there when the program wrote its name and is gone when the window looks.
     let file = dir.join("tty-graphics-protocol-gone.png");
     std::fs::write(&file, png(2, 2)).unwrap();
@@ -350,7 +350,7 @@ fn a_file_that_is_a_picture_with_a_pipe_put_in_its_place_is_not_waited_for() {
         let mut store = ImageStore::new();
         let _ = tx.send((store.handle_kitty(&payload, 0, 0, 0), store.len()));
     });
-    assert_eq!(rx.recv_timeout(std::time::Duration::from_secs(10)).expect("the read came back"), (None, 0));
+    assert_eq!(rx.recv_timeout(crate::testkit::slack_for(std::time::Duration::from_secs(10))).expect("the read came back"), (None, 0));
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -445,7 +445,7 @@ fn a_program_that_sends_a_thousand_pictures_in_a_second_leaves_the_store_within_
     }
     assert_eq!(store.len(), MAX_IMAGES, "the oldest went, the newest are kept");
     assert!(store.get(1000).is_some() && store.get(1).is_none());
-    assert!(began.elapsed() < std::time::Duration::from_secs(30), "{:?}", began.elapsed());
+    assert!(began.elapsed() < crate::testkit::slack_for(std::time::Duration::from_secs(30)), "{:?}", began.elapsed());
 }
 
 #[test]

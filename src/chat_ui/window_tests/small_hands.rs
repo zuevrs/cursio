@@ -262,10 +262,10 @@ fn a_double_click_on_a_picture_of_an_answer_asks_the_window_to_look_at_it_and_on
     let heard = asked.clone();
     let _listening = cx.update(|cx| {
         cx.subscribe(&view, move |_, event: &ChatEvent, _| {
-            if let ChatEvent::ViewPicture(picture) = event {
-                if let crate::chat_ui::picture_menu::Of::File(path) = &picture.of {
-                    heard.borrow_mut().push(path.clone());
-                }
+            if let ChatEvent::ViewPicture(picture) = event
+                && let crate::chat_ui::picture_menu::Of::File(path) = &picture.of
+            {
+                heard.borrow_mut().push(path.clone());
             }
         })
     });

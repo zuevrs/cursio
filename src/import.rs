@@ -1685,4 +1685,5 @@ mod disk_failure_tests;
 mod keys_tests;
 #[cfg(test)]
 mod wide_tests;
+#[cfg(test)]
 mod cell_tests;

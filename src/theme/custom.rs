@@ -35,11 +35,15 @@ static NAMES: Mutex<Vec<&'static str>> = Mutex::new(Vec::new());
 /// look is called by a name of its own words, and not by the new one.
 const MOST_NAMES: usize = 4096;
 
+/// The list, the mistakes and what each look written by hand was when it was last good.
+#[cfg(test)]
+type Own = (&'static [Scheme], Vec<Mistake>, Vec<(String, Scheme)>);
+
 #[cfg(test)]
 thread_local! {
     /// What a test puts in the place of the program's list, on its own thread: the list is the program's one, and tests that run side
-    /// by side must not change it for each other. The list, the mistakes and what each look written by hand was when it was last good.
-    static OWN: std::cell::RefCell<Option<(&'static [Scheme], Vec<Mistake>, Vec<(String, Scheme)>)>> = const { std::cell::RefCell::new(None) };
+    /// by side must not change it for each other.
+    static OWN: std::cell::RefCell<Option<Own>> = const { std::cell::RefCell::new(None) };
 }
 
 #[cfg(test)]
