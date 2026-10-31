@@ -121,6 +121,17 @@ impl Kind {
     }
 }
 
+/// The picture before the name of a file or a folder, said once for every list of them: the rows of the tree here, and the rows that the
+/// `@` of a Thread's field offers (`chat_ui::offer_icon`), so the same file wears the same picture in both. A file is told by its name
+/// (`Kind`), a type that is not known has the plain page and nothing drawn for it alone, and a folder has its own, open when `open`.
+pub fn icon_of(name: &str, dir: bool, open: bool) -> &'static str {
+    match (dir, open) {
+        (false, _) => Kind::of(name).icon(),
+        (true, true) => assets::FOLDER_OPEN,
+        (true, false) => assets::FOLDER,
+    }
+}
+
 /// Whether a row is a file or a folder, and not a note that stands where one would be.
 pub fn is_path(id: &str) -> bool {
     !id.contains(STAND_IN)
@@ -422,15 +433,7 @@ fn row(ix: usize, entry: &TreeEntry, picked: bool, pressed: bool, shown: &Shown,
                 })
                 .into_any_element()
         })
-        .child(glyph(
-            match (dir, open) {
-                (false, _) => Kind::of(&label).icon(),
-                (true, true) => assets::FOLDER_OPEN,
-                (true, false) => assets::FOLDER,
-            },
-            crate::controls::ICON,
-            if dir { theme.text_dim } else { theme.text_faint },
-        ))
+        .child(glyph(icon_of(&label, dir, open), crate::controls::ICON, if dir { theme.text_dim } else { theme.text_faint }))
         .child(
             div()
                 .id(("file-name", ix))
