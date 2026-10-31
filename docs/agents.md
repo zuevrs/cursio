@@ -72,6 +72,17 @@ Agents can use Cursio too. `cursio mcp` is a Model Context Protocol server with 
 `cursio mcp install` adds it to the agents' own lists of servers, and `cursio mcp tools` lists the tools. `--read-only` leaves
 out every tool that types into a pane. A tool never types into, answers or ends the pane of the agent that calls it.
 
+`cursio actions` is the one list of what an agent can ask Cursio to do: every verb of the command line and every tool of the MCP
+server. `cursio actions --json` is the same for a program to read: for each verb its name, one line, its flags, and whether it takes
+`--json` (what it prints can be read by a program) and `--machine` (the Cursio of another computer does it); for each tool its name,
+title, first sentence, group, level, effect and arguments. It is made of the tables that `--help` and the MCP server are made of, so a
+verb or a tool that is added is in it by itself.
+
+```sh
+cursio actions
+cursio actions --json
+```
+
 ```sh
 cursio mcp tools
 cursio mcp status

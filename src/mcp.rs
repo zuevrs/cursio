@@ -2022,6 +2022,57 @@ pub fn is_builtin_tool_name(name: &str) -> bool {
         .any(|tool| tool.name == name)
 }
 
+// ---- the list of the tools, for `cursio actions` ----------------------------------------------------------------------------------------
+
+/// A tool of the server as `cursio actions` lists it (`build105`, t7): what a program needs to choose a tool, without the whole schema.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Listed {
+    pub name: &'static str,
+    pub title: &'static str,
+    /// The first sentence of what the tool does: `cursio mcp tools` and the server's own `tools/list` have all of it.
+    pub about: String,
+    /// The group that `--panes`, `--browser`, `--screen`, `--project` and `--publish` give: `panes`, `browser`, `screen`, `project` or `publish`.
+    pub group: &'static str,
+    /// The level of `--tools` and `chat_tools` that first has it (`Tool::level`): `read`, `panes` or `all`.
+    pub level: &'static str,
+    /// What it may do: `reads` (looks), `acts` (changes what is easily put back) or `does` (may do anything).
+    pub effect: &'static str,
+    /// Reaches out to the web, or takes in what is not the user's.
+    pub web: bool,
+    /// Each argument, and whether the tool needs it.
+    pub args: Vec<(&'static str, bool)>,
+}
+
+/// The first sentence of a tool's words, on one line: up to the first full stop that is followed by a blank, and no more than 200 letters (cut
+/// at the end of a whole cluster, never in the middle of one).
+fn first_sentence(text: &str) -> String {
+    let one_line = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let end = one_line.match_indices(". ").next().map_or(one_line.len(), |(at, _)| at + 1);
+    crate::graphemes::head(&one_line[..end], 200).to_string()
+}
+
+/// Every built-in tool of the server, from the table that the server lists and calls them by (`all_tools`, and so `cursio mcp tools --all` and
+/// `tools/list`): the tools that plugins add while they run come and go with the plugins and are not in it.
+pub fn listing() -> Vec<Listed> {
+    all_tools(&Options::default())
+        .iter()
+        .map(|tool| Listed {
+            name: tool.name,
+            title: tool.title,
+            about: first_sentence(tool.about),
+            group: tool.group.option().trim_start_matches('-'),
+            level: tool.level(),
+            effect: match tool.effect {
+                Effect::Reads => "reads",
+                Effect::Acts => "acts",
+                Effect::Does => "does",
+            },
+            web: tool.web,
+            args: tool.args.iter().map(|arg| (arg.name, arg.need)).collect(),
+        })
+        .collect()
+}
+
 /// The screen's tools: pictures of windows, the mouse and the keyboard.
 /// `only` are the apps they are kept to (all of them when there are none).
 pub fn screen_tools(only: Vec<String>) -> Vec<Tool> {
@@ -3401,6 +3452,9 @@ mod ask_hold_tests;
 mod text_folding_tests;
 #[cfg(test)]
 mod tool_names_tests;
+/// The list of the built-in tools that `cursio actions` prints, held to the server's own `tools/list` (build105, t7).
+#[cfg(test)]
+mod listing_tests;
 
 /// What the Model Context Protocol requires of the words of a server, as a table that the tests run over every answer (fix135 s5).
 #[cfg(test)]
