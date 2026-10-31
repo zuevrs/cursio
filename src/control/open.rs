@@ -29,12 +29,15 @@ note, as a tab that a program opened does.
 ";
 
 /// What `cursio -e --help` says.
-pub(super) const E_USAGE: &str = "usage: cursio -e [--wait [--timeout SECONDS]] [--name NAME] COMMAND [-- ARGUMENT...]
+pub(super) const E_USAGE: &str = "usage: cursio -e [--wait [--timeout SECONDS] | --close] [--name NAME] COMMAND [-- ARGUMENT...]
 
 Runs COMMAND in a new tab, in the folder you are in, and ends when the tab is open. The tab is named after the command. COMMAND alone is a
 command line (`cursio -e \"npm run dev\"`); a program and its arguments are written with -- between them (`cursio -e ls -- -la`).
 With --wait it waits for the program to end and ends with the code the program ended with (124 when --timeout ran out first); the program
 is then run by sh, so the aliases and functions of your shell are not there.
+With --close the tab ends by itself when the program ends well; a program that fails leaves the tab open, with what it printed and the code it
+ended with, until you press Return. The program is run by sh too, and --close does not go with --wait (--wait ends the tab with the program,
+whatever its code).
 A command that starts an agent with more power than the agent that runs this command has is refused, as `cursio spawn --run` refuses it.
 ";
 
@@ -334,6 +337,24 @@ fn typed_for(line: &str, wait: bool) -> String {
     }
 }
 
+/// What is typed into the new tab's shell to run `line` and end the tab when the program ends well (`-e --close`). As for `--wait` the shell
+/// BECOMES the program, so that the pane's end is the program's code and a pane that ends well is closed with its tab (`pane_exited`). The
+/// program is a small script of `sh` that runs the line in a subshell (`eval`, so that its quotes and operators stay its own and an `exit` in it
+/// ends only the subshell) and, when it failed, says how and waits for Return before it ends, so that what the program printed stays on the
+/// screen to be read. A pane that ends badly is closed too once Return has been pressed. The line is IN the script, as `eval`'s word, and not an
+/// argument after it: what a start line asks for is read from the typed text (`power::asked_by` takes the words of an `sh -c` script and of an
+/// `eval` as lines), and a line that stood apart from the script would be a helper that a cap cannot see.
+fn typed_to_close(line: &str) -> String {
+    let script = format!("{CLOSE_RUN}{}{CLOSE_END}", crate::agents::quoted(line));
+    format!("exec sh -c {}\r", crate::agents::quoted(&script))
+}
+
+/// What `typed_to_close` says before the line: it is run in a subshell.
+const CLOSE_RUN: &str = "(eval ";
+
+/// What it says after the line.
+const CLOSE_END: &str = r#"); code=$?; if [ "$code" -ne 0 ]; then printf '\n[ended with code %s: press Return to close this tab]\n' "$code"; read -r _; fi; exit "$code""#;
+
 /// The name of the tab: the program (after any `NAME=value` that comes first), and the plain words that follow it, up to three. `tidy_name`
 /// makes of it what a name may be.
 fn tab_name_for(line: &str) -> Option<String> {
@@ -351,14 +372,15 @@ fn tab_name_for(line: &str) -> Option<String> {
     crate::wire::tidy_name(&name)
 }
 
-/// `cursio -e [--wait] [--timeout SECONDS] [--name NAME] COMMAND [-- ARGUMENT...]`: `cursio tab new --name N -- COMMAND` with the tab named
-/// by the command, the front tab left for the one that a person asked for, and a wait that ends with the program's own code.
+/// `cursio -e [--wait [--timeout SECONDS] | --close] [--name NAME] COMMAND [-- ARGUMENT...]`: `cursio tab new --name N -- COMMAND` with the tab
+/// named by the command, the front tab left for the one that a person asked for, a wait that ends with the program's own code, or a tab that
+/// ends itself when the program ends well.
 pub(super) fn run_in_tab(rest: &[String]) -> Done {
     if matches!(rest, [one] if one == "--help" || one == "-h") {
         print!("{E_USAGE}");
         return Ok(0);
     }
-    let args = Args::read(rest, &["--wait"], &["--name", "--timeout"]).map_err(|message| {
+    let args = Args::read(rest, &["--wait", "--close"], &["--name", "--timeout"]).map_err(|message| {
         if message.ends_with("is not an option of this command") {
             format!("{message} (the arguments of the command go after --: cursio -e ls -- -la)")
         } else {
@@ -369,6 +391,10 @@ pub(super) fn run_in_tab(rest: &[String]) -> Done {
         return Err("-e wants a command to run (cursio -e COMMAND, with its arguments after --)".to_string());
     }
     let wait = args.flag(&["--wait"]);
+    let close = args.flag(&["--close"]);
+    if close && wait {
+        return Err("--close does not go with --wait: --wait ends the tab with the program, whatever its code".to_string());
+    }
     let timeout = args.seconds(&["--timeout"])?;
     if timeout.is_some() && !wait {
         return Err("--timeout goes with --wait".to_string());
@@ -384,6 +410,10 @@ pub(super) fn run_in_tab(rest: &[String]) -> Done {
     if wait {
         for pane in &mut panes {
             pane.input = Some(typed_for(&words, true));
+        }
+    } else if close {
+        for pane in &mut panes {
+            pane.input = Some(typed_to_close(&words));
         }
     }
     check_machine_power(caller, &panes.iter().filter_map(|pane| pane.input.as_deref()).collect::<Vec<_>>())?;
@@ -420,3 +450,7 @@ fn waited_for(line: &mut Line, caller: Option<u32>, pane: u32, timeout: Option<D
 
 #[cfg(test)]
 mod tests;
+
+// What `-e --close` types and what it does when the program ends well and when it does not (`build96_tabs_panes_keys_moves`, t11).
+#[cfg(test)]
+mod close_tests;

@@ -358,11 +358,13 @@ usage: cursio                 open the window
                               alone in a terminal opens the folder it is in. A path that is not there is said, exit 2. With
                               --machine NAME the path is a folder of that Computer, written in full, and its tab opens behind
                               the front one
-       cursio -e [--name NAME] [--wait] [--timeout SECONDS] COMMAND [-- ARGUMENT...]
+       cursio -e [--name NAME] [--wait [--timeout SECONDS] | --close] COMMAND [-- ARGUMENT...]
                               run COMMAND in a new tab, in the folder you are in, named by the command, and end when the tab
                               is open; with --wait wait for the program to end and end with its code (124 when --timeout runs
-                              out). The arguments of the program go after --. A command that starts a helper with more power
-                              than its Manager has is refused whole, exit 5, as cursio spawn refuses it
+                              out); with --close the tab ends by itself when the program ends well, and a program that fails
+                              leaves it open, with what it printed, until Return. The arguments of the program go after --.
+                              A command that starts a helper with more power than its Manager has is refused whole, exit 5,
+                              as cursio spawn refuses it
        cursio --safe          open the window or run the server with all plugins off
        cursio --list          list the panes the session server is running
        cursio --kill-server   end the session server and everything it runs
