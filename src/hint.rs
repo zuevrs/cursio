@@ -90,21 +90,97 @@ pub const NAME_LINE: &str = crate::cursio_hint_name_line!();
 /// The five lines together, under 920 characters.
 pub const TEXT: &str = crate::cursio_hint_text!();
 
-/// The five lines as a slice.
+/// The five lines as a slice: what the pins of the five ask for (the note itself is put together from `Line`).
+#[cfg(test)]
 pub const LINES: [&str; 5] = [WHERE_LINE, ACT_LINE, PLUGINS_LINE, PICTURES_LINE, SENDER_LINE];
 
-/// The lines of the note: the five, and the one that asks for a name for the tab when `name_tabs`.
-pub fn lines(name_tabs: bool) -> Vec<&'static str> {
-    let mut said = LINES.to_vec();
-    if name_tabs {
-        said.push(NAME_LINE);
+/// A line of the note, for the switch that keeps it (`build105`, t4): the five that were always said, each under a key of its own
+/// (`tell_where` to `tell_sender`), and the one that asks for a name, which `agents_name_tabs` keeps.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Line {
+    Where,
+    Act,
+    Plugins,
+    Pictures,
+    Sender,
+    Name,
+}
+
+impl Line {
+    /// The lines in the order the note says them.
+    pub const IN_ORDER: [Line; 6] = [Line::Where, Line::Act, Line::Plugins, Line::Pictures, Line::Sender, Line::Name];
+
+    /// The five that have a switch of their own (the sixth has `agents_name_tabs`).
+    pub const SWITCHED: [Line; 5] = [Line::Where, Line::Act, Line::Plugins, Line::Pictures, Line::Sender];
+
+    /// What the line says.
+    pub fn text(self) -> &'static str {
+        match self {
+            Line::Where => WHERE_LINE,
+            Line::Act => ACT_LINE,
+            Line::Plugins => PLUGINS_LINE,
+            Line::Pictures => PICTURES_LINE,
+            Line::Sender => SENDER_LINE,
+            Line::Name => NAME_LINE,
+        }
     }
-    said
+
+    /// The key of the config that keeps it.
+    pub fn key(self) -> &'static str {
+        match self {
+            Line::Where => "tell_where",
+            Line::Act => "tell_act",
+            Line::Plugins => "tell_plugins",
+            Line::Pictures => "tell_pictures",
+            Line::Sender => "tell_sender",
+            Line::Name => "agents_name_tabs",
+        }
+    }
+}
+
+/// Which lines of the note are said: a switch for each line. `TODAY` is the note as it was before the switches: the five, and not the one
+/// that asks for a name.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Kept([bool; 6]);
+
+impl Kept {
+    /// The five lines on and the naming line off: the note that every session has always been given.
+    pub const TODAY: Kept = Kept([true, true, true, true, true, false]);
+
+    /// No line at all.
+    pub const NONE: Kept = Kept([false; 6]);
+
+    /// Whether this line is said.
+    pub fn has(self, line: Line) -> bool {
+        self.0[line as usize]
+    }
+
+    /// The same, with this line said or not.
+    pub fn with(mut self, line: Line, on: bool) -> Kept {
+        self.0[line as usize] = on;
+        self
+    }
+}
+
+/// The lines of a note, in order: the ONE place where a note is put together (the hook's reply, `cursio hint` and its tests all ask here).
+pub fn lines_of(kept: Kept) -> Vec<&'static str> {
+    Line::IN_ORDER.into_iter().filter(|line| kept.has(*line)).map(Line::text).collect()
+}
+
+/// The note: its lines, one under the other; nothing when no line is kept.
+pub fn note_of(kept: Kept) -> String {
+    lines_of(kept).join("\n")
+}
+
+/// The lines of the note: the five, and the one that asks for a name for the tab when `name_tabs`.
+#[cfg(test)]
+pub fn lines(name_tabs: bool) -> Vec<&'static str> {
+    lines_of(Kept::TODAY.with(Line::Name, name_tabs))
 }
 
 /// The note as the start of a session says it: its lines, one under the other. With the line for naming off it is `TEXT`, byte for byte.
 pub fn note(name_tabs: bool) -> String {
-    lines(name_tabs).join("\n")
+    note_of(Kept::TODAY.with(Line::Name, name_tabs))
 }
 
 const USAGE: &str = "\
@@ -127,19 +203,25 @@ pub fn output_for(pane: Option<u32>, json: bool) -> Option<String> {
 }
 
 /// What `cursio hint` prints for `pane`, with the line that asks an agent to name its tab when the person turned `agents_name_tabs` on.
+#[cfg(test)]
 pub fn output_with(pane: Option<u32>, json: bool, name_tabs: bool) -> Option<String> {
+    output_of(pane, json, Kept::TODAY.with(Line::Name, name_tabs))
+}
+
+/// What `cursio hint` prints for `pane`, with the lines that the person's switches keep (`Config::note_kept`).
+pub fn output_of(pane: Option<u32>, json: bool, kept: Kept) -> Option<String> {
     let pane = pane?;
     if json {
         Some(
             serde_json::json!({
                 "pane": pane,
-                "hint": note(name_tabs),
-                "lines": lines(name_tabs),
+                "hint": note_of(kept),
+                "lines": lines_of(kept),
             })
             .to_string(),
         )
     } else {
-        Some(note(name_tabs))
+        Some(note_of(kept))
     }
 }
 
@@ -159,7 +241,7 @@ pub fn command(args: &[String]) -> i32 {
             }
         }
     }
-    if let Some(out) = output_with(pane_from_env(), json, crate::config::Config::load().0.agents_name_tabs) {
+    if let Some(out) = output_of(pane_from_env(), json, crate::config::Config::load().0.note_kept()) {
         println!("{out}");
     }
     0
@@ -248,6 +330,59 @@ mod tests {
         ] {
             assert!(NAME_LINE.contains(needle), "missing {needle:?} in {NAME_LINE:?}");
         }
+    }
+
+    // build105 (t4): the five lines are five switches, and the note is put together in ONE function from them. All on is the five lines of
+    // `TEXT` byte for byte, which the pins above still hold; the rest of these say what a switch off takes out.
+    #[test]
+    fn all_five_on_is_the_note_that_was_always_said_byte_for_byte_and_the_lines_have_a_key_each() {
+        assert_eq!(note_of(Kept::TODAY), TEXT);
+        assert_eq!(lines_of(Kept::TODAY), LINES.to_vec());
+        assert_eq!(note_of(Kept::TODAY.with(Line::Name, true)), format!("{TEXT}\n{NAME_LINE}"));
+        assert_eq!(note_of(Kept::NONE), "");
+        assert!(lines_of(Kept::NONE).is_empty());
+        // The five that have a switch are the five of `LINES`, in its order, and the sixth is the naming line.
+        assert_eq!(Line::SWITCHED.map(Line::text), LINES);
+        assert_eq!(Line::IN_ORDER.map(Line::text), [WHERE_LINE, ACT_LINE, PLUGINS_LINE, PICTURES_LINE, SENDER_LINE, NAME_LINE]);
+        let keys: Vec<&str> = Line::IN_ORDER.iter().map(|line| line.key()).collect();
+        assert_eq!(keys, ["tell_where", "tell_act", "tell_plugins", "tell_pictures", "tell_sender", "agents_name_tabs"]);
+        // Every line is told once and a line is never empty or two lines in one.
+        for line in Line::IN_ORDER {
+            assert!(!line.text().is_empty() && !line.text().contains('\n'), "{line:?}");
+        }
+    }
+
+    #[test]
+    fn a_switch_off_takes_out_its_line_and_only_its_line() {
+        for line in Line::SWITCHED {
+            let kept = Kept::TODAY.with(line, false);
+            assert!(!kept.has(line));
+            let said = lines_of(kept);
+            assert_eq!(said.len(), 4, "{line:?}: {said:?}");
+            assert!(!said.contains(&line.text()), "{line:?}");
+            for other in Line::SWITCHED.into_iter().filter(|other| *other != line) {
+                assert!(said.contains(&other.text()), "{other:?} is still said when {line:?} is off");
+            }
+            // The switch turned on again is the note as it was.
+            assert_eq!(note_of(kept.with(line, true)), TEXT);
+        }
+        // One line alone, and each of them alone, is that line and no newline.
+        for line in Line::IN_ORDER {
+            assert_eq!(note_of(Kept::NONE.with(line, true)), line.text());
+        }
+    }
+
+    #[test]
+    fn cursio_hint_prints_the_lines_that_the_switches_keep_in_text_and_in_json() {
+        let kept = Kept::TODAY.with(Line::Plugins, false).with(Line::Name, true);
+        let text = output_of(Some(4), false, kept).expect("in pane 4");
+        assert_eq!(text, note_of(kept));
+        assert!(!text.contains(PLUGINS_LINE) && text.ends_with(NAME_LINE), "{text}");
+        let json: serde_json::Value = serde_json::from_str(&output_of(Some(4), true, kept).expect("in pane 4 json")).expect("valid json");
+        assert_eq!(json["hint"], text);
+        assert_eq!(json["lines"].as_array().map(Vec::len), Some(5));
+        assert_eq!(output_of(None, false, kept), None, "outside a pane it still prints nothing");
+        assert_eq!(output_of(Some(4), false, Kept::TODAY), Some(TEXT.to_string()), "all on is what `cursio hint` always printed");
     }
 
     #[test]

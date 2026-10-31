@@ -355,6 +355,9 @@ pub enum Pick {
     AgentsNameTabs(bool),
     /// What the number on the Dock icon counts (`dock_badge_counts`: the asks unless the file says `waiting_and_done`).
     DockBadgeCounts(crate::config::DockCounts),
+    /// Whether the note at the start of a session says one of its five lines (`tell_where` to `tell_sender`: on unless the file says off).
+    /// The line that asks for a name has its own pick, `AgentsNameTabs`.
+    TellLine(crate::hint::Line, bool),
 }
 
 /// A number as it is written in the file: what was clicked to, and not the
@@ -613,6 +616,7 @@ impl Pick {
             Pick::KeymapPrefix(None) => vec![Change::Unset { table: "", key: "keymap_prefix" }],
             Pick::AgentsNameTabs(on) => one("", "agents_name_tabs", Setting::Bool(*on)),
             Pick::DockBadgeCounts(counts) => one("", "dock_badge_counts", Setting::Text(counts.word().to_string())),
+            Pick::TellLine(line, on) => one("", line.key(), Setting::Bool(*on)),
         }
     }
 

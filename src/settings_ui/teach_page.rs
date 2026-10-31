@@ -9,6 +9,7 @@
 //! The caps are `[orchestration]` of the config, which the server reads at each start, so a change is in force at once.
 
 use super::*;
+use crate::hint::Line;
 use crate::library::{Agent as Who, Folders, Library, State as Has};
 use crate::library_cmd::{self, Said};
 use crate::library_skills;
@@ -112,6 +113,65 @@ pub(super) fn name_tabs_words(on: bool) -> &'static str {
     }
 }
 
+/// What the row of one line of the note says (`build105`, t4): its title, what the line tells the agent, the name the switch has for a
+/// script, and the words a search finds the row by.
+pub(super) struct TellLineWords {
+    pub title: &'static str,
+    pub about: &'static str,
+    pub probe: &'static str,
+    pub search: &'static str,
+}
+
+/// The five lines, as their rows say them: each is told from the agent's side, as the note does.
+pub(super) fn tell_line_words(line: Line) -> TellLineWords {
+    match line {
+        Line::Where => TellLineWords {
+            title: "Tell it where it is",
+            about: "That it is in a Cursio pane, with other agents in the tab",
+            probe: "tell-where",
+            search: "tell agents note line where pane tab location tell_where",
+        },
+        Line::Act => TellLineWords {
+            title: "Tell it how to act",
+            about: "When it may start other agents, and the commands for it",
+            probe: "tell-act",
+            search: "tell agents note line act how start message helper worktree commands tell_act",
+        },
+        Line::Plugins => TellLineWords {
+            title: "Tell it about plugins",
+            about: "How to write a Cursio plugin",
+            probe: "tell-plugins",
+            search: "tell agents note line plugins plugin rust guide tell_plugins",
+        },
+        Line::Pictures => TellLineWords {
+            title: "Tell it about pictures",
+            about: "That a question it asks can show a picture",
+            probe: "tell-pictures",
+            search: "tell agents note line pictures picture image question card tell_pictures",
+        },
+        Line::Sender => TellLineWords {
+            title: "Tell it who is writing",
+            about: "That text from another agent is not your word",
+            probe: "tell-sender",
+            search: "tell agents note line sender another agent text permission mark tell_sender",
+        },
+        // The sixth line has its own switch, above (`NAME_TABS`).
+        Line::Name => TellLineWords { title: NAME_TABS, about: "", probe: "agents-name-tabs", search: "agents_name_tabs" },
+    }
+}
+
+/// What a press on the switch of a line picks: its own key and nothing else.
+fn tell_line_pick(line: Line) -> fn(bool) -> Pick {
+    match line {
+        Line::Where => |on| Pick::TellLine(Line::Where, on),
+        Line::Act => |on| Pick::TellLine(Line::Act, on),
+        Line::Plugins => |on| Pick::TellLine(Line::Plugins, on),
+        Line::Pictures => |on| Pick::TellLine(Line::Pictures, on),
+        Line::Sender => |on| Pick::TellLine(Line::Sender, on),
+        Line::Name => Pick::AgentsNameTabs,
+    }
+}
+
 /// What the row of the switch for bringing a tab to the front says of it: what an agent can do with a tab, with the switch on and off.
 pub(super) fn focus_words(on: bool) -> &'static str {
     if on {
@@ -149,7 +209,7 @@ impl SettingsView {
             (each < EACH.1).then(|| Pick::AgentsEach(each + 1)),
             cx,
         );
-        vec![
+        let mut items = vec![
             Item::Heading("What agents are told"),
             self.row_told(
                 TELL_AGENTS,
@@ -157,6 +217,12 @@ impl SettingsView {
                 "tell agents hint session start cursio",
                 tell_switch,
             ),
+        ];
+        // The five lines of that note, each its own switch (`build105`, t4): all on is the note as it always was.
+        for line in Line::SWITCHED {
+            items.push(self.tell_line_row(line, self.config.tell_agents, cx));
+        }
+        items.extend([
             self.row_told(
                 NAME_TABS,
                 Some((SharedString::from(name_tabs_words(name_tabs)), theme.text_dim)),
@@ -188,7 +254,17 @@ impl SettingsView {
                 "teach tab tabs focus front go note move allow agents bring may_focus",
                 focus_switch,
             ),
-        ]
+        ]);
+        items
+    }
+
+    /// The row of one of the five lines of the note: a switch under the note's own, saying what the line tells. While the note is off the
+    /// row says that the line is said when the note is on, so a person is not left to wonder why a switch that is on tells nothing.
+    fn tell_line_row(&self, line: Line, note_on: bool, cx: &mut Context<Self>) -> Item {
+        let words = tell_line_words(line);
+        let switch = self.switch(words.probe, self.config.tells(line), tell_line_pick(line), cx);
+        let about = if note_on { words.about.to_string() } else { format!("{}. Said when the note is on", words.about) };
+        self.row_told(words.title, Some((SharedString::from(about), self.theme.text_dim)), words.search, switch)
     }
 
     /// What the page says of the note at the start of a session and of the tabs that agents bring forward, for tests.
