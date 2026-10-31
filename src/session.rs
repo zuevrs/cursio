@@ -262,6 +262,9 @@ pub struct Sink {
     pub images: Arc<Mutex<crate::term_images::ImageStore>>,
     /// What decides whether a conversation that the pane's output says is one (see `chat::Token`).
     chatter: Mutex<Chatter>,
+    /// Whether the server's picture of the pane has come (`restore`): a pane that a window attached to is empty until it does, and a pane of a far
+    /// computer says that it is loading while it has not (`Terminal::loading_from`, `t5` of `build97_p3_threads_browser_computers`).
+    first_screen: AtomicBool,
 }
 
 /// What a sink knows of the conversation that its pane may hold.
@@ -291,7 +294,19 @@ impl Sink {
             apc: Mutex::new(crate::term_images::ApcParser::default()),
             images: Arc::new(Mutex::new(crate::term_images::ImageStore::new())),
             chatter: Mutex::new(Chatter::default()),
+            first_screen: AtomicBool::new(false),
         })
+    }
+
+    /// Whether the server's picture of the pane has come: from then on the pane has its screen, and no line says that it is loading.
+    pub fn has_first_screen(&self) -> bool {
+        self.first_screen.load(Ordering::Acquire)
+    }
+
+    /// What a window that is driven by a test is given when the server's picture of the pane comes (`Reply::Screen`).
+    #[cfg(test)]
+    pub fn restore_for_test(&self, cols: u16, rows: u16, bytes: &[u8]) {
+        self.restore(cols, rows, bytes);
     }
 
     /// Says which pane this is, and what its server does about chats: `unheard` is what the pane is told, once, when it
@@ -405,6 +420,8 @@ impl Sink {
             parser.advance(&mut *self.term.lock(), piece);
         }
         self.found.changed();
+        // Said before the wake, so that the frame that the wake asks for finds the pane loaded.
+        self.first_screen.store(true, Ordering::Release);
         self.proxy.wake();
     }
 
@@ -1054,6 +1071,16 @@ impl Session {
     /// Whether panes outlive the window.
     pub fn persistent(&self) -> bool {
         self.shared.persistent
+    }
+
+    /// The name of the Computer that this session talks to, when it is not this Mac (`Session::remote` knows it; a session of this Mac has none).
+    pub fn machine_name(&self) -> Option<String> {
+        lock(&self.shared.machine).clone()
+    }
+
+    #[cfg(test)]
+    pub fn set_machine_for_test(&self, name: &str) {
+        *lock(&self.shared.machine) = Some(name.to_string());
     }
 
     /// The panes the server was already running when we connected.

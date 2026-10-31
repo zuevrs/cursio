@@ -130,3 +130,25 @@ fn a_first_connection_that_is_refused_once_leaves_nothing_behind_and_the_next_tr
     assert_eq!(session.condition(), Condition::Up);
     assert_eq!(far.tries(), 2);
 }
+
+#[test]
+fn the_first_screen_of_a_far_pane_is_told_by_its_sink_and_how_long_the_wait_for_it_is_is_measured() {
+    // `Terminal::loading_from` says `Loading from NAME` after `LOADING_AFTER` of a pane that is blank, and takes the line away with the first screen (`t5`
+    // of `build97_p3_threads_browser_computers`). What it needs is this: the sink knows the moment the picture is whole, and not before. The wait is
+    // measured as the person has it, from the window's ask to the picture: over this line (4,000 bytes a second, ten thousand bytes of picture) 3.3 s
+    // on the mini (2026-10-31, the printed `t5 measured`), eight times what a pane waits before it says so, and over a fast line a few milliseconds,
+    // which the pane never says anything for.
+    let (far, _inputs) = far_with_a_picture(Filter::Slow(4_000));
+    let session = far.session(QUIET, QUIET).expect("a real server of this build");
+    let (sink, _told) = pane_of(&session, 7);
+    assert!(!sink.has_first_screen(), "a pane that has asked for nothing has no screen");
+    let began = Instant::now();
+    look(&session);
+    assert!(!sink.has_first_screen(), "the picture is seconds of the line away, and a pane that has just asked has none");
+    let came = within(Duration::from_secs(10), || sink.has_first_screen());
+    let waited = began.elapsed();
+    eprintln!("t5 measured: the first screen of a pane over a line of 4,000 bytes a second came {waited:?} after the window asked for it");
+    assert!(came, "the picture never came through a line of 4,000 bytes a second");
+    assert!(screen_of(&sink).contains(LAST), "the sink says the screen is there when the picture is whole");
+    assert!(waited > crate::terminal::LOADING_AFTER, "the wait ({waited:?}) is longer than what a pane waits before it says it is loading");
+}
