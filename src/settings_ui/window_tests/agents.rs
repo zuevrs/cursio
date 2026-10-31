@@ -48,6 +48,7 @@ pub(super) const NOT_PRESSED: &[(&str, &str)] = &[
     ("cursor-blink-*", "a segment: the pill of a tab whose root is 24 high"),
     ("scroll-speed-*", "a segment: the pill of a tab whose root is 24 high"),
     ("font-thicken-*", "a segment: the pill of a tab whose root is 24 high"),
+    ("terminal-scrollbar-*", "a segment: the pill of a tab whose root is 24 high"),
     ("menubar-click-*", "a segment: the pill of a tab whose root is 24 high"),
     ("voice-language-*", "a segment: the pill of a tab whose root is 24 high"),
     ("voice-mode-*", "a segment: the pill of a tab whose root is 24 high"),

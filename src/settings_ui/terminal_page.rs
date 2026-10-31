@@ -65,6 +65,12 @@ pub(super) const PADDING: (&str, &str) = (
 /// How far a press on the padding's arrows moves it, in points.
 const PADDING_STEP: f32 = 2.0;
 
+/// What the Scrollbar row says under its title, and the words a search for it goes by.
+pub(super) const SCROLLBAR: (&str, &str) = (
+    "Automatic shows it while the history moves",
+    "scrollbar scroll bar thumb history track always never hide show automatic fade overlay terminal pane scrolling",
+);
+
 /// What the three rows of the output lenses say under their titles, and the words a search for them goes by. Each says what the switch is for, the door of
 /// the lens, and that a lens starts only when it is asked for: off hides the door and does nothing more.
 pub(super) const LENS_JSON: (&str, &str) = (
@@ -243,6 +249,17 @@ impl SettingsView {
         let shell_says = self.switch("shell-integration", config.terminal.shell_integration, Pick::ShellIntegration, cx);
         let marks = self.switch("command-blocks", config.terminal.command_blocks, Pick::CommandBlocks, cx);
         let folded = self.switch("transient-prompts", config.terminal.transient_prompts, Pick::TransientPrompts, cx);
+        let bar = self.segments(
+            "terminal-scrollbar",
+            &[
+                ("Automatic", config::ScrollbarSetting::Automatic),
+                ("Always", config::ScrollbarSetting::Always),
+                ("Never", config::ScrollbarSetting::Never),
+            ],
+            config.terminal.scrollbar,
+            Pick::TerminalScrollbar,
+            cx,
+        );
         let lens_json = self.switch("lens-json", config.terminal.lens_json, Pick::LensJson, cx);
         let lens_frames = self.switch("lens-stacktrace", config.terminal.lens_stacktrace, Pick::LensStacktrace, cx);
         let lens_long = self.switch("lens-long", config.terminal.lens_long, Pick::LensLong, cx);
@@ -337,6 +354,7 @@ impl SettingsView {
             self.row("Smooth scrolling", SMOOTH_SCROLL.0, SMOOTH_SCROLL.1, smooth),
             self.row("Overscroll", self.overscroll_words(), OVERSCROLL.1, pulled),
             self.row("Scroll speed", SCROLL_SPEED.0, SCROLL_SPEED.1, speed),
+            self.row("Scrollbar", SCROLLBAR.0, SCROLLBAR.1, bar),
             Item::Heading("Computers"),
             self.row("Echo at once on remote panes", REMOTE_ECHO.0, REMOTE_ECHO.1, echo),
             Item::Heading("Commands"),
@@ -509,6 +527,11 @@ impl SettingsView {
     /// What the rows about the room of a pane say, for tests and scripts.
     pub(super) fn describe_room(&self) -> String {
         format!("  pane room: padding {:.0} pt\n", config::padding_of(self.config.terminal.padding).round())
+    }
+
+    /// What the Scrollbar row says, for tests and scripts.
+    pub(super) fn describe_scrollbar(&self) -> String {
+        format!("  scrollbar: {}\n", self.config.terminal.scrollbar.word())
     }
 
     /// What the three rows of the output lenses say, for tests and scripts: whether each lens has its door.

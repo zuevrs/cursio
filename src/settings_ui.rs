@@ -1292,6 +1292,7 @@ impl SettingsView {
             + &self.describe_cells()
             + &self.describe_room()
             + &self.describe_lenses()
+            + &self.describe_scrollbar()
     }
 
     /// What the font section says, for tests: what is chosen, and what that comes to.
@@ -3521,6 +3522,7 @@ impl SettingsView {
                 ("Smooth scrolling", terminal_page::SMOOTH_SCROLL.0.to_string(), terminal_page::SMOOTH_SCROLL.1, None),
                 ("Overscroll", self.overscroll_words().to_string(), terminal_page::OVERSCROLL.1, None),
                 ("Scroll speed", terminal_page::SCROLL_SPEED.0.to_string(), terminal_page::SCROLL_SPEED.1, None),
+                ("Scrollbar", terminal_page::SCROLLBAR.0.to_string(), terminal_page::SCROLLBAR.1, None),
                 ("Echo at once on remote panes", terminal_page::REMOTE_ECHO.0.to_string(), terminal_page::REMOTE_ECHO.1, None),
                 (
                     command_row::COMMAND_LINE_TITLE,

@@ -283,3 +283,4 @@ mod remote_control;
 mod font_cells;
 mod pane_room;
 mod lens_rows;
+mod scrollbar;

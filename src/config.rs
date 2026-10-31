@@ -375,6 +375,49 @@ impl<'de> Deserialize<'de> for CursorShapeSetting {
     }
 }
 
+/// When the bar over a pane's history is drawn, as `[terminal] scrollbar` says it. `automatic` is what the panes have always done (the library's way:
+/// it shows while the history is moved or pointed at and fades after); `always` shows it whenever there is history to scroll; `never` draws none,
+/// and the wheel, the keys and a drag in the text still scroll.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ScrollbarSetting {
+    #[default]
+    Automatic,
+    Always,
+    Never,
+}
+
+impl ScrollbarSetting {
+    /// The setting a word names, in any case; what is not one is none.
+    pub fn from_word(word: &str) -> Option<ScrollbarSetting> {
+        match word.trim().to_ascii_lowercase().as_str() {
+            "automatic" | "auto" => Some(ScrollbarSetting::Automatic),
+            "always" => Some(ScrollbarSetting::Always),
+            "never" => Some(ScrollbarSetting::Never),
+            _ => None,
+        }
+    }
+
+    /// How the file says it.
+    pub fn word(self) -> &'static str {
+        match self {
+            ScrollbarSetting::Automatic => "automatic",
+            ScrollbarSetting::Always => "always",
+            ScrollbarSetting::Never => "never",
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for ScrollbarSetting {
+    /// A word that is no setting, or a value that is no word, is `automatic` with a note: a scrollbar is not a reason to refuse the whole file.
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let value = toml::Value::deserialize(deserializer)?;
+        Ok(value.as_str().and_then(ScrollbarSetting::from_word).unwrap_or_else(|| {
+            note!("config: terminal.scrollbar {value} is not automatic, always or never; automatic is used");
+            ScrollbarSetting::Automatic
+        }))
+    }
+}
+
 /// Whether a pane's cursor blinks, as `[terminal] cursor_blink` says it. `off` (the usual) never does, as the panes have always been; `on` always
 /// does; `auto` does when the program asks for a blinking cursor (`printf '\e[1 q'`, which a shell's own setting may also say).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -658,6 +701,8 @@ pub struct TerminalConfig {
     pub lens_stacktrace: bool,
     /// The same for the line, and the palette's command, that fold a long output (`lens_long`).
     pub lens_long: bool,
+    /// When the bar over a pane's history is drawn: `automatic` (as it always was), `always` or `never` (`scrollbar`).
+    pub scrollbar: ScrollbarSetting,
 }
 
 /// The least and the most that `scroll_speed` may be: a quarter of what the wheel scrolls, to five times as much (Tern's 25 to 500 per cent).
@@ -747,6 +792,7 @@ impl Default for TerminalConfig {
             lens_json: true,
             lens_stacktrace: true,
             lens_long: true,
+            scrollbar: ScrollbarSetting::Automatic,
         }
     }
 }
@@ -2908,6 +2954,9 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # lens_json = true
 # lens_stacktrace = true
 # lens_long = true
+# When the bar over a pane's history is drawn: "automatic" (while the history is moved or pointed at, fading after, as it always was), "always"
+# (whenever there is history to scroll) or "never" (the wheel and the keys still scroll).
+# scrollbar = "automatic"
 
 # [window]
 # width = 1180
@@ -6136,3 +6185,5 @@ mod pane_room_tests;
 #[cfg(test)]
 mod lens_doors_tests;
 
+#[cfg(test)]
+mod scrollbar_tests;
