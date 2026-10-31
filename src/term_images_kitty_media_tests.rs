@@ -229,11 +229,14 @@ fn a_pane_of_another_computer_reads_no_file_but_takes_a_picture_that_is_sent() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+// build102 t6: shared memory is taken now (`term_images_shared_tests.rs` holds what it takes and what it refuses). What this line pinned, that a
+// name of shared memory is refused whole, is mended to the new fact: an object that is not there is refused as a file that is not there is, and
+// the reason says that it is shared memory.
 #[test]
-fn shared_memory_and_a_way_that_is_not_known_are_not_taken_and_say_so() {
+fn shared_memory_that_is_not_there_and_a_way_that_is_not_known_are_not_taken_and_say_so() {
     let mut store = ImageStore::new();
     assert_eq!(store.handle_kitty(&named_by_bytes("a=T,f=100,t=s,i=1", b"/cursio-test-shm"), 0, 0, 0), None);
-    assert!(store.refusal().is_some_and(|why| why.contains("shared memory")), "{:?}", store.refusal());
+    assert!(store.refusal().is_some_and(|why| why.contains("shared memory") && why.contains("not there")), "{:?}", store.refusal());
     assert_eq!(store.handle_kitty(&named_by_bytes("a=T,f=100,t=x,i=2", b"/tmp/x"), 0, 0, 0), None);
     assert!(store.refusal().is_some_and(|why| why.contains("not known")), "{:?}", store.refusal());
     // The medium that is said to be direct is the same as none.
