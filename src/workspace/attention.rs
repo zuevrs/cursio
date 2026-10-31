@@ -309,6 +309,7 @@ impl Workspace {
         match news {
             News::Appeared(info) => self.adopt(&info, window, cx),
             News::Named { pane, name } => {
+                let by_program = self.panes.get(&pane).and_then(|entry| entry.own_name.clone());
                 if let Some(entry) = self.panes.get_mut(&pane) {
                     entry.own_name = tabs::non_empty(name.as_deref()).map(str::to_string);
                 }
@@ -317,7 +318,8 @@ impl Workspace {
                     .iter_mut()
                     .find(|tab| matches!(tab.root, Node::Leaf(only) if only == pane))
                 {
-                    tab.name = name;
+                    // A program's word (`cursio name`) never takes the place of a name that a person typed (`build105`, t1).
+                    tab.name = tab_naming::after_program_named(tab.name.as_deref(), by_program.as_deref(), name.as_deref());
                 }
                 self.touch(cx);
                 cx.notify();
