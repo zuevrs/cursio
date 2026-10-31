@@ -60,8 +60,15 @@ impl Relay {
         let place = sock.to_path_buf();
         let done = std::thread::spawn(move || pump_with_steer(io::BufReader::new(adapter_input), io::sink(), link, Some(&place)));
         let relay = Relay { told, adapter: Some(adapter), _daemon: daemon, done: Some(done) };
-        let until = Instant::now() + Duration::from_secs(5);
+        let until = Instant::now() + crate::testkit::slack_for(Duration::from_secs(5));
         while !sock.exists() && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        // The file is there from the bind, the socket listens a moment after it and the file is shut a moment after that (`peer::bind_private`): a test
+        // that connects, or reads the mode, at once finds a socket that refuses or a file as the umask made it. The relay is ready when its file is shut;
+        // one that never is is left to the test that pins the mode, after the deadline.
+        let shut = |sock: &Path| std::fs::symlink_metadata(sock).is_ok_and(|meta| meta.mode() & 0o777 == 0o600);
+        while sock.exists() && !shut(sock) && Instant::now() < until {
             std::thread::sleep(Duration::from_millis(5));
         }
         if sock.exists() {

@@ -1315,7 +1315,7 @@ mod tests {
     }
 
     fn soon() -> Instant {
-        Instant::now() + Duration::from_secs(5)
+        Instant::now() + crate::testkit::slack_for(Duration::from_secs(5))
     }
 
     // ---- the framing
@@ -1396,7 +1396,7 @@ mod tests {
             from_proxy.write_all(&chunk).unwrap();
         }
         from_proxy.write_all(b"x").unwrap();
-        match link.incoming.recv_timeout(Duration::from_secs(10)) {
+        match link.incoming.recv_timeout(crate::testkit::slack_for(Duration::from_secs(10))) {
             Ok(Incoming::Closed(Some(why))) => assert!(why.contains("line"), "{why}"),
             other => panic!("expected Closed with line limit error, got {other:?}"),
         }
@@ -1866,7 +1866,7 @@ mod tests {
         let begun = Instant::now();
         drop(Proxy(Some(child)));
         assert!(!alive(pid), "still running");
-        assert!(begun.elapsed() < Duration::from_secs(10));
+        assert!(begun.elapsed() < crate::testkit::slack_below(Duration::from_secs(10), Duration::from_secs(30)));
     }
 
     #[test]
@@ -1911,7 +1911,7 @@ mod tests {
         assert_eq!(next_json(&mut out_lines, 2)["result"]["turn"]["id"], "turn-live-7");
 
         // Wait briefly for the steer socket listener to be ready, then steer via the side-channel socket with an ACP prompt number.
-        let until = Instant::now() + Duration::from_secs(2);
+        let until = Instant::now() + crate::testkit::slack_for(Duration::from_secs(2));
         while !steer_sock.exists() && Instant::now() < until {
             std::thread::sleep(Duration::from_millis(5));
         }
