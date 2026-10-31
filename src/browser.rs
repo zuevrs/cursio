@@ -20,8 +20,10 @@
 
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
+#[cfg(unix)]
 use std::os::fd::{FromRawFd, RawFd};
 use std::os::unix::net::UnixStream;
+#[cfg(unix)]
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -531,6 +533,7 @@ fn already_sandboxed() -> bool {
 
 /// Runs the browser, with pipes in place of a port: they are its file
 /// descriptors 3 (what it is told) and 4 (what it says).
+#[cfg(unix)]
 fn launch(browser: &Path, profile: &str, headed: bool) -> std::io::Result<(Child, std::fs::File, std::fs::File)> {
     let dir = data_for(profile).join("profile");
     std::fs::create_dir_all(&dir)?;
@@ -589,8 +592,17 @@ fn launch(browser: &Path, profile: &str, headed: bool) -> std::io::Result<(Child
     Ok((child, to, from))
 }
 
+/// On Windows there are no descriptors 3 and 4 to give: the pipes would be handles made with `CreatePipe` that the child inherits, which is a
+/// later step of the port, so it says so.
+#[cfg(windows)]
+fn launch(browser: &Path, profile: &str, headed: bool) -> std::io::Result<(Child, std::fs::File, std::fs::File)> {
+    let _ = (browser, profile, headed);
+    Err(crate::os_pty::not_yet("starting the browser on pipes"))
+}
+
 /// A pipe whose ends are not 0, 1, 2, 3 or 4 (which the browser has its own
 /// uses for), and are not kept by what is run.
+#[cfg(unix)]
 fn pipe() -> std::io::Result<(RawFd, RawFd)> {
     let mut ends = [0 as RawFd; 2];
     // SAFETY: fills in two descriptors.
@@ -2653,8 +2665,10 @@ fn ensure(profile: &str, headed: bool, idle: f64) -> Result<(), String> {
         .stdin(Stdio::null())
         .stdout(log_file.try_clone().map_err(|error| error.to_string())?)
         .stderr(log_file);
+    // Windows has no session to start: the host there is detached by creation flags (M4), and the browser cannot be started there yet (`launch`).
     // SAFETY: only starts a session of its own, so that the browser outlives
     // whatever it was started from.
+    #[cfg(unix)]
     unsafe {
         command.pre_exec(|| {
             libc::setsid();
