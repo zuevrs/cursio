@@ -1155,3 +1155,17 @@ mod tests {
         assert_eq!(decoder.feed(b"z"), [Key::Char('z')]);
     }
 }
+
+/// Only a Windows build runs this; it compiles away on the other systems.
+#[cfg(all(test, windows))]
+mod windows_tests {
+    use super::*;
+
+    #[test]
+    fn a_console_is_no_terminal_for_this_program_until_the_port_reads_it() {
+        assert!(Raw::on(0).is_none());
+        assert!(!is_tty(0) && !is_tty(1));
+        assert_eq!(columns(1), 80);
+        restore_now();
+    }
+}

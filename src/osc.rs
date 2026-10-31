@@ -497,6 +497,7 @@ impl Taps {
 }
 
 /// What this Mac calls itself.
+#[cfg(unix)]
 pub fn this_mac() -> String {
     let mut buffer = [0u8; 256];
     // SAFETY: the buffer is valid for the length given.
@@ -507,6 +508,12 @@ pub fn this_mac() -> String {
     let end = buffer.iter().position(|byte| *byte == 0).unwrap_or(buffer.len());
     let name = String::from_utf8_lossy(&buffer[..end]).into_owned();
     name.strip_suffix(".local").unwrap_or(&name).to_string()
+}
+
+/// What a Windows computer calls itself: the name the system keeps in `COMPUTERNAME`, or the words that the call gives where the name cannot be read.
+#[cfg(windows)]
+pub fn this_mac() -> String {
+    std::env::var("COMPUTERNAME").ok().filter(|name| !name.is_empty()).unwrap_or_else(|| "this Mac".to_string())
 }
 
 /// The path in what `OSC 7` or an `OSC 8` `file:` address says (`file://host/path`, with the path in percent-encoding),
@@ -1503,6 +1510,14 @@ mod tests {
             found.extend(taps.hear(&[*byte]).into_iter().map(|(_, tap)| tap));
         }
         assert_eq!(found, vec![Tap::CommandStart, Tap::CommandEnd { exit: Some(7) }]);
+    }
+
+    /// Only a Windows build runs this: the name of the computer is the one in `COMPUTERNAME`, and the words for none where there is not one.
+    #[cfg(windows)]
+    #[test]
+    fn a_windows_computer_is_called_by_its_computer_name_or_by_the_words_for_none() {
+        assert!(!this_mac().is_empty());
+        assert_eq!(file_path_for(b"file://localhost/a", &this_mac()).as_deref(), Some("/a"));
     }
 
     #[test]
