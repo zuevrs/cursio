@@ -105,6 +105,20 @@ pub fn is_alive(pid: Pid) -> bool {
     false
 }
 
+/// Whether the process `pid` is there, as another user's is too: signal 0 that is let through, or refused for want of the right to send it.
+/// It is what a caller asks that looks at programs it did not start (a session that says which process holds it).
+#[cfg(unix)]
+pub fn exists(pid: Pid) -> bool {
+    pid > 0 && signal_to(pid, 0).map_or_else(|error| error.raw_os_error() == Some(libc::EPERM), |()| true)
+}
+
+/// Whether a program is there needs `OpenProcess` (M4), which also answers for one of another user; until then it cannot tell, and says no.
+#[cfg(windows)]
+pub fn exists(pid: Pid) -> bool {
+    let _ = pid;
+    false
+}
+
 /// Asks every program of the group `pgid` (the number of the one that began it, see `own_group`) to end (`SIGTERM`).
 #[cfg(unix)]
 pub fn terminate_group(pgid: Pid) -> io::Result<()> {
@@ -326,6 +340,19 @@ mod tests {
     }
 
     #[test]
+    fn a_process_is_there_by_its_number_and_a_number_that_is_not_a_process_is_not() {
+        let mut child = sleeper();
+        let pid = child.id() as Pid;
+        assert!(exists(pid) && exists(std::process::id() as Pid), "programs that run are there");
+        let _ = kill_hard(pid);
+        child.wait().unwrap();
+        assert!(!exists(pid), "what was waited for is gone");
+        for number in [0, -1, 0x7fff_fff0] {
+            assert!(!exists(number), "{number}");
+        }
+    }
+
+    #[test]
     fn a_group_that_is_hung_up_is_told_so_and_a_child_alone_is_asked_by_the_child() {
         let mut leader = group_of_two();
         let group = leader.id() as Pid;
@@ -354,7 +381,7 @@ mod windows_tests {
             assert_eq!(error.kind(), io::ErrorKind::Unsupported, "{error}");
             assert!(error.to_string().ends_with("is not available on Windows yet"), "{error}");
         }
-        assert!(!is_alive(4242) && !is_group_alive(4242));
+        assert!(!is_alive(4242) && !is_group_alive(4242) && !exists(4242));
     }
 
     #[test]

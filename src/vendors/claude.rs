@@ -753,7 +753,7 @@ fn alive(pid: i64) -> bool {
         return false;
     }
     // Signal 0 only asks; not being let to send it says the program is there.
-    unsafe { libc::kill(pid, 0) == 0 || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM) }
+    crate::os_process::exists(pid)
 }
 
 /// `going` asks for the sessions that are going on as well (see `live_in`): the lists of the earlier ones leave them out.
