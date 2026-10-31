@@ -48,9 +48,9 @@ pub(crate) fn reloaded_config() -> Config {
 
 pub fn run() {
     crate::logging::init();
-    // The looks that came from other terminals (`cursio import`) are read before anything is dressed in one.
+    // The looks that came from other terminals (`cursio import`) and those a person wrote by hand are read before anything is dressed in one.
     for problem in theme::custom::reload(&crate::import::schemes_dir()) {
-        eprintln!("cursio: a look that came from another terminal: {problem}");
+        eprintln!("cursio: a look in the folder of looks: {problem}");
     }
     let config = reloaded_config();
 

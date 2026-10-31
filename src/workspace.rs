@@ -347,6 +347,9 @@ mod keys_agent;
 mod program_tiles;
 #[cfg(all(test, feature = "offscreen"))]
 mod program_tiles_tests;
+// The looks that a person writes by hand, in the window (build101 t3).
+#[cfg(all(test, feature = "offscreen"))]
+mod look_hand_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};

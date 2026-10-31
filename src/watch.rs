@@ -236,7 +236,12 @@ pub fn start(root: &Path) -> Result<(Watch, UnboundedReceiver<()>), String> {
 
 /// Sorts what the system heard, and wakes when it is time. It ends when it is told to, when the listening is let go of
 /// (nothing can come then), or when nobody is waiting for the wakes.
-fn sort(heard: mpsc::Receiver<Heard>, wake: UnboundedSender<()>, mut rules: Rules, mut debounce: Debounce) {
+fn sort(heard: mpsc::Receiver<Heard>, wake: UnboundedSender<()>, mut rules: Rules, debounce: Debounce) {
+    sort_by(heard, wake, move |event| rules.hears(event), debounce);
+}
+
+/// `sort`, with what is news said by `hears`: a project has its rules (`Rules`), a folder of looks its own (`looks_heard`).
+fn sort_by(heard: mpsc::Receiver<Heard>, wake: UnboundedSender<()>, mut hears: impl FnMut(&Event) -> bool, mut debounce: Debounce) {
     loop {
         let got = match debounce.due() {
             Some(due) => heard.recv_timeout(due.saturating_duration_since(Instant::now())),
@@ -245,7 +250,7 @@ fn sort(heard: mpsc::Receiver<Heard>, wake: UnboundedSender<()>, mut rules: Rule
         match got {
             Ok(Heard::Stop) | Err(RecvTimeoutError::Disconnected) => return,
             Ok(Heard::Event(event)) => {
-                if rules.hears(&event) {
+                if hears(&event) {
                     debounce.event(Instant::now());
                 }
             }
@@ -255,6 +260,49 @@ fn sort(heard: mpsc::Receiver<Heard>, wake: UnboundedSender<()>, mut rules: Rule
             return;
         }
     }
+}
+
+/// Whether a change is news for the looks that a person wrote by hand (`schemes/NAME.toml`): a file of the folder that is a `.toml`
+/// (an editor's temporary files are not), the folder itself (made, moved or taken away), and anything the system lost track of.
+/// `dir` is the folder as the system names it.
+pub fn looks_heard(event: &Event, dir: &Path) -> bool {
+    if event.need_rescan() {
+        return true;
+    }
+    if !matters(&event.kind) {
+        return false;
+    }
+    event.paths.is_empty()
+        || event.paths.iter().any(|path| path == dir || (path.parent() == Some(dir) && path.extension().is_some_and(|extension| extension == "toml")))
+}
+
+/// Starts listening to the folder of the looks written by hand, here on this computer. The wakes come on the receiver, one for a stretch
+/// of changes (`Debounce`: after a quarter of a second of quiet, and not less than a second apart), so that a file that is saved is read
+/// within about a second. The folder may not be there yet (it is made by the person who writes the first look): the folder above it is
+/// listened to then, to hear it made, and the last answer is false; a caller that finds the folder there at a wake asks again, and
+/// the answer is true, for the folder itself is what is listened to then. What cannot be listened to (the system refuses, or the folder
+/// above is not there either) is the reason in words.
+pub fn start_schemes(dir: &Path) -> Result<(Watch, UnboundedReceiver<()>, bool), String> {
+    let inside = dir.is_dir();
+    let listened = if inside { dir } else { dir.parent().ok_or("there is no folder above it")? };
+    let listened = listened.canonicalize().map_err(|why| why.to_string())?;
+    // Where the folder is, or will be, as the system names it.
+    let named = if inside { listened.clone() } else { listened.join(dir.file_name().ok_or("it has no name")?) };
+    let (heard, sorted) = mpsc::channel();
+    let sender = heard.clone();
+    let mut watcher = ::notify::recommended_watcher(move |event: ::notify::Result<Event>| {
+        if let Ok(event) = event {
+            let _ = sender.send(Heard::Event(event));
+        }
+    })
+    .map_err(|why| why.to_string())?;
+    watcher.watch(&listened, RecursiveMode::NonRecursive).map_err(|why| why.to_string())?;
+    let (wake, woken) = unbounded();
+    std::thread::Builder::new()
+        .name("cursio-schemes-watch".to_string())
+        .spawn(move || sort_by(sorted, wake, move |event| looks_heard(event, &named), Debounce::new(QUIET, EVERY)))
+        .map_err(|why| why.to_string())?;
+    Ok((Watch { _watcher: watcher, stop: heard }, woken, inside))
 }
 
 /// Starts listening to a plugin folder (`src/`, `Cargo.toml`, `plugin.toml`) with a 300 ms
@@ -775,5 +823,68 @@ mod tests {
             named.len() - storm.len(),
             news.iter().take(3).collect::<Vec<_>>()
         );
+    }
+
+    // ---- the looks that a person wrote by hand (build101 t3) ------------------------------------------------------
+
+    fn change(kind: EventKind, path: PathBuf) -> Event {
+        Event::new(kind).add_path(path)
+    }
+
+    #[test]
+    fn a_change_to_a_toml_file_of_the_folder_of_looks_is_news_and_an_editors_files_and_other_folders_are_not() {
+        use ::notify::event::{AccessKind, CreateKind, DataChange, Flag, RemoveKind};
+        let dir = PathBuf::from("/config/cursio/schemes");
+        let data = EventKind::Modify(ModifyKind::Data(DataChange::Content));
+        assert!(looks_heard(&change(data, dir.join("midnight.toml")), &dir));
+        assert!(looks_heard(&change(EventKind::Create(CreateKind::File), dir.join("new.toml")), &dir));
+        assert!(looks_heard(&change(EventKind::Remove(RemoveKind::File), dir.join("old.toml")), &dir));
+        // A file that is renamed over another (how an editor saves) is a change of the file that is left.
+        assert!(looks_heard(&change(EventKind::Modify(ModifyKind::Name(::notify::event::RenameMode::To)), dir.join("midnight.toml")), &dir));
+        // The folder itself: made (heard from the folder above), moved or taken away.
+        assert!(looks_heard(&change(EventKind::Create(CreateKind::Folder), dir.clone()), &dir));
+        assert!(looks_heard(&change(EventKind::Remove(RemoveKind::Folder), dir.clone()), &dir));
+        // What is not a look's file: an editor's swap, backup and lock files, notes, a file of the folder above, a file deeper down.
+        for other in ["midnight.toml.swp", "midnight.toml~", "midnight.toml.lock", "4913", "notes.txt", "midnight.toml.bak"] {
+            assert!(!looks_heard(&change(data, dir.join(other)), &dir), "{other}");
+        }
+        assert!(!looks_heard(&change(data, PathBuf::from("/config/cursio/state.json")), &dir));
+        assert!(!looks_heard(&change(data, dir.join("deeper/midnight.toml")), &dir));
+        assert!(!looks_heard(&change(data, PathBuf::from("/config/cursio/schemes-old/midnight.toml")), &dir));
+        // A file read, and the labels that Finder puts on a file, are not changes.
+        assert!(!looks_heard(&change(EventKind::Access(AccessKind::Read), dir.join("midnight.toml")), &dir));
+        assert!(!looks_heard(&change(EventKind::Modify(ModifyKind::Metadata(MetadataKind::Extended)), dir.join("midnight.toml")), &dir));
+        // What the system lost track of is news: something changed.
+        assert!(looks_heard(&Event::new(EventKind::Other).set_flag(Flag::Rescan), &dir));
+    }
+
+    #[test]
+    fn the_folder_of_looks_is_heard_when_it_is_made_and_when_a_file_is_saved_in_it() {
+        let config = folder("looks");
+        let dir = config.join("schemes");
+        assert!(start_schemes(&config.join("is/not/there/schemes")).is_err(), "no folder above, nothing to listen to");
+        let (_first, mut woken, inside) = start_schemes(&dir).expect("the folder above is listened to");
+        assert!(!inside, "the folder is not there yet");
+        // A listening that has just begun tells of what happens a moment late: the folder is made again until the making is heard.
+        let until = Instant::now() + Duration::from_secs(60);
+        let mut heard = false;
+        while !heard && Instant::now() < until {
+            let _ = fs::remove_dir_all(&dir);
+            fs::create_dir_all(&dir).unwrap();
+            heard = wakes_within(&mut woken, Duration::from_millis(1500));
+        }
+        assert!(heard, "the making of the folder was not heard in a minute");
+        // Now that it is there it is listened to itself, and a file saved in it is heard.
+        let (_second, mut woken, inside) = start_schemes(&dir).expect("the folder is listened to");
+        assert!(inside);
+        let mut heard = false;
+        let mut round = 0;
+        while !heard && Instant::now() < until {
+            round += 1;
+            fs::write(dir.join("midnight.toml"), format!("accent = \"#00000{}\"\n", round % 10)).unwrap();
+            heard = wakes_within(&mut woken, Duration::from_millis(1500));
+        }
+        assert!(heard, "a file saved in the folder was not heard in a minute");
+        let _ = fs::remove_dir_all(&config);
     }
 }

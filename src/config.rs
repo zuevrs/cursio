@@ -1781,8 +1781,9 @@ impl LeftOut {
     }
 }
 
-/// The line and the column (counted in bytes, from 1) of the byte `at` of `text`.
-fn place_in(text: &str, at: usize) -> (usize, usize) {
+/// The line and the column (counted in bytes, from 1) of the byte `at` of `text`. The files of looks written by hand say their mistakes
+/// the same way (`theme::custom`).
+pub(crate) fn place_in(text: &str, at: usize) -> (usize, usize) {
     let before = &text.as_bytes()[..at.min(text.len())];
     let line = before.iter().filter(|byte| **byte == b'\n').count() + 1;
     let column = before.len() - before.iter().rposition(|byte| *byte == b'\n').map_or(0, |end| end + 1) + 1;
