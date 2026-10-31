@@ -357,6 +357,8 @@ pub struct TerminalView {
     /// The room round the text of the pane at its sides, in points (`terminal.padding`): the pane's body is laid out with it, and a block's strip
     /// is drawn in what there is of it left of the text (`strip_room`).
     pub padding: f32,
+    /// Which of the lenses over a block's output have their doors shown (`terminal.lens_*`); see `lens_shown`.
+    pub lenses: crate::config::LensDoors,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -462,6 +464,7 @@ impl TerminalView {
             smooth_asks: 0,
             copy_flash: crate::copy_flash::Flash::default(),
             padding: crate::config::PADDING_USUAL,
+            lenses: crate::config::LensDoors::default(),
             _subscriptions: subscriptions,
         }
     }
@@ -1908,6 +1911,41 @@ impl TerminalView {
         }
     }
 
+    /// Which lenses have their doors shown, as `[terminal]` says: the lines of the More list of a block change at the next frame, and a
+    /// lens that is at work keeps its line (`lens_shown`).
+    pub fn set_lenses(&mut self, lenses: crate::config::LensDoors, cx: &mut Context<Self>) {
+        if self.lenses != lenses {
+            self.lenses = lenses;
+            cx.notify();
+        }
+    }
+
+    /// Whether the door of a lens is shown on a block: the lens's switch is on, or the lens is at work on that block already, and then the way
+    /// back from it (Raw JSON, Unfold Frames, Unfold Long Output) is always there. A lens that is off and not at work is not on the block at all.
+    fn lens_shown(&self, lens: crate::blocks::OutputLens, key: i64, cx: &App) -> bool {
+        use crate::blocks::OutputLens;
+        let on = match lens {
+            OutputLens::Json => self.lenses.json,
+            OutputLens::Stacktrace => self.lenses.stacktrace,
+            OutputLens::Long => self.lenses.long,
+        };
+        on || match lens {
+            OutputLens::Long => self.terminal.read(cx).is_folded(key as u64),
+            _ => self.lens_at_work(key),
+        }
+    }
+
+    /// The blocks in view as the pane offers them: a block whose lens has no door shown has none, so it has no line for it in its More list.
+    fn mask_lenses(&self, ticks: &mut [Tick], cx: &App) {
+        for tick in ticks {
+            if let Some(lens) = tick.lens
+                && !self.lens_shown(lens, Self::block_key(tick), cx)
+            {
+                tick.lens = None;
+            }
+        }
+    }
+
     /// How much room the strip of a block has left of the text: all of its 12 points where the padding is as it always was or more, what the padding
     /// is where that is less.
     pub(crate) fn strip_room(&self) -> f32 {
@@ -2554,7 +2592,8 @@ impl TerminalView {
         if !self.terminal.read(cx).command_blocks || cell_h < 1.0 {
             return Vec::new();
         }
-        let (ticks, offset, screen) = self.visible_ticks(cx);
+        let (mut ticks, offset, screen) = self.visible_ticks(cx);
+        self.mask_lenses(&mut ticks, cx);
         // The row of the pane that a line of the grid is on: the scroll alone, or what the folds leave of the pane.
         let row_of = |line: i32| -> i32 { screen.as_ref().map_or(line + offset, |screen| screen.row_near(line)) };
         self.block_spans = ticks
@@ -2647,6 +2686,17 @@ impl TerminalView {
             }
         }
         laid
+    }
+
+    /// Whether a lens of a block that is drawn over its output (formatted JSON, the table of a listing, the tree of a program) is at work on it.
+    fn lens_at_work(&self, key: i64) -> bool {
+        self.active_lenses.contains_key(&key)
+    }
+
+    /// How many blocks have a lens at work: the window's tests ask it, since the lenses themselves are private to the view.
+    #[cfg(test)]
+    pub(crate) fn lenses_at_work(&self) -> usize {
+        self.active_lenses.len()
     }
 
     fn block_key(tick: &Tick) -> i64 {
@@ -2869,7 +2919,7 @@ impl TerminalView {
         let (theme, this) = (self.theme, cx.entity().downgrade());
         let lens_on = match block.lens {
             Some(crate::blocks::OutputLens::Long) => self.terminal.read(cx).is_folded(block.key as u64),
-            _ => self.active_lenses.contains_key(&block.key),
+            _ => self.lens_at_work(block.key),
         };
         let popup = PopupMenu::build(window, cx, move |mut menu, _, _| {
             menu = menu.min_w(px(MENU_WIDTH));
@@ -3805,3 +3855,5 @@ mod block_cover_window_tests;
 mod path_link_window_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod pane_room_window_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod lens_doors_window_tests;

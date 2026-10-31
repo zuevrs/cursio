@@ -282,3 +282,4 @@ mod agents_told;
 mod remote_control;
 mod font_cells;
 mod pane_room;
+mod lens_rows;

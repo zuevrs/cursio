@@ -22,3 +22,4 @@ mod bring_reach;
 mod agents_told;
 mod font_cells;
 mod pane_room;
+mod lens_rows;

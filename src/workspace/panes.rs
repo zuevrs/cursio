@@ -580,6 +580,7 @@ impl Workspace {
         let far = self.far.clone();
         let history = self.history.clone();
         let padding = crate::config::padding_of(self.config.terminal.padding);
+        let lenses = crate::config::LensDoors::of(&self.config.terminal);
         let view = cx.new(|cx| TerminalView::new(terminal.clone(), theme, font_size, window, cx));
         let mono = SharedString::from(self.config.font.family.clone());
         let tsp = cx.new(|cx| crate::tsp_view::TspView::new(view.clone(), terminal.clone(), theme, mono, cx));
@@ -592,6 +593,7 @@ impl Workspace {
             view.paste_confirm = paste_confirm;
             view.set_scrolling(wheel_speed, smooth_scroll, overscroll);
             view.padding = padding;
+            view.lenses = lenses;
             view.remote_echo = remote_echo;
             view.cursor.keys = cursor_keys;
             view.suggest = suggest;

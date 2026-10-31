@@ -299,6 +299,13 @@ impl Workspace {
             }
             cx.notify();
         }
+        if crate::config::LensDoors::of(&new.terminal) != crate::config::LensDoors::of(&old.terminal) {
+            // The More list of every block is made again with the doors that the settings say now, with no restart.
+            let doors = crate::config::LensDoors::of(&new.terminal);
+            for pane in self.panes.values() {
+                pane.view.update(cx, |view, cx| view.set_lenses(doors, cx));
+            }
+        }
         if crate::cursor_kit::Keys::of(&new.terminal) != crate::cursor_kit::Keys::of(&old.terminal) {
             // The cursor of every pane is drawn in what the settings say now, with no restart.
             let keys = crate::cursor_kit::Keys::of(&new.terminal);

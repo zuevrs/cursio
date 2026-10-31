@@ -651,6 +651,13 @@ pub struct TerminalConfig {
     /// The room round the text of a pane, in points, 0 to 24 (`PADDING_RANGE`). 12 is what the panes have always had at the sides, and the
     /// bottom has 2 less (`padding_of` and `bottom_room` say how a number is read). A Thread has the room it always had.
     pub padding: f32,
+    /// Whether a command block that printed JSON has the line that formats it in its More list (`lens_json`, on unless the file says not). Off hides only
+    /// that door: a lens starts when it is asked for, and one that is at work on a block keeps its way back.
+    pub lens_json: bool,
+    /// The same for the line that folds the frames of a stack trace (`lens_stacktrace`).
+    pub lens_stacktrace: bool,
+    /// The same for the line, and the palette's command, that fold a long output (`lens_long`).
+    pub lens_long: bool,
 }
 
 /// The least and the most that `scroll_speed` may be: a quarter of what the wheel scrolls, to five times as much (Tern's 25 to 500 per cent).
@@ -687,6 +694,28 @@ pub fn bottom_room(padding: f32) -> f32 {
     (padding - 2.0).max(0.0)
 }
 
+/// Which of the lenses over a command block's output have their doors shown (`terminal.lens_*`). A lens never starts by itself, so a lens whose
+/// door is hidden does nothing at all until the person turns it on again; one that is at work on a block keeps the line that undoes it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LensDoors {
+    pub json: bool,
+    pub stacktrace: bool,
+    pub long: bool,
+}
+
+impl Default for LensDoors {
+    fn default() -> Self {
+        LensDoors { json: true, stacktrace: true, long: true }
+    }
+}
+
+impl LensDoors {
+    /// What `[terminal]` says of them.
+    pub fn of(terminal: &TerminalConfig) -> LensDoors {
+        LensDoors { json: terminal.lens_json, stacktrace: terminal.lens_stacktrace, long: terminal.lens_long }
+    }
+}
+
 impl Default for TerminalConfig {
     fn default() -> Self {
         TerminalConfig {
@@ -715,6 +744,9 @@ impl Default for TerminalConfig {
             overscroll: false,
             remote_echo: true,
             padding: PADDING_USUAL,
+            lens_json: true,
+            lens_stacktrace: true,
+            lens_long: true,
         }
     }
 }
@@ -2870,6 +2902,12 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # (the bottom has 2 less). Under 6 points the strip of a command block, which is
 # drawn in that room, is not drawn; a program is told the new size once.
 # padding = 12
+# The lenses over the output of a command block, which a block offers in its More list when its output is JSON, a stack trace or
+# longer than two screens. A lens starts only when you ask for it. Turning one off hides its line (and, for the long output, the
+# palette's own entry) and nothing else; a lens that is at work on a block keeps the line that undoes it.
+# lens_json = true
+# lens_stacktrace = true
+# lens_long = true
 
 # [window]
 # width = 1180
@@ -6094,4 +6132,7 @@ mod cell_tests;
 
 #[cfg(test)]
 mod pane_room_tests;
+
+#[cfg(test)]
+mod lens_doors_tests;
 

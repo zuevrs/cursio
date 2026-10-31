@@ -367,6 +367,12 @@ pub enum Pick {
     FontThicken(config::Thicken),
     /// The room round the text of a pane, in points: 0 to 24, 12 as it always was (`terminal.padding`).
     TerminalPadding(f32),
+    /// Whether a command block that printed JSON has the line that formats it (`terminal.lens_json`).
+    LensJson(bool),
+    /// Whether a command block that printed a stack trace has the line that folds its frames (`terminal.lens_stacktrace`).
+    LensStacktrace(bool),
+    /// Whether a long output has the line, and the palette's command, that fold it (`terminal.lens_long`).
+    LensLong(bool),
 }
 
 /// A number as it is written in the file: what was clicked to, and not the
@@ -632,6 +638,9 @@ impl Pick {
             // A whole number is written as one, as a person would.
             Pick::TerminalPadding(room) if room.fract() == 0.0 => one("terminal", "padding", Setting::Int(*room as i64)),
             Pick::TerminalPadding(room) => one("terminal", "padding", Setting::Float(tidy(*room))),
+            Pick::LensJson(on) => one("terminal", "lens_json", Setting::Bool(*on)),
+            Pick::LensStacktrace(on) => one("terminal", "lens_stacktrace", Setting::Bool(*on)),
+            Pick::LensLong(on) => one("terminal", "lens_long", Setting::Bool(*on)),
         }
     }
 
