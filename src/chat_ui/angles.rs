@@ -39,7 +39,7 @@ const MOST_TAG: usize = 1024;
 
 /// How many bytes of the lines under a run of ticks are looked at, over a whole text, for the tick that closes it: a text that is made of ticks that never close
 /// costs this much and no more, and a run that is looked for after it is gone is read as the ticks that it is.
-const LOOK_AHEAD: usize = 64 * 1024;
+pub(super) const LOOK_AHEAD: usize = 64 * 1024;
 
 /// How far down a paragraph a code span is looked for, for one run of ticks: a span of words that runs over more than this is not one.
 const MOST_SPAN: usize = 4096;
@@ -80,7 +80,7 @@ pub(super) fn shared(words: SharedString) -> SharedString {
 
 /// What a block of HTML runs to: the blank line that ends a paragraph, or a marker that is in the line that ends it.
 #[derive(Clone, Copy, PartialEq, Debug)]
-enum Until {
+pub(super) enum Until {
     Blank,
     Marker(&'static str),
 }
@@ -212,7 +212,7 @@ fn tags_in(words: &str) -> Vec<Tag<'_>> {
 }
 
 /// A line without the `>` of the block quotes that it is in (each with the one space that may follow it).
-fn without_quotes(line: &str) -> &str {
+pub(super) fn without_quotes(line: &str) -> &str {
     let mut rest = line;
     loop {
         let (columns, text) = indent_of(rest);
@@ -224,7 +224,7 @@ fn without_quotes(line: &str) -> &str {
 }
 
 /// The columns that a line is set in by its spaces and tabs (a tab goes to the next multiple of four), and the line from its first mark.
-fn indent_of(line: &str) -> (usize, &str) {
+pub(super) fn indent_of(line: &str) -> (usize, &str) {
     let mut columns = 0;
     for (at, byte) in line.bytes().enumerate() {
         match byte {
@@ -237,7 +237,7 @@ fn indent_of(line: &str) -> (usize, &str) {
 }
 
 /// What stands after the bullet or the number of a list item, if the line begins one: a bullet or a number and a stop, and then a space or the end of the line.
-fn item_body(text: &str) -> Option<&str> {
+pub(super) fn item_body(text: &str) -> Option<&str> {
     let bytes = text.as_bytes();
     let marker = match bytes.first()? {
         b'-' | b'*' | b'+' => 1,
@@ -254,20 +254,20 @@ fn item_body(text: &str) -> Option<&str> {
 }
 
 /// The mark and the length of the fence that a line opens: three ticks or three tildes or more, and for ticks no tick in the words after them.
-fn opens_fence(text: &str) -> Option<(u8, usize)> {
+pub(super) fn opens_fence(text: &str) -> Option<(u8, usize)> {
     let mark = *text.as_bytes().first().filter(|byte| matches!(byte, b'`' | b'~'))?;
     let size = text.bytes().take_while(|byte| *byte == mark).count();
     (size >= 3 && (mark == b'~' || !text[size..].contains('`'))).then_some((mark, size))
 }
 
 /// Whether a line (from its first mark) closes the fence of `mark` and `size`: that mark at least as many times and nothing after it but blanks.
-fn closes_fence(text: &str, mark: u8, size: usize) -> bool {
+pub(super) fn closes_fence(text: &str, mark: u8, size: usize) -> bool {
     let count = text.bytes().take_while(|byte| *byte == mark).count();
     count >= size && text[count..].trim().is_empty()
 }
 
 /// What a line that begins a block of HTML runs to, or nothing where it does not begin one.
-fn starts_html_block(text: &str) -> Option<Until> {
+pub(super) fn starts_html_block(text: &str) -> Option<Until> {
     let rest = text.strip_prefix('<')?;
     if rest.starts_with("!--") {
         return Some(Until::Marker("-->"));
@@ -296,6 +296,13 @@ fn starts_html_block(text: &str) -> Option<Until> {
         }
     }
     BLOCKS.iter().any(|block| block.eq_ignore_ascii_case(name)).then_some(Until::Blank)
+}
+
+/// Where a code span stands after the line `from..end`: `span` is the length of the ticks of the one that is open over the end of the line before it (none when
+/// there is none) and is left as the one that is open over the end of this line. The tags that the line holds are of no interest to the one that asks (`soft_breaks`:
+/// a line break inside a code span is a space of the code, and is left as it is).
+pub(super) fn span_after(words: &str, from: usize, end: usize, span: &mut Option<usize>, budget: &mut usize) {
+    scan(words, from, end, span, budget, &mut Vec::new());
 }
 
 /// Reads one line of words from `from` to `end` (the end of the line), taking up the tags that stand in it and passing over what is code: `span` is the length of
