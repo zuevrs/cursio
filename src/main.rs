@@ -497,7 +497,7 @@ usage: cursio                 open the window
                               read, set and reset the settings of omp (cursio omp-config --help)
        cursio actions [--json]
                               every verb of this command line and every tool of the MCP server, as one list: the name, a
-                              line about it, its flags, and whether it takes --json and --machine; --json prints it for a
+                              line about it, its flags, and whether it takes --json and a Computer; --json prints it for a
                               program to read (cursio actions --help)
 ";
 
