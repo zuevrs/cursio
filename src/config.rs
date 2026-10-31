@@ -3425,6 +3425,44 @@ fn disk_wake_map(path: &std::path::Path) -> std::collections::BTreeMap<String, c
         .unwrap_or_default()
 }
 
+/// What each layout file was, as this process's own memory held it, the last time this process read it or wrote it (as JSON, by the
+/// file's path). Another Cursio on the same data folder may write the file in between (`session_index` says one may be there, and a trial
+/// window that was given the same home is one), and a save of the whole layout from this process's memory put back what that one had
+/// changed (`fix150`, b451; bb #6535 and #6465). A save now leaves in the file what the other wrote where this process changed nothing
+/// (`merged_layout`).
+type Synced = std::sync::Mutex<std::collections::HashMap<PathBuf, serde_json::Value>>;
+
+fn synced_store() -> &'static Synced {
+    static STORE: std::sync::OnceLock<Synced> = std::sync::OnceLock::new();
+    STORE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
+}
+
+/// The keys of a layout that stand or fall together: the numbers of the panes are of one run of the session server, `active` is a place in
+/// `tabs`, and what is parked, closed or the parent of a pane is in the same numbers. A save that changed one of them writes all of them.
+const LAYOUT_KEYS: &[&str] = &["server_id", "active", "tabs", "machines", "machine", "parents", "parked", "closed_tabs"];
+
+/// What a save puts in the layout file: each key, as a unit, from `ours` where this process changed it since it last knew the file
+/// (`known`), else as the `file` has it now. The marks of a restore, the version and the wake map are not the memory's to say: they are
+/// left out here, and the writer puts its own. None where one of the three is not a layout at all: the save then writes `ours` as it
+/// always did.
+fn merged_layout(known: &serde_json::Value, ours: &serde_json::Value, file: &serde_json::Value) -> Option<serde_json::Value> {
+    let (known, ours, file) = (known.as_object()?, ours.as_object()?, file.as_object()?);
+    let changed = |key: &str| ours.get(key) != known.get(key);
+    let layout_changed = LAYOUT_KEYS.iter().any(|key| changed(key));
+    let keys: std::collections::BTreeSet<&String> = ours.keys().chain(known.keys()).chain(file.keys()).collect();
+    let mut merged = serde_json::Map::new();
+    for key in keys {
+        if matches!(key.as_str(), "version" | "restoring" | "wake") {
+            continue;
+        }
+        let ours_say = if LAYOUT_KEYS.contains(&key.as_str()) { layout_changed } else { changed(key) };
+        if let Some(value) = if ours_say { ours.get(key) } else { file.get(key) } {
+            merged.insert(key.clone(), value.clone());
+        }
+    }
+    Some(serde_json::Value::Object(merged))
+}
+
 impl State {
     pub fn load() -> State {
         State::load_for(None)
@@ -3488,6 +3526,24 @@ impl State {
     }
 
     fn load_from(path: &std::path::Path) -> State {
+        State::load_from_in(path, synced_store())
+    }
+
+    /// `load_from`, with what this process knows of the file kept in `synced` (a test of two Cursios on one file gives each its own).
+    fn load_from_in(path: &std::path::Path, synced: &Synced) -> State {
+        let mut said = None;
+        let state = State::read_from(path, &mut said);
+        // A file that was not read (none, or one that was set aside) is known as the layout that the window begins with.
+        if let Some(known) = said.or_else(|| serde_json::to_value(&state).ok()) {
+            synced.lock().unwrap_or_else(|e| e.into_inner()).insert(path.to_path_buf(), known);
+        }
+        state
+    }
+
+    /// The layout in the file at `path`, as the window is to have it. `said` is given what the file said (as JSON) when it was read: the
+    /// window's memory differs from it where the read puts things right (the projects, see `migrate_projects`), and the first save then
+    /// writes what was put right, as it always did.
+    fn read_from(path: &std::path::Path, said: &mut Option<serde_json::Value>) -> State {
         let meta = match std::fs::metadata(path) {
             Ok(meta) => meta,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return State::default(),
@@ -3535,6 +3591,7 @@ impl State {
         marked.restoring = 1;
         let _ = write_state_file(path, &marked, &mut |file, bytes| std::io::Write::write_all(file, bytes));
         let mut state = State { version: 0, restoring: 0, ..state };
+        *said = serde_json::to_value(&state).ok();
         // What a saved project list holds is brought to the project's own root (copies of a project are not projects).
         state.migrate_projects(crate::procinfo::home().as_deref());
         state
@@ -3600,12 +3657,43 @@ impl State {
         path: &std::path::Path,
         write_bytes: &mut dyn FnMut(&mut std::fs::File, &[u8]) -> std::io::Result<()>,
     ) -> std::io::Result<()> {
+        self.save_to_in(path, write_bytes, synced_store())
+    }
+
+    /// `save_to_with`, with what this process knows of the file kept in `synced`. What another Cursio wrote to the file since this one
+    /// last read or wrote it stays wherever this memory changed nothing (`merged_layout`): a toggle of the other is not put back.
+    fn save_to_in(
+        &self,
+        path: &std::path::Path,
+        write_bytes: &mut dyn FnMut(&mut std::fs::File, &[u8]) -> std::io::Result<()>,
+        synced: &Synced,
+    ) -> std::io::Result<()> {
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir)?;
         }
         keep_what_cannot_be_read(path);
         let clean = State { version: 0, restoring: 0, ..self.clone() };
-        write_state_file(path, &clean, write_bytes)
+        let ours = serde_json::to_value(&clean).map_err(std::io::Error::other)?;
+        let known = synced.lock().unwrap_or_else(|e| e.into_inner()).get(path).cloned();
+        let to_write = known.and_then(|known| clean.with_what_the_file_has_now(path, &known, &ours)).unwrap_or(clean);
+        write_state_file(path, &to_write, write_bytes)?;
+        synced.lock().unwrap_or_else(|e| e.into_inner()).insert(path.to_path_buf(), ours);
+        Ok(())
+    }
+
+    /// This memory, with what the file at `path` says now where this memory changed nothing since `known`. None where the file is not a
+    /// layout that this build reads (missing, too big, not JSON, from a newer build, or one that does not come out as a layout): the save
+    /// then writes the memory whole, as it always did.
+    fn with_what_the_file_has_now(&self, path: &std::path::Path, known: &serde_json::Value, ours: &serde_json::Value) -> Option<State> {
+        if std::fs::metadata(path).ok()?.len() > STATE_MOST_BYTES {
+            return None;
+        }
+        let file: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(path).ok()?).ok()?;
+        if file.get("version").and_then(serde_json::Value::as_u64).is_some_and(|version| version > u64::from(STATE_VERSION)) {
+            return None;
+        }
+        let state: State = serde_json::from_value(merged_layout(known, ours, &file)?).ok()?;
+        Some(State { version: 0, restoring: 0, ..state })
     }
 }
 
@@ -5505,3 +5593,6 @@ mod keys_tests;
 
 #[cfg(test)]
 mod disk_failure_tests;
+
+#[cfg(test)]
+mod two_writers_tests;
