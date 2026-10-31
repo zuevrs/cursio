@@ -69,6 +69,49 @@ impl ListenerExt for Listener {
     }
 }
 
+/// What the try for a turn on a file came to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Lock {
+    /// The file is locked by this process now.
+    Taken,
+    /// Another process has it.
+    Busy,
+    /// The place does not know locks (some network disks), or the system said no in a way that waiting does not mend.
+    Unknown,
+}
+
+/// Locks `file` for this process without waiting: the turn that one session server holds on its folder and that one refresh of the
+/// index of sessions holds on its own. The lock belongs to the open file, so the system lets go of it when the process ends, however
+/// it ends. The file is one that only holds the lock: on Windows the lock is of the whole file and the others cannot read it meanwhile.
+#[cfg(unix)]
+pub fn try_lock(file: &std::fs::File) -> Lock {
+    use std::os::fd::AsRawFd as _;
+    // SAFETY: the descriptor is owned by `file`, which is there for the whole call.
+    if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0 {
+        return Lock::Taken;
+    }
+    let busy = matches!(std::io::Error::last_os_error().raw_os_error(), Some(libc::EWOULDBLOCK | libc::EINTR));
+    if busy { Lock::Busy } else { Lock::Unknown }
+}
+
+/// The same on Windows: `File::try_lock` (stable since Rust 1.89), which is `LockFileEx` for the whole file.
+#[cfg(windows)]
+pub fn try_lock(file: &std::fs::File) -> Lock {
+    match file.try_lock() {
+        Ok(()) => Lock::Taken,
+        Err(std::fs::TryLockError::WouldBlock) => Lock::Busy,
+        Err(std::fs::TryLockError::Error(_)) => Lock::Unknown,
+    }
+}
+
+/// Lets go of a lock of `try_lock` by name. Windows lets go of the lock of a file when it is closed too, but when it does depends on what it has
+/// to spare, so a holder that must be free for the next try at once (the refresh of the index of sessions) says it. (On Unix the places that
+/// hold a `flock` do that with their own `LOCK_UN`, which is the same thing.)
+#[cfg(windows)]
+pub fn unlock(file: &std::fs::File) {
+    let _ = file.unlock();
+}
+
 /// The socket as loopback with a key. It is built from `std::net` alone, so that it compiles and runs on every system: it is the socket
 /// on Windows, and on the other two it is only what the tests of this file run, which is how it is tried here (the Windows build
 /// is only checked by the compiler on this Mac).
@@ -696,5 +739,20 @@ mod tests {
         let mut one = [0_u8; 1];
         b.read_exact(&mut one).unwrap();
         assert_eq!(&one, b"u");
+    }
+
+    #[test]
+    fn a_turn_on_a_file_is_taken_by_one_and_busy_for_the_next_and_free_when_its_holder_lets_go() {
+        let scratch = Scratch::new("os-socket-lock");
+        let path = scratch.create().join("turn.lock");
+        let open = || std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(&path).unwrap();
+        let (first, second) = (open(), open());
+        assert_eq!(try_lock(&first), Lock::Taken);
+        assert_eq!(try_lock(&second), Lock::Busy, "the second has to wait for the first");
+        // Closing the file lets go of the lock at once on Unix; Windows is told by name, as `session_index` does it.
+        #[cfg(windows)]
+        unlock(&first);
+        drop(first);
+        assert_eq!(try_lock(&second), Lock::Taken, "a turn that its holder let go of is free");
     }
 }

@@ -35,24 +35,31 @@ pub(super) fn claim(path: &Path) -> std::io::Result<Claim> {
 /// `claim` with the time to wait for a turn that another has and nobody answers for: the turn comes to this server when the other ends, and
 /// `Theirs` is what it gets when the other answers, or has gone on holding the turn for the whole of `wait`.
 pub(super) fn claim_within(path: &Path, wait: Duration) -> std::io::Result<Claim> {
-    use std::os::fd::AsRawFd as _;
+    #[cfg(unix)]
     use std::os::unix::fs::OpenOptionsExt as _;
     if let Some(problem) = config::socket_path_problem(path) {
         return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, problem));
     }
-    let file = std::fs::OpenOptions::new().create(true).truncate(false).write(true).mode(0o600).open(path.with_extension("lock")).ok();
+    let mut options = std::fs::OpenOptions::new();
+    options.create(true).truncate(false).write(true);
+    // The turn file holds nothing, so no one gains by reading it; the mode is for the Unix account of a shared machine, and the folder it is in
+    // is the person's own on Windows.
+    #[cfg(unix)]
+    options.mode(0o600);
+    let file = options.open(path.with_extension("lock")).ok();
     let mut turn = None;
     if let Some(file) = file {
         let started = Instant::now();
         loop {
-            // SAFETY: the descriptor is owned by `file`, which is there for the whole call.
-            if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0 {
-                turn = Some(file);
-                break;
-            }
-            let busy = matches!(std::io::Error::last_os_error().raw_os_error(), Some(libc::EWOULDBLOCK | libc::EINTR));
-            if !busy {
-                break;
+            // `flock` on Unix and `File::try_lock` on Windows (`os_socket::try_lock`).
+            match crate::os_socket::try_lock(&file) {
+                crate::os_socket::Lock::Taken => {
+                    turn = Some(file);
+                    break;
+                }
+                // The place does not know locks: this server goes on as it did before there was a turn.
+                crate::os_socket::Lock::Unknown => break,
+                crate::os_socket::Lock::Busy => {}
             }
             // Another has the turn: it is the server if it answers, and the socket is bound before it does anything else.
             if UnixStream::connect(path).is_ok() || started.elapsed() >= wait {

@@ -863,6 +863,7 @@ struct Lock {
     file: File,
 }
 
+#[cfg(unix)]
 impl Lock {
     fn take(dir: &Path) -> Option<Lock> {
         use std::os::fd::AsRawFd as _;
@@ -876,6 +877,18 @@ impl Lock {
     }
 }
 
+/// The same lock where there is no `flock`: the turn of `os_socket::try_lock` (`File::try_lock`) on a file that holds nothing else. The folders
+/// are not given a mode, for the folder of the index is under the person's own profile, which the other accounts are shut out of.
+#[cfg(windows)]
+impl Lock {
+    fn take(dir: &Path) -> Option<Lock> {
+        std::fs::create_dir_all(dir).ok()?;
+        let file = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(dir.join(LOCK)).ok()?;
+        matches!(crate::os_socket::try_lock(&file), crate::os_socket::Lock::Taken).then_some(Lock { file })
+    }
+}
+
+#[cfg(unix)]
 impl Drop for Lock {
     /// A `flock` belongs to the open file description, not to the descriptor, and a child that was forked while the lock was held has a copy of
     /// the descriptor until its own `exec` (a thread of the window that starts a program, a test that does, forks in that moment). Closing
@@ -885,6 +898,15 @@ impl Drop for Lock {
         use std::os::fd::AsRawFd as _;
         // SAFETY: as in `take`; unlocking a descriptor that is open and locked (or not) harms nothing.
         unsafe { libc::flock(self.file.as_raw_fd(), libc::LOCK_UN) };
+    }
+}
+
+/// Windows too lets go of a lock when the file is closed, but later than the next refresh may ask (the system says that it depends on what
+/// it has to spare), so the lock is let go of by name here as well.
+#[cfg(windows)]
+impl Drop for Lock {
+    fn drop(&mut self) {
+        crate::os_socket::unlock(&self.file);
     }
 }
 
