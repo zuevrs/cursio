@@ -152,6 +152,9 @@ const NOTE_HEIGHT: f32 = 16.0;
 const SECTION_GAP: f32 = 24.0;
 /// The height of a row's title line, which its control is centred on.
 const TITLE_LINE: f32 = 22.0;
+/// How tall a chip is (`widgets::chip`): the first line of the chips of a row that has them stands as high as this, and the words of the row
+/// are centred on it.
+const CHIP_LINE: f32 = 26.0;
 /// The least the words of a row are given in a narrow window: a control that would leave them less goes under them, on a line of its
 /// own (`row_line`). Under it a title broke letter by letter down the page, and `Show Cursio` was `Show` and `Cursio` in 40 points.
 const ROW_WORDS_LEAST: f32 = 120.0;
@@ -360,13 +363,25 @@ struct Row {
     /// More words that find it, which it does not say (a row that declares none is found by its label and what it says).
     words: &'static str,
     control: AnyElement,
-    /// Whether the control is taller than a line (a picture to choose by), so that the row is as tall as it and the words are
-    /// centred on it.
-    tall: bool,
+    /// How the control stands against the words, and so how tall the row is.
+    fit: RowFit,
     /// What a press on the row's words does when its control is a switch: it puts the switch at its other end (`Switched`).
     flip: Option<Flip>,
     /// Whether a project may say this setting for itself, and the mark beside the title where it does (`project_scope`).
     differs: project_scope::Differs,
+}
+
+/// How the control of a row stands against its words.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum RowFit {
+    /// On the title's line, whatever the words under it come to; with no words, the middle of the row.
+    Line,
+    /// Taller than a line (a picture to choose by): the row is as tall as it and the words are centred on it.
+    Tall,
+    /// Chips that go onto as many lines as the room asks (the looks of a side, `theme_pair.rs`): the row is as tall as they are, the words
+    /// stand at its head, centred on the first line of chips, and keep their room (`ROW_WORDS_LEAST`) in a wide window as in a narrow one.
+    /// The chips give way to the words: they have what the words leave, a line more when it is less, and never go under them.
+    Chips,
 }
 
 /// How big the library's switch is drawn, in points.
@@ -2354,14 +2369,24 @@ impl SettingsView {
     ) -> Item {
         // A switch is told by its type: its row is pressed anywhere to flip it, as the row of a checkbox is.
         let flip = (&control as &dyn Any).downcast_ref::<Switched>().map(|switched| switched.flip.clone());
-        Item::Row(Row { title, detail, words, control: control.into_any_element(), tall: false, flip, differs: project_scope::Differs::Never })
+        Item::Row(Row { title, detail, words, control: control.into_any_element(), fit: RowFit::Line, flip, differs: project_scope::Differs::Never })
     }
 
     /// A row whose control is taller than a line: cards with a picture on each. Its words are in the middle of it.
     fn row_tall(&self, title: &'static str, detail: &'static str, words: &'static str, control: impl IntoElement + 'static) -> Item {
         let told = (!detail.is_empty()).then(|| (SharedString::from(detail), self.theme.text_dim));
         match self.row_told(title, told, words, control) {
-            Item::Row(row) => Item::Row(Row { tall: true, ..row }),
+            Item::Row(row) => Item::Row(Row { fit: RowFit::Tall, ..row }),
+            other => other,
+        }
+    }
+
+    /// A row whose control is chips that wrap (`RowFit::Chips`): the row is as tall as its chips are, one line or several, and its words
+    /// stand at its head.
+    fn row_chips(&self, title: &'static str, detail: &'static str, words: &'static str, control: impl IntoElement + 'static) -> Item {
+        let told = (!detail.is_empty()).then(|| (SharedString::from(detail), self.theme.text_dim));
+        match self.row_told(title, told, words, control) {
+            Item::Row(row) => Item::Row(Row { fit: RowFit::Chips, ..row }),
             other => other,
         }
     }
@@ -2397,8 +2422,9 @@ impl SettingsView {
     fn row_line(&self, row: Row, lit: bool) -> AnyElement {
         let theme = self.theme;
         // With words under the title the control stands on the title's line, whatever the words come to;
-        // with none, or when the control is a tall one, it is the middle of the row.
-        let told = row.detail.is_some() && !row.tall;
+        // with none, or when the control is a tall one, it is the middle of the row; chips that wrap make the row as tall as they are.
+        let told = row.detail.is_some() && row.fit == RowFit::Line;
+        let chips = row.fit == RowFit::Chips;
         let wrap = self.rows_wrap.get();
         let (title, flip) = (row.title, row.flip.clone());
         // Where `This project` is chosen: the row of a setting that no project may say is dimmed and says so, and the row of one that the
@@ -2417,10 +2443,10 @@ impl SettingsView {
             .when(lit, |line| line.child(self.wash(0.0, controls::RADIUS_CARD)))
             .min_h(px(crate::scale::row_height(crate::scale::Row::Setting)))
             .px(px(controls::MD))
-            .py(px(if row.tall { controls::MD } else { crate::scale::row_pad(crate::scale::Row::Setting) }))
+            .py(px(if row.fit == RowFit::Tall { controls::MD } else { crate::scale::row_pad(crate::scale::Row::Setting) }))
             .flex()
-            .when(told, |line| line.items_start())
-            .when(!told, |line| line.items_center())
+            .when(told || chips, |line| line.items_start())
+            .when(!(told || chips), |line| line.items_center())
             .gap(px(controls::XL))
             // In a narrow window the control goes under the words when it would leave them less than they need.
             .when(wrap, |line| line.flex_wrap().gap_y(px(controls::SM)))
@@ -2428,7 +2454,10 @@ impl SettingsView {
                 div()
                     .flex_1()
                     .min_w_0()
-                    .when(wrap, |words| words.min_w(px(ROW_WORDS_LEAST)))
+                    // The chips take what the words leave and not the other way, in a wide window too.
+                    .when(wrap || chips, |words| words.min_w(px(ROW_WORDS_LEAST)))
+                    // The first line of chips is a chip high and the title a line: the title is centred on it.
+                    .when(chips, |words| words.pt(px((CHIP_LINE - TITLE_LINE) / 2.0)))
                     .flex()
                     .flex_col()
                     .gap(px(2.0))
@@ -2481,13 +2510,17 @@ impl SettingsView {
             )
             .child(
                 div()
-                    .flex_none()
+                    // Chips may be given less than they would take (their own lines are then more), but never less than their widest.
+                    .when(chips, |control| control.flex_initial().min_w_0())
+                    .when(!chips, |control| control.flex_none())
                     .flex()
                     .items_center()
                     .when(told, |control| control.h(px(TITLE_LINE)))
                     .when_some(look, |control, look| control.opacity(look.control))
                     .child(row.control),
-            );
+            )
+            // The row's own box for the tests that say a row grew with its chips: `settings-line-NAME`.
+            .when(chips, |line| named(line, move || format!("settings-line-{}", probe::slug(title, || "row".to_string()))));
         // The row of a switch is the switch's to the last point: a press on the words flips it too, and the pointer says so.
         match flip {
             Some(flip) => line
