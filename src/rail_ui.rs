@@ -180,9 +180,35 @@ pub fn word_tone(look: Look, theme: &Theme) -> Hsla {
 /// How a row words how an agent stands: the word, and after it, where the program in its pane says how far it has got (`OSC 9;4`), the
 /// percent. It is one line of words in the ink of the word, and no colour of its own.
 fn worded(agent: &Agent) -> SharedString {
+    worded_with(agent, agent.word().to_string())
+}
+
+/// How many characters of `Needs you: a permission` the head of a card has room for: the whole of the longest.
+const WHY_MOST: usize = 24;
+
+/// Why an agent that needs the person does, where the window knows (`reason.rs`): the head of a card has room to say it after the bare word.
+fn why_of(agent: &Agent) -> Option<crate::reason::Reason> {
+    rail::reason_of(&agent.key).filter(|_| agent.look == Look::Waiting && agent.gone.is_none())
+}
+
+/// `worded` for the head of a card: `Needs you: a password` where `why_of` knows, else the word as `worded` has it. The words of a card that
+/// has a reason are named for the scripts (`rail-reason-password`, `-answer`, `-permission`).
+fn worded_in_head(agent: &Agent) -> gpui_kit::AnyElement {
+    match why_of(agent) {
+        Some(reason) => crate::probe::named(
+            div().flex_none().child(worded_with(agent, agent.told_word(WHY_MOST))),
+            move || format!("rail-reason-{}", reason.slug()),
+        )
+        .into_any_element(),
+        None => worded(agent).into_any_element(),
+    }
+}
+
+/// `worded`, with `word` for how the agent stands.
+fn worded_with(agent: &Agent, word: String) -> SharedString {
     match rail::progress_of(&agent.key) {
-        Some(percent) => SharedString::from(format!("{} {percent}%", agent.word())),
-        None => SharedString::from(agent.word()),
+        Some(percent) => SharedString::from(format!("{word} {percent}%")),
+        None => SharedString::from(word),
     }
 }
 
@@ -1732,7 +1758,7 @@ impl CardView {
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(word_tone(agent.look, &theme))
                     .child(div().size(px(6.0)).flex_none().rounded_full().bg(tone))
-                    .child(worded(agent)),
+                    .child(worded_in_head(agent)),
             );
 
         let (pinned_now, muted_now) = (agent.is_pinned(), agent.is_muted());

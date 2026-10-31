@@ -28,6 +28,18 @@ impl Workspace {
                     continue;
                 }
                 let process = terminal.process.as_deref();
+                // Why the pane waits for the person, where that is known (`reason.rs`): kept for every pane and not only an agent's, since the
+                // tab of a shell that waits for a password says so too (`badges_as`). Asked at every look, so a program that stops asking
+                // at once has no reason the next time.
+                rail::set_reason(
+                    &(self.machine.clone(), id),
+                    crate::reason::pick(
+                        terminal.waits_for_password,
+                        terminal.chat().and_then(|chat| chat.asked().map(|ask| ask.what)),
+                        terminal.ask.is_some(),
+                        terminal.status.as_ref().and_then(|status| status.doing.as_ref()).and_then(|doing| doing.now.as_ref()),
+                    ),
+                );
                 // A pane that tells a conversation is an agent's, whatever
                 // program it is that tells it, and whether or not it has
                 // said how it is just now: what it said is let go of when its
@@ -309,7 +321,13 @@ impl Workspace {
         self.badges_as(leaves, agents, true)
     }
 
-    /// The same, and with `held` false what a pane that is switched says of itself, not the tile it keeps (`switch_cover`).
+    /// Why the pane `id` waits for the person, as the last look at the panes found out (`agents`, `reason.rs`): none for a pane that waits for nobody
+    /// and for one whose reason the window does not know.
+    pub(super) fn reason_of_pane(&self, id: PaneId) -> Option<crate::reason::Reason> {
+        rail::reason_of(&(self.machine.clone(), id))
+    }
+
+    /// `badges`, and with `held` false what a pane that is switched says of itself, not the tile it keeps (`switch_cover`).
     pub(super) fn badges_as(&self, leaves: &[PaneId], agents: &[rail::Agent], held: bool) -> Vec<Badge> {
         leaves
             .iter()
@@ -346,20 +364,32 @@ impl Workspace {
                             said: {
                                 // What it asks, or what failed, is what the tab has to say; an ask that only the queue knows is said in its own words.
                                 let told = if queued == rail::Look::Waiting && agent.look != rail::Look::Waiting { asked } else { agent.message.as_deref() };
-                                format!("{} \u{b7} {}", agent.title(), agent.say_with(queued, told, |view| view.sentence()))
+                                let sentence = agent.say_with(queued, told, |view| view.sentence());
+                                let why = rail::reason_of(&agent.key).filter(|_| queued == rail::Look::Waiting);
+                                format!("{} \u{b7} {}", agent.title(), crate::reason::told_waiting(&sentence, why, 80))
                             },
                         })
                     }
                     // A pane that has no agent in it: a shell, in a grey that is nobody's colour
-                    // until it is marked. What wants the user is a ring, as with an agent.
-                    None => Some(Badge {
-                        pane: *id,
-                        face: widgets::Face::Glyph(pane.mark.glyph_path().unwrap_or(assets::PROMPT)),
-                        tint: widgets::Tint { rgb: pane.mark.tint_rgb().unwrap_or(SHELL_GREY), chosen: !pane.mark.is_empty() },
-                        look: if pane.attention { rail::Look::Waiting } else { rail::Look::Idle },
-                        unseen: pane.attention,
-                        said: if pane.attention { "Shell \u{b7} wants you".to_string() } else { "Shell".to_string() },
-                    }),
+                    // until it is marked. What wants the user is a ring, as with an agent; and a program that waits for a
+                    // password asks for the person as an agent does, and says what for (`reason.rs`).
+                    None => {
+                        let password = self.reason_of_pane(*id) == Some(crate::reason::Reason::Password);
+                        Some(Badge {
+                            pane: *id,
+                            face: widgets::Face::Glyph(pane.mark.glyph_path().unwrap_or(assets::PROMPT)),
+                            tint: widgets::Tint { rgb: pane.mark.tint_rgb().unwrap_or(SHELL_GREY), chosen: !pane.mark.is_empty() },
+                            look: if pane.attention || password { rail::Look::Waiting } else { rail::Look::Idle },
+                            unseen: pane.attention,
+                            said: if password {
+                                format!("Shell \u{b7} {}", crate::reason::told(rail::Look::Waiting.word(), Some(crate::reason::Reason::Password), 80))
+                            } else if pane.attention {
+                                "Shell \u{b7} wants you".to_string()
+                            } else {
+                                "Shell".to_string()
+                            },
+                        })
+                    }
                 }
             })
             .collect()
