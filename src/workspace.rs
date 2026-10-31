@@ -339,6 +339,8 @@ mod tab_naming;
 mod tab_naming_tests;
 // The tabs that the Dock badge adds to the asks when `dock_badge_counts = waiting_and_done` (`build105`, t3).
 mod dock_count;
+// The number of a pane on the clipboard, as `cursio ps` prints it: the palette's command and the pane menu's line (`build105`, t5).
+mod pane_number;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};

@@ -204,7 +204,9 @@ fn part_of(command: Command) -> Part {
         // Only a word to the shell.
         AnswerAgents | PointAtScreen | QuickEntry | OpenSettings | OpenWelcome | AddComputer | ToolsForAgents | Quit | QuitAndEnd | NextWaiting
         | RailOverFullScreen | ZoomInterfaceIn | ZoomInterfaceOut | ZoomInterfaceReset | ToggleDensity | ShowScheduleRuns | AddChatAgent
-        | TeachAgents | OpenPlugins | ToggleSecureKeyboardEntry | ForwardPort | UpdateThere | SendFile | FetchFile => Part::Out(SHELL_ONLY),
+        | TeachAgents | OpenPlugins | ToggleSecureKeyboardEntry | ForwardPort | UpdateThere | SendFile | FetchFile | CopyPaneNumber => {
+            Part::Out(SHELL_ONLY)
+        }
         // Lists of the palette that read the disk.
         GoToSession | History | FindFile | Projects | ChangeTheme | InsertPrompt | NewChatWith | RunSchedule => Part::Out(PALETTE),
         // Git, GitHub, a project's state.

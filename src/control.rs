@@ -371,6 +371,12 @@ fn ordered_with_depth(panes: &[PaneInfo]) -> Vec<(&PaneInfo, usize)> {
     out
 }
 
+/// A pane's number as `cursio ps` and `cursio whoami` write it, and as the window's `Copy pane number` (the pane's menu and the palette) puts it on
+/// the clipboard: the one place that says it, so that what a person pastes into `cursio read` or `cursio send` is what the table showed.
+pub fn pane_number(id: u64) -> String {
+    id.to_string()
+}
+
 /// What `cursio ps` prints.
 pub fn table(panes: &[PaneInfo], mine: Option<u32>) -> String {
     if panes.is_empty() {
@@ -392,7 +398,7 @@ pub fn table(panes: &[PaneInfo], mine: Option<u32>) -> String {
                     "{}{}{}",
                     "  ".repeat(depth),
                     if mine == Some(pane.id) { "*" } else { "" },
-                    pane.id
+                    pane_number(u64::from(pane.id))
                 ),
                 pane.tab.map_or_else(String::new, |tab| format!("tab {tab}")),
                 if pane.floating { "floating".to_string() } else { String::new() },
@@ -1628,18 +1634,18 @@ pub fn whoami_value(panes: &[PaneInfo], pane_id: Option<u32>, config: &Config) -
 
 /// Formats the plain-text output of `cursio whoami`.
 pub fn whoami_text(value: &Value) -> String {
-    let pane = value["pane"].as_u64().map_or_else(|| "none ($CURSIO_PANE is not set)".to_string(), |id| id.to_string());
+    let pane = value["pane"].as_u64().map_or_else(|| "none ($CURSIO_PANE is not set)".to_string(), pane_number);
     let name = value["name"].as_str().unwrap_or("-");
     let agent = value["agent"].as_str().unwrap_or("-");
     let state = value["state"].as_str().unwrap_or("-");
     let task = value["task"].as_str().unwrap_or("-");
-    let parent = value["parent"].as_u64().map_or_else(|| "none".to_string(), |id| id.to_string());
+    let parent = value["parent"].as_u64().map_or_else(|| "none".to_string(), pane_number);
     let children = value["children"]
         .as_array()
         .filter(|arr| !arr.is_empty())
         .map_or_else(
             || "none".to_string(),
-            |arr| arr.iter().filter_map(|v| v.as_u64()).map(|id| id.to_string()).collect::<Vec<_>>().join(", "),
+            |arr| arr.iter().filter_map(|v| v.as_u64()).map(pane_number).collect::<Vec<_>>().join(", "),
         );
     let depth = value["depth"].as_u64().unwrap_or(0);
     let caps = &value["caps"];
@@ -4671,3 +4677,8 @@ mod text_folding_tests;
 /// The folder that `--cwd` names reaches the server whole (b436).
 #[cfg(test)]
 mod folder_given_tests;
+
+/// The number of a pane is written by one function for `cursio ps`, `cursio whoami` and the window's `Copy pane number` (`build105`, t5).
+#[cfg(test)]
+#[path = "control/pane_number_tests.rs"]
+mod pane_number_tests;
