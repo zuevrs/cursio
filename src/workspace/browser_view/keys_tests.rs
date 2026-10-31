@@ -1,0 +1,121 @@
+//! Cmd [ and Cmd ] in the browser panel (`build96`, t10; Tern 0.9.8): while the page or its address bar has the keyboard they are Back and
+//! Forward, as the arrows of the toolbar are; with the keyboard in a pane (or anywhere else) they stay Previous Pane and Next Pane. Real keys
+//! through GPUI's input path with the app's own key map, in a window with the panel open on a live page whose commands come out of a channel
+//! (as in `navigation_tests`) and a tab of two panes, so that Previous and Next Pane can be seen to have run, or not.
+use super::*;
+use crate::workspace::door_tests::{quiet_workspace, tab_of};
+use crate::workspace::popover_kit as kit;
+use gpui_kit::test::TestWindowExt as _;
+use gpui_kit::{AnyWindowHandle, TestAppContext};
+use std::time::Duration;
+
+type Opened = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>, mpsc::Receiver<Cmd>, std::os::unix::net::UnixStream);
+
+/// A window with the browser card open on a live page and one tab of two panes (7500 in front, 7501 beside it).
+fn open_page(cx: &mut TestAppContext) -> Opened {
+    let (out_stream, in_stream) = std::os::unix::net::UnixStream::pair().expect("a socket pair");
+    let _ = in_stream.set_nonblocking(true);
+    let (tx, rx) = mpsc::channel();
+    let conn = Conn::Live(Live {
+        link: Arc::new(Link::new(out_stream)),
+        out: tx,
+        queued: Arc::new(Mutex::new(VecDeque::new())),
+        _reading: Task::ready(()),
+    });
+    let (guard, handle, view) = kit::window(cx, |window, cx| {
+        crate::app::bind_keys(cx);
+        let mut ws = quiet_workspace(window, cx);
+        tab_of(&mut ws, &[7500, 7501], "page", window, cx);
+        let tab = ws.tabs[ws.active].id;
+        ws.browser.conn = conn;
+        ws.browser.at = At { tab: 1, url: "http://127.0.0.1:3000/".into(), title: "App".into(), loading: false };
+        ws.browser.used = true;
+        ws.browser.window_open = true;
+        ws.browser.open_tabs.insert(tab);
+        ws.browser.active_tab = Some(tab);
+        ws
+    });
+    (guard, handle, view, rx, in_stream)
+}
+
+fn settle(cx: &mut TestAppContext, handle: AnyWindowHandle) {
+    let time = Duration::from_millis(600);
+    cx.executor().advance_clock(time);
+    crate::widgets::advance_clock(time);
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| window.render_frame(cx)).expect("the window is open");
+}
+
+/// What came out of the receiver since it was last looked at, of the two commands that are about the page's history.
+fn history(rx: &mpsc::Receiver<Cmd>) -> Vec<Cmd> {
+    rx.try_iter().filter(|cmd| matches!(cmd, Cmd::Back | Cmd::Forward)).collect()
+}
+
+fn front_pane(cx: &mut TestAppContext, view: &Entity<Workspace>) -> PaneId {
+    cx.update(|cx| {
+        let ws = view.read(cx);
+        ws.tabs[ws.active].focused
+    })
+}
+
+/// The keyboard is given to the pane in front, as a click on it does.
+fn keyboard_in_the_pane(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Workspace>) {
+    handle.update(cx, |_, window, cx| view.update(cx, |ws, cx| ws.focus_current(window, cx))).expect("the window is open");
+    settle(cx, handle);
+}
+
+#[gpui_kit::test]
+fn with_the_keyboard_in_the_page_the_two_keys_are_back_and_forward(cx: &mut TestAppContext) {
+    let (_guard, handle, view, rx, _peer) = open_page(cx);
+    settle(cx, handle);
+    handle
+        .update(cx, |_, window, cx| {
+            view.update(cx, |ws, cx| {
+                let focus = ws.browser.focus.clone();
+                window.focus(&focus, cx);
+            })
+        })
+        .expect("the window is open");
+    settle(cx, handle);
+    let has = handle.update(cx, |_, window, cx| view.read(cx).browser_has_keyboard(window)).expect("the window is open");
+    assert!(has, "the page has the keyboard");
+    history(&rx);
+    let before = front_pane(cx, &view);
+    cx.simulate_keystrokes(handle, "cmd-[");
+    assert_eq!(history(&rx), [Cmd::Back], "Cmd-[ in the page is Back");
+    cx.simulate_keystrokes(handle, "cmd-]");
+    assert_eq!(history(&rx), [Cmd::Forward], "Cmd-] in the page is Forward");
+    assert_eq!(front_pane(cx, &view), before, "and neither moved the keyboard from pane to pane");
+}
+
+#[gpui_kit::test]
+fn with_the_keyboard_in_the_address_bar_they_are_back_and_forward_too(cx: &mut TestAppContext) {
+    let (_guard, handle, view, rx, _peer) = open_page(cx);
+    settle(cx, handle);
+    handle.update(cx, |_, window, cx| view.update(cx, |ws, cx| ws.browser_edit_address(window, cx))).expect("the window is open");
+    settle(cx, handle);
+    let has = handle.update(cx, |_, window, cx| view.read(cx).browser_address_has_keyboard(window, cx)).expect("the window is open");
+    assert!(has, "the address bar has the keyboard");
+    history(&rx);
+    let before = front_pane(cx, &view);
+    cx.simulate_keystrokes(handle, "cmd-[");
+    assert_eq!(history(&rx), [Cmd::Back], "Cmd-[ in the address bar is Back");
+    cx.simulate_keystrokes(handle, "cmd-]");
+    assert_eq!(history(&rx), [Cmd::Forward], "Cmd-] in the address bar is Forward");
+    assert_eq!(front_pane(cx, &view), before, "and neither moved the keyboard from pane to pane");
+}
+
+#[gpui_kit::test]
+fn with_the_keyboard_in_a_pane_they_are_next_and_previous_pane_and_the_page_hears_nothing(cx: &mut TestAppContext) {
+    let (_guard, handle, view, rx, _peer) = open_page(cx);
+    keyboard_in_the_pane(cx, handle, &view);
+    history(&rx);
+    assert_eq!(front_pane(cx, &view), 7500);
+    cx.simulate_keystrokes(handle, "cmd-]");
+    settle(cx, handle);
+    assert_eq!(front_pane(cx, &view), 7501, "Cmd-] is Next Pane");
+    cx.simulate_keystrokes(handle, "cmd-[");
+    settle(cx, handle);
+    assert_eq!(front_pane(cx, &view), 7500, "Cmd-[ is Previous Pane");
+    assert_eq!(history(&rx), Vec::<Cmd>::new(), "and the page was asked nothing, though it is open beside the panes");
+}
