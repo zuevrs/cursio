@@ -1135,7 +1135,14 @@ impl Workspace {
                 .min_w_0()
                 .flex_shrink(1.0)
                 .tooltip(widgets::tip("Switch branch", Some("Or make a new one"), None, theme))
-                .when(idle, |chip| chip.on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.ship_toggle_branches(window, cx)))),
+                .when(idle, |chip| {
+                    chip.on_click(cx.listener(|this, click: &ClickEvent, window, cx| {
+                        // A press on the chip is a press beside the picker: it has put it away already, and its click must not open it again (b471).
+                        if !this.ship_press_put_it_away(click) {
+                            this.ship_toggle_branches(window, cx);
+                        }
+                    }))
+                }),
             || "ship-branch".to_string(),
         );
         let line = div()
@@ -1360,6 +1367,8 @@ impl Workspace {
                     .gap(px(design::XS))
                     // A click in it is not a click beside it (which puts it away), and it does not take the keyboard from the field.
                     .on_mouse_down(MouseButton::Left, |_: &MouseDownEvent, _, cx| cx.stop_propagation())
+                    // A press anywhere else in the window puts it away and goes on to what it hit, as the cards of a pane's head do (b471).
+                    .on_mouse_down_out(cx.listener(|this, event: &MouseDownEvent, window, cx| this.ship_put_branches_away(event.position, window, cx)))
                     .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| this.ship_branch_key(event, window, cx)))
                     .child(probe::named(
                         popover_kit::well(theme).id("ship-branch-input").child(menu.query.clone()),
