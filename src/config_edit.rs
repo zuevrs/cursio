@@ -373,6 +373,8 @@ pub enum Pick {
     LensStacktrace(bool),
     /// Whether a long output has the line, and the palette's command, that fold it (`terminal.lens_long`).
     LensLong(bool),
+    /// When the bar over a pane's history is drawn (`terminal.scrollbar`).
+    TerminalScrollbar(config::ScrollbarSetting),
 }
 
 /// A number as it is written in the file: what was clicked to, and not the
@@ -641,6 +643,7 @@ impl Pick {
             Pick::LensJson(on) => one("terminal", "lens_json", Setting::Bool(*on)),
             Pick::LensStacktrace(on) => one("terminal", "lens_stacktrace", Setting::Bool(*on)),
             Pick::LensLong(on) => one("terminal", "lens_long", Setting::Bool(*on)),
+            Pick::TerminalScrollbar(how) => one("terminal", "scrollbar", Setting::Text(how.word().to_string())),
         }
     }
 

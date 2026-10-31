@@ -299,6 +299,13 @@ impl Workspace {
             }
             cx.notify();
         }
+        if new.terminal.scrollbar != old.terminal.scrollbar {
+            // The bar over the history of every pane is drawn as the settings say now, with no restart.
+            let scrollbar = new.terminal.scrollbar;
+            for pane in self.panes.values() {
+                pane.view.update(cx, |view, cx| view.set_scrollbar(scrollbar, cx));
+            }
+        }
         if crate::config::LensDoors::of(&new.terminal) != crate::config::LensDoors::of(&old.terminal) {
             // The More list of every block is made again with the doors that the settings say now, with no restart.
             let doors = crate::config::LensDoors::of(&new.terminal);

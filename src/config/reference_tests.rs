@@ -18,6 +18,7 @@ const LINES: &[(&str, &str, &[&str])] = &[
     ("lens_json", "| `[terminal]` |", &["`lens_json`", "only when asked for", "keeps the line that undoes it"]),
     ("lens_stacktrace", "| `[terminal]` |", &["`lens_stacktrace`", "folds the frames of a stack trace"]),
     ("lens_long", "| `[terminal]` |", &["`lens_long`", "palette's command", "folds a long output"]),
+    ("scrollbar", "| `[terminal]` |", &["`scrollbar`", "`automatic`", "`always`", "`never`", "there is history to scroll"]),
     ("padding", "| `[terminal]` |", &["`padding`", "0 to 24", "12 as it always was", "6 points"]),
     ("remote_echo", "| `[terminal]` |", &["`remote_echo` (on unless turned off)", "80 ms", "dim and underlined", "password", "never in a pane on this Mac"]),
     ("cell_width", "| `[font]` |", &["`cell_width`", "80 to 130 percent", "`\"100%\"` as it always was", "middle of its cell"]),

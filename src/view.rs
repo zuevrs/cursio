@@ -35,7 +35,7 @@ use alacritty_terminal::selection::SelectionType;
 use alacritty_terminal::sync::FairMutex;
 use alacritty_terminal::term::{Term, TermMode};
 use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
-use gpui_kit::component::scroll::{ScrollableElement as _, ScrollbarHandle};
+use gpui_kit::component::scroll::{ScrollableElement as _, Scrollbar, ScrollbarAxis, ScrollbarHandle, ScrollbarMode};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AppContext as _, App, Bounds, BoxShadow, ClipboardItem, Context, DismissEvent, Entity, EventEmitter, ExternalPaths,
@@ -359,6 +359,8 @@ pub struct TerminalView {
     pub padding: f32,
     /// Which of the lenses over a block's output have their doors shown (`terminal.lens_*`); see `lens_shown`.
     pub lenses: crate::config::LensDoors,
+    /// When the bar over the history is drawn (`terminal.scrollbar`); see `scrollbar_layer`.
+    pub scrollbar: crate::config::ScrollbarSetting,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -465,6 +467,7 @@ impl TerminalView {
             copy_flash: crate::copy_flash::Flash::default(),
             padding: crate::config::PADDING_USUAL,
             lenses: crate::config::LensDoors::default(),
+            scrollbar: crate::config::ScrollbarSetting::default(),
             _subscriptions: subscriptions,
         }
     }
@@ -1911,6 +1914,22 @@ impl TerminalView {
         }
     }
 
+    /// When the bar over the history is drawn, as `[terminal]` says: the next frame draws it so.
+    pub fn set_scrollbar(&mut self, scrollbar: crate::config::ScrollbarSetting, cx: &mut Context<Self>) {
+        if self.scrollbar != scrollbar {
+            self.scrollbar = scrollbar;
+            cx.notify();
+        }
+    }
+
+    /// The library's scrollbar over the pane, shown always (`terminal.scrollbar = "always"`): its thumb stays wherever there is history to scroll, and
+    /// is taken hold of there. `automatic` is the library's own layer (`vertical_scrollbar`, which follows the application's way of showing a bar), and
+    /// `never` has none.
+    fn scrollbar_layer(&self) -> gpui_kit::AnyElement {
+        let bar = Scrollbar::new(&self.bar).id("terminal-scrollbar").axis(ScrollbarAxis::Vertical).viewport_from_layout().mode(ScrollbarMode::Always);
+        probe::named(div().absolute().inset_0().child(bar), || "terminal-scrollbar".to_string()).into_any_element()
+    }
+
     /// Which lenses have their doors shown, as `[terminal]` says: the lines of the More list of a block change at the next frame, and a
     /// lens that is at work keeps its line (`lens_shown`).
     pub fn set_lenses(&mut self, lenses: crate::config::LensDoors, cx: &mut Context<Self>) {
@@ -3269,8 +3288,18 @@ impl Render for TerminalView {
         };
         root
             // The history, when there is one to scroll: it shows while it is
-            // scrolled, and it is taken hold of where it is shown.
-            .vertical_scrollbar(&self.bar)
+            // scrolled, and it is taken hold of where it is shown (`terminal.scrollbar`: as the library does it, always, or not at all).
+            .map(|this| match self.scrollbar {
+                crate::config::ScrollbarSetting::Automatic => {
+                    probe::forget_named("terminal-scrollbar");
+                    this.vertical_scrollbar(&self.bar)
+                }
+                crate::config::ScrollbarSetting::Always => this.child(self.scrollbar_layer()),
+                crate::config::ScrollbarSetting::Never => {
+                    probe::forget_named("terminal-scrollbar");
+                    this
+                }
+            })
             // The way back to the live screen, over the text at its lower right corner, clear of the lane of the scroll thumb.
             .when_some(self.jump_button(cx), |this, button| this.child(button))
             // What Tab offers, below the word that is typed.
@@ -3857,3 +3886,5 @@ mod path_link_window_tests;
 mod pane_room_window_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod lens_doors_window_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod scrollbar_window_tests;
