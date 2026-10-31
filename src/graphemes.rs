@@ -7,7 +7,7 @@
 //! edge of the last cluster that fits. A cluster that is longer than the count by itself (a family cut to six) leaves nothing: a bare
 //! ellipsis is better than half a family.
 
-use unicode_segmentation::UnicodeSegmentation;
+use unicode_segmentation::{GraphemeCursor, UnicodeSegmentation};
 
 /// The longest start of `text` that is whole clusters and has at most `most` chars; the text itself when it has no more than that.
 /// It looks at no more than `most + 1` chars of the text, so a cut of a line of 20 MB costs what a cut of a short one does: one char past
@@ -30,6 +30,37 @@ pub fn head(text: &str, most: usize) -> &str {
         end = at + cluster.len();
     }
     &text[..end]
+}
+
+/// The longest start of `text` that is whole clusters and has at most `most` BYTES; the text itself when it has no more than that. For a cut
+/// by size in bytes (a row of the Thread: b476, `chat_ui::piece_cut`), where `head` counts chars. It looks at the cluster that the cut falls in
+/// and no further, so a cut of a line of 20 MB costs what a cut of a short one does. A cluster that is longer than `most` by itself leaves
+/// nothing, as it does for `head`; a caller that must go on takes one char then.
+pub fn head_bytes(text: &str, most: usize) -> &str {
+    if text.len() <= most {
+        return text;
+    }
+    let mut end = most;
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    let mut cursor = GraphemeCursor::new(end, text.len(), true);
+    if !cursor.is_boundary(text, 0).unwrap_or(true) {
+        end = cursor.prev_boundary(text, 0).ok().flatten().unwrap_or(0);
+    }
+    &text[..end]
+}
+
+/// Whether a cluster begins at byte `at` of `text`, or the text ends there: a cut at `at` tears nothing (b476). A place that is not the start of
+/// a char is no edge. A space with an accent after it is one cluster, so the place after the space is not.
+pub fn is_edge(text: &str, at: usize) -> bool {
+    if at == 0 || at == text.len() {
+        return true;
+    }
+    if at > text.len() || !text.is_char_boundary(at) {
+        return false;
+    }
+    GraphemeCursor::new(at, text.len(), true).is_boundary(text, 0).unwrap_or(true)
 }
 
 /// The longest end of `text` that is whole clusters and has at most `most` chars; the text itself when it has no more than that. What
@@ -132,6 +163,8 @@ pub fn is_unseen(ch: char) -> bool {
 mod middle_tests;
 #[cfg(test)]
 mod text_folding_tests;
+#[cfg(test)]
+mod head_bytes_tests;
 
 #[cfg(test)]
 mod tests {
