@@ -556,7 +556,9 @@ pub(super) fn row(item: &Item, ix: usize, theme: Theme, mono: &SharedString, vie
     };
     // A message that has a time is held by the place that watches where the pointer rests (`when::holding`).
     let row = if moment.is_some() { when::holding(row, ix, 0, view) } else { row };
-    with_new_line(row, slot.fresh, slot.gap, inside, theme)
+    // The first message of a new day has the quiet line of that day over it (`when::with_day_line`), over the New line where it has one.
+    let day = if moment.is_some() { view.read_with(cx, |this, cx| this.day_words_of(ix, cx)).ok().flatten() } else { None };
+    when::with_day_line(with_new_line(row, slot.fresh, slot.gap, inside, theme), ix, day, slot.gap, inside, theme)
 }
 
 /// How high the `"New"` divider line is above the first unread item.
