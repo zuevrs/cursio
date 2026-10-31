@@ -319,3 +319,124 @@ fn an_empty_thread_and_a_look_past_its_end_do_nothing() {
     assert_eq!(whens.of(usize::MAX, &[]), None);
     assert_eq!(whens.before(usize::MAX, &[]), None);
 }
+
+// ---- the line between two days (`t7`) ---------------------------------------------------------------------------------------------------
+
+/// The first second of 2026-10-29 by the UTC clock: the midnight after `OCT_28`.
+const OCT_29: i64 = OCT_28 - (14 * 3600 + 7 * 60 + 30) + 86_400;
+
+/// A message that came at `secs` (by the wall clock) and was seen to come `ms` after the view began.
+fn stamp(whens: &mut Whens, items: &mut Vec<Item>, t0: Instant, item: Item, ms: u64, secs: i64) {
+    items.push(item);
+    whens.look(items, 0, 0, later(t0, ms), at(secs));
+}
+
+#[test]
+fn the_first_message_of_a_new_day_begins_it_and_the_first_message_of_the_thread_never_does() {
+    let (mut whens, t0) = view(0);
+    let mut items = Vec::new();
+    stamp(&mut whens, &mut items, t0, user("one"), 5_000, OCT_28);
+    stamp(&mut whens, &mut items, t0, said("two"), 5_100, OCT_28 + 60);
+    stamp(&mut whens, &mut items, t0, user("three"), 5_200, OCT_29 + 300);
+    stamp(&mut whens, &mut items, t0, said("four"), 5_300, OCT_29 + 360);
+    let day = |place: usize| whens.begins_day(place, &items, &utc);
+    assert_eq!(day(0), None, "never a line before the first message");
+    assert_eq!(day(1), None, "the same day as the one before it");
+    assert_eq!(day(2), Some(at(OCT_29 + 300)), "the first message after midnight begins the day");
+    assert_eq!(day(3), None, "and the one after it does not");
+    assert_eq!(day(4), None, "a place past the end has nothing");
+}
+
+#[test]
+fn midnight_to_the_second_is_the_other_day_and_one_second_before_it_is_not() {
+    let (mut whens, t0) = view(0);
+    let mut items = Vec::new();
+    stamp(&mut whens, &mut items, t0, user("late"), 5_000, OCT_29 - 3);
+    stamp(&mut whens, &mut items, t0, said("just before"), 5_100, OCT_29 - 1);
+    stamp(&mut whens, &mut items, t0, user("just after"), 5_200, OCT_29);
+    assert_eq!(whens.begins_day(1, &items, &utc), None);
+    assert_eq!(whens.begins_day(2, &items, &utc), Some(at(OCT_29)));
+}
+
+#[test]
+fn a_message_with_no_time_has_no_line_and_is_passed_over_by_the_one_after_it() {
+    let (mut whens, t0) = view(0);
+    let mut items = Vec::new();
+    stamp(&mut whens, &mut items, t0, user("one"), 5_000, OCT_28);
+    // Something that was never stamped (a note) stands between the days: the line is for the message that has a time.
+    items.push(tool());
+    stamp(&mut whens, &mut items, t0, user("next day"), 5_100, OCT_29 + 5);
+    assert_eq!(whens.begins_day(1, &items, &utc), None, "a note has no time and so no line");
+    assert_eq!(whens.begins_day(2, &items, &utc), Some(at(OCT_29 + 5)), "the nearest message before it with a time is the one that is compared");
+}
+
+#[test]
+fn a_thread_whose_old_messages_have_no_time_has_no_line_for_the_first_one_that_has_one() {
+    // A session that was resumed: what was in the Thread when the view began has no time and never gets one, so a day is never guessed for it.
+    let t0 = Instant::now();
+    let mut items = vec![user("old one"), said("old answer"), user("old two")];
+    let mut whens = Whens::begin(items.len(), t0);
+    stamp(&mut whens, &mut items, t0, user("first of this run"), 5_000, OCT_29 + 10);
+    assert_eq!(whens.begins_day(3, &items, &utc), None, "nothing before it has a time to be another day than");
+    stamp(&mut whens, &mut items, t0, said("answer"), 5_100, OCT_29 + 70);
+    assert_eq!(whens.begins_day(4, &items, &utc), None);
+}
+
+#[test]
+fn a_thread_that_began_again_forgets_the_days_with_the_times() {
+    let (mut whens, t0) = view(0);
+    let mut items = Vec::new();
+    stamp(&mut whens, &mut items, t0, user("one"), 5_000, OCT_28);
+    stamp(&mut whens, &mut items, t0, user("two"), 5_100, OCT_29 + 5);
+    assert!(whens.begins_day(1, &items, &utc).is_some());
+    whens = Whens::begin(items.len(), later(t0, 6_000));
+    assert_eq!(whens.begins_day(1, &items, &utc), None);
+}
+
+#[test]
+fn the_day_is_the_day_on_the_wall_of_the_person_wherever_the_person_is() {
+    // 09:59 and 10:01 UTC are 23:59 and 00:01 at 14 hours east: two days. At 11 hours west they are 22:59 and 23:01 of the day before: one.
+    let (mut whens, t0) = view(0);
+    let mut items = Vec::new();
+    stamp(&mut whens, &mut items, t0, user("one"), 5_000, OCT_29 + 9 * 3600 + 59 * 60);
+    stamp(&mut whens, &mut items, t0, user("two"), 5_100, OCT_29 + 10 * 3600 + 60);
+    assert_eq!(whens.begins_day(1, &items, &|_| 14 * 3600), Some(at(OCT_29 + 10 * 3600 + 60)));
+    assert_eq!(whens.begins_day(1, &items, &|_| -11 * 3600), None);
+    assert_eq!(whens.begins_day(1, &items, &utc), None);
+}
+
+#[test]
+fn a_day_of_twenty_five_hours_is_one_day_and_the_hour_that_comes_twice_does_not_make_a_second_one() {
+    // Summer time ends at 01:00 UTC on the 25th of October: two hours ahead of UTC until then, one hour after it.
+    let switch = at(utc_at(2026, 10, 25, 1, 0));
+    let zone = move |moment: SystemTime| if moment < switch { 2 * 3600 } else { 3600 };
+    let (mut whens, t0) = view(0);
+    let mut items = Vec::new();
+    // 00:30 on the wall of the 25th (22:30 UTC the evening before), then 23:59 of the same day on the wall, 24 hours and 29 minutes later.
+    stamp(&mut whens, &mut items, t0, user("early"), 5_000, utc_at(2026, 10, 24, 22, 30));
+    stamp(&mut whens, &mut items, t0, user("late"), 5_100, utc_at(2026, 10, 25, 22, 59));
+    stamp(&mut whens, &mut items, t0, user("next"), 5_200, utc_at(2026, 10, 25, 23, 0));
+    assert_eq!(whens.begins_day(1, &items, &zone), None, "more than twenty-four hours apart and still the 25th by the wall");
+    assert_eq!(whens.begins_day(2, &items, &zone), Some(at(utc_at(2026, 10, 25, 23, 0))), "00:00 on the 26th by the wall");
+}
+
+#[test]
+fn messages_of_family_emoji_flags_accents_and_right_to_left_letters_have_the_line_like_any_other() {
+    let (mut whens, t0) = view(0);
+    let mut items = Vec::new();
+    stamp(&mut whens, &mut items, t0, user("\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467} \u{1F1F7}\u{1F1FA} cafe\u{301}"), 5_000, OCT_28);
+    stamp(&mut whens, &mut items, t0, user("\u{5E9}\u{5DC}\u{5D5}\u{5DD}"), 5_100, OCT_29 + 5);
+    assert_eq!(whens.begins_day(1, &items, &utc), Some(at(OCT_29 + 5)));
+}
+
+#[test]
+fn a_conversation_of_fifty_thousand_messages_asks_for_a_line_at_the_cost_of_a_look() {
+    let items: Vec<Item> = (0..50_000).map(|n| user(&format!("message {n}"))).collect();
+    let t0 = Instant::now();
+    let whens = Whens::begin(items.len(), t0);
+    let started = Instant::now();
+    for place in (0..50_000).step_by(997) {
+        assert_eq!(whens.begins_day(place, &items, &utc), None);
+    }
+    assert!(started.elapsed() < Duration::from_millis(500), "asking for a few lines of a long Thread does not walk it: {:?}", started.elapsed());
+}

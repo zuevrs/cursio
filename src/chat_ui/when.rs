@@ -353,5 +353,72 @@ pub(super) fn holding(row: AnyElement, ix: usize, part: usize, view: &WeakEntity
         .into_any_element()
 }
 
+/// What the line between two days is made of: the word in the dim ink of the Thread's quiet words, and a hairline of the same at a third of
+/// its strength on both sides of it. It is no news and no accent: the day that goes by is told as quietly as a time is.
+pub(super) fn day_inks(theme: Theme) -> (gpui_kit::Hsla, gpui_kit::Hsla) {
+    (dim(theme), dim(theme).opacity(0.30))
+}
+
+/// The line between two days (`Today`, `Yesterday`, or the date), as high as the New line (`NEW_LINE_ROW`): the word in the middle of a
+/// rule that runs to both edges of the column. It is the room over a message, not a row of the list: the find, the selection and the count
+/// of rows know nothing of it.
+pub(super) fn day_line(ix: usize, words: String, theme: Theme) -> AnyElement {
+    let (word, rule) = day_inks(theme);
+    let rule = move || div().flex_1().min_w_0().h(px(1.0)).bg(rule);
+    named(
+        div()
+            .w_full()
+            .h(px(NEW_LINE_ROW))
+            .flex()
+            .items_center()
+            .gap(px(S2))
+            .child(rule())
+            .child(named(
+                div().flex_none().text_size(px(THREAD_META)).line_height(relative(1.0)).text_color(word).child(SharedString::from(words)),
+                move || format!("chat-day-line-word-{ix}"),
+            ))
+            .child(rule()),
+        move || format!("chat-day-line-{ix}"),
+    )
+    .into_any_element()
+}
+
+/// Puts the line of a new day over a row, in the same row of the list as the New line is (`with_new_line`): `gap` is the room that the
+/// row has over it, which the line takes in its place.
+pub(super) fn with_day_line(row: AnyElement, ix: usize, words: Option<String>, gap: f32, inside: bool, theme: Theme) -> AnyElement {
+    let Some(words) = words else { return row };
+    div()
+        .w_full()
+        .flex()
+        .flex_col()
+        .pt(px(gap))
+        .child(in_column(div().w_full().when(inside, |this| this.pl(px(S4))).child(day_line(ix, words, theme))))
+        .child(row)
+        .into_any_element()
+}
+
+impl Whens {
+    /// The time of the message at `place` when it is the first one of a day that the message before it that has a time did not see: the line
+    /// between two days goes over it. None for a message that has no time, and for the first message that has one (never a line before the
+    /// first message, and never one for a day that is guessed).
+    pub(super) fn begins_day(&self, place: usize, items: &[Item], offset_of: &dyn Fn(SystemTime) -> i64) -> Option<SystemTime> {
+        let at = self.of(place, items)?;
+        let (_, earlier) = self.before(place, items)?;
+        (day_of(at, offset_of) != day_of(earlier, offset_of)).then_some(at)
+    }
+}
+
+impl ChatView {
+    /// What the line over the message at `ix` says, when it begins a new day: `Today`, `Yesterday`, or the date.
+    pub(super) fn day_words_of(&self, ix: usize, cx: &App) -> Option<String> {
+        let log = self.terminal.read(cx).chat()?;
+        if carried::facts_of(&log.items, ix).is_some() {
+            return None;
+        }
+        let at = self.moments.whens.begins_day(ix, &log.items, &crate::sessions::utc_offset)?;
+        Some(day_words(at, wall(), &crate::sessions::utc_offset))
+    }
+}
+
 #[cfg(test)]
 mod tests;
