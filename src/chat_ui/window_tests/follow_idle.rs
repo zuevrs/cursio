@@ -89,7 +89,7 @@ fn seen(boxes: &Boxes) -> BTreeMap<String, (f32, f32)> {
 }
 
 /// What of the rows that both frames have is not where it was (or not as high) to within half a point.
-fn moved(before: &Boxes, after: &Boxes) -> Vec<String> {
+pub(super) fn moved(before: &Boxes, after: &Boxes) -> Vec<String> {
     let (was, now) = (seen(before), seen(after));
     now.iter()
         .filter_map(|(name, (top, height))| {
@@ -304,7 +304,7 @@ fn open_far_from_the_end_leaves_the_reader_where_he_is(cx: &mut TestAppContext) 
 
 // ---- a bar that comes over the field (#6488) ----
 
-fn the_goal() -> Event {
+pub(super) fn the_goal() -> Event {
     Event::Goal {
         goal: Some(Goal {
             id: "g-1".into(),
@@ -318,7 +318,7 @@ fn the_goal() -> Event {
     }
 }
 
-fn a_subagent() -> Event {
+pub(super) fn a_subagent() -> Event {
     Event::Subagents {
         items: vec![Subagent {
             id: "sub-1".into(),
@@ -337,13 +337,13 @@ fn a_subagent() -> Event {
     }
 }
 
-fn a_waiting_message() -> Event {
+pub(super) fn a_waiting_message() -> Event {
     Event::User { text: "and then run the unit tests".into(), queued: true, files: Vec::new() }
 }
 
 /// A Thread at work in a pane `height` points tall, at rest at its end; then `bar` is told. The rows before it, in the frame in which it came, in the frame
 /// after that and when it has settled.
-fn a_bar_comes(cx: &mut TestAppContext, height: f32, bar: Vec<Event>) -> [Boxes; 4] {
+pub(super) fn a_bar_comes(cx: &mut TestAppContext, height: f32, bar: Vec<Event>) -> [Boxes; 4] {
     let _clock = crate::widgets::step_clock_in_test();
     let (_guard, handle, terminal, view) = chat_window(cx, true, thread_at_work(10));
     effort_card_frames::bring_to_front(cx, handle);
@@ -361,7 +361,7 @@ fn a_bar_comes(cx: &mut TestAppContext, height: f32, bar: Vec<Event>) -> [Boxes;
 
 /// How far every row that moved from `before` to `after` moved, upwards, when they all moved by the same: none where no row moved or they did not
 /// move alike.
-fn lifted(before: &Boxes, after: &Boxes) -> Option<f32> {
+pub(super) fn lifted(before: &Boxes, after: &Boxes) -> Option<f32> {
     let (was, now) = (seen(before), seen(after));
     let by: Vec<f32> = now.iter().filter_map(|(name, (top, _))| Some(was.get(name)?.0 - top)).filter(|by| by.abs() > 0.5).collect();
     let first = *by.first()?;
@@ -381,15 +381,17 @@ fn rows_went_down(before: &Boxes, after: &Boxes) -> Option<f32> {
     by.iter().all(|by| (by - first).abs() <= 0.5).then_some(first)
 }
 
-/// What a bar that comes over the field does to the rows today, which is what the owner is asked about (his to choose: it changes what he sees): the
-/// bar takes its height from the box of the list, the list is at its end, and so the rows rise by the height of the bar in the frame in which the bar
-/// comes, all alike, and in no frame after that does a row move except where the pane is tall (the rest room, `rest.rs`, which keeps the line at which an
-/// answer rests where it is, takes the bar's height back from under the rows over the next moments, and the rows sink to where they were). In a pane that is
-/// not tall the rows stay lifted. Nothing is lost either way: no row is anywhere else than it was, or the bar's height higher.
+/// What a bar that comes over the field does to the rows. (b447 pinned the old fact: the bar took its height from the box of the list, the list is at its end,
+/// so the rows rose by the bar's height in the frame in which it came, all alike, and in a tall pane the rest room took the height back from under them over
+/// the next moments and the rows sank to where they were. The owner chose way B for it in b488, fix153 t4, and this pin is mended to the new fact.) The last
+/// row takes the bar's height from the room under it in the very frame in which the bar comes, so no row moves in that frame nor in the one after it. In a tall
+/// pane the room has the height to give and no row moves at all. Where the room is less than the bar (a pane that is not tall) the rows rise by the bar's
+/// height in all, in a glide of `Tempo::LEAVE` that begins in the frame after the bar's and is never a step (`bar_stands.rs` takes it frame by frame).
+/// Nothing is lost either way: no row is anywhere else than it was, or the bar's height higher.
 fn a_bar_comes_and_the_rows_follow(frames: &[Boxes; 4], bar: &str, tall: bool) {
     let [before, first, second, settled] = frames;
     eprintln!(
-        "fix149 b447 {bar}: moved in the frame in which it came {:?}; in the frame after it {:?}; when a moment had passed {:?}",
+        "fix153 t4 {bar}: moved in the frame in which it came {:?}; in the frame after it {:?}; when a moment had passed {:?}",
         moved(before, first),
         moved(first, second),
         moved(second, settled)
@@ -399,36 +401,34 @@ fn a_bar_comes_and_the_rows_follow(frames: &[Boxes; 4], bar: &str, tall: bool) {
     // What the bar took from the box of the list: its own height and the gap that it keeps.
     let height = before["chat-transcript"].3 - settled["chat-transcript"].3;
     assert!(height > 20.0, "the bar took room from the list: {:?} then {:?}", before["chat-transcript"], settled["chat-transcript"]);
-    let lift = lifted(before, first).expect("the rows rose in the frame in which the bar came, all alike");
-    assert!((lift - height).abs() <= 1.5, "the rows rose by {lift} points and the bar took {height} points from the list: the rows rose as far as the list shrank, and no more");
+    assert_eq!(moved(before, first), Vec::<String>::new(), "a row moved in the frame in which {bar} came: the room under the last row gives the bar's height up in that frame");
     assert_eq!(moved(first, second), Vec::<String>::new(), "a row moved in the frame after the one in which {bar} came");
     if tall {
-        let back = lifted(second, settled).expect("the rows sank back, all alike, as the rest room gave the bar's height up");
-        assert!((back + height).abs() <= 1.5, "the rows sank by {} points and the bar took {height} from the list", -back);
-        assert_eq!(moved(before, settled), Vec::<String>::new(), "in a tall pane the rows are where they were once the bar has come and the room has glided");
+        assert_eq!(moved(before, settled), Vec::<String>::new(), "in a tall pane the rows are where they were once the bar has come and a moment has passed");
     } else {
-        assert_eq!(moved(second, settled), Vec::<String>::new(), "a row moved after {bar} had come and a moment had passed");
+        let lift = lifted(second, settled).expect("the rows rose after the bar had come, all alike");
+        assert!((lift - height).abs() <= 1.5, "the rows rose by {lift} points and the bar took {height} points from the list: the rows rose as far as the list shrank, and no more");
         assert!(lifted(before, settled).is_some_and(|by| (by - height).abs() <= 1.5), "in a pane that is not tall the rows stay as high as the bar lifted them");
     }
 }
 
 #[gpui_kit::test]
-fn a_bar_over_the_field_lifts_the_rows_once_by_its_own_height_in_a_pane_that_is_not_tall(cx: &mut TestAppContext) {
+fn a_bar_over_the_field_lifts_the_rows_by_its_own_height_after_the_frame_in_which_it_came_in_a_pane_that_is_not_tall(cx: &mut TestAppContext) {
     a_bar_comes_and_the_rows_follow(&a_bar_comes(cx, 560.0, vec![the_goal()]), "plan-strip", false);
 }
 
 #[gpui_kit::test]
-fn a_bar_over_the_field_lifts_the_rows_by_its_own_height_and_the_rest_room_sinks_them_back_in_a_tall_pane(cx: &mut TestAppContext) {
+fn a_bar_over_the_field_moves_no_row_in_a_tall_pane(cx: &mut TestAppContext) {
     a_bar_comes_and_the_rows_follow(&a_bar_comes(cx, 900.0, vec![the_goal()]), "plan-strip", true);
 }
 
 #[gpui_kit::test]
-fn a_roster_over_the_field_lifts_the_rows_by_its_own_height_and_the_rest_room_sinks_them_back_in_a_tall_pane(cx: &mut TestAppContext) {
+fn a_roster_over_the_field_moves_no_row_in_a_tall_pane(cx: &mut TestAppContext) {
     a_bar_comes_and_the_rows_follow(&a_bar_comes(cx, 900.0, vec![a_subagent()]), "chat-subagents-roster", true);
 }
 
 #[gpui_kit::test]
-fn a_waiting_message_over_the_field_lifts_the_rows_by_its_own_height_and_the_rest_room_sinks_them_back_in_a_tall_pane(cx: &mut TestAppContext) {
+fn a_waiting_message_over_the_field_moves_no_row_in_a_tall_pane(cx: &mut TestAppContext) {
     a_bar_comes_and_the_rows_follow(&a_bar_comes(cx, 900.0, vec![a_waiting_message()]), "chat-queued-strip", true);
 }
 

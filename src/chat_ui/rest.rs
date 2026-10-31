@@ -10,6 +10,14 @@
 //! The space is part of the last row and not the list's own bottom padding on purpose: the library's wheel and scrollbar work out where
 //! the list is from the heights of the rows alone and leave the padding out, so with the room in the padding the first touch of the
 //! wheel would take the room away at once, and the rows would jump down by all of it.
+//!
+//! A bar that comes over the field (a goal, the plan, the subagents, a message that waits) takes its height from the box of the list in
+//! the frame in which it is drawn, and the end of the list, which is laid against the foot of that box, would rise by all of it, and then
+//! sink back as the room learned the bar's height a frame later (b488). The bar lies over the empty space instead (`Room::give_up`):
+//! the card that marks the foot of the list sees that it moved while the rows of the same frame are laid out, and the last row takes
+//! the same height from the room under it at once, so that no row moves; where the room is less than the bar the rows rise by the part
+//! that is missing and no more, over `Tempo::LEAVE`, and where motion is not wanted at once (`Room::drawn`). It is the rule of the
+//! line that says what the agent does now (`live_line`): a pane with room does not move, a pane without room does.
 
 use super::*;
 use std::cell::Cell;
@@ -65,6 +73,11 @@ pub(super) struct Room {
     began: Option<Instant>,
     /// The room is the one that a page gave (see `keep`) and the rest has not laid it out since.
     paged: bool,
+    /// How far the room that is asked for is above the one that is laid out, while the room under the last row gives up the height of a bar that came
+    /// over the field: from where it began, and when. It goes to none over `Tempo::LEAVE` (`drawn`).
+    owed: Option<(f32, Instant)>,
+    /// What the rows stood on in the frame in which the foot of the list moved, until the next frame lays the room again (`give_up`, `drawn`).
+    stood: Option<f32>,
 }
 
 impl Room {
@@ -111,6 +124,37 @@ impl Room {
     fn stale(&self, wanted: f32) -> bool {
         self.to.is_none_or(|to| (wanted - to).abs() > BAND)
     }
+
+    /// The foot of the list moved by `by` design points in the last frame (shorter when negative: a bar came over the field; longer: it went) while
+    /// the end of the conversation was at rest: the rows of that frame stood on `stood` under the last row, which is what they stood on before and
+    /// `by` more. The room that is to be moves with the foot, where it can (a room is never less than none), so that what the measures of the next
+    /// frame say is where it already is, and it is the next `drawn` that sees to what the room could not give.
+    fn give_up(&mut self, by: f32, stood: f32) {
+        self.to = self.to.map(|to| (to + by).max(0.0));
+        self.from = (self.from + by).max(0.0);
+        self.stood = Some(stood);
+    }
+
+    /// The room that the rows are laid out with in the frame of `now`, when the rest and the line ask for `target`. Where a bar took more than the room had
+    /// (`give_up`), the rows have stood where they were and their room is less than none for a moment: it comes up to `target` over `Tempo::LEAVE`, which is
+    /// the rows rising by the part that was missing and no more; where motion is not wanted it is there at once.
+    fn drawn(&mut self, target: f32, now: Instant, moves: bool) -> f32 {
+        if let Some(stood) = self.stood.take() {
+            self.owed = moves.then_some((target - stood, now)).filter(|(owed, _)| owed.abs() > 0.5);
+        }
+        let Some((owed, began)) = self.owed else { return target };
+        let done = now.saturating_duration_since(began).as_secs_f32() / Tempo::LEAVE.time.as_secs_f32();
+        if done >= 1.0 {
+            self.owed = None;
+            return target;
+        }
+        target - owed * (1.0 - Tempo::LEAVE.curve.at(done))
+    }
+
+    /// Whether the room still gives up the height of a bar, and a frame is wanted.
+    fn owing(&self, now: Instant) -> bool {
+        self.owed.is_some_and(|(_, began)| now.saturating_duration_since(began) < Tempo::LEAVE.time)
+    }
 }
 
 /// What the window said of the pane in its last frame: where its top is and how tall it is, and where the bottom of the list (the top
@@ -126,6 +170,14 @@ pub(super) struct Marks {
     to: Cell<Option<f32>>,
     /// The last frame had its room from a page (`page`), which works it out from the measures of every frame and is never out of date.
     paged: Cell<bool>,
+    /// The end of the conversation rests while a turn is at work and the list follows it: a change of the height of the list's box is taken by the room under
+    /// the last row (`Room::give_up`). Said by `room_now` for the frame that it draws.
+    keeps: Cell<bool>,
+    /// How far the foot of the list moved since the room was last laid out, in real points (negative: the box got shorter), as the card that marks the foot saw
+    /// it in this frame. The last row takes it from its room in the same frame (`room_under`) and the next `room_now` takes it into the room (`give_up`).
+    shift: Cell<f32>,
+    /// The room that the last frame laid the rows out with, before the shift took its part of it.
+    laid: Cell<f32>,
 }
 
 impl Marks {
@@ -171,10 +223,18 @@ impl Marks {
         }
     }
 
+    /// The room under the last row in this frame, given what the last frame laid out: less by what the foot of the list lost to a bar in this very frame
+    /// (more where a bar went). With no room to take it from the room is less than none, and the rows stand where they were while it comes up over the next
+    /// moments (`Room::drawn`); where motion is not wanted it is none, the rows are where they belong at once.
+    pub(super) fn room_under(&self, laid: f32, moves: bool) -> f32 {
+        let room = laid + crate::scale::design(self.shift.get());
+        if moves { room } else { room.max(0.0) }
+    }
+
     /// A measure has come in: when the room is out of date because of it, one more frame of the view is asked for (a window that is made
     /// taller, or a strip that came under the list, changes what the room should be after the frame that drew it).
     fn asked(&self, view: &WeakEntity<ChatView>, cx: &mut App) {
-        if self.stale() {
+        if self.stale() || self.shift.get() != 0.0 {
             let view = view.clone();
             cx.defer(move |cx| {
                 view.update(cx, |_, cx| cx.notify()).ok();
@@ -206,7 +266,12 @@ pub(super) fn card_mark(marks: &Rc<Marks>, view: &WeakEntity<ChatView>) -> AnyEl
     let (marks, view) = (marks.clone(), view.clone());
     gpui_kit::canvas(
         move |bounds, _, cx| {
-            marks.card.set(f32::from(bounds.bottom()));
+            // The rows of this frame are laid out after this mark is, so what it sees here is what they can take from the room under the last row at once.
+            let foot = f32::from(bounds.bottom());
+            let was = marks.card.replace(foot);
+            if marks.keeps.get() && was > 0.0 {
+                marks.shift.set(marks.shift.get() + (foot - was));
+            }
             marks.asked(&view, cx);
         },
         |_, _, _, _| {},
@@ -236,13 +301,21 @@ fn clock() -> Instant {
     widgets::now()
 }
 
-/// The row `row` with the room under it, when it is the last row of the list (`last`) and there is room: an empty space of that height in
-/// the same box. The marks that `Spans` keeps are taken inside `row`, so they do not cover the space.
-pub(super) fn under(row: AnyElement, last: bool, room: f32) -> AnyElement {
-    if !last || room <= 0.0 {
+/// The row `row` with the room under it, when there is room: an empty space of that height in the same box. The marks that `Spans` keeps are taken inside
+/// `row`, so they do not cover the space. A room that is less than none (a bar took more than the room had, and the rows stand where they were while it
+/// comes up: `Room::drawn`) makes the box that much shorter than the row, so that the end of the row is under the foot of the list, cut by it. The layout
+/// takes the negative part of a margin into the height of the box only from an item that has a height of its own to shrink (taffy scales the shrink of an
+/// item by its flex basis, so a space of no height with a margin of minus n adds nothing and the box stays as tall as the row): the space is one point tall
+/// and its margin is one point more, which is minus n in all. And a box is never shorter than none: a room that is less than none by more than the row is
+/// tall is taken up to the height of the row and the rest rises at once, a short row at the end (a message just sent) and a tall bar in a pane with no room
+/// of its own make the rows go by that part in the frame in which the bar comes (`bar_stands`, the last of its tests). The room is under the last row that has one,
+/// not under a message that waits or a question that waits at the end of the items, which have no row of their own (`render`).
+pub(super) fn under(row: AnyElement, room: f32) -> AnyElement {
+    if room == 0.0 {
         return row;
     }
-    div().w_full().flex().flex_col().child(row).child(div().w_full().h(px(room))).into_any_element()
+    let space = if room > 0.0 { div().w_full().h(px(room)) } else { div().w_full().h(px(1.0)).mt(px(room - 1.0)) };
+    div().w_full().flex().flex_col().child(row).child(space).into_any_element()
 }
 
 impl ChatView {
@@ -253,6 +326,10 @@ impl ChatView {
     pub(super) fn room_now(&mut self, working: bool, scrolled_up: bool, window: &mut Window) -> f32 {
         let now = clock();
         let marks = self.rest.marks.clone();
+        // What the foot of the list did in the frame before (a bar that came over the field or went): the rows of that frame took it from the room under
+        // the last row, and the room takes it in now, before it is told what it should be.
+        let shift = marks.shift.replace(0.0);
+        marks.keeps.set(false);
         // A page that holds has the room, worked out from where the rows were drawn; the room of the rest is told where it is, so that it
         // goes on from there when the page lets go.
         let paged = self.page_room(working, now);
@@ -279,7 +356,14 @@ impl ChatView {
         }
         self.rest.page.leaves_room(false);
         let at_work = working || (scrolled_up && self.rest.room.is_up());
+        if shift != 0.0 {
+            let by = crate::scale::design(shift);
+            let stood = marks.laid.get() + by;
+            self.rest.room.give_up(by, if widgets::moves() { stood } else { stood.max(0.0) });
+        }
         let room = self.rest.room.lay(wanted(at_work, &marks), now, widgets::moves());
+        // While a turn is at work and the list follows its end, a change of the height of the list's box is the room's to take (`Room::give_up`).
+        marks.keeps.set(working && !scrolled_up);
         marks.working.set(at_work);
         marks.to.set(self.rest.room.to);
         if self.rest.room.moving(now) && !widgets::step_mode() {
@@ -288,6 +372,24 @@ impl ChatView {
         room
     }
 }
+
+impl ChatView {
+    /// The room that the rows are laid out with in this frame, when the rest and the live line ask for `target` under the last row: `target`, less what the room is still
+    /// giving up to a bar that came over the field (`Room::drawn`). A frame is asked for while it does, unless the clock is stepped by hand.
+    pub(super) fn room_for_rows(&mut self, target: f32, window: &mut Window) -> f32 {
+        let now = clock();
+        let room = self.rest.room.drawn(target, now, widgets::moves());
+        self.rest.marks.laid.set(room);
+        if self.rest.room.owing(now) && !widgets::step_mode() {
+            window.request_animation_frame();
+        }
+        room
+    }
+}
+
+// The arithmetic of a room that gives up the height of a bar (no window needed).
+#[cfg(test)]
+mod bar_tests;
 
 // These tests run in GPUI's test context, which the kit has only with its test support: the offscreen shape.
 #[cfg(all(test, feature = "offscreen"))]
