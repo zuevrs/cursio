@@ -30,7 +30,7 @@ pub use key_files::KeySource;
 pub use key_files::{KeyFound, keys_found};
 pub use keys::{KeyPlan, KeyRead, PrefixPlan};
 
-use crate::config::{CursorBlink, CursorShapeSetting};
+use crate::config::{CellWidth, CursorBlink, CursorShapeSetting, Thicken};
 use crate::config_edit::{self, Change, Pick};
 use serde::Deserialize;
 use std::path::{Path, PathBuf};
@@ -198,6 +198,10 @@ pub struct Imported {
     pub cursor_shape: Option<CursorShapeSetting>,
     /// Whether the cursor blinks, where the other terminal's word for it says what one of Cursio's three words says (`cursor_blink`).
     pub cursor_blink: Option<CursorBlink>,
+    /// How much wider or narrower than the font's own a cell is drawn, where the other terminal says it (`font.cell_width`).
+    pub cell_width: Option<CellWidth>,
+    /// Whether the text is drawn with a second, fainter stroke, where the other terminal says it (`font.thicken`).
+    pub thicken: Option<Thicken>,
 }
 
 impl Imported {
@@ -221,6 +225,8 @@ impl Imported {
             warnings: Vec::new(),
             cursor_shape: None,
             cursor_blink: None,
+            cell_width: None,
+            thicken: None,
         }
     }
 
@@ -272,6 +278,27 @@ impl Imported {
             self.notes.push(format!("{lines} lines of scrollback is more than Cursio keeps; {MOST_SCROLLBACK} is used"));
         }
         self.scrollback = Some(lines.min(MOST_SCROLLBACK));
+    }
+
+    /// The width of a cell as another terminal says it (`said` is its own word for it, shown in a note). A share is kept as it is, held to what Cursio
+    /// draws (80 to 130 per cent); a width of 100 per cent changes nothing and so brings nothing. Points are kept, held to a dozen of them.
+    pub(crate) fn set_cell_width(&mut self, width: CellWidth, said: &str) {
+        let kept = width.within();
+        if kept != width {
+            self.notes.push(format!("the cell width {said} is outside what Cursio draws (80 to 130 per cent of the font's width); {} is used", kept.word()));
+        }
+        if !kept.is_usual() {
+            self.cell_width = Some(kept);
+        }
+    }
+
+    /// Thicker text where another terminal draws it so. Its strokes are heavier than a quarter of a pixel, so it comes as `light`, the gentler of
+    /// the two, and the note says where the other is.
+    pub(crate) fn set_thicken(&mut self, on: bool) {
+        if on {
+            self.thicken = Some(Thicken::Light);
+            self.notes.push("the thicker text comes as Light; Settings, Terminal, Terminal font, Thicker text has Strong".to_string());
+        }
     }
 
     pub(crate) fn set_colours(&mut self, colours: Colours) {
@@ -341,6 +368,8 @@ impl Imported {
             && self.copy_on_select.is_none()
             && self.cursor_shape.is_none()
             && self.cursor_blink.is_none()
+            && self.cell_width.is_none()
+            && self.thicken.is_none()
     }
 
     /// The name the colours are given in Cursio's list of looks.
@@ -387,6 +416,12 @@ impl Imported {
                     CursorBlink::Auto => "when a program asks for it".into(),
                 },
             ));
+        }
+        if let Some(width) = self.cell_width {
+            lines.push(("Cell width", width.word()));
+        }
+        if let Some(how) = self.thicken {
+            lines.push(("Thicker text", how.word().to_string()));
         }
         lines
     }
@@ -932,6 +967,12 @@ pub fn plan(imported: &Imported) -> Plan {
     if let Some(blink) = imported.cursor_blink {
         picks.push(Pick::CursorBlink(blink));
     }
+    if let Some(width) = imported.cell_width {
+        picks.push(Pick::FontCellWidth(width));
+    }
+    if let Some(how) = imported.thicken {
+        picks.push(Pick::FontThicken(how));
+    }
     let scheme = imported.colours.as_ref().map(|palette| {
         SchemeFile::from_palette(scheme_id(imported.source, imported.palette_name.as_deref()), imported.scheme_name(), palette)
     });
@@ -1110,7 +1151,8 @@ const USAGE: &str = "usage: cursio import                      which terminals l
        cursio import --from ghostty|wezterm|iterm|alacritty|terminal [--file PATH] [--dry-run] [--json]
                               read that terminal's settings and bring them along: its font, size,
                               colours (as a look of Cursio's own, named \"Imported: ...\"), scrollback,
-                              Option key and the cursor's shape and blink; what is left behind is listed with the reason.
+                              Option key, the cursor's shape and blink and, from Ghostty, the width of a cell and
+                              thicker text; what is left behind is listed with the reason.
                               --dry-run reads and says, and writes nothing; --file reads that file
                               (a .itermcolors, a Ghostty theme, an Alacritty colour file) and not
                               the terminal's own. The config is copied to config.toml.cursio-backup-TIME first
@@ -1128,7 +1170,12 @@ fn json_of(imported: &Imported, path: &Path) -> serde_json::Value {
     serde_json::json!({
         "source": imported.source.word(),
         "path": path,
-        "font": { "family": imported.font_family, "size": imported.font_size },
+        "font": {
+            "family": imported.font_family,
+            "size": imported.font_size,
+            "cell_width": imported.cell_width.map(CellWidth::word),
+            "thicken": imported.thicken.map(|how| how.word()),
+        },
         "colours": imported.colours.as_ref().map(|palette| serde_json::json!({
             "name": imported.scheme_name(),
             "id": plan.scheme.as_ref().map(|scheme| scheme.id.clone()),
@@ -1638,3 +1685,4 @@ mod disk_failure_tests;
 mod keys_tests;
 #[cfg(test)]
 mod wide_tests;
+mod cell_tests;

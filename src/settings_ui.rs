@@ -1289,6 +1289,7 @@ impl SettingsView {
             + &self.describe_scope()
             + &self.describe_scrolling()
             + &self.describe_remote_echo()
+            + &self.describe_cells()
     }
 
     /// What the font section says, for tests: what is chosen, and what that comes to.
@@ -3581,6 +3582,8 @@ impl SettingsView {
                     "font weight light medium regular thin heavy terminal",
                     None,
                 ),
+                ("Cell width", terminal_page::CELL_WIDTH.0.to_string(), terminal_page::CELL_WIDTH.1, None),
+                ("Thicker text", terminal_page::THICKEN.0.to_string(), terminal_page::THICKEN.1, None),
                 (
                     "Fallback fonts",
                     String::new(),

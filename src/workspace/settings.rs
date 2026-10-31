@@ -248,6 +248,8 @@ impl Workspace {
             || new.font.ligatures != old.font.ligatures
             || new.font.weight != old.font.weight
             || new.font.fallback != old.font.fallback
+            || new.font.cell_width != old.font.cell_width
+            || new.font.thicken != old.font.thicken
         {
             // Every pane is drawn again in what the settings say now, with no restart.
             let family = SharedString::from(new.font.family.clone());

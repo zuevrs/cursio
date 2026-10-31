@@ -45,6 +45,7 @@ mod facts;
 mod far;
 mod firstrun;
 mod fold;
+mod font_cells;
 mod forward;
 mod gitops;
 mod graphemes;

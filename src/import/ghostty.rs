@@ -4,7 +4,7 @@
 
 use super::keys::{self, Gather, KeyPlan, KeyRead, Rule, Stroke};
 use super::{Colours, Imported, MOST_LINE, MOST_LINES, Source, colour};
-use crate::config::{CursorBlink, CursorShapeSetting};
+use crate::config::{CellWidth, CursorBlink, CursorShapeSetting};
 use std::path::{Path, PathBuf};
 
 /// The folders a theme is looked for in, the person's own first.
@@ -105,6 +105,19 @@ fn theme_name(value: &str) -> String {
     chosen.to_string()
 }
 
+/// What `adjust-cell-width` says: a share added to the cell (`10%`, `-10%`, which is 110 and 90 per cent of the font's width) or a number of
+/// pixels added to it (`2`, `-1`, which Cursio takes as points). Anything else, and a number that is not finite, says nothing.
+fn cell_width(value: &str) -> Option<CellWidth> {
+    let value = value.trim();
+    match value.strip_suffix('%') {
+        Some(share) => {
+            let share = share.trim().parse::<f32>().ok().filter(|share| share.is_finite())?;
+            Some(CellWidth::Percent(100.0 + share))
+        }
+        None => value.parse::<f32>().ok().filter(|pixels| pixels.is_finite()).map(CellWidth::Points),
+    }
+}
+
 pub fn parse(text: &str, theme: &dyn Fn(&str) -> Option<String>) -> Imported {
     let mut out = Imported::new(Source::Ghostty);
     let mut own = Colours::default();
@@ -173,6 +186,18 @@ pub fn parse(text: &str, theme: &dyn Fn(&str) -> Option<String>) -> Imported {
                 ),
                 _ => {}
             },
+            // The width of a cell: Ghostty adds a share or some pixels to the font's own, and Cursio draws the same (`font.cell_width`).
+            "adjust-cell-width" => match cell_width(&value) {
+                Some(width) => {
+                    out.set_cell_width(width, &value);
+                    if matches!(width, CellWidth::Points(_)) && out.cell_width.is_some() {
+                        out.notes.push(format!("Ghostty adds {value} pixels to a cell; Cursio takes the number as points"));
+                    }
+                }
+                None => out.skip(format!("cell width ({value})"), "it is neither a share like 10% nor a number of pixels"),
+            },
+            // `true` is the thicker strokes of macOS; `false` is what Cursio draws when nothing is said.
+            "font-thicken" => out.set_thicken(value.eq_ignore_ascii_case("true")),
             "command" => out.shell = Some(value).filter(|command| !command.is_empty()),
             "working-directory" => out.working_dir = Some(value).filter(|dir| !dir.is_empty()),
             "background-opacity" => out.opacity = value.parse::<f32>().ok().filter(|opacity| opacity.is_finite()),

@@ -16,6 +16,8 @@ const LINES: &[(&str, &str, &[&str])] = &[
     ("smooth_scroll", "| `[terminal]` |", &["`smooth_scroll`", "by the pixel", "150 ms", "120 ms"]),
     ("overscroll", "| `[terminal]` |", &["`overscroll`", "24 points", "250 ms", "needs `smooth_scroll`"]),
     ("remote_echo", "| `[terminal]` |", &["`remote_echo` (on unless turned off)", "80 ms", "dim and underlined", "password", "never in a pane on this Mac"]),
+    ("cell_width", "| `[font]` |", &["`cell_width`", "80 to 130 percent", "`\"100%\"` as it always was", "middle of its cell"]),
+    ("thicken", "| `[font]` |", &["`thicken`", "`off`, `light` or `strong`", "a quarter or a half of a device pixel"]),
 ];
 
 fn row(start: &str) -> &'static str {
