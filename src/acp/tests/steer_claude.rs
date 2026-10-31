@@ -715,7 +715,7 @@ fn a_stop_after_a_steer_is_the_agents_cancel_and_the_thread_says_in_one_line_tha
     talk.says(chat::Input::Cancel);
     adapter.serve(&mut talk);
     assert_eq!(adapter.cancelled, 1, "the Stop is the agent's own cancel, and the command is not ended by Cursio");
-    let words = "The command it moved to the background goes on. Ask Claude Code to end it, or close this Thread.";
+    let words = "The command goes on. It was moved to the background. Ask Claude Code to end it, or close this Thread.";
     assert_eq!(notes_of(&talk.heard()), [(words.to_string(), false)]);
     talk.hears(json!({"jsonrpc": "2.0", "id": 3, "result": {"stopReason": "cancelled"}}));
     assert!(notes_of(&talk.heard()).is_empty(), "the note is said once, when the Stop came");
