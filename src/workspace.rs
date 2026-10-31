@@ -350,6 +350,10 @@ mod program_tiles_tests;
 // The looks that a person writes by hand, in the window (build101 t3).
 #[cfg(all(test, feature = "offscreen"))]
 mod look_hand_tests;
+// The panel at the right keeps its width and its page for each Tab (`build100_g3`, t1 and t2).
+mod panel_memory;
+#[cfg(all(test, feature = "offscreen"))]
+mod panel_memory_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
@@ -964,6 +968,8 @@ struct FilesPanel {
     refreshing_local: Option<Task<()>>,
     /// Background tasks listing individual newly opened local folders.
     listing_tasks: Vec<Task<()>>,
+    /// What each Tab kept of the panel's width and page, and which Tab the panel's own are (`panel_memory`).
+    memory: panel_memory::PanelMemory,
 }
 
 /// The files of a project, by their paths from its root.

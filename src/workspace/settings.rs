@@ -69,6 +69,7 @@ impl Workspace {
             managers: self.float.panes(tab).into_iter().filter(|id| self.session.is_manager(*id)).collect(),
             agents: self.tab_saved_agents(tab, cx),
             floats: self.float.of(tab.id).iter().map(|float| float::to_state(float, cwd_of(float.pane))).collect(),
+            panel: self.panel_saved_for(tab.id),
         };
         State {
             version: 0,

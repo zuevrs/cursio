@@ -20,7 +20,7 @@ fn temp_folder(tag: &str) -> PathBuf {
     fs::canonicalize(&path).unwrap_or(path)
 }
 
-fn setup_changes(ws: &mut Workspace, root: &Path) {
+pub(super) fn setup_changes(ws: &mut Workspace, root: &Path) {
     let mut tree = files::Tree::new(root.to_path_buf());
     let mut changes = Vec::new();
     let mut status_files = Vec::new();

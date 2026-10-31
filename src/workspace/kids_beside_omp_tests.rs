@@ -306,6 +306,7 @@ fn restore_places_stray_helpers_on_the_same_server_beside_their_manager_instead_
             managers: vec![4],
             agents: Default::default(),
             floats: Vec::new(),
+            panel: None,
         }],
         active: 0,
         ..State::default()

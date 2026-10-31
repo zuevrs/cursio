@@ -357,6 +357,32 @@ impl Card {
         self.preview = None;
     }
 
+    /// The panel at the right takes the page that a Tab remembered (`panel_memory`). Nothing is clicked and no window is asked, so this is
+    /// what `card_show` and the switch of the scopes do besides naming the view: what is counted of the changes is read again when the
+    /// Changes come, and the rows of the branch are asked for when its scope does.
+    pub(super) fn take_page(&mut self, page: super::panel_memory::Page) {
+        use super::panel_memory::Page;
+        match page {
+            Page::Files => self.view = View::Files,
+            Page::Changes(scope) => {
+                if self.view != View::Changes {
+                    self.counted = None;
+                }
+                self.view = View::Changes;
+                if self.changes_scope != scope {
+                    self.changes_scope = scope;
+                    if scope == ReviewScope::BranchVsBase {
+                        self.ship.stale = true;
+                    }
+                }
+            }
+            Page::Plugin { plugin, panel } => {
+                self.view = View::Plugin;
+                self.plugin = Some((plugin, panel));
+            }
+        }
+    }
+
     /// The files were seen to change.
     pub(super) fn woke(&mut self) {
         self.woken = true;
@@ -2287,7 +2313,7 @@ impl Workspace {
     }
 
     /// Whether the folder of the tree is in a git repository. On another computer it is not known from here: it is as if it were.
-    fn in_repository(&self, tree: &files::Tree) -> bool {
+    pub(super) fn in_repository(&self, tree: &files::Tree) -> bool {
         self.machine.is_some() || projects::find(tree.root(), crate::procinfo::home().as_deref()).is_some()
     }
 
@@ -2437,6 +2463,9 @@ impl Workspace {
         out.push_str(&format!("card: {}\n", view.slug()));
         if view != View::Sessions {
             out.push_str(if self.files.live.listening() { "card live: listening\n" } else { "card live: on the timer\n" });
+            // The page that the Tab in front keeps for the panel (`panel_memory`): the Changes have three, which `card:` does not tell apart.
+            let page = super::panel_memory::Page::of_card(&self.files.card).saved();
+            out.push_str(&format!("card page: {}\n", page.as_deref().unwrap_or("files")));
         }
         match view {
             View::Sessions => {

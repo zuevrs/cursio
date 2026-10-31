@@ -191,6 +191,7 @@ fn card(pane: u32) -> TabState {
         managers: Vec::new(),
         agents: Default::default(),
         floats: Vec::new(),
+        panel: None,
     }
 }
 

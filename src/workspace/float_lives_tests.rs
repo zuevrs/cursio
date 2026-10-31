@@ -91,6 +91,7 @@ fn a_second_window_on_the_same_server_draws_the_same_floats(cx: &mut TestAppCont
             managers: Vec::new(),
             agents: Default::default(),
             floats: vec![FloatState { pane: 2, cwd: Some("/tmp".to_string()), corner: "top-left".to_string(), size: Some((0.4, 0.3)), owner: Some(3), home: None }],
+            panel: None,
         }],
         active: 0,
         ..State::default()
