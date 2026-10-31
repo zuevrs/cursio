@@ -99,6 +99,34 @@ thread_local! {
     static MADE: RefCell<Vec<(u64, Preview)>> = const { RefCell::new(Vec::new()) };
 }
 
+thread_local! {
+    /// The diagram that the last right press was on, with the place of that press: the card notes it as the press goes up through the row, and the row's
+    /// handler, which opens the message's menu at the same place, takes it (`take_press`) for the line that copies the diagram's source.
+    static PRESSED: RefCell<Option<((f32, f32), String)>> = const { RefCell::new(None) };
+}
+
+/// A right press on the card of a diagram, at `at`, with the source that the card is of.
+pub(super) fn note_press(at: gpui_kit::Point<gpui_kit::Pixels>, source: &str) {
+    PRESSED.with(|pressed| *pressed.borrow_mut() = Some(((f32::from(at.x), f32::from(at.y)), source.to_string())));
+}
+
+/// The source of the diagram that the right press at `at` was on, once: a press that was not on a diagram, a press somewhere else than the one that
+/// was noted and a second ask all get none, so a message's menu has the line only when its press was on a diagram.
+pub(super) fn take_press(at: gpui_kit::Point<gpui_kit::Pixels>) -> Option<String> {
+    PRESSED.with(|pressed| {
+        let (noted, source) = pressed.borrow_mut().take()?;
+        (noted == (f32::from(at.x), f32::from(at.y))).then_some(source)
+    })
+}
+
+/// What the copy button of a card, and for a diagram the line of its right-click menu, say they copy: a diagram's source is named, the others are not.
+pub(super) fn copy_source_words(kind: Visual) -> &'static str {
+    match kind {
+        Visual::Mermaid => "Copy Mermaid source",
+        Visual::Svg | Visual::Table | Visual::Plugin => "Copy the source",
+    }
+}
+
 /// The preview of a block: from the cache when its text and colours were drawn before, else made now and kept.
 pub(super) fn preview(kind: Visual, code: &str, theme: Theme) -> Preview {
     let colors = (kind == Visual::Mermaid).then(|| colors_of(theme));
@@ -654,7 +682,7 @@ pub(super) fn card(kind: Visual, lang: &str, code: &str, id: usize, writing: boo
         )
     };
     let copy = named(
-        div().flex_none().child(Clipboard::new(SharedString::from(format!("copy-visual-{id}"))).value(SharedString::from(code.to_string())).tooltip("Copy the source")),
+        div().flex_none().child(Clipboard::new(SharedString::from(format!("copy-visual-{id}"))).value(SharedString::from(code.to_string())).tooltip(copy_source_words(kind))),
         move || format!("chat-visual-copy-{id}"),
     );
     let about = made.about();
@@ -699,6 +727,14 @@ pub(super) fn card(kind: Visual, lang: &str, code: &str, id: usize, writing: boo
         forget_named(&format!("chat-visual-less-{id}"));
     }
     let card = div().w_full().flex().flex_col().rounded(px(CARD)).bg(ground).border_1().border_color(theme.card_border).overflow_hidden().child(head).child(body);
+    // A right press on a diagram goes on up to the row, which opens the message's menu; the card tells it whose press that was, and the menu
+    // has a line that copies the diagram's source (a diagram that is still being said is half of one: nothing to copy yet).
+    let card = if kind == Visual::Mermaid && !writing {
+        let source = code.to_string();
+        card.on_mouse_down(gpui_kit::MouseButton::Right, move |event: &gpui_kit::MouseDownEvent, _, _| note_press(event.position, &source))
+    } else {
+        card
+    };
     named(card, move || format!("chat-visual-{id}")).into_any_element()
 }
 
