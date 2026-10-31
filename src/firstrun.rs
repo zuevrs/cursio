@@ -13,7 +13,6 @@
 use crate::agents;
 use crate::welcome::{self, Agent, Standing};
 use std::collections::HashMap;
-use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Mutex;
@@ -159,19 +158,12 @@ const ASKED_AT_MOST: usize = 16 * 1024;
 pub fn run_within(program: &Path, args: &[&str], within: Duration) -> Ran {
     let mut command = Command::new(program);
     command.args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).env("TERM", "dumb").env("NO_COLOR", "1");
-    // SAFETY: only `setsid` and the signal mask, which are async-signal-safe, are touched between fork and exec. A program
-    // with no terminal of its own cannot disturb ours, and its group can be ended whole.
-    unsafe {
-        command.pre_exec(|| {
-            crate::pty::unblock_signals();
-            libc::setsid();
-            Ok(())
-        });
-    }
+    // A program with no terminal of its own cannot disturb ours, and its group can be ended whole.
+    crate::os_process::lead_session(&mut command);
     let Ok(mut child) = command.spawn() else {
         return Ran::Failed;
     };
-    let pid = child.id() as libc::pid_t;
+    let pid = child.id() as crate::os_process::Pid;
     let reader = crate::gitops::drain(child.stdout.take(), ASKED_AT_MOST);
     let deadline = Instant::now() + within;
     let exited = loop {
@@ -186,10 +178,8 @@ pub fn run_within(program: &Path, args: &[&str], within: Duration) -> Ran {
     };
     // Whatever the group still has is ended before `child` is reaped (so `pid` cannot have been reused by the OS):
     // a program that has gone and left one holding the pipe would keep the reader.
-    // SAFETY: `child` has not been waited on yet, so `-pid` is still the group that `setsid` made of it.
-    unsafe {
-        libc::kill(-pid, libc::SIGKILL);
-    }
+    // `child` has not been waited on yet, so `pid` is still the number of the group that `lead_session` made of it.
+    let _ = crate::os_process::kill_hard_group(pid);
     let status = if exited {
         child.wait().ok()
     } else {

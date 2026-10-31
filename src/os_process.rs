@@ -26,6 +26,11 @@ pub type Pid = i32;
 #[cfg(windows)]
 const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
 
+/// `CREATE_NO_WINDOW` of `CreateProcess`: a console program gets a console that has no window, which what it starts shares, so that no window
+/// flashes for each of them and nothing can ask a person on one.
+#[cfg(windows)]
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
 /// A signal to one process (`target` positive) or to a whole group (negative: the group whose number is the leader's), and what the system said.
 #[cfg(unix)]
 fn signal_to(target: Pid, signal: libc::c_int) -> io::Result<()> {
@@ -185,6 +190,31 @@ pub fn own_group(command: &mut Command) -> &mut Command {
     command.creation_flags(CREATE_NEW_PROCESS_GROUP)
 }
 
+/// Makes the program that `command` starts the leader of a session and of a group of its own, with the signal mask of a program that is run from a
+/// terminal: it has no terminal that a program of it (git, ssh, a sign-in) could ask a person on, a signal meant for this program does not reach it,
+/// and all of it can be ended with `terminate_group` and `kill_hard_group`.
+#[cfg(unix)]
+pub fn lead_session(command: &mut Command) -> &mut Command {
+    use std::os::unix::process::CommandExt as _;
+    // SAFETY: only `setsid` and the signal mask, which are async-signal-safe, are touched between fork and exec.
+    unsafe {
+        command.pre_exec(|| {
+            libc::setsid();
+            crate::pty::unblock_signals();
+            Ok(())
+        });
+    }
+    command
+}
+
+/// On Windows the program is the root of a group of its own and has a console with no window (`CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW`): nothing
+/// that it starts opens a window, and none can ask a person on a console. It is not a job object, so what it starts is not ended with it (M4).
+#[cfg(windows)]
+pub fn lead_session(command: &mut Command) -> &mut Command {
+    use std::os::windows::process::CommandExt as _;
+    command.creation_flags(CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW)
+}
+
 /// The signal that ended a program, if one did and it did not end by itself with a code.
 #[cfg(unix)]
 pub fn signal_of(status: &ExitStatus) -> Option<i32> {
@@ -283,6 +313,19 @@ mod tests {
     }
 
     #[test]
+    fn a_program_that_leads_a_session_is_the_leader_of_a_session_and_a_group_of_its_own() {
+        let mut command = Command::new("sleep");
+        command.arg("60").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+        let mut child = lead_session(&mut command).spawn().expect("sleep starts");
+        let pid = child.id() as Pid;
+        // SAFETY: plain questions about a process that this test started and has not waited for.
+        let (session, group) = unsafe { (libc::getsid(pid), libc::getpgid(pid)) };
+        let _ = kill_hard(pid);
+        child.wait().unwrap();
+        assert_eq!((session, group), (pid, pid), "a session and a group of its own, numbered by the program");
+    }
+
+    #[test]
     fn a_group_that_is_hung_up_is_told_so_and_a_child_alone_is_asked_by_the_child() {
         let mut leader = group_of_two();
         let group = leader.id() as Pid;
@@ -312,6 +355,14 @@ mod windows_tests {
             assert!(error.to_string().ends_with("is not available on Windows yet"), "{error}");
         }
         assert!(!is_alive(4242) && !is_group_alive(4242));
+    }
+
+    #[test]
+    fn a_program_that_leads_a_session_starts_with_a_console_that_has_no_window() {
+        let mut command = Command::new("cmd");
+        command.args(["/C", "exit 0"]);
+        let status = lead_session(&mut command).status().expect("cmd starts");
+        assert!(status.success());
     }
 
     #[test]

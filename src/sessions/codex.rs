@@ -13,7 +13,6 @@
 
 use super::*;
 use std::io::{Seek, SeekFrom};
-use std::os::unix::process::CommandExt;
 use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::time::Instant;
@@ -503,8 +502,9 @@ fn run_within(mut command: Command, within: Duration) -> Option<Vec<u8>> {
     // The program leads a group of its own, so that what it started goes with it when it is ended: a wrapper (a shell that does not
     // hand over to its last command, a script that runs the real program) would else leave that one holding the pipe, and the read
     // below would wait for it to end by itself.
-    let mut child = command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).process_group(0).spawn().ok()?;
-    let pid = child.id() as i32;
+    command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
+    let mut child = crate::os_process::own_group(&mut command).spawn().ok()?;
+    let pid = child.id() as crate::os_process::Pid;
     let mut out = child.stdout.take()?;
     // Read as it comes, so that a program that says a lot is not left waiting for room in the pipe while the clock runs.
     let reader = std::thread::spawn(move || {
@@ -518,10 +518,8 @@ fn run_within(mut command: Command, within: Duration) -> Option<Vec<u8>> {
             Ok(Some(status)) => break Some(status),
             Ok(None) if Instant::now() < ends => std::thread::sleep(Duration::from_millis(5)),
             _ => {
-                // SAFETY: signals the group of the program that was just started, which is not yet waited for, so its number is its own.
-                unsafe {
-                    libc::kill(-pid, libc::SIGKILL);
-                }
+                // Signals the group of the program that was just started, which is not yet waited for, so its number is its own.
+                let _ = crate::os_process::kill_hard_group(pid);
                 let _ = child.kill();
                 let _ = child.wait();
                 break None;

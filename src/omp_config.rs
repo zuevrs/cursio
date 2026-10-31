@@ -15,7 +15,6 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fmt;
 use std::io::{self, Read as _};
-use std::os::unix::process::CommandExt as _;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
@@ -257,15 +256,8 @@ impl Runner for Local {
         for (key, value) in &self.env {
             command.env(key, value);
         }
-        // SAFETY: setsid and unblocking signals between fork and exec are async-signal-safe
-        // and place the child in its own process group so a timeout can kill its whole group.
-        unsafe {
-            command.pre_exec(|| {
-                libc::setsid();
-                crate::pty::unblock_signals();
-                Ok(())
-            });
-        }
+        // The child leads a process group of its own, so a timeout can kill its whole group.
+        crate::os_process::lead_session(&mut command);
 
         let deadline = Instant::now() + self.timeout;
         let mut child = spawn_until(&mut command, deadline).map_err(|error| {
@@ -276,7 +268,7 @@ impl Runner for Local {
             }
         })?;
 
-        let pid = child.id() as i32;
+        let pid = child.id() as crate::os_process::Pid;
         let read_pipe = |pipe: Option<Box<dyn io::Read + Send>>| {
             std::thread::spawn(move || {
                 let mut text = String::new();
@@ -299,10 +291,10 @@ impl Runner for Local {
                 }
             }
             if Instant::now() >= deadline {
-                // SAFETY: child was placed in its own process group by setsid() in pre_exec.
-                unsafe {
-                    libc::kill(-pid, libc::SIGKILL);
-                }
+                // The child was placed in its own process group by `lead_session`.
+                let _ = crate::os_process::kill_hard_group(pid);
+                #[cfg(windows)]
+                let _ = child.kill();
                 let _ = child.wait();
                 let _ = (out_handle.join(), err_handle.join());
                 return Err(Error::Timeout(format!(

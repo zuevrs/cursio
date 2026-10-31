@@ -6,6 +6,7 @@
 
 use super::*;
 use std::os::fd::{FromRawFd, OwnedFd};
+use std::os::unix::process::CommandExt as _;
 
 type Gone = (std::process::Child, std::process::ChildStdin, libc::pid_t);
 
