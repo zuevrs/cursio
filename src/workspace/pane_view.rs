@@ -1665,12 +1665,19 @@ impl Workspace {
         };
         // The body of a pane that is carried is half as clear (its head, which is what is held, is not).
         let lifted = self.drop_look.body_of(id, widgets::now(), widgets::moves());
+        // The room round a terminal's text is `terminal.padding` (12 at the sides and 10 at the bottom as it always was); a Thread keeps those.
+        let (side, foot) = if shows_chat {
+            (12.0, 10.0)
+        } else {
+            let padding = crate::config::padding_of(self.config.terminal.padding);
+            (padding, crate::config::bottom_room(padding))
+        };
         let body = probe::named(div(), move || format!("pane-body-{id}"))
             .flex_1()
             .min_h_0()
             .relative()
-            .px(px(12.0))
-            .pb(px(10.0))
+            .px(px(side))
+            .pb(px(foot))
             .when(lifted < 1.0, |this| this.opacity(lifted))
             .when(!shows_chat, |this| this.child(layer.live.wrap(id, pane.view.clone())))
             // The document of a program that speaks the Tern Surface Protocol, over its screen while it has one open.

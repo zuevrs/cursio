@@ -57,6 +57,14 @@ pub(super) const THICKEN: (&str, &str) = (
 /// How far a press on the cell width's arrows moves it, in per cent.
 const CELL_STEP: f32 = 5.0;
 
+/// What the row of the room round a pane's text says under its title, and the words a search for it goes by.
+pub(super) const PADDING: (&str, &str) = (
+    "The room round the text of a pane; 12 is as it always was",
+    "padding pane margin room space border gutter edge inset around the text terminal panes how close the text is to the edge",
+);
+/// How far a press on the padding's arrows moves it, in points.
+const PADDING_STEP: f32 = 2.0;
+
 impl SettingsView {
     pub(super) fn appearance_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
         let config = &self.config;
@@ -248,6 +256,19 @@ impl SettingsView {
             SCROLLBACK_STEPS.iter().find(|steps| **steps > now).map(|steps| Pick::Scrollback(*steps)),
             cx,
         );
+        // The room round the text, in whole points: the arrows move it by two and stop at the ends of what a pane may have.
+        let room = config::padding_of(config.terminal.padding).round();
+        let (room_least, room_most) = config::PADDING_RANGE;
+        let room_stepper = named(
+            self.stepper(
+                "terminal-padding",
+                format!("{room:.0} pt"),
+                (room > room_least + 0.001).then(|| Pick::TerminalPadding((room - PADDING_STEP).max(room_least))),
+                (room < room_most - 0.001).then(|| Pick::TerminalPadding((room + PADDING_STEP).min(room_most))),
+                cx,
+            ),
+            || "terminal-padding".to_string(),
+        );
         vec![
             self.row(
                 "Copy on select",
@@ -293,6 +314,7 @@ impl SettingsView {
                 "history lines buffer scroll back memory output each pane keeps more lines use more memory",
                 scrollback,
             ),
+            self.row("Padding", PADDING.0, PADDING.1, room_stepper),
             Item::Heading("Scrolling"),
             self.row("Smooth scrolling", SMOOTH_SCROLL.0, SMOOTH_SCROLL.1, smooth),
             self.row("Overscroll", self.overscroll_words(), OVERSCROLL.1, pulled),
@@ -460,6 +482,11 @@ impl SettingsView {
             font.cell_width.approx_percent(font.size).round(),
             font.thicken.word(),
         )
+    }
+
+    /// What the rows about the room of a pane say, for tests and scripts.
+    pub(super) fn describe_room(&self) -> String {
+        format!("  pane room: padding {:.0} pt\n", config::padding_of(self.config.terminal.padding).round())
     }
 
     /// What the row of the echo at once says, for tests and scripts.

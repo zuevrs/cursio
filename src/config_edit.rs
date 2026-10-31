@@ -365,6 +365,8 @@ pub enum Pick {
     FontCellWidth(config::CellWidth),
     /// Whether the text of a pane is drawn with a second, fainter stroke beside each letter (`font.thicken`).
     FontThicken(config::Thicken),
+    /// The room round the text of a pane, in points: 0 to 24, 12 as it always was (`terminal.padding`).
+    TerminalPadding(f32),
 }
 
 /// A number as it is written in the file: what was clicked to, and not the
@@ -627,6 +629,9 @@ impl Pick {
             Pick::RemoteControl(on) => one("", "remote_control", Setting::Bool(*on)),
             Pick::FontCellWidth(width) => one("font", "cell_width", Setting::Text(width.word())),
             Pick::FontThicken(how) => one("font", "thicken", Setting::Text(how.word().to_string())),
+            // A whole number is written as one, as a person would.
+            Pick::TerminalPadding(room) if room.fract() == 0.0 => one("terminal", "padding", Setting::Int(*room as i64)),
+            Pick::TerminalPadding(room) => one("terminal", "padding", Setting::Float(tidy(*room))),
         }
     }
 
