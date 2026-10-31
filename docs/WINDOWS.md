@@ -1,0 +1,70 @@
+# Cursio on Windows: what to know when you write the code
+
+Cursio began on a Mac and most of its code was written for Unix. Windows does not run it yet. This page is for whoever adds or mends code: what is right for Windows, what the compiler tells you, and what it cannot. The [reference](REFERENCE.md) says how the code is put together.
+
+The Windows work adds a family of small modules named `os_*` (paths, files, shells, programs, ptys, processes, sockets): each has a Unix side that does what the code does today and a Windows side. The rules below name them. Where one is not in the tree yet, the rule still stands, and the old code that breaks it is in the three numbers and in the tables of `src/win_rules/tests.rs`.
+
+## Ask the compiler from your Mac
+
+You need no Windows machine to know whether the code compiles for Windows. `release/windows/check.sh` runs `cargo check` for `x86_64-pc-windows-msvc` and counts the errors:
+
+```text
+CARGO_TARGET_DIR=/a/folder/of/your/own release/windows/check.sh headless
+headless 404 68
+```
+
+The line says the shape, the number of errors and the number of files they are in. It needs the Windows standard library: either `rustup target add x86_64-pc-windows-msvc`, or `WIN_SYSROOT` naming a folder that has `lib/rustlib/x86_64-pc-windows-msvc` (the script says which it found). `CARGO_TARGET_DIR` is yours and never the repository's `target/`: a Windows folder there spoils the cache that your Mac build shares. The text of cargo goes to `windows-SHAPE.txt` in `$CARGO_TARGET_DIR/windows-check/`, and `WIN_OUT` puts it elsewhere.
+
+There are three shapes, and three numbers, in the order of `.github/windows-errors.txt`:
+
+| Number | The shape | What it is |
+| --- | --- | --- |
+| `headless` | `--no-default-features` | The program with no window: the session server and every `cursio` verb. This is what runs on other computers, so it is the first to make clean. |
+| `window` | the default features | The program with its window. It adds the window's own code and its toolkit on Windows. Two stand-ins that only a check needs are in `release/windows/rc-stub.sh`; `check.sh offscreen` is the same shape for the scripted window and is run by hand. |
+| `tests` | `--no-default-features --tests` | The test code of the headless shape: what `cargo test --no-default-features` would have to compile on Windows. |
+
+A number counts lines of the form `file:line:col: error`. One wrong import can make many of them, and mending one cause can take many away, so the number tells you the direction and not the work that is left.
+
+## The numbers only go down
+
+`.github/windows-errors.txt` is one line, the most each shape may have today. `release/windows/ratchet.sh` reads what `check.sh` wrote and compares:
+
+- a number that grew is a red job: mend the new error, never raise the file;
+- a number that fell is told with `lower the file to N`: lower it in the same commit, so the gain is held;
+- a check that failed with no counted error (a build script, a dependency) is a failure of its own and is never read as 0.
+
+The file ends at `0 0 0`, and from then on any error for Windows is a red job. CI runs this on every push (`.github/workflows/windows.yml`).
+
+## The rules for new code
+
+1. **Unix-only calls stand behind a gate.** `libc`, `std::os::unix`, signals, `fork`, `setsid`, file modes such as `0o600`, and file descriptors are for `#[cfg(unix)]` items or for the modules named `os_*`, which have a Unix side and a Windows side. They do not stand in the middle of code that both systems run.
+2. **Paths are built with `Path::join`.** Not `format!("{}/{}", dir, name)`, and a `Path` is compared as a `Path`, not as the text it turns into: the separator is `\` on Windows, there is a drive letter, and the case does not matter. A `/` stays right where the text is not a path of this computer: a URL, what git prints, the paths on a far Linux computer.
+3. **The home folder.** Windows has `USERPROFILE`, and `HOME` only under Git Bash. Ask the one function that knows (`os_paths` has it), never `env::var("HOME")`. A `~/` is for a shell that knows it; `~` is not a Windows word.
+4. **The temp folder** is `std::env::temp_dir()`, never a literal `/tmp`.
+5. **Programs are found by `PATH` and `PATHEXT`.** `PATH` is split at `;` on Windows, and a program is the name with each suffix of `PATHEXT` tried (`.exe`, `.cmd`), not a file with an execute bit. `npx` is `npx.cmd` there.
+6. **A child has no console window.** The window of Cursio has no console of its own, so a child that it starts opens a visible one unless it is started with the flag `CREATE_NO_WINDOW`. Start children through the one function that does it (`os_exec` has it); a bare `Command::new(` in new code is a fault.
+7. **A socket goes through `os_socket`**, whose `Listener` and `Stream` are a Unix socket on Unix and the Windows twin on Windows. Not `UnixListener` or `UnixStream` in the code that both systems run.
+8. **A test that needs a Unix gets `#[cfg(unix)]`**: a pty, a shell script, a mode bit, a socket path, a signal. That is what the third number counts.
+9. **The shell is not `$SHELL`.** Windows has none: it is `pwsh`, then `powershell`, then `cmd`. And a quoting helper for `sh` is not right for PowerShell: `'a b'` is, but `'\''` is not.
+10. **`current_exe()` is not the program to hand to others.** On Windows the file of the window has no console, and a hook or a verb that prints needs one, so the program that agents and hooks call cannot be taken to be the window's own file.
+
+## What the compiler cannot see
+
+Rules 2 to 6 and 9 and 10 are about code that compiles and is wrong. These classes were counted by a regular expression on 2026-10-31, as places to look at, not as faults: some of them are right (a `/` in a URL).
+
+| Class | Why it is wrong on Windows |
+| --- | --- |
+| A `/` as the separator of a path in a string operation | a Windows path has `\` and `C:`; a URL, git's output and a far Linux path keep `/` |
+| A path built with `format!("{}/{}")` | gives `C:\Users\x/sub`, which Win32 calls take and every string comparison fails on |
+| A path turned into text and compared | the case and the separator differ |
+| A Unix absolute path written out | it does not exist |
+| `~/` expanded by hand | `~` is not a Windows shell word |
+| A read of `HOME` | rule 3 |
+| A literal `/tmp` | rule 4 |
+| A walk of `PATH` | rule 5 |
+| `Command::new(` | rule 6; `npx` is `npx.cmd` |
+| `current_exe()` | rule 10 |
+| `$SHELL` | rule 9 |
+| A quoting helper made for `sh` | rule 9 |
+
+Three of them are held by `src/win_rules/tests.rs` (`src/win_rules.rs` says how it reads a file): the reads of `HOME`, the `Command::new(` calls and the literal `/tmp`, each with its count for each file and its reason. Only code that a Windows build would run is counted: a test file, a test module and an item gated with `cfg(unix)`, `cfg(not(windows))` or `cfg(target_os = "macos")` are not read, and neither are comments, strings and characters. The tables only shrink: a new site fails the test and names the file and the line. A count that fell passes and says `lower the row of FILE from M to N` on stderr; lower it in the same commit. The others are not held yet; a person who touches such a line looks at it.
