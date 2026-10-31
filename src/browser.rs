@@ -3619,3 +3619,16 @@ mod tests {
         assert_eq!(lines.last().map(|l| l.text.as_str()), Some(WAITED_LINE));
     }
 }
+
+/// Only a Windows build runs this; it compiles away on the other systems.
+#[cfg(all(test, windows))]
+mod windows_tests {
+    use super::*;
+
+    #[test]
+    fn the_browser_cannot_be_started_on_pipes_on_windows_yet_and_the_words_say_so() {
+        let error = launch(Path::new("browser.exe"), "p", false).err().expect("it is not started");
+        assert_eq!(error.kind(), std::io::ErrorKind::Unsupported, "{error}");
+        assert_eq!(error.to_string(), "starting the browser on pipes is not available on Windows yet");
+    }
+}

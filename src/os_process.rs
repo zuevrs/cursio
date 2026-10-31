@@ -298,3 +298,30 @@ mod tests {
         assert_eq!(signal_of(&alone.wait().unwrap()), Some(libc::SIGTERM));
     }
 }
+
+/// Only a Windows build runs these; they compile away on the other systems.
+#[cfg(all(test, windows))]
+mod windows_tests {
+    use super::*;
+
+    #[test]
+    fn what_cannot_be_done_by_a_number_says_so_in_the_words_of_the_port() {
+        for result in [interrupt(4242), terminate(4242), kill_hard(4242), terminate_group(4242), kill_hard_group(4242), hang_up_group(4242)] {
+            let error = result.unwrap_err();
+            assert_eq!(error.kind(), io::ErrorKind::Unsupported, "{error}");
+            assert!(error.to_string().ends_with("is not available on Windows yet"), "{error}");
+        }
+        assert!(!is_alive(4242) && !is_group_alive(4242));
+    }
+
+    #[test]
+    fn a_child_is_ended_by_the_one_thing_std_can_do_and_a_program_never_ends_by_a_signal() {
+        let mut command = Command::new("cmd");
+        command.args(["/C", "ping -n 60 127.0.0.1 > NUL"]);
+        let mut child = own_group(&mut command).spawn().expect("cmd starts");
+        terminate_child(&mut child).expect("a child can be ended");
+        let status = child.wait().unwrap();
+        assert!(!status.success());
+        assert_eq!(signal_of(&status), None);
+    }
+}

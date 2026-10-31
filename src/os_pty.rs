@@ -84,4 +84,20 @@ mod tests {
         assert!(said(&handle.flush().unwrap_err()).ends_with("is not available on Windows yet"));
         assert!(said(&handle.try_clone().unwrap_err()).ends_with("is not available on Windows yet"));
     }
+
+    /// Only a Windows build runs this (the twins of `pty` that take the handle are not in the other builds): they do nothing, say nothing where
+    /// the Unix call says nothing, and never wait.
+    #[cfg(windows)]
+    #[test]
+    fn the_pty_calls_on_a_handle_that_is_not_there_yet_do_nothing_and_never_wait() {
+        let handle = handle();
+        let size = crate::pty::Size { cols: 80, rows: 24, cell_w: 8, cell_h: 16 };
+        crate::pty::set_size(&handle, size);
+        crate::pty::hang_up(&handle, 4242);
+        crate::pty::kill(&handle, 4242);
+        crate::pty::wait_for_prompt(&handle, std::time::Duration::from_secs(60));
+        assert!(!crate::pty::waits_for_a_password(&handle));
+        let mut buffer = [0u8; 8];
+        assert!(said(&crate::pty::read_timeout(&handle, &mut buffer, 60_000).unwrap_err()).ends_with("is not available on Windows yet"));
+    }
 }
