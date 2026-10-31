@@ -9,7 +9,6 @@ use crate::config::{ChatTools, Config};
 use std::collections::HashSet;
 use std::io::Read;
 use std::os::unix::fs::PermissionsExt;
-use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
@@ -682,16 +681,8 @@ pub(crate) fn login_shell_output(shell: &Path, script: &str, wait: Duration) -> 
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .env("TERM", "dumb");
-    // SAFETY: only `setsid` and the signal mask, which are async-signal-safe,
-    // are touched between fork and exec. A shell with no terminal of its own
-    // cannot disturb ours.
-    unsafe {
-        command.pre_exec(|| {
-            crate::pty::unblock_signals();
-            libc::setsid();
-            Ok(())
-        });
-    }
+    // A shell with no terminal of its own cannot disturb ours.
+    crate::os_process::lead_session(&mut command);
     let Ok(mut child) = command.spawn() else {
         return String::new();
     };

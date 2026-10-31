@@ -698,7 +698,7 @@ fn tell_outside(agent: &str, socket: &std::path::Path, report: &Value, verdict: 
         Verdict::Say(_) | Verdict::Nothing => return Ok(()),
         Verdict::Clear => Told::default(),
     };
-    let parent = std::os::unix::process::parent_id();
+    let parent = crate::os_process::parent_id();
     let (pid, tty) = crate::outside::find_agent(parent, crate::outside::proc_of).unwrap_or((parent, "??".to_string()));
     let session = told.session.clone().or_else(|| session_of(report));
     let cwd = first_text(report, &["cwd"])
@@ -972,6 +972,7 @@ fn reply_of(agent: &str, report: Option<&Value>) -> Option<&'static str> {
         .and_then(|h| h.reply_of(report))
 }
 
+#[cfg(unix)]
 fn piped_hook_report() -> Option<String> {
     use std::io::IsTerminal as _;
     if std::io::stdin().is_terminal() {
@@ -983,6 +984,13 @@ fn piped_hook_report() -> Option<String> {
     }
     let text = read_report(std::io::stdin());
     text.trim_start().starts_with('{').then_some(text)
+}
+
+/// A pipe on standard input cannot be waited on for 20 ms with the standard library on Windows (`PeekNamedPipe` asks it: M4), and a read that is not
+/// asked first would hold up an agent whose hook was given nothing, so until then a report that is piped is not read there: the hook says nothing.
+#[cfg(windows)]
+fn piped_hook_report() -> Option<String> {
+    None
 }
 
 /// What an agent's hook is told on standard input, as text: no more than 1 MiB of it (a report that is longer is cut, and a cut report is
