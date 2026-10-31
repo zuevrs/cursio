@@ -70,7 +70,7 @@ impl ListenerExt for Listener {
         address
             .as_pathname()
             .map(|path| path.display().to_string())
-            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "this socket has no name"))
+            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "this listener has no name"))
     }
 }
 
@@ -121,7 +121,6 @@ pub fn unlock(file: &std::fs::File) {
 /// on Windows, and on the other two it is only what the tests of this file run, which is how it is tried here (the Windows build
 /// is only checked by the compiler on this Mac).
 #[cfg(any(windows, test))]
-#[cfg_attr(not(windows), allow(dead_code))]
 pub(crate) mod loopback {
     use super::{ListenerExt, StreamExt};
     use std::fmt;
@@ -177,7 +176,7 @@ pub(crate) mod loopback {
             }
             // A thread that cannot be made leaves the second draw to this one, with the same 128 bits behind it: a key that is still far
             // more than anyone can try.
-            let other = std::thread::Builder::new().name("socket key".into()).spawn(draw).ok().and_then(|handle| handle.join().ok());
+            let other = std::thread::Builder::new().name("key draw".into()).spawn(draw).ok().and_then(|handle| handle.join().ok());
             let (first, second) = (draw(), other.unwrap_or_else(draw));
             let mut key = [0_u8; KEY_LEN];
             key[..16].copy_from_slice(&first);
@@ -288,7 +287,7 @@ pub(crate) mod loopback {
             let (send, said) = mpsc::channel();
             let stop = Arc::new(AtomicBool::new(false));
             let door = (key.clone(), stop.clone());
-            std::thread::Builder::new().name("socket door".into()).spawn(move || take_in(tcp, door.0, key_wait, door.1, send))?;
+            std::thread::Builder::new().name("port accept".into()).spawn(move || take_in(tcp, door.0, key_wait, door.1, send))?;
             let listener = Listener { address, name: path.to_path_buf(), said: Mutex::new(said), nonblocking: AtomicBool::new(false), stop };
             // A file that cannot be written leaves nothing behind: the listener is let go of here, and its thread ends with it.
             write_key_file(path, address.port(), &key)?;
@@ -366,7 +365,7 @@ pub(crate) mod loopback {
                 continue;
             }
             let (key, said, waiting_here) = (key.clone(), said.clone(), waiting.clone());
-            let began = std::thread::Builder::new().name("socket key".into()).spawn(move || {
+            let began = std::thread::Builder::new().name("key wait".into()).spawn(move || {
                 let stream = ask_key(&key, key_wait, connection);
                 waiting_here.fetch_sub(1, Ordering::SeqCst);
                 if let Some(stream) = stream {
@@ -550,7 +549,9 @@ mod tests {
 
     /// The same for a listener that gives a connection `wait` to say its key.
     fn bound_waiting(name: &std::path::Path, wait: Duration) -> Option<loopback::Listener> {
-        match loopback::Listener::bind_waiting(name, wait) {
+        // The usual wait is what `bind` gives, which is how the server makes its listener: that is the call the tests make unless they say another.
+        let made = if wait == loopback::KEY_WAIT { loopback::Listener::bind(name) } else { loopback::Listener::bind_waiting(name, wait) };
+        match made {
             Ok(listener) => Some(listener),
             Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => {
                 println!("SKIPPED: this place does not let a program listen on a port ({error})");
