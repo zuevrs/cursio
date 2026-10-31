@@ -215,6 +215,12 @@ fn every_unix_socket_that_is_listened_on_is_made_shut_and_asks_who_connects() {
                     // A TCP connection has no user on the other end to ask: it is shut by its key, its name and its origin (`TCP_DOOR_SHUT`).
                     continue;
                 }
+                if rel == "src/os_socket.rs" {
+                    // The seam of the socket (`build113`): on Windows it is the listener that every door above is given, and it hands a connection out only
+                    // after the key of the server came right, so there is no user left to ask (`peer::same_user` answers yes for a stream that gave it).
+                    // That it is shut so, and only listens on the loopback address, is pinned by the tests of the file itself, which read its text.
+                    continue;
+                }
                 let after = lines[n..(n + 14).min(lines.len())].join("\n");
                 assert!(after.contains("peer::same_user"), "{rel}: a connection is taken and the user on the other end is not asked who it is");
                 if !taking.contains(&rel) {
@@ -237,8 +243,10 @@ fn no_port_is_listened_on_but_loopback_and_the_one_udp_socket_only_sends() {
     for (rel, lines) in code() {
         for line in &lines {
             if line.contains("TcpListener::bind(") {
+                // `src/os_socket.rs` is the Windows twin of every unix socket above (`build113`): a port on the loopback address, a key that is asked
+                // first, and the key file in the person's own folder; its own tests read its text for each of those.
                 assert!(
-                    rel == "src/forward.rs" || TCP_DOORS.contains(&rel.as_str()),
+                    rel == "src/forward.rs" || rel == "src/os_socket.rs" || TCP_DOORS.contains(&rel.as_str()),
                     "{rel}: a port is listened on here: read it, and name it in this test"
                 );
                 assert!(line.contains("LOCALHOST"), "{rel}: a port is listened on at an address that is not loopback: {line}");
