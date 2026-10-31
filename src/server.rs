@@ -27,10 +27,16 @@ use alacritty_terminal::vte::ansi::{Processor, Rgb, StdSyncHandler};
 use std::collections::{BTreeMap, HashMap};
 use std::fs::File;
 use std::io::{BufReader, Read as _, Write as _};
+#[cfg(unix)]
 use std::os::fd::AsRawFd as _;
+#[cfg(unix)]
 use std::os::unix::fs::{DirBuilderExt as _, PermissionsExt as _};
+#[cfg(unix)]
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::PathBuf;
+// Where the standard library has no Unix socket the same two names are the loopback socket with a key (`os_socket`).
+#[cfg(windows)]
+use crate::os_socket::{Listener as UnixListener, Stream as UnixStream};
 use std::process::Child;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, SyncSender, TrySendError};
@@ -585,12 +591,20 @@ fn state_for_cap(said: Option<AgentState>, spoke_before: bool, shell_in_front: b
 /// Whether the terminal of a pane is at rest for input: its echo is off, as a shell that edits its own line turns it when it is ready for a
 /// command (`pty::wait_for_prompt` waits for the same sign). A shell that is still reading its startup files has not done it yet, and a failed
 /// read says no.
+#[cfg(unix)]
 fn terminal_is_at_rest(fd: i32) -> bool {
     // SAFETY: reads the settings of a descriptor the caller keeps open into a value we own; a failure is a no.
     unsafe {
         let mut settings: libc::termios = std::mem::zeroed();
         libc::tcgetattr(fd, &mut settings) == 0 && settings.c_lflag & libc::ECHO == 0
     }
+}
+
+/// A terminal on Windows has no echo flag to read through a descriptor: the pseudo-console of Windows is the work of a later milestone
+/// (`pty`), and no pane runs before it, so the answer is the one that a failed read gives on Unix.
+#[cfg(windows)]
+fn terminal_is_at_rest(_fd: i32) -> bool {
+    false
 }
 
 /// A pane's place in the family, for counting subagent depth and live children without a pty.
@@ -5710,6 +5724,18 @@ fn spawn_the_shell(cwd: Option<&std::path::Path>, size: Size, extra: &[(&str, St
     pty::spawn(cwd, size, extra, spec.history_at_once, spec.shell_integration)
 }
 
+/// The descriptor of the terminal of a pane, which `procinfo` reads the foreground of. A pane on Windows has none (its pseudo-console is
+/// the work of a later milestone, and no pane runs before it): `procinfo` is given -1, which it answers as a descriptor that is not open.
+#[cfg(unix)]
+fn terminal_fd(pane: &Pane) -> i32 {
+    pane.master.as_raw_fd()
+}
+
+#[cfg(windows)]
+fn terminal_fd(_pane: &Pane) -> i32 {
+    -1
+}
+
 /// When the ports of a pane were last looked for, and what its program was then: the look is due again when the
 /// program is another one (see `facts::ports_due`).
 #[derive(Default)]
@@ -5748,7 +5774,7 @@ fn watch_panes(watching: std::sync::Weak<Server>) {
             }
             // A helper that has gone quiet is told of to its parent: a pane with no parent costs one lock of its parent's name and no more.
             server.watch_quiet(pane, quiet_after);
-            let fd = pane.master.as_raw_fd();
+            let fd = terminal_fd(pane);
             let Some((process, cwd)) = procinfo::foreground(fd, looked.entry(pane.id).or_default()) else {
                 continue;
             };
@@ -5845,9 +5871,12 @@ fn start_watching(server: &Arc<Server>) {
         .ok();
 }
 
+#[cfg(unix)]
 static SHUTDOWN_SIGNAL: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
+#[cfg(unix)]
 static SIGNAL_PIPE_W: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(-1);
 
+#[cfg(unix)]
 extern "C" fn on_shutdown_signal(sig: libc::c_int) {
     SHUTDOWN_SIGNAL.store(sig, Ordering::Release);
     let fd = SIGNAL_PIPE_W.load(Ordering::Acquire);
@@ -5860,6 +5889,7 @@ extern "C" fn on_shutdown_signal(sig: libc::c_int) {
     }
 }
 
+#[cfg(unix)]
 fn install_shutdown_signals(server: &Arc<Server>) {
     let mut fds = [0 as libc::c_int; 2];
     // SAFETY: `pipe` initializes two valid file descriptors on success.
@@ -5887,15 +5917,40 @@ fn install_shutdown_signals(server: &Arc<Server>) {
     }
 }
 
+/// Windows has no signals to catch: the system ends a program whose console is closed, which is how the server there stops with its
+/// session, and a clean stop is what `cursio --kill-server` asks over the socket.
+#[cfg(windows)]
+fn install_shutdown_signals(_server: &Arc<Server>) {}
+
 /// The folder where the server keeps its sockets, its sessions and its log, for the user alone: made so, and tightened when a command
 /// that came first (a plugin, a worktree: they make the folders they need with the usual mode) left it wider. Much of what is kept in it has
 /// no mode of its own (the log, the scripts of the shell integration, the folders of the plugins), and is private because this folder is.
+#[cfg(unix)]
 pub(crate) fn make_data_dir(dir: &std::path::Path) -> std::io::Result<()> {
     std::fs::DirBuilder::new()
         .recursive(true)
         .mode(0o700)
         .create(dir)?;
     std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))
+}
+
+/// The same folder where there is no mode to give: the data folder of a Windows user is under the profile (`%LOCALAPPDATA%`), which every
+/// other account is shut out of by the access list that it inherits, so that nothing in it needs a mode of its own either.
+#[cfg(windows)]
+pub(crate) fn make_data_dir(dir: &std::path::Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(dir)
+}
+
+/// The file in the data folder that holds the pid of the standalone server on Windows, which has no `ps` that a person could ask and no process
+/// group to find it by (`cursio doctor` and a forced stop read it; the key file beside it says the same pid, but is the socket's and not this).
+#[cfg(windows)]
+const PID_FILE: &str = "server.pid";
+
+/// Writes the pid of this server to `PID_FILE` in `dir`, once it holds the socket: the one that wins the claim is the one that is named, which
+/// the process that started it could not say (a second server that is started at the same moment ends at once and names nobody).
+#[cfg(windows)]
+fn note_pid(dir: &std::path::Path) {
+    let _ = crate::atomic_file::write(&dir.join(PID_FILE), std::process::id().to_string().as_bytes(), crate::atomic_file::PRIVATE);
 }
 
 /// The standalone server: listens on the socket until there is nothing left
@@ -5914,6 +5969,8 @@ pub fn run_daemon() -> std::io::Result<()> {
         claim::Claim::Mine { listener, _turn } => (listener, _turn),
     };
 
+    #[cfg(windows)]
+    note_pid(&dir);
     let server = Server::new(true);
     // Who started whom is read before any pane is: a helper that was open when the last server went is Lost, and a Manager is known again.
     server.remember_in(&dir);
@@ -5941,6 +5998,8 @@ pub fn run_daemon() -> std::io::Result<()> {
                     if idle >= 5 {
                         let _ = server.flush_all_atomic(&config::data_dir());
                         let _ = std::fs::remove_file(config::socket_path());
+                        #[cfg(windows)]
+                        let _ = std::fs::remove_file(config::data_dir().join(PID_FILE));
                         std::process::exit(0);
                     }
                 }
@@ -6253,7 +6312,10 @@ mod big_attach_tests;
 mod lag_tests;
 
 fn start_daemon() -> std::io::Result<()> {
+    #[cfg(unix)]
     use std::os::unix::process::CommandExt as _;
+    #[cfg(windows)]
+    use std::os::windows::process::CommandExt as _;
     use std::process::{Command, Stdio};
     let dir = config::data_dir();
     make_data_dir(&dir)?;
@@ -6276,12 +6338,22 @@ fn start_daemon() -> std::io::Result<()> {
     // Its own session: closing the window's terminal or logging the window
     // out of anything must not reach it.
     // SAFETY: setsid and the signal mask are async-signal-safe.
+    #[cfg(unix)]
     unsafe {
         command.pre_exec(|| {
             crate::pty::unblock_signals();
             libc::setsid();
             Ok(())
         });
+    }
+    // Windows: the same two things by the two flags of `CreateProcess` that say them. A process group of its own, so that a Ctrl+C typed in the
+    // console that the window was started from does not reach the server; and no console at all, so that closing that console does not end it.
+    // The server writes its own pid beside its key file once it holds the socket (`note_pid`).
+    #[cfg(windows)]
+    {
+        const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+        const DETACHED_PROCESS: u32 = 0x0000_0008;
+        command.creation_flags(CREATE_NEW_PROCESS_GROUP | DETACHED_PROCESS);
     }
     command.spawn()?;
     Ok(())
