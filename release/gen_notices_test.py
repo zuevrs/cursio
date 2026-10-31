@@ -184,6 +184,21 @@ class Notices(unittest.TestCase):
         self.assertEqual(gen.copyright_line({"name": "x", "authors": ["A <a@b.c>", "B"]}), "Copyright (c) A, B")
         self.assertEqual(gen.copyright_line({"name": "x", "authors": None}), "Copyright (c) The authors of the crate x")
 
+    def test_the_font_that_is_in_the_app_has_its_notice_and_its_licence_in_the_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.assertEqual(gen.fonts(root), [], "no folder, no section")
+            (root / "assets" / "fonts").mkdir(parents=True)
+            self.assertEqual(gen.fonts(root), [], "a folder with nothing in it, no section")
+            (root / "assets" / "fonts" / "NOTICE").write_text("THE NOTICE OF THE FONT\n")
+            (root / "assets" / "fonts" / "LICENSE").write_text("THE MIT TEXT\n")
+            lines = gen.fonts(root)
+            text = "\n".join(lines)
+            self.assertIn("--- assets/fonts/NOTICE\nTHE NOTICE OF THE FONT", text)
+            self.assertIn("--- assets/fonts/LICENSE\nTHE MIT TEXT", text)
+            self.assertLess(text.index("THE NOTICE OF THE FONT"), text.index("THE MIT TEXT"))
+            self.assertEqual(lines[0], gen.RULE)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=1)

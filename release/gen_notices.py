@@ -109,6 +109,19 @@ def logos(root):
     return [RULE, "The logos of other programs that the app draws (assets/logos), under the licences named here", ""] + lines
 
 
+def fonts(root):
+    """The notice and the licence of the font that is in the app (assets/fonts), as lines; none when the folder is not there."""
+    folder = root / "assets" / "fonts"
+    lines = []
+    for name in ("NOTICE", "LICENSE"):
+        f = folder / name
+        if f.is_file():
+            lines += [f"--- assets/fonts/{name}", f.read_text(errors="replace").strip(), ""]
+    if not lines:
+        return []
+    return [RULE, "The font that the app carries (assets/fonts: symbols only), under the licence named here", ""] + lines
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--target", default="aarch64-apple-darwin")
@@ -160,6 +173,7 @@ def main():
             out.append(f.read_text(errors="replace").strip())
             out.append("")
     out += logos(root)
+    out += fonts(root)
     if given:
         out.append(RULE)
         out.append(f"{len(given)} crates whose package has no licence file, with the standard text of the licence they name (above):")
