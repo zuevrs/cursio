@@ -189,6 +189,13 @@ mod piece_cut;
 // When a message came, as this window saw it come, and the quiet time over its top edge while the pointer rests on it (`t1`, `t7` of
 // `build98_g2_threads_small_hands`).
 mod when;
+// The small menu of a link or a picture of the Thread (right button) and the sheet that shows a picture as large as it goes (`t2`, `t3`, `t4`).
+mod small_menu;
+mod link_menu;
+mod picture_menu;
+pub use picture_menu::ThreadPicture;
+mod picture_viewer;
+pub use picture_viewer::PictureViewer;
 
 // The scale that the conversation is set on. Every room between rows, every padding and every gap is one of these five steps, so
 // that the rhythm is the same wherever it is looked at: a tight list (S1), the gap inside a row (S2), the gap between the rows of a
@@ -785,6 +792,9 @@ pub enum ChatEvent {
     /// The Thread holds links to issues and pull requests, of any repository, that were not looked at: the window reads the ones of its own
     /// remote and keeps what GitHub says (`issue_chip`, `Workspace::issue_chips_read`).
     IssueRefs(Vec<issue_chip::Ref>),
+    /// A picture of the Thread was asked to be looked at as large as the window lets it (a double click on a picture, a press on the picture of a
+    /// tool's card or of a question, `Open` of the picture's menu is not this): the window opens its sheet over itself (`PictureViewer`).
+    ViewPicture(ThreadPicture),
 }
 
 impl EventEmitter<ChatEvent> for ChatView {}
@@ -1088,6 +1098,8 @@ pub struct ChatView {
     previewed: Option<Instant>,
     /// When each message came, as this window saw it come, and what the pointer rests on (see `when`).
     moments: when::Moments,
+    /// The small menu of a link or of a picture, while one is open (`small_menu`).
+    small_menu: Option<small_menu::Shown>,
 }
 
 /// Cached conversation-wide summaries keyed by `ChatLog::told` so per-frame `render` does not scan all items.
@@ -1549,6 +1561,7 @@ impl ChatView {
             swaps: swaps_at_first,
             previewed: previewed_at_first,
             moments: moments_at_first,
+            small_menu: None,
         };
         if let Some(log) = view.terminal.read(cx).chat() {
             let said: Vec<(String, Vec<String>)> = log

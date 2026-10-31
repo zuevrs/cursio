@@ -296,11 +296,12 @@ fn chip_of(link: &markdown_ast::Link) -> Option<Chip> {
 /// The Markdown of a Thread's words as the library is given it: the pictures it draws itself (`pictures`), and the chips of the links that
 /// GitHub has answered for. Asked for each view, every frame: what the library keeps of a document is told by `generation`, so a view
 /// parses again when an answer came, and not otherwise.
-pub(super) fn extensions(theme: Theme) -> MarkdownExtensions {
+pub(super) fn extensions(theme: Theme, door: &WeakEntity<ChatView>) -> MarkdownExtensions {
+    let door = door.clone();
     let extensions = MarkdownExtensions::default()
         .parser_revision(generation())
         .block_parser(pictures::parse_block)
-        .block_renderer(pictures::BLOCK, move |node, _, _| pictures::block(node, theme));
+        .block_renderer(pictures::BLOCK, move |node, _, _| pictures::block(node, theme, &door));
     if any() { extensions.plugin(Chips { theme }) } else { extensions }
 }
 

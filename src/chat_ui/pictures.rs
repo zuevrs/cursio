@@ -11,6 +11,8 @@ use super::*;
 use crate::design::{self, R_CONTROL, R_SMALL, Tone};
 use gpui_kit::component::text::{MarkdownNode, MarkdownParseContext, markdown_ast};
 use gpui_kit::{Image, ImageFormat, ImageSource, ObjectFit, StyledImage as _, img};
+use std::cell::Cell;
+use std::rc::Rc;
 
 /// The most pictures a card draws: what the engine keeps of an ask (`acp::transcript`), and not one more.
 pub(super) const MOST: usize = 4;
@@ -69,10 +71,15 @@ pub(super) fn source_of(picture: &chat::AskPicture) -> Source<'_> {
     }
 }
 
-/// The address a click on this picture opens: its own, when its file is on this computer. A picture that is only bytes here has no file
-/// to show, and Cursio does not write one (the owner's choice), so a click on it does nothing.
-pub(super) fn opens(picture: &chat::AskPicture) -> Option<&str> {
-    matches!(source_of(picture), Source::File(_)).then_some(picture.uri.as_str())
+/// The picture that a press on this picture of a card looks at (`PictureViewer`) and that its menu is about (`picture_menu`): its file when
+/// that is on this computer, else the bytes that came with it. None for one that has nothing to draw it from, or whose bytes are no image's.
+pub(super) fn viewable(picture: &chat::AskPicture) -> Option<ThreadPicture> {
+    let words = caption_of(picture).unwrap_or("image");
+    match source_of(picture) {
+        Source::File(path) => Some(ThreadPicture::file(path, words)),
+        Source::Data(uri) => data_parts(uri).and_then(|(format, base64)| data_image(format, base64)).map(|image| ThreadPicture::bytes(image, words)),
+        Source::Nothing => None,
+    }
 }
 
 /// What a picture says of itself under it: its alt text, when it has one worth reading. The engine says `image` for the picture of a
@@ -153,7 +160,7 @@ fn kept_of(spec: &Spec) -> f32 {
 
 /// One picture of the strip: a box of `height` points, as wide as its share, with the picture in it as large as it goes (the box has a
 /// size of its own, and not the picture's: the picture is fitted into it), and under it, quiet, what the agent called it. The whole box is
-/// one button when its file is here, and does nothing when it is not.
+/// one button that looks at the picture (`PictureViewer`) when there is a picture to look at, and its right button is the picture's menu.
 fn tile(id: u64, at: usize, picture: &chat::AskPicture, height: f32, theme: Theme, on: &On) -> AnyElement {
     let dim = dim(theme);
     let (name, words) = (format!("chat-ask-{id}-pic-{at}"), format!("chat-ask-{id}-pic-{at}-unavailable"));
@@ -162,10 +169,15 @@ fn tile(id: u64, at: usize, picture: &chat::AskPicture, height: f32, theme: Them
         Source::Data(uri) => data_parts(uri).and_then(|(format, base64)| data_image(format, base64)).map(ImageSource::Image),
         Source::Nothing => None,
     };
+    // Whether the picture turned out not to be one (the words stand in its place): such a tile has no menu.
+    let failed = Rc::new(Cell::new(false));
     let content = match drawn {
         Some(source) => {
-            let words = words.clone();
-            laid_over(source, move || unavailable(words.clone(), dim))
+            let (words, failed) = (words.clone(), failed.clone());
+            laid_over(source, move || {
+                failed.set(true);
+                unavailable(words.clone(), dim)
+            })
         }
         None => unavailable(words, dim),
     };
@@ -177,12 +189,20 @@ fn tile(id: u64, at: usize, picture: &chat::AskPicture, height: f32, theme: Them
         .flex_none()
         .overflow_hidden()
         .rounded(px(R_SMALL))
-        .when(opens(picture).is_some(), |this| {
+        .when(viewable(picture).is_some(), |this| {
+            let (on_menu, failed) = (on.clone(), failed.clone());
             this.cursor_pointer()
                 .hover_tone(&theme, Tone::Sunken)
                 .pressed_tone(&theme, Tone::Sunken)
                 .tooltip(widgets::tip("Open the picture", None, None, theme))
                 .on_click(move |_: &ClickEvent, window, cx| on(Act::OpenPicture(at), window, cx))
+                // The menu of the picture opens where the right button is let go (`picture_menu`), but not for a picture that was not drawn.
+                .on_mouse_up(gpui_kit::MouseButton::Right, move |event: &gpui_kit::MouseUpEvent, window, cx| {
+                    if !failed.get() {
+                        cx.stop_propagation();
+                        on_menu(Act::PictureMenu(at, f32::from(event.position.x).round() as i32, f32::from(event.position.y).round() as i32), window, cx);
+                    }
+                })
         })
         .child(content);
     let caption = caption_of(picture).map(|alt| {
@@ -413,48 +433,56 @@ pub(super) fn parse_block(node: &markdown_ast::Node, cx: &MarkdownParseContext<'
 
 /// The block of a picture in the Thread's words (`TextView::markdown_block_renderer`): its own size, at most 360 points high and no wider
 /// than the column, in its own proportions. A file that is not there any more, or is no picture that the Thread draws, is quiet words.
-pub(super) fn block(node: &MarkdownNode, theme: Theme) -> AnyElement {
+pub(super) fn block(node: &MarkdownNode, theme: Theme, door: &WeakEntity<ChatView>) -> AnyElement {
     let drawn = node.data::<Block>().and_then(|block| match &block.held {
         Held::File(url) => match prose_of(url) {
             Prose::File(path) => {
                 let pixels = file_pixels(&path);
-                Some((crate::picture_cache::source(path), pixels))
+                Some((crate::picture_cache::source(path.clone()), pixels, ThreadPicture::file(path, node.as_text())))
             }
             _ => None,
         },
-        Held::Data(image) => Some((ImageSource::Image(image.clone()), pixels_of(&image.bytes))),
+        Held::Data(image) => Some((ImageSource::Image(image.clone()), pixels_of(&image.bytes), ThreadPicture::bytes(image.clone(), node.as_text()))),
     });
     // The name that a script knows it by comes from the words of the picture: where it stands in the Thread's text is where it stands in a
     // row of its own once a long message is cut into rows (`row_blocks`), the same for every picture of the message.
     let at = node.source_range().map_or(0, |range| range.start);
     let name = crate::probe::slug(node.as_text(), || at.to_string());
     let (picture_name, words_name) = (format!("chat-said-picture-{name}"), format!("chat-said-picture-{name}-unavailable"));
-    let words = move || {
-        let words_name = words_name.clone();
-        named(div().text_size(px(THREAD_META)).text_color(dim(theme)).child("Picture unavailable"), move || words_name).into_any_element()
+    // Whether the picture turned out not to be one (the words stand in its place): a picture like that has no menu and no viewer.
+    let failed = Rc::new(Cell::new(false));
+    let words = {
+        let failed = failed.clone();
+        move || {
+            failed.set(true);
+            let words_name = words_name.clone();
+            named(div().text_size(px(THREAD_META)).text_color(dim(theme)).child("Picture unavailable"), move || words_name).into_any_element()
+        }
     };
     match drawn {
         // Its size is known: a box of its proportions, as wide as it is and no wider than the column, with the picture laid over it. Only
         // the width is asked of the layout, and the height follows from the proportions, also where the column is narrower than the picture.
-        Some((source, Some(pixels))) => {
+        Some((source, Some(pixels), picture)) => {
             let (width, ratio) = prose_box(pixels);
-            named(
-                div().w(px(width)).max_w(relative(1.0)).aspect_ratio(ratio).child(laid_over(source, words)),
-                move || picture_name,
-            )
-            .into_any_element()
+            let frame = div().w(px(width)).max_w(relative(1.0)).aspect_ratio(ratio).child(laid_over(source, words));
+            named(hands(frame, picture, door, &failed), move || picture_name).into_any_element()
         }
         // Its size is not known (a head that none of the readers knows): the picture sets its own size, cut to the column and to 360 points
         // from either side. That is right where one of the two cuts, and leaves a band over and under one that is wider than the column.
-        Some((source, None)) => named(
-            div().w_full().flex().child(
+        Some((source, None, picture)) => {
+            let frame = div().w_full().flex().child(
                 img(source).max_h(px(PROSE_HEIGHT)).max_w(relative(1.0)).rounded(px(R_SMALL)).object_fit(ObjectFit::Contain).with_fallback(words),
-            ),
-            move || picture_name,
-        )
-        .into_any_element(),
+            );
+            named(hands(frame, picture, door, &failed), move || picture_name).into_any_element()
+        }
         None => words(),
     }
+}
+
+/// What a picture of the Thread's words does with a person's hands: the menu of the picture where the right button is let go
+/// (`picture_menu::handed`) and the viewer at a double click (`picture_menu::looked_at`).
+fn hands(frame: Div, picture: ThreadPicture, door: &WeakEntity<ChatView>, failed: &Rc<Cell<bool>>) -> Div {
+    picture_menu::looked_at(picture_menu::handed(frame, picture.clone(), door, failed), picture, door, failed)
 }
 
 // ---- the pictures of a tool's row ---------------------------------------------------------------------------------------------
@@ -513,16 +541,18 @@ fn tool_unavailable(name: String, theme: Theme) -> AnyElement {
     named(div().text_size(px(THREAD_META)).text_color(dim(theme)).child("Picture unavailable"), move || name.clone()).into_any_element()
 }
 
-/// One picture of a tool's card as a thumbnail: a box of its proportions with the picture laid over it, and a press on it shows the file
-/// (`links::open`, which shows a file of this computer in Finder), as a picture of a card does. The picture is a file that the engine
-/// kept on the computer the agent runs on: where that is not this one, or the file has been cleaned away, or it is no picture that the
-/// Thread draws, one quiet line stands in its place and the address is not said.
-fn tool_thumb(uri: &str, ix: usize, at: usize, theme: Theme) -> AnyElement {
+/// One picture of a tool's card as a thumbnail: a box of its proportions with the picture laid over it, and a press on it looks at the
+/// picture (`PictureViewer`; the line `Open in default app` of its menu is what the press used to do), as a picture of a card does. The
+/// picture is a file that the engine kept on the computer the agent runs on: where that is not this one, or the file has been cleaned
+/// away, or it is no picture that the Thread draws, one quiet line stands in its place and the address is not said.
+fn tool_thumb(uri: &str, ix: usize, at: usize, theme: Theme, door: &WeakEntity<ChatView>) -> AnyElement {
     let (name, gone) = (format!("chat-toolpic-{ix}-{at}"), format!("chat-toolpic-{ix}-{at}-unavailable"));
     let Prose::File(path) = prose_of(uri) else { return tool_unavailable(gone, theme) };
     let Some(pixels) = file_pixels(&path) else { return tool_unavailable(gone, theme) };
     let (width, ratio) = tool_box(pixels);
-    let uri = uri.to_string();
+    let (failed, held) = (Rc::new(Cell::new(false)), ThreadPicture::file(path.clone(), ""));
+    let (pressed, press_failed, press_door) = (held.clone(), failed.clone(), door.clone());
+    let fell = failed.clone();
     let frame = div()
         .id(("tool-picture", ix * MOST + at))
         .w(px(width))
@@ -533,15 +563,22 @@ fn tool_thumb(uri: &str, ix: usize, at: usize, theme: Theme) -> AnyElement {
         .overflow_hidden()
         .cursor_pointer()
         .tooltip(widgets::tip("Open the picture", None, None, theme))
-        .on_click(move |_: &ClickEvent, _, cx| crate::links::open(&uri, cx))
-        .child(laid_over(crate::picture_cache::source(path), move || tool_unavailable(gone.clone(), theme)));
-    named(frame, move || name.clone()).into_any_element()
+        .on_click(move |_: &ClickEvent, _, cx| {
+            if !press_failed.get() {
+                press_door.update(cx, |this, cx| this.view_picture(pressed.clone(), cx)).ok();
+            }
+        })
+        .child(laid_over(crate::picture_cache::source(path), move || {
+            fell.set(true);
+            tool_unavailable(gone.clone(), theme)
+        }));
+    named(picture_menu::handed(frame, held, door, &failed), move || name.clone()).into_any_element()
 }
 
 /// The pictures of a tool's card, as thumbnails side by side where the column has room for them, in the inset of the lines above them.
 /// A card draws four at most, as a question does (`MOST`).
-pub(super) fn tool_pictures(addresses: &[&str], ix: usize, theme: Theme, after_words: bool) -> Div {
-    let thumbs = addresses.iter().take(MOST).enumerate().map(|(at, uri)| tool_thumb(uri, ix, at, theme));
+pub(super) fn tool_pictures(addresses: &[&str], ix: usize, theme: Theme, after_words: bool, door: &WeakEntity<ChatView>) -> Div {
+    let thumbs = addresses.iter().take(MOST).enumerate().map(|(at, uri)| tool_thumb(uri, ix, at, theme, door));
     // Under the last line of words a picture keeps a gap of its own (it touched the line, seen in the first picture of the row); with no words
     // the room that the card keeps above its lines is the gap.
     let above = if after_words { S2 } else { 0.0 };
@@ -551,6 +588,7 @@ pub(super) fn tool_pictures(addresses: &[&str], ix: usize, theme: Theme, after_w
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::chat_ui::picture_menu::Of;
 
     /// A folder of the test's own, empty; it goes when the test's thread ends, a pass or a failed assert alike.
     fn scratch(name: &str) -> PathBuf {
@@ -634,14 +672,19 @@ mod tests {
     }
 
     #[test]
-    fn a_click_opens_the_address_of_a_file_that_is_here_and_does_nothing_for_bytes_that_came_alone() {
-        let dir = scratch("opens");
+    fn a_press_looks_at_the_file_that_is_here_and_at_the_bytes_that_came_when_it_is_not_and_at_nothing_when_neither_is() {
+        // A deliberate change of `t4`: a press on a picture of a card used to open the file's address and did nothing for bytes that came
+        // alone; it looks at the picture now, whichever of the two it has, and the file is opened from the menu (`Open in default app`).
+        let dir = scratch("viewable");
         let (path, uri) = picture_file(&dir, "shot.png");
-        let bytes = "data:image/png;base64,AAAA";
-        assert_eq!(opens(&picture(&uri, Some(bytes))), Some(uri.as_str()));
+        let bytes = format!("data:image/png;base64,{}", crate::mcp::base64(&crate::region::placeholder()));
+        let looked = viewable(&picture(&uri, Some(&bytes))).expect("the file is here");
+        assert!(matches!(&looked.of, Of::File(here) if *here == path), "the file is the picture: {:?}", looked.of);
         std::fs::remove_file(&path).unwrap();
-        assert_eq!(opens(&picture(&uri, Some(bytes))), None, "the file is on another computer: nothing here to open");
-        assert_eq!(opens(&picture(&uri, None)), None, "and a picture that is gone has nothing to open");
+        let looked = viewable(&picture(&uri, Some(&bytes))).expect("its bytes came with it");
+        assert!(matches!(looked.of, Of::Bytes(_)), "its bytes are the picture now");
+        assert!(viewable(&picture(&uri, None)).is_none(), "a picture that is gone, with no bytes, has nothing to look at");
+        assert!(viewable(&picture(&uri, Some("data:text/plain;base64,AAAA"))).is_none(), "and bytes that are no image's have nothing either");
     }
 
     #[test]

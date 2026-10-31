@@ -1340,9 +1340,21 @@ impl Workspace {
                 .gap(px(10.0))
                 .p(px(16.0))
                 .child(probe::named(
-                    div().flex_1().min_h_0().w_full().flex().items_center().justify_center().child(
-                        img(crate::picture_cache::source(preview.path.clone())).max_w_full().max_h_full().object_fit(ObjectFit::Contain),
-                    ),
+                    // A click on the picture shows it as large as the window goes (`picture_sheet.rs`).
+                    div()
+                        .id("preview-image-box")
+                        .flex_1()
+                        .min_h_0()
+                        .w_full()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .cursor_pointer()
+                        .on_click({
+                            let held = crate::chat_ui::ThreadPicture::file(preview.path.clone(), "");
+                            cx.listener(move |this, _: &ClickEvent, window, cx| this.open_viewer(held.clone(), window, cx))
+                        })
+                        .child(img(crate::picture_cache::source(preview.path.clone())).max_w_full().max_h_full().object_fit(ObjectFit::Contain)),
                     || "preview-image".to_string(),
                 ))
                 .child(div().flex_none().text_size(px(12.0)).text_color(theme.text_faint).child(SharedString::from(format!(

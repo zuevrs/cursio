@@ -597,10 +597,16 @@ impl ChatView {
             Act::WholeQuestion(whole) => self.ask.draft.whole_question = whole,
             Act::WholeCode(whole) => self.ask.draft.whole_code = whole,
             Act::Step(to) => self.ask_page(&ask, &spec, to, cx),
-            // Shown the way a file is. Nothing is answered, and a picture that is only bytes here has no file to show.
+            // Looked at as large as the window goes. Nothing is answered; a picture that is only bytes is looked at too.
             Act::OpenPicture(at) => {
-                if let Some(uri) = spec.pictures.get(at).and_then(pictures::opens) {
-                    crate::links::open(uri, cx);
+                if let Some(picture) = spec.pictures.get(at).and_then(pictures::viewable) {
+                    self.view_picture(picture, cx);
+                }
+            }
+            // The menu of the picture, where the right button was let go.
+            Act::PictureMenu(at, x, y) => {
+                if let Some(picture) = spec.pictures.get(at).and_then(pictures::viewable) {
+                    self.open_picture_menu(picture, gpui_kit::point(px(x as f32), px(y as f32)), window, cx);
                 }
             }
         }

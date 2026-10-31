@@ -159,6 +159,33 @@ pub fn open(uri: &str, cx: &gpui_kit::App) {
     cx.open_url(uri);
 }
 
+/// What the Thread draws of a file by its name (`png`, `jpg`, `jpeg`, `gif`, `webp`): only such a file is handed to the system as a picture.
+pub fn is_picture_file(path: &std::path::Path) -> bool {
+    path.extension()
+        .and_then(|kind| kind.to_str())
+        .is_some_and(|kind| ["png", "jpg", "jpeg", "gif", "webp"].iter().any(|known| kind.eq_ignore_ascii_case(known)))
+}
+
+/// Opens the file of a picture in the program that the system keeps for it (`Open in default app` of a picture's menu and of its sheet). Only a
+/// file that is there and is named as a picture is handed over, and by `files::open`, the one door for a path of a person's folder: the Mac's own
+/// way (`Open::Default`), which never runs a file. A scripted run opens nothing: it appends the file's address to the file named by
+/// `CURSIO_OPENED`, as `open` does.
+pub fn open_picture(path: &std::path::Path) {
+    if !is_picture_file(path) || !path.is_file() {
+        return;
+    }
+    if std::env::var_os("CURSIO_SCRIPT").is_some() {
+        if let Some(record) = std::env::var_os("CURSIO_OPENED") {
+            use std::io::Write as _;
+            if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(record) {
+                let _ = writeln!(file, "file://{}", path.display());
+            }
+        }
+        return;
+    }
+    crate::files::open(path, crate::files::Open::Default);
+}
+
 /// The link at a cell, if there is one.
 pub fn link_at<T: EventListener>(term: &Term<T>, point: Point) -> Option<Link> {
     let grid = term.grid();

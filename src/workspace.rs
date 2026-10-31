@@ -364,6 +364,8 @@ mod panel_memory_tests;
 mod project_colour;
 #[cfg(all(test, feature = "offscreen"))]
 mod project_colour_tests;
+// The sheet that shows a picture as large as the window lets it, and zooms and pans it (`t4` of `build98_g2_threads_small_hands`).
+mod picture_sheet;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
@@ -1367,6 +1369,8 @@ pub struct Workspace {
     chosen: tab_select::Chosen,
     /// The colour the person gave each Project (`project_colour.rs`); kept in the layout file.
     colours: project_colour::Colours,
+    /// The sheet that shows a picture as large as the window lets it, while one is open (`picture_sheet.rs`).
+    viewer: Option<gpui_kit::Entity<crate::chat_ui::PictureViewer>>,
 }
 
 /// Where the commands that were run are: in the files of this Mac, or on the
@@ -2003,6 +2007,10 @@ impl Render for Workspace {
         }
         if self.gallery {
             root = root.child(crate::design::gallery::sheet(&self.theme));
+        }
+        // The sheet of a picture is over the panes and the bar, under the palette (which is always on top).
+        if let Some(viewer) = &self.viewer {
+            root = root.child(viewer.clone());
         }
         if let Some(palette) = &self.palette {
             root = root.child(palette.clone());

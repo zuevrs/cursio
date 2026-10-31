@@ -118,7 +118,7 @@ const NEEDLES: [&str; 4] = ["files::open(", "\"/usr/bin/open\"", "cx.open_with_s
 
 /// Every place outside the tests that hands the Mac a path, with how many times and what the path is and how it is opened. A row says
 /// whether the Mac's `open` can RUN what it is given and what stops it.
-const FILE_DOORS: [(&str, &str, usize, &str); 12] = [
+const FILE_DOORS: [(&str, &str, usize, &str); 13] = [
     (
         "files::open(",
         "src/chat_ui/agent_sheet.rs",
@@ -138,6 +138,13 @@ const FILE_DOORS: [(&str, &str, usize, &str); 12] = [
         "src/workspace/card/session_rows.rs",
         1,
         "Reveal of a session's file: `Open::Show`, selected in Finder; the file is the agent's own and is never opened",
+    ),
+    (
+        "files::open(",
+        "src/links.rs",
+        1,
+        "`open_picture`: the file of a picture of a Thread, only when it is named as one (`png`, `jpg`, `jpeg`, `gif`, `webp`) and is there: the Mac's own \
+         way (`Open::Default`, which `open_arguments` keeps from running a file)",
     ),
     ("files::open(", "src/workspace/firstrun.rs", 1, "the report that Report a Problem wrote, shown in Finder (`Open::Show`)"),
     (
