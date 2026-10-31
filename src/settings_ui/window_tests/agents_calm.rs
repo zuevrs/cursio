@@ -53,11 +53,12 @@ fn stands(said: &str) -> Vec<&str> {
 }
 
 /// The controls that a person can press on the page as it is drawn, by the way the design counted them: what is named and is not the
-/// window's own (the pages, the search, the close button), a card or a heading, or words (the word of a row, the two quiet sentences, the
-/// reason that a check failed).
+/// window's own (the pages, the search, the close button, and since build104 t3 the head's Back and Forward: the page's count is what it was, so the
+/// two are added to the window's names and the numbers 15 and 11 are not loosened), a card or a heading, or words (the word of a row, the two quiet
+/// sentences, the reason that a check failed).
 fn controls_of(boxes: &Drawn) -> Vec<&str> {
     const WORDS: [&str; 2] = ["agents-not-installed", "agents-other-computers"];
-    const WINDOW: [&str; 5] = ["search", "settings-search", "settings-close", "open-config", "settings-body"];
+    const WINDOW: [&str; 7] = ["search", "settings-search", "settings-close", "open-config", "settings-body", "settings-back", "settings-forward"];
     const PREFIXES: [&str; 8] =
         ["page-", "settings-card-", "settings-header-", "settings-row-", "catalogue-state-", "catalogue-name-", "catalogue-newer-", "catalogue-why-"];
     boxes
