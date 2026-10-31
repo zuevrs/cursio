@@ -364,6 +364,7 @@ mod cede;
 mod size_note;
 #[cfg(all(feature = "gui", target_os = "macos"))]
 mod system_look;
+mod version_info;
 
 use wire::Request;
 
@@ -680,8 +681,8 @@ fn main() {
         Some(command) if control::run_known(command) => {
             std::process::exit(control::run(command, &rest()).unwrap_or(2))
         }
-        Some("--version" | "-V") => println!("cursio {}", env!("CARGO_PKG_VERSION")),
-        Some("--build") => println!("{BUILD}"),
+        Some("--version" | "-V") => println!("{}", version_info::version_line()),
+        Some("--build") => println!("{}", version_info::build_line()),
         Some("--skill" | "skill") => print!("{}", control::skill_markdown()),
         Some("hint") => std::process::exit(hint::command(&rest())),
         Some("--help" | "-h") => print!("{}", help()),

@@ -2197,6 +2197,11 @@ impl Shell {
         self.local().update(cx, |workspace, cx| workspace.open_release_notes(cx));
     }
 
+    /// The Help menu's `Copy Version Info`: the line on the clipboard, by this Mac's window, which says that it was copied.
+    pub fn copy_version_info(&mut self, cx: &mut Context<Self>) {
+        self.local().update(cx, |workspace, cx| workspace.copy_version_info(cx));
+    }
+
     /// The Cursio menu's `Secure Keyboard Entry`: the key is written as a switch of Settings writes it, and taken up at once (`apply_config`
     /// asks the system, draws the lock and moves the check of the menu).
     pub fn toggle_secure_keyboard_entry(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -3940,6 +3945,7 @@ impl Shell {
             .on_action(cx.listener(|this, _: &OpenSettings, window, cx| this.open_settings(window, cx)))
             .on_action(cx.listener(|this, _: &ToggleSecureKeyboardEntry, window, cx| this.toggle_secure_keyboard_entry(window, cx)))
             .on_action(cx.listener(|this, _: &ReleaseNotes, _, cx| this.release_notes(cx)))
+            .on_action(cx.listener(|this, _: &CopyVersionInfo, _, cx| this.copy_version_info(cx)))
             .on_action(cx.listener(|this, _: &OpenWelcome, window, cx| this.open_welcome(window, cx)))
             .child(bar)
             .child(
@@ -4007,6 +4013,7 @@ impl Render for Shell {
             .on_action(cx.listener(|this, _: &OpenSettings, window, cx| this.open_settings(window, cx)))
             .on_action(cx.listener(|this, _: &ToggleSecureKeyboardEntry, window, cx| this.toggle_secure_keyboard_entry(window, cx)))
             .on_action(cx.listener(|this, _: &ReleaseNotes, _, cx| this.release_notes(cx)))
+            .on_action(cx.listener(|this, _: &CopyVersionInfo, _, cx| this.copy_version_info(cx)))
             .on_action(cx.listener(|this, _: &OpenWelcome, window, cx| this.open_welcome(window, cx)))
             .child(body)
             // Over everything else, with the keyboard.

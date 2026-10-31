@@ -174,10 +174,13 @@ fn the_lock_and_the_shell_scripts_read_the_version_of_the_manifest() {
 #[test]
 fn the_version_line_is_the_one_the_scenes_read() {
     // `.par/ui-kit/scenes/version_stand.sh` and four scripts of the suite take `cursio X.Y.Z-alpha.N` out of `--version`: the shape is theirs to rely on.
+    // Since build104 t4 the line is made by `version_info::version_line` (the one place that Copy Version Info reads too), and `main.rs` prints it as it
+    // is: the pin follows to the new fact, which is that function's bytes and the call that prints them, and it is no looser than it was.
+    assert_eq!(crate::version_info::version_line(), format!("cursio {}", env!("CARGO_PKG_VERSION")));
     let main = read("src/main.rs");
     assert!(
-        main.contains(r#"println!("cursio {}", env!("CARGO_PKG_VERSION"))"#),
-        "`cursio --version` no longer says `cursio VERSION` in src/main.rs: version_stand.sh (the scenes) and the e2e scripts read that line"
+        main.contains(r#"println!("{}", version_info::version_line())"#),
+        "`cursio --version` no longer prints `version_info::version_line()` in src/main.rs: version_stand.sh (the scenes) and the e2e scripts read that line"
     );
 }
 
