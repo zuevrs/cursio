@@ -16,6 +16,7 @@
 use super::tests::Place;
 use super::*;
 use crate::testkit::matrix::Matrix;
+use crate::testkit::slack_for;
 use crate::{checkpoint, worktree};
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
@@ -2442,8 +2443,16 @@ fn hangs(place: &Place, name: &str, pidfile: &Path) {
     place.hook(name, &format!("sleep 600 &\necho $! > '{}'\nwait", pidfile.display()));
 }
 
+/// What a call that a hook hangs in is given before it is ended: git has to start, read the repository and run the hook inside that time, which is a
+/// blink on a quiet Mac and seconds on the runner (nice 10, a load of ten to thirty), so it is stretched by the slack. What the tests pin is that the
+/// call is ended for ITS time and takes the hook's sleeper with it, not that the time is three seconds.
+fn hang_time() -> Duration {
+    slack_for(Duration::from_secs(3))
+}
+
 /// The number that a hang's sleeper wrote, and whether the sleeper is gone within a few seconds of the call that ended (a process that was killed is
-/// let go of by its parent, or by the system, a moment after). A sleeper that is not gone is ended, so that the test leaves nothing running.
+/// let go of by its parent, or by the system, a moment after: the runner's parent is slow to let go, so the few seconds are stretched too). A sleeper
+/// that is not gone is ended, so that the test leaves nothing running.
 fn sleeper_is_gone(pidfile: &Path) -> bool {
     let pid: i32 = fs::read_to_string(pidfile).expect("the hook ran and said its sleeper's number").trim().parse().expect("a number");
     let began = Instant::now();
@@ -2453,7 +2462,7 @@ fn sleeper_is_gone(pidfile: &Path) -> bool {
         if !there {
             return true;
         }
-        if began.elapsed() > Duration::from_secs(5) {
+        if began.elapsed() > slack_for(Duration::from_secs(5)) {
             // SAFETY: the sleeper of this test, which is left running by the code under test.
             unsafe { libc::kill(pid, libc::SIGKILL) };
             return false;
@@ -2473,9 +2482,9 @@ fn a_git_of_gitops_that_is_ended_for_its_time_takes_the_hook_that_it_started_wit
     hangs(&place, "pre-commit", &pidfile);
     let program = disk::git().unwrap();
     let began = Instant::now();
-    let found = run(&program, &repo, &["commit", "-q", "-a", "-m", "a hook that hangs"], &[], None, Duration::from_secs(3));
+    let found = run(&program, &repo, &["commit", "-q", "-a", "-m", "a hook that hangs"], &[], None, hang_time());
     assert!(matches!(found, Err(Trouble::Timeout)), "a commit with a hook that never ends is ended for its time, not {:?}", found.map(|ran| ran.code));
-    assert!(began.elapsed() < Duration::from_secs(20), "it took {:?}", began.elapsed());
+    assert!(began.elapsed() < slack_for(Duration::from_secs(20)), "it took {:?}", began.elapsed());
     assert!(sleeper_is_gone(&pidfile), "the hook's sleeper is still running after the call was ended");
 }
 
@@ -2493,10 +2502,10 @@ fn a_git_of_the_worktrees_that_is_ended_for_its_time_takes_the_hook_that_it_star
     let found = worktree::ask_within(
         &repo,
         &["-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false", "commit", "-q", "-a", "-m", "a hook that hangs"],
-        Duration::from_secs(3),
+        hang_time(),
     );
     assert!(found.as_ref().is_err_and(|words| words.contains("did not answer")), "a git whose hook never ends is ended for its time, not {found:?}");
-    assert!(began.elapsed() < Duration::from_secs(20), "it took {:?}", began.elapsed());
+    assert!(began.elapsed() < slack_for(Duration::from_secs(20)), "it took {:?}", began.elapsed());
     assert!(sleeper_is_gone(&pidfile), "the hook's sleeper is still running after the call was ended");
 }
 
@@ -2510,11 +2519,11 @@ fn a_git_of_a_checkpoint_that_is_ended_for_its_time_takes_the_hook_that_it_start
     lab.git(&repo, &["config", "core.hooksPath", &place.dir.join("hooks").display().to_string()]);
     let pidfile = place.dir.join("sleeper.pid");
     hangs(&place, "reference-transaction", &pidfile);
-    let limits = checkpoint::Limits { timeout: Duration::from_secs(3), ..checkpoint::Limits::default() };
+    let limits = checkpoint::Limits { timeout: hang_time(), ..checkpoint::Limits::default() };
     let began = Instant::now();
     let found = checkpoint::snapshot_with(&repo, "audit", "1-start", &limits);
     assert!(found.as_ref().is_err_and(|error| error.to_string().contains("did not answer")), "a checkpoint whose hook never ends is ended for its time, not {found:?}");
-    assert!(began.elapsed() < Duration::from_secs(30), "it took {:?}", began.elapsed());
+    assert!(began.elapsed() < slack_for(Duration::from_secs(30)), "it took {:?}", began.elapsed());
     assert!(sleeper_is_gone(&pidfile), "the hook's sleeper is still running after the call was ended");
 }
 
@@ -2590,7 +2599,7 @@ fn a_shell_that_keeps_another_repository_in_its_variables_is_not_obeyed_by_a_tas
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    let child = crate::catalogue::spawn_until(&mut command, Instant::now() + Duration::from_secs(10)).expect("this test binary starts again");
+    let child = crate::catalogue::spawn_until(&mut command, Instant::now() + crate::testkit::slack_for(Duration::from_secs(10))).expect("this test binary starts again");
     let out = child.wait_with_output().unwrap();
     let told = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
 
@@ -2762,7 +2771,7 @@ fn what_a_person_has_in_their_git_config_and_language_does_not_change_what_a_tas
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    let child = crate::catalogue::spawn_until(&mut command, Instant::now() + Duration::from_secs(10)).expect("this test binary starts again");
+    let child = crate::catalogue::spawn_until(&mut command, Instant::now() + crate::testkit::slack_for(Duration::from_secs(10))).expect("this test binary starts again");
     let out = child.wait_with_output().unwrap();
     let told = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
     assert!(out.status.success(), "the child process failed:\n{told}");
@@ -2812,7 +2821,7 @@ fn a_folder_that_git_says_is_of_another_owner_is_met_in_words_by_every_call() {
     }
     let mut command = Command::new(std::env::current_exe().unwrap());
     command.args(["--test-threads", "1", "--exact", OWNER_TEST]).env(OF_ANOTHER, "1").stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
-    let child = crate::catalogue::spawn_until(&mut command, Instant::now() + Duration::from_secs(10)).expect("this test binary starts again");
+    let child = crate::catalogue::spawn_until(&mut command, Instant::now() + crate::testkit::slack_for(Duration::from_secs(10))).expect("this test binary starts again");
     let out = child.wait_with_output().unwrap();
     let told = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
     // What it said of the project is in the table that the child printed: the lines of the cells are this test's own evidence, and are kept in the log.
