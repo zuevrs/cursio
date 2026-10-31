@@ -548,5 +548,20 @@ fn bring_with(keys: &KeysConfig, wanted: &[Wanted<'_>], prefix: Option<Chord>) -
     out
 }
 
+/// What Cursio says when it has read the config again and the keys in it are not what they were (an agent or a hand wrote them): how many keys it
+/// took, and how many things it left out (`edit::problems` says each, a line apiece: a command that is none, a word that is no key, two commands
+/// with one key). A key is a word of a command that exists, can be changed, and is written as a key.
+pub fn read_line(keys: &KeysConfig) -> String {
+    let taken: usize = keys
+        .rows
+        .iter()
+        .filter(|(id, _)| row_of(id).is_some_and(|row| row.rebindable))
+        .map(|(_, words)| words.iter().filter(|word| Token::parse(word).is_some()).count())
+        .sum();
+    let left = edit::problems(keys).len();
+    let what = if taken == 1 { "key" } else { "keys" };
+    if left == 0 { format!("Read {taken} {what} from your config") } else { format!("Read {taken} {what} from your config, {left} left out") }
+}
+
 #[cfg(test)]
 mod bring_tests;

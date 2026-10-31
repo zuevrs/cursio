@@ -341,6 +341,8 @@ mod tab_naming_tests;
 mod dock_count;
 // The number of a pane on the clipboard, as `cursio ps` prints it: the palette's command and the pane menu's line (`build105`, t5).
 mod pane_number;
+// The door of moving in to the person's own agent: which agents can be handed the keys, and the pane one starts in.
+mod keys_agent;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};

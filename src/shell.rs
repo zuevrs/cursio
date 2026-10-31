@@ -61,6 +61,8 @@ mod disk_failure_tests;
 mod away_status_tests;
 // What the number on the Dock icon counts: the asks, and with `dock_badge_counts = waiting_and_done` the tabs that ended unseen (`build105`, t3).
 mod dock_count;
+// The dialog of moving in hands the rest of the keys to the person's own agent.
+mod keys_agent;
 use point_words::{picture_added_to, picture_on_the_line};
 use watching::{FarJob, Watching};
 
@@ -1076,6 +1078,8 @@ impl Shell {
         let found = crate::import::found();
         let view = cx.new(|cx| ImportView::new(found, theme, window, cx));
         view.update(cx, |view, cx| view.read_keys(crate::import::keys_found(), cx));
+        let agents = self.local().read(cx).keys_agents();
+        view.update(cx, |view, cx| view.set_agents(agents, cx));
         if let Some(source) = first {
             view.update(cx, |view, cx| view.read_source(source, cx));
         }
@@ -1104,6 +1108,8 @@ impl Shell {
         match event {
             ImportEvent::Close => self.close_import(window, cx),
             ImportEvent::Changed => self.after_import(window, cx),
+            ImportEvent::AskAgent { command, brief } => self.hand_keys_to_agent(command, brief, window, cx),
+            ImportEvent::SetUpAgents => self.set_up_agents_from_import(window, cx),
         }
     }
 
@@ -1546,15 +1552,14 @@ impl Shell {
             return;
         }
         let later = for_next_time(&self.config, &fresh);
+        // Keys that changed (an agent or a hand wrote them) are told in a line of their own: how many were read and how many were left out.
+        let keys_said = (fresh.keys != self.config.keys).then(|| crate::keymap::presets::read_line(&fresh.keys));
         self.apply_config(fresh, window, cx);
+        let first = keys_said.unwrap_or_else(|| "config.toml taken up".to_string());
         let said = if later.is_empty() {
-            "config.toml taken up".to_string()
+            first
         } else {
-            format!(
-                "config.toml taken up; {} {} for the next time",
-                later.join(" and "),
-                if later.len() == 1 { "is" } else { "are" }
-            )
+            format!("{first}; {} {} for the next time", later.join(" and "), if later.len() == 1 { "is" } else { "are" })
         };
         if let Some(workspace) = self.workspace() {
             workspace.update(cx, |workspace, cx| workspace.say_here(said, false, cx));

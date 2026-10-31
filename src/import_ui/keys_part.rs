@@ -7,6 +7,7 @@
 //! What is read and decided is `import::keys_cli` and `import::keys_apply`; this file is how it looks.
 
 use super::{ImportEvent, ImportView, tail};
+use crate::import::keys_agent::{self, AgentChoice};
 use crate::import::keys_apply::{self, Judged};
 use crate::import::keys_cli::{self, Block};
 use crate::import::{KeyFound, KeyPlan, KeyRead};
@@ -36,6 +37,8 @@ struct Loaded {
     judged: Judged,
     /// The prefix that the keys after it follow once they are added: the config's own, or the one that is set with them.
     prefix: Option<Chord>,
+    /// The `keymap_prefix` that the config has, where it has one: the agent is told of it.
+    config_prefix: Option<String>,
 }
 
 /// What the last click on `Add these keys` did.
@@ -53,6 +56,10 @@ pub(super) struct KeysState {
     found: Vec<KeyFound>,
     /// Whether the files are being read now (a test waits for it to end).
     pub(super) reading: bool,
+    /// The agents that can be handed the rest, the one used last first (the window tells the dialog when it opens it).
+    pub(super) agents: Vec<AgentChoice>,
+    /// Whether the choice of an agent (or what stands in its place when there is none) is open.
+    pub(super) choosing: bool,
     /// How many reads were asked for: an answer that is not of the last one is not wanted any more.
     asked: u64,
     loaded: Option<Loaded>,
@@ -66,7 +73,7 @@ fn load(found: Vec<KeyFound>, config_file: &std::path::Path) -> Loaded {
     let reads: Vec<&KeyRead> = blocks.iter().filter_map(|block| block.read.as_ref().ok()).collect();
     let judged = keys_apply::judge(&reads, &config.keys);
     let prefix = judged.brought.prefix.as_deref().or(config.keys.prefix.as_deref()).and_then(Chord::parse);
-    Loaded { blocks, judged, prefix }
+    Loaded { blocks, judged, prefix, config_prefix: config.keys.prefix.clone() }
 }
 
 impl KeysState {
@@ -128,6 +135,47 @@ impl ImportView {
     /// Whether the button is there: something to add, nothing being read, and not added already.
     fn can_add_keys(&self) -> bool {
         !self.keys.reading && self.keys_to_add() > 0 && !matches!(self.keys.outcome, Some(Outcome::Added { .. }))
+    }
+
+    /// Tells the dialog which agents can be handed the rest of the keys.
+    pub fn set_agents(&mut self, agents: Vec<AgentChoice>, cx: &mut Context<Self>) {
+        self.keys.agents = agents;
+        cx.notify();
+    }
+
+    /// Whether the person's own agent can be asked to finish: a file was read and had keys in it, whatever they come to (the agent can do what the
+    /// plan does not, with the person reading the file before it is saved).
+    fn can_ask_agent(&self) -> bool {
+        !self.keys.reading
+            && self.keys.loaded.as_ref().is_some_and(|loaded| loaded.blocks.iter().any(|block| block.read.as_ref().is_ok_and(|read| !read.plans.is_empty())))
+    }
+
+    /// The text that the agent is given, as the dialog shows it before anything is sent.
+    pub(super) fn agent_brief(&self) -> Option<String> {
+        let loaded = self.keys.loaded.as_ref()?;
+        Some(keys_agent::brief(&loaded.blocks, &self.keys.config_file(), loaded.config_prefix.as_deref()))
+    }
+
+    /// The button that hands the rest to an agent opens the choice, and closes it again.
+    fn toggle_agent_choice(&mut self, cx: &mut Context<Self>) {
+        if self.can_ask_agent() {
+            self.keys.choosing = !self.keys.choosing;
+            cx.notify();
+        }
+    }
+
+    /// An agent was chosen: the window is asked to start it. Nothing is written here; what the agent writes it writes in the pane, and the person
+    /// reads the file before it is saved.
+    pub(super) fn ask_agent(&mut self, ix: usize, cx: &mut Context<Self>) {
+        let (Some(agent), Some(brief)) = (self.keys.agents.get(ix).cloned(), self.agent_brief()) else {
+            return;
+        };
+        if !self.can_ask_agent() {
+            return;
+        }
+        self.keys.choosing = false;
+        cx.emit(ImportEvent::AskAgent { command: agent.command, brief });
+        cx.notify();
     }
 
     /// Writes the keys into `[keys]`: only after the click, only what the plan says, and never over a command that the person gave keys to.
@@ -201,6 +249,17 @@ impl ImportView {
             out.push_str(&format!("  keys-add: can be done ({})\n", self.keys_to_add()));
         } else {
             out.push_str("  keys-add: not offered\n");
+        }
+        if self.can_ask_agent() {
+            if self.keys.agents.is_empty() {
+                out.push_str("  keys-agent: no agent is installed\n");
+            } else {
+                let titles: Vec<&str> = self.keys.agents.iter().map(|agent| agent.title.as_str()).collect();
+                out.push_str(&format!("  keys-agent: {}\n", titles.join(", ")));
+            }
+            if self.keys.choosing {
+                out.push_str("  keys-agent-choice: open\n");
+            }
         }
         match &self.keys.outcome {
             Some(Outcome::Added { count, rows, config, backup, .. }) => {
@@ -306,6 +365,81 @@ impl ImportView {
                     || "import-keys-add".to_string(),
                 ))
             })
+            .when(self.can_ask_agent(), |row| {
+                let label = if self.keys.agents.is_empty() { "No agent is installed" } else { "Let my agent finish this" };
+                row.child(named(
+                    widgets::button("import-keys-agent", label, Kind::Secondary, theme).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.toggle_agent_choice(cx))),
+                    || "import-keys-agent".to_string(),
+                ))
+            })
+    }
+
+    /// What the button that hands the rest to an agent opens: the choice of the agent, each with its mark, and the text that the agent is given, shown
+    /// whole; or, where no agent is installed, why nothing starts and the button that goes to where agents are set up.
+    fn agent_area(&self, cx: &mut Context<Self>) -> Div {
+        let theme = self.theme;
+        let area = div().flex_none().flex().flex_col();
+        if !self.keys.choosing || !self.can_ask_agent() {
+            return area;
+        }
+        if self.keys.agents.is_empty() {
+            return area.child(
+                div()
+                    .flex_none()
+                    .py(px(6.0))
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap(px(12.0))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w(px(180.0))
+                            .text_size(px(12.0))
+                            .text_color(theme.text_dim)
+                            .child("No agent that Cursio can start is installed, so there is no one to hand the rest to. Set up agents shows how to install one."),
+                    )
+                    .child(named(
+                        widgets::button("import-keys-setup", "Set up agents", Kind::Secondary, theme).on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(ImportEvent::SetUpAgents))),
+                        || "import-keys-setup".to_string(),
+                    )),
+            );
+        }
+        let brief = self.agent_brief().unwrap_or_default();
+        let choices = self.keys.agents.iter().enumerate().map(|(ix, agent)| {
+            let name = format!("import-keys-agent-{ix}");
+            div()
+                .flex_none()
+                .flex()
+                .items_center()
+                .gap(px(6.0))
+                .child(crate::welcome_ui::agent_tile(theme, &agent.title, 22.0, None))
+                .child(named(
+                    widgets::button(SharedString::from(name.clone()), agent.title.clone(), Kind::Secondary, theme).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.ask_agent(ix, cx))),
+                    move || name.clone(),
+                ))
+        });
+        area.child(self.section("Which agent should finish this?"))
+            .child(self.note(
+                "It starts in a new pane at the right, as if you had opened it yourself, with the text below as its first message. It shows you the file before it saves, and you answer it there.",
+                theme.text_dim,
+            ))
+            .child(div().flex_none().py(px(6.0)).flex().flex_wrap().gap(px(10.0)).children(choices))
+            .child(named(
+                div()
+                    .id("import-keys-brief")
+                    .flex_none()
+                    .max_h(px(200.0))
+                    .overflow_y_scroll()
+                    .p(px(10.0))
+                    .rounded(px(crate::design::R_CONTROL))
+                    .border_1()
+                    .border_color(theme.card_border)
+                    .text_size(px(11.5))
+                    .text_color(theme.text_dim)
+                    .child(SharedString::from(brief)),
+                || "import-keys-brief".to_string(),
+            ))
     }
 
     /// What the last click on the button did.
@@ -359,7 +493,7 @@ impl ImportView {
                 .child(self.section(format!("Keys found in your {} configuration", block.source.title())))
                 .child(self.note(tail(&crate::install::shown(&block.path), 60), theme.text_dim));
             if at == 0 {
-                column = column.child(self.keys_action(cx));
+                column = column.child(self.keys_action(cx)).child(self.agent_area(cx));
             }
             let read = match &block.read {
                 Ok(read) => read,

@@ -219,11 +219,23 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let cwd = self.current_directory(cx);
+        self.split_into(axis, cwd, input, window, cx);
+    }
+
+    /// The same, with the new shell started in `cwd` (the folder of the pane it is split from is what `split_with` gives).
+    pub(super) fn split_into(
+        &mut self,
+        axis: Axis,
+        cwd: Option<PathBuf>,
+        input: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         // A float is in no tree, so a split from it is the split of the pane it floats over.
         let Some(target) = self.tabs.get(self.active).map(|tab| self.float.lead(tab)) else {
             return;
         };
-        let cwd = self.current_directory(cx);
         let new = self.spawn_pane(cwd, input, window, cx);
         let tab = &mut self.tabs[self.active];
         // A zoomed tab shows all its panes again when it is split, the new one among them.

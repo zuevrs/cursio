@@ -22,6 +22,7 @@ mod zellij;
 #[cfg(feature = "gui")]
 pub mod keys_apply;
 pub mod keys_cli;
+pub mod keys_agent;
 
 pub use key_files::KeySource;
 // Only the window's own parts ask which files of keys there are and read them: the headless program has no window to show them in.

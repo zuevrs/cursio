@@ -4,12 +4,15 @@
 
 use super::*;
 use crate::config::Config;
+use crate::import::keys_agent::AgentChoice;
 use crate::import::{KeyFound, KeySource};
 use crate::probe::lock_window;
 use crate::theme::Appearance;
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, AppContext as _, Entity, TestAppContext, WindowOptions};
+use std::cell::RefCell;
 use std::path::Path;
+use std::rc::Rc;
 
 /// A tmux file of a person who moved the prefix: `c` is a key that Cursio gives New tab by itself once it has a prefix, `|` is one it does not,
 /// and `source-file` is a command that Cursio has no counterpart for.
@@ -327,4 +330,132 @@ fn what_the_config_says_at_the_press_is_what_is_judged_and_not_what_it_said_when
     press(cx, handle, &view, "import-keys-add");
     assert!(said(cx, &view).contains("keys-added: nothing to write"), "{}", said(cx, &view));
     assert_eq!(std::fs::read_to_string(&config).expect("the config"), before, "nothing was written");
+}
+
+// ---- the person's own agent finishes what the plan does not --------------------------------------------------------------------------
+
+fn agents_of(titles: &[(&str, &str)]) -> Vec<AgentChoice> {
+    titles.iter().map(|(title, command)| AgentChoice { title: title.to_string(), command: command.to_string() }).collect()
+}
+
+fn give_agents(cx: &mut TestAppContext, view: &Entity<ImportView>, agents: Vec<AgentChoice>) {
+    cx.update(|cx| view.update(cx, |view, cx| view.set_agents(agents, cx)));
+}
+
+/// What the dialog asked of the window, in words: nothing is started by a dialog, it only asks.
+fn listen(cx: &mut TestAppContext, view: &Entity<ImportView>) -> (Rc<RefCell<Vec<String>>>, gpui_kit::Subscription) {
+    let heard = Rc::new(RefCell::new(Vec::new()));
+    let told = heard.clone();
+    let listening = cx.update(|cx| {
+        cx.subscribe(view, move |_, event: &ImportEvent, _| {
+            told.borrow_mut().push(match event {
+                ImportEvent::Close => "close".to_string(),
+                ImportEvent::Changed => "changed".to_string(),
+                ImportEvent::AskAgent { command, brief } => format!("ask {command} [{} bytes]", brief.len()),
+                ImportEvent::SetUpAgents => "set up agents".to_string(),
+            });
+        })
+    });
+    (heard, listening)
+}
+
+#[gpui_kit::test]
+fn the_button_for_the_agent_opens_a_choice_and_nothing_starts_until_one_is_chosen(cx: &mut TestAppContext) {
+    let _guard = lock_window();
+    let folder = crate::import::tests_folder("keys-part-agent-choice");
+    let config = folder.join("config.toml");
+    let (handle, view) = open(cx, vec![tmux_in(&folder, TMUX)], &config);
+    give_agents(cx, &view, agents_of(&[("Claude Code", "claude"), ("Codex", "codex")]));
+    heard(cx, &view);
+    let (asked, _listening) = listen(cx, &view);
+    let told = said(cx, &view);
+    assert!(told.contains("keys-agent: Claude Code, Codex\n"), "{told}");
+    assert!(!told.contains("keys-agent-choice: open"), "{told}");
+    assert!(is_drawn(cx, handle, "import-keys-agent"));
+    assert!(!is_drawn(cx, handle, "import-keys-agent-0"), "the choice is not there before the button is pressed");
+    press(cx, handle, &view, "import-keys-agent");
+    assert!(said(cx, &view).contains("keys-agent-choice: open"), "{}", said(cx, &view));
+    for name in ["import-keys-agent-0", "import-keys-agent-1", "import-keys-brief"] {
+        assert!(is_drawn(cx, handle, name), "{name} is drawn");
+    }
+    // The same button puts it away again, and nothing was asked of the window, nor was anything written.
+    press(cx, handle, &view, "import-keys-agent");
+    assert!(!said(cx, &view).contains("keys-agent-choice: open"), "{}", said(cx, &view));
+    assert!(asked.borrow().is_empty(), "{:?}", asked.borrow());
+    assert!(!config.exists());
+}
+
+#[gpui_kit::test]
+fn choosing_an_agent_asks_the_window_to_start_it_with_the_text_that_was_shown(cx: &mut TestAppContext) {
+    let _guard = lock_window();
+    let folder = crate::import::tests_folder("keys-part-agent-asks");
+    let config = folder.join("config.toml");
+    let (handle, view) = open(cx, vec![tmux_in(&folder, TMUX)], &config);
+    give_agents(cx, &view, agents_of(&[("Claude Code", "claude"), ("Codex", "codex")]));
+    heard(cx, &view);
+    let (asked, _listening) = listen(cx, &view);
+    press(cx, handle, &view, "import-keys-agent");
+    let shown = cx.update(|cx| view.read(cx).agent_brief()).expect("a text for the agent");
+    for words in [config.to_string_lossy().as_ref(), "C-a c", "prefix c", "new-tab", "C-a r", "source-file", "[keys]", "Show me the whole file"] {
+        assert!(shown.contains(words), "the text that the agent is given has {words:?}: {shown}");
+    }
+    press(cx, handle, &view, "import-keys-agent-1");
+    assert_eq!(asked.borrow().as_slice(), [format!("ask codex [{} bytes]", shown.len())], "the second agent, with the text that was shown");
+    assert!(!said(cx, &view).contains("keys-agent-choice: open"), "the choice is put away once an agent is chosen");
+    assert!(!config.exists(), "the dialog writes nothing: what the agent writes it writes itself, in its pane, after you have read it");
+}
+
+#[gpui_kit::test]
+fn with_no_agent_installed_the_button_says_so_and_points_at_where_one_is_set_up_and_nothing_starts(cx: &mut TestAppContext) {
+    let _guard = lock_window();
+    let folder = crate::import::tests_folder("keys-part-agent-none");
+    let config = folder.join("config.toml");
+    let (handle, view) = open(cx, vec![tmux_in(&folder, TMUX)], &config);
+    heard(cx, &view);
+    let (asked, _listening) = listen(cx, &view);
+    assert!(said(cx, &view).contains("keys-agent: no agent is installed"), "{}", said(cx, &view));
+    assert!(!is_drawn(cx, handle, "import-keys-setup"));
+    press(cx, handle, &view, "import-keys-agent");
+    assert!(is_drawn(cx, handle, "import-keys-setup"), "the way to the card that installs agents is there");
+    assert!(!is_drawn(cx, handle, "import-keys-agent-0"));
+    assert!(asked.borrow().is_empty(), "pressing the button started nothing: {:?}", asked.borrow());
+    press(cx, handle, &view, "import-keys-setup");
+    assert_eq!(asked.borrow().as_slice(), ["set up agents"]);
+    assert!(!config.exists());
+}
+
+#[gpui_kit::test]
+fn a_file_with_no_keys_has_nothing_to_hand_over_and_so_no_button_for_an_agent(cx: &mut TestAppContext) {
+    let _guard = lock_window();
+    let folder = crate::import::tests_folder("keys-part-agent-empty");
+    let config = folder.join("config.toml");
+    let (handle, view) = open(cx, vec![tmux_in(&folder, "# nothing here\n")], &config);
+    give_agents(cx, &view, agents_of(&[("Claude Code", "claude")]));
+    heard(cx, &view);
+    assert!(!is_drawn(cx, handle, "import-keys-agent"));
+    assert!(!said(cx, &view).contains("keys-agent:"), "{}", said(cx, &view));
+    // Asking anyway (a key press that reaches `ask_agent`) starts nothing.
+    let (asked, _listening) = listen(cx, &view);
+    cx.update(|cx| view.update(cx, |view, cx| view.ask_agent(0, cx)));
+    assert!(asked.borrow().is_empty());
+}
+
+#[gpui_kit::test]
+fn the_text_for_the_agent_keeps_each_key_of_the_file_and_cuts_a_file_of_hundreds_to_what_a_line_can_hold(cx: &mut TestAppContext) {
+    let _guard = lock_window();
+    let folder = crate::import::tests_folder("keys-part-agent-big");
+    let config = folder.join("config.toml");
+    // Distinct keys, so that none of them is a later word for one before it: 3 kinds of modifier times 44 keys.
+    let mut text = String::from("set -g prefix C-a\n");
+    for modifier in ["", "C-", "M-"] {
+        for key in "abcdefghijklmnopqrstuvwxyz0123456789,./;'[]-=".chars() {
+            text.push_str(&format!("bind {modifier}{key} new-window # \u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}\n"));
+        }
+    }
+    let (_handle, view) = open(cx, vec![tmux_in(&folder, &text)], &config);
+    give_agents(cx, &view, agents_of(&[("Claude Code", "claude")]));
+    heard(cx, &view);
+    let brief = cx.update(|cx| view.read(cx).agent_brief()).expect("a text for the agent");
+    assert!(brief.len() < 64 * 1024, "the text is not a megabyte: {} bytes", brief.len());
+    assert!(brief.contains("more keys are in the files above and are not listed here"), "what was cut is said");
 }

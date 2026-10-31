@@ -168,3 +168,22 @@ fn a_list_of_a_file_is_met_whatever_it_asks_for() {
         assert!(list.iter().all(|word| Token::parse(word).is_some()), "{id}: {list:?}");
     }
 }
+
+#[test]
+fn the_line_says_how_many_keys_were_read_and_how_many_were_left_out() {
+    assert_eq!(read_line(&KeysConfig::default()), "Read 0 keys from your config");
+    assert_eq!(read_line(&keys(&[("new-tab", &["cmd-t"])], None)), "Read 1 key from your config");
+    let some = keys(&[("new-tab", &["cmd-t", "ctrl-alt-t"]), ("find", &["cmd-f"]), ("no-such-command", &["cmd-x"]), ("zoom-pane", &["not a key"])], None);
+    // Three words are keys of commands that exist; two things are left out: a command that is none, and a word that is no key.
+    assert_eq!(read_line(&some), "Read 3 keys from your config, 2 left out");
+}
+
+#[test]
+fn a_prefix_that_is_no_key_is_left_out_and_a_command_that_cannot_change_is_not_counted() {
+    let bad_prefix = keys(&[("new-tab", &["prefix c"])], Some("not a key"));
+    let line = read_line(&bad_prefix);
+    assert!(line.starts_with("Read 1 key from your config, "), "{line}");
+    assert!(line.ends_with(" left out"), "{line}");
+    let fixed = keys(&[("emoji-and-symbols", &["ctrl-alt-e"])], None);
+    assert_eq!(read_line(&fixed), "Read 0 keys from your config, 1 left out", "the system's own command keeps its key and is told");
+}

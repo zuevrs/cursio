@@ -1,0 +1,44 @@
+//! The door that the dialog of moving in opens to the person's own agent: which agents can be given the brief of the keys, and the pane that one
+//! starts in. What the brief says and the line that starts the agent are `import::keys_agent`; this is only what the window knows: which agents
+//! are installed here, which was used last, and where the new pane goes.
+
+use super::*;
+use crate::import::keys_agent::{self, AgentChoice};
+
+impl Workspace {
+    /// The agents that can be handed the brief, the one used last first: the ones that are installed here, in their own screen, and that take a
+    /// first message when they start (an agent that cannot is not offered, and nothing is typed into a screen that has no prompt yet).
+    pub fn keys_agents(&self) -> Vec<AgentChoice> {
+        let mut out: Vec<AgentChoice> = Vec::new();
+        for agent in agents::available(&self.candidates, &self.found, self.machine.is_none()) {
+            let forms = [Some(agent.command.as_str()), agent.twin.as_deref()];
+            let Some(command) = forms.iter().flatten().find(|command| agents::form_of(command) == Form::Terminal && keys_agent::takes_a_brief(command)) else {
+                continue;
+            };
+            let title = agents::plain(&agent.name).to_string();
+            if out.iter().any(|one| one.title == title) {
+                continue;
+            }
+            out.push(AgentChoice { title, command: command.to_string() });
+        }
+        let last: Vec<String> = self.projects.agents.saved().into_iter().map(|(_, agent)| agent).collect();
+        keys_agent::last_used_first(out, &last)
+    }
+
+    /// Starts `command` (an agent's own screen) in a new pane to the right of the one the person is in, with `brief` as its first message, as a
+    /// click on its card would start it. The pane starts in the config's own folder where that is there, so that an agent that is let into the
+    /// folder it starts in can read and write the file it was asked about. A window with no tab gets the agent in a tab.
+    pub fn start_keys_agent(&mut self, command: &str, brief: &str, window: &mut Window, cx: &mut Context<Self>) -> Result<(), String> {
+        let Some(line) = keys_agent::start_line(command, brief) else {
+            return Err("That agent does not take a first message when it starts, so it cannot be handed this".to_string());
+        };
+        let folder = crate::config::config_path().parent().map(Path::to_path_buf).filter(|dir| dir.is_dir());
+        let input = Some(format!("{line}\r"));
+        if self.tabs.is_empty() {
+            self.open_tab(folder, input, window, cx);
+        } else {
+            self.split_into(Axis::Columns, folder, input, window, cx);
+        }
+        Ok(())
+    }
+}
