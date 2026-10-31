@@ -359,13 +359,18 @@ fn plist_keys(text: &str) -> Vec<String> {
 
 /// Each entitlement is a power that a signed app has even when a person never agrees to it; Cursio's is the microphone (dictation). None of the
 /// ones that let code be loaded or made at run time, or that drive other programs, is here, and the code names no service that needs one.
+///
+/// The plist has THREE usage strings and no more: the microphone and speech recognition (dictation) and, since build104 t6, the local network, which
+/// macOS 15 asks about for a program that a person runs in a Cursio terminal (ssh to a computer on the home network, a server on another machine) as
+/// a child of Cursio: with no string the system shows no question and refuses it. It is a usage string, not an entitlement, so the entitlements are
+/// still the microphone alone. The nine other `*UsageDescription` keys of the list below stay forbidden.
 #[test]
 fn the_entitlements_ask_for_the_microphone_alone_and_the_plist_for_nothing_the_code_does_not_use() {
     assert_eq!(plist_keys(&read("release/Cursio.entitlements")), ["com.apple.security.device.audio-input"], "the entitlements are not the microphone alone");
     let bundle = read("bundle.sh");
     let heredoc = bundle.split("<<PLIST").nth(1).and_then(|rest| rest.split("\nPLIST\n").next()).expect("the Info.plist of bundle.sh");
     let keys = plist_keys(heredoc);
-    for need in ["NSMicrophoneUsageDescription", "NSSpeechRecognitionUsageDescription", "LSMinimumSystemVersion", "CFBundleIdentifier"] {
+    for need in ["NSMicrophoneUsageDescription", "NSSpeechRecognitionUsageDescription", "NSLocalNetworkUsageDescription", "LSMinimumSystemVersion", "CFBundleIdentifier"] {
         assert!(keys.iter().any(|key| key == need), "Info.plist lacks {need}: {keys:?}");
     }
     for never in [
@@ -375,6 +380,17 @@ fn the_entitlements_ask_for_the_microphone_alone_and_the_plist_for_nothing_the_c
     ] {
         assert!(!keys.iter().any(|key| key == never), "Info.plist has {never}");
     }
+    // The NEW fact (build104 t6): the local network's string is allowed, and it is the only one beyond the two of dictation. This line is mended to it and
+    // not loosened: any other `*UsageDescription` key is still a fault, and the words of this one are the agreed ones.
+    let mut usage: Vec<&str> = keys.iter().filter(|key| key.ends_with("UsageDescription")).map(String::as_str).collect();
+    usage.sort_unstable();
+    assert_eq!(usage, ["NSLocalNetworkUsageDescription", "NSMicrophoneUsageDescription", "NSSpeechRecognitionUsageDescription"], "the plist has a usage string that was not agreed");
+    assert!(
+        heredoc.contains(
+            "<key>NSLocalNetworkUsageDescription</key><string>A program running in a Cursio terminal wants to use the local network. Cursio does not use the local network itself.</string>"
+        ),
+        "the words of the local network string are not the agreed ones"
+    );
     // The services whose use would need another entitlement or another usage string. The microphone (AVCaptureDevice for audio) and speech
     // recognition are the two the plist has; accessibility is a question that the system asks without either.
     let words = [
