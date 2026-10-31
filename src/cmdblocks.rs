@@ -23,6 +23,7 @@ use alacritty_terminal::term::{Term, TermMode};
 use std::time::Duration;
 
 pub mod command_lens;
+pub mod listing_lens;
 pub mod long_fold;
 pub mod tree_lens;
 
@@ -718,6 +719,9 @@ pub enum OutputLens {
     /// Output of `cargo tree`, `npm why`, `pnpm why` or `bun why`, which opens and closes as a tree (`tree_lens`). Told by the command line
     /// (`command_lens`), not by the text, and read only when it is asked for.
     Tree,
+    /// Output of `ls -l`, `ls -m`, `eza --git` or `lsd -l`, which shows as a table of name, size, date and git status (`listing_lens`). Told by
+    /// the command line (`command_lens`), not by the text, and read only when it is asked for.
+    Listing,
 }
 
 impl OutputLens {
@@ -731,6 +735,8 @@ impl OutputLens {
             (OutputLens::Long, true) => "Unfold Long Output",
             (OutputLens::Tree, false) => "Show as Tree",
             (OutputLens::Tree, true) => "Show as Text",
+            (OutputLens::Listing, false) => "Show as Table",
+            (OutputLens::Listing, true) => "Show as Text",
         }
     }
 
@@ -740,6 +746,7 @@ impl OutputLens {
             OutputLens::Stacktrace => "block-lens-fold-",
             OutputLens::Long => "block-lens-long-",
             OutputLens::Tree => "block-lens-tree-",
+            OutputLens::Listing => "block-lens-table-",
         }
     }
 }
@@ -1038,6 +1045,7 @@ pub fn apply_lens(output: &str, lens: OutputLens) -> String {
         // The text of what the window draws for them, for what asks for a lens as text (a script). The window draws the tree itself, a line to press
         // for each branch, from `tree_lens::parse`.
         OutputLens::Tree => tree_lens::parse(output).map_or_else(|| tree_lens::NOT_A_TREE.to_string(), |tree| tree.text(&tree.closed_at_first())),
+        OutputLens::Listing => listing_lens::parse(output).map_or_else(|| listing_lens::NOT_A_LISTING.to_string(), |table| table.text()),
     }
 }
 
@@ -1434,6 +1442,8 @@ mod keep_top_tests;
 mod long_tests;
 #[cfg(test)]
 mod command_lens_tests;
+#[cfg(test)]
+mod listing_lens_tests;
 #[cfg(test)]
 mod shaped_tests;
 #[cfg(test)]

@@ -180,6 +180,9 @@ pub enum Command {
     /// The output of `cargo tree`, `npm why`, `pnpm why` or `bun why`, shown as a tree whose branches open and close, or as the text it was: of the
     /// command under the pointer, or of the last one that was one of those. Listed only where the pane in front has such a command.
     TreeLens,
+    /// The output of `ls -l`, `ls -m`, `eza --git` or `lsd -l`, shown as a table of name, size, date and git status, or as the text it was: of
+    /// the command under the pointer, or of the last one that was one of those. Listed only where the pane in front has such a command.
+    ListingLens,
     /// A file for the person who looks after Cursio to read, made here and sent nowhere: what runs, with the secrets taken out.
     ReportProblem,
     /// The tab in front kept among the tabs of its project, whatever its shell does.
@@ -430,6 +433,7 @@ impl Command {
         Command::SelectBlockOutput,
         Command::FoldLongOutput,
         Command::TreeLens,
+        Command::ListingLens,
         Command::ReportProblem,
         Command::ForwardPort,
         Command::UpdateThere,
@@ -576,6 +580,7 @@ impl Command {
             Command::SelectBlockOutput => "Select the output of the command under the pointer",
             Command::FoldLongOutput => "Fold or unfold long output",
             Command::TreeLens => "Show output as tree",
+            Command::ListingLens => "Show output as table",
             Command::ReportProblem => "Report a problem...",
             Command::ForwardPort => "Forward a port...",
             Command::UpdateThere => "Update Cursio there",
@@ -792,6 +797,7 @@ impl Command {
             | Command::InstallCommandLine
             | Command::FoldLongOutput
             | Command::TreeLens
+            | Command::ListingLens
             | Command::PointAtScreen
             | Command::MarkAllViewed
             | Command::ClearViewed
@@ -915,6 +921,7 @@ impl Command {
             Command::SelectBlockOutput => "command block result printed text shell mark highlight mouse hover click",
             Command::FoldLongOutput => "collapse expand hide show fold unfold long output command block result printed lines flood scroll screens more shell mark",
             Command::TreeLens => "tree lens branch open close collapse expand dependency dependencies cargo npm pnpm bun why command block result printed shell mark",
+            Command::ListingLens => "table lens listing files name size date git status ls eza lsd long command block result printed shell mark",
             Command::ReportProblem => "report problem bug issue feedback support help diagnostics doctor logs zip file send broken crash",
             Command::ForwardPort => "port forward tunnel ssh localhost dev server web remote computer machine open browser preview",
             Command::UpdateThere => "update upgrade install put copy cursio remote computer machine build version different roll back",

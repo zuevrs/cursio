@@ -472,6 +472,7 @@ impl Workspace {
                     Command::FoldLongOutput => self.config.terminal.lens_long,
                     // The lenses of a program are listed where the pane in front has a block of one: a command line that starts with it.
                     Command::TreeLens => self.front_has_lens(crate::blocks::OutputLens::Tree, cx),
+                    Command::ListingLens => self.front_has_lens(crate::blocks::OutputLens::Listing, cx),
                     Command::NewTask => self.machine.is_none(),
                     // The dialog is this Mac's: a folder of another computer is not one to choose from here.
                     Command::OpenFolder => self.machine.is_none(),

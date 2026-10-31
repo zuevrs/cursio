@@ -7,6 +7,7 @@ use crate::actions::{
 };
 use crate::cmdblocks::long_fold::{self, Screen, Shown};
 use crate::cmdblocks::{self, Action, Part, Status, Tick, command_lens, tree_lens};
+use crate::cmdblocks::listing_lens;
 use crate::complete::{self, Candidate, Choices};
 use crate::compose;
 use crate::controls;
@@ -1954,6 +1955,7 @@ impl TerminalView {
             OutputLens::Long => self.lenses.long,
             // The lenses of a program have no switch: they are in the menu of the blocks of those programs only.
             OutputLens::Tree => true,
+            OutputLens::Listing => true,
         };
         on || match lens {
             OutputLens::Long => self.terminal.read(cx).is_folded(key as u64),
@@ -2705,22 +2707,32 @@ impl TerminalView {
                 let out_rows = block_rows.max(2) as f32;
                 let out_h = (out_rows * cell_h).max(cell_h * 2.0);
                 let mono = self.font_family.clone();
+                // A table stands on the rows of the grid as the lines of a tree do, so that a listing of as many lines as the block has covers the block and
+                // nothing under it (a table that is a line too long for its block gives up its heading, `fitted`); formatted JSON keeps the looser lines of a text.
+                let on_grid = *lens == crate::blocks::OutputLens::Listing;
+                let shown = if on_grid { listing_lens::fitted(formatted, block_rows) } else { formatted.as_str() };
+                let card_h = if on_grid { block_rows as f32 * cell_h } else { out_h };
+                // Named, so that a script can tell that a lens that lays a text (JSON, a table) is at work on a block.
                 laid.push(
-                    div()
-                        .id(("block-lens-view", at))
-                        .absolute()
-                        .left(px(0.0))
-                        .right(px(8.0))
-                        .top(px(out_top))
-                        .min_h(px(out_h))
-                        .p(px(8.0))
-                        .rounded(px(design::R_SMALL))
-                        .tone(&theme, Tone::Sunken)
-                        .font_family(mono)
-                        .text_size(self.font_size)
-                        .text_color(theme.text)
-                        .child(SharedString::from(formatted.clone()))
-                        .into_any_element(),
+                    probe::named(
+                        div()
+                            .id(("block-lens-view", at))
+                            .absolute()
+                            .left(px(0.0))
+                            .right(px(8.0))
+                            .top(px(out_top))
+                            .min_h(px(card_h))
+                            .p(px(8.0))
+                            .when(on_grid, |card| card.py(px(0.0)).line_height(px(cell_h)))
+                            .rounded(px(design::R_SMALL))
+                            .tone(&theme, Tone::Sunken)
+                            .font_family(mono)
+                            .text_size(self.font_size)
+                            .text_color(theme.text)
+                            .child(SharedString::from(shown.to_string())),
+                        move || format!("block-lens-view-{at}"),
+                    )
+                    .into_any_element(),
                 );
             }
             if self.trees.contains_key(&block.key)
@@ -3174,6 +3186,18 @@ impl TerminalView {
                         self.trees.insert(block_key, TreeOpen { tree, closed });
                     }
                     None => cx.emit(TerminalViewEvent::Said(tree_lens::NOT_A_TREE.to_string())),
+                }
+            }
+            cx.notify();
+            return;
+        }
+        if lens == crate::blocks::OutputLens::Listing {
+            if self.active_lenses.remove(&block_key).is_none() {
+                match self.terminal.read(cx).block_output_text(line).and_then(|text| listing_lens::parse(&text)) {
+                    Some(table) => {
+                        self.active_lenses.insert(block_key, (lens, table.text()));
+                    }
+                    None => cx.emit(TerminalViewEvent::Said(listing_lens::NOT_A_LISTING.to_string())),
                 }
             }
             cx.notify();
