@@ -157,9 +157,22 @@ fn a_plain_key_is_refused_with_its_reason_and_the_recording_goes_on(cx: &mut Tes
     // A modifier alone is nobody's yet: it neither ends the recording nor says anything.
     hit(cx, handle, "shift");
     assert!(said(cx, &view).contains("keys: recording new-tab"));
-    // A function key may stand alone (programs use it too, which the page says).
+    // A function key may stand alone (programs use it too, which the page says). F9 is one that the table gives to nobody: F6 is the key that
+    // moves the keyboard to the next area now (`build99`), and it is asked about like any key that another command has (the test after this one).
+    hit(cx, handle, "f9");
+    assert_eq!(*picked.borrow(), [Pick::Keys(vec![("new-tab", Some(words(&["cmd-t", "f9"])))])]);
+}
+
+#[gpui_kit::test]
+fn f6_is_the_next_areas_and_is_named_when_another_command_is_given_it(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = open(cx, &Config::default());
+    let (picked, _listening) = listen(cx, &view);
+    touch(cx, handle, &view, "key-record-new-tab");
     hit(cx, handle, "f6");
-    assert_eq!(*picked.borrow(), [Pick::Keys(vec![("new-tab", Some(words(&["cmd-t", "f6"])))])]);
+    assert!(picked.borrow().is_empty(), "nothing is written before the question is answered: {:?}", picked.borrow());
+    assert!(said(cx, &view).contains("keys: asking whether new-tab takes F6 from focus-next-area"), "{}", said(cx, &view));
+    touch(cx, handle, &view, "key-cancel-new-tab");
+    assert!(!said(cx, &view).contains("asking") && picked.borrow().is_empty(), "{}", said(cx, &view));
 }
 
 #[gpui_kit::test]

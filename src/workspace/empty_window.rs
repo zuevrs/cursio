@@ -93,6 +93,8 @@ pub(super) const NOT_HEARD: &[(&str, &str)] = &[
     ("NextUnviewed", "it goes to the next file of a review, which is the Changes panel's and that panel is not drawn in this window (build49)"),
     ("GoBack", "there is no place to go back to: no tab is open (build99)"),
     ("GoForward", "there is no place to go forward to: no tab is open (build99)"),
+    ("FocusNextArea", "there is no area to go to: no tab is open, and no list, panel or pane is drawn (build99)"),
+    ("FocusPreviousArea", "there is no area to go to: no tab is open, and no list, panel or pane is drawn (build99)"),
 ];
 
 impl Workspace {

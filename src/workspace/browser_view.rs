@@ -3538,6 +3538,7 @@ mod tests {
                     colours: super::project_colour::Colours::default(),
                     viewer: None,
                     nav: Default::default(),
+                    areas: Default::default(),
                 }
             })
         }

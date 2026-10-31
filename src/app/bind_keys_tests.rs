@@ -70,12 +70,13 @@ fn where_two_bindings_share_a_key_and_a_context_the_same_one_comes_last(cx: &mut
 fn the_old_list_is_the_one_the_task_dumped() {
     // The fixture is frozen: its size and its first and last lines are the facts that say it was not edited to fit.
     // 200 lines were dumped for the task; ten came after its base (New Terminal, Pop out pane, Ask on the side and Next unviewed file with their quiet keys
-    // of the palette, and the Tab rule of the card of a side), put in the place where the hand-written list bound them, and nine since
+    // of the palette, and the Tab rule of the card of a side), put in the place where the hand-written list bound them, and seventeen since
     // (`build96`: t7, the settings key in the Settings' own context, which closes the settings; t5, the two keys that move a tab up and down
-    // and the quiet line of each in the palette; `build99` t1: Back and Forward with their quiet keys of the palette, two lines each).
-    // Mended in r141 to the new fact: the two packs met, 215 + 4 = 219.
+    // and the quiet line of each in the palette; `build99` t1: Back and Forward with their quiet keys of the palette, two lines each; `build99` t2:
+    // F6 and Shift-F6 in the Workspace, alt-F6 and alt-Shift-F6 in the Terminal, and the quiet line of each in the Palette and the Terminal: eight lines).
+    // Mended in r141 to the new fact: the two packs met, 215 + 4 + 8 = 227.
     let lines: Vec<&str> = OLD_KEYS.lines().collect();
-    assert_eq!(lines.len(), 219);
+    assert_eq!(lines.len(), 227);
     assert_eq!(lines[0], "cmd-q\tcursio::Quit\t");
-    assert_eq!(lines[218], "escape\tcursio::OfferClose\tOffering > Input");
+    assert_eq!(lines[226], "escape\tcursio::OfferClose\tOffering > Input");
 }

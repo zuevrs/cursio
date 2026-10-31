@@ -5,7 +5,7 @@
 //! context of the row; a row it names with no chord has none.
 
 use super::chord::Chord;
-use super::table::{Row, ROWS, TAB_STAYS_IN};
+use super::table::{Row, F6_STAYS_IN, ROWS, TAB_STAYS_IN};
 use crate::config::KeysConfig;
 use gpui_kit::{Action, DummyKeyboardMapper, KeyBinding, KeyBindingContextPredicate, NoAction};
 use std::rc::Rc;
@@ -49,6 +49,12 @@ pub fn bindings(keys: &KeysConfig) -> Vec<KeyBinding> {
     }
     for chord in ["tab", "shift-tab"] {
         for context in TAB_STAYS_IN {
+            all.extend(bind(chord, Box::new(NoAction), context));
+        }
+    }
+    // A program in a terminal owns F6: the plain keys of the areas are let through to it, and the keys of the areas there carry Option.
+    for chord in ["f6", "shift-f6"] {
+        for context in F6_STAYS_IN {
             all.extend(bind(chord, Box::new(NoAction), context));
         }
     }

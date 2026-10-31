@@ -235,6 +235,11 @@ pub static ROWS: &[Row] = &[
     // and `⌘]` stay Previous and Next pane (the owner's own keys of old), so these two take the same keys with Option.
     row("go-back", "Back", Group::GoTo, || Box::new(GoBack), &[at(WORKSPACE, &["alt-cmd-["])]),
     row("go-forward", "Forward", Group::GoTo, || Box::new(GoForward), &[at(WORKSPACE, &["alt-cmd-]"])]),
+    // F6 moves the keyboard between the areas of the window, left to right: the list of the tabs, the Sessions, the panes, the files
+    // (`workspace/focus_areas.rs`, `build99`). A program in a terminal owns F6 (htop, mc), so there the keys are the same with Option and the plain
+    // ones are released to the program (`F6_STAYS_IN`).
+    row("focus-next-area", "Move focus to the next area", Group::GoTo, || Box::new(FocusNextArea), &[at(WORKSPACE, &["f6"]), at(TERMINAL, &["alt-f6"])]),
+    row("focus-previous-area", "Move focus to the previous area", Group::GoTo, || Box::new(FocusPreviousArea), &[at(WORKSPACE, &["shift-f6"]), at(TERMINAL, &["alt-shift-f6"])]),
 ];
 
 /// The contexts that keep Tab for themselves: the window root binds Tab and Shift-Tab to move the focus, and a terminal needs them as plain keys,
@@ -244,6 +249,10 @@ pub static ROWS: &[Row] = &[
 /// root would take the keyboard out of the card to the stops behind it, `chat_ui/side`); the palette's own Tab moves in its list. These are rules
 /// and not commands: nobody gives them to a command, and the page does not show them.
 pub const TAB_STAYS_IN: [&str; 7] = [TERMINAL, "Palette", "QuickEntry", "Permit", "UsageCard", "PickerSheet", "SideCard"];
+
+/// The contexts that keep F6 for the program in them: a terminal's program owns it (htop, mc), so the keys of the areas that are plain F6 are
+/// released there and the ones with Option are its keys of the areas. Like `TAB_STAYS_IN`, a rule and not a command.
+pub const F6_STAYS_IN: [&str; 1] = [TERMINAL];
 
 /// The row with this id.
 pub fn row_of(id: &str) -> Option<&'static Row> {

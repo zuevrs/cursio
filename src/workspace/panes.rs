@@ -226,6 +226,7 @@ impl Workspace {
             colours: project_colour::Colours::load(&state.project_colours, |root| !this_mac || root.is_dir()),
             viewer: None,
             nav: nav_history::Nav::default(),
+            areas: focus_areas::Areas::default(),
         };
         workspace.restore(&state, window, cx);
         workspace.start_listening(window, cx);

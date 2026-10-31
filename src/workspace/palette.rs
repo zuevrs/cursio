@@ -508,6 +508,8 @@ impl Workspace {
                     // Back and Forward are listed while there is a place to go to (`nav_history.rs`).
                     Command::GoBack => self.nav_can(false),
                     Command::GoForward => self.nav_can(true),
+                    // F6 moves between the areas of a window that has a tab (which of them are drawn is for the key to see).
+                    Command::NextArea | Command::PreviousArea => front.is_some(),
                     // The asks of the agent about git are offered while they fit the project as the Changes view knows it; handing an
                     // issue over needs a folder to ask GitHub in, and a task is made on this Mac.
                     Command::AskCommit
