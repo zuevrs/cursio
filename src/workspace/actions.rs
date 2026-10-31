@@ -169,6 +169,7 @@ impl Workspace {
             }
             // The tree and the table of a command of a program that prints one: the pane in front does it, and the window says so when the pane has none.
             Command::TreeLens => self.use_command_lens(crate::blocks::OutputLens::Tree, "No tree here", cx),
+            Command::ListingLens => self.use_command_lens(crate::blocks::OutputLens::Listing, "No listing here", cx),
             Command::ReportProblem => self.report_problem(cx),
             Command::ForwardPort => self.computer_do(crate::settings_ui::Computing::Forward, cx),
             Command::UpdateThere => self.computer_do(crate::settings_ui::Computing::Update, cx),
