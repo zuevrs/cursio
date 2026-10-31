@@ -69,6 +69,7 @@ mod bring;
 mod lit_row;
 mod selection_rows;
 mod theme_pair;
+mod visits;
 #[cfg(all(test, feature = "offscreen"))]
 mod window_tests;
 #[cfg(all(test, feature = "offscreen"))]
@@ -762,6 +763,8 @@ pub struct SettingsView {
     scope: project_scope::Scope,
     /// The fields of the selection's two colours on the Terminal page (`selection_rows`).
     selection: selection_rows::Fields,
+    /// The pages that were visited, to walk back and forward over (`visits.rs`): the two buttons at the left of the head, ⌘[ and ⌘].
+    visits: visits::Visits,
 }
 
 impl SettingsView {
@@ -881,6 +884,7 @@ impl SettingsView {
             front: None,
             scope: project_scope::Scope::All,
             selection,
+            visits: visits::Visits::new(initial_page),
         };
         window.focus(&view.focus, cx);
         let mut view = view;
@@ -983,6 +987,8 @@ impl SettingsView {
         }
         self.keys_stop(cx);
         self.page = page;
+        // A page that Back or Forward walked to is the one the list stands on, so it is no new visit.
+        self.visits.visit(page);
         self.pages_follow.set(true);
         set_last_page_idx(Page::ALL.iter().position(|known| *known == page).unwrap_or(0));
         if page == Page::Appearance {
@@ -1374,6 +1380,7 @@ impl SettingsView {
         out.push_str(&format!("  tabs layout: {:?}\n", self.config.tabs));
         out.push_str(&format!("  keep awake: {}\n", self.config.keep_awake.word()));
         out.push_str(&format!("  theme pair: light {}, dark {}\n", self.config.theme_light.word(), self.config.theme_dark.word()));
+        out.push_str(&self.visits.told());
         if !self.expanded_advanced.is_empty() {
             let mut open: Vec<&str> = self.expanded_advanced.iter().copied().collect();
             open.sort_unstable();
@@ -2085,6 +2092,17 @@ impl SettingsView {
             }
             "down" | "up" if in_search && !self.results_shown.is_empty() => {
                 self.move_result(event.keystroke.key == "down", cx);
+                cx.stop_propagation();
+            }
+            // Back and Forward over the pages that were visited, as the keys of a browser's history are (`visits.rs`). Only the bare keys, and
+            // not while a field has the keyboard: a field keeps its keys. In the main window these two keys are Previous and Next pane; this
+            // window has none of those, so nothing is taken from anyone.
+            "[" | "]" if held.platform && !held.control && !held.alt && !held.shift && !in_field => {
+                if event.keystroke.key == "[" {
+                    self.visit_back(window, cx);
+                } else {
+                    self.visit_forward(window, cx);
+                }
                 cx.stop_propagation();
             }
             // Looking for something: a slash, as in a browser, or Cmd-F.
@@ -4295,6 +4313,7 @@ impl Render for SettingsView {
 
         let narrow = shape.narrow;
         let sidebar = self.sidebar(shape, window, cx);
+        let visit_buttons = self.visit_buttons(cx);
         if shape.compact {
             // The row of pages scrolls: the one that is open is brought into view when it changes, and asked for once more in the frame after
             // the row first stands (a window that came down to this size with a late page open: the first request is spent for nothing).
@@ -4437,6 +4456,7 @@ impl Render for SettingsView {
                                             .flex()
                                             .items_center()
                                             .gap(px(controls::SM))
+                                            .children(visit_buttons)
                                             .child(
                                                 div()
                                                     .flex_none()
