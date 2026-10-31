@@ -158,6 +158,11 @@ impl HistoryBar {
 /// Further down the page than it can be long.
 const THE_END: f32 = 1.0e9;
 
+/// What a pane of another Computer says while its first screen is on the way (`TerminalView::loading_line`).
+pub(crate) fn loading_words(machine: &str) -> String {
+    format!("Loading from {machine}")
+}
+
 /// How far, in rows, the top of what the pane shows is from the top of the
 /// history.
 fn rows_from_top(history: usize, display_offset: usize) -> usize {
@@ -1158,6 +1163,21 @@ impl TerminalView {
             .h(bounds.size.height)
             .tip_beside(crate::widgets::tip_rows_of(rows, None, self.theme));
         Some(probe::named(rest, || "terminal-hint".to_string()).into_any_element())
+    }
+
+    /// `Loading from NAME` at the top left of a pane of another Computer that is still blank, waiting for the server's picture of it (`Terminal::loading_from`,
+    /// `t5` of `build97_p3_threads_browser_computers`): over a slow line that is a long wait, and a blank pane looks dead. It is the faint ink of what is
+    /// not the program's, it is no element for the pointer (a click and the keys go to the pane under it), and it goes with the first screen.
+    fn loading_line(&self, cx: &App) -> Option<gpui_kit::AnyElement> {
+        let name = self.terminal.read(cx).loading_from()?;
+        let line = div()
+            .absolute()
+            .left(px(12.0))
+            .top(px(8.0))
+            .text_size(px(12.0))
+            .text_color(self.theme.text_faint)
+            .child(SharedString::from(loading_words(&name)));
+        Some(probe::named(line, || "terminal-loading".to_string()).into_any_element())
     }
 
     /// The rest of a command that could follow what is typed at the prompt of
@@ -3476,6 +3496,8 @@ impl Render for TerminalView {
             .when_some(self.offer_view(cx), |this, list| this.child(list))
             // The grey rest of a command, for the pointer to rest on and be told where it came from.
             .when_some(self.hint_rest(), |this, rest| this.child(rest))
+            // A pane of another Computer that is still waiting for its first screen says where from.
+            .when_some(self.loading_line(cx), |this, line| this.child(line))
             // What the program asks, when it described its dialog and not printed it.
             .when_some(self.ask_view(cx), |this, card| this.child(card))
             // Multi-line paste confirmation when bracketed paste is off.
@@ -4060,3 +4082,5 @@ mod lens_doors_window_tests;
 mod scrollbar_window_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod shaped_lens_window_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod loading_window_tests;

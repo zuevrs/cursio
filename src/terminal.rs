@@ -73,6 +73,10 @@ pub enum TerminalEvent {
 /// Notifications page: `told_after`).
 const COMMAND_TOLD_AFTER: Duration = Duration::from_secs(10);
 
+/// How long a pane of another Computer is blank, waiting for the server's picture of it, before it says that it is loading (`loading_from`): a
+/// picture that comes in less is a blink that a line of words would only disturb, and one that takes longer is a pane that looks dead.
+pub const LOADING_AFTER: Duration = Duration::from_millis(400);
+
 /// The time a command has to run to be told of, from the seconds of the config (`notifications.finished_after`): none when it is Off.
 pub fn told_after_of(seconds: u64) -> Option<Duration> {
     (seconds > 0).then(|| Duration::from_secs(seconds))
@@ -371,6 +375,11 @@ pub struct Terminal {
     /// What was typed on a pane of another computer that its host has not printed yet, shown at once (`echo_ahead`, the setting
     /// `remote_echo`). It is the pane's own guess: nothing in it is sent, kept or believed against the screen.
     ahead: std::cell::RefCell<crate::echo_ahead::Ahead>,
+    /// The wait for the server's picture of a pane of another Computer has lasted `LOADING_AFTER` (`attach` starts the clock): the pane says that it
+    /// is loading until the picture comes (`loading_from`, `t5` of `build97_p3_threads_browser_computers`). It is the timer that says it, so that a
+    /// window that is driven by a test clock sees what a person sees.
+    loading_due: bool,
+    _loading_timer: Option<Task<()>>,
 }
 
 impl Terminal {
@@ -436,7 +445,35 @@ impl Terminal {
             cell_h: 0,
         });
         this.link = Link::Live;
+        // The server's picture of a pane of another Computer can be long in coming (a history over a slow line is one frame), and the pane is blank
+        // until it is whole: after `LOADING_AFTER` it says where it is waiting for. A pane of this Mac has nothing to say (`machine_name`).
+        if session.machine_name().is_some() {
+            this._loading_timer = Some(cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(LOADING_AFTER).await;
+                let _ = this.update(cx, |this, cx| {
+                    this.loading_due = true;
+                    cx.notify();
+                });
+            }));
+        }
         this
+    }
+
+    /// The name of the Computer that this pane's first screen is being fetched from, when the wait has gone on for `LOADING_AFTER` and the
+    /// picture has not come (`Sink::has_first_screen`): `Loading from NAME` is what the pane says (`TerminalView::loading_line`). Nothing for a pane
+    /// of this Mac, for a pane that was started here and not attached, while the line is down or being picked up again (the pane's own banner
+    /// says that), for a program that has ended, and for good once the first screen is in.
+    pub fn loading_from(&self) -> Option<String> {
+        if !self.loading_due || self.sink.has_first_screen() || self.lost || self.reconnecting || self.exited.is_some() {
+            return None;
+        }
+        self.session.machine_name()
+    }
+
+    /// The server's picture of the pane comes, as a test says it: `bytes` are what the screen holds (`Sink::restore_for_test`).
+    #[cfg(test)]
+    pub fn first_screen_for_test(&self, bytes: &[u8]) {
+        self.sink.restore_for_test(self.cols, self.rows, bytes);
     }
 
     fn build(
@@ -555,6 +592,8 @@ impl Terminal {
             heard_chat: false,
             waits_for_password: false,
             ahead: Default::default(),
+            loading_due: false,
+            _loading_timer: None,
         }
     }
 
