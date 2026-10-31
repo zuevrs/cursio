@@ -293,6 +293,9 @@ mod restore_gone_folder_tests;
 // The bar's menu gives the keyboard back to a pane that is drawn (fix145, c7: the monkey's seed 2092).
 #[cfg(all(test, feature = "offscreen"))]
 mod menu_keyboard_tests;
+// A window made narrow and wide again keeps its panes, their drafts, their places and an open menu (`fix150`, b450).
+#[cfg(all(test, feature = "offscreen"))]
+mod narrow_window_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
