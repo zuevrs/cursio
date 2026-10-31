@@ -437,3 +437,6 @@ mod tests {
 
 #[cfg(test)]
 mod disk_failure_tests;
+
+#[cfg(test)]
+mod hooks_tests;
