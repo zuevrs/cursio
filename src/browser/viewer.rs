@@ -10,6 +10,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use super::stream::{self, AgentLine, FRAME_GAP, Gate, Header, Ring, TabInfo};
 use super::*;
+// The stream of the view is named here and not taken from `super::*`, which names it for Unix only.
+#[cfg(windows)]
+use crate::os_socket::Stream as UnixStream;
 
 /// How many of the agent's last actions are told.
 const NOTES: usize = 3;

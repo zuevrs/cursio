@@ -10,11 +10,15 @@
 //! window share it.
 
 use std::io::{Read, Write};
+#[cfg(unix)]
 use std::os::unix::net::UnixStream;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
+// Where the standard library has no Unix socket the same name is the loopback socket with a key (`os_socket`).
+#[cfg(windows)]
+use crate::os_socket::Stream as UnixStream;
 
 use super::Cmd;
 

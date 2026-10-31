@@ -27,10 +27,13 @@
 #[cfg(any(windows, test))]
 use std::io;
 
-/// On Unix these are the types of the standard library under the names that Windows has to give its own. Nothing but the tests of this file
-/// takes them by these names: a Unix file keeps its own `use std::os::unix::net::UnixStream`, which is the same type.
+/// On Unix these are the types of the standard library under the names that Windows has to give its own. A Unix file keeps its own
+/// `use std::os::unix::net::UnixStream`, which is the same type; a line that has to change anyway (a path written out in full, where
+/// no `use` can be gated) names `crate::os_socket::Stream` and means the same on both. Only the tests take `Listener` by this name.
+#[cfg(unix)]
+pub use std::os::unix::net::UnixStream as Stream;
 #[cfg(all(unix, test))]
-pub use std::os::unix::net::{UnixListener as Listener, UnixStream as Stream};
+pub use std::os::unix::net::UnixListener as Listener;
 #[cfg(windows)]
 pub use loopback::{Listener, Stream};
 
@@ -468,7 +471,7 @@ mod tests {
                 println!("SKIPPED: this place does not let a program listen on a port ({error})");
                 None
             }
-            Err(error) => panic!("{error}"),
+            other => Some(other.expect("a listener can be made in a test's folder")),
         }
     }
 
@@ -647,12 +650,11 @@ mod tests {
         let mut got = None;
         for _ in 0..200 {
             match listener.accept() {
-                Ok((stream, _)) => {
-                    got = Some(stream);
+                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => std::thread::sleep(Duration::from_millis(10)),
+                other => {
+                    got = Some(other.expect("a connection that waits is handed out or not yet").0);
                     break;
                 }
-                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => std::thread::sleep(Duration::from_millis(10)),
-                Err(error) => panic!("{error}"),
             }
         }
         let got = got.expect("the connection that waited is handed out");
@@ -723,12 +725,11 @@ mod tests {
         let scratch = Scratch::new("os-socket-unix");
         let name = scratch.create().join("s.sock");
         let listener = match crate::peer::bind_private(&name) {
-            Ok(listener) => listener,
             Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => {
                 println!("SKIPPED: this place does not let a program listen on a socket ({error})");
                 return;
             }
-            Err(error) => panic!("{error}"),
+            other => other.expect("a socket can be made in a test's folder"),
         };
         let client = Stream::connect(&name).unwrap();
         let (served, _) = listener.accept().unwrap();
@@ -754,5 +755,50 @@ mod tests {
         unlock(&first);
         drop(first);
         assert_eq!(try_lock(&second), Lock::Taken, "a turn that its holder let go of is free");
+    }
+
+    /// The text of this file above its tests, without its comment lines: what the two claims below are read from. (`inbound_doors_tests` leaves
+    /// this file to them: it is the listener that every door is given on Windows, so it cannot ask `peer::same_user` and is shut by the key.)
+    fn the_code_of_the_seam() -> String {
+        let text = include_str!("os_socket.rs");
+        let end = text.find("#[cfg(test)]\nmod tests {").expect("the tests are the end of the file");
+        text[..end].lines().filter(|line| !line.trim_start().starts_with("//")).collect::<Vec<_>>().join("\n")
+    }
+
+    #[test]
+    fn the_seam_listens_on_the_loopback_address_and_a_port_of_the_systems_pick_and_on_nothing_wider() {
+        let code = the_code_of_the_seam();
+        let binds = code.matches("TcpListener::bind(").count();
+        assert!(binds >= 2, "the seam no longer listens on a port of its own: this test is out of date");
+        assert_eq!(
+            code.matches("TcpListener::bind((Ipv4Addr::LOCALHOST, 0))").count(),
+            binds,
+            "a port is listened on at an address that is not the loopback one, or at a port that was chosen by us"
+        );
+        for wide in ["0.0.0.0", "UNSPECIFIED", "Ipv6Addr", "\"localhost\"", "UnixListener::bind("] {
+            assert!(!code.contains(wide), "the seam names `{wide}`: the way in must be the loopback address by its number and nothing wider");
+        }
+    }
+
+    #[test]
+    fn a_stream_comes_out_of_a_listener_only_after_its_key_was_compared_and_the_key_is_written_in_one_place_for_the_person_alone() {
+        let code = the_code_of_the_seam();
+        let at = |word: &str| {
+            assert!(code.contains(word), "the seam no longer has `{word}`");
+            code.find(word).unwrap_or(0)
+        };
+        // `accept` takes what `let_in` gives, and `let_in` compares the key whole, in the time of the length, before it makes a stream.
+        assert!(code[at("pub fn accept(")..at("pub fn incoming(")].contains("self.let_in(tcp)"), "accept hands out a stream that `let_in` did not look at");
+        let let_in = &code[at("fn let_in(")..at("impl ListenerExt for Listener")];
+        assert!(let_in.find("self.key.is(&said)").unwrap() < let_in.find("Some(Stream { tcp })").unwrap(), "the key is compared after the stream is made");
+        assert_eq!(
+            code.matches("Stream { tcp }").count(),
+            2,
+            "a stream is made in a new place: the two are `let_in`, after the key, and `connect`, a client's own; read it, and say here how it is shut"
+        );
+        // The key is shown by no one (`Debug` says `Key(..)`, nothing else prints it), and put in words in ONE line: the one that writes the file.
+        assert!(code.contains("#[derive(Clone)]\n    pub struct Key"), "the key takes a `derive` that may show it");
+        assert_eq!(code.matches("key.hex()").count(), 1, "the key is put in words in more than the one line that writes its file");
+        assert!(code.contains("crate::atomic_file::write(path, text.as_bytes(), crate::atomic_file::PRIVATE)"), "the key file is not written for the person alone");
     }
 }
