@@ -1,39 +1,113 @@
-//! The looks that were made of another terminal's colours (`cursio import`): a file `schemes/imported-NAME.toml` beside the
-//! config for each, read into a `Scheme` like the built-in ones and added to the end of the list (`theme::schemes`).
-//! The file's words and what is checked in them are `import::SchemeFile`, which has no window.
+//! The looks that are not built in: those that were made of another terminal's colours (`cursio import`, a file
+//! `schemes/imported-NAME.toml` beside the config) and those that a person wrote by hand (`schemes/NAME.toml`, `by_hand.rs`),
+//! each read into a `Scheme` like the built-in ones and added to the end of the list (`theme::schemes`). The words of an
+//! imported file and what is checked in them are `import::SchemeFile`, which has no window.
 //!
-//! The list is made once when the window opens and again after an import or an undo (`reload`); a look is a few hundred
-//! bytes that are kept for as long as the program runs, which is what lets a `Scheme` stay what it has always been: a
-//! plain value with words that live for ever.
+//! The list is made when the window opens and again after an import or an undo and whenever a file of the folder changes
+//! (`reload`); a look is a few hundred bytes that are kept for as long as the program runs, which is what lets a `Scheme`
+//! stay what it has always been: a plain value with words that live for ever. A reading that finds the same list as the
+//! one before keeps that one, and the words of a name are made to live once (`interned_name`), so that a window that hears
+//! the folder change a thousand times does not grow by a thousand lists.
 
 use super::{Appearance, Chrome, Scheme, TermPalette, builtin, to_hsla};
 use crate::import::SchemeFile;
 use alacritty_terminal::vte::ansi::Rgb;
 use std::path::Path;
-use std::sync::RwLock;
+use std::sync::{Mutex, RwLock};
+
+mod by_hand;
+
+pub use by_hand::Mistake;
 
 /// The built-in looks and then the others, once `reload` has made it; the built-in ones alone before.
 static LIST: RwLock<Option<&'static [Scheme]>> = RwLock::new(None);
 
-/// Every look: the built-in ones, then those that came from another terminal.
+/// The files of looks written by hand that have a mistake in them, as the last reading found them.
+static MISTAKES: RwLock<Vec<Mistake>> = RwLock::new(Vec::new());
+
+/// Each look written by hand as it was when its file was last good, by the file's name: what a file with a mistake in it keeps.
+static GOOD: Mutex<Vec<(String, Scheme)>> = Mutex::new(Vec::new());
+
+/// The names that looks have been given, each made to live once: a name that is the same as one before is that one.
+static NAMES: Mutex<Vec<&'static str>> = Mutex::new(Vec::new());
+
+/// How many different names are kept. A person who saves a file at every letter of a name makes a name for each; past the end the
+/// look is called by a name of its own words, and not by the new one.
+const MOST_NAMES: usize = 4096;
+
+#[cfg(test)]
+thread_local! {
+    /// What a test puts in the place of the program's list, on its own thread: the list is the program's one, and tests that run side
+    /// by side must not change it for each other. The list, the mistakes and what each look written by hand was when it was last good.
+    static OWN: std::cell::RefCell<Option<(&'static [Scheme], Vec<Mistake>, Vec<(String, Scheme)>)>> = const { std::cell::RefCell::new(None) };
+}
+
+#[cfg(test)]
+fn own_list() -> Option<&'static [Scheme]> {
+    OWN.with(|own| own.borrow().as_ref().map(|own| own.0))
+}
+
+#[cfg(not(test))]
+fn own_list() -> Option<&'static [Scheme]> {
+    None
+}
+
+#[cfg(test)]
+fn own_mistakes() -> Option<Vec<Mistake>> {
+    OWN.with(|own| own.borrow().as_ref().map(|own| own.1.clone()))
+}
+
+#[cfg(not(test))]
+fn own_mistakes() -> Option<Vec<Mistake>> {
+    None
+}
+
+/// Every look: the built-in ones, then those that came from another terminal, then those that were written by hand.
 pub fn all() -> &'static [Scheme] {
+    if let Some(own) = own_list() {
+        return own;
+    }
     let list = *LIST.read().unwrap_or_else(|poisoned| poisoned.into_inner());
     list.unwrap_or_else(builtin::all)
 }
 
-/// The look that came from another terminal with this id.
+/// The look that is not a built-in one with this id.
 pub fn find(id: &str) -> Option<&'static Scheme> {
     all().get(builtin::all().len()..)?.iter().find(|scheme| scheme.id == id)
+}
+
+/// The files of looks written by hand that have a mistake in them now, by the name of the file, with what is wrong.
+pub fn mistakes() -> Vec<Mistake> {
+    own_mistakes().unwrap_or_else(|| MISTAKES.read().unwrap_or_else(|poisoned| poisoned.into_inner()).clone())
+}
+
+/// The mistake of the file of this look (its id), or of the file of this name.
+pub fn mistake_of(id: &str) -> Option<Mistake> {
+    mistakes().into_iter().find(|mistake| mistake.id == Some(id) || mistake.stem == id)
 }
 
 fn rgb(colour: [u8; 3]) -> Rgb {
     Rgb { r: colour[0], g: colour[1], b: colour[2] }
 }
 
+/// A name as a word that lives for the whole run: the same word as before when it is the same name.
+fn interned_name(name: &str) -> &'static str {
+    let mut known = NAMES.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    if let Some(found) = known.iter().find(|known| **known == name) {
+        return found;
+    }
+    if known.len() >= MOST_NAMES {
+        return "Look";
+    }
+    let leaked: &'static str = Box::leak(name.to_string().into_boxed_str());
+    known.push(leaked);
+    leaked
+}
+
 /// A look of the window from a file's colours. Its words are made to live as long as the program does.
 pub fn scheme_of(file: &SchemeFile) -> Option<Scheme> {
     let id = crate::import::intern(&file.id)?;
-    let name: &'static str = Box::leak(file.name.clone().into_boxed_str());
+    let name = interned_name(&file.name);
     Some(Scheme {
         id,
         name,
@@ -50,10 +124,19 @@ pub fn scheme_of(file: &SchemeFile) -> Option<Scheme> {
     })
 }
 
-/// Reads the looks in `dir` and makes them the ones after the built-in ones. What could not be read is returned, one
-/// line each.
-pub fn reload(dir: &Path) -> Vec<String> {
-    let (files, broken) = crate::import::read_schemes(dir);
+/// What one reading of the folder found.
+struct Reading {
+    /// The built-in looks, those of another terminal, and those written by hand.
+    list: Vec<Scheme>,
+    /// The files written by hand: their looks and what is wrong in the others.
+    hand: by_hand::Found,
+    /// One line for each file that could not be read, with its path.
+    broken: Vec<String>,
+}
+
+/// Reads the folder and touches nothing the program holds. `good` is what each look written by hand was when it was last good.
+fn read_folder(dir: &Path, good: &[(String, Scheme)]) -> Reading {
+    let (files, mut broken) = crate::import::read_schemes(dir);
     let mut list: Vec<Scheme> = builtin::all().to_vec();
     for file in &files {
         if let Some(scheme) = scheme_of(file)
@@ -62,9 +145,60 @@ pub fn reload(dir: &Path) -> Vec<String> {
             list.push(scheme);
         }
     }
-    let leaked: &'static [Scheme] = Box::leak(list.into_boxed_slice());
-    *LIST.write().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(leaked);
-    broken
+    let hand = by_hand::read_in(dir, &list, good);
+    for mistake in &hand.mistakes {
+        broken.push(format!("{}: {}", dir.join(format!("{}.toml", mistake.stem)).display(), mistake.text));
+    }
+    list.extend(hand.looks.iter().copied());
+    Reading { list, hand, broken }
+}
+
+/// Reads the looks in `dir` and makes them the ones after the built-in ones. What could not be read is returned, one
+/// line each. Called when the window opens, after an import, and when a file of the folder changes: a reading that finds the same
+/// looks as the one before changes nothing and keeps nothing new.
+pub fn reload(dir: &Path) -> Vec<String> {
+    let mut good = GOOD.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let reading = read_folder(dir, &good);
+    *good = reading.hand.looks.iter().map(|look| (look.id.to_string(), *look)).collect();
+    drop(good);
+    {
+        let mut current = LIST.write().unwrap_or_else(|poisoned| poisoned.into_inner());
+        if !current.is_some_and(|old| old == reading.list.as_slice()) {
+            *current = Some(Box::leak(reading.list.into_boxed_slice()));
+        }
+    }
+    *MISTAKES.write().unwrap_or_else(|poisoned| poisoned.into_inner()) = reading.hand.mistakes;
+    reading.broken
+}
+
+/// A test's own list: while this lives, `all`, `find` and `mistakes` on the test's thread answer from the folder it read and not from the
+/// program's list, and nothing the other tests read is changed.
+#[cfg(test)]
+pub(crate) struct OwnList;
+
+#[cfg(test)]
+impl OwnList {
+    pub(crate) fn begin() -> OwnList {
+        OWN.with(|own| *own.borrow_mut() = Some((builtin::all(), Vec::new(), Vec::new())));
+        OwnList
+    }
+
+    /// The folder is read again, as `reload` reads it, into this test's list.
+    pub(crate) fn reload(&self, dir: &Path) -> Vec<String> {
+        let good = OWN.with(|own| own.borrow().as_ref().map(|own| own.2.clone()).unwrap_or_default());
+        let reading = read_folder(dir, &good);
+        let good = reading.hand.looks.iter().map(|look| (look.id.to_string(), *look)).collect();
+        let list: &'static [Scheme] = Box::leak(reading.list.into_boxed_slice());
+        OWN.with(|own| *own.borrow_mut() = Some((list, reading.hand.mistakes, good)));
+        reading.broken
+    }
+}
+
+#[cfg(test)]
+impl Drop for OwnList {
+    fn drop(&mut self) {
+        OWN.with(|own| *own.borrow_mut() = None);
+    }
 }
 
 #[cfg(test)]

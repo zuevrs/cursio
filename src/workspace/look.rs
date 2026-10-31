@@ -40,6 +40,16 @@ impl Look {
         self.before = None;
     }
 
+    /// Whether the picker is trying a scheme on now: the window wears what is only tried, and Escape puts the first back.
+    pub(super) fn trying_on(&self) -> bool {
+        self.before.is_some()
+    }
+
+    /// The scheme the picker began with, while it tries others on: where a row that is no look sends the window back to.
+    pub(super) fn before_scheme(&self) -> Option<&'static Scheme> {
+        self.before.and_then(schemes::find)
+    }
+
     /// The picker is about to wear a scheme while the window wears `worn`: that one is kept, the first time only, so that moving
     /// over any number of schemes still has one place to go back to.
     pub(super) fn try_on(&mut self, worn: &'static str) {
@@ -172,6 +182,10 @@ impl Workspace {
     /// A scheme was chosen: it is kept, and the other machines and the file follow.
     pub(crate) fn keep_scheme(&mut self, id: &'static str, window: &mut Window, cx: &mut Context<Self>) {
         let Some(scheme) = schemes::find(id) else {
+            // The row of a file that has a mistake and no look from before is no look to keep: what is wrong in it is said again.
+            if let Some(mistake) = theme::custom::mistake_of(id) {
+                self.say_here(format!("{}.toml: {}", mistake.stem, mistake.text), true, cx);
+            }
             return;
         };
         self.look.settle();
@@ -190,7 +204,7 @@ impl Workspace {
         if self.palette.is_some() {
             self.close_palette(window, cx);
         }
-        let entries = schemes::all().iter().map(Entry::scheme).collect();
+        let entries = theme_rows();
         let (current, theme) = (self.kept_scheme(), self.theme);
         let palette = cx.new(|cx| Palette::themes(entries, current, theme, window, cx));
         self.show_palette(palette, window, cx);
@@ -200,6 +214,13 @@ impl Workspace {
     /// until it is chosen, and the scheme that was in use is kept for Escape.
     pub(super) fn preview_scheme(&mut self, id: &'static str, window: &mut Window, cx: &mut Context<Self>) {
         let Some(scheme) = schemes::find(id) else {
+            // A row of a file that has a mistake has no look to show: the window shows the one that was in use, as it does for a search that
+            // matches no look.
+            if let Some(before) = self.look.before_scheme()
+                && self.theme.scheme != before.id
+            {
+                self.set_scheme(before, window, cx);
+            }
             return;
         };
         self.look.try_on(self.theme.scheme);
@@ -218,6 +239,24 @@ impl Workspace {
     /// What is saved as the look: the scheme that is in use, and not one the picker is only trying.
     pub(super) fn kept_scheme(&self) -> &'static str {
         self.look.kept(self.theme.scheme)
+    }
+
+    /// The looks were read again (a file of the folder of looks that a person writes was saved, made or taken away): the window wears what
+    /// it is meant to wear as the list says it now. A look that was edited is put on again with its new colours; one whose file is gone
+    /// leaves the window in the default of its family; one whose file has a mistake is the look as it was, for the list keeps that one.
+    /// The picker, while it tries a look on, is left as it is: what Escape puts back is read from the list when it does.
+    pub(crate) fn relook(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.look.trying_on() {
+            return;
+        }
+        let system = match cx.window_appearance() {
+            gpui_kit::WindowAppearance::Dark | gpui_kit::WindowAppearance::VibrantDark => Appearance::Dark,
+            _ => Appearance::Light,
+        };
+        let scheme = self.theme_choice().scheme(system);
+        if self.look.dress(scheme) != self.theme {
+            self.set_scheme(scheme, window, cx);
+        }
     }
 
     /// The window lets the desktop show through, or stops. The setting is the same wherever it came from.
@@ -264,6 +303,33 @@ impl Workspace {
             self.look.took.as_micros(),
         ) + &how_big
     }
+}
+
+/// The rows of the picker of looks: every look of the list, and for each file of looks written by hand that has a mistake in it
+/// a word on the row of the look it was (it is kept as it was) or a row of its own, with the line and the column.
+pub(super) fn theme_rows() -> Vec<Entry> {
+    let mut entries: Vec<Entry> = schemes::all().iter().map(Entry::scheme).collect();
+    for mistake in theme::custom::mistakes() {
+        // The line and the column come first: a narrow picker cuts a row at its end, and the file is the row's own title already.
+        let said = mistake.text.clone();
+        let own = mistake.id.and_then(|id| entries.iter_mut().find(|entry| entry.choice == Choice::Scheme(id)));
+        match own {
+            Some(entry) if mistake.kept => entry.detail = Some(format!("{said}; the look is as it was ({}.toml)", mistake.stem)),
+            _ => entries.push(Entry {
+                // A name that is no id (capitals, a space) is no word to choose a look by: its row has the id of no look, and choosing it
+                // says the mistake again.
+                choice: Choice::Scheme(mistake.id.unwrap_or("")),
+                title: mistake.stem.clone(),
+                detail: Some(said),
+                keywords: format!("theme colour color scheme mistake {}", mistake.stem),
+                urgent: false,
+                tint: None,
+                show: Show::Nothing,
+                copy: None,
+            }),
+        }
+    }
+    entries
 }
 
 #[cfg(test)]

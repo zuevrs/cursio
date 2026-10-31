@@ -71,7 +71,7 @@ The window's settings are on `⌘,` and write `~/.config/cursio/config.toml`, ke
 
 | Key | Default | What it does |
 | --- | --- | --- |
-| `theme` | `"auto"` | "auto" follows the system; "light" and "dark" fix it; or the id of a named look (Change Theme, in the palette, lists them); a look that came from another terminal is `imported-` and its name |
+| `theme` | `"auto"` | "auto" follows the system; "light" and "dark" fix it; or the id of a named look (Change Theme, in the palette, lists them); a look that came from another terminal is `imported-` and its name; a look of your own is the name of its file in `schemes/` (see "A colour scheme of your own", below) |
 | `glass` | `false` | Whether the desktop shows faintly through the window, blurred (macOS). It is off while System Settings asks for Reduce transparency, and the edges of boxes and the dividers are firmer while it asks for Increase contrast (both are read when Cursio starts, so a switch turned later is taken up the next time) |
 | `reduce_motion` | `"auto"` | Whether the window moves less: `auto` follows System Settings (Accessibility, Display, Reduce motion), `on` and `off` are Cursio's own word over it. Read when Cursio starts, and again when the file changes |
 | `tabs` | `"horizontal"` | `horizontal` is a strip of tabs along the top, `vertical` the sidebar |
@@ -144,6 +144,31 @@ The rest are in tables of their own; a table is a section of the file (`[font]`)
 | `[[schedule]]` | `name`, `when`, `tz`, `agent`, `command`, `project`, `prompt`, `on_overlap`, `max_minutes`, `enabled`, `machine` | Automations: an agent or a command that starts by itself, on a time or on an event |
 
 The session server keeps one more file, `lineage.json`, in its own folder (`~/Library/Application Support/Cursio` on a Mac; `CURSIO_HOME` moves it), beside its socket and the saved layout: who started whom, with each helper's name, its agent, its folder and the agent's own session id, how and when it ended and its last words (cut to 160 letters), for at most 200 helpers and 30 days. The Board lists a Manager's helpers that are over from it and starts one again in its session. There is no setting to turn it off; deleting the file starts it empty.
+
+### A colour scheme of your own
+
+A look of your own is one small file in `~/.config/cursio/schemes/`, named for the look: `midnight.toml` is the look `midnight`, and `theme = "midnight"` in `config.toml`, or Change Theme in the palette, puts it on. The name is lower-case letters, digits and dashes, up to 48. A file that is saved, made or taken away is taken up within about a second, and a window that wears the look is dressed again with its new colours: there is nothing to restart. A file taken away takes its look with it, and a window that wore it goes back to Cursio's own.
+
+A file says only what it changes. What it leaves out is taken from the look it `extends`: any look that the picker has, a built-in one, one that came from another terminal, or another file of yours. With no `extends` it is Cursio Dark (Cursio Light when `family = "light"` is there). A colour is written `"#rrggbb"` or `"#rgb"`.
+
+```toml
+name = "Midnight"          # what the picker calls it; the file's name, as words, when left out
+extends = "nord"           # the id of a look; every key below is optional
+family = "dark"            # light or dark; left out, it follows the background you set, else the look's own
+background = "#0b1020"
+foreground = "#c8d3f5"
+cursor = "#ffffff"
+selection = "#2a3158"      # left out, it is worked out from the background and the text when you change either
+accent = "#7aa2f7"         # the window's own accent: focus, links, buttons
+
+[ansi]                     # or ansi = [ ...all sixteen colours, black to bright white... ]
+red = "#ff757f"
+bright_red = "#ff9aa2"
+```
+
+The names under `[ansi]` are `black`, `red`, `green`, `yellow`, `blue`, `magenta`, `cyan` and `white`, and the same with `bright_` in front.
+
+A mistake in a file is told in the picker, in the row of the look, with its line and its column as the mistakes of `config.toml` are (`line 3, column 14: "blue" is no colour for background`), and once in the window when the file is saved. A look that was good before keeps the colours it had until the file is mended. A name that is no name (capitals, a space) or that a look of Cursio has already (`nord.toml`) is told the same way and is no look. At most 64 files of up to 16 KiB are read. Your colours are not held to the contrast table that the built-in looks are tested against: the window works its own ink out from them, as it does for every look, and the rest is for you to judge.
 
 ## Shortcuts
 

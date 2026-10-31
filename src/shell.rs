@@ -63,6 +63,8 @@ mod away_status_tests;
 mod dock_count;
 // The dialog of moving in hands the rest of the keys to the person's own agent.
 mod keys_agent;
+// The folder of the looks that a person writes by hand is listened to while the window is open (build101 t3).
+mod schemes_heard;
 use point_words::{picture_added_to, picture_on_the_line};
 use watching::{FarJob, Watching};
 
@@ -289,6 +291,8 @@ pub struct Shell {
     _import_events: Option<Subscription>,
     /// The one ask of Cursio for Secure Keyboard Entry that the system may hold (`secure_input.rs`); the window is a process's only shell.
     secure: crate::secure_input::Keeper,
+    /// The folder of the looks that a person writes by hand, listened to (`schemes_heard.rs`).
+    schemes_listening: schemes_heard::Listening,
 }
 
 impl Shell {
@@ -460,6 +464,7 @@ impl Shell {
             import: None,
             _import_events: None,
             secure: crate::secure_input::Keeper::new(crate::secure_input::system()),
+            schemes_listening: schemes_heard::Listening::default(),
         };
         shell.style = state.style.unwrap_or(shell.config.hotkey.style);
         // What the microphone and the recognizer say comes here, from any thread.
@@ -474,6 +479,7 @@ impl Shell {
         }));
         shell.set_up_summoning(window, cx);
         shell.watch_config(window, cx);
+        shell.watch_schemes(window, cx);
         crate::app::show_secure_keyboard_entry_checked(shell.config.secure_keyboard_entry, cx);
         // The first time, the welcome comes by itself.
         if !scripted {
@@ -1117,7 +1123,7 @@ impl Shell {
     /// is taken up, as it is when the settings change it.
     fn after_import(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         for problem in theme::custom::reload(&crate::import::schemes_dir()) {
-            eprintln!("cursio: a look that came from another terminal: {problem}");
+            eprintln!("cursio: a look in the folder of looks: {problem}");
         }
         let config = crate::app::reloaded_config();
         self.config_seen = config_stamp();

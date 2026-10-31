@@ -713,11 +713,52 @@ pub fn valid_id(id: &str) -> bool {
         && id.chars().all(|ch| ch.is_ascii_lowercase() || ch.is_ascii_digit() || ch == '-')
 }
 
-/// The id of a look that came from another terminal, as a word that lives for the whole run (what `ThemeChoice::Scheme` holds).
-/// There is room for 256 of them, so that a file with a thousand different words cannot grow the memory without end.
+/// The id of a look that came from another terminal, or of one that a person wrote by hand and the window has seen in the
+/// folder (`register_hand_id`), as a word that lives for the whole run (what `ThemeChoice::Scheme` holds). There is room for 256
+/// of each, so that a file with a thousand different words cannot grow the memory without end.
 pub fn intern(id: &str) -> Option<&'static str> {
     static KNOWN: std::sync::Mutex<Vec<&'static str>> = std::sync::Mutex::new(Vec::new());
-    intern_in(&mut KNOWN.lock().unwrap_or_else(|poisoned| poisoned.into_inner()), id, 256)
+    intern_in(&mut KNOWN.lock().unwrap_or_else(|poisoned| poisoned.into_inner()), id, 256).or_else(|| known_by_hand(id))
+}
+
+/// How many ids of looks written by hand are kept.
+const MOST_HAND_IDS: usize = 256;
+
+/// The ids of the looks that a person wrote by hand (`schemes/NAME.toml`, build101 t3) that a reading of the folder has met: a
+/// name that is in the folder is a word for `theme = "..."`, and a name that is not stays what it always was, no choice (the system's
+/// look, with nothing said against it). A file that has a mistake is met as well, so that the word names it and the look comes
+/// when the file is mended.
+static HAND_IDS: std::sync::Mutex<Vec<&'static str>> = std::sync::Mutex::new(Vec::new());
+
+/// Whether a file's name can be the id of a look written by hand: lower-case letters, digits and dashes, not many, and not
+/// the start of an id that came from another terminal (those files have their own reader).
+pub fn hand_id_ok(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 48
+        && !id.starts_with('-')
+        && !id.starts_with(ID_PREFIX)
+        && id.chars().all(|ch| ch.is_ascii_lowercase() || ch.is_ascii_digit() || ch == '-')
+}
+
+/// A look written by hand is met: its id lives for the whole run from now on, and `intern` knows it. None for a word that is no id.
+pub fn register_hand_id(id: &str) -> Option<&'static str> {
+    if !hand_id_ok(id) {
+        return None;
+    }
+    let mut known = HAND_IDS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    if let Some(found) = known.iter().find(|known| **known == id) {
+        return Some(found);
+    }
+    if known.len() >= MOST_HAND_IDS {
+        return None;
+    }
+    let leaked: &'static str = Box::leak(id.to_string().into_boxed_str());
+    known.push(leaked);
+    Some(leaked)
+}
+
+fn known_by_hand(id: &str) -> Option<&'static str> {
+    HAND_IDS.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).iter().find(|known| **known == id).copied()
 }
 
 fn intern_in(known: &mut Vec<&'static str>, id: &str, most: usize) -> Option<&'static str> {
