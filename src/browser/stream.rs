@@ -121,6 +121,9 @@ pub enum Header {
     /// The page that is shown has stood at `url` for five seconds and speaks of a passkey or a security key beside a way to sign in, which this
     /// browser cannot give: the window may offer the person's own browser, where those work.
     Passkey { url: String },
+    /// A page opened a file chooser and it was the person's own press that asked for it: the window opens the system's picker (more than
+    /// one file when `multiple`) and answers with `Cmd::SetFiles` for this `node`, the input as the browser numbers it.
+    FileChooser { node: i64, multiple: bool },
 }
 
 #[derive(Debug, Clone, PartialEq)]
