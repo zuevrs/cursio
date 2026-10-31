@@ -621,7 +621,7 @@ impl SettingsView {
 
 /// What the block of presets is called, and the words that find it besides.
 const PRESET_TITLE: &str = "Preset";
-const PRESET_WORDS: &str = "keyboard shortcuts preset presets ghostty kitty tmux terminal keys another terminal apply back to cursio";
+const PRESET_WORDS: &str = "keyboard shortcuts preset presets ghostty kitty tmux zellij herdr terminal keys another terminal apply back to cursio import moving in config file";
 
 /// How many lines of what changes are drawn before the rest is counted.
 const PRESET_LINES: usize = 12;
@@ -635,7 +635,9 @@ impl SettingsView {
     /// What is said over the choices: whose keys these are now.
     fn key_preset_about(&self) -> &'static str {
         match presets::current(&self.config.keys) {
-            Some(now) if now.id == "cursio" => "Start from the keys of another terminal. What changes is shown before anything is written",
+            Some(now) if now.id == "cursio" => {
+                "Start from the keys of another terminal. What changes is shown before anything is written. The keys in an old terminal's own file come with Settings, Appearance, Import"
+            }
             Some(_) => "These are the keys of the preset that is lit. Another preset adds its keys to them",
             None => "These are your own keys. A preset adds its keys to them, and takes none away",
         }
