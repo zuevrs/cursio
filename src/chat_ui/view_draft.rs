@@ -604,6 +604,8 @@ impl ChatView {
         // user says (the time of day in the pill that shows over it while it is pointed at).
         let stamp_from = if grew_cleanly { turn_cut.max(from) } else { from };
         sync_stamps_from(&mut self.stamps, &log.items, stamp_from, crate::sessions::wall_now());
+        // The time of a message is the moment it was seen to come, which a replay, a burst and the first moments of the view are not (see `when`).
+        self.moments.whens.look(&log.items, stamp_from, log.history.max(log.preview_rows()), widgets::now(), when::wall());
         if let Some(new_items) = log.items.get(seen..) {
             if new_items.len() > MOST_RECALLED {
                 let mut recent: Vec<(&str, &[String])> = Vec::with_capacity(MOST_RECALLED);
@@ -731,6 +733,7 @@ impl ChatView {
                 self.flipped.clear();
                 self.folds.clear();
                 self.stamps.clear();
+                self.moments.whens.restart(log.items.len(), widgets::now());
                 self.strips.borrow_mut().clear();
                 self.said_blocks.borrow_mut().clear();
                 self.copied = None;

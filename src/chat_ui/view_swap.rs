@@ -131,6 +131,8 @@ impl ChatView {
         // What the person said and the end of each turn are stamped with the time that they came, a replay's too (`sync`): the time of day shows over
         // a message that is pointed at, as it does in a Thread that loaded the session without a preview.
         sync_stamps_from(&mut self.stamps, &log.items, 0, crate::sessions::wall_now());
+        // The rows were replaced whole: none of them was seen to come.
+        self.moments.whens.restart(log.items.len(), widgets::now());
         self.strips.borrow_mut().clear();
         self.copied = None;
         self.moves.get_mut().clear();
