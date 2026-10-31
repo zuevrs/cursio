@@ -128,6 +128,8 @@ actions!(
         // F6 and Shift-F6: the keyboard goes to the next or the previous area of the window (`workspace/focus_areas.rs`, `build99`).
         FocusNextArea,
         FocusPreviousArea,
+        // The Help menu's Copy Version Info: one line with the version, the build, the system and the chip, on the clipboard (`version_info.rs`).
+        CopyVersionInfo,
     ]
 );
 

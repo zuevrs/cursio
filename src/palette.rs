@@ -370,6 +370,9 @@ pub enum Command {
     /// A list of the commands whose keys the Keyboard page can change, to pick the one whose key is to be recorded: the pick opens Settings,
     /// Keyboard, with that command's row waiting for the press (`workspace/keybinding_pick.rs`, `SettingsView::show_key_recording`).
     ChangeKeybinding,
+    /// One line with the version, the build, the system and the chip, on the clipboard, to paste into an issue: the item of the Help menu of the
+    /// same name (`version_info.rs`).
+    CopyVersionInfo,
 }
 
 impl Command {
@@ -524,6 +527,7 @@ impl Command {
         Command::PreviousArea,
         Command::ClearBuildOutput,
         Command::ChangeKeybinding,
+        Command::CopyVersionInfo,
     ];
 
     pub fn title(self) -> &'static str {
@@ -678,6 +682,7 @@ impl Command {
             Command::PreviousArea => "Move focus to the previous area",
             Command::ClearBuildOutput => "Clear build output of this Worktree",
             Command::ChangeKeybinding => "Change keybinding...",
+            Command::CopyVersionInfo => "Copy version info",
         }
     }
 
@@ -780,6 +785,7 @@ impl Command {
             | Command::FoldAllProjects
             | Command::OpenFileAtRevision
             | Command::ChangeKeybinding
+            | Command::CopyVersionInfo
             | Command::MarkAgent
             | Command::ChangeTheme
             | Command::ToggleGlass
@@ -1052,6 +1058,7 @@ impl Command {
             Command::PreviousArea => "previous area focus move keyboard region panel rail tabs list sessions panes files changes f6 shift cycle jump back",
             Command::ClearBuildOutput => "clear build output worktree task target next cache clean free space disk size delete remove artifacts cargo",
             Command::ChangeKeybinding => "keybinding keybindings shortcut shortcuts keys key record rebind remap change set bind chord command keyboard",
+            Command::CopyVersionInfo => "copy version info build about which commit macos system arm64 chip issue bug report paste clipboard cursio",
         }
     }
 }
@@ -4942,3 +4949,5 @@ mod tests {
 }
 #[cfg(test)]
 mod state_titles_tests;
+#[cfg(test)]
+mod version_info_tests;
