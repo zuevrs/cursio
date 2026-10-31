@@ -1676,7 +1676,8 @@ impl Workspace {
         let theme = self.theme;
         let picked = overview.cursor == ix && !overview.on_a_button.get();
         let tab = &self.tabs[ix];
-        let label = self.tab_label(ix, cx);
+        // A tab of another Computer says which, in the quiet words after its name (`trays::host_label`).
+        let label = trays::host_label(self.tab_label(ix, cx), self.card_host());
         let caption = self.facts_caption(ix, card_w, cx);
         let picture_h = card_w * PICTURE_RATIO;
         let arts = self.tab_arts(tab, Rect::new(0.0, 0.0, card_w, picture_h), cx);
