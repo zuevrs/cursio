@@ -1,0 +1,31 @@
+//! What the compiler cannot say about Windows. `release/windows/check.sh` counts what does not build there (the numbers in
+//! `.github/windows-errors.txt`, which only go down); this module counts what builds and is then wrong without a word. Three kinds of
+//! place in the program (not in the tests), each a table of files, how many places, and a few words on what the place does:
+//! - `HOME`: a read of the variable. A Mac has it for every program; Windows has `USERPROFILE`, and `HOME` only under Git Bash.
+//! - `Command::new(`: a child program. From a program with no console of its own (a window on Windows) every child opens a console
+//!   window unless it is started with `CREATE_NO_WINDOW`, and a program named `npx` is `npx.cmd` there.
+//! - `"/tmp"`: a literal folder. Windows has no such folder; `std::env::temp_dir()` is the one answer on both.
+//!
+//! A table only shrinks. A file that has MORE places than its row, or has a place and no row, fails the test and names the file and the
+//! line, so that a new place is mended (the helpers of the Windows work, `docs/WINDOWS.md` says which) or, if it has to stay, given a
+//! row that says why. A file that has FEWER than its row still passes, and the test says `lower the row` on the real stderr (not
+//! through the harness's capture, so a green run says it too): the work that takes places away is the one that lowers the rows, and a
+//! count that is lowered is what stops a place from coming back in the same file.
+//!
+//! How a file is read, because a grep cannot: a small lexer blanks out comments, strings and characters first (a brace in a raw
+//! string at the start of a line, a quote in `'"'` or a `Command::new(` in a doc comment are not code), and an item behind a gate
+//! that keeps it out of a Windows program is skipped by its own braces, wherever it stands (a test function in the middle of a
+//! file, a test module that is followed by more program, a field that is only there for a test). The gates are `test`, `unix`,
+//! `not(windows)` and a `target_os` or `target_family` that is not windows, alone or in an `all(..)`: a place that Windows does not
+//! compile cannot be wrong there, and a table that has them could never reach the empty table that says the work is done. A file that is a test
+//! (`words_test::is_test_file`) or that such a gate holds whole (`#[cfg(test)] mod kit;`, so `kit.rs` and what is under it) is not read.
+//! A line can say two things, so places are counted, not lines. Cutting a file at its first `#[cfg(test)]` would lose the program
+//! after it (`src/main.rs` has one at line 60), and cutting at the first test module would lose what follows it (`src/rail.rs` has
+//! `letters` after one): a test reads every file of the program to see that the lexer ends in code and the braces balance.
+//!
+//! The tables, the reader and the tests are in `tests.rs`, a file with that name on purpose. The tests that read every file of `src/`
+//! for a word, a call or a string (`program_table_tests`, `words_test`, `look_rules`, `accent_rules`) take a file by its name, and one with
+//! `tests` in it is a test for all of them. This module is built for tests only, but they cannot know that, and its tables hold the very
+//! text they look for (`Command::new(` is in them many times), so under another name they would count it as a program that starts programs.
+
+mod tests;
