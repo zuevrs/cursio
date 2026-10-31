@@ -54,12 +54,13 @@ fn a_page_that_is_called_what_was_typed_is_the_first_of_the_results(cx: &mut Tes
 #[gpui_kit::test]
 fn what_is_behind_a_computers_row_is_found_by_the_list_of_computers(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
-    for typed in ["forward", "fetch", "download", "fingerprint"] {
+    for typed in ["fetch", "download", "fingerprint"] {
         let found = titles(cx, handle, &view, typed);
         assert_eq!(found.first(), Some(&(Page::Computers, "Your computers")), "{typed:?} found nothing of the computers: {found:?}");
     }
-    // Words that other pages have as well: the computers are among the results.
-    for typed in ["update", "send", "files", "key", "port", "forwards", "upload"] {
+    // Words that other pages have as well: the computers are among the results. `forward` is one since the history of places has a command of
+    // that name (build99: `Forward` is a row of the Keyboard page, and a row whose title is the word typed comes before a row that only holds it).
+    for typed in ["forward", "update", "send", "files", "key", "port", "forwards", "upload"] {
         let found = titles(cx, handle, &view, typed);
         assert!(found.contains(&(Page::Computers, "Your computers")), "{typed:?} does not find the computers: {found:?}");
     }

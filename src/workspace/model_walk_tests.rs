@@ -202,6 +202,7 @@ fn part_of(command: Command) -> Part {
         // Said in the pane's corner when the pane has no block of such a program (the walk has none).
         TreeLens => Part::In(1),
         ListingLens => Part::In(1),
+        GoBack | GoForward => Part::In(1),
         CopySessionId => Part::In(1),
         TogglePromptBar => Part::In(1),
         // Only a word to the shell.

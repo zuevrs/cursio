@@ -444,6 +444,11 @@ impl Workspace {
         self.files.card.preview.is_some()
     }
 
+    /// The path of the file that is looked at: the file of the place that Back and Forward note (`nav_history.rs`).
+    pub(in crate::workspace) fn preview_path(&self) -> Option<PathBuf> {
+        self.files.card.preview.as_ref().map(|preview| preview.path.clone())
+    }
+
     /// Whatever is looked at is put away but the file: what shutting the Files panel does when the file is still beside its Thread.
     pub(in crate::workspace) fn put_away_but_the_file(&mut self) {
         self.files.card.peek = None;
@@ -554,6 +559,8 @@ impl Workspace {
         });
         self.files_menu = None;
         window.focus(&self.peek_focus, cx);
+        // A file opened is a place of its own for Back and Forward (`nav_history.rs`).
+        self.note_place(true);
         cx.notify();
     }
 
@@ -686,7 +693,7 @@ impl Workspace {
     }
 
     /// The file is put away, and the keyboard goes back to the pane.
-    pub(super) fn preview_close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(in crate::workspace) fn preview_close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.files.card.preview.take().is_some() {
             self.focus_current(window, cx);
             cx.notify();

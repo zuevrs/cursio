@@ -7,6 +7,8 @@ US	ctrl-shift-,	twin ctrl-<
 US	ctrl-shift-.	twin ctrl->
 French AZERTY	alt-cmd-+	shift
 French AZERTY	alt-cmd-0	twin alt-cmd-à
+French AZERTY	alt-cmd-[	twin alt-cmd-^
+French AZERTY	alt-cmd-]	twin alt-cmd-$
 French AZERTY	cmd-+	shift
 French AZERTY	cmd-0	twin cmd-à
 French AZERTY	cmd-1	twin cmd-&
@@ -29,6 +31,8 @@ French AZERTY	ctrl-shift-,	twin ctrl-?
 French AZERTY	ctrl-shift-.	twin ctrl-.
 Turkish Q	alt-cmd-+	shift
 Turkish Q	alt-cmd-=	twin alt-cmd-.
+Turkish Q	alt-cmd-[	twin alt-cmd-ğ
+Turkish Q	alt-cmd-]	twin alt-cmd-ü
 Turkish Q	cmd-+	shift
 Turkish Q	cmd-;	twin cmd-ş
 Turkish Q	cmd-=	twin cmd-.
@@ -50,6 +54,8 @@ Russian	cmd-shift-]	twin cmd-}
 Russian	ctrl-shift-,	twin ctrl-<
 Russian	ctrl-shift-.	twin ctrl->
 German QWERTZ	alt-cmd-=	shift
+German QWERTZ	alt-cmd-[	twin alt-cmd-ö
+German QWERTZ	alt-cmd-]	twin alt-cmd-ä
 German QWERTZ	cmd-;	twin cmd-ü
 German QWERTZ	cmd-=	shift
 German QWERTZ	cmd-[	twin cmd-ö

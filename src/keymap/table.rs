@@ -231,6 +231,10 @@ pub static ROWS: &[Row] = &[
     row("tab-7", "Go to tab 7", Group::Tabs, || Box::new(SelectTab(6)), &[at(WORKSPACE, &["cmd-7"])]),
     row("tab-8", "Go to tab 8", Group::Tabs, || Box::new(SelectTab(7)), &[at(WORKSPACE, &["cmd-8"])]),
     row("tab-9", "Go to tab 9", Group::Tabs, || Box::new(SelectTab(8)), &[at(WORKSPACE, &["cmd-9"])]),
+    // Back and Forward over the places the person has been in, tabs and files, as a browser's pages (`workspace/nav_history.rs`, `build99`). `⌘[`
+    // and `⌘]` stay Previous and Next pane (the owner's own keys of old), so these two take the same keys with Option.
+    row("go-back", "Back", Group::GoTo, || Box::new(GoBack), &[at(WORKSPACE, &["alt-cmd-["])]),
+    row("go-forward", "Forward", Group::GoTo, || Box::new(GoForward), &[at(WORKSPACE, &["alt-cmd-]"])]),
 ];
 
 /// The contexts that keep Tab for themselves: the window root binds Tab and Shift-Tab to move the focus, and a terminal needs them as plain keys,

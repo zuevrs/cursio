@@ -122,6 +122,9 @@ actions!(
         AskOnTheSide,
         // The next file of the Changes list that is not viewed, opened (`build49_review_remembers`).
         NextUnviewed,
+        // Back to the place before this one (a tab, a file) and forward again, as a browser's arrows (`workspace/nav_history.rs`, `build99`).
+        GoBack,
+        GoForward,
     ]
 );
 

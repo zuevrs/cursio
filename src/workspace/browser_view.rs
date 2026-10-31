@@ -3537,6 +3537,7 @@ mod tests {
                     chosen: Default::default(),
                     colours: super::project_colour::Colours::default(),
                     viewer: None,
+                    nav: Default::default(),
                 }
             })
         }
