@@ -75,18 +75,19 @@ jump = "bastion"
 }
 
 #[test]
-fn a_word_of_a_newer_build_costs_the_whole_file_and_that_is_said_in_one_line_with_the_place() {
-    // Not mended, and by design (`Config::load`: "a broken one is reported and the defaults are used"): a word that is not one of the
-    // words of its key fails the file, and the person is told which line. What the file held (the computers, the agents, the rules that
-    // repeat) is not there until the word is mended; the tabs and the panels are, they live in `state.json`.
+fn a_word_of_a_newer_build_costs_that_key_and_not_the_file_and_that_is_said_in_one_line_with_the_place() {
+    // Mended to the new fact (`fix150`, b460; it was "not mended, and by design", the whole file went to the defaults): a word that is not
+    // one of the words of its key is left out and the person is told which line and which key. What the file held (the computers, the
+    // agents, the rules that repeat) is used while the word waits to be mended.
     let dir = folder("newer-word");
     let path = dir.join("config.toml");
     std::fs::write(&path, "[[machine]]\nname = \"devbox\"\nhost = \"me@devbox.example.com\"\n\n[rail]\nside = \"top\"\n").unwrap();
     let (config, problem) = Config::load_from(&path);
     let problem = problem.expect("the file was said to be fine");
-    assert!(problem.contains("line 6") && problem.contains("top"), "{problem}");
+    assert!(problem.contains("line 6") && problem.contains("top") && problem.contains("rail.side"), "{problem}");
     assert!(!problem.contains('\n'), "{problem}");
-    assert!(config.machines.is_empty(), "the defaults are used");
+    assert_eq!(config.machines.len(), 1, "the computer of the file is used");
+    assert_eq!(config.rail.side, Config::default().rail.side, "the word that is not known has the default");
     let _ = std::fs::remove_dir_all(dir);
 }
 

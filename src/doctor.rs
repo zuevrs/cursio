@@ -154,6 +154,8 @@ pub fn lines(facts: &Facts) -> Vec<Line> {
             format!("no {} yet: the defaults are used (Open Settings, in the palette, makes one)", facts.config_path),
             None,
         ),
+        // A file with a value left out is read with the rest (`Config::load`), and its line says so; one that is not read at all says nothing of it.
+        ConfigFacts::Broken(problem) if problem.ends_with(config::REST_IS_USED) => line(Mark::Fix, "config", problem.clone(), None),
         ConfigFacts::Broken(problem) => line(
             Mark::Fix,
             "config",
@@ -864,6 +866,13 @@ mod tests {
         facts.config = ConfigFacts::Broken("~/.config/cursio/config.toml: expected `=` at line 3".into());
         let (text, fine) = says(&facts);
         assert!(!fine && text.contains("expected `=` at line 3"), "{text}");
+        assert!(text.contains("the defaults are used until it is put right"), "{text}");
+        // A file that is read with a value left out says what is used itself (`Config::load`), and the defaults are not all that is.
+        let left = config::LeftOut { key: "theme".into(), line: 2, column: 9, said: "invalid type".into() };
+        facts.config = ConfigFacts::Broken(format!("~/.config/cursio/config.toml: {}", config::LeftOut::said_in_a_line(&[left])));
+        let (text, fine) = says(&facts);
+        assert!(!fine && text.contains("theme is left out") && text.contains("the rest of the file is used"), "{text}");
+        assert!(!text.contains("the defaults are used"), "{text}");
     }
 
     #[test]

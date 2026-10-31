@@ -1704,6 +1704,111 @@ impl<'de> Deserialize<'de> for PluginEntryConfig {
     }
 }
 
+/// A value of the config file that is not what its key takes, as it was left out (`Config::parse_keeping_the_good_keys`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LeftOut {
+    /// The key, as the keys that lead to it are written: `theme`, `terminal.scrollback`, `machine[1].port`.
+    pub key: String,
+    /// Where the value begins in the file.
+    pub line: usize,
+    pub column: usize,
+    /// What the reader of the file says is wrong with it.
+    pub said: String,
+}
+
+/// How many values of one file are left out before the whole file is given up: each costs a pass over the file, and a file with that many
+/// is not one with a slip in it.
+const MOST_LEFT_OUT: usize = 64;
+
+/// The end of the line that says a file is read with a value left out: `cursio doctor` does not add what it would say of a file that is not
+/// used at all (`doctor::config_line`).
+pub const REST_IS_USED: &str = "the rest of the file is used";
+
+impl LeftOut {
+    /// The values that were left out, in one line: the first with its place and what is wrong with it, the others by their keys and lines,
+    /// and that the rest of the file is read.
+    pub fn said_in_a_line(left_out: &[LeftOut]) -> String {
+        let Some(first) = left_out.first() else { return String::new() };
+        let mut said = format!("line {}, column {}: {} is left out, {}", first.line, first.column, first.key, first.said);
+        if left_out.len() > 1 {
+            let others: Vec<String> = left_out[1..].iter().take(3).map(|other| format!("{} at line {}", other.key, other.line)).collect();
+            said.push_str(&format!("; also left out: {}", others.join(", ")));
+            if left_out.len() > 4 {
+                said.push_str(&format!(", and {} more", left_out.len() - 4));
+            }
+        }
+        said.push_str("; ");
+        said.push_str(REST_IS_USED);
+        said
+    }
+}
+
+/// The line and the column (counted in bytes, from 1) of the byte `at` of `text`.
+fn place_in(text: &str, at: usize) -> (usize, usize) {
+    let before = &text.as_bytes()[..at.min(text.len())];
+    let line = before.iter().filter(|byte| **byte == b'\n').count() + 1;
+    let column = before.len() - before.iter().rposition(|byte| *byte == b'\n').map_or(0, |end| end + 1) + 1;
+    (line, column)
+}
+
+/// Takes out of `table`, or out of what is in it, the innermost entry whose value holds the bytes `span` of the file, so that the entry is
+/// read as not there: the table that holds a wrong value is kept, and the value is what goes. `keys` is given the keys that lead to the
+/// entry. Returns where its value began, or None where no entry holds `span` (the mistake is not at a value). Every entry is looked into,
+/// for the span of a table that is written with a header (`[terminal]`) is not the span of what stands under it.
+fn cut_out(table: &mut toml::de::DeTable<'_>, span: &std::ops::Range<usize>, keys: &mut Vec<String>) -> Option<usize> {
+    let names: Vec<String> = table.iter().map(|(name, _)| name.get_ref().to_string()).collect();
+    for name in names {
+        keys.push(name.clone());
+        let Some(value) = table.get_mut(name.as_str()) else {
+            keys.pop();
+            continue;
+        };
+        let deeper = match value.get_mut() {
+            toml::de::DeValue::Table(inner) => cut_out(inner, span, keys),
+            toml::de::DeValue::Array(items) => cut_out_of(items, span, keys),
+            _ => None,
+        };
+        if deeper.is_some() {
+            return deeper;
+        }
+        let own = value.span();
+        if own.start <= span.start && span.end <= own.end {
+            table.remove(name.as_str());
+            return Some(own.start);
+        }
+        keys.pop();
+    }
+    None
+}
+
+/// `cut_out` for an array. The tables of an array of tables (`[[machine]]`) are looked into one by one, and a table that lacks what it
+/// needs, or has nothing in it that is the mistake, is taken out of the list and the others stay. A list of words or numbers is not
+/// looked into: one word of it that is wrong costs the whole list at its key, never that word alone, for a list with a word gone is
+/// another list (`["-p", 2222]` for ssh is not `["-p"]`).
+fn cut_out_of(items: &mut toml::de::DeArray<'_>, span: &std::ops::Range<usize>, keys: &mut Vec<String>) -> Option<usize> {
+    for at in 0..items.len() {
+        let Some(item) = items.get_mut(at) else { continue };
+        let toml::de::DeValue::Table(inner) = item.get_mut() else { continue };
+        if let Some(last) = keys.last_mut() {
+            last.push_str(&format!("[{at}]"));
+        }
+        if let Some(deeper) = cut_out(inner, span, keys) {
+            return Some(deeper);
+        }
+        let own = item.span();
+        if own.start <= span.start && span.end <= own.end {
+            let kept = std::mem::replace(items, toml::de::DeArray::new());
+            *items = kept.into_iter().enumerate().filter(|(ix, _)| *ix != at).map(|(_, item)| item).collect();
+            return Some(own.start);
+        }
+        if let Some(last) = keys.last_mut() {
+            let cut = last.rfind('[').unwrap_or(last.len());
+            last.truncate(cut);
+        }
+    }
+    None
+}
+
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct Config {
@@ -2137,8 +2242,8 @@ impl Config {
         self.machines.iter().map(|machine| machine.name.trim()).collect::<Vec<_>>().join(", ")
     }
 
-    /// Reads the config file. A missing file is normal; a broken one is
-    /// reported and the defaults are used.
+    /// Reads the config file. A missing file is normal; a value that is not what its key takes is left out and reported with the rest of the
+    /// file used (`parse_keeping_the_good_keys`); a file that is not TOML at all is reported and the defaults are used.
     pub fn load() -> (Config, Option<String>) {
         Config::load_from(&config_path())
     }
@@ -2157,8 +2262,9 @@ impl Config {
                 );
             }
         };
-        match Config::parse(&text) {
-            Ok(config) => (config, None),
+        match Config::parse_keeping_the_good_keys(&text) {
+            Ok((config, left_out)) if left_out.is_empty() => (config, None),
+            Ok((config, left_out)) => (config, Some(format!("{}: {}", path.display(), LeftOut::said_in_a_line(&left_out)))),
             // The line and the column, as the other files of a project say them (`mistake_in`), and not the parser's own text, which is
             // several lines with a piece of the file in it.
             Err(error) => (
@@ -2170,15 +2276,52 @@ impl Config {
 
     /// What is wrong with the text of a config file, in a line: where, and what.
     pub fn mistake_in(text: &str, error: &toml::de::Error) -> String {
-        let at = error.span().map_or(0, |span| span.start).min(text.len());
-        let before = &text.as_bytes()[..at];
-        let line = before.iter().filter(|byte| **byte == b'\n').count() + 1;
-        let column = at - before.iter().rposition(|byte| *byte == b'\n').map_or(0, |end| end + 1) + 1;
+        let (line, column) = place_in(text, error.span().map_or(0, |span| span.start));
         format!("line {line}, column {column}: {}", error.message())
     }
 
     pub fn parse(text: &str) -> Result<Config, toml::de::Error> {
-        let mut config: Config = toml::from_str(text)?;
+        let config: Config = toml::from_str(text)?;
+        Ok(Config::settled(config, text))
+    }
+
+    /// `parse`, but a value that is not what its key takes (a number where a word is, a word that no choice of the key is) is left out,
+    /// as if the key were not in the file, and told in the second part of the answer, while every other key is read (`fix150`, b460: one
+    /// word of a newer build, or one slip of a hand, used to cost the whole file, the computers and the agents with it; Tern fixed the same
+    /// in 0.9.7 and 0.9.8). What is not TOML at all (a line that is no key, a string that is not closed) leaves nothing to keep, and so does
+    /// a mistake that cannot be put at one value: those are the error, as they always were.
+    pub fn parse_keeping_the_good_keys(text: &str) -> Result<(Config, Vec<LeftOut>), toml::de::Error> {
+        let mut table = toml::de::DeTable::parse(text)?;
+        let mut left_out = Vec::new();
+        loop {
+            match Config::deserialize(toml::de::Deserializer::from(table.clone())) {
+                Ok(config) => {
+                    // The reader goes through the keys in the order of its own table, not of the file: the first told is the first written.
+                    left_out.sort_by_key(|left: &LeftOut| (left.line, left.column));
+                    return Ok((Config::settled(config, text), left_out));
+                }
+                Err(error) => {
+                    // Each pass takes one value out, so the passes are as many as the values of the file at the most; a file that is
+                    // that bad is not worth the work.
+                    let located = error.span().filter(|_| left_out.len() < MOST_LEFT_OUT).and_then(|span| {
+                        let mut keys = Vec::new();
+                        let began = cut_out(table.get_mut(), &span, &mut keys)?;
+                        Some((keys.join("."), began))
+                    });
+                    let Some((key, began)) = located else {
+                        // A mistake that is at no value is the file's: it is the error that the strict reader gives, as it always was.
+                        return Err(toml::from_str::<Config>(text).err().unwrap_or(error));
+                    };
+                    let (line, column) = place_in(text, began);
+                    left_out.push(LeftOut { key, line, column, said: error.message().to_string() });
+                }
+            }
+        }
+    }
+
+    /// A config as a file said it, brought to what the window works with: what is set together is put right, what has no sense is held
+    /// to what has, and what an older build called by another name is read from it.
+    fn settled(mut config: Config, text: &str) -> Config {
         // The prefix is a key of the file's top and a part of the keys for whoever reads them: a prefix of spaces is none.
         config.keymap_prefix = config.keymap_prefix.take().map(|prefix| prefix.trim().to_string()).filter(|prefix| !prefix.is_empty());
         config.keys.prefix = config.keymap_prefix.clone();
@@ -2303,7 +2446,7 @@ impl Config {
             projects.settle(&config);
             config.projects = projects;
         }
-        Ok(config)
+        config
     }
 
     /// Set of enabled plugin IDs from `[plugins] enabled`.
@@ -4849,11 +4992,14 @@ mod tests {
         std::fs::write(&path, text).unwrap();
         let (config, problem) = Config::load_from(&path);
         let problem = problem.expect("a file with a mistake in it is told of");
-        assert_eq!(config, Config::default(), "what is used instead is the defaults");
-        // As the files of a project say it (`Config::mistake_in`): where, then what, and it is one line.
+        // Mended to the new fact (`fix150`, b460): what is used is the file without the wrong value, where it was the defaults, the good
+        // key beside the mistake with them.
+        assert_eq!(config, Config::parse("tabs = \"vertical\"\n").unwrap(), "what is used is the file without the wrong value");
+        // As the files of a project say it (`Config::mistake_in`): where, then what, and it is one line; the key is named after the place.
         let at = Config::mistake_in(text, &Config::parse(text).unwrap_err());
         assert!(at.starts_with("line 3, column "), "{at}");
-        assert_eq!(problem, format!("{}: {at}", path.display()));
+        let said = at.replacen(": ", ": theme is left out, ", 1);
+        assert_eq!(problem, format!("{}: {said}; {REST_IS_USED}", path.display()));
         assert!(!problem.contains('\n'), "one line: {problem:?}");
         // A file that is fine, and one that is not there, are told of by nothing.
         std::fs::write(&path, "tabs = \"vertical\"\n").unwrap();
@@ -5596,3 +5742,6 @@ mod disk_failure_tests;
 
 #[cfg(test)]
 mod two_writers_tests;
+
+#[cfg(test)]
+mod bad_value_tests;
