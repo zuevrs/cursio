@@ -312,7 +312,7 @@ impl Workspace {
         let tints = self.tab_tints();
         for (ix, tab) in self.tabs.iter().enumerate() {
             out.push_str(&format!(
-                "{} tab {ix}{}{}{}{}{}{}\n",
+                "{} tab {ix}{}{}{}{}{}{}{}\n",
                 if ix == self.active { ">" } else { " " },
                 if ix == self.active { " (active)" } else { "" },
                 tab.name
@@ -335,6 +335,8 @@ impl Workspace {
                 if tab.pinned { " [pinned]" } else { "" },
                 // A pane fills it: its chip has a small dot.
                 if layout::keep_zoom(tab.zoomed, &tab.root).is_some() { " [zoom dot]" } else { "" },
+                // The colour the person gave its project.
+                self.project_colour_word(tab).map(|word| format!(" [project colour: {word}]")).unwrap_or_default(),
             ));
             for id in self.float.panes(tab) {
                 let (heading, link) = self

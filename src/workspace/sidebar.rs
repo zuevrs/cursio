@@ -936,6 +936,8 @@ impl Workspace {
             .when(layout::keep_zoom(self.tabs[ix].zoomed, &self.tabs[ix].root).is_some(), |this| this.child(self.zoom_dot(ix)))
             // What a script reads of the choice: a mark with no size, in the row of each chosen tab.
             .when(selected, |this| this.child(probe::named(div().absolute().size(px(0.0)), move || format!("tab-select-{ix}"))))
+            // The thin edge at its left in the colour of its project, when the person gave it one (`project_colour.rs`).
+            .when_some(self.project_edge(&self.tabs[ix], format!("side-colour-{ix}")), |this, edge| this.child(edge))
             .when_some(card, |this, card| this.hoverable_tooltip(card))
             .child(side_mark(row, status, theme))
             .child(words)
@@ -1037,6 +1039,8 @@ impl Workspace {
             label: SharedString::from(group.name.clone()),
         });
         let lit = !group.pinned && root.as_deref().is_some_and(|root| self.sidebar.project_over.as_deref() == Some(root));
+        // The colour the person gave the project is a small mark after its name (`project_colour.rs`).
+        let colour = self.project_mark(root.as_deref(), format!("side-colour-heading-{at}"));
         let heading = div()
                 .id(("side-heading", at))
                 .relative()
@@ -1053,6 +1057,7 @@ impl Workspace {
                 .font_weight(gpui_kit::FontWeight::MEDIUM)
                 .text_color(theme.text_faint)
                 .child(div().min_w_0().truncate().child(SharedString::from(group.name.clone())))
+                .children(colour)
                 .when(locked, |heading| {
                     heading.child(probe::named(
                         div().flex_none().child(glyph(assets::LOCK, controls::ICON_SMALL, theme.text_faint)),

@@ -112,22 +112,38 @@ impl Workspace {
         self.say_here(said_when(&name, lock), false, cx);
     }
 
-    /// Opens the menu of a project where it was asked for (a right click on its name): one row, to lock its tabs or to unlock them.
+    /// Opens the menu of a project where it was asked for (a right click on its name): a row to lock its tabs or to unlock them, and a row of
+    /// colours to give it one (`project_colour.rs`).
     pub(super) fn open_project_menu(&mut self, root: PathBuf, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         let locked = self.is_project_locked(&root);
+        let colour = self.project_colour(&root);
         let (theme, this) = (self.theme, cx.entity().downgrade());
         let popup = PopupMenu::build(window, cx, move |menu, _, _| {
             let (this, root) = (this.clone(), root.clone());
-            menu.min_w(px(236.0)).item(
-                PopupMenuItem::element(move |_, _| {
-                    let look = controls::MenuLook { icon: Some(assets::LOCK), ..Default::default() };
-                    probe::named(controls::menu_line(row_words(locked), look, true, theme), || "project-menu-lock".to_string())
-                })
-                .on_click(move |_, window, cx| {
-                    let root = root.clone();
-                    this.update(cx, |this, cx| this.project_menu_do(root, window, cx)).ok();
-                }),
-            )
+            let (colour_this, colour_root) = (this.clone(), root.clone());
+            let (row_this, row_root) = (this.clone(), root.clone());
+            menu.min_w(px(236.0))
+                .item(
+                    PopupMenuItem::element(move |_, _| {
+                        let look = controls::MenuLook { icon: Some(assets::LOCK), ..Default::default() };
+                        probe::named(controls::menu_line(row_words(locked), look, true, theme), || "project-menu-lock".to_string())
+                    })
+                    .on_click(move |_, window, cx| {
+                        let root = root.clone();
+                        this.update(cx, |this, cx| this.project_menu_do(root, window, cx)).ok();
+                    }),
+                )
+                // The swatches take their own presses; the row itself, reached with the keys of the menu, gives the next colour.
+                .item(
+                    PopupMenuItem::element(move |_, _| {
+                        probe::named(Self::project_colour_row(colour_root.clone(), colour, theme, colour_this.clone()), || "project-menu-colour".to_string())
+                    })
+                    .on_click(move |_, window, cx| {
+                        let root = row_root.clone();
+                        let next = project_colour::next_after(colour);
+                        row_this.update(cx, |this, cx| this.project_colour_pick(root, next, window, cx)).ok();
+                    }),
+                )
         });
         self.show_tab_menu("project-menu", None, at, popup, window, cx);
     }

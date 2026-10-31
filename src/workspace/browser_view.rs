@@ -3535,6 +3535,7 @@ mod tests {
                     idle: super::asleep_watch::Idle::default(),
                     awake: super::awake::Awake::default(),
                     chosen: Default::default(),
+                    colours: super::project_colour::Colours::default(),
                 }
             })
         }
