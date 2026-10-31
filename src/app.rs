@@ -491,6 +491,8 @@ pub(crate) fn set_menus(cx: &mut gpui_kit::App) {
             MenuItem::action("Pin Tab", PinTab),
             MenuItem::action("Move Tab Left", MoveTabLeft),
             MenuItem::action("Move Tab Right", MoveTabRight),
+            MenuItem::action("Move Tab Up", MoveTabUp),
+            MenuItem::action("Move Tab Down", MoveTabDown),
         ]),
         Menu::new("Edit").items([
             MenuItem::os_action("Undo", gpui_kit::component::input::Undo, OsAction::Undo),

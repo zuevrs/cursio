@@ -164,6 +164,8 @@ fn part_of(command: Command) -> Part {
         PreviousTab => Part::In(15),
         MoveTabLeft => Part::In(8),
         MoveTabRight => Part::In(8),
+        MoveTabUp => Part::In(8),
+        MoveTabDown => Part::In(8),
         NextPane => Part::In(18),
         PreviousPane => Part::In(18),
         NextAttention => Part::In(3),

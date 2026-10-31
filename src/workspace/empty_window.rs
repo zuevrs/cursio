@@ -49,6 +49,8 @@ pub(super) const NOT_HEARD: &[(&str, &str)] = &[
     ("ShowAllTabs", "there is no tab to show as a picture"),
     ("MoveTabLeft", "there is no tab to move"),
     ("MoveTabRight", "there is no tab to move"),
+    ("MoveTabUp", "there is no tab to move"),
+    ("MoveTabDown", "there is no tab to move"),
     ("ToggleTabLayout", "no strip and no list of tabs is drawn in this window"),
     ("OpenTabs", "its list is the open tabs, and none is open: an empty box that could not say so without a new word"),
     ("FocusNextPane", "there is no pane to go to"),

@@ -478,6 +478,9 @@ impl Workspace {
                     // A tab moves where there is a place to move it to.
                     Command::MoveTabLeft => self.active > 0,
                     Command::MoveTabRight => self.active + 1 < self.tabs.len(),
+                    // Up and down are rows of the list at the side, inside the project of the tab; along the top they are left and right.
+                    Command::MoveTabUp => self.can_move_front_row(-1, cx),
+                    Command::MoveTabDown => self.can_move_front_row(1, cx),
                     // The review of the Changes list (`card::viewed`): a walk and "Mark all viewed" while a listed file is not viewed, and
                     // "Clear viewed" while a file of the project is.
                     Command::NextUnviewed | Command::MarkAllViewed => self.viewed_can_mark(),

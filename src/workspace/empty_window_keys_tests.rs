@@ -240,6 +240,8 @@ const LEFT_OUT_KEYS: &[(&str, &str)] = &[
     ("ParkedPanes", "ctrl-shift-up"),
     ("MoveTabLeft", "ctrl-shift-,"),
     ("MoveTabRight", "ctrl-shift-."),
+    ("MoveTabUp", "ctrl-alt-up"),
+    ("MoveTabDown", "ctrl-alt-down"),
     ("ZoomPane", "cmd-shift-enter"),
     ("NextAttention", "cmd-j"),
     ("IncreaseFontSize", "cmd-="),
