@@ -2354,8 +2354,9 @@ impl Config {
         Config::load_from(&config_path())
     }
 
-    /// `load` for the file at `path`: all that it does is done here, so that a test can give it a file of its own.
-    fn load_from(path: &std::path::Path) -> (Config, Option<String>) {
+    /// `load` for the file at `path`: all that it does is done here, so that a test can give it a file of its own (and the import dialog, which
+    /// reads the keys of the config that it writes to).
+    pub(crate) fn load_from(path: &std::path::Path) -> (Config, Option<String>) {
         let text = match std::fs::read_to_string(path) {
             Ok(text) => text,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {

@@ -396,3 +396,157 @@ fn made() -> &'static Vec<(&'static Preset, KeysConfig)> {
 pub fn current(keys: &KeysConfig) -> Option<&'static Preset> {
     made().iter().find(|(_, made)| same_keys(made, keys)).map(|(preset, _)| *preset)
 }
+
+// ---- the keys of another terminal, as a person's own file has them ---------------------------------------------------------------------------
+
+/// A key of another terminal that has a command of Cursio's, to be brought along: the command's id, the word to give it (`cmd-t`, `prefix c`), and
+/// for a key after a prefix the prefix of the file it came from, so that two files with different prefixes are not mixed.
+#[derive(Clone, Copy, Debug)]
+pub struct Wanted<'a> {
+    pub id: &'a str,
+    pub word: &'a str,
+    pub prefix: Option<&'a str>,
+}
+
+/// What becomes of one key that is brought along.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Fate {
+    /// It is written.
+    Added,
+    /// The command has this key already.
+    Has,
+    /// The person chose the keys of this command in `[keys]`, and they stay as they are.
+    Theirs,
+    /// Another command has this key: its name, in the words of the palette.
+    Taken(&'static str),
+    /// Cursio cannot change the keys of this command, or the word is no key.
+    Fixed,
+    /// The key follows a prefix, and there is none to follow.
+    NoPrefix,
+    /// The key follows the prefix of another file than the one that set Cursio's prefix in this run.
+    OtherPrefix,
+}
+
+impl Fate {
+    /// Whether the key is written.
+    pub fn is_added(&self) -> bool {
+        *self == Fate::Added
+    }
+
+    /// The remark for a row, none when the key simply comes along. A sentence with a capital and no full stop.
+    pub fn remark(&self) -> Option<String> {
+        match self {
+            Fate::Added => None,
+            Fate::Has => Some("Cursio has this key for it already".to_string()),
+            Fate::Theirs => Some("You chose keys for this command, and they stay".to_string()),
+            Fate::Taken(other) => Some(format!("Not added: {other} has this key")),
+            Fate::Fixed => Some("Not added: Cursio does not let this command's keys be changed".to_string()),
+            Fate::NoPrefix => Some("Not added: there is no prefix for it to follow".to_string()),
+            Fate::OtherPrefix => Some("Not added: it follows the prefix of another terminal than the one chosen".to_string()),
+        }
+    }
+}
+
+/// What bringing keys along would do to `[keys]`, before anything is written.
+#[derive(Clone, Debug, Default)]
+pub struct Brought {
+    /// What becomes of each key asked, in the order asked.
+    pub fates: Vec<Fate>,
+    /// What to write: each command that gains a key, with its whole list (a row of `[keys]` replaces the command's keys, so the list has the ones it
+    /// had). A key after the prefix that Cursio gives the command anyway once there is a prefix has no row: the prefix is all it needs.
+    pub rows: Vec<(&'static str, Vec<String>)>,
+    /// The key to give `keymap_prefix`, when a person has none and a key needs one.
+    pub prefix: Option<String>,
+}
+
+impl Brought {
+    /// How many keys are written.
+    pub fn added(&self) -> usize {
+        self.fates.iter().filter(|fate| fate.is_added()).count()
+    }
+}
+
+/// What bringing `wanted` along to the keys as `keys` has them would do. Nothing a person has is taken away: a command they gave keys to in `[keys]`
+/// stays as it is, a key that the command has stays, a key that another command has is not given again, and the other keys of the command are in the
+/// list that is written. A key after a prefix needs one: the person's own, or the one of the first file that has such a key when they have none
+/// (the prefix is then written with the keys, and only when a key that needs it is).
+pub fn bring(keys: &KeysConfig, wanted: &[Wanted<'_>]) -> Brought {
+    let chain = |ask: &Wanted<'_>| ask.word.starts_with("prefix ");
+    let first = wanted.iter().find(|ask| chain(ask)).and_then(|ask| ask.prefix).and_then(Chord::parse);
+    let Some(first) = first.filter(|_| keys.prefix.is_none()) else {
+        return bring_with(keys, wanted, None);
+    };
+    let with = bring_with(keys, wanted, Some(first.clone()));
+    if with.fates.iter().zip(wanted).any(|(fate, ask)| fate.is_added() && chain(ask)) {
+        return Brought { prefix: Some(first.unparse()), ..with };
+    }
+    // No key that follows the prefix is written, so the prefix is not set and the lists are worked out again without it.
+    let mut without = bring_with(keys, wanted, None);
+    for ((fate, before), ask) in without.fates.iter_mut().zip(&with.fates).zip(wanted) {
+        if chain(ask) && *fate == Fate::NoPrefix {
+            *fate = before.clone();
+        }
+    }
+    without
+}
+
+/// `bring` with the prefix that a person who has none is given, if any.
+fn bring_with(keys: &KeysConfig, wanted: &[Wanted<'_>], prefix: Option<Chord>) -> Brought {
+    let mut out = Brought::default();
+    let mut proposed = keys.clone();
+    let own_prefix = keys.prefix.is_some();
+    if let (false, Some(prefix)) = (own_prefix, &prefix) {
+        proposed.prefix = Some(prefix.unparse());
+    }
+    let mut touched: Vec<&'static Row> = Vec::new();
+    for ask in wanted {
+        let (Some(row), Some(token)) = (row_of(ask.id).filter(|row| row.rebindable), Token::parse(ask.word)) else {
+            out.fates.push(Fate::Fixed);
+            continue;
+        };
+        if keys.rows.contains_key(row.id) {
+            out.fates.push(Fate::Theirs);
+            continue;
+        }
+        if token.is_chain() && !own_prefix {
+            match (&prefix, ask.prefix.and_then(Chord::parse)) {
+                (None, _) => {
+                    out.fates.push(Fate::NoPrefix);
+                    continue;
+                }
+                (Some(chosen), Some(theirs)) if edit::same_key(chosen) == edit::same_key(&theirs) => {}
+                _ => {
+                    out.fates.push(Fate::OtherPrefix);
+                    continue;
+                }
+            }
+        }
+        let mut with = edit::tokens_of(row, &proposed);
+        if with.iter().any(|held| edit::same_token(held) == edit::same_token(&token)) {
+            // A key after the prefix that Cursio gives a command once there is a prefix is there when the prefix is: it comes along with the
+            // prefix, and no row is written for it.
+            let without = edit::tokens_of(row, keys);
+            let comes_with_the_prefix = token.is_chain() && !own_prefix && !without.iter().any(|held| edit::same_token(held) == edit::same_token(&token));
+            out.fates.push(if comes_with_the_prefix { Fate::Added } else { Fate::Has });
+            continue;
+        }
+        with.push(token.clone());
+        let mut trial = proposed.clone();
+        trial.rows.insert(row.id.to_string(), with.iter().map(Token::unparse).collect());
+        match held_by_another(&trial, row, &token) {
+            Some(other) => out.fates.push(Fate::Taken(other.words)),
+            None => {
+                proposed = trial;
+                if !touched.iter().any(|seen| seen.id == row.id) {
+                    touched.push(row);
+                }
+                out.fates.push(Fate::Added);
+            }
+        }
+    }
+    out.rows = touched.iter().filter_map(|row| proposed.rows.get(row.id).map(|list| (row.id, list.clone()))).collect();
+    out
+}
+
+#[cfg(test)]
+mod bring_tests;
