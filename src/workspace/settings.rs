@@ -135,6 +135,7 @@ impl Workspace {
             locked: self.locked_saved(),
             viewed: card::viewed::saved(),
             limit_waits: self.limit_waits.saved(),
+            project_colours: self.colours.saved(),
         }
     }
 
@@ -160,6 +161,7 @@ impl Workspace {
         }
         // A project that was removed or renamed since the lock was set has no lock to write down.
         self.drop_gone_locks();
+        self.drop_gone_colours();
         let state = self.state(cx);
         let Ok(text) = serde_json::to_string(&state) else {
             return;

@@ -222,6 +222,8 @@ impl Workspace {
             idle: asleep_watch::Idle::default(),
             awake: awake::Awake::default(),
             chosen: Default::default(),
+            // A colour of a folder that is not there any more is not kept, as a lock is not; a Computer's folders cannot be looked at from here.
+            colours: project_colour::Colours::load(&state.project_colours, |root| !this_mac || root.is_dir()),
         };
         workspace.restore(&state, window, cx);
         workspace.start_listening(window, cx);

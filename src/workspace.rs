@@ -354,6 +354,10 @@ mod look_hand_tests;
 mod panel_memory;
 #[cfg(all(test, feature = "offscreen"))]
 mod panel_memory_tests;
+// A Project's colour: the person picks one of eight and it marks the chip, the group and the left edge of its tabs (`build100_g3`, t3).
+mod project_colour;
+#[cfg(all(test, feature = "offscreen"))]
+mod project_colour_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
@@ -1353,6 +1357,8 @@ pub struct Workspace {
     awake: awake::Awake,
     /// The tabs that were chosen with Cmd-click and Shift-click, to be closed together (`tab_select.rs`); never saved.
     chosen: tab_select::Chosen,
+    /// The colour the person gave each Project (`project_colour.rs`); kept in the layout file.
+    colours: project_colour::Colours,
 }
 
 /// Where the commands that were run are: in the files of this Mac, or on the

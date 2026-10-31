@@ -449,6 +449,8 @@ impl Workspace {
                     .when(layout::keep_zoom(tab.zoomed, &tab.root).is_some(), |this| this.child(self.zoom_dot(ix)))
                     // What a script reads of the choice: a mark with no size, in the chip of each chosen tab.
                     .when(selected, |this| this.child(probe::named(div().absolute().size(px(0.0)), move || format!("tab-select-{ix}"))))
+                    // The thin edge at its left in the colour of its project, when the person gave it one (`project_colour.rs`).
+                    .when_some(self.project_edge(tab, format!("tab-colour-{ix}")), |this, edge| this.child(edge))
                     // A right click opens the menu of the tab (the tile in it still marks its pane at once).
                     .when(!renaming, |this| {
                         let id = tab.id;
@@ -1241,6 +1243,8 @@ impl Workspace {
         let known = found.is_some();
         let root = found.as_ref().map(|found| found.root.clone());
         let locked = root.as_deref().is_some_and(|root| self.is_project_locked(root));
+        // The colour the person gave the project is a small mark after its name (`project_colour.rs`).
+        let colour = self.project_mark(root.as_deref(), "projects-chip-colour".to_string());
         let (name, branch) = match found {
             Some(found) => (projects::name_of(&found.root), found.branch),
             None => ("Projects".to_string(), None),
@@ -1250,6 +1254,7 @@ impl Workspace {
                 .icon(assets::FOLDER)
                 .bright(known)
                 .max_w(px(240.0))
+                .children(colour)
                 // A locked project has a small padlock beside its name (`project_lock.rs`), before the branch.
                 .when(locked, |chip| {
                     chip.child(probe::named(

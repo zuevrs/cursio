@@ -121,6 +121,17 @@ fn drawn(scheme: &Scheme) -> Vec<Pair> {
             }
         }
     }
+    // A Project's colour (`Theme::project`, `build100_g3`, t3) is a mark: on the grounds of the chip, the list and the menu that picks it, and on every fill that a
+    // row, a chip or a button is LIT with where it stands (not on the Board's chips or the chip of a run, which it is never drawn on). 4.5 to 1, the floor of
+    // words, in every scheme: it is worked out from the same surfaces in `Theme::inked`, so a scheme that falls under it is told which colour on which fill.
+    for (ix, ink) in theme.project.iter().enumerate() {
+        for (name, ground) in grounds {
+            add("project colours", format!("{} on {name}", PROJECT_NAMES[ix]), *ink, ground, WORDS);
+        }
+        for (name, fill) in lit_fills(&theme).into_iter().filter(|(name, _)| !name.starts_with("the Board") && !name.starts_with("the chip of a run")) {
+            add("project colours", format!("{} on {name}", PROJECT_NAMES[ix]), *ink, fill, WORDS);
+        }
+    }
     // The accent as words, drawn as it is (the lines of `accent_rules` that say `// accent: press` for a word: the port link of a tab, `Make branch`, the link
     // to a pull request, `Open` of a browser line, the label of the way on): on the pane, a card, the sheet and the sidebar. The Thread's own links go through
     // `chat_ui::code_blocks::legible`, which gives the text where the accent is not read on the pane, and are not here.
@@ -314,7 +325,7 @@ fn a_scheme_that_falls_under_a_floor_is_told_which_pair() {
 fn the_table_has_a_pair_of_each_kind_in_every_scheme() {
     for scheme in schemes::all() {
         let pairs = drawn(scheme);
-        for group in ["words", "state words", "accent", "picked", "rail", "chips", "diff", "code", "terminal"] {
+        for group in ["words", "state words", "accent", "picked", "rail", "chips", "diff", "code", "terminal", "project colours"] {
             assert!(pairs.iter().any(|pair| pair.group == group), "{}: no pair of {group}", scheme.name);
         }
         assert!(pairs.len() > 150, "{}: only {} pairs", scheme.name, pairs.len());

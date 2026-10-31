@@ -3714,6 +3714,11 @@ pub struct State {
     /// window that is closed and opened again still tells of them. A reset that passed while it was closed is not told at the start.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub limit_waits: Vec<LimitWait>,
+    /// The colour the person gave each project, as `(its root folder, the colour's word)` in the order of the folders (`theme::PROJECT_NAMES`
+    /// are the words; `workspace/project_colour.rs`). It is kept whether or not a tab of the project is open, and a layout from before the
+    /// colours has none. A word that this build does not know stays in the file until the next write and is not drawn.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub project_colours: std::collections::BTreeMap<String, String>,
 }
 
 /// The ticks of a layout, as they are held and written again at once (`State::load_from` writes what it read before the window has
@@ -3987,6 +3992,14 @@ impl State {
             }
         }
         self.locked = locked;
+        // A colour is of the project too: one that was given in a copy of it is the project's own, and where two copies say different things
+        // the first of them (in the order of the folders) stays.
+        let mut project_colours = std::collections::BTreeMap::new();
+        for (path, colour) in std::mem::take(&mut self.project_colours) {
+            let main = crate::projects::main_project_of(std::path::Path::new(&path), home);
+            project_colours.entry(main.to_string_lossy().into_owned()).or_insert(colour);
+        }
+        self.project_colours = project_colours;
         for tab in &mut self.tabs {
             if let Some(kept) = tab.kept_with.as_deref() {
                 let main = crate::projects::main_project_of(std::path::Path::new(kept), home);
@@ -5407,6 +5420,7 @@ mod tests {
             locked: vec!["/Users/me/code/app".into()],
             viewed: vec![ViewedTick { folder: "/Users/me/code/app".into(), path: "src/main.rs".into(), print: "00ff00ff00ff00ff".into() }],
             limit_waits: vec![LimitWait { thread: "5f2c".into(), name: "build".into(), resets_at: 1_790_000_000, row: None }],
+            project_colours: [("/Users/me/code/app".to_string(), "teal".to_string())].into(),
         };
         let text = serde_json::to_string(&state).unwrap();
         assert_eq!(serde_json::from_str::<State>(&text).unwrap(), state);
@@ -5989,3 +6003,6 @@ mod agents_told_tests;
 // What a Tab keeps of the panel at the right is written little and read leniently (`build100_g3`, t1 and t2).
 #[cfg(test)]
 mod panel_state_tests;
+// The colour a person gave each project is written as the folder and the colour's word and read leniently (`build100_g3`, t3).
+#[cfg(test)]
+mod project_colour_state_tests;

@@ -157,7 +157,28 @@ pub struct Theme {
     /// words, where the accent itself is pale in a dark scheme.
     pub pick: Hsla,
     pub on_pick: Hsla,
+    /// The colours a person can give a Project, in the order of `PROJECT_NAMES`: the small mark on its chip, the mark before its group in the list
+    /// of tabs and the thin edge at the left of each of its tabs (`workspace/project_colour.rs`). Each is a hue of its own at one chroma and is
+    /// worked out once for every theme (`inked`, as the quiet words are, and from the same surfaces): moved towards white or black only as far
+    /// as it takes to read `PROJECT_LEAST` to 1 on every one of them, so a mark is seen on the chip, on the list, on a picked or pointed tab and on
+    /// the menu that picks it, in a light look and in a dark one. They tell WHICH project, never how anything stands: a state has its own colours
+    /// (`waiting`, `done`, `danger`) and is never drawn with one of these.
+    pub project: [Hsla; PROJECT_COLOURS],
 }
+
+/// How many colours a Project can be given.
+pub const PROJECT_COLOURS: usize = 8;
+
+/// The words that a Project's colour is kept by and found by, in the order of the swatches: a word and not a place in a list, so that a layout
+/// keeps its meaning if a swatch is added later. They are the probe names of the swatches as well (`project-colour-red`).
+pub const PROJECT_NAMES: [&str; PROJECT_COLOURS] = ["red", "orange", "yellow", "green", "teal", "blue", "purple", "pink"];
+
+/// The hue of each, in degrees, spread so that no two of them are taken for one another once they are moved to read.
+const PROJECT_HUES: [f32; PROJECT_COLOURS] = [4.0, 26.0, 48.0, 138.0, 176.0, 212.0, 266.0, 328.0];
+
+/// The least that a Project's colour reads on any surface it is drawn on: 4.5 to 1, what is asked of words, though it is only ever a mark
+/// (his rule for the colour of a Project, `build100_g3`, t3: a mark that is worth drawing is worth seeing).
+pub const PROJECT_LEAST: f32 = 4.5;
 
 const fn c(hex: u32) -> Rgb {
     Rgb {
@@ -255,6 +276,8 @@ impl Theme {
             pane_focus: black().opacity(0.22),
             pick: accent,
             on_pick: white(),
+            // Worked out in `inked`, from the surfaces, with the quiet words.
+            project: [transparent_black(); PROJECT_COLOURS],
         }
         .inked(black())
     }
@@ -333,6 +356,7 @@ impl Theme {
             pane_focus: white().opacity(0.16),
             pick: rgb(0x1d49a3).into(),
             on_pick: white(),
+            project: [transparent_black(); PROJECT_COLOURS],
         }
         .inked(white())
     }
@@ -446,6 +470,7 @@ impl Theme {
             pane_focus: firm(fg, &[bg], if dark { 0.14 } else { 0.24 }, 1.5),
             pick: pick_of(accent, dark),
             on_pick: white(),
+            project: [transparent_black(); PROJECT_COLOURS],
         }
         .inked(text)
     }
@@ -756,8 +781,23 @@ impl Theme {
         let dim = firm(ink, &every, if dark { 0.62 } else { 0.60 }, DIM_LEAST);
         self.text_dim = apart(dim, faint, &every);
         self.text_faint = faint;
+        // A Project's colour is a mark on the chip, in the list and in the menu that picks it: it is held to the same surfaces as the words, and to the
+        // pill of the picked tab, the row of the sidebar that is pointed at and the quiet button's three states: the fills of `contrast_tests::lit_fills` that
+        // a mark stands on (not the Board's chips, where it is never drawn).
+        let ground = Hsla { a: 1.0, ..crate::design::fill(&self, crate::design::Tone::Ground) };
+        let (pill, quiet) = (crate::design::picked_look(&self), crate::design::quiet(&self));
+        let mut marks_on = every;
+        marks_on.extend([over(pill.top, ground), over(pill.bottom, ground), crate::design::hover_over(&self, self.sidebar), quiet.fill, quiet.hover, quiet.pressed]);
+        self.project = project_inks(dark, &marks_on);
         self
     }
+}
+
+/// The colours of the Projects for a look: a hue of its own each, at one chroma, taken towards white (a dark look) or black (a light one) only as
+/// far as `readable_on` needs for `PROJECT_LEAST` on every one of `surfaces`.
+fn project_inks(dark: bool, surfaces: &[Hsla]) -> [Hsla; PROJECT_COLOURS] {
+    let (saturation, lightness) = if dark { (0.72, 0.66) } else { (0.74, 0.38) };
+    PROJECT_HUES.map(|hue| readable_on(hsla(hue / 360.0, saturation, lightness, 1.0), surfaces, PROJECT_LEAST))
 }
 
 /// Opens a window the way the library has it opened (its `Root` is what the
