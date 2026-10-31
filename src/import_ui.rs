@@ -60,6 +60,8 @@ pub struct ImportView {
     /// Whether there is an import to take back.
     undoable: bool,
     scroll: ScrollHandle,
+    /// The keys part: what the keys of other terminals come to (`keys_part`).
+    keys: keys_part::KeysState,
 }
 
 /// The end of a long path, the part that says where it is.
@@ -82,6 +84,7 @@ impl ImportView {
             outcome: None,
             undoable: import::can_undo(),
             scroll: ScrollHandle::new(),
+            keys: keys_part::KeysState::default(),
         };
         window.focus(&view.focus, cx);
         view
@@ -233,6 +236,7 @@ impl ImportView {
             Some(Outcome::Failed(problem)) => out.push_str(&format!("  failed: {problem}\n")),
             None => {}
         }
+        out.push_str(&self.keys_describe());
         out.push_str(&format!("  import: {}\n", if self.can_import() { "can be done" } else { "not offered" }));
         out.push_str(&format!("  undo: {}\n", if self.undoable { "can be done" } else { "nothing to undo" }));
         out
@@ -477,7 +481,8 @@ impl Render for ImportView {
             .child(self.note(intro, theme.text_dim))
             .children(sources)
             .when_some(self.read.as_ref(), |body, read| body.child(self.read_section(read)))
-            .when_some(self.outcome_section(), |body, outcome| body.child(outcome));
+            .when_some(self.outcome_section(), |body, outcome| body.child(outcome))
+            .child(self.keys_part(cx));
         let can_import = self.can_import();
         let imported_now = matches!(self.outcome, Some(Outcome::Imported(_)));
         // Tab walks the stops of the dialog and no others: the ones of what it covers are not to be reached from it.
@@ -603,3 +608,6 @@ mod keys_tests;
 mod hostile_tests;
 #[cfg(test)]
 mod swatches_tests;
+mod keys_part;
+#[cfg(all(test, feature = "offscreen"))]
+mod keys_part_tests;

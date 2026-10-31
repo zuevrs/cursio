@@ -96,7 +96,7 @@ pub const VERBS: &[Verb] = &[
         "import",
         "bring along the font, colours and scrollback of another terminal",
         &[],
-        &["--from", "--file", "--dry-run", "--json", "--undo", "--help"],
+        &["--from", "--file", "--keys", "--dry-run", "--json", "--undo", "--help"],
         More::Paths,
     ),
     verb("browser", "a browser of its own for agents", &["open", "snapshot", "click", "type", "shot"], &["--help"], More::Nothing),

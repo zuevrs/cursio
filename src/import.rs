@@ -19,8 +19,14 @@ mod keys;
 mod kitty;
 mod tmux;
 mod zellij;
+#[cfg(feature = "gui")]
+pub mod keys_apply;
+pub mod keys_cli;
 
-pub use key_files::{KeyFound, KeySource, keys_found};
+pub use key_files::KeySource;
+// Only the window's own parts ask which files of keys there are and read them: the headless program has no window to show them in.
+#[cfg(feature = "gui")]
+pub use key_files::{KeyFound, keys_found};
 pub use keys::{KeyPlan, KeyRead, PrefixPlan};
 
 use crate::config::{CursorBlink, CursorShapeSetting};
@@ -1022,6 +1028,12 @@ const USAGE: &str = "usage: cursio import                      which terminals l
                               (a .itermcolors, a Ghostty theme, an Alacritty colour file) and not
                               the terminal's own. The config is copied to config.toml.cursio-backup-TIME first
        cursio import --undo       put the config back as it was before the last import
+       cursio import --keys [--from tmux|zellij|kitty|herdr|wezterm|alacritty|ghostty|iterm] [--file PATH] [--json]
+                              read the keys of the terminals that left a file of keys (tmux, zellij,
+                              kitty, Herdr, WezTerm, Alacritty, Ghostty, iTerm2) and say what each comes to
+                              in Cursio: the command it is for and the line of [keys] it would be, and for
+                              a key with no command of Cursio's the reason. It writes nothing: the keys are
+                              added by the button Add these keys of Settings, Appearance, Import
 ";
 
 fn json_of(imported: &Imported, path: &Path) -> serde_json::Value {
@@ -1080,14 +1092,14 @@ pub fn report(imported: &Imported, path: &Path) -> String {
 
 /// `cursio import ...`
 pub fn command(args: &[String]) -> i32 {
-    let mut from: Option<Source> = None;
-    let (mut file, mut dry, mut json, mut undo_it) = (None::<PathBuf>, false, false, false);
+    let mut from: Option<String> = None;
+    let (mut file, mut dry, mut json, mut undo_it, mut keys) = (None::<PathBuf>, false, false, false, false);
     let mut words = args.iter();
     while let Some(word) = words.next() {
         match word.as_str() {
-            "--from" => match words.next().map(|name| Source::from_word(name)) {
-                Some(Some(source)) => from = Some(source),
-                _ => {
+            "--from" => match words.next() {
+                Some(name) => from = Some(name.clone()),
+                None => {
                     eprintln!("cursio import: --from wants ghostty, wezterm, iterm, alacritty or terminal\n\n{USAGE}");
                     return 2;
                 }
@@ -1102,6 +1114,7 @@ pub fn command(args: &[String]) -> i32 {
             "--dry-run" => dry = true,
             "--json" => json = true,
             "--undo" => undo_it = true,
+            "--keys" => keys = true,
             "--help" | "-h" => {
                 print!("{USAGE}");
                 return 0;
@@ -1112,6 +1125,29 @@ pub fn command(args: &[String]) -> i32 {
             }
         }
     }
+    if keys {
+        if undo_it {
+            eprintln!("cursio import: --keys only reads, so there is nothing for --undo to take back\n\n{USAGE}");
+            return 2;
+        }
+        let source = match from.as_deref().map(KeySource::from_word) {
+            Some(None) => {
+                eprintln!("cursio import: with --keys, --from wants tmux, zellij, kitty, herdr, wezterm, alacritty, ghostty or iterm\n\n{USAGE}");
+                return 2;
+            }
+            Some(Some(source)) => Some(source),
+            None => None,
+        };
+        return keys_cli::command(source, file.as_deref(), json);
+    }
+    let from = match from.as_deref().map(Source::from_word) {
+        Some(None) => {
+            eprintln!("cursio import: --from wants ghostty, wezterm, iterm, alacritty or terminal\n\n{USAGE}");
+            return 2;
+        }
+        Some(Some(source)) => Some(source),
+        None => None,
+    };
     if undo_it {
         return match undo() {
             Ok(said) => {

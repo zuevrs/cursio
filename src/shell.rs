@@ -1075,6 +1075,7 @@ impl Shell {
         let theme = self.local().read(cx).theme;
         let found = crate::import::found();
         let view = cx.new(|cx| ImportView::new(found, theme, window, cx));
+        view.update(cx, |view, cx| view.read_keys(crate::import::keys_found(), cx));
         if let Some(source) = first {
             view.update(cx, |view, cx| view.read_source(source, cx));
         }

@@ -488,7 +488,7 @@ usage: cursio                 open the window
                               version, your config without its keys and passwords,
                               what doctor says, the end of the logs, the names and
                               states of the panes (nothing is sent; cursio report --help)
-       cursio import [--from ghostty|wezterm|iterm|alacritty|terminal] [--file PATH] [--dry-run] [--json] [--undo]
+       cursio import [--from ghostty|wezterm|iterm|alacritty|terminal] [--file PATH] [--keys] [--dry-run] [--json] [--undo]
                               bring along what you set up in another terminal: its font and
                               size, its colours (as a look of Cursio's own, called
                               \"Imported: ...\"), how much it keeps above the screen and its
@@ -496,8 +496,13 @@ usage: cursio                 open the window
                               no --from it says which terminals left settings here, and reads
                               none; --dry-run reads one and writes nothing; --file reads that
                               file (a .itermcolors, a Ghostty theme, an Alacritty colour
-                              file); --undo puts the config back as it was before the last
-                              import (a copy, config.toml.cursio-backup-TIME, is made first)
+                              file); --keys lists the keys that tmux, zellij, kitty,
+                              Herdr, WezTerm, Alacritty, Ghostty and iTerm2 left here, each
+                              with the command it comes to in Cursio, and the ones that
+                              come to none, with the reason (nothing is written; Settings,
+                              Appearance, Import adds them to [keys]); --undo puts the
+                              config back as it was before the last import (a copy,
+                              config.toml.cursio-backup-TIME, is made first)
        cursio omp-config [--machine NAME] [--profile DIR] [--json] list [--tab TAB] | get ID | set ID VALUE... | reset ID
                               read, set and reset the settings of omp (cursio omp-config --help)
        cursio actions [--json]
