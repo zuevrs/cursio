@@ -541,6 +541,9 @@ impl Workspace {
                 .top_0()
                 .left_0()
                 .size_full()
+                // The chip that opened the popover is under the layer: a second press on it is the layer's, which puts the popover away, and
+                // the chip does not hear it and open the popover again (b471). A wheel goes on to the Thread.
+                .block_mouse_except_scroll()
                 .on_mouse_down(MouseButton::Left, cx.listener(|this, _: &MouseDownEvent, window, cx| this.branch_close(window, cx)))
                 .when_some(focus, |layer, focus| {
                     layer.track_focus(&focus).on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| this.ship_key(event, window, cx)))
