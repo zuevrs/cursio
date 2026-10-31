@@ -272,3 +272,4 @@ mod picture_viewer_sheet;
 mod family_how;
 mod day_line;
 mod kept_breaks;
+mod subagent_card;

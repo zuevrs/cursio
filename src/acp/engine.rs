@@ -169,6 +169,7 @@ impl Telling {
             chat::Event::Ask { details, .. } => details.len() * 80,
             chat::Event::Plan { steps } => steps.len() * 80,
             chat::Event::Output { lines, .. } => lines.len() * 80,
+            chat::Event::Assigned { text, .. } => text.len(),
             _ => 0,
         }
     }
@@ -1232,6 +1233,7 @@ impl Engine {
             Draw::Plan(steps) => chat::Event::Plan { steps: steps.clone() },
             Draw::Asked(text, files) => chat::Event::User { text: text.clone(), queued: false, files: files.clone() },
             Draw::Output { id, lines } => chat::Event::Output { id: id.clone(), lines: lines.clone() },
+            Draw::Assigned { id, text } => chat::Event::Assigned { id: id.clone(), text: text.clone() },
         };
         self.window(out, event);
         // A call of a tool that the agent has not got says only `unknown tool`, in a row that is folded: one quiet line under it says which tool it was

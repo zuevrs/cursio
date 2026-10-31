@@ -156,6 +156,43 @@ pub(super) fn about_of(input: Option<&Value>) -> Option<String> {
         .and_then(|words| brief(words, 120))
 }
 
+/// The most characters of what a child was sent to do that are told to a window: more is cut here, with an ellipsis, so that one call can never be
+/// a report bigger than the wire carries (`osc::REPORT_LIMIT`) however long the agent's brief is.
+const MOST_ASSIGNED: usize = 8_000;
+
+/// What a call that starts a child was sent to do, whole and as the agent wrote it, for the card that rests on its row (`t2`): the `prompt` of
+/// Claude Code's `Task`, the `assignment` of omp's, the `message` of Codex's spawn. For omp's batch each task is told, under its `description` in
+/// bold where that says something other than the task itself. Nothing for an input with no words in it: a call that was sent nothing has no card.
+/// Marks that move a terminal are not words and are taken out (a line end and a tab stay).
+pub(super) fn assignment_of(input: Option<&Value>) -> Option<String> {
+    let input = input?;
+    let whole = match batch(input) {
+        Some(tasks) => tasks
+            .iter()
+            .filter_map(|task| {
+                let words = text(task, "assignment").or_else(|| text(task, "description"))?.trim();
+                if words.is_empty() {
+                    return None;
+                }
+                let name = text(task, "description").or_else(|| text(task, "id")).and_then(|name| brief(name, 80));
+                Some(match name {
+                    Some(name) if name != words => format!("**{name}**\n\n{words}"),
+                    _ => words.to_string(),
+                })
+            })
+            .collect::<Vec<_>>()
+            .join("\n\n"),
+        None => ["prompt", "assignment", "message", "context"]
+            .iter()
+            .find_map(|key| text(input, key).map(str::trim).filter(|words| !words.is_empty()))
+            .unwrap_or_default()
+            .to_string(),
+    };
+    let whole = whole.replace("\r\n", "\n").replace('\r', "\n");
+    let whole: String = whole.chars().filter(|ch| !ch.is_control() || matches!(ch, '\n' | '\t')).collect();
+    (!whole.trim().is_empty()).then(|| cut(&whole, MOST_ASSIGNED))
+}
+
 /// Whether a title says nothing of its own: it is the name of the tool, which is what an agent calls a call that it has told nothing
 /// about yet.
 pub(super) fn is_generic(title: &str, name: Option<&str>) -> bool {

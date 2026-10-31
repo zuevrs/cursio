@@ -364,6 +364,9 @@ fn format_chat_event(event: &chat::Event) -> String {
             }
             line
         }
+        // What a call that started a child was sent to do (`t2` of `build97_p3_threads_browser_computers`): the card on the row says it whole,
+        // so the replay pins the words and not only that there were some.
+        chat::Event::Assigned { id, text } => format!("Assigned id={id:?} text={text:?}"),
         chat::Event::ToolEnded { id, title, ok, details, stopped } => {
             let det: Vec<String> = details.iter().map(format_detail).collect();
             let mut line = format!("ToolEnded id={id:?} ok={ok} title={title:?}");

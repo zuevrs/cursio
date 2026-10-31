@@ -461,6 +461,11 @@ fn frame(look: &Look, parts: Parts, body: impl FnOnce(bool) -> Option<AnyElement
                 .when(!more, |this| this.child(div().w(px(12.0)).flex_none())),
         )
         .when_some(parts.line, |this, line| this.child(div().pl(px(16.0 + S2)).min_w_0().child(line)));
+    // The row of a child agent has a card of what it was sent to do, which comes after the pointer has rested on the row (`assign_card`).
+    let header = match assign_card::of(look.tool, look.view, theme, cx) {
+        Some(card) => header.tooltip_show_delay(assign_card::REST).tooltip(move |window, cx| card(window, cx)),
+        None => header,
+    };
     let header = named(header, move || format!("chat-tool-{ix}"));
     // The card hangs out to the left by the room that the header has round its picture, so that what it opens to is in line with it.
     let mut card = div().relative().flex().flex_col().ml(px(-S2)).child(header);
