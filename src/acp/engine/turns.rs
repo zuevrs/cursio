@@ -39,6 +39,11 @@ impl Engine {
             }
             let echo = !prompt.wake;
             self.save_queue();
+            // omp took the words of a message that waited behind its turn into a queue of its own (`omp/follow_up`), and a message with files is
+            // sent as a prompt of its own, which carries them: the copy of its words is taken out first, or omp would run it again without them (b478).
+            if self.opts.omp_rpc && !prompt.files.is_empty() && !prompt.text.trim().is_empty() {
+                out.push(Out::Agent(notice("omp/remove_queued_message", json!({"message": prompt.text}))));
+            }
             return self.begin_turn(prompt, echo, false, out);
         }
         if self.input_ended && !self.opts.interactive && !held {
@@ -506,7 +511,9 @@ impl Engine {
         let Some(saying) = self.queue.get(place).cloned() else { return false };
         let expected_turn = self.agent_turn_id.clone().unwrap_or_else(|| turn_id.to_string());
         let session = self.session.clone().unwrap_or_default();
-        let notice_msg = vendor.acp_quirks.promote_queued_notice(self.opts.omp_rpc, &saying.text);
+        // omp's own queue holds the words of a message and nothing else (`omp/follow_up`), and what it moves into the turn are those words: a
+        // message that has files goes the way that every agent has, as Codex's does below (b478, b441 looked at the other two agents only).
+        let notice_msg = if saying.files.is_empty() { vendor.acp_quirks.promote_queued_notice(self.opts.omp_rpc, &saying.text) } else { None };
         // Codex's request carries the words of a message and nothing else: a message that has files goes the way that every agent has (the turn is
         // stopped, and the message goes as a prompt, with its files), and never as a steer that drops them while the Thread shows it as sent with them.
         let request_msg = if self.opts.omp_rpc || !saying.files.is_empty() {
