@@ -48,7 +48,7 @@ The one search (⌘P) finds a tab, a command that was run, a file or a session b
 
 ## Download
 
-Take `Cursio-<version>-arm64.dmg` from the [Releases page](https://github.com/cursio-dev/cursio/releases). You need a Mac with Apple silicon (M1 or newer) and macOS 15 or newer.
+Take `Cursio-<version>-arm64.dmg` from the [Releases page](https://github.com/cursio-dev/cursio/releases). You need a Mac with Apple silicon (M1 or newer) and macOS 15 or newer. The window itself has been looked at on macOS 26; on macOS 15 the checks ran without a window (offscreen).
 
 This is an alpha (`0.1.0-alpha.2`) and it is not signed with an Apple developer account yet, so macOS stops it the first time and you allow it once. [docs/INSTALL.md](docs/INSTALL.md) has the checksum, the steps, what macOS asks for later, and how to take Cursio off again.
 
