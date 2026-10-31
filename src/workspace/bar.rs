@@ -1107,6 +1107,27 @@ impl Workspace {
         }
     }
 
+    /// Folds the tabs of every project but the one the tab in front is of, each into its one chip (`build96`, t4). The project of the tab in
+    /// front stays open wherever that tab stands, so the keyboard is never in a tab that is folded away and none has to be moved to; a tab that
+    /// is in no project has no chip to be folded into. With no other project to fold it says so.
+    pub(super) fn fold_all_projects(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let front = self.tab_root_at(self.active);
+        let mut others: Vec<PathBuf> = Vec::new();
+        for ix in 0..self.tabs.len() {
+            let Some(root) = self.tab_root_at(ix) else { continue };
+            if Some(&root) != front.as_ref() && !self.folded.contains(&root) && !others.contains(&root) {
+                others.push(root);
+            }
+        }
+        if others.is_empty() {
+            self.say_here("There is no other project to fold".to_string(), false, cx);
+            return;
+        }
+        for root in others {
+            self.fold_project(&root, window, cx);
+        }
+    }
+
     /// Every project's tabs back in the strip.
     pub(super) fn unfold_all(&mut self, cx: &mut Context<Self>) {
         if !self.folded.is_empty() {
