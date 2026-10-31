@@ -68,6 +68,7 @@ mod library_skills;
 mod limits;
 pub mod manager;
 mod marks;
+mod os_pty;
 mod mcp;
 mod mcp_http;
 mod mcp_setup;
