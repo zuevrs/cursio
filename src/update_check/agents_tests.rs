@@ -391,7 +391,7 @@ fn a_look_that_pauses_between_agents_makes_the_pause_and_one_that_is_not_due_mak
     assert_eq!(runs(&dir), 2);
     let begun = std::time::Instant::now();
     let same = check(program.as_os_str(), &bin(&dir), record.clone(), NOW + 1, Duration::from_secs(30));
-    assert!(begun.elapsed() < Duration::from_secs(5), "nothing is due, so nothing waits");
+    assert!(begun.elapsed() < crate::testkit::slack_below(Duration::from_secs(5), Duration::from_secs(30)), "nothing is due, so nothing waits");
     assert_eq!((same.clone(), runs(&dir)), (record, 2));
     assert_eq!(PAUSE, Duration::from_secs(2), "the programs start one at a time, two seconds apart, and not in a burst");
 }

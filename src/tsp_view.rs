@@ -2908,7 +2908,7 @@ mod tests {
             let doc = doc_of(ops);
             let began = std::time::Instant::now();
             assert_eq!(drawn(cx, doc), 7);
-            assert!(began.elapsed() < std::time::Duration::from_secs(20), "drawing the longest texts took {:?}", began.elapsed());
+            assert!(began.elapsed() < crate::testkit::slack_for(std::time::Duration::from_secs(20)), "drawing the longest texts took {:?}", began.elapsed());
         }
     }
 }

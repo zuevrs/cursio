@@ -1916,7 +1916,7 @@ mod tests {
         assert_eq!(blocks.previous_prompt(Line(0)), Some(Line(-4)));
         assert_eq!(blocks.next_prompt(Line(-(4 * count) - 1)), Some(Line(-(4 * count))));
         // 40,000 lookups and the build of all of it, a debug build or a loaded machine included, in a moment.
-        assert!(started.elapsed() < Duration::from_secs(10), "{:?}", started.elapsed());
+        assert!(started.elapsed() < crate::testkit::slack_for(Duration::from_secs(10)), "{:?}", started.elapsed());
     }
 
     #[test]

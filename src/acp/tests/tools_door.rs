@@ -158,7 +158,7 @@ fn the_door_is_shut_when_the_agent_ends() {
     talk.ev(Ev::Gone(Some(1)));
     let began = std::time::Instant::now();
     while TcpStream::connect(&address).is_ok() {
-        assert!(began.elapsed() < Wait::from_secs(10), "the door is still open after the agent ended");
+        assert!(began.elapsed() < crate::testkit::slack_for(Wait::from_secs(10)), "the door is still open after the agent ended");
         std::thread::sleep(Wait::from_millis(50));
     }
 }

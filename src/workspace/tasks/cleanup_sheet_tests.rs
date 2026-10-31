@@ -129,7 +129,7 @@ fn report(cx: &mut TestAppContext, scene: &Scene) -> String {
 /// Frames until what the sheet says has `words` in it (git is asked and deletes away from the window), and what it said.
 fn until(cx: &mut TestAppContext, scene: &Scene, words: &str) -> String {
     let mut shown = String::new();
-    for _ in 0..40 {
+    for _ in 0..40 * crate::testkit::slack() {
         frame(cx, scene);
         shown = report(cx, scene);
         if shown.contains(words) {
@@ -142,7 +142,7 @@ fn until(cx: &mut TestAppContext, scene: &Scene, words: &str) -> String {
 
 /// Frames until the sheet is put away.
 fn until_gone(cx: &mut TestAppContext, scene: &Scene) {
-    for _ in 0..40 {
+    for _ in 0..40 * crate::testkit::slack() {
         frame(cx, scene);
         if cx.update(|cx| scene.workspace.read(cx).task.is_none()) {
             return;
@@ -227,7 +227,7 @@ fn a_branch_that_git_does_not_see_as_merged_is_asked_about_a_second_time_and_one
 
     // One Undo, and both are back at the tips they had.
     cx.update(|cx| scene.workspace.update(cx, |ws, cx| ws.undo_branch_cleanup(None, project.clone(), batch, cx)));
-    for _ in 0..40 {
+    for _ in 0..40 * crate::testkit::slack() {
         frame(cx, &scene);
         if line(cx, &scene).is_some_and(|(words, _)| words.starts_with("Brought back")) {
             break;

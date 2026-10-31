@@ -1552,7 +1552,7 @@ mod tests {
         assert!(error.contains("me@devbox.example.com"), "it says which: {error}");
         let error = history.unwrap_err();
         assert!(error.contains("the other computer did not answer in 1s"), "{error}");
-        assert!(took < Duration::from_secs(4), "the questions waited for the far end: {took:?}");
+        assert!(took < crate::testkit::slack_below(Duration::from_secs(4), Duration::from_secs(6)), "the questions waited for the far end: {took:?}");
         // A far end that answers in time is as it was.
         let quick = Fake::new("ssh-quick", "echo fine");
         let done = Over::standing_in(quick.program(), &machine()).run("ls").unwrap();
@@ -1637,7 +1637,7 @@ mod tests {
             .spawn()
             .unwrap();
         if ended_first {
-            let until = std::time::Instant::now() + Duration::from_secs(10);
+            let until = std::time::Instant::now() + crate::testkit::slack_for(Duration::from_secs(10));
             while child.try_wait().unwrap().is_none() {
                 assert!(std::time::Instant::now() < until, "the stand-in did not end ({printed} bytes do not fit in a pipe?)");
                 std::thread::sleep(Duration::from_millis(1));
@@ -1828,7 +1828,7 @@ mod tests {
         let fake = Fake::new("ssh-silent", "sleep 30");
         let started = std::time::Instant::now();
         let error = connect_with(fake.program(), &machine(), Duration::from_secs(1)).unwrap_err();
-        assert!(started.elapsed() < Duration::from_secs(10));
+        assert!(started.elapsed() < crate::testkit::slack_below(Duration::from_secs(10), Duration::from_secs(30)));
         assert!(error.to_string().contains("did not answer"), "{error}");
     }
 
@@ -1851,7 +1851,7 @@ mod tests {
         // Mended to the new fact (fix129, c7): the bound of lines ends it at once, and the person is told what it is. It was only
         // that the error was not empty, and a login that prints for ever was said to have closed the connection without saying why.
         assert_eq!(error.to_string(), TALKING_LOGIN);
-        assert!(started.elapsed() < Duration::from_secs(20), "it was waited for {:?}", started.elapsed());
+        assert!(started.elapsed() < crate::testkit::slack_below(Duration::from_secs(20), Duration::from_secs(30)), "it was waited for {:?}", started.elapsed());
     }
 
     #[test]
@@ -1869,7 +1869,7 @@ mod tests {
         let error = connect_with(fake.program(), &machine(), Duration::from_secs(60)).unwrap_err();
         let talked = std::fs::metadata(&began).and_then(|meta| meta.modified()).expect("the stand-in ran").elapsed().unwrap_or_default();
         let _ = std::fs::remove_file(&began);
-        assert!(talked < Duration::from_secs(5), "it was waited for {talked:?} after the far end began: {error}");
+        assert!(talked < crate::testkit::slack_below(Duration::from_secs(5), Duration::from_secs(30)), "it was waited for {talked:?} after the far end began: {error}");
         // Mended to the new fact (fix129, c7): it was `without saying why`, which is what a far end that talks and never says the line
         // looked like. It is told as the login that talks now; that it ended by the long line and not by the clock is the time above.
         assert_eq!(error.to_string(), TALKING_LOGIN, "it ended for another reason than the long line: {error}");

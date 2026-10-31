@@ -82,7 +82,7 @@ fn a_folder_that_refuses_a_thousand_saves_leaves_the_layout_whole_and_the_save_a
     }
     let took = started.elapsed();
     assert_eq!(told, BTreeMap::from([("permission was denied".to_string(), 1_000)]), "every refusal has the same plain words");
-    assert!(took < std::time::Duration::from_secs(10), "a refused save does not hold the window's thread: 1,000 of them took {took:?}");
+    assert!(took < crate::testkit::slack_for(std::time::Duration::from_secs(10)), "a refused save does not hold the window's thread: 1,000 of them took {took:?}");
     assert!(std::fs::read(&path).unwrap() == old, "the old layout is whole");
     assert_eq!(names_in(&dir), ["state.json"], "no piece is left");
 

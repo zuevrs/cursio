@@ -95,7 +95,7 @@ fn a_thread_that_is_named_by_its_build_is_waited_for_until_it_says_it_is_ready_a
     // The Thread starts (it asks for pastes and says it is starting), and then says that it is ready.
     server.feed_test_pane(2, "\x1b[?2004hstarting agent\u{2026}\r\n");
     server.feed_test_pane(2, "Agent \u{b7} ~/p\r\nCtrl-C stops what it is doing \u{b7} Ctrl-D leaves\r\n");
-    let said = typed.recv_timeout(Duration::from_secs(3)).expect("the prompt is said when the Thread is ready");
+    let said = typed.recv_timeout(crate::testkit::slack_for(Duration::from_secs(3))).expect("the prompt is said when the Thread is ready");
     assert_eq!(said, b"\x1b[200~do the work\x1b[201~");
     assert_eq!(call.join().unwrap(), Ok(0));
 }
@@ -175,8 +175,8 @@ fn today_a_prompt_for_a_thread_that_has_printed_nothing_is_typed_as_keys_and_one
     let mut line = Line::over(client_stream).unwrap();
     prompt_agent_from(&mut line, None, 2, "do the work", false, Some(Duration::from_secs(3))).unwrap();
     prompt_agent_from(&mut line, None, 3, "do the work", false, Some(Duration::from_secs(3))).unwrap();
-    assert_eq!(silent.recv_timeout(Duration::from_secs(3)).unwrap(), b"do the work");
-    assert_eq!(asked.recv_timeout(Duration::from_secs(3)).unwrap(), b"\x1b[200~do the work\x1b[201~");
+    assert_eq!(silent.recv_timeout(crate::testkit::slack_for(Duration::from_secs(3))).unwrap(), b"do the work");
+    assert_eq!(asked.recv_timeout(crate::testkit::slack_for(Duration::from_secs(3))).unwrap(), b"\x1b[200~do the work\x1b[201~");
 }
 
 /// What a pane shows, as `cursio read` does.

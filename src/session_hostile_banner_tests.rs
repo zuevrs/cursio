@@ -57,7 +57,7 @@ fn a_login_that_talks_more_than_is_skipped_is_refused_at_once_and_in_words() {
         let far = StandIn::after(name, before);
         let began = Instant::now();
         let failed = far.session(Duration::from_secs(20), Pace::FAR).err().unwrap_or_else(|| panic!("{name}: a login that talks that much is not a connection"));
-        assert!(began.elapsed() < Duration::from_secs(10), "{name}: the window waited {:?} for a login that was cut at once", began.elapsed());
+        assert!(began.elapsed() < crate::testkit::slack_below(Duration::from_secs(10), Duration::from_secs(20)), "{name}: the window waited {:?} for a login that was cut at once", began.elapsed());
         let said = failed.to_string();
         plain(&said);
         assert!(said.contains(remote::TALKING_LOGIN), "{name}: {said}");
@@ -87,7 +87,7 @@ fn a_banner_that_never_ends_is_cut_at_a_size_and_says_so() {
     let far = StandIn::after("no-newline-10m", "head -c 10485760 /dev/zero | tr '\\000' 'x'");
     let began = Instant::now();
     let failed = far.session(Duration::from_secs(20), Pace::FAR).err().expect("a banner that is never over is not a connection");
-    assert!(began.elapsed() < Duration::from_secs(10), "the window waited {:?} for a banner that was cut at once", began.elapsed());
+    assert!(began.elapsed() < crate::testkit::slack_below(Duration::from_secs(10), Duration::from_secs(20)), "the window waited {:?} for a banner that was cut at once", began.elapsed());
     let said = failed.to_string();
     plain(&said);
     assert!(!said.contains("closed the connection"), "the window cut it, the far end did not close it: {said}");
@@ -104,7 +104,7 @@ fn a_banner_that_never_ends_is_cut_at_a_size_and_says_so() {
     );
     let began = Instant::now();
     let failed = far.session(Duration::from_secs(20), Pace::FAR).err().expect("a banner that is never over is not a connection");
-    assert!(began.elapsed() < Duration::from_secs(10), "{:?}", began.elapsed());
+    assert!(began.elapsed() < crate::testkit::slack_below(Duration::from_secs(10), Duration::from_secs(20)), "{:?}", began.elapsed());
     let said = failed.to_string();
     plain(&said);
     assert!(said.contains(remote::TALKING_LOGIN), "{said}");
@@ -118,7 +118,10 @@ fn a_far_end_that_says_nothing_is_waited_for_as_long_as_it_was_given_and_no_long
     let began = Instant::now();
     let failed = far.session(Duration::from_secs(2), Pace::FAR).err().expect("nothing was said");
     let waited = began.elapsed();
-    assert!(waited >= Duration::from_secs(2) && waited < Duration::from_secs(10), "{waited:?}");
+    assert!(
+        waited >= Duration::from_secs(2) && waited < crate::testkit::slack_below(Duration::from_secs(10), Duration::from_secs(30)),
+        "{waited:?}"
+    );
     let said = failed.to_string();
     plain(&said);
     assert!(said.contains("did not answer within 2 seconds"), "{said}");
@@ -166,7 +169,7 @@ fn what_a_login_prompts_for_is_answered_by_nobody_and_does_not_hold_the_window()
     let far = StandIn::new("prompts", 7, vec![info(7)], "printf 'Password:'; exec sleep 30");
     let began = Instant::now();
     let failed = far.session(Duration::from_secs(2), Pace::FAR).err().expect("a prompt is not a connection");
-    assert!(began.elapsed() < Duration::from_secs(10), "{:?}", began.elapsed());
+    assert!(began.elapsed() < crate::testkit::slack_below(Duration::from_secs(10), Duration::from_secs(30)), "{:?}", began.elapsed());
     plain(&failed.to_string());
     let pid = far.pid().expect("the stand-in began");
     assert!(within(Duration::from_secs(5), || !alive(pid)), "the far end that prompts is still running");

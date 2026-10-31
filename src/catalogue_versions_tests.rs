@@ -155,11 +155,14 @@ fn a_file_that_cannot_be_read_or_written_is_no_error_and_the_list_is_the_one_tha
 fn two_programs_that_each_wait_a_second_are_listed_together_in_under_a_second_and_a_half() {
     let dir = folder("together");
     let log = dir.join("log");
+    // The PACE is what the slack of the machine stretches: each program waits `pause` seconds, and the bound is stretched with it, so that the line
+    // between "together" (one wait and what a busy machine adds to it) and "one after the other" (two waits) is where it is on a quiet Mac.
+    let pause = crate::testkit::slack();
     for name in ["omp", "pi"] {
         crate::testkit::stage::executable(
             &dir.join("bin").join(name),
             format!(
-                "#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then echo 'start {name}' >> '{log}'; sleep 1; echo 'end {name}' >> '{log}'; echo '{name} 1.0'; fi\n",
+                "#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then echo 'start {name}' >> '{log}'; sleep {pause}; echo 'end {name}' >> '{log}'; echo '{name} 1.0'; fi\n",
                 log = log.display()
             ),
         );
@@ -174,7 +177,7 @@ fn two_programs_that_each_wait_a_second_are_listed_together_in_under_a_second_an
     // Both began before either ended: that is the proof, whatever the load of the Mac does to the clock.
     let said: Vec<String> = std::fs::read_to_string(&log).unwrap().lines().map(str::to_string).collect();
     assert!(said[..2].iter().all(|line| line.starts_with("start ")), "{said:?}");
-    assert!(took < Duration::from_millis(1600), "one after the other would be two seconds: {took:?}");
+    assert!(took < crate::testkit::slack_for(Duration::from_millis(1600)), "one after the other would be {:?}: {took:?}", Duration::from_secs(2) * pause);
     let _ = std::fs::remove_dir_all(&dir);
 }
 

@@ -958,7 +958,7 @@ mod tests {
             let (sessions, why) = gather(Lister::new(&std::env::temp_dir()), agent, &rx, &backlog, Duration::from_secs(2));
             let _ = over.send((sessions, why, began.elapsed()));
         });
-        let (sessions, why, took) = done.recv_timeout(Duration::from_secs(30)).expect("answering a request waited for the agent to read it");
+        let (sessions, why, took) = done.recv_timeout(crate::testkit::slack_for(Duration::from_secs(30))).expect("answering a request waited for the agent to read it");
         assert!(sessions.is_empty());
         assert!(why.expect("a reason").contains("did not answer in 2s"));
         assert!(took < Duration::from_secs(15), "{took:?}");

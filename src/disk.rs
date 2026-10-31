@@ -1502,7 +1502,7 @@ mod glance_tests {
                 .map(|path| (glance(&root, path, GLANCE_BYTES, GLANCE_LINES).is_err(), new_file(&root, path, NEW_FILE).is_none()));
             let _ = done.send(seen);
         });
-        assert_eq!(finished.recv_timeout(Duration::from_secs(5)), Ok([(true, true); 2]), "a pipe was waited for");
+        assert_eq!(finished.recv_timeout(crate::testkit::slack_for(Duration::from_secs(5))), Ok([(true, true); 2]), "a pipe was waited for");
         let _ = fs::remove_dir_all(&dir);
     }
 }

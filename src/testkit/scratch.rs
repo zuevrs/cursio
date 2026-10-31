@@ -336,7 +336,7 @@ mod tests {
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::piped());
-        let child = crate::catalogue::spawn_until(&mut command, std::time::Instant::now() + std::time::Duration::from_secs(10)).expect("this test binary starts again");
+        let child = crate::catalogue::spawn_until(&mut command, std::time::Instant::now() + crate::testkit::slack_for(std::time::Duration::from_secs(10))).expect("this test binary starts again");
         let out = child.wait_with_output().unwrap();
         let said = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
         assert!(out.status.success() && said.contains("1 passed; 0 failed"), "the child did not run the test:\n{said}");

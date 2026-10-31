@@ -120,7 +120,7 @@ fn load_within(kind: Kind, path: PathBuf) -> Result<std::io::Result<Vec<String>>
     std::thread::spawn(move || {
         let _ = sent.send(load(kind, &path));
     });
-    received.recv_timeout(Duration::from_secs(20)).map_err(|_| "it waits for the file for ever".to_string())
+    received.recv_timeout(crate::testkit::slack_for(Duration::from_secs(20))).map_err(|_| "it waits for the file for ever".to_string())
 }
 
 #[test]

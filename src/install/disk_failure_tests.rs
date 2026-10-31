@@ -95,7 +95,7 @@ fn a_settings_file_of_forty_megabytes_is_changed_whole_in_a_bounded_time_and_nev
     let wrote = rewrite(&path, |text| crate::vendors::claude::claude_add(text).map(|done| done.map(|(text, _)| text)));
     let took = started.elapsed();
     eprintln!("a change of a settings file of {} MB took {took:?}", big.len() >> 20);
-    assert!(took < std::time::Duration::from_secs(30), "forty megabytes took {took:?}");
+    assert!(took < crate::testkit::slack_for(std::time::Duration::from_secs(30)), "forty megabytes took {took:?}");
     // Either the hooks are in it and it is JSON, or it is refused in words and is the file it was: never half of either.
     match wrote {
         Ok(Wrote::Changed { .. }) => {

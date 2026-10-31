@@ -268,7 +268,7 @@ fn a_message_of_a_megabyte_is_cut_whole_and_the_summary_stays_in_its_bound() {
     let text = of_rows(&items, "Claude Code", folder()).unwrap();
     assert!(text.chars().count() <= MOST, "{}", text.chars().count());
     assert!(text.contains("\u{2026}"), "the cut says that it is one");
-    assert!(began.elapsed() < std::time::Duration::from_secs(20), "a megabyte is read at most once: {:?}", began.elapsed());
+    assert!(began.elapsed() < crate::testkit::slack_for(std::time::Duration::from_secs(20)), "a megabyte is read at most once: {:?}", began.elapsed());
     // The cut is where a sentence ends.
     let first = text.split("First message:\n").nth(1).unwrap().lines().next().unwrap();
     assert!(first.trim_end_matches('\u{2026}').ends_with("and here."), "{first}");

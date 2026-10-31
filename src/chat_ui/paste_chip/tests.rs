@@ -104,7 +104,7 @@ fn the_tooltip_is_the_first_eight_lines_each_cut_and_then_what_the_keys_do() {
     let started = Instant::now();
     let seen = tip(&huge).unwrap();
     assert_eq!(seen.chars().count(), TIP_WIDTH);
-    assert!(started.elapsed().as_millis() < 250, "the tip of 20 MB took {:?}", started.elapsed());
+    assert!(started.elapsed() < crate::testkit::slack_for(std::time::Duration::from_millis(250)), "the tip of 20 MB took {:?}", started.elapsed());
     // The kind says the same, and a mention's kinds say nothing of the sort.
     assert_eq!(Kind::Paste.tip(&nine), tip(&nine));
     assert_eq!(Kind::Diff.tip(&nine), None);

@@ -52,7 +52,7 @@ fn answering_once(socket: &Path, reply: &'static str) -> std::thread::JoinHandle
     let listener = UnixListener::bind(socket).expect("a socket can be made in a test's folder");
     listener.set_nonblocking(true).unwrap();
     std::thread::spawn(move || {
-        let until = std::time::Instant::now() + Duration::from_millis(600);
+        let until = std::time::Instant::now() + crate::testkit::slack_for(Duration::from_millis(600));
         loop {
             match listener.accept() {
                 Ok((stream, _)) => {

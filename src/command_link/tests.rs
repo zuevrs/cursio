@@ -387,7 +387,7 @@ fn a_shell_that_does_not_answer_in_time_is_left_alone() {
     let shell = stand_in_shell(&mac, "exec sleep 30");
     let started = std::time::Instant::now();
     let text = crate::agents::login_shell_output(&shell, "ignored", Duration::from_millis(400));
-    assert!(started.elapsed() < Duration::from_secs(10), "it is not waited for");
+    assert!(started.elapsed() < crate::testkit::slack_below(Duration::from_secs(10), Duration::from_secs(30)), "it is not waited for");
     assert_eq!(path_from(&text), None);
 }
 

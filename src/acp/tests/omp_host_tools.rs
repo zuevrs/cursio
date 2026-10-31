@@ -148,7 +148,7 @@ while True:
     // Under a load of >100 (two concurrent gate runs), spawning `python3` and three `sh` child
     // processes in sequence can take over 2 s of wall time; the loop exits as soon as `Done`
     // arrives (~60 ms on a quiet machine).
-    let deadline = Instant::now() + Duration::from_secs(30);
+    let deadline = Instant::now() + crate::testkit::slack_for(Duration::from_secs(30));
     let mut sent_prompt = false;
     let mut turn_finished = false;
     while Instant::now() < deadline && !turn_finished {
@@ -359,7 +359,7 @@ while True:
     }
 
     // 1. Run parallel host_tool_calls where slow-1 only succeeds if fast-2 and fast-3 run concurrently.
-    let deadline = Instant::now() + Duration::from_secs(30);
+    let deadline = Instant::now() + crate::testkit::slack_for(Duration::from_secs(30));
     let mut sent_parallel = false;
     let mut parallel_how = None;
     while Instant::now() < deadline && parallel_how.is_none() {
@@ -402,7 +402,7 @@ while True:
             let _ = agent.to.send(line);
         }
     }
-    let cancel_deadline = Instant::now() + Duration::from_secs(30);
+    let cancel_deadline = Instant::now() + crate::testkit::slack_for(Duration::from_secs(30));
     let mut sent_cancel = false;
     let mut cancel_done = false;
     while Instant::now() < cancel_deadline && !cancel_done {

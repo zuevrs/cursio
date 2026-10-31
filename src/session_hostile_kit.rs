@@ -10,6 +10,7 @@ use futures::channel::mpsc::{UnboundedReceiver, unbounded};
 use std::io::Read as _;
 use std::sync::atomic::AtomicUsize;
 use crate::testkit::scratch::Scratch;
+use crate::testkit::slack_for;
 use crate::testkit::stage;
 use std::path::{Path, PathBuf};
 
@@ -53,6 +54,29 @@ pub(super) const TRY: &str = "n=$(cat \"$D/n\" 2>/dev/null || echo 0); n=$((n+1)
 /// The name of the environment switch that makes a stand-in end at once, before it does anything: the first run of a new program (see
 /// `StandIn::new`), which is made only to have the system look at it.
 const WARM_SWITCH: &str = "CURSIO_STAND_IN_WARM";
+
+/// The number that a script keeps in the file `path` (`TRY`), 0 where the file is not there yet. The script truncates the file and writes the
+/// number a moment later, and a busy machine can fail a read for a moment too: a test that took either for "never started" counted no start at
+/// all (`0 starts of the far end in 4.5 s`, in a run of the whole suite with every program started late), so the file is read again until it
+/// holds a number.
+pub(super) fn count_in(path: &Path) -> usize {
+    let until = Instant::now() + slack_for(Duration::from_secs(1));
+    loop {
+        match std::fs::read_to_string(path) {
+            Ok(text) => {
+                if let Ok(count) = text.trim().parse() {
+                    return count;
+                }
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return 0,
+            Err(_) => {}
+        }
+        if Instant::now() >= until {
+            return 0;
+        }
+        std::thread::sleep(Duration::from_millis(2));
+    }
+}
 
 /// Whether the process `pid` is still there (`kill` with no signal).
 pub(super) fn alive(pid: i32) -> bool {
@@ -102,9 +126,9 @@ impl StandIn {
         self.dir.path()
     }
 
-    /// How many times it was started (the file of `TRY`).
+    /// How many times it was started (the file of `TRY`, read by `count_in`).
     pub(super) fn tries(&self) -> usize {
-        std::fs::read_to_string(self.folder().join("n")).ok().and_then(|text| text.trim().parse().ok()).unwrap_or(0)
+        count_in(&self.folder().join("n"))
     }
 
     /// The process number of its last start, if it began.
@@ -459,9 +483,10 @@ pub(super) fn heard_at(session: &Session) -> Instant {
     lock(&session.shared.pulse).heard
 }
 
-/// Waits until `done` says so, for as long as `wait`. Whether it did.
+/// Waits until `done` says so, for as long as `wait` stretched by the slack of the machine (a deadline that only ends a state that never comes, and
+/// no pace: every caller asks for something to HAPPEN, none for it not to). Whether it did.
 pub(super) fn within(wait: Duration, mut done: impl FnMut() -> bool) -> bool {
-    let until = Instant::now() + wait;
+    let until = Instant::now() + slack_for(wait);
     loop {
         if done() {
             return true;

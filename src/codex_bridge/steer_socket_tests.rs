@@ -68,7 +68,7 @@ fn a_long_temporary_folder_leaves_the_steering_socket_a_name_that_fits_and_a_sho
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::piped());
-        let child = crate::catalogue::spawn_until(&mut command, std::time::Instant::now() + std::time::Duration::from_secs(10)).expect("this test binary starts again");
+        let child = crate::catalogue::spawn_until(&mut command, std::time::Instant::now() + crate::testkit::slack_for(std::time::Duration::from_secs(10))).expect("this test binary starts again");
         let out = child.wait_with_output().unwrap();
         let said = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
         assert!(out.status.success() && said.contains("1 passed; 0 failed"), "a temporary folder of {bytes} bytes:\n{said}");

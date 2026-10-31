@@ -210,7 +210,7 @@ fn a_hostile_head_is_nothing_and_is_answered_at_once() {
             assert_eq!(answer, Answer::Nothing, "{:?}", head.chars().take(80).collect::<String>());
         }
     }
-    assert!(started.elapsed() < std::time::Duration::from_secs(1), "it took {:?}", started.elapsed());
+    assert!(started.elapsed() < crate::testkit::slack_for(std::time::Duration::from_secs(1)), "it took {:?}", started.elapsed());
 }
 
 #[test]

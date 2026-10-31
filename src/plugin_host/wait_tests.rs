@@ -419,8 +419,9 @@ fn budgets(backoff: Duration) -> Budgets {
     }
 }
 
+/// Waits for `done` to be true, for as long as `limit` stretched by the slack (a deadline for a state, no pace).
 fn wait_until(limit: Duration, mut done: impl FnMut() -> bool) -> bool {
-    let end = Instant::now() + limit;
+    let end = Instant::now() + crate::testkit::slack_for(limit);
     while Instant::now() < end {
         if done() {
             return true;

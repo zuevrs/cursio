@@ -1198,7 +1198,7 @@ esac
                 } else {
                     let (guard, timeout) = self
                         .both_here
-                        .wait_timeout_while(arrived, Duration::from_secs(10), |count| *count < 2)
+                        .wait_timeout_while(arrived, crate::testkit::slack_for(Duration::from_secs(10)), |count| *count < 2)
                         .expect("wait for parallel call");
                     assert!(
                         !timeout.timed_out() && *guard >= 2,

@@ -791,7 +791,7 @@ mod tests {
     fn until(what: &str, mut so: impl FnMut() -> bool) {
         let began = Instant::now();
         while !so() {
-            assert!(began.elapsed() < Duration::from_secs(30), "waited for {what}");
+            assert!(began.elapsed() < crate::testkit::slack_for(Duration::from_secs(30)), "waited for {what}");
             std::thread::sleep(Duration::from_millis(20));
         }
     }
@@ -862,8 +862,17 @@ mod tests {
         sync_with(&standin.program, UNIT, &machine(name), &[forward(name, local, 8080, true)]);
         until("it to start", || standin.started() == 1);
         assert_eq!(state(name, local), Some(State::Starting));
-        // What ssh would have done: it holds the port.
-        let held = TcpListener::bind((Ipv4Addr::LOCALHOST, local)).unwrap();
+        // What ssh would have done: it holds the port. The forward looks at the port now and then by binding it for a moment (`taken`), and a bind of the
+        // test's at that moment is refused: it is made again until the look is over.
+        let held = {
+            let until = Instant::now() + crate::testkit::slack_for(Duration::from_secs(5));
+            loop {
+                match TcpListener::bind((Ipv4Addr::LOCALHOST, local)) {
+                    Err(error) if error.kind() == std::io::ErrorKind::AddrInUse && Instant::now() < until => std::thread::sleep(Duration::from_millis(5)),
+                    other => break other.unwrap(),
+                }
+            }
+        };
         until("it to be listening", || state(name, local) == Some(State::Listening));
         assert!(describe(name).contains(&format!("{local} -> 8080: listening")), "{}", describe(name));
         let said = std::fs::read_to_string(standin.dir.join("args")).unwrap();

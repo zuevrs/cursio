@@ -87,7 +87,7 @@ fn a_command_that_is_still_going_at_the_hold_is_stopped_there_and_ends_with_a_re
     runner.runs_to_its_limit();
     let began = Instant::now();
     let (failed, said) = called(&door, "pane_wait", json!({"pane": "3", "timeout": 100}));
-    assert!(began.elapsed() < Duration::from_secs(5), "the call ran to the 115 seconds of its own limit: {:?}", began.elapsed());
+    assert!(began.elapsed() < crate::testkit::slack_below(Duration::from_secs(5), Duration::from_secs(115)), "the call ran to the 115 seconds of its own limit: {:?}", began.elapsed());
     // A result and not an error: nothing went wrong, and the client's own time did not run out.
     assert!(!failed, "{said}");
     assert!(said.starts_with("pane_wait is still running after a moment"), "{said}");

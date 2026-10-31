@@ -4566,7 +4566,7 @@ mod tests {
             server.feed_test_pane(2, "Ctrl-C stops what it is doing\n");
             let s = server.clone();
             std::thread::spawn(move || {
-                let _ = child_rx.recv_timeout(Duration::from_secs(2));
+                let _ = child_rx.recv_timeout(crate::testkit::slack_for(Duration::from_secs(2)));
                 s.say_test_pane(2, AgentState::Working, Some("codex"), None);
                 s.say_test_pane(2, AgentState::Done, Some("codex"), Some("started and done"));
             });
@@ -4589,7 +4589,7 @@ mod tests {
             server.say_test_pane(2, AgentState::Done, Some("codex"), Some("prior"));
             let s = server.clone();
             std::thread::spawn(move || {
-                let _ = child_rx.recv_timeout(Duration::from_secs(2));
+                let _ = child_rx.recv_timeout(crate::testkit::slack_for(Duration::from_secs(2)));
                 s.say_test_pane(2, AgentState::Working, Some("codex"), None);
                 s.say_test_pane(2, AgentState::Done, Some("codex"), Some("prompt done"));
             });

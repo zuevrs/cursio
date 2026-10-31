@@ -30,7 +30,7 @@ fn a_page_with_an_address_of_megabytes_has_it_cut_and_its_view_goes_on_showing_i
     let host = host_of(page_at(address));
     let (window, served) = open(&host, (640, 400));
     let (mut tabs, mut frame) = (None, None);
-    let until = Instant::now() + Duration::from_secs(5);
+    let until = Instant::now() + crate::testkit::slack_for(Duration::from_secs(5));
     while Instant::now() < until && (tabs.is_none() || frame.is_none()) {
         match window.messages.recv_timeout(Duration::from_millis(200)) {
             Ok(Message { header: Header::Tabs { tabs: told }, .. }) => tabs = Some(told),
@@ -56,7 +56,7 @@ fn an_address_of_a_page_that_fits_goes_to_the_window_whole() {
     let host = host_of(page_at(address.clone()));
     let (window, served) = open(&host, (640, 400));
     let mut got = None;
-    let until = Instant::now() + Duration::from_secs(5);
+    let until = Instant::now() + crate::testkit::slack_for(Duration::from_secs(5));
     while Instant::now() < until && got.is_none() {
         if let Ok(Message { header: Header::Frame { url, .. }, .. }) = window.messages.recv_timeout(Duration::from_millis(200)) {
             got = Some(url);

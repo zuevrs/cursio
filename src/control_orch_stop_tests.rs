@@ -39,7 +39,7 @@ fn interrupt_kind_and_agent_stop_cancel_thread_tsp_and_terminal_and_refuse_own_p
     server.say_test_pane(2, AgentState::Working, Some("codex"), Some("Running tests"));
     let s2 = server.clone();
     let handle_thread = std::thread::spawn(move || {
-        let bytes = thread_rx.recv_timeout(Duration::from_secs(2)).expect("thread cancel bytes");
+        let bytes = thread_rx.recv_timeout(crate::testkit::slack_for(Duration::from_secs(2))).expect("thread cancel bytes");
         assert_eq!(
             bytes,
             crate::chat::input_command(&crate::chat::Input::Cancel).into_bytes()
@@ -58,7 +58,7 @@ fn interrupt_kind_and_agent_stop_cancel_thread_tsp_and_terminal_and_refuse_own_p
     server.say_test_pane(3, AgentState::Working, Some("claude"), Some("Editing file"));
     let s3 = server.clone();
     let handle_term = std::thread::spawn(move || {
-        let bytes = term_rx.recv_timeout(Duration::from_secs(2)).expect("terminal escape bytes");
+        let bytes = term_rx.recv_timeout(crate::testkit::slack_for(Duration::from_secs(2))).expect("terminal escape bytes");
         assert_eq!(bytes, b"\x1b".to_vec());
         s3.say_test_pane(3, AgentState::Done, Some("claude"), Some("Interrupted"));
     });
@@ -88,7 +88,7 @@ fn agent_prompt_with_interrupt_stops_first_then_prompts_and_waits_for_the_new_tu
     server.say_test_pane(2, AgentState::Working, Some("codex"), Some("Turn 1"));
     let s2 = server.clone();
     let handle = std::thread::spawn(move || {
-        let cancel_bytes = child_rx.recv_timeout(Duration::from_secs(2)).expect("cancel bytes first");
+        let cancel_bytes = child_rx.recv_timeout(crate::testkit::slack_for(Duration::from_secs(2))).expect("cancel bytes first");
         assert_eq!(
             cancel_bytes,
             crate::chat::input_command(&crate::chat::Input::Cancel).into_bytes()
@@ -96,7 +96,7 @@ fn agent_prompt_with_interrupt_stops_first_then_prompts_and_waits_for_the_new_tu
         s2.say_test_pane(2, AgentState::Done, Some("codex"), Some("Cancelled"));
         // Next comes the new prompt (`say_with` sends the prompt text and then `\r`).
         let mut received = Vec::new();
-        while let Ok(chunk) = child_rx.recv_timeout(Duration::from_millis(400)) {
+        while let Ok(chunk) = child_rx.recv_timeout(crate::testkit::slack_for(Duration::from_millis(400))) {
             received.extend_from_slice(&chunk);
             if received.ends_with(b"\r") {
                 break;
@@ -115,14 +115,14 @@ fn agent_prompt_with_interrupt_stops_first_then_prompts_and_waits_for_the_new_tu
     server.say_test_pane(3, AgentState::Working, Some("codex"), Some("Long turn"));
     let s3 = server.clone();
     let handle_wait = std::thread::spawn(move || {
-        let cancel_bytes = child_rx2.recv_timeout(Duration::from_secs(2)).expect("cancel bytes");
+        let cancel_bytes = child_rx2.recv_timeout(crate::testkit::slack_for(Duration::from_secs(2))).expect("cancel bytes");
         assert_eq!(
             cancel_bytes,
             crate::chat::input_command(&crate::chat::Input::Cancel).into_bytes()
         );
         s3.say_test_pane(3, AgentState::Done, Some("codex"), Some("Cancelled"));
         let mut received = Vec::new();
-        while let Ok(chunk) = child_rx2.recv_timeout(Duration::from_millis(400)) {
+        while let Ok(chunk) = child_rx2.recv_timeout(crate::testkit::slack_for(Duration::from_millis(400))) {
             received.extend_from_slice(&chunk);
             if received.ends_with(b"\r") {
                 break;

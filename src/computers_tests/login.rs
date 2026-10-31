@@ -69,7 +69,7 @@ fn the_sixty_fifth_line_of_talk_ends_it_at_once_and_says_why() {
     // moment; twenty is what a machine under a load of 25 may take to start the stand-in, and a bound that did not work takes all thirty.
     let error = connect("login-65", &talks_then_greets(65, 1), LONG).unwrap_err();
     assert_eq!(error.to_string(), TALKING_LOGIN);
-    assert!(started.elapsed() < ENDED_BY_THE_BOUND, "it was waited for {:?}", started.elapsed());
+    assert!(started.elapsed() < crate::testkit::slack_below(ENDED_BY_THE_BOUND, LONG), "it was waited for {:?}", started.elapsed());
 }
 
 #[test]
@@ -85,7 +85,7 @@ fn forty_long_lines_of_talk_are_over_the_bound_of_bytes_and_end_it_at_once() {
     let started = Instant::now();
     let error = connect("login-bytes-over", &talks_then_greets(40, 1700), LONG).unwrap_err();
     assert_eq!(error.to_string(), TALKING_LOGIN);
-    assert!(started.elapsed() < ENDED_BY_THE_BOUND, "it was waited for {:?}", started.elapsed());
+    assert!(started.elapsed() < crate::testkit::slack_below(ENDED_BY_THE_BOUND, LONG), "it was waited for {:?}", started.elapsed());
 }
 
 #[test]
@@ -93,7 +93,7 @@ fn one_line_that_does_not_end_is_given_up_on_at_once_and_said_to_be_talk() {
     let started = Instant::now();
     let error = connect("login-one-line", "printf '%70000s' x; exec sleep 40", LONG).unwrap_err();
     assert_eq!(error.to_string(), TALKING_LOGIN);
-    assert!(started.elapsed() < ENDED_BY_THE_BOUND, "it was waited for {:?}", started.elapsed());
+    assert!(started.elapsed() < crate::testkit::slack_below(ENDED_BY_THE_BOUND, LONG), "it was waited for {:?}", started.elapsed());
 }
 
 #[test]

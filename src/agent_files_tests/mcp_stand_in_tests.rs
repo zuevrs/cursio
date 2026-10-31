@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 use super::states::*;
 use crate::mcp_setup::{self, Agent, Line};
 use crate::testkit::scratch::Scratch;
+use crate::testkit::slack_for;
 use crate::testkit::stage::executable;
 
 fn stand_in(dir: &Path, name: &str, body: &str) -> PathBuf {
@@ -17,17 +18,18 @@ fn stand_in(dir: &Path, name: &str, body: &str) -> PathBuf {
     executable(&dir.join(name), format!("#!/bin/sh\n{body}\n"))
 }
 
-/// The call, on a thread of its own, and what it said if it said it within `seconds`.
+/// The call, on a thread of its own, and what it said if it said it within `seconds` (stretched by the slack: a bound on a call that is to come
+/// back, never on one that is to be kept waiting).
 fn within<T: Send + 'static>(seconds: u64, call: impl FnOnce() -> T + Send + 'static) -> Option<T> {
     let (tell, hear) = mpsc::channel();
     std::thread::spawn(move || {
         let _ = tell.send(call());
     });
-    hear.recv_timeout(Duration::from_secs(seconds)).ok()
+    hear.recv_timeout(slack_for(Duration::from_secs(seconds))).ok()
 }
 
 fn pid_in(file: &Path) -> Option<i32> {
-    let deadline = Instant::now() + Duration::from_secs(3);
+    let deadline = Instant::now() + slack_for(Duration::from_secs(3));
     while Instant::now() < deadline {
         if let Some(pid) = std::fs::read_to_string(file).ok().and_then(|text| text.trim().parse().ok()) {
             return Some(pid);
@@ -138,7 +140,7 @@ fn gone_now(pid: i32) -> bool {
 /// Whether the process is gone, looked for again until `within` is over: a process that was sent SIGKILL is there until the kernel has taken it
 /// down, and a zombie is there until whoever it belongs to has asked for it (`kill` with no signal is no error for either).
 fn gone_within(pid: i32, within: Duration) -> bool {
-    let deadline = Instant::now() + within;
+    let deadline = Instant::now() + slack_for(within);
     while !gone_now(pid) {
         if Instant::now() >= deadline {
             return false;

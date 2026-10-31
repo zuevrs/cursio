@@ -228,7 +228,7 @@ use super::*;
             let parts = blocks(text);
             let took = started.elapsed();
             assert!(most_marks_in(&parts) <= MOST_MARKS, "{} marks stay in {head:?} ...", most_marks_in(&parts));
-            assert!(took < Duration::from_secs(5), "{took:?} for {head:?} ...: the part of the words that Cursio does is linear");
+            assert!(took < crate::testkit::slack_for(Duration::from_secs(5)), "{took:?} for {head:?} ...: the part of the words that Cursio does is linear");
         }
         // What is past the eighth is plain text: the same words, the one mark written with a backslash, and nothing else changed.
         let Block::List(bullets) = &blocks(&("- ".repeat(40) + "x"))[0] else { panic!("a list") };
@@ -276,7 +276,7 @@ use super::*;
         let big = "a line of words\n".repeat(70_000);
         let started = Instant::now();
         let parts = pieces(&big);
-        assert!(started.elapsed() < Duration::from_secs(5), "{:?}", started.elapsed());
+        assert!(started.elapsed() < crate::testkit::slack_for(Duration::from_secs(5)), "{:?}", started.elapsed());
         assert_eq!(parts.concat().len(), big.len());
         assert!(parts.len() >= 68);
     }
@@ -596,7 +596,7 @@ use super::*;
             assert_eq!((&said.text, runs(said)), (&fresh.text, runs(fresh)), "line {ix}");
         }
         eprintln!("2,000 lines in {pieces} pieces, every line made as it came: {took:?}");
-        assert!(took < Duration::from_secs(10), "{took:?}");
+        assert!(took < crate::testkit::slack_for(Duration::from_secs(10)), "{took:?}");
     }
 
     #[test]
@@ -626,7 +626,7 @@ use super::*;
         let (more, step) = least(|| code_plan("rust", &text, 40_001, theme, 1));
         assert_eq!(more.lines.len(), CODE_FIRST + CODE_STEP);
         eprintln!("50,000 lines: first plan {first:?}, the same again {second:?}, {} elements built in {built:?}, one step of more {step:?}", elements.len());
-        assert!(first < Duration::from_secs(10) && second < Duration::from_secs(2) && built < Duration::from_secs(2) && step < Duration::from_secs(5));
+        assert!(first < crate::testkit::slack_for(Duration::from_secs(10)) && second < crate::testkit::slack_for(Duration::from_secs(2)) && built < crate::testkit::slack_for(Duration::from_secs(2)) && step < crate::testkit::slack_for(Duration::from_secs(5)));
     }
 
     #[test]

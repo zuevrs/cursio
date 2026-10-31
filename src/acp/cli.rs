@@ -1350,7 +1350,7 @@ mod tests {
     /// What the engine is told by an agent that was started, as words, until it is gone.
     fn heard_until_gone(rx: &mpsc::Receiver<Ev>) -> Vec<String> {
         let mut heard = Vec::new();
-        while let Ok(ev) = rx.recv_timeout(Duration::from_secs(20)) {
+        while let Ok(ev) = rx.recv_timeout(crate::testkit::slack_for(Duration::from_secs(20))) {
             let gone = matches!(ev, Ev::Gone(_));
             heard.push(match ev {
                 Ev::Noise(text) => format!("noise: {text}"),
@@ -1397,7 +1397,7 @@ mod tests {
         assert!(heard.iter().any(|said| said == "noise: said it"), "{heard:?}");
         assert!(heard.iter().any(|said| said == "log: and this"), "{heard:?}");
         assert_eq!(heard.last().map(String::as_str), Some("gone: Some(3)"), "{heard:?}");
-        assert!(took < Duration::from_secs(10), "its end was waited for for {took:?}");
+        assert!(took < crate::testkit::slack_below(Duration::from_secs(10), Duration::from_secs(30)), "its end was waited for for {took:?}");
     }
 
     #[test]
@@ -1416,7 +1416,7 @@ mod tests {
         // It is read again when what waits is taken up.
         backlog.taken(&Ev::Noise("x".repeat(held)));
         let more = || backlog.queued();
-        let until = Instant::now() + Duration::from_secs(10);
+        let until = Instant::now() + crate::testkit::slack_for(Duration::from_secs(10));
         while Instant::now() < until && more() < most {
             std::thread::sleep(Duration::from_millis(20));
         }
@@ -1471,7 +1471,7 @@ mod tests {
             }
             let _ = said.send(());
         });
-        let waited = over.recv_timeout(Duration::from_secs(5));
+        let waited = over.recv_timeout(crate::testkit::slack_for(Duration::from_secs(5)));
         agent.retire();
         assert!(waited.is_ok(), "saying a line waited for the agent to read it");
     }
@@ -1539,7 +1539,7 @@ mod tests {
         assert!(refused_at.is_some(), "400 lines of 100 KB were all taken, which is {} bytes", 400 * cost);
         assert!(waiting >= MOST_WAITING && waiting < MOST_WAITING + cost, "{waiting} bytes wait, for a bound of {MOST_WAITING}");
         assert_eq!(taken * cost, waiting, "what waits is what was taken, as nothing was read");
-        assert!(took < Duration::from_secs(5), "saying waited for the agent: {took:?}");
+        assert!(took < crate::testkit::slack_below(Duration::from_secs(5), Duration::from_secs(20)), "saying waited for the agent: {took:?}");
     }
 
     #[test]
@@ -1550,7 +1550,7 @@ mod tests {
         // Twice the bound, a line at a time, each once the one before it was written: what was written is no longer counted.
         for n in 0..40 {
             assert_eq!(agent.to.send(line.clone()), Ok(()), "line {n} was refused with {} waiting", agent.to.waiting());
-            let until = Instant::now() + Duration::from_secs(10);
+            let until = Instant::now() + crate::testkit::slack_for(Duration::from_secs(10));
             while agent.to.waiting() > 0 && Instant::now() < until {
                 std::thread::sleep(Duration::from_millis(2));
             }
@@ -1566,7 +1566,7 @@ mod tests {
         heard_until_gone(&rx);
         // The first line that is said finds the writer thread there, and ends it (the write fails: nobody reads); the next finds
         // nobody.
-        let until = Instant::now() + Duration::from_secs(10);
+        let until = Instant::now() + crate::testkit::slack_for(Duration::from_secs(10));
         let mut back = None;
         while back.is_none() && Instant::now() < until {
             back = agent.to.send("hello".to_string()).err();
@@ -1593,7 +1593,7 @@ mod tests {
         // Where the saying ends, its input ends: `cat` is done when what it was given is all there.
         let Agent { to, .. } = agent;
         drop(to);
-        let until = Instant::now() + Duration::from_secs(10);
+        let until = Instant::now() + crate::testkit::slack_for(Duration::from_secs(10));
         let mut heard = String::new();
         while Instant::now() < until && !heard.ends_with("three\n") {
             std::thread::sleep(Duration::from_millis(20));
@@ -1610,7 +1610,7 @@ mod tests {
         let script = "(trap '' TERM; exec sh -c 'echo $$; exec sleep 30 >/dev/null 2>&1') & sleep 30";
         let agent = start_agent(&words(&["sh", "-c", script]), &std::env::temp_dir(), &tx, &roomy()).unwrap();
         let child = loop {
-            match rx.recv_timeout(Duration::from_secs(10)) {
+            match rx.recv_timeout(crate::testkit::slack_for(Duration::from_secs(10))) {
                 Ok(Ev::Noise(line)) => break line.trim().parse::<i32>().expect("a number"),
                 Ok(_) => {}
                 Err(_) => panic!("the agent did not say its child"),
@@ -1619,7 +1619,7 @@ mod tests {
         let Agent { pid, to, .. } = agent;
         drop(to);
         end_group(pid, &rx);
-        let until = Instant::now() + Duration::from_secs(5);
+        let until = Instant::now() + crate::testkit::slack_for(Duration::from_secs(5));
         // SAFETY: signal 0 only asks whether the process is there.
         while Instant::now() < until && unsafe { libc::kill(child, 0) } == 0 {
             std::thread::sleep(Duration::from_millis(20));
@@ -1639,7 +1639,7 @@ mod tests {
         let script = "trap 'exit 0' TERM; (trap '' TERM; exec sh -c 'echo $$; exec sleep 30 >/dev/null 2>&1') & wait";
         let agent = start_agent(&words(&["sh", "-c", script]), &std::env::temp_dir(), &tx, &roomy()).unwrap();
         let child = loop {
-            match rx.recv_timeout(Duration::from_secs(10)) {
+            match rx.recv_timeout(crate::testkit::slack_for(Duration::from_secs(10))) {
                 Ok(Ev::Noise(line)) => break line.trim().parse::<i32>().expect("a number"),
                 Ok(_) => {}
                 Err(_) => panic!("the agent did not say its child"),
@@ -1685,7 +1685,10 @@ mod tests {
         let result = run_login_within(&program, &std::env::temp_dir(), &[], &[], Duration::from_secs(1), &mut || None);
         let took = began.elapsed();
         assert_eq!(result, Err("no sign of the sign-in for 1 second; run it again".to_string()));
-        assert!(took >= Duration::from_secs(1) && took < Duration::from_secs(30), "it was waited for {took:?}");
+        assert!(
+            took >= Duration::from_secs(1) && took < crate::testkit::slack_below(Duration::from_secs(30), Duration::from_secs(60)),
+            "it was waited for {took:?}"
+        );
         // It is ended, and is not left running with the terminal.
         let pid: i32 = std::fs::read_to_string(&pid_file).unwrap().trim().parse().unwrap();
         let _ = std::fs::remove_file(&pid_file);
@@ -1817,7 +1820,7 @@ mod tests {
         std::fs::rename(&staged, &program).unwrap();
         // What the program has written, once at least `count` lines of it are there.
         let says = |count: usize| -> Vec<String> {
-            let until = Instant::now() + Duration::from_secs(20);
+            let until = Instant::now() + crate::testkit::slack_for(Duration::from_secs(20));
             loop {
                 let lines: Vec<String> = std::fs::read_to_string(&log).unwrap_or_default().lines().map(str::to_string).collect();
                 if lines.len() >= count || Instant::now() > until {
@@ -1846,7 +1849,7 @@ mod tests {
         assert_eq!(lines[2], format!("began {}", beta.display()), "{lines:?}");
         // The old one is let go of: its group is gone, which is what lets the new one take its place.
         let gone = |pid: i32| {
-            let until = Instant::now() + Duration::from_secs(10);
+            let until = Instant::now() + crate::testkit::slack_for(Duration::from_secs(10));
             // SAFETY: signal 0 only asks whether anyone of the group is left.
             while unsafe { libc::kill(-pid, 0) } == 0 && Instant::now() < until {
                 std::thread::sleep(Duration::from_millis(10));

@@ -450,7 +450,7 @@ fn two_hundred_branches_are_listed_in_less_than_a_second() {
         best = best.min(started.elapsed());
     }
     assert_eq!(found.candidates.len(), 200);
-    assert!(best < Duration::from_secs(1), "{best:?}");
+    assert!(best < crate::testkit::slack_for(Duration::from_secs(1)), "{best:?}");
 }
 
 #[test]

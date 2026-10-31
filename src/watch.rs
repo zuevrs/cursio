@@ -550,9 +550,9 @@ mod tests {
         let _ = fs::remove_dir_all(&root);
     }
 
-    /// Waits for a wake, for as long as it takes: whether one comes.
+    /// Waits for a wake, for as long as `wait` stretched by the slack: whether one comes.
     fn wakes_within(woken: &mut UnboundedReceiver<()>, wait: Duration) -> bool {
-        let until = Instant::now() + wait;
+        let until = Instant::now() + crate::testkit::slack_for(wait);
         while Instant::now() < until {
             if woken.try_recv().is_ok() {
                 return true;
@@ -726,7 +726,7 @@ mod tests {
         }
         // Let go of, it ends what is behind it: nobody is waiting for a wake that cannot come.
         drop(watch);
-        let until = Instant::now() + Duration::from_secs(30);
+        let until = Instant::now() + crate::testkit::slack_for(Duration::from_secs(30));
         let ended = loop {
             match woken.try_recv() {
                 Err(futures::channel::mpsc::TryRecvError::Closed) => break true,

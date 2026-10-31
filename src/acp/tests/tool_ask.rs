@@ -47,7 +47,7 @@ impl Thread {
 
     /// Gives the engine what the door sent it, and says what the window was told.
     pub(super) fn takes(&mut self) -> Vec<chat::Event> {
-        let first = self.events.recv_timeout(Duration::from_secs(10)).expect("the door sent the engine something");
+        let first = self.events.recv_timeout(crate::testkit::slack_for(Duration::from_secs(10))).expect("the door sent the engine something");
         self.talk.ev(first);
         while let Ok(more) = self.events.try_recv() {
             self.talk.ev(more);
@@ -186,7 +186,7 @@ fn a_call_that_the_client_takes_back_takes_its_card_away_too() {
     drop(stream);
     let mut told = Vec::new();
     let began = std::time::Instant::now();
-    while began.elapsed() < Duration::from_secs(10) && !told.iter().any(|event| matches!(event, chat::Event::Answered { .. })) {
+    while began.elapsed() < crate::testkit::slack_for(Duration::from_secs(10)) && !told.iter().any(|event| matches!(event, chat::Event::Answered { .. })) {
         if let Ok(event) = thread.events.recv_timeout(Duration::from_millis(100)) {
             thread.talk.ev(event);
         }

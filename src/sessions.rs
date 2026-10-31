@@ -2073,7 +2073,7 @@ mod tests {
             let seen = (head_lines(&fifo, HEAD).is_none(), read_small(&fifo).is_none(), digest_file(Product::Claude, &fifo).is_none());
             let _ = done.send(seen);
         });
-        let seen = finished.recv_timeout(Duration::from_secs(5));
+        let seen = finished.recv_timeout(crate::testkit::slack_for(Duration::from_secs(5)));
         let _ = std::fs::remove_dir_all(&dir);
         assert_eq!(seen, Ok((true, true, true)), "a pipe was waited for");
         // A file is read as it was.

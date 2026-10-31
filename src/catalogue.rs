@@ -2072,7 +2072,7 @@ mod tests {
         // were seen to pass in a queue of them): the stand-in is run once with nothing to read, which it answers by ending and by writing
         // nothing, so that the run that is talked to is not its first.
         crate::testkit::stage::first_run(&agent);
-        let reply = talk_within(&launch(&agent, &[]), Duration::from_secs(10));
+        let reply = talk_within(&launch(&agent, &[]), crate::testkit::slack_for(Duration::from_secs(10)));
         let Reply::Initialized { who, ways, signed_in } = reply else { panic!("{reply:?}") };
         assert_eq!((who.as_deref(), signed_in), (Some("Stand-in 1.0"), None));
         assert_eq!(ways, vec![Way { id: "login".into(), name: "Log in".into(), terminal: true }]);
@@ -2118,13 +2118,13 @@ mod tests {
         // Run once first with nothing to read (it ends, and its words go nowhere), so that the first run of a program, which the system
         // holds back for seconds in a queue of them, is not the one that the 10 s below wait for.
         crate::testkit::stage::first_run(&agent);
-        let reply = talk_within(&launch(&agent, &[]), Duration::from_secs(10));
+        let reply = talk_within(&launch(&agent, &[]), crate::testkit::slack_for(Duration::from_secs(10)));
         assert_eq!(reply, Reply::AuthRequired("Authentication required".into()));
         assert_eq!(state_after(&reply, false), State::NeedsSignIn);
         let other = r#"{"jsonrpc":"2.0","id":1,"error":{"code":-32603,"message":"it broke"}}"#;
         let agent = stand_in(&dir, "broken", &format!("read a; echo '{other}'"));
         crate::testkit::stage::first_run(&agent);
-        assert_eq!(talk_within(&launch(&agent, &[]), Duration::from_secs(10)), Reply::Refused("it broke".into()));
+        assert_eq!(talk_within(&launch(&agent, &[]), crate::testkit::slack_for(Duration::from_secs(10))), Reply::Refused("it broke".into()));
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -2136,19 +2136,19 @@ mod tests {
         let started = Instant::now();
         let reply = talk_within(&launch(&chatty, &[]), Duration::from_millis(600));
         assert_eq!(reply, Reply::Silent, "it printed no answer, and was given up on");
-        assert!(started.elapsed() < Duration::from_secs(10), "it was ended and not waited for");
+        assert!(started.elapsed() < crate::testkit::slack_below(Duration::from_secs(10), Duration::from_secs(20)), "it was ended and not waited for");
         // Ends at once without a word: its exit code, and what it said on its error output.
         let dies = stand_in(&dir, "dies", "echo 'no such thing' >&2; exit 3");
         // The two that end by themselves are run once first, so that the first run of a program, which the system holds back for
         // seconds in a queue of them, is not the one that the 10 s wait for. (`chatty` waits for ever: it is given up on in 600 ms
         // whenever it starts, which is the answer the test wants.)
         crate::testkit::stage::first_run(&dies);
-        let reply = talk_within(&launch(&dies, &[]), Duration::from_secs(10));
+        let reply = talk_within(&launch(&dies, &[]), crate::testkit::slack_for(Duration::from_secs(10)));
         assert_eq!(reply, Reply::Ended { code: Some(3), printed: "no such thing".into() });
         // Prints something that is no message, and ends.
         let says = stand_in(&dir, "says", "echo 'usage: says [options]'");
         crate::testkit::stage::first_run(&says);
-        assert_eq!(talk_within(&launch(&says, &[]), Duration::from_secs(10)), Reply::NotAcp("usage: says [options]".into()));
+        assert_eq!(talk_within(&launch(&says, &[]), crate::testkit::slack_for(Duration::from_secs(10))), Reply::NotAcp("usage: says [options]".into()));
         // Cannot be run at all.
         let reply = talk_within(&launch(&dir.join("not-there"), &[]), Duration::from_secs(2));
         assert!(matches!(reply, Reply::Unstarted(_)), "{reply:?}");
@@ -2282,10 +2282,10 @@ mod tests {
         let dir = temp("grandchild");
         let pid_file = dir.join("sleep.pid");
         let script = stand_in(&dir, "leaves-child", &format!("sleep 30 & echo $! > '{}'; exit 0", pid_file.display()));
-        let reply = talk_within(&launch(&script, &[]), Duration::from_secs(30));
+        let reply = talk_within(&launch(&script, &[]), crate::testkit::slack_for(Duration::from_secs(30)));
         assert!(matches!(reply, Reply::Ended { code: Some(0), .. }), "{reply:?}");
         let pid: libc::pid_t = std::fs::read_to_string(&pid_file).unwrap().trim().parse().unwrap();
-        let until = Instant::now() + Duration::from_secs(10);
+        let until = Instant::now() + crate::testkit::slack_for(Duration::from_secs(10));
         let gone = loop {
             if unsafe { libc::kill(pid, 0) } != 0 {
                 break true;
@@ -2382,7 +2382,8 @@ mod tests {
         // Given up on in 80 ms and not waited for. A process that was not run for a while (held still, or starved) makes one call take long
         // and never short, and a call that waits for what it gave up on takes long every time: so when the first call took the bound, the
         // better of two is what the bound is for.
-        let bound = Duration::from_secs(2);
+        // The bound tells it from a wait for the 30 s of the program: stretched by the slack, but never up to them.
+        let bound = crate::testkit::slack_below(Duration::from_secs(2), Duration::from_secs(30));
         let mut took = Duration::MAX;
         for _ in 0..2 {
             let started = Instant::now();
@@ -2396,7 +2397,7 @@ mod tests {
         if let Ok(pid_str) = std::fs::read_to_string(&pid_file)
             && let Ok(pid) = pid_str.trim().parse::<libc::pid_t>()
         {
-            let until = Instant::now() + Duration::from_millis(500);
+            let until = Instant::now() + crate::testkit::slack_for(Duration::from_millis(500));
             while Instant::now() < until && unsafe { libc::kill(pid, 0) } == 0 {
                 std::thread::sleep(Duration::from_millis(10));
             }

@@ -84,7 +84,7 @@ fn make_gate(path: &Path) {
 /// Lets the program at the gate go on. The gate is opened for writing without waiting: it opens only when the program is there to read it, so a
 /// program that has not come to it yet is tried again until it has (the test never waits on the pipe itself, which would hang for good).
 fn let_go(gate: &Path, within: Duration) -> bool {
-    let until = Instant::now() + within;
+    let until = Instant::now() + crate::testkit::slack_for(within);
     loop {
         match OpenOptions::new().write(true).custom_flags(libc::O_NONBLOCK).open(gate) {
             Ok(mut file) => return file.write_all(b"go\n").is_ok(),

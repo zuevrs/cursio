@@ -1317,7 +1317,7 @@ mini.local ssh-ed25519 AAAA
         assert!(wild(&chars("*a*a*a*a*a*a*"), &name));
         assert!(wild(&chars("*a*a*a*a*a*a*a?"), &name));
         let took = began.elapsed();
-        assert!(took < std::time::Duration::from_secs(1), "{took:?}");
+        assert!(took < crate::testkit::slack_for(std::time::Duration::from_secs(1)), "{took:?}");
         // For the record: five stars and sixty letters, which the old matcher could still do.
         let (pattern, small) = (chars("*a*a*a*a*b"), chars(&"a".repeat(60)));
         let began = std::time::Instant::now();
@@ -1349,7 +1349,7 @@ mini.local ssh-ed25519 AAAA
         let took = began.elapsed();
         eprintln!("a mesh of four files: {} reads, {took:?}", reads.get());
         assert!(reads.get() <= MOST_READS + 1, "{} files were read: the work is not bounded", reads.get());
-        assert!(took < std::time::Duration::from_secs(5), "{took:?}");
+        assert!(took < crate::testkit::slack_for(std::time::Duration::from_secs(5)), "{took:?}");
         // What the files that were read say is there.
         let found = names(&hosts);
         for name in ["mine", "mesh0", "mesh1", "mesh2", "mesh3"] {

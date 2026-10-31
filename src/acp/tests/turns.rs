@@ -1261,7 +1261,7 @@ fn manager_wait_start_wait_prompt_wait_and_gap_before_pane_wait_start_one_turn()
         server.feed_test_pane(2, "Ctrl-C stops what it is doing\n");
         let s = server.clone();
         std::thread::spawn(move || {
-            let _ = child_rx.recv_timeout(Duration::from_secs(2));
+            let _ = child_rx.recv_timeout(crate::testkit::slack_for(Duration::from_secs(2)));
             s.say_test_pane(2, AgentState::Working, Some("codex"), None);
             s.say_test_pane(2, AgentState::Done, Some("codex"), Some("started done"));
         });
@@ -1275,7 +1275,7 @@ fn manager_wait_start_wait_prompt_wait_and_gap_before_pane_wait_start_one_turn()
         server.say_test_pane(2, AgentState::Done, Some("codex"), Some("prior"));
         let s = server.clone();
         std::thread::spawn(move || {
-            let _ = child_rx.recv_timeout(Duration::from_secs(2));
+            let _ = child_rx.recv_timeout(crate::testkit::slack_for(Duration::from_secs(2)));
             s.say_test_pane(2, AgentState::Working, Some("codex"), None);
             s.say_test_pane(2, AgentState::Done, Some("codex"), Some("prompt done"));
         });

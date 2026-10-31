@@ -1191,8 +1191,8 @@ mod tests {
         assert_eq!(snap_after.skills.len(), 200);
         println!("LIBRARY_PAGE_MEASURE read={read_elapsed:?} apply_with_read={apply_elapsed:?}");
         let _ = std::fs::remove_dir_all(&dir);
-        assert!(read_elapsed < std::time::Duration::from_secs(5), "read took {read_elapsed:?}");
-        assert!(apply_elapsed < std::time::Duration::from_secs(5), "apply took {apply_elapsed:?}");
+        assert!(read_elapsed < crate::testkit::slack_for(std::time::Duration::from_secs(5)), "read took {read_elapsed:?}");
+        assert!(apply_elapsed < crate::testkit::slack_for(std::time::Duration::from_secs(5)), "apply took {apply_elapsed:?}");
     }
 
     #[test]

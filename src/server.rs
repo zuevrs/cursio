@@ -6794,10 +6794,10 @@ mod tests {
             within: Duration,
             wanted: impl Fn(&str) -> bool,
         ) -> Option<String> {
-            let deadline = Instant::now() + within;
+            let deadline = Instant::now() + crate::testkit::slack_for(within);
             while Instant::now() < deadline {
                 self.send(&Request::Read { pane, lines, marked: false });
-                let text = self.wait_for(Duration::from_secs(2), |reply| match reply {
+                let text = self.wait_for(crate::testkit::slack_for(Duration::from_secs(2)), |reply| match reply {
                     Reply::Text { pane: from, text } if *from == pane => Some(text.clone()),
                     _ => None,
                 })?;
@@ -6917,7 +6917,7 @@ mod tests {
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::piped());
-        let child = crate::catalogue::spawn_until(&mut command, Instant::now() + Duration::from_secs(10)).expect("this test binary starts again");
+        let child = crate::catalogue::spawn_until(&mut command, Instant::now() + crate::testkit::slack_for(Duration::from_secs(10))).expect("this test binary starts again");
         let child_id = child.id();
         let out = child.wait_with_output().unwrap();
         let said = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
@@ -7101,7 +7101,7 @@ sleep 6
         let mut window = Window::open(&path);
         window.send(&spawn(6, Some(&format!("sh {}\r", script.display()))));
 
-        let within = Duration::from_secs(12);
+        let within = crate::testkit::slack_for(Duration::from_secs(12));
         let (_, status) = window
             .hear(within, |_, status| status.as_ref().is_some_and(|status| status.state == AgentState::Working))
             .expect("told that it works");
@@ -7502,7 +7502,7 @@ sleep 6
 
         asker.send(&launching(Some("builder"), Some("echo launched-$((6*7))\r")));
         let pane = asker
-            .wait_for(Duration::from_secs(5), |reply| match reply {
+            .wait_for(crate::testkit::slack_for(Duration::from_secs(5)), |reply| match reply {
                 Reply::Launched { pane } => Some(*pane),
                 _ => None,
             })
@@ -7511,7 +7511,7 @@ sleep 6
 
         // Every window hears of it, the one that is only watching too.
         let info = watcher
-            .wait_for(Duration::from_secs(5), |reply| match reply {
+            .wait_for(crate::testkit::slack_for(Duration::from_secs(5)), |reply| match reply {
                 Reply::Appeared(info) => Some(info.clone()),
                 _ => None,
             })
@@ -7530,7 +7530,7 @@ sleep 6
         };
         assert_eq!(panes.iter().find(|p| p.id == pane).unwrap().name.as_deref(), Some("builder"));
         asker.send(&launching(Some("Builder"), None));
-        let refused = asker.wait_for(Duration::from_secs(3), |reply| match reply {
+        let refused = asker.wait_for(crate::testkit::slack_for(Duration::from_secs(3)), |reply| match reply {
             Reply::Error { message, .. } => Some(message.clone()),
             _ => None,
         });
@@ -7538,7 +7538,7 @@ sleep 6
         asker.send(&launching(Some("42"), None));
         assert!(
             asker
-                .wait_for(Duration::from_secs(3), |reply| matches!(reply, Reply::Error { .. }).then_some(()))
+                .wait_for(crate::testkit::slack_for(Duration::from_secs(3)), |reply| matches!(reply, Reply::Error { .. }).then_some(()))
                 .is_some(),
             "a number is not a name"
         );
@@ -7554,7 +7554,7 @@ sleep 6
         let mut window = Window::open(&path);
         window.send(&launching(None, None));
         let pane = window
-            .wait_for(Duration::from_secs(5), |reply| match reply {
+            .wait_for(crate::testkit::slack_for(Duration::from_secs(5)), |reply| match reply {
                 Reply::Launched { pane } => Some(*pane),
                 _ => None,
             })
@@ -7563,7 +7563,7 @@ sleep 6
         // Said with the Return: the shell runs it, and the answer comes back
         // only after the Return has gone out.
         window.send(&Request::Say { pane, text: "echo said-$((6*7))".into(), enter: true, from: None, when_idle: false, force: false });
-        assert!(window.wait_for(Duration::from_secs(5), |reply| matches!(reply, Reply::Ok).then_some(())).is_some());
+        assert!(window.wait_for(crate::testkit::slack_for(Duration::from_secs(5)), |reply| matches!(reply, Reply::Ok).then_some(())).is_some());
         window
             .read_until(pane, 0, Duration::from_secs(8), |text| {
                 text.lines().any(|line| line == "said-42")
@@ -7583,16 +7583,16 @@ sleep 6
         window.send(&Request::Say { pane: 999, text: "x".into(), enter: false, from: None, when_idle: false, force: false });
         assert!(
             window
-                .wait_for(Duration::from_secs(3), |reply| match reply {
+                .wait_for(crate::testkit::slack_for(Duration::from_secs(3)), |reply| match reply {
                     Reply::Error { pane: Some(999), .. } => Some(()),
                     _ => None,
                 })
                 .is_some()
         );
         window.send(&Request::Say { pane, text: "exit".into(), enter: true, from: None, when_idle: false, force: false });
-        let _ = window.wait_for(Duration::from_secs(5), |reply| matches!(reply, Reply::Ok).then_some(()));
+        let _ = window.wait_for(crate::testkit::slack_for(Duration::from_secs(5)), |reply| matches!(reply, Reply::Ok).then_some(()));
         let mut ended = false;
-        for _ in 0..100 {
+        for _ in 0..100 * crate::testkit::slack() {
             let Some(Reply::Panes(panes)) = ask_at(&path, Request::List) else { break };
             if panes.iter().any(|p| p.id == pane && p.exited.is_some()) {
                 ended = true;
@@ -7603,7 +7603,7 @@ sleep 6
         assert!(ended, "the shell exited");
         window.send(&Request::Say { pane, text: "x".into(), enter: false, from: None, when_idle: false, force: false });
         let message = window
-            .wait_for(Duration::from_secs(3), |reply| match reply {
+            .wait_for(crate::testkit::slack_for(Duration::from_secs(3)), |reply| match reply {
                 Reply::Error { pane: Some(from), message } if *from == pane => Some(message.clone()),
                 _ => None,
             })
@@ -7619,7 +7619,7 @@ sleep 6
         let mut window = Window::open(&path);
         window.send(&launching(None, Some("for i in $(seq 1 60); do echo row-$i; done\r")));
         let pane = window
-            .wait_for(Duration::from_secs(5), |reply| match reply {
+            .wait_for(crate::testkit::slack_for(Duration::from_secs(5)), |reply| match reply {
                 Reply::Launched { pane } => Some(*pane),
                 _ => None,
             })
@@ -7639,7 +7639,7 @@ sleep 6
         window.send(&Request::Read { pane: 999, lines: 0, marked: false });
         assert!(
             window
-                .wait_for(Duration::from_secs(3), |reply| matches!(reply, Reply::Error { .. }).then_some(()))
+                .wait_for(crate::testkit::slack_for(Duration::from_secs(3)), |reply| matches!(reply, Reply::Error { .. }).then_some(()))
                 .is_some()
         );
         window.send(&Request::Close { pane });
@@ -7658,7 +7658,7 @@ sleep 6
         while panes.len() < 2 {
             panes.push(
                 window
-                    .wait_for(Duration::from_secs(5), |reply| match reply {
+                    .wait_for(crate::testkit::slack_for(Duration::from_secs(5)), |reply| match reply {
                         Reply::Launched { pane } => Some(*pane),
                         _ => None,
                     })
@@ -7667,7 +7667,7 @@ sleep 6
         }
         window.send(&Request::Rename { pane: panes[0], name: Some("renamed pane".into()) });
         let named = watcher
-            .wait_for(Duration::from_secs(5), |reply| match reply {
+            .wait_for(crate::testkit::slack_for(Duration::from_secs(5)), |reply| match reply {
                 Reply::Named { pane, name } => Some((*pane, name.clone())),
                 _ => None,
             })
@@ -7678,7 +7678,7 @@ sleep 6
         window.send(&Request::Rename { pane: panes[0], name: Some("second".into()) });
         assert!(
             window
-                .wait_for(Duration::from_secs(3), |reply| match reply {
+                .wait_for(crate::testkit::slack_for(Duration::from_secs(3)), |reply| match reply {
                     Reply::Error { message, .. } => Some(message.contains("already")),
                     _ => None,
                 })
@@ -7687,7 +7687,7 @@ sleep 6
         window.send(&Request::Rename { pane: panes[1], name: Some("second".into()) });
         // A name can be taken away.
         window.send(&Request::Rename { pane: panes[1], name: None });
-        let removed = watcher.wait_for(Duration::from_secs(5), |reply| match reply {
+        let removed = watcher.wait_for(crate::testkit::slack_for(Duration::from_secs(5)), |reply| match reply {
             Reply::Named { pane, name: None } if *pane == panes[1] => Some(()),
             _ => None,
         });
@@ -7701,7 +7701,7 @@ sleep 6
     /// A request is served when the server gets to it: a pane asked for is
     /// not there the moment after.
     fn wait_for_pane(path: &Path, id: u32) {
-        for _ in 0..200 {
+        for _ in 0..200 * crate::testkit::slack() {
             if let Some(Reply::Panes(panes)) = ask_at(path, Request::List)
                 && panes.iter().any(|pane| pane.id == id) {
                     return;
@@ -7745,6 +7745,31 @@ sleep 6
         }
     }
 
+    /// Says every request on ONE connection, in one write, and waits for each to be taken: `tell_within` for a burst, which is a burst whatever the
+    /// machine (ten connections one after another are spread by what a machine takes to make each of them).
+    fn tell_all_within(socket: &std::path::Path, requests: &[Request], within: Duration) -> std::io::Result<()> {
+        let started = Instant::now();
+        let left = || within.saturating_sub(started.elapsed()).max(Duration::from_millis(1));
+        let mut stream = UnixStream::connect(socket)?;
+        stream.set_write_timeout(Some(left()))?;
+        let mut all = wire::control(&Request::Hello { version: wire::VERSION, outside: false, native: false, tabs: false });
+        for request in requests {
+            all.extend(wire::control(request));
+        }
+        stream.write_all(&all)?;
+        let mut reader = BufReader::new(stream);
+        let mut taken = 0;
+        while taken < requests.len() {
+            reader.get_ref().set_read_timeout(Some(left()))?;
+            match wire::read_raw(&mut reader)?.into_outgoing()? {
+                wire::Outgoing::Reply(Reply::Ok) => taken += 1,
+                wire::Outgoing::Reply(Reply::Error { message, .. }) => return Err(std::io::Error::other(message)),
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+
     /// The next list of the agents outside that satisfies `wanted`, within `within`.
     fn elsewhere_heard(window: &Window, within: Duration, wanted: impl Fn(&[wire::Elsewhere]) -> bool) -> Option<Vec<wire::Elsewhere>> {
         window.wait_for(within, |reply| match reply {
@@ -7760,7 +7785,7 @@ sleep 6
         let watcher = Window::hearing(&path);
         let plain = Window::open(&path);
         tell_within(&path, &outside_word("claude:a", Some(AgentState::Waiting), Some("Wants to run ls"), None), Duration::from_secs(2)).unwrap();
-        let list = elsewhere_heard(&watcher, Duration::from_secs(3), |list| list.len() == 1).expect("the window that asked is told");
+        let list = elsewhere_heard(&watcher, crate::testkit::slack_for(Duration::from_secs(3)), |list| list.len() == 1).expect("the window that asked is told");
         assert_eq!((list[0].key.as_str(), list[0].state, list[0].host.as_str()), ("claude:a", AgentState::Waiting, "iTerm"));
         assert_eq!((list[0].message.as_deref(), list[0].cwd.as_deref(), list[0].session.as_deref()), (Some("Wants to run ls"), Some("/work/app"), Some("0b1c-22")));
         // One that did not ask hears nothing of it, as a window of an older build would not.
@@ -7774,10 +7799,10 @@ sleep 6
         let Some(path) = serve_in(&dir) else { return };
         tell_within(&path, &outside_word("claude:a", Some(AgentState::Working), None, None), Duration::from_secs(2)).unwrap();
         let late = Window::hearing(&path);
-        assert!(elsewhere_heard(&late, Duration::from_secs(3), |list| list.len() == 1).is_some(), "told on joining");
+        assert!(elsewhere_heard(&late, crate::testkit::slack_for(Duration::from_secs(3)), |list| list.len() == 1).is_some(), "told on joining");
         // The session ends: no state is the end of it.
         tell_within(&path, &outside_word("claude:a", None, None, None), Duration::from_secs(2)).unwrap();
-        assert!(elsewhere_heard(&late, Duration::from_secs(3), |list| list.is_empty()).is_some(), "the row is gone");
+        assert!(elsewhere_heard(&late, crate::testkit::slack_for(Duration::from_secs(3)), |list| list.is_empty()).is_some(), "the row is gone");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -7786,11 +7811,10 @@ sleep 6
         let dir = folder("outside-burst");
         let Some(path) = serve_in(&dir) else { return };
         let watcher = Window::hearing(&path);
-        for n in 0..10 {
-            tell_within(&path, &outside_word(&format!("claude:{n}"), Some(AgentState::Working), None, None), Duration::from_secs(2)).unwrap();
-        }
+        let words: Vec<Request> = (0..10).map(|n| outside_word(&format!("claude:{n}"), Some(AgentState::Working), None, None)).collect();
+        tell_all_within(&path, &words, crate::testkit::slack_for(Duration::from_secs(2))).unwrap();
         let mut lists = Vec::new();
-        let until = Instant::now() + Duration::from_millis(800);
+        let until = Instant::now() + crate::testkit::slack_for(Duration::from_millis(800));
         while let Some(list) = elsewhere_heard(&watcher, until.saturating_duration_since(Instant::now()), |_| true) {
             lists.push(list.len());
         }
@@ -7806,12 +7830,12 @@ sleep 6
         let watcher = Window::hearing(&path);
         let mut child = std::process::Command::new("sleep").arg("30").spawn().unwrap();
         tell_within(&path, &outside_word("claude:a", Some(AgentState::Working), None, Some(child.id())), Duration::from_secs(2)).unwrap();
-        assert!(elsewhere_heard(&watcher, Duration::from_secs(3), |list| list.len() == 1).is_some());
+        assert!(elsewhere_heard(&watcher, crate::testkit::slack_for(Duration::from_secs(3)), |list| list.len() == 1).is_some());
         assert!(lock(&server.outside).sweeping, "something is kept, so something looks after it");
         child.kill().unwrap();
         child.wait().unwrap();
-        assert!(elsewhere_heard(&watcher, Duration::from_secs(5), |list| list.is_empty()).is_some(), "found out by its process being gone");
-        for _ in 0..40 {
+        assert!(elsewhere_heard(&watcher, crate::testkit::slack_for(Duration::from_secs(5)), |list| list.is_empty()).is_some(), "found out by its process being gone");
+        for _ in 0..40 * crate::testkit::slack() {
             if !lock(&server.outside).sweeping {
                 break;
             }
@@ -7827,8 +7851,8 @@ sleep 6
         let Some((path, _server)) = serve_with(&dir, Some(outside::Rules::scaled(Duration::from_millis(600)))) else { return };
         let watcher = Window::hearing(&path);
         tell_within(&path, &outside_word("claude:a", Some(AgentState::Done), None, None), Duration::from_secs(2)).unwrap();
-        assert!(elsewhere_heard(&watcher, Duration::from_secs(3), |list| list.len() == 1).is_some());
-        assert!(elsewhere_heard(&watcher, Duration::from_secs(5), |list| list.is_empty()).is_some(), "gone after it was done");
+        assert!(elsewhere_heard(&watcher, crate::testkit::slack_for(Duration::from_secs(3)), |list| list.len() == 1).is_some());
+        assert!(elsewhere_heard(&watcher, crate::testkit::slack_for(Duration::from_secs(5)), |list| list.is_empty()).is_some(), "gone after it was done");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -7844,7 +7868,7 @@ sleep 6
         assert!(lock(&server.outside).table.is_empty());
         lock(&server.outside).wanted = Some((Instant::now() + Duration::from_secs(3600), true));
         tell_within(&path, &outside_word("claude:a", Some(AgentState::Waiting), None, None), Duration::from_secs(2)).unwrap();
-        assert!(elsewhere_heard(&watcher, Duration::from_secs(3), |list| list.len() == 1).is_some());
+        assert!(elsewhere_heard(&watcher, crate::testkit::slack_for(Duration::from_secs(3)), |list| list.len() == 1).is_some());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -7883,15 +7907,18 @@ sleep 6
         let word = outside_word("claude:a", Some(AgentState::Waiting), None, None);
         let started = Instant::now();
         assert!(tell_within(&path, &word, Duration::from_millis(150)).is_err(), "an old server's closing is an error");
-        assert!(started.elapsed() < Duration::from_secs(2), "and a quick one");
+        assert!(started.elapsed() < crate::testkit::slack_for(Duration::from_secs(2)), "and a quick one");
         let started = Instant::now();
         assert!(tell_within(&path, &word, Duration::from_millis(150)).is_err(), "no answer is an error");
         let waited = started.elapsed();
-        assert!(waited >= Duration::from_millis(100) && waited < Duration::from_secs(5), "waited {waited:?} for a silent server");
+        assert!(
+            waited >= Duration::from_millis(100) && waited < crate::testkit::slack_for(Duration::from_secs(5)),
+            "waited {waited:?} for a silent server"
+        );
         // No socket at all costs nothing to speak of.
         let started = Instant::now();
         assert!(tell_within(&dir.join("not-there.sock"), &word, Duration::from_millis(150)).is_err());
-        assert!(started.elapsed() < Duration::from_secs(2));
+        assert!(started.elapsed() < crate::testkit::slack_for(Duration::from_secs(2)));
         let _ = silent.join();
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -7913,9 +7940,9 @@ sleep 6
         Some((dir, socket, history, crate::scheduler::start(setup), server))
     }
 
-    /// The history, read again until `wanted` holds of it, for as long as `within`.
+    /// The history, read again until `wanted` holds of it, for as long as `within` (stretched by the slack: a deadline, no pace).
     fn history_until(path: &Path, within: Duration, wanted: impl Fn(&[crate::runs::Run]) -> bool) -> Vec<crate::runs::Run> {
-        let deadline = Instant::now() + within;
+        let deadline = Instant::now() + crate::testkit::slack_for(within);
         loop {
             let seen = crate::runs::load(path);
             if wanted(&seen) || Instant::now() >= deadline {
@@ -8145,7 +8172,7 @@ sleep 6
         std::thread::sleep(Duration::from_millis(20));
         writing.write_all(b"What should Claude do instead?\r\n").unwrap();
         let started = Instant::now();
-        while started.elapsed() < Duration::from_secs(2) {
+        while started.elapsed() < crate::testkit::slack_for(Duration::from_secs(2)) {
             if lock(&pane1.inner).status.as_ref().is_some_and(|s| s.state == AgentState::Done) {
                 break;
             }
@@ -8309,7 +8336,7 @@ sleep 6
         // The server says in its greeting that it gives keys, and a window that looks at a pane later (another window, or this
         // one again after the connection broke, or over ssh: all send `Attach`) is told the key in the server's reply to it.
         let mut late = Window::open(&path);
-        let within = Duration::from_secs(5);
+        let within = crate::testkit::slack_for(Duration::from_secs(5));
         assert_eq!(late.wait_for(within, |reply| match reply { Reply::Welcome { chat_tokens, .. } => Some(*chat_tokens), _ => None }), Some(true));
         late.send(&Request::Attach { pane: 1, cols: 0, rows: 0, cell_w: 0, cell_h: 0 });
         assert_eq!(
@@ -8345,7 +8372,7 @@ sleep 6
             let first = r#"{"sf":"s:1","s":1,"ops":[["add","main","s:1",null,{"id":"main","k":"col","c":[{"id":"t","k":"text","p":{"text":"hello"}}]}]]}"#;
             hear_surface(&pane, &mut inner, &apc('f', first));
         }
-        let within = Duration::from_secs(5);
+        let within = crate::testkit::slack_for(Duration::from_secs(5));
         let attach = Request::Attach { pane: 1, cols: 0, rows: 0, cell_w: 0, cell_h: 0 };
         let mut drawing = Window::drawing(&path);
         let mut plain = Window::open(&path);
@@ -8412,7 +8439,7 @@ sleep 6
         server.hear_output(&first_pane, &mut lock(&first_pane.inner), &frame(&format!("{};{over}", first.reveal())));
         assert!(matches!(first_pane.info_reply(&lock(&first_pane.inner)), Reply::Info { pane: 1, chat: None, .. }));
         let mut late = Window::open(&path);
-        let within = Duration::from_secs(5);
+        let within = crate::testkit::slack_for(Duration::from_secs(5));
         late.send(&Request::Attach { pane: 1, cols: 0, rows: 0, cell_w: 0, cell_h: 0 });
         assert_eq!(late.wait_for(within, |reply| match reply { Reply::Info { pane: 1, chat, .. } => Some(chat.clone()), _ => None }), Some(None));
 
@@ -8458,7 +8485,7 @@ sleep 6
         assert!(matches!(parent.info_reply(&lock(&parent.inner)), Reply::Info { pane: 10, parent: None, .. }));
 
         let mut win = Window::open(&path);
-        let within = Duration::from_secs(5);
+        let within = crate::testkit::slack_for(Duration::from_secs(5));
         let welcome_parents = win
             .wait_for(within, |r| match r {
                 Reply::Welcome { parent_panes, .. } => Some(parent_panes.clone()),
@@ -8933,7 +8960,7 @@ sleep 6
         let _near = seated_without_pty(&server, &spec_of(21, Some(20), "claude\r", "/work/app"));
         let _far = seated_without_pty(&server, &spec_of(22, Some(20), "claude\r", "/work/app-tree"));
         let mut win = Window::open(&path);
-        let within = Duration::from_secs(5);
+        let within = crate::testkit::slack_for(Duration::from_secs(5));
         let mut report_of = |child: u32| {
             win.send(&says(child, Some(AgentState::Working), None));
             assert!(win.wait_for(within, |r| matches!(r, Reply::Ok).then_some(())).is_some());
@@ -9093,7 +9120,7 @@ sleep 6
             &mut lock(&parent.inner),
             Said { state: Some(AgentState::Done), agent: Some("claude".into()), ..Said::nothing() },
         );
-        let written = parent_rx.recv_timeout(Duration::from_secs(1)).expect("report written to parent");
+        let written = parent_rx.recv_timeout(crate::testkit::slack_for(Duration::from_secs(1))).expect("report written to parent");
         let text = String::from_utf8_lossy(&written);
         assert!(
             text.contains("[cursio] pane 2 (codex) finished in ")
@@ -9218,7 +9245,7 @@ sleep 6
             &mut lock(&target_pane.inner),
             Said { state: Some(AgentState::Done), agent: Some("codex".into()), ..Said::nothing() },
         );
-        let first_flushed = target_rx.recv_timeout(Duration::from_secs(1)).expect("first held input flushed");
+        let first_flushed = target_rx.recv_timeout(crate::testkit::slack_for(Duration::from_secs(1))).expect("first held input flushed");
         assert_eq!(String::from_utf8_lossy(&first_flushed), "msg-1");
 
         let _ = std::fs::remove_dir_all(&dir);
@@ -9233,7 +9260,7 @@ sleep 6
             _ => unreachable!(),
         };
         let (pane, _) = seated_without_pty(&server, &spec);
-        let within = Duration::from_secs(5);
+        let within = crate::testkit::slack_for(Duration::from_secs(5));
         let marks = |window: &Window| window.wait_for(within, |reply| match reply {
             Reply::Welcome { panes, .. } => Some(panes.iter().map(|info| info.manager).collect::<Vec<_>>()),
             _ => None,
@@ -9297,7 +9324,7 @@ sleep 6
         let (lead, _) = seated_without_pty(&server, &spec_of(180, None));
         let (child, _) = seated_without_pty(&server, &spec_of(181, Some(180)));
         let (_failing, _) = seated_without_pty(&server, &spec_of(182, Some(180)));
-        let within = Duration::from_secs(5);
+        let within = crate::testkit::slack_for(Duration::from_secs(5));
         let brief = Duration::from_millis(300);
         // One window asks for the feed; the other never does, as a window of an older build never would: it sends the statuses.
         let mut watching = Window::open(&path);
@@ -9471,7 +9498,7 @@ sleep 6
         let (_shell, _) = seated_without_pty(&server, &spec_of(191, None));
         let (_worker, _) = seated_without_pty(&server, &spec_of(192, Some("claude\r")));
         let (_nested, _) = seated_without_pty(&server, &Spawn { parent_pane: Some(192), ..spec_of(193, Some("claude\r")) });
-        let within = Duration::from_secs(5);
+        let within = crate::testkit::slack_for(Duration::from_secs(5));
         let brief = Duration::from_millis(300);
         let mut asking = Window::open(&path);
         let mut other = Window::open(&path);
@@ -9559,7 +9586,7 @@ sleep 6
             session: None,
             act: None,
         });
-        assert!(window.wait_for(Duration::from_secs(5), |reply| matches!(reply, Reply::Ok).then_some(())).is_some(), "the status of {pane} is answered");
+        assert!(window.wait_for(crate::testkit::slack_for(Duration::from_secs(5)), |reply| matches!(reply, Reply::Ok).then_some(())).is_some(), "the status of {pane} is answered");
     }
 
     /// A pane of `server` that an agent runs in, begun by `parent_pane` (without a pseudo-terminal).
@@ -9580,7 +9607,7 @@ sleep 6
         let Some((path, server)) = serve_with(&dir, None) else { return };
         let (_old, _new) = (agent_in(&server, 210, None), agent_in(&server, 211, None));
         let child = agent_in(&server, 212, Some(210));
-        let (within, brief) = (Duration::from_secs(5), Duration::from_millis(300));
+        let (within, brief) = (crate::testkit::slack_for(Duration::from_secs(5)), Duration::from_millis(300));
         let (mut watching, mut quiet) = (Window::open(&path), Window::open(&path));
         for lead in [210, 211] {
             watching.send(&Request::Manager { pane: lead, on: true });
@@ -9633,7 +9660,7 @@ sleep 6
         // 213 leads 215 and 214 leads 216; the setting lets a lead have one pane under it.
         let _leads = (agent_in(&server, 213, None), agent_in(&server, 214, None));
         let _kids = (agent_in(&server, 215, Some(213)), agent_in(&server, 216, Some(214)));
-        let (within, brief) = (Duration::from_secs(5), Duration::from_millis(300));
+        let (within, brief) = (crate::testkit::slack_for(Duration::from_secs(5)), Duration::from_millis(300));
         let mut asking = Window::open(&path);
         asking.send(&Request::Manager { pane: 213, on: true });
         assert!(asking.wait_for(within, |reply| matches!(reply, Reply::Manager { pane: 213, on: true }).then_some(())).is_some());
@@ -9663,7 +9690,7 @@ sleep 6
         let Some((path, server)) = serve_with(&dir, None) else { return };
         let _lead = agent_in(&server, 217, None);
         let (_first, _second) = (agent_in(&server, 218, Some(217)), agent_in(&server, 219, Some(217)));
-        let (within, brief) = (Duration::from_secs(5), Duration::from_millis(300));
+        let (within, brief) = (crate::testkit::slack_for(Duration::from_secs(5)), Duration::from_millis(300));
         let (mut watching, mut quiet) = (Window::open(&path), Window::open(&path));
         watching.send(&Request::Manager { pane: 217, on: true });
         assert!(watching.wait_for(within, |reply| matches!(reply, Reply::Manager { pane: 217, on: true }).then_some(())).is_some());
@@ -9785,7 +9812,7 @@ sleep 6
             )
             .expect("send after cooldown");
         assert_eq!(ok["ok"], serde_json::json!(true));
-        let sent_bytes = rx1.recv_timeout(Duration::from_secs(1)).expect("bytes written");
+        let sent_bytes = rx1.recv_timeout(crate::testkit::slack_for(Duration::from_secs(1))).expect("bytes written");
         assert_eq!(String::from_utf8_lossy(&sent_bytes), "hello");
 
         // 2. Seat a child agent pane (pane 2 with parent = 1, depth = 1): starting a grandchild from pane 2
@@ -9969,7 +9996,7 @@ sleep 6
         let (tab, ids, focus) = tab_to_look_at(&server);
         assert!(focus, "what the one who opened the tab asked for is said to the windows that are there");
 
-        let within = Duration::from_secs(5);
+        let within = crate::testkit::slack_for(Duration::from_secs(5));
         let brief = Duration::from_millis(300);
         // Two windows of this build, and one of an older build: it does not say it knows the word.
         let mut asking = Window::showing(&path);
@@ -10024,7 +10051,7 @@ sleep 6
         let Some((path, server)) = serve_with(&dir, None) else { return };
         let (tab, ids, _) = tab_to_look_at(&server);
 
-        let within = Duration::from_secs(5);
+        let within = crate::testkit::slack_for(Duration::from_secs(5));
         // The one that asks is a command line, or a window of a build that does not know the word: the answer is for it, and it
         // says that no window was told, which `cursio tab go` puts in words.
         let mut asking = Window::open(&path);
@@ -10063,7 +10090,7 @@ sleep 6
         let (_grandchild, _) = seated_without_pty(&server, &spec(303, Some(301)));
         let (_replacement, _) = seated_without_pty(&server, &spec(310, None));
 
-        let within = Duration::from_secs(5);
+        let within = crate::testkit::slack_for(Duration::from_secs(5));
         let mut window = Window::showing(&path);
         window.send(&Request::Manager { pane: 300, on: true });
         assert!(window.wait_for(within, |reply| matches!(reply, Reply::Manager { pane: 300, on: true }).then_some(())).is_some());
@@ -10110,7 +10137,7 @@ sleep 6
         let child = agent_in(&server, 401, Some(400));
         let (parent_tx, parent_rx) = mpsc::channel::<Vec<u8>>();
         *lock(&parent.input) = parent_tx;
-        let within = Duration::from_secs(5);
+        let within = crate::testkit::slack_for(Duration::from_secs(5));
         let brief = Duration::from_millis(200);
         let mut watching = Window::open(&path);
         watching.send(&Request::Manager { pane: 400, on: true });
@@ -10194,7 +10221,7 @@ sleep 6
 
         // Flush parent inbox: parent gets both turns' upgraded texts in one merged message, with no duplicates.
         server.apply_said(&parent, &mut lock(&parent.inner), Said::of(AgentState::Done, None));
-        let delivered = parent_rx.recv_timeout(Duration::from_secs(1)).expect("flushed parent report");
+        let delivered = parent_rx.recv_timeout(crate::testkit::slack_for(Duration::from_secs(1))).expect("flushed parent report");
         let delivered_text = String::from_utf8_lossy(&delivered);
         assert!(delivered_text.starts_with("[cursio] 2 agents finished:"), "{delivered_text}");
         assert!(delivered_text.contains(full_weather), "{delivered_text}");

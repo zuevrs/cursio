@@ -1214,7 +1214,7 @@ fn a_stand_in_that_starts_a_grandchild_in_its_own_session_leaves_nothing_of_the_
     // `end_group` returns when no one of the group can be signalled, and an agent that has ended and is not yet waited for is no one who can be (a
     // signal to its group says it is not there, and one to the agent says it is: it is a zombie). That it is waited for is the waiter thread's, a
     // moment after. So it is waited for here, and it is the end of the old agent that is asked about.
-    let waited_for_by = Instant::now() + Duration::from_secs(30);
+    let waited_for_by = Instant::now() + crate::testkit::slack_for(Duration::from_secs(30));
     while unsafe { libc::kill(pid, 0) } == 0 && Instant::now() < waited_for_by {
         std::thread::sleep(Duration::from_millis(2));
     }

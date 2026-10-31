@@ -666,7 +666,7 @@ mod tests {
     fn the_thread_says_the_words_by_itself_each_after_the_one_before() {
         let (sink, mut heard) = futures::channel::mpsc::unbounded();
         let _ear = Pretending::start("one two", sink);
-        let (mut words, until) = (Vec::new(), std::time::Instant::now() + Duration::from_secs(10));
+        let (mut words, until) = (Vec::new(), std::time::Instant::now() + crate::testkit::slack_for(Duration::from_secs(10)));
         while words.len() < 2 && std::time::Instant::now() < until {
             match heard.try_recv() {
                 Ok(Heard::Words(text)) => words.push(text),

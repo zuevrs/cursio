@@ -7,6 +7,7 @@
 use super::hostile_kit::*;
 use super::*;
 use crate::remote::Needs;
+use crate::testkit::scratch::Scratch;
 
 /// Everything that holds a session's state: the handles, and each thread that works for it.
 fn holders(session: &Session) -> usize {
@@ -27,6 +28,31 @@ fn good_once(name: &str, said: &str) -> StandIn {
     );
     far.put("said.txt", format!("{said}\n"));
     far
+}
+
+#[test]
+fn the_count_of_starts_is_a_number_while_the_script_that_keeps_it_rewrites_it() {
+    // The script of a stand-in truncates its file and writes the number a moment later, as `std::fs::write` does: a reader that came between
+    // the two saw nothing and counted no start (6 reads in 100 of a file that a shell rewrites without a pause, measured).
+    let dir = Scratch::new("count-rewritten");
+    let path = dir.create().join("n");
+    std::fs::write(&path, "1\n").unwrap();
+    let stop = Arc::new(AtomicBool::new(false));
+    let writer = {
+        let (path, stop) = (path.clone(), Arc::clone(&stop));
+        std::thread::spawn(move || {
+            let mut n = 1;
+            while !stop.load(Ordering::Relaxed) {
+                n += 1;
+                std::fs::write(&path, format!("{n}\n")).unwrap();
+            }
+        })
+    };
+    let counts: Vec<usize> = (0..3000).map(|_| count_in(&path)).collect();
+    stop.store(true, Ordering::Relaxed);
+    writer.join().unwrap();
+    assert!(counts.iter().all(|count| *count >= 1), "a read of the count found nothing in {} of {} reads", counts.iter().filter(|count| **count == 0).count(), counts.len());
+    assert_eq!(count_in(&dir.path().join("not-there")), 0, "a file that is not there is no start yet");
 }
 
 #[test]
@@ -75,7 +101,12 @@ fn what_ssh_says_that_waiting_may_mend_is_tried_again_with_growing_pauses_and_th
         let (_sink, mut pane) = pane_of(&session, 7);
         let (_, longest) = {
             session.sever();
-            watch_calls(&session, Duration::from_millis(4500), || false)
+            // The 4.5 s are counted from the first try after the cut: a far end that is started late (every program is, on a busy runner)
+            // would otherwise spend them before its second start, and the starts counted below would be too few for a pace that held.
+            let (started, before) = watch_calls(&session, crate::testkit::slack_for(Duration::from_secs(8)), || far.tries() >= 2);
+            assert!(started, "the first try after the cut never started the far end");
+            let (_, during) = watch_calls(&session, Duration::from_millis(4500), || false);
+            (false, before.max(during))
         };
         // Tries at once, after about a second and after about two more: the first conversation, and three that were refused, at the most four.
         let tries = far.tries();
@@ -129,7 +160,7 @@ fn a_connection_that_is_cut_again_and_again_is_mended_each_time_and_nothing_stay
         let mut longest = Duration::ZERO;
         for round in 1..=12 {
             session.sever();
-            let (mended, calls) = watch_calls(&session, Duration::from_secs(8), || far.connects.load(Ordering::SeqCst) > round && session.condition() == Condition::Up);
+            let (mended, calls) = watch_calls(&session, crate::testkit::slack_for(Duration::from_secs(8)), || far.connects.load(Ordering::SeqCst) > round && session.condition() == Condition::Up);
             longest = longest.max(calls);
             assert!(mended, "round {round}: {:?}", session.condition());
             assert!(within(Duration::from_secs(2), || holders(&session) == baseline), "round {round}: {} holders of {baseline}: a thread of the session was left behind", holders(&session));
@@ -210,7 +241,7 @@ fn a_window_that_never_reads_does_not_slow_another_window_on_the_same_computer()
         });
         let before = heard_at(&other);
         other.request(&Request::List);
-        let (answered, longest) = watch_calls(&other, Duration::from_secs(5), || heard_at(&other) > before);
+        let (answered, longest) = watch_calls(&other, crate::testkit::slack_for(Duration::from_secs(5)), || heard_at(&other) > before);
         assert!(answered, "a window that listens was not answered while another did not");
         assert_eq!(other.condition(), Condition::Up);
         // Let go of the stalled one, so that the server's thread for it ends and the asker stops.

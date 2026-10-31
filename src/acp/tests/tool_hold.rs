@@ -41,7 +41,7 @@ pub(super) fn pending() -> Value {
 pub(super) fn until_answered(thread: &mut Thread, call: JoinHandle<(u16, String)>) -> (bool, Value) {
     let began = std::time::Instant::now();
     while !call.is_finished() {
-        assert!(began.elapsed() < Wait::from_secs(10), "the call was not answered");
+        assert!(began.elapsed() < crate::testkit::slack_for(Wait::from_secs(10)), "the call was not answered");
         if let Ok(event) = thread.events.recv_timeout(Wait::from_millis(50)) {
             thread.talk.ev(event);
         }

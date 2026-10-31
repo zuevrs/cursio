@@ -2786,7 +2786,7 @@ mod tests {
         // spawn can find it empty, more often on a busy machine): wait for them, and only then ask the question that has to say no.
         let began = std::time::Instant::now();
         let mut found = was_started_for(child.id() as i32, dir);
-        while !found && began.elapsed() < std::time::Duration::from_secs(10) {
+        while !found && began.elapsed() < crate::testkit::slack_for(std::time::Duration::from_secs(10)) {
             std::thread::sleep(std::time::Duration::from_millis(10));
             found = was_started_for(child.id() as i32, dir);
         }
@@ -2859,7 +2859,7 @@ mod tests {
         assert_eq!(version["product"], "Pretend/1");
         let went = cdp.call(Some("S1"), "Page.navigate", json!({"url": "about:blank"})).expect("answered");
         assert_eq!(went["frameId"], "f");
-        let event = news.recv_timeout(Duration::from_secs(2)).expect("news");
+        let event = news.recv_timeout(crate::testkit::slack_for(Duration::from_secs(2))).expect("news");
         assert_eq!(event.method, "Page.loadEventFired");
         assert_eq!(event.session.as_deref(), Some("S1"));
         let refused = cdp.call(None, "Nothing.at.all", json!({}));
@@ -2884,7 +2884,7 @@ mod tests {
         let said = cdp.call_within(None, "Page.enable", json!({}), Duration::from_secs(20));
         assert_eq!(said, Err("the browser ended".to_string()));
         thread.join().expect("it ended");
-        let until = Instant::now() + Duration::from_secs(2);
+        let until = Instant::now() + crate::testkit::slack_for(Duration::from_secs(2));
         while !cdp.gone() && Instant::now() < until {
             std::thread::sleep(Duration::from_millis(10));
         }

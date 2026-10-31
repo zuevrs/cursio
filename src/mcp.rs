@@ -4464,7 +4464,7 @@ mod tests {
     fn until(what: &str, mut done: impl FnMut() -> bool) {
         let started = Instant::now();
         while !done() {
-            assert!(started.elapsed() < Duration::from_secs(10), "waited for {what}");
+            assert!(started.elapsed() < crate::testkit::slack_for(Duration::from_secs(10)), "waited for {what}");
             std::thread::sleep(Duration::from_millis(5));
         }
     }
@@ -4525,7 +4525,7 @@ mod tests {
         // The call that never ends is to be stopped within the grace of the client's going, not waited for. A process that was not run for a
         // while (held still, or starved) makes one run take long and never short, whereas a server that waits for what hangs takes long every
         // time: the better of two runs is judged, as `catalogue.rs` does, each with a server of its own.
-        let bound = Duration::from_secs(3);
+        let bound = crate::testkit::slack_for(Duration::from_secs(3));
         let mut took = Duration::MAX;
         for _ in 0..2 {
             let server = Arc::new(Server::new(&Options::default(), Box::new(Hangs)));
@@ -4584,11 +4584,12 @@ mod tests {
     fn a_command_that_takes_too_long_is_stopped_and_one_that_is_taken_back_is_too() {
         let spawner = Spawner::of(Path::new("/bin/sh"));
         let mut slow = shell("echo started; exec sleep 30");
-        slow.limit = Duration::from_millis(1000);
+        // The limit has to be longer than the shell takes to start and to say `started`, which a busy runner makes long.
+        slow.limit = crate::testkit::slack_for(Duration::from_millis(1000));
         let started = Instant::now();
         let said = spawner.run(&slow, &Cancel::default());
         assert_eq!(said.end, End::TimedOut);
-        assert!(started.elapsed() < Duration::from_secs(12), "{:?}", started.elapsed());
+        assert!(started.elapsed() < crate::testkit::slack_below(Duration::from_secs(12), Duration::from_secs(30)), "{:?}", started.elapsed());
         assert!(said.out.contains("started"), "what was said before is kept: {:?}", said.out);
 
         let cancel = Cancel::default();
@@ -4600,7 +4601,7 @@ mod tests {
         let started = Instant::now();
         let said = spawner.run(&shell("exec sleep 30"), &cancel);
         assert_eq!(said.end, End::Cancelled);
-        assert!(started.elapsed() < Duration::from_secs(12), "{:?}", started.elapsed());
+        assert!(started.elapsed() < crate::testkit::slack_below(Duration::from_secs(12), Duration::from_secs(30)), "{:?}", started.elapsed());
     }
 
     #[test]
@@ -4610,7 +4611,8 @@ mod tests {
         // Ending in under 3 s is not waiting for the 4 s of the program it left. A process that was not run for a while (held still, or
         // starved) makes one call take long and never short, and a call that waits for what it left takes long every time: so when the
         // first call took the bound, the better of two is what the bound is for.
-        let bound = Duration::from_secs(3);
+        // The bound tells it from a wait for the 4 s: stretched by the slack, but never up to them.
+        let bound = crate::testkit::slack_below(Duration::from_secs(3), Duration::from_secs(4));
         let mut took = Duration::MAX;
         for _ in 0..2 {
             let started = Instant::now();
@@ -4632,11 +4634,13 @@ mod tests {
         let pid_file = dir.join("sleep.pid");
         let spawner = Spawner::of(Path::new("/bin/sh"));
         let mut slow = shell(&format!("sleep 30 & echo $! > '{}'; wait", pid_file.display()));
-        slow.limit = Duration::from_millis(250);
+        // The limit only has to be longer than the shell takes to start and to write the pid of its sleep: a shell that is started late
+        // (a runner that is busy) would be stopped before it wrote it, and there would be nothing to look for.
+        slow.limit = crate::testkit::slack_for(Duration::from_millis(250));
         let said = spawner.run(&slow, &Cancel::default());
         assert_eq!(said.end, End::TimedOut);
         let pid: libc::pid_t = std::fs::read_to_string(&pid_file).unwrap().trim().parse().unwrap();
-        let until = Instant::now() + Duration::from_secs(1);
+        let until = Instant::now() + crate::testkit::slack_for(Duration::from_secs(1));
         let gone = loop {
             if unsafe { libc::kill(pid, 0) } != 0 {
                 break true;

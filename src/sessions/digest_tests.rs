@@ -319,7 +319,7 @@ fn six_hundred_sessions_with_one_growing_reads_only_the_appended_tail() {
     assert!(warm_bytes * 50 < before_single_bytes, "warm_bytes={warm_bytes} vs before_single_bytes={before_single_bytes}");
     assert_eq!(updated_first, fresh_first);
     assert!(
-        warm_elapsed < Duration::from_millis(500),
+        warm_elapsed < crate::testkit::slack_for(Duration::from_millis(500)),
         "incremental scan of 600 sessions took {warm_elapsed:?} (cold was {cold_elapsed:?})"
     );
 

@@ -2528,7 +2528,7 @@ mod tests {
         let made = create(&planned).unwrap();
         let took = began.elapsed();
         assert!(made.path.join("web/file.txt").exists(), "the worktree is there");
-        assert!(took < Duration::from_secs(9), "making the task waited for what the hook left running: {took:?}");
+        assert!(took < crate::testkit::slack_below(Duration::from_secs(9), Duration::from_secs(12)), "making the task waited for what the hook left running: {took:?}");
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -2722,7 +2722,7 @@ mod tests {
             let late = run_setup(sh, &["-c"], &new, &top, "t", &format!("(sleep 2; touch {}) & sleep 30", marker.display()), Duration::from_millis(300), &Stop::default());
             let Setup::Failed { why, .. } = late else { panic!("{late:?}") };
             assert!(why.starts_with("it did not end in"), "{why}");
-            assert!(started.elapsed() < Duration::from_secs(10), "it was not waited for");
+            assert!(started.elapsed() < crate::testkit::slack_below(Duration::from_secs(10), Duration::from_secs(30)), "it was not waited for");
             std::thread::sleep(Duration::from_millis(2600));
             left = marker.exists();
             if !left {
@@ -2735,7 +2735,7 @@ mod tests {
 
     /// The number that a stand-in setup wrote of itself (`echo $$`): the leader of its group, since it has a session of its own.
     fn leader_said_in(file: &Path) -> i32 {
-        for _ in 0..500 {
+        for _ in 0..500 * crate::testkit::slack() {
             if let Some(number) = fs::read_to_string(file).ok().and_then(|text| text.trim().parse::<i32>().ok()) {
                 return number;
             }
@@ -2750,9 +2750,9 @@ mod tests {
         unsafe { libc::kill(-leader, 0) == 0 }
     }
 
-    /// Waits up to `most` for the group to be gone.
+    /// Waits up to `most` (stretched by the slack: a deadline, no pace) for the group to be gone.
     fn group_goes_within(leader: i32, most: Duration) -> bool {
-        let until = Instant::now() + most;
+        let until = Instant::now() + crate::testkit::slack_for(most);
         while group_is_there(leader) {
             if Instant::now() > until {
                 return false;
@@ -2793,7 +2793,7 @@ mod tests {
             assert!(group_is_there(leader), "the stand-in setup is running");
             let asked = Instant::now();
             stop.ask();
-            let done = heard.recv_timeout(Duration::from_secs(5)).expect("the setup was not ended by the request");
+            let done = heard.recv_timeout(crate::testkit::slack_below(Duration::from_secs(5), Duration::from_secs(30))).expect("the setup was not ended by the request");
             best = best.min(asked.elapsed());
             let Setup::Stopped { command, log } = done else { panic!("{done:?}") };
             assert!(command.starts_with("echo $$"), "{command}");
@@ -2811,7 +2811,8 @@ mod tests {
     fn a_setup_that_ignores_the_hang_up_is_killed_after_a_moment_with_what_it_started() {
         // Killed after the grace and not waited for for the 30 s of what it started: the better of two calls, as above, for a process that
         // was not run for a while.
-        let bound = STOP_GRACE + Duration::from_secs(2);
+        // The margin over the grace tells it from a wait for the 30 s of what it started: stretched by the slack, but never up to them.
+        let bound = STOP_GRACE + crate::testkit::slack_below(Duration::from_secs(2), Duration::from_secs(25));
         let mut best = Duration::MAX;
         for _ in 0..2 {
             let dir = folder("stopstubborn");
@@ -2820,7 +2821,7 @@ mod tests {
             let (leader, heard) = setup_in_background(&dir, "trap '' HUP TERM; sleep 30 & wait", &stop);
             let asked = Instant::now();
             stop.ask();
-            let done = heard.recv_timeout(Duration::from_secs(8)).expect("the setup was not ended by the request");
+            let done = heard.recv_timeout(crate::testkit::slack_below(Duration::from_secs(8), Duration::from_secs(30))).expect("the setup was not ended by the request");
             best = best.min(asked.elapsed());
             assert!(matches!(done, Setup::Stopped { .. }), "{done:?}");
             assert!(group_goes_within(leader, Duration::from_secs(2)), "what ignored the hang-up was left running");
@@ -2888,8 +2889,8 @@ mod tests {
         let number = leader_said_in(&leader);
         let asked = Instant::now();
         stop.ask();
-        let made = heard.recv_timeout(Duration::from_secs(5)).expect("the setup was not ended by the request");
-        assert!(asked.elapsed() < Duration::from_secs(5), "Cancel waited {:?}", asked.elapsed());
+        let made = heard.recv_timeout(crate::testkit::slack_below(Duration::from_secs(5), Duration::from_secs(30))).expect("the setup was not ended by the request");
+        assert!(asked.elapsed() < crate::testkit::slack_below(Duration::from_secs(5), Duration::from_secs(30)), "Cancel waited {:?}", asked.elapsed());
         assert!(matches!(made.setup, Setup::Stopped { .. }), "{:?}", made.setup);
         assert!(group_goes_within(number, Duration::from_secs(2)), "the setup's group is still there");
         assert!(made.path.exists(), "the worktree is kept");
