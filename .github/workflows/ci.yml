@@ -46,6 +46,11 @@ jobs:
     name: Linux (no window)
     if: vars.CI_RUNS_ON == '' || github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '["ubuntu-24.04"]') }}
+    # The tests that wait for a clock stretch their bounds by this (src/testkit/slack.rs): the runner is a Mac at nice 10 with thirteen thousand
+    # tests in one run and a load of ten to thirty beside it, and a bound that a quiet machine keeps is not kept there. The gate and the workers
+    # do not say it. Only the two jobs that run our tests do.
+    env:
+      CURSIO_TEST_SLACK: "3"
     steps:
       - uses: actions/checkout@v4
         with:
@@ -103,6 +108,9 @@ jobs:
       && (vars.CI_RUNS_ON != '' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || startsWith(github.ref, 'refs/tags/v'))
       && github.actor != 'dependabot[bot]'
     runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '["macos-15"]') }}
+    # The same slack as in the Linux job above, for the same reason.
+    env:
+      CURSIO_TEST_SLACK: "3"
     steps:
       - uses: actions/checkout@v4
         with:
