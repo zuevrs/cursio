@@ -182,6 +182,8 @@ enum Ask {
     ApcEscape,
 }
 
+mod guard;
+
 /// What the output holds that the emulator underneath does not act on, and where it ends.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Tap {
@@ -239,6 +241,8 @@ pub struct Taps {
     command: Vec<u8>,
     /// The command is longer than that, and is none of those.
     long: bool,
+    /// A title or a clipboard write that may still be cancelled, held back from the emulator until it ends (`guard`, b479).
+    guard: guard::Guard,
     /// The line feeds since a prompt began, while one has begun and not ended.
     prompt: Option<u16>,
     /// The prompt that began is the one that asks for the rest of a command (`k=s` or `k=c`), which is not marked.
@@ -549,7 +553,7 @@ pub fn advance<L: EventListener>(
 ) {
     let mut from = 0;
     for (end, tap) in taps.hear(bytes) {
-        advance_without_chat(parser, term, &bytes[from..end]);
+        advance_guarded(parser, term, &mut taps.guard, &bytes[from..end]);
         from = end;
         match tap {
             Tap::Version => {
@@ -614,7 +618,17 @@ pub fn advance<L: EventListener>(
             }
         }
     }
-    advance_without_chat(parser, term, &bytes[from..]);
+    advance_guarded(parser, term, &mut taps.guard, &bytes[from..]);
+}
+
+/// Feeds `bytes` to the terminal emulator, except a title or a write to the clipboard that the program cancels (`guard`).
+fn advance_guarded<L: EventListener>(
+    parser: &mut Processor<StdSyncHandler>,
+    term: &mut Term<L>,
+    guard: &mut guard::Guard,
+    bytes: &[u8],
+) {
+    guard.pass(bytes, |part| advance_without_chat(parser, term, part));
 }
 
 /// Feeds `bytes` to the terminal emulator while skipping complete `OSC 7700` chat event frames, which the emulator ignores.
