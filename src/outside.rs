@@ -190,9 +190,7 @@ pub fn is_alive(pid: u32) -> bool {
     if pid <= 1 || pid > i32::MAX as u32 {
         return false;
     }
-    // SAFETY: signal 0 is only asked whether the process could be signalled.
-    let sent = unsafe { libc::kill(pid as libc::pid_t, 0) };
-    sent == 0 || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
+    crate::os_process::exists(pid as crate::os_process::Pid)
 }
 
 // ---- what the server keeps -----------------------------------------------------------

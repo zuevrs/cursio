@@ -833,7 +833,7 @@ pub fn proc_stat_of(pid: u32, ppid: u32) -> Option<ProcStat> {
     }
     let comm = std::fs::read_to_string(format!("/proc/{pid}/comm")).ok()?;
     let fallback = comm.trim().to_string();
-    let args = crate::procinfo::process_args(pid as libc::pid_t);
+    let args = crate::procinfo::process_args(pid as crate::os_process::Pid);
     let name = args.as_deref().map(|args| crate::procinfo::friendly_name(args, &fallback)).unwrap_or_else(|| fallback.clone());
     let command = args.as_deref().map_or_else(|| fallback.clone(), |args| command_words(args, &fallback));
     let own = args.as_deref().is_some_and(is_cursio_helper);
@@ -911,16 +911,17 @@ pub fn stop_processes(shell_pid: u32, pids: &[u32], force: bool) -> Result<(), S
     if !active.iter().any(|proc| proc.pid == target_pid) {
         return Err(format!("process {target_pid} is not an active child of shell {shell_pid}"));
     }
-    let signal = if force { libc::SIGKILL } else { libc::SIGTERM };
+    let stop = if force { crate::os_process::kill_hard } else { crate::os_process::terminate };
     let mut outcome = Ok(());
     for &pid in pids {
         if pid <= 1 || pid == shell_pid || !active.iter().any(|proc| proc.pid == pid) {
             continue;
         }
-        // SAFETY: `pid` was found among the live descendants of `shell_pid` a moment ago.
-        let rc = unsafe { libc::kill(pid as libc::pid_t, signal) };
-        if rc != 0 && pid == target_pid {
-            outcome = Err(format!("Process {pid} did not stop: {}", std::io::Error::last_os_error()));
+        // `pid` was found among the live descendants of `shell_pid` a moment ago.
+        if let Err(error) = stop(pid as crate::os_process::Pid)
+            && pid == target_pid
+        {
+            outcome = Err(format!("Process {pid} did not stop: {error}"));
         }
     }
     outcome

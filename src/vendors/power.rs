@@ -508,10 +508,10 @@ pub fn agent_words_below(shell_pid: u32, except: Option<u32>) -> Option<Vec<Stri
     if shell_pid == 0 {
         return None;
     }
-    crate::procinfo::child_tree(shell_pid as libc::pid_t)
+    crate::procinfo::child_tree(shell_pid as crate::os_process::Pid)
         .into_iter()
         .filter(|pid| Some(*pid) != except)
-        .filter_map(|pid| crate::procinfo::process_args(pid as libc::pid_t))
+        .filter_map(|pid| crate::procinfo::process_args(pid as crate::os_process::Pid))
         .find(|words| level_of(words).is_some())
 }
 
