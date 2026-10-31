@@ -56,6 +56,9 @@ mod banner_buttons_tests;
 mod limit_reset_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod disk_failure_tests;
+// An agent that ends a turn, asks or fails while the window is away is told to the system at once (`fix150`, b464).
+#[cfg(all(test, feature = "offscreen"))]
+mod away_status_tests;
 use point_words::{picture_added_to, picture_on_the_line};
 use watching::{FarJob, Watching};
 
