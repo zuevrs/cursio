@@ -1220,6 +1220,11 @@ impl Workspace {
         if let Some(problem) = ship.problem.as_ref().filter(|problem| problem.at == Where::Push) {
             column = column.child(self.ship_problem(problem, cx));
         }
+        // A switch that a hook of the person's stopped halfway: ONE note that stands (the Commit buttons are off while it does), with the way back and its Copy.
+        if let Some(standing) = self.halfway_standing() {
+            let (words, command) = ship::explain(&gitops::Error::Halfway { old: standing.old.clone(), new: standing.new.clone() });
+            column = column.child(probe::named(div().flex_none().child(self.ship_notice(&words, command.as_deref(), true, cx)), || "ship-halfway".to_string()));
+        }
         column.into_any_element()
     }
 

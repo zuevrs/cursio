@@ -7,6 +7,7 @@
 
 use super::*;
 use crate::design::{self, Tone};
+use gpui_kit::component::Disableable as _;
 use gpui_kit::{Pixels, Point, anchored, deferred, point};
 
 // ---- the kind of a file ----------------------------------------------------------------------------------------------------
@@ -1563,7 +1564,7 @@ impl ChatView {
         }
         if wants.commit {
             let look = ButtonCustomVariant::new(cx).color(ground).foreground(theme.text).hover(theme.pill_hover).active(crate::design::press(&theme));
-            let commit = Button::new("chat-above-commit-pill")
+            let pill = Button::new("chat-above-commit-pill")
                 .custom(look)
                 .compact()
                 .with_size(Size::XSmall)
@@ -1573,11 +1574,31 @@ impl ChatView {
                 .text_size(px(META))
                 .border_1()
                 .border_color(theme.card_border)
-                .dropdown_caret(true)
-                .tab_stop(true)
-                .key_context(crate::controls::stop_context("chat-above-commit"))
-                .child("Create branch and commit")
-                .dropdown_menu_with_anchor(Anchor::BottomLeft, commit_menu(theme, view.clone()));
+                .dropdown_caret(true);
+            let halfway = self.halfway_now(cx);
+            if halfway.is_none() {
+                forget_named("chat-above-commit-off");
+            }
+            let commit = match halfway {
+                // A folder that holds the files of another branch under this one (a switch that a hook of the person's stopped halfway): a commit would put
+                // them on this branch. The pill stays where it is, opens nothing and is no stop of the Tab key; its tooltip says why (b381).
+                Some(why) => named(
+                    div()
+                        .id("chat-above-commit-off")
+                        .opacity(crate::controls::DISABLED)
+                        .cursor_default()
+                        .tooltip(widgets::tip_with(why, "The note in the Changes panel has the command that puts the files back".to_string(), theme))
+                        .child(pill.disabled(true).child("Create branch and commit")),
+                    || "chat-above-commit-off".to_string(),
+                )
+                .into_any_element(),
+                None => pill
+                    .tab_stop(true)
+                    .key_context(crate::controls::stop_context("chat-above-commit"))
+                    .child("Create branch and commit")
+                    .dropdown_menu_with_anchor(Anchor::BottomLeft, commit_menu(theme, view.clone()))
+                    .into_any_element(),
+            };
             let commit = named(div().flex_none().child(commit), || "chat-above-commit".to_string());
             row = row.child(commit);
         }

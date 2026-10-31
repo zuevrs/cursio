@@ -39,6 +39,8 @@ pub mod context;
 mod context_tests;
 mod gh;
 mod graph;
+/// A branch switch that a hook of the person's stopped halfway: said so, with the one command that puts the files back (b381).
+mod halfway;
 #[cfg(test)]
 mod merge_tests;
 /// What `gh` says when the network, GitHub's servers or its rate limit are the cause, told as the kind of trouble it is (fix132 r5).
@@ -81,8 +83,11 @@ mod program_doors_tests;
 mod range;
 #[cfg(test)]
 mod unhappy_repos_tests;
+#[cfg(test)]
+mod halfway_tests;
 pub use cli::command;
 pub use graph::{Graph, Lane, graph};
+pub use halfway::{halfway, way_back, words as halfway_words};
 pub use network::Unreachable;
 pub use probe::{Probe, probe};
 /// What the window asks of the command line in this process; the headless server has no window to ask.
@@ -192,6 +197,9 @@ pub enum Error {
     /// A batch of deleted branches was asked to be brought back and none is kept (see `branches::restore`): it was brought back
     /// already, or it is more than seven days old, or there was none.
     NothingToRestore,
+    /// A switch of branch that a hook of the person's stopped halfway: the folder holds the files of `new` and the branch is still `old` (b381, see
+    /// `halfway`). Nothing was put back.
+    Halfway { old: String, new: String },
 }
 
 impl Error {
@@ -285,6 +293,7 @@ impl std::fmt::Display for Error {
             Error::NotItsOwn { number } => write!(f, "#{number} is not the pull request of this branch, and only that one is merged from here"),
             Error::NotReady { why } => write!(f, "it is not ready to merge: {why}"),
             Error::NothingToRestore => write!(f, "there is no deleted branch to bring back: it was brought back already, or it was deleted more than 7 days ago"),
+            Error::Halfway { old, new } => f.write_str(&halfway::words(old, new)),
         }
     }
 }
@@ -1804,14 +1813,18 @@ fn branch_name(name: &str) -> bool {
 
 /// Goes to a branch. What is changed in the folder goes along when the branch can carry it, and when it cannot,
 /// nothing is done and it is said (`Error::Dirty`): nothing is ever thrown away for it. A name that is a remote's
-/// branch, and not the project's, makes one that follows it.
+/// branch, and not the project's, makes one that follows it. A hook of the person's that stops it after the files were
+/// written (git 2.50 and newer ask a `reference-transaction` hook for the move of HEAD too) is told as `Error::Halfway`,
+/// and nothing is put back.
 pub fn switch(root: &Path, branch: &str) -> Result<(), Error> {
     if !branch_name(branch) {
         return Err(Error::BadName { name: crate::graphemes::head(branch, 200).to_string() });
     }
     refuse_if_locked(root, &["HEAD"])?;
+    // Where it was, so that a call that failed can be told from one that stopped halfway (`halfway`).
+    let old = halfway::head_branch(root);
     // `--` after the name: it is a branch, whatever files are called.
-    git_ok(root, &["checkout", branch, "--"], WRITE, false, None).map(|_| ())
+    git_ok(root, &["checkout", branch, "--"], WRITE, false, None).map(|_| ()).map_err(|error| halfway::told(root, old.as_deref(), branch, error))
 }
 
 /// Refuses, before anything is touched, when a lock stands on a ref that the call is about to write. `git checkout` and `git pull` write the index and the
