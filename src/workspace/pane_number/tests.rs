@@ -99,7 +99,7 @@ fn a_pane_that_is_gone_puts_nothing_on_the_clipboard(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn a_window_with_no_tab_does_not_list_the_command_and_copies_nothing(cx: &mut TestAppContext) {
-    let (_guard, handle, workspace) = window(cx, |window, cx| quiet_workspace(window, cx));
+    let (_guard, handle, workspace) = window(cx, quiet_workspace);
     put(cx, "what I copied");
     let listed = |cx: &mut TestAppContext| cx.update(|cx| workspace.read(cx).palette_entries(cx).iter().any(|entry| entry.choice == Choice::Command(Command::CopyPaneNumber)));
     assert!(!listed(cx), "a window with no pane has no number to copy");
