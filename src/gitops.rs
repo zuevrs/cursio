@@ -113,6 +113,14 @@ pub use report::{failed_ci_report, pr_review_comments};
 pub use report::{CiReport, ReviewReport, Told, failed_ci_told, pr_review_told, told_ci, told_review};
 #[cfg(feature = "gui")]
 pub use range::{base_subjects, branch_commits, branch_diff};
+/// A file as a revision of the project has it (`git show REV:path`) and the revisions it is offered at: what the window's view of a file `at` a
+/// commit reads (`build100_g3`, t5). The headless server has no window to show it in.
+#[cfg(feature = "gui")]
+mod show;
+#[cfg(all(test, feature = "gui"))]
+mod show_tests;
+#[cfg(feature = "gui")]
+pub use show::{Held, MOST_SHOWN, Revision, file_at, revisions_of};
 
 /// A commit's name: its hash, in full.
 pub type Oid = String;

@@ -894,11 +894,17 @@ pub fn glance(root: &Path, path: &str, most_bytes: u64, most_lines: usize) -> Re
     let size = meta.len();
     let mut bytes = Vec::new();
     file.take(most_bytes).read_to_end(&mut bytes).map_err(|why| format!("It cannot be read: {}.", crate::io_words::why(&why)))?;
+    Ok(glance_of_bytes(size, &bytes, most_lines))
+}
+
+/// What `glance` makes of the first bytes of a file that is `size` bytes long: the same for bytes that did not come from the disk (a file as a
+/// revision of the project has it, `gitops::show`). `bytes` are what was read, which is the whole file when it is not longer than them.
+pub fn glance_of_bytes(size: u64, bytes: &[u8], most_lines: usize) -> Glance {
     if bytes.iter().take(8000).any(|byte| *byte == 0) {
-        return Ok(Glance { size, text: None, lines: 0, cut: false });
+        return Glance { size, text: None, lines: 0, cut: false };
     }
     let mut cut = size > bytes.len() as u64;
-    let mut text = String::from_utf8_lossy(&bytes).into_owned();
+    let mut text = String::from_utf8_lossy(bytes).into_owned();
     // A file that goes on is shown to the end of a line, not in the middle of one.
     if cut && let Some(at) = text.rfind('\n') {
         text.truncate(at + 1);
@@ -919,7 +925,7 @@ pub fn glance(root: &Path, path: &str, most_bytes: u64, most_lines: usize) -> Re
     // A line of a minified bundle is one row of text for the window to shape: it is cut where it is read (the file is cut too).
     let text = crate::diff::cut_lines(text);
     let lines = text.matches('\n').count() + usize::from(!text.is_empty() && !text.ends_with('\n'));
-    Ok(Glance { size, text: Some(text), lines, cut })
+    Glance { size, text: Some(text), lines, cut }
 }
 
 #[cfg(test)]

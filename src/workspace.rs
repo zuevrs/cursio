@@ -1153,6 +1153,8 @@ enum FilesDo {
     /// The file that is read, in the editor that the config or the environment names when that has no door (an app, a program of a
     /// terminal): what the head's own button did before it had one button. Only the three dots of that head have it.
     PreviewEdit,
+    /// The file as the last commit has it, read only in the viewer (`build100_g3`, t5): the line `View at HEAD` of a file that git says has changed.
+    ViewAtHead,
 }
 
 pub struct Workspace {

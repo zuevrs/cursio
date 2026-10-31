@@ -492,6 +492,8 @@ impl Workspace {
                     Command::SessionNote => self.focused_session_key(cx).is_some(),
                     // More lines are opened in a change that is open over the panes and has some to open.
                     Command::ShowMoreLines => self.peek_can_show_more(),
+                    // The file that is open in the viewer, on this Mac, is the one that is shown at a revision.
+                    Command::OpenFileAtRevision => self.previewing() && self.machine.is_none(),
                     // The asks of the agent about git are offered while they fit the project as the Changes view knows it; handing an
                     // issue over needs a folder to ask GitHub in, and a task is made on this Mac.
                     Command::AskCommit
@@ -653,6 +655,7 @@ impl Workspace {
             Choice::Tab(index) => self.select_tab_at(index, window, cx),
             Choice::Closed(index) => self.reopen_closed_tab(index, window, cx),
             Choice::Schedule(name) => self.run_schedule(name, cx),
+            Choice::Revision { path, rev } => self.preview_open_at(&path, &rev, window, cx),
             Choice::Machine(name) => cx.emit(WorkspaceEvent::OpenMachine(name)),
             // Written into the config first, and then gone to: the window takes the events in this order.
             Choice::SshHost(name) => {

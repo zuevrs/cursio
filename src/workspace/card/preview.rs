@@ -32,6 +32,8 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 
 mod lines;
 use lines::{LineRange, Page, Picked, Row};
+mod at_revision;
+use at_revision::At;
 mod table;
 use table::Form;
 mod pages;
@@ -51,6 +53,8 @@ mod pages_tests;
 mod open_door_tests;
 #[cfg(test)]
 mod front_matter_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod at_revision_tests;
 
 /// What is known of the file that is looked at.
 pub(super) enum Shown {
@@ -188,6 +192,8 @@ pub(super) struct Preview {
     /// What tells that the file was written to since it was read. None for a file of another computer and for a picture, which are not read
     /// again here.
     follow: Option<Follow>,
+    /// The file is shown as it was at a revision of the project and not as it is in the folder (`at_revision.rs`): read only, never read again.
+    at: Option<At>,
 }
 
 impl Preview {
@@ -206,6 +212,7 @@ impl Preview {
             other => *other = shown,
         }
     }
+
 
     /// What a plugin was asked to draw of the file, when one was.
     fn opened(&self) -> Option<&Opened> {
@@ -521,6 +528,7 @@ impl Workspace {
             hears: None,
             asker,
             follow,
+            at: None,
         });
         self.files_menu = None;
         window.focus(&self.peek_focus, cx);
@@ -831,6 +839,7 @@ impl Workspace {
             if preview.far { ", on another computer" } else { "" },
         ));
         self.describe_viewer(out);
+        self.preview_describe_at(out);
         if let Shown::Table { table, read } = preview.file() {
             table::describe(table, *read, out);
         }
@@ -1218,6 +1227,13 @@ impl Workspace {
                 || "file-preview-note".to_string(),
             )
         });
+        // A file as it was at a revision says where it is from, and that it is not what is in the folder.
+        let at_line = preview.at_note().map(|words| {
+            probe::named(
+                div().flex_none().px(px(14.0)).py(px(7.0)).text_size(px(11.5)).text_color(theme.text_faint).child(SharedString::from(words)),
+                || "file-preview-at-note".to_string(),
+            )
+        });
         let plugin_body = drawn.and_then(|open| match (open.side, &open.asking) {
             (Side::Preview, Asking::Drawn { view, .. }) => {
                 view.update(cx, |view, cx| view.set_theme(theme, cx));
@@ -1244,7 +1260,7 @@ impl Workspace {
             .child(crate::workspace::name_and_rest::name_and_rest(
                 13.5,
                 6.0,
-                (SharedString::from(name.clone()), theme.text, gpui_kit::FontWeight::SEMIBOLD),
+                (SharedString::from(preview.at_name(&name)), theme.text, gpui_kit::FontWeight::SEMIBOLD),
                 Some(folders).filter(|folders| !folders.is_empty()).map(|folders| (SharedString::from(folders), theme.text_faint)),
                 ("preview-title", 0),
             ))
@@ -1261,7 +1277,12 @@ impl Workspace {
             || "preview-close".to_string(),
         );
         let close = self.card_stop("preview-close", close, design::R_SMALL, window, cx, |this, window, cx| this.preview_close(window, cx)).flex_none();
-        let header = base.child(self.preview_add_button(picked, &name, compact, window, cx)).child(self.preview_more_button(window, cx)).child(close);
+        // The buttons that act on the file in the folder are not for a file that is shown as it was at a revision: it is not that file.
+        let header = if preview.at.is_some() {
+            base.child(close)
+        } else {
+            base.child(self.preview_add_button(picked, &name, compact, window, cx)).child(self.preview_more_button(window, cx)).child(close)
+        };
         let card = |icon: &'static str, title: String, line: String| {
             div()
                 .flex_1()
@@ -1279,6 +1300,9 @@ impl Workspace {
         let body: gpui_kit::AnyElement = plugin_body.unwrap_or_else(|| match preview.file() {
             Shown::Reading | Shown::Plugin(_) => div().p(px(8.0)).child(said("Reading\u{2026}", theme)).into_any_element(),
             Shown::Said(text) => div().p(px(8.0)).child(said(text.clone(), theme)).into_any_element(),
+            Shown::Binary if preview.at.is_some() => {
+                card(assets::FILE, name.clone(), format!("Not text \u{b7} {}. It is shown here as a file of the project at that revision.", size_said(preview.size)))
+            }
             Shown::Binary => card(
                 assets::FILE,
                 name.clone(),
@@ -1406,7 +1430,7 @@ impl Workspace {
                                             .gap_x(px(10.0))
                                             .gap_y(px(6.0))
                                             .child(SharedString::from(format!("Showing the first {} lines. The rest is not shown here.", diff::thousands(*count))))
-                                            .child(self.preview_editor_button(window, cx)),
+                                            .when(preview.at.is_none(), |line| line.child(self.preview_editor_button(window, cx))),
                                         || "preview-cut".to_string(),
                                     )),
                             )
@@ -1433,7 +1457,7 @@ impl Workspace {
             .track_focus(&self.peek_focus)
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| this.preview_key(event, window, cx)))
             .child(widgets::arrive(
-                widgets::card(theme).size_full().flex().flex_col().child(header).children(note).children(not_pdf).child(body),
+                widgets::card(theme).size_full().flex().flex_col().child(header).children(note).children(not_pdf).children(at_line).child(body),
                 "preview-card",
             ))
             .into_any_element()
@@ -1615,7 +1639,7 @@ mod tests {
         }
     }
 
-    fn a_preview(shown: Shown) -> Preview {
+    pub(super) fn a_preview(shown: Shown) -> Preview {
         Preview {
             root: PathBuf::from("/p"),
             path: PathBuf::from("/p/data.sqlite"),
@@ -1635,6 +1659,7 @@ mod tests {
             hears: None,
             asker: None,
             follow: None,
+            at: None,
         }
     }
 
