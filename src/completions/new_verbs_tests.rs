@@ -13,7 +13,8 @@ fn open_takes_a_path_and_the_machine_and_dash_e_takes_the_flags_of_its_wait() {
     assert_eq!(open.flags, &["--machine"]);
     assert_eq!(open.more, More::Paths);
     let run = verb_named("-e");
-    assert_eq!(run.flags, &["--name", "--wait", "--timeout"]);
+    // `--close` (build96, t11: the tab ends by itself when the program ends well) is a flag of `-e` since, and the last of them.
+    assert_eq!(run.flags, &["--name", "--wait", "--timeout", "--close"]);
     assert_eq!(run.more, More::Nothing);
 }
 
@@ -33,7 +34,8 @@ fn fish_writes_a_verb_of_one_dash_as_a_short_option_and_not_as_a_word() {
 fn bash_and_zsh_list_both_verbs_and_complete_what_follows_each() {
     let bash = script(Shell::Bash);
     assert!(bash.contains("compgen -W \"open -e --safe "), "{bash}");
-    assert!(bash.contains("        -e)\n") && bash.contains("compgen -W \"--name --wait --timeout\""), "{bash}");
+    // The words after `-e` are the four flags of its line, `--close` (build96, t11) the last.
+    assert!(bash.contains("        -e)\n") && bash.contains("compgen -W \"--name --wait --timeout --close\""), "{bash}");
     assert!(bash.contains("        open)\n") && bash.contains("compgen -W \"--machine\""), "{bash}");
     let zsh = script(Shell::Zsh);
     assert!(zsh.contains("'open:open a folder as a tab, or a file in the viewer'"), "{zsh}");

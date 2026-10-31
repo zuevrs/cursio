@@ -9,7 +9,7 @@ The tables of Cursio: its command line, its settings, its shortcuts, and how its
 | Verb | What it does |
 | --- | --- |
 | `cursio open` | open a folder as a new tab with a Terminal in it, or show a file in the viewer; `cursio .` is the folder you are in, `cursio PATH` is the same, and `cursio` typed alone in a terminal does it too |
-| `cursio -e` | run a command in a new tab, in the folder you are in, and end when the tab is open; with `--wait`, wait for the program to end and end with its code |
+| `cursio -e` | run a command in a new tab, in the folder you are in, and end when the tab is open; with `--wait`, wait for the program to end and end with its code; with `--close`, the tab ends by itself when the program ends well, and a program that fails leaves it open with what it printed |
 | `cursio status` | say how the agent in this pane is |
 | `cursio hooks` | how to have Claude Code, Codex, Gemini CLI, Cursor Agent, Grok, pi or OpenCode say it by themselves |
 | `cursio statusline` | what the status line of Claude Code runs: reads what Claude Code says on standard input, keeps the limits, prints a short line |
