@@ -722,6 +722,8 @@ impl Workspace {
     ) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let (id, ix, picked) = (row.tab, row.place, row.front);
+        // A row that was chosen with others wears the fill of the one in front (`tab_select.rs`).
+        let selected = self.is_chosen(id);
         let group = SharedString::from(format!("side-row-{id}"));
         let field = self.renaming.as_ref().filter(|renaming| renaming.tab == id).map(|renaming| renaming.field.clone());
         let renaming = field.is_some();
@@ -746,7 +748,7 @@ impl Workspace {
         let status = mark::Status::of(row.look, row.unread);
         let tone = second_line_ink(status, theme);
         // What the close stands on: the pill that is picked is lit one step above the pane's, so its states come from the tone above.
-        let on = if picked { Tone::Floating } else { Tone::Ground };
+        let on = if picked || selected { Tone::Floating } else { Tone::Ground };
         let title = match field {
             Some(field) => div()
                 .flex_1()
@@ -824,7 +826,7 @@ impl Workspace {
                 close.on_click(cx.listener(
                     move |this, _: &ClickEvent, window, cx| {
                         cx.stop_propagation();
-                        this.request_close_tab(ix, window, cx);
+                        this.close_by_x(ix, window, cx);
                     },
                 )),
                 move || format!("side-close-{ix}"),
@@ -872,9 +874,9 @@ impl Workspace {
             .gap(px(10.0))
             .rounded(px(design::R_CONTROL))
             .cursor_pointer()
-            .when(picked, |this| this.picked_pill(&theme));
+            .when(picked || selected, |this| this.picked_pill(&theme));
         // What is pointed at is lit, and fades where motion is wanted: the one fill of the frame (it comes before the children, which it is under).
-        let body = controls::lit_on(body, ElementId::from(("side-tab", id)), picked, design::R_CONTROL, Tone::Ground, &theme, window, cx);
+        let body = controls::lit_on(body, ElementId::from(("side-tab", id)), picked || selected, design::R_CONTROL, Tone::Ground, &theme, window, cx);
         let body = body
             // The row that a drop would add the tab under is lit, with its crown full.
             .when(look.lit, |this| this.bg(design::selected(&theme, Tone::Ground)))
@@ -882,11 +884,7 @@ impl Workspace {
             .when(look.crown != tab_hook::Crown::None, |this| this.child(Self::hook_crown(ix, look.crown, theme)))
             .when(!renaming, |this| {
                 this.on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
-                    if event.click_count() >= 2 {
-                        this.start_rename(ix, window, cx);
-                    } else {
-                        this.select_tab_at(ix, window, cx);
-                    }
+                    this.click_tab(ix, event.modifiers(), event.click_count() >= 2, window, cx);
                 }))
                 .on_drag(carried, move |carried, grab, _, cx| {
                     cx.new(|_| tab_hook::HookGhost::new(carried.label.clone(), theme, (f32::from(grab.x), f32::from(grab.y)), says.clone()))
@@ -929,6 +927,8 @@ impl Workspace {
                 this.drop_pane_on_tab(carried.id, ix, window, cx);
             }))
             .when(layout::keep_zoom(self.tabs[ix].zoomed, &self.tabs[ix].root).is_some(), |this| this.child(self.zoom_dot(ix)))
+            // What a script reads of the choice: a mark with no size, in the row of each chosen tab.
+            .when(selected, |this| this.child(probe::named(div().absolute().size(px(0.0)), move || format!("tab-select-{ix}"))))
             .when_some(card, |this, card| this.hoverable_tooltip(card))
             .child(side_mark(row, status, theme))
             .child(words)

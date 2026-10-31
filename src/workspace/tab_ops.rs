@@ -318,6 +318,7 @@ impl Workspace {
                 // A pane that ends keeps its own rule below (the tab that stood after it); it only leaves the list of the tabs that were in front.
                 self.goto.forget_tab(removed.id);
                 self.browser.open_tabs.remove(&removed.id);
+                self.forget_gone_chosen();
                 self.float.forget_tab(removed.id);
                 if self.tabs.is_empty() {
                     self.drop_pane(id, cx);
@@ -345,6 +346,7 @@ impl Workspace {
         let tab = self.tabs.remove(ix);
         self.goto.forget_tab(tab.id);
         self.browser.open_tabs.remove(&tab.id);
+        self.forget_gone_chosen();
         // Every pane of the tab ends with it: the floats too, which are in no tree.
         let panes = self.float.panes(&tab);
         self.float.forget_tab(tab.id);
@@ -373,6 +375,10 @@ impl Workspace {
             }
             self.active = ix;
             self.scroll_to_tab(ix);
+            // A tab that is gone to and is not one of the chosen ends the choice (`tab_select.rs`).
+            if !self.chosen.is_empty() && self.tabs.get(ix).is_some_and(|tab| !self.chosen.has(tab.id)) {
+                self.chosen.clear();
+            }
             self.drag = None;
             self.focus_current(window, cx);
             self.touch(cx);
@@ -754,6 +760,48 @@ impl Workspace {
                 self.close_tab_at(ix, window, cx);
             }
         }
+    }
+
+    /// Closes the chosen tabs (`build96`, t3), after the asks that one tab has, put ONCE for the lot: an agent that is working or waiting in any of
+    /// them first, then the pins and the locks (`tab_select::group_asks`). The same press again, once the question could be read, is the answer.
+    /// The tab in front is closed last, so that the window goes back to a tab that is left (`tab_history`). All the tabs are never closed this way:
+    /// that would end the window with one key.
+    pub(super) fn request_close_chosen(&mut self, repeated: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let ids: Vec<u64> = self.chosen.ids().iter().copied().filter(|id| self.tabs.iter().any(|tab| tab.id == *id)).collect();
+        if ids.len() < 2 {
+            self.chosen.clear();
+            return;
+        }
+        if ids.len() >= self.tabs.len() {
+            self.say_here("All the tabs are chosen: closing them would leave none".to_string(), true, cx);
+            return;
+        }
+        let words = {
+            let chosen: Vec<&Tab> = ids.iter().filter_map(|id| self.tabs.iter().find(|tab| tab.id == *id)).collect();
+            let panes: Vec<PaneId> = chosen.iter().flat_map(|tab| self.float.panes(tab)).collect();
+            let held = chosen.iter().filter(|tab| self.held_of(tab) != Held::Free).count();
+            let busy = self.busy_in(&panes, cx);
+            let started_busy = self.busy_children_of(&panes, cx);
+            let borrowed: Vec<(Busy, &str)> = busy.iter().map(|(state, who)| (*state, who.as_str())).collect();
+            closing_asks_with_children(Held::Free, 1, &borrowed, &started_busy).or_else(|| tab_select::group_asks(held, ids.len()))
+        };
+        if let Some(words) = words
+            && !self.closing_pinned.press(tab_select::group_confirm_key(&ids), Instant::now(), repeated)
+        {
+            self.say_here(words, false, cx);
+            return;
+        }
+        self.closing_pinned.forget();
+        let front = self.tabs.get(self.active).map(|tab| tab.id);
+        let mut order: Vec<u64> = ids.iter().copied().filter(|id| Some(*id) != front).collect();
+        order.extend(ids.iter().copied().filter(|id| Some(*id) == front));
+        for id in order {
+            if let Some(ix) = self.tabs.iter().position(|tab| tab.id == id) {
+                self.close_tab_at(ix, window, cx);
+            }
+        }
+        self.chosen.clear();
+        cx.notify();
     }
 
     /// What the tab at `ix` says of itself, kept as it is closed so that one like it can be brought back: where it

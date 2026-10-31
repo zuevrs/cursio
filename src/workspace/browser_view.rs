@@ -3534,6 +3534,7 @@ mod tests {
                     limit_waits: Default::default(),
                     idle: super::asleep_watch::Idle::default(),
                     awake: super::awake::Awake::default(),
+                    chosen: Default::default(),
                 }
             })
         }
