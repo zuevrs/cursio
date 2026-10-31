@@ -343,6 +343,8 @@ mod table_file;
 mod pdf_pages;
 #[cfg(feature = "gui")]
 mod reason;
+// `cursio actions`: every verb and every MCP tool as one list (`src/actions.rs` is the window's own actions) (build105, t7).
+mod action_list;
 
 use wire::Request;
 
@@ -493,6 +495,10 @@ usage: cursio                 open the window
                               import (a copy, config.toml.cursio-backup-TIME, is made first)
        cursio omp-config [--machine NAME] [--profile DIR] [--json] list [--tab TAB] | get ID | set ID VALUE... | reset ID
                               read, set and reset the settings of omp (cursio omp-config --help)
+       cursio actions [--json]
+                              every verb of this command line and every tool of the MCP server, as one list: the name, a
+                              line about it, its flags, and whether it takes --json and --machine; --json prints it for a
+                              program to read (cursio actions --help)
 ";
 
 const HELP_TAIL: &str = "\
@@ -623,6 +629,7 @@ fn main() {
         Some("library") => std::process::exit(library_cmd::command(&rest())),
         Some("completions") => std::process::exit(completions::command(&rest())),
         Some("report") => std::process::exit(report::command(&rest())),
+        Some("actions") => std::process::exit(action_list::command(&rest())),
         Some("import") => std::process::exit(import::command(&rest())),
         Some(command) if control::run_known(command) => {
             std::process::exit(control::run(command, &rest()).unwrap_or(2))
@@ -705,7 +712,7 @@ fn usage_of(verb: &str) -> Option<String> {
 /// too: before the audit `cursio --kill-server --help`, typed to read what it does, ended the session server and every pane it ran.
 const HELP_FROM_USAGE: &[&str] = &[
     "ps", "list", "whoami", "spawn", "read", "send", "keys", "answer", "wait", "name", "close", "kill", "restart", "tab", "agent", "status",
-    "statusline", "hooks", "machine", "--list", "--kill-server", "--daemon", "--stdio", "--far", "--voice",
+    "statusline", "hooks", "machine", "actions", "--list", "--kill-server", "--daemon", "--stdio", "--far", "--voice",
 ];
 
 fn verb_help(verb: &str) -> Option<String> {

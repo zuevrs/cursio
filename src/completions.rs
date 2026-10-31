@@ -237,6 +237,7 @@ pub const VERBS: &[Verb] = &[
         &["--machine", "--profile", "--json", "--tab", "--help"],
         More::Nothing,
     ),
+    verb("actions", "every verb and every MCP tool, as one list that a program can read", &[], &["--json"], More::Nothing),
 ];
 
 /// The shells there are scripts for.

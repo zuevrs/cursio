@@ -46,6 +46,7 @@ The tables of Cursio: its command line, its settings, its shortcuts, and how its
 | `cursio agent` | start an agent in a new pane and give it work (`start`), or give work to the agent in a pane (`prompt`) |
 | `cursio plugin` | write and build a plugin (`new`, `build`, `dev`, `run`), get one (`install`, `update`, `rollback`, `outdated`, `search`), and see or steer the ones the session server keeps (`list`, `enable`, `disable`, `reload`, `logs`, `doctor`); `cursio plugin --skill` prints the guide for an agent that writes one |
 | `cursio omp-config` | read, set and reset the settings of omp |
+| `cursio actions` | every verb of the command line and every tool of the MCP server, as one list; `--json` is the same for a program to read |
 
 And the flags that are not verbs: `cursio --safe`, `--list`, `--kill-server`, `--daemon`, `--stdio`, `--far`, `--version`, `--build`, `--skill` and `--voice`. `cursio --help` has everything, with each verb's options.
 
