@@ -15,3 +15,6 @@ pub mod stage;
 pub mod scratch;
 pub mod scale;
 pub mod wall;
+pub mod slack;
+
+pub use slack::{slack, slack_below, slack_for};
