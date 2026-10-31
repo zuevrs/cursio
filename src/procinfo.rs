@@ -104,7 +104,7 @@ pub fn friendly_name(args: &[String], fallback: &str) -> String {
 }
 
 /// The arguments a process was started with (`/proc/<pid>/cmdline`).
-#[cfg(not(target_os = "macos"))]
+#[cfg(all(unix, not(target_os = "macos")))]
 pub fn process_args(pid: Pid) -> Option<Vec<String>> {
     let raw = std::fs::read(format!("/proc/{pid}/cmdline")).ok()?;
     let mut args: Vec<String> = raw
@@ -122,6 +122,14 @@ pub fn process_args(pid: Pid) -> Option<Vec<String>> {
 #[cfg(target_os = "macos")]
 pub fn process_args(pid: Pid) -> Option<Vec<String>> {
     read_args_again(|| args_buffer(pid))
+}
+
+/// The arguments of another process are read on Windows from its process block (`NtQueryInformationProcess`, M4); until then they cannot be told,
+/// which is `None`, and a program is named by what the system calls it.
+#[cfg(windows)]
+pub fn process_args(pid: Pid) -> Option<Vec<String>> {
+    let _ = pid;
+    None
 }
 
 /// How many times the arguments of a process are read when the kernel refuses for a moment.
@@ -205,6 +213,7 @@ pub fn parse_args(buffer: &[u8]) -> Option<Vec<String>> {
 
 /// The process group in the foreground of the pty: that of the shell when
 /// nothing else is running in it.
+#[cfg(unix)]
 pub fn foreground_group(master_fd: i32) -> Option<i32> {
     // SAFETY: a plain system call on a descriptor the caller keeps open; a
     // stale descriptor just makes it fail.
@@ -212,9 +221,17 @@ pub fn foreground_group(master_fd: i32) -> Option<i32> {
     (group > 0).then_some(group)
 }
 
+/// A Windows console has no foreground group: the program in front is found by walking the process tree under the pane's shell (M4). Until then
+/// it cannot be told, which is `None`.
+#[cfg(windows)]
+pub fn foreground_group(master_fd: i32) -> Option<i32> {
+    let _ = master_fd;
+    None
+}
+
 /// The name and working directory of the pty's foreground process. `last` is what the look before this one found of
 /// the same pty (see `Looked`).
-#[cfg(not(target_os = "macos"))]
+#[cfg(all(unix, not(target_os = "macos")))]
 pub fn foreground(master_fd: i32, last: &mut Looked) -> Option<(String, Option<PathBuf>)> {
     // SAFETY: a plain system call on a descriptor the caller keeps open; a
     // stale descriptor just makes it fail.
@@ -275,6 +292,14 @@ pub fn foreground(master_fd: i32, last: &mut Looked) -> Option<(String, Option<P
             .filter(|path| !path.as_os_str().is_empty());
         Some((name, cwd))
     }
+}
+
+/// What runs in front of a Windows pane is found by walking the process tree under its shell (M4); until then it cannot be told, which is `None`,
+/// and the pane goes on being named by its shell.
+#[cfg(windows)]
+pub fn foreground(master_fd: i32, last: &mut Looked) -> Option<(String, Option<PathBuf>)> {
+    let _ = (master_fd, last);
+    None
 }
 
 // ---- the ports of a pane -----------------------------------------------------------------------------------------------
@@ -377,7 +402,7 @@ pub fn listening_ports(root: Pid) -> Vec<u16> {
 }
 
 /// The processes that `pid` started and that are running (`/proc/PID/task/TID/children`).
-#[cfg(not(target_os = "macos"))]
+#[cfg(all(unix, not(target_os = "macos")))]
 fn children_of(pid: Pid) -> Vec<Pid> {
     let Ok(tasks) = std::fs::read_dir(format!("/proc/{pid}/task")) else { return Vec::new() };
     let mut found = Vec::new();
@@ -389,7 +414,7 @@ fn children_of(pid: Pid) -> Vec<Pid> {
 }
 
 /// The same on Linux: the listening sockets are in a table by their inode, and a process names the sockets it holds by it.
-#[cfg(not(target_os = "macos"))]
+#[cfg(all(unix, not(target_os = "macos")))]
 pub fn listening_ports(root: Pid) -> Vec<u16> {
     let mut table = Vec::new();
     for file in ["/proc/net/tcp", "/proc/net/tcp6"] {
@@ -411,6 +436,21 @@ pub fn listening_ports(root: Pid) -> Vec<u16> {
         }
     }
     crate::facts::tidy_ports(ports)
+}
+
+/// What a process started is found on Windows by a snapshot of the process list (`CreateToolhelp32Snapshot`, M4); until then nobody is found under
+/// a process, and a pane has no ports to show.
+#[cfg(windows)]
+fn children_of(pid: Pid) -> Vec<Pid> {
+    let _ = pid;
+    Vec::new()
+}
+
+/// The ports that a Windows pane's programs listen on are read from the table of TCP connections (`GetExtendedTcpTable`, M4); until then there are none.
+#[cfg(windows)]
+pub fn listening_ports(root: Pid) -> Vec<u16> {
+    let _ = root;
+    Vec::new()
 }
 
 /// Resident memory in bytes (`RSS`) of `root` and its descendant processes.
@@ -447,7 +487,7 @@ fn single_process_rss_bytes(pid: Pid) -> Option<u64> {
     }
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(all(unix, not(target_os = "macos")))]
 fn single_process_rss_bytes(pid: Pid) -> Option<u64> {
     let status = std::fs::read_to_string(format!("/proc/{pid}/status")).ok()?;
     for line in status.lines() {
@@ -456,6 +496,13 @@ fn single_process_rss_bytes(pid: Pid) -> Option<u64> {
             return Some(kb.saturating_mul(1024));
         }
     }
+    None
+}
+
+/// The memory of a Windows process is read with `GetProcessMemoryInfo` (M4); until then it cannot be told, which is `None`.
+#[cfg(windows)]
+fn single_process_rss_bytes(pid: Pid) -> Option<u64> {
+    let _ = pid;
     None
 }
 
@@ -663,5 +710,19 @@ mod tests {
         let _ = shell.kill();
         let _ = shell.wait();
         assert!(found || !started, "a program under the shell listens on {free} and is not found");
+    }
+
+    /// What a Windows build says of every pane and program until M4 is what each system says of a descriptor that is no terminal and a number that is no
+    /// process: nothing. The server then leaves a pane as it was, so a tab goes on being named by its shell.
+    #[test]
+    fn what_cannot_be_looked_at_is_told_of_as_nothing_so_a_tab_keeps_the_name_of_its_shell() {
+        let nobody: Pid = 0x7fff_fff0;
+        let mut looked = Looked::default();
+        assert_eq!(foreground(-1, &mut looked), None);
+        assert_eq!(foreground_group(-1), None);
+        assert_eq!(process_args(nobody), None);
+        assert!(child_tree(nobody).is_empty() && child_tree(0).is_empty());
+        assert_eq!(process_rss_bytes(nobody), None);
+        assert!(listening_ports(nobody).is_empty());
     }
 }

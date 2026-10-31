@@ -6,9 +6,9 @@
 
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
-#[cfg(not(test))]
+#[cfg(all(not(test), unix))]
 use std::ffi::CString;
-#[cfg(not(test))]
+#[cfg(all(not(test), unix))]
 use std::os::unix::ffi::OsStrExt as _;
 #[cfg(not(test))]
 use std::path::Path;
@@ -167,7 +167,7 @@ pub fn disk_used_percent(blocks: u64, available: u64) -> Option<f32> {
 }
 
 /// Percentage of the volume containing `path` that is used (`statvfs`).
-#[cfg(not(test))]
+#[cfg(all(not(test), unix))]
 pub fn disk_percent(path: &Path) -> Option<f32> {
     let c_path = CString::new(path.as_os_str().as_bytes()).ok()?;
     let mut vfs: libc::statvfs = unsafe { std::mem::zeroed() };
@@ -177,6 +177,13 @@ pub fn disk_percent(path: &Path) -> Option<f32> {
     }
     #[allow(clippy::unnecessary_cast)]
     disk_used_percent(vfs.f_blocks as u64, vfs.f_bavail as u64)
+}
+
+/// The use of a Windows volume is read with `GetDiskFreeSpaceExW` (M4); until then it cannot be told, which is `None`.
+#[cfg(all(not(test), windows))]
+pub fn disk_percent(path: &Path) -> Option<f32> {
+    let _ = path;
+    None
 }
 
 /// Where a sampler gets raw counters from. Real implementations read the kernel; tests use `FakeSource`.
@@ -356,7 +363,7 @@ fn clock_offset(_at: i64) -> i64 {
     0
 }
 
-#[cfg(not(test))]
+#[cfg(all(not(test), unix))]
 fn clock_offset(at: i64) -> i64 {
     #[cfg(feature = "offscreen")]
     if crate::widgets::deterministic_clock() {
@@ -375,6 +382,14 @@ fn clock_offset(at: i64) -> i64 {
     } else {
         local.tm_gmtoff as i64
     }
+}
+
+/// The local time of Windows is read with `GetTimeZoneInformation` (M4); until then the clock is told in UTC, which is what the call gives where the
+/// system cannot say (the answer of `localtime_r` that failed).
+#[cfg(all(not(test), windows))]
+fn clock_offset(at: i64) -> i64 {
+    let _ = at;
+    0
 }
 
 /// Current Unix timestamp in seconds (fixed to `12:58:47` when `deterministic_clock()` is active).
@@ -476,7 +491,7 @@ impl Source for FileSource {
     }
 }
 
-/// Real kernel source for macOS (`host_statistics`, `host_statistics64`, `sysctl`, `statvfs`) and Linux (`/proc`, `statvfs`).
+/// Real kernel source for macOS (`host_statistics`, `host_statistics64`, `sysctl`, `statvfs`) and Linux (`/proc`, `statvfs`). On Windows it cannot tell yet.
 #[cfg(not(test))]
 pub struct RealSource {
     home: PathBuf,
@@ -591,7 +606,7 @@ impl Source for RealSource {
     }
 }
 
-#[cfg(all(not(test), not(target_os = "macos")))]
+#[cfg(all(not(test), unix, not(target_os = "macos")))]
 impl Source for RealSource {
     fn ticks(&mut self) -> Option<Ticks> {
         let stat = std::fs::read_to_string("/proc/stat").ok()?;
@@ -601,6 +616,23 @@ impl Source for RealSource {
     fn memory(&mut self) -> Option<f32> {
         let meminfo = std::fs::read_to_string("/proc/meminfo").ok()?;
         memory_used_percent(&meminfo)
+    }
+
+    fn disk(&mut self) -> Option<f32> {
+        disk_percent(&self.home)
+    }
+}
+
+/// Counters of a Windows computer are `GetSystemTimes`, `GlobalMemoryStatusEx` and `GetDiskFreeSpaceExW` (M4); until then none can be told, so a
+/// sampler gives no reading and the meter says `Waiting for metrics`, as it does before the first reading.
+#[cfg(all(not(test), windows))]
+impl Source for RealSource {
+    fn ticks(&mut self) -> Option<Ticks> {
+        None
+    }
+
+    fn memory(&mut self) -> Option<f32> {
+        None
     }
 
     fn disk(&mut self) -> Option<f32> {
@@ -710,5 +742,27 @@ Shmem:            50000 kB
         assert_eq!(first, Reading { cpu: None, memory: 50.0, disk: 60.0, at: 1000 });
         let second = sampler.sample_at(1005).unwrap();
         assert_eq!(second, Reading { cpu: Some(25.0), memory: 52.0, disk: 61.0, at: 1005 });
+    }
+
+    /// What a Windows computer's source says until M4 (no ticks, no memory, no disk) is what any source says that cannot read its kernel: the sampler
+    /// gives no reading, and the meter says that it waits.
+    #[test]
+    fn a_source_that_can_tell_nothing_gives_no_reading_and_the_meter_waits() {
+        struct Blind;
+        impl Source for Blind {
+            fn ticks(&mut self) -> Option<Ticks> {
+                None
+            }
+            fn memory(&mut self) -> Option<f32> {
+                None
+            }
+            fn disk(&mut self) -> Option<f32> {
+                None
+            }
+        }
+        let mut sampler = Sampler::new(Box::new(Blind));
+        assert_eq!(sampler.sample_at(1000), None);
+        assert_eq!(Ring::new().state_at(1000), MeterState::Waiting);
+        assert_eq!(disk_used_percent(0, 0), None);
     }
 }
