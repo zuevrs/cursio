@@ -153,6 +153,7 @@ fn part_of(command: Command) -> Part {
         GroupTabs => Part::In(4),
         FoldProject => Part::In(3),
         UnfoldProjects => Part::In(3),
+        FoldAllProjects => Part::In(3),
         PinTab => Part::In(8),
         UnpinTab => Part::In(4),
         KeepWithProject => Part::In(3),

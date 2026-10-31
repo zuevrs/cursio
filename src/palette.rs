@@ -330,6 +330,9 @@ pub enum Command {
     /// Twenty more unchanged lines on each side of the piece that is being read, in the change that is open over the panes: what the key
     /// `z` does (`workspace/peek/more.rs`). Listed while such a change has lines to show.
     ShowMoreLines,
+    /// The tabs of every project but the one the tab in front is of, each project folded into its one chip (`Workspace::fold_all_projects`);
+    /// `Unfold the projects' tabs` opens them all again (`build96`, t4).
+    FoldAllProjects,
 }
 
 impl Command {
@@ -471,6 +474,7 @@ impl Command {
         Command::CleanUpBranches,
         Command::SessionNote,
         Command::ShowMoreLines,
+        Command::FoldAllProjects,
     ];
 
     pub fn title(self) -> &'static str {
@@ -612,6 +616,7 @@ impl Command {
             Command::CleanUpBranches => "Clean up branches",
             Command::SessionNote => "Session note",
             Command::ShowMoreLines => "Show more lines",
+            Command::FoldAllProjects => "Fold all projects",
         }
     }
 
@@ -691,6 +696,7 @@ impl Command {
             | Command::CleanUpBranches
             | Command::SessionNote
             | Command::ShowMoreLines
+            | Command::FoldAllProjects
             | Command::MarkAgent
             | Command::ChangeTheme
             | Command::ToggleGlass
@@ -942,6 +948,7 @@ impl Command {
             }
             Command::SessionNote => "session note comment remark label annotate memo describe thread sessions panel write add edit",
             Command::ShowMoreLines => "show more lines context around diff change hunk piece unfold expand open surrounding unchanged peek z",
+            Command::FoldAllProjects => "collapse hide every all tabs projects group chip fold shrink fewer less clutter many other rest",
         }
     }
 }

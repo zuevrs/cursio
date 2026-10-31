@@ -22,6 +22,7 @@ impl Workspace {
             Command::GroupTabs => self.group_tabs(cx),
             Command::FoldProject => self.fold_front_project(window, cx),
             Command::UnfoldProjects => self.unfold_all(cx),
+            Command::FoldAllProjects => self.fold_all_projects(window, cx),
             // The key pins the tab in front, or unpins it when it is; the palette lists the one that fits.
             Command::PinTab => {
                 if let Some(tab) = self.tabs.get(self.active) {
