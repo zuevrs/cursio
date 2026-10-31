@@ -888,6 +888,9 @@ mod docs_gif_tests;
 mod outbound_tests;
 
 #[cfg(test)]
+mod clock_rules;
+
+#[cfg(test)]
 mod cli_contract_tests;
 
 #[cfg(all(test, feature = "gui"))]
