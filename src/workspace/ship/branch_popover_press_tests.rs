@@ -1,0 +1,57 @@
+//! The Branch view as a popover from the chip over the field of a Thread, put away the three ways that a popover is (`fix150`, b471; the
+//! other popovers are in `popover_dismiss_tests.rs`). At 360 points the panel at the right has no room, so the chip opens the view as a popover
+//! over the window: a press beside it puts it away, a second press on the chip puts it away and it stays away, and a wheel leaves it where it
+//! stands. It has the scene of `branch_window_tests.rs` (real git in a folder of the test's own, a stand-in for `gh`), which it reads as a child.
+
+use super::*;
+use crate::workspace::popover_dismiss_tests::{settled, wheel_at};
+use crate::workspace::popover_kit::click_at;
+
+fn popover_is_open(cx: &mut TestAppContext, scene: &Scene) -> bool {
+    cx.update(|cx| scene.workspace.read(cx).files.card.ship.popover.is_some())
+}
+
+/// A Thread in a folder with a pull request, in a window of 360 points, and its chip pressed: the popover stands over it. The stand-in for
+/// `gh` and the folder are given back, since they are taken away when they are dropped.
+fn with_the_popover_open(cx: &mut TestAppContext, name: &str) -> (StandIn, PathBuf, Scene) {
+    let (gh, repo) = (StandIn::new(name), project(name, false));
+    gh.view(&view_of(13, "feature", "MERGEABLE", &[run_of("build", "COMPLETED", "SUCCESS"), run_of("test", "IN_PROGRESS", "")]));
+    let scene = scene(cx, (360.0, 700.0), &repo, &[PANE], true);
+    until(cx, &scene, "the chip never came", |ws| ws.branch_chip_of(PANE).is_some());
+    show(cx, &scene, "chat-above-", "chat-above-branch");
+    press_chip(cx, &scene);
+    frame(cx, &scene);
+    assert!(popover_is_open(cx, &scene), "the chip opens the Branch view as a popover at this width");
+    (gh, repo, scene)
+}
+
+#[gpui_kit::test]
+fn a_press_in_the_thread_beside_the_popover_puts_it_away(cx: &mut TestAppContext) {
+    let (_gh, repo, scene) = with_the_popover_open(cx, "press-away");
+    // The top of the pane, far from the card that stands over the field.
+    click_at(cx, scene.handle, 180.0, 40.0);
+    frame(cx, &scene);
+    assert!(!popover_is_open(cx, &scene), "a press beside the popover puts it away");
+    let _ = fs::remove_dir_all(&repo);
+}
+
+#[gpui_kit::test]
+fn a_second_press_on_the_chip_puts_the_popover_away_and_it_stays_away(cx: &mut TestAppContext) {
+    let (_gh, repo, scene) = with_the_popover_open(cx, "press-chip");
+    press_chip(cx, &scene);
+    frame(cx, &scene);
+    assert!(!popover_is_open(cx, &scene), "a second press on the chip puts the popover away, and does not put it away and open it again");
+    let _ = fs::remove_dir_all(&repo);
+}
+
+#[gpui_kit::test]
+fn a_wheel_over_the_thread_leaves_the_popover_open_and_where_it_stands(cx: &mut TestAppContext) {
+    let (_gh, repo, scene) = with_the_popover_open(cx, "press-wheel");
+    let before = spots(cx, scene.handle, "branch-");
+    assert!(before.contains_key("branch-view"), "the popover is drawn: {:?}", before.keys().collect::<Vec<_>>());
+    wheel_at(cx, scene.handle, 180.0, 200.0);
+    settled(cx, scene.handle);
+    assert!(popover_is_open(cx, &scene), "a wheel does not put the popover away");
+    assert_eq!(spots(cx, scene.handle, "branch-"), before, "and it did not move");
+    let _ = fs::remove_dir_all(&repo);
+}

@@ -1500,6 +1500,8 @@ impl Workspace {
             .gap(px(design::SM))
             .occlude()
             .on_mouse_down(MouseButton::Left, |_: &MouseDownEvent, _, cx| cx.stop_propagation())
+            // A press anywhere outside the card, in a pane or the bar too: the layer under it is the panel's only (b471).
+            .on_mouse_down_out(cx.listener(|this, _: &MouseDownEvent, window, cx| this.ship_cancel(window, cx)))
             .child(
                 div()
                     .flex_none()
@@ -1546,6 +1548,9 @@ impl Workspace {
             .top_0()
             .left_0()
             .size_full()
+            // What lies under the layer hears no press: the chip that opened the checks is under it, and a second press on it must put the
+            // checks away and leave them away, not put them away and be heard by the chip, which opens them again (b471). A wheel goes on.
+            .block_mouse_except_scroll()
             .on_mouse_down(MouseButton::Left, cx.listener(|this, _: &MouseDownEvent, window, cx| this.ship_cancel(window, cx)))
             .when_some(focus, |layer, focus| {
                 layer.track_focus(&focus).on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| this.ship_key(event, window, cx)))

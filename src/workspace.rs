@@ -305,6 +305,9 @@ mod restore_typing_tests;
 // An agent that ends a turn or asks while the window is away is told to the system with no frame drawn (`fix150`, b464).
 #[cfg(all(test, feature = "offscreen"))]
 mod away_status_tests;
+// How a popover is put away: a press beside it, a second press on its own button, a wheel (`fix150`, b471).
+#[cfg(all(test, feature = "offscreen"))]
+mod popover_dismiss_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};

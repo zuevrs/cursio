@@ -21,6 +21,10 @@ use std::process::Command;
 const PANE: PaneId = 61;
 const SECOND: PaneId = 62;
 
+// How the popover from the chip is put away: a press beside it, the chip pressed again, a wheel (`fix150`, b471).
+#[path = "branch_popover_press_tests.rs"]
+mod popover_press_tests;
+
 // ---- a stand-in gh ---------------------------------------------------------------------------------------------------------------------
 
 /// What `gh pr view --json statusCheckRollup` prints for a check run.
