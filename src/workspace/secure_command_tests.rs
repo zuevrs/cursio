@@ -1,4 +1,4 @@
-//! The palette command `Toggle secure keyboard entry`: it is in the list with that title and the words that find it, its row shows a check
+//! The palette command `Enable secure keyboard entry` (`Disable ...` while the key is on): it is in the list with that title and the words that find it, its row shows a check
 //! while the key is on, and running it asks the shell to write the key the other way round (the shell writes it as a switch of Settings does:
 //! `Pick::SecureKeyboardEntry`). The window is GPUI's test platform; the pane is a stand-in, as in the other window tests of the workspace.
 use super::door_tests::quiet_workspace;
@@ -12,8 +12,9 @@ use std::{cell::RefCell, rc::Rc};
 #[test]
 fn the_command_is_in_the_list_with_its_title_its_words_and_no_key_of_its_own() {
     assert!(Command::ALL.contains(&Command::ToggleSecureKeyboardEntry), "it is a row of the palette");
-    assert_eq!(Command::ToggleSecureKeyboardEntry.title(), "Toggle secure keyboard entry");
-    assert_eq!(Command::ALL.iter().filter(|command| command.title() == "Toggle secure keyboard entry").count(), 1, "one row");
+    // build104 t2: the title says the state the command goes to: `Enable ...` while the key is off, `Disable ...` while it is on.
+    assert_eq!(Command::ToggleSecureKeyboardEntry.title(), "Enable secure keyboard entry");
+    assert_eq!(Command::ALL.iter().filter(|command| command.title() == "Enable secure keyboard entry").count(), 1, "one row");
     let words = Command::ToggleSecureKeyboardEntry.keywords();
     for word in ["secure", "keyboard", "password", "keylogger"] {
         assert!(words.contains(word), "{word} finds it: {words}");

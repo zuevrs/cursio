@@ -238,7 +238,9 @@ impl SettingsView {
             .px(px(10.0))
             .text_color(theme.text)
             .cursor_pointer()
+            .relative()
             .child("Press the keys\u{2026}")
+            .children(self.bring_mark(&format!("key-recording-{id}")))
             .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.keys_stop(cx)));
         named(well, move || format!("key-recording-{id}")).into_any_element()
     }
@@ -365,6 +367,19 @@ impl SettingsView {
         if begun {
             cx.emit(SettingsEvent::Recording(true));
         }
+        cx.notify();
+    }
+
+    /// The door of the palette's `Change keybinding...` (build104, t2): the page opens and the command's row is recording, over its first key
+    /// where it has one (a change) and as a new key where it has none; the page is taken to the row when the row is not in sight. A command that
+    /// has no row, or whose keys are fixed, is left alone.
+    pub fn show_key_recording(&mut self, id: &'static str, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(row) = row_of(id).filter(|row| row.rebindable) else { return };
+        self.go(Page::Shortcuts, window, cx);
+        let at = (!edit::tokens_of(row, &self.config.keys).is_empty()).then_some(0);
+        self.keys_record(id, at, window, cx);
+        // The box that a recording draws in the row is what the page is taken to.
+        self.bring_into_sight(Page::Shortcuts, format!("key-recording-{id}"));
         cx.notify();
     }
 

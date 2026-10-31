@@ -287,3 +287,4 @@ mod scrollbar;
 mod ground_rows;
 mod selection_ui_rows;
 mod theme_pair_rows;
+mod keys_door;
