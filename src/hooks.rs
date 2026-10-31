@@ -930,7 +930,9 @@ pub(crate) fn is_session_start_for_hint(agent: &str, report: &Value) -> bool {
 }
 
 /// What `cursio hook <agent>` prints on `SessionStart` when running inside a Cursio pane (`in_pane`) and
-/// `tell_agents` is on; `None` when the usual `reply_of` applies instead.
+/// `tell_agents` is on; `None` when the usual `reply_of` applies instead. The note is the five lines of `hint::TEXT`: this is what the pins
+/// of them ask for, and the command says `session_start_note_reply`, which is given the note that the config makes.
+#[cfg(test)]
 pub fn session_start_reply(
     agent: &str,
     report: Option<&Value>,

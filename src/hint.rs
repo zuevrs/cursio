@@ -119,7 +119,9 @@ pub fn pane_from_env() -> Option<u32> {
     std::env::var("CURSIO_PANE").ok()?.trim().parse().ok()
 }
 
-/// What `cursio hint` prints for `pane` (`None` outside a Cursio pane).
+/// What `cursio hint` prints for `pane` (`None` outside a Cursio pane) with the note as it was before the line for naming tabs: the pins
+/// of the five lines ask for it. The command itself says `output_with`.
+#[cfg(test)]
 pub fn output_for(pane: Option<u32>, json: bool) -> Option<String> {
     output_with(pane, json, false)
 }
