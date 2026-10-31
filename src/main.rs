@@ -357,6 +357,11 @@ mod ground;
 // The look of a selection when its corners or its colours were chosen (build108, t3).
 #[cfg(feature = "gui")]
 mod selection_look;
+// What a window knows of its pane being held by another window at another size, and the note that says so (build108, t4).
+#[cfg(feature = "gui")]
+mod cede;
+#[cfg(feature = "gui")]
+mod size_note;
 
 use wire::Request;
 

@@ -393,6 +393,8 @@ struct PaneInner {
     shell_idle_at: Option<Instant>,
     #[cfg(test)]
     stop_clock: Option<Arc<Mutex<Instant>>>,
+    /// What the windows that look at the pane asked of its size, and whose ask the size is (build108, t4, b492: `server_sizes.rs`).
+    asks: sizes::Asks,
 }
 
 impl PaneInner {
@@ -2399,6 +2401,7 @@ impl Server {
                 password: false,
                 shell_idle_at: None,
                 stop_clock: None,
+                asks: sizes::Asks::default(),
             }),
             master: File::open("/dev/null").unwrap(),
             input: Mutex::new(input_tx),
@@ -2746,6 +2749,7 @@ impl Server {
                 shell_idle_at: None,
                 #[cfg(test)]
                 stop_clock: None,
+                asks: sizes::Asks::default(),
             }),
             master: spawned.master,
             input: Mutex::new(input_tx),
@@ -2857,7 +2861,9 @@ impl Server {
         inner.wake();
         inner.used_now();
         if let Some(size) = size {
-            resize(&pane, inner, size);
+            // A size that comes with an attach is an ask that is new also when it is the same words again: it is what the click on the note of a
+            // window that another window's size took the pane from says (`server_sizes.rs`).
+            self.ask_size(&pane, inner, client.id, size, true);
         }
         let bytes = snapshot::snapshot(&mut inner.term, inner.title.as_deref());
         let frame = wire::snapshot(id, inner.size.cols, inner.size.rows, &bytes);
@@ -4734,13 +4740,13 @@ impl Server {
             }
             Request::Detach { pane } => {
                 if let Some(pane) = self.pane(pane) {
-                    lock(&pane.inner).unsubscribe(client.id);
+                    self.leave_pane(&pane, client.id);
                 }
             }
             Request::Resize { pane, cols, rows, cell_w, cell_h } => {
                 if let Some(pane) = self.pane(pane) {
                     let mut guard = lock(&pane.inner);
-                    resize(&pane, &mut guard, Size { cols, rows, cell_w, cell_h });
+                    self.ask_size(&pane, &mut guard, client.id, Size { cols, rows, cell_w, cell_h }, false);
                 }
             }
             Request::Close { pane } | Request::CloseSubtree { pane } => {
@@ -5319,7 +5325,7 @@ impl Server {
         lock(&self.clients).retain(|other| other.id != client.id);
         let panes: Vec<Arc<Pane>> = lock(&self.panes).values().cloned().collect();
         for pane in panes {
-            lock(&pane.inner).unsubscribe(client.id);
+            self.leave_pane(&pane, client.id);
         }
     }
 }
@@ -6296,7 +6302,8 @@ mod start_folder_tests;
 #[path = "server_hook_order_tests.rs"]
 mod hook_order_tests;
 
-/// Two windows that have one pane open: the size is the one of the window that spoke last, and the other is not told (b472).
+/// Two windows that have one pane open: the size is the one of the window that asked last, and the other is shown the pane at it (b472, and
+/// build108 t4 for the picture; `sizes_tests` pins the rule itself).
 #[cfg(test)]
 #[path = "server_two_windows_tests.rs"]
 mod two_windows_tests;
@@ -6310,6 +6317,15 @@ mod big_attach_tests;
 #[cfg(test)]
 #[path = "server_lag_tests.rs"]
 mod lag_tests;
+
+/// Two windows of two sizes on one pane: the pane has ONE size, the window that asked for it last holds it, and the other is shown the pane at
+/// that size and not left to draw it at its own (b492, build108 t4).
+#[path = "server_sizes.rs"]
+mod sizes;
+
+#[cfg(test)]
+#[path = "server_sizes_tests.rs"]
+mod sizes_tests;
 
 fn start_daemon() -> std::io::Result<()> {
     #[cfg(unix)]
@@ -8173,6 +8189,7 @@ sleep 6
                 password: false,
                 shell_idle_at: None,
                 stop_clock: None,
+                asks: sizes::Asks::default(),
             }),
             master: File::open("/dev/null").unwrap(),
             input: Mutex::new(input_tx),
