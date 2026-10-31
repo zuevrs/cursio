@@ -1689,6 +1689,8 @@ pub struct Palette {
     /// What the rows of some agents say when the pointer rests on them (`with_tips`).
     tips: Vec<RowTip>,
     _subscription: Subscription,
+    /// What hears the Tab key before any key binding does (`tab_taken`): it lives as long as the palette.
+    _tab: Subscription,
 }
 
 /// What a list that has nothing at all in it offers to do: a line that says what the thing is, and a button, known to scripts as `name`,
@@ -1863,6 +1865,18 @@ impl Palette {
             palette: cx.weak_entity(),
         };
         let list = cx.new(|cx| ListState::new(rows, window, cx));
+        // Tab takes the row that is lit (`build96`, t9). It is asked for before the key bindings are: the library binds Tab, to indent a line and to
+        // walk the keyboard on, and its binding would use the key up before a listener of the palette could. Only the palette of this window hears it.
+        let (mine, this) = (window.window_handle(), cx.weak_entity());
+        let tab = cx.intercept_keystrokes(move |event, window, cx| {
+            let key = &event.keystroke;
+            if key.key != "tab" || key.modifiers.modified() || window.window_handle() != mine {
+                return;
+            }
+            if this.update(cx, |palette, cx| palette.tab_taken(window, cx)).unwrap_or(false) {
+                cx.stop_propagation();
+            }
+        });
         let mut palette = Palette {
             field,
             entries,
@@ -1884,6 +1898,7 @@ impl Palette {
             groups: 0,
             tips: Vec::new(),
             _subscription: subscription,
+            _tab: tab,
         };
         palette.rank();
         palette.focus_handle(cx).focus(window, cx);
@@ -2198,6 +2213,17 @@ impl Palette {
         }
     }
 
+    /// Tab (`build96`, t9): the row that is lit is taken, as Return takes it, and the list goes with it; with nothing found it does nothing, and the
+    /// list stays for the next word. A palette that is a line asked for has no rows, and Tab is left to the keys of the window there. True when the
+    /// key is used up.
+    fn tab_taken(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.ask.is_some() || !self.focus_handle(cx).contains_focused(window, cx) {
+            return false;
+        }
+        self.run(self.selected, false, false, window, cx);
+        true
+    }
+
     /// ⇧↵: what the row stands for is copied as text, and the palette goes; a row that has no text to copy is run.
     fn copy(&mut self, at: usize, window: &mut Window, cx: &mut Context<Self>) {
         match self.rows.get(at).and_then(|row| row.entry.copy.clone()) {
@@ -2226,6 +2252,7 @@ impl Palette {
             ("enter", _, platform, _) => self.run(self.selected, platform, m.alt, window, cx),
             ("up", ..) | ("p", true, ..) => self.step(-1, cx),
             ("down", ..) | ("n", true, ..) => self.step(1, cx),
+            // A Tab with no other key held never gets here: `tab_taken` has it before any key binding. These are the ones that have a key with it.
             ("tab", _, _, false) => self.step(1, cx),
             ("tab", _, _, true) => self.step(-1, cx),
             ("pageup", ..) => self.page(-(ROWS as isize), cx),

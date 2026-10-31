@@ -341,6 +341,8 @@ pub(super) struct ModelMenu {
     /// The list that the keys opened is waiting to have its first row lit: it is not drawn yet, and an action reaches only what has been
     /// drawn, so the next draw (`render`) asks for it.
     light_first: bool,
+    /// What hears the Tab key before any key binding does (`tab_chooses`): it lives as long as the menu.
+    _tab: Subscription,
 }
 
 impl EventEmitter<DismissEvent> for ModelMenu {}
@@ -386,6 +388,21 @@ impl ModelMenu {
         } else {
             (None, None)
         };
+        // Tab is Return's twin (`build96`, t9): the action that Return makes is made from where the keyboard is, in a row, in a list or in the field
+        // that searches one, and Tab does nothing else. It is asked for before the key bindings are, as the library binds Tab (to indent a line, to
+        // walk the keyboard on) and would use the key up first. A modifier makes it another key, which is not touched.
+        let (mine, this) = (window.window_handle(), cx.weak_entity());
+        let tab = cx.intercept_keystrokes(move |event, window, cx| {
+            let key = &event.keystroke;
+            if key.key != "tab" || key.modifiers.modified() || window.window_handle() != mine {
+                return;
+            }
+            let Ok(focus) = this.read_with(cx, |menu, _| menu.focus.clone()) else { return };
+            if focus.contains_focused(window, cx) {
+                cx.stop_propagation();
+                window.dispatch_action(Box::new(Confirm { secondary: false }), cx);
+            }
+        });
         ModelMenu {
             focus: cx.focus_handle(),
             control,
@@ -403,6 +420,7 @@ impl ModelMenu {
             side_bounds: Bounds::default(),
             _rest: None,
             light_first: false,
+            _tab: tab,
         }
     }
 

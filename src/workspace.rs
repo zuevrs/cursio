@@ -322,6 +322,10 @@ mod fold_all_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod settings_toggle_tests;
 
+// Tab takes the row that is lit in the palette and the one search, as Return does (`build96`, t9).
+#[cfg(all(test, feature = "offscreen"))]
+mod palette_tab_tests;
+
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
 use crate::agents::{self, Agent, Form};

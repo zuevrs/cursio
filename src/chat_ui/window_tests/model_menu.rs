@@ -655,3 +655,6 @@ fn an_agent_with_one_row_opens_its_list_at_once_with_the_keys_of_every_menu(cx: 
     assert_eq!(said_so(), [chat::Input::Set { id: "model".into(), value: "m2".into() }]);
     assert!(names_with(&seen(cx, handle), "chat-setting-model-").is_empty());
 }
+
+// Tab in the menu takes what Return takes (`build96_tabs_panes_keys_moves`, t9).
+mod tab_tests;
