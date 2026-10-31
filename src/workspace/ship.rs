@@ -966,6 +966,8 @@ pub(super) struct Ship {
     pub failed_at: Option<(PathBuf, Instant)>,
     /// The picker of branches, while it is open.
     pub branch_menu: Option<BranchMenu>,
+    /// Where the press fell that put the picker away, until the click of that press has come (`ship_press_put_it_away`).
+    pub branch_put_away_by: Option<gpui_kit::Point<gpui_kit::Pixels>>,
     /// The list of the last commits under the push row is open, and what it lists.
     pub recent_open: bool,
     pub recent: Option<Recent>,
@@ -2060,9 +2062,32 @@ impl Workspace {
         ship.menu = false;
         ship.force = false;
         ship.discarding.forget();
+        ship.branch_put_away_by = None;
         ship.branch_menu = Some(BranchMenu { root, query, state: BranchState::Loading, work: Some(work), held: false, _typing: typing });
         window.focus(&keys, cx);
         cx.notify();
+    }
+
+    /// A press anywhere in the window but on the picker puts it away, in the panel or beside it, bare or on a control: the press goes on to
+    /// what it hit. Not `ship_cancel`: what else is asked in the foot (the force push, the discard) is answered by buttons of its own that
+    /// hear this same press. `at` is where it fell: the chip is beside the picker too, and the click that ends a press on it must not open
+    /// the picker again (`ship_press_put_it_away`). The keyboard goes back to the pane only when the field of the picker still has it: a
+    /// press on a box that takes the keyboard has given it away already.
+    pub(super) fn ship_put_branches_away(&mut self, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(menu) = self.files.card.ship.branch_menu.take() else { return };
+        self.files.card.ship.branch_put_away_by = Some(at);
+        if menu.query.read(cx).focus.is_focused(window) {
+            self.focus_current(window, cx);
+        }
+        cx.notify();
+    }
+
+    /// Whether this click ends the press that put the picker away: then the press has done what it was for, and the chip does not open the
+    /// picker again. By where the press fell and not by a frame or a time, for a frame may be drawn between a press and its click, and
+    /// the keyboard's click and a click on the chip some time later are not it. Any click on the chip uses up what was kept.
+    pub(super) fn ship_press_put_it_away(&mut self, click: &ClickEvent) -> bool {
+        let by = self.files.card.ship.branch_put_away_by.take();
+        matches!((by, click), (Some(at), ClickEvent::Mouse(click)) if click.down.position == at)
     }
 
     fn ship_branches_read(&mut self, root: PathBuf, said: Result<Value, gitops::Error>, cx: &mut Context<Self>) {
