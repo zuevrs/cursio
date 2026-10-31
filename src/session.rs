@@ -265,6 +265,9 @@ pub struct Sink {
     /// Whether the server's picture of the pane has come (`restore`): a pane that a window attached to is empty until it does, and a pane of a far
     /// computer says that it is loading while it has not (`Terminal::loading_from`, `t5` of `build97_p3_threads_browser_computers`).
     first_screen: AtomicBool,
+    /// How many of the server's pictures of the pane were put in (`restore`): a window that said its size again counts them to know whether
+    /// the answer came (`cede`).
+    restores: AtomicU64,
 }
 
 /// What a sink knows of the conversation that its pane may hold.
@@ -295,6 +298,7 @@ impl Sink {
             images: Arc::new(Mutex::new(crate::term_images::ImageStore::new())),
             chatter: Mutex::new(Chatter::default()),
             first_screen: AtomicBool::new(false),
+            restores: AtomicU64::new(0),
         })
     }
 
@@ -306,6 +310,17 @@ impl Sink {
     /// What a window that is driven by a test is given when the server's picture of the pane comes (`Reply::Screen`).
     #[cfg(test)]
     pub fn restore_for_test(&self, cols: u16, rows: u16, bytes: &[u8]) {
+        self.restore(cols, rows, bytes);
+    }
+
+    /// How many pictures of the pane have been put in so far.
+    pub fn restores(&self) -> u64 {
+        self.restores.load(Ordering::Acquire)
+    }
+
+    /// A picture of the pane as the server sends one, put in by hand: the tests of a window that is shown another window's size play it.
+    #[cfg(test)]
+    pub(crate) fn put_in_picture(&self, cols: u16, rows: u16, bytes: &[u8]) {
         self.restore(cols, rows, bytes);
     }
 
@@ -422,6 +437,7 @@ impl Sink {
         self.found.changed();
         // Said before the wake, so that the frame that the wake asks for finds the pane loaded.
         self.first_screen.store(true, Ordering::Release);
+        self.restores.fetch_add(1, Ordering::AcqRel);
         self.proxy.wake();
     }
 

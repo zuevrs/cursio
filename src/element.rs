@@ -542,6 +542,15 @@ impl Element for TerminalElement {
             // Whoever looks at the text (the find bar) has to look again.
             terminal.update(cx, |_, cx| cx.notify());
         }
+        // Whether another window holds the pane at a size that is not this window's: the view says so in a note (`size_note`), and is drawn again when
+        // that changes.
+        let ceded = terminal.read(cx).ceded();
+        self.view.update(cx, |view, cx| {
+            if view.ceded != ceded {
+                view.ceded = ceded;
+                cx.notify();
+            }
+        });
         self.view.update(cx, |view, _| {
             view.geometry = Geometry {
                 bounds,
@@ -612,7 +621,7 @@ impl Element for TerminalElement {
                 builds.push(RowBuild::new(cols));
             }
             let top_row: Vec<(i32, Indexed<&Cell>)> = if above {
-                (0..cols)
+                (0..cols.min(term.columns()))
                     .map(|column| {
                         let point = GridPoint::new(Line(-display_offset - 1), Column(column));
                         (-1, Indexed { point, cell: &term.grid()[point] })

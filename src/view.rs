@@ -385,6 +385,8 @@ pub struct TerminalView {
     pub(crate) selection_drawn: Vec<(gpui_kit::Bounds<gpui_kit::Pixels>, [bool; 4], gpui_kit::Hsla)>,
     #[cfg(test)]
     pub(crate) selection_text_cells: usize,
+    /// The size (columns, rows) that another window holds this window's pane at while it does, as the last frame found (`size_note`).
+    pub(crate) ceded: Option<(u16, u16)>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -500,6 +502,7 @@ impl TerminalView {
             selection_drawn: Vec::new(),
             #[cfg(test)]
             selection_text_cells: 0,
+            ceded: None,
             _subscriptions: subscriptions,
         }
     }
@@ -792,7 +795,16 @@ impl TerminalView {
     /// The zero-based column and row under a window position, clamped to the
     /// grid.
     fn cell_at(&self, position: Point<Pixels>, cx: &App) -> (usize, usize) {
-        let (cols, rows) = self.terminal.read(cx).size();
+        let terminal = self.terminal.read(cx);
+        // The grid is what the pointer can be over: while another window holds the pane at another size (`cede`) it is not the size that this
+        // window asked for. When the screen is busy, the size asked for is the answer, as it always was.
+        let (cols, rows) = match terminal.term.try_lock_unfair() {
+            Some(term) => (term.columns(), term.screen_lines()),
+            None => {
+                let (cols, rows) = terminal.size();
+                (cols as usize, rows as usize)
+            }
+        };
         let relative_x = f32::from(position.x - self.geometry.bounds.origin.x);
         // The rows of a pane that was drawn shifted (`smooth`) are that much lower.
         let relative_y = f32::from(position.y - self.geometry.bounds.origin.y) - self.geometry.shift;
@@ -800,10 +812,7 @@ impl TerminalView {
         let cell_h = f32::from(self.geometry.cell.height).max(1.0);
         let col = (relative_x / cell_w).floor().max(0.0) as usize;
         let row = (relative_y / cell_h).floor().max(0.0) as usize;
-        (
-            col.min(cols as usize - 1),
-            row.min(rows as usize - 1),
-        )
+        (col.min(cols.saturating_sub(1)), row.min(rows.saturating_sub(1)))
     }
 
     /// The grid point under a window position and which half of the cell the
@@ -1956,6 +1965,25 @@ impl TerminalView {
             // The press is the button's: the pane under it is not pressed and begins no selection.
             cx.stop_propagation();
             this.back_to_live(window, cx);
+        })))
+    }
+
+    /// The note of a pane that another window holds at another size (`size_note`): none while this window has the pane's size, and none in a pane
+    /// that is too narrow for it. A press on it takes the pane at this window's size.
+    fn size_note(&mut self, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
+        // The width is the one of the frame before: the view lays itself out as it paints.
+        let width = f32::from(self.geometry.bounds.size.width);
+        let held = self.ceded.filter(|_| crate::size_note::shows(width));
+        let Some(held) = held else {
+            crate::probe::forget_exact(crate::size_note::NAME);
+            return None;
+        };
+        Some(crate::size_note::note(&self.theme, held, width, cx.listener(|this, _: &MouseDownEvent, window, cx| {
+            // The press is the note's: the pane under it begins no selection.
+            cx.stop_propagation();
+            this.terminal.update(cx, |terminal, _| terminal.take_size());
+            window.focus(&this.focus, cx);
+            cx.notify();
         })))
     }
 
@@ -3534,6 +3562,8 @@ impl Render for TerminalView {
             })
             // The way back to the live screen, over the text at its lower right corner, clear of the lane of the scroll thumb.
             .when_some(self.jump_button(cx), |this, button| this.child(button))
+            // What says that another window holds the pane at another size, over the foot of the text at the left.
+            .when_some(self.size_note(cx), |this, note| this.child(note))
             // What Tab offers, below the word that is typed.
             .when_some(self.offer_view(cx), |this, list| this.child(list))
             // The grey rest of a command, for the pointer to rest on and be told where it came from.
@@ -4130,3 +4160,7 @@ mod loading_window_tests;
 mod ground_window_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod selection_window_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod size_note_window_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod held_pane_window_tests;

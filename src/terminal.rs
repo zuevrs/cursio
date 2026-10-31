@@ -380,6 +380,8 @@ pub struct Terminal {
     /// window that is driven by a test clock sees what a person sees.
     loading_due: bool,
     _loading_timer: Option<Task<()>>,
+    /// What this window knows of the pane being held by another window at another size (`cede`, build108 t4).
+    cede: crate::cede::Cede,
 }
 
 impl Terminal {
@@ -594,6 +596,7 @@ impl Terminal {
             ahead: Default::default(),
             loading_due: false,
             _loading_timer: None,
+            cede: Default::default(),
         }
     }
 
@@ -695,6 +698,8 @@ impl Terminal {
                     // What the server was told about the size may have been
                     // said to nobody: say it again at the next paint.
                     self.sent = None;
+                    // And what was known of another window holding the pane may be over.
+                    self.cede.reset(self.sink.restores());
                     // So may what the conversation said: it is asked for again, if there is one.
                     if self.chat_hearing.reconnected() {
                         if self.signing_in() {
@@ -1527,8 +1532,31 @@ impl Terminal {
             let Some(mut term) = self.term.try_lock_unfair() else {
                 return false;
             };
-            if term.columns() == cols as usize && term.screen_lines() == rows as usize {
+            let grid = (term.columns(), term.screen_lines());
+            let pictures = self.sink.restores();
+            if grid == (cols as usize, rows as usize) {
+                // The pane is the size this window asked for: nothing is held by another window any more.
+                self.cede.fits(pictures);
                 return false;
+            }
+            // The grid is not the size that was asked for (`cede`). With no picture to explain it, it is put back at once, as it always was. A
+            // picture of another size that put it there is not undone: the size is said again with a request for a picture beside it, and the
+            // grid stays as the pane has it until the answer, so that the widths of the program do not flicker between two windows.
+            match self.cede.differs(pictures, grid) {
+                crate::cede::Step::Follow | crate::cede::Step::Wait => return false,
+                crate::cede::Step::Ask => {
+                    drop(term);
+                    self.session.request(&Request::Resize {
+                        pane: self.id,
+                        cols: wanted.0,
+                        rows: wanted.1,
+                        cell_w: wanted.2,
+                        cell_h: wanted.3,
+                    });
+                    self.session.request(&Request::Attach { pane: self.id, cols: 0, rows: 0, cell_w: 0, cell_h: 0 });
+                    return false;
+                }
+                crate::cede::Step::Flip => {}
             }
             term.resize(GridSize {
                 cols: cols as usize,
@@ -1538,6 +1566,8 @@ impl Terminal {
             resized = true;
             self.sent = None;
         } else {
+            // This window's own space changed, or the server is to be told it again: what was known of another window holding the pane is over.
+            self.cede.reset(self.sink.restores());
             let mut term = self.term.lock();
             if term.columns() != cols as usize || term.screen_lines() != rows as usize {
                 term.resize(GridSize {
@@ -1561,6 +1591,29 @@ impl Terminal {
             self.sent = Some(wanted);
         }
         resized
+    }
+
+    /// The server's picture of the pane at this size, put in by hand (what the other window's size looks like to this one in a test).
+    #[cfg(test)]
+    pub(crate) fn picture_for_test(&self, cols: u16, rows: u16, text: &str) {
+        self.sink.put_in_picture(cols, rows, text.as_bytes());
+    }
+
+    /// The size that another window holds this window's pane at (columns, rows), while one does: the view says so in a note.
+    pub fn ceded(&self) -> Option<(u16, u16)> {
+        self.cede.held().map(|(cols, rows)| (cols as u16, rows as u16))
+    }
+
+    /// The click on that note: this window asks for the size of its own space as an ask that is new though it is the same words (an `Attach` that
+    /// says a size), so the pane has it and the other windows are shown the pane at it. The grid is put at that size in the next frame, and the
+    /// size is said again as an ordinary ask, which the server takes: the pane is this window's now.
+    pub fn take_size(&mut self) {
+        if self.cede.held().is_none() {
+            return;
+        }
+        self.cede.reset(self.sink.restores());
+        self.session.request(&Request::Attach { pane: self.id, cols: self.cols, rows: self.rows, cell_w: self.cell_w as u16, cell_h: self.cell_h as u16 });
+        self.sent = None;
     }
 
     /// Asks the server to start the shell, at the size the pane has now.
@@ -2384,6 +2437,10 @@ mod progress_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "terminal_found_tests.rs"]
 mod found_tests;
+
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "terminal_cede_tests.rs"]
+mod cede_tests;
 
 #[cfg(test)]
 mod tests {
