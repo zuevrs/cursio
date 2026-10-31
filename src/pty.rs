@@ -1,23 +1,43 @@
 //! Starting a shell on a pseudo-terminal.
 
+#[cfg(unix)]
 use std::ffi::{CStr, CString};
+#[cfg(unix)]
 use std::fs::File;
 use std::io;
+#[cfg(unix)]
 use std::os::fd::{AsRawFd as _, FromRawFd as _, OwnedFd};
+#[cfg(unix)]
 use std::os::unix::ffi::OsStrExt as _;
+#[cfg(unix)]
 use std::os::unix::process::CommandExt as _;
 use std::path::Path;
+// `Stdio` is for the Unix start, which gives the shell the pseudo-terminal as its three standard streams.
+#[cfg_attr(windows, allow(unused_imports))]
 use std::process::{Child, Command, Stdio};
+#[cfg(unix)]
 use std::sync::Mutex;
+
+#[cfg(windows)]
+use crate::os_pty::WinPtyHandle;
 
 /// Descriptors made here must not leak into a program started by another
 /// thread in the meantime; opening and marking them close-on-exec is done in
 /// one go.
+#[cfg(unix)]
 static SPAWN: Mutex<()> = Mutex::new(());
 
+#[cfg(unix)]
 pub struct Spawned {
     pub child: Child,
     pub master: File,
+}
+
+/// The shell that was started, and the master end of its pseudo-console: on Windows that is `os_pty::WinPtyHandle`, which no start makes yet.
+#[cfg(windows)]
+pub struct Spawned {
+    pub child: Child,
+    pub master: WinPtyHandle,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -28,6 +48,7 @@ pub struct Size {
     pub cell_h: u16,
 }
 
+#[cfg(unix)]
 impl Size {
     fn winsize(self) -> libc::winsize {
         libc::winsize {
@@ -40,6 +61,7 @@ impl Size {
 }
 
 /// The user's shell: `$SHELL`, else the one in the password file.
+#[cfg(unix)]
 fn user_shell() -> String {
     if let Some(shell) = std::env::var_os("SHELL").filter(|shell| !shell.is_empty()) {
         return shell.to_string_lossy().into_owned();
@@ -56,9 +78,39 @@ fn user_shell() -> String {
     if cfg!(target_os = "macos") { "/bin/zsh" } else { "/bin/sh" }.to_string()
 }
 
+/// The user's shell on Windows: `$SHELL` where something set it (Git Bash and MSYS do), else the command processor `%COMSPEC%`, else `cmd.exe`.
+#[cfg(windows)]
+fn user_shell() -> String {
+    for name in ["SHELL", "COMSPEC"] {
+        if let Some(shell) = std::env::var_os(name).filter(|shell| !shell.is_empty()) {
+            return shell.to_string_lossy().into_owned();
+        }
+    }
+    "cmd.exe".to_string()
+}
+
 /// What the shell is called: `zsh`, `fish`.
+#[cfg(unix)]
 pub fn shell_name() -> String {
     user_shell().rsplit('/').next().unwrap_or("sh").to_string()
+}
+
+/// What the shell is called on Windows: `cmd`, `pwsh`, `bash`.
+#[cfg(windows)]
+pub fn shell_name() -> String {
+    shell_file_name(&user_shell())
+}
+
+/// The name of a shell from its path, written with `/` or `\`: the folders and a `.exe` after the name are not part of it (`C:\Windows\System32\cmd.exe`
+/// is `cmd`). It is not in the Unix build, where the path is split on `/` alone, but the tests of every system pin it.
+#[cfg(any(windows, test))]
+fn shell_file_name(path: &str) -> String {
+    let file = path.rsplit(['/', '\\']).next().unwrap_or("cmd");
+    let stem = match file.len().checked_sub(4) {
+        Some(at) if file.is_char_boundary(at) && file[at..].eq_ignore_ascii_case(".exe") => &file[..at],
+        _ => file,
+    };
+    if stem.is_empty() { "cmd" } else { stem }.to_string()
 }
 
 /// Whether what the environment says under this name is about whatever started
@@ -130,6 +182,7 @@ pub fn spawn(
 
 /// The same for a shell that is named, started as `plan` says (see `shellint`): what a test needs, which must not change
 /// `$SHELL` of the whole program to get it.
+#[cfg(unix)]
 pub fn spawn_shell(
     shell: &str,
     cwd: Option<&Path>,
@@ -266,6 +319,20 @@ pub fn spawn_shell(
     })
 }
 
+/// A shell on a pseudo-console needs the ConPTY that M4 of the Windows port brings (`os_pty`): until then the start says so and starts nothing.
+#[cfg(windows)]
+pub fn spawn_shell(
+    shell: &str,
+    cwd: Option<&Path>,
+    size: Size,
+    extra: &[(&str, String)],
+    history_at_once: bool,
+    plan: &crate::shellint::Plan,
+) -> io::Result<Spawned> {
+    let _ = (shell, cwd, size, extra, history_at_once, plan);
+    Err(crate::os_pty::not_yet("starting a shell on a pseudo-console"))
+}
+
 /// Lets a program that is about to start receive signals again. A child
 /// inherits the signal mask of the thread that starts it, and the threads of
 /// the system's pool, which the window's background work runs on, block
@@ -283,6 +350,7 @@ pub unsafe fn unblock_signals() {
     }
 }
 
+#[cfg(unix)]
 pub fn set_size(master: &File, size: Size) {
     let winsize = size.winsize();
     // SAFETY: the descriptor is open for as long as the file is.
@@ -291,8 +359,16 @@ pub fn set_size(master: &File, size: Size) {
     }
 }
 
+/// A pseudo-console is resized by `ResizePseudoConsole` on its handle, which arrives with the real one (M4): there is no pane on Windows to
+/// resize yet, and the call has no way to say so.
+#[cfg(windows)]
+pub fn set_size(master: &WinPtyHandle, size: Size) {
+    let _ = (master, size);
+}
+
 /// Sends a hang-up to the session, as closing a terminal window does: to the
 /// shell and to whatever has the terminal in the foreground.
+#[cfg(unix)]
 pub fn hang_up(master: &File, shell_pid: u32) {
     // SAFETY: signalling process groups; a group that is gone is an error we
     // ignore.
@@ -307,7 +383,15 @@ pub fn hang_up(master: &File, shell_pid: u32) {
     }
 }
 
+/// On Windows a pane is hung up by closing its pseudo-console, which tells the programs on it that their window is gone; there is none yet
+/// (M4), and the call has no way to say so.
+#[cfg(windows)]
+pub fn hang_up(master: &WinPtyHandle, shell_pid: u32) {
+    let _ = (master, shell_pid);
+}
+
 /// The last resort.
+#[cfg(unix)]
 pub fn kill(master: &File, shell_pid: u32) {
     // SAFETY: as above.
     unsafe {
@@ -320,12 +404,20 @@ pub fn kill(master: &File, shell_pid: u32) {
     }
 }
 
+/// On Windows the last resort ends the shell and everything below it (a job object, M4); there is no pane to end yet, and the call has no way
+/// to say so.
+#[cfg(windows)]
+pub fn kill(master: &WinPtyHandle, shell_pid: u32) {
+    let _ = (master, shell_pid);
+}
+
 /// Reads whatever is there, giving up after `timeout_ms` if there is nothing.
 /// Returns `Ok(None)` on a timeout.
 /// Waits until the program on the pty has taken over the terminal, for at
 /// most `limit`. A shell that is ready for a command turns the terminal's
 /// echo off so that it can edit the line itself; until then, anything typed
 /// is echoed raw by the terminal driver and then drawn again by the shell.
+#[cfg(unix)]
 pub fn wait_for_prompt(master: &File, limit: std::time::Duration) {
     let started = std::time::Instant::now();
     while started.elapsed() < limit {
@@ -345,10 +437,18 @@ pub fn wait_for_prompt(master: &File, limit: std::time::Duration) {
     }
 }
 
+/// A pseudo-console has no echo flag to read: whether the shell on it is ready is told by the first bytes it prints, which M4 reads. There is
+/// no pane yet, so the wait ends at once.
+#[cfg(windows)]
+pub fn wait_for_prompt(master: &WinPtyHandle, limit: std::time::Duration) {
+    let _ = (master, limit);
+}
+
 /// Whether the program in the foreground of the pty waits for a password: it has switched the echo off and still reads a line, which is what
 /// `sudo`, `ssh`, `gpg` and `read -s` do (`getpass` and `readpassphrase` clear `ECHO` and leave `ICANON`). A shell's own line editor and a screen
 /// program (vim, htop, less) switch the echo off too, and the line mode with it: they are not password prompts and are not told as one. The
 /// settings are read from the master, which has the slave's; nothing is written to them here, ever.
+#[cfg(unix)]
 pub fn waits_for_a_password(master: &File) -> bool {
     // SAFETY: reads the settings of a descriptor we keep open into a value we own; a failure is no.
     unsafe {
@@ -357,11 +457,21 @@ pub fn waits_for_a_password(master: &File) -> bool {
     }
 }
 
+/// What a pane on Windows says when asked whether its program waits for a password: it cannot tell (a pseudo-console has no terminal settings to
+/// read), which is the answer that the Unix call gives too when it cannot read them, so nothing is told as a password prompt.
+#[cfg(windows)]
+pub fn waits_for_a_password(master: &WinPtyHandle) -> bool {
+    let _ = master;
+    false
+}
+
 /// The rule of `waits_for_a_password`, on the local flags of a terminal: the echo is off and the input is read a line at a time.
+#[cfg(unix)]
 fn echo_off_in_a_line(local_flags: libc::tcflag_t) -> bool {
     local_flags & libc::ECHO == 0 && local_flags & libc::ICANON != 0
 }
 
+#[cfg(unix)]
 pub fn read_timeout(file: &File, buffer: &mut [u8], timeout_ms: i32) -> io::Result<Option<usize>> {
     use std::io::Read as _;
     let mut poll = libc::pollfd {
@@ -392,13 +502,28 @@ pub fn read_timeout(file: &File, buffer: &mut [u8], timeout_ms: i32) -> io::Resu
     }
 }
 
+/// A read of a pseudo-console that gives up after a time needs the pipes of the real one (M4): until then it fails with the words, and never waits.
+#[cfg(windows)]
+pub fn read_timeout(file: &WinPtyHandle, buffer: &mut [u8], timeout_ms: i32) -> io::Result<Option<usize>> {
+    let _ = (file, buffer, timeout_ms);
+    Err(crate::os_pty::not_yet("reading from a pseudo-console with a time limit"))
+}
+
 /// The exit code of a finished child: its own, or 128 plus the signal.
+#[cfg(unix)]
 pub fn exit_code(status: std::process::ExitStatus) -> i32 {
     use std::os::unix::process::ExitStatusExt as _;
     status
         .code()
         .or_else(|| status.signal().map(|signal| 128 + signal))
         .unwrap_or(-1)
+}
+
+/// The exit code of a finished child on Windows: its own, which is also what a program that was ended from outside leaves (there are no signals
+/// to add 128 to).
+#[cfg(windows)]
+pub fn exit_code(status: std::process::ExitStatus) -> i32 {
+    status.code().unwrap_or(-1)
 }
 
 #[cfg(test)]
@@ -480,6 +605,25 @@ mod tests {
         assert!(lines.contains(&"HOME=/home/me"), "{lines:?}");
         assert!(lines.contains(&"PATH=/usr/bin:/bin"), "{lines:?}");
         assert!(!said.contains("NO_COLOR") && !said.contains("FORCE_COLOR") && !said.contains("VSCODE"), "{said}");
+    }
+
+    #[test]
+    fn a_shell_of_windows_is_named_by_its_file_without_the_folders_and_the_exe() {
+        for (path, name) in [
+            (r"C:\Windows\System32\cmd.exe", "cmd"),
+            (r"C:\Program Files\PowerShell\7\pwsh.EXE", "pwsh"),
+            ("C:/Program Files/Git/bin/bash.exe", "bash"),
+            ("shéll.EXE", "shéll"),
+            ("/usr/bin/zsh", "zsh"),
+            ("fish", "fish"),
+            ("cmd.exe", "cmd"),
+            // Nothing to name: the command processor, which is what a Windows shell falls back to.
+            (".exe", "cmd"),
+            ("", "cmd"),
+            (r"C:\tools\", "cmd"),
+        ] {
+            assert_eq!(shell_file_name(path), name, "{path}");
+        }
     }
 
     #[test]
