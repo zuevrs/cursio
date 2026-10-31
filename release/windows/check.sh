@@ -8,6 +8,7 @@
 #   release/windows/check.sh offscreen    the shape the e2e scripts run on (--features offscreen), with the same stand-ins; it measures the
 #                                         same as `window` (README.md), so it is run by hand and is not a line of CI or of the ratchet
 #   release/windows/check.sh count FILE   count an output that was written before: prints `ERRORS FILES STATUS`
+#   release/windows/check.sh out-dir      print the folder where the outputs are written (ratchet.sh asks it)
 #   release/windows/check.sh --dry-run SHAPE   say what would run, run nothing
 #
 # What it does: `cargo check --locked --release --target x86_64-pc-windows-msvc --keep-going --message-format short` in the shape, with the
@@ -15,10 +16,11 @@
 #
 #   SHAPE ERRORS FILES        for example `headless 404 68`
 #
-# It writes `errors=N`, `files=N` and `status=N` to $GITHUB_OUTPUT when that is set, and exits with cargo's own status, so while the tree has
+# It writes `errors=`, `files=` and `status=` to $GITHUB_OUTPUT when that is set, and exits with cargo's own status, so while the tree has
 # errors it exits 101: the ratchet (ratchet.sh) is what says whether that is allowed. A cargo that failed with NO counted error (a build
-# script, a dependency, a missing standard library) is said on stderr in its own words and is never read as `0 errors`: its output ends with
-# the line `# windows-check: ... cargo-exit=N ...` that ratchet.sh reads, and the exit status is cargo's.
+# script, a dependency, a missing standard library) is said on stderr in its own words and is never read as `0 errors`: the exit status is
+# cargo's, the one line says `SHAPE FAILED FILES` (a word, not a number), and the output ends with the line `# windows-check: ...
+# cargo-exit=N ...` that ratchet.sh reads.
 #
 # The Windows standard library: with WIN_SYSROOT (a folder that holds lib/rustlib/x86_64-pc-windows-msvc) rustc is given it as its sysroot, which
 # needs no `rustup target add` (a worker's fence refuses that); without it the toolchain's own copy is used when it has one, and the script says
@@ -71,12 +73,40 @@ count_file() {
   echo "$errors $files ${status:-none}"
 }
 
+# Sets target_dir (where cargo builds) and out_dir (where the text goes), both absolute, or stops and says why.
+resolve_dirs() {
+  local caller=$PWD
+  target_dir=${CARGO_TARGET_DIR:-}
+  if [ -z "$target_dir" ]; then
+    [ -n "${GITHUB_ACTIONS:-}" ] || die 2 "set CARGO_TARGET_DIR to an absolute folder of your own, never the repository's target/: a Windows target folder in it spoils the cache that the Mac build shares"
+    target_dir=$root/target
+  else
+    case "$target_dir" in
+      /*) ;;
+      *) target_dir=$caller/$target_dir ;;
+    esac
+    if [ -z "${GITHUB_ACTIONS:-}" ] && [ "${target_dir%/}" = "$root/target" ]; then
+      die 2 "CARGO_TARGET_DIR is the repository's own target/: give the Windows check a folder of its own, a Windows target folder in it spoils the cache that the Mac build shares"
+    fi
+  fi
+  out_dir=${WIN_OUT:-$target_dir/windows-check}
+  case "$out_dir" in
+    /*) ;;
+    *) out_dir=$caller/$out_dir ;;
+  esac
+}
+
 dry=0
 case "${1:-}" in
   -h | --help | help | '') usage; [ -n "${1:-}" ] && exit 0; exit 2 ;;
   count)
     [ $# -eq 2 ] || die 2 "usage: check.sh count FILE"
     count_file "$2"
+    exit 0
+    ;;
+  out-dir)
+    resolve_dirs
+    echo "$out_dir"
     exit 0
     ;;
   --dry-run)
@@ -102,26 +132,8 @@ case "$SHAPE" in
   *) die 2 "unknown shape '$SHAPE': it is headless, window, tests or offscreen" ;;
 esac
 
-# Where cargo builds.
-caller=$PWD
-target_dir=${CARGO_TARGET_DIR:-}
-if [ -z "$target_dir" ]; then
-  [ -n "${GITHUB_ACTIONS:-}" ] || die 2 "set CARGO_TARGET_DIR to an absolute folder of your own, never the repository's target/: a Windows target folder in it spoils the cache that the Mac build shares"
-  target_dir=$root/target
-else
-  case "$target_dir" in
-    /*) ;;
-    *) target_dir=$caller/$target_dir ;;
-  esac
-  if [ -z "${GITHUB_ACTIONS:-}" ] && [ "${target_dir%/}" = "$root/target" ]; then
-    die 2 "CARGO_TARGET_DIR is the repository's own target/: give the Windows check a folder of its own, a Windows target folder in it spoils the cache that the Mac build shares"
-  fi
-fi
-out_dir=${WIN_OUT:-$target_dir/windows-check}
-case "$out_dir" in
-  /*) ;;
-  *) out_dir=$caller/$out_dir ;;
-esac
+# Where cargo builds and where the text goes.
+resolve_dirs
 out=$out_dir/windows-$SHAPE.txt
 
 # The Windows standard library: a sysroot of its own, or the toolchain's.
@@ -179,16 +191,20 @@ if [ -n "$(git -C "$root" status --porcelain --untracked-files=no 2>/dev/null)" 
 echo "$TRAILER shape=$SHAPE target=$TARGET cargo-exit=$status errors=$errors files=$files commit=$commit" >> "$out"
 
 tail -n 10 "$out" >&2
+# What the one line and the job's output say. A cargo that failed with no counted error says FAILED, a word and not a number, so
+# that nobody who reads or compares it can take it for "0 errors".
+shown=$errors
 if [ "$status" -ne 0 ] && [ "$errors" -eq 0 ]; then
+  shown=FAILED
   say "$SHAPE: cargo failed (exit $status) and printed no error with a place: a build script, a dependency or the target itself, not our code; read $out"
   [ -z "${GITHUB_ACTIONS:-}" ] || echo "::error::check.sh: the $SHAPE check failed with no counted error: see windows-$SHAPE.txt"
 fi
 if [ -n "${GITHUB_OUTPUT:-}" ]; then
   {
-    echo "errors=$errors"
+    echo "errors=$shown"
     echo "files=$files"
     echo "status=$status"
   } >> "$GITHUB_OUTPUT"
 fi
-echo "$SHAPE $errors $files"
+echo "$SHAPE $shown $files"
 exit "$status"
