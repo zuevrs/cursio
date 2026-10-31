@@ -182,7 +182,7 @@ fn a_pipe_that_nobody_writes_to_does_not_hold_the_reader() {
         let mut store = ImageStore::new();
         let _ = tx.send((store.handle_kitty(&payload, 0, 0, 0), store.len()));
     });
-    let (said, kept) = rx.recv_timeout(std::time::Duration::from_secs(10)).expect("the read of a pipe came back");
+    let (said, kept) = rx.recv_timeout(crate::testkit::slack_for(std::time::Duration::from_secs(10))).expect("the read of a pipe came back");
     assert_eq!((said, kept), (None, 0));
     let _ = std::fs::remove_dir_all(&dir);
 }

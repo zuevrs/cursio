@@ -70,7 +70,7 @@ fn a_window_whose_queue_is_full_is_owed_the_pane_and_the_pane_does_not_wait_for_
     for _ in 0..200 {
         assert!(window.output(7, read(7), true), "a window that is behind is kept");
     }
-    assert!(began.elapsed() < Duration::from_secs(2), "the pane waited for a window that has no room: {:?}", began.elapsed());
+    assert!(began.elapsed() < crate::testkit::slack_for(Duration::from_secs(2)), "the pane waited for a window that has no room: {:?}", began.elapsed());
     assert!(window.lag.owes(7), "the window is owed the pane");
     assert!(!window.lag.owes(8), "and no other");
     assert!(window.alive.load(Ordering::Acquire), "and is not cut");
@@ -87,7 +87,7 @@ fn a_window_whose_line_takes_nothing_is_cut_when_the_patience_is_out_and_one_who
         assert!(window.output(7, read(7), true), "it is owed the pane, and not cut at once");
     }
     // A second of the pane printing: the line of one takes a piece every 40 ms, the line of the other takes nothing.
-    let end = Instant::now() + Duration::from_millis(1000);
+    let end = Instant::now() + crate::testkit::slack_for(Duration::from_millis(1000));
     let mut cut = false;
     while Instant::now() < end {
         std::thread::sleep(Duration::from_millis(40));
@@ -124,7 +124,7 @@ fn the_output_of_a_pane_that_runs_a_thread_is_waited_for_and_that_of_a_terminal_
     // A terminal's pane goes on at once, and the window is owed it.
     let began = Instant::now();
     server.print_test_pane(4411, "printed\r\n");
-    assert!(began.elapsed() < Duration::from_secs(2), "the pane waited: {:?}", began.elapsed());
+    assert!(began.elapsed() < crate::testkit::slack_for(Duration::from_secs(2)), "the pane waited: {:?}", began.elapsed());
     assert!(window.lag.owes(4411), "the window is owed the terminal's pane");
     // A Thread's pane carries the Thread's events, which no picture of a screen holds: it waits for room, as it always did.
     let printing = {

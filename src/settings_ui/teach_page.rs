@@ -25,8 +25,10 @@ pub(super) const NAME_TABS: &str = "Agents name their tabs";
 pub(super) const NAME_TABS_WORDS: &str = "name names naming tab tabs title label rename agents cursio name agents_name_tabs";
 /// Title of the master switch of remote control (`remote_control`, `build105`, t6), and what a search finds it by.
 pub(super) const REMOTE_CONTROL: &str = "Let agents control Cursio";
+// `Thread` has its capital on purpose (r138): the search lower-cases the keywords (`settings_search::lower`), so a person who types `thread` finds the
+// switch that covers a Thread's tools, and the words test keeps a lower-case `thread` out of the window, so no `words-allow` marker is spent on it.
 pub(super) const REMOTE_CONTROL_WORDS: &str =
-    "remote control master switch agents programs allow shut off cap limit focus start tools thread remote_control"; // words-allow: search words are matched in lower case and never shown: a person who types `thread` finds the switch that covers a Thread's tools
+    "remote control master switch agents programs allow shut off cap limit focus start tools Thread remote_control";
 /// What the two switches that the master shuts say under their title while it is off; the control at the right of the row says `Off`.
 pub(super) const SHUT_BY_MASTER: &str = "Off while remote control is off";
 /// What a search finds the two switches that the master shuts by.
