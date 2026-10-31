@@ -26,6 +26,11 @@ pub enum ImportEvent {
     Close,
     /// An import was written, or taken back: the config and the looks are to be read again.
     Changed,
+    /// The person chose an agent to finish the keys: the line that starts its own screen and the brief that it is given as its first message. The
+    /// window starts it in a new pane at the right of the one the person was in.
+    AskAgent { command: String, brief: String },
+    /// The person has no agent that can be asked, and wants to set one up.
+    SetUpAgents,
 }
 
 impl EventEmitter<ImportEvent> for ImportView {}
