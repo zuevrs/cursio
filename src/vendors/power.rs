@@ -258,9 +258,10 @@ fn is_assignment(word: &str) -> bool {
         && !word.starts_with(|ch: char| ch.is_ascii_digit())
 }
 
-/// Whether a word is Cursio, by its name, by a path to it, or as a pane's shell spells it (`"$CURSIO_BIN"`).
+/// Whether a word is Cursio, by its name, by a path to it, as a pane's shell spells it (`"$CURSIO_BIN"`), or as the file of the program that
+/// runs (b475): the one rule of `agents::acp_command_of`, so that a line that is a Thread's is read as a Thread's here too.
 fn is_cursio(word: &str) -> bool {
-    matches!(word, "$CURSIO_BIN" | "${CURSIO_BIN}") || crate::remote_update::is_cursio_path(word)
+    crate::agents::is_cursio(word)
 }
 
 /// The agent a word names: its program (`claude`, `/usr/local/bin/claude`) or the package an `npx` runs (`@anthropic-ai/claude-code@latest`).

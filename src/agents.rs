@@ -214,13 +214,35 @@ pub fn binary_of(command: &str) -> Option<&str> {
     command.split_whitespace().find(|word| !is_assignment(word))
 }
 
-/// Whether a word is Cursio: by its name, by a path to it, or by where a pane
-/// keeps it. A path is Cursio's by the rule that every place that has one asks (`remote_update::is_cursio_path`): `cursio`, or the file
-/// of a build, as a Computer that Cursio updated runs it on Linux (`CURSIO_BIN` is `~/.cursio/bin/cursio-<build>` in its panes), or the
-/// link `~/.cursio/bin/current`, which is what `CURSIO_BIN` is on a Mac Computer (`current_exe` does not follow the link there).
-fn is_cursio(word: &str) -> bool {
+/// Whether a word is Cursio: by its name, by a path to it, by where a pane
+/// keeps it, or because it is the file of the program that runs. A path is Cursio's by the rule that every place that has one asks
+/// (`remote_update::is_cursio_path`): `cursio`, or the file of a build, as a Computer that Cursio updated runs it on Linux (`CURSIO_BIN` is
+/// `~/.cursio/bin/cursio-<build>` in its panes), or the link `~/.cursio/bin/current`, which is what `CURSIO_BIN` is on a Mac Computer
+/// (`current_exe` does not follow the link there).
+pub(crate) fn is_cursio(word: &str) -> bool {
     let word = word.trim_matches(['"', '\'']);
-    matches!(word, "$CURSIO_BIN" | "${CURSIO_BIN}") || crate::remote_update::is_cursio_path(word)
+    matches!(word, "$CURSIO_BIN" | "${CURSIO_BIN}") || crate::remote_update::is_cursio_path(word) || is_this_program(word)
+}
+
+/// Whether a word is the path of the program that runs, whatever its file is called (b475). The rule of names knows `cursio`, the file of a
+/// build and the link `current`; a copy that was run under another name (a lane of the scripted window runs `cursio_offscreen_...`, so that two
+/// builds run side by side) was a stranger to it, so that a Thread that it started was started in a plain shell, with no key for its
+/// conversation, and the window said `no conversation` and nothing of why. A program knows where it is, so it knows a line that starts it. Only
+/// an absolute path says it: a bare name is found by the shell's PATH, which is no fact of this program, and a relative path is read against a
+/// folder that is not the pane's. A link counts through to its file, and a file that merely is called alike, a link that leads to one, and a path
+/// that is not there are strangers. `stat` is asked first because it is strict where a path goes on past a file (`file/`, `file/../other`):
+/// a Mac's `realpath` takes the first of those for the file itself, and the word that a shell would refuse is not this program's.
+fn is_this_program(word: &str) -> bool {
+    let path = Path::new(word);
+    path.is_absolute()
+        && std::fs::metadata(path).is_ok_and(|meta| meta.is_file())
+        && this_program().is_some_and(|this| std::fs::canonicalize(path).is_ok_and(|that| that == *this))
+}
+
+/// The file of the program that runs, as a path with no link in it, asked once (a program is not moved while it runs).
+fn this_program() -> Option<&'static Path> {
+    static THIS: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
+    THIS.get_or_init(|| std::env::current_exe().ok().and_then(|exe| std::fs::canonicalize(exe).ok())).as_deref()
 }
 
 /// What follows the `--` in a command that is run by `cursio acp`: the agent's
@@ -827,6 +849,8 @@ mod dsh_remote_tests;
 mod build_name_tests;
 #[cfg(test)]
 mod way_to_tests;
+#[cfg(test)]
+mod this_program_tests;
 
 #[cfg(test)]
 mod tests {
