@@ -24,6 +24,8 @@ mod element_tests;
 mod navigation_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod field_scheme_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod keys_tests;
 use area::Pick;
 
 /// How good the pictures are (JPEG quality): a page is read at this, and a frame is a few tens of kilobytes.
