@@ -302,6 +302,9 @@ mod restore_deep_tests;
 // What is typed into a pane that was restored a moment ago, before its agent is up (`fix150`, b462).
 #[cfg(all(test, feature = "offscreen"))]
 mod restore_typing_tests;
+// An agent that ends a turn or asks while the window is away is told to the system with no frame drawn (`fix150`, b464).
+#[cfg(all(test, feature = "offscreen"))]
+mod away_status_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
