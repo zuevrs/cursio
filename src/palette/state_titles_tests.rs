@@ -20,6 +20,7 @@ fn a_switch_names_the_state_it_goes_to_in_each_state() {
         (Command::TogglePromptBar, "Enable prompt bar", "Disable prompt bar"),
         (Command::ToggleSecureKeyboardEntry, "Enable secure keyboard entry", "Disable secure keyboard entry"),
         (Command::ToggleDensity, "Use compact rows", "Use comfortable rows"),
+        (Command::TogglePaneStyle, "Use compact pane heads", "Use comfortable pane heads"),
     ] {
         assert_eq!(command.title(), off, "{command:?}: the title is what a press does while the setting is off");
         assert_eq!(command.title_while_on(), Some(on), "{command:?}");
@@ -77,7 +78,7 @@ fn the_words_of_the_old_titles_and_of_the_new_ones_find_the_rows() {
     assert_eq!(rank(std::slice::from_ref(&worn), "switch to light").len(), 1);
     // `toggle` alone still finds the four.
     let found: Vec<Choice> = rank(&entries, "toggle").iter().map(|hit| entries[hit.entry].choice.clone()).collect();
-    for command in [Command::ToggleGlass, Command::ToggleDensity, Command::TogglePromptBar, Command::ToggleSecureKeyboardEntry] {
+    for command in [Command::ToggleGlass, Command::ToggleDensity, Command::TogglePaneStyle, Command::TogglePromptBar, Command::ToggleSecureKeyboardEntry] {
         assert!(found.contains(&Choice::Command(command)), "{command:?}");
     }
 }

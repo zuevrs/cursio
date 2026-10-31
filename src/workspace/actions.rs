@@ -157,6 +157,13 @@ impl Workspace {
                 };
                 cx.emit(WorkspaceEvent::Setting(Pick::Density(to)));
             }
+            Command::TogglePaneStyle => {
+                let to = match crate::design::pane_style() {
+                    crate::config::PaneStyle::Comfortable => crate::config::PaneStyle::Compact,
+                    crate::config::PaneStyle::Compact => crate::config::PaneStyle::Comfortable,
+                };
+                cx.emit(WorkspaceEvent::Setting(Pick::PaneStyle(to)));
+            }
             // The blocks of a shell that says where its commands are: the pane in front does it.
             Command::PreviousPrompt
             | Command::NextPrompt

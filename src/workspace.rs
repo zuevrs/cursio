@@ -388,6 +388,8 @@ mod keybinding_pick_tests;
 mod version_copy_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod terminal_program_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod pane_style_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
