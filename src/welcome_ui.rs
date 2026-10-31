@@ -49,6 +49,10 @@ mod window_tests;
 mod folders_page;
 use folders_page::Folders;
 
+// The short list of the keys that came along from another terminal.
+mod moved_keys;
+use crate::import::keys_apply::Moved;
+
 /// When a failure was put in front of the person, and what the Continue that answers it does with a click. A double click on Continue
 /// that fails the first time would otherwise try again, and go on, in the same gesture, before a word of why can have been read. The
 /// answer therefore takes no click for a moment after it is shown, and none that is a repeat of a click within one gesture (a double
@@ -299,6 +303,9 @@ pub struct WelcomeView {
     short: bool,
     /// The second page, of folders: what the history of the agents named, and which page is shown (`folders_page`).
     folders: Folders,
+    /// The keys of the person's other terminals that are Cursio's now, up to five (`moved_keys`): none until the look is over, and none for a person who moved none.
+    moved: Vec<Moved>,
+    _moving: Option<Task<()>>,
 }
 
 // A test of the window that opens the card gives it the agents it is to show: what is looked at is not this Mac, and no program is asked.
@@ -345,6 +352,7 @@ impl WelcomeView {
         }
         let mut view = Self::with(theme, Facts::here(), window, cx);
         view.ask(cx);
+        view.look_for_moved_keys(cx);
         view
     }
 
@@ -371,6 +379,8 @@ impl WelcomeView {
             edges_seen: Rc::new(Cell::new(None)),
             short: false,
             folders: Folders::new(),
+            moved: Vec::new(),
+            _moving: None,
         };
         window.focus(&view.focus, cx);
         view
@@ -527,6 +537,7 @@ impl WelcomeView {
                 }
             }
         }
+        out.push_str(&self.describe_moved());
         // The look for a newer Cursio is said whatever else the screen says (it is under the sentence of the switch, or in the foot).
         out.push_str(&format!("  update line: {}\n", plan::UPDATE_LINE));
         out
@@ -1021,6 +1032,9 @@ impl Render for WelcomeView {
             parts.push(self.switch_box(window, cx).into_any_element());
             self.exactly_at = parts.len();
             parts.push(self.exactly_block(cx).into_any_element());
+        }
+        if settled {
+            parts.extend(self.moved_block());
         }
         let body = self.body().children(if on_folders { self.folders_parts(window, cx) } else { parts });
 
