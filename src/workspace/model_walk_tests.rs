@@ -2313,6 +2313,7 @@ pub(super) fn saved_tab(root: crate::config::NodeState, focused: u32) -> crate::
         managers: Vec::new(),
         agents: Default::default(),
         floats: Vec::new(),
+        panel: None,
     }
 }
 

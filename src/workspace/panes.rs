@@ -388,6 +388,10 @@ impl Workspace {
                 pinned: tab.pinned,
                 zoomed,
             });
+            // What the panel at the right was for this tab comes back with it (`panel_memory`); a card of the pile has no panel.
+            if !parked && let Some(saved) = &tab.panel {
+                self.files.memory.restore(id, saved);
+            }
             // A card of the pile is no tab: its pane is put in the pile, and a new server is told that it is parked.
             if parked && let Some(card) = self.tabs.pop() {
                 for pane in card.root.leaves() {

@@ -430,6 +430,7 @@ mod window_tests {
                     managers: Vec::new(),
                     agents: Default::default(),
                     floats: Vec::new(),
+                    panel: None,
                 }],
                 ..State::default()
             }

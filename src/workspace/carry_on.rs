@@ -973,6 +973,7 @@ mod tests {
                 managers: vec![10],
                 agents,
                 floats: Vec::new(),
+                panel: None,
             }],
             ..State::default()
         };

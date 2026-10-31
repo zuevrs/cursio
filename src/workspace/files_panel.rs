@@ -332,7 +332,10 @@ impl Workspace {
     /// them read again now and then. Called with every frame; it does
     /// something only when something is different.
     pub(super) fn follow_files(&mut self, cx: &mut Context<Self>) {
+        // The width and the page of the panel are the Tab in front's: before anything is laid out by them (`panel_memory`).
+        self.follow_panel_memory();
         self.follow_files_tree(cx);
+        self.follow_page(cx);
         self.follow_live(cx);
         self.sync_files_list(cx);
         self.browser_follow(cx);

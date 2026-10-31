@@ -3378,6 +3378,23 @@ pub struct TabState {
     /// a layout from before panes could float has none, and none of its panes floats.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub floats: Vec<FloatState>,
+    /// What the panel at the right of the panes keeps for this tab (`PanelState`). Written as `panel`; a layout from before has none, and
+    /// the tab takes the width and the page that the panel had last. A `panel` that this build cannot read costs the memory and not the tab.
+    #[serde(default, deserialize_with = "or_none", skip_serializing_if = "Option::is_none")]
+    pub panel: Option<PanelState>,
+}
+
+/// What the panel at the right of the panes (the files and the changes) keeps for one tab (`workspace::panel_memory`): how wide it was
+/// made, and which page it showed. Each part is read alone: a width that is not a number costs the width and not the page.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+pub struct PanelState {
+    /// How wide it was made, in points, once its edge was taken; none is the width it begins with.
+    #[serde(default, deserialize_with = "or_none", skip_serializing_if = "Option::is_none")]
+    pub width: Option<f32>,
+    /// The page: `changes`, `branch` (the Changes of the branch against its base) or `staged`, or a plugin's tab (`plugin:ID:PANEL`); none
+    /// is the files, and so is a word that this build does not know.
+    #[serde(default, deserialize_with = "or_none", skip_serializing_if = "Option::is_none")]
+    pub page: Option<String>,
 }
 
 /// A pane that floats over its tab, as it is saved: which pane, the folder it was in (so that a fresh session server starts it there), the
@@ -5323,6 +5340,7 @@ mod tests {
                 managers: vec![2],
                 agents: std::collections::BTreeMap::new(),
                 floats: Vec::new(),
+                panel: None,
             }],
             appearance: Some("dark".into()),
             font_size: Some(15.0),
@@ -5384,6 +5402,7 @@ mod tests {
                 managers: Vec::new(),
                 agents: std::collections::BTreeMap::new(),
                 floats: Vec::new(),
+                panel: None,
             }],
             locked: vec!["/Users/me/code/app".into()],
             viewed: vec![ViewedTick { folder: "/Users/me/code/app".into(), path: "src/main.rs".into(), print: "00ff00ff00ff00ff".into() }],
@@ -5821,6 +5840,7 @@ mod tests {
                 managers: Vec::new(),
                 agents: std::collections::BTreeMap::new(),
                 floats: Vec::new(),
+                panel: None,
             }],
             closed_tabs: vec![ClosedTab {
                 title: "old".into(),
@@ -5966,3 +5986,6 @@ mod restore_deep_tests;
 // template and the row of the reference for each.
 #[cfg(test)]
 mod agents_told_tests;
+// What a Tab keeps of the panel at the right is written little and read leniently (`build100_g3`, t1 and t2).
+#[cfg(test)]
+mod panel_state_tests;

@@ -96,6 +96,7 @@ fn tab_of(root: NodeState, name: &str) -> TabState {
         managers: Vec::new(),
         agents: BTreeMap::new(),
         floats: Vec::new(),
+        panel: None,
     }
 }
 

@@ -37,6 +37,7 @@ fn layout(depth: u32) -> State {
             managers: Vec::new(),
             agents: BTreeMap::new(),
             floats: Vec::new(),
+            panel: None,
         }],
         ..State::default()
     }

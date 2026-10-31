@@ -42,6 +42,7 @@ fn layout() -> State {
             managers: Vec::new(),
             agents,
             floats: Vec::new(),
+            panel: None,
         }],
         ..State::default()
     }
