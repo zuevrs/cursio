@@ -42,6 +42,10 @@ mod text_folding_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod dsh_screen_tests;
 
+// What the one search lists first, and what it leaves out (`build96`, t8).
+#[cfg(test)]
+mod one_order_tests;
+
 use goto::{Kind, Narrow};
 
 /// Rows shown at once.
@@ -2405,7 +2409,10 @@ fn across(entries: &[Entry], one: &One, query: &str) -> Vec<Row> {
     for kind in [Kind::Agent, Kind::Command, Kind::Computer, Kind::Setup, Kind::Tab, Kind::Project, Kind::Session] {
         let mut at = entries_where(entries, |own| own == kind);
         at.sort_by_key(|&place| lately(&entries[place]));
-        let ranked = goto::rank(query, at.iter().map(|&place| cand(&entries[place])), most);
+        // The tabs that are open are listed for what the words mean of them, not for letters strewn through their names (`build96`, t8); a list
+        // narrowed to tabs (`#`), which a person asked for, still finds one that way.
+        let reach = if kind == Kind::Tab { goto::Reach::Meant } else { goto::Reach::Any };
+        let ranked = goto::rank_reaching(query, at.iter().map(|&place| cand(&entries[place])), most, reach);
         if let Some(first) = ranked.best.first() {
             let rows = ranked.best.iter().map(|found| row_for(&entries[at[found.at]], found, query, kind.heading())).collect();
             groups.push((kind, first.score, rows, ranked.total - ranked.best.len()));
