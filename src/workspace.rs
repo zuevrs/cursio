@@ -308,6 +308,10 @@ mod away_status_tests;
 // How a popover is put away: a press beside it, a second press on its own button, a wheel (`fix150`, b471).
 #[cfg(all(test, feature = "offscreen"))]
 mod popover_dismiss_tests;
+// The tab to return to when the one in front is closed (`build96`, t1).
+mod tab_history;
+#[cfg(all(test, feature = "offscreen"))]
+mod tab_history_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};

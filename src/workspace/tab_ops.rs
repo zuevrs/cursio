@@ -260,6 +260,12 @@ impl Workspace {
                 return;
             }
         }
+        // The only pane of a tab is the tab: closed by hand it gives way to the tab the person came from, as the tab's x does. Only a pane whose
+        // program ended (`pane_exited`) keeps the old rule, the tab that stood after it.
+        if panes == 1 {
+            self.close_tab_at(ix, window, cx);
+            return;
+        }
         self.close_pane_by_id(id, window, cx);
     }
 
@@ -309,6 +315,8 @@ impl Workspace {
             None => {
                 self.note_closing(ix, cx);
                 let removed = self.tabs.remove(ix);
+                // A pane that ends keeps its own rule below (the tab that stood after it); it only leaves the list of the tabs that were in front.
+                self.goto.forget_tab(removed.id);
                 self.browser.open_tabs.remove(&removed.id);
                 self.float.forget_tab(removed.id);
                 if self.tabs.is_empty() {
@@ -331,8 +339,11 @@ impl Workspace {
         if ix >= self.tabs.len() {
             return;
         }
+        // The tab in front gives way to the tab the person came to it from (`tab_history`); a tab behind it leaves the one in front where it is.
+        let back_to = if ix == self.active { self.tab_to_return_to(ix) } else { None };
         self.note_closing(ix, cx);
         let tab = self.tabs.remove(ix);
+        self.goto.forget_tab(tab.id);
         self.browser.open_tabs.remove(&tab.id);
         // Every pane of the tab ends with it: the floats too, which are in no tree.
         let panes = self.float.panes(&tab);
@@ -344,7 +355,9 @@ impl Workspace {
             cx.emit(WorkspaceEvent::Emptied);
             return;
         }
-        if ix < self.active || self.active >= self.tabs.len() {
+        if let Some(at) = back_to.and_then(|id| self.tabs.iter().position(|tab| tab.id == id)) {
+            self.go_back_to(at);
+        } else if ix < self.active || self.active >= self.tabs.len() {
             self.active = self.active.saturating_sub(1).min(self.tabs.len() - 1);
         }
         self.focus_current(window, cx);
