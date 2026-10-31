@@ -322,6 +322,10 @@ mod tab_select_tests;
 // One command folds every project but the one in front (`build96`, t4).
 #[cfg(all(test, feature = "offscreen"))]
 mod fold_all_tests;
+// A tab or a project moved in the list of tabs, and the keys that move a tab up and down (`build96`, t5).
+mod project_move;
+#[cfg(all(test, feature = "offscreen"))]
+mod move_tab_tests;
 // The settings key pressed again closes the settings (`build96`, t7).
 #[cfg(all(test, feature = "offscreen"))]
 mod settings_toggle_tests;
@@ -1782,6 +1786,8 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &ParkedPanes, window, cx| this.toggle_hand(window, cx)))
             .on_action(cx.listener(|this, _: &MoveTabLeft, _, cx| this.move_front_tab(-1, cx)))
             .on_action(cx.listener(|this, _: &MoveTabRight, _, cx| this.move_front_tab(1, cx)))
+            .on_action(cx.listener(|this, _: &MoveTabUp, window, cx| this.move_front_row(-1, window, cx)))
+            .on_action(cx.listener(|this, _: &MoveTabDown, window, cx| this.move_front_row(1, window, cx)))
             .on_action(cx.listener(|this, _: &ResizePaneLeft, _, cx| this.resize_by_key(Direction::Left, cx)))
             .on_action(cx.listener(|this, _: &ResizePaneRight, _, cx| this.resize_by_key(Direction::Right, cx)))
             .on_action(cx.listener(|this, _: &ResizePaneUp, _, cx| this.resize_by_key(Direction::Up, cx)))

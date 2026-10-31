@@ -155,6 +155,9 @@ pub static ROWS: &[Row] = &[
     // Tern's keys for moving a tab: the same two, which are free here.
     row("move-tab-left", "Move tab left", Group::Tabs, || Box::new(MoveTabLeft), &[at(WORKSPACE, &["ctrl-shift-,"])]),
     row("move-tab-right", "Move tab right", Group::Tabs, || Box::new(MoveTabRight), &[at(WORKSPACE, &["ctrl-shift-."])]),
+    // The same two moves along the list at the side, where a tab has a row above and under it (along the top they are left and right).
+    row("move-tab-up", "Move tab up", Group::Tabs, || Box::new(MoveTabUp), &[at(WORKSPACE, &["ctrl-alt-up"])]),
+    row("move-tab-down", "Move tab down", Group::Tabs, || Box::new(MoveTabDown), &[at(WORKSPACE, &["ctrl-alt-down"])]),
     // The divider of the pane with the keyboard a step the way of the arrow, and the pane itself against its neighbour (`pane_keys.rs`).
     row("resize-pane-left", "Resize the pane to the left", Group::Panes, || Box::new(ResizePaneLeft), &[at(WORKSPACE, &["ctrl-cmd-left"])]),
     row("resize-pane-right", "Resize the pane to the right", Group::Panes, || Box::new(ResizePaneRight), &[at(WORKSPACE, &["ctrl-cmd-right"])]),

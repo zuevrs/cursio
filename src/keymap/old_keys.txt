@@ -44,6 +44,8 @@ ctrl-shift-down	cursio::ParkPane	Workspace
 ctrl-shift-up	cursio::ParkedPanes	Workspace
 ctrl-shift-,	cursio::MoveTabLeft	Workspace
 ctrl-shift-.	cursio::MoveTabRight	Workspace
+ctrl-alt-up	cursio::MoveTabUp	Workspace
+ctrl-alt-down	cursio::MoveTabDown	Workspace
 ctrl-cmd-left	cursio::ResizePaneLeft	Workspace
 ctrl-cmd-right	cursio::ResizePaneRight	Workspace
 ctrl-cmd-up	cursio::ResizePaneUp	Workspace
@@ -166,6 +168,8 @@ ctrl-shift-up	zed::NoAction	Palette
 cmd-shift-r	zed::NoAction	Palette
 ctrl-shift-,	zed::NoAction	Palette
 ctrl-shift-.	zed::NoAction	Palette
+ctrl-alt-up	zed::NoAction	Palette
+ctrl-alt-down	zed::NoAction	Palette
 alt-cmd-shift-left	zed::NoAction	Palette
 alt-cmd-shift-right	zed::NoAction	Palette
 alt-cmd-shift-up	zed::NoAction	Palette

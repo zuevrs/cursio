@@ -337,6 +337,10 @@ pub enum Command {
     /// The tabs of every project but the one the tab in front is of, each project folded into its one chip (`Workspace::fold_all_projects`);
     /// `Unfold the projects' tabs` opens them all again (`build96`, t4).
     FoldAllProjects,
+    /// The tab in front is moved one row up in the list at the side, inside its own project; along the top it is moved left (`build96`, t5).
+    MoveTabUp,
+    /// The same, one row down (right along the top).
+    MoveTabDown,
 }
 
 impl Command {
@@ -479,6 +483,8 @@ impl Command {
         Command::SessionNote,
         Command::ShowMoreLines,
         Command::FoldAllProjects,
+        Command::MoveTabUp,
+        Command::MoveTabDown,
     ];
 
     pub fn title(self) -> &'static str {
@@ -621,6 +627,8 @@ impl Command {
             Command::SessionNote => "Session note",
             Command::ShowMoreLines => "Show more lines",
             Command::FoldAllProjects => "Fold all projects",
+            Command::MoveTabUp => "Move tab up",
+            Command::MoveTabDown => "Move tab down",
         }
     }
 
@@ -681,6 +689,8 @@ impl Command {
             Command::ParkedPanes => "parked-panes",
             Command::MoveTabLeft => "move-tab-left",
             Command::MoveTabRight => "move-tab-right",
+            Command::MoveTabUp => "move-tab-up",
+            Command::MoveTabDown => "move-tab-down",
             Command::Sessions => "focus-sessions",
             Command::Changes => "focus-changes",
             Command::NewTerminal => "new-terminal",
@@ -953,6 +963,8 @@ impl Command {
             Command::SessionNote => "session note comment remark label annotate memo describe thread sessions panel write add edit",
             Command::ShowMoreLines => "show more lines context around diff change hunk piece unfold expand open surrounding unchanged peek z",
             Command::FoldAllProjects => "collapse hide every all tabs projects group chip fold shrink fewer less clutter many other rest",
+            Command::MoveTabUp => "move tab up higher earlier above reorder shift order list sidebar vertical",
+            Command::MoveTabDown => "move tab down lower later below reorder shift order list sidebar vertical",
         }
     }
 }

@@ -139,6 +139,8 @@ pub(super) struct SidebarState {
     pub(super) asked: Option<tab_hook::Asked>,
     /// What the pill that follows the carried tab says under its name: written when the list is drawn, read when the pill is.
     pub(super) says: tab_hook::Said,
+    /// The project whose heading a carried project would take the place of: lit while a project is carried over it (`project_move.rs`).
+    pub(super) project_over: Option<PathBuf>,
     /// How many times the end of a hold drew the window again: what a test reads of the timer that `tab_hook` starts for it.
     #[cfg(test)]
     pub(super) hold_ends: u32,
@@ -191,6 +193,7 @@ impl SidebarState {
             carry: None,
             asked: None,
             says: Default::default(),
+            project_over: None,
             #[cfg(test)]
             hold_ends: 0,
         }
@@ -1018,12 +1021,21 @@ impl Workspace {
     /// The name of a project over its tabs, small and quiet. A locked project has a small padlock after its name (`project_lock.rs`), and a
     /// right click on the name of a project opens its menu, the one row that locks or unlocks its tabs; the heading of the pinned tabs, and of
     /// the tabs that are in no project, has none.
-    fn side_heading(&self, group: &model::Group, at: usize, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+    fn side_heading(&self, group: &model::Group, at: usize, machine: &Option<String>, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let root = group.project.clone();
         let locked = root.as_deref().is_some_and(|root| self.is_project_locked(root));
-        probe::named(
-            div()
+        // A project's heading is taken and let go on the heading of another project, which it then takes the place of (`project_move.rs`); the
+        // heading of the pinned tabs and of the tabs in no project is neither taken nor a place.
+        let carried = root.clone().filter(|_| !group.pinned).map(|root| project_move::DraggedProject {
+            root,
+            machine: machine.clone(),
+            label: SharedString::from(group.name.clone()),
+        });
+        let lit = !group.pinned && root.as_deref().is_some_and(|root| self.sidebar.project_over.as_deref() == Some(root));
+        let heading = div()
+                .id(("side-heading", at))
+                .relative()
                 .mx(px(SIDE))
                 // The name starts where the marks of the rows do.
                 .px(px(controls::MD))
@@ -1043,6 +1055,13 @@ impl Workspace {
                         move || format!("side-lock-{at}"),
                     ))
                 })
+                // The heading that the carried project would take the place of is lit; a script reads it as `side-project-lit-N`.
+                .when(lit, |heading| {
+                    heading
+                        .rounded(px(design::R_CONTROL))
+                        .bg(design::selected(&theme, Tone::Ground))
+                        .child(probe::named(div().absolute().size(px(0.0)), move || format!("side-project-lit-{at}")))
+                })
                 .when_some(root, |heading, root| {
                     heading.on_mouse_down(
                         MouseButton::Right,
@@ -1051,10 +1070,30 @@ impl Workspace {
                             this.open_project_menu(root.clone(), event.position, window, cx);
                         }),
                     )
-                }),
-            move || format!("side-heading-{at}"),
-        )
-        .into_any_element()
+                });
+        let heading = match carried {
+            Some(carried) => {
+                let root = carried.root.clone();
+                let target = root.clone();
+                heading
+                    .on_drag(carried, move |carried, grab, _, cx| {
+                        let (label, grab) = (carried.label.clone(), (f32::from(grab.x), f32::from(grab.y)));
+                        cx.new(|_| tab_hook::HookGhost::new(label, theme, grab, Default::default()))
+                    })
+                    // Every heading hears every move of the drag; the one that has the pointer is lit and the one that had it is not.
+                    .on_drag_move::<project_move::DraggedProject>(cx.listener(move |this, event: &gpui_kit::DragMoveEvent<project_move::DraggedProject>, _, cx| {
+                        let inside = event.bounds.contains(&event.event.position);
+                        let taken = event.drag(cx).root.clone();
+                        this.project_over_moved(&root, &taken, inside, cx);
+                    }))
+                    .on_drop(cx.listener(move |this, carried: &project_move::DraggedProject, _, cx| {
+                        cx.stop_propagation();
+                        this.project_drop(carried, &target, cx);
+                    }))
+            }
+            None => heading,
+        };
+        probe::named(heading, move || format!("side-heading-{at}")).into_any_element()
     }
 
     /// The Sessions section is folded to its head, or comes back: the rows are put away and the tabs have the room, or the other
@@ -1336,7 +1375,7 @@ impl Workspace {
                             let h = HEADING;
                             if row_in_view(y, h, view_top, view_height) {
                                 flush_spacer(&mut list, &mut spacer);
-                                list.push(self.side_heading(group, heading, cx));
+                                list.push(self.side_heading(group, heading, &section.machine, cx));
                             } else {
                                 spacer += h;
                             }
@@ -1843,6 +1882,10 @@ impl Workspace {
         // A tab that was carried is let go of when the drag is over, whichever way it ended.
         if self.sidebar.carry.as_ref().is_some_and(|carry| carry.dragging) && !cx.has_active_drag() {
             self.sidebar.carry = None;
+        }
+        // The same for a project that was carried by its heading: no heading stays lit.
+        if self.sidebar.project_over.is_some() && !cx.has_active_drag() {
+            self.sidebar.project_over = None;
         }
         // The line of the menu of a tab that opened the list of the Managers, and the list was closed with none picked.
         if self.pick.is_none() && self.sidebar.asked.is_some_and(|asked| asked.manager.is_none()) {

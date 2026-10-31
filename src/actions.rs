@@ -32,6 +32,9 @@ actions!(
         // The tab in front moved one place along the strip (`move_tab`: a pinned tab stays among the pinned).
         MoveTabLeft,
         MoveTabRight,
+        // The tab in front moved one row up or down in the list at the side, inside its project; along the top, left and right (`build96`, t5).
+        MoveTabUp,
+        MoveTabDown,
         ToggleAppearance,
         IncreaseFontSize,
         DecreaseFontSize,

@@ -6,8 +6,9 @@ use crate::config::KeysConfig;
 use crate::palette::Command;
 
 /// What `Command::shortcut` said before k2, from the hand-written table it had: one line for each command that had keys. The last five are the
-/// commands that were given keys after build83's base (Pop out pane and Return pane to split share one), written in the same hand-written way.
-const OLD: [(Command, &str); 53] = [
+/// commands that were given keys after build83's base (Pop out pane and Return pane to split share one), written in the same hand-written way, and
+/// the two that move a tab a row up and down in the list at the side (build96, t5), whose keys were new then.
+const OLD: [(Command, &str); 55] = [
     (Command::NewTab, "⌘T"),
     (Command::SplitRight, "⌘D"),
     (Command::SplitDown, "⇧⌘D"),
@@ -61,6 +62,8 @@ const OLD: [(Command, &str); 53] = [
     (Command::ReturnPaneToSplit, "⌃⌘P"),
     (Command::AskOnTheSide, "⌘;"),
     (Command::NextUnviewed, "⌥⌘V"),
+    (Command::MoveTabUp, "⌃⌥↑"),
+    (Command::MoveTabDown, "⌃⌥↓"),
 ];
 
 #[test]
