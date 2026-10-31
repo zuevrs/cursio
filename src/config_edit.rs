@@ -361,6 +361,10 @@ pub enum Pick {
     /// The master switch of remote control (`remote_control`: on unless the file says off): off shuts `agents_may_focus`, `[orchestration]
     /// enabled` and the level of a Thread's tools together, and writes none of their keys (`Config::settled`).
     RemoteControl(bool),
+    /// How wide a pane's cell is drawn: a share of the font's width, or points more or less (`font.cell_width`).
+    FontCellWidth(config::CellWidth),
+    /// Whether the text of a pane is drawn with a second, fainter stroke beside each letter (`font.thicken`).
+    FontThicken(config::Thicken),
 }
 
 /// A number as it is written in the file: what was clicked to, and not the
@@ -621,6 +625,8 @@ impl Pick {
             Pick::DockBadgeCounts(counts) => one("", "dock_badge_counts", Setting::Text(counts.word().to_string())),
             Pick::TellLine(line, on) => one("", line.key(), Setting::Bool(*on)),
             Pick::RemoteControl(on) => one("", "remote_control", Setting::Bool(*on)),
+            Pick::FontCellWidth(width) => one("font", "cell_width", Setting::Text(width.word())),
+            Pick::FontThicken(how) => one("font", "thicken", Setting::Text(how.word().to_string())),
         }
     }
 

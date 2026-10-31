@@ -45,6 +45,18 @@ const OVERSCROLL_IDLE: &str = "Does nothing while Smooth scrolling is off";
 /// The five steps of `scroll_speed` with the names that the row shows (`config::SCROLL_SPEED_STEPS`).
 const SCROLL_SPEED_CHOICES: [(&str, f32); 5] = config::SCROLL_SPEED_STEPS;
 
+/// What the two font rows that change how a glyph sits in its cell say under their titles, and the words a search for them goes by.
+pub(super) const CELL_WIDTH: (&str, &str) = (
+    "100% is the font\u{2019}s own width; the text stays in the middle of its cell",
+    "font cell width character width letter spacing tracking wider narrower looser tighter columns grid terminal monospace percent points adjust-cell-width ghostty",
+);
+pub(super) const THICKEN: (&str, &str) = (
+    "Adds a second stroke: light is a quarter pixel, strong is half",
+    "font thicken thicker bolder heavier stroke embolden weight thin text fat retina screen light strong off font-thicken ghostty",
+);
+/// How far a press on the cell width's arrows moves it, in per cent.
+const CELL_STEP: f32 = 5.0;
+
 impl SettingsView {
     pub(super) fn appearance_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
         let config = &self.config;
@@ -438,6 +450,18 @@ impl SettingsView {
         self.config.terminal.smooth_scroll
     }
 
+    /// What the font rows that change the cell say, for tests and scripts: the width as the file has it and the share it is shown as, and the
+    /// thickness of the text.
+    pub(super) fn describe_cells(&self) -> String {
+        let font = &self.config.font;
+        format!(
+            "  cell: width {} ({:.0}%), thicker text {}\n",
+            font.cell_width.word(),
+            font.cell_width.approx_percent(font.size).round(),
+            font.thicken.word(),
+        )
+    }
+
     /// What the row of the echo at once says, for tests and scripts.
     pub(super) fn describe_remote_echo(&self) -> String {
         format!("  echo at once on remote panes: {}\n", if self.config.terminal.remote_echo { "on" } else { "off" })
@@ -559,6 +583,29 @@ impl SettingsView {
             Pick::FontWeight,
             cx,
         );
+        // The cell's width is shown in per cent, also when the file says points (the nearest share at this size); a press writes per cent.
+        let (least, most) = config::CELL_WIDTH_PERCENT;
+        let share = font.cell_width.approx_percent(font.size).round();
+        // A press goes to the next multiple of 5 above or below the share that is shown, and never past the ends of what a cell may be.
+        let wider = ((share / CELL_STEP).floor() + 1.0) * CELL_STEP;
+        let narrower = ((share / CELL_STEP).ceil() - 1.0) * CELL_STEP;
+        let width_stepper = named(
+            self.stepper(
+                "font-cell-width",
+                format!("{share:.0}%"),
+                (share > least + 0.001).then(|| Pick::FontCellWidth(config::CellWidth::Percent(narrower.max(least)))),
+                (share < most - 0.001).then(|| Pick::FontCellWidth(config::CellWidth::Percent(wider.min(most)))),
+                cx,
+            ),
+            || "font-cell-width".to_string(),
+        );
+        let thicken = self.segments(
+            "font-thicken",
+            &[("Off", config::Thicken::Off), ("Light", config::Thicken::Light), ("Strong", config::Thicken::Strong)],
+            font.thicken,
+            Pick::FontThicken,
+            cx,
+        );
         vec![
             Item::Heading("Terminal font"),
             self.row(
@@ -586,6 +633,8 @@ impl SettingsView {
                 "font weight light medium regular thin heavy terminal",
                 weight,
             ),
+            self.row("Cell width", CELL_WIDTH.0, CELL_WIDTH.1, width_stepper),
+            self.row("Thicker text", THICKEN.0, THICKEN.1, thicken),
             Item::Block {
                 label: "Fallback fonts",
                 words: "font fallback symbols nerd powerline icons emoji missing glyph tofu terminal",

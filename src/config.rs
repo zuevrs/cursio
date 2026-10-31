@@ -288,6 +288,43 @@ impl<'de> Deserialize<'de> for FontWeight {
     }
 }
 
+#[cfg_attr(not(feature = "gui"), allow(unused_imports))]
+pub use crate::font_cells::{CELL_WIDTH_PERCENT, CellWidth, Thicken};
+
+impl<'de> Deserialize<'de> for CellWidth {
+    /// A width that is none (a word that is not one, a list, a ratio such as `1.1`) is the font's own with a note, and one that is outside
+    /// its range is held in it at `FontConfig::settle`: a width is not a reason to refuse the whole file.
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let value = toml::Value::deserialize(deserializer)?;
+        let read = match &value {
+            toml::Value::Integer(number) => CellWidth::parse(&number.to_string()),
+            toml::Value::Float(number) => CellWidth::parse(&number.to_string()),
+            toml::Value::String(word) => CellWidth::parse(word),
+            _ => None,
+        };
+        Ok(read.unwrap_or_else(|| {
+            note!("config: font.cell_width {value} is not a share (\"110%\") or points (\"+1pt\"); 100% is used");
+            CellWidth::default()
+        }))
+    }
+}
+
+impl<'de> Deserialize<'de> for Thicken {
+    /// A word that is no setting, or a value that is no word, is `off` with a note. `true` and `false` are read, as Ghostty's file says them.
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let value = toml::Value::deserialize(deserializer)?;
+        let read = match &value {
+            toml::Value::String(word) => Thicken::from_word(word),
+            toml::Value::Boolean(on) => Some(if *on { Thicken::Light } else { Thicken::Off }),
+            _ => None,
+        };
+        Ok(read.unwrap_or_else(|| {
+            note!("config: font.thicken {value} is not off, light or strong; off is used");
+            Thicken::Off
+        }))
+    }
+}
+
 /// The shape of a pane's cursor, as `[terminal] cursor_shape` says it. `auto` is what the program asks for (a shell at its prompt may ask for
 /// a bar and an editor for a block: DECSCUSR), exactly as the panes have always drawn it; any other word is a shape that stays, whatever the
 /// program asks. A program that hides the cursor still hides it.
@@ -435,6 +472,11 @@ pub struct FontConfig {
     pub line_height: f32,
     /// light, regular or medium.
     pub weight: FontWeight,
+    /// How wide a cell is drawn, as a share of the width the font gives it (`"110%"`) or in points more or less (`"+1pt"`): 80 to 130
+    /// percent. The text stands in the middle of its cell.
+    pub cell_width: CellWidth,
+    /// off, light or strong: a second stroke laid beside the text, a quarter or a half of a device pixel to its right.
+    pub thicken: Thicken,
 }
 
 impl Default for FontConfig {
@@ -447,6 +489,8 @@ impl Default for FontConfig {
             ligatures: None,
             line_height: 1.0,
             weight: FontWeight::Regular,
+            cell_width: CellWidth::default(),
+            thicken: Thicken::default(),
         }
     }
 }
@@ -477,6 +521,17 @@ impl FontConfig {
             let clamped = self.line_height.clamp(LINE_HEIGHTS.0, LINE_HEIGHTS.1);
             note!("config: font.line_height {} is outside {} to {}; {clamped} is used", self.line_height, LINE_HEIGHTS.0, LINE_HEIGHTS.1);
             self.line_height = clamped;
+        }
+        let kept = self.cell_width.within();
+        if kept != self.cell_width {
+            note!(
+                "config: font.cell_width {} is outside {} to {} percent of the font's width; {} is used",
+                self.cell_width.word(),
+                CELL_WIDTH_PERCENT.0,
+                CELL_WIDTH_PERCENT.1,
+                kept.word()
+            );
+            self.cell_width = kept;
         }
         if let Some(names) = self.fallback.as_mut() {
             let mut seen = std::collections::HashSet::new();
@@ -2685,6 +2740,12 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # line_height = 1.0
 # light, regular or medium; a family that has no face of that weight is drawn regular.
 # weight = "regular"
+# How wide a cell is, as a share of the width the font gives it ("110%", or a bare 110) or in points more or less ("+1pt",
+# "-0.5pt"): 80 to 130 percent. The text stands in the middle of its cell. 100% changes nothing.
+# cell_width = "100%"
+# Heavier text: off, light or strong. A second stroke is laid beside the first, a quarter (light) or a half (strong) of a
+# device pixel to its right; the family and the weight are not changed.
+# thicken = "off"
 
 # [terminal]
 # Lines of history kept above the screen.
@@ -6006,3 +6067,6 @@ mod panel_state_tests;
 // The colour a person gave each project is written as the folder and the colour's word and read leniently (`build100_g3`, t3).
 #[cfg(test)]
 mod project_colour_state_tests;
+#[cfg(test)]
+mod cell_tests;
+

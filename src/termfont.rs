@@ -6,6 +6,7 @@ use crate::config::{FontConfig, LINE_HEIGHTS};
 
 /// The symbols that Cursio carries in its binary, the last of the families a pane draws a missing glyph from (build101 t2).
 pub mod symbols;
+pub(crate) use crate::font_cells as cells;
 
 /// What the panes have always used for a line, as a multiple of the font size; `font.line_height` multiplies it.
 pub const BASE_LINE: f32 = 1.32;
@@ -183,17 +184,34 @@ pub struct Look {
     pub ligatures: bool,
     pub weight: crate::config::FontWeight,
     pub fallbacks: Vec<String>,
+    /// How wide a cell is drawn, and how heavy the text is (`cells`).
+    pub cell_width: cells::CellWidth,
+    pub thicken: cells::Thicken,
 }
 
 impl Default for Look {
     fn default() -> Self {
-        Look { line_height: 1.0, ligatures: false, weight: crate::config::FontWeight::Regular, fallbacks: Vec::new() }
+        Look {
+            line_height: 1.0,
+            ligatures: false,
+            weight: crate::config::FontWeight::Regular,
+            fallbacks: Vec::new(),
+            cell_width: cells::CellWidth::default(),
+            thicken: cells::Thicken::default(),
+        }
     }
 }
 
 impl Look {
     pub fn of(font: &FontConfig, installed: &[String]) -> Look {
-        Look { line_height: font.line_height, ligatures: ligatures_on(font), weight: font.weight, fallbacks: fallbacks(font, installed) }
+        Look {
+            line_height: font.line_height,
+            ligatures: ligatures_on(font),
+            weight: font.weight,
+            fallbacks: fallbacks(font, installed),
+            cell_width: font.cell_width,
+            thicken: font.thicken,
+        }
     }
 }
 

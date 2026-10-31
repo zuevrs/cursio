@@ -123,6 +123,10 @@ pub struct Layout {
     /// be drawn again to take them back when their time is over even if the host says nothing.
     ahead: Vec<(Bounds<Pixels>, ShapedLine)>,
     ahead_frame: bool,
+    /// How far the text of a row is moved to stand in the middle of a cell that `font.cell_width` made wider or narrower (nothing at the usual width).
+    text_dx: Pixels,
+    /// Where a second stroke of the text is laid, to the right of the first (`font.thicken`): none when the text is as the font draws it.
+    strokes: Vec<Pixels>,
 }
 
 #[derive(PartialEq, Eq, Clone, Copy, Debug)]
@@ -506,10 +510,16 @@ impl Element for TerminalElement {
             .advance(font_id, font_size, 'm')
             .map(|size| f32::from(size.width))
             .unwrap_or(f32::from(font_size) * 0.6);
-        let cell_w = (advance * scale).round().max(1.0) / scale;
+        // `font.cell_width` makes the cell wider or narrower than the font's own; at the usual setting it is that width, snapped as it always was.
+        let cell = termfont::cells::cell_box(advance, look.cell_width, scale);
+        let cell_w = cell.width;
         let cell_h = termfont::cell_height(f32::from(font_size), look.line_height, scale);
+        // The text of a row stands in the middle of the cell it is in, which is what `cell_width` changed: this is how far it is moved. A second
+        // stroke of the text (`font.thicken`) lies this far to the right of the first, in points.
+        let text_dx = px(cell.shift);
+        let strokes: Vec<Pixels> = look.thicken.strokes().iter().map(|device| px(device / scale)).collect();
 
-        let cols = ((f32::from(bounds.size.width) / cell_w).floor() as i64).max(2) as usize;
+        let cols = termfont::cells::columns(f32::from(bounds.size.width), cell_w);
         let rows = ((f32::from(bounds.size.height) / cell_h).floor() as i64).max(1) as usize;
         let resized = terminal.update(cx, |terminal, _| {
             terminal.set_size(cols as u16, rows as u16, cell_w, cell_h)
@@ -1161,6 +1171,8 @@ impl Element for TerminalElement {
             marked,
             ahead,
             ahead_frame,
+            text_dx,
+            strokes,
         }
     }
 
@@ -1244,8 +1256,14 @@ impl Element for TerminalElement {
                 cursor.drawn.paint_under(window);
             }
 
+            // The text stands in the middle of its cell (`cell_width`), and with `thicken` it is drawn once more a part of a device pixel to the right.
+            let moved = |origin: &Point<Pixels>| point(origin.x + layout.text_dx, origin.y);
             for (origin, line) in &layout.lines {
-                let _ = line.paint(*origin, layout.cell_h, TextAlign::Left, None, window, cx);
+                let at = moved(origin);
+                let _ = line.paint(at, layout.cell_h, TextAlign::Left, None, window, cx);
+                for stroke in &layout.strokes {
+                    let _ = line.paint(point(at.x + *stroke, at.y), layout.cell_h, TextAlign::Left, None, window, cx);
+                }
             }
             for (rect, color) in &layout.underlines {
                 window.paint_quad(fill(*rect, *color));
@@ -1253,6 +1271,9 @@ impl Element for TerminalElement {
             for (room, origin, line) in &layout.fitted {
                 window.with_content_mask(Some(ContentMask { bounds: *room }), |window| {
                     let _ = line.paint(*origin, layout.cell_h, TextAlign::Left, None, window, cx);
+                    for stroke in &layout.strokes {
+                        let _ = line.paint(point(origin.x + *stroke, origin.y), layout.cell_h, TextAlign::Left, None, window, cx);
+                    }
                 });
             }
             for (cell, ch, color) in &layout.blocks {
@@ -1269,13 +1290,13 @@ impl Element for TerminalElement {
                 ));
             }
             for (origin, line) in &layout.hint {
-                let _ = line.paint(*origin, layout.cell_h, TextAlign::Left, None, window, cx);
+                let _ = line.paint(moved(origin), layout.cell_h, TextAlign::Left, None, window, cx);
             }
 
             if let Some(cursor) = &layout.cursor {
                 cursor.drawn.paint_over(window);
                 if let Some((origin, glyph)) = &cursor.glyph {
-                    let _ = glyph.paint(*origin, layout.cell_h, TextAlign::Left, None, window, cx);
+                    let _ = glyph.paint(moved(origin), layout.cell_h, TextAlign::Left, None, window, cx);
                 }
             }
 
@@ -1285,12 +1306,12 @@ impl Element for TerminalElement {
 
             for (area, line) in &layout.marked {
                 window.paint_quad(fill(*area, layout.selection_color));
-                let _ = line.paint(area.origin, layout.cell_h, TextAlign::Left, None, window, cx);
+                let _ = line.paint(moved(&area.origin), layout.cell_h, TextAlign::Left, None, window, cx);
             }
 
             // What stands ahead of the host. Where the clock is stepped by hand the next frame is the script's, and nothing asks for one.
             for (area, line) in &layout.ahead {
-                let _ = line.paint(area.origin, layout.cell_h, TextAlign::Left, None, window, cx);
+                let _ = line.paint(moved(&area.origin), layout.cell_h, TextAlign::Left, None, window, cx);
             }
             if layout.ahead_frame && !crate::widgets::step_mode() {
                 window.request_animation_frame();
