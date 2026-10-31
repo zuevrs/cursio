@@ -312,6 +312,9 @@ mod popover_dismiss_tests;
 mod tab_history;
 #[cfg(all(test, feature = "offscreen"))]
 mod tab_history_tests;
+// The x of the tab in front is drawn at rest (`build96`, t2).
+#[cfg(all(test, feature = "offscreen"))]
+mod tab_x_tests;
 // The settings key pressed again closes the settings (`build96`, t7).
 #[cfg(all(test, feature = "offscreen"))]
 mod settings_toggle_tests;

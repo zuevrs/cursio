@@ -797,10 +797,16 @@ impl Workspace {
                 move || format!("side-kid-{ix}"),
             )
         });
-        // At the right: how long the agent has been as it is (from a minute on), which gives way to the close under the pointer.
-        let age = row.held.filter(|secs| *secs >= 60 && look.crown == tab_hook::Crown::None).map(crate::elapsed::span);
+        // At the right: how long the agent has been as it is (from a minute on), which gives way to the close under the pointer, and on the row in
+        // front, whose close is drawn at rest (`bar::close_at_rest`), always: the row that is open needs no word of how long it has been so.
+        let close_at_rest = bar::close_at_rest(picked);
+        let age = row
+            .held
+            .filter(|secs| *secs >= 60 && look.crown == tab_hook::Crown::None && !close_at_rest)
+            .map(crate::elapsed::span);
         let slot = div().relative().flex_none().w(px(32.0)).h_full().when(!renaming, |this| {
             let close = controls::small_button(("side-close", id), assets::CLOSE, theme).on(on).lifted();
+            let close = if close_at_rest { close } else { close.shown_with(group.clone()) };
             this.child(
                 div()
                     .absolute()
@@ -815,7 +821,7 @@ impl Workspace {
                     .child(SharedString::from(age.unwrap_or_default())),
             )
             .child(div().absolute().inset_0().flex().items_center().justify_end().child(probe::named(
-                close.shown_with(group.clone()).on_click(cx.listener(
+                close.on_click(cx.listener(
                     move |this, _: &ClickEvent, window, cx| {
                         cx.stop_propagation();
                         this.request_close_tab(ix, window, cx);
