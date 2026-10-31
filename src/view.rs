@@ -243,6 +243,8 @@ pub enum TerminalViewEvent {
     OpenFile { path: PathBuf, line: Option<usize> },
     /// The pane has a few words for its corner that are no trouble: a lens that was asked for found nothing it knows (`not a tree I know`).
     Said(String),
+    /// The colour that the pane's padding and head take from its program's screen changed (`ground`): the window draws the pane's card again.
+    Ground,
 }
 
 impl EventEmitter<TerminalViewEvent> for TerminalView {}
@@ -371,6 +373,18 @@ pub struct TerminalView {
     pub lenses: crate::config::LensDoors,
     /// When the bar over the history is drawn (`terminal.scrollbar`); see `scrollbar_layer`.
     pub scrollbar: crate::config::ScrollbarSetting,
+    /// What the pane's padding and head are painted with while a program paints its whole screen in one colour (`ground`).
+    pub(crate) ground: crate::ground::Ground,
+    /// When the edge of the screen is to be looked at again, and the task that draws the pane then (`wake_ground`).
+    ground_wake: Option<(Instant, Task<()>)>,
+    /// What the pane's selection looks like where the person chose its corners or its colours (`selection_look`); none chosen is the look's own.
+    pub(crate) selection_look: crate::selection_look::Keys,
+    /// What the last frame drew of the selection (each run with its round corners and the colour of its fill) and how many cells took the colour that
+    /// the person gave selected text: the window tests read them.
+    #[cfg(test)]
+    pub(crate) selection_drawn: Vec<(gpui_kit::Bounds<gpui_kit::Pixels>, [bool; 4], gpui_kit::Hsla)>,
+    #[cfg(test)]
+    pub(crate) selection_text_cells: usize,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -479,8 +493,36 @@ impl TerminalView {
             padding: crate::config::PADDING_USUAL,
             lenses: crate::config::LensDoors::default(),
             scrollbar: crate::config::ScrollbarSetting::default(),
+            ground: crate::ground::Ground::default(),
+            ground_wake: None,
+            selection_look: crate::selection_look::Keys::default(),
+            #[cfg(test)]
+            selection_drawn: Vec::new(),
+            #[cfg(test)]
+            selection_text_cells: 0,
             _subscriptions: subscriptions,
         }
+    }
+
+    /// The pane is drawn again `after` from now, once, so that a change of what its screen's edge says that has to stand for a while is looked at
+    /// again even when the program prints nothing more. A wake that is due sooner is kept, and a stepped clock asks for none: the next frame is the
+    /// script's (`widgets::step_mode`).
+    pub(crate) fn wake_ground(&mut self, after: Duration, cx: &mut Context<Self>) {
+        if crate::widgets::step_mode() {
+            return;
+        }
+        let due = widgets::now() + after;
+        if self.ground_wake.as_ref().is_some_and(|(at, _)| *at <= due) {
+            return;
+        }
+        let wake = cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(after).await;
+            let _ = this.update(cx, |this, cx| {
+                this.ground_wake = None;
+                cx.notify();
+            });
+        });
+        self.ground_wake = Some((due, wake));
     }
 
     pub fn set_theme(&mut self, theme: Theme, cx: &mut Context<Self>) {
@@ -4084,3 +4126,7 @@ mod scrollbar_window_tests;
 mod shaped_lens_window_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod loading_window_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod ground_window_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod selection_window_tests;

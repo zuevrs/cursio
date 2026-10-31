@@ -95,8 +95,13 @@ pub struct Layout {
     hitbox: Hitbox,
     reporting_mouse: bool,
     rects: Vec<(Bounds<Pixels>, Hsla)>,
-    selection: Vec<Bounds<Pixels>>,
+    /// What `padding_colour = "extend"` paints into the band round the cells: outside the box of the cells, so before the mask that keeps the rest in it.
+    band: Vec<(Bounds<Pixels>, Hsla)>,
+    /// The runs of selected cells on a row, each with which of its corners are round (all square unless `selection_round`).
+    selection: Vec<(Bounds<Pixels>, [bool; 4])>,
     selection_color: Hsla,
+    /// How round a round corner is.
+    selection_radius: Pixels,
     /// What is left of the flash of a copy (1 to 0), and the colour laid over the selection at its start (`copy_flash`).
     flash: (f32, Hsla),
     /// Where text found by the find bar is, and whether it is the current one.
@@ -489,6 +494,15 @@ impl Element for TerminalElement {
         };
         let palette = theme.term;
         let focused = self.focus.is_focused(window);
+        // What a selection looks like (`selection_look`): the person's corners and colours where they were said and where they read, the look's own
+        // where not. With nothing said, this is the look's selection, square, and the cells' own text.
+        let (round, verdict) = {
+            let keys = self.view.read(cx).selection_look;
+            (keys.round, crate::selection_look::verdict(&keys, &palette))
+        };
+        let selection_text = verdict.text;
+        #[cfg(test)]
+        let mut text_changed = 0usize;
 
         let text_system = window.text_system().clone();
         // With ligatures off the font is told to form none. With them on, it is left to do what it does, and a second
@@ -670,6 +684,20 @@ impl Element for TerminalElement {
                     };
                 }
 
+                // The colour that the person gave selected text, held to the fill (`selection_look::verdict`). A wide character is selected whole,
+                // so it has the colour when its second cell is the one that the selection reaches.
+                if let Some(text) = selection_text {
+                    let spacer = flags.contains(Flags::WIDE_CHAR)
+                        && selection.is_some_and(|range| range.contains(GridPoint::new(indexed.point.line, Column(col + 1))));
+                    if build.selected[col] || spacer {
+                        fg = text;
+                        #[cfg(test)]
+                        {
+                            text_changed += 1;
+                        }
+                    }
+                }
+
                 // A symbol of a symbol font, or an emoji that took one cell, is drawn on its own to fit what it has.
                 // Cells that start or continue a `U+200D` (ZWJ) sequence stay in the row's text so the shaper joins them.
                 let regional = termfont::is_regional(ch);
@@ -827,13 +855,67 @@ impl Element for TerminalElement {
                 .iter()
                 .map(|&on| on.then_some(true))
                 .collect();
+            // The rows that lie against this one: the row above the first is the strip that pixel scrolling opens (`row == rows`), and the last
+            // row has nothing below it.
+            let (above, below): (Option<&[bool]>, Option<&[bool]>) = if !round {
+                (None, None)
+            } else if row == rows {
+                (None, Some(&builds[0].selected))
+            } else {
+                let above = if row == 0 { builds.get(rows).map(|top| &top.selected[..]) } else { Some(&builds[row - 1].selected[..]) };
+                (above, (row + 1 < rows).then(|| &builds[row + 1].selected[..]))
+            };
             merge_runs(&selected, |start, end, _| {
-                selection_rects.push(Bounds::new(
-                    cell_at(row, start),
-                    size(px((end - start) as f32 * cell_w), px(cell_h)),
+                let corners = if round { crate::selection_look::round_corners(above, below, start, end) } else { [false; 4] };
+                selection_rects.push((
+                    Bounds::new(cell_at(row, start), size(px((end - start) as f32 * cell_w), px(cell_h))),
+                    corners,
                 ));
             });
         }
+
+        // What the pane wears while a program on the alternate screen paints the whole edge of its screen in one colour (`ground`): looked at
+        // in the cells just read, so that nothing is read twice, and only where the key is on. The window is told when it changes, and the pane
+        // is drawn again later where a change is waiting to stand.
+        if self.view.read(cx).ground.keys.follow {
+            let now = crate::widgets::now();
+            let alternate = mode.contains(TermMode::ALT_SCREEN);
+            let look = self.view.update(cx, |view, _| {
+                view.ground.look(now, &palette, alternate, || crate::ground::edge_colour(cols, rows, |row, col| builds[row].bg[col]))
+            });
+            if look.changed || look.again_in.is_some() {
+                self.view.update(cx, |view, cx| {
+                    if look.changed {
+                        cx.emit(crate::view::TerminalViewEvent::Ground);
+                    }
+                    if let Some(after) = look.again_in {
+                        view.wake_ground(after, cx);
+                    }
+                });
+            }
+        }
+
+        // What `padding_colour = "extend"` carries out of the edge cells into the band round them (`ground::carried`): read in the cells just read too,
+        // and only where the key is on. The pane's own colour stays where a cell at the edge has none.
+        let band = if self.view.read(cx).ground.keys.extend {
+            // The band is as wide as the room the pane has (`terminal.padding`, 12 and 10 as it always was), the room that `pane_view.rs` laid the body out with.
+            let side = crate::config::padding_of(self.view.read(cx).padding);
+            crate::ground::band(&crate::ground::carried(cols, rows, |row, col| builds[row].bg[col]), bounds, (cell_w, cell_h), (cols, rows), shift, (side, crate::config::bottom_room(side)))
+        } else {
+            Vec::new()
+        };
+        self.view.update(cx, |view, _| {
+            if view.ground.painted != band {
+                view.ground.painted = band.clone();
+            }
+        });
+
+        // What the tests read of the selection: the runs as drawn, with the colour of the fill, and how many cells took the person's text colour.
+        #[cfg(test)]
+        self.view.update(cx, |view, _| {
+            view.selection_drawn = selection_rects.iter().map(|(rect, corners)| (*rect, *corners, verdict.fill)).collect();
+            view.selection_text_cells = text_changed;
+        });
 
         // What a click, the wheel and a drag are told in is what this frame draws.
         let drawn_fold = fold.clone();
@@ -1155,9 +1237,11 @@ impl Element for TerminalElement {
             hitbox,
             reporting_mouse: mode.intersects(TermMode::MOUSE_MODE),
             rects,
+            band,
             flash: (flash, if flash > 0.0 { crate::copy_flash::peak(&palette, accent) } else { palette.selection }),
             selection: selection_rects,
-            selection_color: palette.selection,
+            selection_color: verdict.fill,
+            selection_radius: px(((cell_h * 0.25).round().max(2.0)).min(cell_w / 2.0).min(cell_h / 2.0)),
             found,
             found_colors: (theme.find_match, theme.find_current),
             link,
@@ -1215,6 +1299,11 @@ impl Element for TerminalElement {
             }
         });
 
+        // The band that `extend` fills lies outside the box of the cells, so it is painted before the mask that keeps the rest inside it.
+        for (rect, color) in &layout.band {
+            window.paint_quad(fill(*rect, *color));
+        }
+
         window.with_content_mask(Some(ContentMask { bounds }), |window| {
             window.handle_input(
                 &self.focus,
@@ -1236,15 +1325,15 @@ impl Element for TerminalElement {
                     BorderStyle::Solid,
                 ));
             }
-            for rect in &layout.selection {
-                window.paint_quad(fill(*rect, layout.selection_color));
+            for run in &layout.selection {
+                paint_selection(window, run, layout.selection_radius, layout.selection_color);
             }
             // The cells that were just copied light up over the selection and fade, in the same layer, under the text. Where the clock is
             // stepped by hand (`CURSIO_MOTION=step`) the next frame is the script's, and nothing asks for one.
             let (left, flash) = layout.flash;
             if left > 0.0 {
-                for rect in &layout.selection {
-                    window.paint_quad(fill(*rect, flash.opacity(left)));
+                for run in &layout.selection {
+                    paint_selection(window, run, layout.selection_radius, flash.opacity(left));
                 }
                 if !crate::widgets::step_mode() {
                     window.request_animation_frame();
@@ -1318,6 +1407,18 @@ impl Element for TerminalElement {
                 window.request_animation_frame();
             }
         });
+    }
+}
+
+/// Paints one run of a selection: a plain fill, or one with the round corners that `selection_round` asked for.
+fn paint_selection(window: &mut Window, run: &(Bounds<Pixels>, [bool; 4]), radius: Pixels, colour: Hsla) {
+    let (bounds, corners) = run;
+    if corners.iter().any(|round| *round) {
+        let at = |round: bool| if round { radius } else { px(0.0) };
+        let radii = gpui_kit::Corners { top_left: at(corners[0]), top_right: at(corners[1]), bottom_right: at(corners[2]), bottom_left: at(corners[3]) };
+        window.paint_quad(quad(*bounds, radii, colour, 0.0, gpui_kit::transparent_black(), BorderStyle::Solid));
+    } else {
+        window.paint_quad(fill(*bounds, colour));
     }
 }
 

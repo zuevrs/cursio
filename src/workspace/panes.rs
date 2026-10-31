@@ -570,6 +570,8 @@ impl Workspace {
             (self.config.terminal.scroll_speed, self.config.terminal.smooth_scroll, self.config.terminal.overscroll);
         let remote_echo = self.config.terminal.remote_echo;
         let cursor_keys = crate::cursor_kit::Keys::of(&self.config.terminal);
+        let ground_keys = crate::ground::Keys::of(&self.config.terminal);
+        let selection_keys = crate::selection_look::Keys::of(&self.config.terminal);
         let (command_blocks, transient_prompts, notify_commands) = (
             self.config.terminal.command_blocks,
             self.config.terminal.transient_prompts,
@@ -602,6 +604,8 @@ impl Workspace {
             view.scrollbar = scrollbar;
             view.remote_echo = remote_echo;
             view.cursor.keys = cursor_keys;
+            view.ground.keys = ground_keys;
+            view.selection_look = selection_keys;
             view.suggest = suggest;
             view.tab_menu = tab_menu;
             view.far = far;
@@ -694,6 +698,8 @@ impl Workspace {
                         this.ask_agent_with(id, text.clone(), window, cx);
                     }
                     TerminalViewEvent::OpenFile { path, line } => this.preview_open_at_line(path, *line, window, cx),
+                    // What the pane's card wears round a program's screen is another: the card is drawn again.
+                    TerminalViewEvent::Ground => cx.notify(),
                 }
             }),
         ];

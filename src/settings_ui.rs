@@ -67,6 +67,7 @@ mod tools_page;
 mod project_scope;
 mod bring;
 mod lit_row;
+mod selection_rows;
 #[cfg(all(test, feature = "offscreen"))]
 mod window_tests;
 #[cfg(all(test, feature = "offscreen"))]
@@ -758,6 +759,8 @@ pub struct SettingsView {
     /// two the person chose: all projects, or this one.
     front: Option<project_scope::Front>,
     scope: project_scope::Scope,
+    /// The fields of the selection's two colours on the Terminal page (`selection_rows`).
+    selection: selection_rows::Fields,
 }
 
 impl SettingsView {
@@ -795,6 +798,7 @@ impl SettingsView {
                 this.read_screen_access(cx);
             }
         });
+        let selection = selection_rows::Fields::new(config, theme, window, cx);
         let view = SettingsView {
             focus: cx.focus_handle(),
             config: config.clone(),
@@ -875,6 +879,7 @@ impl SettingsView {
             about: about_page::About::read(config),
             front: None,
             scope: project_scope::Scope::All,
+            selection,
         };
         window.focus(&view.focus, cx);
         let mut view = view;
@@ -1123,6 +1128,9 @@ impl SettingsView {
             ] {
                 field.update(cx, |field, cx| field.set_theme(theme, cx));
             }
+            for field in self.selection.all() {
+                field.update(cx, |field, cx| field.set_theme(theme, cx));
+            }
             for field in self.computers.all_fields() {
                 field.update(cx, |field, cx| field.set_theme(theme, cx));
             }
@@ -1293,6 +1301,8 @@ impl SettingsView {
             + &self.describe_room()
             + &self.describe_lenses()
             + &self.describe_scrollbar()
+            + &self.describe_ground()
+            + &self.describe_selection()
     }
 
     /// What the font section says, for tests: what is chosen, and what that comes to.
@@ -1917,10 +1927,12 @@ impl SettingsView {
         let in_history = self.history_file.read(cx).focus.is_focused(window);
         let in_fallback = self.fallback.read(cx).focus.is_focused(window);
         let in_root = self.root_field.read(cx).focus.is_focused(window);
+        let in_selection = self.selection.has_keyboard(window, cx);
         let in_library = self.library_has_keyboard(window, cx);
         let in_catalogue = self.catalogue_has_keyboard(window, cx);
         let in_schedule = self.schedule_has_keyboard(window, cx);
         let in_field = in_program || in_name || in_command || in_machine || in_host || in_search || in_history || in_root || in_fallback
+            || in_selection
             || in_library
             || in_catalogue
             || in_schedule
@@ -1951,7 +1963,7 @@ impl SettingsView {
                 } else if in_root && !self.root_field.read(cx).text().is_empty() {
                     self.root_note = None;
                     self.root_field.update(cx, |field, cx| field.clear(window, cx));
-                } else if escape_defocuses_field(in_history, in_fallback) {
+                } else if escape_defocuses_field(in_history, in_fallback || in_selection) {
                     window.focus(&self.focus, cx);
                 } else if in_library && self.library_escape(window, cx) {
                     // The field of the library's form was emptied.
@@ -1985,6 +1997,10 @@ impl SettingsView {
             }
             "enter" if in_fallback => {
                 self.use_fallback(window, cx);
+                cx.stop_propagation();
+            }
+            "enter" if in_selection => {
+                self.use_selection(window, cx);
                 cx.stop_propagation();
             }
             "enter" if in_root => {
@@ -3602,6 +3618,10 @@ impl SettingsView {
                 ("Shape", terminal_page::CURSOR_SHAPE.0.to_string(), terminal_page::CURSOR_SHAPE.1, None),
                 ("Blink", terminal_page::CURSOR_BLINK.0.to_string(), terminal_page::CURSOR_BLINK.1, None),
                 ("Fade", self.fade_words().to_string(), terminal_page::CURSOR_FADE.1, None),
+                ("Match the program's background", terminal_page::MATCH_BACKGROUND.0.to_string(), terminal_page::MATCH_BACKGROUND.1, None),
+                ("Padding colour", terminal_page::PADDING_COLOUR.0.to_string(), terminal_page::PADDING_COLOUR.1, None),
+                ("Round selection corners", selection_rows::SELECTION_ROUND.0.to_string(), selection_rows::SELECTION_ROUND.1, None),
+                ("Selection colours", String::new(), selection_rows::SELECTION_COLOURS_WORDS, None),
                 (
                     "Keep each pane\u{2019}s history on disk",
                     "Restores the last 5,000 lines after a restart; off deletes them".to_string(),
