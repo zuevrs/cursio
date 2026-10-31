@@ -25,6 +25,9 @@ macro_rules! icon {
     };
 }
 
+// The program pictures of `mark::programs` are made with the same frame.
+pub(crate) use icon;
+
 /// The logo of a program, filled, from `assets/logos`.
 macro_rules! logo {
     ($name:literal) => {
@@ -503,7 +506,7 @@ impl AssetSource for Assets {
         if let Some(percent) = ring_of(path) {
             return Ok(Some(Cow::Owned(ring(percent).into_bytes())));
         }
-        if let Some((_, svg)) = ICONS.iter().chain(LOGOS).find(|(name, _)| *name == path) {
+        if let Some((_, svg)) = ICONS.iter().chain(LOGOS).chain(crate::mark::programs::ICONS).find(|(name, _)| *name == path) {
             return Ok(Some(Cow::Borrowed(svg.as_bytes())));
         }
         gpui_kit::assets::Assets.load(path)
@@ -513,6 +516,7 @@ impl AssetSource for Assets {
         let mut names: Vec<SharedString> = ICONS
             .iter()
             .chain(LOGOS)
+            .chain(crate::mark::programs::ICONS)
             .filter(|(name, _)| name.starts_with(path))
             .map(|(name, _)| SharedString::from(*name))
             .collect();

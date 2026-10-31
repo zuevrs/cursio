@@ -343,6 +343,10 @@ mod dock_count;
 mod pane_number;
 // The door of moving in to the person's own agent: which agents can be handed the keys, and the pane one starts in.
 mod keys_agent;
+// The tile of a tab for a pane that has no agent in it is the picture of the program in front of the pane (build101 t1).
+mod program_tiles;
+#[cfg(all(test, feature = "offscreen"))]
+mod program_tiles_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};

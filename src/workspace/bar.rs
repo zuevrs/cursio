@@ -308,7 +308,7 @@ impl Workspace {
                 let started_by = self.tab_started_by(ix, cx);
                 // Each pane has a tile, which says what it is. The pane that is in front of the tab has the one in front, and the
                 // others lie behind it, a little of each showing, as cards in a hand do.
-                let mut badges = self.badges(&leaves, &agents);
+                let mut badges = self.badges_told_by_program(&leaves, &agents, cx);
                 badges.sort_by_key(|badge| badge.pane != tab.focused);
                 // The tab has one mark for how it stands, the pane's that most wants a look, and it is on the tile in front.
                 let status = mark::Status::most_pressing(badges.iter().map(|badge| mark::Status::of(badge.look, badge.unseen)));
