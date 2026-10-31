@@ -116,7 +116,9 @@ const ON_PURPOSE: &[(&str, &str, &str)] = &[
     ("src/sessions/codex.rs", "run_within(flood, Duration::from_millis(500))", "a program that never answers is given up on after the time it is given, which is the answer the test wants"),
     ("src/sessions/codex.rs", "run_within(slow, Duration::from_millis(300))", "a program that never answers is given up on after the time it is given, which is the answer the test wants"),
     ("src/shell/sign_in_back/window_tests/ask_again.rs", "began.elapsed() < Duration::from_millis(1200)", "a quiet window: the test keeps its eyes for that long on a file that must not come"),
-    // r138: the two tests moved from `src/shellint.rs` into `src/shellint/pane_env_tests.rs`: the rows follow them, with the same reason.
+    // r138: b468 wrote the same reader again in `src/shellint/pane_env_tests.rs` and left the one in `src/shellint.rs` where it was: each file has its two rows.
+    ("src/shellint.rs", "last_new.elapsed() > std::time::Duration::from_millis(300)", "the reader of a pseudo-terminal shell: its own pace, in a test that this pack does not run or change"),
+    ("src/shellint.rs", "while began.elapsed() < std::time::Duration::from_secs(20)", "the reader of a pseudo-terminal shell: its own pace, in a test that this pack does not run or change"),
     ("src/shellint/pane_env_tests.rs", "last_new.elapsed() > std::time::Duration::from_millis(300)", "the reader of a pseudo-terminal shell: its own pace, in a test that this pack does not run or change"),
     ("src/shellint/pane_env_tests.rs", "while began.elapsed() < std::time::Duration::from_secs(20)", "the reader of a pseudo-terminal shell: its own pace, in a test that this pack does not run or change"),
     ("src/theme.rs", "each < Duration::from_millis(2)", "the mean of 3,200 workings out of a scheme, so one stall moves it by nothing"),
