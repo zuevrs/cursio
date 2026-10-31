@@ -6,7 +6,7 @@ use crate::actions::{
     SelectLastOutput,
 };
 use crate::cmdblocks::long_fold::{self, Screen, Shown};
-use crate::cmdblocks::{self, Action, Part, Status, Tick};
+use crate::cmdblocks::{self, Action, Part, Status, Tick, command_lens, tree_lens};
 use crate::complete::{self, Candidate, Choices};
 use crate::compose;
 use crate::controls;
@@ -235,6 +235,8 @@ pub enum TerminalViewEvent {
     /// ⌘ was held and a path in the output was clicked that names a file that is there on this Mac (`links::file_at`): the window opens it in the
     /// viewer, at the line the output named. Nothing was sent to the program.
     OpenFile { path: PathBuf, line: Option<usize> },
+    /// The pane has a few words for its corner that are no trouble: a lens that was asked for found nothing it knows (`not a tree I know`).
+    Said(String),
 }
 
 impl EventEmitter<TerminalViewEvent> for TerminalView {}
@@ -323,6 +325,8 @@ pub struct TerminalView {
     pub(crate) had_tsp_cards: bool,
     /// Toggled smart output lenses on command blocks, keyed by stable block key.
     active_lenses: std::collections::HashMap<i64, (crate::blocks::OutputLens, String)>,
+    /// The tree lens at work on blocks, keyed like `active_lenses`: the tree that was read from the block and which of its lines are closed.
+    trees: std::collections::HashMap<i64, TreeOpen>,
     /// What the last frame drew when some blocks are folded: which line of the grid is on each row of the pane. None when none is
     /// (the rows are the lines, less how far the pane is scrolled back). Set by the element that draws it.
     pub(crate) fold: Option<Screen>,
@@ -448,6 +452,7 @@ impl TerminalView {
             block_menu: None,
             had_tsp_cards: false,
             active_lenses: std::collections::HashMap::new(),
+            trees: std::collections::HashMap::new(),
             fold: None,
             selecting: false,
             drag_to: None,
@@ -1947,6 +1952,8 @@ impl TerminalView {
             OutputLens::Json => self.lenses.json,
             OutputLens::Stacktrace => self.lenses.stacktrace,
             OutputLens::Long => self.lenses.long,
+            // The lenses of a program have no switch: they are in the menu of the blocks of those programs only.
+            OutputLens::Tree => true,
         };
         on || match lens {
             OutputLens::Long => self.terminal.read(cx).is_folded(key as u64),
@@ -2519,6 +2526,18 @@ fn fold_row_hover(theme: &Theme) -> Hsla {
     design::wash(theme)
 }
 
+/// A tree lens at work on a block: the tree read from its output, and the lines of it that are closed.
+struct TreeOpen {
+    tree: tree_lens::Tree,
+    closed: std::collections::HashSet<usize>,
+}
+
+/// How many blocks keep a tree that was read from them: the oldest is let go of when one more is asked for.
+const MOST_TREES: usize = 8;
+
+/// How many rows up the history the palette looks for a block of a lens of a program.
+const LENS_REACH: i32 = 5_000;
+
 /// A block of the last frame, as far as what its buttons need of it.
 #[derive(Clone, Copy)]
 struct BlockAt {
@@ -2601,6 +2620,7 @@ impl TerminalView {
     fn blocks_view(&mut self, cx: &mut Context<Self>) -> Vec<gpui_kit::AnyElement> {
         for name in [
             "block-gutter-", "block-chip-", "block-fix", "block-rerun", "block-copy", "block-more", "block-lens-", "block-transient-",
+            "block-tree-",
         ] {
             probe::forget_named(name);
         }
@@ -2703,6 +2723,12 @@ impl TerminalView {
                         .into_any_element(),
                 );
             }
+            if self.trees.contains_key(&block.key)
+                && let Some((first_out, last_out)) = tick.output_range
+            {
+                let out_rows = (last_out.0 - first_out.0 + 1).max(2) as f32;
+                laid.extend(self.tree_view(block.key, at, row_of(first_out.0) as f32 * cell_h, out_rows * cell_h, cell_h, cx));
+            }
         }
         laid
     }
@@ -2710,12 +2736,86 @@ impl TerminalView {
     /// Whether a lens of a block that is drawn over its output (formatted JSON, the table of a listing, the tree of a program) is at work on it.
     fn lens_at_work(&self, key: i64) -> bool {
         self.active_lenses.contains_key(&key)
+            || self.trees.contains_key(&key)
     }
 
     /// How many blocks have a lens at work: the window's tests ask it, since the lenses themselves are private to the view.
     #[cfg(test)]
     pub(crate) fn lenses_at_work(&self) -> usize {
         self.active_lenses.len()
+            + self.trees.len()
+    }
+
+    /// The tree lens of a block laid over the rows of its output, which it covers: a row of the grid's own height for each line of the tree that is
+    /// on view, where the grid's row would be, so that the tree scrolls with the pane. A line that has lines under it opens and closes with a press.
+    /// The lines that are out of the pane are not made: a tree may have thousands.
+    fn tree_view(&self, key: i64, at: usize, out_top: f32, out_h: f32, cell_h: f32, cx: &mut Context<Self>) -> Vec<gpui_kit::AnyElement> {
+        let Some(open) = self.trees.get(&key) else {
+            return Vec::new();
+        };
+        let pane_h = f32::from(self.geometry.bounds.size.height);
+        let (card_top, card_end) = (out_top.max(0.0), (out_top + out_h).min(pane_h));
+        if card_end <= card_top {
+            return Vec::new();
+        }
+        let theme = self.theme;
+        let mut laid = vec![
+            div()
+                .id(("block-tree-card", at))
+                .absolute()
+                .left(px(0.0))
+                .right(px(8.0))
+                .top(px(card_top))
+                .h(px(card_end - card_top))
+                .rounded(px(design::R_SMALL))
+                .tone(&theme, Tone::Sunken)
+                .into_any_element(),
+        ];
+        for (n, &node) in open.tree.visible(&open.closed).iter().enumerate() {
+            let top = out_top + n as f32 * cell_h;
+            if top + cell_h <= 0.0 || top >= pane_h || top + cell_h > out_top + out_h {
+                continue;
+            }
+            let mut row = div()
+                .id(("block-tree-row", (at << 20) | n))
+                .absolute()
+                .left(px(0.0))
+                .right(px(8.0))
+                .top(px(top))
+                .h(px(cell_h))
+                .px(px(8.0))
+                .flex()
+                .items_center()
+                .font_family(self.font_family.clone())
+                .text_size(self.font_size)
+                .text_color(theme.text)
+                .child(SharedString::from(open.tree.row_text(node, &open.closed)));
+            if open.tree.nodes[node].has_children {
+                row = row
+                    .cursor_pointer()
+                    .hover(|style| style.bg(fold_row_hover(&theme)))
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, _: &MouseDownEvent, _, cx| {
+                            cx.stop_propagation();
+                            this.toggle_tree_node(key, node, cx);
+                        }),
+                    );
+            }
+            laid.push(probe::named(row, move || format!("block-tree-row-{at}-{n}")).into_any_element());
+        }
+        laid
+    }
+
+    /// A press on a line of a tree that has lines under it: they go while it is open, and come back when it is closed.
+    fn toggle_tree_node(&mut self, key: i64, node: usize, cx: &mut Context<Self>) {
+        let Some(open) = self.trees.get_mut(&key) else {
+            return;
+        };
+        if open.tree.nodes.get(node).is_some_and(|line| line.has_children) && !open.closed.remove(&node) {
+            open.closed.insert(node);
+        }
+        cx.notify();
     }
 
     fn block_key(tick: &Tick) -> i64 {
@@ -3060,6 +3160,25 @@ impl TerminalView {
             self.set_fold(block_key as u64, None, cx);
             return;
         }
+        // The lenses of a program read what the block printed when they are asked for, and say so, and show nothing, when it is not the shape they
+        // know (`tree_lens::parse`, `listing_lens::parse`): the command line only said that it might be.
+        if lens == crate::blocks::OutputLens::Tree {
+            if self.trees.remove(&block_key).is_none() {
+                match self.terminal.read(cx).block_output_text(line).and_then(|text| tree_lens::parse(&text)) {
+                    Some(tree) => {
+                        while self.trees.len() >= MOST_TREES {
+                            let Some(oldest) = self.trees.keys().min().copied() else { break };
+                            self.trees.remove(&oldest);
+                        }
+                        let closed = tree.closed_at_first();
+                        self.trees.insert(block_key, TreeOpen { tree, closed });
+                    }
+                    None => cx.emit(TerminalViewEvent::Said(tree_lens::NOT_A_TREE.to_string())),
+                }
+            }
+            cx.notify();
+            return;
+        }
         if self.active_lenses.remove(&block_key).is_none()
             && let Some(formatted) = self.terminal.read(cx).block_lens_text(line, lens)
         {
@@ -3146,6 +3265,33 @@ impl TerminalView {
             }
             None => false,
         }
+    }
+
+    /// The block that a palette command of a lens of a program (`Show output as tree`, `Show output as table`) takes: the one the pointer is on, when
+    /// that one has the lens, else the last block of the pane that has it (`command_lens::pick`), among the last `LENS_REACH` rows of the pane and
+    /// its history: the last tree is likely near, and the scan of a history of a hundred thousand rows is what a door in a list cannot afford.
+    fn lens_block(&self, lens: crate::blocks::OutputLens, cx: &App) -> Option<(i64, Line)> {
+        let at = self.pointer.map(|position| self.grid_point(position, cx).0.line);
+        let terminal = self.terminal.read(cx);
+        let term = terminal.term.lock();
+        let top = Line(term.topmost_line().0.max(term.bottommost_line().0 - LENS_REACH));
+        let ticks = cmdblocks::ticks(&term, top, term.bottommost_line());
+        command_lens::pick(&ticks, lens, at).map(|tick| (Self::block_key(tick), tick.line))
+    }
+
+    /// Whether the pane has a block that the palette command of `lens` takes: where it has none, the command is not in the palette.
+    pub fn has_lens(&self, lens: crate::blocks::OutputLens, cx: &App) -> bool {
+        self.lens_block(lens, cx).is_some()
+    }
+
+    /// The palette's `Show output as tree` and `Show output as table`: the lens on the block that `lens_block` names, or off again when it is on.
+    /// Whether there was a block, so that the window can say so when there was none.
+    pub fn use_lens(&mut self, lens: crate::blocks::OutputLens, cx: &mut Context<Self>) -> bool {
+        let Some((key, line)) = self.lens_block(lens, cx) else {
+            return false;
+        };
+        self.toggle_block_lens(key, line, lens, cx);
+        true
     }
 
     /// Renders inline terminal images (Kitty graphics `ESC _ G` and iTerm2 `OSC 1337`) anchored to their grid cells.
@@ -3888,3 +4034,5 @@ mod pane_room_window_tests;
 mod lens_doors_window_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod scrollbar_window_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod shaped_lens_window_tests;

@@ -685,6 +685,7 @@ impl Workspace {
                     TerminalViewEvent::Menu(at) => this.open_pane_menu(id, *at, window, cx),
                     TerminalViewEvent::Dropped(files) => this.upload_dropped(id, files, cx),
                     TerminalViewEvent::NotTyped => this.say(id, crate::view::NOT_TYPED.to_string(), true, cx),
+                    TerminalViewEvent::Said(words) => this.say(id, words.clone(), false, cx),
                     TerminalViewEvent::AskAgent(text) => {
                         this.ask_agent_with(id, text.clone(), window, cx);
                     }

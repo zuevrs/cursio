@@ -1963,6 +1963,14 @@ impl Terminal {
         Some(crate::blocks::apply_lens(&output, lens))
     }
 
+    /// The text of what the block at `line` printed, as the rows hold it: what the lenses of a program (a tree, a table) read when they are asked
+    /// for. Nothing is run again.
+    pub fn block_output_text(&self, line: Line) -> Option<String> {
+        let term = self.term.lock();
+        let blocks = Blocks::of(&term);
+        blocks.block_at(line)?.output_text(&term)
+    }
+
     /// Whether the block that began at `key` is folded to its first and last rows (`OutputLens::Long`).
     pub fn is_folded(&self, key: u64) -> bool {
         self.folds.contains(&key)

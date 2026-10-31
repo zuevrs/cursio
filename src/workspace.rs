@@ -200,6 +200,8 @@ mod fold_long_output_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod lens_switch_tests;
 #[cfg(all(test, feature = "offscreen"))]
+mod shaped_lens_tests;
+#[cfg(all(test, feature = "offscreen"))]
 mod images_in_view_tests;
 mod command_line;
 mod project_lock;
