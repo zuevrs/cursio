@@ -2,6 +2,7 @@
 //! are pressed, a line to edit, and a list to choose from. What `cursio acp`
 //! shows its conversation on; it knows nothing of what is said in it.
 
+#[cfg(unix)]
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -9,6 +10,7 @@ use unicode_width::UnicodeWidthChar;
 
 /// How the terminal was before the keys were made raw, for a signal handler
 /// to be able to put it back.
+#[cfg(unix)]
 static BEFORE: OnceLock<(i32, libc::termios)> = OnceLock::new();
 
 /// Whether the terminal is known to be gone: the other side of it is closed, which is what a hang-up says and what the end of the
@@ -32,6 +34,7 @@ fn is_gone() -> bool {
 
 /// Puts the terminal back as it was, if it was changed and is still there. Safe to call from a
 /// signal handler.
+#[cfg(unix)]
 pub fn restore_now() {
     if is_gone() {
         return;
@@ -45,13 +48,25 @@ pub fn restore_now() {
     }
 }
 
+/// Nothing on a Windows console is changed yet (`Raw::on` never says yes there), so there is nothing to put back.
+#[cfg(windows)]
+pub fn restore_now() {}
+
 /// The terminal's keys, raw: no echo, no line at a time, and Control-C is a
 /// key like another. Put back as it was when this goes.
+#[cfg(unix)]
 pub struct Raw {
     fd: i32,
     saved: libc::termios,
 }
 
+/// The mode of a Windows console is set with `SetConsoleMode` (M4); until then there is no `Raw` to hold, and `Raw::on` never makes one.
+#[cfg(windows)]
+pub struct Raw {
+    _not_there_yet: (),
+}
+
+#[cfg(unix)]
 impl Raw {
     /// `None` when the descriptor is not a terminal.
     pub fn on(fd: i32) -> Option<Raw> {
@@ -80,6 +95,7 @@ impl Raw {
     }
 }
 
+#[cfg(unix)]
 impl Drop for Raw {
     fn drop(&mut self) {
         if is_gone() {
@@ -92,7 +108,17 @@ impl Drop for Raw {
     }
 }
 
+#[cfg(windows)]
+impl Raw {
+    /// `None`, which is what the call says for a descriptor that is not a terminal: a Windows console is not made raw until M4.
+    pub fn on(fd: i32) -> Option<Raw> {
+        let _ = fd;
+        None
+    }
+}
+
 /// How wide the terminal is, in columns.
+#[cfg(unix)]
 pub fn columns(fd: i32) -> usize {
     if is_gone() {
         return 80;
@@ -107,9 +133,25 @@ pub fn columns(fd: i32) -> usize {
     80
 }
 
+#[cfg(unix)]
 pub fn is_tty(fd: i32) -> bool {
     // SAFETY: asks about a descriptor.
     unsafe { libc::isatty(fd) != 0 }
+}
+
+/// The width of a Windows console is asked of `GetConsoleScreenBufferInfo` (M4); until then it is the 80 that the call gives where it cannot tell.
+#[cfg(windows)]
+pub fn columns(fd: i32) -> usize {
+    let _ = fd;
+    80
+}
+
+/// Whether a descriptor is a Windows console is asked of `GetConsoleMode` (M4); until then it is not told of one, which is what the call says
+/// of a descriptor that is not a terminal.
+#[cfg(windows)]
+pub fn is_tty(fd: i32) -> bool {
+    let _ = fd;
+    false
 }
 
 /// Asks the terminal to say where text was pasted from where it was typed.
