@@ -68,3 +68,5 @@ Rules 2 to 6 and 9 and 10 are about code that compiles and is wrong. These class
 | A quoting helper made for `sh` | rule 9 |
 
 Three of them are held by `src/win_rules/tests.rs` (`src/win_rules.rs` says how it reads a file): the reads of `HOME`, the `Command::new(` calls and the literal `/tmp`, each with its count for each file and its reason. Only code that a Windows build would run is counted: a test file, a test module and an item gated with `cfg(unix)`, `cfg(not(windows))` or `cfg(target_os = "macos")` are not read, and neither are comments, strings and characters. The tables only shrink: a new site fails the test and names the file and the line. A count that fell passes and says `lower the row of FILE from M to N` on stderr; lower it in the same commit. The others are not held yet; a person who touches such a line looks at it.
+
+What does not run only a real Windows machine can say. [WINDOWS_PC.md](WINDOWS_PC.md) is how the one small Windows 11 PC is made ready, by `release/windows/setup_pc.ps1`, which was written from memory and has not been run yet.
