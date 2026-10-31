@@ -399,6 +399,26 @@ pub struct Ranked {
 /// comes first: the lists are newest first, which makes it a tie by recency. With nothing to look for all of them match, in the
 /// order given.
 pub fn rank<'a>(query: &str, cands: impl Iterator<Item = Cand<'a>>, most: usize) -> Ranked {
+    rank_reaching(query, cands, most, Reach::Any)
+}
+
+/// How far from what was meant a match may be and still be listed (`build96`, t8; Tern 0.9.8 "skips panes that match only scattered letters").
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Reach {
+    /// Every candidate that has the letters in order: what the lists always were, and what a list narrowed to its kind has.
+    Any,
+    /// Only what the query MEANS: a title that it follows as a name, a word or a run of letters, or a word of the keywords or of the second line.
+    /// A title that has the letters only strewn through it is not listed.
+    Meant,
+}
+
+/// The lowest score of a match that is more than letters strewn through a title: a strewn title is worth 80 at most (`title_score`), and the
+/// words of the second line and of the keywords 90 and over.
+const MEANT_FROM: i32 = 90;
+
+/// `rank` for how far a match may reach. It is the one ranking: the scores are found as they always were and the cut of what is only strewn
+/// is made on them, so what is listed stands in the same order whatever the reach.
+pub fn rank_reaching<'a>(query: &str, cands: impl Iterator<Item = Cand<'a>>, most: usize, reach: Reach) -> Ranked {
     let wanted = Wanted::new(query);
     let mut scored = Vec::new();
     for (at, cand) in cands.enumerate() {
@@ -422,7 +442,9 @@ pub fn rank<'a>(query: &str, cands: impl Iterator<Item = Cand<'a>>, most: usize)
         {
             consider(90 + score);
         }
-        if let Some((score, in_title)) = best {
+        if let Some((score, in_title)) = best
+            && (reach == Reach::Any || score >= MEANT_FROM)
+        {
             scored.push(Match { at, score, in_title });
         }
     }
