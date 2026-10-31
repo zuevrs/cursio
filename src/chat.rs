@@ -534,6 +534,9 @@ pub enum Event {
     /// it starts the message as a new turn. It is a thing about the agent and no part of the conversation: the program says it once for each
     /// connection, and again to a window that comes later.
     TakesInTurn { can: bool },
+    /// What a call that started a child agent was sent to do, whole and as the agent wrote it (`ChatLog::assigned`): the card that rests on the
+    /// child's row reads it (`chat_ui::assign_card`). Told after the call that began the child, and again when the words change.
+    Assigned { id: String, text: String },
 }
 
 /// One thing of a preview (`Event::Preview`): what the person asked (`user`), or what the agent said, as text and nothing else.
@@ -1319,7 +1322,14 @@ pub struct ChatLog {
     pub swapped: Vec<Option<usize>>,
     /// What `tool_mut` has looked through (see `Scans`).
     pub(crate) scans: Scans,
+    /// What each call that started a child agent was sent to do, whole, by the call's id (`Event::Assigned`): the card that rests on its row.
+    /// It is no part of the rows, so a preview that stands (`Preview`) does not hold it back: the ids are the same behind it. It is gone when the
+    /// conversation is told again from its beginning, and it keeps at most `MOST_ASSIGNED` calls.
+    pub assigned: std::collections::HashMap<String, String>,
 }
+
+/// How many calls of child agents keep what they were sent to do (`ChatLog::assigned`): a Thread that started more keeps the first of them.
+const MOST_ASSIGNED: usize = 400;
 
 /// Where each of the rows `shown` stands among the rows `now`, by what it says (the words of a message of the person, the words of the agent),
 /// found from the END: the nearest row of `now` before the place of the row that follows it that says the same. A row that says what no row of
@@ -1647,6 +1657,11 @@ impl ChatLog {
             Event::Rewindable { can } => self.set_can_rewind(can),
             Event::Steerable { can } => self.can_steer_subagents = can,
             Event::TakesInTurn { can } => self.takes_in_turn = can,
+            Event::Assigned { id, text } => {
+                if self.assigned.len() < MOST_ASSIGNED || self.assigned.contains_key(&id) {
+                    self.assigned.insert(id, text);
+                }
+            }
             Event::Preparing { who, secs } => {
                 // It comes before the agent has said who it is (the first `Hello`): its name is what the line of the start says till then.
                 if self.who.is_empty() {

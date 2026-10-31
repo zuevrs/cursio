@@ -651,7 +651,7 @@ impl Engine {
             }
             // The screen has what a card is opened to show, as far as it shows any (see `Ended`); and what is better known of a call that
             // began is for the window, as the screen has said the call.
-            Draw::Output { .. } | Draw::Info { .. } => {}
+            Draw::Output { .. } | Draw::Info { .. } | Draw::Assigned { .. } => {}
             Draw::Plan(steps) => {
                 if steps.is_empty() {
                     return;

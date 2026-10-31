@@ -24,6 +24,9 @@ pub enum Draw {
     Asked(String, Vec<String>),
     /// What a tool printed, as much of it as is kept, when the lines of its `Ended` leave some out: told after it.
     Output { id: String, lines: Vec<Detail> },
+    /// What a call that starts a child agent was sent to do, whole (`child::assignment_of`), for the card that rests on its row: told after the
+    /// call that began the child, once the agent has said the input, and again only when the words change.
+    Assigned { id: String, text: String },
 }
 
 /// A line of what a tool did.
@@ -74,6 +77,8 @@ pub struct Tool {
     args: Option<String>,
     /// What a window was last told of the call, so that it is told again only when it changes (see `Tool::facts`).
     told: Option<Facts>,
+    /// What a window was last told of what the call was sent to do (`Draw::Assigned`), so that it is told again only when the words change.
+    assigned: Option<String>,
     pub(super) content: Vec<Value>,
     pub(super) input: Option<Value>,
     /// What it came to, as the agent said it besides `content` (`rawOutput`): where some agents say a command's output and code.
@@ -1188,6 +1193,16 @@ impl Transcript {
             tool.told = Some(facts.clone());
             let (title, kind, parent, agent, args) = facts;
             draws.push(Draw::Info { id: id.to_string(), title, kind, parent, agent, args });
+        }
+        // What a child was sent to do is told whole, for the card of its row: when the input is first known, and again when it changes (an
+        // agent may say the input of a call a little after the call, and again with each update).
+        if tool.agent.is_some()
+            && (new || update.get("rawInput").is_some_and(|input| !input.is_null()))
+            && let Some(words) = child::assignment_of(tool.input.as_ref())
+            && tool.assigned.as_deref() != Some(words.as_str())
+        {
+            tool.assigned = Some(words.clone());
+            draws.push(Draw::Assigned { id: id.to_string(), text: words });
         }
         let parent_ended = matches!(tool.status.as_str(), "completed" | "failed") && !tool.ended;
         let parent_ok = tool.status == "completed";

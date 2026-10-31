@@ -198,6 +198,8 @@ mod picture_viewer;
 pub use picture_viewer::PictureViewer;
 // A single line break inside an answer is a line break, and not a space as Markdown reads it (`t1`, `build97_p3_threads_browser_computers`; his Q9 A).
 mod soft_breaks;
+// The card that opens over the row of a child agent when the pointer rests on it: what the child was sent to do, whole (`t2`, `build97_p3_threads_browser_computers`).
+mod assign_card;
 
 // The scale that the conversation is set on. Every room between rows, every padding and every gap is one of these five steps, so
 // that the rhythm is the same wherever it is looked at: a tight list (S1), the gap inside a row (S2), the gap between the rows of a

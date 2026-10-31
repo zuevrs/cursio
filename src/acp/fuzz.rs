@@ -113,6 +113,7 @@ fn draw_texts(draw: &Draw) -> Vec<&str> {
             all.extend(lines.iter().filter_map(detail_text));
             all
         }
+        Draw::Assigned { id, text } => vec![id.as_str(), text.as_str()],
     }
 }
 

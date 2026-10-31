@@ -242,6 +242,8 @@ pub(super) fn signature_at(
     if let Item::Tool(tool) = item {
         if chat_tools::starts_child(tool) {
             tree.signature(&log.items, at).hash(&mut hasher);
+            // The card that rests on its row has what the child was sent to do: a row that was made before that was told is made again when it comes.
+            log.assigned.get(&tool.id).map(String::len).hash(&mut hasher);
         }
         (tree.state(&log.items, at) as u8).hash(&mut hasher);
     }

@@ -67,6 +67,7 @@ mod quiet_start;
 mod extra_dirs;
 mod self_compaction;
 mod goal_stop;
+mod assignments;
 
 pub(super) fn options(interactive: bool) -> Options {
     Options {
