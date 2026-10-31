@@ -430,6 +430,12 @@ impl Workspace {
         .detach();
     }
 
+    /// Whether the pane in front is a Terminal that has a block of a program with a lens of its own (`cmdblocks::command_lens`): the command line of
+    /// one began with `cargo tree`, `npm why`, `ls -l` and the like. Only then is the palette command of that lens listed.
+    fn front_has_lens(&self, lens: crate::blocks::OutputLens, cx: &gpui_kit::App) -> bool {
+        self.focused_pane().is_some_and(|pane| !pane.shows_chat() && pane.view.read(cx).has_lens(lens, cx))
+    }
+
     /// What the palette lists: the agents that can be started, then what the
     /// window can do, then the tabs, to go to one by name.
     pub(super) fn palette_entries(&self, cx: &gpui_kit::App) -> Vec<Entry> {
@@ -464,6 +470,8 @@ impl Workspace {
                     Command::HorizontalTabs => self.vertical(),
                     // The lens that folds a long output has no door in the palette while its switch is off (`terminal.lens_long`).
                     Command::FoldLongOutput => self.config.terminal.lens_long,
+                    // The lenses of a program are listed where the pane in front has a block of one: a command line that starts with it.
+                    Command::TreeLens => self.front_has_lens(crate::blocks::OutputLens::Tree, cx),
                     Command::NewTask => self.machine.is_none(),
                     // The dialog is this Mac's: a folder of another computer is not one to choose from here.
                     Command::OpenFolder => self.machine.is_none(),

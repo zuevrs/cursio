@@ -167,6 +167,8 @@ impl Workspace {
                     self.say_here("No long output here".to_string(), false, cx);
                 }
             }
+            // The tree and the table of a command of a program that prints one: the pane in front does it, and the window says so when the pane has none.
+            Command::TreeLens => self.use_command_lens(crate::blocks::OutputLens::Tree, "No tree here", cx),
             Command::ReportProblem => self.report_problem(cx),
             Command::ForwardPort => self.computer_do(crate::settings_ui::Computing::Forward, cx),
             Command::UpdateThere => self.computer_do(crate::settings_ui::Computing::Update, cx),
@@ -265,6 +267,15 @@ impl Workspace {
             Command::MarkAllViewed => self.viewed_mark_all(cx),
             Command::ClearViewed => self.viewed_clear(cx),
             Command::ContinueFromSummary => self.carry_on_here(window, cx),
+        }
+    }
+
+    /// The lens of a program (a tree, a table) on the block that the pane in front has of one, or off again; where the pane has none the window
+    /// says `none` quietly in the pane's corner, and it is no trouble.
+    fn use_command_lens(&mut self, lens: crate::blocks::OutputLens, none: &str, cx: &mut Context<Self>) {
+        let done = self.focused_pane().map(|pane| pane.view.clone()).is_some_and(|view| view.update(cx, |view, cx| view.use_lens(lens, cx)));
+        if !done {
+            self.say_here(none.to_string(), false, cx);
         }
     }
 

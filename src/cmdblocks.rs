@@ -22,7 +22,9 @@ use alacritty_terminal::term::cell::{Cell, Flags};
 use alacritty_terminal::term::{Term, TermMode};
 use std::time::Duration;
 
+pub mod command_lens;
 pub mod long_fold;
+pub mod tree_lens;
 
 /// What the rows of a terminal say of themselves, which is all the shape of a block asks of them. The grid is one; a test
 /// that wants ten thousand blocks without drawing them is another.
@@ -597,7 +599,8 @@ pub struct Tick {
     pub duration: Option<Duration>,
     /// Output row range `(first, last)` when the command printed output.
     pub output_range: Option<(Line, Line)>,
-    /// Smart output lens detected on the block's output (`Json`, `Stacktrace`, or `Long` for a finished one that is over two screens).
+    /// Smart output lens of the block: `Json` or `Stacktrace` where the output says so, `Tree` or `Listing` where the command was one that prints one
+    /// (`command_lens`), or `Long` for a finished one that is over two screens.
     pub lens: Option<OutputLens>,
 }
 
@@ -712,6 +715,9 @@ pub enum OutputLens {
     /// Output of a finished command that is longer than two screens (of the pane it ended in), which folds to its first and last
     /// rows and one row that says how many are left out (`long_fold`). The others read the text; this one is told by its size.
     Long,
+    /// Output of `cargo tree`, `npm why`, `pnpm why` or `bun why`, which opens and closes as a tree (`tree_lens`). Told by the command line
+    /// (`command_lens`), not by the text, and read only when it is asked for.
+    Tree,
 }
 
 impl OutputLens {
@@ -723,6 +729,8 @@ impl OutputLens {
             (OutputLens::Stacktrace, true) => "Unfold Frames",
             (OutputLens::Long, false) => "Fold Long Output",
             (OutputLens::Long, true) => "Unfold Long Output",
+            (OutputLens::Tree, false) => "Show as Tree",
+            (OutputLens::Tree, true) => "Show as Text",
         }
     }
 
@@ -731,6 +739,7 @@ impl OutputLens {
             OutputLens::Json => "block-lens-json-",
             OutputLens::Stacktrace => "block-lens-fold-",
             OutputLens::Long => "block-lens-long-",
+            OutputLens::Tree => "block-lens-tree-",
         }
     }
 }
@@ -753,6 +762,9 @@ struct LensCacheKey {
     column: u16,
     span_rows: i32,
     edge_hash: u64,
+    /// The command that was typed (its first row from where it began), which the lenses of a program (`command_lens`) are told by: the same
+    /// output of another command is not the same block.
+    command_hash: u64,
     /// How tall the pane was when the block ended (`frozen_screen_rows`): "longer than two screens" is said of that, so a pane
     /// that is resized later keeps the verdict, and a reflow, which changes `span_rows`, asks again.
     screen_rows: usize,
@@ -783,6 +795,25 @@ fn hash_row_edges<T: EventListener>(term: &Term<T>, first_out: Line, last_out: L
     hasher.finish()
 }
 
+/// A hash of the first row of the command typed at the prompt of `mark`, from where it began: the cells are read, and no text is made of them.
+fn hash_command_row<T: EventListener>(term: &Term<T>, mark: &Mark) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    let grid = term.grid();
+    let row = &grid[mark.line];
+    for col in usize::from(mark.column)..grid.columns() {
+        row[Column(col)].c.hash(&mut hasher);
+    }
+    hasher.finish()
+}
+
+/// The first row of the command typed at the prompt of `mark`, as text: from where the command began to the end of the row.
+fn command_row<T: EventListener>(term: &Term<T>, mark: &Mark) -> String {
+    let last = term.last_column();
+    let from = Column(usize::from(mark.column).min(last.0));
+    term.bounds_to_string(Point::new(mark.line, from), Point::new(mark.line, last))
+}
+
 fn cached_block_lens<T: EventListener>(
     term: &Term<T>,
     mark: &Mark,
@@ -797,6 +828,7 @@ fn cached_block_lens<T: EventListener>(
         column: mark.column,
         span_rows: last_out.0 - first_out.0,
         edge_hash: hash_row_edges(term, first_out, last_out),
+        command_hash: hash_command_row(term, mark),
         screen_rows,
     };
     if let Ok(mut cache) = LENS_CACHE.lock()
@@ -807,8 +839,11 @@ fn cached_block_lens<T: EventListener>(
     }
     let sample_end = Line(last_out.0.min(first_out.0 + 200));
     let text = term.bounds_to_string(Point::new(first_out, Column(0)), Point::new(sample_end, term.last_column()));
-    // What the text says wins: a long JSON document or stacktrace keeps its own lens.
-    let detected = detect_lens(&text).or_else(|| long_lens(mark, first_out, last_out, screen_rows));
+    // What the text says wins: a long JSON document or stacktrace keeps its own lens. Then what the command was (a tree, a listing), which is
+    // told by the program and not read from the text, and last how long the output is (a long tree has the tree, not the fold).
+    let detected = detect_lens(&text)
+        .or_else(|| command_lens::lens_of(&command_row(term, mark)))
+        .or_else(|| long_lens(mark, first_out, last_out, screen_rows));
     if let Ok(mut cache) = LENS_CACHE.lock() {
         cache.misses += 1;
         if !cache.entries.contains_key(&key) {
@@ -1000,6 +1035,9 @@ pub fn apply_lens(output: &str, lens: OutputLens) -> String {
         OutputLens::Json => format_json_lens(output).unwrap_or_else(|| output.trim().to_string()),
         OutputLens::Stacktrace => fold_stacktrace_frames(output),
         OutputLens::Long => long_fold::folded_text(output),
+        // The text of what the window draws for them, for what asks for a lens as text (a script). The window draws the tree itself, a line to press
+        // for each branch, from `tree_lens::parse`.
+        OutputLens::Tree => tree_lens::parse(output).map_or_else(|| tree_lens::NOT_A_TREE.to_string(), |tree| tree.text(&tree.closed_at_first())),
     }
 }
 
@@ -1394,6 +1432,12 @@ mod hostile_tests;
 mod keep_top_tests;
 #[cfg(test)]
 mod long_tests;
+#[cfg(test)]
+mod command_lens_tests;
+#[cfg(test)]
+mod shaped_tests;
+#[cfg(test)]
+mod tree_lens_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2066,6 +2110,7 @@ mod tests {
         shell.taps.now = Some(1_200);
         shell.feed("\x1b]133;D;0\x07");
 
+        let mark = marks::scan(shell.term.grid(), Line(-200), Line(39)).remove(0);
         let key = LensCacheKey {
             started: Some(1_000),
             ended: Some(1_200),
@@ -2073,6 +2118,7 @@ mod tests {
             column: 2,
             span_rows: 0,
             edge_hash: hash_row_edges(&shell.term, Line(1), Line(1)),
+            command_hash: hash_command_row(&shell.term, &mark),
             // The pane's own height, which is what is kept when nobody said how tall it was as the block ended.
             screen_rows: shell.term.screen_lines(),
         };
