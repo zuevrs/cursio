@@ -3353,6 +3353,12 @@ impl SettingsView {
                 let mut entries = vec![
                     ("Banners", "Everything below, while you are elsewhere".to_string(), "notifications alerts banner", None),
                     ("Dock badge", "Agents waiting".to_string(), "badge dock icon count number red asks waiting not in front", None),
+                    (
+                        "Dock badge counts",
+                        "Done adds tabs that finished or failed unseen".to_string(),
+                        "badge dock icon count number counts waiting done finished failed unseen tabs waiting_and_done",
+                        None,
+                    ),
                 ];
                 if self.config.notifications.enabled {
                     entries.extend([
@@ -3599,17 +3605,36 @@ impl SettingsView {
                 // The list is on the page; everything else is behind the fold, More (`catalogue_page::more`), and a row says so, so that the
                 // search opens it on the hit.
                 let more = Some(ADVANCED_AGENTS);
-                vec![
+                let mut entries = vec![
                     (catalogue_page::AGENT_LIST, String::new(), catalogue_page::AGENT_LIST_WORDS, None),
+                    (
+                        teach_page::REMOTE_CONTROL,
+                        teach_page::remote_control_words(self.config.remote_control).to_string(),
+                        teach_page::REMOTE_CONTROL_WORDS,
+                        more,
+                    ),
                     (
                         "Note at the start of a session",
                         "Tells the agent where it is and what it can do. The skill stays when this is off".to_string(),
                         "tell agents hint session start cursio",
                         more,
                     ),
+                ];
+                // The five lines of that note and the sixth, naming tabs (`build105`): rows of the page's own, said by the page's own words.
+                for line in crate::hint::Line::SWITCHED {
+                    let words = teach_page::tell_line_words(line);
+                    entries.push((words.title, teach_page::tell_line_about(line, self.config.tell_agents), words.search, more));
+                }
+                entries.push((
+                    teach_page::NAME_TABS,
+                    teach_page::name_tabs_words(self.config.agents_name_tabs).to_string(),
+                    teach_page::NAME_TABS_WORDS,
+                    more,
+                ));
+                entries.extend([
                     (
                         "Agents may start agents",
-                        teach_page::caps_words(orchestration.enabled, orchestration.max_depth, orchestration.max_children),
+                        teach_page::caps_words_under(self.config.remote_control, orchestration.enabled, orchestration.max_depth, orchestration.max_children),
                         "teach orchestration subagents spawn start agents allow cap limit off on",
                         more,
                     ),
@@ -3617,7 +3642,7 @@ impl SettingsView {
                     ("Agents each", "How many an agent may have at work at once; finished ones are not counted".to_string(), "teach orchestration children each at once cap limit", more),
                     (
                         "Let agents bring a tab to the front",
-                        teach_page::focus_words(self.config.agents_may_focus).to_string(),
+                        teach_page::focus_words_under(self.config.remote_control, self.config.agents_may_focus).to_string(),
                         "teach tab tabs focus front go note move allow agents bring may_focus",
                         more,
                     ),
@@ -3642,7 +3667,8 @@ impl SettingsView {
                     (catalogue_page::more::ADD_AGENT, String::new(), catalogue_page::more::ADD_AGENT_WORDS, more),
                     (catalogue_page::more::PROGRAMS, String::new(), catalogue_page::more::PROGRAMS_WORDS, more),
                     (catalogue_page::more::PALETTE_AGENTS, String::new(), catalogue_page::more::PALETTE_AGENTS_WORDS, more),
-                ]
+                ]);
+                entries
             }
             Page::Rail => vec![
                 (

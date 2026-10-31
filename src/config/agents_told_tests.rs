@@ -168,3 +168,98 @@ fn the_reference_tells_the_five_lines_and_the_switches_that_keep_them() {
         assert!(row.contains(word), "the row of {key} does not say {word}: {row}");
     }
 }
+
+// ---- t6: the master switch of remote control ------------------------------------------------------------------------------------------
+
+#[test]
+fn remote_control_is_on_until_the_person_turns_it_off() {
+    assert!(Config::default().remote_control);
+    assert!(Config::parse("").unwrap().remote_control);
+    assert!(Config::parse("remote_control = true").unwrap().remote_control);
+    assert!(!Config::parse("remote_control = false").unwrap().remote_control);
+    assert!(Config::parse("remote_control = \"off\"").is_err(), "a word that is not a switch is refused, not read as on");
+    // A flat key, beside `[[agents]]`, the person's own agents, which stay what they were.
+    let both = Config::parse("remote_control = false\n[[agents]]\nname = \"mine\"\ncommand = \"mine --go\"\n").unwrap();
+    assert!(!both.remote_control);
+    assert_eq!(both.agents.len(), 1);
+    // The template's line is today's behaviour, before the first table; the reference has the row, at its default.
+    assert!(Config::parse(&template_line("remote_control")).unwrap().remote_control);
+    before_the_first_table("remote_control");
+    assert!(reference_row("remote_control").starts_with("| `remote_control` | `true` |"), "{}", reference_row("remote_control"));
+}
+
+#[test]
+fn a_pick_of_the_master_switch_writes_its_own_key_at_the_top_and_leaves_the_caps_words_where_they_are() {
+    a_flat_switch_is_written_at_the_top("remote_control", Pick::RemoteControl, |config| config.remote_control);
+    let start = "agents_may_focus = true\n\n[orchestration]\nenabled = true\nmax_children = 9\n";
+    let off = apply(start, &Pick::RemoteControl(false).changes()).unwrap();
+    assert!(!Config::parse(&off).unwrap().remote_control, "{off}");
+    // The caps are shut in what is read, and in no word of the file: turned on again, each is as it was set.
+    assert!(off.contains("agents_may_focus = true") && off.contains("enabled = true") && off.contains("max_children = 9"), "{off}");
+    let on = apply(&off, &Pick::RemoteControl(true).changes()).unwrap();
+    let back = Config::parse(&on).unwrap();
+    assert!(back.remote_control && back.agents_may_focus && back.orchestration.enabled && back.orchestration.max_children == 9, "{on}");
+}
+
+/// The table that the pack asks for: each cap as the person wrote it and as it is in force, for every setting of the master (not said, on,
+/// off), every setting of the two switches and each level of the Tools page.
+#[test]
+fn each_cap_stands_as_set_while_the_master_is_on_and_is_shut_while_it_is_off() {
+    use crate::config::{ChatTools, ToolsSet};
+    let sets = [("panes", ToolsSet::Panes, ChatTools::Panes), ("look", ToolsSet::Look, ChatTools::Read), ("screen", ToolsSet::Screen, ChatTools::All)];
+    let mut rows = 0;
+    for master in [None, Some(true), Some(false)] {
+        for focus in [false, true] {
+            for starts in [false, true] {
+                for (word, set, level) in sets {
+                    let said = master.map_or(String::new(), |on| format!("remote_control = {on}\n"));
+                    let text = format!("{said}agents_may_focus = {focus}\n[orchestration]\nenabled = {starts}\n[tools]\nset = \"{word}\"\n");
+                    let config = Config::parse(&text).unwrap();
+                    let on = master != Some(false);
+                    let at = format!("master {master:?}, may_focus {focus}, starts {starts}, tools {word}");
+                    assert_eq!(config.remote_control, on, "{at}");
+                    assert_eq!(config.agents_may_focus, on && focus, "{at}");
+                    assert_eq!(config.orchestration.enabled, on && starts, "{at}");
+                    assert_eq!(config.tools.set, set, "the Tools page keeps the person's own word; what it gives is shut: {at}");
+                    assert_eq!(config.chat_tools(), if on { level } else { ChatTools::None }, "{at}");
+                    // What the window and the command line ask: a tab comes forward only when the cap is open and the master is on.
+                    assert_eq!(focus_for(config.agents_may_focus, true), if on && focus { Focus::Go } else { Focus::Ask }, "{at}");
+                    rows += 1;
+                }
+            }
+        }
+    }
+    assert_eq!(rows, 36, "three masters, two switches, two switches, three levels");
+}
+
+#[test]
+fn a_thread_is_given_none_of_the_tools_while_the_master_is_off_whatever_the_file_or_a_folder_asks() {
+    use crate::config::ChatTools;
+    let asked = "chat_tools = \"all\"\n";
+    assert_eq!(Config::parse(asked).unwrap().chat_tools(), ChatTools::All);
+    let shut = Config::parse(&format!("remote_control = false\n{asked}")).unwrap();
+    assert_eq!((shut.chat_tools, shut.chat_tools()), (Some(ChatTools::All), ChatTools::None), "the file's own word is kept; what it gives is none");
+    // A folder may lower the level and never raise it past the general one, which is none while the master is off.
+    let table = "chat_tools = \"all\"\n[projects.\"/tmp/cursio-t6-remote-control\"]\nchat_tools = \"read\"\n";
+    let folder = std::path::Path::new("/tmp/cursio-t6-remote-control/src");
+    assert_eq!(Config::parse(table).unwrap().for_folder(folder).chat_tools, ChatTools::Read, "a folder may lower it");
+    assert_eq!(Config::parse(&format!("remote_control = false\n{table}")).unwrap().for_folder(folder).chat_tools, ChatTools::None);
+}
+
+#[test]
+fn a_start_is_refused_in_the_same_words_whether_its_own_switch_or_the_master_is_off() {
+    use crate::server::{check_orchestration_caps, orchestration_off_refusal};
+    let master_off = Config::parse("remote_control = false\n").unwrap();
+    let cap_off = Config::parse("[orchestration]\nenabled = false\n").unwrap();
+    let words = orchestration_off_refusal();
+    assert!(words.starts_with("refused: subagent orchestration is disabled, so no agent may start agents here"), "{words}");
+    for config in [&master_off, &cap_off] {
+        assert_eq!(check_orchestration_caps(&config.orchestration, &[], Some(7)), Err(words.clone()));
+    }
+    // A start by a person has no Manager and is never asked; with both open a start by an agent is let through.
+    assert_eq!(check_orchestration_caps(&master_off.orchestration, &[], None), Ok(()));
+    assert_eq!(check_orchestration_caps(&Config::default().orchestration, &[], Some(7)), Ok(()));
+    // The numbers of the caps are the file's own, shut or not.
+    let kept = Config::parse("remote_control = false\n[orchestration]\nmax_depth = 2\nmax_children = 9\nmax_tab_panes = 5\n").unwrap();
+    assert_eq!((kept.orchestration.max_depth, kept.orchestration.max_children, kept.orchestration.max_tab_panes), (2, 9, 5));
+}

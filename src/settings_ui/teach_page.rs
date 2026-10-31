@@ -21,6 +21,17 @@ pub(super) const SKILL: &str = "cursio";
 const TELL_AGENTS: &str = "Note at the start of a session";
 /// Title of the switch that asks agents to name their own tab (`agents_name_tabs`, `build105`).
 pub(super) const NAME_TABS: &str = "Agents name their tabs";
+/// What a search finds that switch by.
+pub(super) const NAME_TABS_WORDS: &str = "name names naming tab tabs title label rename agents cursio name agents_name_tabs";
+/// Title of the master switch of remote control (`remote_control`, `build105`, t6), and what a search finds it by.
+pub(super) const REMOTE_CONTROL: &str = "Let agents control Cursio";
+pub(super) const REMOTE_CONTROL_WORDS: &str =
+    "remote control master switch agents programs allow shut off cap limit focus start tools thread remote_control";
+/// What the two switches that the master shuts say under their title while it is off; the control at the right of the row says `Off`.
+pub(super) const SHUT_BY_MASTER: &str = "Off while remote control is off";
+/// What a search finds the two switches that the master shuts by.
+const START_AGENTS_WORDS: &str = "teach orchestration subagents spawn start agents allow cap limit off on";
+const BRING_FRONT_WORDS: &str = "teach tab tabs focus front go note move allow agents bring may_focus";
 /// How far the steppers go: the levels down, and the agents each.
 const LEVELS: (u32, u32) = (1, 3);
 const EACH: (u32, u32) = (1, 12);
@@ -103,6 +114,25 @@ pub(super) fn caps_words(enabled: bool, levels: u32, each: u32) -> String {
     format!("Each agent may have up to {agents} at work, {level} down")
 }
 
+/// What the row of the master switch says of it, with the switch on and off.
+pub(super) fn remote_control_words(on: bool) -> &'static str {
+    if on {
+        "On: the settings below stand as you set them."
+    } else {
+        "Off: no agent can start agents, bring a tab to the front, or be given Cursio's tools in a Thread, whatever the settings below say."
+    }
+}
+
+/// The words under `Agents may start agents`: its own, or that the master has shut it (`remote` is the master).
+pub(super) fn caps_words_under(remote: bool, enabled: bool, levels: u32, each: u32) -> String {
+    if remote { caps_words(enabled, levels, each) } else { SHUT_BY_MASTER.to_string() }
+}
+
+/// The words under `Let agents bring a tab to the front`: its own, or that the master has shut it.
+pub(super) fn focus_words_under(remote: bool, on: bool) -> &'static str {
+    if remote { focus_words(on) } else { SHUT_BY_MASTER }
+}
+
 /// What the row of the switch for naming tabs says of it: what agents are asked, with the switch on and off. A name that a person typed is
 /// said in both, since it is what a person wants to know before turning this on.
 pub(super) fn name_tabs_words(on: bool) -> &'static str {
@@ -160,6 +190,13 @@ pub(super) fn tell_line_words(line: Line) -> TellLineWords {
     }
 }
 
+/// The words under the row of a line: what it tells, and while the note is off that it is said when the note is on (the row and the search's
+/// table say it with this one function, so that they are kept equal).
+pub(super) fn tell_line_about(line: Line, note_on: bool) -> String {
+    let words = tell_line_words(line);
+    if note_on { words.about.to_string() } else { format!("{}. Said when the note is on", words.about) }
+}
+
 /// What a press on the switch of a line picks: its own key and nothing else.
 fn tell_line_pick(line: Line) -> fn(bool) -> Pick {
     match line {
@@ -192,6 +229,11 @@ impl SettingsView {
         let on = self.switch("agents-may-start", enabled, Pick::AgentsMayStartAgents, cx);
         let may_focus = self.config.agents_may_focus;
         let focus_switch = self.switch("agents-may-focus", may_focus, Pick::AgentsMayFocus, cx);
+        let remote = self.config.remote_control;
+        let remote_switch = self.switch("remote-control", remote, Pick::RemoteControl, cx);
+        // While the master is off the two switches that it shuts say `Off` and are not pressed: a press would write a key that nothing reads
+        // while it is off (`Config::settled`), and a switch that goes back by itself is a riddle. The master's own press gives them back.
+        let shut = || div().flex_none().text_size(px(13.0)).text_color(theme.text_dim).child("Off");
         let tell_switch = self.switch("tell-agents", self.config.tell_agents, Pick::TellAgents, cx);
         let name_tabs = self.config.agents_name_tabs;
         let name_tabs_switch = self.switch("agents-name-tabs", name_tabs, Pick::AgentsNameTabs, cx);
@@ -210,6 +252,13 @@ impl SettingsView {
             cx,
         );
         let mut items = vec![
+            Item::Heading("Remote control"),
+            self.row_told(
+                REMOTE_CONTROL,
+                Some((SharedString::from(remote_control_words(remote)), theme.text_dim)),
+                REMOTE_CONTROL_WORDS,
+                remote_switch,
+            ),
             Item::Heading("What agents are told"),
             self.row_told(
                 TELL_AGENTS,
@@ -226,16 +275,20 @@ impl SettingsView {
             self.row_told(
                 NAME_TABS,
                 Some((SharedString::from(name_tabs_words(name_tabs)), theme.text_dim)),
-                "name names naming tab tabs title label rename agents cursio name agents_name_tabs",
+                NAME_TABS_WORDS,
                 name_tabs_switch,
             ),
             Item::Heading("Agents that start agents"),
-            self.row_told(
-                "Agents may start agents",
-                Some((SharedString::from(caps_words(enabled, levels, each)), theme.text_dim)),
-                "teach orchestration subagents spawn start agents allow cap limit off on",
-                on,
-            ),
+            if remote {
+                self.row_told(
+                    "Agents may start agents",
+                    Some((SharedString::from(caps_words(enabled, levels, each)), theme.text_dim)),
+                    START_AGENTS_WORDS,
+                    on,
+                )
+            } else {
+                self.row_told("Agents may start agents", Some((SharedString::from(SHUT_BY_MASTER), theme.text_dim)), START_AGENTS_WORDS, shut())
+            },
             self.row(
                 "Levels down",
                 "One is an agent and the agents it started",
@@ -248,12 +301,16 @@ impl SettingsView {
                 "teach orchestration children each at once cap limit",
                 each_stepper,
             ),
-            self.row_told(
-                "Let agents bring a tab to the front",
-                Some((SharedString::from(focus_words(may_focus)), theme.text_dim)),
-                "teach tab tabs focus front go note move allow agents bring may_focus",
-                focus_switch,
-            ),
+            if remote {
+                self.row_told(
+                    "Let agents bring a tab to the front",
+                    Some((SharedString::from(focus_words(may_focus)), theme.text_dim)),
+                    BRING_FRONT_WORDS,
+                    focus_switch,
+                )
+            } else {
+                self.row_told("Let agents bring a tab to the front", Some((SharedString::from(SHUT_BY_MASTER), theme.text_dim)), BRING_FRONT_WORDS, shut())
+            },
         ]);
         items
     }
@@ -263,8 +320,7 @@ impl SettingsView {
     fn tell_line_row(&self, line: Line, note_on: bool, cx: &mut Context<Self>) -> Item {
         let words = tell_line_words(line);
         let switch = self.switch(words.probe, self.config.tells(line), tell_line_pick(line), cx);
-        let about = if note_on { words.about.to_string() } else { format!("{}. Said when the note is on", words.about) };
-        self.row_told(words.title, Some((SharedString::from(about), self.theme.text_dim)), words.search, switch)
+        self.row_told(words.title, Some((SharedString::from(tell_line_about(line, note_on)), self.theme.text_dim)), words.search, switch)
     }
 
     /// What the page says of the note at the start of a session and of the tabs that agents bring forward, for tests.
@@ -273,10 +329,11 @@ impl SettingsView {
             return String::new();
         }
         format!(
-            "  tell agents: {}\n  agents may focus: {}\n  agents name tabs: {}\n",
+            "  tell agents: {}\n  agents may focus: {}\n  agents name tabs: {}\n  remote control: {}\n",
             if self.config.tell_agents { "on" } else { "off" },
             if self.config.agents_may_focus { "on" } else { "off" },
             if self.config.agents_name_tabs { "on" } else { "off" },
+            if self.config.remote_control { "on" } else { "off" },
         )
     }
 

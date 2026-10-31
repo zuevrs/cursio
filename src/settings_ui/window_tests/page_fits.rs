@@ -31,19 +31,21 @@ fn the_notifications_page_fits_from_900_points_and_at_640_goes_down_by_the_two_r
     let mut head_gap = Vec::new();
     for width in [900.0, 1000.0] {
         let (_guard, handle, view) = settings_window(cx, Page::Notifications, &Config::default());
-        let boxes = narrow(cx, handle, width, 900.0);
+        // Mended to the NEW fact (build105, t3): the row of `Dock badge counts` was added, and the page then goes 44 points down in a window
+        // 900 tall (a body of 624), so the page is measured in one 960 tall, which holds it; the width is what the test is named for.
+        let boxes = narrow(cx, handle, width, 960.0);
         let over = can_go(cx, &view);
         assert!(over < 0.5, "the Notifications page fits a body of {:?} at {width}, and yet it goes {over} points down", boxes.at("settings-body"));
         head_gap.push(boxes.at("settings-row-banners").y - boxes.at("settings-body").y);
     }
     // At 640 the row of the pages takes two lines and the body is 476 points: the page goes down by what does not fit, which is no more than
-    // the two rows that were added to it (116), and its first row stays as far under the head as where the page fits, so this is no stray
-    // offset such as P3-5 was.
+    // the two rows that were added to it (116) and the row of the Dock's counts (build105, t3: a row is under 64), and its first row stays as
+    // far under the head as where the page fits, so this is no stray offset such as P3-5 was.
     let (_guard, handle, view) = settings_window(cx, Page::Notifications, &Config::default());
     let boxes = narrow(cx, handle, 640.0, 900.0);
     let (body, first) = (boxes.at("settings-body"), boxes.at("settings-row-banners"));
     let over = can_go(cx, &view);
-    assert!(over > 20.0 && over <= 120.0, "the page of {body:?} goes {over} points down");
+    assert!(over > 20.0 && over <= 180.0, "the page of {body:?} goes {over} points down");
     assert!(same(first.y - body.y, head_gap[0]), "the first row {first:?} is {} under the head of {body:?}, and {} where the page fits", first.y - body.y, head_gap[0]);
 }
 

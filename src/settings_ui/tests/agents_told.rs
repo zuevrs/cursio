@@ -30,3 +30,10 @@ fn the_more_of_the_agents_page_opens_for_a_line_of_the_note_that_is_off_and_not_
         assert!(!opens(&format!("{key} = true")), "{key} is on, as it starts");
     }
 }
+
+// t6: the master switch of remote control is a setting that is not as it starts when it is off, so it is never behind a fold that is shut.
+#[test]
+fn the_more_of_the_agents_page_opens_for_a_master_switch_that_is_off_and_not_for_one_that_is_on() {
+    assert!(opens("remote_control = false"), "remote control is off and More stays shut");
+    assert!(!opens("remote_control = true"), "on is how it starts");
+}

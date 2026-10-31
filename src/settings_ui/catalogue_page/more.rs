@@ -58,6 +58,7 @@ pub(in crate::settings_ui) fn more_is_set(config: &Config) -> bool {
         || !config.agents.is_empty()
         || config.agents_may_focus != start.agents_may_focus
         || config.agents_name_tabs != start.agents_name_tabs
+        || config.remote_control != start.remote_control
         || crate::hint::Line::SWITCHED.into_iter().any(|line| config.tells(line) != start.tells(line))
         || config.checkpoints_in_chats() != start.checkpoints_in_chats()
         || config.search_threads() != start.search_threads()

@@ -60,3 +60,18 @@ fn the_key_is_read_from_the_file_and_a_word_that_is_not_a_choice_is_left_out() {
         assert_eq!(said(&format!("dock_badge_counts = \"{}\"", counts.word())), counts);
     }
 }
+
+#[test]
+fn the_template_and_the_reference_say_the_key_at_its_default_before_the_first_table() {
+    let template = crate::config::TEMPLATE;
+    let lines: Vec<&str> = template.lines().filter(|line| line.starts_with("# dock_badge_counts = ")).collect();
+    assert_eq!(lines.len(), 1, "the template has one line for the key");
+    // A person uncomments it as it stands: it is the default, and it stands among the keys that come before the first table.
+    let uncommented = format!("{}\n", &lines[0][2..]);
+    assert_eq!(Config::parse(&uncommented).expect("it parses").dock_badge_counts(), DockCounts::Waiting);
+    let first_table = template.lines().position(|line| line.starts_with("# [")).expect("the template has tables");
+    let at = template.lines().position(|line| line.starts_with("# dock_badge_counts = ")).expect("the line is there");
+    assert!(at < first_table, "the key stands before the first table");
+    let reference = include_str!("../../docs/REFERENCE.md");
+    assert!(reference.lines().any(|line| line.starts_with("| `dock_badge_counts` | `\"waiting\"` |")), "docs/REFERENCE.md has the row");
+}
