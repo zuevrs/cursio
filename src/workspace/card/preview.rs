@@ -32,6 +32,7 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 
 mod lines;
 use lines::{LineRange, Page, Picked, Row};
+mod at_line;
 mod at_revision;
 use at_revision::At;
 mod table;
@@ -55,6 +56,8 @@ mod open_door_tests;
 mod front_matter_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod at_revision_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod at_line_tests;
 
 /// What is known of the file that is looked at.
 pub(super) enum Shown {
@@ -194,6 +197,8 @@ pub(super) struct Preview {
     follow: Option<Follow>,
     /// The file is shown as it was at a revision of the project and not as it is in the folder (`at_revision.rs`): read only, never read again.
     at: Option<At>,
+    /// A line to go to when the text has come, picked and brought into view: the one that a click on a path in a terminal named (`build100_g3`, t6).
+    line: Option<usize>,
 }
 
 impl Preview {
@@ -213,6 +218,21 @@ impl Preview {
         }
     }
 
+    /// The line that was asked for (a click on `path:line` in a terminal) is picked and brought to near the top of the view, when the text has come and has
+    /// the line; asked once, so that a file that is read again (it was written to) keeps the place the person has scrolled to.
+    fn go_to_line(&mut self) {
+        let Some(line) = self.line.take() else { return };
+        let markdown = match self.file() {
+            Shown::Text { rows, page, .. } if line >= 1 && line <= rows.len() => page.is_some(),
+            _ => return,
+        };
+        // A Markdown file is shown as its text, so that the line is there to be seen.
+        if markdown {
+            self.page = Page::Raw;
+        }
+        self.picked = Picked::click(None, line, false);
+        self.scroll.scroll_to_item_strict(line.saturating_sub(4), ScrollStrategy::Top);
+    }
 
     /// What a plugin was asked to draw of the file, when one was.
     fn opened(&self) -> Option<&Opened> {
@@ -324,6 +344,7 @@ fn put_read(preview: &mut Preview, read: Result<(u64, Shown), String>, note: Opt
         }
         Err(why) => preview.set_file(Shown::Said(why)),
     }
+    preview.go_to_line();
 }
 
 /// How the file is opened to be worked on: in an app of the Mac, in the editor of a terminal in a tab of its own, or as the
@@ -529,6 +550,7 @@ impl Workspace {
             asker,
             follow,
             at: None,
+            line: None,
         });
         self.files_menu = None;
         window.focus(&self.peek_focus, cx);
@@ -1660,6 +1682,7 @@ mod tests {
             asker: None,
             follow: None,
             at: None,
+            line: None,
         }
     }
 

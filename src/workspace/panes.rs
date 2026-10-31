@@ -682,6 +682,7 @@ impl Workspace {
                     TerminalViewEvent::AskAgent(text) => {
                         this.ask_agent_with(id, text.clone(), window, cx);
                     }
+                    TerminalViewEvent::OpenFile { path, line } => this.preview_open_at_line(path, *line, window, cx),
                 }
             }),
         ];

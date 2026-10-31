@@ -1,0 +1,22 @@
+//! A file that a path in a pane's output names, opened in the viewer at the line the output named (`build100_g3`, t6). The view of the pane found
+//! the file (`links::file_at`: there on this Mac, in the pane's folder or its project, one look at the disk) and said so in an event; the viewer
+//! opens it as a row of the tree opens a file, and brings the line the path named into view and picks it (`Preview::go_to_line`, when the text
+//! has been read). Nothing is sent to the program that printed the path.
+
+use super::*;
+
+impl Workspace {
+    /// ⌘-click on a path in a pane's output (`TerminalViewEvent::OpenFile`). A window of another computer reads its files there, and the path that was
+    /// found is a path of this Mac, so nothing is opened there. A file that the viewer cannot root (the Files panel shows another project than the
+    /// pane's) is said in a line and not left as a click that did nothing.
+    pub(in crate::workspace) fn preview_open_at_line(&mut self, path: &Path, line: Option<usize>, window: &mut Window, cx: &mut Context<Self>) {
+        if self.machine.is_some() {
+            return;
+        }
+        self.preview_open(path, window, cx);
+        match self.files.card.preview.as_mut().filter(|preview| preview.path == path) {
+            Some(preview) => preview.line = line.filter(|line| *line >= 1),
+            None => self.say_here("That file is not in the project that the Files panel shows".to_string(), true, cx),
+        }
+    }
+}
