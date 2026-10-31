@@ -34,9 +34,9 @@ fn the_notifications_page_goes_down_by_no_more_than_the_new_row_from_900_points_
         let boxes = narrow(cx, handle, width, 900.0);
         let over = can_go(cx, &view);
         // Mended to the NEW fact (build105, t3, and said here on purpose): this test was `fits from 900 points` and asked for 0.5 points.
-        // The row of `Dock badge counts` was added, the sheet does not grow past a body of 624 whatever the window, and the page now goes
-        // 44 points down at 900 and at 1000: the one new row (a row is under 64) and nothing else. The first row's place under the head,
-        // pinned below, is what says that this is no stray offset such as P3-5 was.
+        // The row of `Dock badge counts` was added, the sheet does not grow past a body of 624 whatever the window, and the page then went
+        // 44 points down at 900 (the first red run said so): the one new row (a row is under 64) and nothing else, so no more than a row
+        // is allowed at either width. The first row's place under the head, pinned below, says that this is no stray offset such as P3-5 was.
         assert!(over < 64.0, "the Notifications page goes down by more than the one new row at {width}: {over} points in {:?}", boxes.at("settings-body"));
         head_gap.push(boxes.at("settings-row-banners").y - boxes.at("settings-body").y);
     }
