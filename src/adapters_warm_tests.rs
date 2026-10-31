@@ -115,8 +115,10 @@ fn card_path(agent: &str) -> &'static str {
         .expect("the card names no native program for this machine: add its row, or this test cannot say what it should")
 }
 
+/// The adapter with no version pinned: the first run of what an install puts in place is the same whatever the version is. Mended to the new fact of
+/// fix153 t1: the cards pin their adapter now, and these tests install "the newest" (`latest`, 0.9.1 here) and name its folder.
 fn adapter(name: &str) -> Adapter {
-    known().into_iter().find(|adapter| adapter.name == name).unwrap()
+    Adapter { pin: None, ..known().into_iter().find(|adapter| adapter.name == name).unwrap() }
 }
 
 /// A computer with a stand-in `npx`, `node`, `npm` and native program, and a folder of the adapters.

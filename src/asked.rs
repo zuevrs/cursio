@@ -1093,7 +1093,8 @@ mod tests {
         assert_eq!(names(&askers, true), ["Claude Code", "Codex"], "{askers:?}");
         assert_eq!(names(&askers, false), ["Cursor Agent"], "omp is read from its files");
         let codex = askers.iter().find(|asker| asker.name == "Codex").unwrap();
-        assert_eq!(codex.argv, ["npx", "-y", "@agentclientprotocol/codex-acp"]);
+        // Mended to the new fact of fix153 t1: the adapter of Codex is named at the version that was tried (`codex-acp@2.3.0`).
+        assert_eq!(codex.argv, ["npx", "-y", "@agentclientprotocol/codex-acp@2.3.0"]);
         // The adapter of pi runs the pi that is installed: npx alone is no sign that there is one to ask.
         assert!(!askers.iter().any(|asker| asker.name == "pi"), "{askers:?}");
         let askers = super::askers(&candidates, &found(&["npx", "pi"]));

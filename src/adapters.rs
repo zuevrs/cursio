@@ -2,8 +2,10 @@
 //!
 //! `npx -y PACKAGE` asks the registry every time it starts, and may fetch a new release first: 3.5 to 10 s before the adapter says a
 //! word, where the same adapter started as `node FILE` took 0.8 to 1.8 s (real adapters, `initialize` alone, `.par/ref/adapter_init_probe.py`).
-//! So each adapter is put on this computer once, beside the other files of Cursio, and started from there. A newer one is looked
-//! for in the background, at most once a day, and is taken on the NEXT start. Whatever is not as expected (no node, no npm, an install that
+//! So each adapter is put on this computer once, beside the other files of Cursio, and started from there. The cards pin the version
+//! (`npx -y PACKAGE@VERSION`, fix153 t1: the one that was read and tried with the real agent): that one is installed, a newer one is never
+//! looked for, and a version moves with a release of Cursio (`docs/RELEASE.md`). Where a card names none, a newer one is looked for in the
+//! background, at most once a day, and is taken on the NEXT start. Whatever is not as expected (no node, no npm, an install that
 //! failed, an adapter command of the person's own) leaves today's `npx` line to run: nothing here ever stops a Thread from starting.
 //!
 //! The adapter is put on the computer BEFORE a first Thread asks for it, in three places (build81_thread_ready_start, `b4`): the welcome's Continue
@@ -103,8 +105,18 @@ pub struct Adapter {
     pub name: &'static str,
     /// What the Thread calls the agent.
     pub display: &'static str,
-    /// The npm package, with its scope.
+    /// The npm package, with its scope, and no version.
     pub package: String,
+    /// The version the card's line names (`npx -y PACKAGE@VERSION`, fix153 t1): the one that is installed and the only one that is asked for, so a
+    /// release of the adapter that nobody has read does not reach a person. None where a line names none.
+    pub pin: Option<String>,
+}
+
+impl Adapter {
+    /// What npm is asked to install: the pinned version, or the newest where the card pins none.
+    pub fn spec(&self) -> String {
+        format!("{}@{}", self.package, self.pin.as_deref().unwrap_or("latest"))
+    }
 }
 
 /// The adapters that the cards run through a package.
@@ -114,8 +126,9 @@ pub fn known() -> Vec<Adapter> {
         .filter_map(|id| {
             let spec = id.spec();
             let words: Vec<String> = spec.default_acp_command?.split_whitespace().map(str::to_string).collect();
-            let (package, _) = launcher(&words)?;
-            Some(Adapter { name: spec.key, display: spec.display_name, package })
+            let (spec_word, _) = launcher(&words)?;
+            let (package, pin) = vendors::npm_spec::split(&spec_word);
+            Some(Adapter { name: spec.key, display: spec.display_name, package: package.to_string(), pin: pin.map(str::to_string) })
         })
         .collect()
 }
@@ -165,12 +178,13 @@ fn launcher(command: &[String]) -> Option<(String, Vec<String>)> {
     Some((package?, words.cloned().collect()))
 }
 
-/// The adapter that a command line runs through `npx`, and the arguments it is given. A package with a version of its own
-/// (`PACKAGE@0.3.1`) is the person's choice and stays npx's; `@latest` is the same as none.
+/// The adapter that a command line runs through `npx`, and the arguments it is given. A line that names no version is the card's (a Thread that
+/// was saved before the cards pinned one); a version that is the card's pin is the card's too. Any other version of its own (`PACKAGE@0.3.1`,
+/// and `@latest`, which asks for the newest where the card pins one) is the person's choice and stays npx's.
 pub fn adapter_for(command: &[String]) -> Option<(Adapter, Vec<String>)> {
     let (spec, args) = launcher(command)?;
-    let package = spec.strip_suffix("@latest").unwrap_or(&spec);
-    known().into_iter().find(|adapter| adapter.package == package).map(|adapter| (adapter, args))
+    let (package, version) = vendors::npm_spec::split(&spec);
+    known().into_iter().find(|adapter| adapter.package == package && version.is_none_or(|version| adapter.pin.as_deref() == Some(version))).map(|adapter| (adapter, args))
 }
 
 /// The words of a failure, to be said as they are.
@@ -714,7 +728,7 @@ pub fn ensure(w: &Where, adapter: &Adapter, progress: &mut dyn FnMut(Duration)) 
         return Ok(folder);
     }
     tidy(&w.home, adapter);
-    let folder = install_package(w, &tools, adapter, &format!("{}@latest", adapter.package), progress)?;
+    let folder = install_package(w, &tools, adapter, &adapter.spec(), progress)?;
     write_pointer(&w.home, adapter.name, "current", &folder)?;
     Ok(folder)
 }
@@ -731,7 +745,9 @@ pub enum Looked {
 }
 
 /// Looks for a newer adapter, at most once a day unless `force`, and installs it beside the old: `next` is what the next start tries.
-/// Where nothing is installed yet it is the first install.
+/// Where nothing is installed yet it is the first install. An adapter that its card pins is never looked for: the pinned version is the one
+/// that is wanted, so a computer that has another one installed (from before the pin) gets the pinned one beside it, and takes it on the
+/// next start by the same trial, and nothing asks the registry which version is the newest.
 pub fn update(w: &Where, adapter: &Adapter, now: SystemTime, force: bool, progress: &mut dyn FnMut(Duration)) -> Result<Looked, Failed> {
     let checked = fs::read_to_string(pointer(&w.home, adapter.name, "checked")).ok().and_then(|text| text.trim().parse::<u64>().ok());
     if !force && checked.is_some_and(|at| unix_secs(now).saturating_sub(at) < LOOK_EVERY.as_secs()) {
@@ -741,11 +757,18 @@ pub fn update(w: &Where, adapter: &Adapter, now: SystemTime, force: bool, progre
     fs::create_dir_all(&w.home)?;
     // Said before the look: a network that is down is not asked again at every start of the day.
     write_pointer(&w.home, adapter.name, "checked", &unix_secs(now).to_string())?;
-    let ran = run_tool(&tools.npm, &[OsStr::new("view"), OsStr::new(&adapter.package), OsStr::new("version")], &w.home, LOOK_WITHIN, progress)?;
-    if !ran.ok {
-        return Err(Failed(format!("npm could not look for {}: {}", adapter.package, last_line(&ran.err))));
-    }
-    let latest = ran.out.trim().to_string();
+    let latest = match &adapter.pin {
+        // The card names the version: the registry is not asked which is the newest, and a newer one is never taken (the pin moves with a
+        // release of Cursio, `docs/RELEASE.md`). What is left of this look is that the pinned folder is there, and put in place when it is not.
+        Some(pin) => pin.clone(),
+        None => {
+            let ran = run_tool(&tools.npm, &[OsStr::new("view"), OsStr::new(&adapter.package), OsStr::new("version")], &w.home, LOOK_WITHIN, progress)?;
+            if !ran.ok {
+                return Err(Failed(format!("npm could not look for {}: {}", adapter.package, last_line(&ran.err))));
+            }
+            ran.out.trim().to_string()
+        }
+    };
     let wanted = format!("{}-{}", adapter.name, latest);
     if !is_folder_name(&wanted, adapter.name) {
         return Err(Failed(format!("npm said a version of {} that is not one", adapter.package)));
@@ -979,6 +1002,8 @@ pub fn forget_said(w: &Where, adapter: &Adapter) {
 pub struct Row {
     pub name: &'static str,
     pub package: String,
+    /// The version the card pins (`Adapter::pin`), where it does: the one that is installed and never looked past.
+    pub pinned: Option<String>,
     pub current: Option<String>,
     pub next: Option<String>,
     pub skipped: Option<String>,
@@ -1002,6 +1027,7 @@ pub fn rows(w: &Where) -> Vec<Row> {
             Row {
                 name: adapter.name,
                 package: adapter.package.clone(),
+                pinned: adapter.pin.clone(),
                 current: kind("current"),
                 next: kind("next"),
                 skipped: kind("skip"),
@@ -1018,10 +1044,13 @@ pub fn table(rows: &[Row], now: SystemTime) -> String {
     let mut text = format!("{:<8} {:<40} {:<10} {:<10} {}\n", "agent", "package", "installed", "newer", "looked for a newer one");
     for row in rows {
         let version = |folder: &Option<String>| folder.as_deref().map_or("-".to_string(), |folder| version_in_folder(folder, row.name));
-        let looked = row.checked.map_or("never".to_string(), |at| {
-            let hours = unix_secs(now).saturating_sub(at) / 3600;
-            if hours == 0 { "less than an hour ago".to_string() } else { format!("{hours} h ago") }
-        });
+        let looked = match &row.pinned {
+            Some(pin) => format!("pinned at {pin}, a newer one is not looked for"),
+            None => row.checked.map_or("never".to_string(), |at| {
+                let hours = unix_secs(now).saturating_sub(at) / 3600;
+                if hours == 0 { "less than an hour ago".to_string() } else { format!("{hours} h ago") }
+            }),
+        };
         text.push_str(&format!("{:<8} {:<40} {:<10} {:<10} {}\n", row.name, row.package, version(&row.current), version(&row.next), looked));
     }
     if let Some(row) = rows.first() {
@@ -1033,9 +1062,10 @@ pub fn table(rows: &[Row], now: SystemTime) -> String {
 const USAGE: &str = "\
 cursio adapters: the adapters that Claude Code, Codex and pi speak ACP through, kept on this computer
 
-  cursio adapters list [--json]       what is installed, and when a newer one was looked for
+  cursio adapters list [--json]       what is installed, and the version each is pinned at
   cursio adapters install [NAME]      installs the adapter (all of them with no name), once
-  cursio adapters update [NAME]       looks for a newer one now and installs it beside the old: the next start takes it
+  cursio adapters update [NAME]       puts the pinned version in place beside the old one when it is not there: the next start takes it
+                                      (a newer version is never looked for: it moves with a release of Cursio)
   cursio adapters path NAME           the file that is started (node FILE), and exit 1 where none is installed
 
 An agent that starts its own program (omp, Gemini, Cursor Agent, OpenCode) has none. CURSIO_ADAPTERS=npx keeps the npx line.
@@ -1151,3 +1181,7 @@ mod tests;
 #[cfg(test)]
 #[path = "adapters_warm_tests.rs"]
 mod warm_tests;
+
+#[cfg(test)]
+#[path = "adapters_pin_tests.rs"]
+mod pin_tests;

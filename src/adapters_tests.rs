@@ -85,8 +85,16 @@ fn words(line: &str) -> Vec<String> {
     line.split_whitespace().map(str::to_string).collect()
 }
 
-fn adapter(name: &str) -> Adapter {
+/// The adapter as its card has it: pinned at the version that was tried with the real agent (fix153 t1).
+fn pinned(name: &str) -> Adapter {
     known().into_iter().find(|adapter| adapter.name == name).unwrap()
+}
+
+/// The same adapter with no version pinned, which is what a line that names none is: a newer one is looked for (`npm view`) and taken on the next
+/// start. Mended to the new fact of fix153 t1: the three cards pin their adapter now, so the tests of that mechanism (the look of the day, the trial
+/// of a newer folder, the skip of one that did not start) take this one, and what the pin does is in the tests that say `pinned`.
+fn adapter(name: &str) -> Adapter {
+    Adapter { pin: None, ..pinned(name) }
 }
 
 fn nothing() -> impl FnMut(Duration) {
@@ -118,14 +126,20 @@ fn the_agents_that_go_through_a_package_are_claude_codex_and_pi() {
 
 #[test]
 fn an_npx_line_is_taken_apart_and_anything_else_is_left_alone() {
-    let codex = adapter("codex");
+    let codex = pinned("codex");
+    let pin = codex.pin.clone().expect("the card of Codex pins its adapter");
+    // A line that names no version is the card's: a Thread that was saved before the cards pinned one, or a line typed by hand.
     assert_eq!(adapter_for(&words("npx -y @agentclientprotocol/codex-acp")), Some((codex.clone(), vec![])));
     assert_eq!(adapter_for(&words("npx --yes @agentclientprotocol/codex-acp --a b")), Some((codex.clone(), words("--a b"))));
-    assert_eq!(adapter_for(&words("npx @agentclientprotocol/codex-acp@latest")), Some((codex, vec![])));
+    // So is the line that names the card's own pin, which is what every card has since fix153 t1.
+    assert_eq!(adapter_for(&words(&format!("npx -y @agentclientprotocol/codex-acp@{pin}"))), Some((codex, vec![])));
     assert_eq!(adapter_for(&words("/opt/homebrew/bin/npx -y pi-acp")).map(|(adapter, _)| adapter.name), Some("pi"));
     for own in [
         // A version of its own is the person's choice.
         "npx -y @agentclientprotocol/codex-acp@0.3.1",
+        // Mended to the new fact of fix153 t1: `@latest` was the same as none while the cards named no version; where the card pins one it asks for
+        // the newest, which is another version than the one that was tried, so it is the person's own line.
+        "npx @agentclientprotocol/codex-acp@latest",
         // Another flag of npx is not ours to understand.
         "npx -p other pi-acp",
         "npx -y some-other-package",
@@ -145,26 +159,30 @@ fn an_npx_line_is_taken_apart_and_anything_else_is_left_alone() {
 fn the_first_start_installs_once_into_a_folder_of_its_own_and_starts_node_directly() {
     let machine = Machine::new("adapters_layout");
     let w = machine.w();
-    let codex = adapter("codex");
+    // Mended to the new fact of fix153 t1: the card pins the version, so that is the one that is installed (the newest on this machine is 0.9.1).
+    let codex = pinned("codex");
+    let pin = codex.pin.clone().expect("the card of Codex pins its adapter");
     let folder = ensure(&w, &codex, &mut nothing()).unwrap();
-    assert_eq!(folder, "codex-0.9.1");
-    let package = w.home.join("codex-0.9.1/node_modules/@agentclientprotocol/codex-acp");
+    assert_eq!(folder, format!("codex-{pin}"));
+    let package = w.home.join(format!("codex-{pin}/node_modules/@agentclientprotocol/codex-acp"));
     assert!(package.join("dist/index.js").is_file());
-    assert_eq!(fs::read_to_string(w.home.join("codex.current")).unwrap().trim(), "codex-0.9.1");
+    assert_eq!(fs::read_to_string(w.home.join("codex.current")).unwrap().trim(), format!("codex-{pin}"));
     let log = machine.log();
     assert!(log.contains("install --prefix "), "{log}");
-    assert!(log.contains("--no-audit --no-fund --ignore-scripts @agentclientprotocol/codex-acp@latest"), "{log}");
+    // What npm is asked to install is the version the card pins, and the registry is not asked which one is the newest.
+    assert!(log.contains(&format!("--no-audit --no-fund --ignore-scripts @agentclientprotocol/codex-acp@{pin}")), "{log}");
+    assert_eq!(machine.asked("view"), 0, "{log}");
 
     match start_in(&w, &words("npx -y @agentclientprotocol/codex-acp --flag")) {
         Start::Direct { in_use, argv, bin_dir } => {
-            assert_eq!((in_use.folder.as_str(), in_use.trial), ("codex-0.9.1", false));
+            assert_eq!((in_use.folder.as_str(), in_use.trial), (format!("codex-{pin}").as_str(), false));
             assert_eq!(argv, [machine.bin.join("node").to_string_lossy().into_owned(), package.join("dist/index.js").to_string_lossy().into_owned(), "--flag".to_string()]);
-            assert_eq!(bin_dir, w.home.join("codex-0.9.1/node_modules/.bin"));
+            assert_eq!(bin_dir, w.home.join(format!("codex-{pin}/node_modules/.bin")));
         }
         other => panic!("{other:?}"),
     }
     // The second start installs nothing, and no folder of a work under way is left.
-    assert_eq!(ensure(&w, &codex, &mut nothing()).unwrap(), "codex-0.9.1");
+    assert_eq!(ensure(&w, &codex, &mut nothing()).unwrap(), format!("codex-{pin}"));
     assert_eq!(machine.asked("install"), 1);
     let left: Vec<String> = fs::read_dir(&w.home).unwrap().flatten().map(|entry| entry.file_name().to_string_lossy().into_owned()).collect();
     assert!(left.iter().all(|name| !name.contains("installing") && !name.starts_with(".npm-")), "{left:?}");
@@ -427,12 +445,14 @@ fn the_time_that_npm_takes_is_told_while_it_works() {
 fn a_start_that_makes_the_adapter_ready_says_how_it_will_start() {
     let machine = Machine::new("adapters_make_ready");
     let line = words("npx -y @agentclientprotocol/claude-agent-acp");
+    let pin = pinned("claude").pin.expect("the card of Claude Code pins its adapter");
     let told = Arc::new(Mutex::new(Vec::<String>::new()));
     let sink = told.clone();
     machine.set("delay", "0.5");
     let ready = make_ready_in(&machine.w(), &line, &mut |adapter, _| sink.lock().unwrap().push(adapter.display.to_string()));
     match &ready {
-        Ready::Direct(in_use) => assert_eq!(in_use.folder, "claude-0.9.1"),
+        // Mended to the new fact of fix153 t1: the folder is the card's pinned version, not the newest on the machine (0.9.1).
+        Ready::Direct(in_use) => assert_eq!(in_use.folder, format!("claude-{pin}")),
         other => panic!("{other:?}"),
     }
     assert!(told.lock().unwrap().iter().all(|who| who == "Claude Code") && !told.lock().unwrap().is_empty());
@@ -476,14 +496,20 @@ fn the_listing_says_what_is_there_in_a_table_and_as_data() {
     assert!(row.program.as_deref().is_some_and(|file| file.ends_with("codex-1.0.0/node_modules/@agentclientprotocol/codex-acp/dist/index.js")), "the next start takes the newer one");
     let text = table(&rows, SystemTime::now());
     let codex_line = text.lines().find(|line| line.starts_with("codex")).unwrap();
-    assert!(codex_line.contains("0.9.1") && codex_line.contains("1.0.0") && codex_line.contains("less than an hour ago"), "{text}");
-    assert!(text.lines().find(|line| line.starts_with("pi")).unwrap().contains("never"), "{text}");
+    // Mended to the new fact of fix153 t1: the rows are the cards', and the cards pin their adapter, so the last column says the pin and not when a newer
+    // one was looked for (nothing looks). The versions that are installed are still the ones the pointers name.
+    let pin = pinned("codex").pin.unwrap();
+    assert!(codex_line.contains("0.9.1") && codex_line.contains("1.0.0"), "{text}");
+    assert!(codex_line.contains(&format!("pinned at {pin}, a newer one is not looked for")) && !codex_line.contains("less than an hour ago"), "{text}");
+    assert!(text.lines().find(|line| line.starts_with("pi")).unwrap().contains("pinned at"), "{text}");
+    assert!(!text.contains("never"), "no adapter that is pinned is looked for, so none is said never to have been: {text}");
     let json = serde_json::to_value(&rows).unwrap();
     // The words of the listing are what a script reads by name; their order is the struct's and is not promised.
     let mut keys: Vec<&String> = json[0].as_object().unwrap().keys().collect();
     keys.sort();
     // `compile_cache_bytes` is new (build89 s1): the size of Node's compile cache, the same on every row.
-    assert_eq!(keys, ["checked", "compile_cache_bytes", "current", "name", "next", "package", "program", "skipped"]);
+    // `pinned` is new (fix153 t1): the version that the card pins, which is what is installed and never looked past.
+    assert_eq!(keys, ["checked", "compile_cache_bytes", "current", "name", "next", "package", "pinned", "program", "skipped"]);
 }
 
 /// `rows` shadows the function inside the test above, which wants both.

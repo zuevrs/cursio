@@ -32,7 +32,8 @@ pub const SPEC: VendorSpec = VendorSpec {
     tui_binary: "codex",
     binaries: &["codex", "codex-acp"],
     aliases: &[],
-    default_acp_command: Some("npx -y @agentclientprotocol/codex-acp"),
+    // Pinned to the adapter that was read and tried with the real Codex on 2026-10-29 (`fixtures/codex.json`, fix153 t1); a version moves by a commit that brings its frame (`docs/RELEASE.md`).
+    default_acp_command: Some("npx -y @agentclientprotocol/codex-acp@2.3.0"),
     starts_as_thread: false,
     requires_base_binary_on_path: false,
     initial_prompt_flag: Some(""),

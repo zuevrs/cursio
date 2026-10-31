@@ -29,7 +29,8 @@ pub const SPEC: VendorSpec = VendorSpec {
     tui_binary: "pi",
     binaries: &["pi", "pi-acp"],
     aliases: &[],
-    default_acp_command: Some("npx -y pi-acp"),
+    // Pinned to the adapter that was read on 2026-10-29 (`fixtures/pi.json`, fix153 t1: that frame is a refusal, pi was not signed in, so it holds no mode); a version moves by a commit that brings its frame (`docs/RELEASE.md`).
+    default_acp_command: Some("npx -y pi-acp@0.0.34"),
     starts_as_thread: false,
     requires_base_binary_on_path: true,
     initial_prompt_flag: Some(""),

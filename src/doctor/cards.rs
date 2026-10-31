@@ -146,7 +146,8 @@ fn card(spec: &VendorSpec, adapters: &[crate::adapters::Adapter]) -> Value {
         "binaries": spec.binaries,
         "default_acp_command": spec.default_acp_command,
         "acp_argv": spec.default_acp_command.map(|line| line.split_whitespace().collect::<Vec<_>>()),
-        "adapter": adapter.map(|adapter| json!({"name": adapter.name, "package": adapter.package})),
+        // `version` is the one the card pins (fix153 t1), null where a line names none: what `cursio adapters` installs and nothing newer.
+        "adapter": adapter.map(|adapter| json!({"name": adapter.name, "package": adapter.package, "version": adapter.pin})),
         "starts_as_thread": spec.starts_as_thread,
         "requires_base_binary_on_path": spec.requires_base_binary_on_path,
         "tools_door": door_word(spec.tools_door),
