@@ -97,6 +97,9 @@
 //!                     as d7dae0, without showing the window (needs the
 //!                     `offscreen` feature)
 //! theme               switch between light and dark
+//! system dark|light|auto   what the Mac says its look is (a scripted run has no system to turn): the window that follows it between two
+//!                     looks of its own (`theme_light`, `theme_dark`) puts on that side's, as it does when the real system turns; `auto` gives
+//!                     the platform's own answer back (light in a test)
 //! bell                ring the bell in the focused pane, as a program would
 //! chatstart CMD       start a chat as the window does: a new pane, in the place of the one in front, whose shell is given CMD
 //!                     (`cursio acp ... -- agent`). The pane has a key of its own, which the conversation is heard by; a
@@ -231,6 +234,20 @@ pub fn application(scripted: bool) -> gpui_kit::Application {
 /// What the dialogs for paths that a scripted run asked for wait on, the oldest first: each is answered by a step `answer_paths`.
 type PathAnswer = futures::channel::oneshot::Sender<gpui_kit::Result<Option<Vec<std::path::PathBuf>>>>;
 static PATH_PROMPTS: std::sync::Mutex<std::collections::VecDeque<PathAnswer>> = std::sync::Mutex::new(std::collections::VecDeque::new());
+
+/// What a scripted run says the Mac's look is, by the step `system`: none until it is said, and then the platform answers with this one.
+static SYSTEM_LOOK: std::sync::Mutex<Option<gpui_kit::WindowAppearance>> = std::sync::Mutex::new(None);
+
+/// The word of the step `system` as what the platform is to answer: `dark` and `light` are a look, `auto` is none (the platform's own),
+/// and a word that is none of the three is no answer at all.
+fn system_look_word(word: &str) -> Option<Option<gpui_kit::WindowAppearance>> {
+    match word {
+        "dark" => Some(Some(gpui_kit::WindowAppearance::Dark)),
+        "light" => Some(Some(gpui_kit::WindowAppearance::Light)),
+        "auto" => Some(None),
+        _ => None,
+    }
+}
 
 /// The oldest dialog for paths that is waiting is answered with `paths`; with none, as if the person had pressed Cancel. Whether there
 /// was one waiting is the answer.
@@ -378,7 +395,8 @@ impl gpui_kit::Platform for ScriptedPlatform {
     }
 
     fn window_appearance(&self) -> gpui_kit::WindowAppearance {
-        self.inner.window_appearance()
+        let said = *SYSTEM_LOOK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        said.unwrap_or_else(|| self.inner.window_appearance())
     }
 
     fn set_window_appearance(&self, appearance: Option<gpui_kit::WindowAppearance>) {
@@ -2043,6 +2061,20 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                         Err(error) => eprintln!("cursio: no action {name}: {error}"),
                     });
                 }
+                // `system dark|light|auto`: the Mac turned; the shell is told as the watcher tells it (`system_look.rs`, which a scripted run
+                // never starts).
+                "system" => match system_look_word(rest.trim()) {
+                    Some(look) => {
+                        *SYSTEM_LOOK.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = look;
+                        let _ = window.update(cx, |_, window, cx| {
+                            if let Some(shell) = shell.upgrade() {
+                                shell.update(cx, |shell, cx| shell.system_look_changed(window, cx));
+                            }
+                        });
+                        settle(&window, cx).await;
+                    }
+                    None => eprintln!("cursio: system takes dark, light or auto, not {:?}", rest.trim()),
+                },
                 "ime" => {
                     let (text, caret) = match rest.rsplit_once(' ') {
                         Some((text, caret)) if !text.trim().is_empty() && caret.parse::<usize>().is_ok() => {
@@ -3387,6 +3419,16 @@ mod tests {
         assert_eq!(picture_save_wait(Duration::from_millis(38)), Some(Duration::from_millis(122)));
         assert_eq!(picture_save_wait(Duration::from_millis(160)), None);
         assert_eq!(picture_save_wait(Duration::from_millis(240)), None);
+    }
+
+    #[test]
+    fn the_word_of_the_system_step_is_a_look_or_the_platforms_own_and_nothing_else() {
+        assert_eq!(system_look_word("dark"), Some(Some(gpui_kit::WindowAppearance::Dark)));
+        assert_eq!(system_look_word("light"), Some(Some(gpui_kit::WindowAppearance::Light)));
+        assert_eq!(system_look_word("auto"), Some(None), "auto gives the platform's own answer back");
+        for word in ["", "Dark", "dark ", "vibrant", "\u{1f319}"] {
+            assert_eq!(system_look_word(word), None, "{word:?} is no word of the step");
+        }
     }
 }
 

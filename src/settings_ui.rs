@@ -68,6 +68,7 @@ mod project_scope;
 mod bring;
 mod lit_row;
 mod selection_rows;
+mod theme_pair;
 #[cfg(all(test, feature = "offscreen"))]
 mod window_tests;
 #[cfg(all(test, feature = "offscreen"))]
@@ -1372,6 +1373,7 @@ impl SettingsView {
         out.push_str(&format!("  interface: {}%, {}\n", self.config.ui_scale.0, self.config.density.word()));
         out.push_str(&format!("  tabs layout: {:?}\n", self.config.tabs));
         out.push_str(&format!("  keep awake: {}\n", self.config.keep_awake.word()));
+        out.push_str(&format!("  theme pair: light {}, dark {}\n", self.config.theme_light.word(), self.config.theme_dark.word()));
         if !self.expanded_advanced.is_empty() {
             let mut open: Vec<&str> = self.expanded_advanced.iter().copied().collect();
             open.sort_unstable();
@@ -3320,7 +3322,8 @@ impl SettingsView {
         let shortcut_detail =
             |which: Shortcut, does: &'static str| self.shortcut_detail(which, does).map(|(text, _)| text.to_string()).unwrap_or_default();
         match page {
-            Page::Appearance => vec![
+            Page::Appearance => {
+                let mut rows = vec![
                 ("Theme", "Auto follows your Mac".to_string(), "dark light colours appearance auto system mode follows when Cursio opens", None),
                 (
                     "Color scheme",
@@ -3368,7 +3371,12 @@ impl SettingsView {
                     "import migrate move bring ghostty wezterm iterm iterm2 alacritty terminal.app settings colours colors theme another terminal scrollback option key config is copied first",
                     None,
                 ),
-            ],
+                ];
+                // The rows `Light` and `Dark` stand after Density while Auto is chosen (`theme_pair.rs`).
+                let at = rows.iter().position(|(title, ..)| *title == "Density").map_or(rows.len(), |density| density + 1);
+                rows.splice(at..at, self.theme_pair_searchable());
+                rows
+            }
             Page::Notifications => {
                 let mut entries = vec![
                     ("Banners", "Everything below, while you are elsewhere".to_string(), "notifications alerts banner", None),

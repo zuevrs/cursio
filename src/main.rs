@@ -362,6 +362,8 @@ mod selection_look;
 mod cede;
 #[cfg(feature = "gui")]
 mod size_note;
+#[cfg(all(feature = "gui", target_os = "macos"))]
+mod system_look;
 
 use wire::Request;
 

@@ -227,11 +227,47 @@ impl ThemeChoice {
             ThemeChoice::Scheme(id) => schemes::find(id).unwrap_or_else(|| schemes::default_for(system)),
         }
     }
+
+    /// `scheme`, with `auto` moving between the two looks that the person named (`theme_light`, `theme_dark`) where either is said.
+    /// Any other choice is as it was: a named look is fixed, and the pair is not read.
+    #[cfg(feature = "gui")]
+    pub fn scheme_in(self, system: crate::theme::Appearance, pair: ThemePair) -> &'static crate::theme::Scheme {
+        match self {
+            ThemeChoice::Auto => pair.scheme(system),
+            other => other.scheme(system),
+        }
+    }
 }
 
 impl<'de> Deserialize<'de> for ThemeChoice {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         String::deserialize(deserializer).map(|word| ThemeChoice::from_word(&word))
+    }
+}
+
+/// The two looks that `theme = "auto"` moves between as the system turns light and dark (`theme_light`, `theme_dark`). Each side is
+/// read as `theme` is; `Auto` on a side means it is not said, and the window wears Cursio's own look for that side.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ThemePair {
+    pub light: ThemeChoice,
+    pub dark: ThemeChoice,
+}
+
+impl ThemePair {
+    /// Whether the person said either side. Only then does a window in `auto` follow the system while it is open: plain `auto`
+    /// stays what it was, the system's look at the moment Cursio opens.
+    pub fn is_set(self) -> bool {
+        self.light != ThemeChoice::Auto || self.dark != ThemeChoice::Auto
+    }
+
+    /// What is worn while the system is in `system`: the side for it, which is Cursio's own look when it is not said or when the
+    /// scheme it names is gone (an imported look whose file was taken away).
+    #[cfg(feature = "gui")]
+    pub fn scheme(self, system: crate::theme::Appearance) -> &'static crate::theme::Scheme {
+        match system {
+            crate::theme::Appearance::Light => self.light.scheme(system),
+            crate::theme::Appearance::Dark => self.dark.scheme(system),
+        }
     }
 }
 
@@ -246,6 +282,18 @@ macro_rules! note {
             let _ = format_args!($($arg)*);
         }
     }};
+}
+
+/// `theme_light` and `theme_dark`: read as `theme` is, and an id that names no scheme is Cursio's own look for that side, with a word in
+/// the log (the file is still taken whole: the same file is read by a Cursio that has more schemes).
+fn theme_side<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<ThemeChoice, D::Error> {
+    let word = String::deserialize(deserializer)?;
+    let side = ThemeChoice::from_word(&word);
+    let said = word.trim();
+    if side == ThemeChoice::Auto && !said.is_empty() && !said.eq_ignore_ascii_case("auto") {
+        note!("theme_light and theme_dark: no scheme is called {said:?}, so Cursio's own look is worn for that side");
+    }
+    Ok(side)
 }
 
 /// How heavy the text of the panes is drawn. A family that has no face of the weight is drawn in its regular one.
@@ -2323,6 +2371,20 @@ pub struct Config {
     /// The key that opens a chain of two, as tmux's `Ctrl+B` does (`keymap_prefix = "ctrl-b"`): after it, the next key within a second and a
     /// half runs a command (`keymap/chains.rs`, `keymap/listen.rs`). Not said, chains are off and no key changes. `Config::parse` copies it to `keys.prefix`.
     pub keymap_prefix: Option<String>,
+    /// With `theme = "auto"`, the look worn while the system is light, and the one worn while it is dark: the id of a named look, as
+    /// `theme` says it. Either one said, the window follows the system between the two while it is open; a side not said (or an id
+    /// that is no scheme) is Cursio's own for it. Neither said, `auto` is the system's look when Cursio opens. A named `theme` ignores both.
+    #[serde(deserialize_with = "theme_side")]
+    pub theme_light: ThemeChoice,
+    #[serde(deserialize_with = "theme_side")]
+    pub theme_dark: ThemeChoice,
+}
+
+impl Config {
+    /// The two looks that `theme = "auto"` moves between.
+    pub fn theme_pair(&self) -> ThemePair {
+        ThemePair { light: self.theme_light, dark: self.theme_dark }
+    }
 }
 
 /// What `reduce_motion` says: the system's own switch (`auto`), or Cursio's word over it.
@@ -2461,6 +2523,8 @@ impl Default for Config {
             projects: project::Projects::default(),
             keys: KeysConfig::default(),
             keymap_prefix: None,
+            theme_light: ThemeChoice::Auto,
+            theme_dark: ThemeChoice::Auto,
         }
     }
 }
@@ -2857,6 +2921,15 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # (`cursio import`) is "imported-" and its name, with a file in the folder
 # `schemes` beside this one. An id that is not known is "auto".
 # theme = "auto"
+
+# While the theme is "auto": the look worn while the system is light, and the one
+# worn while it is dark, each the id of a named look as above. Say either one
+# and the window follows the system between the two while it is open, with no
+# restart; a side that is left out is Cursio's own for it. Say neither and
+# "auto" is the system's look when Cursio opens, as it was. A named theme above
+# ignores both. An id that is not known is Cursio's own look for that side.
+# theme_light = "solarized-light"
+# theme_dark = "nord"
 
 # Whether the desktop shows faintly through the window, blurred (macOS). It is
 # off while System Settings asks for Reduce transparency, and the edges of boxes
@@ -6315,3 +6388,5 @@ mod scrollbar_tests;
 // The keys of the look of a pane's ground and selection (build108): what an empty file says, what the file's words give, the mistakes and the template.
 #[cfg(test)]
 mod ground_tests;
+#[cfg(test)]
+mod theme_pair_tests;
