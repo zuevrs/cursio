@@ -37,7 +37,6 @@ use std::ffi::{OsStr, OsString};
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
-use std::os::unix::process::CommandExt;
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Mutex;
@@ -452,12 +451,20 @@ thread_local! {
 const NICE_AHEAD: i32 = 10;
 
 /// Makes a program that was just started `NICE_AHEAD` nicer than this process, up to 19: the priority of what nobody waits for.
+#[cfg(unix)]
 fn lower_priority(pid: u32) {
     // SAFETY: this only reads the priority of this process and changes that of the one just made; what it starts after this takes it from it.
     unsafe {
         let own = libc::getpriority(libc::PRIO_PROCESS, 0);
         libc::setpriority(libc::PRIO_PROCESS, pid as libc::id_t, (own + NICE_AHEAD).min(19));
     }
+}
+
+/// On Windows the priority of a program is a class (`SetPriorityClass` with `BELOW_NORMAL_PRIORITY_CLASS`: M4), so until then an install that nobody waits
+/// for runs at the priority of the window; it takes longer to be felt than to be done, and nothing else changes.
+#[cfg(windows)]
+fn lower_priority(pid: u32) {
+    let _ = (pid, NICE_AHEAD);
 }
 
 struct Ran {
@@ -472,15 +479,15 @@ fn run_tool(program: &Path, args: &[&OsStr], home: &Path, within: Duration, prog
     let stem = format!(".npm-{}-{}", std::process::id(), COUNT.fetch_add(1, Ordering::Relaxed));
     let (out_file, err_file) = (home.join(format!("{stem}.out")), home.join(format!("{stem}.err")));
     let result = (|| {
-        let mut child = Command::new(program)
+        let mut command = Command::new(program);
+        command
             .args(args)
             .env("npm_config_update_notifier", "false")
             .env("npm_config_fund", "false")
             .stdin(Stdio::null())
             .stdout(Stdio::from(fs::File::create(&out_file)?))
-            .stderr(Stdio::from(fs::File::create(&err_file)?))
-            .process_group(0)
-            .spawn()?;
+            .stderr(Stdio::from(fs::File::create(&err_file)?));
+        let mut child = crate::os_process::own_group(&mut command).spawn()?;
         if LOWER.with(Cell::get) {
             lower_priority(child.id());
         }
@@ -490,8 +497,10 @@ fn run_tool(program: &Path, args: &[&OsStr], home: &Path, within: Duration, prog
                 break status;
             }
             if begun.elapsed() > within {
-                // SAFETY: the group is the one this made for the program.
-                unsafe { libc::kill(-(child.id() as i32), libc::SIGKILL) };
+                // The group is the one this made for the program.
+                let _ = crate::os_process::kill_hard_group(child.id() as crate::os_process::Pid);
+                #[cfg(windows)]
+                let _ = child.kill();
                 let _ = child.wait();
                 return Err(Failed("it took too long".into()));
             }
@@ -563,8 +572,8 @@ impl Lock {
         let (pid, at) = (words.next().and_then(|w| w.parse::<i32>().ok()), words.next().and_then(|w| w.parse::<u64>().ok()));
         match (pid, at) {
             (Some(pid), Some(at)) => {
-                // SAFETY: signal 0 only asks whether the process is there.
-                let gone = unsafe { libc::kill(pid, 0) } != 0 && io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH);
+                // A process that cannot be asked after is not taken for gone: the lock then goes by its age alone.
+                let gone = crate::os_process::seen(pid) == Some(false);
                 gone || unix_secs(SystemTime::now()).saturating_sub(at) > LOCK_STALE_AFTER.as_secs()
             }
             _ => fs::metadata(path).and_then(|meta| meta.modified()).ok().and_then(|at| at.elapsed().ok()).is_some_and(|age| age > Duration::from_secs(5)),
@@ -665,7 +674,9 @@ pub(crate) fn claim_warm(w: &Where, adapter: &Adapter, folder: &str, os: &str, a
 /// Runs `program --version` once, at the lower priority of what nobody waits for, its words thrown away, in a group of its own so that the clock
 /// ends all of it: a program that is still going after `within` is ended.
 pub(crate) fn warm_run(program: &Path, within: Duration) -> Warmed {
-    let Ok(mut child) = Command::new(program).arg("--version").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).process_group(0).spawn() else {
+    let mut command = Command::new(program);
+    command.arg("--version").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    let Ok(mut child) = crate::os_process::own_group(&mut command).spawn() else {
         return Warmed::NotStarted;
     };
     lower_priority(child.id());
@@ -676,8 +687,10 @@ pub(crate) fn warm_run(program: &Path, within: Duration) -> Warmed {
             Ok(None) if begun.elapsed() <= within => {}
             // The clock is out, or the program cannot be asked any more: either way it is not left behind.
             _ => {
-                // SAFETY: the group is the one this made for the program.
-                unsafe { libc::kill(-(child.id() as i32), libc::SIGKILL) };
+                // The group is the one this made for the program.
+                let _ = crate::os_process::kill_hard_group(child.id() as crate::os_process::Pid);
+                #[cfg(windows)]
+                let _ = child.kill();
                 let _ = child.wait();
                 return Warmed::Killed;
             }

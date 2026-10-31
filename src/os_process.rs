@@ -105,18 +105,38 @@ pub fn is_alive(pid: Pid) -> bool {
     false
 }
 
-/// Whether the process `pid` is there, as another user's is too: signal 0 that is let through, or refused for want of the right to send it.
-/// It is what a caller asks that looks at programs it did not start (a session that says which process holds it).
+/// Whether the process `pid` is there, if the system can be asked: `Some(true)` for a process that is, as another user's is too (signal 0 that is
+/// let through, or refused for want of the right to send it), `Some(false)` for one that is not or for a number that is no process (zero or less).
+/// What looks at programs that it did not start (a session that says which process holds it, a lock that a program left) asks it, and each takes
+/// `None` its own way: a lock that cannot be told of is not taken to be stale.
 #[cfg(unix)]
-pub fn exists(pid: Pid) -> bool {
-    pid > 0 && signal_to(pid, 0).map_or_else(|error| error.raw_os_error() == Some(libc::EPERM), |()| true)
+pub fn seen(pid: Pid) -> Option<bool> {
+    Some(pid > 0 && signal_to(pid, 0).map_or_else(|error| error.raw_os_error() == Some(libc::EPERM), |()| true))
 }
 
-/// Whether a program is there needs `OpenProcess` (M4), which also answers for one of another user; until then it cannot tell, and says no.
+/// Asking after a program by its number needs `OpenProcess` (M4), which also answers for one of another user; until then it cannot tell.
 #[cfg(windows)]
-pub fn exists(pid: Pid) -> bool {
+pub fn seen(pid: Pid) -> Option<bool> {
     let _ = pid;
-    false
+    None
+}
+
+/// `seen`, for a caller to whom a program that cannot be asked after is not there.
+pub fn exists(pid: Pid) -> bool {
+    seen(pid).unwrap_or(false)
+}
+
+/// The number of the process that started this one, which is what a hook of an agent that runs outside Cursio starts from to find the agent above it.
+#[cfg(unix)]
+pub fn parent_id() -> u32 {
+    std::os::unix::process::parent_id()
+}
+
+/// Windows has no call that gives it in one step (the snapshot of the processes does, `CreateToolhelp32Snapshot`: M4), so until then it is `0`, the
+/// number that no process has, and what looks for the agent above finds none.
+#[cfg(windows)]
+pub fn parent_id() -> u32 {
+    0
 }
 
 /// Asks every program of the group `pgid` (the number of the one that began it, see `own_group`) to end (`SIGTERM`).
@@ -327,6 +347,13 @@ mod tests {
     }
 
     #[test]
+    fn the_parent_is_the_process_that_started_this_one() {
+        // SAFETY: getppid takes nothing and cannot fail.
+        assert_eq!(parent_id(), unsafe { libc::getppid() } as u32);
+        assert!(parent_id() > 0);
+    }
+
+    #[test]
     fn a_program_that_leads_a_session_is_the_leader_of_a_session_and_a_group_of_its_own() {
         let mut command = Command::new("sleep");
         command.arg("60").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
@@ -344,11 +371,12 @@ mod tests {
         let mut child = sleeper();
         let pid = child.id() as Pid;
         assert!(exists(pid) && exists(std::process::id() as Pid), "programs that run are there");
+        assert_eq!((seen(pid), seen(std::process::id() as Pid)), (Some(true), Some(true)));
         let _ = kill_hard(pid);
         child.wait().unwrap();
         assert!(!exists(pid), "what was waited for is gone");
         for number in [0, -1, 0x7fff_fff0] {
-            assert!(!exists(number), "{number}");
+            assert_eq!((exists(number), seen(number)), (false, Some(false)), "{number}");
         }
     }
 
@@ -382,6 +410,8 @@ mod windows_tests {
             assert!(error.to_string().ends_with("is not available on Windows yet"), "{error}");
         }
         assert!(!is_alive(4242) && !is_group_alive(4242) && !exists(4242));
+        assert_eq!(seen(4242), None, "it cannot be asked, which is not the same as no");
+        assert_eq!(parent_id(), 0, "no process has the number 0");
     }
 
     #[test]

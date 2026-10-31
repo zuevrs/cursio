@@ -238,9 +238,9 @@ pub(crate) fn clean_after_crashes(target: &Path) {
 
 /// Whether a process of that number is there (it may be another account's: that is there too). A number that no process has is one.
 pub(crate) fn is_running(process: u32) -> bool {
-    let Ok(process) = i32::try_from(process) else { return true };
-    // SAFETY: signal 0 is not sent, it only asks whether the process could be.
-    unsafe { libc::kill(process, 0) == 0 || Error::last_os_error().raw_os_error() != Some(libc::ESRCH) }
+    let Some(process) = i32::try_from(process).ok().filter(|process| *process > 0) else { return true };
+    // A process that cannot be asked after is taken to be there, so that what it left is not taken from it.
+    crate::os_process::seen(process) != Some(false)
 }
 
 /// The new file, with its bytes and its mode from the first moment (one made with the usual mode and changed after is readable by
