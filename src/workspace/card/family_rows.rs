@@ -63,8 +63,8 @@ pub(super) fn running_passes(filter: &Filter, agent: &str, said: &[&str]) -> boo
     if !filter.agents.is_empty() && !filter.agents.contains(&agent_key(agent)) {
         return false;
     }
-    let hay = format!("{} {agent}", said.join(" ")).to_lowercase();
-    filter.text.split_whitespace().all(|word| hay.contains(&word.to_lowercase()))
+    let hay = crate::fold::lower(&format!("{} {agent}", said.join(" ")));
+    filter.text.split_whitespace().all(|word| hay.contains(&crate::fold::lower(word)))
 }
 
 /// Which lines of the Running list stay under a filter. `shape` has a line each: its key and, when another pane began it, its head's key;

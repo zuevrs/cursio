@@ -83,14 +83,14 @@ fn rank(thread: &Thread, typed: &str) -> Option<u8> {
     if typed.is_empty() {
         return Some(0);
     }
-    let name = thread.name.to_lowercase();
+    let name = crate::fold::lower(&thread.name);
     if name.starts_with(typed) {
         Some(0)
     } else if name.split(|ch: char| !ch.is_alphanumeric()).any(|word| word.starts_with(typed)) {
         Some(1)
     } else if name.contains(typed) {
         Some(2)
-    } else if thread.product.name().to_lowercase().contains(typed) {
+    } else if crate::fold::lower(thread.product.name()).contains(typed) {
         Some(3)
     } else {
         None
@@ -116,7 +116,7 @@ pub fn offers(all: &[Thread], typed: &str, most: usize) -> Vec<Thread> {
     if for_another_kind(typed) {
         return Vec::new();
     }
-    let typed = typed.trim().to_lowercase();
+    let typed = crate::fold::lower(typed.trim());
     let mut found: Vec<(u8, usize, &Thread)> = all.iter().enumerate().filter_map(|(at, thread)| rank(thread, &typed).map(|rank| (rank, at, thread))).collect();
     // `all` is the newest first already, and the sort is stable by place.
     found.sort_by_key(|(rank, at, _)| (*rank, *at));

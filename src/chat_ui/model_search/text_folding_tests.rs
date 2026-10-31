@@ -14,16 +14,10 @@ fn in_a_title(pair: &Pair) -> Outcome {
 
 #[test]
 fn the_search_of_the_model_menu_folds_the_whole_text_and_finds_it_as_text() {
-    let golden = "YYY--Y---Y--Y--YYY--Y-YYYYYYY--Y--Y---YY-Y-YY-YYYYYYY--YYYY";
+    let golden = "YYY--YYY-Y--Y--YYY--Y-YYYYYYYYYYYYY---YY-Y-YY-YYYYYYY--YYYY";
     let deviations = [
-        "ru_short_i_two_in_text",
-        "ru_short_i_two_in_query",
         "tr_dotted_capital_for_i",
         "tr_i_for_dotted_capital",
-        "vi_stacked_apart_in_text",
-        "vi_stacked_apart_in_query",
-        "ko_jamo_query_for_syllables",
-        "ko_syllable_query_for_jamo",
         "flag_across_two_flags",
         "zero_width_space_in_a_word",
     ];
@@ -40,4 +34,9 @@ fn ten_thousand_models_are_looked_through_in_a_bounded_time() {
             assert!(kept <= rows.len(), "{query:?}");
         }
     });
+}
+
+#[test]
+fn a_letter_and_its_mark_apart_are_one_letter_in_the_search_of_the_model_menu() {
+    pairs::spellings("model menu list", in_a_title);
 }

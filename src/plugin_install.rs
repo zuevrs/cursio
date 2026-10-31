@@ -109,7 +109,9 @@ mod headless_rank {
         if wanted.is_empty() {
             return Some(0);
         }
-        let text = text.to_lowercase();
+        // Both in the one form, as the window's palette holds them (a letter and its mark, typed, are the letter that is one character in a name).
+        let text = crate::fold::lower(text);
+        let wanted = crate::fold::lower(&wanted);
         if text
             .split(|ch: char| !ch.is_alphanumeric())
             .any(|word| word.starts_with(&wanted))
@@ -119,7 +121,8 @@ mod headless_rank {
         (wanted.chars().count() >= 3 && text.contains(&wanted)).then_some(4)
     }
 
-    pub fn fuzzy(query: &str, text: &str) -> Option<(i32, Vec<usize>)> {
+    // Both texts are in the one form (`fold::form`) when they get here: `goto.rs` takes them through it, as the window's palette does.
+    pub fn fuzzy_folded(query: &str, text: &str) -> Option<(i32, Vec<usize>)> {
         let wanted: Vec<char> = query
             .chars()
             .filter(|ch| !ch.is_whitespace())

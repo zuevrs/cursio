@@ -22,16 +22,10 @@ fn in_a_thread_name(pair: &Pair) -> Outcome {
 
 #[test]
 fn a_thread_is_offered_by_its_name_folded_as_a_whole() {
-    let golden = "YYY--Y---Y--Y--YYY--Y-YYYYYYY--Y--Y---YY-Y-YY-YYYYYYY--YY--";
+    let golden = "YYY--YYY-Y--Y--YYY--Y-YYYYYYYYYYYYY---YY-Y-YY-YYYYYYY--YY--";
     let deviations = [
-        "ru_short_i_two_in_text",
-        "ru_short_i_two_in_query",
         "tr_dotted_capital_for_i",
         "tr_i_for_dotted_capital",
-        "vi_stacked_apart_in_text",
-        "vi_stacked_apart_in_query",
-        "ko_jamo_query_for_syllables",
-        "ko_syllable_query_for_jamo",
         "flag_across_two_flags",
         "zero_width_space_in_a_word",
         "no_break_space_typed_as_space",
@@ -47,4 +41,9 @@ fn ten_thousand_threads_are_looked_through_in_a_bounded_time() {
             assert!(offers(&all, query, 24).len() <= 24, "{query:?}");
         }
     });
+}
+
+#[test]
+fn a_letter_and_its_mark_apart_are_one_letter_in_the_threads_of_an_at() {
+    pairs::spellings("at thread", in_a_thread_name);
 }

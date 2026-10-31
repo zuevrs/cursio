@@ -207,18 +207,18 @@ impl SharedBlock {
         }
         match self {
             Self::Prose(words) | Self::Heading(_, words) | Self::Quote(words) => {
-                chat_msgs::plain_of(words.as_ref()).to_lowercase().contains(needle_lower)
+                crate::fold::lower(&chat_msgs::plain_of(words.as_ref())).contains(needle_lower)
             }
-            Self::Code { code, .. } => code.to_lowercase().contains(needle_lower),
+            Self::Code { code, .. } => crate::fold::lower(code).contains(needle_lower),
             Self::List(items) => items
                 .iter()
-                .any(|b| chat_msgs::plain_of(b.text.as_ref()).to_lowercase().contains(needle_lower)),
+                .any(|b| crate::fold::lower(&chat_msgs::plain_of(b.text.as_ref())).contains(needle_lower)),
         }
     }
 }
 
 pub(super) fn first_matching_part(blocks: &[SharedBlock], query: &str) -> usize {
-    let needle = query.trim().to_lowercase();
+    let needle = crate::fold::lower(query.trim());
     if needle.is_empty() {
         return 0;
     }

@@ -125,7 +125,7 @@ impl Find {
             self.last_tail_sig = tail_sig;
             return;
         }
-        let needle = self.query.to_lowercase();
+        let needle = crate::fold::lower(&self.query);
         let pairs = super::govern::PermissionPairs::of(items);
         let can_narrow = !self.last_needle.is_empty()
             && needle.contains(&self.last_needle)
@@ -341,7 +341,7 @@ fn contains_folded(haystack: &str, needle_lower: &str) -> bool {
         }
         false
     } else {
-        haystack.to_lowercase().contains(needle_lower)
+        crate::fold::lower(haystack).contains(needle_lower)
     }
 }
 

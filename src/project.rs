@@ -199,11 +199,11 @@ pub fn entries_in(files: &[String], dir: &str) -> Vec<Entry> {
 /// The files that a search by name finds, the closest first: a file with exactly that name, one whose name begins with
 /// it, one that has it in its name, then one that has it anywhere in its path (shorter paths before longer).
 pub fn search<'a>(files: &'a [String], query: &str) -> Vec<&'a String> {
-    let wanted = query.trim().to_lowercase();
+    let wanted = crate::fold::lower(query.trim());
     let mut hits: Vec<(u8, usize, &String)> = files
         .iter()
         .filter_map(|path| {
-            let lower = path.to_lowercase();
+            let lower = crate::fold::lower(path);
             let name = lower.rsplit('/').next().unwrap_or(&lower);
             let rank = if name == wanted {
                 0

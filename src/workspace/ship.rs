@@ -2535,12 +2535,12 @@ pub(super) fn check_name(check: &Check) -> String {
 /// names, the one typed whole first, then those that begin with it, then the others, each in the order git gave (the latest
 /// commit first); at most `MOST_CHOICES`, and how many more there are.
 pub(super) fn branch_choices<'a>(branches: &'a [gitops::BranchRef], query: &str) -> (Vec<&'a gitops::BranchRef>, usize) {
-    let query = query.trim().to_lowercase();
+    let query = crate::fold::lower(query.trim());
     let mut found: Vec<(u8, &gitops::BranchRef)> = branches
         .iter()
         .filter(|branch| !branch.remote)
         .filter_map(|branch| {
-            let name = branch.name.to_lowercase();
+            let name = crate::fold::lower(&branch.name);
             let rank = if name == query {
                 0
             } else if name.starts_with(&query) {
