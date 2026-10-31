@@ -890,6 +890,11 @@ impl Workspace {
         let now = Instant::now();
         let mut let_go = false;
         for (id, pane) in self.panes.iter_mut() {
+            // No file and no shared memory is read for a pane that is not in the tab in front: nobody would see the picture
+            // (`ImageStore::set_seen`).
+            if let Ok(mut images) = pane.terminal.read(cx).images.lock() {
+                images.set_seen(shown.contains(id));
+            }
             match history_step(shown.contains(id), &mut pane.hidden_since, now, after) {
                 HistoryStep::Restore => pane.terminal.update(cx, |terminal, _| terminal.restore()),
                 HistoryStep::Wait => pane.view.update(cx, |view, cx| view.end_composition(cx)),

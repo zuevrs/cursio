@@ -199,6 +199,8 @@ mod empty_window_keys_tests;
 mod fold_long_output_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod lens_switch_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod images_in_view_tests;
 mod command_line;
 mod project_lock;
 #[cfg(all(test, feature = "offscreen"))]

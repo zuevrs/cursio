@@ -163,7 +163,8 @@ impl Placement {
 }
 
 /// Where the bytes of a transmitted Kitty picture are (`t`): in the payload (`d`, and the default), or in a file that the payload names
-/// (`f`; `t` too, which the terminal is to remove after it has read it). `O` and `S` say the part of a file that holds the picture.
+/// (`f`; `t` too, which the terminal is to remove after it has read it), or in the shared memory that it names (`s`). `O` and `S` say the part
+/// of the file or the object that holds the picture.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct Source {
     medium: Option<u8>,
@@ -199,6 +200,9 @@ pub struct ImageStore {
     pending_kitty: Option<PendingKitty>,
     /// The pane's program runs on another computer, so a file that it names is there and not here (`set_files_elsewhere`).
     elsewhere: bool,
+    /// The pane is not in front of the person (it is in a tab that is behind, or parked): no file and no shared memory is read for it
+    /// (`set_seen`). A new store is one of a pane that is seen, as it is for every pane until the window says otherwise.
+    unseen: bool,
     /// Why the last picture that a program named by a file was not taken, until one is (`refusal`), and whether the person was told.
     refused: Option<(String, bool)>,
     /// What the window drew of the images that have left the store, until it takes them (`take_retired`): there are never more than
@@ -217,6 +221,19 @@ impl ImageStore {
     /// program runs on this computer, which is every pane until this is said, reads what the program could read itself.
     pub fn set_files_elsewhere(&mut self, elsewhere: bool) {
         self.elsewhere = elsewhere;
+    }
+
+    /// Says whether the person can see the pane that this store is of. What a program in a pane that cannot be seen names (a file, shared
+    /// memory) is not read: nobody would see the picture, and a program that is out of sight is not to have the window read for it. What it
+    /// sends in its own bytes is taken as it always was. The window says it when a tab comes to the front or goes behind.
+    pub fn set_seen(&mut self, seen: bool) {
+        self.unseen = !seen;
+    }
+
+    /// Whether files are read for this pane (`set_seen`).
+    #[cfg(test)]
+    pub fn in_view(&self) -> bool {
+        !self.unseen
     }
 
     /// Why the last picture that a program named by a file was not taken (it is not a regular file, it is too large, it is under the
@@ -242,19 +259,31 @@ impl ImageStore {
     fn bytes_of(&mut self, source: Source, payload: Vec<u8>) -> Option<Vec<u8>> {
         let medium = match source.medium {
             None | Some(b'd') => return Some(payload),
-            Some(medium @ (b'f' | b't')) => medium,
-            Some(b's') => {
-                self.refused_for("a picture in shared memory is not taken, send it as a file or directly".into());
-                return None;
-            }
+            Some(medium @ (b'f' | b't' | b's')) => medium,
             Some(other) => {
                 self.refused_for(format!("the way {:?} of sending a picture is not known", char::from(other)));
                 return None;
             }
         };
+        if self.unseen {
+            self.refused_for("the pane is not in view, so no file or shared memory is read for it, send the picture directly".into());
+            return None;
+        }
         if self.elsewhere {
             self.refused_for("the file is on another computer than this one, send the picture directly".into());
             return None;
+        }
+        if medium == b's' {
+            return match files::read_shared(&payload, source.offset, source.size) {
+                Ok(bytes) => {
+                    self.refused = None;
+                    Some(bytes)
+                }
+                Err(words) => {
+                    self.refused_for(words);
+                    None
+                }
+            };
         }
         match files::read(&payload, source.offset, source.size) {
             Ok(taken) => {
@@ -690,7 +719,24 @@ impl ImageStore {
         col: u16,
         history_size: usize,
     ) -> Option<u32> {
-        // The payload is the picture, or the name of the file that holds it (`t=f`, `t=t`).
+        // A picture that is named by a file or by shared memory has the pixels that s and v say, or it is no picture (see `check_named_size`):
+        // what s and v ask for is looked at before anything is read, so that a size that no store could hold costs no read at all.
+        let named = matches!(source.medium, Some(b'f' | b't' | b's'));
+        if named && matches!(format, 24 | 32) {
+            let inside = (1..=MAX_IMAGE_DIM).contains(&width) && (1..=MAX_IMAGE_DIM).contains(&height);
+            if !inside || raw_size(format, width, height).is_none_or(|size| size > MAX_BYTES) {
+                self.refused_for("the size that s and v say is more than a terminal keeps".into());
+                return None;
+            }
+        }
+        // An object of shared memory is a whole number of pages long, so one that holds raw pixels and says no S is read for the pixels that s
+        // and v say and no further: its size is what the program said, but for the size that it was given by the system.
+        let said_size = source.size;
+        let mut source = source;
+        if source.medium == Some(b's') && source.size.is_none() && compression.is_none() {
+            source.size = raw_size(format, width, height).map(|size| size as u64);
+        }
+        // The payload is the picture, or the name of the file (`t=f`, `t=t`) or of the shared memory (`t=s`) that holds it.
         let decoded = decode_base64(encoded)?;
         let decoded = self.bytes_of(source, decoded)?;
         let raw = match compression {
@@ -698,9 +744,21 @@ impl ImageStore {
             Some(b'z') => decompress_zlib(&decoded, MAX_BYTES)?,
             Some(_) => return None,
         };
+        let mut raw = raw;
+        if named && !self.check_named_size(source.medium, said_size, format, compression, width, height, &mut raw) {
+            return None;
+        }
         let (pixel_format, w, h) = match format {
             100 => {
-                let (pw, ph) = image_dimensions(&raw).unwrap_or((width.max(1), height.max(1)));
+                let read = image_dimensions(&raw);
+                // What a program names is read to be drawn, so a file or an object of shared memory that holds no picture is no picture: it is
+                // refused, and not kept as a sliver of one pixel. A program that sends the bytes itself keeps what it always had.
+                if named && read.is_none() {
+                    let place = if source.medium == Some(b's') { "shared memory" } else { "file" };
+                    self.refused_for(format!("the {place} does not hold a picture"));
+                    return None;
+                }
+                let (pw, ph) = read.unwrap_or((width.max(1), height.max(1)));
                 (PixelFormat::Png, if width > 0 { width } else { pw }, if height > 0 { height } else { ph })
             }
             24 => (PixelFormat::Rgb, width, height),
@@ -712,6 +770,37 @@ impl ImageStore {
             self.place_image(image_id, placement_id, line, col, history_size, cols, rows, None, None);
         }
         Some(image_id)
+    }
+
+    /// Whether what a file or shared memory held is as many bytes as the raw pixels that s and v say (`format` 24 or 32; a PNG says its own size):
+    /// a file is exactly that, an object of shared memory at least that (a system gives it a whole number of pages, and only what s and v ask for
+    /// is taken), and an `S` that is no more than the size that s and v say is the one that a program that means what it says gives. A size that
+    /// does not match is no picture that the program meant, and the reason is kept (`refused_for`). What is kept of a picture that does is its
+    /// pixels and no more (`raw` is cut to them).
+    #[allow(clippy::too_many_arguments)]
+    fn check_named_size(
+        &mut self,
+        medium: Option<u8>,
+        said_size: Option<u64>,
+        format: u32,
+        compression: Option<u8>,
+        width: u32,
+        height: u32,
+        raw: &mut Vec<u8>,
+    ) -> bool {
+        let Some(size) = raw_size(format, width, height) else { return true };
+        let shared = medium == Some(b's');
+        let held = raw.len();
+        let wrong_length = if shared { held < size } else { held != size };
+        // S is the size of what is read, which is the compressed size when the data is compressed.
+        let wrong_said = compression.is_none() && said_size.is_some_and(|said| said != size as u64);
+        if wrong_length || wrong_said {
+            let place = if shared { "shared memory" } else { "file" };
+            self.refused_for(format!("the {place} does not hold the {size} bytes that s and v say"));
+            return false;
+        }
+        raw.truncate(size);
+        true
     }
 
     /// Parses and executes an iTerm2 inline image payload (`File=...:<base64>`, after `OSC 1337 ;`).
@@ -761,6 +850,16 @@ impl ImageStore {
         self.place_image(image_id, None, line, col, history_size, cols, rows, width_px, height_px);
         Some(image_id)
     }
+}
+
+/// The bytes that `width` by `height` pixels take in the raw format `format` (24 or 32 bits), none for another format or a size that is no number.
+fn raw_size(format: u32, width: u32, height: u32) -> Option<usize> {
+    let per_pixel = match format {
+        24 => 3,
+        32 => 4,
+        _ => return None,
+    };
+    (width as usize).checked_mul(height as usize)?.checked_mul(per_pixel)
 }
 
 /// Whether a Kitty graphics payload (what follows `ESC _ G`) is a question (`a=q`): a program that wants to draw a picture asks whether
@@ -1671,6 +1770,10 @@ mod tests {
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "term_images_retire_tests.rs"]
 mod retire_tests;
+
+#[cfg(test)]
+#[path = "term_images_shared_tests.rs"]
+mod shared_tests;
 
 #[cfg(test)]
 #[path = "term_images_kitty_media_tests.rs"]
