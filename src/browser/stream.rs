@@ -118,6 +118,9 @@ pub enum Header {
     Cursor { shape: String },
     /// The browser is going away.
     Bye { text: String },
+    /// The page that is shown has stood at `url` for five seconds and speaks of a passkey or a security key beside a way to sign in, which this
+    /// browser cannot give: the window may offer the person's own browser, where those work.
+    Passkey { url: String },
 }
 
 #[derive(Debug, Clone, PartialEq)]
