@@ -1,0 +1,159 @@
+//! A file's path written out in a program's output: `src/main.rs`, `./a/b.rs:12`, `crates/x/lib.rs:7:9`, `/home/me/p/x.py:3` (`build100_g3`, t6).
+//! ⌘-click on one opens the file in the viewer beside the panes, at its line, when the file is there. The underline and the click are only for what
+//! is there (a path under the pointer while ⌘ is held costs one look at the disk), so a word that looks like a path and is not one is just a word.
+//!
+//! What this file decides is the text and the disk, and nothing about cells or clicks: where a path begins and ends around one character of a line
+//! (`written_around`, bounded to `LONGEST` characters on each side, so a line of a million characters is not scanned) and where it is on this Mac
+//! (`resolve`: the pane's folder first, then the project's, and never a path that leaves both). `links::file_at` turns that into the cells of a
+//! link and the view does the rest. A path with a space in its name is not found: where it ends is not told by the text.
+
+use std::ops::Range;
+use std::path::{Component, Path, PathBuf};
+
+/// The most characters of one run that are read as a path, on each side of the one that is asked about. A run that is longer (a minified line, a
+/// long word of base64) has no path in it that a person means.
+pub const LONGEST: usize = 1024;
+
+/// The most digits of a line or a column. A longer number is part of the name, not a place in the file.
+const DIGITS: usize = 7;
+
+/// A path as the program wrote it, the line and the column it named, and the characters of the text that it covers (the `:12:5` too, so that the
+/// underline is under all of it).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Written {
+    pub range: Range<usize>,
+    pub path: String,
+    pub line: Option<u32>,
+    pub column: Option<u32>,
+}
+
+/// What a path is written with: letters and digits of any script (a folder may be called anything), the few marks that file names have, and `:` for
+/// the line. A space, a quote, a bracket, a comma and an emoji end a path, so `(src/a.js:10:5)` is `src/a.js:10:5` and `a.rs, b.rs` is two.
+fn in_path(ch: char) -> bool {
+    ch.is_alphanumeric() || matches!(ch, '_' | '-' | '.' | '/' | '+' | '@' | '~' | ':')
+}
+
+/// The path that is written around the character `at` of a line of text, if one is: the run of path characters that holds it, without the full
+/// stop or the colon that ends a sentence, split into the path and the `:line` and `:line:column` after it. Nothing when the character is not on a
+/// run that looks like a path, or the run is longer than `LONGEST` on either side.
+pub fn written_around(text: &[char], at: usize) -> Option<Written> {
+    if !text.get(at).is_some_and(|ch| in_path(*ch)) {
+        return None;
+    }
+    let mut start = at;
+    while start > 0 && in_path(text[start - 1]) {
+        start -= 1;
+        if at - start > LONGEST {
+            return None;
+        }
+    }
+    let mut end = at + 1;
+    while end < text.len() && in_path(text[end]) {
+        end += 1;
+        if end - at > LONGEST {
+            return None;
+        }
+    }
+    // What ends a sentence is not part of the path, and a colon that begins the run (`::name`) is not either.
+    while end > start && matches!(text[end - 1], '.' | ':') {
+        end -= 1;
+    }
+    while start < end && text[start] == ':' {
+        start += 1;
+    }
+    if !(start..end).contains(&at) {
+        return None;
+    }
+    let token: String = text[start..end].iter().collect();
+    let (path, line, column) = split_place(&token);
+    looks_like_a_path(path, line.is_some()).then(|| Written { range: start..end, path: path.to_string(), line, column })
+}
+
+/// `path:line:column`, `path:line` or only the path. A number of more than `DIGITS` digits is a part of the name.
+fn split_place(token: &str) -> (&str, Option<u32>, Option<u32>) {
+    let number = |part: &str| -> Option<u32> {
+        if part.is_empty() || part.len() > DIGITS || !part.bytes().all(|byte| byte.is_ascii_digit()) {
+            return None;
+        }
+        part.parse().ok()
+    };
+    if let Some((rest, last)) = token.rsplit_once(':')
+        && let Some(last) = number(last)
+    {
+        if let Some((path, middle)) = rest.rsplit_once(':')
+            && let Some(line) = number(middle)
+        {
+            return (path, Some(line), Some(last));
+        }
+        return (rest, Some(last), None);
+    }
+    (token, None, None)
+}
+
+/// Whether the words can be a file's path at all, which is what makes the disk worth asking: no colon in the path itself (what is after one is a line, and
+/// `https://`, `mailto:` and `std::vec` are not files), not only dots and slashes, not a folder written with its slash at the end; a `/` in it, or an
+/// extension, or a line after it and a name that begins with a letter (`Makefile:12`).
+fn looks_like_a_path(path: &str, with_line: bool) -> bool {
+    if path.is_empty() || path.contains(':') || path.chars().all(|ch| matches!(ch, '.' | '/' | '~')) {
+        return false;
+    }
+    let name = path.rsplit('/').next().unwrap_or(path);
+    if name.is_empty() {
+        return false;
+    }
+    let extension = name.trim_start_matches('.').contains('.') || (name.starts_with('.') && name.chars().count() > 1);
+    path.contains('/') || extension || (with_line && name.starts_with(|ch: char| ch.is_alphabetic() || ch == '_'))
+}
+
+/// The path with its `.` taken out and its `..` taken in, by its words alone, with nothing asked of the disk.
+fn normal(path: &Path) -> PathBuf {
+    let mut out = PathBuf::new();
+    for part in path.components() {
+        match part {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                out.pop();
+            }
+            other => out.push(other.as_os_str()),
+        }
+    }
+    out
+}
+
+/// Where a written path is on this Mac, as a FILE that is there, or none. A relative path is looked for in the pane's folder first (where the program
+/// that wrote it was run) and then in the project's; an absolute one is itself. What goes out of both (a `..` that climbs out of them, an absolute path
+/// elsewhere, a link that leads out) is not found: what a program prints does not pick a file of the person's that is not in the project. A `~` is not
+/// opened out to the home folder, so `~/notes.md` is a name in the folder like any other.
+pub fn resolve(written: &str, folder: Option<&Path>, project: Option<&Path>) -> Option<PathBuf> {
+    let mut roots: Vec<PathBuf> = Vec::new();
+    for root in [folder, project].into_iter().flatten() {
+        let root = normal(root);
+        if root.is_absolute() && !roots.contains(&root) {
+            roots.push(root);
+        }
+    }
+    if roots.is_empty() || written.is_empty() || written.contains('\0') {
+        return None;
+    }
+    let asked = Path::new(written);
+    let candidates: Vec<PathBuf> = if asked.is_absolute() { vec![normal(asked)] } else { roots.iter().map(|root| normal(&root.join(asked))).collect() };
+    let found = candidates.into_iter().filter(|candidate| roots.iter().any(|root| candidate.starts_with(root))).find(|candidate| candidate.is_file())?;
+    // By its words the file is in the project; a link in it may lead out, and the real place is looked at once: spelled differently (`/tmp` for
+    // `/private/tmp`) it is still in, led out it is not.
+    let real = std::fs::canonicalize(&found).ok()?;
+    roots.iter().any(|root| std::fs::canonicalize(root).is_ok_and(|real_root| real.starts_with(real_root))).then_some(found)
+}
+
+/// The root of the project that a folder is in, by the nearest `.git` above it (a folder, or the file that a worktree has), looking at no more than
+/// `LEVELS` folders. None for a folder that is in no repository, and the pane's own folder is then the only place a relative path is looked for in.
+pub fn project_of(folder: &Path) -> Option<PathBuf> {
+    const LEVELS: usize = 64;
+    folder.ancestors().take(LEVELS).find(|dir| dir.join(".git").exists()).map(Path::to_path_buf)
+}
+
+/// Whether what runs in the pane is a way to another computer: the paths its screen shows are that computer's, and a file of the same name here
+/// is not the one they mean.
+pub fn is_a_way_to_another_computer(program: &str) -> bool {
+    let name = program.rsplit('/').next().unwrap_or(program);
+    matches!(name, "ssh" | "mosh" | "mosh-client" | "et" | "telnet" | "rlogin" | "sshpass" | "autossh")
+}

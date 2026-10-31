@@ -15,13 +15,28 @@ use alacritty_terminal::grid::Dimensions as _;
 use alacritty_terminal::index::Point;
 use alacritty_terminal::term::Term;
 use std::ops::Range;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+
+pub mod paths;
+#[cfg(test)]
+mod paths_tests;
 
 /// A link under the pointer: where it goes and the cells it covers.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Link {
     pub uri: String,
     pub span: Match,
+    /// The file that a path written in the text names (`file_at`): the link is that file, at a line, and not an address, so it is never given to
+    /// `open`, which would hand a plain word to the system.
+    pub file: Option<FileAt>,
+}
+
+/// A file that a path written in the output names and that is there on this Mac: where, and the line and the column that were written after it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FileAt {
+    pub path: PathBuf,
+    pub line: Option<usize>,
+    pub column: Option<usize>,
 }
 
 const SCHEMES: &[&str] = &["https://", "http://", "ftp://", "mailto:"];
@@ -183,6 +198,7 @@ pub fn link_at<T: EventListener>(term: &Term<T>, point: Point) -> Option<Link> {
                 start: logical.glyphs[first].first,
                 end: logical.glyphs[last].last,
             },
+            file: None,
         });
     }
 
@@ -197,7 +213,37 @@ pub fn link_at<T: EventListener>(term: &Term<T>, point: Point) -> Option<Link> {
                 start: logical.glyphs[range.start].first,
                 end: logical.glyphs[range.end - 1].last,
             },
+            file: None,
         })
+}
+
+/// The file that a path written in the text at a cell names, if it is there (`paths::resolve` in the pane's `folder` and the project that holds it): a
+/// link whose `file` says which, and whose cells are the path and the `:line:column` after it. The scan is of the run of path characters that holds the
+/// cell and no more (`paths::LONGEST` each way), and the disk is asked only for a run that looks like a path. An address or a link that the program
+/// marked is `link_at`'s, which is asked first.
+pub fn file_at<T: EventListener>(term: &Term<T>, point: Point, folder: &Path) -> Option<Link> {
+    let grid = term.grid();
+    if grid.columns() == 0 || point.line < grid.topmost_line() || point.line > grid.bottommost_line() || point.column.0 >= grid.columns() {
+        return None;
+    }
+    let mut logical = Logical::default();
+    lines::read_line(term, lines::line_start(term, point.line), &mut logical);
+    let index = logical.index_of(point)?;
+    let text = logical.chars();
+    let written = paths::written_around(&text, index)?;
+    let project = paths::project_of(folder);
+    let path = paths::resolve(&written.path, Some(folder), project.as_deref())?;
+    let place = |number: Option<u32>| number.map(|number| number as usize);
+    let (line, column) = (place(written.line), place(written.column));
+    let uri = match line {
+        Some(line) => format!("{}:{line}", path.display()),
+        None => path.display().to_string(),
+    };
+    Some(Link {
+        uri,
+        span: Match { start: logical.glyphs[written.range.start].first, end: logical.glyphs[written.range.end - 1].last },
+        file: Some(FileAt { path, line, column }),
+    })
 }
 
 #[cfg(test)]

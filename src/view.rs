@@ -232,6 +232,9 @@ pub enum TerminalViewEvent {
     /// Something is to be put on an agent's line: the failed command of a block whose "Ask Agent" chip (`block-fix-{id}`) was
     /// pressed, or the words that the bar over the prompt sends to an agent. Carries the text (`ask::text_for` made it).
     AskAgent(String),
+    /// ⌘ was held and a path in the output was clicked that names a file that is there on this Mac (`links::file_at`): the window opens it in the
+    /// viewer, at the line the output named. Nothing was sent to the program.
+    OpenFile { path: PathBuf, line: Option<usize> },
 }
 
 impl EventEmitter<TerminalViewEvent> for TerminalView {}
@@ -666,7 +669,24 @@ impl TerminalView {
         let terminal = self.terminal.read(cx);
         let term = terminal.term.lock();
         let offset = term.grid().display_offset() as i32;
-        links::link_at(&term, GridPoint::new(Line(self.line_on_row(row, offset)), Column(column)))
+        let point = GridPoint::new(Line(self.line_on_row(row, offset)), Column(column));
+        // An address or a link the program marked is first; a path of a file that is there is the one after it (`build100_g3`, t6).
+        links::link_at(&term, point).or_else(|| self.file_link_at(terminal, &term, point))
+    }
+
+    /// The path written at a cell that names a file that is there, in the pane's folder or its project (`links::file_at`). Not in a pane of another
+    /// computer, nor in one whose program is the way to another computer: the paths on its screen are that computer's, and a file of the same name
+    /// here is not the one they mean.
+    fn file_link_at<T: alacritty_terminal::event::EventListener>(
+        &self,
+        terminal: &Terminal,
+        term: &alacritty_terminal::term::Term<T>,
+        point: GridPoint,
+    ) -> Option<Link> {
+        if self.far.is_some() || terminal.process.as_deref().is_some_and(links::paths::is_a_way_to_another_computer) {
+            return None;
+        }
+        links::file_at(term, point, terminal.cwd.as_deref()?)
     }
 
     /// The line of the grid that is drawn on this row of the pane: the row less how far the pane is scrolled back, or, when blocks are
@@ -1721,10 +1741,14 @@ impl TerminalView {
             _ => return,
         };
 
-        // ⌘-click opens a link, even in a program that takes the mouse.
+        // ⌘-click opens a link, even in a program that takes the mouse. A path of a file is the window's to open (in the viewer, at its line):
+        // it is never given to `open`, which would hand a plain word to the system, and nothing of the click goes to the program.
         if button == Button::Left && event.modifiers.platform
             && let Some(link) = self.link_under(event.position, cx) {
-                links::open(&link.uri, cx);
+                match link.file {
+                    Some(file) => cx.emit(TerminalViewEvent::OpenFile { path: file.path, line: file.line }),
+                    None => links::open(&link.uri, cx),
+                }
                 return;
             }
 
@@ -3752,3 +3776,5 @@ mod long_fold_scan_window_tests;
 mod long_fold_first_row_window_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod block_cover_window_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod path_link_window_tests;
