@@ -13,6 +13,15 @@ mod alacritty;
 mod ghostty;
 mod plist;
 mod wezterm;
+mod herdr;
+mod key_files;
+mod keys;
+mod kitty;
+mod tmux;
+mod zellij;
+
+pub use key_files::{KeyFound, KeySource, keys_found};
+pub use keys::{KeyPlan, KeyRead, PrefixPlan};
 
 use crate::config::{CursorBlink, CursorShapeSetting};
 use crate::config_edit::{self, Change, Pick};
@@ -1502,3 +1511,5 @@ mod cursor_tests;
 mod own_files_tests;
 #[cfg(test)]
 mod disk_failure_tests;
+#[cfg(test)]
+mod keys_tests;

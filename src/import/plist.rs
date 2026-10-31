@@ -2,6 +2,7 @@
 //! a binary one is turned into XML by `plutil` (macOS's own, with its arguments as a list and a limit on the time), which
 //! is also how the colours and the font that Terminal.app archives in a profile (an NSKeyedArchiver blob) are read.
 
+use super::keys::{self, Gather, KeyPlan, KeyRead, Stroke};
 use super::{Colours, Imported, MOST_BYTES, Source, from_fractions};
 use crate::config::CursorShapeSetting;
 use std::path::Path;
@@ -455,6 +456,144 @@ pub fn parse_iterm(xml: &str) -> Result<Imported, String> {
         out.notes.push(format!("iTerm2's colour space ({}) is ignored: the numbers are used as they are, as sRGB", spaces.join(", ")));
     }
     Ok(out)
+}
+
+// ---- the keys of iTerm2 -----------------------------------------------------------------------------------------------
+
+/// One action of iTerm2's key map by its number: the words for the person, the command of Cursio's that does the same, and why there is none.
+pub(crate) struct ItermAction {
+    pub(crate) number: i64,
+    pub(crate) name: &'static str,
+    pub(crate) ours: Option<&'static str>,
+    pub(crate) why: &'static str,
+}
+
+const NO_TEXT: &str = "It types text into the program, and Cursio's keys run commands of the window";
+const NO_NUMBER: &str = "The sources that Cursio has do not agree on what this number is, and Cursio does not guess";
+
+/// The numbers of iTerm2's actions (`Action` of an entry of `GlobalKeyMap` or of a profile's `Keyboard Map`). A number that is not here is listed with that
+/// said. Numbers 0 to 3 are the cycle of tabs, panes or windows, and the sources do not agree which: they are listed, not mapped.
+pub(crate) const ITERM_ACTIONS: &[ItermAction] = &[
+    ItermAction { number: 0, name: "next (number 0)", ours: None, why: NO_NUMBER },
+    ItermAction { number: 1, name: "next (number 1)", ours: None, why: NO_NUMBER },
+    ItermAction { number: 2, name: "previous (number 2)", ours: None, why: NO_NUMBER },
+    ItermAction { number: 3, name: "previous (number 3)", ours: None, why: NO_NUMBER },
+    ItermAction { number: 10, name: "escape sequence", ours: None, why: NO_TEXT },
+    ItermAction { number: 11, name: "hex code", ours: None, why: NO_TEXT },
+    ItermAction { number: 12, name: "text", ours: None, why: NO_TEXT },
+    ItermAction { number: 13, name: "ignore", ours: None, why: "It makes iTerm2 ignore the key, and Cursio has no such key" },
+    ItermAction { number: 18, name: "select pane left", ours: Some("focus-pane-left"), why: "" },
+    ItermAction { number: 19, name: "select pane right", ours: Some("focus-pane-right"), why: "" },
+    ItermAction { number: 20, name: "select pane above", ours: Some("focus-pane-up"), why: "" },
+    ItermAction { number: 21, name: "select pane below", ours: Some("focus-pane-down"), why: "" },
+    ItermAction { number: 23, name: "toggle full screen", ours: None, why: "Cursio has no command for the full screen" },
+    ItermAction { number: 25, name: "select menu item", ours: None, why: "It chooses an item of iTerm2's menu, and Cursio's keys name commands" },
+    ItermAction { number: 26, name: "new window with profile", ours: None, why: "Cursio has no command for a window of its own" },
+    ItermAction { number: 27, name: "new tab with profile", ours: Some("new-tab"), why: "" },
+    ItermAction { number: 28, name: "split horizontally", ours: Some("split-down"), why: "" },
+    ItermAction { number: 29, name: "split vertically", ours: Some("split-right"), why: "" },
+    ItermAction { number: 30, name: "next pane", ours: Some("next-pane"), why: "" },
+    ItermAction { number: 31, name: "previous pane", ours: Some("previous-pane"), why: "" },
+    ItermAction { number: 33, name: "move tab left", ours: Some("move-tab-left"), why: "" },
+    ItermAction { number: 34, name: "move tab right", ours: Some("move-tab-right"), why: "" },
+    ItermAction { number: 35, name: "run coprocess", ours: None, why: "It starts a program, and Cursio's keys run commands of the window" },
+    ItermAction { number: 36, name: "find", ours: Some("find"), why: "" },
+    ItermAction { number: 49, name: "resize the pane", ours: None, why: "The sources do not say which way this number resizes, and Cursio does not guess" },
+    ItermAction { number: 50, name: "resize the pane", ours: None, why: "The sources do not say which way this number resizes, and Cursio does not guess" },
+    ItermAction { number: 51, name: "resize the pane", ours: None, why: "The sources do not say which way this number resizes, and Cursio does not guess" },
+    ItermAction { number: 52, name: "resize the pane", ours: None, why: "The sources do not say which way this number resizes, and Cursio does not guess" },
+    ItermAction { number: 53, name: "swap panes", ours: None, why: "The sources do not say which way this number swaps, and Cursio does not guess" },
+    ItermAction { number: 54, name: "swap panes", ours: None, why: "The sources do not say which way this number swaps, and Cursio does not guess" },
+    ItermAction { number: 55, name: "swap panes", ours: None, why: "The sources do not say which way this number swaps, and Cursio does not guess" },
+    ItermAction { number: 56, name: "swap panes", ours: None, why: "The sources do not say which way this number swaps, and Cursio does not guess" },
+    ItermAction { number: 63, name: "send snippet", ours: None, why: NO_TEXT },
+    ItermAction { number: 66, name: "sequence of actions", ours: None, why: "It runs more than one action, and a key of Cursio runs one" },
+    ItermAction { number: 73, name: "copy mode", ours: None, why: "Cursio has no copy mode" },
+];
+
+fn hex(text: &str) -> Option<u32> {
+    u32::from_str_radix(text.trim().trim_start_matches("0x").trim_start_matches("0X"), 16).ok()
+}
+
+/// The key of an entry of the map: `0x63-0x140000` is the character (or the arrow, or the function key) and the modifier flags added together, with a
+/// third number after them that is the keycode and is not read. Flags that are not one of the four modifiers (the number pad's, the function key's) are
+/// not read.
+fn iterm_stroke(name: &str) -> Result<Stroke, String> {
+    let mut parts = name.split('-');
+    let (Some(code), Some(flags)) = (parts.next().and_then(hex), parts.next().and_then(hex)) else {
+        return Err("It is not a key that Cursio can read".to_string());
+    };
+    let mut stroke = Stroke { ctrl: flags & 0x40000 != 0, alt: flags & 0x80000 != 0, cmd: flags & 0x100000 != 0, shift: flags & 0x20000 != 0, key: String::new() };
+    stroke.key = match code {
+        0xf700 => "up".to_string(),
+        0xf701 => "down".to_string(),
+        0xf702 => "left".to_string(),
+        0xf703 => "right".to_string(),
+        0xf704..=0xf726 => format!("f{}", code - 0xf704 + 1),
+        0xf727 => "insert".to_string(),
+        0xf728 => "delete".to_string(),
+        0xf729 => "home".to_string(),
+        0xf72b => "end".to_string(),
+        0xf72c => "pageup".to_string(),
+        0xf72d => "pagedown".to_string(),
+        0x0d | 0x03 => "enter".to_string(),
+        0x1b => "escape".to_string(),
+        0x09 => "tab".to_string(),
+        0x20 => "space".to_string(),
+        0x7f => "backspace".to_string(),
+        0x01..=0x1f => return Err("It is a control character, not a key that has a name Cursio knows".to_string()),
+        other => {
+            let ch = char::from_u32(other).ok_or_else(|| "It is not a key that Cursio can read".to_string())?;
+            // iTerm2 stores the character that the key types, so with Shift held it is `}` where the key is `]`.
+            keys::key_word(&(if stroke.shift { keys::unshifted(ch) } else { ch }).to_string())?
+        }
+    };
+    Ok(stroke)
+}
+
+fn iterm_entries(map: Option<&Plist>, gather: &mut Gather) {
+    let Some(Plist::Dict(entries)) = map else { return };
+    for (name, entry) in entries {
+        let number = entry.get("Action").and_then(Plist::whole).unwrap_or(-1);
+        let action = ITERM_ACTIONS.iter().find(|action| action.number == number);
+        let does = action.map_or_else(|| format!("action {number}"), |action| action.name.to_string());
+        let stroke = iterm_stroke(name);
+        let shown = match &stroke {
+            Ok(stroke) => stroke.id(),
+            Err(_) => name.clone(),
+        };
+        let plan = match (stroke, action) {
+            (Ok(stroke), Some(ItermAction { ours: Some(command), .. })) => match stroke.chord() {
+                Ok(word) => KeyPlan::mapped(&shown, &does, command, word),
+                Err(why) => KeyPlan::left(&shown, &does, why),
+            },
+            (Err(why), _) => KeyPlan::left(&shown, &does, why),
+            (_, Some(action)) => KeyPlan::left(&shown, &does, action.why),
+            (_, None) => KeyPlan::left(&shown, &does, format!("Cursio has no command for iTerm2's action {number}")),
+        };
+        let id = match iterm_stroke(name) {
+            Ok(stroke) => stroke.id(),
+            Err(_) => name.to_ascii_lowercase(),
+        };
+        gather.add(id, plan);
+    }
+}
+
+/// The keys of iTerm2's preferences: `GlobalKeyMap`, then the `Keyboard Map` of the profile that `parse_iterm` reads (a key of the profile is over one of
+/// the global map). Nothing else of the file is looked at.
+pub fn keys_iterm(xml: &str) -> Result<KeyRead, String> {
+    let root = parse_plist(xml)?;
+    let mut gather = Gather::default();
+    iterm_entries(root.get("GlobalKeyMap"), &mut gather);
+    if let Some(Plist::Array(profiles)) = root.get("New Bookmarks") {
+        let wanted = root.get("Default Bookmark Guid").and_then(Plist::text);
+        let chosen = profiles.iter().find(|profile| wanted.is_some() && profile.get("Guid").and_then(Plist::text) == wanted).or(profiles.first());
+        iterm_entries(chosen.and_then(|profile| profile.get("Keyboard Map")), &mut gather);
+        if profiles.len() > 1 {
+            gather.note("Only the keys of the default profile are read");
+        }
+    }
+    Ok(gather.finish())
 }
 
 // ---- Terminal.app -----------------------------------------------------------------------------------------------------

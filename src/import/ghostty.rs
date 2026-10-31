@@ -2,6 +2,7 @@
 //! A `theme` names a file in one of Ghostty's theme folders; it is read when it is there, and what the config says itself
 //! is laid over it.
 
+use super::keys::{self, Gather, KeyPlan, KeyRead, Rule, Stroke};
 use super::{Colours, Imported, MOST_LINE, MOST_LINES, Source, colour};
 use crate::config::{CursorBlink, CursorShapeSetting};
 use std::path::{Path, PathBuf};
@@ -219,6 +220,168 @@ pub fn parse(text: &str, theme: &dyn Fn(&str) -> Option<String>) -> Imported {
         );
     }
     out.finish()
+}
+
+// ---- the keys ---------------------------------------------------------------------------------------------------------------------
+
+/// Ghostty's actions, with the word that tells a kind of one from another (`new_split:right` is `new_split` and the word `right`), and the command of
+/// Cursio's that does the same.
+pub(crate) const KEY_RULES: &[Rule] = &[
+    Rule { theirs: "new_tab", ours: "new-tab" },
+    Rule { theirs: "close_tab", ours: "close-tab" },
+    Rule { theirs: "close_surface", ours: "close-pane" },
+    Rule { theirs: "next_tab", ours: "next-tab" },
+    Rule { theirs: "previous_tab", ours: "previous-tab" },
+    Rule { theirs: "move_tab -1", ours: "move-tab-left" },
+    Rule { theirs: "move_tab 1", ours: "move-tab-right" },
+    Rule { theirs: "new_split right", ours: "split-right" },
+    Rule { theirs: "new_split down", ours: "split-down" },
+    Rule { theirs: "goto_split left", ours: "focus-pane-left" },
+    Rule { theirs: "goto_split right", ours: "focus-pane-right" },
+    Rule { theirs: "goto_split up", ours: "focus-pane-up" },
+    Rule { theirs: "goto_split down", ours: "focus-pane-down" },
+    Rule { theirs: "goto_split next", ours: "next-pane" },
+    Rule { theirs: "goto_split previous", ours: "previous-pane" },
+    Rule { theirs: "toggle_split_zoom", ours: "zoom-pane" },
+    Rule { theirs: "equalize_splits", ours: "equalize-panes" },
+    Rule { theirs: "resize_split left", ours: "resize-pane-left" },
+    Rule { theirs: "resize_split right", ours: "resize-pane-right" },
+    Rule { theirs: "resize_split up", ours: "resize-pane-up" },
+    Rule { theirs: "resize_split down", ours: "resize-pane-down" },
+    Rule { theirs: "increase_font_size", ours: "bigger-text" },
+    Rule { theirs: "decrease_font_size", ours: "smaller-text" },
+    Rule { theirs: "reset_font_size", ours: "actual-text-size" },
+    Rule { theirs: "copy_to_clipboard", ours: "copy" },
+    Rule { theirs: "paste_from_clipboard", ours: "paste" },
+    Rule { theirs: "select_all", ours: "select-all" },
+    Rule { theirs: "clear_screen", ours: "clear-screen" },
+    Rule { theirs: "jump_to_prompt -1", ours: "previous-prompt" },
+    Rule { theirs: "jump_to_prompt 1", ours: "next-prompt" },
+    Rule { theirs: "quit", ours: "quit" },
+];
+
+/// `cmd+t=new_tab` as the trigger and the action. The `=` that parts them is the first one that does not end a modifier: `ctrl+==increase_font_size`
+/// is the key `ctrl+=`.
+fn trigger_and_action(value: &str) -> Option<(&str, &str)> {
+    let mut from = 0;
+    while let Some(found) = value[from..].find('=') {
+        let at = from + found;
+        let trigger = &value[..at];
+        if !trigger.is_empty() && !trigger.ends_with('+') && !trigger.ends_with('>') {
+            return Some((trigger.trim(), value[at + 1..].trim()));
+        }
+        from = at + 1;
+    }
+    None
+}
+
+/// One key of a trigger: `ctrl+shift+t`, `cmd+physical:a`, `super+arrow_left`.
+fn key_stroke(text: &str) -> Result<Stroke, String> {
+    let (mods, key) = keys::split_plus(text);
+    let mut stroke = Stroke::default();
+    for word in mods.split('+').filter(|word| !word.is_empty()) {
+        match keys::modifier(word) {
+            Some(Ok(modifier)) => stroke.hold(modifier),
+            Some(Err(why)) => return Err(why),
+            None => return Err(format!("Cursio does not know the modifier {}", keys::shown(word))),
+        }
+    }
+    stroke.key = keys::key_word(key.strip_prefix("physical:").unwrap_or(key))?;
+    Ok(stroke)
+}
+
+/// What an action comes to: a command of Cursio's, or why there is none. `None` is `unbind`, which takes the key away.
+fn key_action(action: &str) -> Option<Result<&'static str, String>> {
+    let (name, arg) = action.split_once(':').map_or((action, ""), |(name, arg)| (name, arg.trim()));
+    let words: Vec<String> = arg.split(',').map(|word| word.trim().to_string()).filter(|word| !word.is_empty()).collect();
+    match name {
+        "unbind" => return None,
+        "ignore" => return Some(Err("It makes Ghostty ignore the key, and Cursio has no such key".to_string())),
+        "text" | "csi" | "esc" => return Some(Err("It types text into the program, and Cursio's keys run commands of the window".to_string())),
+        "goto_tab" => {
+            return Some(match arg.parse::<i64>().ok().and_then(keys::tab_id) {
+                Some(command) => Ok(command),
+                None => Err("Cursio goes to a tab by its number from one to nine".to_string()),
+            });
+        }
+        "close_tab" if !words.is_empty() && words[0] != "this" => return Some(Err("It closes other tabs than this one, and Cursio's key closes this one".to_string())),
+        "new_split" if matches!(words.first().map(String::as_str), Some("left" | "up" | "auto")) => {
+            return Some(Err("Cursio splits to the right or below, and Ghostty's key splits another way".to_string()));
+        }
+        _ => {}
+    }
+    Some(match keys::best(KEY_RULES, name, &words) {
+        Some(rule) => Ok(rule.ours),
+        None => Err(format!("Cursio has no command for Ghostty's {}", keys::shown(name))),
+    })
+}
+
+/// The keys of a Ghostty config: its `keybind` lines.
+pub fn keys(text: &str) -> KeyRead {
+    let mut gather = Gather::default();
+    let (lines, long, cut) = keys::lines_of(text);
+    keys::say_limits(&mut gather, long, cut);
+    for (_, line) in lines {
+        let Some((name, value)) = pair(line) else { continue };
+        if name != "keybind" {
+            continue;
+        }
+        if value == "clear" {
+            gather.note("The file clears Ghostty's own keys: only the keys it writes are read");
+            continue;
+        }
+        let Some((trigger, action)) = trigger_and_action(&value) else { continue };
+        let (mut text, mut global) = (trigger, false);
+        loop {
+            match text.split_once(':') {
+                Some(("global", rest)) => {
+                    global = true;
+                    text = rest;
+                }
+                Some(("all" | "unconsumed" | "performable", rest)) => text = rest,
+                _ => break,
+            }
+        }
+        let strokes: Vec<Result<Stroke, String>> = text.split('>').map(key_stroke).collect();
+        // The key as one word whatever the file spelled: a binding and the unbind of it meet there.
+        let id = if strokes.iter().all(Result::is_ok) {
+            strokes.iter().flatten().map(Stroke::id).collect::<Vec<_>>().join(">")
+        } else {
+            text.to_ascii_lowercase()
+        };
+        let Some(outcome) = key_action(action) else {
+            gather.unbind(&id);
+            continue;
+        };
+        if global {
+            gather.add(id, KeyPlan::left(trigger, action, "A key that works in every program of the Mac, and Cursio's keys work in its window"));
+            continue;
+        }
+        if let Some(why) = strokes.iter().find_map(|stroke| stroke.as_ref().err()) {
+            gather.add(id, KeyPlan::left(trigger, action, why.clone()));
+            continue;
+        }
+        let strokes: Vec<Stroke> = strokes.into_iter().flatten().collect();
+        match (strokes.as_slice(), outcome) {
+            ([only], Ok(command)) => match only.chord() {
+                Ok(word) => gather.add(id, KeyPlan::mapped(trigger, action, command, word)),
+                Err(why) => gather.add(id, KeyPlan::left(trigger, action, why)),
+            },
+            ([first, second], Ok(command)) => match first.chord() {
+                Ok(leader) => {
+                    let first_text = text.split('>').next().unwrap_or(text).to_string();
+                    gather.add_after(id, (leader, first_text), KeyPlan::mapped(trigger, action, command, second.chain()));
+                }
+                Err(why) => gather.add(id, KeyPlan::left(trigger, action, why)),
+            },
+            (more, Ok(_)) if more.len() > 2 => {
+                gather.add(id, KeyPlan::left(trigger, action, format!("A sequence of {} keys, and Cursio has a prefix and one key after it", more.len())));
+            }
+            (_, Err(why)) => gather.add(id, KeyPlan::left(trigger, action, why)),
+            (_, Ok(_)) => {}
+        }
+    }
+    gather.finish()
 }
 
 #[cfg(test)]
