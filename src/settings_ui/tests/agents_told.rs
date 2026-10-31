@@ -19,3 +19,14 @@ fn the_more_of_the_agents_page_opens_for_a_switch_of_this_pack_that_is_on() {
 fn the_more_of_the_agents_page_stays_shut_for_a_switch_of_this_pack_that_says_what_is_so_already() {
     assert!(!opens("agents_name_tabs = false"), "the default in as many words is no reason to open More");
 }
+
+// t4: a line of the note that is turned off is a setting that is not as it starts, so it is never behind a fold that is shut; the file that
+// says what is so already (every line on) is no reason.
+#[test]
+fn the_more_of_the_agents_page_opens_for_a_line_of_the_note_that_is_off_and_not_for_one_that_is_on() {
+    for line in crate::hint::Line::SWITCHED {
+        let key = line.key();
+        assert!(opens(&format!("{key} = false")), "{key} is off and More stays shut");
+        assert!(!opens(&format!("{key} = true")), "{key} is on, as it starts");
+    }
+}

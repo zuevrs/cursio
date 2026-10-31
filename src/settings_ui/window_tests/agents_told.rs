@@ -62,7 +62,9 @@ fn the_row_of_the_switch_for_naming_tabs_stands_under_the_note_and_says_that_a_t
     let (_guard, handle, view) = settings_window(cx, Page::Agents, &Config::default());
     let (titles, off_words) = rows_of_more(cx, handle, &view, "Agents name their tabs");
     let note = titles.iter().position(|title| *title == "Note at the start of a session").expect("the row of the note is there");
-    assert_eq!(titles.get(note + 1), Some(&"Agents name their tabs"), "it comes right under the note that it is a line of: {titles:?}");
+    // Mended to the NEW fact (build105, t4): the five lines that have a switch of their own come right under the note, and the row for
+    // naming, the sixth line, comes after them; it was right under the note when there were no rows for the five.
+    assert_eq!(titles.get(note + 6), Some(&"Agents name their tabs"), "it comes after the five lines of the note it is a line of: {titles:?}");
     assert_eq!(titles.iter().filter(|title| **title == "Agents name their tabs").count(), 1, "one row: {titles:?}");
     let off_words = off_words.expect("the row has words under its title");
     assert!(off_words.starts_with("Off:") && off_words.contains("A name that you typed always stays"), "{off_words}");
@@ -73,4 +75,60 @@ fn the_row_of_the_switch_for_naming_tabs_stands_under_the_note_and_says_that_a_t
     let (_, on_words) = rows_of_more(cx, handle, &view, "Agents name their tabs");
     let on_words = on_words.expect("the row has words under its title");
     assert!(on_words.starts_with("On:") && on_words.contains("two to four words") && on_words.contains("A name that you typed stays"), "{on_words}");
+}
+
+// ---- t4: the five lines of the note ---------------------------------------------------------------------------------------------------
+
+#[gpui_kit::test]
+fn the_five_lines_of_the_note_have_a_row_each_under_the_note_and_say_what_the_line_tells(cx: &mut TestAppContext) {
+    use crate::hint::Line;
+    use crate::settings_ui::teach_page::tell_line_words;
+    let (_guard, handle, view) = settings_window(cx, Page::Agents, &Config::default());
+    let (titles, words) = rows_of_more(cx, handle, &view, "Tell it where it is");
+    let note = titles.iter().position(|title| *title == "Note at the start of a session").expect("the row of the note is there");
+    let rows: Vec<&str> = Line::SWITCHED.iter().map(|line| tell_line_words(*line).title).collect();
+    assert_eq!(&titles[note + 1..note + 6], rows.as_slice(), "the five rows come right under the note, in the order of its lines: {titles:?}");
+    // The note is off: each says so, so that a switch that is on and tells nothing is not a riddle.
+    let words = words.expect("the row has words under its title");
+    assert!(words.starts_with("That it is in a Cursio pane") && words.ends_with("Said when the note is on"), "{words}");
+    drop(_guard);
+
+    // The note is on: the row says what the line tells and no more.
+    let on = Config { tell_agents: true, ..Config::default() };
+    let (_guard, handle, view) = settings_window(cx, Page::Agents, &on);
+    let (_, words) = rows_of_more(cx, handle, &view, "Tell it where it is");
+    assert_eq!(words.as_deref(), Some("That it is in a Cursio pane, with other agents in the tab"));
+}
+
+#[gpui_kit::test]
+fn a_press_on_the_switch_of_a_line_picks_that_lines_key_and_nothing_else(cx: &mut TestAppContext) {
+    use crate::hint::Line;
+    use crate::settings_ui::teach_page::tell_line_words;
+    let (_guard, handle, view) = settings_window(cx, Page::Agents, &Config::default());
+    let (picked, _listening) = listen(cx, &view);
+    super::agents_calm::open_more(cx, handle, &view);
+    let body = drawn(cx, handle).at("settings-body");
+    let mut expected = Vec::new();
+    for line in Line::SWITCHED {
+        let name = tell_line_words(line).probe;
+        let boxes = page_down_to(cx, handle, &view, name);
+        let switch = boxes.at(name);
+        assert!(switch.y >= body.y && switch.bottom() <= body.bottom(), "{name} is in the page's window: {body:?} {switch:?}");
+        click(cx, handle, name);
+        expected.push(Pick::TellLine(line, false));
+        assert_eq!(*picked.borrow(), expected, "a press on {name} picks its key and no other");
+    }
+}
+
+#[gpui_kit::test]
+fn a_line_that_the_file_turned_off_shows_its_switch_off_and_a_press_turns_it_on(cx: &mut TestAppContext) {
+    use crate::hint::Line;
+    let off = Config { tell_agents: true, tell_pictures: false, ..Config::default() };
+    let (_guard, handle, view) = settings_window(cx, Page::Agents, &off);
+    let (picked, _listening) = listen(cx, &view);
+    // The fold opens by itself for a line that is off (`more_is_set`); `open_more` presses nothing when it is open already.
+    super::agents_calm::open_more(cx, handle, &view);
+    page_down_to(cx, handle, &view, "tell-pictures");
+    click(cx, handle, "tell-pictures");
+    assert_eq!(*picked.borrow(), [Pick::TellLine(Line::Pictures, true)]);
 }

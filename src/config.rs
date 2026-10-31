@@ -1995,6 +1995,14 @@ pub struct Config {
     /// lowercase words joined by hyphens) while it handles the first request that names the work. Off unless the person turns it on
     /// (`build105`); a name that a person typed in the strip is never replaced either way (`workspace/tab_naming.rs`).
     pub agents_name_tabs: bool,
+    /// The five lines of the note that `tell_agents` lets the hook say, each with a switch of its own (`build105`, t4): what the agent is told of
+    /// where it is, of when and how to act, of plugins, of pictures in a question, and of the mark on another agent's text. All on is the note
+    /// as it always was; one off takes only its line out of the note (`note_kept`, `hint::note_of`).
+    pub tell_where: bool,
+    pub tell_act: bool,
+    pub tell_plugins: bool,
+    pub tell_pictures: bool,
+    pub tell_sender: bool,
     /// The words of the asks of the Changes view (`[prompts]`).
     pub prompts: PromptsConfig,
     /// Whether the file still has old `[[rig]]` tables that are now ignored.
@@ -2158,6 +2166,11 @@ impl Default for Config {
             resume_agents: true,
             tell_agents: false,
             agents_name_tabs: false,
+            tell_where: true,
+            tell_act: true,
+            tell_plugins: true,
+            tell_pictures: true,
+            tell_sender: true,
             prompts: PromptsConfig::default(),
             legacy_rig_tables: 0,
             agents_may_focus: false,
@@ -2221,15 +2234,33 @@ impl Config {
         self.dock_badge_counts.unwrap_or_default()
     }
 
-    /// What an agent that starts in a Cursio pane is told, or `None` when it is told nothing (`build105`, t1): the note when `tell_agents`
-    /// is on, with the line that asks it to name its tab when `agents_name_tabs` is on; and, when the note is off but a person asked for the
-    /// naming, that one line alone, since turning the switch on and hearing nothing of it would be no answer.
-    pub fn session_note(&self) -> Option<String> {
-        match (self.tell_agents, self.agents_name_tabs) {
-            (true, name_tabs) => Some(crate::hint::note(name_tabs)),
-            (false, true) => Some(crate::hint::NAME_LINE.to_string()),
-            (false, false) => None,
+    /// Whether this line of the note is said when the note is (`tell_where` to `tell_sender`; the line that asks for a name is
+    /// `agents_name_tabs`).
+    pub fn tells(&self, line: crate::hint::Line) -> bool {
+        use crate::hint::Line;
+        match line {
+            Line::Where => self.tell_where,
+            Line::Act => self.tell_act,
+            Line::Plugins => self.tell_plugins,
+            Line::Pictures => self.tell_pictures,
+            Line::Sender => self.tell_sender,
+            Line::Name => self.agents_name_tabs,
         }
+    }
+
+    /// The lines that the switches keep, whatever `tell_agents` says: the five that each have a key, and the one that asks for a name.
+    pub fn note_kept(&self) -> crate::hint::Kept {
+        crate::hint::Line::IN_ORDER.into_iter().fold(crate::hint::Kept::NONE, |kept, line| kept.with(line, self.tells(line)))
+    }
+
+    /// What an agent that starts in a Cursio pane is told, or `None` when it is told nothing (`build105`, t1 and t4): the lines that the
+    /// switches keep when `tell_agents` is on (all five unless a switch is off), with the line that asks it to name its tab when
+    /// `agents_name_tabs` is on; and, when the note is off but a person asked for the naming, that one line alone, since turning the switch on
+    /// and hearing nothing of it would be no answer. The note is put together in one place, `hint::note_of`; a note with no line is none.
+    pub fn session_note(&self) -> Option<String> {
+        let kept = self.note_kept();
+        let kept = if self.tell_agents { kept } else { crate::hint::Kept::NONE.with(crate::hint::Line::Name, kept.has(crate::hint::Line::Name)) };
+        Some(crate::hint::note_of(kept)).filter(|note| !note.is_empty())
     }
 
     /// Whether Cursio asks GitHub and the places of the installed agents, once a day at its start, which versions are the newest, and
@@ -2574,6 +2605,16 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # four lowercase words joined by hyphens) while it handles the first request that names the work. Off: agents leave the names
 # of the tabs alone. A name that you typed in the strip is never replaced, on or off.
 # agents_name_tabs = false
+
+# The five lines of the note that tell_agents lets an agent be told at the start of a session, each with a
+# switch: where it is (tell_where), when and how to act (tell_act), how to write a plugin (tell_plugins),
+# that a question may show a picture (tell_pictures), and that text from another agent is not yours
+# (tell_sender). All on is the note as it always was; one off takes only its line out of the note.
+# tell_where = true
+# tell_act = true
+# tell_plugins = true
+# tell_pictures = true
+# tell_sender = true
 
 # Secure Keyboard Entry (macOS): while it is on, no other program can read what you type into Cursio. This is the
 # same switch as the item of that name in the Cursio menu: on keeps it on whenever the Cursio window is in front.
