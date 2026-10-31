@@ -391,6 +391,8 @@ pub enum Pick {
     ThemeLight(config::ThemeChoice),
     /// The same for a dark system (`theme_dark`).
     ThemeDark(config::ThemeChoice),
+    /// The program that a new Terminal pane runs in place of the login shell (`terminal_command`); empty takes the key out.
+    TerminalCommand(String),
 }
 
 /// A number as it is written in the file: what was clicked to, and not the
@@ -671,6 +673,8 @@ impl Pick {
             Pick::ThemeLight(choice) => one("", "theme_light", Setting::Text(choice.word().to_string())),
             Pick::ThemeDark(config::ThemeChoice::Auto) => vec![Change::Unset { table: "", key: "theme_dark" }],
             Pick::ThemeDark(choice) => one("", "theme_dark", Setting::Text(choice.word().to_string())),
+            Pick::TerminalCommand(text) if text.trim().is_empty() => vec![Change::Unset { table: "", key: "terminal_command" }],
+            Pick::TerminalCommand(text) => one("", "terminal_command", Setting::Text(text.trim().to_string())),
         }
     }
 

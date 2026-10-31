@@ -75,6 +75,7 @@ impl Server {
             tsp: false,
             revive: None,
             parent_pane: None,
+            program: None,
         };
         // The new pane stands under the old one's parent and is a Manager if the old one was, and is no new start of a helper: not a line of the
         // Manager's feed, not a place of its caps (`start_carrying` reads this as it reads a replacement that a window asked for).

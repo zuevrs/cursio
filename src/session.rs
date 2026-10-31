@@ -2806,6 +2806,7 @@ mod tests {
             tsp: false,
             revive: None,
             parent_pane: None,
+            program: None,
         }
     }
 

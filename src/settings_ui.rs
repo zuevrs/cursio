@@ -70,6 +70,7 @@ mod lit_row;
 mod selection_rows;
 mod theme_pair;
 mod visits;
+mod terminal_command_row;
 #[cfg(all(test, feature = "offscreen"))]
 mod window_tests;
 #[cfg(all(test, feature = "offscreen"))]
@@ -765,6 +766,8 @@ pub struct SettingsView {
     selection: selection_rows::Fields,
     /// The pages that were visited, to walk back and forward over (`visits.rs`): the two buttons at the left of the head, ⌘[ and ⌘].
     visits: visits::Visits,
+    /// The field of the Terminal page's block `Terminal command` (`terminal_command_row.rs`, the key `terminal_command`).
+    terminal_command: Entity<Field>,
 }
 
 impl SettingsView {
@@ -786,6 +789,11 @@ impl SettingsView {
         let machine_name = cx.new(|cx| Field::new("Name", theme, 13.0, window, cx));
         let machine_host = cx.new(|cx| Field::new(page_words::MACHINE_HOST_HINT, theme, 13.0, window, cx));
         let search = cx.new(|cx| Field::new("Search", theme, 13.0, window, cx));
+        let terminal_command = cx.new(|cx| {
+            let mut field = Field::new("A program, like fish or tmux new -A -s main", theme, 13.0, window, cx);
+            field.preset(&config.terminal_command, window, cx);
+            field
+        });
         let library = library_page::LibraryPage::new(theme, window, cx);
         let catalogue = catalogue_page::CataloguePage::new(config, theme, window, cx);
         let search_changes = cx.subscribe(&search, |this, _, _: &FieldEvent, cx| {
@@ -885,6 +893,7 @@ impl SettingsView {
             scope: project_scope::Scope::All,
             selection,
             visits: visits::Visits::new(initial_page),
+            terminal_command,
         };
         window.focus(&view.focus, cx);
         let mut view = view;
@@ -1129,6 +1138,7 @@ impl SettingsView {
                 &self.machine_name,
                 &self.machine_host,
                 &self.history_file,
+                &self.terminal_command,
                 &self.fallback,
                 &self.root_field,
                 &self.search,
@@ -1381,6 +1391,7 @@ impl SettingsView {
         out.push_str(&format!("  keep awake: {}\n", self.config.keep_awake.word()));
         out.push_str(&format!("  theme pair: light {}, dark {}\n", self.config.theme_light.word(), self.config.theme_dark.word()));
         out.push_str(&self.visits.told());
+        out.push_str(&format!("  terminal command: {:?}\n", self.config.terminal_command));
         if !self.expanded_advanced.is_empty() {
             let mut open: Vec<&str> = self.expanded_advanced.iter().copied().collect();
             open.sort_unstable();
@@ -1934,13 +1945,14 @@ impl SettingsView {
         let in_host = self.machine_host.read(cx).focus.is_focused(window);
         let in_search = self.search.read(cx).focus.is_focused(window);
         let in_history = self.history_file.read(cx).focus.is_focused(window);
+        let in_terminal_command = self.terminal_command.read(cx).focus.is_focused(window);
         let in_fallback = self.fallback.read(cx).focus.is_focused(window);
         let in_root = self.root_field.read(cx).focus.is_focused(window);
         let in_selection = self.selection.has_keyboard(window, cx);
         let in_library = self.library_has_keyboard(window, cx);
         let in_catalogue = self.catalogue_has_keyboard(window, cx);
         let in_schedule = self.schedule_has_keyboard(window, cx);
-        let in_field = in_program || in_name || in_command || in_machine || in_host || in_search || in_history || in_root || in_fallback
+        let in_field = in_program || in_name || in_command || in_machine || in_host || in_search || in_history || in_terminal_command || in_root || in_fallback
             || in_selection
             || in_library
             || in_catalogue
@@ -1972,7 +1984,7 @@ impl SettingsView {
                 } else if in_root && !self.root_field.read(cx).text().is_empty() {
                     self.root_note = None;
                     self.root_field.update(cx, |field, cx| field.clear(window, cx));
-                } else if escape_defocuses_field(in_history, in_fallback || in_selection) {
+                } else if escape_defocuses_field(in_history || in_terminal_command, in_fallback || in_selection) {
                     window.focus(&self.focus, cx);
                 } else if in_library && self.library_escape(window, cx) {
                     // The field of the library's form was emptied.
@@ -2002,6 +2014,10 @@ impl SettingsView {
             }
             "enter" if in_history => {
                 self.use_history_file(window, cx);
+                cx.stop_propagation();
+            }
+            "enter" if in_terminal_command => {
+                self.use_terminal_command(window, cx);
                 cx.stop_propagation();
             }
             "enter" if in_fallback => {
@@ -3654,6 +3670,7 @@ impl SettingsView {
                     "scrollback history save disk persist restore restart crash lines private colours folder only you can read",
                     None,
                 ),
+                ("Terminal command", String::new(), terminal_command_row::TERMINAL_COMMAND_WORDS, None),
             ],
             Page::Agents => {
                 let orchestration = &self.config.orchestration;

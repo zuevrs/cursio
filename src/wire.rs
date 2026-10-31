@@ -283,6 +283,18 @@ pub struct Spawn {
     /// The parent pane that spawned this one (when started while `CURSIO_PANE` is set or as a subagent).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parent_pane: Option<u32>,
+    /// The program and its words that the pane runs in place of the login shell (`terminal_command`, build104 t5): the first is a path from the root, as
+    /// the window found it. A window from before there was one does not say, and the pane is the login shell.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub program: Option<Vec<String>>,
+}
+
+impl Spawn {
+    /// What the pane is asked to run in place of the login shell: a program that begins with a path from the root (nothing is left to a PATH to
+    /// look up: the window looked), and never an empty list.
+    pub fn program_to_run(&self) -> Option<&[String]> {
+        self.program.as_deref().filter(|words| words.first().is_some_and(|first| std::path::Path::new(first).is_absolute()))
+    }
 }
 
 fn always() -> bool {
@@ -1382,12 +1394,47 @@ mod tests {
             tsp: false,
             revive: None,
             parent_pane: None,
+            program: None,
         };
         let mut value = serde_json::to_value(&spawn).unwrap();
         assert_eq!(value["history_at_once"], false);
         value.as_object_mut().unwrap().remove("history_at_once");
         let old: Spawn = serde_json::from_value(value).unwrap();
         assert!(old.history_at_once, "it was always told, before");
+    }
+
+    #[test]
+    fn a_spawn_with_no_program_says_nothing_of_one_and_a_program_travels_whole() {
+        let mut spawn = Spawn {
+            pane: 1,
+            cols: 80,
+            rows: 24,
+            cell_w: 8,
+            cell_h: 16,
+            cwd: None,
+            input: None,
+            scrollback: 100,
+            history_at_once: true,
+            shell_integration: true,
+            tsp: false,
+            revive: None,
+            parent_pane: None,
+            program: None,
+        };
+        let value = serde_json::to_value(&spawn).unwrap();
+        assert!(value.get("program").is_none(), "a pane that is the login shell says nothing of a program");
+        let old: Spawn = serde_json::from_value(value).unwrap();
+        assert_eq!(old.program, None, "a window from before there was one is the login shell");
+        assert_eq!(old.program_to_run(), None);
+        spawn.program = Some(vec!["/Users/me/My Programs/fish".into(), "-l".into(), "two words".into(), String::new()]);
+        let back: Spawn = serde_json::from_value(serde_json::to_value(&spawn).unwrap()).unwrap();
+        assert_eq!(back, spawn);
+        assert_eq!(back.program_to_run().map(<[String]>::len), Some(4));
+        // A program that is not a path from the root, and an empty list, are not run: the login shell starts.
+        for words in [vec![], vec!["fish".to_string()], vec![String::new()], vec!["./fish".to_string()], vec!["~/fish".to_string()]] {
+            spawn.program = Some(words.clone());
+            assert_eq!(spawn.program_to_run(), None, "{words:?}");
+        }
     }
 
     #[test]
@@ -1406,6 +1453,7 @@ mod tests {
             tsp: false,
             revive: Some(2),
             parent_pane: Some(1),
+            program: Some(vec!["/usr/local/bin/fish".into(), "-l".into()]),
         });
         let bytes = control(&request);
         let Incoming::Request(read) = read_raw(&mut &bytes[..]).unwrap().into_incoming().unwrap()

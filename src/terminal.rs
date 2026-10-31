@@ -382,6 +382,9 @@ pub struct Terminal {
     _loading_timer: Option<Task<()>>,
     /// What this window knows of the pane being held by another window at another size (`cede`, build108 t4).
     cede: crate::cede::Cede,
+    /// The program and its words that this pane is asked to run in place of the login shell (`terminal_command`, build104 t5): none is the login
+    /// shell. It is sent once, with the request that starts the pane, and kept to be read.
+    pub program: Option<Vec<String>>,
 }
 
 impl Terminal {
@@ -597,6 +600,7 @@ impl Terminal {
             loading_due: false,
             _loading_timer: None,
             cede: Default::default(),
+            program: None,
         }
     }
 
@@ -1639,6 +1643,7 @@ impl Terminal {
             tsp: self.tsp,
             revive: self.revive,
             parent_pane: None,
+            program: self.program.clone(),
         });
         self.link = Link::Live;
         self.sent = Some(wanted);

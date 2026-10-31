@@ -161,7 +161,9 @@ impl Workspace {
     /// A tab with a plain shell, in the folder of the pane in front: New Terminal, and what New Tab is where `new_tab` says `terminal`.
     pub(super) fn new_terminal_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let cwd = self.current_directory(cx);
-        self.open_tab(cwd, None, window, cx);
+        // The one door that asks for the program of `terminal_command` (`terminal_program.rs`): the login shell where there is none.
+        let program = self.terminal_program(cwd.as_deref(), cx);
+        self.open_tab_with_program(cwd, None, program, window, cx);
     }
 
     /// The first tab of a window that has no tab to restore (a new home, or saved tabs that are all gone), and of nothing else. Where a new tab
@@ -175,7 +177,9 @@ impl Workspace {
         if self.machine.is_none() && self.config.new_tab() == NewTabOpens::Thread {
             self.open_thread_tab_in(dir, true, window, cx);
         } else {
-            self.open_tab(dir, None, window, cx);
+            // The shell of `new_tab = "terminal"` is a new Terminal too: it runs the program of `terminal_command` (none on another computer).
+            let program = self.terminal_program(dir.as_deref(), cx);
+            self.open_tab_with_program(dir, None, program, window, cx);
         }
     }
 

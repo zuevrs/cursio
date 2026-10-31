@@ -381,10 +381,13 @@ mod theme_pair_tests;
 // `Change keybinding...`: the list of the commands whose keys can be changed, and the pick that asks for the recorder (`build104` t2).
 mod keybinding_pick;
 mod version_copy;
+mod terminal_program;
 #[cfg(all(test, feature = "offscreen"))]
 mod keybinding_pick_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod version_copy_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod terminal_program_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
