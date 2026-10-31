@@ -1143,6 +1143,12 @@ impl SettingsView {
         cx.notify();
     }
 
+    /// Which scheme the sheet is drawn in, for the tests of the shell that say a sheet that is open turns with the Mac.
+    #[cfg(test)]
+    pub(crate) fn wears(&self) -> &'static str {
+        self.theme.scheme
+    }
+
     pub fn set_theme(&mut self, theme: Theme, cx: &mut Context<Self>) {
         if self.theme != theme {
             self.theme = theme;

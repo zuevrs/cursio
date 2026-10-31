@@ -228,7 +228,7 @@ impl ThemeChoice {
         }
     }
 
-    /// `scheme`, with `auto` moving between the two looks that the person named (`theme_light`, `theme_dark`) where either is said.
+    /// `scheme`, with `auto` moving between the two looks of the pair (`theme_light`, `theme_dark`; Cursio's own for a side that is not said).
     /// Any other choice is as it was: a named look is fixed, and the pair is not read.
     #[cfg(feature = "gui")]
     pub fn scheme_in(self, system: crate::theme::Appearance, pair: ThemePair) -> &'static crate::theme::Scheme {
@@ -254,8 +254,9 @@ pub struct ThemePair {
 }
 
 impl ThemePair {
-    /// Whether the person said either side. Only then does a window in `auto` follow the system while it is open: plain `auto`
-    /// stays what it was, the system's look at the moment Cursio opens.
+    /// Whether the person said either side. No window asks any more (fix157 t2: plain `auto` follows the system too, in Cursio's own two
+    /// looks, so a side that is not said is no reason to stand still); only the tests of the file's keys say what is and is not said.
+    #[cfg(test)]
     pub fn is_set(self) -> bool {
         self.light != ThemeChoice::Auto || self.dark != ThemeChoice::Auto
     }
@@ -2393,8 +2394,8 @@ pub struct Config {
     /// half runs a command (`keymap/chains.rs`, `keymap/listen.rs`). Not said, chains are off and no key changes. `Config::parse` copies it to `keys.prefix`.
     pub keymap_prefix: Option<String>,
     /// With `theme = "auto"`, the look worn while the system is light, and the one worn while it is dark: the id of a named look, as
-    /// `theme` says it. Either one said, the window follows the system between the two while it is open; a side not said (or an id
-    /// that is no scheme) is Cursio's own for it. Neither said, `auto` is the system's look when Cursio opens. A named `theme` ignores both.
+    /// `theme` says it. The window follows the system between the two while it is open; a side not said (or an id that is no scheme) is
+    /// Cursio's own for it, so with neither said it follows between Cursio's own two. A named `theme` ignores both.
     #[serde(deserialize_with = "theme_side")]
     pub theme_light: ThemeChoice,
     #[serde(deserialize_with = "theme_side")]
@@ -2952,11 +2953,11 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # theme = "auto"
 
 # While the theme is "auto": the look worn while the system is light, and the one
-# worn while it is dark, each the id of a named look as above. Say either one
-# and the window follows the system between the two while it is open, with no
-# restart; a side that is left out is Cursio's own for it. Say neither and
-# "auto" is the system's look when Cursio opens, as it was. A named theme above
-# ignores both. An id that is not known is Cursio's own look for that side.
+# worn while it is dark, each the id of a named look as above. The window follows
+# the system between the two while it is open, with no restart; a side that is
+# left out is Cursio's own for it, so with neither said "auto" follows the system
+# between Cursio's own two. A named theme above ignores both. An id that is not
+# known is Cursio's own look for that side.
 # theme_light = "solarized-light"
 # theme_dark = "nord"
 
