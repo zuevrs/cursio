@@ -282,6 +282,8 @@ mod search;
 mod secure_input;
 #[cfg(feature = "gui")]
 mod session;
+// The local socket of the session server, and the turn on a file, for every system (Windows has no Unix socket in the standard library).
+mod os_socket;
 #[cfg(feature = "gui")]
 mod settings_search;
 #[cfg(feature = "gui")]
