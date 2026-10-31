@@ -12,12 +12,21 @@ impl Workspace {
             Command::SplitRight => self.split(Axis::Columns, window, cx),
             Command::SplitDown => self.split(Axis::Rows, window, cx),
             Command::ClosePane => {
-                if let Some(tab) = self.tabs.get(self.active) {
+                if self.front_is_chosen() {
+                    // Tabs were chosen and the one in front is among them: the key is for the lot (`tab_select.rs`).
+                    self.request_close_chosen(false, window, cx);
+                } else if let Some(tab) = self.tabs.get(self.active) {
                     let id = tab.focused;
                     self.request_close_pane(id, false, window, cx);
                 }
             }
-            Command::CloseTab => self.request_close_tab(self.active, window, cx),
+            Command::CloseTab => {
+                if self.front_is_chosen() {
+                    self.request_close_chosen(false, window, cx);
+                } else {
+                    self.request_close_tab(self.active, window, cx);
+                }
+            }
             Command::RenameTab => self.start_rename(self.active, window, cx),
             Command::GroupTabs => self.group_tabs(cx),
             Command::FoldProject => self.fold_front_project(window, cx),

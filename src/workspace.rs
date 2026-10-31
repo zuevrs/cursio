@@ -315,6 +315,10 @@ mod tab_history_tests;
 // The x of the tab in front is drawn at rest (`build96`, t2).
 #[cfg(all(test, feature = "offscreen"))]
 mod tab_x_tests;
+// Choosing several tabs at once and closing them together (`build96`, t3).
+mod tab_select;
+#[cfg(all(test, feature = "offscreen"))]
+mod tab_select_tests;
 // One command folds every project but the one in front (`build96`, t4).
 #[cfg(all(test, feature = "offscreen"))]
 mod fold_all_tests;
@@ -1320,6 +1324,8 @@ pub struct Workspace {
     /// How long each Thread has been quiet, for the one that may let its agent go (`asleep_watch.rs`).
     idle: asleep_watch::Idle,
     awake: awake::Awake,
+    /// The tabs that were chosen with Cmd-click and Shift-click, to be closed together (`tab_select.rs`); never saved.
+    chosen: tab_select::Chosen,
 }
 
 /// Where the commands that were run are: in the files of this Mac, or on the
@@ -1722,6 +1728,8 @@ impl Render for Workspace {
             slot.1 = beside.thread;
         }
         self.files.beside_seen.set(beside);
+        // A tab that went by a way that does not know of the choice (parked, moved into another tab) is let go of.
+        self.forget_gone_chosen();
         // A header that was carried is let go of when the drag is over, whichever way it ended.
         if !cx.has_active_drag() {
             self.put_down_pane();
@@ -1740,6 +1748,8 @@ impl Render for Workspace {
             }))
             // A key typed while a float is over the pane that has the keyboard: the float turns see-through over where the person types.
             .capture_key_down(cx.listener(|this, _: &KeyDownEvent, _, cx| this.float_key(cx)))
+            // Escape lets the chosen tabs go (`tab_select.rs`); the key goes on to whoever it is for.
+            .capture_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| this.chosen_key(event, cx)))
             .on_action(cx.listener(Self::on_new_tab))
             .on_action(cx.listener(Self::on_new_terminal))
             .on_action(cx.listener(Self::on_close_tab))

@@ -377,6 +377,8 @@ impl Workspace {
                             )
                         })
                 });
+                // A tab that was chosen with others wears the fill of the one in front (`tab_select.rs`).
+                let selected = self.is_chosen(tab.id);
                 // Flat on the bar at rest, a tone when pointed at, and the pane's own tone, raised, when it is the one in front: no line
                 // goes round it and nothing marks its edge.
                 let chip = div()
@@ -404,9 +406,9 @@ impl Workspace {
                     .gap(px(controls::SM))
                     .rounded(px(design::R_CONTROL))
                     .cursor_pointer()
-                    .when(active, |this| this.picked_pill(&theme));
+                    .when(active || selected, |this| this.picked_pill(&theme));
                 // What is pointed at is lit, and fades where motion is wanted: the one fill of the frame.
-                let chip = controls::lit_on(chip, ElementId::from(("tab", tab.id)), active, design::R_CONTROL, Tone::Ground, &theme, window, cx);
+                let chip = controls::lit_on(chip, ElementId::from(("tab", tab.id)), active || selected, design::R_CONTROL, Tone::Ground, &theme, window, cx);
                 let menu_open = self.sidebar.menu.is_some() || self.mark_menu.is_some();
                 // What the tab says of itself is on a card that comes when the chip is rested on, and stays for a link to be clicked (never
                 // while a menu of the tabs is open: the menu and the card are never up together).
@@ -418,11 +420,7 @@ impl Workspace {
                     .when_some(card, |this, card| this.hoverable_tooltip(card))
                     .when(!renaming, |this| {
                         this.on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
-                            if event.click_count() >= 2 {
-                                this.start_rename(ix, window, cx);
-                            } else {
-                                this.select_tab_at(ix, window, cx);
-                            }
+                            this.click_tab(ix, event.modifiers(), event.click_count() >= 2, window, cx);
                         }))
                         .on_drag(carried, move |carried, _, _, cx| {
                             cx.new(|_| TabGhost::new(carried.label.clone(), theme))
@@ -449,6 +447,8 @@ impl Workspace {
                         this.drop_pane_on_tab(carried.id, ix, window, cx);
                     }))
                     .when(layout::keep_zoom(tab.zoomed, &tab.root).is_some(), |this| this.child(self.zoom_dot(ix)))
+                    // What a script reads of the choice: a mark with no size, in the chip of each chosen tab.
+                    .when(selected, |this| this.child(probe::named(div().absolute().size(px(0.0)), move || format!("tab-select-{ix}"))))
                     // A right click opens the menu of the tab (the tile in it still marks its pane at once).
                     .when(!renaming, |this| {
                         let id = tab.id;
@@ -516,7 +516,7 @@ impl Workspace {
                     .when(!renaming && !tab.pinned, |this| {
                         // The picked pill is lit one step above the pane's and the one under the pointer is lit already: the close's own
                         // states are a step further than either.
-                        let on = if active { Tone::Floating } else { Tone::Ground };
+                        let on = if active || selected { Tone::Floating } else { Tone::Ground };
                         let close = controls::small_button(("tab-close", tab.id), assets::CLOSE, theme).on(on).lifted();
                         // The tab in front has its close drawn at rest (`close_at_rest`); the others have it when the pointer is on them.
                         let close = if close_at_rest(active) { close } else { close.shown_with(group) };
@@ -524,7 +524,7 @@ impl Workspace {
                             div().absolute().top(px(8.0)).right(px(4.0)).child(probe::named(
                                 close.on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                                     cx.stop_propagation();
-                                    this.request_close_tab(ix, window, cx);
+                                    this.close_by_x(ix, window, cx);
                                 })),
                                 move || format!("tab-close-{ix}"),
                             )),
