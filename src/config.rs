@@ -648,6 +648,9 @@ pub struct TerminalConfig {
     /// echo takes its place, and nothing is ever shown for a key the program does not echo, for a password, for a control key or for
     /// a paste (`echo_ahead`). Never on this Mac.
     pub remote_echo: bool,
+    /// The room round the text of a pane, in points, 0 to 24 (`PADDING_RANGE`). 12 is what the panes have always had at the sides, and the
+    /// bottom has 2 less (`padding_of` and `bottom_room` say how a number is read). A Thread has the room it always had.
+    pub padding: f32,
 }
 
 /// The least and the most that `scroll_speed` may be: a quarter of what the wheel scrolls, to five times as much (Tern's 25 to 500 per cent).
@@ -668,6 +671,20 @@ pub fn scroll_speed_step(speed: f32) -> f32 {
     let speed = scroll_speed_of(speed);
     let ratio = |step: f32| (speed / step).max(step / speed);
     SCROLL_SPEED_STEPS.iter().map(|(_, step)| *step).min_by(|a, b| ratio(*a).total_cmp(&ratio(*b))).unwrap_or(1.0)
+}
+
+/// The least and the most `terminal.padding` may be, in points, and what it is when the file says nothing.
+pub const PADDING_RANGE: (f32, f32) = (0.0, 24.0);
+pub const PADDING_USUAL: f32 = 12.0;
+
+/// `terminal.padding` as a pane can use it: held to `PADDING_RANGE`, and the usual 12 for what is not a number (`inf` and `nan` are numbers in TOML).
+pub fn padding_of(asked: f32) -> f32 {
+    if asked.is_finite() { asked.clamp(PADDING_RANGE.0, PADDING_RANGE.1) } else { PADDING_USUAL }
+}
+
+/// The room under the last row of a pane for a padding at the sides: 2 points less than the sides, as it always was (12 and 10).
+pub fn bottom_room(padding: f32) -> f32 {
+    (padding - 2.0).max(0.0)
 }
 
 impl Default for TerminalConfig {
@@ -697,6 +714,7 @@ impl Default for TerminalConfig {
             cursor_fade: true,
             overscroll: false,
             remote_echo: true,
+            padding: PADDING_USUAL,
         }
     }
 }
@@ -2848,6 +2866,10 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # host's own echo takes its place; nothing is shown for a key the program does not
 # echo, for a password, for a control key or for a paste. Never on this Mac.
 # remote_echo = true
+# The room round the text of a pane, in points, from 0 to 24. 12 is as it always was
+# (the bottom has 2 less). Under 6 points the strip of a command block, which is
+# drawn in that room, is not drawn; a program is told the new size once.
+# padding = 12
 
 # [window]
 # width = 1180
@@ -6069,4 +6091,7 @@ mod panel_state_tests;
 mod project_colour_state_tests;
 #[cfg(test)]
 mod cell_tests;
+
+#[cfg(test)]
+mod pane_room_tests;
 

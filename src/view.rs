@@ -354,6 +354,9 @@ pub struct TerminalView {
     smooth_asks: u32,
     /// When the selection was last copied: its cells flash for a moment (`copy_flash`).
     pub(crate) copy_flash: crate::copy_flash::Flash,
+    /// The room round the text of the pane at its sides, in points (`terminal.padding`): the pane's body is laid out with it, and a block's strip
+    /// is drawn in what there is of it left of the text (`strip_room`).
+    pub padding: f32,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -458,6 +461,7 @@ impl TerminalView {
             #[cfg(test)]
             smooth_asks: 0,
             copy_flash: crate::copy_flash::Flash::default(),
+            padding: crate::config::PADDING_USUAL,
             _subscriptions: subscriptions,
         }
     }
@@ -1895,6 +1899,21 @@ impl TerminalView {
         self.smooth.drawn()
     }
 
+    /// The room round the text at the sides, in points, as the config says it (`config::padding_of` has held it to its range). The pane's body is laid
+    /// out with it by the window, so the grid is made again at the next frame and the program is told the new size once.
+    pub fn set_padding(&mut self, padding: f32, cx: &mut Context<Self>) {
+        if (self.padding - padding).abs() > f32::EPSILON {
+            self.padding = padding;
+            cx.notify();
+        }
+    }
+
+    /// How much room the strip of a block has left of the text: all of its 12 points where the padding is as it always was or more, what the padding
+    /// is where that is less.
+    pub(crate) fn strip_room(&self) -> f32 {
+        self.padding.clamp(0.0, STRIP_ROOM)
+    }
+
     /// What `[terminal]` says about scrolling: how far a turn of the wheel goes, whether a pane moves by the pixel, and whether a
     /// trackpad may pull it past the ends of its history. What was in motion goes to whole rows at once when the way is changed.
     pub fn set_scrolling(&mut self, speed: f32, smooth: bool, overscroll: bool) {
@@ -2353,16 +2372,18 @@ const BREATHES: std::time::Duration = std::time::Duration::from_secs(20);
 const BREATHS_IN_ALL: f32 = 20.0;
 const BREATH: f32 = 0.6;
 
-/// How wide the mark of a block is, and the room it is clicked in (the padding of the pane, left of the text).
+/// How wide the mark of a block is, and the most room it is clicked in (the padding of the pane, left of the text: 12 points as it always was,
+/// and what there is of it where `terminal.padding` is less, `TerminalView::strip_room`). Under `STRIP_LEAST` points of room there is no strip.
 const STRIP: f32 = 4.0;
 const STRIP_ROOM: f32 = 12.0;
+const STRIP_LEAST: f32 = 6.0;
 
 /// The pane's rows and the strip beside them as one box: where the pointer is on a block (`hover_blocks`), and the box that the frame
-/// inserts to ask whether something in front of them takes the pointer (`TerminalView::shield`).
-pub(crate) fn strip_bounds(bounds: Bounds<Pixels>) -> Bounds<Pixels> {
+/// inserts to ask whether something in front of them takes the pointer (`TerminalView::shield`). `room` is the strip's, as `strip_room` says.
+pub(crate) fn strip_bounds(bounds: Bounds<Pixels>, room: f32) -> Bounds<Pixels> {
     Bounds {
-        origin: point(bounds.origin.x - px(STRIP_ROOM), bounds.origin.y),
-        size: size(bounds.size.width + px(STRIP_ROOM), bounds.size.height),
+        origin: point(bounds.origin.x - px(room), bounds.origin.y),
+        size: size(bounds.size.width + px(room), bounds.size.height),
     }
 }
 
@@ -2488,7 +2509,7 @@ impl TerminalView {
         let cell_h = f32::from(self.geometry.cell.height);
         let bounds = self.geometry.bounds;
         // A pointer that something lies over (a float's frame) is not on the block under it, though the move reaches the pane's listener.
-        let row = (!covered && strip_bounds(bounds).contains(&position) && cell_h >= 1.0)
+        let row = (!covered && strip_bounds(bounds, self.strip_room()).contains(&position) && cell_h >= 1.0)
             .then(|| (f32::from(position.y - bounds.origin.y) / cell_h).floor() as i32);
         let block = row.and_then(|row| self.block_spans.iter().find(|(first, last)| (*first..=*last).contains(&row)).map(|(first, _)| *first));
         if block != self.hover_block {
@@ -2553,7 +2574,9 @@ impl TerminalView {
             let top = first_row as f32 * cell_h;
             let block = BlockAt { at, line: tick.line, key: Self::block_key(tick), lens: tick.lens };
             let hovered = self.hover_block == Some(first_row) || self.block_menu.as_ref().is_some_and(|menu| menu.key == block.key);
-            laid.push(self.strip(block, tick, top, cell_h, hovered, cx));
+            if self.strip_room() >= STRIP_LEAST {
+                laid.push(self.strip(block, tick, top, cell_h, hovered, cx));
+            }
             if transient_enabled
                 && tick.line < tick.command_line
                 && let Some(transient) = self.terminal.read(cx).transient_prompt_for_tick(tick)
@@ -2596,11 +2619,12 @@ impl TerminalView {
                     laid.push(self.block_controls(block, first_row, top, cell_h, &controls, cx));
                 }
             }
-            if let Some((_, formatted)) = self.active_lenses.get(&block.key)
+            if let Some((lens, formatted)) = self.active_lenses.get(&block.key)
                 && let Some((first_out, last_out)) = tick.output_range
             {
                 let out_top = row_of(first_out.0).max(0) as f32 * cell_h;
-                let out_rows = (last_out.0 - first_out.0 + 1).max(2) as f32;
+                let block_rows = (last_out.0 - first_out.0 + 1).max(1) as usize;
+                let out_rows = block_rows.max(2) as f32;
                 let out_h = (out_rows * cell_h).max(cell_h * 2.0);
                 let mono = self.font_family.clone();
                 laid.push(
@@ -2695,12 +2719,13 @@ impl TerminalView {
         };
         let line = block.line;
         let words = cmdblocks::strip_words(tick.status, tick.exit, tick.duration);
+        let room = self.strip_room();
         let hit = div()
             .id(("block-gutter", block.at))
             .absolute()
-            .left(px(-STRIP_ROOM))
+            .left(px(-room))
             .top(px(top))
-            .w(px(STRIP_ROOM))
+            .w(px(room))
             .h(px(cell_h))
             .flex()
             .items_center()
@@ -3778,3 +3803,5 @@ mod long_fold_first_row_window_tests;
 mod block_cover_window_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod path_link_window_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod pane_room_window_tests;

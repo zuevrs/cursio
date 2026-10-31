@@ -291,6 +291,14 @@ impl Workspace {
                 });
             }
         }
+        if new.terminal.padding != old.terminal.padding {
+            // The room round the text is laid out by the window at the next frame; the strip of a block lives in what there is of it.
+            let padding = crate::config::padding_of(new.terminal.padding);
+            for pane in self.panes.values() {
+                pane.view.update(cx, |view, cx| view.set_padding(padding, cx));
+            }
+            cx.notify();
+        }
         if crate::cursor_kit::Keys::of(&new.terminal) != crate::cursor_kit::Keys::of(&old.terminal) {
             // The cursor of every pane is drawn in what the settings say now, with no restart.
             let keys = crate::cursor_kit::Keys::of(&new.terminal);

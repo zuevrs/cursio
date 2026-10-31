@@ -1137,7 +1137,8 @@ impl Element for TerminalElement {
         let hitbox = window.insert_hitbox(bounds, HitboxBehavior::Normal);
         // The rows and the strip beside them are one box that the frame asks about the pointer: is something in front of it that takes it
         // (`TerminalView::pointer_covered`)? A box that is only asked about blocks nothing, so the rest of the frame hits as it did.
-        let shield = window.insert_hitbox(crate::view::strip_bounds(bounds), HitboxBehavior::Normal);
+        let room = self.view.read(cx).strip_room();
+        let shield = window.insert_hitbox(crate::view::strip_bounds(bounds, room), HitboxBehavior::Normal);
         self.view.update(cx, |view, _| view.shield = Some(shield));
 
         // The cells of a copy flash while they are selected: `copy_flash` says how much is left, and has nothing for a pane that was
