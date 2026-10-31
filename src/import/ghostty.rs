@@ -20,8 +20,14 @@ pub fn theme_places(home: &Path, xdg: Option<&Path>, config_file: &Path) -> Vec<
 }
 
 /// The text of the theme of that name, from the first folder that has it. A name is a file name, and nothing that goes up
-/// or into another folder.
+/// or into another folder. The tests use this one: they have no use for the reason a theme was turned away.
+#[cfg(test)]
 pub fn find_theme(places: &[PathBuf], name: &str) -> Option<String> {
+    find_theme_noting(places, name, &|_| {})
+}
+
+/// `find_theme`, and a theme that is there but is saved as UTF-16 is turned away with its reason given to `note` (it is not text that comes back).
+pub fn find_theme_noting(places: &[PathBuf], name: &str, note: &dyn Fn(String)) -> Option<String> {
     if name.is_empty() || name.len() > 100 || name.contains(['/', '\\', '\0']) || name.starts_with('.') {
         return None;
     }
@@ -31,6 +37,10 @@ pub fn find_theme(places: &[PathBuf], name: &str) -> Option<String> {
             return None;
         }
         let bytes = super::read_limited(&path, 64 * 1024).ok()?;
+        if let Some(line) = super::wide_line(&path, &bytes) {
+            note(line);
+            return None;
+        }
         Some(String::from_utf8_lossy(&bytes).into_owned())
     })
 }

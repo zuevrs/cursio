@@ -330,6 +330,9 @@ pub fn plutil_xml(bytes: &[u8]) -> Option<String> {
 /// The XML of the property list at `path`: read as it is when it is XML, and turned into XML by `plutil` when it is binary.
 pub fn read_xml(path: &Path) -> Result<String, String> {
     let bytes = super::read_limited(path, MOST_BYTES)?;
+    if let Some(line) = super::wide_line(path, &bytes) {
+        return Err(line);
+    }
     let head: String = String::from_utf8_lossy(&bytes[..bytes.len().min(64)]).into_owned();
     if head.trim_start().starts_with('<') {
         return Ok(String::from_utf8_lossy(&bytes).into_owned());

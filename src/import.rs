@@ -781,10 +781,49 @@ pub(crate) fn read_limited(path: &Path, most: u64) -> Result<Vec<u8>, String> {
     Ok(bytes)
 }
 
+/// What is said of a file that is saved as UTF-16: a plain line that goes after `cannot read PATH:`, in the manner of `io_words`.
+pub(crate) const UTF16_WORDS: &str = "the file is saved as UTF-16, Cursio reads UTF-8";
+const UTF32_WORDS: &str = "the file is saved as UTF-32, Cursio reads UTF-8";
+
+/// Why the bytes of a text file cannot be read as the UTF-8 that Cursio reads, when they are UTF-16 (a byte-order mark of either order, or the NUL byte
+/// beside nearly every letter that English text has in UTF-16) or UTF-32 (its mark). Windows editors and PowerShell's `>` save so. Read as UTF-8 such a
+/// file gave letters with NUL bytes between them, every key and colour of it was lost, and what came back was a look that read as "nothing found".
+pub(crate) fn wide_words(bytes: &[u8]) -> Option<&'static str> {
+    if bytes.starts_with(&[0xFF, 0xFE, 0x00, 0x00]) || bytes.starts_with(&[0x00, 0x00, 0xFE, 0xFF]) {
+        return Some(UTF32_WORDS);
+    }
+    if bytes.starts_with(&[0xFF, 0xFE]) || bytes.starts_with(&[0xFE, 0xFF]) {
+        return Some(UTF16_WORDS);
+    }
+    // A file with no mark: a quarter of its first page is NUL bytes (UTF-16 of English text is half). A stray NUL in a page of text is a damaged file.
+    let page = &bytes[..bytes.len().min(4096)];
+    let nuls = page.iter().filter(|byte| **byte == 0).count();
+    (page.len() >= 4 && nuls * 4 >= page.len()).then_some(UTF16_WORDS)
+}
+
+/// The line for a file that is saved so (`cannot read ~/.config/ghostty/config: the file is saved as UTF-16, Cursio reads UTF-8`), and none for one that is not.
+pub(crate) fn wide_line(path: &Path, bytes: &[u8]) -> Option<String> {
+    wide_words(bytes).map(|words| format!("cannot read {}: {words}", path.display()))
+}
+
 fn read_text(path: &Path) -> Result<String, String> {
     let bytes = read_limited(path, MOST_BYTES)?;
+    if let Some(line) = wide_line(path, &bytes) {
+        return Err(line);
+    }
     let text = String::from_utf8_lossy(&bytes).into_owned();
     Ok(text.strip_prefix('\u{feff}').map(str::to_string).unwrap_or(text))
+}
+
+/// A file that a config names (a Ghostty theme, an Alacritty colour file) was turned away for how it is saved: `parse` is told only that nothing came
+/// back and says the file is missing, so the line that `parse` made for it is given the true reason, and is added when there is none to change.
+fn explain(imported: &mut Imported, unread: Vec<(String, String)>) {
+    for (what, why) in unread {
+        match imported.skipped.iter_mut().find(|skip| skip.what == what) {
+            Some(skip) => skip.why = why,
+            None => imported.skip(what, why),
+        }
+    }
 }
 
 /// What of `source` is in the file at `path`. `home` is where the files that it names (a Ghostty theme, an Alacritty
@@ -794,18 +833,24 @@ pub fn load(source: Source, path: &Path, home: &Path) -> Result<Imported, String
         Source::Ghostty => {
             let text = read_text(path)?;
             let themes = ghostty::theme_places(home, xdg_config().as_deref(), path);
-            ghostty::parse(&text, &|name| ghostty::find_theme(&themes, name))
+            let unread = std::cell::RefCell::new(Vec::new());
+            let found = |name: &str| ghostty::find_theme_noting(&themes, name, &|why| unread.borrow_mut().push((format!("theme \"{name}\""), why)));
+            let mut imported = ghostty::parse(&text, &found);
+            explain(&mut imported, unread.into_inner());
+            imported
         }
         Source::WezTerm => wezterm::parse(&read_text(path)?),
         Source::Alacritty => {
             let text = read_text(path)?;
-            let home = home.to_path_buf();
-            let read_import = move |named: &str| alacritty::read_import(&home, named);
-            if path.extension().is_some_and(|ext| ext == "yml" || ext == "yaml") {
+            let unread = std::cell::RefCell::new(Vec::new());
+            let read_import = |named: &str| alacritty::read_import_noting(home, named, &|why| unread.borrow_mut().push((format!("import {named}"), why)));
+            let mut imported = if path.extension().is_some_and(|ext| ext == "yml" || ext == "yaml") {
                 alacritty::parse_yaml(&text)
             } else {
                 alacritty::parse_toml(&text, &read_import)
-            }
+            };
+            explain(&mut imported, unread.into_inner());
+            imported
         }
         Source::Iterm => plist::parse_iterm(&plist::read_xml(path)?)?,
         Source::Terminal => plist::parse_terminal(&plist::read_xml(path)?, &plist::plutil_xml)?,
@@ -1550,3 +1595,5 @@ mod own_files_tests;
 mod disk_failure_tests;
 #[cfg(test)]
 mod keys_tests;
+#[cfg(test)]
+mod wide_tests;
