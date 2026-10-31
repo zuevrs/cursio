@@ -365,6 +365,7 @@ mod size_note;
 #[cfg(all(feature = "gui", target_os = "macos"))]
 mod system_look;
 mod version_info;
+mod terminal_command;
 
 use wire::Request;
 

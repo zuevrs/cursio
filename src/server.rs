@@ -4178,6 +4178,7 @@ impl Server {
             tsp,
             revive: None,
             parent_pane: launch.parent_pane,
+            program: None,
         };
         self.start(None, &spec, name)?;
         self.lineage_took_way(launch.parent_pane, input_for_idem.as_deref());
@@ -4319,6 +4320,7 @@ impl Server {
                 tsp,
                 revive: None,
                 parent_pane: launch.parent_pane.or(parent_pane),
+                program: None,
             };
             starter(&spawn_spec, pane_name)?;
             pane_ids.push(id);
@@ -5727,6 +5729,13 @@ fn spawn_the_shell(cwd: Option<&std::path::Path>, size: Size, extra: &[(&str, St
     if let Some(shell) = TEST_SHELL.with(|shell| shell.borrow().clone()) {
         return pty::spawn_shell(&shell, cwd, size, extra, spec.history_at_once, &crate::shellint::Plan::default());
     }
+    // A program in place of the login shell (`terminal_command`). One that cannot start (it went away since the window looked) is no dead pane: the
+    // login shell starts, as it does for a pane that was asked for no program.
+    if let Some(words) = spec.program_to_run()
+        && let Ok(spawned) = pty::spawn_program(words, cwd, size, extra)
+    {
+        return Ok(spawned);
+    }
     pty::spawn(cwd, size, extra, spec.history_at_once, spec.shell_integration)
 }
 
@@ -6923,6 +6932,7 @@ mod tests {
             tsp: false,
             revive: None,
             parent_pane: None,
+            program: None,
         })
     }
 
@@ -10172,6 +10182,7 @@ sleep 6
             tsp: false,
             revive: None,
             parent_pane,
+            program: None,
         };
         let (_lead, _) = seated_without_pty(&server, &spec(300, None));
         let (_c1, _) = seated_without_pty(&server, &spec(301, Some(300)));

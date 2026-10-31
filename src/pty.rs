@@ -180,6 +180,20 @@ pub fn spawn(
     spawn_shell(&shell, cwd, size, extra, history_at_once, &plan)
 }
 
+/// A program in place of the login shell (`terminal_command`, build104 t5): `words` are the program, as a path from the root, and its arguments,
+/// started as they are, with the environment that a shell is given and no shell to read them. It is not a login shell (its name has no leading dash,
+/// as for a program that a shell starts) and no start-up scripts are put in front of it. `SHELL` is still the person's shell, for the programs that
+/// start one.
+pub fn spawn_program(words: &[String], cwd: Option<&Path>, size: Size, extra: &[(&str, String)]) -> io::Result<Spawned> {
+    let Some((program, arguments)) = words.split_first() else {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "no program to start"));
+    };
+    let plan = crate::shellint::Plan { args: arguments.to_vec(), not_login: true, ..crate::shellint::Plan::default() };
+    let mut extra = extra.to_vec();
+    extra.push(("SHELL", user_shell()));
+    spawn_shell(program, cwd, size, &extra, false, &plan)
+}
+
 /// The same for a shell that is named, started as `plan` says (see `shellint`): what a test needs, which must not change
 /// `$SHELL` of the whole program to get it.
 #[cfg(unix)]

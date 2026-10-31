@@ -500,6 +500,18 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> PaneId {
+        self.spawn_pane_with_program(cwd, input, None, window, cx)
+    }
+
+    /// `spawn_pane`, with the program that the pane runs in place of the login shell (`terminal_command`): only a new Terminal gives one.
+    pub(super) fn spawn_pane_with_program(
+        &mut self,
+        cwd: Option<PathBuf>,
+        input: Option<String>,
+        program: Option<Vec<String>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> PaneId {
         let id = self.session.new_pane_id();
         let session = self.session.clone();
         let palette = self.theme.term;
@@ -519,6 +531,7 @@ impl Workspace {
             terminal.history_at_once = history_at_once;
             terminal.shell_integration = shell_integration;
             terminal.tsp = tsp;
+            terminal.program = program;
             terminal
         });
         let id = self.add_pane(id, terminal, window, cx);
@@ -742,6 +755,18 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.open_tab_with_program(cwd, input, None, window, cx);
+    }
+
+    /// `open_tab`, with the program that its pane runs in place of the login shell (`terminal_command`).
+    pub(super) fn open_tab_with_program(
+        &mut self,
+        cwd: Option<PathBuf>,
+        input: Option<String>,
+        program: Option<Vec<String>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         // A tab stands with the tabs of its project, when it has one.
         let project = match (&cwd, &self.machine) {
             (Some(dir), None) => self.find_project(dir, crate::procinfo::home().as_deref()),
@@ -753,7 +778,7 @@ impl Workspace {
             let pinned: Vec<bool> = self.tabs.iter().map(|tab| tab.pinned).collect();
             tabs::place_new(&pinned, &others, project.as_ref().map(|found| found.root.as_path()))
         };
-        let pane = self.spawn_pane(cwd, input, window, cx);
+        let pane = self.spawn_pane_with_program(cwd, input, program, window, cx);
         // Known from the start, not when the folders are next looked at: its colour is there at once.
         if let Some(created) = self.panes.get_mut(&pane) {
             created.project = project;

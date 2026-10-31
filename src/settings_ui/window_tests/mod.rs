@@ -289,3 +289,4 @@ mod selection_ui_rows;
 mod theme_pair_rows;
 mod keys_door;
 mod visits_walk;
+mod terminal_command;

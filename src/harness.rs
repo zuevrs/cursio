@@ -57,6 +57,7 @@
 //!                     that asked, then waits for what the answer does)
 //! settingslibrary name fix   type into the form of Settings -> Library (`name`, `first` or `second` is the field)
 //! settingscatalogue line x   type into the form of an agent of your own, Settings -> Agents (`name`, `line` or `env`)
+//! settingsterminalcommand fish -l   type in the field of the Terminal command block, Settings -> Terminal (in place of what was there; `ctl terminal-command-use` is Use)
 //! dump /tmp/s.txt     the visible screen as text
 //! history /tmp/h.txt  how many lines of history each terminal holds (a tab in the background lets go of most)
 //! selection /tmp/s.txt   the selected text
@@ -1543,6 +1544,15 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                     let text = unescape(rest);
                     if let Ok(Some(view)) = shell.read_with(cx, |shell, _| shell.settings_view()) {
                         let _ = window.update(cx, |_, window, cx| view.update(cx, |view, cx| view.type_history(&text, window, cx)));
+                    } else {
+                        eprintln!("cursio: no settings to type in");
+                    }
+                }
+                "settingsterminalcommand" => {
+                    // `settingsterminalcommand fish -l`: what is typed in the field of the Terminal command block, instead of what was in it.
+                    let text = unescape(rest);
+                    if let Ok(Some(view)) = shell.read_with(cx, |shell, _| shell.settings_view()) {
+                        let _ = window.update(cx, |_, window, cx| view.update(cx, |view, cx| view.type_terminal_command(&text, window, cx)));
                     } else {
                         eprintln!("cursio: no settings to type in");
                     }

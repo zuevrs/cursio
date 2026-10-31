@@ -459,6 +459,13 @@ impl SettingsView {
                 Page::Agents,
                 cx,
             ),
+            // What a new Terminal pane runs: the block is at the foot, under its own heading, so that nothing above it moves (`terminal_command_row.rs`).
+            Item::Heading("New Terminal pane"),
+            Item::Block {
+                label: "Terminal command",
+                words: super::terminal_command_row::TERMINAL_COMMAND_WORDS,
+                body: self.terminal_command_block(window, cx).into_any_element(),
+            },
         ])
         .collect()
     }

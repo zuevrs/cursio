@@ -258,6 +258,7 @@ fn a_persons_start_is_never_capped() {
         tsp: false,
         revive: None,
         parent_pane: Some(MANAGER),
+        program: None,
     });
     assert_eq!(server.check_power(&window), Ok(()));
     // And at the door, a person's start is not the cap's.

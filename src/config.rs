@@ -2378,6 +2378,10 @@ pub struct Config {
     pub theme_light: ThemeChoice,
     #[serde(deserialize_with = "theme_side")]
     pub theme_dark: ThemeChoice,
+    /// The program that a NEW Terminal pane runs in place of the login shell, with its words: split as a shell splits them and started with no
+    /// shell to read them (`terminal_command.rs`). Empty is the login shell. Only New Terminal, the Terminal line of the plus menu, the Terminal
+    /// button of the window with no tab, and New Tab and the first tab of a window with none to restore where `new_tab` says `terminal`, ask for it.
+    pub terminal_command: String,
 }
 
 impl Config {
@@ -2525,6 +2529,7 @@ impl Default for Config {
             keymap_prefix: None,
             theme_light: ThemeChoice::Auto,
             theme_dark: ThemeChoice::Auto,
+            terminal_command: String::new(),
         }
     }
 }
@@ -3319,6 +3324,14 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # as before). The other one has its own key and its own line in the menus: New Terminal is Option-Cmd-T,
 # New Thread is Option-Cmd-N.
 # new_tab = "thread"
+# The program that a new Terminal pane runs in place of your login shell (New Terminal, Option-Cmd-T, the
+# Terminal line of the plus menu, the Terminal button of the window with no tab, and New Tab and the first
+# tab of a window with none to restore where new_tab says terminal). It is a program and its words, split as a shell splits them (spaces, single and double
+# quotes, a backslash, a ~ at the start of a word) and started as they are: no shell reads them, so $HOME,
+# a semicolon and a pipe are only letters. Empty is your login shell. A program that is not found, a text
+# that is too long or a quote that is never closed starts your login shell and says so in one line. A Thread,
+# a split and a restored tab are not changed. An example of a text that runs is fish -l.
+# terminal_command = ""
 # Whether a thread shows what the agent thought, folded in a line (`Thought 4s`, and `Thinking`
 # while it is written). false shows none of it: the thoughts are kept in the session, and true
 # shows them again. (The settings, Agents, switch it on or off.)
@@ -6390,3 +6403,5 @@ mod scrollbar_tests;
 mod ground_tests;
 #[cfg(test)]
 mod theme_pair_tests;
+#[cfg(test)]
+mod terminal_command_tests;
