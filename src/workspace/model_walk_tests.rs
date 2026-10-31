@@ -214,7 +214,7 @@ fn part_of(command: Command) -> Part {
         // Lists of the palette that read the disk.
         GoToSession | History | FindFile | Projects | ChangeTheme | InsertPrompt | NewChatWith | RunSchedule => Part::Out(PALETTE),
         // Git, GitHub, a project's state.
-        NewTask | ArchiveTask | CleanUpBranches | Commit | Push | CreatePullRequest | StageAll | AskCommit | AskCommitPush | AskPullRequest
+        NewTask | ArchiveTask | ClearBuildOutput | CleanUpBranches | Commit | Push | CreatePullRequest | StageAll | AskCommit | AskCommitPush | AskPullRequest
         | AskReview | AskFixComments | AskConflicts | HandOffIssue | HandOffIssueHere | SessionNote | ShowMoreLines | NextUnviewed | MarkAllViewed
         | ClearViewed | OpenFileAtRevision => Part::Out(GIT),
         // Another program, or a file outside the test's home.

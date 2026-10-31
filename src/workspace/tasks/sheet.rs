@@ -640,7 +640,8 @@ impl Workspace {
     pub(super) fn archive_task_body(&self, ask: &ArchiveTask, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let (lines, risky) = self.archive_task_lines(ask, cx);
-        let ready = matches!(ask.standing, Some(Ok(_))) && !ask.working;
+        let ready = matches!(ask.standing, Some(Ok(_))) && !ask.working && !self.build.busy();
+        let build_rows = self.archive_build_rows(ask, cx);
         let cancel = probe::named(
             widgets::button("task-archive-cancel", "Cancel", widgets::Kind::Secondary, theme)
                 .when(ask.working, |button| button.opacity(0.5))
@@ -668,7 +669,12 @@ impl Workspace {
         let title = probe::named(anatomy::head(&theme, format!("Archive {}?", ask.here.name), std::iter::empty()), || "task-archive-title".to_string());
         let foot = probe::named(anatomy::foot([cancel.into_any_element(), go.into_any_element()]), || "task-archive-foot".to_string());
         probe::named(
-            panel(&theme).child(title).children(lines.into_iter().map(|(words, how)| self.task_line(words, how))).children(status).child(foot),
+            panel(&theme)
+                .child(title)
+                .children(lines.into_iter().map(|(words, how)| self.task_line(words, how)))
+                .children(build_rows)
+                .children(status)
+                .child(foot),
             || "task-archive-card".to_string(),
         )
         .into_any_element()

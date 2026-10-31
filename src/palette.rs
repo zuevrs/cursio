@@ -363,6 +363,10 @@ pub enum Command {
     NextArea,
     /// The same the other way (Shift-F6).
     PreviousArea,
+    /// The build output (`target`, `.next`) of the Worktree that the tab in front is in is taken away, and the window says how much (`workspace/
+    /// tasks/clear_build.rs`, and `cursio worktree clear-build` for the same on the command line). Listed where the tab is in a task of Cursio's;
+    /// refused while an agent is at work in it.
+    ClearBuildOutput,
 }
 
 impl Command {
@@ -515,6 +519,7 @@ impl Command {
         Command::GoForward,
         Command::NextArea,
         Command::PreviousArea,
+        Command::ClearBuildOutput,
     ];
 
     pub fn title(self) -> &'static str {
@@ -667,6 +672,7 @@ impl Command {
             Command::GoForward => "Forward",
             Command::NextArea => "Move focus to the next area",
             Command::PreviousArea => "Move focus to the previous area",
+            Command::ClearBuildOutput => "Clear build output of this Worktree",
         }
     }
 
@@ -675,6 +681,7 @@ impl Command {
         match self {
             Command::RailOverFullScreen => Some("Takes away Cursio's Dock icon: it lives in the menu bar. Again to bring it back"),
             Command::ArchiveTask => Some("Removes the task's Worktree"),
+            Command::ClearBuildOutput => Some("Takes target and .next out of the task's Worktree"),
             Command::CleanUpBranches => Some("Lists merged branches and those whose upstream is gone, to delete the ticked ones"),
             _ => None,
         }
@@ -766,6 +773,7 @@ impl Command {
             | Command::HorizontalTabs
             | Command::NewTask
             | Command::ArchiveTask
+            | Command::ClearBuildOutput
             | Command::Commit
             | Command::Push
             | Command::CreatePullRequest
@@ -1020,6 +1028,7 @@ impl Command {
             Command::GoForward => "forward next place history redo navigate tab file later again after went back browser arrow",
             Command::NextArea => "next area focus move keyboard region panel rail tabs list sessions panes files changes f6 cycle jump switch",
             Command::PreviousArea => "previous area focus move keyboard region panel rail tabs list sessions panes files changes f6 shift cycle jump back",
+            Command::ClearBuildOutput => "clear build output worktree task target next cache clean free space disk size delete remove artifacts cargo",
         }
     }
 }

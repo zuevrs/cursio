@@ -3539,6 +3539,7 @@ mod tests {
                     viewer: None,
                     nav: Default::default(),
                     areas: Default::default(),
+                    build: Default::default(),
                 }
             })
         }

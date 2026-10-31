@@ -36,6 +36,11 @@ mod merge_poll_tests;
 mod archive_order_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod origin_base_words_tests;
+// The room a Worktree takes and `Clear build output` (build99, t7 and t8).
+mod clear_build;
+pub(in crate::workspace) use clear_build::Build;
+#[cfg(all(test, feature = "offscreen"))]
+mod clear_build_tests;
 
 /// How long Archive Task waits, when the panes of a task are closed, for what they ran to end before it asks git for the folder. The server
 /// hangs a pane's programs up and kills what ignores that after 2 s (`close_one`), so 3 s is the time to let them end and a little over.
@@ -1212,8 +1217,11 @@ impl Workspace {
         });
         // What the Board read of the task's pull request is what the question goes by when git alone would be alarmed by a squash merge.
         let merged_pr = self.board_merged_pull(&here.root, here.branch.as_deref());
+        // How much room the Worktree takes is measured away from the window, for this sheet (`clear_build.rs`).
+        let sized = here.root.clone();
         self.task =
             Some(Dialog::Archive(Box::new(ArchiveTask { here, standing: None, working: false, problem: None, focus, work: Some(work), merged_pr })));
+        self.build_for_sheet(&sized, cx);
         cx.notify();
     }
 
@@ -1237,6 +1245,10 @@ impl Workspace {
     /// then refuses, the question stays with its words and its button, and the tabs that were closed are not brought back: the task is
     /// still there as a folder and a branch, and a tab opened in its folder asks again.
     pub(super) fn archive_task_now(&mut self, force: bool, window: &mut Window, cx: &mut Context<Self>) {
+        // The build output is being taken out of the Worktree: it is not taken away from under that (the button is dim, and so is the key).
+        if self.build.busy() {
+            return;
+        }
         let Some(Dialog::Archive(ask)) = &mut self.task else {
             return;
         };
@@ -1440,12 +1452,13 @@ impl Workspace {
             Some(Dialog::Archive(ask)) => {
                 let (lines, risky) = self.archive_task_lines(ask, cx);
                 format!(
-                    "task archive: {}{}{}{}\n{}    button: {}\n",
+                    "task archive: {}{}{}{}\n{}{}    button: {}\n",
                     ask.here.name,
                     if risky { ", something would be lost" } else { "" },
                     ask.merged_pr.map(|number| format!(", merged as #{number}")).unwrap_or_default(),
                     ask.problem.as_ref().map(|problem| format!(", problem: {problem}")).unwrap_or_default(),
                     said(lines),
+                    self.build_report(&ask.here.root),
                     sheet::archive_button(risky, ask.working),
                 )
             }
