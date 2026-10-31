@@ -1,4 +1,5 @@
 use super::*;
+use crate::os_process;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize};
 
@@ -14,6 +15,7 @@ static LOGIN: AtomicI32 = AtomicI32::new(0);
 static KEYS_LENT: AtomicBool = AtomicBool::new(false);
 static KEYS_FREE: AtomicBool = AtomicBool::new(false);
 
+#[cfg(unix)]
 pub(super) extern "C" fn ended_by(signal: libc::c_int) {
     // A hang-up says that the terminal is closed, or is being closed by the window at this very moment: there is nothing to put
     // back on it, and asking it anything then is what brought macOS 26.5.1 down four times (see `ttyio::gone`).
@@ -23,41 +25,40 @@ pub(super) extern "C" fn ended_by(signal: libc::c_int) {
     ttyio::restore_now();
     let agent = AGENT.load(Ordering::Relaxed);
     if agent > 0 {
-        // SAFETY: kill, nanosleep and _exit are async-signal-safe. The agent has a
+        // SAFETY: nanosleep and _exit are async-signal-safe, and so are the kills of `os_process`. The agent has a
         // group of its own, which is all of what it started.
         unsafe {
-            libc::kill(-agent, libc::SIGTERM);
+            let _ = os_process::terminate_group(agent);
             // What does not end by it is killed a moment later, as the end of a chat does: the group is the agent's, and
             // nothing else is going to end it when this is gone (a lister that a window gave up on is ended by this alone).
             let tick = libc::timespec { tv_sec: 0, tv_nsec: 10_000_000 };
             let mut left = true;
             for _ in 0..100 {
-                left = libc::kill(-agent, 0) == 0;
+                left = os_process::is_group_alive(agent);
                 if !left {
                     break;
                 }
                 libc::nanosleep(&tick, std::ptr::null_mut());
             }
             if left {
-                libc::kill(-agent, libc::SIGKILL);
+                let _ = os_process::kill_hard_group(agent);
             }
         }
     }
     let login = LOGIN.load(Ordering::Relaxed);
     if login > 0 {
-        // SAFETY: as above.
-        unsafe {
-            libc::kill(login, libc::SIGTERM);
-        }
+        let _ = os_process::terminate(login);
     }
-    // SAFETY: as above.
+    // SAFETY: _exit is async-signal-safe.
     unsafe { libc::_exit(128 + signal) };
 }
 
 /// What a signal that the terminal sends to the sign-in (Ctrl-C, there) is met with here, for as long as one runs: nothing.
 /// It is not for this program, and it is not left ignored, for a program that is run would be left ignoring it too.
+#[cfg(unix)]
 extern "C" fn left_to_the_login(_: libc::c_int) {}
 
+#[cfg(unix)]
 fn keys_in(tx: mpsc::Sender<Ev>) {
     let mut decoder = Decoder::default();
     let mut buffer = [0_u8; 4096];
@@ -103,6 +104,12 @@ fn keys_in(tx: mpsc::Sender<Ev>) {
             }
         }
     }
+    let _ = tx.send(Ev::InputEnd);
+}
+
+/// The keys of a Windows console are read with the console API (M4): until then they are over at once, as they are when the terminal is closed.
+#[cfg(windows)]
+fn keys_in(tx: mpsc::Sender<Ev>) {
     let _ = tx.send(Ev::InputEnd);
 }
 
@@ -375,18 +382,14 @@ impl Agent {
         self.retired.store(true, Ordering::Release);
         let Agent { pid, to, .. } = self;
         drop(to);
-        // SAFETY: signals the agent's group, which is ours to end.
-        unsafe {
-            libc::kill(-pid, libc::SIGTERM);
-        }
+        // The agent's group is ours to end.
+        let _ = os_process::terminate_group(pid);
         std::thread::spawn(move || {
             std::thread::sleep(Duration::from_secs(2));
-            // SAFETY: as above; signal 0 only asks whether anyone of the group is left (its number is not given out again
+            // As above; asking after the group only asks whether anyone of it is left (its number is not given out again
             // while one is).
-            unsafe {
-                if libc::kill(-pid, 0) == 0 {
-                    libc::kill(-pid, libc::SIGKILL);
-                }
+            if os_process::is_group_alive(pid) {
+                let _ = os_process::kill_hard_group(pid);
             }
         });
     }
@@ -455,8 +458,8 @@ pub(super) fn start_agent_in(start: &Start, tx: &mpsc::Sender<Ev>, backlog: &Arc
         .current_dir(cwd)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .process_group(0);
+        .stderr(Stdio::piped());
+    os_process::own_group(&mut cmd);
     // The account in use is put in the environment of the agent, once, here: what the person set in theirs is theirs. What was put is kept for
     // the engine, which looks at the store when a turn begins and begins the agent again when the account in use is not this one.
     let account = account_env_in(accounts, command, own).map(|(var, dir)| {
@@ -670,13 +673,11 @@ pub(super) fn restart_agent(
 /// Ends what the agent started: it is asked to end, a second is given for it to say it is gone, and what is left of its group after
 /// that is killed. The agent's own end is not its group's: a child of it that ignores the request stays when the agent is gone.
 pub(super) fn end_group(pid: i32, rx: &mpsc::Receiver<Ev>) {
-    // SAFETY: signals the agent's group, which is ours to end.
-    unsafe {
-        libc::kill(-pid, libc::SIGTERM);
-    }
+    // The agent's group is ours to end.
+    let _ = os_process::terminate_group(pid);
     let until = Instant::now() + Duration::from_secs(1);
     while let Some(wait) = until.checked_duration_since(Instant::now()) {
-        if unsafe { libc::kill(-pid, 0) } != 0 {
+        if !os_process::is_group_alive(pid) {
             return;
         }
         match rx.recv_timeout(wait.min(Duration::from_millis(20))) {
@@ -686,11 +687,9 @@ pub(super) fn end_group(pid: i32, rx: &mpsc::Receiver<Ev>) {
             }
         }
     }
-    // SAFETY: as above; signal 0 only asks whether anyone of the group is left.
-    unsafe {
-        if libc::kill(-pid, 0) == 0 {
-            libc::kill(-pid, libc::SIGKILL);
-        }
+    // As above; asking after the group only asks whether anyone of it is left.
+    if os_process::is_group_alive(pid) {
+        let _ = os_process::kill_hard_group(pid);
     }
 }
 
@@ -698,13 +697,16 @@ pub(super) fn end_group(pid: i32, rx: &mpsc::Receiver<Ev>) {
 /// and waits for it to end: this program lends the terminal as a shell lends it to what it runs, and what comes of it is
 /// its exit status, which is 0 when they are signed in. A signal for it (Ctrl-C) is not one for this program.
 fn sign_in_here(command: &[String], cwd: &Path, args: &[String], env: &[(String, String)]) -> Result<(), String> {
+    // Windows has no SIGQUIT and meets Ctrl-C as a console event: no handler is registered there until M4, so nothing is put in place or back.
     // SAFETY: the handler does nothing, which is safe in one; both are set before the program is, and put back after.
+    #[cfg(unix)]
     unsafe {
         libc::signal(libc::SIGINT, left_to_the_login as *const () as libc::sighandler_t);
         libc::signal(libc::SIGQUIT, left_to_the_login as *const () as libc::sighandler_t);
     }
     let result = run_login(command, cwd, args, env);
     // SAFETY: as above.
+    #[cfg(unix)]
     unsafe {
         libc::signal(libc::SIGINT, ended_by as *const () as libc::sighandler_t);
         libc::signal(libc::SIGQUIT, libc::SIG_DFL);
@@ -750,7 +752,7 @@ fn run_login_within(
     LOGIN.store(0, Ordering::Relaxed);
     match status {
         Some(Ok(status)) if status.success() => Ok(()),
-        Some(Ok(status)) => Err(how_it_ended(status.code(), std::os::unix::process::ExitStatusExt::signal(&status))),
+        Some(Ok(status)) => Err(how_it_ended(status.code(), os_process::signal_of(&status))),
         Some(Err(error)) => Err(format!("cannot wait for {program}: {}", crate::io_words::why(&error))),
         None => Err(no_sign_of_it(within)),
     }
@@ -759,6 +761,7 @@ fn run_login_within(
 /// How long ago what the person typed at the terminal `fd` was taken up by a program that reads it, which is the time the system
 /// keeps of when the terminal was last read from: none where it cannot be told. What the program writes is not a sign of the
 /// person (a sign-in that waits for a browser may draw a spinner for as long as it waits), and so it is not looked at.
+#[cfg(unix)]
 fn typed_ago(fd: i32) -> Option<Duration> {
     if fd < 0 {
         return None;
@@ -767,6 +770,13 @@ fn typed_ago(fd: i32) -> Option<Duration> {
     let own = unsafe { std::os::fd::BorrowedFd::borrow_raw(fd) }.try_clone_to_owned().ok()?;
     let read_at = std::fs::File::from(own).metadata().ok()?.accessed().ok()?;
     Some(std::time::SystemTime::now().duration_since(read_at).unwrap_or_default())
+}
+
+/// A Windows console keeps no time of when it was last read from that a program can ask for: none, which is what the call says where it cannot be told.
+#[cfg(windows)]
+fn typed_ago(fd: i32) -> Option<Duration> {
+    let _ = fd;
+    None
 }
 
 /// When a sign-in last showed a sign of the person: when it began, or the time that the terminal was last read from if that is
@@ -802,10 +812,8 @@ fn wait_for_login(
 
 /// Ends a sign-in that is given up on: it is asked to, as Ctrl-C asks it to, and what has not ended in a moment is made to.
 fn end_login(child: &mut std::process::Child) {
-    // SAFETY: signals the sign-in, which is this program's own child.
-    unsafe {
-        libc::kill(child.id() as i32, libc::SIGTERM);
-    }
+    // The sign-in is this program's own child.
+    let _ = os_process::terminate_child(child);
     let until = Instant::now() + GIVEN_TO_END;
     while Instant::now() < until && matches!(child.try_wait(), Ok(None)) {
         std::thread::sleep(LOOK_EVERY);
@@ -949,6 +957,8 @@ fn run(mut options: Options) -> i32 {
 
     // None while the Thread sleeps: its agent was let go of (`Out::Sleep`) and is begun again at the wake (`Out::Wake`).
     let mut agent: Option<Agent> = Some(first);
+    // Windows has no SIGHUP and meets Ctrl-C and a closed console as events: nothing is registered there until M4, so the program is ended as it is.
+    #[cfg(unix)]
     for signal in [libc::SIGTERM, libc::SIGHUP, libc::SIGINT] {
         // SAFETY: the handler only calls what is safe in one.
         unsafe {
@@ -1390,10 +1400,8 @@ mod tests {
         let began = Instant::now();
         let heard = heard_until_gone(&rx);
         let took = began.elapsed();
-        // SAFETY: signals the group of the agent that was started here, so that the test does not leave the child running.
-        unsafe {
-            libc::kill(-agent.pid, libc::SIGKILL);
-        }
+        // The group of the agent that was started here is ended, so that the test does not leave the child running.
+        let _ = os_process::kill_hard_group(agent.pid);
         assert!(heard.iter().any(|said| said == "noise: said it"), "{heard:?}");
         assert!(heard.iter().any(|said| said == "log: and this"), "{heard:?}");
         assert_eq!(heard.last().map(String::as_str), Some("gone: Some(3)"), "{heard:?}");
@@ -1421,10 +1429,8 @@ mod tests {
             std::thread::sleep(Duration::from_millis(20));
         }
         let said_again = more();
-        // SAFETY: signals the group of the agent that was started here, which is the test's own.
-        unsafe {
-            libc::kill(-agent.pid, libc::SIGKILL);
-        }
+        // The group of the agent that was started here is the test's own, and is ended.
+        let _ = os_process::kill_hard_group(agent.pid);
         assert!(said_again >= most, "it was not read again after what waited was taken up: {said_again}");
     }
 
@@ -1620,15 +1626,12 @@ mod tests {
         drop(to);
         end_group(pid, &rx);
         let until = Instant::now() + crate::testkit::slack_for(Duration::from_secs(5));
-        // SAFETY: signal 0 only asks whether the process is there.
-        while Instant::now() < until && unsafe { libc::kill(child, 0) } == 0 {
+        while Instant::now() < until && os_process::is_alive(child) {
             std::thread::sleep(Duration::from_millis(20));
         }
-        // SAFETY: as above; and the child is not left, whatever the test found.
-        let alive = unsafe { libc::kill(child, 0) } == 0;
-        unsafe {
-            libc::kill(child, libc::SIGKILL);
-        }
+        // The child is not left, whatever the test found.
+        let alive = os_process::is_alive(child);
+        let _ = os_process::kill_hard(child);
         assert!(!alive, "the child that ignores SIGTERM was left running");
     }
 
@@ -1649,15 +1652,12 @@ mod tests {
         agent.retire();
         // `retire` kills what is left two seconds after it asks: the child is gone soon after, and not before.
         let until = began + Duration::from_secs(8);
-        // SAFETY: signal 0 only asks whether the process is there.
-        while Instant::now() < until && unsafe { libc::kill(child, 0) } == 0 {
+        while Instant::now() < until && os_process::is_alive(child) {
             std::thread::sleep(Duration::from_millis(20));
         }
-        // SAFETY: as above; and the child is not left, whatever the test found.
-        let alive = unsafe { libc::kill(child, 0) } == 0;
-        unsafe {
-            libc::kill(child, libc::SIGKILL);
-        }
+        // The child is not left, whatever the test found.
+        let alive = os_process::is_alive(child);
+        let _ = os_process::kill_hard(child);
         assert!(!alive, "the child that ignores SIGTERM was left running after its agent was let go of, ended by the request");
     }
 
@@ -1692,8 +1692,7 @@ mod tests {
         // It is ended, and is not left running with the terminal.
         let pid: i32 = std::fs::read_to_string(&pid_file).unwrap().trim().parse().unwrap();
         let _ = std::fs::remove_file(&pid_file);
-        // SAFETY: signal 0 only asks whether the process is there.
-        assert_ne!(unsafe { libc::kill(pid, 0) }, 0, "the sign-in is still running");
+        assert!(!os_process::is_alive(pid), "the sign-in is still running");
     }
 
     #[test]
@@ -1850,12 +1849,10 @@ mod tests {
         // The old one is let go of: its group is gone, which is what lets the new one take its place.
         let gone = |pid: i32| {
             let until = Instant::now() + crate::testkit::slack_for(Duration::from_secs(10));
-            // SAFETY: signal 0 only asks whether anyone of the group is left.
-            while unsafe { libc::kill(-pid, 0) } == 0 && Instant::now() < until {
+            while os_process::is_group_alive(pid) && Instant::now() < until {
                 std::thread::sleep(Duration::from_millis(10));
             }
-            // SAFETY: as above.
-            unsafe { libc::kill(-pid, 0) != 0 }
+            !os_process::is_group_alive(pid)
         };
         let (old, new) = (first.pid, second.pid);
         first.retire();

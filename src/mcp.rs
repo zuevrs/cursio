@@ -2437,33 +2437,30 @@ fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
-fn end_group(child: &mut std::process::Child, group: libc::pid_t) {
-    unsafe {
-        libc::kill(-group, libc::SIGHUP);
-        libc::kill(-group, libc::SIGCONT);
-    }
+fn end_group(child: &mut std::process::Child, group: crate::os_process::Pid) {
+    let _ = crate::os_process::hang_up_group(group);
     let until = Instant::now() + Duration::from_millis(200);
     while Instant::now() < until {
         let _ = child.try_wait();
-        if unsafe { libc::kill(-group, 0) } != 0 {
+        if !crate::os_process::is_group_alive(group) {
             break;
         }
         std::thread::sleep(Duration::from_millis(10));
     }
-    unsafe {
-        libc::kill(-group, libc::SIGKILL);
-    }
+    let _ = crate::os_process::kill_hard_group(group);
+    // A group cannot be signalled by its number on Windows, so the child itself is ended there, and the wait below is not for ever (M4 ends the tree).
+    #[cfg(windows)]
+    let _ = child.kill();
     let _ = child.wait();
 }
 
 impl Runner for Spawner {
     fn run(&self, call: &Call, cancel: &Cancel) -> Outcome {
-        use std::os::unix::process::CommandExt as _;
         let mut command = Command::new(&self.exe);
         command
             .args(&call.argv)
-            .env(crate::control::CALLER_VARIABLE, crate::control::CALLER_IS_AGENT)
-            .process_group(0);
+            .env(crate::control::CALLER_VARIABLE, crate::control::CALLER_IS_AGENT);
+        crate::os_process::own_group(&mut command);
         let spawn_deadline = Instant::now() + call.limit.min(Duration::from_secs(2));
         let mut child = loop {
             command
@@ -2489,7 +2486,7 @@ impl Runner for Spawner {
                 }
             }
         };
-        let group = child.id() as libc::pid_t;
+        let group = child.id() as crate::os_process::Pid;
         if let (Some(mut stdin), Some(text)) = (child.stdin.take(), call.stdin.clone()) {
             std::thread::spawn(move || {
                 let _ = stdin.write_all(text.as_bytes());
@@ -4693,10 +4690,10 @@ mod tests {
         slow.limit = crate::testkit::slack_for(Duration::from_millis(250));
         let said = spawner.run(&slow, &Cancel::default());
         assert_eq!(said.end, End::TimedOut);
-        let pid: libc::pid_t = std::fs::read_to_string(&pid_file).unwrap().trim().parse().unwrap();
+        let pid: crate::os_process::Pid = std::fs::read_to_string(&pid_file).unwrap().trim().parse().unwrap();
         let until = Instant::now() + crate::testkit::slack_for(Duration::from_secs(1));
         let gone = loop {
-            if unsafe { libc::kill(pid, 0) } != 0 {
+            if !crate::os_process::is_alive(pid) {
                 break true;
             }
             if Instant::now() >= until {
@@ -4704,9 +4701,7 @@ mod tests {
             }
             std::thread::sleep(Duration::from_millis(20));
         };
-        unsafe {
-            libc::kill(pid, libc::SIGKILL);
-        }
+        let _ = crate::os_process::kill_hard(pid);
         let _ = std::fs::remove_dir_all(&dir);
         assert!(gone, "the sleep started by the helper was left running (pid {pid})");
     }

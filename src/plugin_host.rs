@@ -142,7 +142,6 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashSet, VecDeque};
 use std::io::{BufRead, BufReader, Write};
-use std::os::unix::process::CommandExt;
 use std::path::{Component, Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{self, Receiver, Sender, SyncSender, TrySendError};
@@ -3086,10 +3085,8 @@ impl Engine {
 /// Kills a plugin process group with `SIGTERM`, waits up to `grace`, and sends `SIGKILL`.
 pub fn kill_process_group(pid: u32, mut child: Option<Child>, grace: Duration) {
     if pid > 0 {
-        // SAFETY: sending SIGTERM to the negative process group ID created via `process_group(0)`.
-        unsafe {
-            libc::kill(-(pid as libc::pid_t), libc::SIGTERM);
-        }
+        // The group that `own_group` made for the plugin.
+        let _ = crate::os_process::terminate_group(pid as crate::os_process::Pid);
     }
     let deadline = Instant::now() + grace;
     if let Some(ref mut c) = child {
@@ -3103,10 +3100,8 @@ pub fn kill_process_group(pid: u32, mut child: Option<Child>, grace: Duration) {
         std::thread::sleep(grace);
     }
     if pid > 0 {
-        // SAFETY: sending SIGKILL to the negative process group ID after the grace window expired.
-        unsafe {
-            libc::kill(-(pid as libc::pid_t), libc::SIGKILL);
-        }
+        // The grace window has expired.
+        let _ = crate::os_process::kill_hard_group(pid as crate::os_process::Pid);
     }
     if let Some(mut c) = child {
         let _ = c.kill();
@@ -3977,7 +3972,7 @@ fn run_supervisor(setup: Setup, rx: Receiver<ControlMsg>, self_tx: Sender<Contro
                 .map(|(id, p)| (id.clone(), p.run_id, p.pid))
                 .collect();
             for (id, run_id, pid) in active {
-                if let Some(rss) = crate::procinfo::process_rss_bytes(pid as libc::pid_t) {
+                if let Some(rss) = crate::procinfo::process_rss_bytes(pid as crate::os_process::Pid) {
                     let effects = engine.on_memory_sample(&id, run_id, rss, now);
                     if !effects.is_empty() {
                         apply_effects(
@@ -4193,8 +4188,8 @@ fn apply_effects(
                     .envs(&scrubbed)
                     .stdin(Stdio::piped())
                     .stdout(Stdio::piped())
-                    .stderr(Stdio::piped())
-                    .process_group(0);
+                    .stderr(Stdio::piped());
+                crate::os_process::own_group(&mut cmd);
                 match cmd.spawn() {
                     Ok(mut child) => {
                         let pid = child.id();

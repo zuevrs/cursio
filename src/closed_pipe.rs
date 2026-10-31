@@ -23,7 +23,9 @@ fn message_of(info: &PanicHookInfo<'_>) -> Option<String> {
 
 /// Ends the program as the signal of a closed pipe does. The default action of the signal is put back first, because Rust ignores it.
 fn die_of_the_signal() {
+    // Windows has no such signal, so there the program leaves with the same code at once.
     // SAFETY: `signal` and `raise` are called with the number of a signal, and nothing here reads memory that another thread writes.
+    #[cfg(unix)]
     unsafe {
         libc::signal(libc::SIGPIPE, libc::SIG_DFL);
         libc::raise(libc::SIGPIPE);

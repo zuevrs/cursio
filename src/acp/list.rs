@@ -398,6 +398,8 @@ pub(super) fn run(options: Options) -> i32 {
         }
     };
     super::cli::AGENT.store(agent.pid, Ordering::Relaxed);
+    // Windows has no SIGHUP and meets Ctrl-C and a closed console as events: nothing is registered there until M4, so the program is ended as it is.
+    #[cfg(unix)]
     for signal in [libc::SIGTERM, libc::SIGHUP, libc::SIGINT] {
         // SAFETY: the handler only calls what is safe in one.
         unsafe {
@@ -497,11 +499,9 @@ fn gather(mut lister: Lister, agent: Agent, rx: &mpsc::Receiver<Ev>, backlog: &B
     drop(to);
     if gone {
         // It ended by itself: what it left running is not left (a child of it may have held its pipes, as it ended).
-        // SAFETY: signals the agent's group, which is ours to end; signal 0 only asks whether anyone of it is left.
-        unsafe {
-            if libc::kill(-pid, 0) == 0 {
-                libc::kill(-pid, libc::SIGKILL);
-            }
+        // The agent's group is ours to end; asking after it only asks whether anyone of it is left.
+        if crate::os_process::is_group_alive(pid) {
+            let _ = crate::os_process::kill_hard_group(pid);
         }
     } else {
         end_group(pid, rx);
