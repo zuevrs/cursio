@@ -133,7 +133,10 @@ pub fn plan(facts: &GitFacts) -> Option<GitBar> {
             let word = if facts.ahead == 1 { "commit" } else { "commits" };
             return bar(GitStep::Push, format!("{} {word} not pushed", crate::diff::thousands(facts.ahead)));
         }
-        if !facts.follows && facts.own_commits && facts.remote {
+        // A pull request for the branch means GitHub has the branch already, and only the link to the local one is missing (the agent pushed it with a
+        // plain `git push origin HEAD`): "not pushed yet" would be false, and the chip beside the line says the pull request. `remote` is true only once
+        // GitHub has answered, so the answer about the pull request is in by then.
+        if !facts.follows && facts.own_commits && facts.remote && facts.pr != PullRequest::Exists {
             return bar(GitStep::Push, "Not pushed yet".to_string());
         }
     }
@@ -270,6 +273,9 @@ mod tests {
         assert_eq!((first.step, first.words.as_str()), (GitStep::Push, "Not pushed yet"));
         assert_eq!(plan(&GitFacts { remote: false, ..unpublished() }), None, "no remote that GitHub knows of, or nothing heard yet: the first push waits");
         assert_eq!(plan(&GitFacts { own_commits: false, ..unpublished() }), None, "no commit of its own: the base is nobody's to push");
+        assert_eq!(plan(&GitFacts { pr: PullRequest::Exists, ..unpublished() }), None, "GitHub has a pull request for it, so it is pushed and only unlinked: never `Not pushed yet`");
+        let missing = plan(&GitFacts { pr: PullRequest::Missing, ..unpublished() }).expect("a step");
+        assert_eq!(missing.words, "Not pushed yet", "and where GitHub says there is no pull request, the first push is still offered");
     }
 
     #[test]
