@@ -35,9 +35,13 @@ use crate::sha256;
 use serde_json::{json, Value};
 use std::ffi::OsString;
 use std::io::{self, BufRead, Read, Write};
+#[cfg(unix)]
 use std::os::unix::ffi::OsStrExt;
+#[cfg(unix)]
 use std::os::unix::fs::{FileTypeExt, MetadataExt};
+#[cfg(unix)]
 use std::os::unix::net::UnixStream;
+#[cfg(unix)]
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -45,6 +49,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+// Where the standard library has no Unix socket the same name is the loopback socket with a key (`os_socket`).
+#[cfg(windows)]
+use crate::os_socket::Stream as UnixStream;
 
 /// How long the daemon is given to answer the upgrade of a connection.
 const UPGRADE_WITHIN: Duration = Duration::from_secs(4);
@@ -473,7 +480,11 @@ pub fn steer_socket_for_child() -> PathBuf {
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
     let n = NEXT.fetch_add(1, Ordering::Relaxed);
     // SAFETY: geteuid cannot fail.
+    #[cfg(unix)]
     let uid = unsafe { libc::geteuid() };
+    // Windows has no user numbers: the temporary folder is the person's own there, which is all the number was for.
+    #[cfg(windows)]
+    let uid = 0;
     steer_socket_in(&std::env::temp_dir(), uid, &format!("{}-{n}.sock", std::process::id()))
 }
 
@@ -482,6 +493,7 @@ pub fn steer_socket_for_child() -> PathBuf {
 /// for, and a relay that cannot listen steers nothing), else in the same folder name under `/tmp`, which is looked at in the same way and is
 /// nobody's but this user's once it is made. Where neither can be made private the first is still the answer: the relay and the sender look
 /// at the folder again before they use it, so a folder that cannot be made private here is no loss.
+#[cfg(unix)]
 fn steer_socket_in(temp: &Path, uid: u32, name: &str) -> PathBuf {
     let own = format!("cursio-steer-{uid}");
     let first = temp.join(&own).join(name);
@@ -492,6 +504,16 @@ fn steer_socket_in(temp: &Path, uid: u32, name: &str) -> PathBuf {
         }
     }
     first
+}
+
+/// Windows: the name is a file with a key in it and not an address, so it has no length to fit, and there is no `/tmp` to try instead: the
+/// folder is `cursio-steer-0` in the temporary folder, which is under the person's own profile.
+#[cfg(windows)]
+fn steer_socket_in(temp: &Path, uid: u32, name: &str) -> PathBuf {
+    let folder = temp.join(format!("cursio-steer-{uid}"));
+    // A folder that cannot be made private is still the answer, as on Unix: the relay and the sender look at it again before they use it.
+    let _ = crate::peer::private_folder(&folder);
+    folder.join(name)
 }
 
 /// Whether a JSON-RPC line from `Engine` is a `turn/steer` request.
@@ -531,9 +553,19 @@ pub fn send_steer_via_socket(socket: &Path, line: &str) -> Option<String> {
 /// folder of this user's in `tmp` (`codex-daemon-UID`): that is what the log of a real server says (the socket was
 /// `/private/tmp/codex-daemon-501/7d3410a0...`, and that is the hash of `/Users/.../.codex/app-server-control/...`).
 /// The place in the home itself is the other, in case a server was ever run with the socket there.
+#[cfg(unix)]
 fn sockets_of(home: &Path, tmp: &Path, uid: u32) -> [PathBuf; 2] {
     let natural = home.join("app-server-control").join("app-server-control.sock");
     let named = tmp.join(format!("codex-daemon-{uid}")).join(sha256::hex(natural.as_os_str().as_bytes()));
+    [named, natural]
+}
+
+/// Windows: the same two names, hashed from the text of the path as it is. Nothing is gone to there (`find_socket` says so), so the names only keep
+/// `Target` the same on both systems.
+#[cfg(windows)]
+fn sockets_of(home: &Path, tmp: &Path, uid: u32) -> [PathBuf; 2] {
+    let natural = home.join("app-server-control").join("app-server-control.sock");
+    let named = tmp.join(format!("codex-daemon-{uid}")).join(sha256::hex(natural.to_string_lossy().as_bytes()));
     [named, natural]
 }
 
@@ -573,7 +605,10 @@ impl Target {
             Some(socket) => vec![PathBuf::from(socket)],
             None => {
                 // SAFETY: getuid cannot fail.
+                #[cfg(unix)]
                 let uid = unsafe { libc::getuid() };
+                #[cfg(windows)]
+                let uid = 0;
                 homes(var("CODEX_HOME"), var("HOME")).iter().flat_map(|home| sockets_of(home, Path::new("/tmp"), uid)).collect()
             }
         };
@@ -589,6 +624,7 @@ impl Target {
 }
 
 /// Why a place has no socket to go to.
+#[cfg(unix)]
 enum Missing {
     /// Nothing is there: no server is running (or it is not the kind that listens here).
     Nothing,
@@ -598,6 +634,7 @@ enum Missing {
 
 /// Connects to the socket and lets go of it at once, giving up after `within`: asking nothing, and starting nothing
 /// either (a connection is all a socket is asked for here).
+#[cfg(unix)]
 fn connects_within(socket: &Path, within: Duration) -> io::Result<()> {
     let (tx, rx) = mpsc::channel();
     let socket = socket.to_path_buf();
@@ -610,6 +647,7 @@ fn connects_within(socket: &Path, within: Duration) -> io::Result<()> {
 /// Why this socket is not one that only `uid` could have made, in one plain line, or nothing when it is: it is a socket, it is
 /// `uid`'s, and it lies in a folder that is `uid`'s (or root's) and that no one else can write in. The shared server's socket is spoken to
 /// only when this says nothing (the side channel of a relay asks `peer::own_socket`, the same look and a look at who is connected).
+#[cfg(unix)]
 fn not_this_users_socket(place: &Path, meta: &std::fs::Metadata, uid: u32) -> Option<String> {
     let shown = place.display();
     if !meta.file_type().is_socket() {
@@ -629,6 +667,7 @@ fn not_this_users_socket(place: &Path, meta: &std::fs::Metadata, uid: u32) -> Op
 /// that is this user's (or root's) and that no one else can write in: `/tmp` is anyone's, and the name of the socket
 /// can be worked out by anyone, so a socket that someone else left there is not spoken to (Codex's own server
 /// refuses to listen in such a folder, for the same reason).
+#[cfg(unix)]
 fn check_socket(place: &Path, within: Duration) -> Result<(), Missing> {
     let shown = place.display();
     let meta = match std::fs::metadata(place) {
@@ -651,6 +690,7 @@ fn check_socket(place: &Path, within: Duration) -> Result<(), Missing> {
 
 /// The first of these places that has a socket which takes a connection, or what is the matter with them. This is the
 /// only thing that stands between the bridge and `codex`: the proxy is run for a socket found here and for none other.
+#[cfg(unix)]
 fn find_socket(places: &[PathBuf], within: Duration) -> Result<PathBuf, String> {
     let (mut nothing, mut wrong) = (Vec::new(), Vec::new());
     for place in places {
@@ -665,6 +705,15 @@ fn find_socket(places: &[PathBuf], within: Duration) -> Result<PathBuf, String> 
         return Err(format!("no control socket of the shared Codex server at {places}: none is running"));
     }
     Err(wrong.join("; "))
+}
+
+/// Windows: the shared server of Codex listens on a Unix socket, which a program cannot connect to there yet (`os_socket` is the loopback
+/// socket with a key that Cursio's own doors use, and Codex does not speak it), so no place is looked at and the bridge runs the adapter
+/// as it always did.
+#[cfg(windows)]
+fn find_socket(places: &[PathBuf], within: Duration) -> Result<PathBuf, String> {
+    let _ = (places, within);
+    Err("the shared Codex server is not available on Windows yet".to_string())
 }
 
 /// What runs the proxy. It is always told the socket to go to: it has none to look for, and so has nothing to start.
@@ -805,6 +854,26 @@ fn adapter_command(argv: &[String], bin_dir: Option<&Path>, env: &[(&str, OsStri
         run.env(name, value);
     }
     run
+}
+
+/// Windows has no `exec`, which makes a program into another in its own place. Its twin is to run the other as a child that has this one's
+/// standard input, output and error, wait for it, and end with its code. Like `exec` it comes back only when the program could not be run.
+#[cfg(windows)]
+trait CommandExec {
+    fn exec(&mut self) -> io::Error;
+}
+
+#[cfg(windows)]
+impl CommandExec for Command {
+    fn exec(&mut self) -> io::Error {
+        let mut child = match self.spawn() {
+            Ok(child) => child,
+            Err(error) => return error,
+        };
+        // It runs now, and it is the program that runs: this one ends with it, whatever the way it ended.
+        let code = child.wait().ok().and_then(|status| status.code()).unwrap_or(1);
+        std::process::exit(code)
+    }
 }
 
 /// `cursio codex-bridge [--resume ID] -- ADAPTER...`: runs the adapter of Codex, as the daemon's client when the daemon

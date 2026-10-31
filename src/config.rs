@@ -78,13 +78,21 @@ pub fn data_dir() -> PathBuf {
     }
 }
 
+#[cfg(unix)]
 pub fn socket_path() -> PathBuf {
     data_dir().join("cursio.sock")
+}
+
+/// Windows: the name of the socket is the file that holds the port and the key of the server (`os_socket`), and this is its name.
+#[cfg(windows)]
+pub fn socket_path() -> PathBuf {
+    data_dir().join("server.json")
 }
 
 /// Why a socket cannot be at `path`, in one plain line, or nothing when it can (b231). The system cuts the path of a unix socket at the
 /// room of `sun_path` (104 bytes on a Mac, 108 on Linux, one of them for the end of the path) and says "path must be shorter than SUN_LEN"
 /// of one that does not fit, which says neither whose folder is too deep nor what to do about it.
+#[cfg(unix)]
 pub fn socket_path_problem(path: &std::path::Path) -> Option<String> {
     use std::os::unix::ffi::OsStrExt as _;
     let room = std::mem::size_of::<libc::sockaddr_un>() - std::mem::offset_of!(libc::sockaddr_un, sun_path);
@@ -96,6 +104,13 @@ pub fn socket_path_problem(path: &std::path::Path) -> Option<String> {
             room - 1,
         )
     })
+}
+
+/// Windows: the name of a socket is the name of a file there, and the length of a file's name is the system's to refuse in its own words and not
+/// an address's to run out of.
+#[cfg(windows)]
+pub fn socket_path_problem(_path: &std::path::Path) -> Option<String> {
+    None
 }
 
 pub fn state_path() -> PathBuf {
