@@ -1291,6 +1291,7 @@ impl SettingsView {
             + &self.describe_remote_echo()
             + &self.describe_cells()
             + &self.describe_room()
+            + &self.describe_lenses()
     }
 
     /// What the font section says, for tests: what is chosen, and what that comes to.
@@ -3558,6 +3559,9 @@ impl SettingsView {
                     "transient prompts fold collapse compact old prompt one line multi line starship powerlevel10k pure history header",
                     None,
                 ),
+                ("Format JSON", terminal_page::LENS_JSON.0.to_string(), terminal_page::LENS_JSON.1, None),
+                ("Fold stack frames", terminal_page::LENS_FRAMES.0.to_string(), terminal_page::LENS_FRAMES.1, None),
+                ("Fold long output", terminal_page::LENS_LONG.0.to_string(), terminal_page::LENS_LONG.1, None),
                 ("History file", String::new(), "history file histfile path commands where zsh bash fish", Some(ADVANCED_TERMINAL)),
                 (
                     "Family",

@@ -462,6 +462,8 @@ impl Workspace {
                 .filter(|command| match command {
                     Command::VerticalTabs => !self.vertical(),
                     Command::HorizontalTabs => self.vertical(),
+                    // The lens that folds a long output has no door in the palette while its switch is off (`terminal.lens_long`).
+                    Command::FoldLongOutput => self.config.terminal.lens_long,
                     Command::NewTask => self.machine.is_none(),
                     // The dialog is this Mac's: a folder of another computer is not one to choose from here.
                     Command::OpenFolder => self.machine.is_none(),

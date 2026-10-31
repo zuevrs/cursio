@@ -65,6 +65,21 @@ pub(super) const PADDING: (&str, &str) = (
 /// How far a press on the padding's arrows moves it, in points.
 const PADDING_STEP: f32 = 2.0;
 
+/// What the three rows of the output lenses say under their titles, and the words a search for them goes by. Each says what the switch is for, the door of
+/// the lens, and that a lens starts only when it is asked for: off hides the door and does nothing more.
+pub(super) const LENS_JSON: (&str, &str) = (
+    "Its line in a block\u{2019}s More list; a lens starts only when asked",
+    "output lens json format formatting pretty print raw object array api response command block more list line hide show terminal",
+);
+pub(super) const LENS_FRAMES: (&str, &str) = (
+    "Its line in a block\u{2019}s More list; a lens starts only when asked",
+    "output lens stack trace stacktrace frames fold unfold panic exception error backtrace library runtime command block more list line hide show terminal",
+);
+pub(super) const LENS_LONG: (&str, &str) = (
+    "Its More line and palette command; a lens starts only when asked",
+    "output lens long output fold unfold flood lines screens command block more list line palette command hide show terminal",
+);
+
 impl SettingsView {
     pub(super) fn appearance_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
         let config = &self.config;
@@ -228,6 +243,9 @@ impl SettingsView {
         let shell_says = self.switch("shell-integration", config.terminal.shell_integration, Pick::ShellIntegration, cx);
         let marks = self.switch("command-blocks", config.terminal.command_blocks, Pick::CommandBlocks, cx);
         let folded = self.switch("transient-prompts", config.terminal.transient_prompts, Pick::TransientPrompts, cx);
+        let lens_json = self.switch("lens-json", config.terminal.lens_json, Pick::LensJson, cx);
+        let lens_frames = self.switch("lens-stacktrace", config.terminal.lens_stacktrace, Pick::LensStacktrace, cx);
+        let lens_long = self.switch("lens-long", config.terminal.lens_long, Pick::LensLong, cx);
         let programs_copy = self.switch_for(
             "clipboard-osc52",
             "clipboard-osc52".to_string(),
@@ -360,6 +378,10 @@ impl SettingsView {
                 "transient prompts fold collapse compact old prompt one line multi line starship powerlevel10k pure history header",
                 folded,
             ),
+            Item::Heading("Output lenses"),
+            self.row("Format JSON", LENS_JSON.0, LENS_JSON.1, lens_json),
+            self.row("Fold stack frames", LENS_FRAMES.0, LENS_FRAMES.1, lens_frames),
+            self.row("Fold long output", LENS_LONG.0, LENS_LONG.1, lens_long),
             // A command that ends is told of where the notifications are set: the time it has to run and how it is told are there, once.
             self.pointer(
                 "When a command ends",
@@ -487,6 +509,13 @@ impl SettingsView {
     /// What the rows about the room of a pane say, for tests and scripts.
     pub(super) fn describe_room(&self) -> String {
         format!("  pane room: padding {:.0} pt\n", config::padding_of(self.config.terminal.padding).round())
+    }
+
+    /// What the three rows of the output lenses say, for tests and scripts: whether each lens has its door.
+    pub(super) fn describe_lenses(&self) -> String {
+        let doors = config::LensDoors::of(&self.config.terminal);
+        let word = |on: bool| if on { "on" } else { "off" };
+        format!("  output lenses: json {}, stack frames {}, long output {}\n", word(doors.json), word(doors.stacktrace), word(doors.long))
     }
 
     /// What the row of the echo at once says, for tests and scripts.
