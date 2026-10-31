@@ -30,7 +30,7 @@ The tables of Cursio: its command line, its settings, its shortcuts, and how its
 | `cursio completions` | the completions of this whole command line for your shell, printed, or put where the shell looks |
 | `cursio report` | a file to read, and to send yourself if you want |
 | `cursio import` | bring along what you set up in another terminal: its look and settings (`--from NAME`, with `--dry-run` to only say), or with `--keys` the keys that tmux, zellij, kitty, Herdr, WezTerm, Alacritty, Ghostty and iTerm2 left, each read for the command of Cursio's that does the same (`--keys` writes nothing; `--json` is the same plan as data) |
-| `cursio worktree` | a task is a git worktree and an agent in it: make one, list them, and take one away when nothing would be lost |
+| `cursio worktree` | a task is a git worktree and an agent in it: make one, list them, take one away when nothing would be lost, and `clear-build NAME` (`--json`, `--machine NAME`) to take the build output (`target`, `.next`) out of its worktree: it says how much it freed, asks nothing, and refuses with exit 5 while an agent is at work in it |
 | `cursio ps` | the panes, and how the agents in them are |
 | `cursio whoami` | which pane this is, its parent and children, and what is left of the caps |
 | `cursio spawn` | start a pane (prints its number) |

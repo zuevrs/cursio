@@ -38,6 +38,11 @@ pub use name::{name_from_prompt, unique_name};
 #[cfg(feature = "gui")]
 pub use name::name_for;
 
+/// What a Task's Worktree takes on the disk, and the clearing of the build output in it (`cursio worktree clear-build`, the Archive Task sheet).
+pub mod size;
+#[cfg(test)]
+mod size_tests;
+
 use crate::config::Config;
 use crate::disk;
 use serde::{Deserialize, Serialize};
@@ -1676,6 +1681,13 @@ pub const USAGE: &str = "\
        cursio worktree archive NAME [--force] [--repo DIR] [--json]
                               take a task away when nothing would be lost; its
                               branch with it when it is merged
+       cursio worktree clear-build NAME [--repo DIR] [--json]
+                              take the build output out of a task's worktree: the
+                              folders a build makes again (target, .next) when git
+                              ignores them and holds no file of theirs, never
+                              node_modules or .venv, never a link. It says how
+                              much it freed, asks nothing, and refuses (exit 5)
+                              while an agent is at work in the worktree
        (--repo DIR is the project's folder, the current one by default; --pane PANE instead says it by
        a pane, a number or a name from `cursio ps`: the project that pane is in)
        (the window calls a worktree with an agent in it a task, and `cursio task` is the same command)
@@ -1793,11 +1805,12 @@ fn command_in(rest: &[String], new: &dyn Fn(&[String]) -> Result<i32, String>) -
         "new" | "add" | "create" => new(rest),
         "list" | "ls" => list_tasks(rest),
         "archive" | "rm" | "remove" => archive_task(rest),
+        "clear-build" | "clear" => clear_build_task(rest),
         "--help" | "-h" | "help" => {
             print!("{USAGE}");
             Ok(0)
         }
-        other => Err(format!("cursio worktree {other}? (new, list or archive)")),
+        other => Err(format!("cursio worktree {other}? (new, list, archive or clear-build)")),
     };
     done.unwrap_or_else(|message| {
         eprintln!("cursio: {message}");
@@ -2052,14 +2065,7 @@ fn archive_task(rest: &[String]) -> Result<i32, String> {
         return Err("cursio worktree archive NAME [--force]".to_string());
     };
     let entries = list(&repo_of(&args)?)?;
-    let found = entries
-        .iter()
-        .filter(|entry| entry.origin.made())
-        .find(|entry| entry.name == *name || entry.branch.as_deref() == Some(name.as_str()) || entry.path == Path::new(name));
-    let Some(entry) = found else {
-        let names: Vec<&str> = entries.iter().filter(|entry| entry.origin.made()).map(|entry| entry.name.as_str()).collect();
-        return Err(format!("no task is called {name} ({})", if names.is_empty() { "there are none".to_string() } else { names.join(", ") }));
-    };
+    let entry = find_made(&entries, name)?;
     let mode = if args.flag(&["--force"]) { Mode::Force } else { Mode::Remove };
     let done = archive(&repo_of(&args)?, &entry.path, mode)?;
     if let Some(why) = &done.kept {
@@ -2090,6 +2096,68 @@ fn archive_task(rest: &[String]) -> Result<i32, String> {
         _ => {}
     }
     Ok(0)
+}
+
+/// The task of `entries` that `name` says: by its name, its branch or its folder; the names of the others when there is none.
+fn find_made<'a>(entries: &'a [Entry], name: &str) -> Result<&'a Entry, String> {
+    let found = entries
+        .iter()
+        .filter(|entry| entry.origin.made())
+        .find(|entry| entry.name == name || entry.branch.as_deref() == Some(name) || entry.path == Path::new(name));
+    found.ok_or_else(|| {
+        let names: Vec<&str> = entries.iter().filter(|entry| entry.origin.made()).map(|entry| entry.name.as_str()).collect();
+        format!("no task is called {name} ({})", if names.is_empty() { "there are none".to_string() } else { names.join(", ") })
+    })
+}
+
+/// Who is at work in the Worktree at `root`, by what the session server says of its panes: a pane whose shell is in the folder or under it, that
+/// has not ended, and whose agent says it works or waits. Named as `cursio ps` names a pane: the agent (or the program in it) and the pane's
+/// number. A Thread whose turn only its window knows of is not among them: the window's own button asks its own panes.
+fn agent_at_work_in(root: &Path, panes: &[crate::wire::PaneInfo]) -> Option<String> {
+    use crate::wire::AgentState::{Waiting, Working};
+    panes.iter().find_map(|pane| {
+        let status = pane.status.as_ref()?;
+        let inside = pane.cwd.as_deref().is_some_and(|cwd| Path::new(cwd).starts_with(root));
+        let works = pane.exited.is_none() && inside && matches!(status.state, Working | Waiting);
+        works.then(|| format!("{} (pane {})", status.agent.as_deref().unwrap_or(&pane.process), pane.id))
+    })
+}
+
+/// What `cursio worktree clear-build --json` prints for a clearing that was done.
+fn clear_build_json(task: &str, done: &size::Cleared) -> serde_json::Value {
+    serde_json::json!({
+        "ok": true,
+        "task": task,
+        "freed_bytes": done.freed.bytes,
+        "freed_at_least": done.freed.at_least,
+        "removed": done.removed,
+        "kept": done.kept,
+        "words": done.words(),
+    })
+}
+
+fn clear_build_task(rest: &[String]) -> Result<i32, String> {
+    clear_build_with(rest, &all_panes)
+}
+
+/// `clear-build` with the panes that the server has given (a test gives its own).
+fn clear_build_with(rest: &[String], panes: &dyn Fn() -> Vec<crate::wire::PaneInfo>) -> Result<i32, String> {
+    let args = crate::control::Args::read(rest, &["--json"], &["--repo", "--pane"])?;
+    let json = args.flag(&["--json"]);
+    let [name] = args.words.as_slice() else {
+        return Err("cursio worktree clear-build NAME [--json]".to_string());
+    };
+    let entries = list(&repo_of(&args)?)?;
+    let entry = find_made(&entries, name)?;
+    // The panes are asked only for a Worktree that is one of ours and is there: nothing is asked for a name that is wrong.
+    let running = agent_at_work_in(&entry.path, &panes());
+    let done = size::clear_build(&entry.path, running.as_deref())?;
+    if json {
+        println!("{}", clear_build_json(&entry.name, &done));
+    } else {
+        println!("{}: {}", entry.name, done.words());
+    }
+    Ok(if done.kept.iter().any(|kept| kept.failed) { 1 } else { 0 })
 }
 
 #[cfg(test)]

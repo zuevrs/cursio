@@ -1,0 +1,9 @@
+{
+  "freed_at_least": "bool",
+  "freed_bytes": "number",
+  "kept": [],
+  "ok": "bool",
+  "removed": [],
+  "task": "string",
+  "words": "string"
+}
