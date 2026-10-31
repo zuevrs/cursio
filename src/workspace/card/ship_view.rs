@@ -409,6 +409,10 @@ impl Workspace {
             Some(line) => list.child(line),
             None => list.child(head),
         };
+        // A Task's folder says under that line how much room its Worktree takes (`tasks/clear_build.rs`); none for a folder that is not a Task's.
+        if one_line && let Some(words) = self.build_card_line(tree.root()) {
+            list = list.child(self.build_card_row(words));
+        }
         let has_banner = if let Some(banner) = self.review_banner(cx) {
             list = list.child(banner);
             true

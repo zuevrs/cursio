@@ -497,6 +497,7 @@ impl Workspace {
                     Command::NextUnviewed | Command::MarkAllViewed => self.viewed_can_mark(),
                     Command::ClearViewed => self.viewed_can_clear(),
                     Command::ArchiveTask => in_task,
+                    Command::ClearBuildOutput => in_task,
                     // What is done with the changes of the project that is shown.
                     Command::Commit | Command::Push | Command::CreatePullRequest | Command::StageAll | Command::CleanUpBranches => self.files.tree.is_some(),
                     // A note goes on a session that the pane in front has: its agent has said which (a Thread's, or one that was gone back to).

@@ -1383,6 +1383,8 @@ pub struct Workspace {
     nav: nav_history::Nav,
     /// What F6 and the arrow keys of the list of the tabs keep: the ring of the area that got the keyboard, the tab that is picked (`focus_areas.rs`).
     areas: focus_areas::Areas,
+    /// What the window knows of the room that Worktrees take and of a clearing of build output that goes on (`tasks/clear_build.rs`).
+    build: tasks::Build,
 }
 
 /// Where the commands that were run are: in the files of this Mac, or on the

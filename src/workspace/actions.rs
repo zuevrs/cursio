@@ -115,6 +115,7 @@ impl Workspace {
             Command::HorizontalTabs => cx.emit(WorkspaceEvent::RailPick(Pick::Tabs(crate::config::TabsLayout::Horizontal))),
             Command::NewTask => self.open_new_task(window, cx),
             Command::ArchiveTask => self.open_archive_task(window, cx),
+            Command::ClearBuildOutput => self.clear_build_here(cx),
             Command::CleanUpBranches => self.open_cleanup_branches(window, cx),
             Command::SessionNote => self.session_note_command(window, cx),
             Command::ShowMoreLines => self.peek_show_more_command(window, cx),

@@ -204,6 +204,8 @@ impl Workspace {
                 Step::Wait(wait) => self.branch_arm(&root, wait, cx),
                 Step::Nothing => {}
             }
+            // The room that the folder takes, if it is a Task's, once (`tasks/clear_build.rs`): measured away from the window.
+            self.build_look(&root, cx);
         }
     }
 
