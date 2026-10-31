@@ -15,14 +15,16 @@
 //!   bytes, and writes the port and the key to the file that is the socket's NAME (`config::socket_path()`). That file is in the folder
 //!   of the person alone, as the socket file is on Unix.
 //! - A client reads the file, connects to the port and sends the key before anything else.
-//! - The server reads those 32 bytes within a second and compares them in constant time. A key that is wrong, short or missing closes
-//!   the connection with no word at all, and the server goes on to the next. A key that is right is let in, and from then on the
-//!   connection is the plain stream of bytes that a Unix socket was: no program on either end knows the difference.
+//! - The server reads those 32 bytes within a second, on a short thread of that connection's own (so that a program that says nothing
+//!   holds up nobody), and compares them in constant time. A key that is wrong, short or missing closes the connection with no word at
+//!   all. A key that is right is let in, and from then on the connection is the plain stream of bytes that a Unix socket was: no
+//!   program on either end knows the difference.
 //!
 //! What this keeps out and what it does not: see the transport paragraph of `report.md` of `build113`. In short, a program of another
 //! account cannot read the key file (its folder is the person's own), so it is turned away at the key; a program of the SAME account can
 //! read it and is let in, as the same user is let in by `same_user` on Unix. The port itself is open to every program of the computer, so
-//! such a program can connect and keep a place for up to a second without a key, which Unix refuses by the mode of the socket file.
+//! such a program can connect without a key, which Unix refuses by the mode of the socket file: it costs it a thread of ours for a second
+//! for each connection, at most `MOST_WAITING` at once, and it delays nobody who has the key.
 
 #[cfg(any(windows, test))]
 use std::io;
@@ -126,6 +128,9 @@ pub(crate) mod loopback {
     use std::io::{self, Read, Write};
     use std::net::{Ipv4Addr, Shutdown, SocketAddr, TcpListener, TcpStream};
     use std::path::{Path, PathBuf};
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
+    use std::sync::{Arc, Mutex, PoisonError};
     use std::time::{Duration, Instant};
 
     /// How many bytes the key has.
@@ -242,37 +247,67 @@ pub(crate) mod loopback {
         crate::atomic_file::write(path, text.as_bytes(), crate::atomic_file::PRIVATE)
     }
 
+    /// How many connections may be waiting to say their key at one time. A client that has the key is one of a few; a program that opens more than
+    /// this has the rest closed at once, so that it can cost a short thread for each of this many for a second, and no more.
+    pub const MOST_WAITING: usize = 64;
+
     /// A server's listening place: a port on the loopback address and the key that it asks for.
-    #[derive(Debug)]
+    ///
+    /// The system lets a connection into a Unix socket or turns it away at once, by the mode of the file. A loopback port is open to every program of the
+    /// computer, so what is done here is that a thread of the listener's own takes the connections, each waits for its key on a short thread of its own
+    /// (a second at most), and `accept` is given only those that said the right one: a program that connects and says nothing holds up its own thread
+    /// and nobody else's.
     pub struct Listener {
-        tcp: TcpListener,
+        address: SocketAddr,
         name: PathBuf,
-        key: Key,
-        /// How long a connection is given to say its key (`KEY_WAIT`; a test gives itself less).
-        key_wait: Duration,
+        /// The connections that said the key, with where they came from, in the order in which they said it.
+        said: Mutex<Receiver<(Stream, SocketAddr)>>,
+        nonblocking: AtomicBool,
+        /// Set when the listener is let go of: the thread that takes the connections ends and lets the port go.
+        stop: Arc<AtomicBool>,
+    }
+
+    impl fmt::Debug for Listener {
+        fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
+            out.debug_struct("Listener").field("address", &self.address).field("name", &self.name).finish_non_exhaustive()
+        }
     }
 
     impl Listener {
         /// Listens on a port that the system chooses, and writes the port and a new key to the file at `path`, in place of what was there
         /// (a file of a server that is gone). The file is the name that clients find the server by.
         pub fn bind<P: AsRef<Path>>(path: P) -> io::Result<Listener> {
+            Listener::bind_waiting(path.as_ref(), KEY_WAIT)
+        }
+
+        /// `bind`, with the time that a connection is given to say its key (`bind` gives `KEY_WAIT`; a test gives itself less or more).
+        pub(crate) fn bind_waiting(path: &Path, key_wait: Duration) -> io::Result<Listener> {
             let tcp = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
-            let key = Key::fresh();
-            write_key_file(path.as_ref(), tcp.local_addr()?.port(), &key)?;
-            Ok(Listener { tcp, name: path.as_ref().to_path_buf(), key, key_wait: KEY_WAIT })
+            let address = tcp.local_addr()?;
+            let key = Arc::new(Key::fresh());
+            let (send, said) = mpsc::channel();
+            let stop = Arc::new(AtomicBool::new(false));
+            let door = (key.clone(), stop.clone());
+            std::thread::Builder::new().name("socket door".into()).spawn(move || take_in(tcp, door.0, key_wait, door.1, send))?;
+            let listener = Listener { address, name: path.to_path_buf(), said: Mutex::new(said), nonblocking: AtomicBool::new(false), stop };
+            // A file that cannot be written leaves nothing behind: the listener is let go of here, and its thread ends with it.
+            write_key_file(path, address.port(), &key)?;
+            Ok(listener)
         }
 
         /// The next connection that has said the right key, with where it came from. A connection that has not, or has said another one,
-        /// or has said none, is closed with no word and the next is waited for. Where the listener is not blocking, a call with no
-        /// connection waiting is `WouldBlock`; a connection that is waiting is looked at to the end (a second at most) and the stream
-        /// that comes out of it is blocking, as it is from a Unix listener on Linux.
+        /// or has said none, is closed with no word, and the next is waited for. Where the listener is not blocking, a call with no
+        /// connection ready is `WouldBlock`; the stream that comes out is blocking, as it is from a Unix listener on Linux.
         pub fn accept(&self) -> io::Result<(Stream, SocketAddr)> {
-            loop {
-                let (tcp, from) = self.tcp.accept()?;
-                if let Some(stream) = self.let_in(tcp) {
-                    return Ok((stream, from));
-                }
+            let ended = || io::Error::new(io::ErrorKind::BrokenPipe, "the thread of the listener has ended");
+            let said = self.said.lock().unwrap_or_else(PoisonError::into_inner);
+            if self.nonblocking.load(Ordering::SeqCst) {
+                return said.try_recv().map_err(|error| match error {
+                    TryRecvError::Empty => io::ErrorKind::WouldBlock.into(),
+                    TryRecvError::Disconnected => ended(),
+                });
             }
+            said.recv().map_err(|_| ended())
         }
 
         /// The connections as they come, one after another and for ever, as `UnixListener::incoming` gives them.
@@ -282,49 +317,94 @@ pub(crate) mod loopback {
 
         /// Whether `accept` waits for a connection (the default) or says `WouldBlock`.
         pub fn set_nonblocking(&self, nonblocking: bool) -> io::Result<()> {
-            self.tcp.set_nonblocking(nonblocking)
+            self.nonblocking.store(nonblocking, Ordering::SeqCst);
+            Ok(())
         }
 
         /// The port that clients are sent to, for a test.
         #[cfg(test)]
         pub fn port(&self) -> u16 {
-            self.tcp.local_addr().map(|address| address.port()).unwrap_or(0)
+            self.address.port()
         }
+    }
 
-        /// The listener that gives a connection less than a second to say its key, for a test that waits for one that never does.
-        #[cfg(test)]
-        pub fn with_key_wait(mut self, wait: Duration) -> Listener {
-            self.key_wait = wait;
-            self
+    impl Drop for Listener {
+        fn drop(&mut self) {
+            self.stop.store(true, Ordering::SeqCst);
+            // The thread of the listener is waiting in `accept` for a connection: this is the one that wakes it, and it sees that it is to end and
+            // lets the port go (the connection is closed with no key, and is nothing to anybody).
+            let _ = TcpStream::connect_timeout(&self.address, Duration::from_millis(500));
         }
+    }
 
-        /// Reads the key from `tcp` and compares it. None for a connection that says another, says none, ends before it has said all of it or
-        /// is slow; the connection is then dropped, which closes it.
-        fn let_in(&self, tcp: TcpStream) -> Option<Stream> {
-            // A connection that comes out of a listener that does not block may not block either on Windows and the BSDs, and the read
-            // below is meant to wait for the key.
-            tcp.set_nonblocking(false).ok()?;
-            let started = Instant::now();
-            let mut said = [0_u8; KEY_LEN];
-            let mut have = 0;
-            while have < KEY_LEN {
-                let left = self.key_wait.checked_sub(started.elapsed())?;
-                // A timeout of nothing is an error and not no wait.
-                tcp.set_read_timeout(Some(left.max(Duration::from_millis(1)))).ok()?;
-                match (&tcp).read(&mut said[have..]) {
-                    Ok(0) => return None,
-                    Ok(count) => have += count,
-                    Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
-                    Err(_) => return None,
+    /// The thread that takes the connections of one listener, until the listener is let go of. Each connection waits for its key on a thread of its
+    /// own and goes on to `said` when it is right; a wrong, short or silent one is closed there, and no other connection waits for it. More than
+    /// `MOST_WAITING` at once are closed as they come.
+    fn take_in(tcp: TcpListener, key: Arc<Key>, key_wait: Duration, stop: Arc<AtomicBool>, said: Sender<(Stream, SocketAddr)>) {
+        let waiting = Arc::new(AtomicUsize::new(0));
+        loop {
+            let (connection, from) = match tcp.accept() {
+                Ok(taken) => taken,
+                Err(error) => {
+                    if stop.load(Ordering::SeqCst) {
+                        return;
+                    }
+                    // A connection that was reset before it was taken is that connection's end and not the listener's. Anything else (no handles
+                    // left, say) is waited out: the socket is not broken because one call failed, and a call that fails at once must not be
+                    // asked again at once.
+                    if !matches!(error.kind(), io::ErrorKind::ConnectionReset | io::ErrorKind::ConnectionAborted | io::ErrorKind::Interrupted) {
+                        std::thread::sleep(Duration::from_millis(50));
+                    }
+                    continue;
                 }
+            };
+            if stop.load(Ordering::SeqCst) {
+                return;
             }
-            if !self.key.is(&said) {
-                return None;
+            if waiting.fetch_add(1, Ordering::SeqCst) >= MOST_WAITING {
+                waiting.fetch_sub(1, Ordering::SeqCst);
+                continue;
             }
-            tcp.set_read_timeout(None).ok()?;
-            tcp.set_nodelay(true).ok()?;
-            Some(Stream { tcp })
+            let (key, said, waiting_here) = (key.clone(), said.clone(), waiting.clone());
+            let began = std::thread::Builder::new().name("socket key".into()).spawn(move || {
+                let stream = ask_key(&key, key_wait, connection);
+                waiting_here.fetch_sub(1, Ordering::SeqCst);
+                if let Some(stream) = stream {
+                    let _ = said.send((stream, from));
+                }
+            });
+            // A thread that cannot be made closes the connection (it was moved into the closure that was dropped) and leaves the count as it was.
+            if began.is_err() {
+                waiting.fetch_sub(1, Ordering::SeqCst);
+            }
         }
+    }
+
+    /// Reads the key from `tcp` and compares it. None for a connection that says another, says none, ends before it has said all of it or is slow;
+    /// the connection is then dropped, which closes it.
+    fn ask_key(key: &Key, key_wait: Duration, tcp: TcpStream) -> Option<Stream> {
+        // A connection that comes out of a listener may not block either on Windows and the BSDs, and the read below is meant to wait for the key.
+        tcp.set_nonblocking(false).ok()?;
+        let started = Instant::now();
+        let mut said = [0_u8; KEY_LEN];
+        let mut have = 0;
+        while have < KEY_LEN {
+            let left = key_wait.checked_sub(started.elapsed())?;
+            // A timeout of nothing is an error and not no wait.
+            tcp.set_read_timeout(Some(left.max(Duration::from_millis(1)))).ok()?;
+            match (&tcp).read(&mut said[have..]) {
+                Ok(0) => return None,
+                Ok(count) => have += count,
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+                Err(_) => return None,
+            }
+        }
+        if !key.is(&said) {
+            return None;
+        }
+        tcp.set_read_timeout(None).ok()?;
+        tcp.set_nodelay(true).ok()?;
+        Some(Stream { tcp })
     }
 
     impl ListenerExt for Listener {
@@ -465,7 +545,12 @@ mod tests {
 
     /// A listener at `name`, or none where the place does not let a program listen (said as `SKIPPED`, as the tests of `peer` do).
     fn bound(name: &std::path::Path) -> Option<loopback::Listener> {
-        match loopback::Listener::bind(name) {
+        bound_waiting(name, loopback::KEY_WAIT)
+    }
+
+    /// The same for a listener that gives a connection `wait` to say its key.
+    fn bound_waiting(name: &std::path::Path, wait: Duration) -> Option<loopback::Listener> {
+        match loopback::Listener::bind_waiting(name, wait) {
             Ok(listener) => Some(listener),
             Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => {
                 println!("SKIPPED: this place does not let a program listen on a port ({error})");
@@ -560,8 +645,7 @@ mod tests {
     fn an_empty_key_is_closed_and_so_is_a_connection_that_says_nothing_for_too_long() {
         let scratch = Scratch::new("os-socket-empty");
         let name = scratch.create().join("server.json");
-        let Some(listener) = bound(&name) else { return };
-        let listener = listener.with_key_wait(Duration::from_millis(300));
+        let Some(listener) = bound_waiting(&name, Duration::from_millis(300)) else { return };
         let port = listener.port();
         let server = std::thread::spawn(move || listener.accept().map(|_| ()).is_ok());
         // Says nothing and closes: nothing comes back, and the server has not been given a stream.
@@ -709,14 +793,85 @@ mod tests {
         let name = scratch.create().join("server.json");
         let Some(listener) = bound(&name) else { return };
         let shown = format!("{listener:?}");
-        assert!(shown.contains("Key(..)"), "a listener shows no key: {shown}");
+        assert!(shown.contains("127.0.0.1"), "a listener shows where it listens: {shown}");
         let (_, hex) = read_file(&name);
-        assert!(!shown.contains(&hex));
+        assert!(!shown.contains(&hex), "a listener never shows its key: {shown}");
         assert!(!one.is(&[0_u8; KEY_LEN]) && !two.is(&[0_u8; KEY_LEN]), "a key is not all zeros");
         assert_ne!(one.bytes(), two.bytes(), "two draws differ");
         assert_ne!(&one.bytes()[..16], &one.bytes()[16..], "the two halves of a key are two draws");
         assert!(one.is(&one.bytes()), "a key is itself");
         assert!(!one.is(&one.bytes()[..KEY_LEN - 1]) && !one.is(&[]) && !one.is(&[0_u8; KEY_LEN + 1]), "no other length is a key");
+    }
+
+    #[test]
+    fn a_program_that_says_nothing_does_not_hold_up_the_client_behind_it() {
+        let scratch = Scratch::new("os-socket-silent");
+        let name = scratch.create().join("server.json");
+        // Each silent connection is given a long time to say its key, as a hostile program would take: the client must not wait for any of it.
+        let Some(listener) = bound_waiting(&name, Duration::from_secs(20)) else { return };
+        let port = listener.port();
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut said = [0_u8; 2];
+            stream.read_exact(&mut said).unwrap();
+            said
+        });
+        let silent: Vec<TcpStream> = (0..8).map(|_| TcpStream::connect((std::net::Ipv4Addr::LOCALHOST, port)).unwrap()).collect();
+        let began = Instant::now();
+        let mut client = loopback::Stream::connect(&name).unwrap();
+        client.write_all(b"hi").unwrap();
+        assert_eq!(&server.join().unwrap(), b"hi");
+        assert!(began.elapsed() < Duration::from_secs(10), "the client waited for the silent ones: {:?}", began.elapsed());
+        drop(silent);
+    }
+
+    #[test]
+    fn more_connections_than_may_wait_for_their_key_are_closed_at_once() {
+        let scratch = Scratch::new("os-socket-flood");
+        let name = scratch.create().join("server.json");
+        let Some(listener) = bound_waiting(&name, Duration::from_secs(30)) else { return };
+        let port = listener.port();
+        let past = 16;
+        let mut held: Vec<TcpStream> =
+            (0..loopback::MOST_WAITING + past).map(|_| TcpStream::connect((std::net::Ipv4Addr::LOCALHOST, port)).unwrap()).collect();
+        // The ones past the number are closed at once by the thread of the listener, which takes them in the order they came; the ones within it
+        // are held for their key.
+        let still_held = |error: &std::io::Error| matches!(error.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut);
+        let mut closed = 0;
+        for tcp in held.iter_mut().rev().take(past) {
+            tcp.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+            let mut one = [0_u8; 1];
+            // The end of the stream and a reset are both a close.
+            match tcp.read(&mut one) {
+                Ok(0) => closed += 1,
+                Err(error) if !still_held(&error) => closed += 1,
+                _ => {}
+            }
+        }
+        assert_eq!(closed, past, "the connections past the {} that may wait are closed at once", loopback::MOST_WAITING);
+        held[0].set_read_timeout(Some(Duration::from_millis(300))).unwrap();
+        let mut one = [0_u8; 1];
+        let first = held[0].read(&mut one).unwrap_err();
+        assert!(still_held(&first), "a connection within the number is held for its key: {first:?}");
+    }
+
+    #[test]
+    fn a_listener_that_is_let_go_of_lets_go_of_its_port() {
+        let scratch = Scratch::new("os-socket-drop");
+        let name = scratch.create().join("server.json");
+        let Some(listener) = bound(&name) else { return };
+        let port = listener.port();
+        assert!(TcpStream::connect((std::net::Ipv4Addr::LOCALHOST, port)).is_ok(), "the port answers while the listener is there");
+        drop(listener);
+        let mut gone = false;
+        for _ in 0..100 {
+            if TcpStream::connect((std::net::Ipv4Addr::LOCALHOST, port)).is_err() {
+                gone = true;
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        assert!(gone, "the port still answers five seconds after the listener was let go of");
     }
 
     #[cfg(unix)]
@@ -787,14 +942,16 @@ mod tests {
             assert!(code.contains(word), "the seam no longer has `{word}`");
             code.find(word).unwrap_or(0)
         };
-        // `accept` takes what `let_in` gives, and `let_in` compares the key whole, in the time of the length, before it makes a stream.
-        assert!(code[at("pub fn accept(")..at("pub fn incoming(")].contains("self.let_in(tcp)"), "accept hands out a stream that `let_in` did not look at");
-        let let_in = &code[at("fn let_in(")..at("impl ListenerExt for Listener")];
-        assert!(let_in.find("self.key.is(&said)").unwrap() < let_in.find("Some(Stream { tcp })").unwrap(), "the key is compared after the stream is made");
+        // `accept` gives only what the threads of the listener sent, they send only what `ask_key` made, and `ask_key` compares the key whole, in
+        // the time of the length, before it makes a stream.
+        assert_eq!(code.matches("said.send(").count(), 1, "a stream is given to `accept` in more than the one place that asked for its key");
+        assert!(code[at("let stream = ask_key(")..at("said.send(")].contains("if let Some(stream) = stream"), "a stream is sent that was not asked for its key");
+        let ask_key = &code[at("fn ask_key(")..];
+        assert!(ask_key.find("key.is(&said)").unwrap() < ask_key.find("Some(Stream { tcp })").unwrap(), "the key is compared after the stream is made");
         assert_eq!(
             code.matches("Stream { tcp }").count(),
             2,
-            "a stream is made in a new place: the two are `let_in`, after the key, and `connect`, a client's own; read it, and say here how it is shut"
+            "a stream is made in a new place: the two are `ask_key`, after the key, and `connect`, a client's own; read it, and say here how it is shut"
         );
         // The key is shown by no one (`Debug` says `Key(..)`, nothing else prints it), and put in words in ONE line: the one that writes the file.
         assert!(code.contains("#[derive(Clone)]\n    pub struct Key"), "the key takes a `derive` that may show it");
