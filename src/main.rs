@@ -961,6 +961,9 @@ mod term_combining_tests;
 mod win_rules;
 
 #[cfg(test)]
+mod release_floor_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use std::collections::{BTreeMap, BTreeSet};
