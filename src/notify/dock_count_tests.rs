@@ -1,0 +1,62 @@
+//! What the number on the Dock icon counts (`build105`, t3): the asks as ever, unless the person chose `waiting_and_done`, which adds the tabs
+//! whose agent ended unseen. The number is a sum that must not wrap, and the label is as it was: none while the window is in front, none when
+//! the badge is off, and `99+` past 99.
+
+use super::*;
+use crate::config::{Config, DockCounts};
+
+#[test]
+fn the_default_counts_the_asks_and_nothing_else() {
+    assert_eq!(Config::default().dock_badge_counts(), DockCounts::Waiting);
+    assert_eq!(DockCounts::default(), DockCounts::Waiting);
+    // Whatever tabs ended unseen, the number is the asks: this is the Dock icon as it was before the setting.
+    for (asks, done) in [(0, 0), (0, 4), (3, 0), (3, 5), (120, 2)] {
+        assert_eq!(dock_count(asks, done, DockCounts::Waiting), asks);
+    }
+    assert_eq!(dock_label(true, dock_count(0, 4, DockCounts::Waiting), false), None, "tabs that ended make no badge on their own by default");
+}
+
+#[test]
+fn waiting_and_done_adds_the_tabs_that_ended_unseen_to_the_asks() {
+    assert_eq!(dock_count(3, 5, DockCounts::WaitingAndDone), 8);
+    assert_eq!(dock_count(0, 2, DockCounts::WaitingAndDone), 2);
+    assert_eq!(dock_count(2, 0, DockCounts::WaitingAndDone), 2, "no tab that ended is no change");
+    assert_eq!(dock_count(0, 0, DockCounts::WaitingAndDone), 0);
+    assert_eq!(dock_label(true, dock_count(0, 2, DockCounts::WaitingAndDone), false), Some("2".to_string()));
+}
+
+#[test]
+fn the_label_keeps_its_own_rules_for_the_new_count() {
+    let counted = dock_count(1, 1, DockCounts::WaitingAndDone);
+    // The window in front takes the number away, as it always did.
+    assert_eq!(dock_label(true, counted, true), None);
+    // The switch of the badge takes it away whatever it would count.
+    assert_eq!(dock_label(false, counted, false), None);
+    assert_eq!(dock_label(true, counted, false), Some("2".to_string()));
+    // A badge has no room past 99.
+    assert_eq!(dock_label(true, dock_count(90, 20, DockCounts::WaitingAndDone), false), Some("99+".to_string()));
+}
+
+#[test]
+fn a_count_that_is_hostile_does_not_wrap() {
+    assert_eq!(dock_count(usize::MAX, 1, DockCounts::WaitingAndDone), usize::MAX);
+    assert_eq!(dock_count(usize::MAX, usize::MAX, DockCounts::WaitingAndDone), usize::MAX);
+    assert_eq!(dock_label(true, dock_count(usize::MAX, 7, DockCounts::WaitingAndDone), false), Some("99+".to_string()));
+}
+
+#[test]
+fn the_key_is_read_from_the_file_and_a_word_that_is_not_a_choice_is_left_out() {
+    let said = |text: &str| Config::parse(text).expect("a config").dock_badge_counts();
+    assert_eq!(said(""), DockCounts::Waiting, "not said is the default");
+    assert_eq!(said("dock_badge_counts = \"waiting\""), DockCounts::Waiting);
+    assert_eq!(said("dock_badge_counts = \"waiting_and_done\""), DockCounts::WaitingAndDone);
+    // A word of a newer build, or a slip of the hand, costs this key and not the file (`parse_keeping_the_good_keys`).
+    let (config, left_out) = Config::parse_keeping_the_good_keys("dock_badge = false\ndock_badge_counts = \"everything\"\n").expect("the rest is read");
+    assert_eq!(config.dock_badge_counts(), DockCounts::Waiting);
+    assert!(!config.dock_badge(), "the other key of the file is read");
+    assert_eq!(left_out.len(), 1);
+    // The word that is written is the word that is read.
+    for counts in [DockCounts::Waiting, DockCounts::WaitingAndDone] {
+        assert_eq!(said(&format!("dock_badge_counts = \"{}\"", counts.word())), counts);
+    }
+}

@@ -59,6 +59,8 @@ mod disk_failure_tests;
 // An agent that ends a turn, asks or fails while the window is away is told to the system at once (`fix150`, b464).
 #[cfg(all(test, feature = "offscreen"))]
 mod away_status_tests;
+// What the number on the Dock icon counts: the asks, and with `dock_badge_counts = waiting_and_done` the tabs that ended unseen (`build105`, t3).
+mod dock_count;
 use point_words::{picture_added_to, picture_on_the_line};
 use watching::{FarJob, Watching};
 
@@ -1392,7 +1394,7 @@ impl Shell {
             self.rail.set_everywhere(new.rail_everywhere());
         }
         // The number on the Dock icon is put on, or taken off, as the switch is turned: not at the next change of the queue.
-        if new.dock_badge() != old.dock_badge() {
+        if new.dock_badge() != old.dock_badge() || new.dock_badge_counts() != old.dock_badge_counts() {
             self.refresh_attention(window, cx);
         }
         if new.voice != old.voice {
@@ -2184,8 +2186,9 @@ impl Shell {
         let away = waiting > 0 && !window.is_window_active();
         #[cfg(target_os = "macos")]
         {
-            // The number on the Dock icon is how many agents ask for the user, counted once each (the queue), when the user wants one.
-            let asking = self.asks.count();
+            // The number on the Dock icon is how many agents ask for the user, counted once each (the queue), when the user wants one; with
+            // `dock_badge_counts = waiting_and_done` it also counts the tabs whose agent ended unseen (`dock_number`).
+            let asking = self.dock_number(window.is_window_active(), cx);
             let label = notify::dock_label(self.config.dock_badge(), asking, window.is_window_active());
             crate::macos::set_badge(label.as_deref());
             if let (Some(status), Some(mtm)) = (&self.status, objc2::MainThreadMarker::new()) {
@@ -3198,7 +3201,7 @@ impl Shell {
             out.push_str(&format!("buttons: {buttons}\nallows: {}\n", allows.unwrap_or("-")));
         }
         // What the Dock icon says whenever the window is away (a scripted window touches no Dock icon, so this is what it would say).
-        let dock = notify::dock_label(self.config.dock_badge(), self.asks.count(), false);
+        let dock = notify::dock_label(self.config.dock_badge(), self.dock_number(false, cx), false);
         out.push_str(&format!("dock: {}\n", dock.as_deref().unwrap_or("-")));
         out
     }

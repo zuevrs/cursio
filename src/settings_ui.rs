@@ -3201,6 +3201,14 @@ impl SettingsView {
         let notifications = self.switch("notifications", told.enabled, Pick::Notifications, cx);
         // The number on the Dock icon is of the asks that wait, and it is its own switch: it does not depend on the banners.
         let dock = self.switch("dock-badge", self.config.dock_badge(), Pick::DockBadge, cx);
+        // What that number counts: the asks, or the asks and each tab whose agent ended while nobody looked (`build105`, t3).
+        let counts = self.segments(
+            "dock-badge-counts",
+            &[("Waiting", config::DockCounts::Waiting), ("Waiting and done", config::DockCounts::WaitingAndDone)],
+            self.config.dock_badge_counts(),
+            Pick::DockBadgeCounts,
+            cx,
+        );
         let mut items = vec![
             self.differing(
                 &view,
@@ -3213,6 +3221,12 @@ impl SettingsView {
                 "Agents waiting",
                 "badge dock icon count number red asks waiting not in front",
                 dock,
+            ),
+            self.row(
+                "Dock badge counts",
+                "Done adds tabs that finished or failed unseen",
+                "badge dock icon count number counts waiting done finished failed unseen tabs waiting_and_done",
+                counts,
             ),
         ];
         if told.enabled {

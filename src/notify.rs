@@ -261,6 +261,16 @@ pub fn dock_label(wanted: bool, asks: usize, window_active: bool) -> Option<Stri
     (wanted && !window_active && asks > 0).then(|| badge_text(asks))
 }
 
+/// What the number on the Dock icon counts: the asks, and with `waiting_and_done` also the tabs whose agent ended its turn or failed while
+/// nobody looked and that nobody has looked at since (`done`, from `Workspace::unseen_done_tabs`; `build105`, t3). A tab that asks is among
+/// the asks and never among `done` too, so nothing is counted twice. The sum does not wrap, whatever the counts are.
+pub fn dock_count(asks: usize, done: usize, counts: crate::config::DockCounts) -> usize {
+    match counts {
+        crate::config::DockCounts::Waiting => asks,
+        crate::config::DockCounts::WaitingAndDone => asks.saturating_add(done),
+    }
+}
+
 /// Which notification kind an agent's state maps to: waiting and error want attention, finished is a completion note, and working asks for
 /// nothing.
 pub fn agent_kind(state: crate::wire::AgentState) -> Option<Kind> {
@@ -1220,3 +1230,5 @@ mod tests {
 mod buttons_tests;
 #[cfg(test)]
 mod limit_buttons_tests;
+#[cfg(test)]
+mod dock_count_tests;
