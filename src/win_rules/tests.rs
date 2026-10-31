@@ -409,9 +409,7 @@ fn program_lines(text: &str, code: &str) -> Vec<bool> {
     let mut from = 0;
     while let Some(gate) = next_gate(text, code, from) {
         let end = gated_end(code, gate).max(gate + 1);
-        for line in line_of(gate)..=line_of(end - 1) {
-            kept[line] = false;
-        }
+        kept[line_of(gate)..=line_of(end - 1)].fill(false);
         from = end;
     }
     kept
