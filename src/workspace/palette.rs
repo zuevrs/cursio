@@ -505,6 +505,9 @@ impl Workspace {
                     Command::ShowMoreLines => self.peek_can_show_more(),
                     // The file that is open in the viewer, on this Mac, is the one that is shown at a revision.
                     Command::OpenFileAtRevision => self.previewing() && self.machine.is_none(),
+                    // Back and Forward are listed while there is a place to go to (`nav_history.rs`).
+                    Command::GoBack => self.nav_can(false),
+                    Command::GoForward => self.nav_can(true),
                     // The asks of the agent about git are offered while they fit the project as the Changes view knows it; handing an
                     // issue over needs a folder to ask GitHub in, and a task is made on this Mac.
                     Command::AskCommit

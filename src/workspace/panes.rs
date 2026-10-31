@@ -225,6 +225,7 @@ impl Workspace {
             // A colour of a folder that is not there any more is not kept, as a lock is not; a Computer's folders cannot be looked at from here.
             colours: project_colour::Colours::load(&state.project_colours, |root| !this_mac || root.is_dir()),
             viewer: None,
+            nav: nav_history::Nav::default(),
         };
         workspace.restore(&state, window, cx);
         workspace.start_listening(window, cx);
@@ -878,6 +879,8 @@ impl Workspace {
         if let Some(tab) = self.tabs.get(self.active) {
             self.goto.visit(tab.id);
         }
+        // Back and Forward: this is every way to a tab and to a pane, so a place is noted here and nowhere else (`nav_history.rs`).
+        self.note_place(false);
         // What is in front now has its history back at once.
         self.tune_history(cx);
     }

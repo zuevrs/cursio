@@ -83,6 +83,7 @@ mod pane_ring;
 mod pr_loop;
 mod ship_text;
 mod ship_write;
+mod nav_history;
 #[cfg(all(test, feature = "offscreen"))]
 mod kids_beside_omp_tests;
 #[cfg(test)]
@@ -366,6 +367,9 @@ mod project_colour;
 mod project_colour_tests;
 // The sheet that shows a picture as large as the window lets it, and zooms and pans it (`t4` of `build98_g2_threads_small_hands`).
 mod picture_sheet;
+// Back and Forward by their keys, through the real input path (build99, t1).
+#[cfg(all(test, feature = "offscreen"))]
+mod nav_history_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
@@ -1371,6 +1375,8 @@ pub struct Workspace {
     colours: project_colour::Colours,
     /// The sheet that shows a picture as large as the window lets it, while one is open (`picture_sheet.rs`).
     viewer: Option<gpui_kit::Entity<crate::chat_ui::PictureViewer>>,
+    /// The places the person has been in, for Back and Forward (`nav_history.rs`).
+    nav: nav_history::Nav,
 }
 
 /// Where the commands that were run are: in the files of this Mac, or on the
@@ -1860,6 +1866,8 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::on_focus_files))
             .on_action(cx.listener(Self::on_focus_changes))
             .on_action(cx.listener(Self::on_next_unviewed))
+            .on_action(cx.listener(Self::on_go_back))
+            .on_action(cx.listener(Self::on_go_forward))
             .on_action(cx.listener(Self::on_find_file))
             .on_action(cx.listener(Self::on_open_projects))
             .on_action(cx.listener(Self::on_open_tabs))

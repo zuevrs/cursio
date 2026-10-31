@@ -119,6 +119,8 @@ impl Workspace {
             Command::SessionNote => self.session_note_command(window, cx),
             Command::ShowMoreLines => self.peek_show_more_command(window, cx),
             Command::OpenFileAtRevision => self.open_file_at_revision(window, cx),
+            Command::GoBack => self.nav_go(false, window, cx),
+            Command::GoForward => self.nav_go(true, window, cx),
             Command::Commit => self.ship_goto_message(window, cx),
             Command::Push => {
                 self.card_open(card::View::Changes, window, cx);

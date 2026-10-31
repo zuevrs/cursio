@@ -354,6 +354,10 @@ pub enum Command {
     /// The file that is open in the viewer, as it was at `HEAD`, at the branch the project grows from, or at one of the last commits that touched it:
     /// a list to pick from, then the file read only (`workspace/card/preview/at_revision.rs`). Listed while a file of this Mac is open in the viewer.
     OpenFileAtRevision,
+    /// Back to the place before this one: the tab, and the file over it, the person was in (`workspace/nav_history.rs`). Listed while there is one.
+    GoBack,
+    /// Forward again to the place that Back left. Listed while there is one.
+    GoForward,
 }
 
 impl Command {
@@ -502,6 +506,8 @@ impl Command {
         Command::MoveTabDown,
         Command::CopyPaneNumber,
         Command::OpenFileAtRevision,
+        Command::GoBack,
+        Command::GoForward,
     ];
 
     pub fn title(self) -> &'static str {
@@ -650,6 +656,8 @@ impl Command {
             Command::MoveTabDown => "Move tab down",
             Command::CopyPaneNumber => "Copy pane number",
             Command::OpenFileAtRevision => "Open file at revision...",
+            Command::GoBack => "Back",
+            Command::GoForward => "Forward",
         }
     }
 
@@ -716,6 +724,8 @@ impl Command {
             Command::Changes => "focus-changes",
             Command::NewTerminal => "new-terminal",
             Command::NextUnviewed => "next-unviewed-file",
+            Command::GoBack => "go-back",
+            Command::GoForward => "go-forward",
             Command::RenameTab
             | Command::GroupTabs
             | Command::FoldProject
@@ -995,6 +1005,8 @@ impl Command {
             Command::MoveTabDown => "move tab down lower later below reorder shift order list sidebar vertical",
             Command::CopyPaneNumber => "copy pane number id which cursio ps whoami read send keys target address agent helper clipboard identifier",
             Command::OpenFileAtRevision => "file revision commit version history git show view older previous earlier head base branch read only preview as it was at",
+            Command::GoBack => "back previous place history return undo navigate tab file earlier last visited came from browser arrow",
+            Command::GoForward => "forward next place history redo navigate tab file later again after went back browser arrow",
         }
     }
 }
