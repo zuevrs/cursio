@@ -79,7 +79,7 @@ fn a_stand_in_pane_has_no_programs_where_its_made_up_shell_is_a_real_process(cx:
     let pane: PaneId = std::process::id() - 100;
     let mut command = std::process::Command::new("sleep");
     command.arg("120").stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
-    let program = crate::catalogue::spawn_until(&mut command, std::time::Instant::now() + std::time::Duration::from_secs(10)).expect("a program of the test's own");
+    let program = crate::catalogue::spawn_until(&mut command, std::time::Instant::now() + crate::testkit::slack_for(std::time::Duration::from_secs(10))).expect("a program of the test's own");
     let _ends = Ends(program);
     let (_guard, _handle, view) = window(cx, |window, cx| {
         let mut ws = quiet_workspace(window, cx);

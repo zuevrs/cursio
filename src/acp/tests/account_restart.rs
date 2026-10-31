@@ -550,7 +550,7 @@ impl Live {
 
     /// Hears the program until `done`, as the loop of `cli::run` does.
     fn until(&mut self, what: &str, done: impl Fn(&Live) -> bool) {
-        let deadline = Instant::now() + Duration::from_secs(30);
+        let deadline = Instant::now() + crate::testkit::slack_for(Duration::from_secs(30));
         while !done(self) {
             assert!(Instant::now() < deadline, "gave up waiting for {what}; the Thread is\n{:#?}", self.log().describe());
             if let Ok(ev) = self.rx.recv_timeout(Duration::from_millis(25)) {
@@ -639,7 +639,7 @@ fn a_program_that_runs_is_begun_again_on_the_account_in_use_and_its_environment_
         live.restarts[0]
     );
     // The old process is let go of, and a turn after that stays on the new one.
-    let until = Instant::now() + Duration::from_secs(10);
+    let until = Instant::now() + crate::testkit::slack_for(Duration::from_secs(10));
     while is_there(first) && Instant::now() < until {
         std::thread::sleep(Duration::from_millis(20));
     }

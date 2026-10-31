@@ -726,7 +726,7 @@ fn an_install_that_nobody_waits_for_runs_at_a_lower_priority_than_one_a_thread_w
         // The window sets it as the program is made; it is read for as long as the stand-in waits, one second at most by the clock (a slow
         // machine does not make the loop outlast the stand-in), and the last reading stays when the stand-in has ended before that.
         let mut seen = None;
-        let until = Instant::now() + Duration::from_secs(1);
+        let until = Instant::now() + crate::testkit::slack_for(Duration::from_secs(1));
         loop {
             seen = nice_of(pid).or(seen);
             if seen.is_some_and(|nice| nice != own) || Instant::now() >= until {

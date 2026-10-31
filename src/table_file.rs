@@ -659,7 +659,7 @@ mod tests {
         let giant = "x".repeat(5 << 20);
         let started = std::time::Instant::now();
         let found = table(&format!("a,b\n{giant},1\n2,3\n"));
-        assert!(started.elapsed() < std::time::Duration::from_secs(5), "{:?}", started.elapsed());
+        assert!(started.elapsed() < crate::testkit::slack_for(std::time::Duration::from_secs(5)), "{:?}", started.elapsed());
         assert_eq!(rows(&found)[1], vec!["2", "3"], "the row after it is where it should be");
         let cell = found.cell(0, 0);
         assert_eq!(cell.chars().count(), CELL_KEEP);

@@ -131,6 +131,7 @@ fn writers_that_change_one_file_all_the_time_lose_nothing_and_no_reader_sees_it_
 /// turn, and at once when the folder cannot be opened (the table of open files that is full for a moment, with many tests at work): a test
 /// that expects the turn, whatever else is running, is given both ways of being late, and a call that has the turn returns at the first ask.
 fn turn_within(dir: &Path, limit: Duration) -> Option<std::fs::File> {
+    let limit = crate::testkit::slack_for(limit);
     let started = std::time::Instant::now();
     loop {
         if let Some(turn) = hold_within(dir, limit.saturating_sub(started.elapsed())) {
@@ -150,16 +151,17 @@ fn a_writer_that_is_kept_waiting_for_too_long_goes_on_without_the_turn() {
     // A call that is given 150 ms goes on after them and not after a long wait. A process that was not run for a while (held still, or
     // starved) makes one call take long and never short, and a call that waits for what it should not takes long every time: so when
     // the first call took the bound, the better of two is what the bound is for (the same below).
+    let bound = crate::testkit::slack_for(Duration::from_secs(3));
     let mut waited = Duration::MAX;
     for _ in 0..2 {
         let started = std::time::Instant::now();
         assert!(hold_within(&dir, Duration::from_millis(150)).is_none(), "the second one had the turn too");
         waited = waited.min(started.elapsed());
-        if waited < Duration::from_secs(3) {
+        if waited < bound {
             break;
         }
     }
-    assert!(waited >= Duration::from_millis(150) && waited < Duration::from_secs(3), "the better of two waits was {waited:?}");
+    assert!(waited >= Duration::from_millis(150) && waited < bound, "the better of two waits was {waited:?}");
     drop(first);
     // The turn is let go of by `drop`, but a `flock` belongs to the open file description and not to the descriptor: a child that another test's
     // thread forked while `first` was open has a copy of that description until it runs its program, and keeps the turn that long, and
@@ -167,16 +169,18 @@ fn a_writer_that_is_kept_waiting_for_too_long_goes_on_without_the_turn() {
     // has: its bound is a limit that a call that is given the turn never comes near, not a time that the turn is to take.
     assert!(turn_within(&dir, Duration::from_secs(10)).is_some(), "the turn was not given back");
     // A folder that is not there is nobody's turn, and nothing waits for it.
+    // The bound tells it from a wait for the 5 s that the call was given: stretched by the slack, but never up to them.
+    let bound = crate::testkit::slack_below(Duration::from_secs(1), Duration::from_secs(5));
     let mut took = Duration::MAX;
     for _ in 0..2 {
         let started = std::time::Instant::now();
         assert!(hold_within(&dir.join("nowhere"), Duration::from_secs(5)).is_none());
         took = took.min(started.elapsed());
-        if took < Duration::from_secs(1) {
+        if took < bound {
             break;
         }
     }
-    assert!(took < Duration::from_secs(1), "the better of two calls took {took:?}");
+    assert!(took < bound, "the better of two calls took {took:?}");
 }
 
 #[test]

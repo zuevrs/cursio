@@ -201,7 +201,7 @@ pub(super) fn text_of(answer: &Value) -> String {
 pub(super) fn wait_for(what: &str, done: impl Fn() -> bool) {
     let began = std::time::Instant::now();
     while !done() {
-        assert!(began.elapsed() < Duration::from_secs(10), "waited too long for {what}");
+        assert!(began.elapsed() < crate::testkit::slack_for(Duration::from_secs(10)), "waited too long for {what}");
         std::thread::sleep(Duration::from_millis(20));
     }
 }

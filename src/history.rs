@@ -952,7 +952,7 @@ mod tests {
 
     /// Waits for what a thread of the cache is to do.
     fn until(mut done: impl FnMut() -> bool) -> bool {
-        for _ in 0..300 {
+        for _ in 0..300 * crate::testkit::slack() {
             if done() {
                 return true;
             }

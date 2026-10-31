@@ -7,14 +7,14 @@ use super::*;
 fn sleeping() -> std::process::Child {
     let mut command = Command::new("sleep");
     command.arg("60");
-    crate::catalogue::spawn_until(&mut command, Instant::now() + Duration::from_secs(10)).expect("sleep starts")
+    crate::catalogue::spawn_until(&mut command, Instant::now() + crate::testkit::slack_for(Duration::from_secs(10))).expect("sleep starts")
 }
 
 #[test]
 fn nothing_to_wait_for_is_over_at_once() {
     let started = Instant::now();
     assert!(wait_gone(&[], Duration::from_secs(30)));
-    assert!(started.elapsed() < Duration::from_secs(10), "the wait did not wait: {:?}", started.elapsed());
+    assert!(started.elapsed() < crate::testkit::slack_below(Duration::from_secs(10), Duration::from_secs(30)), "the wait did not wait: {:?}", started.elapsed());
 }
 
 #[test]
@@ -24,7 +24,7 @@ fn a_program_that_runs_on_is_waited_for_until_the_time_is_over_and_not_longer() 
     assert!(!wait_gone(&[child.id()], Duration::from_millis(300)), "it ran on, so the wait says that it did not end");
     let waited = started.elapsed();
     assert!(waited >= Duration::from_millis(300), "it was given its time: {waited:?}");
-    assert!(waited < Duration::from_secs(20), "and not much more: {waited:?}");
+    assert!(waited < crate::testkit::slack_below(Duration::from_secs(20), Duration::from_secs(60)), "and not much more: {waited:?}");
     let _ = child.kill();
     let _ = child.wait();
 }
@@ -41,7 +41,7 @@ fn a_program_that_ends_while_it_is_waited_for_ends_the_wait() {
     });
     let started = Instant::now();
     assert!(wait_gone(&[pid], Duration::from_secs(60)), "the program ended, and the wait said so");
-    assert!(started.elapsed() < Duration::from_secs(30), "and it did not wait out its time: {:?}", started.elapsed());
+    assert!(started.elapsed() < crate::testkit::slack_below(Duration::from_secs(30), Duration::from_secs(60)), "and it did not wait out its time: {:?}", started.elapsed());
     ender.join().expect("the ender ran");
     assert!(!running(pid), "it is not there any more");
 }

@@ -886,7 +886,7 @@ mod tests {
         );
         assert_eq!(ours.counts(), (2000, 2000));
         assert_eq!((kit[0].additions(), kit[0].deletions()), (2000, 2000));
-        assert!(ours_took.as_secs() < 5 && kit_took.as_secs() < 5, "both read it in a few seconds at the most");
+        assert!(ours_took < crate::testkit::slack_for(std::time::Duration::from_secs(5)) && kit_took < crate::testkit::slack_for(std::time::Duration::from_secs(5)), "both read it in a few seconds at the most");
     }
 
     #[test]

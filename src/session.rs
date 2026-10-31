@@ -2622,7 +2622,7 @@ mod tests {
     /// The news that has arrived, once it has had a moment to.
     fn news_within(news: &mut UnboundedReceiver<News>, count: usize) -> Vec<News> {
         let mut out = Vec::new();
-        let until = Instant::now() + Duration::from_secs(3);
+        let until = Instant::now() + crate::testkit::slack_for(Duration::from_secs(3));
         while out.len() < count && Instant::now() < until {
             match news.try_recv() {
                 Ok(item) => out.push(item),
@@ -2645,7 +2645,8 @@ mod tests {
             Session::over((self.connect)().unwrap(), true, Some(reach)).unwrap()
         }
 
-        /// A session on a computer across the network, that asks after it when it has been quiet for `quiet`. The
+        /// A session on a computer across the network, that asks after it when it has been quiet for `quiet` (and cuts it at `answer`: both
+        /// are stretched by the slack, as the windows that wait them out are). The
         /// time that a server on this Mac would be looked for is short, to show that this one is not given up on.
         fn far_session(&self, quiet: Duration, answer: Duration) -> Session {
             let reach = Reach {
@@ -2653,16 +2654,16 @@ mod tests {
                 start: self.connect.clone(),
                 give_up: Duration::from_millis(300),
                 greeting: GREETING,
-                pace: Pace::Far { quiet, answer },
+                pace: Pace::Far { quiet: crate::testkit::slack_for(quiet), answer: crate::testkit::slack_for(answer) },
                 host: "me@box".into(),
             };
             Session::over((self.connect)().unwrap(), true, Some(reach)).unwrap()
         }
 
-        /// Everything heard so far, once it has had a moment to arrive.
+        /// Everything heard so far, once it has had a moment to arrive: the moment is stretched by the slack, as a loaded machine needs more of it.
         fn heard_within(&self, wait: Duration) -> Vec<Heard> {
             let mut out = Vec::new();
-            let until = Instant::now() + wait;
+            let until = Instant::now() + crate::testkit::slack_for(wait);
             while let Some(left) = until.checked_duration_since(Instant::now()) {
                 match self.heard.recv_timeout(left) {
                     Ok(heard) => out.push(heard),
@@ -2675,7 +2676,7 @@ mod tests {
         /// Waits for `count` items from the server's side of the connection, plus any more already queued.
         fn heard_count(&self, count: usize) -> Vec<Heard> {
             let mut out = Vec::with_capacity(count);
-            let until = Instant::now() + Duration::from_secs(30);
+            let until = Instant::now() + crate::testkit::slack_for(Duration::from_secs(30));
             while out.len() < count {
                 let Some(left) = until.checked_duration_since(Instant::now()) else {
                     break;
@@ -2726,7 +2727,7 @@ mod tests {
 
     /// The next thing a pane was told that is about the connection.
     fn next(rx: &mut UnboundedReceiver<Incoming>) -> Option<&'static str> {
-        let until = Instant::now() + Duration::from_secs(30);
+        let until = Instant::now() + crate::testkit::slack_for(Duration::from_secs(30));
         while Instant::now() < until {
             match rx.try_recv() {
                 Ok(Incoming::Reconnecting) => return Some("reconnecting"),
@@ -2987,7 +2988,7 @@ mod tests {
         assert!(outcome.is_err());
         // A wall-clock bound by nature (a read that waits uses no CPU to count), kept as it was: it is twenty times the wait, and a process
         // that is not run for up to 5 s, at any moment of the test, still ends within it.
-        assert!(started.elapsed() < Duration::from_secs(6));
+        assert!(started.elapsed() < crate::testkit::slack_for(Duration::from_secs(6)));
     }
 
     #[test]
@@ -3173,7 +3174,7 @@ mod tests {
 
     /// Waits for the threads of a closed session to end: what is left is then the handles that are kept.
     fn ended_within(session: &Session, handles: usize, wait: Duration) -> bool {
-        let until = Instant::now() + wait;
+        let until = Instant::now() + crate::testkit::slack_for(wait);
         while holders(session) > handles && Instant::now() < until {
             std::thread::sleep(Duration::from_millis(10));
         }
@@ -3262,7 +3263,7 @@ mod tests {
 
     /// Waits for the news of the program in the pane: the key of the pane comes with it, and is held by then.
     fn until_told(rx: &mut UnboundedReceiver<Incoming>) {
-        let until = Instant::now() + Duration::from_secs(5);
+        let until = Instant::now() + crate::testkit::slack_for(Duration::from_secs(5));
         while Instant::now() < until {
             match rx.try_recv() {
                 Ok(Incoming::Info { .. }) => return,
@@ -3575,7 +3576,7 @@ sleep 30
         // Everything before the marker was fed before it was told.
         let heard_until_marker = |rx: &mut UnboundedReceiver<Incoming>| {
             let (mut chats, mut words) = (Vec::new(), Vec::new());
-            let until = Instant::now() + Duration::from_secs(20);
+            let until = Instant::now() + crate::testkit::slack_for(Duration::from_secs(20));
             while Instant::now() < until {
                 match rx.try_recv() {
                     Ok(Incoming::Notice(notice)) if notice.body == "marker" => return Some((chats, words)),
@@ -3631,7 +3632,7 @@ sleep 30
         assert_eq!((session.shell_pid(21), session.parent_pane(21)), (Some(4242), Some(20)), "a later word without them does not take them back");
         // The pane goes: so does what was known of it.
         server.say(&Reply::Gone { pane: 21 });
-        let until = Instant::now() + Duration::from_secs(5);
+        let until = Instant::now() + crate::testkit::slack_for(Duration::from_secs(5));
         while session.shell_pid(21).is_some() && Instant::now() < until {
             std::thread::sleep(Duration::from_millis(5));
         }
@@ -3684,7 +3685,7 @@ sleep 30
         assert_eq!(session.closed_helpers(31).len(), 1);
         // The pane goes: so do its rows.
         server.say(&Reply::Gone { pane: 31 });
-        let until = Instant::now() + Duration::from_secs(5);
+        let until = Instant::now() + crate::testkit::slack_for(Duration::from_secs(5));
         while !session.closed_helpers(31).is_empty() && Instant::now() < until {
             std::thread::sleep(Duration::from_millis(5));
         }
@@ -3791,7 +3792,7 @@ sleep 30
         let server = fake(43);
         let _session = server.session(Duration::from_secs(2));
         let until_is = |wanted: bool, pane: u32| {
-            let until = Instant::now() + Duration::from_secs(5);
+            let until = Instant::now() + crate::testkit::slack_for(Duration::from_secs(5));
             while crate::asked::refusal_of(pane).is_some() != wanted && Instant::now() < until {
                 std::thread::sleep(Duration::from_millis(5));
             }
@@ -4180,7 +4181,7 @@ sleep 30
         };
         server.say(&Reply::SubagentWake(wake.clone()));
 
-        let until = Instant::now() + Duration::from_secs(2);
+        let until = Instant::now() + crate::testkit::slack_for(Duration::from_secs(2));
         let mut saw_notice = false;
         while Instant::now() < until {
             // fix14_manager_words: the notification says the sentence of the Thread's note, titled by the agent (it said `Subagent pane 111
@@ -4349,7 +4350,7 @@ sleep 30
         server.heard_within(Duration::from_millis(100));
         assert!(session.input(5, b"a"));
         let measured = |session: &Session| {
-            let until = Instant::now() + Duration::from_secs(3);
+            let until = Instant::now() + crate::testkit::slack_for(Duration::from_secs(3));
             while session.round_trip().is_none() && Instant::now() < until {
                 std::thread::sleep(Duration::from_millis(10));
             }

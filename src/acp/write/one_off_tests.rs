@@ -170,10 +170,10 @@ fn a_program_that_never_answers_the_delete_does_not_hold_the_answer_back_for_the
     let started = Instant::now();
     let answer = write_within_in(&command, "q", Duration::from_secs(60), &never_cancelled(), None);
     assert_eq!(answer, Ok("Add the thing".to_string()));
-    assert!(started.elapsed() < Duration::from_secs(20), "the answer was not waited for a minute: {:?}", started.elapsed());
+    assert!(started.elapsed() < crate::testkit::slack_below(Duration::from_secs(20), Duration::from_secs(60)), "the answer was not waited for a minute: {:?}", started.elapsed());
     assert!(std::fs::read_to_string(&log).is_ok_and(|told| told.contains("session/delete")), "it was asked to delete, and did not say");
     let pid: i32 = std::fs::read_to_string(&pid_file).unwrap().trim().parse().expect("a process id");
-    let until = Instant::now() + Duration::from_secs(10);
+    let until = Instant::now() + crate::testkit::slack_for(Duration::from_secs(10));
     // SAFETY: signal 0 only asks whether the process is there.
     while unsafe { libc::kill(pid, 0) } == 0 && Instant::now() < until {
         std::thread::sleep(Duration::from_millis(20));

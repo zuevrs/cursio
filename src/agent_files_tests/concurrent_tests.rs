@@ -173,7 +173,7 @@ fn round_of(case: &Case, verbs: (&str, &str)) -> Result<(), String> {
     let place = (case.make)(&home);
     let started = Instant::now();
     let (first, second) = together(|| (case.ask)(&place, verbs.0), || (case.ask)(&place, verbs.1));
-    if started.elapsed() > Duration::from_secs(20) {
+    if started.elapsed() > crate::testkit::slack_for(Duration::from_secs(20)) {
         return Err(format!("took {:?}", started.elapsed()));
     }
     for (who, problem) in [("first", first), ("second", second)] {
@@ -341,7 +341,7 @@ fn a_completions_install_waits_for_the_turn_of_the_folder_before_it_adds_to_the_
     );
     assert_eq!(std::fs::read_to_string(&rc).unwrap(), "export EDITOR=vim\n", "the rc file was added to while another had the turn");
     drop(turn);
-    let said = told.recv_timeout(Duration::from_secs(10)).expect("the install came back when the turn was free");
+    let said = told.recv_timeout(crate::testkit::slack_for(Duration::from_secs(10))).expect("the install came back when the turn was free");
     assert!(said.is_ok(), "{said:?}");
     waiting.join().unwrap();
     let text = std::fs::read_to_string(&rc).unwrap();

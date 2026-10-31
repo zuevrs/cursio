@@ -50,10 +50,10 @@ fn agent_stop_on_an_opencode_pane_writes_two_escapes_a_gap_apart_and_answers_as_
     let asked = Instant::now();
     let s2 = server.clone();
     let stand_in = std::thread::spawn(move || {
-        let first = opencode_rx.recv_timeout(Duration::from_secs(3)).expect("the first Escape");
+        let first = opencode_rx.recv_timeout(crate::testkit::slack_for(Duration::from_secs(3))).expect("the first Escape");
         assert_eq!(first, b"\x1b".to_vec());
         // Armed, and still at work: nothing is said yet.
-        let second = opencode_rx.recv_timeout(Duration::from_secs(3)).expect("a second Escape: one only arms OpenCode");
+        let second = opencode_rx.recv_timeout(crate::testkit::slack_for(Duration::from_secs(3))).expect("a second Escape: one only arms OpenCode");
         let since_asked = asked.elapsed();
         assert_eq!(second, b"\x1b".to_vec(), "the second press is an Escape of its own and not a longer write");
         assert!(since_asked >= gap, "the second Escape came {since_asked:?} after Stop was asked for, and the first was written after that: two in one breath are Alt+Esc");
@@ -67,7 +67,7 @@ fn agent_stop_on_an_opencode_pane_writes_two_escapes_a_gap_apart_and_answers_as_
     // Another agent: ONE Escape, and then nothing.
     let s3 = server.clone();
     let one = std::thread::spawn(move || {
-        assert_eq!(claude_rx.recv_timeout(Duration::from_secs(2)).expect("one Escape"), b"\x1b".to_vec());
+        assert_eq!(claude_rx.recv_timeout(crate::testkit::slack_for(Duration::from_secs(2))).expect("one Escape"), b"\x1b".to_vec());
         s3.say_test_pane(3, AgentState::Done, Some("claude"), Some("Interrupted"));
         assert!(claude_rx.recv_timeout(Duration::from_millis(900)).is_err(), "a second write goes to no agent but OpenCode");
     });

@@ -97,7 +97,7 @@ impl Pane {
     /// Frames are drawn until the history file has been read (it is read on a thread of its own) and the rest of the line is
     /// drawn, as long as it takes up to a few seconds.
     fn settle(&self, cx: &mut TestAppContext) -> Option<HintArea> {
-        for _ in 0..300 {
+        for _ in 0..300 * crate::testkit::slack() {
             self.draw(cx);
             if let Some(area) = cx.update(|cx| self.view.read(cx).hint_area.clone()) {
                 return Some(area);

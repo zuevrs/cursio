@@ -230,7 +230,7 @@ mod tests {
             assert!(!is_newer(text, "9.9.9"));
             assert_eq!(from_tag(text), None, "a tag of {} characters", text.len());
         }
-        assert!(started.elapsed() < std::time::Duration::from_secs(1), "it took {:?}", started.elapsed());
+        assert!(started.elapsed() < crate::testkit::slack_for(std::time::Duration::from_secs(1)), "it took {:?}", started.elapsed());
     }
 
     #[test]

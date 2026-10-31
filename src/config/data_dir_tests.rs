@@ -54,7 +54,7 @@ fn the_folder_of_a_test_process_is_emptied_by_its_first_use_and_by_no_other() {
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    let child = crate::catalogue::spawn_until(&mut command, Instant::now() + Duration::from_secs(10)).expect("this test binary starts again");
+    let child = crate::catalogue::spawn_until(&mut command, Instant::now() + crate::testkit::slack_for(Duration::from_secs(10))).expect("this test binary starts again");
     let out = child.wait_with_output().unwrap();
     let said = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
     let _ = std::fs::remove_dir_all(&scratch);

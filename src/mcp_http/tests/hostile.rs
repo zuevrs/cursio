@@ -159,7 +159,11 @@ fn settled(door: &Door, runner: &Recorder, ran: usize) {
     let began = Instant::now();
     let said = post(door, &json!({"jsonrpc": "2.0", "id": 1, "method": "ping"}));
     assert_eq!((said.status, said.json()["result"].clone()), (200, json!({})), "{said:?}");
-    assert!(began.elapsed() < Duration::from_secs(2), "a good request waited {:?} after hostile ones", began.elapsed());
+    assert!(
+        began.elapsed() < crate::testkit::slack_below(Duration::from_secs(2), crate::mcp_http::door::READ_WITHIN),
+        "a good request waited {:?} after hostile ones",
+        began.elapsed()
+    );
     wait_for("what served the hostile connections to be gone", || door.serving() == (0, 0, 0));
     assert_eq!(runner.calls().len(), ran, "{:?}", runner.calls());
 }
@@ -847,7 +851,7 @@ fn a_full_door_turns_each_extra_client_away_at_once_and_does_not_wait_for_the_on
     let began = Instant::now();
     let said = read_answer(idle.last_mut().unwrap());
     assert_eq!(said.status, 503, "{said:?}");
-    assert!(began.elapsed() < Duration::from_secs(1), "the fifth client was told that the door is full after {:?}", began.elapsed());
+    assert!(began.elapsed() < crate::testkit::slack_below(Duration::from_secs(1), Duration::from_secs(8)), "the fifth client was told that the door is full after {:?}", began.elapsed());
     drop((holder, idle));
 }
 
@@ -864,6 +868,11 @@ fn a_flood_of_connections_that_are_closed_at_once_leaves_no_place_taken_and_no_t
     }
     drop(flood);
     drop(started);
+    // The door may not have taken the connections that were closed yet (a listener that has not had the processor), and then nothing of them is counted:
+    // `serving` is nought before the flood is looked at as it is after it, and a good request that comes first meets the places that the flood still
+    // holds. It is made again until it is answered: a place that is never given back is a request that is never answered.
+    let ping = json!({"jsonrpc": "2.0", "id": 0, "method": "ping"});
+    wait_for("a good request to be answered after the flood", || post(&door, &ping).status == 200);
     wait_for("every place to be given back", || door.serving() == (0, 0, 0));
     settled(&door, &runner, 0);
 }
@@ -895,6 +904,7 @@ fn a_head_that_comes_a_byte_at_a_time_is_cut_at_the_limit_for_the_whole_of_it_an
     let limits = Limits { read_within: Duration::from_millis(600), ..Limits::default() };
     let Some((door, runner)) = door_within(wish(), limits) else { return };
     let sent = keyed(&door, "POST /mcp HTTP/1.1", &[], PING.as_bytes());
+    let dribble_ends = Duration::from_millis(40) * sent.len() as u32;
     let mut stream = connect(&door);
     let mut sink = stream.try_clone().unwrap();
     let began = Instant::now();
@@ -909,14 +919,14 @@ fn a_head_that_comes_a_byte_at_a_time_is_cut_at_the_limit_for_the_whole_of_it_an
     let said = read_answer(&mut stream);
     let took = began.elapsed();
     assert_eq!(said.status, 408, "{said:?}");
-    assert!(took >= Duration::from_millis(500) && took < Duration::from_secs(4), "cut after {took:?}");
+    assert!(took >= Duration::from_millis(500) && took < crate::testkit::slack_below(Duration::from_secs(4), dribble_ends), "cut after {took:?}");
     dribble.join().unwrap();
     let hello = vec![0x16, 0x03, 0x01, 0x00, 0xc8, 0x01, 0x00, 0x00, 0xc4, 0x03, 0x03];
     for (cell, never_ends) in [("a head ended with bare LFs", bytes("POST /mcp HTTP/1.1\nHost: a\n\n")), ("the start of a TLS hello", hello)] {
         let began = Instant::now();
         let said = hit(&door, &never_ends);
         assert_eq!(said.status, 408, "{cell}: {said:?}");
-        assert!(began.elapsed() < Duration::from_secs(4), "{cell}: cut after {:?}", began.elapsed());
+        assert!(began.elapsed() < crate::testkit::slack_below(Duration::from_secs(4), Duration::from_secs(15)), "{cell}: cut after {:?}", began.elapsed());
     }
     settled(&door, &runner, 0);
 }

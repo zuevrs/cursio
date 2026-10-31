@@ -180,7 +180,7 @@ fn a_hook_that_leaves_something_running_does_not_hold_git_up() {
     let said = Git::new(&project.dir, Duration::from_secs(30)).say(&["update-ref", "refs/cursio/held", "HEAD"], None).unwrap();
     let took = began.elapsed();
     assert_eq!(said.code, 0, "{}", said.err);
-    assert!(took < Duration::from_secs(9), "git was waited for after it had ended, for what its hook left running: {took:?}");
+    assert!(took < crate::testkit::slack_below(Duration::from_secs(9), Duration::from_secs(12)), "git was waited for after it had ended, for what its hook left running: {took:?}");
 }
 
 // ---- making one -------------------------------------------------------------------------------------------------
@@ -969,7 +969,7 @@ fn a_checkpoint_of_five_thousand_files_takes_a_moment() {
     let (_, third_took) = time("manual");
     println!("snapshot of 5,000 files: first {first_took:?}, 21 files changed {second_took:?}, nothing changed {third_took:?}");
     for took in [first_took, second_took, third_took] {
-        assert!(took < Duration::from_secs(20), "{took:?}");
+        assert!(took < crate::testkit::slack_for(Duration::from_secs(20)), "{took:?}");
     }
     assert_eq!(turn_diff(&p.dir, &first.commit, &second.commit).unwrap().len(), 21);
 }
@@ -1391,10 +1391,13 @@ fn a_warm_turn_of_five_thousand_files_in_a_shadow_store_takes_under_one_second()
     println!("shadow 5,000 files: cold start {cold_took:?}, warm end {warm_took:?}");
     // A quiet machine does it in a fraction of a second. Under a load (a gate that builds beside it: 16 s for the cold start, 1.7 s for
     // this) the bound that holds is the one the regression breaks: a warm turn that scans the whole folder again costs what the cold
-    // start did, so it must stay well under it.
+    // start did, so it must stay well under it. The ratio does not help when what is slow is the START of each git program (a few of
+    // them, the same for the cold start and the warm end: a runner that starts programs 300 ms late), so the second is also taken from
+    // the slack.
+    let bound = crate::testkit::slack_for(Duration::from_secs(1));
     assert!(
-        warm_took < Duration::from_secs(1) || warm_took * 4 < cold_took,
-        "warm shadow turn took {warm_took:?} (>= 1s, and not a quarter of the cold start {cold_took:?})"
+        warm_took < bound || warm_took * 4 < cold_took,
+        "warm shadow turn took {warm_took:?} (>= {bound:?}, and not a quarter of the cold start {cold_took:?})"
     );
     assert_eq!(turn_diff(&p.dir, &start1.commit, &end1.commit).unwrap().len(), 6);
     assert!(!p.exists(".git"));

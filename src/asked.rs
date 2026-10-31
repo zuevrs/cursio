@@ -839,7 +839,7 @@ pub fn stand_in_cursio(name: &str, script: &str) -> PathBuf {
     // It is run once, to no effect, until it runs: the first run of a program that was never run is held back by the system on
     // macOS (about 0.2 s, one program at a time over the whole Mac), and this is where a test pays it, and not the first
     // question that has a time of its own. A spawn that is refused ("text file busy") is tried again.
-    for _ in 0..200 {
+    for _ in 0..200 * crate::testkit::slack() {
         match Command::new(&path).env("CURSIO_WARM", "1").output() {
             Err(error) if error.raw_os_error() == Some(libc::ETXTBSY) => std::thread::sleep(Duration::from_millis(10)),
             _ => break,
@@ -1368,7 +1368,7 @@ mod tests {
         // The shell is the program, and the sleep is what it started: both are of the group that is ended.
         let answer = ask_with(says("sleep 60 & wait"), Duration::from_secs(1));
         assert_eq!(answer, Err("it did not answer in 1s".to_string()));
-        assert!(began.elapsed() < Duration::from_secs(10), "it was waited for: {:?}", began.elapsed());
+        assert!(began.elapsed() < crate::testkit::slack_below(Duration::from_secs(10), Duration::from_secs(60)), "it was waited for: {:?}", began.elapsed());
     }
 
     #[test]

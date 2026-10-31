@@ -144,7 +144,7 @@ fn unheld(probe: &File) -> Option<bool> {
 /// needed there is a short settle.
 fn wait_until_unheld(path: &Path) -> bool {
     let Ok(probe) = File::open(path) else { return true };
-    let deadline = Instant::now() + LET_GO_WITHIN;
+    let deadline = Instant::now() + crate::testkit::slack_for(LET_GO_WITHIN);
     let mut nap = Duration::from_micros(100);
     let mut waited = false;
     loop {

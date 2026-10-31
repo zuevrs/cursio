@@ -156,7 +156,7 @@ fn with_shell<T>(shell: &str, run: impl FnOnce() -> T) -> T {
 /// What the pane shows, once it shows `word` `times` times: a count of looks, 50 ms apart, and not a stretch of the clock, so that a process that
 /// is not run for seconds (the mini under its load) does not run it out before the shell that is waited for has had its turn.
 fn screen_with(server: &Server, pane: u32, word: &str, times: usize) -> String {
-    for _ in 0..600 {
+    for _ in 0..600 * crate::testkit::slack() {
         let text = server.read(pane, 40, false).unwrap_or_default();
         if text.matches(word).count() >= times {
             return text;

@@ -102,7 +102,7 @@ fn a_server_that_never_answers_is_given_up_on_and_told_so() {
     let waited = started.elapsed();
     let _ = release.send(());
     handle.join().unwrap();
-    assert!(waited < Duration::from_secs(10), "waited {waited:?} for a server that says nothing");
+    assert!(waited < crate::testkit::slack_below(Duration::from_secs(10), Duration::from_secs(20)), "waited {waited:?} for a server that says nothing");
     assert_eq!(server_words(&said), "the session server: it took too long", "{said:?}");
     let _ = std::fs::remove_dir_all(&dir);
 }

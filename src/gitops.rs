@@ -2619,7 +2619,7 @@ mod tests {
             Duration::from_secs(4),
         );
         assert_eq!(ran.unwrap_err(), Trouble::Timeout);
-        assert!(began.elapsed() < Duration::from_secs(40), "it was ended in its time and not waited for: {:?}", began.elapsed());
+        assert!(began.elapsed() < crate::testkit::slack_below(Duration::from_secs(40), Duration::from_secs(60)), "it was ended in its time and not waited for: {:?}", began.elapsed());
         let pid: i32 = fs::read_to_string(&pidfile).unwrap().trim().parse().unwrap();
         let gone = (0..60).any(|_| {
             // SAFETY: signal 0 only asks whether there is such a process.

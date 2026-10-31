@@ -182,7 +182,7 @@ fn a_step_of_a_notched_wheel_glides_and_comes_to_the_line_it_was_asked_for(cx: &
     // the rest, and the pane ends on a whole line. (Before `build82_terminal_feel` the step was spread over whole lines by a timer, three
     // lines, then two, then two, then one, then one: that is what `wheel::ease_step` still does for a pane with a fold in it.)
     let _guard = crate::probe::lock_window();
-    for attempt in 0..40 {
+    for attempt in 0..40 * crate::testkit::slack() {
         let pane = Pane::open(cx, 940 + attempt);
         pane.set(cx, 1.0, true);
         let before = motion(cx, true);
@@ -229,7 +229,7 @@ fn a_step_of_a_notched_wheel_glides_and_comes_to_the_line_it_was_asked_for(cx: &
 #[gpui_kit::test]
 fn smooth_scroll_takes_whole_steps_where_less_motion_is_asked_for(cx: &mut TestAppContext) {
     let _guard = crate::probe::lock_window();
-    for attempt in 0..40 {
+    for attempt in 0..40 * crate::testkit::slack() {
         let pane = Pane::open(cx, 960 + attempt);
         pane.set(cx, 1.0, true);
         let before = motion(cx, false);

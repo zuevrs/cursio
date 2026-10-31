@@ -77,7 +77,7 @@ fn a_start_that_cannot_work_answers_at_once_closes_the_dead_pane_and_max_childre
     // The answer is judged by how soon it comes (the wait that it must not make is 40 s). A process that was not run for a while (held still, or
     // starved, inside the few hundred microseconds of the answer) makes one run late and never early, so the better of two runs is judged, as
     // `catalogue.rs` does; each run has its own server and is judged in full for everything else that it says.
-    let bound = Duration::from_secs(2);
+    let bound = crate::testkit::slack_below(Duration::from_secs(2), Duration::from_secs(40));
     let mut took = Duration::MAX;
     for _ in 0..2 {
         let server = crate::server::Server::new_test_server();

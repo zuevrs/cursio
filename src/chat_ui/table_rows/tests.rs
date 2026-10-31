@@ -498,6 +498,6 @@ fn a_long_answer_costs_next_to_nothing_and_never_more_than_its_length() {
             std::hint::black_box(with_leading_pipes(std::hint::black_box(text)));
         }
         let each = began.elapsed() / 20;
-        assert!(each.as_millis() < 400, "{name}: {} bytes took {each:?}", text.len());
+        assert!(each < crate::testkit::slack_for(std::time::Duration::from_millis(400)), "{name}: {} bytes took {each:?}", text.len());
     }
 }

@@ -1117,7 +1117,7 @@ mod tests {
         // The agents go on saying all of it for a while: what was answered stays answered.
         assert!(queue.sync(items, now + secs(3)).is_empty());
         assert_eq!(queue.count(), 250);
-        assert!(began.elapsed() < secs(5), "500 asks are not slow");
+        assert!(began.elapsed() < crate::testkit::slack_for(secs(5)), "500 asks are not slow");
     }
 
     fn far_key(n: u32) -> Key {

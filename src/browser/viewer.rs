@@ -1890,7 +1890,7 @@ mod tests {
     }
 
     fn next_frame(window: &Window) -> (u64, u32, u32, u32, u32) {
-        let until = Instant::now() + Duration::from_secs(5);
+        let until = Instant::now() + crate::testkit::slack_for(Duration::from_secs(5));
         while Instant::now() < until {
             if let Ok(Message { header: Header::Frame { seq, w, h, vw, vh, .. }, body }) = window.messages.recv_timeout(Duration::from_millis(200)) {
                 assert!(!body.is_empty(), "a frame has its picture");
@@ -1905,7 +1905,7 @@ mod tests {
     }
 
     fn wait_for(what: &str, mut ready: impl FnMut() -> bool) {
-        let until = Instant::now() + Duration::from_secs(5);
+        let until = Instant::now() + crate::testkit::slack_for(Duration::from_secs(5));
         while Instant::now() < until {
             if ready() {
                 return;
@@ -2002,7 +2002,7 @@ mod tests {
         // What would not be opened from the panel is not sent, and the person is told why.
         window.link.send(&Cmd::Navigate { url: "file:///etc/passwd".to_string() }).expect("sent");
         let said = loop {
-            match window.messages.recv_timeout(Duration::from_secs(3)).expect("an answer").header {
+            match window.messages.recv_timeout(crate::testkit::slack_for(Duration::from_secs(3))).expect("an answer").header {
                 Header::Said { ok: false, text } => break text,
                 _ => continue,
             }
@@ -2012,7 +2012,7 @@ mod tests {
         // A mouse event that is not one, a key that is not one: refused, and the person is told.
         window.link.send(&mouse("dragged", 1.0, 1.0, 0, 0)).expect("sent");
         let said = loop {
-            match window.messages.recv_timeout(Duration::from_secs(3)).expect("an answer").header {
+            match window.messages.recv_timeout(crate::testkit::slack_for(Duration::from_secs(3))).expect("an answer").header {
                 Header::Said { ok: false, text } => break text,
                 _ => continue,
             }
@@ -2031,7 +2031,7 @@ mod tests {
         // A command of the agent that is going on, and then done.
         lock(&host.log).begin();
         let agent = |window: &Window, want_busy: bool| {
-            let until = Instant::now() + Duration::from_secs(5);
+            let until = Instant::now() + crate::testkit::slack_for(Duration::from_secs(5));
             while Instant::now() < until {
                 if let Ok(Message { header: Header::Agent { busy, lines, ring, .. }, .. }) = window.messages.recv_timeout(Duration::from_millis(100))
                     && busy == want_busy
@@ -2059,7 +2059,7 @@ mod tests {
         let (window, served) = open(&host, (640, 400));
         let mut tabs = None;
         let mut state = None;
-        let until = Instant::now() + Duration::from_secs(5);
+        let until = Instant::now() + crate::testkit::slack_for(Duration::from_secs(5));
         while Instant::now() < until && (tabs.is_none() || state.is_none()) {
             match window.messages.recv_timeout(Duration::from_millis(100)).map(|message| message.header) {
                 Ok(Header::Tabs { tabs: told }) => tabs = Some(told),
@@ -2072,7 +2072,7 @@ mod tests {
         assert_eq!((tabs[0].n, tabs[0].title.as_str(), tabs[0].current), (1, "Pretend page", true));
         assert_eq!(state, Some((1, "https://example.com/".to_string(), "Pretend page".to_string(), false)));
         window.link.send(&Cmd::InputCopy { cut: false }).expect("sent");
-        let until = Instant::now() + Duration::from_secs(5);
+        let until = Instant::now() + crate::testkit::slack_for(Duration::from_secs(5));
         let mut copied = None;
         while Instant::now() < until && copied.is_none() {
             if let Ok(Message { header: Header::Copied { text }, .. }) = window.messages.recv_timeout(Duration::from_millis(100)) {
@@ -2166,7 +2166,7 @@ mod tests {
             .send(&Cmd::InputMouse { kind: "pressed".into(), x: 10.0, y: 20.0, button: "left".into(), buttons: 1, clicks: 1, modifiers: 0 })
             .expect("mouse");
 
-        let until = Instant::now() + Duration::from_secs(5);
+        let until = Instant::now() + crate::testkit::slack_for(Duration::from_secs(5));
         while Instant::now() < until {
             let asked = lock(&calls);
             if asked.iter().any(|call| call["method"] == "Input.dispatchMouseEvent") {
@@ -2323,7 +2323,7 @@ mod tests {
 
         window.link.send(&Cmd::InspectAt { x: 55.0, y: 90.0 }).expect("send inspect");
 
-        let until = Instant::now() + Duration::from_secs(5);
+        let until = Instant::now() + crate::testkit::slack_for(Duration::from_secs(5));
         let mut got_inspected = None;
         let mut got_errors = None;
         while Instant::now() < until && (got_inspected.is_none() || got_errors.is_none()) {
@@ -2438,7 +2438,7 @@ mod tests {
             })
             .expect("send release");
 
-        let until = Instant::now() + Duration::from_secs(5);
+        let until = Instant::now() + crate::testkit::slack_for(Duration::from_secs(5));
         let mut said_notices = Vec::new();
         let mut cursor_shape = None;
         let mut switched_to_second = false;

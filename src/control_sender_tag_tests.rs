@@ -76,7 +76,7 @@ fn typed_by(caller: Option<u32>) -> String {
     let mut line = Line::over(client_stream).unwrap();
     prompt_agent_from(&mut line, caller, 2, "do the work", false, None).expect("the prompt was said");
     let mut all = Vec::new();
-    while let Ok(chunk) = written.recv_timeout(Duration::from_millis(600)) {
+    while let Ok(chunk) = written.recv_timeout(crate::testkit::slack_for(Duration::from_millis(600))) {
         all.extend(chunk);
     }
     String::from_utf8_lossy(&all).into_owned()

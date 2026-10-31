@@ -84,7 +84,7 @@ fn a_prompt_said_by_agent_start_to_a_thread_that_is_slow_to_start_ends_in_its_co
     answered(&mut talk);
     show(&server, &talk, &mut shown);
 
-    let until = std::time::Instant::now() + Duration::from_secs(6);
+    let until = std::time::Instant::now() + crate::testkit::slack_for(Duration::from_secs(6));
     while std::time::Instant::now() < until && !talk.chat.iter().any(is_the_prompt) {
         hear(&typed, &mut talk);
         std::thread::sleep(Duration::from_millis(20));
@@ -155,7 +155,7 @@ fn a_prompt_said_after_the_wait_of_agent_prompt_to_a_thread_that_is_slow_to_star
     answered(&mut talk);
     show(&server, &talk, &mut shown);
 
-    let until = std::time::Instant::now() + Duration::from_secs(6);
+    let until = std::time::Instant::now() + crate::testkit::slack_for(Duration::from_secs(6));
     while std::time::Instant::now() < until && !talk.chat.iter().any(is_the_prompt) {
         hear(&typed, &mut talk);
         std::thread::sleep(Duration::from_millis(20));

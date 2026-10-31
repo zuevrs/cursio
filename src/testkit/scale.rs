@@ -737,7 +737,7 @@ mod tests {
         .join()
         .expect("the thread ran");
         // The thread's end takes its folder away (a deadline and no fixed wait: the destructors of a thread run as it ends).
-        let until = std::time::Instant::now() + Duration::from_secs(10);
+        let until = std::time::Instant::now() + crate::testkit::slack_for(Duration::from_secs(10));
         while dir.exists() && std::time::Instant::now() < until {
             std::thread::sleep(Duration::from_millis(5));
         }

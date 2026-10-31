@@ -296,7 +296,7 @@ fn the_pointer_finds_the_cell_under_it_in_a_pane_that_is_shifted(cx: &mut TestAp
 fn a_pane_that_is_asked_for_less_motion_keeps_whole_rows_with_smooth_scrolling_on(cx: &mut TestAppContext) {
     let _guard = crate::probe::lock_window();
     let _clock = crate::widgets::step_clock_in_test();
-    for attempt in 0..40 {
+    for attempt in 0..40 * crate::testkit::slack() {
         let pane = Pane::open(cx, 1120 + attempt);
         cx.update(|cx| pane.view.update(cx, |view, _| view.set_scrolling(1.0, true, true)));
         if motion(cx, false) {

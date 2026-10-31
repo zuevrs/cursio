@@ -57,5 +57,5 @@ fn the_wait_of_agent_start_ends_at_the_line_of_a_thread_that_could_not_run_its_a
     let mut line = Line::over(client_stream).unwrap();
     let began = Instant::now();
     assert_eq!(wait_until_up_from(&mut line, None, 2), Err(technical));
-    assert!(began.elapsed() < Duration::from_secs(10), "the wait ended at the line, not at its limit: {:?}", began.elapsed());
+    assert!(began.elapsed() < crate::testkit::slack_below(Duration::from_secs(10), Duration::from_secs(40)), "the wait ended at the line, not at its limit: {:?}", began.elapsed());
 }

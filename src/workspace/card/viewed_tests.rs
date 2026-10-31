@@ -56,7 +56,7 @@ fn fifty_thousand_files_are_marked_and_cut_to_the_newest_two_thousand_without_a_
     assert!(!viewed.is_viewed("/p", &names[47_999], print(1)) && !viewed.is_viewed("/p", &names[0], print(1)), "the oldest go first");
     // One pass over the list, whatever its length: fifty thousand lines is not a pause that a person sees (a generous bound; the crate is
     // built without optimisation in a test, and the machine may be busy).
-    assert!(started.elapsed() < std::time::Duration::from_secs(20), "{:?}", started.elapsed());
+    assert!(started.elapsed() < crate::testkit::slack_for(std::time::Duration::from_secs(20)), "{:?}", started.elapsed());
     // And the walk over fifty thousand rows, which is what a list that long is.
     let count = names.iter().filter(|name| viewed.is_viewed("/p", name, print(1))).count();
     assert_eq!(count, MOST_TICKS);

@@ -763,7 +763,7 @@ fn a_megabyte_of_code_is_read_in_a_blink() {
     }
     let took = start.elapsed();
     eprintln!("1 MB of Rust, line by line: {count} spans in {took:?}");
-    assert!(count > 100_000 && took < Duration::from_secs(5), "{count} spans in {took:?}");
+    assert!(count > 100_000 && took < crate::testkit::slack_for(Duration::from_secs(5)), "{count} spans in {took:?}");
 }
 
 #[test]
@@ -787,7 +787,7 @@ fn nothing_that_a_line_can_hold_makes_a_lexer_slow() {
             if took > slowest.0 {
                 slowest = (took, format!("{lang:?} {pattern:?}"));
             }
-            assert!(took < Duration::from_secs(5), "{lang:?} took {took:?} for 16 lines of {pattern:?}");
+            assert!(took < crate::testkit::slack_for(Duration::from_secs(5)), "{lang:?} took {took:?} for 16 lines of {pattern:?}");
         }
     }
     eprintln!("every language, {} patterns, 64 KB each: {:?} in all, the slowest {:?} ({})", patterns.len(), start.elapsed(), slowest.0, slowest.1);

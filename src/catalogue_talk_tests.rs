@@ -59,7 +59,7 @@ fn gone_held(held: Duration) -> Gone {
     // It has ended, but a write to it is refused only when no copy of the read end is left, and the helper promises that state. The
     // write is what is asked, and not `poll`, which says it differently by kernel (POLLERR on Linux; on macOS 26 POLLHUP, and only when
     // POLLOUT is asked for). A byte written while a copy is held is harmless: nobody reads it.
-    let until = Instant::now() + Duration::from_secs(10);
+    let until = Instant::now() + crate::testkit::slack_for(Duration::from_secs(10));
     while (&stdin).write(&[0]).is_ok() {
         assert!(Instant::now() < until, "something still holds the read end of its input");
         std::thread::sleep(Duration::from_millis(5));
@@ -122,7 +122,7 @@ fn a_line_that_the_reader_is_late_with_is_still_read_before_the_end_is_believed(
         out.send(None).unwrap();
     });
     let mut printed = String::new();
-    let waited = wait_for_answer(&heard, 1, Instant::now() + Duration::from_secs(10), &mut printed, pid);
+    let waited = wait_for_answer(&heard, 1, Instant::now() + crate::testkit::slack_for(Duration::from_secs(10)), &mut printed, pid);
     assert!(matches!(waited, Wait::Closed), "its output ended");
     assert_eq!(printed, "usage: says [options]");
     reader.join().unwrap();
@@ -142,7 +142,7 @@ fn something_else_that_holds_the_pipe_open_is_given_up_on_and_does_not_hold_the_
     let waited = wait_for_answer(&heard, 1, Instant::now() + Duration::from_secs(60), &mut printed, pid);
     assert!(matches!(waited, Wait::Closed));
     assert_eq!(printed, "");
-    assert!(started.elapsed() < Duration::from_secs(10), "{:?}: the wait for what a gone program printed has an end", started.elapsed());
+    assert!(started.elapsed() < crate::testkit::slack_below(Duration::from_secs(10), Duration::from_secs(60)), "{:?}: the wait for what a gone program printed has an end", started.elapsed());
     drop(stdin);
     let _ = child.wait();
 }

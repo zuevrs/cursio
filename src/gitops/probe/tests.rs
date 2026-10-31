@@ -178,7 +178,10 @@ fn a_git_that_does_not_answer_in_time_is_unknown_and_its_quarantine_is_gone() {
     let found = probe_with(&program, &place.dir, "main", Duration::from_secs(5)).unwrap();
     let took = began.elapsed();
     assert_eq!(found, Probe::Unknown { base: "main".into() });
-    assert!(took >= Duration::from_secs(4) && took < Duration::from_secs(30), "it was given 5 s and took {took:?}");
+    assert!(
+        took >= Duration::from_secs(4) && took < crate::testkit::slack_below(Duration::from_secs(30), Duration::from_secs(60)),
+        "it was given 5 s and took {took:?}"
+    );
     let seen = std::fs::read_to_string(place.dir.join("slow-git.seen")).expect("the merge was started, with the folders the probe made");
     let (folder, alternates) = seen.split_once('|').unwrap();
     assert!(Path::new(folder).starts_with(std::env::temp_dir()) && folder.contains("cursio-probe-"), "{folder}");

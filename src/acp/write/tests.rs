@@ -335,7 +335,7 @@ fn a_program_that_does_not_answer_is_given_up_on_in_the_time_there_is_and_is_end
     let answer = write_within(&command, "q", Duration::from_millis(1500), &never_cancelled());
     let answer = answer.expect_err("no answer came");
     assert!(answer.starts_with("the agent did not answer in "), "{answer}");
-    assert!(started.elapsed() < Duration::from_secs(15), "it was given up on, not waited for: {:?}", started.elapsed());
+    assert!(started.elapsed() < crate::testkit::slack_below(Duration::from_secs(15), Duration::from_secs(60)), "it was given up on, not waited for: {:?}", started.elapsed());
     assert_gone(&pid_file);
 }
 
@@ -352,7 +352,7 @@ fn a_question_that_is_cancelled_in_the_middle_ends_at_once_and_ends_the_program(
         std::thread::spawn(move || write_within(&command, "q", Duration::from_secs(60), &cancel))
     };
     // It is cancelled when the program is in the middle of the question: it has read it and is working at it.
-    let until = Instant::now() + Duration::from_secs(20);
+    let until = Instant::now() + crate::testkit::slack_for(Duration::from_secs(20));
     while !pid_file.exists() && Instant::now() < until {
         std::thread::sleep(Duration::from_millis(20));
     }
@@ -361,7 +361,7 @@ fn a_question_that_is_cancelled_in_the_middle_ends_at_once_and_ends_the_program(
     cancel.store(true, Ordering::Relaxed);
     let answer = asker.join().expect("the asker did not panic");
     assert_eq!(answer, Err("it was stopped".to_string()));
-    assert!(cancelled_at.elapsed() < Duration::from_secs(10), "{:?}", cancelled_at.elapsed());
+    assert!(cancelled_at.elapsed() < crate::testkit::slack_below(Duration::from_secs(10), Duration::from_secs(60)), "{:?}", cancelled_at.elapsed());
     assert_gone(&pid_file);
 }
 
@@ -396,7 +396,7 @@ fn a_program_that_ends_at_once_or_cannot_be_run_is_told_in_words() {
 /// The program whose id is in the file is not there, within a few seconds (its group was ended, and a signal takes a moment).
 fn assert_gone(pid_file: &Path) {
     let pid: i32 = std::fs::read_to_string(pid_file).unwrap().trim().parse().expect("a process id");
-    let until = Instant::now() + Duration::from_secs(10);
+    let until = Instant::now() + crate::testkit::slack_for(Duration::from_secs(10));
     // SAFETY: signal 0 only asks whether the process is there.
     while unsafe { libc::kill(pid, 0) } == 0 && Instant::now() < until {
         std::thread::sleep(Duration::from_millis(20));

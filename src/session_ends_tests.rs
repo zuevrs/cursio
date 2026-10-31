@@ -21,7 +21,7 @@ fn a_session_that_a_test_made_is_closed_when_the_thread_of_the_test_ends_and_the
         .expect("the thread of the test");
     assert!(made.shared.closed.load(Ordering::Acquire), "the session of a test that has ended was left open, with its threads");
     // The thread that reads for a session holds its shared state until it ends: when this is the only holder left, that thread has ended.
-    let until = Instant::now() + Duration::from_secs(10);
+    let until = Instant::now() + crate::testkit::slack_for(Duration::from_secs(10));
     while Arc::strong_count(&made.shared) > 1 && Instant::now() < until {
         std::thread::sleep(Duration::from_millis(10));
     }

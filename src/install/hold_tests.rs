@@ -20,14 +20,14 @@ fn a_second_hold_of_a_folder_in_the_thread_that_has_it_does_not_wait_for_itself(
     let first = hold(&file);
     let started = Instant::now();
     let second = hold(&file);
-    assert!(started.elapsed() < Duration::from_secs(1), "waited {:?} for the turn that this very thread has", started.elapsed());
+    assert!(started.elapsed() < crate::testkit::slack_below(Duration::from_secs(1), Duration::from_secs(5)), "waited {:?} for the turn that this very thread has", started.elapsed());
     assert!(!first.by_itself() && second.by_itself(), "the second one does not say that the turn is its own thread's already");
     drop(second);
     drop(first);
     // Let go of both, the folder's turn is free for whoever asks.
     let started = Instant::now();
     let _again = hold(&dir.join("other.json"));
-    assert!(started.elapsed() < Duration::from_secs(1), "the turn was not free after both were let go: {:?}", started.elapsed());
+    assert!(started.elapsed() < crate::testkit::slack_below(Duration::from_secs(1), Duration::from_secs(5)), "the turn was not free after both were let go: {:?}", started.elapsed());
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -50,7 +50,7 @@ fn another_thread_still_waits_for_the_turn_and_the_second_hold_that_ends_does_no
     going.recv().unwrap();
     assert!(heard.recv_timeout(Duration::from_millis(300)).is_err(), "another thread had the turn while this one still held it");
     drop(first);
-    heard.recv_timeout(Duration::from_secs(4)).expect("the turn was not given when the thread that had it let go");
+    heard.recv_timeout(crate::testkit::slack_for(Duration::from_secs(4))).expect("the turn was not given when the thread that had it let go");
     other.join().unwrap();
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -61,7 +61,7 @@ fn folders_that_are_not_the_same_are_not_the_same_turn() {
     let first = hold(&a.join("x.json"));
     let started = Instant::now();
     let second = hold(&b.join("x.json"));
-    assert!(started.elapsed() < Duration::from_secs(1), "{:?}", started.elapsed());
+    assert!(started.elapsed() < crate::testkit::slack_below(Duration::from_secs(1), Duration::from_secs(5)), "{:?}", started.elapsed());
     drop((first, second));
     let _ = std::fs::remove_dir_all(&a);
     let _ = std::fs::remove_dir_all(&b);

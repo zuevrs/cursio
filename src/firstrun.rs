@@ -517,7 +517,7 @@ mod tests {
         assert_eq!(run_within(&leaves, &[], limit(VERSION_WITHIN)), Ran::Ended { code: Some(0), first_line: "hello".into() });
         assert_eq!(run_within(&reads, &[], limit(VERSION_WITHIN)), Ran::Ended { code: Some(0), first_line: "got-".into() });
         // The two that leave a sleep of thirty seconds behind: not waiting for them is being well under that.
-        assert!(started.elapsed() < Duration::from_secs(25), "{:?}", started.elapsed());
+        assert!(started.elapsed() < crate::testkit::slack_below(Duration::from_secs(25), Duration::from_secs(30)), "{:?}", started.elapsed());
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -537,7 +537,7 @@ mod tests {
         crate::testkit::stage::first_run(&leaves);
         let began = Instant::now();
         assert_eq!(run_within(&leaves, &[], Duration::from_secs(10)), Ran::Ended { code: Some(0), first_line: "hello".into() });
-        assert!(began.elapsed() < Duration::from_secs(9), "the probe waited for what the program left running: {:?}", began.elapsed());
+        assert!(began.elapsed() < crate::testkit::slack_below(Duration::from_secs(9), Duration::from_secs(12)), "the probe waited for what the program left running: {:?}", began.elapsed());
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -744,7 +744,7 @@ mod tests {
         };
         assert!(matches!(ran, Ran::Ended { code: Some(0), .. }), "{ran:?}");
         let pid: libc::pid_t = std::fs::read_to_string(&pid_file).unwrap().trim().parse().unwrap();
-        let until = Instant::now() + Duration::from_secs(10);
+        let until = Instant::now() + crate::testkit::slack_for(Duration::from_secs(10));
         let gone = loop {
             if unsafe { libc::kill(pid, 0) } != 0 {
                 break true;

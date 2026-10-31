@@ -1093,12 +1093,12 @@ mod tests {
         let error = far.ask_within(Question::Home, Duration::from_millis(300)).unwrap_err();
         assert!(error.contains("did not answer"), "{error}");
         // Only a connection that is up keeps anything: a count taken before it is up would be 0 for any code.
-        let until = Instant::now() + Duration::from_secs(10);
+        let until = Instant::now() + crate::testkit::slack_for(Duration::from_secs(10));
         while !matches!(&*far.state(), State::Up(_)) && Instant::now() < until {
             std::thread::sleep(Duration::from_millis(20));
         }
         assert!(matches!(&*far.state(), State::Up(_)), "the connection never came up");
-        let until = Instant::now() + Duration::from_secs(10);
+        let until = Instant::now() + crate::testkit::slack_for(Duration::from_secs(10));
         while kept(&far) > 0 && Instant::now() < until {
             std::thread::sleep(Duration::from_millis(50));
         }
@@ -1113,7 +1113,7 @@ mod tests {
         far.send(Question::Home, move |told| {
             let _ = tx.send(told);
         });
-        let told = rx.recv_timeout(Duration::from_secs(10)).expect("the question was never given up on");
+        let told = rx.recv_timeout(crate::testkit::slack_for(Duration::from_secs(10))).expect("the question was never given up on");
         assert!(told.unwrap_err().contains("did not answer"));
         assert_eq!(kept(&far), 0);
         // One that is given longer is not told early; the connection is still there for what is asked next.
@@ -1428,7 +1428,7 @@ mod tests {
         let ask = || answer(&Question::Complete { dir: text_of(&dir), line: "cd al".into(), shell: None });
         // One asking of zsh gives up after a few seconds, and says nothing then: a machine that is busy
         // with other builds is slower than that. Asked again for a while; a quiet one is answered at once.
-        let deadline = Instant::now() + Duration::from_secs(30);
+        let deadline = Instant::now() + crate::testkit::slack_for(Duration::from_secs(30));
         let mut told = ask();
         while told.words.is_empty() && told.error.is_none() && Instant::now() < deadline && !pty_refused() {
             told = ask();
@@ -1517,7 +1517,7 @@ mod tests {
         // It is noticed, and the next question is told why; after the while, it is a new connection.
         let mut went_down = false;
         // (A thread that is slow to get its turn on a busy machine is waited for; a quiet one is at once.)
-        for _ in 0..400 {
+        for _ in 0..400 * crate::testkit::slack() {
             if matches!(&*far.state(), State::Down(..)) {
                 went_down = true;
                 break;

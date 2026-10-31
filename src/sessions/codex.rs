@@ -733,7 +733,7 @@ mod tests {
                 command.args(["-c", "echo [1]"]);
                 command
             },
-            Duration::from_secs(20),
+            crate::testkit::slack_for(Duration::from_secs(20)),
         );
         assert_eq!(said.as_deref(), Some(&b"[1]\n"[..]));
         let begun = Instant::now();
@@ -749,7 +749,7 @@ mod tests {
         fails.args(["-c", "echo [1]; exit 3"]);
         assert_eq!(run_within(fails, Duration::from_secs(20)), None);
         assert_eq!(run_within(Command::new("/no/such/program/anywhere"), Duration::from_secs(20)), None);
-        assert!(begun.elapsed() < Duration::from_secs(15), "{:?}", begun.elapsed());
+        assert!(begun.elapsed() < crate::testkit::slack_below(Duration::from_secs(15), Duration::from_secs(30)), "{:?}", begun.elapsed());
     }
 
     #[test]

@@ -191,7 +191,7 @@ fn a_body_of_more_than_a_mebibyte_gets_413_and_one_of_exactly_that_is_taken() {
     let head = request("POST", "/mcp", &with_key(&door), "");
     let head = String::from_utf8(head).unwrap().replace("Content-Length: 0", &format!("Content-Length: {}", MOST_BODY + 1));
     assert_eq!(raw(&door, head.as_bytes()).status, 413);
-    assert!(began.elapsed() < Duration::from_secs(3));
+    assert!(began.elapsed() < crate::testkit::slack_below(Duration::from_secs(3), Duration::from_secs(10)));
     for length in ["99999999999999999999999999", "18446744073709551616"] {
         let head = request("POST", "/mcp", &with_key(&door), "");
         let head = String::from_utf8(head).unwrap().replace("Content-Length: 0", &format!("Content-Length: {length}"));
@@ -246,7 +246,7 @@ fn a_slow_client_is_cut_and_the_bound_is_ten_seconds() {
         stream.write_all(if piece.is_empty() { b"" } else { b"{\"a\":" }).unwrap();
         let said = read_answer(&mut stream);
         assert_eq!(said.status, 408, "{piece:?}: {said:?}");
-        assert!(began.elapsed() < Duration::from_secs(5), "cut after {:?}", began.elapsed());
+        assert!(began.elapsed() < crate::testkit::slack_below(Duration::from_secs(5), Duration::from_secs(10)), "cut after {:?}", began.elapsed());
     }
     assert!(runner.calls().is_empty());
 }

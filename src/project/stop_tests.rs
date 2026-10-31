@@ -26,7 +26,7 @@ fn a_program(ignores_term: bool) -> Child {
 /// Waits until the system lists the program among what runs under this test, which is how a pane's programs are found. False when it never
 /// does: a system that cannot list the children of a program (the test then says so and goes no further).
 fn listed(pid: u32) -> bool {
-    let until = Instant::now() + Duration::from_secs(3);
+    let until = Instant::now() + crate::testkit::slack_for(Duration::from_secs(3));
     while Instant::now() < until {
         if pane_process_stats(std::process::id()).iter().any(|proc| proc.pid == pid) {
             return true;

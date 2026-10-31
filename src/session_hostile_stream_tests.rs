@@ -78,7 +78,7 @@ fn what_a_far_end_says_that_is_no_frame_ends_that_conversation_and_the_window_me
             let (_sink, mut pane) = pane_of(&session, 7);
             go.store(true, Ordering::SeqCst);
             let (mended, longest) =
-                watch_calls(&session, Duration::from_secs(8), || far.connects.load(Ordering::SeqCst) >= 2 && session.condition() == Condition::Up);
+                watch_calls(&session, crate::testkit::slack_for(Duration::from_secs(8)), || far.connects.load(Ordering::SeqCst) >= 2 && session.condition() == Condition::Up);
             assert!(mended, "{name}: the window did not come back ({} connections, {:?})", far.connects.load(Ordering::SeqCst), session.condition());
             assert_eq!(links(&mut news), vec![Condition::Mending { tries: 1 }, Condition::Up], "{name}");
             assert_eq!(told(&mut pane), vec!["reconnecting", "reconnected"], "{name}: a pane is told once, and again when it is back");
@@ -101,7 +101,7 @@ fn a_frame_that_promises_512_mib_and_sends_nothing_is_cut_with_the_silent_line_a
         go.store(true, Ordering::SeqCst);
         let (_, longest) = watch_calls(&session, Duration::from_millis(1100), || false);
         assert_eq!(far.connects.load(Ordering::SeqCst), 1, "cut before quiet + answer");
-        let (mended, _) = watch_calls(&session, Duration::from_secs(8), || far.connects.load(Ordering::SeqCst) >= 2 && session.condition() == Condition::Up);
+        let (mended, _) = watch_calls(&session, crate::testkit::slack_for(Duration::from_secs(8)), || far.connects.load(Ordering::SeqCst) >= 2 && session.condition() == Condition::Up);
         assert!(mended, "{:?}", session.condition());
         assert_eq!(links(&mut news), vec![Condition::Mending { tries: 1 }, Condition::Up]);
         assert_eq!(told(&mut pane), vec!["reconnecting", "reconnected"]);
@@ -132,7 +132,7 @@ fn a_known_word_at_the_wrong_time_is_no_end_of_the_conversation_and_changes_noth
         let mut news = session.news();
         let (sink, mut pane) = pane_of(&session, 7);
         go.store(true, Ordering::SeqCst);
-        let (heard, longest) = watch_calls(&session, Duration::from_secs(5), || screen_of(&sink).contains("still here"));
+        let (heard, longest) = watch_calls(&session, crate::testkit::slack_for(Duration::from_secs(5)), || screen_of(&sink).contains("still here"));
         assert!(heard, "the window stopped hearing after the words that came at the wrong time: {:?}", screen_of(&sink));
         assert_eq!(far.connects.load(Ordering::SeqCst), 1, "a known word at the wrong time is no reason to look for the server again");
         assert_eq!(session.condition(), Condition::Up);
@@ -194,9 +194,9 @@ fn a_drip_that_never_completes_a_frame_is_cut_at_the_pace_of_the_line() {
         });
         let session = far.session(quiet, quiet);
         let began = Instant::now();
-        let (mended, longest) = watch_calls(&session, Duration::from_secs(10), || far.connects.load(Ordering::SeqCst) >= 2 && session.condition() == Condition::Up);
+        let (mended, longest) = watch_calls(&session, crate::testkit::slack_for(Duration::from_secs(10)), || far.connects.load(Ordering::SeqCst) >= 2 && session.condition() == Condition::Up);
         assert!(mended, "a drip held the conversation for {:?}", began.elapsed());
-        assert!(began.elapsed() < Duration::from_secs(6), "{:?}", began.elapsed());
+        assert!(began.elapsed() < crate::testkit::slack_below(Duration::from_secs(6), Duration::from_secs(30)), "{:?}", began.elapsed());
         longest
     });
 }
@@ -212,7 +212,7 @@ fn a_real_server_heard_one_byte_at_a_time_or_in_clumps_is_the_same_conversation(
             for _ in 0..20 {
                 session.request(&Request::List);
             }
-            let (answered, longest) = watch_calls(&session, Duration::from_secs(10), || heard_at(&session) > before);
+            let (answered, longest) = watch_calls(&session, crate::testkit::slack_for(Duration::from_secs(10)), || heard_at(&session) > before);
             assert!(answered, "{name}: the answers of a real server never came through the line");
             assert_eq!(session.condition(), Condition::Up, "{name}");
             assert_eq!(far.connects.load(Ordering::SeqCst), 1, "{name}: the window cut a line that was slow");
@@ -266,7 +266,7 @@ fn a_greeting_that_comes_a_byte_at_a_time_is_given_up_when_the_time_for_a_greeti
     let stream = (far.connect)().expect("a far end of a test");
     let failed = greet(stream, Duration::from_secs(1));
     assert!(failed.is_err(), "a greeting that took {:?} was taken", began.elapsed());
-    assert!(began.elapsed() < Duration::from_secs(10), "the greeting waited {:?} for a time of 1 s", began.elapsed());
+    assert!(began.elapsed() < crate::testkit::slack_below(Duration::from_secs(10), Duration::from_secs(19)), "the greeting waited {:?} for a time of 1 s", began.elapsed());
 }
 
 #[test]
@@ -296,7 +296,7 @@ fn what_a_far_end_that_is_no_server_says_to_the_greeting_is_said_in_a_persons_wo
         let began = Instant::now();
         let stream = (far.connect)().expect("a far end of a test");
         let failed = greet(stream, Duration::from_millis(700)).err().unwrap_or_else(|| panic!("{name}: it was taken for a server"));
-        assert!(began.elapsed() < Duration::from_secs(10), "{name}: {:?}", began.elapsed());
+        assert!(began.elapsed() < crate::testkit::slack_for(Duration::from_secs(10)), "{name}: {:?}", began.elapsed());
         let said = crate::remote::explain(&failed.to_string(), "me@devbox.example.com");
         assert!(!said.contains("os error"), "{name}: a number of the system in a person's words: {said}");
         assert!(!said.contains("fill whole buffer"), "{name}: a sentence of the language, not of the person: {said}");
@@ -458,7 +458,7 @@ fn a_line_that_drops_in_the_middle_of_a_frame_is_mended_like_any_other_cut() {
         far.once(Filter::CutAfter(welcome + 9));
         session.sever();
         let (mended, longest) =
-            watch_calls(&session, Duration::from_secs(10), || far.connects.load(Ordering::SeqCst) >= 3 && session.condition() == Condition::Up);
+            watch_calls(&session, crate::testkit::slack_for(Duration::from_secs(10)), || far.connects.load(Ordering::SeqCst) >= 3 && session.condition() == Condition::Up);
         assert!(mended, "the window did not come back from a frame that was cut: {} connections, {:?}", far.connects.load(Ordering::SeqCst), session.condition());
         assert_eq!(far.connects.load(Ordering::SeqCst), 3);
         let seen = links(&mut news);

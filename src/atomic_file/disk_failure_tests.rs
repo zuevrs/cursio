@@ -490,7 +490,7 @@ fn a_log_that_is_a_link_to_a_device_that_refuses_every_byte_fails_in_words_and_d
     for _ in 0..1_000 {
         assert!(writeln!(file, "again").is_err());
     }
-    assert!(started.elapsed() < std::time::Duration::from_secs(5), "a thousand refusals took {:?}", started.elapsed());
+    assert!(started.elapsed() < crate::testkit::slack_for(std::time::Duration::from_secs(5)), "a thousand refusals took {:?}", started.elapsed());
 }
 
 // ---- a real volume: for the Mac mini ----------------------------------------------------------------------------------

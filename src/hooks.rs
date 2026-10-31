@@ -1225,7 +1225,7 @@ mod tests {
         for _ in 0..CALLS {
             tried += told_until_it_got_through(&path, &report, || with_session(claude(&report), &report));
         }
-        let words: Vec<Request> = (0..tried).map(|_| heard.recv_timeout(Duration::from_secs(5)).expect("each call put its word to the server")).collect();
+        let words: Vec<Request> = (0..tried).map(|_| heard.recv_timeout(crate::testkit::slack_for(Duration::from_secs(5))).expect("each call put its word to the server")).collect();
         assert!(heard.try_recv().is_err(), "no call put its word twice");
         let Some(Request::Outside { agent, key, state, message, session, cwd, host, pid, .. }) = words.into_iter().next() else {
             panic!("not the word");
@@ -1237,7 +1237,7 @@ mod tests {
         // The end of a session says no state; a helper's words, and what means nothing, say nothing at all.
         let tried = told_until_it_got_through(&path, &report, || Verdict::Clear);
         for _ in 0..tried {
-            let Request::Outside { state, .. } = heard.recv_timeout(Duration::from_secs(5)).unwrap() else { panic!() };
+            let Request::Outside { state, .. } = heard.recv_timeout(crate::testkit::slack_for(Duration::from_secs(5))).unwrap() else { panic!() };
             assert_eq!(state, None);
         }
         tell_outside("claude", &path, &report, Verdict::Nothing).unwrap();
@@ -1283,7 +1283,7 @@ mod tests {
             let report = json!({"hook_event_name": "Stop", "session_id": "s"});
             let _ = done.send(tell_outside("claude", &there, &report, with_session(claude(&report), &report)).map_err(|error| error.kind()));
         });
-        let said = ended.recv_timeout(Duration::from_secs(30));
+        let said = ended.recv_timeout(crate::testkit::slack_for(Duration::from_secs(30)));
         drop(release);
         let said = said.expect("the hook waited thirty seconds for a server that never answers");
         assert!(matches!(said, Err(std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock)), "the hook gives up and says so: {said:?}");

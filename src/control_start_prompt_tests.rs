@@ -45,7 +45,7 @@ fn a_thread_that_has_not_said_it_is_ready_is_not_given_the_prompt_however_still_
     assert!(written.try_recv().is_err(), "the prompt was said to a Thread that is starting");
     // The line the engine prints when it is ready is what lets the prompt through, as a paste (the engine asked for them).
     server.feed_test_pane(2, "Agent \u{b7} ~/p\r\nCtrl-C stops what it is doing \u{b7} Ctrl-D leaves\r\n");
-    let said = written.recv_timeout(Duration::from_secs(3)).expect("the prompt is said when the Thread is ready");
+    let said = written.recv_timeout(crate::testkit::slack_for(Duration::from_secs(3))).expect("the prompt is said when the Thread is ready");
     assert_eq!(said, b"\x1b[200~do the work\x1b[201~");
     assert_eq!(call.join().unwrap(), Ok(0));
 }
@@ -189,7 +189,7 @@ fn agent_prompt_says_the_prompt_at_once_to_a_thread_that_is_up_and_to_a_program_
         let began = Instant::now();
         let said = prompt_agent_once_up((&mut line, None), 2, "do the work", false, None, false, false, false);
         assert_eq!(said, Ok(0), "{process}");
-        assert!(began.elapsed() < Duration::from_secs(5), "{process}: it waited {:?}", began.elapsed());
+        assert!(began.elapsed() < crate::testkit::slack_below(Duration::from_secs(5), crate::control::COMING_UP), "{process}: it waited {:?}", began.elapsed());
         let typed = written.recv_timeout(SETTLE * 4).expect("the prompt is said to a pane that is up");
         assert_eq!(typed, b"do the work", "{process}");
     }
@@ -202,7 +202,7 @@ fn agent_prompt_refuses_the_pane_that_the_caller_runs_in_before_it_waits_for_it(
     let began = Instant::now();
     let refused = prompt_agent_once_up((&mut line, Some(2)), 2, "do the work", false, None, false, false, false).unwrap_err();
     assert!(refused.contains("is the pane you are running in"), "{refused}");
-    assert!(began.elapsed() < Duration::from_secs(5), "it waited {:?} before it refused", began.elapsed());
+    assert!(began.elapsed() < crate::testkit::slack_below(Duration::from_secs(5), crate::control::COMING_UP), "it waited {:?} before it refused", began.elapsed());
     assert!(written.try_recv().is_err(), "something was typed into the caller's own pane");
 }
 

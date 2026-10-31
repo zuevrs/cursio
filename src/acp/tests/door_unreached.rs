@@ -50,7 +50,7 @@ fn a_door_that_the_agent_could_not_reach_is_given_up_and_the_session_is_asked_fo
     let address = url.strip_prefix("http://").and_then(|rest| rest.split('/').next()).expect("an address").to_string();
     let began = std::time::Instant::now();
     while TcpStream::connect(&address).is_ok() {
-        assert!(began.elapsed() < Wait::from_secs(10), "the door is still open after the agent refused it");
+        assert!(began.elapsed() < crate::testkit::slack_for(Wait::from_secs(10)), "the door is still open after the agent refused it");
         std::thread::sleep(Wait::from_millis(50));
     }
 }

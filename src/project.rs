@@ -1416,7 +1416,7 @@ mod tests {
         let me = std::process::id();
         let before = proc_stat_of(me, 1).expect("current process stat must be readable").cpu_ms;
         let cpu_began = rusage_ms();
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        let deadline = std::time::Instant::now() + crate::testkit::slack_for(std::time::Duration::from_secs(30));
         let mut sum = 0u64;
         while rusage_ms().saturating_sub(cpu_began) < 330 && std::time::Instant::now() < deadline {
             for step in 0..10_000u64 {

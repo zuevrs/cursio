@@ -253,7 +253,7 @@ fn an_update_of_the_screen_that_never_ended_is_cut_in_a_whole_pane() {
     };
     // The reader cuts the update at its deadline, 150 ms on, and must bring the pane back before it writes what it held.
     let waited = Instant::now();
-    while lock(&light.inner).is_light() && waited.elapsed() < Duration::from_secs(20) {
+    while lock(&light.inner).is_light() && waited.elapsed() < crate::testkit::slack_for(Duration::from_secs(20)) {
         std::thread::sleep(Duration::from_millis(10));
     }
     assert!(!lock(&light.inner).is_light(), "the pane was brought back when the update was cut");
