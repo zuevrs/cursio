@@ -44,23 +44,6 @@ fn no_such_process() -> io::Error {
     io::Error::from_raw_os_error(libc::ESRCH)
 }
 
-/// Asks the process `pid` to stop what it is doing, as Ctrl-C does (`SIGINT`). Nothing in the crate sends it yet (the Stop of a Thread goes to the
-/// agent by its own protocol); it is kept with the others so that the Windows twin, a console event, is shaped together with them.
-#[allow(dead_code)]
-#[cfg(unix)]
-pub fn interrupt(pid: Pid) -> io::Result<()> {
-    if pid <= 0 { return Err(no_such_process()); }
-    signal_to(pid, libc::SIGINT)
-}
-
-/// A console event that interrupts a program by its number needs the console API (M4): until then it says so.
-#[allow(dead_code)]
-#[cfg(windows)]
-pub fn interrupt(pid: Pid) -> io::Result<()> {
-    let _ = pid;
-    Err(crate::os_pty::not_yet("interrupting a program by its number"))
-}
-
 /// Asks the process `pid` to end (`SIGTERM`); a program may take its time or ignore it.
 #[cfg(unix)]
 pub fn terminate(pid: Pid) -> io::Result<()> {
@@ -309,15 +292,9 @@ mod tests {
     }
 
     #[test]
-    fn a_program_that_is_interrupted_is_asked_by_its_number_and_a_number_that_is_not_a_process_is_refused() {
-        let mut child = sleeper();
-        // Whether it ends depends on how the tests were started (a program that was begun in the background of a shell may have the signal ignored),
-        // so what is pinned is that it was sent, and the program is ended by the test either way.
-        interrupt(child.id() as Pid).expect("a program that is there can be interrupted");
-        kill_hard(child.id() as Pid).unwrap();
-        child.wait().unwrap();
+    fn a_number_that_is_not_a_process_or_a_group_is_refused_and_is_not_alive() {
         for number in [0, -1, -4242] {
-            assert!(interrupt(number).is_err() && terminate(number).is_err() && kill_hard(number).is_err(), "{number}");
+            assert!(terminate(number).is_err() && kill_hard(number).is_err(), "{number}");
             assert!(!is_alive(number), "{number}");
         }
         for number in [-1, 0, 1] {
@@ -404,7 +381,7 @@ mod windows_tests {
 
     #[test]
     fn what_cannot_be_done_by_a_number_says_so_in_the_words_of_the_port() {
-        for result in [interrupt(4242), terminate(4242), kill_hard(4242), terminate_group(4242), kill_hard_group(4242), hang_up_group(4242)] {
+        for result in [terminate(4242), kill_hard(4242), terminate_group(4242), kill_hard_group(4242), hang_up_group(4242)] {
             let error = result.unwrap_err();
             assert_eq!(error.kind(), io::ErrorKind::Unsupported, "{error}");
             assert!(error.to_string().ends_with("is not available on Windows yet"), "{error}");
