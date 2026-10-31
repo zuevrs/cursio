@@ -138,11 +138,19 @@ fn find_tailscale_binary() -> Option<PathBuf> {
     None
 }
 
+#[cfg(unix)]
 fn is_executable(path: &Path) -> bool {
     use std::os::unix::fs::PermissionsExt as _;
     std::fs::metadata(path)
         .map(|meta| meta.is_file() && (meta.permissions().mode() & 0o111) != 0)
         .unwrap_or(false)
+}
+
+/// Windows has no execute bit: a program is a file that the system runs, which is one with the extension `.exe` (and `Command` adds that
+/// extension to a name that has none, so the path that is found is run as it stands).
+#[cfg(windows)]
+fn is_executable(path: &Path) -> bool {
+    path.with_extension("exe").is_file()
 }
 
 fn run_status_json(bin: &Path, timeout: Duration) -> Option<String> {

@@ -10,9 +10,16 @@
 use crate::{server, wire};
 use std::fs::File;
 use std::io::{self, Read, Write};
+#[cfg(unix)]
 use std::os::fd::{AsRawFd as _, FromRawFd as _};
+#[cfg(unix)]
 use std::os::unix::net::UnixStream;
+#[cfg(windows)]
+use std::os::windows::io::AsHandle as _;
 use std::thread;
+// Where the standard library has no Unix socket the same name is the loopback socket with a key (`os_socket`).
+#[cfg(windows)]
+use crate::os_socket::Stream as UnixStream;
 
 /// What this program says once it is connected. Anything before it on the
 /// way (a banner, a message of the day, whatever the login prints) is not
@@ -50,7 +57,11 @@ pub fn run() -> io::Result<()> {
     // as a file, without the buffering of `println!`.
     // SAFETY: descriptor 1 is open and ours; the original `Stdout` is not
     // used again, so the two never write at once.
+    #[cfg(unix)]
     let mut out = unsafe { File::from_raw_fd(libc::dup(io::stdout().as_raw_fd())) };
+    // Windows: a copy of the handle of standard output, as a file (the one `dup` makes of a descriptor).
+    #[cfg(windows)]
+    let mut out = File::from(io::stdout().as_handle().try_clone_to_owned()?);
     out.write_all(format!("{}\n", ready_line()).as_bytes())?;
     out.flush()?;
 

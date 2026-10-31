@@ -3,6 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
+#[cfg(unix)]
 use std::ffi::CStr;
 use std::io;
 use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4, UdpSocket};
@@ -168,6 +169,9 @@ fn is_en_or_eth(name: &str) -> bool {
 }
 
 /// Discovers this machine's main network interface MAC and IPv4 broadcast address via `getifaddrs` without starting any program.
+///
+/// The list of interfaces is not available on Windows yet (`getifaddrs` is Unix's): there it is empty, and a computer that is a Windows PC says
+/// nothing of how to wake it, so no Wake is offered for it. `CURSIO_FAKE_WAKE` still works there.
 pub fn local_wake_info() -> Option<WakeInfo> {
     if let Ok(fake) = std::env::var("CURSIO_FAKE_WAKE")
         && let Some((mac, bcast)) = fake.trim().split_once(',')
@@ -179,7 +183,9 @@ pub fn local_wake_info() -> Option<WakeInfo> {
         }
     }
 
+    #[cfg_attr(windows, allow(unused_mut))]
     let mut candidates: Vec<IfCandidate> = Vec::new();
+    #[cfg(unix)]
     unsafe {
         let mut ifap: *mut libc::ifaddrs = std::ptr::null_mut();
         if libc::getifaddrs(&mut ifap) != 0 || ifap.is_null() {
