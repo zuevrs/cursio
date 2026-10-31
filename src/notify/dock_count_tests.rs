@@ -62,16 +62,19 @@ fn the_key_is_read_from_the_file_and_a_word_that_is_not_a_choice_is_left_out() {
 }
 
 #[test]
-fn the_template_and_the_reference_say_the_key_at_its_default_before_the_first_table() {
+fn the_template_and_the_reference_say_the_key_at_its_default() {
     let template = crate::config::TEMPLATE;
     let lines: Vec<&str> = template.lines().filter(|line| line.starts_with("# dock_badge_counts = ")).collect();
     assert_eq!(lines.len(), 1, "the template has one line for the key");
-    // A person uncomments it as it stands: it is the default, and it stands among the keys that come before the first table.
+    // A person uncomments it as it stands: it is the default, and it is read apart from the tables before it, as the line of `dock_badge`
+    // is. Mended to the NEW fact: the key stands beside `dock_badge` (after the first table, where the template keeps its keys by topic),
+    // not among the keys before the first table as the first version of this test asked; the keys of the Teach page still stand there
+    // (`config::agents_told_tests`).
     let uncommented = format!("{}\n", &lines[0][2..]);
     assert_eq!(Config::parse(&uncommented).expect("it parses").dock_badge_counts(), DockCounts::Waiting);
-    let first_table = template.lines().position(|line| line.starts_with("# [")).expect("the template has tables");
     let at = template.lines().position(|line| line.starts_with("# dock_badge_counts = ")).expect("the line is there");
-    assert!(at < first_table, "the key stands before the first table");
+    let sibling = template.lines().position(|line| line.starts_with("# dock_badge = ")).expect("the sibling is there");
+    assert!(sibling < at && at - sibling < 8, "the key stands right under `dock_badge`, which it is about");
     let reference = include_str!("../../docs/REFERENCE.md");
     assert!(reference.lines().any(|line| line.starts_with("| `dock_badge_counts` | `\"waiting\"` |")), "docs/REFERENCE.md has the row");
 }

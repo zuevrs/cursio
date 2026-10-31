@@ -13,7 +13,7 @@ fn can_go(cx: &mut TestAppContext, view: &Entity<SettingsView>) -> f32 {
 fn a_page_whose_rows_all_fit_has_nothing_to_scroll_at_640_900_and_1000_points(cx: &mut TestAppContext) {
     // Notifications is not in this list since it has nine rows (the two of the banners' buttons, `Buttons on banners` and `Tell me when a
     // limit resets`, are what the seven of before were not): the body of 476 points that a window of 640 has no longer holds them, so the
-    // page is measured in the next test, which says where it fits and where it goes down, and by how much.
+    // page is measured in the next test, which says by how much it goes down.
     for page in [Page::Computers, Page::Schedules, Page::Rail, Page::Dictation, Page::Projects, Page::Plugins] {
         for width in [640.0, 900.0, 1000.0] {
             let (_guard, handle, view) = settings_window(cx, page, &Config::default());
@@ -27,26 +27,28 @@ fn a_page_whose_rows_all_fit_has_nothing_to_scroll_at_640_900_and_1000_points(cx
 }
 
 #[gpui_kit::test]
-fn the_notifications_page_fits_from_900_points_and_at_640_goes_down_by_the_two_rows_that_do_not_fit(cx: &mut TestAppContext) {
+fn the_notifications_page_goes_down_by_no_more_than_the_new_row_from_900_points_and_at_640_by_the_rows_that_do_not_fit(cx: &mut TestAppContext) {
     let mut head_gap = Vec::new();
     for width in [900.0, 1000.0] {
         let (_guard, handle, view) = settings_window(cx, Page::Notifications, &Config::default());
-        // Mended to the NEW fact (build105, t3): the row of `Dock badge counts` was added, and the page then goes 44 points down in a window
-        // 900 tall (a body of 624), so the page is measured in one 960 tall, which holds it; the width is what the test is named for.
-        let boxes = narrow(cx, handle, width, 960.0);
+        let boxes = narrow(cx, handle, width, 900.0);
         let over = can_go(cx, &view);
-        assert!(over < 0.5, "the Notifications page fits a body of {:?} at {width}, and yet it goes {over} points down", boxes.at("settings-body"));
+        // Mended to the NEW fact (build105, t3, and said here on purpose): this test was `fits from 900 points` and asked for 0.5 points.
+        // The row of `Dock badge counts` was added, the sheet does not grow past a body of 624 whatever the window, and the page now goes
+        // 44 points down at 900 and at 1000: the one new row (a row is under 64) and nothing else. The first row's place under the head,
+        // pinned below, is what says that this is no stray offset such as P3-5 was.
+        assert!(over < 64.0, "the Notifications page goes down by more than the one new row at {width}: {over} points in {:?}", boxes.at("settings-body"));
         head_gap.push(boxes.at("settings-row-banners").y - boxes.at("settings-body").y);
     }
     // At 640 the row of the pages takes two lines and the body is 476 points: the page goes down by what does not fit, which is no more than
     // the two rows that were added to it (116) and the row of the Dock's counts (build105, t3: a row is under 64), and its first row stays as
-    // far under the head as where the page fits, so this is no stray offset such as P3-5 was.
+    // far under the head as where the page is wider, so this is no stray offset such as P3-5 was.
     let (_guard, handle, view) = settings_window(cx, Page::Notifications, &Config::default());
     let boxes = narrow(cx, handle, 640.0, 900.0);
     let (body, first) = (boxes.at("settings-body"), boxes.at("settings-row-banners"));
     let over = can_go(cx, &view);
     assert!(over > 20.0 && over <= 180.0, "the page of {body:?} goes {over} points down");
-    assert!(same(first.y - body.y, head_gap[0]), "the first row {first:?} is {} under the head of {body:?}, and {} where the page fits", first.y - body.y, head_gap[0]);
+    assert!(same(first.y - body.y, head_gap[0]), "the first row {first:?} is {} under the head of {body:?}, and {} where the page is wider", first.y - body.y, head_gap[0]);
 }
 
 #[gpui_kit::test]
