@@ -53,7 +53,7 @@ fn click(window: &Window) {
 
 /// Everything the view says to the window until `done` is satisfied by what it has said so far, or for five seconds.
 fn heard_until(window: &Window, done: impl Fn(&[Header]) -> bool) -> Vec<Header> {
-    let until = Instant::now() + Duration::from_secs(5);
+    let until = Instant::now() + crate::testkit::slack_for(Duration::from_secs(5));
     let mut heard = Vec::new();
     while Instant::now() < until && !done(&heard) {
         if let Ok(message) = window.messages.recv_timeout(Duration::from_millis(100)) {

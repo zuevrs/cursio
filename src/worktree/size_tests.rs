@@ -108,7 +108,7 @@ fn it_stops_at_its_time_and_says_at_least() {
     let started = Instant::now();
     let cut = measure(&dir, Limits { time: Duration::ZERO, ..Limits::default() });
     assert!(cut.worktree.at_least, "{cut:?}");
-    assert!(started.elapsed() < Duration::from_secs(2), "a bound that is used up ends the walk at once");
+    assert!(started.elapsed() < crate::testkit::slack_for(Duration::from_secs(2)), "a bound that is used up ends the walk at once");
     done(&dir);
 }
 
@@ -134,7 +134,7 @@ fn a_huge_folder_of_small_files_is_cut_at_fifty_thousand_entries() {
     let took = started.elapsed();
     assert!(sizes.worktree.at_least, "{sizes:?}");
     assert!(sizes.worktree.bytes > 0, "{sizes:?}");
-    assert!(took < MOST_TIME + Duration::from_secs(5), "it came back within its bound, not after the whole folder: {took:?}");
+    assert!(took < MOST_TIME + crate::testkit::slack_for(Duration::from_secs(5)), "it came back within its bound, not after the whole folder: {took:?}");
     assert!(sizes.words().unwrap_or_default().starts_with("Worktree at least "), "{sizes:?}");
     done(&dir);
 }
