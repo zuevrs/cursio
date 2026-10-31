@@ -358,6 +358,9 @@ pub enum Pick {
     /// Whether the note at the start of a session says one of its five lines (`tell_where` to `tell_sender`: on unless the file says off).
     /// The line that asks for a name has its own pick, `AgentsNameTabs`.
     TellLine(crate::hint::Line, bool),
+    /// The master switch of remote control (`remote_control`: on unless the file says off): off shuts `agents_may_focus`, `[orchestration]
+    /// enabled` and the level of a Thread's tools together, and writes none of their keys (`Config::settled`).
+    RemoteControl(bool),
 }
 
 /// A number as it is written in the file: what was clicked to, and not the
@@ -617,6 +620,7 @@ impl Pick {
             Pick::AgentsNameTabs(on) => one("", "agents_name_tabs", Setting::Bool(*on)),
             Pick::DockBadgeCounts(counts) => one("", "dock_badge_counts", Setting::Text(counts.word().to_string())),
             Pick::TellLine(line, on) => one("", line.key(), Setting::Bool(*on)),
+            Pick::RemoteControl(on) => one("", "remote_control", Setting::Bool(*on)),
         }
     }
 

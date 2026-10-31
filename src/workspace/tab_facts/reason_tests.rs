@@ -117,11 +117,14 @@ fn a_shell_that_waits_for_a_password_says_so_in_its_row_and_its_card_and_is_as_i
     password(cx, &workspace, true);
     row(cx, &workspace);
     assert_eq!(rail::reason_of(&key), Some(Reason::Password));
+    // The pane is taken out and put back inside ONE update: the window draws every pane its tab has, so a frame between the two would
+    // find a pane that is not there and panic in `render_pane` (it did, in the first run of this test), and that is no part of what is tested.
     cx.update(|cx| {
-        workspace.update(cx, |workspace, _| {
-            workspace.panes.remove(&PANE);
+        workspace.update(cx, |workspace, cx| {
+            let pane = workspace.panes.remove(&PANE).expect("the pane is there");
+            workspace.agents(cx);
+            workspace.panes.insert(PANE, pane);
         });
-        workspace.read(cx).agents(cx);
     });
     assert_eq!(rail::reason_of(&key), None, "a closed pane is no reason for anything");
 }

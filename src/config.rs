@@ -2013,6 +2013,13 @@ pub struct Config {
     /// and the window says so with a note that has a Go button. A flat key because `agents` is the list `[[agents]]` of the person's
     /// own agents, which a table `[agents]` cannot also be.
     pub agents_may_focus: bool,
+    /// The master switch of remote control (`build105`, t6): whether a program in a pane may reach into the window at all. On (the default) each
+    /// cap stands as the person set it. Off shuts the three together, whatever the file says of them: no agent may bring a tab to the front
+    /// (`agents_may_focus`), none may start agents (`[orchestration] enabled`), and the agent of a Thread is given none of Cursio's tools
+    /// (`chat_tools()` reads `none`; `[tools] set` keeps the person's own word). `settled` shuts the first two where the file is read, so the
+    /// window, the server and the command line each see them shut and refuse in the words they use when the cap itself is off; the file's
+    /// own words are never written over, so turning this back on gives every cap back as it was set.
+    pub remote_control: bool,
     /// Whether Cursio asks GitHub, once a day when it starts, which version of itself is the newest, and the place of each agent that is
     /// installed which version of that agent is (`update_check.rs`, `update_check/agents.rs`), which it does unless this says `false`
     /// (`check_updates()` is the answer; the file's own word is kept so that a default is not written out).
@@ -2174,6 +2181,7 @@ impl Default for Config {
             prompts: PromptsConfig::default(),
             legacy_rig_tables: 0,
             agents_may_focus: false,
+            remote_control: true,
             check_updates: None,
             reduce_motion: ReduceMotion::Auto,
             secure_keyboard_entry: false,
@@ -2195,8 +2203,12 @@ impl Config {
     }
 
     /// What the agent of a new thread is given of Cursio's tools: what the config says when `chat_tools` is written,
-    /// and otherwise the level that goes with the Tools page (`ChatTools::of(self.tools.set)`).
+    /// and otherwise the level that goes with the Tools page (`ChatTools::of(self.tools.set)`). None while `remote_control` is off (`build105`,
+    /// t6): a folder's own level is held to this one (`project::above_general`), so it cannot be raised past it either.
     pub fn chat_tools(&self) -> ChatTools {
+        if !self.remote_control {
+            return ChatTools::None;
+        }
         self.chat_tools.unwrap_or_else(|| ChatTools::of(self.tools.set))
     }
 
@@ -2485,6 +2497,13 @@ impl Config {
             *id = id.trim().to_string();
             crate::plugin_host::is_valid_plugin_id(id) && enabled_plugins.insert(id.clone())
         });
+        // The master switch of remote control (`build105`, t6): off shuts the two caps that every reader takes from these fields (the server at
+        // each request, the command line and the window each from their own reading of the file), so each refuses in the words it has when the
+        // cap itself is off; `chat_tools()` shuts the third. The file keeps the person's own words for when the switch is turned back on.
+        if !config.remote_control {
+            config.agents_may_focus = false;
+            config.orchestration.enabled = false;
+        }
         if let Ok(table) = toml::from_str::<toml::Value>(text) {
             if let Some(on) = table.get("orchestration").and_then(|o| o.get("tell_agents")).and_then(toml::Value::as_bool) {
                 config.tell_agents |= on;
@@ -2600,6 +2619,13 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # can open a tab, and you get a note with a Go button; it never moves you. (A key of its own: [agents] cannot be a table,
 # it is the list [[agents]] of your own agents.)
 # agents_may_focus = false
+
+# The master switch of remote control: whether a program in a pane may reach into the window at all. On leaves each of the
+# settings it covers as you set it. Off shuts all of them together, whatever they say: no agent may bring a tab to the front
+# (agents_may_focus), no agent may start agents ([orchestration] enabled), and the agent of a Thread is given none of Cursio's
+# tools (chat_tools, [tools] set). A request that is shut is refused in the words used when its own setting is off. Your own
+# words for each setting stay in the file, and turning this back on gives them back.
+# remote_control = true
 
 # Whether the note at the start of a session, and the built-in skill, ask an agent to name its own tab (`cursio name`: two to
 # four lowercase words joined by hyphens) while it handles the first request that names the work. Off: agents leave the names
@@ -4594,9 +4620,11 @@ mod tests {
         assert!(!Config::parse("dock_badge = false").unwrap().dock_badge());
         assert!(Config::parse("dock_badge = true").unwrap().dock_badge());
         assert!(Config::parse("dock_badge = 3").is_err());
-        // The template says it, at its default, in a line that is read apart from the tables before it.
+        // The template says it, at its default, in a line that is read apart from the tables before it. Mended to the NEW fact (build105,
+        // t3): `dock_badge_counts` is a second key that starts with these words, so the filter names the key and its ` =`; that key's own
+        // line is pinned in `notify::dock_count_tests`.
         let line: String =
-            TEMPLATE.lines().filter(|line| line.starts_with("# dock_badge")).map(|line| format!("{}\n", &line[2..])).collect();
+            TEMPLATE.lines().filter(|line| line.starts_with("# dock_badge =")).map(|line| format!("{}\n", &line[2..])).collect();
         assert_eq!(line.lines().count(), 1);
         assert!(Config::parse(&line).unwrap().dock_badge());
     }
