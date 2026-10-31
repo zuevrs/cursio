@@ -204,6 +204,8 @@ pub enum Tap {
         line: Option<String>,
         candidates: Vec<crate::complete::Candidate>,
     },
+    /// `APC G a=q ...`: a program asks whether the terminal draws pictures, and how it may send one (the payload after the `G`).
+    GraphicsQuestion(Vec<u8>),
 }
 
 /// How far what the shell said of the command at the last marked prompt has been written into that prompt's mark. Writing
@@ -473,6 +475,12 @@ impl Taps {
         {
             found.push((end, Tap::Completions { line, candidates }));
         }
+        // Only a question is a tap: a picture that is sent is the window's to take, and is not answered here.
+        if let Some(question) = command.strip_prefix(b"G")
+            && crate::term_images::is_query(question)
+        {
+            found.push((end, Tap::GraphicsQuestion(question.to_vec())));
+        }
     }
 
     /// The time, as marks are stamped with it: milliseconds since the epoch, and each one later than the one before it. The start of a
@@ -605,6 +613,14 @@ pub fn advance<L: EventListener>(
                 taps.tsp_events.push((line, event));
             }
             Tap::Tsp(_) => {}
+            // The server answers, as it does the version; the window hears it too and says nothing.
+            Tap::GraphicsQuestion(question) => {
+                if let Some(replies) = replies
+                    && let Some(reply) = crate::term_images::query_reply(&question)
+                {
+                    replies.send_event(PtyEvent::PtyWrite(reply));
+                }
+            }
             Tap::Completions { line, candidates } => {
                 crate::complete::record_in_band(
                     taps.cwd.as_deref().map(std::path::Path::new),
@@ -1022,6 +1038,8 @@ mod hostile_tests;
 // It names `crate::keys` and `gpui_kit`, which are the window's: the headless build (the Linux job's clippy of the tests) has neither.
 #[cfg(all(test, feature = "gui"))]
 mod keyboard_flags_tests;
+#[cfg(test)]
+mod graphics_query_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
