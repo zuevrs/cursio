@@ -453,18 +453,16 @@ fn clean_stale_profile_lock(dir: &Path) {
         && pid > 1
         && was_started_for(pid, dir)
     {
-        // SAFETY: asks an orphaned browser that is known to hold this profile to end, and ends it if it does not.
-        unsafe {
-            libc::kill(pid, libc::SIGTERM);
-            for _ in 0..20 {
-                if libc::kill(pid, 0) != 0 {
-                    break;
-                }
-                std::thread::sleep(Duration::from_millis(50));
+        // Asks an orphaned browser that is known to hold this profile to end, and ends it if it does not.
+        let _ = crate::os_process::terminate(pid);
+        for _ in 0..20 {
+            if !crate::os_process::is_alive(pid) {
+                break;
             }
-            if libc::kill(pid, 0) == 0 {
-                libc::kill(pid, libc::SIGKILL);
-            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        if crate::os_process::is_alive(pid) {
+            let _ = crate::os_process::kill_hard(pid);
         }
     }
     for name in ["SingletonLock", "SingletonSocket", "SingletonCookie"] {

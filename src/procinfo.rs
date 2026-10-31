@@ -3,6 +3,7 @@
 //!
 //! macOS asks the system's process API; elsewhere the answer is in `/proc`.
 
+use crate::os_process::Pid;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -21,7 +22,7 @@ pub fn is_shell(name: &str) -> bool {
 /// What the user would call a program: the command as it was typed, rather
 /// than the executable's file name, which for `claude` is a version number
 /// and for `codex` is `node`.
-fn command_name(pid: libc::pid_t, fallback: &str) -> String {
+fn command_name(pid: Pid, fallback: &str) -> String {
     let Some(args) = process_args(pid) else {
         return fallback.to_string();
     };
@@ -37,7 +38,7 @@ const NAME_FRESH: Duration = Duration::from_secs(5);
 /// program is what keeps two dozen panes from costing a tenth of a core.
 #[derive(Default)]
 pub struct Looked {
-    pid: libc::pid_t,
+    pid: Pid,
     /// What the system calls the program: it is another when the process runs another program.
     comm: String,
     name: String,
@@ -47,7 +48,7 @@ pub struct Looked {
 impl Looked {
     /// The name of the program `pid` runs, which `read` finds out only when it is not what was looked at last, or
     /// the last look is old.
-    fn name_of(&mut self, pid: libc::pid_t, comm: &str, now: Instant, read: impl FnOnce() -> String) -> String {
+    fn name_of(&mut self, pid: Pid, comm: &str, now: Instant, read: impl FnOnce() -> String) -> String {
         let fresh = self.at.is_some_and(|at| now.saturating_duration_since(at) < NAME_FRESH);
         if self.pid != pid || self.comm != comm || !fresh {
             *self = Looked { pid, comm: comm.to_string(), name: read(), at: Some(now) };
@@ -104,7 +105,7 @@ pub fn friendly_name(args: &[String], fallback: &str) -> String {
 
 /// The arguments a process was started with (`/proc/<pid>/cmdline`).
 #[cfg(not(target_os = "macos"))]
-pub fn process_args(pid: libc::pid_t) -> Option<Vec<String>> {
+pub fn process_args(pid: Pid) -> Option<Vec<String>> {
     let raw = std::fs::read(format!("/proc/{pid}/cmdline")).ok()?;
     let mut args: Vec<String> = raw
         .split(|byte| *byte == 0)
@@ -119,7 +120,7 @@ pub fn process_args(pid: libc::pid_t) -> Option<Vec<String>> {
 
 /// The arguments a process was started with (`KERN_PROCARGS2`).
 #[cfg(target_os = "macos")]
-pub fn process_args(pid: libc::pid_t) -> Option<Vec<String>> {
+pub fn process_args(pid: Pid) -> Option<Vec<String>> {
     read_args_again(|| args_buffer(pid))
 }
 
@@ -146,7 +147,7 @@ fn read_args_again(mut read: impl FnMut() -> Result<Vec<u8>, i32>) -> Option<Vec
 
 /// What `KERN_PROCARGS2` gives for a process, or the `errno` of the call that was refused (`EINVAL` for an answer too short to be arguments).
 #[cfg(target_os = "macos")]
-fn args_buffer(pid: libc::pid_t) -> Result<Vec<u8>, i32> {
+fn args_buffer(pid: Pid) -> Result<Vec<u8>, i32> {
     let mut mib = [libc::CTL_KERN, libc::KERN_PROCARGS2, pid];
     let mut size: libc::size_t = 0;
     let refused = || std::io::Error::last_os_error().raw_os_error().unwrap_or(libc::EINVAL);
@@ -285,7 +286,7 @@ const TREE_DEEP: usize = 4;
 
 /// `root` and what runs under it, nearest first, as far as `children` tells (it says which processes a process started).
 /// A tree is bounded by `TREE_MOST` processes and `TREE_DEEP` generations, and a process is never met twice.
-fn tree_of(root: libc::pid_t, children: impl Fn(libc::pid_t) -> Vec<libc::pid_t>) -> Vec<libc::pid_t> {
+fn tree_of(root: Pid, children: impl Fn(Pid) -> Vec<Pid>) -> Vec<Pid> {
     let mut seen = vec![root];
     let mut generation = vec![root];
     for _ in 0..TREE_DEEP {
@@ -307,7 +308,7 @@ fn tree_of(root: libc::pid_t, children: impl Fn(libc::pid_t) -> Vec<libc::pid_t>
 }
 
 /// The descendant process IDs running under `root` (excluding `root` itself), nearest first.
-pub fn child_tree(root: libc::pid_t) -> Vec<u32> {
+pub fn child_tree(root: Pid) -> Vec<u32> {
     if root <= 0 {
         return Vec::new();
     }
@@ -320,8 +321,8 @@ pub fn child_tree(root: libc::pid_t) -> Vec<u32> {
 
 /// The processes that `pid` started and that are running.
 #[cfg(target_os = "macos")]
-fn children_of(pid: libc::pid_t) -> Vec<libc::pid_t> {
-    let mut found = [0 as libc::pid_t; 128];
+fn children_of(pid: Pid) -> Vec<Pid> {
+    let mut found = [0 as Pid; 128];
     // SAFETY: the buffer is as large as the size says; the call writes no more than that, and answers with how many
     // processes it wrote (the number of pids, not of bytes). A process that is gone has none.
     let count = unsafe { libc::proc_listchildpids(pid, found.as_mut_ptr().cast(), std::mem::size_of_val(&found) as libc::c_int) };
@@ -337,7 +338,7 @@ const PROC_PIDFDSOCKETINFO: libc::c_int = 3;
 
 /// The ports that `pid` has a TCP socket waiting on.
 #[cfg(target_os = "macos")]
-fn listening_of(pid: libc::pid_t) -> Vec<u16> {
+fn listening_of(pid: Pid) -> Vec<u16> {
     let size = std::mem::size_of::<libc::proc_fdinfo>();
     // SAFETY: plain system calls on a process id, with buffers of the size that is said; a process that is gone, or is
     // not ours to look at, makes them answer with 0 or less, and nothing is read then.
@@ -371,25 +372,25 @@ fn listening_of(pid: libc::pid_t) -> Vec<u16> {
 /// the pane started) and of everything under it, so that a dev server that a job of the shell started is found. Sorted,
 /// each once. What cannot be read (a process that ended as it was looked at, one of another user) is left out.
 #[cfg(target_os = "macos")]
-pub fn listening_ports(root: libc::pid_t) -> Vec<u16> {
+pub fn listening_ports(root: Pid) -> Vec<u16> {
     crate::facts::tidy_ports(tree_of(root, children_of).into_iter().flat_map(listening_of))
 }
 
 /// The processes that `pid` started and that are running (`/proc/PID/task/TID/children`).
 #[cfg(not(target_os = "macos"))]
-fn children_of(pid: libc::pid_t) -> Vec<libc::pid_t> {
+fn children_of(pid: Pid) -> Vec<Pid> {
     let Ok(tasks) = std::fs::read_dir(format!("/proc/{pid}/task")) else { return Vec::new() };
     let mut found = Vec::new();
     for task in tasks.flatten() {
         let Ok(text) = std::fs::read_to_string(task.path().join("children")) else { continue };
-        found.extend(text.split_whitespace().filter_map(|word| word.parse::<libc::pid_t>().ok()));
+        found.extend(text.split_whitespace().filter_map(|word| word.parse::<Pid>().ok()));
     }
     found
 }
 
 /// The same on Linux: the listening sockets are in a table by their inode, and a process names the sockets it holds by it.
 #[cfg(not(target_os = "macos"))]
-pub fn listening_ports(root: libc::pid_t) -> Vec<u16> {
+pub fn listening_ports(root: Pid) -> Vec<u16> {
     let mut table = Vec::new();
     for file in ["/proc/net/tcp", "/proc/net/tcp6"] {
         if let Ok(text) = std::fs::read_to_string(file) {
@@ -413,7 +414,7 @@ pub fn listening_ports(root: libc::pid_t) -> Vec<u16> {
 }
 
 /// Resident memory in bytes (`RSS`) of `root` and its descendant processes.
-pub fn process_rss_bytes(root: libc::pid_t) -> Option<u64> {
+pub fn process_rss_bytes(root: Pid) -> Option<u64> {
     if root <= 0 {
         return None;
     }
@@ -430,7 +431,7 @@ pub fn process_rss_bytes(root: libc::pid_t) -> Option<u64> {
 }
 
 #[cfg(target_os = "macos")]
-fn single_process_rss_bytes(pid: libc::pid_t) -> Option<u64> {
+fn single_process_rss_bytes(pid: Pid) -> Option<u64> {
     // SAFETY: `proc_pidinfo` with `PROC_PIDTASKINFO` writes into a zeroed `proc_taskinfo` of exact size.
     unsafe {
         let mut info: libc::proc_taskinfo = std::mem::zeroed();
@@ -447,7 +448,7 @@ fn single_process_rss_bytes(pid: libc::pid_t) -> Option<u64> {
 }
 
 #[cfg(not(target_os = "macos"))]
-fn single_process_rss_bytes(pid: libc::pid_t) -> Option<u64> {
+fn single_process_rss_bytes(pid: Pid) -> Option<u64> {
     let status = std::fs::read_to_string(format!("/proc/{pid}/status")).ok()?;
     for line in status.lines() {
         if let Some(rest) = line.strip_prefix("VmRSS:") {
@@ -586,14 +587,14 @@ mod tests {
 
     #[test]
     fn the_foreground_process_of_this_process_can_be_read() {
-        let args = process_args(std::process::id() as libc::pid_t).unwrap();
+        let args = process_args(std::process::id() as Pid).unwrap();
         assert!(!args.is_empty());
     }
 
     #[test]
     fn a_tree_of_processes_is_nearest_first_bounded_and_has_no_process_twice() {
         use std::collections::HashMap;
-        let kids: HashMap<libc::pid_t, Vec<libc::pid_t>> =
+        let kids: HashMap<Pid, Vec<Pid>> =
             HashMap::from([(1, vec![2, 3]), (2, vec![4]), (3, vec![5, 2]), (4, vec![6]), (6, vec![7]), (7, vec![8])]);
         let children = |pid| kids.get(&pid).cloned().unwrap_or_default();
         // 2 is a child of 3 too, and is listed once; 8 is five generations down, which is too deep.
@@ -609,17 +610,17 @@ mod tests {
     fn a_port_this_process_listens_on_is_found_and_one_that_it_does_not_is_not() {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
-        let ports = listening_ports(std::process::id() as libc::pid_t);
+        let ports = listening_ports(std::process::id() as Pid);
         assert!(ports.contains(&port), "{port} is not among {ports:?}");
         // A socket that is connected, and not waiting, is no port to open: the client end of this one is not listed.
         let client = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
-        let after = listening_ports(std::process::id() as libc::pid_t);
+        let after = listening_ports(std::process::id() as Pid);
         assert!(!after.contains(&client.local_addr().unwrap().port()), "{after:?}");
         drop(listener);
         // A program that another test started while the socket was open holds a copy of it until it has been run (the tree of this
         // process is looked at, and the tests start programs all the time), so it is waited for, a few seconds at most.
         let gone = (0..500).any(|_| {
-            let held = listening_ports(std::process::id() as libc::pid_t).contains(&port);
+            let held = listening_ports(std::process::id() as Pid).contains(&port);
             if held {
                 std::thread::sleep(std::time::Duration::from_millis(20));
             }
@@ -646,7 +647,7 @@ mod tests {
         else {
             return;
         };
-        let root = shell.id() as libc::pid_t;
+        let root = shell.id() as Pid;
         let found = (0..100).any(|_| {
             if listening_ports(root).contains(&free) {
                 return true;
@@ -657,8 +658,7 @@ mod tests {
         let kids = children_of(root);
         let started = !kids.is_empty();
         for kid in kids {
-            // SAFETY: a signal to a process this test started a moment ago.
-            unsafe { libc::kill(kid, libc::SIGKILL) };
+            let _ = crate::os_process::kill_hard(kid);
         }
         let _ = shell.kill();
         let _ = shell.wait();

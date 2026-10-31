@@ -69,6 +69,7 @@ mod limits;
 pub mod manager;
 mod marks;
 mod os_pty;
+mod os_process;
 mod mcp;
 mod mcp_http;
 mod mcp_setup;
