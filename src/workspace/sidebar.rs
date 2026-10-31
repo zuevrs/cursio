@@ -16,7 +16,7 @@ const SIDE: f32 = model::INSET;
 /// How wide the edge is that is taken to make the column wider or narrower.
 const EDGE: f32 = 6.0;
 /// How tall the foot of the column is (the way to a new tab), and how much room the list of the tabs keeps under its last row.
-const FOOT: f32 = 46.0;
+pub(super) const FOOT: f32 = 46.0;
 const LIST_END: f32 = 20.0;
 /// How tall the one block is that the list says when no tab is listed (the eye is on and nothing is going on).
 const NO_ROWS: f32 = 64.0;
@@ -943,12 +943,17 @@ impl Workspace {
             .child(words)
             .child(slot);
         let body = probe::named(body, move || format!("side-tab-{ix}"));
+        // The row of the tab in front is the one stop of the Tab key that the list has, and the arrow keys are heard at it (`focus_areas.rs`).
         let body = if picked && !renaming {
             let focus = self.card_stop_handle(&format!("side-tab-{ix}"), cx);
-            controls::key_stop(body, &focus, SharedString::from(format!("side-tab-{ix}")), &theme)
+            self.rail_stop(body, &focus, ix, cx)
         } else {
             body
         };
+        // The row that the keyboard has picked has the ring: the tab in front when the list has just got the keyboard, another after an arrow key.
+        let body = body.when(!renaming && self.rail_ring_on(id, window, cx), |this| {
+            this.child(div().absolute().top_0().left_0().size_full().rounded(px(design::R_CONTROL)).shadow(design::focus_ring(&theme)))
+        });
         let body = probe::named(body, move || format!("drop-tab-{ix}"));
         if widgets::moves() && self.arrived == Some(id) {
             body.with_animation(("side-arrives", id), Animation::new(widgets::FADE), |row, done| {
@@ -1199,7 +1204,17 @@ impl Workspace {
             div().flex_1().min_h_0().flex().flex_col().child(self.card_sessions(rect, true, window, cx))
         });
         probe::named(
-            div().flex_none().w_full().h(px(height)).flex().flex_col().overflow_hidden().child(head).children(body),
+            div()
+                .flex_none()
+                .w_full()
+                .h(px(height))
+                .flex()
+                .flex_col()
+                .overflow_hidden()
+                // What F6 reads to tell which area has the keyboard (`focus_areas.rs`).
+                .key_context("SessionsPanel")
+                .child(head)
+                .children(body),
             || "side-sessions".to_string(),
         )
         .into_any_element()
@@ -1265,6 +1280,21 @@ impl Workspace {
         }
     }
 
+    /// Scrolls the list to the row that an arrow key picked, once for each pick (a person who scrolled the list keeps it where it was left):
+    /// `at` is where the row stands from the top of the list and how tall it is, `view` is how tall the list is.
+    fn reveal_pick_row(&self, at: Option<(f32, f32)>, view: f32) {
+        let pick = self.areas.pick();
+        if self.areas.shown_pick.replace(pick) == pick {
+            return;
+        }
+        let Some((top, height)) = at else { return };
+        let offset = self.sidebar.scroll.offset();
+        let current = crate::scale::design(f32::from(offset.y));
+        if let Some(to) = tabs::scroll_to_show(top + current, height, 0.0, view, current) {
+            self.sidebar.scroll.set_offset(point(offset.x, crate::scale::px(to)));
+        }
+    }
+
     /// The sidebar: the eye over a list of the machines and their tabs, and the way to a new tab under it. It takes the
     /// left of the window from top to bottom, so that the traffic lights are on it.
     pub(super) fn render_sidebar(&self, width: f32, window: &mut Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
@@ -1296,6 +1326,9 @@ impl Workspace {
             let mut want = LIST_END;
             // Where the row of the tab in front stands, from the top of the list, and how high it is.
             let mut front_at: Option<(f32, f32)> = None;
+            // The same for the row that an arrow key picked (`focus_areas.rs`).
+            let mut pick_at: Option<(f32, f32)> = None;
+            let picked_tab = self.areas.pick();
             for machine in 0..count {
                 if count > 1 {
                     want += MACHINE + if machine == 0 { 2.0 } else { 14.0 };
@@ -1326,6 +1359,9 @@ impl Workspace {
                             if rows[*at].front {
                                 front_at = Some((want - LIST_END, height));
                             }
+                            if Some(rows[*at].tab) == picked_tab {
+                                pick_at = Some((want - LIST_END, height));
+                            }
                             want += height;
                             want += narrowing(Some(rows[*at].tab));
                         }
@@ -1340,6 +1376,7 @@ impl Workspace {
             let tabs_height = if folded { tabs_room.min(want) } else { tabs_room };
             self.sidebar.split.set(shown.then_some((tabs_height, section_height)));
             self.reveal_front_row(&rows, front_at, tabs_height);
+            self.reveal_pick_row(pick_at, tabs_height);
 
             let view_height = if shown { tabs_height } else { column };
             let max_scroll = (want - view_height).max(0.0);

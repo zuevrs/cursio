@@ -121,6 +121,8 @@ impl Workspace {
             Command::OpenFileAtRevision => self.open_file_at_revision(window, cx),
             Command::GoBack => self.nav_go(false, window, cx),
             Command::GoForward => self.nav_go(true, window, cx),
+            Command::NextArea => self.move_to_area(1, window, cx),
+            Command::PreviousArea => self.move_to_area(-1, window, cx),
             Command::Commit => self.ship_goto_message(window, cx),
             Command::Push => {
                 self.card_open(card::View::Changes, window, cx);

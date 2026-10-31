@@ -7,8 +7,8 @@ use crate::palette::Command;
 
 /// What `Command::shortcut` said before k2, from the hand-written table it had: one line for each command that had keys. The last five are the
 /// commands that were given keys after build83's base (Pop out pane and Return pane to split share one), written in the same hand-written way, and
-/// the two that move a tab a row up and down in the list at the side (build96, t5) and Back and Forward (build99, t1), whose keys were new then.
-const OLD: [(Command, &str); 57] = [
+/// the two that move a tab a row up and down in the list at the side (build96, t5) and Back and Forward (build99, t1) and F6 and Shift-F6 (build99, t2), whose keys were new then.
+const OLD: [(Command, &str); 59] = [
     (Command::NewTab, "⌘T"),
     (Command::SplitRight, "⌘D"),
     (Command::SplitDown, "⇧⌘D"),
@@ -66,6 +66,8 @@ const OLD: [(Command, &str); 57] = [
     (Command::MoveTabDown, "⌃⌥↓"),
     (Command::GoBack, "⌥⌘["),
     (Command::GoForward, "⌥⌘]"),
+    (Command::NextArea, "F6"),
+    (Command::PreviousArea, "⇧F6"),
 ];
 
 #[test]

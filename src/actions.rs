@@ -125,6 +125,9 @@ actions!(
         // Back to the place before this one (a tab, a file) and forward again, as a browser's arrows (`workspace/nav_history.rs`, `build99`).
         GoBack,
         GoForward,
+        // F6 and Shift-F6: the keyboard goes to the next or the previous area of the window (`workspace/focus_areas.rs`, `build99`).
+        FocusNextArea,
+        FocusPreviousArea,
     ]
 );
 

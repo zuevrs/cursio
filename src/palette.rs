@@ -358,6 +358,11 @@ pub enum Command {
     GoBack,
     /// Forward again to the place that Back left. Listed while there is one.
     GoForward,
+    /// The keyboard goes to the next area of the window, from left to right: the list of the tabs, the Sessions, the panes, the files
+    /// (`workspace/focus_areas.rs`), with a ring round it. What F6 does.
+    NextArea,
+    /// The same the other way (Shift-F6).
+    PreviousArea,
 }
 
 impl Command {
@@ -508,6 +513,8 @@ impl Command {
         Command::OpenFileAtRevision,
         Command::GoBack,
         Command::GoForward,
+        Command::NextArea,
+        Command::PreviousArea,
     ];
 
     pub fn title(self) -> &'static str {
@@ -658,6 +665,8 @@ impl Command {
             Command::OpenFileAtRevision => "Open file at revision...",
             Command::GoBack => "Back",
             Command::GoForward => "Forward",
+            Command::NextArea => "Move focus to the next area",
+            Command::PreviousArea => "Move focus to the previous area",
         }
     }
 
@@ -726,6 +735,8 @@ impl Command {
             Command::NextUnviewed => "next-unviewed-file",
             Command::GoBack => "go-back",
             Command::GoForward => "go-forward",
+            Command::NextArea => "focus-next-area",
+            Command::PreviousArea => "focus-previous-area",
             Command::RenameTab
             | Command::GroupTabs
             | Command::FoldProject
@@ -1007,6 +1018,8 @@ impl Command {
             Command::OpenFileAtRevision => "file revision commit version history git show view older previous earlier head base branch read only preview as it was at",
             Command::GoBack => "back previous place history return undo navigate tab file earlier last visited came from browser arrow",
             Command::GoForward => "forward next place history redo navigate tab file later again after went back browser arrow",
+            Command::NextArea => "next area focus move keyboard region panel rail tabs list sessions panes files changes f6 cycle jump switch",
+            Command::PreviousArea => "previous area focus move keyboard region panel rail tabs list sessions panes files changes f6 shift cycle jump back",
         }
     }
 }
@@ -2616,6 +2629,12 @@ fn probe_name(choice: &Choice, counts: &mut HashMap<&'static str, usize>) -> Str
     let kind = match choice {
         Choice::More { narrow, .. } => return format!("palette-more-{}", narrow.slug()),
         Choice::Prefix(narrow) => return format!("palette-prefix-{}", narrow.slug()),
+        // `ctl nav-back`, `ctl nav-forward`, `ctl focus-next-area`, `ctl focus-previous-area` (build99): not counted among the commands, whose places
+        // stay as they were.
+        Choice::Command(Command::GoBack) => return "nav-back".to_string(),
+        Choice::Command(Command::GoForward) => return "nav-forward".to_string(),
+        Choice::Command(Command::NextArea) => return "focus-next-area".to_string(),
+        Choice::Command(Command::PreviousArea) => return "focus-previous-area".to_string(),
         Choice::Scheme(_) => "scheme",
         Choice::Closed(_) => "closed",
         Choice::Prompt(_) => "prompt",

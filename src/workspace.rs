@@ -84,6 +84,7 @@ mod pr_loop;
 mod ship_text;
 mod ship_write;
 mod nav_history;
+mod focus_areas;
 #[cfg(all(test, feature = "offscreen"))]
 mod kids_beside_omp_tests;
 #[cfg(test)]
@@ -370,6 +371,9 @@ mod picture_sheet;
 // Back and Forward by their keys, through the real input path (build99, t1).
 #[cfg(all(test, feature = "offscreen"))]
 mod nav_history_tests;
+// F6 between the areas and the arrow keys of the list of the tabs, through the real input path (build99, t2 and t3).
+#[cfg(all(test, feature = "offscreen"))]
+mod focus_areas_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
@@ -1377,6 +1381,8 @@ pub struct Workspace {
     viewer: Option<gpui_kit::Entity<crate::chat_ui::PictureViewer>>,
     /// The places the person has been in, for Back and Forward (`nav_history.rs`).
     nav: nav_history::Nav,
+    /// What F6 and the arrow keys of the list of the tabs keep: the ring of the area that got the keyboard, the tab that is picked (`focus_areas.rs`).
+    areas: focus_areas::Areas,
 }
 
 /// Where the commands that were run are: in the files of this Mac, or on the
@@ -1689,6 +1695,7 @@ impl Render for Workspace {
         self.card_keep_keyboard(window, cx);
         self.panels_keep_keyboard(window, cx);
         self.keys_kept(window, cx);
+        self.focus_areas_tend(window, cx);
         self.ship_keep(window, cx);
         // The chrome is laid out in design points: what the window says is divided by the scale, and `px` multiplies it back.
         crate::scale::apply(window);
@@ -1722,6 +1729,7 @@ impl Render for Workspace {
         probe::forget_named("empty-");
         probe::forget_exact("tab-gap");
         probe::forget_exact("focus-stripe");
+        probe::forget_named("focus-ring-");
         probe::forget_named("projects-");
         probe::forget_named("tabs-");
         probe::forget_named("tab-fold");
@@ -1798,7 +1806,11 @@ impl Render for Workspace {
                 this.carry_over(event.event.position, cx);
             }))
             // A key typed while a float is over the pane that has the keyboard: the float turns see-through over where the person types.
-            .capture_key_down(cx.listener(|this, _: &KeyDownEvent, _, cx| this.float_key(cx)))
+            .capture_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
+                this.float_key(cx);
+                // The ring that F6 drew says where the keyboard went; a key typed there takes it away.
+                this.focus_ring_key(event, cx);
+            }))
             // Escape lets the chosen tabs go (`tab_select.rs`); the key goes on to whoever it is for.
             .capture_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| this.chosen_key(event, cx)))
             .on_action(cx.listener(Self::on_new_tab))
@@ -1868,6 +1880,8 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::on_next_unviewed))
             .on_action(cx.listener(Self::on_go_back))
             .on_action(cx.listener(Self::on_go_forward))
+            .on_action(cx.listener(Self::on_focus_next_area))
+            .on_action(cx.listener(Self::on_focus_previous_area))
             .on_action(cx.listener(Self::on_find_file))
             .on_action(cx.listener(Self::on_open_projects))
             .on_action(cx.listener(Self::on_open_tabs))
@@ -1944,6 +1958,10 @@ impl Render for Workspace {
         let leaving = self.sidebar_leaving();
         if left > 0.0 || leaving.is_some() {
             root = root.child(self.render_sidebar(leaving.unwrap_or(left), window, cx));
+        }
+        // The ring that F6 drew round the area that got the keyboard.
+        if let Some(ring) = self.render_focus_ring(&layout.panes, focused, window) {
+            root = root.child(ring);
         }
         // A change that is looked at is over the panes.
         if self.card_peeking() {

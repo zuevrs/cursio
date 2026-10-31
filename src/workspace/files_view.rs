@@ -91,6 +91,8 @@ impl Workspace {
         let theme = self.theme;
         div()
             .id(id)
+            // What F6 reads to tell which area has the keyboard (`focus_areas.rs`).
+            .key_context(if id == "sessions" { "SessionsPanel" } else { "FilesPanel" })
             .absolute()
             .left(px(rect.x))
             .top(px(rect.y))
