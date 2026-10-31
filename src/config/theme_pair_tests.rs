@@ -11,7 +11,9 @@ const REFERENCE: &str = include_str!("../../docs/REFERENCE.md");
 fn neither_side_is_said_unless_the_file_says_it() {
     for config in [Config::default(), Config::parse("").unwrap(), Config::parse("theme = \"auto\"\n").unwrap()] {
         assert_eq!((config.theme_light, config.theme_dark), (ThemeChoice::Auto, ThemeChoice::Auto));
-        assert!(!config.theme_pair().is_set(), "plain auto stays what it was: the system's look when Cursio opens");
+        // A line of fix157 t2 over the message: it used to say that plain auto stays the system's look when Cursio opens; no side said is still no side said
+        // (`is_set` is false), and the window now follows the system in Cursio's own two looks (`workspace::theme_pair_tests`).
+        assert!(!config.theme_pair().is_set(), "no side said: plain auto, which follows the system in Cursio's own two looks");
     }
 }
 

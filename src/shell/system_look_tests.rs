@@ -1,6 +1,6 @@
 //! The shell tells its windows that the system turned light or dark (`Command::SystemLook`, the script step `system`), and the window in
-//! `auto` with a pair of looks of its own puts on the one of the side the system is on (`build104` t1). The shell is GPUI's test platform
-//! over a session that is closed; the system of a test is light.
+//! `auto` with a pair of looks of its own puts on the one of the side the system is on (`build104` t1), and `auto` with no side said puts on
+//! Cursio's own of that side (`fix157` t2). The shell is GPUI's test platform over a session that is closed; the system of a test is light.
 
 use super::*;
 use crate::config::{Config, State, ThemeChoice};
@@ -58,11 +58,13 @@ fn a_window_in_auto_with_a_pair_puts_on_the_side_the_system_is_on_when_the_shell
     assert_eq!(worn(cx, &o), "solarized-light", "told again, it stays");
 }
 
+// `fix157` t2 mended this pin to the new fact (it was `a_window_with_no_pair_is_left_as_it_is_whatever_the_shell_is_told`: build104 pinned that auto with no
+// side said stays the look it opened in): the window follows the system as one with a pair does, in Cursio's own two looks.
 #[gpui_kit::test]
-fn a_window_with_no_pair_is_left_as_it_is_whatever_the_shell_is_told(cx: &mut TestAppContext) {
+fn a_window_with_no_pair_follows_the_system_in_cursios_own_two_looks_when_the_shell_is_told(cx: &mut TestAppContext) {
     let o = opened(cx, Config::default());
     the_system_turned(cx, &o);
-    assert_eq!(worn(cx, &o), crate::theme::schemes::default_for(Appearance::Dark).id, "auto with no side said is the look it opened in");
+    assert_eq!(worn(cx, &o), crate::theme::schemes::default_for(Appearance::Light).id, "auto with no side said follows the system (a test's is light)");
 }
 
 // One window at a time in a test: `opened` holds the window lock until its `Opened` is dropped.
@@ -83,4 +85,27 @@ fn the_pair_edited_in_the_file_is_worn_at_once_and_auto_chosen_again_puts_the_pa
     assert_eq!(worn(cx, &o), "dracula", "a named theme is chosen");
     the_file_says(cx, &o, pair("catppuccin-latte", "nord"));
     assert_eq!(worn(cx, &o), "catppuccin-latte", "and auto again is the pair again");
+}
+
+fn settings_open(cx: &mut TestAppContext, o: &Opened) {
+    o.handle.update(cx, |_, window, cx| o.shell.update(cx, |shell, cx| shell.open_settings(window, cx))).expect("the window is open");
+}
+
+/// The scheme the open settings sheet is drawn in.
+fn sheet_wears(cx: &mut TestAppContext, o: &Opened) -> &'static str {
+    o.shell.read_with(cx, |shell, cx| shell.settings.as_ref().expect("the settings are open").read(cx).wears())
+}
+
+// `fix157` t2: plain `auto` follows the Mac as the pair does, and the settings sheet that is open when it turns turns with the window.
+#[gpui_kit::test]
+fn plain_auto_follows_the_system_and_the_settings_sheet_that_is_open_follows_with_it(cx: &mut TestAppContext) {
+    let o = opened(cx, Config::default());
+    settings_open(cx, &o);
+    let (light, dark) = (crate::theme::schemes::default_for(Appearance::Light).id, crate::theme::schemes::default_for(Appearance::Dark).id);
+    assert_eq!(worn(cx, &o), dark, "as it was opened");
+    the_system_turned(cx, &o);
+    assert_eq!(worn(cx, &o), light, "the system of a test is light: the window moved to it with no pair said");
+    assert_eq!(sheet_wears(cx, &o), light, "and the settings sheet that was open with it");
+    the_system_turned(cx, &o);
+    assert_eq!((worn(cx, &o), sheet_wears(cx, &o)), (light, light), "told again, it stays");
 }
