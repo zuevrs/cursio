@@ -120,7 +120,7 @@ pub const VERBS: &[Verb] = &[
         &[
             "status", "branch-status", "diff", "stage", "unstage", "stage-hunk", "unstage-hunk", "revert-hunk", "discard", "commit", "push", "pull",
             "branches", "switch", "log", "undo-commit", "pr", "issue", "base", "checks", "check-log", "ci-report", "pr-comments", "author", "message",
-            "graph", "probe",
+            "graph", "probe", "halfway",
         ],
         &["--root", "--pane", "--json", "--machine", "--help"],
         More::Paths,

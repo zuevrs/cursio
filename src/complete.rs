@@ -1510,6 +1510,7 @@ fn complete_cursio(dir: &Path, home: &Path, args: &[String], word: &str) -> Vec<
             ("message", "show the last commit message"),
             ("graph", "show the branch's commits beside its base"),
             ("probe", "tell whether the branch would merge into its base"),
+            ("halfway", "tell whether a branch switch was stopped halfway, and the way back"),
             ("--json", "output structured JSON"),
             ("--machine", "run on remote SSH machine"),
         ],

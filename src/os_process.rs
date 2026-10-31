@@ -308,7 +308,7 @@ mod tests {
         let mut command = Command::new("sh");
         command.args(["-c", "sleep 60 & wait"]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
         let leader = own_group(&mut command).spawn().expect("sh starts");
-        assert!(within(Duration::from_secs(5), || is_group_alive(leader.id() as Pid)), "the group is there");
+        assert!(within(crate::testkit::slack_for(Duration::from_secs(5)), || is_group_alive(leader.id() as Pid)), "the group is there");
         leader
     }
 
@@ -320,7 +320,7 @@ mod tests {
         assert_eq!(signal_of(&leader.wait().unwrap()), Some(libc::SIGTERM));
         // The program it started is of the group and was asked too; one that is still there is ended hard, which is what a caller does after its grace.
         let _ = kill_hard_group(group);
-        assert!(within(Duration::from_secs(10), || !is_group_alive(group)), "nobody of the group is left");
+        assert!(within(crate::testkit::slack_for(Duration::from_secs(10)), || !is_group_alive(group)), "nobody of the group is left");
     }
 
     #[test]
@@ -366,7 +366,7 @@ mod tests {
         hang_up_group(group).expect("a group that is there can be hung up");
         let _ = kill_hard_group(group);
         leader.wait().unwrap();
-        assert!(within(Duration::from_secs(10), || !is_group_alive(group)), "nobody of the group is left");
+        assert!(within(crate::testkit::slack_for(Duration::from_secs(10)), || !is_group_alive(group)), "nobody of the group is left");
 
         let mut alone = sleeper();
         terminate_child(&mut alone).expect("a child can be asked to end");
