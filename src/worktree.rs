@@ -45,7 +45,6 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::io::Read;
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
-use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::Arc;
@@ -135,7 +134,14 @@ impl Said {
 
 /// Reads a pipe on a thread of its own, so that what git writes does not fill it and stop git. It is not joined: a hook that
 /// left something running (a dev server, a watcher) keeps the pipe open for as long as that runs, and nobody waits for that.
+#[cfg(unix)]
 fn drain<R: Read + std::os::fd::AsRawFd + Send + 'static>(pipe: Option<R>) -> crate::gitops::Drain {
+    crate::gitops::drain(pipe, MOST_SAID as usize)
+}
+
+/// The same on Windows, where `gitops::drain` takes any pipe that can be read on a thread.
+#[cfg(windows)]
+fn drain<R: Read + Send + 'static>(pipe: Option<R>) -> crate::gitops::Drain {
     crate::gitops::drain(pipe, MOST_SAID as usize)
 }
 
@@ -969,33 +975,29 @@ pub fn setup(new: &Path, top: &Path, name: &str, command: &str, patience: Durati
 /// Ends the group that a setup was started as, as closing a terminal ends what runs in it: a hang-up for a program that tidies
 /// up when it gets one (an install that takes its lock away), a moment for it to go, and then the kill for what is left. The
 /// leader is waited for here, so that its number is not another's while the group is signalled.
-fn end_group(child: &mut Child, group: i32) {
+fn end_group(child: &mut Child, group: crate::os_process::Pid) {
+    // A group is not signalled on Windows yet (M4), so the one thing `std` can do ends the program that leads it, and what it started is left.
+    #[cfg(windows)]
+    let _ = child.kill();
     let until = Instant::now() + STOP_GRACE;
     let mut said: Option<Instant> = None;
     while Instant::now() < until {
         // The hang-up is said again every 100 ms while anyone is left, so that a program that was being started as the first one went
         // out (a fork that had not finished) hears it too; not every poll, a program that tidies up on it is not to be hit 150 times.
         if said.is_none_or(|at| at.elapsed() >= Duration::from_millis(100)) {
-            // SAFETY: signals to the group of the process that was just started, which is its own session and is not waited for yet.
-            unsafe {
-                libc::kill(-group, libc::SIGHUP);
-                // A program that was stopped would not hear it.
-                libc::kill(-group, libc::SIGCONT);
-            }
+            // To the group of the process that was just started, which is its own session and is not waited for yet; a program that was
+            // stopped would not hear the hang-up, so it is told to go on as well.
+            let _ = crate::os_process::hang_up_group(group);
             said = Some(Instant::now());
         }
         // The leader is taken in as soon as it has gone; the group is empty when signal 0 finds no one in it.
         let _ = child.try_wait();
-        // SAFETY: signal 0 only asks whether anyone of the group is left (its number is not given out while one is).
-        if unsafe { libc::kill(-group, 0) } != 0 {
+        if !crate::os_process::is_group_alive(group) {
             return;
         }
         std::thread::sleep(Duration::from_millis(10));
     }
-    // SAFETY: as above.
-    unsafe {
-        libc::kill(-group, libc::SIGKILL);
-    }
+    let _ = crate::os_process::kill_hard_group(group);
     let _ = child.wait();
 }
 
@@ -1024,20 +1026,13 @@ fn run_setup(shell: &Path, flags: &[&str], new: &Path, top: &Path, name: &str, c
         .stdin(Stdio::null())
         .stdout(Stdio::from(out))
         .stderr(Stdio::from(err));
-    // SAFETY: only `setsid` and the signal mask, which are async-signal-safe, are touched between fork and exec. The
-    // shell has a session of its own, so that all that it starts can be ended with it, and no terminal to disturb.
-    unsafe {
-        process.pre_exec(|| {
-            crate::pty::unblock_signals();
-            libc::setsid();
-            Ok(())
-        });
-    }
+    // The shell has a session of its own, so that all that it starts can be ended with it, and no terminal to disturb.
+    crate::os_process::lead_session(&mut process);
     let mut child = match process.spawn() {
         Ok(child) => child,
         Err(error) => return failed(format!("cannot run {}: {}", shell.display(), crate::io_words::why(&error))),
     };
-    let group = child.id() as i32;
+    let group = child.id() as crate::os_process::Pid;
     let deadline = Instant::now() + patience;
     let status = loop {
         match child.try_wait() {
@@ -1052,11 +1047,8 @@ fn run_setup(shell: &Path, flags: &[&str], new: &Path, top: &Path, name: &str, c
             _ => break None,
         }
     };
-    // Whatever it left running goes with it.
-    // SAFETY: a signal to the group of the process that was just started, which is its own session.
-    unsafe {
-        libc::kill(-group, libc::SIGKILL);
-    }
+    // Whatever it left running goes with it: the group of the process that was just started, which is its own session.
+    let _ = crate::os_process::kill_hard_group(group);
     match status {
         Some(status) if status.success() => Setup::Done { command: command.to_string(), log },
         Some(status) => failed(match status.code() {
@@ -1064,6 +1056,8 @@ fn run_setup(shell: &Path, flags: &[&str], new: &Path, top: &Path, name: &str, c
             None => "it was ended by a signal".to_string(),
         }),
         None => {
+            #[cfg(windows)]
+            let _ = child.kill();
             let _ = child.wait();
             failed(format!("it did not end in {}", crate::elapsed::span(patience.as_secs().max(1))))
         }
@@ -1629,12 +1623,11 @@ const WAIT_STEP: Duration = Duration::from_millis(25);
 /// one that a `pid_t` cannot hold, which it would turn into a group too.
 #[cfg(feature = "gui")]
 fn running(pid: u32) -> bool {
-    let Ok(pid) = libc::pid_t::try_from(pid) else { return false };
+    let Ok(pid) = crate::os_process::Pid::try_from(pid) else { return false };
     if pid <= 1 {
         return false;
     }
-    // SAFETY: the signal 0 is sent to nobody; `kill` only says whether the process could be signalled.
-    unsafe { libc::kill(pid, 0) == 0 || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM) }
+    crate::os_process::exists(pid)
 }
 
 /// Waits until none of the processes `pids` is there any more, or `within` is over, and says whether they all ended. For what the panes of a

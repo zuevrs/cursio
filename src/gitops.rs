@@ -17,9 +17,10 @@ use crate::disk;
 use serde::{Deserialize, Serialize};
 use std::io::{self, Read, Write};
 use std::os::unix::fs::PermissionsExt;
-use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::process::{Command, Stdio};
+#[cfg(any(windows, test))]
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
@@ -37,6 +38,8 @@ mod cli;
 pub mod context;
 #[cfg(test)]
 mod context_tests;
+#[cfg(test)]
+mod drain_tests;
 mod gh;
 mod graph;
 /// A branch switch that a hook of the person's stopped halfway: said so, with the one command that puts the files back (b381).
@@ -408,6 +411,7 @@ impl Ran {
 }
 
 /// The name of a signal that is likely to end a program, in brackets after its number.
+#[cfg(unix)]
 fn signal_name(signal: i32) -> &'static str {
     match signal {
         libc::SIGHUP => " (SIGHUP)",
@@ -420,6 +424,13 @@ fn signal_name(signal: i32) -> &'static str {
         libc::SIGTERM => " (SIGTERM)",
         _ => "",
     }
+}
+
+/// No program ends by a signal on Windows (`os_process::signal_of` finds none there), so there is no name to give one.
+#[cfg(windows)]
+fn signal_name(signal: i32) -> &'static str {
+    let _ = signal;
+    ""
 }
 
 /// Why a program was not run to its end.
@@ -521,6 +532,7 @@ impl Drain {
 
 /// Reads a pipe into a buffer of at most `most` bytes; what is more is read and let go, so that the
 /// program is not left waiting to say it.
+#[cfg(unix)]
 pub(crate) fn drain(source: Option<impl Read + std::os::fd::AsRawFd + Send + 'static>, most: usize) -> Drain {
     let (done, wait) = mpsc::channel();
     let fd = source.as_ref().map(std::os::fd::AsRawFd::as_raw_fd);
@@ -561,6 +573,67 @@ pub(crate) fn drain(source: Option<impl Read + std::os::fd::AsRawFd + Send + 'st
                         break;
                     }
                 }
+                let _ = done.send(());
+            });
+        }
+        None => {
+            let _ = done.send(());
+        }
+    }
+    Drain { buffer, done: wait }
+}
+
+/// `drain` for Windows, where a pipe has no non-blocking mode in the standard library (`PeekNamedPipe` would ask it: M4) and so is read by `drain_by_thread`.
+#[cfg(windows)]
+pub(crate) fn drain(source: Option<impl Read + Send + 'static>, most: usize) -> Drain {
+    drain_by_thread(source, most)
+}
+
+/// What `drain_by_thread` puts in the buffer's place of a source: it has nothing to give (`WouldBlock`) until the thread that reads the pipe has come to its
+/// end, and then it is at its end, so that `Buffer::drain_ready` and `Drain::take` need no other way of knowing.
+#[cfg(any(windows, test))]
+struct Ended(Arc<AtomicBool>);
+
+#[cfg(any(windows, test))]
+impl Read for Ended {
+    fn read(&mut self, _into: &mut [u8]) -> io::Result<usize> {
+        if self.0.load(Ordering::Acquire) { Ok(0) } else { Err(io::ErrorKind::WouldBlock.into()) }
+    }
+}
+
+/// Reads a pipe on a thread of its own that blocks for as long as the pipe is open and keeps what it reads, up to `most` bytes, in the same buffer that `drain`
+/// fills. `Drain::take` waits for the thread as it does for the other and gives up on it at its time, and what the thread reads after that is let go. A blocking
+/// read cannot be taken back, so the thread is never joined: one that a program left a pipe to ends when the pipe does, as it does with `drain`.
+#[cfg(any(windows, test))]
+fn drain_by_thread(source: Option<impl Read + Send + 'static>, most: usize) -> Drain {
+    let (done, wait) = mpsc::channel();
+    let ended = Arc::new(AtomicBool::new(source.is_none()));
+    let buffer = Arc::new(Mutex::new(Buffer {
+        source: Some(Box::new(Ended(Arc::clone(&ended)))),
+        most,
+        taken: Taken { bytes: Vec::new(), cut: false },
+        let_go: false,
+        eof: false,
+    }));
+    match source {
+        Some(mut pipe) => {
+            let into = Arc::clone(&buffer);
+            let _ = std::thread::Builder::new().spawn(move || {
+                let mut chunk = vec![0u8; 16 * 1024];
+                loop {
+                    match pipe.read(&mut chunk) {
+                        Ok(0) => break,
+                        Ok(count) => {
+                            let mut buffer = into.lock().unwrap_or_else(PoisonError::into_inner);
+                            let room = if buffer.let_go { 0 } else { buffer.most.saturating_sub(buffer.taken.bytes.len()) };
+                            buffer.taken.bytes.extend_from_slice(&chunk[..count.min(room)]);
+                            buffer.taken.cut |= count > room;
+                        }
+                        Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+                        Err(_) => break,
+                    }
+                }
+                ended.store(true, Ordering::Release);
                 let _ = done.send(());
             });
         }
@@ -642,22 +715,13 @@ fn path_of(command: &Command) -> Option<String> {
 /// starts) can ask a person for anything on a terminal, and all of it can be ended with it (`end_group`). The git of `worktree` and `checkpoint` is
 /// run the same way, so that a hook that never ends does not outlive the call that gave up on it.
 pub(crate) fn lead_group(command: &mut Command) {
-    // SAFETY: only `setsid` and the signal mask, which are async-signal-safe, between fork and exec.
-    unsafe {
-        command.pre_exec(|| {
-            libc::setsid();
-            crate::pty::unblock_signals();
-            Ok(())
-        });
-    }
+    crate::os_process::lead_session(command);
 }
 
 /// Ends a program that `lead_group` made, and everything that it started, and waits for it.
 pub(crate) fn end_group(child: &mut std::process::Child) {
-    // SAFETY: a signal to the group that the child is the leader of; it is not waited for yet, so its number is not another's.
-    unsafe {
-        libc::kill(-(child.id() as i32), libc::SIGKILL);
-    }
+    // A signal to the group that the child is the leader of; it is not waited for yet, so its number is not another's.
+    let _ = crate::os_process::kill_hard_group(child.id() as crate::os_process::Pid);
     let _ = child.kill();
     let _ = child.wait();
 }
@@ -742,7 +806,7 @@ fn run_once(
     let Some(status) = status else { return Err(Trouble::Timeout) };
     let until = Instant::now() + GRACE;
     let (out, err) = (out.take(until), err.take(until));
-    Ok(Ran { code: status.code(), signal: std::os::unix::process::ExitStatusExt::signal(&status), stdout: out.bytes, stderr: err.bytes, cut: out.cut || err.cut })
+    Ok(Ran { code: status.code(), signal: crate::os_process::signal_of(&status), stdout: out.bytes, stderr: err.bytes, cut: out.cut || err.cut })
 }
 
 /// Why a program was not run, as the error a window is told.
