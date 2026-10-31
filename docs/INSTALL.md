@@ -55,7 +55,7 @@ macOS asks you, the first time Cursio needs each of these, and Cursio cannot giv
 | Screen Recording | The first time a picture is taken of another app's window, or of a frame that you draw with **Point at the screen** (Control-Option-P). | A picture of one window or one frame, never of the whole screen. |
 | Accessibility | Only when an agent uses `cursio screen` to click or type. | The mouse and the keyboard, for real. What is done is written to `screen.log` in `~/Library/Application Support/Cursio`, without the words that were typed. |
 | Files and Folders (Desktop, Documents, Downloads) | When a program that you run in a pane first reads them. | macOS names Cursio because the program runs inside it. |
-| Local Network | Maybe, when you connect to a Computer on your own network. | ssh and wake-on-LAN to your own machines. |
+| Local Network | Maybe, when a program that you run in a pane, or Cursio itself, first uses your own network. | A program in a pane (ssh to a computer at home, a dev server), and Cursio itself when it connects to a Computer of yours (ssh) or wakes one (wake-on-LAN). |
 
 ## 6. What leaves your Mac
 

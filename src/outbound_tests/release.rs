@@ -362,7 +362,8 @@ fn plist_keys(text: &str) -> Vec<String> {
 ///
 /// The plist has THREE usage strings and no more: the microphone and speech recognition (dictation) and, since build104 t6, the local network, which
 /// macOS 15 asks about for a program that a person runs in a Cursio terminal (ssh to a computer on the home network, a server on another machine) as
-/// a child of Cursio: with no string the system shows no question and refuses it. It is a usage string, not an entitlement, so the entitlements are
+/// a child of Cursio, and, since fix157 t3, for Cursio itself when it wakes a computer (`wake.rs`) or connects to one of the person's (`remote.rs`):
+/// with no string the system shows no question and refuses it. It is a usage string, not an entitlement, so the entitlements are
 /// still the microphone alone. The nine other `*UsageDescription` keys of the list below stay forbidden.
 #[test]
 fn the_entitlements_ask_for_the_microphone_alone_and_the_plist_for_nothing_the_code_does_not_use() {
@@ -381,15 +382,17 @@ fn the_entitlements_ask_for_the_microphone_alone_and_the_plist_for_nothing_the_c
         assert!(!keys.iter().any(|key| key == never), "Info.plist has {never}");
     }
     // The NEW fact (build104 t6): the local network's string is allowed, and it is the only one beyond the two of dictation. This line is mended to it and
-    // not loosened: any other `*UsageDescription` key is still a fault, and the words of this one are the agreed ones.
+    // not loosened: any other `*UsageDescription` key is still a fault, and the words of this one are the agreed ones. The words after the first
+    // sentence are mended by fix157 t3 to the true fact: build104's second sentence said that Cursio does not use the local network itself, and it does
+    // (wake-on-LAN, ssh to a Computer), so the words now say what a program in a terminal and Cursio itself ask it for. The first sentence is as agreed.
     let mut usage: Vec<&str> = keys.iter().filter(|key| key.ends_with("UsageDescription")).map(String::as_str).collect();
     usage.sort_unstable();
     assert_eq!(usage, ["NSLocalNetworkUsageDescription", "NSMicrophoneUsageDescription", "NSSpeechRecognitionUsageDescription"], "the plist has a usage string that was not agreed");
     assert!(
         heredoc.contains(
-            "<key>NSLocalNetworkUsageDescription</key><string>A program running in a Cursio terminal wants to use the local network. Cursio does not use the local network itself.</string>"
+            "<key>NSLocalNetworkUsageDescription</key><string>A program running in a Cursio terminal wants to use the local network. That may be ssh to a computer at home or a dev server. Cursio itself uses it to wake a computer and to connect to one of yours.</string>"
         ),
-        "the words of the local network string are not the agreed ones"
+        "the words of the local network string are not the agreed ones (the first sentence as agreed, the rest as fix157 t3 mended it)"
     );
     // The services whose use would need another entitlement or another usage string. The microphone (AVCaptureDevice for audio) and speech
     // recognition are the two the plist has; accessibility is a question that the system asks without either.
