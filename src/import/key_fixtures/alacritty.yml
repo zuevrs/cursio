@@ -1,0 +1,10 @@
+font:
+  size: 13
+key_bindings:
+  - { key: V, mods: Command, action: Paste }
+  - key: C
+    mods: Command
+    action: Copy
+  - { key: Minus, mods: Command, action: DecreaseFontSize }
+  - { key: N, mods: Command, action: CreateNewWindow }
+  - { key: Return, mods: Command, chars: "\x1b[13;2u" }

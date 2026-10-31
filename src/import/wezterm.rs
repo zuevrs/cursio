@@ -3,6 +3,7 @@
 //! top of the file: what is computed, or set inside an `if` or a function (which depends on the computer it runs on), is
 //! left, and listed with the reason.
 
+use super::keys::{self, Gather, KeyPlan, KeyRead, Rule, Stroke};
 use super::{Colours, Imported, Source, colour};
 use crate::config::{CursorBlink, CursorShapeSetting};
 
@@ -121,6 +122,9 @@ enum Value {
 struct Reader<'a> {
     tokens: &'a [Tok],
     at: usize,
+    /// A name of a path that is no call (`act.ToggleFullScreen`) is kept as a call with no arguments: the reading of keys wants it, the reading of
+    /// the look does not.
+    keep_paths: bool,
 }
 
 fn opens_block(word: &str) -> bool {
@@ -263,6 +267,8 @@ impl Reader<'_> {
                 } else if let Some(Tok::Str(text)) = self.peek().cloned() {
                     self.at += 1;
                     Value::Call(path, vec![Value::Str(text)])
+                } else if self.keep_paths {
+                    Value::Call(path, Vec::new())
                 } else {
                     Value::Computed
                 }
@@ -330,7 +336,13 @@ struct Assignment {
 }
 
 fn scan(tokens: &[Tok]) -> Vec<Assignment> {
-    let mut reader = Reader { tokens, at: 0 };
+    scan_with(tokens, false)
+}
+
+/// `scan`, and with `for_keys` also what the reading of keys wants: bare action names kept, and `table.insert(config.keys, { ... })` as the
+/// assignment `keys+`.
+fn scan_with(tokens: &[Tok], for_keys: bool) -> Vec<Assignment> {
+    let mut reader = Reader { tokens, at: 0, keep_paths: for_keys };
     let mut found = Vec::new();
     let mut block = 0usize;
     while let Some(token) = reader.peek().cloned() {
@@ -353,6 +365,20 @@ fn scan(tokens: &[Tok]) -> Vec<Assignment> {
                         }
                     }
                 }
+            }
+            // `table.insert(config.keys, { ... })`: one more key, after the ones before it.
+            Tok::Name(word)
+                if for_keys
+                    && word == "table"
+                    && matches!(
+                        reader.tokens.get(reader.at + 1..reader.at + 8),
+                        Some([Tok::Punct('.'), Tok::Name(insert), Tok::Punct('('), Tok::Name(config), Tok::Punct('.'), Tok::Name(keys), Tok::Punct(',')])
+                            if insert == "insert" && config == "config" && keys == "keys"
+                    ) =>
+            {
+                reader.at += 8;
+                let value = reader.value(0);
+                found.push(Assignment { key: "keys+".to_string(), value, inside: block > 0 });
             }
             Tok::Name(word) if word == "config" => {
                 // config . name [ . name ] =
@@ -580,6 +606,237 @@ pub fn parse(text: &str) -> Imported {
         );
     }
     out.finish()
+}
+
+// ---- the keys ---------------------------------------------------------------------------------------------------------------------
+
+/// WezTerm's actions (`act.Name`), with the words that tell a kind of one from another, and the command of Cursio's that does the same. A split is named
+/// by the line it makes in WezTerm: `SplitHorizontal` puts a pane to the right and `SplitVertical` one below.
+pub(crate) const KEY_RULES: &[Rule] = &[
+    Rule { theirs: "SpawnTab CurrentPaneDomain", ours: "new-tab" },
+    Rule { theirs: "SpawnTab DefaultDomain", ours: "new-tab" },
+    Rule { theirs: "CloseCurrentTab", ours: "close-tab" },
+    Rule { theirs: "CloseCurrentPane", ours: "close-pane" },
+    Rule { theirs: "ActivateTabRelative 1", ours: "next-tab" },
+    Rule { theirs: "ActivateTabRelative -1", ours: "previous-tab" },
+    Rule { theirs: "MoveTabRelative -1", ours: "move-tab-left" },
+    Rule { theirs: "MoveTabRelative 1", ours: "move-tab-right" },
+    Rule { theirs: "SplitHorizontal", ours: "split-right" },
+    Rule { theirs: "SplitVertical", ours: "split-down" },
+    Rule { theirs: "SplitPane Right", ours: "split-right" },
+    Rule { theirs: "SplitPane Down", ours: "split-down" },
+    Rule { theirs: "ActivatePaneDirection Left", ours: "focus-pane-left" },
+    Rule { theirs: "ActivatePaneDirection Right", ours: "focus-pane-right" },
+    Rule { theirs: "ActivatePaneDirection Up", ours: "focus-pane-up" },
+    Rule { theirs: "ActivatePaneDirection Down", ours: "focus-pane-down" },
+    Rule { theirs: "ActivatePaneDirection Next", ours: "next-pane" },
+    Rule { theirs: "ActivatePaneDirection Prev", ours: "previous-pane" },
+    Rule { theirs: "AdjustPaneSize Left", ours: "resize-pane-left" },
+    Rule { theirs: "AdjustPaneSize Right", ours: "resize-pane-right" },
+    Rule { theirs: "AdjustPaneSize Up", ours: "resize-pane-up" },
+    Rule { theirs: "AdjustPaneSize Down", ours: "resize-pane-down" },
+    Rule { theirs: "TogglePaneZoomState", ours: "zoom-pane" },
+    Rule { theirs: "IncreaseFontSize", ours: "bigger-text" },
+    Rule { theirs: "DecreaseFontSize", ours: "smaller-text" },
+    Rule { theirs: "ResetFontSize", ours: "actual-text-size" },
+    Rule { theirs: "CopyTo Clipboard", ours: "copy" },
+    Rule { theirs: "CopyTo ClipboardAndPrimarySelection", ours: "copy" },
+    Rule { theirs: "PasteFrom Clipboard", ours: "paste" },
+    Rule { theirs: "Search", ours: "find" },
+    Rule { theirs: "ScrollToPrompt -1", ours: "previous-prompt" },
+    Rule { theirs: "ScrollToPrompt 1", ours: "next-prompt" },
+    Rule { theirs: "QuitApplication", ours: "quit" },
+    Rule { theirs: "HideApplication", ours: "hide" },
+];
+
+/// The words that an action's arguments say: strings, whole numbers, and the strings and numbers of a table (`{ 'Left', 5 }`, `{ direction = 'Right' }`).
+fn words_of(args: &[Value]) -> Vec<String> {
+    let mut out = Vec::new();
+    for value in args {
+        match value {
+            Value::Str(text) => out.push(text.clone()),
+            Value::Num(number) if number.is_finite() && number.fract() == 0.0 => out.push(format!("{}", *number as i64)),
+            Value::Table(entries) => out.extend(words_of(&entries.iter().map(|(_, value)| value.clone()).collect::<Vec<_>>())),
+            _ => {}
+        }
+    }
+    out
+}
+
+/// The action of an entry as a few words for the person: `SpawnTab CurrentPaneDomain`.
+fn action_words(value: &Value) -> String {
+    match value {
+        Value::Call(path, args) => {
+            let name = path.rsplit('.').next().unwrap_or(path);
+            let words = words_of(args);
+            if words.is_empty() { name.to_string() } else { format!("{name} {}", words.join(" ")) }
+        }
+        _ => "an action that is computed".to_string(),
+    }
+}
+
+/// What an action comes to: a command of Cursio's, or why there is none. `None` is `DisableDefaultAssignment`, which takes the key away.
+fn action_of(value: &Value) -> Option<Result<&'static str, String>> {
+    let Value::Call(path, args) = value else { return Some(Err("The action is computed in the file, and Cursio does not run it".to_string())) };
+    let name = path.rsplit('.').next().unwrap_or(path);
+    let from_actions = path.starts_with("act.") || path.starts_with("wezterm.action.") || path.starts_with("action.");
+    if !from_actions {
+        return Some(Err("The action is computed in the file, and Cursio does not run it".to_string()));
+    }
+    let words = words_of(args);
+    match name {
+        "DisableDefaultAssignment" => return None,
+        "Multiple" => return Some(Err("It runs more than one action, and a key of Cursio runs one".to_string())),
+        "SendString" | "SendKey" => return Some(Err("It types text into the program, and Cursio's keys run commands of the window".to_string())),
+        "SpawnCommandInNewTab" | "SpawnCommandInNewWindow" | "SpawnWindow" => return Some(Err("It starts a program or a window, and Cursio's keys run commands of the window".to_string())),
+        "SpawnTab" if !words.iter().any(|word| word == "CurrentPaneDomain" || word == "DefaultDomain") => {
+            return Some(Err("It opens the tab on another domain of WezTerm's, and Cursio has none".to_string()));
+        }
+        "ActivateTab" => {
+            // WezTerm counts its tabs from 0.
+            let number = words.first().and_then(|word| word.parse::<i64>().ok()).map(|zero| zero + 1);
+            return Some(number.and_then(keys::tab_id).ok_or_else(|| "Cursio goes to a tab by its number from one to nine".to_string()));
+        }
+        _ => {}
+    }
+    Some(match keys::best(KEY_RULES, name, &words) {
+        Some(rule) => Ok(rule.ours),
+        None => Err(format!("Cursio has no command for WezTerm's {}", keys::shown(name))),
+    })
+}
+
+/// A key of WezTerm's: its `mods` (`CTRL|SHIFT`, with `LEADER` among them for a key after the leader) and its `key`. Whether it follows the leader is the
+/// second thing it returns.
+fn stroke_of(key: &str, mods: &str) -> Result<(Stroke, bool), String> {
+    let mut stroke = Stroke::default();
+    let mut after_leader = false;
+    for word in mods.split('|').map(str::trim).filter(|word| !word.is_empty() && !word.eq_ignore_ascii_case("none")) {
+        if word.eq_ignore_ascii_case("leader") {
+            after_leader = true;
+        } else if word.eq_ignore_ascii_case("meta") {
+            stroke.alt = true;
+        } else {
+            match keys::modifier(word) {
+                Some(Ok(modifier)) => stroke.hold(modifier),
+                Some(Err(why)) => return Err(why),
+                None => return Err(format!("Cursio does not know the modifier {}", keys::shown(word))),
+            }
+        }
+    }
+    let name = key.strip_prefix("mapped:").unwrap_or(key);
+    if name.len() == 1 && name.chars().all(|ch| ch.is_ascii_uppercase()) && !stroke.shift {
+        return Err("WezTerm reads a capital letter with no Shift in a way that depends on the layout: write the small letter and Shift".to_string());
+    }
+    stroke.key = keys::key_word(name)?;
+    Ok((stroke, after_leader))
+}
+
+/// One entry of `config.keys` (or of a key table): the keys that the entry names.
+fn one_key(gather: &mut Gather, entry: &[(Option<String>, Value)], leader: &Option<Result<(String, String), String>>, table: Option<&str>, inside: bool) {
+    let get = |name: &str| entry.iter().find(|(key, _)| key.as_deref() == Some(name)).map(|(_, value)| value);
+    let key = match get("key") {
+        Some(Value::Str(key)) => key.as_str(),
+        _ => "",
+    };
+    let mods = match get("mods") {
+        Some(Value::Str(mods)) => mods.as_str(),
+        _ => "",
+    };
+    let action = get("action").cloned().unwrap_or(Value::Computed);
+    let shown = if mods.is_empty() { key.to_string() } else { format!("{} + {key}", mods.replace('|', " + ")) };
+    let does = action_words(&action);
+    let id = format!("{}|{}|{}", table.unwrap_or(""), key, mods).to_ascii_lowercase();
+    if key.is_empty() {
+        gather.add(id, KeyPlan::left("a key that is computed", &does, "The key is computed in the file, and Cursio does not run it"));
+        return;
+    }
+    if let Some(name) = table {
+        gather.add(id, KeyPlan::left(&shown, &does, format!("A key of WezTerm's key table {}, and Cursio has no key tables", keys::shown(name))));
+        return;
+    }
+    let outcome = action_of(&action);
+    let parsed = stroke_of(key, mods);
+    if outcome.is_none() {
+        gather.unbind(&parsed.as_ref().map_or(id.clone(), |(stroke, after)| format!("{}{}", if *after { "leader " } else { "" }, stroke.id())));
+        return;
+    }
+    let outcome = outcome.unwrap_or(Err(String::new()));
+    if inside {
+        gather.add(id, KeyPlan::left(&shown, &does, "It is set inside an if, a loop or a function, which depends on where WezTerm runs"));
+        return;
+    }
+    match (parsed, outcome) {
+        (Ok((stroke, false)), Ok(command)) => {
+            let id = stroke.id();
+            match stroke.chord() {
+                Ok(word) => gather.add(id, KeyPlan::mapped(&shown, &does, command, word)),
+                Err(why) => gather.add(id, KeyPlan::left(&shown, &does, why)),
+            }
+        }
+        (Ok((stroke, true)), Ok(command)) => match leader {
+            Some(Ok((word, text))) => {
+                let id = format!("leader {}", stroke.id());
+                gather.add_after(id, (word.clone(), text.clone()), KeyPlan::mapped(&shown, &does, command, stroke.chain()));
+            }
+            Some(Err(why)) => gather.add(id, KeyPlan::left(&shown, &does, why.clone())),
+            None => gather.add(id, KeyPlan::left(&shown, &does, "It follows the leader key, and the file sets none")),
+        },
+        (Err(why), _) | (_, Err(why)) => gather.add(id, KeyPlan::left(&shown, &does, why)),
+    }
+}
+
+/// The keys of a `.wezterm.lua`: what is written out in `config.keys`, `table.insert(config.keys, ...)` and a returned table. The file is not run.
+pub fn keys(text: &str) -> KeyRead {
+    let mut gather = Gather::default();
+    let (_, long, cut) = keys::lines_of(text);
+    keys::say_limits(&mut gather, long, cut);
+    let tokens = lex(text);
+    let found = scan_with(&tokens, true);
+    // `config.leader = { key = 'a', mods = 'CTRL' }`: the key that the keys with LEADER follow.
+    let leader = found.iter().rev().find(|one| one.key == "leader").map(|one| match &one.value {
+        Value::Table(entries) => {
+            let (key, mods) = (entry(entries, "key").and_then(text_of), entry(entries, "mods").and_then(text_of));
+            match (key, stroke_of(key.unwrap_or(""), mods.unwrap_or(""))) {
+                (Some(text), Ok((stroke, false))) => stroke.chord().map(|word| (word, format!("{} + {text}", mods.unwrap_or("").replace('|', " + ")))),
+                (_, Ok(_)) => Err("The leader key itself follows the leader".to_string()),
+                (_, Err(why)) => Err(why),
+            }
+        }
+        _ => Err("The leader key is computed in the file".to_string()),
+    });
+    let mut computed = false;
+    for one in &found {
+        match (one.key.as_str(), &one.value) {
+            ("keys", Value::Table(entries)) => {
+                for (_, value) in entries {
+                    if let Value::Table(fields) = value {
+                        one_key(&mut gather, fields, &leader, None, one.inside);
+                    } else {
+                        computed = true;
+                    }
+                }
+            }
+            // `table.insert(config.keys, { ... })`: the table is the one entry.
+            ("keys+", Value::Table(fields)) => one_key(&mut gather, fields, &leader, None, one.inside),
+            ("key_tables", Value::Table(tables)) => {
+                for (name, value) in tables {
+                    if let (Some(name), Value::Table(entries)) = (name, value) {
+                        for (_, entry_value) in entries {
+                            if let Value::Table(fields) = entry_value {
+                                one_key(&mut gather, fields, &leader, Some(name), one.inside);
+                            }
+                        }
+                    }
+                }
+            }
+            ("keys" | "keys+", _) => computed = true,
+            _ => {}
+        }
+    }
+    if computed {
+        gather.note("Some entries of the keys are made by the file's code (a loop, a function), and Cursio does not run it: they are not read");
+    }
+    gather.finish()
 }
 
 #[cfg(test)]

@@ -1,6 +1,7 @@
 //! Alacritty: `alacritty.toml` (a table for each part), the older `alacritty.yml` (a small part of YAML: nested keys and
 //! plain values), and the colour files that either of them `import`s.
 
+use super::keys::{self, Gather, KeyPlan, KeyRead, Rule, Stroke};
 use super::{Colours, Imported, MOST_LINE, MOST_LINES, Source, colour};
 use crate::config::{CursorBlink, CursorShapeSetting};
 use std::path::Path;
@@ -233,6 +234,186 @@ pub fn parse_yaml(text: &str) -> Imported {
         out.skip(what, "it is written in a form that this small reader of YAML does not follow");
     }
     out.finish()
+}
+
+// ---- the keys ---------------------------------------------------------------------------------------------------------------------
+
+/// Alacritty's actions, and the command of Cursio's that does the same. `None` is not here: it takes the key away.
+pub(crate) const KEY_RULES: &[Rule] = &[
+    Rule { theirs: "Copy", ours: "copy" },
+    Rule { theirs: "Paste", ours: "paste" },
+    Rule { theirs: "IncreaseFontSize", ours: "bigger-text" },
+    Rule { theirs: "DecreaseFontSize", ours: "smaller-text" },
+    Rule { theirs: "ResetFontSize", ours: "actual-text-size" },
+    Rule { theirs: "Minimize", ours: "minimize" },
+    Rule { theirs: "Hide", ours: "hide" },
+    Rule { theirs: "HideOtherApplications", ours: "hide-others" },
+    Rule { theirs: "Quit", ours: "quit" },
+    Rule { theirs: "SearchForward", ours: "find" },
+    Rule { theirs: "SearchNext", ours: "find-next" },
+    Rule { theirs: "SearchPrevious", ours: "find-previous" },
+];
+
+/// What one binding of the file makes when the key is pressed.
+enum Does {
+    Action(String),
+    Program,
+    Chars,
+}
+
+/// A key with its modifiers (`Control|Shift`) as a stroke.
+fn stroke_of(key: &str, mods: &str) -> Result<Stroke, String> {
+    let mut stroke = Stroke::default();
+    for word in mods.split(['|', ',']).map(str::trim).filter(|word| !word.is_empty() && !word.eq_ignore_ascii_case("none")) {
+        match keys::modifier(word) {
+            Some(Ok(modifier)) => stroke.hold(modifier),
+            Some(Err(why)) => return Err(why),
+            None => return Err(format!("Cursio does not know the modifier {}", keys::shown(word))),
+        }
+    }
+    stroke.key = keys::key_word(key)?;
+    Ok(stroke)
+}
+
+/// One binding: its key, its modifiers (`Control|Shift`), the modes it is for and what it does.
+fn binding(gather: &mut Gather, key: &str, mods: &str, mode: &str, does: Does) {
+    let found = match &does {
+        Does::Action(action) => action.clone(),
+        Does::Program => "a program".to_string(),
+        Does::Chars => "text".to_string(),
+    };
+    let shown = if mods.trim().is_empty() { key.to_string() } else { format!("{key} + {}", mods.replace('|', " + ")) };
+    let stroke = stroke_of(key, mods);
+    let id = match &stroke {
+        Ok(stroke) => format!("{}|{}", stroke.id(), mode.to_ascii_lowercase()),
+        Err(_) => format!("{}|{}|{}", key.to_ascii_lowercase(), mods.to_ascii_lowercase(), mode.to_ascii_lowercase()),
+    };
+    let left = |why: String| KeyPlan::left(&shown, &found, why);
+    let action = match &does {
+        Does::Action(action) if action == "None" => {
+            gather.unbind(&id);
+            return;
+        }
+        Does::Action(action) => action,
+        Does::Program => return gather.add(id, left("It starts a program, and Cursio's keys run commands of the window".to_string())),
+        Does::Chars => return gather.add(id, left("It types text into the program, and Cursio's keys run commands of the window".to_string())),
+    };
+    for word in mode.split('|').map(str::trim).filter(|word| !word.is_empty()) {
+        let (negated, name) = word.strip_prefix('~').map_or((false, word), |name| (true, name));
+        let is_vi_or_search = name.eq_ignore_ascii_case("Vi") || name.eq_ignore_ascii_case("Search");
+        if !negated && is_vi_or_search {
+            return gather.add(id, left(format!("A key of Alacritty's {name} mode, and Cursio has no key modes")));
+        }
+        if !is_vi_or_search {
+            return gather.add(id, left("Only while the program is in a given state, and Cursio's keys do not depend on it".to_string()));
+        }
+    }
+    let outcome = match keys::best(KEY_RULES, action, &[]) {
+        Some(rule) => Ok(rule.ours),
+        None => Err(format!("Cursio has no command for Alacritty's {}", keys::shown(action))),
+    };
+    match (outcome, stroke.and_then(|stroke| stroke.chord())) {
+        (Ok(command), Ok(word)) => gather.add(id, KeyPlan::mapped(&shown, &found, command, word)),
+        (Err(why), _) | (_, Err(why)) => gather.add(id, left(why)),
+    }
+}
+
+/// The bindings of an `alacritty.yml`: the items of its `key_bindings:` list, each a `{ key: V, mods: Command, action: Paste }` or a block of lines.
+fn yaml_bindings(text: &str) -> Vec<Vec<(String, String)>> {
+    let unquote = |text: &str| text.trim().trim_matches(|ch| ch == '"' || ch == '\'').to_string();
+    let pair = |text: &str| text.split_once(':').map(|(key, value)| (unquote(key), unquote(value)));
+    let mut out: Vec<Vec<(String, String)>> = Vec::new();
+    let (mut inside, mut base, mut current) = (false, 0usize, None::<Vec<(String, String)>>);
+    for (at, line) in text.lines().enumerate() {
+        if at >= MOST_LINES || line.len() > MOST_LINE {
+            break;
+        }
+        let without_comment = line.find(" #").map_or(line, |cut| &line[..cut]).trim_end();
+        let (body, indent) = (without_comment.trim_start(), without_comment.len() - without_comment.trim_start().len());
+        if body.is_empty() || body.starts_with('#') {
+            continue;
+        }
+        if !inside {
+            if body == "key_bindings:" || body == "bindings:" {
+                (inside, base) = (true, indent);
+            }
+            continue;
+        }
+        if indent < base || (indent == base && !body.starts_with('-')) {
+            out.extend(current.take());
+            inside = body == "key_bindings:" || body == "bindings:";
+            base = indent;
+            continue;
+        }
+        if let Some(item) = body.strip_prefix('-') {
+            out.extend(current.take());
+            let item = item.trim();
+            if let Some(flow) = item.strip_prefix('{') {
+                let flow = flow.trim_end_matches('}');
+                let (mut parts, mut depth, mut quote, mut start) = (Vec::new(), 0i32, None::<char>, 0usize);
+                for (index, ch) in flow.char_indices() {
+                    match (quote, ch) {
+                        (Some(open), c) if c == open => quote = None,
+                        (Some(_), _) => {}
+                        (None, '"' | '\'') => quote = Some(ch),
+                        (None, '{' | '[') => depth += 1,
+                        (None, '}' | ']') => depth -= 1,
+                        (None, ',') if depth == 0 => {
+                            parts.push(&flow[start..index]);
+                            start = index + 1;
+                        }
+                        _ => {}
+                    }
+                }
+                parts.push(&flow[start..]);
+                out.push(parts.into_iter().filter_map(pair).collect());
+            } else {
+                current = Some(item.is_empty().then(Vec::new).unwrap_or_else(|| pair(item).into_iter().collect()));
+            }
+        } else if let Some(open) = current.as_mut() {
+            open.extend(pair(body));
+        }
+    }
+    out.extend(current);
+    out
+}
+
+/// The keys of an `alacritty.toml` or of an `alacritty.yml`.
+pub fn keys(text: &str) -> KeyRead {
+    let mut gather = Gather::default();
+    let (_, long, cut) = keys::lines_of(text);
+    keys::say_limits(&mut gather, long, cut);
+    match toml::from_str::<toml::Table>(text) {
+        Ok(root) => {
+            let list = root.get("keyboard").and_then(toml::Value::as_table).and_then(|keyboard| keyboard.get("bindings")).or_else(|| root.get("key_bindings"));
+            for one in list.and_then(toml::Value::as_array).into_iter().flatten().filter_map(toml::Value::as_table) {
+                let text_of = |name: &str| one.get(name).and_then(toml::Value::as_str).unwrap_or("");
+                let does = match (one.get("action").and_then(toml::Value::as_str), one.get("command"), one.get("chars")) {
+                    (Some(action), _, _) => Does::Action(action.to_string()),
+                    (None, Some(_), _) => Does::Program,
+                    (None, None, Some(_)) => Does::Chars,
+                    _ => continue,
+                };
+                binding(&mut gather, text_of("key"), text_of("mods"), text_of("mode"), does);
+            }
+        }
+        Err(_) => {
+            for one in yaml_bindings(text) {
+                let get = |name: &str| one.iter().find(|(key, _)| key == name).map_or("", |(_, value)| value.as_str());
+                let does = if !get("action").is_empty() {
+                    Does::Action(get("action").to_string())
+                } else if !get("command").is_empty() {
+                    Does::Program
+                } else if !get("chars").is_empty() {
+                    Does::Chars
+                } else {
+                    continue;
+                };
+                binding(&mut gather, get("key"), get("mods"), get("mode"), does);
+            }
+        }
+    }
+    gather.finish()
 }
 
 #[cfg(test)]

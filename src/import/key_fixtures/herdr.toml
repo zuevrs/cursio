@@ -1,0 +1,18 @@
+# the shape that the notes of another terminal's migration describe
+[keys]
+prefix = ["ctrl+b", "ctrl+a"]
+new_tab = "prefix+c"
+close_tab = "prefix+&"
+next_tab = "alt+]"
+focus_pane_left = "alt+h"
+split_vertical = "prefix+v"
+split_horizontal = "prefix+-"
+switch_tab = "prefix+3"
+workspace_picker = "prefix+w"
+
+[[keys.command]]
+key = "prefix+g"
+command = "lazygit"
+
+[theme]
+name = "tokyo"
