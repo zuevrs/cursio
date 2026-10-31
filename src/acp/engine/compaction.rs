@@ -1,8 +1,10 @@
-//! An agent that compacts its context by itself while no turn is open (b446, fix148).
+//! An agent that compacts its context by itself while no turn is open (b446, fix148, b481).
 //!
 //! omp and Pi compact a full context on their own, omp right after it ended a turn. A prompt that comes to Pi then is refused: bb #6420 lost
 //! the message and ended the Thread in an error. What is said while it compacts waits in the queue, where it already waits behind a turn,
-//! and goes once, when the agent says that the compaction is over. The wait has an end of its own, for an agent may never say so.
+//! and goes once, when the agent says that the compaction is over. The compaction may begin a moment before the turn is answered (the agent
+//! says so and then ends the turn with the compaction still going on): it is waited for from the moment it begins, and the end of the turn
+//! does not end the wait (b481). The wait has an end of its own, for an agent may never say so.
 
 use super::*;
 
@@ -27,11 +29,15 @@ impl Stage {
 }
 
 impl Engine {
-    /// The agent said a compaction of its own is at the stage that `status` names. One that begins when nothing is being done is waited for;
-    /// any end of a compaction lets what waited go.
+    /// The agent said a compaction of its own is at the stage that `status` names. One that begins when nothing is being done is waited for,
+    /// and so is one that begins inside a turn of the agent's own (it ends the turn and goes on compacting: the turn's end is not the end of
+    /// it); the compaction that the person asked for with `/compact` is the turn itself and is over when the turn is. Any end of a compaction
+    /// lets what waited go.
     pub(super) fn compaction_said(&mut self, status: &str, out: &mut Vec<Out>) {
         match Stage::of(status) {
-            Stage::Began if self.phase == Phase::Idle => self.self_compacting = Some(self.now),
+            Stage::Began if self.phase == Phase::Idle || (matches!(self.phase, Phase::Turn(_)) && !self.compacting) => {
+                self.self_compacting = Some(self.now);
+            }
             Stage::Ended => self.compaction_over(out),
             Stage::Began | Stage::Other => {}
         }
