@@ -26,7 +26,7 @@ fn the_place_to_answer_a_helper_that_asks_in_words_is_told_when_the_scheme_chang
     cx.update_window(handle, |_, window, cx| {
         view.update(cx, |view, cx| view.set_theme(dark, cx));
         // A pane that asks and has no offers to press: its row has a well to write the answer in.
-        let asking = Kin { pane: 5, name: "scout".into(), look: Look::Waiting, said: Some("Which folder?".into()), offers: None };
+        let asking = Kin { pane: 5, name: "scout".into(), look: Look::Waiting, said: Some("Which folder?".into()), offers: None, how: None };
         view.update(cx, |view, cx| {
             let bar = Bar::new(vec![asking], None);
             view.set_family_source(Rc::new(move |_| bar.clone()));

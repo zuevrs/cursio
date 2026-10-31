@@ -180,6 +180,24 @@ pub struct Kin {
     /// What it offers to press while it asks, as its card on the Board has it: none for a pane that asks in words (it needs an answer
     /// that is written) and for a pane that asks nothing.
     pub offers: Option<Offers>,
+    /// What it runs on, in the agent's own words (the model, then its level), where the Thread of the pane knows them (`how_words`): the second,
+    /// quiet line of its row. None where the engine does not say, and for a pane that is no Thread: nothing is made up.
+    pub how: Option<String>,
+}
+
+/// What the second line of a helper's row says of the engine it runs on: the model's chip and, where the agent has levels, the level it is on,
+/// both as the agent words them (the model's menu says the same). None where the agent does not say what model it runs: a Thread whose agent
+/// lists no model still has a chip, and it is the agent's own name (the row says that already), which is no model and gets no line.
+pub fn how_words(footer: &crate::chat_options::Footer) -> Option<String> {
+    let model = footer.model.as_ref().filter(|model| !model.id.is_empty())?;
+    let chip = model.chip.trim();
+    if chip.is_empty() {
+        return None;
+    }
+    Some(match model.level.as_deref().map(str::trim).filter(|level| !level.is_empty()) {
+        Some(level) => format!("{chip} \u{b7} {level}"),
+        None => chip.to_string(),
+    })
 }
 
 // ---- what a pane that asks offers to press -------------------------------------------------------------------------------------
@@ -608,6 +626,8 @@ pub fn refusal_hint(note: &str) -> Option<String> {
 mod cost_tests;
 #[cfg(test)]
 mod hostile_tests;
+#[cfg(test)]
+mod how_tests;
 
 #[cfg(test)]
 mod tests {
@@ -931,7 +951,7 @@ mod tests {
     }
 
     fn kin(pane: u32, look: Look, said: Option<&str>) -> Kin {
-        Kin { pane, name: format!("agent {pane}"), look, said: said.map(str::to_string), offers: None }
+        Kin { pane, name: format!("agent {pane}"), look, said: said.map(str::to_string), offers: None, how: None }
     }
 
     fn offers(labels: &[&str], thread: bool) -> Option<Offers> {

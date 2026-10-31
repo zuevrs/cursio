@@ -135,9 +135,11 @@ impl Workspace {
                         // A pane's own words are read by the person, but a key in them is taken out here as it is in the lines of the feed.
                         let said = said.map(|said| crate::report::redact(&said));
                         let offers = (agent.look == rail::Look::Waiting).then(|| self.offers_of(pane, agent, cx)).flatten();
-                        family::Kin { pane, name, look: agent.look, said, offers }
+                        // What it runs on, as its own Thread says it (a pane that is a Terminal has no Thread and says nothing).
+                        let how = shown.terminal.read(cx).chat().and_then(|log| family::how_words(&crate::chat_options::footer(&log.who, &log.settings)));
+                        family::Kin { pane, name, look: agent.look, said, offers, how }
                     }
-                    None => family::Kin { pane, name: self.name_of(pane, &shown.terminal.read(cx).heading()), look: rail::Look::Idle, said: None, offers: None },
+                    None => family::Kin { pane, name: self.name_of(pane, &shown.terminal.read(cx).heading()), look: rail::Look::Idle, said: None, offers: None, how: None },
                 })
             })
             .collect();
