@@ -9,6 +9,9 @@ use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+mod names;
+pub use names::{At, Names, flag_names, pointing_of};
+
 /// What may follow a verb besides its own words and flags.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum More {
@@ -305,6 +308,27 @@ fn bash() -> String {
     let mut text = String::from(
         "# bash completion for cursio.\n\
          # Made by `cursio completions bash`; `cursio completions install bash` puts it where bash can find it.\n\
+         # The names of panes, tabs and machines are asked of `cursio completions names` while you type, and are nothing on any failure.\n\
+         _cursio_names() {\n\
+         \x20   local word\n\
+         \x20   if [ \"$1\" != machines ]; then\n\
+         \x20       for word in \"${COMP_WORDS[@]}\"; do\n\
+         \x20           case \"$word\" in --machine|--machine=*) return 0 ;; esac\n\
+         \x20       done\n\
+         \x20   fi\n\
+         \x20   cursio completions names \"$1\" 2>/dev/null\n\
+         }\n\
+         _cursio_first() {\n\
+         \x20   local i start=2\n\
+         \x20   if [ -n \"$1\" ]; then\n\
+         \x20       [ \"$COMP_CWORD\" -ge 3 ] && [ \"${COMP_WORDS[2]}\" = \"$1\" ] || return 1\n\
+         \x20       start=3\n\
+         \x20   fi\n\
+         \x20   for (( i = start; i < COMP_CWORD; i++ )); do\n\
+         \x20       [[ \"${COMP_WORDS[i]}\" == -* ]] || return 1\n\
+         \x20   done\n\
+         \x20   return 0\n\
+         }\n\
          _cursio() {\n\
          \x20   local cur verb\n\
          \x20   cur=\"${COMP_WORDS[COMP_CWORD]}\"\n\
@@ -313,8 +337,18 @@ fn bash() -> String {
     );
     let names: Vec<&str> = VERBS.iter().map(|verb| verb.name).collect();
     text.push_str(&format!("        COMPREPLY=( $(compgen -W \"{}\" -- \"$cur\") )\n        return 0\n    fi\n", words(&names)));
+    // What follows a flag that takes a name is that name, for every verb.
+    text.push_str("    case \"${COMP_WORDS[COMP_CWORD-1]}\" in\n");
+    for (flag, kind) in [("--machine", Names::Machines), ("--pane", Names::Panes)] {
+        debug_assert_eq!(flag_names(flag), Some(kind));
+        text.push_str(&format!("        {flag}) COMPREPLY=( $(compgen -W \"$(_cursio_names {})\" -- \"$cur\") ); return 0 ;;\n", kind.word()));
+    }
+    text.push_str("    esac\n");
     text.push_str("    verb=\"${COMP_WORDS[1]}\"\n    case \"$verb\" in\n");
-    for verb in VERBS.iter().filter(|verb| !verb.flags.is_empty() || !verb.then.is_empty() || matches!(verb.more, More::Words(_))) {
+    for verb in VERBS
+        .iter()
+        .filter(|verb| !verb.flags.is_empty() || !verb.then.is_empty() || matches!(verb.more, More::Words(_)) || pointing_of(verb.name).next().is_some())
+    {
         text.push_str(&format!("        {})\n", verb.name));
         text.push_str("            if [[ \"$cur\" == -* ]]; then\n");
         text.push_str(&format!("                COMPREPLY=( $(compgen -W \"{}\" -- \"$cur\") )\n", words(verb.flags)));
@@ -322,11 +356,25 @@ fn bash() -> String {
         if let More::Words(list) = verb.more {
             later.extend(list);
         }
+        // A name after a word of the verb (`tab go TAB`): the word is told, and what stands before the name is flags only.
+        for place in pointing_of(verb.name) {
+            if let At::After(word) = place.at {
+                text.push_str(&format!("            elif _cursio_first {word}; then\n"));
+                text.push_str(&format!("                COMPREPLY=( $(compgen -W \"$(_cursio_names {})\" -- \"$cur\") )\n", place.names.word()));
+            }
+        }
+        // A name that is the first word after the verb: with the words that come first, where there are any.
+        let first_names = pointing_of(verb.name).find(|place| place.at == At::First).map(|place| place.names);
+        if let Some(names) = first_names.filter(|_| verb.then.is_empty()) {
+            text.push_str("            elif _cursio_first; then\n");
+            text.push_str(&format!("                COMPREPLY=( $(compgen -W \"$(_cursio_names {})\" -- \"$cur\") )\n", names.word()));
+        }
         if !verb.then.is_empty() {
             let mut first: Vec<&str> = verb.then.to_vec();
             first.extend(&later);
+            let more = first_names.map(|names| format!(" $(_cursio_names {})", names.word())).unwrap_or_default();
             text.push_str("            elif [ \"$COMP_CWORD\" -eq 2 ]; then\n");
-            text.push_str(&format!("                COMPREPLY=( $(compgen -W \"{}\" -- \"$cur\") )\n", words(&first)));
+            text.push_str(&format!("                COMPREPLY=( $(compgen -W \"{}{more}\" -- \"$cur\") )\n", words(&first)));
         }
         if !later.is_empty() {
             text.push_str("            else\n");
@@ -345,6 +393,33 @@ fn zsh() -> String {
         "#compdef cursio\n\
          # zsh completion for cursio.\n\
          # Made by `cursio completions zsh`; `cursio completions install zsh` puts it where zsh can find it.\n\
+         # The names of panes, tabs and machines are asked of `cursio completions names` while you type, and are nothing on any failure.\n\
+         _cursio_names() {\n\
+         \x20   local word\n\
+         \x20   if [ \"$1\" != machines ]; then\n\
+         \x20       for word in \"${words[@]}\"; do\n\
+         \x20           case \"$word\" in --machine|--machine=*) return 0 ;; esac\n\
+         \x20       done\n\
+         \x20   fi\n\
+         \x20   cursio completions names \"$1\" 2>/dev/null\n\
+         }\n\
+         _cursio_first() {\n\
+         \x20   local i start=3\n\
+         \x20   if [ -n \"$1\" ]; then\n\
+         \x20       (( CURRENT >= 4 )) && [ \"${words[3]}\" = \"$1\" ] || return 1\n\
+         \x20       start=4\n\
+         \x20   fi\n\
+         \x20   for (( i = start; i < CURRENT; i++ )); do\n\
+         \x20       [[ \"${words[i]}\" == -* ]] || return 1\n\
+         \x20   done\n\
+         \x20   return 0\n\
+         }\n\
+         _cursio_offer() {\n\
+         \x20   local -a found\n\
+         \x20   found=( ${(f)\"$(_cursio_names \"$1\")\"} )\n\
+         \x20   (( ${#found} )) && compadd -- $found\n\
+         \x20   return 0\n\
+         }\n\
          _cursio() {\n\
          \x20   local cur=\"${words[CURRENT]}\"\n\
          \x20   if (( CURRENT == 2 )); then\n\
@@ -355,8 +430,18 @@ fn zsh() -> String {
         text.push_str(&format!("            {}\n", single_quoted(&format!("{}:{}", verb.name, verb.about))));
     }
     text.push_str("        )\n        _describe -t commands 'cursio command' verbs\n        return\n    fi\n");
+    // What follows a flag that takes a name is that name, for every verb.
+    text.push_str("    case \"${words[CURRENT-1]}\" in\n");
+    for (flag, kind) in [("--machine", Names::Machines), ("--pane", Names::Panes)] {
+        debug_assert_eq!(flag_names(flag), Some(kind));
+        text.push_str(&format!("        {flag}) _cursio_offer {}; return ;;\n", kind.word()));
+    }
+    text.push_str("    esac\n");
     text.push_str("    case \"${words[2]}\" in\n");
-    for verb in VERBS.iter().filter(|verb| !verb.flags.is_empty() || !verb.then.is_empty() || verb.more != More::Nothing) {
+    for verb in VERBS
+        .iter()
+        .filter(|verb| !verb.flags.is_empty() || !verb.then.is_empty() || verb.more != More::Nothing || pointing_of(verb.name).next().is_some())
+    {
         text.push_str(&format!("        {})\n", verb.name));
         let mut later: Vec<&str> = Vec::new();
         if let More::Words(list) = verb.more {
@@ -364,11 +449,27 @@ fn zsh() -> String {
         }
         text.push_str("            if [[ \"$cur\" == -* ]]; then\n");
         text.push_str(&format!("                compadd -- {}\n", words(verb.flags)));
+        // A name after a word of the verb (`tab go TAB`): the word is told, and what stands before the name is flags only.
+        for place in pointing_of(verb.name) {
+            if let At::After(word) = place.at {
+                text.push_str(&format!("            elif _cursio_first {word}; then\n"));
+                text.push_str(&format!("                _cursio_offer {}\n", place.names.word()));
+            }
+        }
+        // A name that is the first word after the verb: with the words that come first, where there are any.
+        let first_names = pointing_of(verb.name).find(|place| place.at == At::First).map(|place| place.names);
+        if let Some(names) = first_names.filter(|_| verb.then.is_empty()) {
+            text.push_str("            elif _cursio_first; then\n");
+            text.push_str(&format!("                _cursio_offer {}\n", names.word()));
+        }
         if !verb.then.is_empty() {
             let mut first: Vec<&str> = verb.then.to_vec();
             first.extend(&later);
             text.push_str("            elif (( CURRENT == 3 )); then\n");
             text.push_str(&format!("                compadd -- {}\n", words(&first)));
+            if let Some(names) = first_names {
+                text.push_str(&format!("                _cursio_offer {}\n", names.word()));
+            }
         }
         if !later.is_empty() {
             text.push_str("            else\n");
@@ -394,6 +495,31 @@ fn fish() -> String {
     let mut text = String::from(
         "# fish completion for cursio.\n\
          # Made by `cursio completions fish`; `cursio completions install fish` puts it where fish can find it.\n\
+         # The names of panes, tabs and machines are asked of `cursio completions names` while you type, and are nothing on any failure.\n\
+         function __cursio_names\n\
+         \x20   if test \"$argv[1]\" != machines\n\
+         \x20       for word in (commandline -opc)\n\
+         \x20           switch $word\n\
+         \x20               case --machine '--machine=*'\n\
+         \x20                   return\n\
+         \x20           end\n\
+         \x20       end\n\
+         \x20   end\n\
+         \x20   cursio completions names $argv[1] --described 2>/dev/null\n\
+         end\n\
+         function __cursio_first\n\
+         \x20   set -l tokens (commandline -opc)\n\
+         \x20   set -l at 3\n\
+         \x20   if test (count $argv) -ge 1\n\
+         \x20       test \"$tokens[3]\" = \"$argv[1]\"; or return 1\n\
+         \x20       set at 4\n\
+         \x20   end\n\
+         \x20   while test $at -le (count $tokens)\n\
+         \x20       string match -q -- '-*' $tokens[$at]; or return 1\n\
+         \x20       set at (math $at + 1)\n\
+         \x20   end\n\
+         \x20   return 0\n\
+         end\n\
          complete -c cursio -f\n",
     );
     for verb in VERBS {
@@ -437,6 +563,17 @@ fn fish() -> String {
                 None => format!("-s {}", flag.trim_start_matches('-')),
             };
             text.push_str(&format!("complete -c cursio -n '{here}' {option}\n"));
+            // What follows a flag that takes a name is that name.
+            if let Some(names) = flag_names(flag) {
+                text.push_str(&format!("complete -c cursio -n '{here}; and __fish_prev_arg_in {flag}' -a '(__cursio_names {})'\n", names.word()));
+            }
+        }
+        for place in pointing_of(verb.name) {
+            let at = match place.at {
+                At::First => String::new(),
+                At::After(word) => format!(" {word}"),
+            };
+            text.push_str(&format!("complete -c cursio -n '{here}; and __cursio_first{at}' -a '(__cursio_names {})'\n", place.names.word()));
         }
         if verb.more == More::Paths {
             text.push_str(&format!("complete -c cursio -n '{here}' -F\n"));
@@ -655,12 +792,18 @@ pub const USAGE: &str = "usage: cursio completions zsh|bash|fish
        fish: their usual folders). A line that has to go into ~/.zshrc or
        ~/.bash_profile is shown first and added only if you say yes (--yes says it).
        --dir puts the file in that folder and leaves the rc files alone
+       The scripts complete the numbers of panes and tabs and the names of machines
+       (after --machine, and where a verb takes one) by asking, while you type,
+       cursio completions names panes|tabs|machines [--described]
+       one to a line, from the session server of this computer (never started for
+       it) and from the config; nothing after 300 ms or on any failure. It is for the
+       scripts, not for you to type
 ";
 
 /// `cursio completions ...`.
 pub fn command(args: &[String]) -> i32 {
     let mut free: Vec<&str> = Vec::new();
-    let (mut yes, mut folder) = (false, None);
+    let (mut yes, mut folder, mut described) = (false, None, false);
     let mut rest = args.iter();
     while let Some(arg) = rest.next() {
         match arg.as_str() {
@@ -669,6 +812,7 @@ pub fn command(args: &[String]) -> i32 {
                 return 0;
             }
             "--yes" | "-y" => yes = true,
+            "--described" => described = true,
             "--dir" => match rest.next() {
                 Some(dir) => folder = Some(PathBuf::from(dir)),
                 None => {
@@ -688,6 +832,13 @@ pub fn command(args: &[String]) -> i32 {
             print!("{}", script(Shell::of_word(word).unwrap_or(Shell::Zsh)));
             0
         }
+        ["names", kind] => match Names::of_word(kind) {
+            Some(kind) => names::command(kind, described, &mut std::io::stdout()),
+            None => {
+                eprintln!("cursio: completions: names of what? panes, tabs or machines");
+                2
+            }
+        },
         ["install", rest @ ..] if rest.len() <= 1 => {
             let shell = match rest.first() {
                 Some(word) => Shell::of_word(word),
@@ -719,6 +870,8 @@ pub fn command(args: &[String]) -> i32 {
 
 #[cfg(test)]
 mod new_verbs_tests;
+#[cfg(test)]
+mod names_tests;
 #[cfg(test)]
 mod disk_failure_tests;
 
