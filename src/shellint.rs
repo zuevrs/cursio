@@ -440,3 +440,6 @@ mod disk_failure_tests;
 
 #[cfg(test)]
 mod hooks_tests;
+
+#[cfg(test)]
+mod pane_env_tests;
