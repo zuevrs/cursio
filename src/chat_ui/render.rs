@@ -148,7 +148,7 @@ impl Render for ChatView {
         if laid.frames && !widgets::step_mode() {
             window.request_animation_frame();
         }
-        let room = room.max(laid.room);
+        let room = self.room_for_rows(room.max(laid.room), window);
         // The line of the start has come (`COME_AFTER`): where there is no row to hang it under, the room or the pill says it in the same frames.
         let line_up = laid.line.is_some();
         let live = laid.line;
@@ -163,8 +163,6 @@ impl Render for ChatView {
             let (terminal, view, mono) = (terminal.clone(), view.clone(), mono.clone());
             let unread = self.unread;
             let scrolled_up = self.list.read(cx).is_scrolled_up();
-            // The count is read here: the list holds its state while it lays rows out, and the closure of the rows cannot ask it.
-            let list_count = self.list.read(cx).item_count();
             // While the earlier rows are left out, the first row of the list is the way to them and the items are the rows after it.
             let (built, earlier) = (self.from, chat_msgs::earlier(self.from));
             let seen = self.spans.clone();
@@ -177,9 +175,13 @@ impl Render for ChatView {
                 // accent: press — the jump-to-latest button pressed fill
                 .active(mix(theme.accent, gpui_kit::black(), 0.14));
             let live_rows = live.clone();
-            let row_at = move |at: usize, window: &mut Window, cx: &mut App| -> AnyElement {
+            // The last item that has a row (a message that waits and a question that waits have none: `list_slots::parked`, `waits`): the end of its last row is
+            // where the conversation ends for the eye, and the line and the room under the end of the list belong to that row (as the box of the glide does, `glide::tail`).
+            let drawn_item = last_drawn(&self.slots);
+            // The row at `at`, and whether it is the end of the last item that has a row.
+            let row_at = move |at: usize, window: &mut Window, cx: &mut App| -> (AnyElement, bool) {
                 if built > 0 && at == 0 {
-                    return earlier_row(earlier, theme, &view);
+                    return (earlier_row(earlier, theme, &view), false);
                 }
                 let idx = at - usize::from(built > 0);
                 let entry = view
@@ -188,8 +190,9 @@ impl Render for ChatView {
                     .flatten()
                     .or_else(|| chat_msgs::item_at(at, built).map(|ix| RowEntry { ix, part: 0, parts_len: 1, sig: 0 }));
                 let Some(entry) = entry else {
-                    return div().into_any_element();
+                    return (div().into_any_element(), false);
                 };
+                let ends = drawn_item.is_some_and(|item| entry.ix == item && entry.part + 1 == entry.parts_len);
                 if entry.parts_len > 1 {
                     let is_end = entry.part + 1 == entry.parts_len;
                     let part = cursor::recorded_part(
@@ -200,20 +203,24 @@ impl Render for ChatView {
                         &view,
                     );
                     // The line hangs under the row INSIDE the box of the glide, so that it goes up with the row (see `live_line::hang`).
-                    return glide::tail(live_line::hang(part, at + 1 == list_count, live_rows.as_ref(), theme, &view, cx), entry, at, &view, cx);
+                    return (glide::tail(live_line::hang(part, ends, live_rows.as_ref(), theme, &view, cx), entry, at, &view, cx), ends);
                 }
                 let item = terminal.read(cx).chat().and_then(|log| log.items.get(entry.ix)).cloned();
                 match item {
                     Some(item) => {
                         let row = cursor::recorded(row(&item, entry.ix, theme, &mono, &view, window, cx), entry.ix, &seen, &view);
-                        glide::tail(live_line::hang(row, at + 1 == list_count, live_rows.as_ref(), theme, &view, cx), entry, at, &view, cx)
+                        (glide::tail(live_line::hang(row, ends, live_rows.as_ref(), theme, &view, cx), entry, at, &view, cx), ends)
                     }
-                    None => div().into_any_element(),
+                    None => (div().into_any_element(), false),
                 }
             };
             let foot = foot.clone();
+            let row_marks = marks.clone();
+            let moves = widgets::moves();
             MessageScroller::new("chat-list", self.list.clone(), move |at, window, cx| {
-                let row = rest::under(row_at(at, window, cx), at + 1 == list_count, room);
+                // The last row takes the height that a bar took from the foot of the list in this very frame from its room, so that no row moves (see `rest`).
+                let (row, ends) = row_at(at, window, cx);
+                let row = rest::under(row, if ends { row_marks.room_under(room, moves) } else { 0.0 });
                 if theme.pane_is_see_through() { cursor::below_stand(row, &foot) } else { row }
             })
             .jump_button(self.pill_allowed())

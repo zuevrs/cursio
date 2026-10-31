@@ -455,8 +455,8 @@ fn line_el(shown: &Shown, theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -
     crate::probe::with_opacity(shown.alpha, (0.0, 0.0), line)
 }
 
-/// The row with the line hung under its own bottom edge, in the room that the list keeps there, when it is the last row of the list
-/// (`last`) and there is a line. The caller puts this whole in the box that the end of the list glides in (`glide::tail`), and not the row
+/// The row with the line hung under its own bottom edge, in the room that the list keeps there, when it is the last row that is drawn
+/// (`last`: a message that waits at the end of the items has no row, `list_slots::last_drawn`) and there is a line. The caller puts this whole in the box that the end of the list glides in (`glide::tail`), and not the row
 /// alone: that box is as tall as the row only when the glide is over, and while a row comes or grows the row inside it is laid out whole and
 /// drawn at once, below the bottom of the box. A line hung under the BOX stood still while the row's text was drawn over it, about 20 points
 /// for four frames, when a row came (`fix83_live_line_overlap`), and while an answer grew its last words came within 3 points of the line
