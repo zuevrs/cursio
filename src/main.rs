@@ -957,6 +957,9 @@ mod workflow_tests;
 mod term_combining_tests;
 
 #[cfg(test)]
+mod win_rules;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use std::collections::{BTreeMap, BTreeSet};
