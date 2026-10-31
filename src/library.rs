@@ -644,9 +644,25 @@ Rules:\n\
 
 /// Full `SKILL.md` content for the built-in `cursio` skill.
 pub fn builtin_cursio_skill_md() -> String {
+    builtin_cursio_skill_md_with(false)
+}
+
+/// The body of the built-in skill as it reads for a person who turned `agents_name_tabs` on (`build105`, t1): the note that heads it has the
+/// line that asks an agent to name its tab under it (`hint::note`). With it off this is `BUILTIN_CURSIO_SKILL_BODY` itself.
+pub fn builtin_cursio_skill_body(name_tabs: bool) -> String {
+    if name_tabs {
+        BUILTIN_CURSIO_SKILL_BODY.replacen(crate::hint::TEXT, &crate::hint::note(true), 1)
+    } else {
+        BUILTIN_CURSIO_SKILL_BODY.to_string()
+    }
+}
+
+/// `SKILL.md` of the built-in skill for `agents_name_tabs`; `builtin_cursio_skill_md()` is the one with it off.
+pub fn builtin_cursio_skill_md_with(name_tabs: bool) -> String {
     format!(
-        "---\nname: {BUILTIN_CURSIO_SKILL_NAME}\ndescription: {}\n---\n{BUILTIN_CURSIO_SKILL_BODY}\n",
-        quoted(BUILTIN_CURSIO_SKILL_DESCRIPTION)
+        "---\nname: {BUILTIN_CURSIO_SKILL_NAME}\ndescription: {}\n---\n{}\n",
+        quoted(BUILTIN_CURSIO_SKILL_DESCRIPTION),
+        builtin_cursio_skill_body(name_tabs)
     )
 }
 
@@ -1290,6 +1306,23 @@ impl Library {
         Ok(())
     }
 
+    /// Makes the built-in skill that is in the library say what `agents_name_tabs` says: with the line that asks an agent to name its tab
+    /// under the note, or without it (`build105`, t1). Agents read the skill through links into this file, so a switch of Settings has to
+    /// change the file. Only a copy that Cursio made and that is word for word one of the two is rewritten: a skill that a person changed,
+    /// or that an older Cursio wrote in other words, is theirs and is left as it is. Whether the file was rewritten.
+    pub fn follow_name_tabs(&self, on: bool) -> Result<bool, String> {
+        let dir = self.skill_dir(BUILTIN_CURSIO_SKILL_NAME);
+        if !dir.join(MARKER).is_file() {
+            return Ok(false);
+        }
+        let have = read_capped(&dir.join("SKILL.md"), MAX_SKILL_BYTES)?;
+        if have == builtin_cursio_skill_md_with(on) || have != builtin_cursio_skill_md_with(!on) {
+            return Ok(false);
+        }
+        self.add_skill(BUILTIN_CURSIO_SKILL_NAME, BUILTIN_CURSIO_SKILL_DESCRIPTION, &builtin_cursio_skill_body(on), true)?;
+        Ok(true)
+    }
+
     /// Whether the library's copy of a skill is one that Cursio made.
     #[cfg(test)]
     pub fn skill_is_managed(&self, name: &str) -> bool {
@@ -1790,6 +1823,8 @@ mod hostile_tests;
 mod link_tests;
 #[cfg(test)]
 mod helper_words_tests;
+#[cfg(test)]
+mod name_tabs_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

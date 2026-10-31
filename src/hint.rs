@@ -39,6 +39,13 @@ macro_rules! cursio_hint_sender_line {
 }
 
 #[macro_export]
+macro_rules! cursio_hint_name_line {
+    () => {
+        "While you handle the first request that names the work, run `cursio name $CURSIO_PANE fix-login-form` to name this tab: two to four lowercase words joined by hyphens, never a generic label such as `claude`. Replace a generated or generic label, keep one that already names the work, rename it when the task changes. Mention it in a few words, and go on if it fails."
+    };
+}
+
+#[macro_export]
 macro_rules! cursio_hint_text {
     () => {
         concat!(
@@ -73,11 +80,32 @@ pub const PICTURES_LINE: &str = crate::cursio_hint_pictures_line!();
 /// server enforces (`server::guard_answer`): an agent answers a helper's questions, but what a helper asks to be allowed is the user's.
 pub const SENDER_LINE: &str = crate::cursio_hint_sender_line!();
 
+/// The line that asks an agent to name its own tab (`build105`, t1, Rex's words: the name is two to four lowercase words joined by hyphens,
+/// never a generic label; a generated or generic label is replaced, one that names the work is kept, a new task renames it, and a rename
+/// that fails is not worth a word). It is NOT one of the five: it is said only when the person turned on `agents_name_tabs`, and it is a
+/// request that Cursio makes of the agent, so a person who did not ask for it never has it. What the server does with the name is
+/// `workspace/tab_naming.rs`: a name that a person typed is never replaced.
+pub const NAME_LINE: &str = crate::cursio_hint_name_line!();
+
 /// The five lines together, under 920 characters.
 pub const TEXT: &str = crate::cursio_hint_text!();
 
 /// The five lines as a slice.
 pub const LINES: [&str; 5] = [WHERE_LINE, ACT_LINE, PLUGINS_LINE, PICTURES_LINE, SENDER_LINE];
+
+/// The lines of the note: the five, and the one that asks for a name for the tab when `name_tabs`.
+pub fn lines(name_tabs: bool) -> Vec<&'static str> {
+    let mut said = LINES.to_vec();
+    if name_tabs {
+        said.push(NAME_LINE);
+    }
+    said
+}
+
+/// The note as the start of a session says it: its lines, one under the other. With the line for naming off it is `TEXT`, byte for byte.
+pub fn note(name_tabs: bool) -> String {
+    lines(name_tabs).join("\n")
+}
 
 const USAGE: &str = "\
 usage: cursio hint [--json]
@@ -93,18 +121,23 @@ pub fn pane_from_env() -> Option<u32> {
 
 /// What `cursio hint` prints for `pane` (`None` outside a Cursio pane).
 pub fn output_for(pane: Option<u32>, json: bool) -> Option<String> {
+    output_with(pane, json, false)
+}
+
+/// What `cursio hint` prints for `pane`, with the line that asks an agent to name its tab when the person turned `agents_name_tabs` on.
+pub fn output_with(pane: Option<u32>, json: bool, name_tabs: bool) -> Option<String> {
     let pane = pane?;
     if json {
         Some(
             serde_json::json!({
                 "pane": pane,
-                "hint": TEXT,
-                "lines": LINES,
+                "hint": note(name_tabs),
+                "lines": lines(name_tabs),
             })
             .to_string(),
         )
     } else {
-        Some(TEXT.to_string())
+        Some(note(name_tabs))
     }
 }
 
@@ -124,7 +157,7 @@ pub fn command(args: &[String]) -> i32 {
             }
         }
     }
-    if let Some(out) = output_for(pane_from_env(), json) {
+    if let Some(out) = output_with(pane_from_env(), json, crate::config::Config::load().0.agents_name_tabs) {
         println!("{out}");
     }
     0
@@ -186,5 +219,43 @@ mod tests {
         assert_eq!(parsed["lines"][3], PICTURES_LINE);
         assert_eq!(parsed["lines"][4], SENDER_LINE);
         assert_eq!(parsed["lines"].as_array().map(Vec::len), Some(5));
+    }
+
+    // build105 (t1): a sixth line that is said only when the person turned on `agents_name_tabs`. The five stay what they were, so the pins
+    // above are not touched: `TEXT` is still the five lines and still under 920 characters.
+    #[test]
+    fn the_line_that_asks_for_a_name_is_said_only_when_the_person_asked_for_it() {
+        assert_eq!(note(false), TEXT, "off: the note is today's, byte for byte");
+        assert_eq!(lines(false), LINES.to_vec());
+        assert!(!TEXT.contains("cursio name"), "the five lines do not ask for a name");
+        let on = note(true);
+        assert_eq!(on, format!("{TEXT}\n{NAME_LINE}"));
+        assert_eq!(on.lines().count(), 6, "{on}");
+        assert!(NAME_LINE.len() <= 400 && !NAME_LINE.contains('\n'), "one short line, len = {}: {NAME_LINE}", NAME_LINE.len());
+        // Rex's words for it: the shape of the name, what is never a name, what is replaced, what is kept, when it changes, how loud it is.
+        for needle in [
+            "first request that names the work",
+            "`cursio name $CURSIO_PANE ",
+            "two to four lowercase words joined by hyphens",
+            "never a generic label such as `claude`",
+            "Replace a generated or generic label",
+            "keep one that already names the work",
+            "rename it when the task changes",
+            "Mention it in a few words",
+            "go on if it fails",
+        ] {
+            assert!(NAME_LINE.contains(needle), "missing {needle:?} in {NAME_LINE:?}");
+        }
+    }
+
+    #[test]
+    fn cursio_hint_with_the_naming_line_on_prints_six_lines_in_text_and_in_json() {
+        assert_eq!(output_with(Some(4), false, true), Some(note(true)));
+        let json: serde_json::Value = serde_json::from_str(&output_with(Some(4), true, true).expect("in pane 4 json")).expect("valid json");
+        assert_eq!(json["lines"].as_array().map(Vec::len), Some(6));
+        assert_eq!(json["lines"][5], NAME_LINE);
+        assert_eq!(json["hint"], note(true));
+        assert_eq!(output_with(None, false, true), None, "outside a pane it still prints nothing");
+        assert_eq!(output_with(Some(4), true, false), output_for(Some(4), true), "off is what `cursio hint` always printed");
     }
 }

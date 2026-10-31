@@ -1299,6 +1299,12 @@ impl Shell {
                     self.rail.side = *side;
                     self.rail_card = None;
                 }
+                // The skill that agents read through their links says what the switch says: the library's file is rewritten (build105, t1).
+                Pick::AgentsNameTabs(on) => {
+                    if let Err(problem) = crate::library::Library::current().follow_name_tabs(*on) {
+                        eprintln!("cursio: {problem}");
+                    }
+                }
                 _ => {}
             }
         }

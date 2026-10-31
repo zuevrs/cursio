@@ -372,10 +372,21 @@ impl SettingsView {
             self.pick(Pick::TellAgents(true), cx);
         }
         let places = self.setup_places();
+        let name_tabs = self.config.agents_name_tabs;
         self.setup.busy = Some((agent, on));
         self.setup.said.remove(&agent);
         self.setup.task = Some(cx.spawn(async move |this, cx| {
-            let trouble = cx.background_executor().spawn(async move { change(&places, agent, !on) }).await;
+            let trouble = cx
+                .background_executor()
+                .spawn(async move {
+                    let trouble = change(&places, agent, !on);
+                    // A skill that is put in now says what the person's switch for naming tabs says (`build105`, t1).
+                    if on && name_tabs {
+                        let _ = places.library.follow_name_tabs(true);
+                    }
+                    trouble
+                })
+                .await;
             let _ = this.update(cx, |this, cx| {
                 if !trouble.is_empty() {
                     this.setup.said.insert(agent, trouble);

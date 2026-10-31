@@ -18,6 +18,8 @@ pub(super) const SKILL: &str = "cursio";
 /// Title of the switch that toggles `tell_agents` without touching the skill: the second half of what teaching does, named for what
 /// it is and not a second name for the whole.
 const TELL_AGENTS: &str = "Note at the start of a session";
+/// Title of the switch that asks agents to name their own tab (`agents_name_tabs`, `build105`).
+pub(super) const NAME_TABS: &str = "Agents name their tabs";
 /// How far the steppers go: the levels down, and the agents each.
 const LEVELS: (u32, u32) = (1, 3);
 const EACH: (u32, u32) = (1, 12);
@@ -100,6 +102,16 @@ pub(super) fn caps_words(enabled: bool, levels: u32, each: u32) -> String {
     format!("Each agent may have up to {agents} at work, {level} down")
 }
 
+/// What the row of the switch for naming tabs says of it: what agents are asked, with the switch on and off. A name that a person typed is
+/// said in both, since it is what a person wants to know before turning this on.
+pub(super) fn name_tabs_words(on: bool) -> &'static str {
+    if on {
+        "On: agents are asked to name their tab in two to four words. A name that you typed stays."
+    } else {
+        "Off: agents leave the names of your tabs alone. A name that you typed always stays."
+    }
+}
+
 /// What the row of the switch for bringing a tab to the front says of it: what an agent can do with a tab, with the switch on and off.
 pub(super) fn focus_words(on: bool) -> &'static str {
     if on {
@@ -121,6 +133,8 @@ impl SettingsView {
         let may_focus = self.config.agents_may_focus;
         let focus_switch = self.switch("agents-may-focus", may_focus, Pick::AgentsMayFocus, cx);
         let tell_switch = self.switch("tell-agents", self.config.tell_agents, Pick::TellAgents, cx);
+        let name_tabs = self.config.agents_name_tabs;
+        let name_tabs_switch = self.switch("agents-name-tabs", name_tabs, Pick::AgentsNameTabs, cx);
         let levels_stepper = self.stepper(
             "agent-levels",
             levels.to_string(),
@@ -142,6 +156,12 @@ impl SettingsView {
                 Some((SharedString::from("Tells the agent where it is and what it can do. The skill stays when this is off"), theme.text_dim)),
                 "tell agents hint session start cursio",
                 tell_switch,
+            ),
+            self.row_told(
+                NAME_TABS,
+                Some((SharedString::from(name_tabs_words(name_tabs)), theme.text_dim)),
+                "name names naming tab tabs title label rename agents cursio name agents_name_tabs",
+                name_tabs_switch,
             ),
             Item::Heading("Agents that start agents"),
             self.row_told(
@@ -177,9 +197,10 @@ impl SettingsView {
             return String::new();
         }
         format!(
-            "  tell agents: {}\n  agents may focus: {}\n",
+            "  tell agents: {}\n  agents may focus: {}\n  agents name tabs: {}\n",
             if self.config.tell_agents { "on" } else { "off" },
             if self.config.agents_may_focus { "on" } else { "off" },
+            if self.config.agents_name_tabs { "on" } else { "off" },
         )
     }
 
