@@ -4449,3 +4449,8 @@ mod hostile_reconnect_tests;
 #[cfg(test)]
 #[path = "session_slow_snapshot_tests.rs"]
 mod slow_snapshot_tests;
+
+/// A pane that prints faster than a slow window reads is not held up by it, and the window is not cut for it (b480).
+#[cfg(test)]
+#[path = "session_slow_busy_pane_tests.rs"]
+mod slow_busy_pane_tests;

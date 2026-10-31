@@ -114,7 +114,7 @@ pub(super) fn lighten(pane: &Pane) -> usize {
 pub(super) fn window(id: u64) -> (Arc<Client>, mpsc::Receiver<Frame>) {
     let (out, queue) = mpsc::sync_channel::<Frame>(1024);
     let (stream, _far_end) = UnixStream::pair().expect("a pair of sockets");
-    let client = Client { id, out, stream, alive: Arc::new(AtomicBool::new(true)), outside: false, native: false, feeds: AtomicBool::new(false), tabs: false };
+    let client = Client { id, out, stream, alive: Arc::new(AtomicBool::new(true)), outside: false, native: false, feeds: AtomicBool::new(false), tabs: false, lag: Arc::new(Lag::default()) };
     (Arc::new(client), queue)
 }
 
