@@ -613,7 +613,7 @@ impl Workspace {
             .enumerate()
             .map(|(ix, tab)| {
                 let leaves = self.float.panes(tab);
-                let badges = self.badges(&leaves, &agents);
+                let badges = self.badges_told_by_program(&leaves, &agents, cx);
                 let agent_of = |id: PaneId| agents.iter().find(|agent| agent.key == (self.machine.clone(), id));
                 let wants = |id: &PaneId| {
                     self.panes.get(id).is_some_and(|pane| pane.attention || pane.seen == Some(Seen::Asking))

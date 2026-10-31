@@ -357,6 +357,31 @@ pub enum Glyph {
     Editor,
     /// A branch: git, and the screens that are made for it.
     Git,
+    // The programs below have their pictures in `programs` (build101 t1), which says which names each is told by.
+    /// A window cut in panes: tmux, zellij and the other multiplexers.
+    Panes,
+    /// A ship's wheel: kubectl and the tools of a cluster.
+    Helm,
+    /// Blocks put together: terraform and its kin.
+    Blocks,
+    /// A ribbed box: docker and the other container tools.
+    Container,
+    /// A snake: Python, its shells and its scripts.
+    Snake,
+    /// A key: ssh and the other remote shells.
+    Key,
+    /// Six arms from one point: Nix.
+    Snowflake,
+    /// A Z: Zig.
+    Zigzag,
+    /// A hammer: make and the other builders.
+    Hammer,
+    /// A cut stone: Ruby, its shells and its scripts.
+    Gem,
+    /// Three bars: htop and the other monitors of the machine.
+    Bars,
+    /// A crate: cargo and the rest of Rust's tools.
+    Crate,
 }
 
 impl Glyph {
@@ -367,8 +392,41 @@ impl Glyph {
             Glyph::Node => crate::assets::HEXAGON,
             Glyph::Editor => crate::assets::FILE_CODE,
             Glyph::Git => crate::assets::GIT_BRANCH,
+            Glyph::Panes => programs::PANES,
+            Glyph::Helm => programs::HELM,
+            Glyph::Blocks => programs::BLOCKS,
+            Glyph::Container => programs::CONTAINER,
+            Glyph::Snake => programs::SNAKE,
+            Glyph::Key => programs::KEY,
+            Glyph::Snowflake => programs::SNOWFLAKE,
+            Glyph::Zigzag => programs::ZIGZAG,
+            Glyph::Hammer => programs::HAMMER,
+            Glyph::Gem => programs::GEM,
+            Glyph::Bars => programs::BARS,
+            Glyph::Crate => programs::CRATE,
         }
     }
+
+    /// Every glyph there is, for the tests that look at each.
+    #[cfg(test)]
+    pub const ALL: [Glyph; 16] = [
+        Glyph::Prompt,
+        Glyph::Node,
+        Glyph::Editor,
+        Glyph::Git,
+        Glyph::Panes,
+        Glyph::Helm,
+        Glyph::Blocks,
+        Glyph::Container,
+        Glyph::Snake,
+        Glyph::Key,
+        Glyph::Snowflake,
+        Glyph::Zigzag,
+        Glyph::Hammer,
+        Glyph::Gem,
+        Glyph::Bars,
+        Glyph::Crate,
+    ];
 }
 
 /// The picture of the program in the foreground of a pane (`Terminal.process`, the name a person typed it by: a program that runs a
@@ -377,14 +435,14 @@ pub fn program_glyph(process: Option<&str>) -> Glyph {
     let Some(name) = process else {
         return Glyph::Prompt;
     };
-    let name = name.trim().trim_start_matches('-');
-    let name = name.rsplit('/').next().unwrap_or(name).to_ascii_lowercase();
+    let name = programs::program_of(name);
     match name.as_str() {
         "node" | "nodejs" | "npm" | "npx" | "pnpm" | "yarn" | "bun" | "deno" | "tsx" | "ts-node" => Glyph::Node,
         "vim" | "nvim" | "vi" | "view" | "vimdiff" | "nano" | "emacs" | "hx" | "helix" | "micro" | "kak" => Glyph::Editor,
         "git" | "lazygit" | "tig" | "gitui" => Glyph::Git,
         script if [".js", ".mjs", ".cjs", ".ts"].iter().any(|ending| script.ends_with(ending)) => Glyph::Node,
-        _ => Glyph::Prompt,
+        // The rest of the table, which is in its own file (build101 t1): tmux, kubectl, cargo ...
+        other => programs::glyph_of(other).unwrap_or(Glyph::Prompt),
     }
 }
 
@@ -626,7 +684,9 @@ mod tests {
     #[test]
     fn a_program_is_told_by_the_picture_of_its_kind_and_a_shell_or_a_stranger_by_the_prompt() {
         // Nothing in front, the shells (a login shell has a dash before its name) and what the table does not have: `>_`.
-        for name in [None, Some("zsh"), Some("-zsh"), Some("bash"), Some("fish"), Some("make"), Some("cargo"), Some(""), Some("claude")] {
+        // `make` and `cargo` stood in this list until build101 t1 gave each a picture of its own (`programs`): this pin is mended to the new
+        // fact, and `ls` and `curl` are the strangers now.
+        for name in [None, Some("zsh"), Some("-zsh"), Some("bash"), Some("fish"), Some("ls"), Some("curl"), Some(""), Some("claude")] {
             assert_eq!(program_glyph(name), Glyph::Prompt, "{name:?}");
         }
         for name in ["node", "nodejs", "npm", "npx", "pnpm", "yarn", "bun", "deno", "tsx"] {
@@ -653,9 +713,45 @@ mod tests {
     }
 
     #[test]
+    fn the_programs_of_a_terminal_have_pictures_of_their_own_whatever_stands_before_their_names() {
+        // build101 t1: one picture for each kind, by the name as a person typed it: in capitals, with a path, with a wrapper in front.
+        for (said, want) in [
+            ("tmux", Glyph::Panes),
+            ("zellij", Glyph::Panes),
+            ("kubectl", Glyph::Helm),
+            ("terraform", Glyph::Blocks),
+            ("docker", Glyph::Container),
+            ("python3", Glyph::Snake),
+            ("deploy.py", Glyph::Snake),
+            ("ssh", Glyph::Key),
+            ("nix-shell", Glyph::Snowflake),
+            ("zig", Glyph::Zigzag),
+            ("make", Glyph::Hammer),
+            ("ruby", Glyph::Gem),
+            ("htop", Glyph::Bars),
+            ("cargo", Glyph::Crate),
+            ("/usr/local/bin/KUBECTL", Glyph::Helm),
+            ("-tmux", Glyph::Panes),
+            ("sudo kubectl get pods", Glyph::Helm),
+            ("env FOO=1 time cargo build", Glyph::Crate),
+        ] {
+            assert_eq!(program_glyph(Some(said)), want, "{said:?}");
+        }
+        // A name that only begins with one of them, a wrapper with nothing to run, and a program that has no picture are the prompt.
+        for said in ["makeinfo", "sshd", "tmuxinator", "dockerd", "cargo-watch", "sudo", "sudo -n", "go", "make sudo"] {
+            assert_eq!(program_glyph(Some(said)), Glyph::Prompt, "{said:?}");
+        }
+        // What had a picture before keeps it, also behind a wrapper.
+        assert_eq!(program_glyph(Some("sudo nvim")), Glyph::Editor);
+        assert_eq!(program_glyph(Some("emacs")), Glyph::Editor);
+        assert_eq!(program_glyph(Some("time node")), Glyph::Node);
+    }
+
+    #[test]
     fn every_picture_a_program_has_is_in_the_assets_and_no_two_are_alike() {
         use gpui_kit::AssetSource;
-        let all = [Glyph::Prompt, Glyph::Node, Glyph::Editor, Glyph::Git];
+        // The four of the first table and the twelve of `programs` (build101 t1): this pin was a list of four and is the list of all.
+        let all = Glyph::ALL;
         for glyph in all {
             let svg = crate::assets::Assets.load(glyph.path()).unwrap().unwrap_or_else(|| panic!("{glyph:?} has no picture"));
             assert!(svg.starts_with(b"<svg"), "{glyph:?}");
@@ -712,7 +808,10 @@ mod tests {
         for (process, want) in [
             (Some("zsh"), crate::assets::PROMPT),
             (None, crate::assets::PROMPT),
-            (Some("make"), crate::assets::PROMPT),
+            // `make` was the prompt here until build101 t1 drew it a hammer: the pin follows the new fact, `ls` is a stranger now.
+            (Some("ls"), crate::assets::PROMPT),
+            (Some("make"), programs::HAMMER),
+            (Some("kubectl"), programs::HELM),
             (Some("node"), crate::assets::HEXAGON),
             (Some("nvim"), crate::assets::FILE_CODE),
             (Some("git"), crate::assets::GIT_BRANCH),
@@ -756,3 +855,4 @@ mod colours_tests;
 mod painter_tests;
 #[cfg(test)]
 mod word_tests;
+pub(crate) mod programs;
