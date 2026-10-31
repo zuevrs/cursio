@@ -337,6 +337,8 @@ mod palette_tab_tests;
 mod tab_naming;
 #[cfg(all(test, feature = "offscreen"))]
 mod tab_naming_tests;
+// The tabs that the Dock badge adds to the asks when `dock_badge_counts = waiting_and_done` (`build105`, t3).
+mod dock_count;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};

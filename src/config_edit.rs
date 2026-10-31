@@ -353,6 +353,8 @@ pub enum Pick {
     /// Whether the note at the start of a session and the built-in skill ask an agent to name its own tab (`agents_name_tabs`: off
     /// unless the file says on). The window also puts the line into the skill that is in the library, or takes it out (`follow_name_tabs`).
     AgentsNameTabs(bool),
+    /// What the number on the Dock icon counts (`dock_badge_counts`: the asks unless the file says `waiting_and_done`).
+    DockBadgeCounts(crate::config::DockCounts),
 }
 
 /// A number as it is written in the file: what was clicked to, and not the
@@ -610,6 +612,7 @@ impl Pick {
             Pick::KeymapPrefix(Some(key)) => one("", "keymap_prefix", Setting::Text(key.clone())),
             Pick::KeymapPrefix(None) => vec![Change::Unset { table: "", key: "keymap_prefix" }],
             Pick::AgentsNameTabs(on) => one("", "agents_name_tabs", Setting::Bool(*on)),
+            Pick::DockBadgeCounts(counts) => one("", "dock_badge_counts", Setting::Text(counts.word().to_string())),
         }
     }
 

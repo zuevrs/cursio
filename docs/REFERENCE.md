@@ -99,6 +99,7 @@ The window's settings are on `⌘,` and write `~/.config/cursio/config.toml`, ke
 | `menubar_click` | `"bar"` | What a plain click on the menu bar icon opens: `bar` (the quick-entry bar) or `menu` |
 | `rail_everywhere` | `true` | Whether the rail asks to be on every Space, and beside an app that has the whole screen; whether macOS shows it over such an app is for macOS to say (it is believed to allow that only to an app without a Dock icon, which `over_fullscreen` of `[hotkey]` makes Cursio) |
 | `dock_badge` | `true` | Whether the number on the Dock icon says how many agents ask for you, while the window is not in front |
+| `dock_badge_counts` | `"waiting"` | What that number counts: `waiting` (the agents that ask for you) or `waiting_and_done`, which adds each tab whose agent finished or failed and that you have not looked at since, until you do. A tab you are looking at never counts. Needs `dock_badge` on; Settings, Notifications has the same choice |
 | `agents_may_focus` | `false` | Whether an agent may bring a tab to the front of the window (`cursio tab go`, `cursio tab new --focus`) |
 | `resume_agents` | `true` | Whether agents that were running in the panes are resumed in their sessions when Cursio opens with a new session server |
 | `tell_agents` | `false` | Whether Cursio's start-of-session hook tells an agent in a Cursio pane where it is and what it can do |

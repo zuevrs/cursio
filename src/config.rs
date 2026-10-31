@@ -1214,6 +1214,28 @@ impl ThreadSleep {
     }
 }
 
+/// What the number on the Dock icon counts (`dock_badge_counts`, `build105`). `Waiting` is the agents that ask for the person, as it always
+/// was; `WaitingAndDone` adds each tab whose agent finished or failed while nobody looked, until somebody looks at it
+/// (`workspace/dock_count.rs`).
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+pub enum DockCounts {
+    #[default]
+    #[serde(rename = "waiting")]
+    Waiting,
+    #[serde(rename = "waiting_and_done")]
+    WaitingAndDone,
+}
+
+impl DockCounts {
+    /// The word for it, as the config says it.
+    pub fn word(self) -> &'static str {
+        match self {
+            DockCounts::Waiting => "waiting",
+            DockCounts::WaitingAndDone => "waiting_and_done",
+        }
+    }
+}
+
 /// What a program in a pane may do with the clipboard, by the escape sequence OSC 52. Reading it is never allowed: a
 /// program that asks is told it is empty.
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
@@ -1921,6 +1943,10 @@ pub struct Config {
     /// Whether the Dock icon says how many agents ask for the user (the count of the queue of asks), which it does unless this says
     /// `false` (`dock_badge()` is the answer; the file's own word is kept so that a default is not written out).
     pub dock_badge: Option<bool>,
+    /// What that number counts: `waiting` (the default, the asks) or `waiting_and_done`, which adds each tab whose agent finished or failed
+    /// and that nobody has looked at since (`dock_badge_counts()` is the answer; the file's own word is kept so that a default is not
+    /// written out).
+    pub dock_badge_counts: Option<DockCounts>,
     /// Whether a Thread shows what the agent thought, folded in a line, which it does unless this says `false` (`show_thoughts()` is the
     /// answer; the file's own word is kept so that a default is not written out).
     pub show_thoughts: Option<bool>,
@@ -2114,6 +2140,7 @@ impl Default for Config {
             next_waiting: String::new(),
             rail_everywhere: None,
             dock_badge: None,
+            dock_badge_counts: None,
             show_thoughts: None,
             new_page: None,
             retry_failed_turns: None,
@@ -2187,6 +2214,11 @@ impl Config {
     /// Whether the Dock icon carries the number of asks that wait for the user.
     pub fn dock_badge(&self) -> bool {
         self.dock_badge.unwrap_or(true)
+    }
+
+    /// What that number counts: the asks (as it always was), or the asks and each tab whose agent finished or failed unseen.
+    pub fn dock_badge_counts(&self) -> DockCounts {
+        self.dock_badge_counts.unwrap_or_default()
     }
 
     /// What an agent that starts in a Cursio pane is told, or `None` when it is told nothing (`build105`, t1): the note when `tell_agents`
@@ -2943,6 +2975,11 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # sign-in), counted once each wherever it is shown, while the window is not in front. false takes
 # the number away. With over_fullscreen, the menu bar icon carries the number instead of the Dock.
 # dock_badge = true
+
+# What that number counts. "waiting" is the agents that ask for you, as always. "waiting_and_done" adds
+# each tab whose agent finished or failed while you were away and that you have not looked at since,
+# until you do; the tab in front never counts. Needs dock_badge on.
+# dock_badge_counts = "waiting"
 
 # Once a day, when Cursio starts, it asks github.com which version of Cursio is the newest: one request
 # for the page of the latest release, made by curl, with no version number of yours in it. For each
