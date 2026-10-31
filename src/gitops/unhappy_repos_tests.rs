@@ -212,13 +212,15 @@ const HIS_WITH_NEW_GIT: &[(&str, &str, &str)] = &[(
     "switch",
     "git 2.50 and newer ask a `reference-transaction` hook for the move of HEAD too, AFTER `checkout` has written the index and the files: a hook that says no leaves \
      them as the other branch has them and HEAD where it was (`git checkout other --` does the same; `refuse_if_locked` knows of this order for a lock, and a call cannot \
-     know that a hook will say no). To put the files back could lose what the person had changed, so what to say, or whether to put them back, is his",
+     know that a hook will say no). Since fix153 t2 the call SAYS so (`Error::Halfway`, `gitops::halfway`, with the one command that puts the files back, `way_back`) and the \
+     window shows one note and turns the Commit buttons off; the folder is still left as git left it, for to put the files back could lose what the person had changed \
+     (`checkout OLD` does not, `reset --hard` does), so whether the call is to do it itself is still his",
 )];
 
 /// Whether the git that runs this audit asks a `reference-transaction` hook for the move of HEAD that ends a `checkout`, and so stops there, after the folder
 /// and the index were written, when the hook says no. Git 2.39 does not ask for HEAD and the checkout is whole. It is asked of git itself, with a project of its
 /// own and no hook of the person's, once for the whole run; where it cannot be asked (a step of the probe fails) the answer is no, and a cell that is not clean fails.
-fn git_asks_the_hook_for_head() -> bool {
+pub(super) fn git_asks_the_hook_for_head() -> bool {
     static ASKS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ASKS.get_or_init(|| {
         let Some(program) = crate::disk::git() else { return false };

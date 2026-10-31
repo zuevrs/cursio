@@ -36,6 +36,7 @@ impl Workspace {
             let branch = workspace.clone();
             // What git says of that folder for the line over the field that offers the next step (a commit, a push, a pull request).
             let git = workspace.clone();
+            let halfway = workspace.clone();
             chat.update(cx, |chat, cx| {
                 chat.set_terminal_source(std::rc::Rc::new(move |cx: &gpui_kit::App, lines| workspace.upgrade()?.read(cx).nearest_terminal(id, lines, cx)));
                 chat.set_family_source(std::rc::Rc::new(move |cx: &gpui_kit::App| {
@@ -57,6 +58,8 @@ impl Workspace {
                 chat.set_git_source(std::rc::Rc::new(move |cx: &gpui_kit::App, said: &[String]| {
                     git.upgrade().map(|workspace| workspace.read(cx).git_view_of(id, said)).unwrap_or_default()
                 }));
+                // A switch of branch that a hook stopped halfway in the folder of this pane: the pill that offers a commit is off while it stands.
+                chat.set_halfway_source(std::rc::Rc::new(move |cx: &gpui_kit::App| halfway.upgrade()?.read(cx).halfway_words_of(id)));
                 chat.set_side_source(self.side_maker());
                 chat.set_machine(self.machine.clone(), cx);
                 chat.set_plugin_actions(super::plugins::composer_actions_of(&self.plugins), cx);

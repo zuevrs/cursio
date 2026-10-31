@@ -96,6 +96,9 @@ pub(super) enum Do {
     CleanupDelete { names: Vec<String>, force: bool },
     /// Brings back the branches that a clean-up deleted together (`cursio git branches restore`), by the batch it named.
     CleanupRestore { batch: String },
+    /// Whether a switch from `old` to `new` that a hook of the person's stopped is still halfway (`cursio git halfway`): asked after each look at the
+    /// folder while the note of it stands, and what the folder holds of `new` or none is the answer.
+    Halfway { old: String, new: String },
 }
 
 impl Do {
@@ -246,6 +249,12 @@ impl Do {
                 all
             }
             Do::CleanupRestore { batch } => vec!["branches".to_string(), "restore".to_string(), "--".to_string(), batch.clone()],
+            Do::Halfway { old, new } => {
+                let mut all = said(&["halfway"]);
+                opt(&mut all, "--old", old);
+                opt(&mut all, "--new", new);
+                all
+            }
         }
     }
 
@@ -635,6 +644,10 @@ pub(super) fn push_row(branch: &gitops::Branch) -> PushRow {
 /// What an error says in a sentence, and the one command to run when there is one that mends it.
 pub(super) fn explain(error: &gitops::Error) -> (String, Option<String>) {
     use gitops::Error;
+    // A switch that a hook of the person's stopped halfway: the one command that puts the files back, with both names quoted for a shell (b381).
+    if let Error::Halfway { old, new } = error {
+        return (gitops::halfway_words(old, new), Some(gitops::way_back(old, new)));
+    }
     let (words, command): (String, Option<&str>) = match error {
         Error::NoIdentity => (
             "Git does not know who you are, so it cannot sign a commit.".into(),
@@ -922,6 +935,18 @@ impl Kept {
     }
 }
 
+/// A switch of branch that a hook of the person's stopped halfway, in a project: the folder holds the files of `new` and the branch is still `old`. It stands,
+/// with the Commit buttons off, until a look at the folder says that it is whole (`ship_look_halfway`): a person who puts the files back, or goes on to the
+/// branch, ends it, and nothing else does (b381).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Halfway {
+    pub old: String,
+    pub new: String,
+}
+
+/// Why the Commit buttons do nothing while a switch stands halfway, in the words of their tooltip.
+pub(super) const HALFWAY_BLOCK: &str = "The switch stopped halfway: put the files back first";
+
 /// Everything that the Changes view keeps beyond what git says.
 #[derive(Default)]
 pub(super) struct Ship {
@@ -989,6 +1014,10 @@ pub(super) struct Ship {
     pub write: super::ship_text::Writing,
     /// What git says of the folder of each Thread in front, for the line over its field (`git_bar`).
     pub bars: super::git_bar::Bars,
+    /// The switches that a hook stopped halfway, by project: each stands until a look at its folder says it is whole (`Halfway`).
+    pub halfway: std::collections::HashMap<PathBuf, Halfway>,
+    /// The look at the folder that is under way for those.
+    pub halfway_reading: Option<Task<()>>,
     /// A test asks for the polls of the branches by saying so: a window test must never reach a real `gh`.
     #[cfg(test)]
     pub branches_on: bool,
@@ -1291,10 +1320,13 @@ impl Workspace {
                     ship.trouble = None;
                     let news = ship.read.as_ref().map(|read| (&read.root, &read.status, &read.branch_changes, &read.settled))
                         != Some((&root, &status, &branch_changes, &settled));
+                    let looked = root.clone();
                     ship.read = Some(Read { root, status, branch_changes, at: Instant::now(), of, settled });
                     if news {
                         cx.notify();
                     }
+                    // A switch that stands halfway is looked at again whenever the folder is: the person may have put the files back.
+                    self.ship_look_halfway(&looked, cx);
                 }
             }
             Err(error) => {
@@ -1308,6 +1340,44 @@ impl Workspace {
                     ship.read = None;
                 }
             }
+        }
+    }
+
+    /// The switch that a hook of the person's stopped halfway in the project that is shown, while its note stands.
+    pub(super) fn halfway_standing(&self) -> Option<&Halfway> {
+        let root = self.files.tree.as_ref()?.root();
+        self.files.card.ship.halfway.get(root)
+    }
+
+    /// The same for the project of the pane `id` (the Thread's pill over the field turns itself off by it), as the words of the tooltip that say why.
+    pub(in crate::workspace) fn halfway_words_of(&self, id: PaneId) -> Option<String> {
+        self.files.card.ship.halfway.get(&self.branch_folder_of(id)?).map(|_| HALFWAY_BLOCK.to_string())
+    }
+
+    /// After a look at the folder: while a switch stands halfway in it, asks whether it still does. The answer is what ends it: whole means that the person
+    /// put the files back or went on to the branch, and then the note goes and the Commit buttons come back. Where git cannot say (a computer that does
+    /// not answer, a Cursio there that does not know the question) the note stays as it is: a note that goes by itself would let a commit through.
+    fn ship_look_halfway(&mut self, root: &Path, cx: &mut Context<Self>) {
+        let ship = &self.files.card.ship;
+        let Some(standing) = ship.halfway.get(root).cloned().filter(|_| ship.halfway_reading.is_none()) else { return };
+        let Ok((place, _)) = self.ship_target() else { return };
+        let asked = root.to_path_buf();
+        self.files.card.ship.halfway_reading = Some(cx.spawn(async move |this, cx| {
+            let at = asked.clone();
+            let said = cx.background_executor().spawn(async move { ask(&place, &at, &Do::Halfway { old: standing.old, new: standing.new }) }).await;
+            let _ = this.update(cx, |this, cx| this.ship_halfway_read(asked, said, cx));
+        }));
+    }
+
+    /// What the look at a folder that a switch stopped in said: the note goes when the folder is whole.
+    fn ship_halfway_read(&mut self, root: PathBuf, said: Result<Value, gitops::Error>, cx: &mut Context<Self>) {
+        let ship = &mut self.files.card.ship;
+        ship.halfway_reading = None;
+        if let Ok(value) = said
+            && field::<Option<String>>(&value, "halfway") == Some(None)
+            && ship.halfway.remove(&root).is_some()
+        {
+            cx.notify();
         }
     }
 
@@ -1565,6 +1635,14 @@ impl Workspace {
             _ => Where::List,
         };
         match said {
+            // A switch that a hook stopped halfway is ONE note that stands until the folder is whole (`Ship::halfway`), and not a problem that the next thing
+            // done puts away: the folder holds the files of the other branch, and what is done meanwhile must not be taken for the branch's own.
+            Err(gitops::Error::Halfway { old, new }) => {
+                ship.halfway.insert(root.clone(), Halfway { old, new });
+                ship.stale = true;
+                ship.discarding.forget();
+                ship.force = false;
+            }
             Err(error) => {
                 let (words, command) = explain(&error);
                 let output = match (&what, error.output()) {
@@ -1732,6 +1810,10 @@ impl Workspace {
     /// Why the commit does not go, when it does not.
     pub(super) fn ship_blocked(&self, cx: &gpui_kit::App) -> Option<&'static str> {
         let ship = &self.files.card.ship;
+        // A folder that holds the files of another branch under this one: a commit would put them on this one.
+        if self.halfway_standing().is_some() {
+            return Some(HALFWAY_BLOCK);
+        }
         commit_block(ship.staged(), ship.conflicts(), self.ship_text(cx).trim().is_empty(), ship.amend, ship.busy.is_some())
     }
 
@@ -2309,6 +2391,13 @@ impl Workspace {
         ));
         if let Some(note) = &ship.note {
             out.push_str(&format!("ship note: {note}\n"));
+        }
+        if let Some(standing) = self.halfway_standing() {
+            out.push_str(&format!(
+                "ship halfway: {} [run: {}]\n",
+                gitops::halfway_words(&standing.old, &standing.new),
+                gitops::way_back(&standing.old, &standing.new)
+            ));
         }
         if let Some(problem) = &ship.problem {
             out.push_str(&format!(
@@ -3115,3 +3204,6 @@ mod tests {
 #[cfg(test)]
 #[path = "text_folding_branches_tests.rs"]
 mod text_folding_branches_tests;
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "ship_halfway_window_tests.rs"]
+mod halfway_window_tests;

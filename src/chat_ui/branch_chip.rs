@@ -27,11 +27,16 @@ pub struct BranchChip {
 /// remote, nothing asked of GitHub yet).
 pub type BranchSource = Rc<dyn Fn(&App) -> Option<BranchChip>>;
 
-/// What the pills keep for the chip: where to ask, and where the chip was last drawn.
+/// How the window says that a switch of branch stopped halfway in the folder of this pane (b381): the words that say why a commit does nothing, or none. The
+/// pill that offers a commit over the field is off while there are some.
+pub type HalfwaySource = Rc<dyn Fn(&App) -> Option<String>>;
+
+/// What the pills keep for the chip: where to ask, and where the chip was last drawn; and where to ask whether a switch stopped halfway.
 #[derive(Default)]
 pub(super) struct BranchHold {
     source: Option<BranchSource>,
     at: Rc<Cell<Option<gpui_kit::Bounds<gpui_kit::Pixels>>>>,
+    halfway: Option<HalfwaySource>,
 }
 
 /// The colour of the dot for a tone. `waiting` and `done` are the tokens for dots; a failing check is the red that the chip in the head
@@ -49,6 +54,16 @@ impl ChatView {
     /// The window tells how to ask what the chip says for this Thread. Without it there is no chip.
     pub fn set_branch_source(&mut self, source: BranchSource) {
         self.pills.branch.source = Some(source);
+    }
+
+    /// The window tells how to ask whether a switch of branch stopped halfway in this Thread's folder. Without it nothing is.
+    pub fn set_halfway_source(&mut self, source: HalfwaySource) {
+        self.pills.branch.halfway = Some(source);
+    }
+
+    /// Why a commit does nothing now, in the words of a tooltip, while a switch of branch stands halfway in the folder; none when none does.
+    pub fn halfway_now(&self, cx: &App) -> Option<String> {
+        self.pills.branch.halfway.as_ref().and_then(|source| source(cx))
     }
 
     /// What the chip says now, for the places that look at it without drawing it (a script, a test).

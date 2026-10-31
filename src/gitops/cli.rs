@@ -39,6 +39,11 @@ usage: cursio git [--root DIR | --pane PANE] [--json] [--machine NAME] VERB ...
   branches restore [BATCH]    bring back what one `branches delete --yes` deleted, at the tips it had (the newest batch if none
                               is named); a branch whose name is in use again stays as it is
   undo-commit                 take the last commit off the branch, what it changed staged again (not a merge, not the first)
+  halfway --old BRANCH --new BRANCH
+                              whether a switch from the first to the second was stopped halfway (by a hook of yours that refused
+                              the move of HEAD, which git 2.50 and newer ask it for after the files were written): the folder
+                              holds the files of the second and the branch is still the first. Says the name the files are of
+                              (`halfway` in JSON, null where the folder is whole); nothing is changed
   pr [view]                   the pull request of the branch, with its checks
   pr view TARGET | issue view TARGET
                               a pull request or an issue that someone wrote, by its number or its GitHub address: its title,
@@ -563,6 +568,17 @@ fn execute(args: &[String]) -> Result<Said, Told> {
                 switch(root, &branch)?;
                 changed(root, format!("on {branch}\n"))
             }
+        }
+        "halfway" => {
+            let old = line.value("--old")?.ok_or_else(|| Told::Usage("halfway: say the branch the folder was on, with --old".to_string()))?;
+            let new = line.value("--new")?.ok_or_else(|| Told::Usage("halfway: say the branch that was gone to, with --new".to_string()))?;
+            line.rest()?;
+            let held = halfway(root, &old, &new)?;
+            let text = match &held {
+                Some(held) => format!("{}\nTo put the files back: {}\n", halfway_words(&old, held), way_back(&old, held)),
+                None => "the folder is whole\n".to_string(),
+            };
+            Ok(said(text, "halfway", held))
         }
         "undo-commit" => {
             line.rest()?;
