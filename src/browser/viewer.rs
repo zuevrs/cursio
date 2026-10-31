@@ -14,6 +14,8 @@ use super::*;
 #[cfg(windows)]
 use crate::os_socket::Stream as UnixStream;
 
+pub mod passkey;
+
 /// How many of the agent's last actions are told.
 const NOTES: usize = 3;
 /// How many of the page's last console errors and runtime exceptions are kept.
@@ -1284,6 +1286,18 @@ impl Host {
         }
     }
 
+    /// A page that has stood at one address for `passkey::DWELL` is read once, and when it speaks of a passkey or a security key beside a way to
+    /// sign in the window is told (`Header::Passkey`). Nothing of the text is kept or sent: only that it did. Nothing is read of what is not a
+    /// web page (`passkey::Dwell::due`).
+    fn watch_for_a_key(&self, dwell: &mut passkey::Dwell, url: &str, now: Instant, session: &str, out: &Arc<Mutex<UnixStream>>) {
+        if !dwell.due(url, now) {
+            return;
+        }
+        if self.evaluate(session, passkey::PAGE_TEXT).ok().as_ref().and_then(Value::as_str).is_some_and(passkey::asks_for_a_key) {
+            let _ = tell(out, &Header::Passkey { url: url.to_string() });
+        }
+    }
+
     /// A frame goes to the window, and the browser is told it is done with it.
     #[allow(clippy::too_many_arguments)]
     fn deliver(&self, out: &Arc<Mutex<UnixStream>>, session: &str, shot: Shot, sent: &mut Sent, size: (u32, u32), now: &Where) -> Result<(), String> {
@@ -1321,6 +1335,7 @@ impl Host {
         let mut looked_at = Instant::now() - LOOK_EVERY;
         let mut look_now = true;
         let mut ended: Option<String> = None;
+        let mut dwell = passkey::Dwell::default();
 
         while ended.is_none() {
             if self.cdp.gone() {
@@ -1632,6 +1647,10 @@ impl Host {
                 if tell(out, &header).is_err() {
                     ended = Some("the window went away".to_string());
                 }
+            }
+            // A page is not read while it loads: it is read when it has stood.
+            if !now_at.loading {
+                self.watch_for_a_key(&mut dwell, &now_at.url, Instant::now(), &session, out);
             }
         }
         if !self.cdp.gone()
@@ -2586,6 +2605,7 @@ mod tests {
     }
 
     mod wire_doors_tests;
+    mod passkey_tests;
 }
 
 #[cfg(test)]

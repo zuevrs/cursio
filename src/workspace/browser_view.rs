@@ -26,6 +26,8 @@ mod navigation_tests;
 mod field_scheme_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod keys_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod outside_tests;
 use area::Pick;
 
 /// How good the pictures are (JPEG quality): a page is read at this, and a frame is a few tens of kilobytes.
@@ -42,6 +44,8 @@ const RESIZE_AFTER: Duration = Duration::from_millis(250);
 const LOOK_EVERY: Duration = Duration::from_secs(2);
 /// How long what the browser refused is said in the foot of the panel.
 const SAID_FOR: Duration = Duration::from_secs(6);
+/// How many addresses whose card about a passkey was dismissed are remembered.
+const PASSKEY_DISMISSED: usize = 32;
 /// How long after its last action an agent is taken to be driving.
 const DRIVING_FOR: Duration = Duration::from_secs(4);
 /// How long the ring where the agent clicked takes to fade, and how long it stays where nothing fades.
@@ -217,6 +221,10 @@ pub(super) struct Browser {
     /// Redraws once what was said in the foot of the panel has outlived `SAID_FOR`, separate from `clock` so a notice does not
     /// cancel the 40-second fade of what the agent did.
     said_clock: Option<Task<()>>,
+    /// The address of a page that the browser says asks for a passkey or a security key (the card is drawn while that page is the one shown), and
+    /// the addresses whose card was dismissed (the last `PASSKEY_DISMISSED`).
+    passkey: Option<String>,
+    passkey_dismissed: Vec<String>,
 }
 
 impl Browser {
@@ -255,6 +263,8 @@ impl Browser {
             watch: None,
             clock: None,
             said_clock: None,
+            passkey: None,
+            passkey_dismissed: Vec::new(),
         }
     }
 }
@@ -267,6 +277,17 @@ fn shown_address(url: &str) -> String {
     }
     let bare = url.strip_prefix("https://").or_else(|| url.strip_prefix("http://")).unwrap_or(url);
     bare.trim_end_matches('/').to_string()
+}
+
+/// The page that the block shows, as an address that may be handed to the person's own browser (`Open this page in your browser`): an `http` or `https`
+/// address with a host, with no blank, no control character and no `user@` in it, and nothing else. A `file:`, `javascript:`, `data:`, `chrome:` or `about:`
+/// page is never handed to the system from here, and neither is one that dresses a host up as another (`https://example.com@elsewhere/`).
+fn external_page(url: &str) -> Option<String> {
+    let url = url.trim();
+    let rest = url.strip_prefix("https://").or_else(|| url.strip_prefix("http://"))?;
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    let clean = !url.chars().any(|ch| ch.is_whitespace() || ch.is_control()) && !authority.contains('@');
+    (clean && !authority.is_empty() && !authority.starts_with(':')).then(|| url.to_string())
 }
 
 /// What a chip of a tab says: the page's title, or where it is when it has none.
@@ -1273,6 +1294,12 @@ impl Workspace {
                 }
                 Header::Cursor { shape } => {
                     self.browser.cursor = shape;
+                }
+                Header::Passkey { url } => {
+                    if external_page(&url).is_some() && !self.browser.passkey_dismissed.contains(&url) {
+                        self.browser.passkey = Some(url);
+                        cx.notify();
+                    }
                 }
                 Header::Bye { .. } | Header::Frame { .. } => {}
             },
@@ -2367,6 +2394,74 @@ impl Workspace {
                 |this, window, cx| this.toggle_browser_area(window, cx),
                 cx,
             ))
+            // The way out when a page asks for what this browser has not (a passkey, a security key, a saved password): the block cannot see that a page
+            // asked and was refused (`t3` of `build97_p3_threads_browser_computers`), so the way to the person's own browser is on every page that has an address.
+            .children(external_page(&self.browser.at.url).map(|_| {
+                probe::named(
+                    controls::icon_button("browser-open-outside", assets::OPEN, theme)
+                        .tooltip(widgets::tip("Open this page in your browser", Some("Where your passkeys, security keys and saved passwords work"), None, theme))
+                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.browser_open_page_outside(cx))),
+                    || "browser-open-outside".to_string(),
+                )
+            }))
+    }
+
+    /// The card over the foot of the page that says what this block cannot do and offers the person's own browser: the page asked for a passkey or a
+    /// security key (the browser told the window, `Header::Passkey`). It stays while that page is the one shown, until it is dismissed.
+    fn browser_passkey_card(&self, cx: &mut Context<Self>) -> Option<impl IntoElement> {
+        self.browser.passkey.as_deref().filter(|url| *url == self.browser.at.url)?;
+        let theme = self.theme;
+        Some(probe::named(
+            div()
+                .id("browser-passkey-card")
+                .absolute()
+                .bottom(px(10.0))
+                .left(px(12.0))
+                .right(px(12.0))
+                .px(px(12.0))
+                .py(px(7.0))
+                .rounded(px(design::R_CONTROL))
+                .tone(&theme, Tone::Floating)
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap(px(8.0))
+                .text_size(px(12.0))
+                .text_color(theme.text)
+                .child(div().flex_1().min_w_0().child("Passkeys and security keys do not work in this block"))
+                .child(probe::named(
+                    controls::chip("browser-passkey-open", "Open in your browser", theme)
+                        .bright(true)
+                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.browser_open_page_outside(cx))),
+                    || "browser-passkey-open".to_string(),
+                ))
+                .child(probe::named(
+                    controls::icon_button("browser-passkey-dismiss", assets::CLOSE, theme)
+                        .tooltip(widgets::tip("Dismiss", None, None, theme))
+                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.browser_passkey_dismiss(cx))),
+                    || "browser-passkey-dismiss".to_string(),
+                )),
+            || "browser-passkey-card".to_string(),
+        ))
+    }
+
+    /// The card is closed, and not drawn again for that page.
+    fn browser_passkey_dismiss(&mut self, cx: &mut Context<Self>) {
+        if let Some(url) = self.browser.passkey.take() {
+            self.browser.passkey_dismissed.push(url);
+            if self.browser.passkey_dismissed.len() > PASSKEY_DISMISSED {
+                self.browser.passkey_dismissed.remove(0);
+            }
+        }
+        cx.notify();
+    }
+
+    /// `Open this page in your browser`: the page that the block shows goes to the person's own browser. Only an address that `external_page` takes goes (`page_doors_tests`
+    /// names this door); for any other page nothing happens.
+    fn browser_open_page_outside(&self, cx: &mut Context<Self>) {
+        if let Some(url) = external_page(&self.browser.at.url) {
+            cx.open_url(&url);
+        }
     }
 
     /// An icon button of the address bar that switches a way of picking something on the page (Inspect, Area): lit in the tone of a
@@ -2692,6 +2787,7 @@ impl Workspace {
                         &theme,
                     ))
                 })
+                .children(self.browser_passkey_card(cx))
                 .children(self.browser.pick.rect().map(|(x, y, width, height)| {
                     // Where the rectangle is dragged: in the page's own points, as the place for the picture was measured.
                     probe::named(
