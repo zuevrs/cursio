@@ -146,10 +146,11 @@ fn uses(step: &[String], action: &str) -> bool {
     field(step, "uses").is_some_and(|value| value.starts_with(action))
 }
 
-/// The label that a switch falls back to, when `value` is `${{ fromJSON(vars.CI_RUNS_ON || '["label"]') }}` (or with `CI_RUNS_ON_MAC`).
-fn switch_label(value: &str) -> Option<String> {
+/// The label that a switch falls back to, when `value` is `${{ fromJSON(vars.NAME || '["label"]') }}` and NAME is one of `names`
+/// (`CI_RUNS_ON_MAC` or `CI_RUNS_ON` for every job that may run on our Mac; `CI_WINDOWS_RUNS_ON` for the one on a Windows machine).
+fn switch_label(value: &str, names: &[&str]) -> Option<String> {
     let rest = value.strip_prefix("${{ fromJSON(vars.")?;
-    let rest = rest.strip_prefix("CI_RUNS_ON_MAC").or_else(|| rest.strip_prefix("CI_RUNS_ON"))?;
+    let rest = names.iter().find_map(|name| rest.strip_prefix(name))?;
     let label = rest.strip_prefix(" || '[\"")?.strip_suffix("\"]') }}")?;
     Some(label.to_string())
 }
@@ -161,7 +162,16 @@ const HOSTED_LABELS: &[(&str, &str, &str)] = &[
     (".github/workflows/ci.yml", "dependencies", "ubuntu-24.04"),
     (".github/workflows/release.yml", "dmg", "macos-15"),
     (".github/workflows/release.yml", "draft", "ubuntu-24.04"),
+    // build114 (windows.yml): the compile check runs where ci.yml's linux job runs; the native job is for a Windows machine.
+    (".github/workflows/windows.yml", "windows_check", "ubuntu-24.04"),
+    (".github/workflows/windows.yml", "windows", "windows-2025"),
 ];
+
+/// The one job that runs on a Windows machine and never on our Mac (build114): it reads its runner from CI_WINDOWS_RUNS_ON, so the
+/// variable that sends every other job to the Mac mini does not send it there, and it does not run the Mac's lock script (`wait_quiet.sh`
+/// is written for the mini's /private/tmp and its marker). It is dormant until that variable names a machine. A job added to this list is a
+/// new fact for the owner to look at, not a quiet edit.
+const ON_A_WINDOWS_MACHINE: &[(&str, &str)] = &[(".github/workflows/windows.yml", "windows")];
 
 /// The jobs that have no checkout and so no guard: the guard is a script of the repository. The draft release runs nothing but `gh`
 /// and holds the one right to write (`outbound_tests::release` pins that it checks nothing out).
@@ -177,8 +187,10 @@ fn every_runs_on_goes_through_the_variable_and_falls_back_to_githubs_own_runner(
     for (path, text) in workflows() {
         for job in jobs(&text) {
             let value = job.key("runs-on").unwrap_or_else(|| panic!("{path}: job `{}` has no runs-on", job.id));
-            let label = switch_label(&value).unwrap_or_else(|| {
-                panic!("{path}: job `{}` runs-on is `{value}`; it is to be `${{{{ fromJSON(vars.CI_RUNS_ON || '[\"label\"]') }}}}` so that a variable can send it to our own machine", job.id)
+            // The job on a Windows machine reads CI_WINDOWS_RUNS_ON and no other job may; the others read CI_RUNS_ON.
+            let names: &[&str] = if ON_A_WINDOWS_MACHINE.contains(&(path.as_str(), job.id.as_str())) { &["CI_WINDOWS_RUNS_ON"] } else { &["CI_RUNS_ON_MAC", "CI_RUNS_ON"] };
+            let label = switch_label(&value, names).unwrap_or_else(|| {
+                panic!("{path}: job `{}` runs-on is `{value}`; it is to be `${{{{ fromJSON(vars.CI_RUNS_ON || '[\"label\"]') }}}}` so that a variable can send it to our own machine (the job of ON_A_WINDOWS_MACHINE reads `vars.CI_WINDOWS_RUNS_ON` instead)", job.id)
             });
             let want = HOSTED_LABELS
                 .iter()
@@ -287,6 +299,12 @@ fn every_job_that_checks_out_starts_with_the_quiet_guard_and_lets_go_at_the_end(
                 continue;
             };
             assert_eq!(at, 0, "{path}: job `{}`: the checkout is the first step (the guard is a file of the repository)", job.id);
+            if ON_A_WINDOWS_MACHINE.contains(&(path.as_str(), job.id.as_str())) {
+                // It never reaches our Mac (its runner is CI_WINDOWS_RUNS_ON, pinned above), so there is no quiet window to wait for and no lock to
+                // let go; the script that does both is the mini's and must not be among its steps.
+                assert!(!steps.iter().flatten().any(|line| line.contains("wait_quiet")), "{path}: job `{}` runs on a Windows machine and cannot run the Mac's lock script", job.id);
+                continue;
+            }
             let guard = steps.get(1).unwrap_or_else(|| panic!("{path}: job `{}` has no step after the checkout", job.id));
             assert_eq!(field(guard, "run").as_deref(), Some("bash release/runner/wait_quiet.sh"), "{path}: job `{}`: the step after the checkout waits for the quiet mini", job.id);
             assert_eq!(field(guard, "if").as_deref(), Some("runner.environment == 'self-hosted'"), "{path}: job `{}`: the guard is for our own runner only", job.id);
@@ -318,8 +336,8 @@ fn what_is_for_githubs_image_stays_off_our_own_runner() {
             }
         }
     }
-    assert_eq!(caches, 3, "the cache action is used by the linux, macos and dmg jobs, and by no other");
-    assert_eq!(toolchains, 3, "the toolchain action is used by the linux, macos and dmg jobs, and by no other");
+    assert_eq!(caches, 5, "the cache action is used by the linux, macos and dmg jobs and by windows_check and windows of windows.yml (build114), and by no other");
+    assert_eq!(toolchains, 5, "the toolchain action is used by the linux, macos and dmg jobs and by windows_check and windows of windows.yml (build114), and by no other");
     let ci = read(".github/workflows/ci.yml");
     let all = jobs(&ci);
     let dependencies = the_job(&all, "dependencies");

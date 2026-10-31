@@ -1,0 +1,151 @@
+name: Windows
+
+# What runs here, and why it is a file of its own (ci.yml is not touched):
+#
+# * windows_check, on every push, every pull request of THIS repository and once a week: does Cursio still COMPILE for Windows? It
+#   needs no Windows machine: `cargo check --target x86_64-pc-windows-msvc` runs on the machine that runs ci.yml's linux job (our own
+#   Mac when the repository variable CI_RUNS_ON says so, GitHub's Ubuntu when it does not), so it costs Linux minutes or nothing and not
+#   Windows minutes. release/windows/check.sh counts the errors in three shapes (headless, window, test code) and
+#   release/windows/ratchet.sh compares them with the three numbers of .github/windows-errors.txt: a number that grows is a red
+#   job, a number that falls is told and the file is lowered. Until the numbers are 0 0 0 the job holds the line; it does not say Windows works.
+# * windows, the build and the check on a real Windows machine. DORMANT: it does not run until the repository variable
+#   CI_WINDOWS_RUNS_ON names a machine, a JSON list of runner labels, for example ["self-hosted","windows","cursio-pc"] (the small
+#   Windows 11 PC, set up by release/windows/setup_pc.ps1, docs/WINDOWS_PC.md) or ["windows-2025"] (GitHub's own, once its billing works).
+#   What it blocks and what it runs is set by three more variables and needs no commit to change: WINDOWS_BLOCKING (a red here is a red
+#   pull request), WINDOWS_CLIPPY (also clippy) and WINDOWS_TESTS (also the tests); each is `true` or not set. release/windows/GATE.md says
+#   the whole list of variables.
+#
+# The two rules of ci.yml hold here as well, and src/workflow_tests.rs pins them: a pull request from a FORK never reaches our own Mac,
+# and a job on our own Mac waits for the quiet window first and lets the one lock go at the end (release/runner/wait_quiet.sh). The job
+# on a Windows machine never runs that guard, which is a script of the Mac mini; it reads its runner from CI_WINDOWS_RUNS_ON, never
+# from CI_RUNS_ON, so a variable that sends the Linux job to our Mac does not send this one there.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: "47 5 * * 1"
+
+concurrency:
+  group: windows-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # ci.yml sets `always`: a colour code inside a line would hide the word `error` from the count of check.sh.
+  CARGO_TERM_COLOR: never
+  # The compiler the code is tested with: keep equal to RUST_VERSION of ci.yml (see rust-version in Cargo.toml).
+  RUST_VERSION: "1.95"
+
+permissions:
+  contents: read
+
+jobs:
+  windows_check:
+    name: Windows (compile check, from this machine)
+    # The `if:` of the linux job of ci.yml: with our own runner set, a pull request of a fork does not run here.
+    if: vars.CI_RUNS_ON == '' || github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '["ubuntu-24.04"]') }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The run's token stays out of .git/config: cargo runs the build scripts of every crate, and none of them needs it.
+          persist-credentials: false
+      - name: Wait for a quiet Mac
+        if: runner.environment == 'self-hosted'
+        run: bash release/runner/wait_quiet.sh
+      # GitHub's machines have no compiler of ours: the action installs it, and the Windows standard library with it (`targets`).
+      - uses: dtolnay/rust-toolchain@master
+        if: runner.environment == 'github-hosted'
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
+          targets: x86_64-pc-windows-msvc
+      # Our own Mac: its toolchain is the machine's own (the linux job of ci.yml says why the action is not used there). Cargo goes
+      # through mbx as the local gate does, and the Windows target is added the way the Linux one is.
+      - name: This Mac's build tools and the Windows target
+        if: runner.environment == 'self-hosted'
+        shell: bash
+        run: |
+          shim="$HOME/Library/Application Support/mbx/bin"
+          if [ -x "$shim/cargo" ]; then
+            echo "$shim" >> "$GITHUB_PATH"
+            echo "cargo goes through mbx"
+          else
+            echo "::warning::there is no mbx shim at $shim: the check goes on with plain cargo"
+          fi
+          rustup target add x86_64-pc-windows-msvc
+      - uses: Swatinem/rust-cache@v2
+        if: runner.environment == 'github-hosted'
+        with:
+          key: windows-check
+      # The three shapes. A step here never stops the job by itself: all three run, and the step after them decides. Each writes its text
+      # to target/windows-check/ (release/windows/check.sh says how it counts, and why the window shape needs two stand-ins).
+      - name: Headless shape (the session server and every verb)
+        id: headless
+        continue-on-error: true
+        run: bash release/windows/check.sh headless
+      - name: Window shape (with two stand-ins that only a check needs)
+        id: window
+        continue-on-error: true
+        run: bash release/windows/check.sh window
+      - name: Test code, headless shape
+        id: tests
+        continue-on-error: true
+        run: bash release/windows/check.sh tests
+      - name: The numbers must not grow
+        run: bash release/windows/ratchet.sh
+      - name: What cargo said
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-check-output
+          path: target/windows-check/windows-*.txt
+      - name: Let the Mac go
+        if: always() && runner.environment == 'self-hosted'
+        run: bash release/runner/wait_quiet.sh release
+
+  windows:
+    name: Windows (native)
+    # DORMANT until a machine is named: see the note at the top. A pull request of a fork never reaches a machine of ours.
+    if: vars.CI_WINDOWS_RUNS_ON != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ${{ fromJSON(vars.CI_WINDOWS_RUNS_ON || '["windows-2025"]') }}
+    # Until the tree is green here it counts and does not block; the variable WINDOWS_BLOCKING=true makes it block, with no commit.
+    continue-on-error: ${{ vars.WINDOWS_BLOCKING != 'true' }}
+    defaults:
+      run:
+        # Git for Windows' bash: the hosted image has it, and the small PC gets it from release/windows/setup_pc.ps1.
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      # GitHub's machines have no compiler of ours. The small PC has its own, put there by setup_pc.ps1, and keeps it.
+      - uses: dtolnay/rust-toolchain@master
+        if: runner.environment == 'github-hosted'
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        if: runner.environment == 'github-hosted'
+        with:
+          key: windows
+      - name: Check, no window
+        run: cargo check --locked --release --no-default-features
+      - name: Check, with the window
+        # Needs the MSVC linker and the Windows SDK. gpui-pre-windows finds fxc.exe by GPUI_FXC_PATH, then by PATH, then by the SDK's
+        # registry key (`find_fxc_compiler` in its build.rs), so a machine with the SDK installed needs no special prompt.
+        run: cargo check --locked --release
+      - name: Clippy, no window
+        if: vars.WINDOWS_CLIPPY == 'true'
+        run: cargo clippy --locked --release --all-targets --no-default-features -- -D warnings
+      - name: Tests, no window
+        # Only once the tests that need a Unix are marked: until then the test code does not compile here (the third number of
+        # .github/windows-errors.txt is how many errors it still has).
+        if: vars.WINDOWS_TESTS == 'true'
+        env:
+          # The tests read the settings of whoever runs them: an empty file, as the linux job of ci.yml gives.
+          CURSIO_CONFIG: ${{ runner.temp }}\cursio-config.toml
+        run: |
+          : > "$RUNNER_TEMP/cursio-config.toml"
+          cargo test --locked --release --no-default-features
