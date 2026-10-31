@@ -247,7 +247,7 @@ mod tests {
         let cut = stem_of(&words);
         assert!(cut == "a".repeat(46) || cut.ends_with(family), "no half of a family: {cut:?}");
         let flags = "\u{1F1F7}\u{1F1FA}".repeat(40);
-        assert!(stem_of(&flags).chars().count() % 2 == 0, "a flag is two letters, and half of one is no flag");
+        assert!(stem_of(&flags).chars().count().is_multiple_of(2), "a flag is two letters, and half of one is no flag");
         assert_eq!(stem_of("\u{5E9}\u{5DC}\u{5D5}\u{5DD} image"), "\u{5E9}\u{5DC}\u{5D5}\u{5DD} image", "right to left words are kept as they are");
         assert_eq!(stem_of("cafe\u{301}"), "cafe\u{301}", "a letter keeps its accent");
     }

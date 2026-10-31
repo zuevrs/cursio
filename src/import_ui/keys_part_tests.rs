@@ -47,7 +47,8 @@ fn open(cx: &mut TestAppContext, found: Vec<KeyFound>, config: &Path) -> (AnyWin
 
 /// Waits for the files to be read: they are read on a thread of their own, and what it says comes back to the window.
 fn heard(cx: &mut TestAppContext, view: &Entity<ImportView>) {
-    for _ in 0..2000 {
+    let until = std::time::Instant::now() + crate::testkit::slack_for(std::time::Duration::from_secs(10));
+    while std::time::Instant::now() < until {
         cx.run_until_parked();
         if !cx.update(|cx| view.read(cx).keys.reading) {
             return;

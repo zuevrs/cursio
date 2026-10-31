@@ -199,10 +199,13 @@ fn cut_after(bytes: &[u8], end: usize) -> Vec<u8> {
     cut
 }
 
+/// What `prepare` gives: the pixels, the size that the picture's header says, and whether they came in more than one frame.
+type Prepared = (Arc<RenderImage>, (u32, u32), bool);
+
 /// What the viewer decodes of a picture, read off the thread that draws: the picture's own bytes, the size that its header says (a
 /// header that says more than `MOST_SIDE` or `MOST_PIXELS` is not decoded, nor is one that says nothing), the pixels, and whether they
 /// came in more than one frame (only the first is decoded). The words of a picture that cannot be shown are its error.
-fn prepare(picture: &ThreadPicture, svg: gpui_kit::SvgRenderer) -> Result<(Arc<RenderImage>, (u32, u32), bool), String> {
+fn prepare(picture: &ThreadPicture, svg: gpui_kit::SvgRenderer) -> Result<Prepared, String> {
     let image = picture.read().map_err(|error| format!("The picture could not be opened: {}.", crate::io_words::why(&error)))?;
     let Some((width, height)) = pictures::pixels_of(&image.bytes) else {
         return Err("This picture is too large to be shown here, or it cannot be read.".to_string());
@@ -315,7 +318,7 @@ impl PictureViewer {
     }
 
     /// A point of the window, as points from the middle of the area.
-    fn from_middle(&self, at: gpui_kit::Point<gpui_kit::Pixels>) -> (f32, f32) {
+    fn offset_from_middle(&self, at: gpui_kit::Point<gpui_kit::Pixels>) -> (f32, f32) {
         let seen = self.seen.get();
         (f32::from(at.x) - seen.origin.0 - seen.area.0 / 2.0, f32::from(at.y) - seen.origin.1 - seen.area.1 / 2.0)
     }
@@ -344,7 +347,7 @@ impl PictureViewer {
         let delta = event.delta.pixel_delta(px(LINE));
         let up = f32::from(delta.y);
         if up != 0.0 {
-            let about = self.from_middle(event.position);
+            let about = self.offset_from_middle(event.position);
             self.zoom_by((up * WHEEL).exp(), about, cx);
         }
         cx.stop_propagation();
@@ -429,7 +432,7 @@ impl Render for PictureViewer {
             crate::probe::named(
                 crate::controls::icon_button(id, icon, theme)
                     .tip(tip, None)
-                    .on_click(move |_: &ClickEvent, _, cx| this.update(cx, |this, cx| then(this, cx))),
+                    .on_click(move |_: &ClickEvent, _, cx| this.update(cx, then)),
                 move || id.to_string(),
             )
         };

@@ -98,7 +98,7 @@ fn open_in(cx: &mut TestAppContext, picture: ThreadPicture, size: (f32, f32)) ->
 
 fn viewer_window(cx: &mut TestAppContext, picture: ThreadPicture, size: (f32, f32)) -> (WindowGuard, AnyWindowHandle, Entity<PictureViewer>) {
     let guard = crate::probe::lock_window();
-    cx.update(|cx| gpui_kit::init(cx));
+    cx.update(gpui_kit::init);
     let (handle, view) = open_in(cx, picture, size);
     (guard, handle, view)
 }
@@ -111,7 +111,7 @@ fn said(cx: &mut TestAppContext, view: &Entity<PictureViewer>) -> String {
 /// The shift in what the sheet says: how far the middle of the picture is from the middle of the area, in points.
 fn shift_of(words: &str) -> (f32, f32) {
     let after = words.split("shift ").nth(1).unwrap_or_else(|| panic!("no shift in {words:?}"));
-    let mut numbers = after.split(|c: char| c == ' ' || c == ',' || c == '\n').filter_map(|part| part.parse::<f32>().ok());
+    let mut numbers = after.split([' ', ',', '\n']).filter_map(|part| part.parse::<f32>().ok());
     (numbers.next().unwrap_or(f32::NAN), numbers.next().unwrap_or(f32::NAN))
 }
 

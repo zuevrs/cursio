@@ -337,7 +337,7 @@ fn a_file_of_five_megabytes_is_met_whatever_it_holds() {
             let started = std::time::Instant::now();
             let got = read(text);
             well_formed(name, &got);
-            assert!(started.elapsed().as_secs() < 60, "{name} took {:?}", started.elapsed());
+            assert!(started.elapsed() < crate::testkit::slack_for(std::time::Duration::from_secs(60)), "{name} took {:?}", started.elapsed());
         }
     }
     let long_line = tmux(&format!("bind c new-window {}\nbind n next-window\n", "x".repeat(5000)));

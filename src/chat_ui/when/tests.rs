@@ -294,7 +294,7 @@ fn a_conversation_of_fifty_thousand_messages_costs_a_look_what_the_new_ones_cost
     for step in 0..2_000u64 {
         whens.look(&items, 0, 0, later(t0, 500_000 + step), at(OCT_28 + 90_000));
     }
-    assert!(began.elapsed() < Duration::from_secs(5), "2,000 looks took {:?}", began.elapsed());
+    assert!(began.elapsed() < crate::testkit::slack_for(Duration::from_secs(5)), "2,000 looks took {:?}", began.elapsed());
     assert_eq!(whens.of(49_999, &items), Some(at(OCT_28 + 24_999)));
 }
 
@@ -438,5 +438,5 @@ fn a_conversation_of_fifty_thousand_messages_asks_for_a_line_at_the_cost_of_a_lo
     for place in (0..50_000).step_by(997) {
         assert_eq!(whens.begins_day(place, &items, &utc), None);
     }
-    assert!(started.elapsed() < Duration::from_millis(500), "asking for a few lines of a long Thread does not walk it: {:?}", started.elapsed());
+    assert!(started.elapsed() < crate::testkit::slack_for(Duration::from_millis(500)), "asking for a few lines of a long Thread does not walk it: {:?}", started.elapsed());
 }

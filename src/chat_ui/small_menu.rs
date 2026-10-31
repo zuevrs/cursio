@@ -7,11 +7,14 @@
 use super::*;
 use std::rc::Rc;
 
+/// What a line of the menu does when it is picked.
+type Run = Rc<dyn Fn(&mut Window, &mut App)>;
+
 /// One line of the menu: its words, the end of the name that a script presses it by (`{menu}-{name}`) and what it does.
 pub(super) struct Line {
     pub(super) label: &'static str,
     pub(super) name: &'static str,
-    pub(super) run: Rc<dyn Fn(&mut Window, &mut App)>,
+    pub(super) run: Run,
 }
 
 impl Line {

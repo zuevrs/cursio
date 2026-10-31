@@ -161,8 +161,8 @@ impl Whens {
         self.looked = items.len();
         // A place that holds no message now (a message that waits for its turn took the place of one that was moved) keeps nothing that was said of
         // the one before it: what is taken from the queue into it is a message that comes at that moment.
-        for place in start..items.len() {
-            if !is_message(&items[place]) {
+        for (place, item) in items.iter().enumerate().skip(start) {
+            if !is_message(item) {
                 self.at.remove(&place);
                 self.told_again.remove(&place);
             }

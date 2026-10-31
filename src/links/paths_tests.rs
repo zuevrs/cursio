@@ -242,5 +242,5 @@ fn a_line_of_a_million_characters_is_read_once_and_has_no_path_in_it() {
     feed(&mut term, &format!("{}\r\n", "x".repeat(50_000)));
     let began = std::time::Instant::now();
     assert!(file_at(&term, at(2, 5), &root).is_none());
-    assert!(began.elapsed() < std::time::Duration::from_secs(2), "{:?}", began.elapsed());
+    assert!(began.elapsed() < crate::testkit::slack_for(std::time::Duration::from_secs(2)), "{:?}", began.elapsed());
 }
