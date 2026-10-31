@@ -291,3 +291,5 @@ mod keys_door;
 mod visits_walk;
 mod terminal_command;
 mod pane_style_row;
+mod theme_pair_fit;
+mod theme_pair_hostile;

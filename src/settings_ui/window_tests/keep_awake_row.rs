@@ -44,7 +44,7 @@ fn the_appearance_page_has_one_row_after_the_login_item_with_the_one_line_that_s
                 "the one line under it: what is held and what is not"
             );
             assert_eq!(hint.map(|(_, colour)| colour), Some(view.theme.text_dim), "in the colour of every hint");
-            assert!(!rows[at[0]].tall && rows[at[0]].flip.is_none(), "a row of one line and a choice, not a switch");
+            assert!(rows[at[0]].fit == crate::settings_ui::RowFit::Line && rows[at[0]].flip.is_none(), "a row of one line and a choice, not a switch");
         })
     })
     .unwrap();
