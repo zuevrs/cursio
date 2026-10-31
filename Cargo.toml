@@ -22,6 +22,9 @@ unicode-width = "0.2"
 # Where a text may be cut: between whole clusters (a family of emoji, a flag, a letter with its accents), never inside one (src/graphemes.rs).
 # The window's libraries have it in the build already, at this version.
 unicode-segmentation = "1.13.3"
+# Two spellings of one letter are one in a search (`й` as one character and as `и` and a breve, `é` as one and as `e` and an acute): both sides
+# go into NFC (src/fold.rs). The window's libraries (`url`, through `idna`) have this crate in the build already, at this version.
+icu_normalizer = { version = "2.3", default-features = false, features = ["compiled_data"] }
 # The window.
 gpui-kit = { version = "0.7", optional = true }
 futures = { version = "0.3", optional = true }

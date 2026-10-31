@@ -190,6 +190,14 @@ pub fn run(surface: &str, golden: &str, deviations: &[&str], mut ask: impl FnMut
     done
 }
 
+/// Whether `range` begins and ends on the edges of the clusters of `text` (UAX #29, read here by the crate that reads them and not by `graphemes`, so that the
+/// check does not lean on what it checks, and in the headless build too): a mark is never the half of a letter, of a family or of a flag.
+fn on_cluster_edges(text: &str, range: &Range<usize>) -> bool {
+    use unicode_segmentation::UnicodeSegmentation;
+    let edges: Vec<usize> = text.grapheme_indices(true).map(|(at, _)| at).chain(std::iter::once(text.len())).collect();
+    edges.binary_search(&range.start).is_ok() && edges.binary_search(&range.end).is_ok()
+}
+
 /// What is wrong with the marks of one text, or nothing.
 fn fault_in_marks(text: &str, marked: &[Range<usize>]) -> Option<String> {
     let mut last_end = 0;
@@ -206,6 +214,57 @@ fn fault_in_marks(text: &str, marked: &[Range<usize>]) -> Option<String> {
         last_end = range.end;
     }
     None
+}
+
+/// One letter in its two spellings, and the queries that must not find half of a letter or fail at nothing: what a place that looks for a person's
+/// words through `crate::fold` is held against besides the table (fix153 t3). `é` as one character and as `e` and an acute, `ё` as one and as `е` and
+/// a diaeresis (the two forms that a Mac and a keyboard give), a query that is only a combining mark, and a query that is empty.
+pub const SPELLINGS: &[Pair] = &[
+    pair!("fr_acute_one_in_text_two_in_query", "Caf\u{e9} noir", "cafe\u{301}", Yes),
+    pair!("fr_acute_two_in_text_one_in_query", "Cafe\u{301} noir", "caf\u{e9}", Yes),
+    pair!("ru_yo_one_in_text_two_in_query", "\u{401}лка", "\u{435}\u{308}лка", Yes),
+    pair!("ru_yo_two_in_text_one_in_query", "\u{435}\u{308}лка", "\u{451}лка", Yes),
+    pair!("lone_mark_in_a_letter_of_one", "caf\u{e9}", "\u{301}", No),
+    pair!("lone_mark_in_a_letter_of_two", "cafe\u{301}", "\u{301}", No),
+    pair!("empty_query_in_a_letter_of_one", "caf\u{e9}", "", Maybe),
+    pair!("empty_query_in_a_letter_of_two", "cafe\u{301}", "", Maybe),
+];
+
+/// Holds `ask` against `SPELLINGS`: each pair is found or not as its `Reader` says, a mark lies on whole letters (a letter that was two characters
+/// is marked whole, never its base or its mark alone), nothing panics, and an empty query does the same with the letter in either spelling.
+pub fn spellings(surface: &str, mut ask: impl FnMut(&Pair) -> Outcome) {
+    let (mut wrong, mut empty) = (Vec::new(), Vec::new());
+    for pair in SPELLINGS {
+        let outcome = match catch_unwind(AssertUnwindSafe(|| ask(pair))) {
+            Ok(outcome) => outcome,
+            Err(_) => {
+                wrong.push(format!("{}: panicked", pair.name));
+                continue;
+            }
+        };
+        let shown = outcome.shown.as_deref().unwrap_or(pair.text);
+        if let Some(fault) = fault_in_marks(shown, &outcome.marked) {
+            wrong.push(format!("{}: {fault}", pair.name));
+        }
+        for range in &outcome.marked {
+            if !on_cluster_edges(shown, range) {
+                wrong.push(format!("{}: the mark {range:?} is half a letter of {shown:?}", pair.name));
+            }
+        }
+        println!("FOLDING {surface} | {} | {} | {:?}", pair.name, if outcome.found { 'Y' } else { '-' }, outcome.marked);
+        match pair.reader {
+            Reader::Yes if !outcome.found => wrong.push(format!("{}: not found", pair.name)),
+            Reader::No if outcome.found => wrong.push(format!("{}: found", pair.name)),
+            _ => {}
+        }
+        if pair.query.is_empty() {
+            empty.push(outcome.found);
+        }
+    }
+    if empty.windows(2).any(|two| two[0] != two[1]) {
+        wrong.push(format!("an empty query does {empty:?} with the letter in its two spellings"));
+    }
+    assert!(wrong.is_empty(), "{surface}:\n  {}", wrong.join("\n  "));
 }
 
 /// Ten thousand entries of what a person has: the texts of the table, numbered so that none is another's, and a few that are

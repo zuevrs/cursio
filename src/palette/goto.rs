@@ -2,7 +2,7 @@
 //! candidates are scored and put in order, how many rows each kind gets, and what was picked lately. Nothing here draws
 //! or knows a window: it works on text, so that it can be tried on fifty thousand files.
 
-use super::{firm, fuzzy, loose, lower};
+use super::{firm, fuzzy_folded, loose, lower};
 
 // ---- the kinds of thing, and the prefixes that narrow to them ----------------------------------------------------
 
@@ -250,9 +250,11 @@ pub struct Wanted {
 
 impl Wanted {
     pub fn new(query: &str) -> Wanted {
+        // In the one form (`fold::form`): a letter and its mark, typed, are the letter that is one character in a name, and the other way about.
+        let query = crate::fold::form(query);
         let letters: Vec<char> = query.chars().filter(|ch| !ch.is_whitespace()).map(lower).collect();
         let ascii = letters.iter().all(char::is_ascii).then(|| letters.iter().map(|ch| *ch as u8).collect());
-        Wanted { query: query.to_string(), letters, ascii }
+        Wanted { query: query.into_owned(), letters, ascii }
     }
 
     pub fn is_empty(&self) -> bool {
@@ -270,18 +272,21 @@ impl Wanted {
         {
             return score_ascii(want, text.as_bytes());
         }
-        let (score, positions) = fuzzy(&self.query, text)?;
-        Some((score, firm(text, &positions)))
+        // The text in the one form too, and `firm` reads it as it is: a letter that was two characters is one, and no mark stands for a boundary.
+        let text = crate::fold::form(text);
+        let (score, positions) = fuzzy_folded(&self.query, &text)?;
+        Some((score, firm(&text, &positions)))
     }
 
     /// The text is the letters, and nothing else (but spaces, and capitals).
     fn is_exactly(&self, text: &str) -> bool {
-        text.chars().filter(|ch| !ch.is_whitespace()).map(lower).eq(self.letters.iter().copied())
+        crate::fold::form(text).chars().filter(|ch| !ch.is_whitespace()).map(lower).eq(self.letters.iter().copied())
     }
 
     /// The text begins with the letters (not counting spaces).
     fn is_begun_by(&self, text: &str) -> bool {
         let mut letters = self.letters.iter();
+        let text = crate::fold::form(text);
         let mut chars = text.chars().filter(|ch| !ch.is_whitespace()).map(lower);
         letters.all(|letter| chars.next() == Some(*letter))
     }
@@ -831,6 +836,13 @@ mod tests {
         assert!(rank("a", all.iter().map(|title| Cand { title, detail: "", keywords: "" }), 0).best.is_empty());
     }
 
+    /// What the old function (`fuzzy_folded` and `firm`, with places that are counted in chars) says of a query in a text, both in the one form as the
+    /// window's `fuzzy` holds them before it looks: the score that `Wanted` is held up against.
+    fn by_the_old_function(query: &str, text: &str) -> Option<(i32, bool)> {
+        let (query, text) = (crate::fold::form(query), crate::fold::form(text));
+        fuzzy_folded(&query, &text).map(|(score, positions)| (score, firm(&text, &positions)))
+    }
+
     #[test]
     fn the_quick_score_is_the_score_of_the_old_function() {
         // Texts and queries made of what paths, titles and commands are made of; and a few that are not ASCII.
@@ -844,13 +856,13 @@ mod tests {
         for _ in 0..4000 {
             let text: String = (0..1 + next(40)).map(|_| alphabet[next(alphabet.len())]).collect();
             let query: String = (0..1 + next(5)).map(|_| alphabet[next(alphabet.len())]).collect();
-            let old = fuzzy(&query, &text).map(|(score, positions)| (score, firm(&text, &positions)));
+            let old = by_the_old_function(&query, &text);
             assert_eq!(Wanted::new(&query).score(&text), old, "query {query:?} in {text:?}");
             checked += old.is_some() as usize;
         }
         assert!(checked > 300, "the generator must find things to compare: {checked}");
         for (query, text) in [("клод", "Клод Код"), ("kel", "\u{212a}elvin"), ("é", "Café"), ("a b", "a-b"), ("", "x"), ("long query here", "x")] {
-            let old = fuzzy(query, text).map(|(score, positions)| (score, firm(text, &positions)));
+            let old = by_the_old_function(query, text);
             assert_eq!(Wanted::new(query).score(text), old, "query {query:?} in {text:?}");
         }
     }

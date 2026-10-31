@@ -128,22 +128,21 @@ pub(super) struct SessionsCache {
 /// order the items come in is kept for sessions of one time). What the person named is what is looked through, as well as the
 /// title the agent gave, the folder and the note the person wrote on the session.
 pub(super) fn arrange_noted(items: &[Item], marks: &Marks, notes: &Notes, machine: Option<&str>, filter: &Filter, home: Option<&Path>) -> Arranged {
-    let words: Vec<String> = filter.text.split_whitespace().map(str::to_lowercase).collect();
+    let words: Vec<String> = filter.text.split_whitespace().map(crate::fold::lower).collect();
     let mut out = Arranged::default();
     for (at, item) in items.iter().enumerate() {
         if !filter.agents.is_empty() && !filter.agents.contains(&agent_key(&item.agent)) {
             continue;
         }
         if !words.is_empty() {
-            let hay = format!(
+            let hay = crate::fold::lower(&format!(
                 "{} {} {} {} {}",
                 marks.name(&item.key).unwrap_or_default(),
                 item.title,
                 projects::shown(&item.cwd, home),
                 item.agent,
                 notes.get(machine, &item.key).unwrap_or_default()
-            )
-            .to_lowercase();
+            ));
             if !words.iter().all(|word| hay.contains(word.as_str())) {
                 continue;
             }

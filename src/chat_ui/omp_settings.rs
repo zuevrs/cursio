@@ -280,12 +280,12 @@ impl Model {
     /// The settings that the words of the search ask for, best first: every word is in the id, the label or the description, and what has
     /// them all in its name (the id and the label) comes before what has some only in its description. Within the two, omp's order.
     fn found(&self) -> Vec<usize> {
-        let words: Vec<String> = self.query.split_whitespace().map(str::to_lowercase).collect();
+        let words: Vec<String> = self.query.split_whitespace().map(crate::fold::lower).collect();
         let order = |tab: &str| TABS.iter().position(|(id, _)| *id == tab).unwrap_or(TABS.len());
         let mut hits: Vec<(u8, usize, usize)> = Vec::new();
         for (at, setting) in self.settings.iter().enumerate() {
-            let name = format!("{} {}", setting.id, label(&setting.id)).to_lowercase();
-            let description = setting.description.to_lowercase();
+            let name = crate::fold::lower(&format!("{} {}", setting.id, label(&setting.id)));
+            let description = crate::fold::lower(&setting.description);
             if words.iter().all(|word| name.contains(word.as_str()) || description.contains(word.as_str())) {
                 let tier = u8::from(!words.iter().all(|word| name.contains(word.as_str())));
                 hits.push((tier, order(&setting.tab), at));

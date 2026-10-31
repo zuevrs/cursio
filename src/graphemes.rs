@@ -159,12 +159,22 @@ pub fn is_unseen(ch: char) -> bool {
     matches!(ch, '\u{61c}' | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{2064}' | '\u{2066}'..='\u{2069}' | '\u{feff}')
 }
 
+/// The clusters of `text` (UAX #29), each with the byte where it begins: a letter and the marks that stand on it, a flag, a family of emoji, one at
+/// a time. `fold` puts a text in the one form cluster by cluster with it, so that a stretch of the folded text is always a whole cluster of the
+/// original. Only the window draws what a search found in the accent, so the headless build does not have it.
+#[cfg(feature = "gui")]
+pub fn clusters(text: &str) -> impl Iterator<Item = (usize, &str)> {
+    text.grapheme_indices(true)
+}
+
 #[cfg(test)]
 mod middle_tests;
 #[cfg(test)]
 mod text_folding_tests;
 #[cfg(test)]
 mod head_bytes_tests;
+#[cfg(all(test, feature = "gui"))]
+mod clusters_tests;
 
 #[cfg(test)]
 mod tests {

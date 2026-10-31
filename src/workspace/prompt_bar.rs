@@ -122,15 +122,17 @@ pub fn complete_file_mentions(query: &str, files: &[String], limit: usize) -> Ve
     if limit == 0 {
         return Vec::new();
     }
-    let q = query.trim().to_ascii_lowercase();
+    // Both sides are put in the one form first (fix153 t3, `fold::form`: a name that macOS wrote with a letter and its mark is found by the letter typed as
+    // one, and the other way); the case folding stays ASCII only, as it was.
+    let q = crate::fold::form(query.trim()).to_ascii_lowercase();
     let mut scored: Vec<(u8, usize, &String)> = files
         .iter()
         .filter_map(|path| {
-            let lower = path.to_ascii_lowercase();
+            let lower = crate::fold::form(path).to_ascii_lowercase();
             if q.is_empty() {
                 return Some((3, path.len(), path));
             }
-            let file_name = path.rsplit('/').next().unwrap_or(path).to_ascii_lowercase();
+            let file_name = crate::fold::form(path.rsplit('/').next().unwrap_or(path)).to_ascii_lowercase();
             if file_name.starts_with(&q) {
                 Some((0, path.len(), path))
             } else if lower.starts_with(&q) {
@@ -173,14 +175,14 @@ pub fn search_history(query: &str, entries: &[String], limit: usize) -> Vec<Stri
     if limit == 0 {
         return Vec::new();
     }
-    let q = query.trim().to_ascii_lowercase();
+    let q = crate::fold::form(query.trim()).to_ascii_lowercase();
     let mut out = Vec::new();
     for entry in entries {
         let trimmed = entry.trim();
         if trimmed.is_empty() {
             continue;
         }
-        if (q.is_empty() || trimmed.to_ascii_lowercase().contains(&q))
+        if (q.is_empty() || crate::fold::form(trimmed).to_ascii_lowercase().contains(&q))
             && !out.iter().any(|seen: &String| seen == trimmed)
         {
             out.push(trimmed.to_string());

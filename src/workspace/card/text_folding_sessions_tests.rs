@@ -27,16 +27,10 @@ fn in_a_session_title(pair: &Pair) -> Outcome {
 
 #[test]
 fn the_filter_of_the_sessions_folds_the_whole_text_and_finds_it_as_text() {
-    let golden = "YYY--Y---Y--Y--YYY--Y-YYYYYYY--Y--Y---YY-Y-YY-YYYYYYY--YYYY";
+    let golden = "YYY--YYY-Y--Y--YYY--Y-YYYYYYYYYYYYY---YY-Y-YY-YYYYYYY--YYYY";
     let deviations = [
-        "ru_short_i_two_in_text",
-        "ru_short_i_two_in_query",
         "tr_dotted_capital_for_i",
         "tr_i_for_dotted_capital",
-        "vi_stacked_apart_in_text",
-        "vi_stacked_apart_in_query",
-        "ko_jamo_query_for_syllables",
-        "ko_syllable_query_for_jamo",
         "flag_across_two_flags",
         "zero_width_space_in_a_word",
     ];
@@ -51,16 +45,10 @@ fn among_the_running(pair: &Pair) -> Outcome {
 
 #[test]
 fn the_running_list_passes_the_filter_by_the_whole_text_of_its_row_as_the_sessions_do() {
-    let golden = "YYY--Y---Y--Y--YYY--Y-YYYYYYY--Y--Y---YY-Y-YY-YYYYYYY--YYYY";
+    let golden = "YYY--YYY-Y--Y--YYY--Y-YYYYYYYYYYYYY---YY-Y-YY-YYYYYYY--YYYY";
     let deviations = [
-        "ru_short_i_two_in_text",
-        "ru_short_i_two_in_query",
         "tr_dotted_capital_for_i",
         "tr_i_for_dotted_capital",
-        "vi_stacked_apart_in_text",
-        "vi_stacked_apart_in_query",
-        "ko_jamo_query_for_syllables",
-        "ko_syllable_query_for_jamo",
         "flag_across_two_flags",
         "zero_width_space_in_a_word",
     ];
@@ -84,12 +72,13 @@ fn the_order_of_the_rows_is_the_time_and_then_the_order_they_came_in_whatever_th
 }
 
 #[test]
-fn a_name_in_two_forms_of_one_word_is_two_rows_and_a_query_in_one_form_finds_the_one() {
-    // `й` as one character and as `и` and a breve: the two are rows of their own, as two sessions are, and each is found by its own form only.
+fn a_name_in_two_forms_of_one_word_is_two_rows_and_a_query_in_either_form_finds_both() {
+    // `й` as one character and as `и` and a breve: the two are rows of their own, as two sessions are. Mended in fix153 t3 to the new fact: the name and
+    // the words typed are put in the one form first (`fold`), so each form finds both rows (it found only its own before).
     let items = vec![session("Йод", 2), session("\u{418}\u{306}од", 1)];
     assert_eq!(narrowed(&items, ""), [0, 1]);
-    assert_eq!(narrowed(&items, "йод"), [0]);
-    assert_eq!(narrowed(&items, "\u{438}\u{306}од"), [1]);
+    assert_eq!(narrowed(&items, "йод"), [0, 1]);
+    assert_eq!(narrowed(&items, "\u{438}\u{306}од"), [0, 1]);
 }
 
 #[test]
@@ -113,4 +102,10 @@ fn ten_thousand_running_rows_are_looked_through_in_a_bounded_time() {
             assert!(kept <= said.len(), "{query:?}");
         }
     });
+}
+
+#[test]
+fn a_letter_and_its_mark_apart_are_one_letter_in_the_filters_of_the_sessions() {
+    pairs::spellings("sessions filter", in_a_session_title);
+    pairs::spellings("running filter", among_the_running);
 }

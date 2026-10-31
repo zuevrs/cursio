@@ -343,7 +343,7 @@ pub fn find(files: &[String], query: &str, most: usize) -> Vec<usize> {
 /// What `find` finds, and how many files went with the query in all, when there are more than `most`: the panel says how
 /// many it leaves out.
 pub fn find_counted(files: &[String], query: &str, most: usize) -> (Vec<usize>, usize) {
-    let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
+    let words: Vec<String> = query.split_whitespace().map(crate::fold::lower).collect();
     if words.is_empty() {
         return (Vec::new(), 0);
     }
@@ -366,16 +366,18 @@ fn plain(letter: char) -> char {
 /// found shows stronger. Each word is taken where `word_score` first finds it, so that what is marked is what put the file
 /// where it is: a piece of the name, a piece of the folders, its letters in that order in the name, and in the whole path.
 pub fn marks(path: &str, query: &str) -> Vec<usize> {
-    let chars: Vec<char> = path.chars().map(plain).collect();
+    // The path and the words in the one form (`fold`), as `score` finds them; what is marked is told of the path as it was given.
+    let folded = crate::fold::fold(path);
+    let chars: Vec<char> = folded.text.chars().map(plain).collect();
     let name_at = chars.iter().rposition(|letter| *letter == '/').map_or(0, |at| at + 1);
     let mut places = Vec::new();
     for word in query.split_whitespace() {
-        let word: Vec<char> = word.chars().map(plain).collect();
+        let word: Vec<char> = crate::fold::fold(word).text.chars().map(plain).collect();
         places.extend(word_marks(&chars, name_at, &word));
     }
     places.sort_unstable();
     places.dedup();
-    places
+    folded.original_chars(path, &places)
 }
 
 /// Where one word is in a path, by the first of the ways of `word_score` that has it.
@@ -423,7 +425,7 @@ pub fn marked_ranges(part: &str, first: usize, marks: &[usize]) -> Vec<std::ops:
 
 /// How well a path goes with the words, or not at all.
 fn score(path: &str, words: &[String]) -> Option<i64> {
-    let lower = path.to_lowercase();
+    let lower = crate::fold::lower(path);
     let name_at = lower.rfind('/').map_or(0, |at| at + 1);
     let (folders, name) = lower.split_at(name_at);
     let mut total = 0;

@@ -293,14 +293,14 @@ impl Section {
 /// How well a name and what is said of it go with what was typed: 0 when it is just that name, 1 when it begins with it (or nothing was
 /// typed), 2 when it has it, 3 when what is said of it has it, none when it does not go with it at all.
 fn rank_of(typed: &str, name: &str, about: &str) -> Option<u8> {
-    let name = name.to_lowercase();
+    let name = crate::fold::lower(name);
     if !typed.is_empty() && name == typed {
         Some(0)
     } else if typed.is_empty() || name.starts_with(typed) {
         Some(1)
     } else if name.contains(typed) {
         Some(2)
-    } else if about.to_lowercase().contains(typed) {
+    } else if crate::fold::lower(about).contains(typed) {
         Some(3)
     } else {
         None
@@ -312,7 +312,7 @@ fn rank_of(typed: &str, name: &str, about: &str) -> Option<u8> {
 /// the agent gave them, with the skills and commands that the agents keep in their folders after those of the agent itself. Where
 /// one of those has the name of a command the agent has, the agent's own is the one that is offered.
 pub fn slash(list: &[Command], skills: &[Skill], typed: &str, most: usize) -> Vec<Offer> {
-    let typed = typed.to_lowercase();
+    let typed = crate::fold::lower(typed);
     let mut found: Vec<(u8, usize, Offer)> = Vec::new();
     for (at, command) in list.iter().enumerate() {
         if let Some(rank) = rank_of(&typed, &command.name, &command.about) {
@@ -764,7 +764,7 @@ fn screen_only(talk: &Talk) -> impl Iterator<Item = &'static &'static str> {
 /// What the menu offers for what was typed after the `/`, in its three tiers: the window's own, the agent's and the skills' (`slash`, but
 /// without the names that the window's own took), and the commands of the agent's screen, once something is typed that they begin with.
 pub fn offers(talk: &Talk, skills: &[Skill], typed: &str, most: usize) -> Vec<Offer> {
-    let typed = typed.to_lowercase();
+    let typed = crate::fold::lower(typed);
     let own: Vec<Builtin> = builtins(talk).into_iter().filter(|which| !(which.is_git() && talk.has(skills, which.names()[0]))).collect();
     let taken = |name: &str| own.iter().any(|which| which.names().iter().any(|known| known.eq_ignore_ascii_case(name)));
     let footer = talk.footer();
@@ -906,8 +906,8 @@ pub fn argument_at(text: &str, cursor: usize) -> Option<(Builtin, Word)> {
 
 /// Whether every word of `query` is in `hay`, in any case: what the menu of the models does with what is typed in it.
 fn has_words(hay: &str, query: &str) -> bool {
-    let hay = hay.to_lowercase();
-    query.split_whitespace().all(|word| hay.contains(&word.to_lowercase()))
+    let hay = crate::fold::lower(hay);
+    query.split_whitespace().all(|word| hay.contains(&crate::fold::lower(word)))
 }
 
 /// The values that `which` lists, for what was typed after its name: every word of it must be in the title or the value of a row. `/model`
@@ -1151,10 +1151,10 @@ pub fn looks_like_url(text: &str) -> bool {
 /// The functions and types that go with what was typed after `symbol:`: the one that has just that name first, then those whose names
 /// begin with it, those that have it, and those in a file that has it in its path; the shortest names first within each.
 pub fn symbols(list: &[Symbol], typed: &str, most: usize) -> Vec<Offer> {
-    let typed = typed.trim().to_lowercase();
+    let typed = crate::fold::lower(typed.trim());
     let mut found: Vec<(u8, usize, usize)> = Vec::new();
     for (at, symbol) in list.iter().enumerate() {
-        if let Some(rank) = rank_of(&typed, &symbol.name, "").or_else(|| symbol.path.to_lowercase().contains(&typed).then_some(3)) {
+        if let Some(rank) = rank_of(&typed, &symbol.name, "").or_else(|| crate::fold::lower(&symbol.path).contains(&typed).then_some(3)) {
             found.push((rank, symbol.name.len(), at));
         }
     }

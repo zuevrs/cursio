@@ -5,13 +5,15 @@
 //!
 //! The title, the files and the lines fold a letter by letter (`lower`: the first character of `char::to_lowercase`, so `İ` is `i` and a capital
 //! sigma is `σ` wherever it stands); the second line and the keywords fold the whole text (`str::to_lowercase`: `İ` is `i` and a dot, and a sigma
-//! that ends a word is `ς`). `ё` is never `е` and a letter with a mark is never the letter apart from it: the search does not normalise.
+//! that ends a word is `ς`). `ё` is never `е` and a letter with a mark is never the letter apart from it; but a letter written as itself and the
+//! same letter written as a base and its mark are one letter (fix153 t3: both sides go through `crate::fold` first), and a mark is told of the text
+//! as it was given, every character of the letter.
 use super::*;
 use crate::testkit::text_folding_pairs::{self as pairs, Outcome, Pair};
 
-/// The letters that were typed, as `fuzzy` holds them: no white space, each folded by itself.
+/// The letters that were typed, as `fuzzy` holds them: in the one form (`crate::fold`), no white space, each folded by itself.
 fn typed(query: &str) -> String {
-    query.chars().filter(|ch| !ch.is_whitespace()).map(lower).collect()
+    crate::fold::fold(query).text.chars().filter(|ch| !ch.is_whitespace()).map(lower).collect()
 }
 
 fn one_title<'a>(pair: &'a Pair) -> impl Iterator<Item = goto::Cand<'a>> {
@@ -67,24 +69,19 @@ fn assert_marks_are_what_was_typed(surface: &str, outcomes: &[Outcome]) {
         if !outcome.marked.is_empty() {
             let shown = outcome.shown.as_deref().unwrap_or(pair.text);
             let marked: String = outcome.marked.iter().map(|range| &shown[range.clone()]).collect();
-            assert_eq!(marked.chars().map(lower).collect::<String>(), typed(pair.query), "{surface}: {}: the marks are not the letters that were typed", pair.name);
+            // fix153 t3: what is marked is of the text as it was given, so a letter that was two characters is marked whole; it is read in the one form.
+            assert_eq!(typed(&marked), typed(pair.query), "{surface}: {}: the marks are not the letters that were typed", pair.name);
         }
     }
 }
 
 #[test]
 fn a_title_is_found_by_letters_in_order_with_each_letter_folded_by_itself() {
-    let golden = "YYY--Y--YYYYY--YYY--Y----YYYY--Y--Y---YY-Y-YY-YYYYYYYYYYYYY";
+    let golden = "YYY--YYYYYYYY--YYY--Y----YYYYYYYYYY---YY-Y-YY-YYYYYYYYYYYYY";
     let deviations = [
-        "ru_short_i_two_in_text",
-        "ru_short_i_two_in_query",
         "el_final_sigma_for_capital",
         "el_capital_for_final_sigma",
         "el_medial_and_final_sigma",
-        "vi_stacked_apart_in_text",
-        "vi_stacked_apart_in_query",
-        "ko_jamo_query_for_syllables",
-        "ko_syllable_query_for_jamo",
         "flag_across_two_flags",
     ];
     let outcomes = pairs::run("palette title", golden, &deviations, by_title);
@@ -93,18 +90,15 @@ fn a_title_is_found_by_letters_in_order_with_each_letter_folded_by_itself() {
 
 #[test]
 fn a_second_line_is_found_by_the_beginning_of_a_word_with_the_whole_text_folded() {
-    let golden = "YYY--Y---Y--Y--YYY--Y-Y-YYYY---Y--Y---YY-Y----Y---YYY--YY--";
+    let golden = "YYY--YYY-Y--Y--YYY--Y-Y-YYYY---YYYY---YY-Y----Y---YYY--YY--";
     let deviations = [
-        "ru_short_i_two_in_text",
-        "ru_short_i_two_in_query",
         "tr_dotted_capital_for_i",
         "tr_i_for_dotted_capital",
         "el_capital_for_final_sigma",
         "vi_stacked_capital",
+        // A query of two words is never a word that a line begins (`loose` drops the space), in either form of the letter: the fold does not change it.
         "vi_stacked_apart_in_text",
         "vi_stacked_apart_in_query",
-        "ko_jamo_query_for_syllables",
-        "ko_syllable_query_for_jamo",
         "emoji_skin_whole",
         "flag_whole",
         "zero_width_space_in_a_word",
@@ -115,18 +109,15 @@ fn a_second_line_is_found_by_the_beginning_of_a_word_with_the_whole_text_folded(
 
 #[test]
 fn the_keywords_of_a_row_are_found_as_its_second_line_is() {
-    let golden = "YYY--Y---Y--Y--YYY--Y-Y-YYYY---Y--Y---YY-Y----Y---YYY--YY--";
+    let golden = "YYY--YYY-Y--Y--YYY--Y-Y-YYYY---YYYY---YY-Y----Y---YYY--YY--";
     let deviations = [
-        "ru_short_i_two_in_text",
-        "ru_short_i_two_in_query",
         "tr_dotted_capital_for_i",
         "tr_i_for_dotted_capital",
         "el_capital_for_final_sigma",
         "vi_stacked_capital",
+        // A query of two words is never a word that a line begins (`loose` drops the space), in either form of the letter: the fold does not change it.
         "vi_stacked_apart_in_text",
         "vi_stacked_apart_in_query",
-        "ko_jamo_query_for_syllables",
-        "ko_syllable_query_for_jamo",
         "emoji_skin_whole",
         "flag_whole",
         "zero_width_space_in_a_word",
@@ -141,17 +132,11 @@ fn the_keywords_of_a_row_are_found_as_its_second_line_is() {
 
 #[test]
 fn a_file_is_found_by_its_name_and_by_its_folders_with_each_letter_folded_by_itself() {
-    let golden = "YYY--Y--YYYYY--YYY--Y----YYYY--Y--Y---YY-Y-YY-YYYYYYYYYYYYY";
+    let golden = "YYY--YYYYYYYY--YYY--Y----YYYYYYYYYY---YY-Y-YY-YYYYYYYYYYYYY";
     let deviations = [
-        "ru_short_i_two_in_text",
-        "ru_short_i_two_in_query",
         "el_final_sigma_for_capital",
         "el_capital_for_final_sigma",
         "el_medial_and_final_sigma",
-        "vi_stacked_apart_in_text",
-        "vi_stacked_apart_in_query",
-        "ko_jamo_query_for_syllables",
-        "ko_syllable_query_for_jamo",
         "flag_across_two_flags",
     ];
     let outcomes = pairs::run("palette file", golden, &deviations, by_path);
@@ -160,17 +145,11 @@ fn a_file_is_found_by_its_name_and_by_its_folders_with_each_letter_folded_by_its
 
 #[test]
 fn a_command_that_was_run_is_found_by_its_line_with_each_letter_folded_by_itself() {
-    let golden = "YYY--Y--YYYYY--YYY--Y----YYYY--Y--Y---YY-Y-YY-YYYYYYYYYYYYY";
+    let golden = "YYY--YYYYYYYY--YYY--Y----YYYYYYYYYY---YY-Y-YY-YYYYYYYYYYYYY";
     let deviations = [
-        "ru_short_i_two_in_text",
-        "ru_short_i_two_in_query",
         "el_final_sigma_for_capital",
         "el_capital_for_final_sigma",
         "el_medial_and_final_sigma",
-        "vi_stacked_apart_in_text",
-        "vi_stacked_apart_in_query",
-        "ko_jamo_query_for_syllables",
-        "ko_syllable_query_for_jamo",
         "flag_across_two_flags",
     ];
     let outcomes = pairs::run("palette command line", golden, &deviations, by_command_line);
@@ -221,4 +200,13 @@ fn the_recent_list_keeps_a_key_as_it_was_given_so_a_word_in_two_forms_or_two_cas
     }
     assert_eq!(recent.list(), [keys[2], keys[1], keys[0]], "the last used first, and three keys");
     assert!(!recent.touch(keys[2]), "the same bytes are the same key");
+}
+
+#[test]
+fn a_letter_and_its_mark_apart_are_one_letter_in_every_place_of_the_palette() {
+    pairs::spellings("palette title", by_title);
+    pairs::spellings("palette second line", by_second_line);
+    pairs::spellings("palette keywords", by_keywords);
+    pairs::spellings("palette file", by_path);
+    pairs::spellings("palette command line", by_command_line);
 }

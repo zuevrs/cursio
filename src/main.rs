@@ -44,6 +44,7 @@ mod elicit;
 mod facts;
 mod far;
 mod firstrun;
+mod fold;
 mod forward;
 mod gitops;
 mod graphemes;

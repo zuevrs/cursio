@@ -19,15 +19,9 @@ fn in_files(pair: &Pair) -> Outcome {
 
 #[test]
 fn the_finder_of_files_folds_the_words_as_text_and_marks_the_letters_one_for_one() {
-    let golden = "YYY--Y--YYY-Y--YYY--Y-YYYYYYY--Y--Y---YY-Y-YY-YYYYYYYYYYYYY";
+    let golden = "YYY--YYYYYY-Y--YYY--Y-YYYYYYYYYYYYY---YY-Y-YY-YYYYYYYYYYYYY";
     let deviations = [
-        "ru_short_i_two_in_text",
-        "ru_short_i_two_in_query",
         "tr_i_for_dotted_capital",
-        "vi_stacked_apart_in_text",
-        "vi_stacked_apart_in_query",
-        "ko_jamo_query_for_syllables",
-        "ko_syllable_query_for_jamo",
         "flag_across_two_flags",
     ];
     let outcomes = pairs::run("files finder", golden, &deviations, in_files);
@@ -36,8 +30,10 @@ fn the_finder_of_files_folds_the_words_as_text_and_marks_the_letters_one_for_one
         if outcome.marked.is_empty() {
             continue;
         }
-        let mut typed: Vec<char> = pair.query.split_whitespace().flat_map(|word| word.chars().map(plain)).collect();
-        let mut marked: Vec<char> = outcome.marked_text(pair.text).chars().map(plain).collect();
+        // fix153 t3: both are read in the one form (`crate::fold`): a letter that was two characters is marked whole.
+        let one_form = |text: &str| crate::fold::fold(text).text.chars().map(plain).collect::<Vec<char>>();
+        let mut typed: Vec<char> = pair.query.split_whitespace().flat_map(one_form).collect();
+        let mut marked: Vec<char> = one_form(&outcome.marked_text(pair.text));
         typed.sort_unstable();
         marked.sort_unstable();
         assert_eq!(marked, typed, "{}: the marks are not the letters that were typed", pair.name);
@@ -58,4 +54,9 @@ fn ten_thousand_files_are_looked_through_in_a_bounded_time() {
             }
         }
     });
+}
+
+#[test]
+fn a_letter_and_its_mark_apart_are_one_letter_in_the_finder_of_files() {
+    pairs::spellings("files finder", in_files);
 }

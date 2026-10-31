@@ -12,16 +12,10 @@ fn in_a_path(pair: &Pair) -> Outcome {
 
 #[test]
 fn the_search_of_a_projects_files_folds_the_whole_path_and_takes_the_query_as_one_piece_of_text() {
-    let golden = "YYY--Y---Y--Y--YYY--Y-YYYYYYY--Y--Y---YY-Y-YY-YYYYYYY--YY--";
+    let golden = "YYY--YYY-Y--Y--YYY--Y-YYYYYYYYYYYYY---YY-Y-YY-YYYYYYY--YY--";
     let deviations = [
-        "ru_short_i_two_in_text",
-        "ru_short_i_two_in_query",
         "tr_dotted_capital_for_i",
         "tr_i_for_dotted_capital",
-        "vi_stacked_apart_in_text",
-        "vi_stacked_apart_in_query",
-        "ko_jamo_query_for_syllables",
-        "ko_syllable_query_for_jamo",
         "flag_across_two_flags",
         "zero_width_space_in_a_word",
         "no_break_space_typed_as_space",
@@ -49,4 +43,9 @@ fn ten_thousand_files_are_looked_through_in_a_bounded_time() {
             assert!(found.len() <= paths.len(), "{query:?}");
         }
     });
+}
+
+#[test]
+fn a_letter_and_its_mark_apart_are_one_letter_in_the_search_of_a_projects_files() {
+    pairs::spellings("project file find", in_a_path);
 }

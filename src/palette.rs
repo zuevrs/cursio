@@ -2620,7 +2620,9 @@ fn loose(query: &str, text: &str) -> Option<i32> {
     if wanted.is_empty() {
         return Some(0);
     }
-    let text = text.to_lowercase();
+    // Both in the one form (`fold::lower`): the quiet fields are searched as the titles are, so a spelling of a letter finds the other.
+    let text = crate::fold::lower(text);
+    let wanted = crate::fold::lower(&wanted);
     if text
         .split(|ch: char| !ch.is_alphanumeric())
         .any(|word| word.starts_with(&wanted))
@@ -2642,6 +2644,15 @@ fn boundary(ch: char) -> bool {
 /// runs of letters, and letters that start a word, score higher. Also which
 /// characters of the text matched.
 pub fn fuzzy(query: &str, text: &str) -> Option<(i32, Vec<usize>)> {
+    // Both are held up in the one form (`fold`), so that a letter written as itself and the same letter written as a letter and its mark are
+    // one letter; the places are told of the text as it was given, every character of a letter that was two (the letters drawn in the accent).
+    let (query_folded, text_folded) = (crate::fold::fold(query), crate::fold::fold(text));
+    let (score, places) = fuzzy_folded(&query_folded.text, &text_folded.text)?;
+    Some((score, text_folded.original_chars(text, &places)))
+}
+
+/// `fuzzy` for a query and a text that are in the one form already: the places are counted in the characters of the text as it stands.
+pub(crate) fn fuzzy_folded(query: &str, text: &str) -> Option<(i32, Vec<usize>)> {
     let wanted: Vec<char> = query
         .chars()
         .filter(|ch| !ch.is_whitespace())

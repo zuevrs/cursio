@@ -39,7 +39,7 @@ pub(super) enum Line<'a> {
 
 /// The words of a query: lower case, apart at any space. A query of nothing but spaces has none, and every row stays.
 fn words_of(query: &str) -> Vec<String> {
-    query.split_whitespace().map(str::to_lowercase).collect()
+    query.split_whitespace().map(crate::fold::lower).collect()
 }
 
 /// Whether the menu is being searched: some word is typed.
@@ -50,7 +50,7 @@ pub(super) fn searching(query: &str) -> bool {
 /// Whether a model is one that the words ask for: every word is somewhere in its name, in its value (what an agent calls it, which is
 /// often `provider/id`) or in the name of its group, so that `anthropic` finds the models of a group and `4.5 son` finds a Sonnet.
 fn matches(row: &chat_options::ModelRow, words: &[String]) -> bool {
-    let hay = format!("{} {} {}", row.title, row.value, row.group).to_lowercase();
+    let hay = crate::fold::lower(&format!("{} {} {}", row.title, row.value, row.group));
     words.iter().all(|word| hay.contains(word.as_str()))
 }
 

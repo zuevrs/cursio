@@ -15,16 +15,10 @@ fn in_branches(pair: &Pair) -> Outcome {
 
 #[test]
 fn the_picker_of_branches_folds_the_whole_name_and_finds_it_as_text() {
-    let golden = "YYY--Y---Y--Y--YYY--Y-YYYYYYY--Y--Y---YY-Y-YY-YYYYYYY--YY--";
+    let golden = "YYY--YYY-Y--Y--YYY--Y-YYYYYYYYYYYYY---YY-Y-YY-YYYYYYY--YY--";
     let deviations = [
-        "ru_short_i_two_in_text",
-        "ru_short_i_two_in_query",
         "tr_dotted_capital_for_i",
         "tr_i_for_dotted_capital",
-        "vi_stacked_apart_in_text",
-        "vi_stacked_apart_in_query",
-        "ko_jamo_query_for_syllables",
-        "ko_syllable_query_for_jamo",
         "flag_across_two_flags",
         "zero_width_space_in_a_word",
         "no_break_space_typed_as_space",
@@ -36,8 +30,10 @@ fn the_picker_of_branches_folds_the_whole_name_and_finds_it_as_text() {
 fn a_name_in_two_forms_is_two_branches_and_is_offered_as_new_while_no_branch_has_its_bytes() {
     let list = [branch("fix-\u{419}"), branch("fix-\u{418}\u{306}")];
     assert_eq!(branch_choices(&list, "fix").0.len(), 2, "both are listed");
-    assert_eq!(branch_choices(&list, "fix-\u{439}").0.len(), 1, "one form finds the one");
-    assert_eq!(branch_choices(&list, "fix-\u{438}\u{306}").0.len(), 1);
+    // Mended in fix153 t3 to the new fact: the words typed and the names are put in the one form first (`fold`), so the two forms of one letter are one
+    // word to a person and each form finds both branches (it found only its own before). The branches stay two, and `new_branch_of` still goes by bytes.
+    assert_eq!(branch_choices(&list, "fix-\u{439}").0.len(), 2, "either form finds both");
+    assert_eq!(branch_choices(&list, "fix-\u{438}\u{306}").0.len(), 2);
     assert_eq!(new_branch_of("fix-\u{419}", &list), None, "a name that a branch has is not offered");
     assert_eq!(new_branch_of("fix-\u{439}", &list).as_deref(), Some("fix-\u{439}"), "the same word in small letters is another branch for git");
 }
@@ -51,4 +47,9 @@ fn ten_thousand_branches_are_looked_through_in_a_bounded_time() {
             assert!(found.len() + more <= list.len(), "{query:?}");
         }
     });
+}
+
+#[test]
+fn a_letter_and_its_mark_apart_are_one_letter_in_the_picker_of_branches() {
+    pairs::spellings("branch picker", in_branches);
 }
