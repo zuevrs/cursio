@@ -28,6 +28,9 @@ pub use key_files::KeySource;
 // Only the window's own parts ask which files of keys there are and read them: the headless program has no window to show them in.
 #[cfg(feature = "gui")]
 pub use key_files::{KeyFound, keys_found};
+// The three types of one file's plan are named through `import::` by the window's part that shows them and by the tests of the readers;
+// the readers and the headless program reach them as `keys::`, so in the headless program the re-export is unused (its clippy said so).
+#[cfg(any(feature = "gui", test))]
 pub use keys::{KeyPlan, KeyRead, PrefixPlan};
 
 use crate::config::{CellWidth, CursorBlink, CursorShapeSetting, Thicken};
