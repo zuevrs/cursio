@@ -940,6 +940,13 @@ impl Shell {
                 self.notifier.set_buttons(self.config.notifications.banner_buttons);
                 self.notifier.limit_reset(note.clone(), thread, cx);
             }
+            // The palette's `Change keybinding...`: the Keyboard page, with the command's row waiting for the keys.
+            WorkspaceEvent::ChangeKeybinding(id) => {
+                self.open_settings(window, cx);
+                if let Some(settings) = &self.settings {
+                    settings.update(cx, |settings, cx| settings.show_key_recording(id, window, cx));
+                }
+            }
         }
     }
 

@@ -212,7 +212,7 @@ fn part_of(command: Command) -> Part {
             Part::Out(SHELL_ONLY)
         }
         // Lists of the palette that read the disk.
-        GoToSession | History | FindFile | Projects | ChangeTheme | InsertPrompt | NewChatWith | RunSchedule => Part::Out(PALETTE),
+        GoToSession | History | FindFile | Projects | ChangeTheme | InsertPrompt | NewChatWith | RunSchedule | ChangeKeybinding => Part::Out(PALETTE),
         // Git, GitHub, a project's state.
         NewTask | ArchiveTask | ClearBuildOutput | CleanUpBranches | Commit | Push | CreatePullRequest | StageAll | AskCommit | AskCommitPush | AskPullRequest
         | AskReview | AskFixComments | AskConflicts | HandOffIssue | HandOffIssueHere | SessionNote | ShowMoreLines | NextUnviewed | MarkAllViewed

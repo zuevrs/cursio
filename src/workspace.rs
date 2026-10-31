@@ -378,6 +378,10 @@ mod focus_areas_tests;
 pub(crate) mod theme_pair;
 #[cfg(all(test, feature = "offscreen"))]
 mod theme_pair_tests;
+// `Change keybinding...`: the list of the commands whose keys can be changed, and the pick that asks for the recorder (`build104` t2).
+mod keybinding_pick;
+#[cfg(all(test, feature = "offscreen"))]
+mod keybinding_pick_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
@@ -854,6 +858,9 @@ pub enum WorkspaceEvent {
     /// A Thread that stopped for its agent's limit can go on: the limit has reset and nobody is looking at the pane. The banner's words, and the
     /// id of the conversation it is about (the `Continue` on it is for THAT conversation: `limit_resume`).
     LimitReset { note: Note, thread: String },
+    /// The palette's `Change keybinding...` picked a command: Settings opens at the Keyboard page with that command's row recording
+    /// (`SettingsView::show_key_recording`). The id is the row's (`keymap::table`).
+    ChangeKeybinding(&'static str),
 }
 
 impl EventEmitter<WorkspaceEvent> for Workspace {}

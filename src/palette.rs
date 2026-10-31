@@ -367,6 +367,9 @@ pub enum Command {
     /// tasks/clear_build.rs`, and `cursio worktree clear-build` for the same on the command line). Listed where the tab is in a task of Cursio's;
     /// refused while an agent is at work in it.
     ClearBuildOutput,
+    /// A list of the commands whose keys the Keyboard page can change, to pick the one whose key is to be recorded: the pick opens Settings,
+    /// Keyboard, with that command's row waiting for the press (`workspace/keybinding_pick.rs`, `SettingsView::show_key_recording`).
+    ChangeKeybinding,
 }
 
 impl Command {
@@ -520,6 +523,7 @@ impl Command {
         Command::NextArea,
         Command::PreviousArea,
         Command::ClearBuildOutput,
+        Command::ChangeKeybinding,
     ];
 
     pub fn title(self) -> &'static str {
@@ -555,7 +559,7 @@ impl Command {
             Command::EqualizePanes => "Equalize panes",
             Command::ToggleAppearance => "Switch light or dark",
             Command::ChangeTheme => "Change theme...",
-            Command::ToggleGlass => "Toggle translucent window",
+            Command::ToggleGlass => "Enable translucent window",
             Command::Bigger => "Bigger text",
             Command::Smaller => "Smaller text",
             Command::ActualSize => "Actual text size",
@@ -590,7 +594,7 @@ impl Command {
             Command::ZoomInterfaceIn => "Zoom in the interface",
             Command::ZoomInterfaceOut => "Zoom out the interface",
             Command::ZoomInterfaceReset => "Reset the interface zoom",
-            Command::ToggleDensity => "Toggle compact rows",
+            Command::ToggleDensity => "Use compact rows",
             Command::PreviousPrompt => "Go to the previous prompt",
             Command::NextPrompt => "Go to the next prompt",
             Command::SelectLastOutput => "Select the output of the last command",
@@ -618,7 +622,7 @@ impl Command {
             Command::NewChatWith => "New Thread with...",
             Command::AddChatAgent => "Add a Thread agent...",
             Command::TeachAgents => "Teach my agents about Cursio",
-            Command::TogglePromptBar => "Toggle prompt bar",
+            Command::TogglePromptBar => "Enable prompt bar",
             Command::DesignGallery => "Design gallery",
             Command::CopySessionId => "Copy session ID",
             Command::QuickEntry => "Quick entry",
@@ -646,7 +650,7 @@ impl Command {
             Command::ParkedPanes => "Parked panes",
             Command::MoveTabLeft => "Move tab left",
             Command::MoveTabRight => "Move tab right",
-            Command::ToggleSecureKeyboardEntry => "Toggle secure keyboard entry",
+            Command::ToggleSecureKeyboardEntry => "Enable secure keyboard entry",
             Command::ReleaseNotes => "Release notes",
             Command::LockProjectTabs => "Lock project tabs",
             Command::UnlockProjectTabs => "Unlock project tabs",
@@ -673,7 +677,21 @@ impl Command {
             Command::NextArea => "Move focus to the next area",
             Command::PreviousArea => "Move focus to the previous area",
             Command::ClearBuildOutput => "Clear build output of this Worktree",
+            Command::ChangeKeybinding => "Change keybinding...",
         }
+    }
+
+    /// What a command that turns a setting on or off is called while the setting is ON. `title` is what it says while the setting is off,
+    /// and a title says the state the command goes TO (`Enable translucent window`, then `Disable translucent window`), so that a person
+    /// reading the list needs no check mark to know what a press does (build104, t2). None for a command that has no two states.
+    pub fn title_while_on(self) -> Option<&'static str> {
+        Some(match self {
+            Command::ToggleGlass => "Disable translucent window",
+            Command::ToggleDensity => "Use comfortable rows",
+            Command::TogglePromptBar => "Disable prompt bar",
+            Command::ToggleSecureKeyboardEntry => "Disable secure keyboard entry",
+            _ => return None,
+        })
     }
 
     /// A second line under the title, for what the title does not say. Only what has a price says it.
@@ -694,7 +712,7 @@ impl Command {
 
     /// The id of the row of the table of keys that is this command's, for the commands that have one. Every command is named here, so that a
     /// new one has to say whether it has keys.
-    fn key_id(self) -> Option<&'static str> {
+    pub(crate) fn key_id(self) -> Option<&'static str> {
         Some(match self {
             Command::NewTab => "new-tab",
             Command::SplitRight => "split-right",
@@ -761,6 +779,7 @@ impl Command {
             | Command::ShowMoreLines
             | Command::FoldAllProjects
             | Command::OpenFileAtRevision
+            | Command::ChangeKeybinding
             | Command::MarkAgent
             | Command::ChangeTheme
             | Command::ToggleGlass
@@ -860,6 +879,7 @@ impl Command {
                 | Command::RunSchedule
                 | Command::NewChatWith
                 | Command::OpenFileAtRevision
+                | Command::ChangeKeybinding
         )
     }
 
@@ -895,9 +915,11 @@ impl Command {
             Command::AnswerAgents => "inbox rail card agents permission question reply waiting needs answer keys",
             Command::PointAtScreen => "screenshot picture image region frame area show agent look this capture select draw point",
             Command::EqualizePanes => "balance resize same size layout",
-            Command::ToggleAppearance => "theme dark mode light mode appearance",
+            // `lightordark` is the old title's three words as one: a query of several words is one run of letters to `loose`, and the row now wears
+            // the look it goes to (`Switch to light`) while a person may still type the pair.
+            Command::ToggleAppearance => "lightordark switch theme dark mode light mode appearance",
             Command::ChangeTheme => "theme colour color scheme dark light palette solarized gruvbox nord dracula tokyo catppuccin one rose pine everforest kanagawa ayu",
-            Command::ToggleGlass => "translucent transparent glass blur frosted see through desktop vibrancy window background",
+            Command::ToggleGlass => "toggle enable disable turn on off translucent transparent glass blur frosted see through desktop vibrancy window background",
             Command::Bigger => "zoom in font larger increase",
             Command::Smaller => "zoom out font decrease",
             Command::ActualSize => "zoom reset font default",
@@ -942,7 +964,7 @@ impl Command {
             Command::ZoomInterfaceIn => "ui scale size bigger larger magnify increase interface chrome zoom bars rows not the text of the panes",
             Command::ZoomInterfaceOut => "ui scale size smaller shrink decrease interface chrome zoom bars rows not the text of the panes",
             Command::ZoomInterfaceReset => "ui scale size default hundred percent actual interface chrome zoom reset",
-            Command::ToggleDensity => "density compact comfortable tight rows spacing lists dense roomy lower smaller",
+            Command::ToggleDensity => "toggle togglecompact density compact comfortable tight rows spacing lists dense roomy lower smaller",
             Command::PreviousPrompt => "jump scroll back command block shell mark earlier above up iterm",
             Command::NextPrompt => "jump scroll forward command block shell mark later below down iterm",
             Command::SelectLastOutput => "command block result printed text shell mark highlight iterm",
@@ -972,7 +994,7 @@ impl Command {
             Command::TeachAgents => {
                 "teach skill skills cursio library install agents start subagents orchestration depth levels children limit cap family spawn how to"
             }
-            Command::TogglePromptBar => "prompt bar input editor bottom shell agent mode mention file history warp",
+            Command::TogglePromptBar => "toggle enable disable turn on off prompt bar input editor bottom shell agent mode mention file history warp",
             Command::DesignGallery => "design gallery calm tones sheet parts states look",
             Command::CopySessionId => "copy session id identifier clipboard resume thread chat conversation",
             Command::QuickEntry => "quick entry bar ask agent reply answer send message new thread chat floating over every window spotlight field type",
@@ -1000,7 +1022,7 @@ impl Command {
             Command::ParkedPanes => "parked pile cards hand fan deal back bring unpark restore stash shelf",
             Command::MoveTabLeft => "move tab left earlier before reorder shift order strip",
             Command::MoveTabRight => "move tab right later after reorder shift order strip",
-            Command::ToggleSecureKeyboardEntry => "secure keyboard entry input event tap password privacy keylogger protect typing keys lock",
+            Command::ToggleSecureKeyboardEntry => "toggle enable disable turn on off secure keyboard entry input event tap password privacy keylogger protect typing keys lock",
             Command::ReleaseNotes => "release notes what is new whats new changelog changes version updated github page tag",
             Command::LockProjectTabs => "lock project tabs protect keep safe close ask confirm pin fixed anchor padlock",
             Command::UnlockProjectTabs => "unlock project tabs unprotect release free close padlock",
@@ -1029,6 +1051,7 @@ impl Command {
             Command::NextArea => "next area focus move keyboard region panel rail tabs list sessions panes files changes f6 cycle jump switch",
             Command::PreviousArea => "previous area focus move keyboard region panel rail tabs list sessions panes files changes f6 shift cycle jump back",
             Command::ClearBuildOutput => "clear build output worktree task target next cache clean free space disk size delete remove artifacts cargo",
+            Command::ChangeKeybinding => "keybinding keybindings shortcut shortcuts keys key record rebind remap change set bind chord command keyboard",
         }
     }
 }
@@ -1132,6 +1155,9 @@ pub enum Choice {
     Words(Box<crate::session_index::Hit>),
     /// A file of the project as it was at a revision: the file, and the revision as it is given to git (`HEAD`, a branch's whole name, a commit's hash).
     Revision { path: PathBuf, rev: String },
+    /// A command whose key is to be changed: Settings opens at the Keyboard page with that command's row recording (`Command::ChangeKeybinding`).
+    /// Never found by the one search and never kept among what was picked lately (`key` is none).
+    Rebind(Command),
 }
 
 impl Choice {
@@ -1140,6 +1166,7 @@ impl Choice {
         Some(match self {
             Choice::Agent(_) | Choice::Switch { .. } => Kind::Agent,
             Choice::Command(_)
+            | Choice::Rebind(_)
             | Choice::Teach(_)
             | Choice::Family { .. }
             | Choice::PluginCommand { .. }
@@ -1646,6 +1673,20 @@ impl Entry {
     }
 
     /// A schedule of the config, to be run now: what it is called, when it comes, and whether it is off.
+    /// A command whose key is to be changed: its own title and words, and the key it has now at the right.
+    pub fn rebind(command: Command) -> Entry {
+        Entry {
+            choice: Choice::Rebind(command),
+            title: command.title().to_string(),
+            detail: None,
+            keywords: command.keywords().to_string(),
+            urgent: false,
+            tint: None,
+            show: Show::Nothing,
+            copy: None,
+        }
+    }
+
     pub fn schedule(name: &str, when: &str, off: bool) -> Entry {
         Entry {
             choice: Choice::Schedule(name.to_string()),
@@ -1869,6 +1910,11 @@ impl Palette {
         let mut palette = Self::build(entries, "Insert a prompt", None, Some(nothing), theme, window, cx);
         palette.prompts = true;
         palette
+    }
+
+    /// A palette of the commands whose keys can be changed, to pick the one to record a key for. `nothing` is what is said when there are none.
+    pub fn rebinding(entries: Vec<Entry>, nothing: String, theme: Theme, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        Self::build(entries, "Change the key of...", None, Some(nothing), theme, window, cx)
     }
 
     /// A line that is asked for, in the place of a list: what is said (`ask.hint`) is where the rows would be, Enter answers
@@ -2235,6 +2281,8 @@ impl Palette {
                 last = row.group;
                 let trailing = match &entry.choice {
                     Choice::Command(command) => command_trailing(*command, &entry.show),
+                    // The keys it has now stand at the right: those are what a press of the row is going to change.
+                    Choice::Rebind(command) => command_trailing(*command, &Show::Nothing),
                     Choice::Prefix(narrow) => Trailing::Prefix(narrow.prefix().unwrap_or(' ')),
                     Choice::Tab(index) if *index < 9 => Trailing::Tab(*index),
                     Choice::Scheme(id) => Trailing::Scheme {
@@ -2859,7 +2907,7 @@ fn icon_for(choice: &Choice) -> &'static str {
     match choice {
         // An agent that is known has its own logo.
         Choice::Agent(agent) => crate::mark::auto_logo(&agent.name).unwrap_or(assets::BOT),
-        Choice::Command(_) => assets::ZAP,
+        Choice::Command(_) | Choice::Rebind(_) => assets::ZAP,
         Choice::Tab(_) | Choice::History(_) | Choice::Closed(_) => assets::PROMPT,
         Choice::Machine(_) | Choice::SshHost(_) => assets::SERVER,
         Choice::Schedule(_) => assets::PLAY,
@@ -3678,7 +3726,8 @@ mod tests {
     fn the_commands_of_the_looks_are_there_to_be_found() {
         assert!(Command::ALL.contains(&Command::ChangeTheme) && Command::ALL.contains(&Command::ToggleGlass));
         assert_eq!(Command::ChangeTheme.title(), "Change theme...");
-        assert_eq!(Command::ToggleGlass.title(), "Toggle translucent window");
+        // build104 t2: a title says the state the command goes to, so the switch is `Enable translucent window` while it is off.
+        assert_eq!(Command::ToggleGlass.title(), "Enable translucent window");
         for word in ["theme", "colour", "color", "scheme", "dark", "light"] {
             assert!(Command::ChangeTheme.keywords().split(' ').any(|keyword| keyword == word), "{word}");
         }
@@ -3688,8 +3737,8 @@ mod tests {
         // The title is what is typed, so it comes before the command that has "theme" among its other words.
         assert_eq!(first("theme").as_deref(), Some("Change theme..."));
         assert_eq!(first("scheme").as_deref(), Some("Change theme..."));
-        assert_eq!(first("translucent").as_deref(), Some("Toggle translucent window"));
-        assert_eq!(first("blur").as_deref(), Some("Toggle translucent window"));
+        assert_eq!(first("translucent").as_deref(), Some("Enable translucent window"));
+        assert_eq!(first("blur").as_deref(), Some("Enable translucent window"));
     }
 
     #[test]
@@ -4130,6 +4179,7 @@ mod tests {
     fn only_the_commands_that_show_a_list_have_a_chevron() {
         let lists: Vec<Command> = Command::ALL.iter().copied().filter(|command| command.opens_a_list()).collect();
         // Eleven since `Open file at revision...` (`build100_g3`, t5): it shows the revisions of a file to pick from.
+        // Eleven since build104 t2: `Change keybinding...` shows a list of the commands to pick from.
         assert_eq!(lists.len(), 11);
         for command in [
             Command::GoToTab,
@@ -4143,6 +4193,7 @@ mod tests {
             Command::RunSchedule,
             Command::NewChatWith,
             Command::OpenFileAtRevision,
+            Command::ChangeKeybinding,
         ] {
             assert!(lists.contains(&command), "{command:?}");
         }
@@ -4889,3 +4940,5 @@ mod tests {
         }
     }
 }
+#[cfg(test)]
+mod state_titles_tests;

@@ -603,6 +603,11 @@ pub(crate) const RENAMED: &[(&str, &str)] = &[
     ("cmd:Show Schedule Runs", "cmd:Show automation runs"), // words-allow: The key that the one search kept a pick of this command by before its title changed (a command is kept by its title): it is read to find the pick again, never shown
     ("cmd:Quit and End All Sessions", "cmd:Quit and end all panes"),
     ("cmd:New task", "cmd:New task..."),
+    // The four switches that a title now says the state of (build104, t2): a pick under the old `Toggle` is a pick of the same command.
+    ("cmd:Toggle translucent window", "cmd:Enable translucent window"),
+    ("cmd:Toggle compact rows", "cmd:Use compact rows"),
+    ("cmd:Toggle prompt bar", "cmd:Enable prompt bar"),
+    ("cmd:Toggle secure keyboard entry", "cmd:Enable secure keyboard entry"),
 ];
 
 /// The key that a kept key stands for now: the one the table of renames says, and then, for a command, the one of `titles` (the commands'

@@ -340,22 +340,31 @@ impl Workspace {
             // The editor is this Mac's whatever computer the pane is on, so the row does not say "on devbox"; it says which editor.
             Command::OpenScrollbackInEditor => self.chosen_editor_shown(entry, editors),
             Command::Files if self.files.open => entry.showing(Show::On),
-            Command::ToggleGlass if self.look.glass => entry.showing(Show::On),
-            Command::ToggleSecureKeyboardEntry if self.config.secure_keyboard_entry => entry.showing(Show::On),
-            Command::ToggleDensity if crate::scale::density() == crate::config::Density::Compact => entry.showing(Show::On),
+            Command::ToggleGlass if self.look.glass => while_on(command, entry).showing(Show::On),
+            Command::ToggleSecureKeyboardEntry if self.config.secure_keyboard_entry => while_on(command, entry).showing(Show::On),
+            Command::ToggleDensity if crate::scale::density() == crate::config::Density::Compact => while_on(command, entry).showing(Show::On),
             // Opening the pull request is updating it once the branch has one, and the row says which.
             Command::AskPullRequest => match self.git_ask_title(command) {
                 Some(title) => Entry { title, ..entry },
                 None => entry,
             },
             Command::ZoomInterfaceReset => entry.showing(Show::Value(format!("{}%", crate::scale::percent()))),
-            Command::ToggleAppearance => entry.showing(Show::Value(self.theme.appearance.name().to_string())),
+            // The title says the look a press goes to, the other of the two; the look it is now stays at the right.
+            Command::ToggleAppearance => {
+                let goes_to = if self.theme.appearance == crate::theme::Appearance::Dark { "Switch to light" } else { "Switch to dark" };
+                Entry { title: goes_to.to_string(), ..entry }.showing(Show::Value(self.theme.appearance.name().to_string()))
+            }
             Command::ChangeTheme => {
                 let name = crate::theme::schemes::find(self.theme.scheme).map_or("", |scheme| scheme.name);
                 entry.showing(Show::Value(name.to_string()))
             }
             _ => entry,
         }
+    }
+
+    /// Whether the terminal pane in front has its prompt bar open: the row of the bar says what a press does, and the bar is the pane's own.
+    fn prompt_bar_is_open(&self, cx: &gpui_kit::App) -> bool {
+        self.focused_pane().filter(|pane| !pane.shows_chat()).is_some_and(|pane| pane.view.read(cx).prompt_bar.is_some())
     }
 
     /// The list of all the tabs, for when the bar has no room to show them all.
@@ -564,7 +573,13 @@ impl Workspace {
                     Command::ContinueFromSummary => front.is_some_and(|tab| self.carry_on_offered(tab.focused, cx)),
                     _ => true,
                 })
-                .map(|command| self.command_entry(*command, &editors)),
+                .map(|command| {
+                    let entry = self.command_entry(*command, &editors);
+                    match *command {
+                        Command::TogglePromptBar if self.prompt_bar_is_open(cx) => while_on(*command, entry),
+                        _ => entry,
+                    }
+                }),
         );
         // What runs in this pane, when it is not known to be an agent: it may
         // be told to be one.
@@ -713,6 +728,7 @@ impl Workspace {
             // These narrow the search and are not run: the palette did it already.
             Choice::More { .. } | Choice::Prefix(_) => {}
             Choice::Prompt(name) => self.use_prompt(&name, window, cx),
+            Choice::Rebind(command) => self.rebind_picked(command, cx),
             Choice::PluginCommand { plugin, command } => self.run_plugin_command(&plugin, &command),
             Choice::PluginPanel { plugin, panel } => self.plugin_panel_open(&plugin, &panel, window, cx),
             // What `/settings` does in the field of the Thread: the sheet of the agent's settings opens (or goes away) over it.
@@ -820,6 +836,14 @@ pub(super) fn thread_row_detail(state: &str, default: bool, left: Option<&str>, 
     match left {
         Some(left) => format!("{ready} \u{b7} {left} \u{b7} {command}"),
         None => format!("{ready} \u{b7} {command}"),
+    }
+}
+
+/// The row of a switch that is ON: its title says what a press goes to now (`Command::title_while_on`), where the switch has two states.
+fn while_on(command: Command, entry: Entry) -> Entry {
+    match command.title_while_on() {
+        Some(title) => Entry { title: title.to_string(), ..entry },
+        None => entry,
     }
 }
 

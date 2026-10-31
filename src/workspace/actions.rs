@@ -124,6 +124,7 @@ impl Workspace {
             Command::GoForward => self.nav_go(true, window, cx),
             Command::NextArea => self.move_to_area(1, window, cx),
             Command::PreviousArea => self.move_to_area(-1, window, cx),
+            Command::ChangeKeybinding => self.open_keybinding_picker(window, cx),
             Command::Commit => self.ship_goto_message(window, cx),
             Command::Push => {
                 self.card_open(card::View::Changes, window, cx);
