@@ -265,3 +265,4 @@ mod stop_note_narrow;
 mod long_line_rows;
 mod commit_halfway;
 mod bar_stands;
+mod mermaid_copy;

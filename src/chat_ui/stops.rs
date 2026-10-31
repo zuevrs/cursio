@@ -45,12 +45,14 @@ impl ChatView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // A press on a diagram has its card tell the row (`visual::take_press`), whatever the message has besides: the menu has a line for it.
+        let diagram = super::visual::take_press(at);
         let Some((actions, can_edit)) = self.terminal.read(cx).chat().and_then(|log| {
             let item = log.items.get(ix)?;
             let now = chat_msgs::Now::of(log);
             let actions = chat_msgs::actions(item, chat_msgs::in_flight(log, ix), now);
             let can_edit = matches!(item, Item::User { .. }) && edit_box::editable(item, &now);
-            (!actions.is_empty() || can_edit).then_some((actions, can_edit))
+            (!actions.is_empty() || can_edit || diagram.is_some()).then_some((actions, can_edit))
         }) else {
             return;
         };
@@ -60,6 +62,21 @@ impl ChatView {
         let (theme, view) = (self.theme, cx.entity().downgrade());
         let popup = PopupMenu::build(window, cx, move |mut menu, _, _| {
             menu = menu.min_w(px(196.0));
+            if let Some(source) = diagram {
+                let on = view.clone();
+                menu = menu.item(
+                    PopupMenuItem::element(move |_, _| {
+                        named(
+                            crate::controls::menu_line(super::visual::copy_source_words(super::visual::Visual::Mermaid), crate::controls::MenuLook::default(), true, theme),
+                            move || format!("msg-menu-diagram-source-{ix}"),
+                        )
+                    })
+                    .on_click(move |_, window, cx| {
+                        on.update(cx, |this, cx| this.close_msg_menu(window, cx)).ok();
+                        cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(source.clone()));
+                    }),
+                );
+            }
             if can_edit {
                 let on = view.clone();
                 menu = menu.item(
