@@ -59,9 +59,19 @@ fn is_path_word_with(word: &str, exists: impl Fn(&str) -> bool) -> bool {
 /// Whether `cursio` with nothing after it was typed in a shell to say "open this folder": a terminal is on its input and on its output,
 /// nobody scripts the app (`CURSIO_SCRIPT`), and the program is the one inside Cursio.app. The Dock, Finder and `open` start the app with no
 /// terminal on it, and a build that is run from a folder of the source has no app around it to start, so both start as they always did.
+#[cfg(unix)]
 pub fn typed_alone() -> bool {
     let in_an_app = std::env::current_exe().ok().and_then(|program| app_around(&program)).is_some();
     typed_alone_with(crate::ttyio::is_tty(0), crate::ttyio::is_tty(1), std::env::var_os("CURSIO_SCRIPT").is_some(), in_an_app)
+}
+
+/// The same on Windows, where the standard library says whether input and output are a console (and the terminal's own descriptors are not
+/// there to ask).
+#[cfg(windows)]
+pub fn typed_alone() -> bool {
+    use std::io::IsTerminal as _;
+    let in_an_app = std::env::current_exe().ok().and_then(|program| app_around(&program)).is_some();
+    typed_alone_with(std::io::stdin().is_terminal(), std::io::stdout().is_terminal(), std::env::var_os("CURSIO_SCRIPT").is_some(), in_an_app)
 }
 
 fn typed_alone_with(terminal_in: bool, terminal_out: bool, scripted: bool, in_an_app: bool) -> bool {

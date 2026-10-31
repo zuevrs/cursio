@@ -517,23 +517,38 @@ fn help() -> String {
 /// file of another system can be) ended the program with the panic of `std::env::args` and the code 101. Every command here reads its
 /// words as text, so one that cannot be read is said, with where it stands, and nothing is done with the rest.
 fn cli_words(args: impl Iterator<Item = std::ffi::OsString>) -> Result<Vec<String>, String> {
-    use std::os::unix::ffi::OsStrExt as _;
     let mut out = Vec::new();
     for (at, arg) in args.enumerate() {
         match arg.into_string() {
             Ok(text) => out.push(text),
-            Err(raw) => {
-                // Where the word stops being text, and the end of the text before it, are what a person can find the word by.
-                let bytes = raw.as_bytes();
-                let bad = std::str::from_utf8(bytes).err().map_or(0, |error| error.valid_up_to());
-                let before = String::from_utf8_lossy(&bytes[..bad]);
-                let after = if bad == 0 { String::new() } else { format!(", after {:?}", graphemes::tail(&before, 20)) };
-                let byte = bytes.get(bad).copied().unwrap_or(0);
-                return Err(format!("word {} of the command line is not valid UTF-8: its byte {} is {byte:#04x}{after}", at + 1, bad + 1));
-            }
+            Err(raw) => return Err(word_not_text(at, raw)),
         }
     }
     Ok(out)
+}
+
+/// What is said of the word `at` (from 0) of the command line that is not text.
+#[cfg(unix)]
+fn word_not_text(at: usize, raw: std::ffi::OsString) -> String {
+    use std::os::unix::ffi::OsStrExt as _;
+    // Where the word stops being text, and the end of the text before it, are what a person can find the word by.
+    let bytes = raw.as_bytes();
+    let bad = std::str::from_utf8(bytes).err().map_or(0, |error| error.valid_up_to());
+    let before = String::from_utf8_lossy(&bytes[..bad]);
+    let after = if bad == 0 { String::new() } else { format!(", after {:?}", graphemes::tail(&before, 20)) };
+    let byte = bytes.get(bad).copied().unwrap_or(0);
+    format!("word {} of the command line is not valid UTF-8: its byte {} is {byte:#04x}{after}", at + 1, bad + 1)
+}
+
+/// The same on Windows, where a word is 16-bit units and has no bytes to give: one that is not text holds half of a pair that has no other
+/// half, which the lossy reading shows as the replacement character, so what is said is where that stands and the text before it.
+#[cfg(windows)]
+fn word_not_text(at: usize, raw: std::ffi::OsString) -> String {
+    let lossy = raw.to_string_lossy();
+    let stops = lossy.find('\u{FFFD}').unwrap_or(0);
+    let before = &lossy[..stops];
+    let after = if stops == 0 { String::new() } else { format!(", after {:?}", graphemes::tail(before, 20)) };
+    format!("word {} of the command line is not valid Unicode: its character {} is half of a pair{after}", at + 1, before.chars().count() + 1)
 }
 
 fn cli_args() -> Vec<String> {
@@ -580,6 +595,13 @@ fn main() {
         std::process::exit(0);
     }
     let verb = args.first().map(String::as_str).map(verb_of);
+    // Windows: a verb that is not there yet says so once and leaves with 3, not 1 or 2 (which are what a verb that ran and failed or was misused
+    // says); a script that must tell the two apart reads the number.
+    #[cfg(windows)]
+    if let Some(shown) = args.first().filter(|shown| windows_not_yet(verb_of(shown))) {
+        eprintln!("cursio {shown} is not available on Windows yet");
+        std::process::exit(3);
+    }
     // A verb of `FAR_VERBS`: with `--machine NAME` Cursio on that computer runs it, and without, this one does.
     if let Some((verb, here)) = verb.and_then(|verb| far_verb(verb).map(|here| (verb, here))) {
         std::process::exit(on_machine(verb, &rest()).unwrap_or_else(|| here(&rest())));
@@ -652,6 +674,15 @@ fn main() {
         None if control::typed_alone() => std::process::exit(control::run("open", &[]).unwrap_or(2)),
         None => run_app(),
     }
+}
+
+/// The verbs that do not run on Windows yet, each with its reason (the table is `verbs.tsv` of `build113`): `screen` and `rail` are about a Mac's own
+/// screen and panel, `--voice` is dictation (Apple's speech), `app-server` is the relay to the Unix socket of the shared Codex server, which a program
+/// cannot connect to there yet, and `browser` hands Chrome its debugging pipe as the descriptors 3 and 4, a Unix way that has no twin in the standard
+/// library. Every other verb is files, text or the socket of the server, and is run.
+#[cfg(windows)]
+fn windows_not_yet(verb: &str) -> bool {
+    matches!(verb, "screen" | "rail" | "--voice" | "app-server" | "browser")
 }
 
 #[cfg(feature = "gui")]
