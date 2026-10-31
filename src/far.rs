@@ -458,12 +458,19 @@ pub fn serve_in(
 /// `cursio --far`: the far end, on standard input and output.
 pub fn run() -> io::Result<()> {
     use std::fs::File;
+    #[cfg(unix)]
     use std::os::fd::{AsRawFd as _, FromRawFd as _};
+    #[cfg(windows)]
+    use std::os::windows::io::AsHandle as _;
     // Standard output is only ever protocol from here on: it is written to as
     // a file, without the buffering of `println!`.
     // SAFETY: descriptor 1 is open and ours; the original `Stdout` is not
     // used again, so the two never write at once.
+    #[cfg(unix)]
     let out = unsafe { File::from_raw_fd(libc::dup(io::stdout().as_raw_fd())) };
+    // Windows: a copy of the handle of standard output, as a file (the one `dup` makes of a descriptor).
+    #[cfg(windows)]
+    let out = File::from(io::stdout().as_handle().try_clone_to_owned()?);
     serve(io::stdin(), out)
 }
 

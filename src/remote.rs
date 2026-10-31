@@ -12,8 +12,13 @@ use crate::config::MachineConfig;
 use crate::session::Connector;
 use crate::stdio;
 use std::io::{self, BufReader, Read};
+#[cfg(unix)]
 use std::os::unix::net::UnixStream;
+#[cfg(unix)]
 use std::os::unix::process::CommandExt as _;
+// Where the standard library has no Unix socket the same name is the loopback socket with a key (`os_socket`).
+#[cfg(windows)]
+use crate::os_socket::Stream as UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{self, RecvTimeoutError};
@@ -495,6 +500,9 @@ fn advice(said: &str, host: &str) -> Option<String> {
 
 /// What ssh says of a file of its own is told by the line itself, never by a word anywhere in the text (a key may be called `timed out`
 /// and a host may be called `refused`), so it is tried before the words of the way to the computer.
+///
+/// ssh's shared connections (`ControlMaster`, whose `ControlPath` is a socket in `/tmp` or the like) stay Unix-only: the OpenSSH of Windows
+/// makes none, and Cursio makes none of its own, so the line about a `ControlPath` is only ever said of a Unix computer.
 fn own_file_advice(said: &str, host: &str) -> Option<String> {
     let lines: Vec<String> = said.lines().map(|line| line.trim().to_lowercase()).collect();
     let starts = |begins: &[&str]| lines.iter().any(|line| begins.iter().any(|begin| line.starts_with(begin)));
@@ -686,6 +694,7 @@ fn ssh_command(program: &str, args: Vec<String>) -> Command {
     // must be one that can be asked to end.
     // SAFETY: the closure only makes async-signal-safe calls, as it must
     // between fork and exec.
+    #[cfg(unix)]
     unsafe {
         command.pre_exec(|| {
             crate::pty::unblock_signals();
@@ -1067,6 +1076,7 @@ pub(crate) fn exec_with(program: &str, machine: &MachineConfig, args: &[String],
         .stderr(Stdio::piped());
     // SAFETY: the closure only makes async-signal-safe calls, as it must
     // between fork and exec.
+    #[cfg(unix)]
     unsafe {
         command.pre_exec(|| {
             crate::pty::unblock_signals();
@@ -1280,6 +1290,7 @@ pub(crate) fn connect_with(program: &str, machine: &MachineConfig, timeout: Dura
     // must be one that can be asked to end.
     // SAFETY: the closure only makes async-signal-safe calls, as it must
     // between fork and exec.
+    #[cfg(unix)]
     unsafe {
         command.pre_exec(|| {
             crate::pty::unblock_signals();
