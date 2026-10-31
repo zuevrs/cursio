@@ -859,7 +859,7 @@ pub fn hook_command(args: &[String]) -> i32 {
     {
         eprintln!("cursio: hook: {}", crate::io_words::why(&error));
     }
-    if let Some(reply) = session_start_reply(agent, report.as_ref(), target.is_some(), || config::Config::load().0.tell_agents)
+    if let Some(reply) = session_start_note_reply(agent, report.as_ref(), target.is_some(), || config::Config::load().0.session_note())
         .or_else(|| reply_of(agent, report.as_ref()).map(str::to_string))
     {
         println!("{reply}");
@@ -937,16 +937,28 @@ pub fn session_start_reply(
     in_pane: bool,
     tell_agents: impl FnOnce() -> bool,
 ) -> Option<String> {
+    session_start_note_reply(agent, report, in_pane, || tell_agents().then(|| crate::hint::TEXT.to_string()))
+}
+
+/// The same with the note that is to be said (`Config::session_note`, asked only for a start of a session in a pane); `None` from `note`
+/// says nothing. It is the one place that hands the note to an agent's own way of taking it (`session_start_reply` of its card).
+pub fn session_start_note_reply(
+    agent: &str,
+    report: Option<&Value>,
+    in_pane: bool,
+    note: impl FnOnce() -> Option<String>,
+) -> Option<String> {
     if !in_pane {
         return None;
     }
     let report = report?;
-    if !is_session_start_for_hint(agent, report) || !tell_agents() {
+    if !is_session_start_for_hint(agent, report) {
         return None;
     }
+    let note = note()?;
     crate::vendors::by_key(agent)
         .and_then(|v| v.spec().hooks)
-        .and_then(|h| h.session_start_reply(report, crate::hint::TEXT))
+        .and_then(|h| h.session_start_reply(report, &note))
 }
 
 /// What Cursor and Gemini CLI want on standard output after a hook of Cursio's
@@ -1870,6 +1882,29 @@ mod tests {
             assert_eq!(session_start_reply(agent, Some(&non_hint_source), true, || true), None);
             assert_eq!(session_start_reply(agent, Some(&stop_event), true, || true), None);
         }
+    }
+
+    #[test]
+    fn the_start_of_a_session_hears_the_line_that_asks_for_a_name_only_when_the_note_has_it() {
+        let report = json!({"hook_event_name": "SessionStart", "source": "startup"});
+        let said = |note: Option<String>, agent: &str, in_pane: bool| session_start_note_reply(agent, Some(&report), in_pane, || note);
+        // Off is what it always was: the five lines, in the way of each agent.
+        assert_eq!(said(Some(crate::hint::note(false)), "codex", true).as_deref(), Some(crate::hint::TEXT));
+        // On: the five and the sixth.
+        let six = said(Some(crate::hint::note(true)), "codex", true).expect("codex reply");
+        assert_eq!(six.lines().count(), 6, "{six}");
+        assert!(six.ends_with(crate::hint::NAME_LINE), "{six}");
+        let claude: Value = serde_json::from_str(&said(Some(crate::hint::note(true)), "claude", true).expect("claude reply")).expect("valid json");
+        assert_eq!(claude["hookSpecificOutput"]["additionalContext"], crate::hint::note(true));
+        // With the note itself off, the person who asked for names hears that one line.
+        assert_eq!(said(Some(crate::hint::NAME_LINE.to_string()), "codex", true).as_deref(), Some(crate::hint::NAME_LINE));
+        // Nothing to say, not in a pane, or not the start of a session: nothing, and the note is not even asked for.
+        assert_eq!(said(None, "codex", true), None);
+        assert_eq!(said(Some(crate::hint::note(true)), "codex", false), None);
+        let stop = json!({"hook_event_name": "Stop"});
+        let mut asked = false;
+        assert_eq!(session_start_note_reply("codex", Some(&stop), true, || { asked = true; Some(crate::hint::note(true)) }), None);
+        assert!(!asked, "the config is read for a start of a session and for nothing else");
     }
 
     #[test]

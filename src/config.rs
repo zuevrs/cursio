@@ -1965,6 +1965,10 @@ pub struct Config {
     pub resume_agents: bool,
     /// Whether Cursio's `SessionStart` hook tells an agent that starts inside a Cursio pane where it is and what it can do.
     pub tell_agents: bool,
+    /// Whether the note at the start of a session, and the built-in skill, ask an agent to name its own tab (`cursio name`: two to four
+    /// lowercase words joined by hyphens) while it handles the first request that names the work. Off unless the person turns it on
+    /// (`build105`); a name that a person typed in the strip is never replaced either way (`workspace/tab_naming.rs`).
+    pub agents_name_tabs: bool,
     /// The words of the asks of the Changes view (`[prompts]`).
     pub prompts: PromptsConfig,
     /// Whether the file still has old `[[rig]]` tables that are now ignored.
@@ -2126,6 +2130,7 @@ impl Default for Config {
             plugin: std::collections::BTreeMap::new(),
             resume_agents: true,
             tell_agents: false,
+            agents_name_tabs: false,
             prompts: PromptsConfig::default(),
             legacy_rig_tables: 0,
             agents_may_focus: false,
@@ -2182,6 +2187,17 @@ impl Config {
     /// Whether the Dock icon carries the number of asks that wait for the user.
     pub fn dock_badge(&self) -> bool {
         self.dock_badge.unwrap_or(true)
+    }
+
+    /// What an agent that starts in a Cursio pane is told, or `None` when it is told nothing (`build105`, t1): the note when `tell_agents`
+    /// is on, with the line that asks it to name its tab when `agents_name_tabs` is on; and, when the note is off but a person asked for the
+    /// naming, that one line alone, since turning the switch on and hearing nothing of it would be no answer.
+    pub fn session_note(&self) -> Option<String> {
+        match (self.tell_agents, self.agents_name_tabs) {
+            (true, name_tabs) => Some(crate::hint::note(name_tabs)),
+            (false, true) => Some(crate::hint::NAME_LINE.to_string()),
+            (false, false) => None,
+        }
     }
 
     /// Whether Cursio asks GitHub and the places of the installed agents, once a day at its start, which versions are the newest, and
@@ -2521,6 +2537,11 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # can open a tab, and you get a note with a Go button; it never moves you. (A key of its own: [agents] cannot be a table,
 # it is the list [[agents]] of your own agents.)
 # agents_may_focus = false
+
+# Whether the note at the start of a session, and the built-in skill, ask an agent to name its own tab (`cursio name`: two to
+# four lowercase words joined by hyphens) while it handles the first request that names the work. Off: agents leave the names
+# of the tabs alone. A name that you typed in the strip is never replaced, on or off.
+# agents_name_tabs = false
 
 # Secure Keyboard Entry (macOS): while it is on, no other program can read what you type into Cursio. This is the
 # same switch as the item of that name in the Cursio menu: on keeps it on whenever the Cursio window is in front.
@@ -5816,3 +5837,8 @@ mod bad_value_tests;
 
 #[cfg(test)]
 mod restore_deep_tests;
+
+// The keys of the pack "agents you can name and hear" (build105): what an empty file says, what the file's words give, the line of the
+// template and the row of the reference for each.
+#[cfg(test)]
+mod agents_told_tests;
