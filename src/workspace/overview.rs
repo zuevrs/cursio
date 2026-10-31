@@ -49,6 +49,9 @@ mod board_folder_tests;
 /// Tab in the overview: its own stops, no leaving it, and Return on a button of the choice of view.
 #[cfg(all(test, feature = "offscreen"))]
 mod keys_tests;
+/// H, J, K and L in the overview go where the arrows go (`build96`, t6).
+#[cfg(all(test, feature = "offscreen"))]
+mod hjkl_tests;
 
 /// How wide a card is let be: the grid has as many columns as fit at the least, and the cards fill the width up to the
 /// most.
@@ -1132,6 +1135,12 @@ impl Workspace {
             "right" => Way::Right,
             "up" => Way::Up,
             "down" => Way::Down,
+            // H, J, K and L go where the arrows go (`build96`, t6), bare: with Cmd, Ctrl or Alt held they are other keys (Cmd-H hides the app).
+            // They are the overview's only while it has the keyboard: a field over it (the palette) has the letters.
+            "h" if !event.keystroke.modifiers.modified() => Way::Left,
+            "l" if !event.keystroke.modifiers.modified() => Way::Right,
+            "k" if !event.keystroke.modifiers.modified() => Way::Up,
+            "j" if !event.keystroke.modifiers.modified() => Way::Down,
             _ => return,
         };
         cx.stop_propagation();
