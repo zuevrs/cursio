@@ -92,10 +92,11 @@ const KNOWN: &[(&str, &str)] = &[
     ("siGit Code", "sigit"),
     ("Harn", "harn"),
     ("DeepAgents", "deepagents"),
-    ("Claude Code (ACP)", acp!("Claude Code", "npx -y @agentclientprotocol/claude-agent-acp")),
-    ("Codex (ACP)", acp!("Codex", "npx -y @agentclientprotocol/codex-acp")),
+    // The three that go through an npm adapter name its version, as the cards of `vendors` do (fix153 t1: a test says the two agree).
+    ("Claude Code (ACP)", acp!("Claude Code", "npx -y @agentclientprotocol/claude-agent-acp@0.99.0")),
+    ("Codex (ACP)", acp!("Codex", "npx -y @agentclientprotocol/codex-acp@2.3.0")),
     ("omp (ACP)", acp!("omp", "omp --mode rpc")),
-    ("pi (ACP)", acp!("pi", "npx -y pi-acp")),
+    ("pi (ACP)", acp!("pi", "npx -y pi-acp@0.0.34")),
     ("OpenCode (ACP)", acp!("OpenCode", "opencode acp")),
     ("dsh (ACP)", acp!("dsh", "dsh --profile acp")),
     ("Gemini CLI (ACP)", acp!("Gemini CLI", "gemini --acp")),
@@ -1014,8 +1015,9 @@ mod tests {
         assert_eq!(by("omp").binaries(), ["omp"], "what is in front of its own screen in a pane is omp");
         // Claude Code and Codex are as they were, and have a chat through the adapters of the ACP registry.
         assert_eq!((by("Claude Code").command.as_str(), by("Codex").command.as_str()), ("claude", "codex"));
-        assert_eq!(by("Claude Code").twin.as_deref().and_then(acp_command_of), Some("npx -y @agentclientprotocol/claude-agent-acp"));
-        assert_eq!(by("Codex").twin.as_deref().and_then(acp_command_of), Some("npx -y @agentclientprotocol/codex-acp"));
+        // fix153 t1: the card pins the version of the adapter (`PACKAGE@VERSION`), so the line it starts with names it.
+        assert_eq!(by("Claude Code").twin.as_deref().and_then(acp_command_of), Some("npx -y @agentclientprotocol/claude-agent-acp@0.99.0"));
+        assert_eq!(by("Codex").twin.as_deref().and_then(acp_command_of), Some("npx -y @agentclientprotocol/codex-acp@2.3.0"));
         assert_eq!((by("Claude Code").programs(), by("Codex").programs()), (vec!["claude", "npx"], vec!["codex", "npx"]));
         // The chat is the same as the one that a session is gone back to as, but for the session.
         for (product, name) in [
@@ -1073,11 +1075,12 @@ mod tests {
         let pi = agents.iter().find(|agent| agent.name == "pi").unwrap();
         // Its own screen first; the chat is the twin, which the adapter of the ACP registry runs, and says pi.
         assert_eq!((pi.command.as_str(), pi.shown().as_str()), ("pi", "Terminal  \u{b7}  pi"));
-        assert_eq!(pi.twin.as_deref().and_then(acp_command_of), Some("npx -y pi-acp"));
+        // fix153 t1: the card pins the version of the adapter (`PACKAGE@VERSION`), so the line it starts with names it.
+        assert_eq!(pi.twin.as_deref().and_then(acp_command_of), Some("npx -y pi-acp@0.0.34"));
         assert!(pi.twin.as_deref().is_some_and(|twin| twin.contains("--name \"pi\"")), "{:?}", pi.twin);
         assert_eq!((pi.programs(), pi.binaries()), (vec!["pi", "npx"], vec!["pi"]));
         let chat = pi.other_form().unwrap();
-        assert_eq!((form_of(&chat.command), chat.shown().as_str()), (Form::Chat, "Thread  \u{b7}  npx -y pi-acp"));
+        assert_eq!((form_of(&chat.command), chat.shown().as_str()), (Form::Chat, "Thread  \u{b7}  npx -y pi-acp@0.0.34"));
         assert_eq!(chat.twin.as_deref(), Some("pi"));
         // It is the chat that a session of pi is gone back to as.
         assert_eq!(Product::Pi.chat(None).as_deref(), Some(chat.command.as_str()));
@@ -1212,7 +1215,8 @@ mod tests {
         let aider = agents.iter().find(|agent| agent.name == "Aider").unwrap();
         assert_eq!(aider.shown(), "Terminal  \u{b7}  aider");
         let pi = agents.iter().find(|agent| agent.name == "pi").unwrap();
-        assert_eq!(pi.shown(), "Thread  \u{b7}  npx -y pi-acp");
+        // fix153 t1: the card pins the version of the adapter (`PACKAGE@VERSION`), so the line it starts with names it.
+        assert_eq!(pi.shown(), "Thread  \u{b7}  npx -y pi-acp@0.0.34");
         assert_eq!(acp_command_of("claude --resume"), None);
         assert_eq!(acp_command_of("cursio acp --"), None);
         assert_eq!(acp_command_of("cursio ps -- x"), None);
@@ -1400,18 +1404,18 @@ mod tests {
         let cfg = Config::default();
 
         let table: &[(&[&str], &Config, &HashSet<String>, StartLine)] = &[
-            (&["pi"], &cfg, &all, StartLine::Thread(acp!("pi", "npx -y pi-acp").into())),
+            (&["pi"], &cfg, &all, StartLine::Thread(acp!("pi", "npx -y pi-acp@0.0.34").into())),
             (
                 &["claude"],
                 &cfg,
                 &all,
-                StartLine::Thread(acp!("Claude Code", "npx -y @agentclientprotocol/claude-agent-acp").into()),
+                StartLine::Thread(acp!("Claude Code", "npx -y @agentclientprotocol/claude-agent-acp@0.99.0").into()),
             ),
             (
                 &["codex"],
                 &cfg,
                 &all,
-                StartLine::Thread(acp!("Codex", "npx -y @agentclientprotocol/codex-acp").into()),
+                StartLine::Thread(acp!("Codex", "npx -y @agentclientprotocol/codex-acp@2.3.0").into()),
             ),
             (&["omp"], &cfg, &all, StartLine::Thread(acp!("omp", "omp --mode rpc").into())),
             (&["opencode"], &cfg, &all, StartLine::Thread(acp!("OpenCode", "opencode acp").into())),
@@ -1422,7 +1426,7 @@ mod tests {
                 &["CLAUDE"],
                 &cfg,
                 &all,
-                StartLine::Thread(acp!("Claude Code", "npx -y @agentclientprotocol/claude-agent-acp").into()),
+                StartLine::Thread(acp!("Claude Code", "npx -y @agentclientprotocol/claude-agent-acp@0.99.0").into()),
             ),
             // Two or more words, or a single word with spaces, or flags.
             (&["claude", "--resume"], &cfg, &all, StartLine::AsGiven("claude --resume".into())),

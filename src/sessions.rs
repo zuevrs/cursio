@@ -2152,10 +2152,11 @@ mod tests {
         assert_eq!(Product::Pi.terminal(None).as_deref(), Some("pi"));
         assert_eq!(Product::Pi.terminal(Some("p-1_a")).as_deref(), Some("pi --session p-1_a"));
         // As a chat: Cursio runs the adapter of the ACP registry, which is told the session to go back to.
-        assert_eq!(Product::Pi.chat(None).as_deref(), Some(r#""$CURSIO_BIN" acp --name "pi" -- npx -y pi-acp"#));
+        // fix153 t1: the card pins the version of the adapter (`PACKAGE@VERSION`), so the line it starts with names it.
+        assert_eq!(Product::Pi.chat(None).as_deref(), Some(r#""$CURSIO_BIN" acp --name "pi" -- npx -y pi-acp@0.0.34"#));
         assert_eq!(
             Product::Pi.resume_as_chat("p-1_a").as_deref(),
-            Some(r#""$CURSIO_BIN" acp --name "pi" --resume p-1_a -- npx -y pi-acp"#)
+            Some(r#""$CURSIO_BIN" acp --name "pi" --resume p-1_a -- npx -y pi-acp@0.0.34"#)
         );
         // An id that is not one is not typed in either.
         assert_eq!(Product::Pi.terminal(Some("p 1")), None);
@@ -3645,7 +3646,8 @@ mod tests {
                 "--",
                 "npx",
                 "-y",
-                "@agentclientprotocol/claude-agent-acp",
+                // Mended to the new fact of fix153 t1: the line of Claude Code's adapter names the version that was tried.
+                "@agentclientprotocol/claude-agent-acp@0.99.0",
                 "--dangerously-skip-permissions",
                 "--plugin-dir",
                 "/Users/me/.claude/plugins/custom",

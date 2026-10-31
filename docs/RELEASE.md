@@ -91,6 +91,17 @@ Nothing here is in `release.yml` yet, because no secret exists yet. Do the three
 - **The build is slow, or over the free minutes:** in a private repository macOS minutes count ten times (the head of `.github/workflows/ci.yml`). A public repository pays nothing. On our own Mac mini (see "Where the dmg is built") they cost nothing.
 - **A job on the Mac mini stays at `Wait for a quiet Mac`:** the Mac is marked quiet for a measurement, or another job holds its one lock. `bash release/runner/wait_quiet.sh status` says which and for how long; after 90 minutes the job fails with a plain line, and **Re-run failed jobs** starts it again. `bash release/runner/runner_mini.sh status` says whether the runner is alive.
 
+## Moving an adapter's version
+
+Claude Code, Codex and pi speak ACP through an npm adapter, and the card of each agent pins the exact version of it that was tried with the real agent: `npx -y PACKAGE@VERSION` in `src/vendors/claude.rs`, `codex.rs` and `pi.rs`, and the same words in the three `acp!` lines of `src/agents.rs`. Cursio installs that version and no other, and it never asks the registry which version is the newest: there is no setting, no network call and no check for it. A version moves only by one deliberate commit, in this order:
+
+1. Read the adapter's own release notes, from the pinned version to the new one. Write down what changed that the cards or the window depend on (modes, options, tool names, what it says on a refusal).
+2. Record the frame again from the new version into the fixture of that agent in `src/vendors/fixtures/` (its `_facts.version` is the new number), and mend what the card says where the new frame says otherwise.
+3. Change the number in the card and in the line of `src/agents.rs` together. `cargo test adapter_pin_tests` fails when a card names another version than its frame, when the table of agents and the cards disagree, or when a card names no exact version. Then `rg` the old number and mend the places that quote it (the docs, the tests that name a line).
+4. The orchestrator makes ONE real check of the new version with the real agent (`.par/ref/real_checks_owed.md`) and writes its result in the commit.
+
+A computer that has another version installed (an older one, or a newer one that an earlier Cursio took) gets the pinned one installed beside it by the daily look after a Thread of that agent has started, and takes it on the start after that; the old folder is tidied away by the same rule as before. `cursio adapters update NAME` does the same at once.
+
 ## Bumping the version
 
 Three places name the version by hand, and one commit changes them together. Every other place reads it, follows it by itself, or is a made-up example.

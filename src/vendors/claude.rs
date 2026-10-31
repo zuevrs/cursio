@@ -37,7 +37,8 @@ pub const SPEC: VendorSpec = VendorSpec {
     tui_binary: "claude",
     binaries: &["claude", "claude-code", "claude-agent-acp", "claude-code-acp"],
     aliases: &["claude-code"],
-    default_acp_command: Some("npx -y @agentclientprotocol/claude-agent-acp"),
+    // Pinned to the adapter that was read and tried with the real Claude Code on 2026-10-29 (`fixtures/claude.json`, fix153 t1); a version moves by a commit that brings its frame (`docs/RELEASE.md`).
+    default_acp_command: Some("npx -y @agentclientprotocol/claude-agent-acp@0.99.0"),
     starts_as_thread: false,
     requires_base_binary_on_path: false,
     initial_prompt_flag: Some(""),

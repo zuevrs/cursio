@@ -14,7 +14,7 @@ The tables of Cursio: its command line, its settings, its shortcuts, and how its
 | `cursio hooks` | how to have Claude Code, Codex, Gemini CLI, Cursor Agent, Grok, pi or OpenCode say it by themselves |
 | `cursio statusline` | what the status line of Claude Code runs: reads what Claude Code says on standard input, keeps the limits, prints a short line |
 | `cursio acp` | talk with an agent that speaks the Agent Client Protocol |
-| `cursio adapters` | the adapters that Claude Code, Codex and pi speak through, kept on this computer and started without `npx`: list them, install, update, and the path of one |
+| `cursio adapters` | the adapters that Claude Code, Codex and pi speak through, kept on this computer at the version each card pins, and started without `npx`: list them, install, update (puts the pinned version in place), and the path of one |
 | `cursio doctor` | what is set up for Cursio and what is not, and what to run for the rest; `--agents` says what the card of each of the nine agents says (the line that starts it, how it takes tools, how it comes back from a session), as JSON with `--json`, so that it can be set beside what the real agent says; `--session AGENT ID` counts the rows that a Thread would show at once from one session |
 | `cursio browser` | a browser of its own for agents |
 | `cursio mcp` | Cursio's panes and browser as tools for any agent that speaks the Model Context Protocol |
@@ -111,7 +111,7 @@ The window's settings are on `⌘,` and write `~/.config/cursio/config.toml`, ke
 | `tell_plugins` | `true` | The line of the note about writing a Cursio plugin (`cursio plugin new`) |
 | `tell_pictures` | `true` | The line of the note that a question an agent asks may show a picture |
 | `tell_sender` | `true` | The line of the note that text from another agent is not the user's word, and that an agent answers a helper's questions but never its permission asks |
-| `check_updates` | `true` | Once a day, when Cursio starts, asks which version of Cursio and of each installed agent is the newest; nothing is downloaded or installed; false asks none of this (the adapters of Claude Code, Codex and pi are looked at on their own, and this switch does not reach them; Settings, About has the same switch; [INSTALL.md](INSTALL.md#6-what-leaves-your-mac) says what is asked) |
+| `check_updates` | `true` | Once a day, when Cursio starts, asks which version of Cursio and of each installed agent is the newest; nothing is downloaded or installed; false asks none of this (the adapters of Claude Code, Codex and pi are installed at the version Cursio pins and never looked past it, and this switch does not reach them; Settings, About has the same switch; [INSTALL.md](INSTALL.md#6-what-leaves-your-mac) says what is asked) |
 | `editor` | the first installed | The editor that Open in Editor uses: `cursor`, `zed` or `vscode` |
 | `secure_keyboard_entry` | `false` | Secure Keyboard Entry (macOS): while the Cursio window is in front, no other program can read what you type into it. The item of that name in the Cursio menu and the switch in Settings write this key |
 | `auto_secure_input` | `true` | Turns Secure Keyboard Entry on by itself while the pane you are in waits for a password (a program that has switched the echo off and reads a line: `sudo`, `ssh`, `read -s`), and off when the line is done. It does not reach into `tmux`: the pane's own terminal is tmux's, and a password asked in one of tmux's panes is not seen |

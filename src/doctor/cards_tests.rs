@@ -139,6 +139,28 @@ fn the_argv_of_an_agent_is_its_line_cut_at_the_spaces_and_an_adapter_is_named_wh
     assert_eq!(named, ["claude", "codex", "pi"]);
 }
 
+#[test]
+fn doctor_says_the_version_each_adapter_is_pinned_at_in_the_line_that_starts_its_thread() {
+    let document = cards::document();
+    let text = cards::text(&document);
+    let mut said = Vec::new();
+    for agent in agents() {
+        if agent["adapter"].is_null() {
+            continue;
+        }
+        let key = agent["key"].as_str().unwrap();
+        let version = agent["adapter"]["version"].as_str().unwrap_or_else(|| panic!("{key}: the adapter has no pinned version"));
+        // The version is the one that stands after the package's name in the line, and that line is what the text prints for the agent.
+        let package = agent["adapter"]["package"].as_str().unwrap();
+        let line = agent["default_acp_command"].as_str().unwrap();
+        assert!(line.ends_with(&format!("{package}@{version}")), "{key}: {line}");
+        assert!(text.lines().any(|row| row.starts_with(key) && row.contains(&format!("acp: {line}"))), "{key}: {text}");
+        said.push((key.to_string(), version.to_string()));
+    }
+    let expected = [("claude", "0.99.0"), ("codex", "2.3.0"), ("pi", "0.0.34")];
+    assert_eq!(said, expected.map(|(key, version)| (key.to_string(), version.to_string())), "the three versions that were tried with the real agents on 2026-10-29");
+}
+
 /// The source of each card, to read the methods it overrides: a file that moves or is split is told here, and the table in `cards.rs` follows it.
 const SOURCES: [(VendorId, &str); 9] = [
     (VendorId::Claude, include_str!("../vendors/claude.rs")),

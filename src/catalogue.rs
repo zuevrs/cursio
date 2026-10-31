@@ -1716,7 +1716,8 @@ mod tests {
         let by = |name: &str| entries.iter().find(|entry| entry.name == name).unwrap_or_else(|| panic!("{name}"));
         assert_eq!((by("Gemini CLI").kind, by("Gemini CLI").command.join(" ")), (Kind::Acp, "gemini --acp".to_string()));
         assert_eq!((by("Cursor Agent").kind, by("Cursor Agent").needs.as_str()), (Kind::Acp, "cursor-agent"));
-        assert_eq!(by("Claude Code").command.join(" "), "npx -y @agentclientprotocol/claude-agent-acp");
+        // fix153 t1: the card pins the version of the adapter (`PACKAGE@VERSION`), so the line it starts with names it.
+        assert_eq!(by("Claude Code").command.join(" "), "npx -y @agentclientprotocol/claude-agent-acp@0.99.0");
         assert_eq!(by("Claude Code").needs, "npx", "an adapter is fetched by npx");
         assert_eq!(by("pi").needs, "pi", "the adapter of pi is of no use without pi");
         assert_eq!(by("dsh").command.join(" "), "dsh --profile acp");

@@ -17,6 +17,7 @@ pub mod settings_sheet;
 pub mod update_feed;
 pub mod side;
 pub mod wake;
+pub mod npm_spec;
 #[cfg(test)]
 mod effort_look_tests;
 #[cfg(test)]
@@ -45,6 +46,8 @@ mod tools_door_tests;
 mod real_shapes_tests;
 #[cfg(test)]
 mod by_name_tests;
+#[cfg(test)]
+mod adapter_pin_tests;
 
 // The default look is asked for by the window's effort card (and by the tests), never by the headless server.
 #[cfg_attr(not(feature = "gui"), allow(unused_imports))]
@@ -1008,6 +1011,8 @@ pub fn by_binary(bin: &str) -> Option<VendorId> {
         .file_name()
         .and_then(|s| s.to_str())
         .unwrap_or(trimmed);
+    // A package that an `npx` line runs carries its version (`claude-agent-acp@0.99.0`, `pi-acp@0.0.34`, fix153 t1): the program is the name before it.
+    let base = npm_spec::split(base).0;
     for &vendor in all() {
         let spec = vendor.spec();
         if spec.binaries.iter().any(|b| base.eq_ignore_ascii_case(b)) {
