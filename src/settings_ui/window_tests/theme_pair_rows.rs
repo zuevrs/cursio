@@ -29,7 +29,8 @@ fn with_auto_chosen_the_two_rows_stand_after_density_and_a_look_that_was_picked_
     let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
     let rows = titles(cx, handle, &view);
     let density = rows.iter().position(|title| *title == "Density").expect("the page has Density");
-    assert_eq!(rows[density..density + 4], ["Density", "Light", "Dark", "Agent icons"], "{rows:?}");
+    // The row `Pane style` (build104 t7) stands between Density and the two rows: a new fact, so this line says it and is not loosened.
+    assert_eq!(rows[density..density + 5], ["Density", "Pane style", "Light", "Dark", "Agent icons"], "{rows:?}");
     // Nothing that a script clicks without scrolling in a window 700 high moved: the rows are below the controls of the first screen.
     assert_eq!(rows[..4], ["Theme", "Color scheme", "Translucent window", "Tabs"], "{rows:?}");
     show(cx, handle, &view, &Config::default(), ThemeChoice::from_word("nord"));

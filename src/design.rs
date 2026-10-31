@@ -1011,5 +1011,78 @@ mod tests {
     }
 }
 
+// ---- the head of a pane -----------------------------------------------------------------------------------------------
+
+use crate::config::PaneStyle;
+
+/// The numbers of the head of a pane in each of its two styles (`pane_style`, build104 t7), in one table: nothing else in the frame spells them. The
+/// words of the head (13 points) and of the panes are the same in both, and so are the pieces in it (the tile, the name's hit area and the buttons);
+/// only the room round them changes. Each number of the compact head goes down by a step of the frame (`XS`, 4) or by half of one, never by a number
+/// of its own.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PaneHead {
+    /// How tall the head is: its tile, name and buttons stand in the middle of it.
+    pub height: f32,
+    /// What stands before the tile.
+    pub left: f32,
+    /// What stands after the last button.
+    pub right: f32,
+    /// The gap before each piece of the head.
+    pub gap: f32,
+}
+
+impl PaneHead {
+    /// The padding of both sides together: what the head's arithmetic of widths takes off a pane before it counts a piece.
+    pub fn pad(self) -> f32 {
+        self.left + self.right
+    }
+}
+
+/// The head as it always was: 36 high (a button of 24 has 6 above and below it), 14 before the tile and 8 after the last button, and 8 between the
+/// pieces (`SM`).
+pub const PANE_HEAD_COMFORTABLE: PaneHead = PaneHead { height: 36.0, left: 14.0, right: 8.0, gap: 8.0 };
+
+/// One step lower, as the rows of the lists go one step lower (`scale::ROWS`: 36 to 32): 32 high, so that a button of 24 keeps 4 above and below it
+/// (`XS`, the least room a control keeps); 10 before the tile (a step less, as the height) and 6 after the last button and between the pieces (half a
+/// step less: the buttons stand 2 apart, so 6 still keeps the pieces of the head three times as far from each other).
+pub const PANE_HEAD_COMPACT: PaneHead = PaneHead { height: 32.0, left: 10.0, right: 6.0, gap: 6.0 };
+
+#[cfg(not(test))]
+static PANE_COMPACT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+// In the test binary the style is the test's own, as the scale is (`scale.rs`): the tests are threads of one process.
+#[cfg(test)]
+thread_local! {
+    static PANE_COMPACT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// What the head of every pane is drawn as from now on, in every window. The caller asks for a new frame.
+pub fn set_pane_style(style: PaneStyle) {
+    let compact = style == PaneStyle::Compact;
+    #[cfg(not(test))]
+    PANE_COMPACT.store(compact, std::sync::atomic::Ordering::Relaxed);
+    #[cfg(test)]
+    PANE_COMPACT.set(compact);
+}
+
+/// The style of the head of a pane now.
+pub fn pane_style() -> PaneStyle {
+    #[cfg(not(test))]
+    let compact = PANE_COMPACT.load(std::sync::atomic::Ordering::Relaxed);
+    #[cfg(test)]
+    let compact = PANE_COMPACT.get();
+    if compact { PaneStyle::Compact } else { PaneStyle::Comfortable }
+}
+
+/// The numbers of the head of a pane as it is drawn now.
+pub fn pane_head() -> PaneHead {
+    match pane_style() {
+        PaneStyle::Comfortable => PANE_HEAD_COMFORTABLE,
+        PaneStyle::Compact => PANE_HEAD_COMPACT,
+    }
+}
+
 #[cfg(test)]
 mod wash_tests;
+#[cfg(test)]
+mod pane_head_tests;

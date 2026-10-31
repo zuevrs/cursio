@@ -448,7 +448,9 @@ pub(super) fn header_fit_with(width: f32, chips: HeaderChips, plugin_buttons: us
     let others = |fit: &HeaderFit| -> f32 {
         let chips_here =
             [fit.state, fit.running, fit.silence, fit.suggestion, fit.zoomed, fit.form, fit.manager, fit.find, fit.asleep].iter().filter(|chip| **chip != ChipFit::Hidden).count();
-        PAD + TILE + (3 + chips_here) as f32 * GAP
+        // The padding and the gap are the style's (`design::pane_head`): one arithmetic, with the numbers of the head that is drawn.
+        let head = crate::design::pane_head();
+        head.pad() + TILE + (3 + chips_here) as f32 * head.gap
     };
     // 24 points for each button and 2 between them: the `...` and the close button, or all six (four when the pane is alone in its tab: no zoom
     // and no picture in picture).
@@ -516,10 +518,12 @@ pub(super) fn header_fit_with(width: f32, chips: HeaderChips, plugin_buttons: us
 
 // What the pieces of the head take, in points. The quiet line is cut by the flex of the row, so a guess that is a little long only
 // has a piece give way a little early, and one that is a little short cuts the sentence a little more.
-/// The padding of the head: 14 before the tile, 8 after the last button.
-const PAD: f32 = 22.0;
-/// The gap before each piece of the head.
-const GAP: f32 = 8.0;
+/// The padding and the gap of the comfortable head, which the tests of the widths are written for (the numbers are the table `design::PANE_HEAD_COMFORTABLE`;
+/// the head that is drawn asks `design::pane_head`).
+#[cfg(test)]
+const PAD: f32 = crate::design::PANE_HEAD_COMFORTABLE.left + crate::design::PANE_HEAD_COMFORTABLE.right;
+#[cfg(test)]
+const GAP: f32 = crate::design::PANE_HEAD_COMFORTABLE.gap;
 /// The tile in front of the name.
 const TILE: f32 = 20.0;
 /// What a button that a plugin puts in the head takes: the button (24) and the gap before it (2).
@@ -1249,17 +1253,19 @@ impl Workspace {
         } else {
             tile_words
         };
+        // The height, the padding and the gap of the head are the style's (`pane_style`, `design::pane_head`).
+        let head_style = crate::design::pane_head();
         let header = div()
-            .h(px(HEADER_HEIGHT))
+            .h(px(head_style.height))
             .flex_none()
             // The bar of a program's progress lies on its foot.
             .relative()
             .overflow_hidden()
-            .pl(px(14.0))
-            .pr(px(8.0))
+            .pl(px(head_style.left))
+            .pr(px(head_style.right))
             .flex()
             .items_center()
-            .gap(px(8.0))
+            .gap(px(head_style.gap))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, _: &MouseDownEvent, window, cx| {

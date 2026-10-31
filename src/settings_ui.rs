@@ -1392,6 +1392,7 @@ impl SettingsView {
         out.push_str(&format!("  theme pair: light {}, dark {}\n", self.config.theme_light.word(), self.config.theme_dark.word()));
         out.push_str(&self.visits.told());
         out.push_str(&format!("  terminal command: {:?}\n", self.config.terminal_command));
+        out.push_str(&format!("  pane style: {}\n", self.config.pane_style.word()));
         if !self.expanded_advanced.is_empty() {
             let mut open: Vec<&str> = self.expanded_advanced.iter().copied().collect();
             open.sort_unstable();
@@ -3379,6 +3380,7 @@ impl SettingsView {
                     None,
                 ),
                 ("Density", String::new(), "density compact comfortable tight rows spacing dense roomy lists sessions files changes tabs palette", None),
+                ("Pane style", String::new(), terminal_page::PANE_STYLE_WORDS, None),
                 (
                     "Agent icons",
                     String::new(),
@@ -3406,8 +3408,8 @@ impl SettingsView {
                     None,
                 ),
                 ];
-                // The rows `Light` and `Dark` stand after Density while Auto is chosen (`theme_pair.rs`).
-                let at = rows.iter().position(|(title, ..)| *title == "Density").map_or(rows.len(), |density| density + 1);
+                // The rows `Light` and `Dark` stand after the last row of the group (`Pane style`, beside Density) while Auto is chosen (`theme_pair.rs`).
+                let at = rows.iter().position(|(title, ..)| *title == "Pane style").map_or(rows.len(), |last| last + 1);
                 rows.splice(at..at, self.theme_pair_searchable());
                 rows
             }

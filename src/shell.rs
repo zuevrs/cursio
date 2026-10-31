@@ -323,6 +323,7 @@ impl Shell {
         crate::macos::set_rail_everywhere(config.rail_everywhere());
         widgets::set_agent_icons(config.agent_icons);
         crate::scale::set(config.ui_scale, config.density);
+        crate::design::set_pane_style(config.pane_style);
         // What Tab offers learns the aliases of the user's own zsh, out of the way.
         if config.terminal.tab_menu && !scripted {
             crate::complete::refresh_aliases();

@@ -80,6 +80,7 @@ The window's settings are on `⌘,` and write `~/.config/cursio/config.toml`, ke
 | `tab_facts` | branch and last message | What a tab says of itself under its name: any of `branch`, `ports`, `pr` and `last` |
 | `ui_scale` | `100` | How big the interface is, in per cent: 85 to 140, in steps of 5 |
 | `density` | `"comfortable"` | "comfortable" or "compact": how tall the rows of the lists are (the sessions, the files, the changes, the tabs of the sidebar, the palette and the settings) |
+| `pane_style` | `"comfortable"` | "comfortable" or "compact": how tall the head of a pane is and how much room it keeps round its pieces. Comfortable is 36 points high with 14 before the tile and 8 after the last button; compact is 32 with 10 and 6, and 6 between the pieces in place of 8. The words of the head and of the panes are the same size, and the rows of the lists are `density`'s. Settings, Appearance has the row `Pane style` beside Density, and the palette has `Use compact pane heads` |
 | `builtin_agents` | `true` | The command palette (⇧⌘P) starts the usual coding agents in a new tab, or beside the current pane with ⌘Return; false lists only your own |
 | `agent_programs` | not set | Programs that are agents though Cursio does not know them by name: the rail follows them |
 | `acp_agents`, `own_screen_agents` | not set | The agents that are started over ACP, as a Thread, and the ones that are kept in their own screen (omp is a Thread unless `own_screen_agents` has it) |

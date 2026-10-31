@@ -236,6 +236,11 @@ impl Workspace {
             // The marks are drawn again, as the shell has set (it does so before it tells the windows).
             cx.notify();
         }
+        if new.pane_style != old.pane_style {
+            // The head of every pane, in every window, is drawn at the height and padding of the style from the next frame (`design::pane_head`).
+            crate::design::set_pane_style(new.pane_style);
+            cx.notify();
+        }
         if (new.font.size - old.font.size).abs() > f32::EPSILON {
             self.default_font_size = new.font.size.clamp(FONT_MIN, FONT_MAX);
             self.set_font_size(self.default_font_size, cx);

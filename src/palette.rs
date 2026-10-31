@@ -373,6 +373,8 @@ pub enum Command {
     /// One line with the version, the build, the system and the chip, on the clipboard, to paste into an issue: the item of the Help menu of the
     /// same name (`version_info.rs`).
     CopyVersionInfo,
+    /// The head of a pane one step lower with narrower padding, or as it was: the row `Pane style` beside Density on the Appearance page (`pane_style`).
+    TogglePaneStyle,
 }
 
 impl Command {
@@ -528,6 +530,7 @@ impl Command {
         Command::ClearBuildOutput,
         Command::ChangeKeybinding,
         Command::CopyVersionInfo,
+        Command::TogglePaneStyle,
     ];
 
     pub fn title(self) -> &'static str {
@@ -683,6 +686,7 @@ impl Command {
             Command::ClearBuildOutput => "Clear build output of this Worktree",
             Command::ChangeKeybinding => "Change keybinding...",
             Command::CopyVersionInfo => "Copy version info",
+            Command::TogglePaneStyle => "Use compact pane heads",
         }
     }
 
@@ -693,6 +697,7 @@ impl Command {
         Some(match self {
             Command::ToggleGlass => "Disable translucent window",
             Command::ToggleDensity => "Use comfortable rows",
+            Command::TogglePaneStyle => "Use comfortable pane heads",
             Command::TogglePromptBar => "Disable prompt bar",
             Command::ToggleSecureKeyboardEntry => "Disable secure keyboard entry",
             _ => return None,
@@ -786,6 +791,7 @@ impl Command {
             | Command::OpenFileAtRevision
             | Command::ChangeKeybinding
             | Command::CopyVersionInfo
+            | Command::TogglePaneStyle
             | Command::MarkAgent
             | Command::ChangeTheme
             | Command::ToggleGlass
@@ -1059,6 +1065,7 @@ impl Command {
             Command::ClearBuildOutput => "clear build output worktree task target next cache clean free space disk size delete remove artifacts cargo",
             Command::ChangeKeybinding => "keybinding keybindings shortcut shortcuts keys key record rebind remap change set bind chord command keyboard",
             Command::CopyVersionInfo => "copy version info build about which commit macos system arm64 chip issue bug report paste clipboard cursio",
+            Command::TogglePaneStyle => "toggle pane style compact comfortable head header title bar tight spacing dense roomy panes padding lower smaller",
         }
     }
 }

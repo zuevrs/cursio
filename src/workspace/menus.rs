@@ -868,7 +868,7 @@ impl Workspace {
                         .panes
                         .iter()
                         .find(|(pane_id, _)| *pane_id == id)
-                        .map_or((80.0, 60.0), |(_, rect)| (rect.x + 14.0, rect.y + HEADER_HEIGHT));
+                        .map_or((80.0, 60.0), |(_, rect)| (rect.x + crate::design::pane_head().left, rect.y + crate::design::pane_head().height));
                     let spot = probe::context_menu_at(&stop, fallback, window);
                     self.open_head_menu(id, spot, window, cx);
                 }
@@ -929,7 +929,7 @@ impl Workspace {
                     .panes
                     .iter()
                     .find(|(pane_id, _)| *pane_id == id)
-                    .map_or((80.0, 60.0), |(_, rect)| (rect.x + 14.0, rect.y + HEADER_HEIGHT));
+                    .map_or((80.0, 60.0), |(_, rect)| (rect.x + crate::design::pane_head().left, rect.y + crate::design::pane_head().height));
                 let probe_name = format!("pane-head-name-{id}");
                 let spot = probe::context_menu_at(&probe_name, fallback, window);
                 self.open_head_menu(id, spot, window, cx);

@@ -94,6 +94,8 @@ pub(super) const LENS_LONG: (&str, &str) = (
     "Its More line and palette command; a lens starts only when asked",
     "output lens long output fold unfold flood lines screens command block more list line palette command hide show terminal",
 );
+/// What the search is matched against for the row `Pane style`, beside its title: the page's row and the search's table share it.
+pub(super) const PANE_STYLE_WORDS: &str = "pane style compact comfortable head header title bar tight spacing dense roomy panes padding lower smaller";
 
 impl SettingsView {
     pub(super) fn appearance_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
@@ -128,6 +130,13 @@ impl SettingsView {
             &[("Comfortable", config::Density::Comfortable), ("Compact", config::Density::Compact)],
             config.density,
             Pick::Density,
+            cx,
+        );
+        let pane_style = self.segments(
+            "pane-style",
+            &[("Comfortable", config::PaneStyle::Comfortable), ("Compact", config::PaneStyle::Compact)],
+            config.pane_style,
+            Pick::PaneStyle,
             cx,
         );
         let menu_bar = self.switch("menubar-icon", config.menubar.icon, Pick::MenuBarIcon, cx);
@@ -196,6 +205,8 @@ impl SettingsView {
                 "density compact comfortable tight rows spacing dense roomy lists sessions files changes tabs palette",
                 density,
             ),
+            // Beside Density, and like it a choice of two: how tall the head of a pane is. Below the controls that the scripts click unscrolled.
+            self.row("Pane style", "", PANE_STYLE_WORDS, pane_style),
             Item::Heading("Tabs and menu bar"),
             self.row(
                 "Agent icons",

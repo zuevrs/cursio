@@ -1260,6 +1260,27 @@ impl Density {
     }
 }
 
+/// How tall the head of a pane is and how much room it keeps round its pieces: `comfortable` (the default, the head as it always was) or `compact`,
+/// which is one step lower with narrower padding. The numbers are one table (`design::pane_head`); the text of the head and of the panes is the same
+/// size in both, and the rows of the lists are the other setting's (`density`).
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum PaneStyle {
+    #[default]
+    Comfortable,
+    Compact,
+}
+
+impl PaneStyle {
+    /// The word the file has for it.
+    pub fn word(self) -> &'static str {
+        match self {
+            PaneStyle::Comfortable => "comfortable",
+            PaneStyle::Compact => "compact",
+        }
+    }
+}
+
 /// Which edge of the screen the rail is on.
 #[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
@@ -2382,6 +2403,8 @@ pub struct Config {
     /// shell to read them (`terminal_command.rs`). Empty is the login shell. Only New Terminal, the Terminal line of the plus menu, the Terminal
     /// button of the window with no tab, and New Tab and the first tab of a window with none to restore where `new_tab` says `terminal`, ask for it.
     pub terminal_command: String,
+    /// `comfortable` or `compact`: how tall the head of a pane is and how much room it keeps round its pieces (`design::pane_head`).
+    pub pane_style: PaneStyle,
 }
 
 impl Config {
@@ -2530,6 +2553,7 @@ impl Default for Config {
             theme_light: ThemeChoice::Auto,
             theme_dark: ThemeChoice::Auto,
             terminal_command: String::new(),
+            pane_style: PaneStyle::Comfortable,
         }
     }
 }
@@ -2956,6 +2980,11 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # sessions, the files, the changes, the tabs of the sidebar, the palette and
 # the settings).
 # density = "comfortable"
+
+# "comfortable" or "compact": how tall the head of a pane is (its tile, name and buttons) and how much
+# room it keeps round them. Compact is one step lower with narrower padding; the words of the head and of
+# the panes are the same size. The rows of the lists are density's, not this key's.
+# pane_style = "comfortable"
 
 # The command palette (Shift-Command-P) starts coding agents in a new tab, or
 # beside the current pane with Command-Return. The usual ones (claude, codex,
@@ -6405,3 +6434,5 @@ mod ground_tests;
 mod theme_pair_tests;
 #[cfg(test)]
 mod terminal_command_tests;
+#[cfg(test)]
+mod pane_style_tests;

@@ -207,7 +207,7 @@ fn part_of(command: Command) -> Part {
         TogglePromptBar => Part::In(1),
         // Only a word to the shell.
         AnswerAgents | PointAtScreen | QuickEntry | OpenSettings | OpenWelcome | AddComputer | ToolsForAgents | Quit | QuitAndEnd | NextWaiting
-        | RailOverFullScreen | ZoomInterfaceIn | ZoomInterfaceOut | ZoomInterfaceReset | ToggleDensity | ShowScheduleRuns | AddChatAgent
+        | RailOverFullScreen | ZoomInterfaceIn | ZoomInterfaceOut | ZoomInterfaceReset | ToggleDensity | TogglePaneStyle | ShowScheduleRuns | AddChatAgent
         | TeachAgents | OpenPlugins | ToggleSecureKeyboardEntry | ForwardPort | UpdateThere | SendFile | FetchFile | CopyPaneNumber
         | CopyVersionInfo => Part::Out(SHELL_ONLY),
         // Lists of the palette that read the disk.

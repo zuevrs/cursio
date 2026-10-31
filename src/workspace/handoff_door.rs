@@ -167,7 +167,9 @@ impl Workspace {
             .panes
             .iter()
             .find(|(pane_id, _)| *pane_id == id)
-            .map_or((14.0, HEADER_HEIGHT + 2.0), |(_, rect)| (rect.x + 14.0, rect.y + HEADER_HEIGHT + 2.0));
+            .map_or((design::pane_head().left, design::pane_head().height + 2.0), |(_, rect)| {
+                (rect.x + design::pane_head().left, rect.y + design::pane_head().height + 2.0)
+            });
         gpui_kit::point(gpui_kit::px(x), gpui_kit::px(y))
     }
 
