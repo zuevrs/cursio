@@ -33,7 +33,7 @@ A number counts lines of the form `file:line:col: error`. One wrong import can m
 - a number that fell is told with `lower the file to N`: lower it in the same commit, so the gain is held;
 - a check that failed with no counted error (a build script, a dependency) is a failure of its own and is never read as 0.
 
-The file ends at `0 0 0`, and from then on any error for Windows is a red job. CI runs this on every push (`.github/workflows/windows.yml`).
+The file ends at `0 0 0`, and from then on any error for Windows is a red job. CI runs this on every push (`.github/workflows/windows.yml`). `release/windows/GATE.md` says how the merge gate and the round are to run it, and which repository variables change what the CI job does.
 
 ## The rules for new code
 
