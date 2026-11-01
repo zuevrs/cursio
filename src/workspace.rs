@@ -415,6 +415,8 @@ mod hover_focus_window_tests;
 // `cursio notify` asks for as a window says it (t5).
 #[cfg(all(test, feature = "offscreen"))]
 mod limit_continue_window_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod limit_continue_hostile_window_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
