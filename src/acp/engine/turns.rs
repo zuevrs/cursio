@@ -9,6 +9,11 @@ impl Engine {
         if self.side_wait {
             return;
         }
+        // The row of the turn that was just over is not told yet: what comes next goes when it is, so that the row is right under the turn's line.
+        if self.keep_waits() {
+            self.enter(Phase::Idle);
+            return;
+        }
         // A turn that waited for the agent to be begun again on another account goes before all else: it is the first of the new session.
         if self.begin_held(out) {
             return;
@@ -182,6 +187,8 @@ impl Engine {
 
     /// The end of a turn, as it was said by the agent or as the last try failed: its footer, what is told of it, and the next in line.
     pub(super) fn turn_ended(&mut self, result: Result<Value, Failure>, out: &mut Vec<Out>) {
+        // A turn that ends before the agent was told of it (the agent is gone) has no prompt to send any more.
+        self.keep_forgets_start();
         // A question that was still asked is asked no more.
         if let Some(pending) = self.asks.front() {
             let erase = pending.choice.erase();
@@ -301,7 +308,7 @@ impl Engine {
             self.note_rate_limit(&said, out);
         }
         self.window(out, chat::Event::Done { how, words: words.clone(), secs: took.as_secs() });
-        // The line under the turn is told right after it, before what a turn that waited begins.
+        // The row under the turn comes when the files are kept, and what comes next waits for it (`keep_end`).
         self.keep_end(out);
         self.begin(out, Block::Footer, true);
         let footer = format!("{mark} {}", self.look.dim(&format!("{words} \u{b7} {}", crate::elapsed::took(took))));
@@ -758,7 +765,7 @@ impl Engine {
             self.held_wakes.push_back(report);
             return;
         }
-        if self.phase == Phase::Idle && self.queue.is_empty() && !self.queue_paused && !self.waits_for_compaction() {
+        if self.phase == Phase::Idle && self.queue.is_empty() && !self.queue_paused && !self.waits_for_compaction() && !self.keep_waits() {
             self.begin_turn(Saying::wake(report), false, false, out);
         } else {
             // Queue behind the current turn without steering (`omp/follow_up` or `session/cancel`) and without
@@ -910,7 +917,7 @@ impl Engine {
         }
         // A window is told of it as it is said: what has to wait is shown waiting (and so does what is said to a side before it reads only). So are words that find the agent on another account than the
         // one in use: it is begun again first (`begin_turn`), and the note of the change is put above the words that wait for it (`ChatLog::tail`).
-        let free = self.phase == Phase::Idle && self.queue.is_empty() && !self.waits_for_compaction();
+        let free = self.phase == Phase::Idle && self.queue.is_empty() && !self.waits_for_compaction() && !self.keep_waits();
         let moved = free && self.session.is_some() && self.account_moved().is_some();
         let waits = !free || moved || self.side_wait;
         self.window(out, chat::Event::User { text: line.clone(), queued: waits, files: files.clone() });

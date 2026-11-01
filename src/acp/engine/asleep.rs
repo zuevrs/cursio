@@ -43,6 +43,7 @@ impl Engine {
             || !self.changes.is_empty()
             || !self.pending_steers.is_empty()
             || self.cancelling.is_some()
+            || self.keep_waits()
             || self.signing.is_some()
             || self.retry_at.is_some()
             || self.at_work()
