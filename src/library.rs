@@ -667,6 +667,32 @@ pub fn builtin_cursio_skill_md_with(name_tabs: bool) -> String {
     )
 }
 
+/// Every text that an older Cursio wrote as the built-in `cursio` skill, each under a line `%%%% date commit` (and the words below at the end of
+/// it where the person's switch `agents_name_tabs` was on), as the history of `library.rs` and `hint.rs` has them; the two blocks called `now` are
+/// today's own and are only there so that a test can tell a change of the skill that leaves its old text out of this list (`library/older_skill_tests.rs`).
+const OLDER_SKILL_TEXTS: &str = include_str!("library/older_skill_texts.txt");
+
+/// The words that end the label of an older text that had the line which asks an agent to name its tab.
+const OLDER_SKILL_NAMED: &str = "with the line that asks for a name";
+
+/// Whether `have` is word for word a text that an older Cursio wrote as the built-in skill: `None` if it is not, else whether that text had the
+/// line that asks for a name. Today's two texts are not in the list's older blocks, so a copy that is current says `None`.
+fn older_skill_text(have: &str) -> Option<bool> {
+    OLDER_SKILL_TEXTS.split("%%%% ").find_map(|block| {
+        let (label, text) = block.split_once('\n')?;
+        let label = label.trim_end();
+        (!label.starts_with("now") && text == have).then(|| label.ends_with(OLDER_SKILL_NAMED))
+    })
+}
+
+/// Whether the folder of the built-in skill holds Cursio's two files and nothing else: a file that a person put beside them is theirs, and the
+/// skill is written again by replacing the folder (`add_skill`).
+fn only_cursios_files(dir: &Path) -> bool {
+    std::fs::read_dir(dir)
+        .map(|entries| entries.flatten().all(|entry| entry.file_name() == "SKILL.md" || entry.file_name() == MARKER))
+        .unwrap_or(false)
+}
+
 /// Metadata for the built-in `cursio` skill.
 pub fn builtin_cursio_skill() -> Skill {
     let md = builtin_cursio_skill_md();
@@ -1285,39 +1311,66 @@ impl Library {
     }
 
     /// Materializes a built-in skill in `skills/<name>/` if it is not already on disk, so a symlink from an agent's
-    /// skills directory resolves to a real `SKILL.md`.
+    /// skills directory resolves to a real `SKILL.md`. A `cursio` skill that is there and that an older Cursio wrote is brought up to today's
+    /// (`refresh_builtin_skill`): it was never written again, and what an agent reads through its link is that file.
     pub fn ensure_builtin_skill(&self, name: &str) -> Result<(), String> {
-        if !self.skill_dir(name).is_dir() {
+        if self.skill_dir(name).is_dir() {
+            // A copy that cannot be read or brought up to date stays as it is: this call promises a real `SKILL.md`, and there is one.
             if name == BUILTIN_CURSIO_SKILL_NAME {
-                self.add_skill(
-                    BUILTIN_CURSIO_SKILL_NAME,
-                    BUILTIN_CURSIO_SKILL_DESCRIPTION,
-                    BUILTIN_CURSIO_SKILL_BODY,
-                    false,
-                )?;
-            } else if name == BUILTIN_CURSIO_PLUGINS_SKILL_NAME {
-                self.add_skill(
-                    BUILTIN_CURSIO_PLUGINS_SKILL_NAME,
-                    BUILTIN_CURSIO_PLUGINS_SKILL_DESCRIPTION,
-                    BUILTIN_CURSIO_PLUGINS_SKILL_BODY,
-                    false,
-                )?;
+                let _ = self.refresh_builtin_skill();
             }
+        } else if name == BUILTIN_CURSIO_SKILL_NAME {
+            self.add_skill(
+                BUILTIN_CURSIO_SKILL_NAME,
+                BUILTIN_CURSIO_SKILL_DESCRIPTION,
+                BUILTIN_CURSIO_SKILL_BODY,
+                false,
+            )?;
+        } else if name == BUILTIN_CURSIO_PLUGINS_SKILL_NAME {
+            self.add_skill(
+                BUILTIN_CURSIO_PLUGINS_SKILL_NAME,
+                BUILTIN_CURSIO_PLUGINS_SKILL_DESCRIPTION,
+                BUILTIN_CURSIO_PLUGINS_SKILL_BODY,
+                false,
+            )?;
         }
         Ok(())
     }
 
+    /// Brings the built-in `cursio` skill that is in the library up to today's text when the copy is one that Cursio made and is word for word
+    /// a text that an older Cursio wrote (`older_skill_text`, `fix164` A6), in the form it had: with the line that asks for a name where it
+    /// had it, which is the person's switch `agents_name_tabs`, and without it where it had not. Anything else is left as it is: a skill that
+    /// a person changed by a letter, a copy with no mark of Cursio's, a folder that has another file beside the two of Cursio's (replacing the
+    /// folder would lose it). Whether the file was rewritten.
+    pub fn refresh_builtin_skill(&self) -> Result<bool, String> {
+        let dir = self.skill_dir(BUILTIN_CURSIO_SKILL_NAME);
+        if !dir.join(MARKER).is_file() {
+            return Ok(false);
+        }
+        let have = read_capped(&dir.join("SKILL.md"), MAX_SKILL_BYTES)?;
+        let Some(named) = older_skill_text(&have) else { return Ok(false) };
+        if !only_cursios_files(&dir) {
+            return Ok(false);
+        }
+        self.add_skill(BUILTIN_CURSIO_SKILL_NAME, BUILTIN_CURSIO_SKILL_DESCRIPTION, &builtin_cursio_skill_body(named), true)?;
+        Ok(true)
+    }
+
     /// Makes the built-in skill that is in the library say what `agents_name_tabs` says: with the line that asks an agent to name its tab
     /// under the note, or without it (`build105`, t1). Agents read the skill through links into this file, so a switch of Settings has to
-    /// change the file. Only a copy that Cursio made and that is word for word one of the two is rewritten: a skill that a person changed,
-    /// or that an older Cursio wrote in other words, is theirs and is left as it is. Whether the file was rewritten.
+    /// change the file. Only a copy that Cursio made and that is word for word one of the two, or a text that an older Cursio wrote
+    /// (`refresh_builtin_skill`), is rewritten: a skill that a person changed is theirs and is left as it is. Whether the file was rewritten.
     pub fn follow_name_tabs(&self, on: bool) -> Result<bool, String> {
         let dir = self.skill_dir(BUILTIN_CURSIO_SKILL_NAME);
         if !dir.join(MARKER).is_file() {
             return Ok(false);
         }
         let have = read_capped(&dir.join("SKILL.md"), MAX_SKILL_BYTES)?;
-        if have == builtin_cursio_skill_md_with(on) || have != builtin_cursio_skill_md_with(!on) {
+        if have == builtin_cursio_skill_md_with(on) {
+            return Ok(false);
+        }
+        let older = older_skill_text(&have).is_some() && only_cursios_files(&dir);
+        if have != builtin_cursio_skill_md_with(!on) && !older {
             return Ok(false);
         }
         self.add_skill(BUILTIN_CURSIO_SKILL_NAME, BUILTIN_CURSIO_SKILL_DESCRIPTION, &builtin_cursio_skill_body(on), true)?;
@@ -1826,6 +1879,8 @@ mod link_tests;
 mod helper_words_tests;
 #[cfg(test)]
 mod name_tabs_tests;
+#[cfg(test)]
+mod older_skill_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
