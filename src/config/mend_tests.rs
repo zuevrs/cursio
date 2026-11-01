@@ -20,7 +20,7 @@ fn rows(first: NodeState, second: NodeState) -> NodeState {
 }
 
 fn saved(root: NodeState, focused: u32) -> TabState {
-    TabState { root, focused, name: None, kept_with: None, pinned: false, marks: BTreeMap::new(), zoomed: None, managers: Vec::new(), agents: BTreeMap::new(), floats: Vec::new() }
+    TabState { root, focused, name: None, kept_with: None, pinned: false, marks: BTreeMap::new(), zoomed: None, managers: Vec::new(), agents: BTreeMap::new(), floats: Vec::new(), panel: None }
 }
 
 fn float_of(pane: u32) -> FloatState {

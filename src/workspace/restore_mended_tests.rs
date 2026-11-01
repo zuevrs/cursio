@@ -30,6 +30,7 @@ fn saved(root: NodeState, focused: u32, name: &str) -> TabState {
         managers: Vec::new(),
         agents: BTreeMap::new(),
         floats: Vec::new(),
+        panel: None,
     }
 }
 
