@@ -407,6 +407,10 @@ mod pane_fade_window_tests;
 mod focus_border;
 #[cfg(all(test, feature = "offscreen"))]
 mod focus_border_window_tests;
+// A pane gets the keyboard when the pointer moves over it, when `focus_follows_mouse` says so (`build107`, t4).
+mod hover_focus;
+#[cfg(all(test, feature = "offscreen"))]
+mod hover_focus_window_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
@@ -1431,6 +1435,8 @@ pub struct Workspace {
     fades: pane_fade::Looks,
     /// Where the keyboard was in the tab in front on the frame before, and the line round the pane that has it, if it is on its way (`focus_border.rs`).
     focus_edge: focus_border::Memory,
+    /// Where the pointer was at its last move over a pane, so that a pane that moved under it is not the pointer coming to it (`hover_focus.rs`).
+    pointer: hover_focus::Pointer,
 }
 
 /// Where the commands that were run are: in the files of this Mac, or on the

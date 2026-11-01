@@ -332,7 +332,7 @@ impl Workspace {
     }
 
     /// Whether something that Esc puts away is open over the panes.
-    fn over_the_window(&self) -> bool {
+    pub(super) fn over_the_window(&self) -> bool {
         self.palette.is_some()
             || self.task.is_some()
             || self.pick.is_some()

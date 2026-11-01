@@ -1,6 +1,6 @@
 //! The rows of the Terminal page that are about the panes of a tab (`build107_rex_p1a_panes_focus_and_fade`): how they share the room (t1), how the ones that
-//! are not in front look (t2), and the line round the one that is (t3). The page and its search read the same words, as the cursor's and the scrolling's rows
-//! do (`terminal_page.rs`).
+//! are not in front look (t2), the line round the one that is (t3) and what gives a pane the keyboard (t4). The page and its search read the same words, as the
+//! cursor's and the scrolling's rows do (`terminal_page.rs`).
 
 use super::*;
 use crate::config::{FADE_STEPS, FadeInactive, FocusBorderAnimation, FocusBorderColor, FocusBorderStrength, fade_step};
@@ -47,6 +47,12 @@ pub(super) const BORDER_ANIMATION: (&str, &str) = (
     "focus border highlight active pane edge outline line animate animation motion fade glide slide move none",
 );
 
+/// The row of focus that follows the pointer.
+pub(super) const FOCUS_MOUSE: (&str, &str) = (
+    "A pane gets the keyboard when the pointer moves over it, without a click",
+    "focus follows mouse pointer hover cursor over pane keyboard click without sloppy focus move",
+);
+
 impl SettingsView {
     /// The part of the Terminal page that is about the panes of a tab.
     pub(super) fn pane_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
@@ -84,6 +90,7 @@ impl SettingsView {
             Pick::FocusBorderAnimation,
             cx,
         );
+        let follows = self.switch("focus-follows-mouse", self.config.focus_follows_mouse, Pick::FocusFollowsMouse, cx);
         vec![
             Item::Heading("Panes"),
             self.row("Keep panes even", AUTOBALANCE.0, AUTOBALANCE.1, autobalance),
@@ -95,6 +102,7 @@ impl SettingsView {
             self.row("Palette colour for the line", BORDER_PALETTE.0, BORDER_PALETTE.1, palette),
             self.row("Strength of the line", BORDER_STRENGTH.0, BORDER_STRENGTH.1, strength),
             self.row("Movement of the line", BORDER_ANIMATION.0, BORDER_ANIMATION.1, animation),
+            self.row("Focus follows mouse", FOCUS_MOUSE.0, FOCUS_MOUSE.1, follows),
         ]
     }
 
@@ -107,7 +115,7 @@ impl SettingsView {
     pub(super) fn describe_panes(&self) -> String {
         let on = |yes: bool| if yes { "on" } else { "off" };
         format!(
-            "  panes: autobalance {}, fade {} amount {:.1}{} window {}, line {} {} {}\n",
+            "  panes: autobalance {}, fade {} amount {:.1}{} window {}, line {} {} {}, focus follows mouse {}\n",
             on(self.config.autobalance_panes),
             self.config.fade_inactive.word(),
             fade_step(self.config.fade_amount),
@@ -116,6 +124,7 @@ impl SettingsView {
             self.config.focus_border_color.word(),
             self.config.focus_border_strength.word(),
             self.config.focus_border_animation.word(),
+            on(self.config.focus_follows_mouse),
         )
     }
 }

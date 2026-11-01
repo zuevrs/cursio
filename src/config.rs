@@ -2674,6 +2674,8 @@ pub struct Config {
     /// How that line goes from one pane to the next (`focus_border_animation`): `none` moves it at once, as it always did; `fade` and `glide` take
     /// 0.18 s, and only where motion is wanted (`reduce_motion` takes them away).
     pub focus_border_animation: FocusBorderAnimation,
+    /// Whether a pane gets the keyboard when the pointer moves over it, without a click (`focus_follows_mouse`: off unless the file says on).
+    pub focus_follows_mouse: bool,
 }
 
 impl Config {
@@ -2830,6 +2832,7 @@ impl Default for Config {
             focus_border_color: FocusBorderColor::Default,
             focus_border_strength: FocusBorderStrength::Thin,
             focus_border_animation: FocusBorderAnimation::None,
+            focus_follows_mouse: false,
         }
     }
 }
@@ -3821,6 +3824,9 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # How that line goes from one pane to the next: "none" (at once, as it always did), "fade" (it goes out at the old pane as it comes in at the new one) or
 # "glide" (it slides from one pane's box to the other's). A window that is set to reduce motion has none of the two.
 # focus_border_animation = "none"
+# Give a pane the keyboard when the pointer moves over it, without a click. It never takes the keyboard from a text field, a menu, a sheet or the palette
+# (only from another pane), while a menu or a drag is open, while the window is not in front, or from a pane that asks you for something.
+# focus_follows_mouse = false
 
 # The editor that "Open in Editor" uses (the palette, the menu of Files, the head of a file that
 # is read in Cursio): cursor, zed or vscode. A project on another computer is opened over ssh.
