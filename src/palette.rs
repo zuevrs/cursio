@@ -375,6 +375,9 @@ pub enum Command {
     CopyVersionInfo,
     /// The head of a pane one step lower with narrower padding, or as it was: the row `Pane style` beside Density on the Appearance page (`pane_style`).
     TogglePaneStyle,
+    /// The settings, at the row that says which Option key sends Alt and which types the layout's characters (`terminal.option_as_meta`), the
+    /// page taken to the row and the row lit: Alt, Special, Left, Right or Auto (`build116`, t1).
+    ChangeOptionKeyBehavior,
 }
 
 impl Command {
@@ -531,6 +534,7 @@ impl Command {
         Command::ChangeKeybinding,
         Command::CopyVersionInfo,
         Command::TogglePaneStyle,
+        Command::ChangeOptionKeyBehavior,
     ];
 
     pub fn title(self) -> &'static str {
@@ -687,6 +691,7 @@ impl Command {
             Command::ChangeKeybinding => "Change keybinding...",
             Command::CopyVersionInfo => "Copy version info",
             Command::TogglePaneStyle => "Use compact pane heads",
+            Command::ChangeOptionKeyBehavior => "Change option key behavior",
         }
     }
 
@@ -863,6 +868,7 @@ impl Command {
             | Command::ClearViewed
             | Command::ContinueFromSummary
             | Command::CopyPaneNumber
+            | Command::ChangeOptionKeyBehavior
             | Command::RestartShell => return None,
             Command::ZoomPane | Command::UnzoomPane => "zoom-pane",
             Command::PopOutPane | Command::ReturnPaneToSplit => "pop-out-pane",
@@ -1066,6 +1072,7 @@ impl Command {
             Command::ChangeKeybinding => "keybinding keybindings shortcut shortcuts keys key record rebind remap change set bind chord command keyboard",
             Command::CopyVersionInfo => "copy version info build about which commit macos system arm64 chip issue bug report paste clipboard cursio",
             Command::TogglePaneStyle => "toggle pane style compact comfortable head header title bar tight spacing dense roomy panes padding lower smaller",
+            Command::ChangeOptionKeyBehavior => "option key alt meta escape special characters accents left right side auto layout keyboard dead keys sends types terminal",
         }
     }
 }

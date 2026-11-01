@@ -5,6 +5,7 @@
 //! Cyrillic and CJK input work. This covers everything else: named keys,
 //! control and meta combinations.
 
+use crate::config::OptionKey;
 use alacritty_terminal::term::TermMode;
 use gpui_kit::Keystroke;
 
@@ -418,6 +419,104 @@ fn latin_for_cyrillic(ch: char) -> Option<char> {
     })
 }
 
+/// Which Option keys are down, by side. GPUI's keystroke says only that Option is held; the system's own event says which one.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct OptionsHeld {
+    pub left: bool,
+    pub right: bool,
+}
+
+impl OptionsHeld {
+    /// Whether the event said which Option key it was. An event that software made (a remote desktop, a tool that sends keys) may carry no side.
+    pub fn is_known(self) -> bool {
+        self.left || self.right
+    }
+}
+
+/// The Option keys that are down in the key event that the app is handling now. A scripted run says them itself (`scripted_options`); otherwise
+/// the system's own event does (`system_options_held`).
+pub fn options_held_now() -> Option<OptionsHeld> {
+    #[cfg(feature = "offscreen")]
+    if let Some(held) = scripted_options() {
+        return Some(held);
+    }
+    system_options_held()
+}
+
+/// What a scripted run says is held, `CURSIO_OPTION_HELD=left|right|both`: a `key` step carries no system event, so a script cannot press one Option
+/// key and not the other, and a walk of `option_as_meta = "left"` and `"right"` would never see a side. Only the offscreen build, which scripts run
+/// on, looks at the variable; the app that a person has never reads it.
+#[cfg(feature = "offscreen")]
+fn scripted_options() -> Option<OptionsHeld> {
+    match std::env::var("CURSIO_OPTION_HELD").ok()?.trim() {
+        "left" => Some(OptionsHeld { left: true, right: false }),
+        "right" => Some(OptionsHeld { left: false, right: true }),
+        "both" => Some(OptionsHeld { left: true, right: true }),
+        _ => None,
+    }
+}
+
+/// The Option keys that are down in the key event that the app is handling now, as the system's own event says them (the device bits of its
+/// modifier flags: IOKit's `NX_DEVICELALTKEYMASK` and `NX_DEVICERALTKEYMASK`). None where there is no event to ask: off the main thread, in a
+/// test, for a press that a script made (`key` steps carry no system event), or an event in hand that is not a key.
+#[cfg(target_os = "macos")]
+fn system_options_held() -> Option<OptionsHeld> {
+    use objc2::MainThreadMarker;
+    use objc2_app_kit::{NSApplication, NSEventType};
+    const LEFT: usize = 0x20;
+    const RIGHT: usize = 0x40;
+    let mtm = MainThreadMarker::new()?;
+    let event = NSApplication::sharedApplication(mtm).currentEvent()?;
+    if !matches!(event.r#type(), NSEventType::KeyDown | NSEventType::KeyUp) {
+        return None;
+    }
+    let flags = event.modifierFlags().bits();
+    Some(OptionsHeld { left: flags & LEFT != 0, right: flags & RIGHT != 0 })
+}
+
+#[cfg(not(target_os = "macos"))]
+fn system_options_held() -> Option<OptionsHeld> {
+    None
+}
+
+/// Whether the Option key held with this press sends Alt (an Escape before the key) or types the character that the layout has for it. The answer
+/// is the `option_as_meta` that `encode_event` takes, so what Alt makes is what it always made, on the main screen, on the alternate screen and for
+/// a program that asked for the kitty protocol alike: only which Option key counts as Alt is decided here. The system is asked which side is down
+/// only for `left` and `right`, and only for a press that has Option in it.
+pub fn option_is_alt(key: OptionKey, ks: &Keystroke) -> bool {
+    let held = if ks.modifiers.alt && matches!(key, OptionKey::Left | OptionKey::Right) { options_held_now() } else { None };
+    option_is_alt_with(key, held, ks)
+}
+
+/// `option_is_alt` with the Option keys that are down given, so that each way can be tried. A side that is not known (`None`, or an event with no
+/// Option device bit) is Alt, as every Option was before sides. When both are down, the key that is Alt decides: it is down on purpose.
+pub fn option_is_alt_with(key: OptionKey, held: Option<OptionsHeld>, ks: &Keystroke) -> bool {
+    match key {
+        OptionKey::Alt => true,
+        OptionKey::Special => false,
+        OptionKey::Left | OptionKey::Right => match held {
+            Some(held) if held.is_known() => {
+                if key == OptionKey::Left {
+                    held.left
+                } else {
+                    held.right
+                }
+            }
+            _ => true,
+        },
+        OptionKey::Auto => !types_a_sign(ks),
+    }
+}
+
+/// Whether the layout types a plain sign under Option for this key (the `@` on the L of a German keyboard, the `|` on its 7): the one thing that
+/// Alt would take away from a person on that layout. The system said it in `key_char`, which is what the press types. What a layout types under
+/// Option that is no plain sign (the `∫` of Option-B on a US keyboard, an accent that waits for its letter), the key's own letter, and nothing at
+/// all, leave Alt where it is.
+fn types_a_sign(ks: &Keystroke) -> bool {
+    let Some(typed) = ks.key_char.as_deref().and_then(single) else { return false };
+    typed.is_ascii_graphic() && !typed.to_string().eq_ignore_ascii_case(&ks.key)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -628,3 +727,6 @@ mod tests {
         assert_eq!(kit("alt-ф", 1).unwrap(), "\x1b[97;3u");
     }
 }
+
+#[cfg(test)]
+mod option_tests;

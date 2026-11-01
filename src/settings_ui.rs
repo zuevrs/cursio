@@ -988,6 +988,30 @@ impl SettingsView {
         cx.notify();
     }
 
+    /// The Terminal page, taken to the row of the Option key and lit for a moment as a search lights the row it found (the palette's `Change
+    /// option key behavior`).
+    pub fn show_option_key(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.show_row(Page::Terminal, "Option as Meta", window, cx);
+    }
+
+    /// A page open at one of its rows, which is lit for a moment where it is, as `open_result` does for a row that was picked from what a search
+    /// found: the doors of the palette's commands that change one setting.
+    fn show_row(&mut self, page: Page, title: &'static str, window: &mut Window, cx: &mut Context<Self>) {
+        self.go(page, window, cx);
+        window.focus(&self.focus, cx);
+        self.flash_epoch = self.flash_epoch.wrapping_add(1);
+        let epoch = self.flash_epoch;
+        self.flash = Some(Flash::new(page, title, epoch));
+        self._flash_task = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(FLASH).await;
+            let _ = this.update(cx, |this, cx| {
+                this.flash = None;
+                cx.notify();
+            });
+        }));
+        cx.notify();
+    }
+
     /// The page of the schedules (the bar's popover goes here for what it cannot do): with the empty form open (`NEW_FORM`), or the form
     /// of a template when one is named, by its place in `schedule_form::TEMPLATES`.
     pub fn show_schedules(&mut self, template: Option<usize>, window: &mut Window, cx: &mut Context<Self>) {
@@ -3597,7 +3621,7 @@ impl SettingsView {
                     "clipboard osc 52 paste copy program programs tmux vim ssh remote write off allow escape sequence",
                     None,
                 ),
-                ("Option as Meta", "Option sends Escape before the key, as shells expect".to_string(), "alt escape keyboard shells expect", None),
+                ("Option as Meta", terminal_page::OPTION_KEY.0.to_string(), terminal_page::OPTION_KEY.1, None),
                 (
                     "Secure Keyboard Entry",
                     "Other programs on this Mac cannot read what you type in Cursio".to_string(),

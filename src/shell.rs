@@ -876,6 +876,12 @@ impl Shell {
                     settings.update(cx, |settings, cx| settings.show_tools(window, cx));
                 }
             }
+            WorkspaceEvent::OptionKey => {
+                self.open_settings(window, cx);
+                if let Some(settings) = &self.settings {
+                    settings.update(cx, |settings, cx| settings.show_option_key(window, cx));
+                }
+            }
             WorkspaceEvent::ChatAgents => {
                 self.open_settings(window, cx);
                 if let Some(settings) = &self.settings {

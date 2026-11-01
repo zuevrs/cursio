@@ -3,7 +3,7 @@
 
 use super::keys::{self, Gather, KeyPlan, KeyRead, Rule, Stroke};
 use super::{Colours, Imported, MOST_LINE, MOST_LINES, Source, colour};
-use crate::config::{CursorBlink, CursorShapeSetting};
+use crate::config::{CursorBlink, CursorShapeSetting, OptionKey};
 use std::path::Path;
 
 /// The text of a colour file that a config names (`import = ["~/.config/alacritty/themes/nord.toml"]`): only a file under
@@ -32,6 +32,18 @@ pub fn read_import_noting(home: &Path, named: &str, note: &dyn Fn(String)) -> Op
         return None;
     }
     Some(String::from_utf8_lossy(&bytes).into_owned())
+}
+
+/// What Alacritty's `option_as_alt` says, in Cursio's words: `Both` is `alt`, `OnlyLeft` and `OnlyRight` are `left` and `right`, `None` is
+/// `special`. A word that is not one of its four is none.
+fn option_key_of(word: &str) -> Option<OptionKey> {
+    match word {
+        "Both" => Some(OptionKey::Alt),
+        "OnlyLeft" => Some(OptionKey::Left),
+        "OnlyRight" => Some(OptionKey::Right),
+        "None" => Some(OptionKey::Special),
+        _ => None,
+    }
 }
 
 /// The colours in a table `{ black = "#..", red = .. }` of the eight, into the slots from `first`.
@@ -118,17 +130,11 @@ pub fn parse_toml(text: &str, read_import: &dyn Fn(&str) -> Option<String>) -> I
         out.set_scrollback(history.max(0) as usize);
     }
     let window = section("window");
-    // `option_as_alt` is the Mac's: Both and the left or right one are a Meta key.
-    if let Some(word) = window.and_then(|window| window.get("option_as_alt")).and_then(toml::Value::as_str) {
-        match word {
-            "Both" => out.option_as_meta = Some(true),
-            "OnlyLeft" | "OnlyRight" => {
-                out.option_as_meta = Some(true);
-                out.notes.push(format!("Alacritty makes only one Option key a Meta key ({word}); in Cursio both are"));
-            }
-            "None" => out.option_as_meta = Some(false),
-            _ => {}
-        }
+    // `option_as_alt` is the Mac's: Both, or only the left or the right one, is a Meta key; the side comes along.
+    if let Some(word) = window.and_then(|window| window.get("option_as_alt")).and_then(toml::Value::as_str)
+        && let Some(key) = option_key_of(word)
+    {
+        out.set_option_key(key);
     }
     out.opacity = window.and_then(|window| window.get("opacity")).and_then(|opacity| opacity.as_float()).map(|opacity| opacity as f32);
     if let Some(save) = section("selection").and_then(|selection| selection.get("save_to_clipboard")).and_then(toml::Value::as_bool) {
@@ -227,11 +233,9 @@ pub fn parse_yaml(text: &str) -> Imported {
         out.set_scrollback(history);
     }
     out.opacity = get("window.opacity").and_then(|opacity| opacity.parse().ok());
-    out.option_as_meta = match get("window.option_as_alt") {
-        Some("Both" | "OnlyLeft" | "OnlyRight") => Some(true),
-        Some("None") => Some(false),
-        _ => None,
-    };
+    if let Some(key) = get("window.option_as_alt").and_then(option_key_of) {
+        out.set_option_key(key);
+    }
     out.copy_on_select = get("selection.save_to_clipboard").map(|word| word == "true");
     // The older file says `cursor: style: Beam`, the newer one has `shape:` and `blinking:` under `style:` (an inline `{ ... }` is a value that this
     // small reader of YAML does not follow, and is said as it stands).
@@ -498,7 +502,9 @@ action = "CreateNewWindow"
         assert_eq!(imported.cursor_blink, None);
         assert!(skipped.iter().any(|what| what.starts_with("shell (/bin/zsh)")), "{skipped:?}");
         assert!(skipped.iter().any(|what| what.starts_with("window opacity")), "{skipped:?}");
-        assert!(imported.notes.iter().any(|note| note.contains("only one Option key")));
+        // `OnlyLeft` is carried now (it was a note that Cursio made both Option keys a Meta key): the left one is Alt and the right one types characters.
+        assert_eq!(imported.option_key, Some(OptionKey::Left));
+        assert!(!imported.notes.iter().any(|note| note.contains("only one Option key")), "{:?}", imported.notes);
     }
 
     #[test]

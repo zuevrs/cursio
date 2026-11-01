@@ -19,6 +19,12 @@ pub(super) const CURSOR_FADE: (&str, &str) = (
 /// The fade's line while the blink is off: the fade does nothing then.
 const CURSOR_FADE_IDLE: &str = "Does nothing while Blink is off";
 
+/// What the Option row says under its title, and the words a search for it goes by (the page and its search read the same ones).
+pub(super) const OPTION_KEY: (&str, &str) = (
+    "Alt sends Escape before the key; Special types the layout\u{2019}s characters",
+    "alt escape keyboard shells expect meta option special characters accents left right side one auto layout sign",
+);
+
 /// What each of the scrolling rows says under its title, and the words a search for it goes by (as the cursor's: the page and its search read the same).
 pub(super) const SMOOTH_SCROLL: (&str, &str) = (
     "Moves the text by the pixel and glides the steps of a wheel",
@@ -258,11 +264,19 @@ impl SettingsView {
             Pick::TerminalMinContrast,
             cx,
         );
+        // Which Option key is Alt: both (Alt), neither (Special), only the left or only the right, or Alt except where the layout puts a plain
+        // sign under Option (Auto). The first two are the On and Off that the row had; the file still says them as `true` and `false`.
         let meta = self.segments(
             "option-as-meta",
-            &[("On", true), ("Off", false)],
-            config.terminal.option_as_meta,
-            Pick::OptionAsMeta,
+            &[
+                ("Alt", config::OptionKey::Alt),
+                ("Special", config::OptionKey::Special),
+                ("Left", config::OptionKey::Left),
+                ("Right", config::OptionKey::Right),
+                ("Auto", config::OptionKey::Auto),
+            ],
+            config.terminal.option(),
+            Pick::OptionKey,
             cx,
         );
         let secure = self.switch("secure-keyboard-entry", config.secure_keyboard_entry, Pick::SecureKeyboardEntry, cx);
@@ -357,7 +371,7 @@ impl SettingsView {
                 "clipboard osc 52 paste copy program programs tmux vim ssh remote write off allow escape sequence",
                 programs_copy,
             ),
-            self.row("Option as Meta", "Option sends Escape before the key, as shells expect", "alt escape keyboard shells expect", meta),
+            self.row("Option as Meta", OPTION_KEY.0, OPTION_KEY.1, meta),
             self.row(
                 "Secure Keyboard Entry",
                 "Other programs on this Mac cannot read what you type in Cursio",
