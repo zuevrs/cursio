@@ -3618,10 +3618,11 @@ impl SettingsView {
                 ),
                 (
                     "Make hard-to-read colours readable",
-                    "Lifts text that blends into its background".to_string(),
+                    self.min_contrast_words().to_string(),
                     "contrast readable illegible dim dark colour color floor minimum contrast",
                     None,
                 ),
+                ("Force theme palette for text", terminal_page::FORCE_PALETTE.0.to_string(), terminal_page::FORCE_PALETTE.1, None),
                 (
                     "Let programs copy to the clipboard",
                     "tmux and vim over ssh copy to this Mac, only while you are in their pane".to_string(),

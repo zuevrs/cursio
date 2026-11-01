@@ -335,3 +335,30 @@ fn the_reference_and_the_template_say_the_tab_title_and_what_still_wins() {
     }
     assert!(TEMPLATE.contains("# tab_title = \"shell\""), "the template does not say the usual");
 }
+
+// ---- t8 ----------------------------------------------------------------------------------------------------
+
+#[test]
+fn the_palette_is_forced_only_when_the_file_says_so() {
+    assert!(!terminal("").force_palette && !TerminalConfig::default().force_palette);
+    assert!(terminal("[terminal]\nforce_palette = true\n").force_palette);
+    assert!(!terminal("[terminal]\nforce_palette = false\n").force_palette);
+    for wrong in ["\"on\"", "1", "[true]", "{ on = true }"] {
+        let (config, problem) = load("force-palette-wrong", &format!("[terminal]\nforce_palette = {wrong}\ncopy_on_select = true\n"));
+        let problem = problem.unwrap_or_else(|| panic!("{wrong}: the mistake is told"));
+        assert!(problem.contains("force_palette"), "{wrong}: {problem}");
+        assert!(!config.terminal.force_palette, "{wrong}: the key has its default");
+        assert!(config.terminal.copy_on_select, "{wrong}: the key beside it is used");
+    }
+    let text = config_edit::apply("", &Pick::ForcePalette(true).changes()).unwrap();
+    assert!(terminal(&text).force_palette && text.contains("force_palette = true"), "{text}");
+}
+
+#[test]
+fn the_reference_and_the_template_say_the_forced_palette_and_what_it_leaves_alone() {
+    let row = terminal_row();
+    for word in ["`force_palette` (off unless turned on)", "Oklab", "minimum contrast", "stays hidden", "never changed"] {
+        assert!(row.contains(word), "the row of [terminal] does not say {word}");
+    }
+    assert!(TEMPLATE.contains("# force_palette = false"), "the template does not say the usual");
+}

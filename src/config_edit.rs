@@ -407,6 +407,9 @@ pub enum Pick {
     CopyFlash(bool),
     /// What a tab and the head of a pane are called while a program sets a title of its own (`terminal.tab_title`).
     TabTitle(config::TabTitle),
+    /// Whether text that a program coloured with 24 bits or from the 256-colour table is drawn in the nearest of the theme's sixteen
+    /// (`terminal.force_palette`: off unless the file says it is on).
+    ForcePalette(bool),
 }
 
 /// A number as it is written in the file: what was clicked to, and not the
@@ -694,6 +697,7 @@ impl Pick {
             Pick::OptionKey(config::OptionKey::Alt) => one("terminal", "option_as_meta", Setting::Bool(true)),
             Pick::OptionKey(config::OptionKey::Special) => one("terminal", "option_as_meta", Setting::Bool(false)),
             Pick::OptionKey(key) => one("terminal", "option_as_meta", Setting::Text(key.word().to_string())),
+            Pick::ForcePalette(on) => one("terminal", "force_palette", Setting::Bool(*on)),
             Pick::TabTitle(title) => one("terminal", "tab_title", Setting::Text(title.word().to_string())),
             Pick::CopyFlash(on) => one("terminal", "copy_flash", Setting::Bool(*on)),
             Pick::CursorBlinkSpeed(speed) => one("terminal", "cursor_blink_speed", Setting::Text(speed.word().to_string())),

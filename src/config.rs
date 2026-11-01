@@ -1072,6 +1072,9 @@ pub struct TerminalConfig {
     /// What a tab and the head of a pane are called while a program sets a title of its own: that title (`shell`, as it has always been) or the
     /// running program and its folder (`generated`). A name that was typed, and one that an agent gave, win over both.
     pub tab_title: TabTitle,
+    /// Whether the colour of text that a program chose with 24 bits or from the 256-colour table is replaced by the nearest of the scheme's sixteen
+    /// (`force_palette`: off unless the file says it is on). The minimum contrast is applied after it, and is included while this is on.
+    pub force_palette: bool,
 }
 
 impl TerminalConfig {
@@ -1189,6 +1192,7 @@ impl Default for TerminalConfig {
             cursor_blink_interval: BLINK_USUAL_MS,
             copy_flash: true,
             tab_title: TabTitle::Shell,
+            force_palette: false,
         }
     }
 }
@@ -3337,6 +3341,10 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # "shell" shows that title, as it always has; "generated" shows the running program and the folder it is in instead. A name you typed for a
 # tab, and one that an agent gave it (`cursio name`), win over both.
 # tab_title = "shell"
+# Whether the colour of text that a program chose with 24 bits (`38;2;r;g;b`) or from the table of 256 is replaced by the nearest of the
+# theme's sixteen colours (the nearest to the eye: distance in Oklab), then corrected for contrast. Backgrounds, the cursor, the selection and
+# images are never changed. The minimum contrast below is included automatically while this is on.
+# force_palette = false
 # Whether text whose colour is too close to its background is lifted so it can
 # be read (leaving intentionally hidden text alone).
 # terminal_min_contrast = true

@@ -41,6 +41,14 @@ pub(super) const TAB_TITLE: (&str, &str) = (
     "tab title names generated shell program title osc heading pane head name tabs folder directory ssh vim automatic prefer generated titles",
 );
 
+/// What the row of the forced palette says under its title, and the words a search for it goes by (Rex: "Force theme palette for text").
+pub(super) const FORCE_PALETTE: (&str, &str) = (
+    "Maps 24-bit and 256-colour text to the nearest of the theme\u{2019}s 16 colours, then corrects contrast",
+    "force theme palette colors colours text map nearest ansi 16 sixteen rgb truecolor 24-bit 256 extended oklab program programs contrast scheme",
+);
+/// What the minimum contrast's line says while the forced palette is on: it is included then, whatever its own switch says.
+const MIN_CONTRAST_INCLUDED: &str = "Included automatically while Force theme palette for text is on";
+
 /// What the Option row says under its title, and the words a search for it goes by (the page and its search read the same ones).
 pub(super) const OPTION_KEY: (&str, &str) = (
     "Alt sends Escape before the key; Special types the layout\u{2019}s characters",
@@ -286,6 +294,7 @@ impl SettingsView {
             |on| Pick::TabTitle(if on { config::TabTitle::Generated } else { config::TabTitle::Shell }),
             cx,
         );
+        let force_palette = self.switch("force-palette", config.terminal.force_palette, Pick::ForcePalette, cx);
         let paste_confirm = self.switch("paste-confirm", config.terminal.paste_confirm, Pick::PasteConfirm, cx);
         let min_contrast = self.switch(
             "terminal-min-contrast",
@@ -293,6 +302,12 @@ impl SettingsView {
             Pick::TerminalMinContrast,
             cx,
         );
+        // While the palette is forced the contrast is included by itself: its switch has the look of what does nothing then, and still turns.
+        let min_contrast = if config.terminal.force_palette {
+            Switched { el: min_contrast.el.opacity(controls::DISABLED), flip: min_contrast.flip }
+        } else {
+            min_contrast
+        };
         // Which Option key is Alt: both (Alt), neither (Special), only the left or only the right, or Alt except where the layout puts a plain
         // sign under Option (Auto). The first two are the On and Off that the row had; the file still says them as `true` and `false`.
         let meta = self.segments(
@@ -392,10 +407,11 @@ impl SettingsView {
             ),
             self.row(
                 "Make hard-to-read colours readable",
-                "Lifts text that blends into its background",
+                self.min_contrast_words(),
                 "contrast readable illegible dim dark colour color floor minimum contrast",
                 min_contrast,
             ),
+            self.row("Force theme palette for text", FORCE_PALETTE.0, FORCE_PALETTE.1, force_palette),
             self.row(
                 "Let programs copy to the clipboard",
                 "tmux and vim over ssh copy to this Mac, only while you are in their pane",
@@ -616,6 +632,12 @@ impl SettingsView {
             if terminal.match_program_background { "on" } else { "off" },
             terminal.padding_colour.word()
         )
+    }
+
+    /// What the minimum contrast's row says under its title: what it does, or that it is included while the forced palette is on (the search table
+    /// says the same).
+    pub(super) fn min_contrast_words(&self) -> &'static str {
+        if self.config.terminal.force_palette { MIN_CONTRAST_INCLUDED } else { "Lifts text that blends into its background" }
     }
 
     /// What the fade row says under its title: what it does, or that it does nothing while the blink is off (the search table says the same).
