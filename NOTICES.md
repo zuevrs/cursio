@@ -27,6 +27,20 @@ One licence works in its own way. `option-ext` is under MPL-2.0, which asks that
 - One font is in the app: "Symbols Nerd Font Mono" of the [Nerd Fonts](https://github.com/ryanoasis/nerd-fonts) project (`assets/fonts/`, version 3.5.1, MIT licence, put in unchanged; 2.6 MB in the binary). It has symbols only, the arrows of Powerline and the icons that prompts draw, and not one letter. A pane draws a symbol from it when the font of the pane and the fonts you named do not have it, so that a prompt shows pictures and not empty boxes on a Mac with no patched font. It is the last of those fonts, it is not installed on your Mac, and a copy that you have installed is used in its place. The notice is `assets/fonts/NOTICE` and the text of the licence `assets/fonts/LICENSE`, both in `THIRD-PARTY-LICENSES.txt` too. The glyphs in it come from icon sets of other people (Powerline, Font Awesome, Devicons, Octicons, Codicons, Material Design Icons, Weather Icons and more), each under the licence its authors gave it; the Nerd Fonts project lists them. The full texts of the three licences besides MIT are at the end of this file.
 - The text of a pane is drawn in the fonts that are on your Mac (Menlo is the default font of the terminal), never in that font.
 
+## Colour schemes
+
+The looks that come with Cursio are written out in `src/theme/schemes.rs`, each from the palette its author published, with a colour moved a little in lightness where it could not be read on its own ground. These are the nine that were added when the list became 25; each is credited with its project and its licence:
+
+- One Light: the One Light theme of [Atom](https://github.com/atom/atom) (MIT licence).
+- Rose Pine Dawn: [Rosé Pine](https://github.com/rose-pine/rose-pine-theme) (MIT licence).
+- Tokyo Night Day: the day style of [tokyonight.nvim](https://github.com/folke/tokyonight.nvim) by Folke Lemaitre (Apache License 2.0), which follows Tokyo Night by enkia (MIT licence).
+- Everforest Light: [Everforest](https://github.com/sainnhe/everforest) by sainnhe (MIT licence).
+- Kanagawa Lotus: [kanagawa.nvim](https://github.com/rebelot/kanagawa.nvim) (MIT licence).
+- Ayu Light: [Ayu](https://github.com/ayu-theme/ayu-colors) (MIT licence).
+- Monokai: the colours of Wimer Hazenberg's Monokai as [Base16](https://github.com/chriskempson/base16) has them (MIT licence).
+- GitHub Dark: the colours of GitHub's [Primer](https://github.com/primer/github-vscode-theme) (MIT licence).
+- Material: the dark palette of [Material Theme](https://github.com/material-theme/vsc-material-theme) (MIT licence), named for it.
+
 ## Files in the source that are not in the app
 
 `src/acp/schema/` holds two copies of the JSON schema of the [Agent Client Protocol](https://agentclientprotocol.com) (version 1, from `@agentclientprotocol/sdk` 2.1.0), unchanged. The protocol and its SDK are under the Apache License 2.0, the licence of their own repository, and the copies stay under it. Tests and the scripted build of Cursio read them to check what Cursio says to an agent; the Mac app and the headless server do not hold them (`src/acp/schema/README.md` says why and how).
