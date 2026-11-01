@@ -3869,6 +3869,7 @@ impl SettingsView {
             .chain(Self::pack_searchable(&[rail_page::IDLE_ROW, rail_page::EACH_ROW]))
             .chain(Self::pack_searchable(&[rail_page::FILL_ROW]))
             .chain(Self::pack_searchable(&[rail_page::NUMBERS_ROW]))
+            .chain(Self::pack_searchable(&[rail_page::BOUNCE_ROW]))
             .collect(),
             Page::Library => self.library_searchable(),
             Page::Tools => self.tools_searchable(),

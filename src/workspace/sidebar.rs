@@ -50,12 +50,13 @@ pub(super) fn second_line_ink(status: Option<mark::Status>, theme: Theme) -> gpu
 /// The mark of a row: the tile of the pane that speaks for its tab, and with more than one program in the tab another rounded square
 /// behind it, which shows over it as the edge of a pile does. Nothing else of the row changes: the pile is drawn in the room the tile has.
 /// The edge is the colour of a quiet tile taken a step towards the text, so that it stands out of the row's own ground, picked or not.
-fn side_mark(row: &Row, status: Option<mark::Status>, number: Option<gpui_kit::AnyElement>, theme: Theme) -> gpui_kit::AnyElement {
+fn side_mark(row: &Row, status: Option<mark::Status>, number: Option<gpui_kit::AnyElement>, lift: f32, theme: Theme) -> gpui_kit::AnyElement {
     // While Cmd is held the number of the key that goes to the tab hangs out of the tile's corner (`tab_numbers`).
     let tile = tab_pulse::tile(tabs::DISC, row.tint, row.face.clone(), status, theme, ("side-mark", row.tab), row.place, row.colour)
         .when_some(number, |tile, number| tile.child(number));
+    // While the icon hops (`tab_bounce`) the whole mark is up by `lift` points.
     if !model::is_stacked(row) {
-        return tile.into_any_element();
+        return tile.when(lift > 0.0, |tile| tile.top(px(-lift))).into_any_element();
     }
     let behind = div()
         .absolute()
@@ -65,7 +66,7 @@ fn side_mark(row: &Row, status: Option<mark::Status>, number: Option<gpui_kit::A
         .h(px(tabs::DISC))
         .rounded(px(design::R_SMALL))
         .bg(crate::theme::mix(widgets::quiet_tile(theme), gpui_kit::Hsla { a: 1.0, ..theme.text }, 0.24));
-    div().relative().flex_none().size(px(tabs::DISC)).child(behind).child(tile).into_any_element()
+    div().relative().flex_none().size(px(tabs::DISC)).when(lift > 0.0, |mark| mark.top(px(-lift))).child(behind).child(tile).into_any_element()
 }
 
 /// The menu of a tab, open where it was asked for; or, with no tab, the list of the tabs that were closed lately (a right click on
@@ -155,6 +156,8 @@ pub(super) struct SidebarState {
     pub(super) idle: super::idle_tabs::IdleTabs,
     /// Cmd held for the numbers of the tabs, in the strip and in the list alike, while `tab_numbers` is on (`tab_numbers.rs`): in memory, never saved.
     pub(super) numbers: super::tab_numbers::Numbers,
+    /// The icons that hop (`tab_bounce`, `tab_bounce.rs`): in memory, never saved.
+    pub(super) bounces: super::tab_bounce::Bounces,
 }
 
 /// A sidebar that came or went: the width it had and has now (none is 0), and which time it was.
@@ -211,6 +214,7 @@ impl SidebarState {
             hold_ends: 0,
             idle: Default::default(),
             numbers: Default::default(),
+            bounces: Default::default(),
         }
     }
 
@@ -981,7 +985,7 @@ impl Workspace {
             // The thin edge at its left in the colour of its project, when the person gave it one (`project_colour.rs`).
             .when_some(self.project_edge(&self.tabs[ix], format!("side-colour-{ix}")), |this, edge| this.child(edge))
             .when_some(card, |this, card| this.hoverable_tooltip(card))
-            .child(side_mark(row, status, number.map(|number| tab_numbers::chip(ix, number, self.sidebar.numbers.press(), theme)), theme))
+            .child(side_mark(row, status, number.map(|number| tab_numbers::chip(ix, number, self.sidebar.numbers.press(), theme)), self.tab_lift(id), theme))
             .child(words)
             .child(slot);
         let body = probe::named(body, move || format!("side-tab-{ix}"));
@@ -1365,6 +1369,8 @@ impl Workspace {
             let sections = model::sections(&rows, activity, &[]);
             // While Cmd is held the rows that a key goes to wear its number: the keys count down the list as it stands (`listed_tabs`).
             let numbers = self.tab_numbers_for(|| model::top_to_bottom(&rows, &sections), window);
+            // A hop that is in the air asks for the next frame (`tab_bounce`).
+            self.keep_hopping(window);
 
             // How high the list would be if it showed every row, for the share of the column that the Sessions section leaves it.
             let mut want = LIST_END;

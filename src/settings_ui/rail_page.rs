@@ -27,6 +27,11 @@ pub(super) const NUMBERS_ROW: (&str, &str, &str) = (
     "Hold \u{2318} for a moment and the first nine tabs show the number of the key that goes to them",
     "tab numbers command cmd hold held shortcut key jump go to tab one two three nine first nine strip list peek show",
 );
+pub(super) const BOUNCE_ROW: (&str, &str, &str) = (
+    "Tab icon bounce",
+    "A tab that is not in front hops once when its agent finishes or asks",
+    "tab icon bounce hop jump move agent finished done asks waiting turn ends not in front once ten seconds motion calm attention",
+);
 pub(super) const COLOUR_ROW: (&str, &str, &str) = (
     "Tab icon colour",
     "Plain icons have no colour to take away",
@@ -55,6 +60,7 @@ impl SettingsView {
         said += &format!("  tabs fill: {}\n", word(config.tabs_fill));
         said += &format!("  shell icons: {}\n", config.shell_icons.word());
         said += &format!("  tab numbers: {}\n", word(config.tab_numbers));
+        said += &format!("  tab bounce: {}\n", word(config.tab_bounce));
         said
     }
 
@@ -88,6 +94,7 @@ impl SettingsView {
         let activity_each = self.switch("activity-each-process", config.activity_each_process, Pick::ActivityEachProcess, cx);
         let tabs_fill = self.switch("tabs-fill", config.tabs_fill, Pick::TabsFill, cx);
         let tab_numbers = self.switch("tab-numbers", config.tab_numbers, Pick::TabNumbers, cx);
+        let tab_bounce = self.switch("tab-bounce", config.tab_bounce, Pick::TabBounce, cx);
         let middle = named(
             widgets::button("rail-position-middle", "Middle", Kind::Secondary, self.theme)
                 .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::RailMiddle))),
@@ -121,6 +128,7 @@ impl SettingsView {
             Item::Heading("Tabs"),
             self.row(FILL_ROW.0, FILL_ROW.1, FILL_ROW.2, tabs_fill),
             self.row(NUMBERS_ROW.0, NUMBERS_ROW.1, NUMBERS_ROW.2, tab_numbers),
+            self.row(BOUNCE_ROW.0, BOUNCE_ROW.1, BOUNCE_ROW.2, tab_bounce),
         ]
     }
 }

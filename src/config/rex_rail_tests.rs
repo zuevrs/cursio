@@ -296,3 +296,27 @@ fn the_reference_tells_tab_numbers() {
     }
 }
 
+// ---- t7: tab_bounce ---------------------------------------------------------------------------------------------------------------------------
+
+#[test]
+fn tab_bounce_is_off_until_the_person_turns_it_on() {
+    a_flat_switch_is_off_until_it_is_turned_on("tab_bounce", |config| config.tab_bounce);
+}
+
+#[test]
+fn the_switch_for_the_hop_is_a_key_at_the_top_that_the_settings_write() {
+    a_flat_switch_is_written_at_the_top("tab_bounce", Pick::TabBounce, |config| config.tab_bounce);
+}
+
+#[test]
+fn a_wrong_word_for_tab_bounce_costs_that_key_and_not_the_file() {
+    a_wrong_word_costs_the_key_and_not_the_file("tab_bounce", |config| config.tab_bounce);
+}
+
+#[test]
+fn the_reference_tells_tab_bounce() {
+    let row = reference_row("tab_bounce");
+    for word in ["`false`", "not in front", "ends its turn or asks", "3 points", "0.3 seconds", "once in ten seconds", "never hops", "not the one you are working in", "motion is not wanted", "A turn that fails does not hop", "strip along the top and the list at the side", "Settings, Rail", "`Tab icon bounce`"] {
+        assert!(row.contains(word), "the row of tab_bounce does not say {word}: {row}");
+    }
+}
