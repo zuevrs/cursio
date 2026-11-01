@@ -1841,6 +1841,21 @@ fn automatically(root: &Path, limits: &Limits, make: impl FnOnce(&Repo) -> Resul
     }
 }
 
+/// How long the snapshots of a scripted run wait before they read the folder, so that a script can show what a person sees while the folder is slow
+/// to read without depending on how busy the machine is (`thread_echo_slow_snapshot_gui.sh`): `CURSIO_TEST_SNAPSHOT_MS` is a number of milliseconds (at
+/// most a minute) and is read at each snapshot, on the snapshot's own thread. This exists ONLY in the `offscreen` build, which is the scripted app, and in
+/// the tests; a build that people run, and the headless one, has the empty function below and reads no variable.
+#[cfg(any(test, feature = "offscreen"))]
+fn test_pause() {
+    let wanted = std::env::var("CURSIO_TEST_SNAPSHOT_MS").ok().and_then(|text| text.trim().parse::<u64>().ok()).unwrap_or(0);
+    if wanted > 0 {
+        std::thread::sleep(Duration::from_millis(wanted.min(60_000)));
+    }
+}
+
+#[cfg(not(any(test, feature = "offscreen")))]
+fn test_pause() {}
+
 /// The person sent a prompt: the checkpoint `N-start` of the next turn of the scope. For whoever knows a turn begins
 /// (the hook of an agent in a pane; a chat's engine): call it off the window's thread, it reads the whole project.
 /// The hook of a pane gives its own limits (`on_turn_start_with`); a chat's engine is to call this one, which is not
@@ -1852,6 +1867,7 @@ pub fn on_turn_start(scope: &str, root: &Path) -> Result<Option<Checkpoint>> {
 
 pub fn on_turn_start_with(scope: &str, root: &Path, limits: &Limits) -> Result<Option<Checkpoint>> {
     word(scope)?;
+    test_pause();
     automatically(root, limits, |repo| {
         let next = list_in(repo, scope)?.iter().filter_map(|one| one.turn).max().unwrap_or(0) + 1;
         snapshot_in(repo, scope, &format!("{next}-start")).map(Some)
@@ -1876,6 +1892,7 @@ pub fn on_turn_end(scope: &str, root: &Path) -> Result<Option<Checkpoint>> {
 
 pub fn on_turn_end_with(scope: &str, root: &Path, limits: &Limits) -> Result<Option<Checkpoint>> {
     word(scope)?;
+    test_pause();
     automatically(root, limits, |repo| {
         if repo.recreated {
             return Err(Error::Missing("the checkpoint store was removed during the turn".to_string()));
