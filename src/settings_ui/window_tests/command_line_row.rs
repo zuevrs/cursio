@@ -67,9 +67,10 @@ fn a_missing_command_shows_one_install_button_and_a_press_links_it_and_offers_th
 
     click(cx, handle, "command-line-remove");
     drawn(cx, handle);
+    // build115 t6: a Remove is the person's word that Cursio makes no link by itself again, and the row says so (`command_link::first_run`).
     assert_eq!(
         the_row_says(cx, &view),
-        "command line: missing, place ~/.local/bin, said \"Removed the link at ~/.local/bin/cursio.\"",
+        "command line: missing, place ~/.local/bin, removed by you, said \"Removed the link at ~/.local/bin/cursio.\"",
         "the link is gone and the row offers the install again"
     );
 }
@@ -129,13 +130,17 @@ fn a_shell_that_does_not_answer_can_be_asked_again(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn a_cursio_outside_applications_says_so_and_offers_nothing(cx: &mut TestAppContext) {
+fn a_cursio_outside_applications_says_so_and_touches_nothing_and_offers_only_the_line_to_run_by_hand(cx: &mut TestAppContext) {
+    // build115 t6: a copy that stands in an ordinary folder (the made-up one is in Downloads) is left alone, with its reason in one line and, where a link to
+    // it would last, the line for a person to run: a button that copies it, and none that would touch the disk. Before, the row offered nothing at all.
     let (_guard, handle, view) = on_terminal(cx, Made::Outside);
     let first = page_down_to(cx, handle, &view, "settings-body");
-    for button in ["command-line-install", "command-line-repair", "command-line-remove", "command-line-copy", "command-line-again"] {
-        assert!(!first.has(button), "{button}");
+    for button in ["command-line-install", "command-line-repair", "command-line-remove", "command-line-again"] {
+        assert!(!first.has(button), "{button} would make, mend or take away a link of a copy that is not in Applications");
     }
-    assert_eq!(the_row_says(cx, &view), "command line: not in applications");
+    let first = page_down_to(cx, handle, &view, "command-line-copy");
+    assert!(first.has("command-line-copy"), "the line to run by hand is the one thing it offers: {:?}", first.0.keys().filter(|name| name.starts_with("command-line")).collect::<Vec<_>>());
+    assert_eq!(the_row_says(cx, &view), "command line: not in applications, in another folder");
 }
 
 #[gpui_kit::test]

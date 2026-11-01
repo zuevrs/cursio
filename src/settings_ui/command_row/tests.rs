@@ -10,12 +10,12 @@ fn home() -> PathBuf {
 }
 
 fn view(state: State) -> RowView {
-    row_view(Some(&state), None, &home())
+    row_view(Some(&state), None, &home(), &Facts::default())
 }
 
 #[test]
 fn while_the_shell_is_asked_the_row_says_it_looks_and_has_no_button() {
-    let looking = row_view(None, None, &home());
+    let looking = row_view(None, None, &home(), &Facts::default());
     assert_eq!(looking.detail, "Looking at your shell\u{2026}");
     assert!(looking.presses.is_empty(), "nothing can be pressed before the state is known");
     assert!(!looking.wrong);
@@ -87,14 +87,14 @@ fn a_shell_that_did_not_answer_offers_to_ask_again() {
 fn what_a_press_said_takes_the_place_of_the_words_and_is_kept_in_the_line_a_script_reads() {
     let state = State::Linked { at: PathBuf::from("/Users/me/.local/bin/cursio") };
     let said = ("Linked cursio at ~/.local/bin/cursio: type cursio in a terminal.".to_string(), false);
-    let after = row_view(Some(&state), Some(&said), &home());
+    let after = row_view(Some(&state), Some(&said), &home(), &Facts::default());
     assert_eq!(after.detail, said.0);
     assert!(!after.wrong);
     assert_eq!(after.presses, vec![Press::Remove], "the buttons still follow how things stand");
     assert_eq!(after.describe, format!("linked, ~/.local/bin/cursio, said \"{}\"", said.0));
 
     let wrong = ("Cursio could not link it: the folder is not open to it.".to_string(), true);
-    let failed = row_view(Some(&State::Missing { place: Some(PathBuf::from("/Users/me/bin")) }), Some(&wrong), &home());
+    let failed = row_view(Some(&State::Missing { place: Some(PathBuf::from("/Users/me/bin")) }), Some(&wrong), &home(), &Facts::default());
     assert!(failed.wrong, "a refusal is drawn in the colour of a fault");
     assert_eq!(failed.presses, vec![Press::Install], "and the person can try again");
 }

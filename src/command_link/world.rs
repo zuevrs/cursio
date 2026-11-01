@@ -7,7 +7,8 @@
 //! the app that is missing a link (the default), one that has nowhere to put it, one that has it, one whose link is stale, one with a
 //! `cursio` of somebody else's, one whose shell cannot be asked, and one whose Cursio is not in Applications.
 
-use super::{Disk, Done, Entry, Gathered, Know, RealDisk, State, by_hand_for};
+use super::first_run::{self, FirstRun};
+use super::{Disk, Done, Entry, Gathered, Know, Outside, RealDisk, State, by_hand_for};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -153,6 +154,9 @@ impl Disk for MemoryDisk {
 pub struct World {
     pub gathered: Gathered,
     disk: Box<dyn Disk + Send>,
+    /// The program of this Cursio as it runs, wherever it stands: what the words about a copy outside Applications and the line to link it by hand are
+    /// made from (`gathered.binary` is only a program that a link to can last).
+    running: Option<PathBuf>,
 }
 
 /// The made-up home, and where Cursio stands in it.
@@ -162,7 +166,7 @@ const APP: &str = "/Applications/Cursio.app/Contents/MacOS/cursio";
 impl World {
     /// This Mac, with the login shell asked for what it searches: slow, so it runs out of the way of the window.
     pub fn real() -> World {
-        World { gathered: Gathered::of_this_app().with_shell_path(), disk: Box::new(RealDisk) }
+        World { gathered: Gathered::of_this_app().with_shell_path(), disk: Box::new(RealDisk), running: std::env::current_exe().ok() }
     }
 
     /// A Mac made of a few entries in memory.
@@ -191,7 +195,9 @@ impl World {
             path: path.map(|dirs| dirs.into_iter().map(PathBuf::from).collect()),
             home: PathBuf::from(HOME),
         };
-        World { gathered, disk: Box::new(disk) }
+        // The made-up copy that is outside stands in a folder of Downloads, which is where a person who has not moved it yet has it.
+        let running = Some(PathBuf::from(if made == Made::Outside { "/Users/demo/Downloads/Cursio.app/Contents/MacOS/cursio" } else { APP }));
+        World { gathered, disk: Box::new(disk), running }
     }
 
     /// The Mac to act on now: the made-up one where a test or a script runs, this one otherwise.
@@ -222,8 +228,25 @@ impl World {
         super::remove(&self.know(), &*self.disk)
     }
 
-    /// The command for the person to run for the link, where this app has one to link.
+    /// The command for the person to run for the link, where this app has one to link, or, for a copy that stands outside Applications in an
+    /// ordinary folder, the one that links it by hand.
     pub fn by_hand(&self) -> Option<String> {
-        by_hand_for(&self.know(), &*self.disk)
+        by_hand_for(&self.know(), &*self.disk).or_else(|| self.outside().and_then(|(_, command)| command))
+    }
+
+    /// Where this copy stands when it is not in Applications: which kind of place, and the line for a person to run where there is one.
+    pub fn outside(&self) -> Option<(Outside, Option<String>)> {
+        if self.gathered.binary.is_some() {
+            return None;
+        }
+        let running = self.running.as_deref()?;
+        let kind = super::outside_of(running);
+        let command = (kind == Outside::Elsewhere).then(|| super::by_hand_outside(running, &self.know(), &*self.disk));
+        Some((kind, command))
+    }
+
+    /// The first run on this Mac, with the mark kept in `data`: nothing is said and nothing is asked of the person.
+    pub fn at_first_run(&self, data: &Path) -> FirstRun {
+        first_run::at_first_run(&self.know(), &*self.disk, data)
     }
 }
