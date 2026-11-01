@@ -141,11 +141,10 @@ impl Engine {
                 self.line(out, Block::Prompt, attached.trim_start());
             }
         }
-        // The files are kept before the agent is told: what it does with them is what the checkpoint tells apart.
-        self.keep_start(out);
-        let content = self.prompt_of(&prompt);
-        out.push(Out::Agent(request(id, "session/prompt", json!({"sessionId": session, "prompt": content}))));
-        let task = if prompt.text.trim().is_empty() { file_names(&prompt.files) } else { prompt.text };
+        // The files are kept before the agent is told: what it does with them is what the checkpoint tells apart. They are kept on a thread and the
+        // prompt is held for them, so that the words above and the Stop button are out before the first file is read (`keep_start`, fix156).
+        let task = if prompt.text.trim().is_empty() { file_names(&prompt.files) } else { prompt.text.clone() };
+        self.keep_start(id, session, prompt, out);
         self.tell(Told { state: Some(AgentState::Working), task: Some(task), ..Told::default() }, out);
     }
 
@@ -369,6 +368,10 @@ impl Engine {
             }
             return;
         };
+        // The prompt of the turn is still held for the snapshot of its start: the agent was never told of it, and there is nothing to stop.
+        if self.keep_unsent(drop_waiting, out) {
+            return;
+        }
         // A turn that waits to be sent again has nothing at the agent to stop: the wait ends, with the card that it would have ended with.
         if self.again.waiting.is_some() {
             return self.stop_waiting(drop_waiting, out);
@@ -469,6 +472,10 @@ impl Engine {
         let Some(place) = self.queued_at(at, text) else { return };
         // The person pressed it: a queue that was brought back from the disk and waits for them goes on.
         self.queue_paused = false;
+        // The prompt of the turn that is at work is still held for the snapshot of its start: the press is looked at when the prompt has gone.
+        if self.keep_press(at, text) {
+            return;
+        }
         if matches!(self.phase, Phase::Turn(_)) && self.again.waiting.is_none() && self.steer_in_agent(place, out) {
             return;
         }

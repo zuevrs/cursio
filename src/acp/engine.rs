@@ -19,6 +19,8 @@ pub(crate) use self::session::learned_settings;
 pub(super) use self::asks::MOST_WAITING_ASKS;
 #[cfg(test)]
 pub(super) use self::retry::Pace;
+#[cfg(test)]
+pub(super) use self::keep::gate;
 
 use super::*;
 
@@ -59,6 +61,9 @@ pub enum Ev {
     /// The call with this id has waited for the door's hold (build90 q1): it is ended with the answer if the person gave it first, and with
     /// `Said::Pending` if not, and the question stays on the screen, held for the call that the agent was asked to make again.
     ToolAskHold(u64),
+    /// A snapshot of the project that a turn waits for (`keep.rs`) is made on its thread: the engine looks at it, and goes on with what waited.
+    /// It is a wake and no more; a snapshot that is not made in time is let go of by the clock, at the next tick or event.
+    Kept,
 }
 
 /// What the engine would have done.
@@ -919,6 +924,8 @@ impl Engine {
         if self.deaf(&ev) {
             return out;
         }
+        // A snapshot that a turn waited for is made, or its time is up: what waited goes first, before what this event brings (`keep.rs`).
+        self.keep_poll(&mut out);
         // A sign of life: the agent's own sign-in is waited for for as long as there are any (see `SIGN_IN_WITHIN`).
         if matches!(self.phase, Phase::Auth(_)) && matches!(ev, Ev::Agent(_) | Ev::Noise(_) | Ev::Log(_) | Ev::Key(_) | Ev::Said(_)) {
             self.since = now;
@@ -980,13 +987,19 @@ impl Engine {
             Ev::ToolAsk(ask) => self.tool_ask(ask, &mut out),
             Ev::ToolAskGone(id) => self.tool_ask_gone(id, &mut out),
             Ev::ToolAskHold(id) => self.tool_ask_hold(id),
+            // `keep_poll` above is all that there is to do for it.
+            Ev::Kept => {}
         }
         self.route_tool_replies(&mut out);
+        // What goes to the agent while the prompt is held for a snapshot goes behind the prompt (`keep.rs`).
+        self.keep_hold(&mut out);
         out
     }
 
     /// Ends: with the line that was being written finished.
     fn leave(&mut self, code: i32, out: &mut Vec<Out>) {
+        // A prompt that is held for a snapshot is not sent to an agent that is no more (`keep.rs`).
+        self.keep_forgets();
         if self.spinner {
             self.spinner = false;
             out.push(Out::Screen("\r\x1b[K".to_string()));
@@ -1025,6 +1038,10 @@ impl Engine {
         // is said after the turn began, and the turn's end leaves it alone).
         if phase != Phase::Idle {
             self.self_compacting = None;
+        }
+        // What a turn waits for the disk for is of that turn: a session that is gone to, the agent begun again or let go of takes it with it.
+        if !matches!(phase, Phase::Idle | Phase::Turn(_)) {
+            self.keep_forgets();
         }
         self.phase = phase;
         self.since = self.now;

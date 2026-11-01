@@ -113,6 +113,9 @@ pub(super) struct Talk {
     /// How many times the agent's program was asked to be let go of (the Thread slept), and the sessions it was run again for (the wakes).
     pub(super) sleeps: usize,
     pub(super) wakes: Vec<String>,
+    /// Whether the snapshot of the project that the engine waits for is waited for after each event, and its wake heard (`Ev::Kept`), as the
+    /// loop of the program does: a test of a snapshot that is slow turns it off, and lets the snapshot go and hears it itself (`settle`).
+    pub(super) settles: bool,
 }
 
 impl Talk {
@@ -129,12 +132,19 @@ impl Talk {
             restarts: 0,
             sleeps: 0,
             wakes: Vec::new(),
+            settles: true,
         }
     }
 
     pub(super) fn ev(&mut self, ev: Ev) {
         self.now += Duration::from_millis(50);
-        for out in self.engine.on(ev, self.now) {
+        let outs = self.engine.on(ev, self.now);
+        self.absorb(outs);
+        while self.settles && self.heard_kept() {}
+    }
+
+    fn absorb(&mut self, outs: Vec<Out>) {
+        for out in outs {
             match out {
                 Out::Screen(text) => self.screen.push_str(&text),
                 Out::Agent(line) => self.sent.push(serde_json::from_str(&line).expect("a line of JSON")),
@@ -147,6 +157,22 @@ impl Talk {
                 Out::Wake { session } => self.wakes.push(session),
             }
         }
+    }
+
+    /// Waits for the snapshot of the project that the engine waits for, and hears its wake (`Ev::Kept`) at the time it is, as the loop of the program
+    /// does. False where the engine waits for none, or the snapshot is not made in time (a test that holds it says so by what it reads after).
+    pub(super) fn heard_kept(&mut self) -> bool {
+        if !self.engine.keep_waits_for(Duration::from_secs(30)) {
+            return false;
+        }
+        let outs = self.engine.on(Ev::Kept, self.now);
+        self.absorb(outs);
+        true
+    }
+
+    /// The snapshots that the engine waits for are waited for, one after the other, and their wakes heard.
+    pub(super) fn settle(&mut self) {
+        while self.heard_kept() {}
     }
 
     pub(super) fn later(&mut self, by: Duration) {
@@ -685,3 +711,4 @@ mod folder_gone;
 mod kept_images;
 mod turn_end_compaction;
 mod omp_steer_files;
+mod echo_before_snapshot;

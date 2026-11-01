@@ -1,14 +1,147 @@
 //! The checkpoints of a chat's turns (see `checkpoint`): the files of the project are kept as they stand before the agent is told of a
 //! prompt, and again when the turn is over, so that what the agent did in the turn is told apart from what the person did, and can be
-//! taken back. They are made only where the owner asked for them (`Options::checkpoints`), by the engine's own thread, and a slow
-//! project never holds the agent up for more than a hook of an agent in a pane would.
+//! taken back. They are made only where the owner asked for them (`Options::checkpoints`), and by a thread of their own: the engine's
+//! handler never waits for the disk (fix156). What a person typed is on the screen, and the Stop button is there, before the first file
+//! is read; the prompt is held until the snapshot of the start is made or has had `HOOK_WAIT`, which is as long as a hook of an agent in a
+//! pane waits. A project that is slower than that goes on without a snapshot, and what comes late is cleared away by its own thread.
+//!
+//! The engine counts time on its own clock only (`Engine::now`). A snapshot that is made says so by `Ev::Kept` (the program's loop hands it
+//! to `Engine::on` like any other event), and one that is not made in time is let go of at the next tick or event.
 
 use super::*;
 use crate::checkpoint::{self, Limits};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 
 /// How long the end of a turn is waited for. Nothing waits on it but the line under the turn, so a project that is slower than this
 /// has its turn told as over and the line left out.
 const END_WITHIN: Duration = Duration::from_secs(10);
+
+/// What the snapshot of a turn's start comes to: its checkpoint, none where checkpoints are off for the folder, or why it could not be made.
+type Start = checkpoint::Result<Option<checkpoint::Checkpoint>>;
+
+/// Where the thread that makes a snapshot leaves it, and where the engine takes it from. The two meet under one lock, so that an answer is
+/// either had by the engine or let go of by the thread, never both and never neither.
+struct Handoff<T> {
+    state: Mutex<Meeting<T>>,
+    changed: Condvar,
+}
+
+struct Meeting<T> {
+    slot: Slot<T>,
+    /// The thread has done all that it does: it handed its answer over, or cleared it away.
+    finished: bool,
+}
+
+enum Slot<T> {
+    Making,
+    Made(T),
+    /// Nobody waits for it any more: what the thread makes is its own to clear away.
+    GivenUp,
+}
+
+impl<T> Handoff<T> {
+    fn lock(&self) -> MutexGuard<'_, Meeting<T>> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+/// What a test waits on to know that the thread of a snapshot has done all that it does, a late answer cleared away too.
+#[cfg(test)]
+pub(in crate::acp) trait Finish: Send + Sync {
+    fn wait(&self);
+}
+
+#[cfg(test)]
+impl<T: Send> Finish for Handoff<T> {
+    fn wait(&self) {
+        let meeting = self.lock();
+        let (meeting, _) = self.changed.wait_timeout_while(meeting, Duration::from_secs(30), |meeting| !meeting.finished).unwrap_or_else(PoisonError::into_inner);
+        assert!(meeting.finished, "the thread of the snapshot was to be done");
+    }
+}
+
+/// What a look at a snapshot that is being made finds.
+enum Poll<T> {
+    /// Not made, and there is time.
+    Waiting,
+    Made(T),
+    /// Not made, and the time is up: it is let go of.
+    Late,
+}
+
+/// A snapshot that is made on a thread of its own, and how long the engine is willing to wait for it, on the engine's clock.
+struct Job<T> {
+    handoff: Arc<Handoff<T>>,
+    asked: Duration,
+    within: Duration,
+}
+
+impl<T: Send + 'static> Job<T> {
+    /// Begins `work` on a thread. When it is made the thread says so by `wake` (`Ev::Kept`), so that the engine does not wait for a tick to hear
+    /// of it. Where the engine has given up by then, `spare` is what the thread does with what it made.
+    fn begin(now: Duration, within: Duration, wake: Option<mpsc::Sender<Ev>>, work: impl FnOnce() -> T + Send + 'static, spare: impl FnOnce(T) + Send + 'static) -> Job<T> {
+        let handoff = Arc::new(Handoff { state: Mutex::new(Meeting { slot: Slot::Making, finished: false }), changed: Condvar::new() });
+        let theirs = Arc::clone(&handoff);
+        std::thread::spawn(move || {
+            let made = work();
+            let late = {
+                let mut meeting = theirs.lock();
+                match meeting.slot {
+                    Slot::GivenUp => Some(made),
+                    _ => {
+                        meeting.slot = Slot::Made(made);
+                        None
+                    }
+                }
+            };
+            theirs.changed.notify_all();
+            match late {
+                Some(made) => spare(made),
+                None => {
+                    if let Some(wake) = wake {
+                        let _ = wake.send(Ev::Kept);
+                    }
+                }
+            }
+            theirs.lock().finished = true;
+            theirs.changed.notify_all();
+        });
+        Job { handoff, asked: now, within }
+    }
+
+    /// Takes the answer if it is made. When it is not and `within` is over it is given up, in the same look, so that no answer can slip in
+    /// between the two.
+    fn poll(&self, now: Duration) -> Poll<T> {
+        let mut meeting = self.handoff.lock();
+        match std::mem::replace(&mut meeting.slot, Slot::Making) {
+            Slot::Made(made) => Poll::Made(made),
+            _ if now.saturating_sub(self.asked) >= self.within => {
+                meeting.slot = Slot::GivenUp;
+                Poll::Late
+            }
+            other => {
+                meeting.slot = other;
+                Poll::Waiting
+            }
+        }
+    }
+
+    /// Nobody waits for it any more. What was made already is given back, to be cleared away; what is still being made is cleared away by its thread.
+    fn give_up(&self) -> Option<T> {
+        match std::mem::replace(&mut self.handoff.lock().slot, Slot::GivenUp) {
+            Slot::Made(made) => Some(made),
+            _ => None,
+        }
+    }
+
+    /// Waits, for at most `limit` of the wall clock, until it is made. The answer stays where it is, for `poll`. For a test.
+    #[cfg(test)]
+    fn wait_made(&self, limit: Duration) -> bool {
+        let meeting = self.handoff.lock();
+        let (meeting, _) = self.handoff.changed.wait_timeout_while(meeting, limit, |meeting| matches!(meeting.slot, Slot::Making)).unwrap_or_else(PoisonError::into_inner);
+        matches!(meeting.slot, Slot::Made(_))
+    }
+}
 
 /// What the engine remembers of the checkpoints: of the turn that goes on, and of the chat.
 #[derive(Default)]
@@ -18,6 +151,9 @@ pub(super) struct Keeping {
     /// A turn whose way back was lost is said once as a row (red, it failed), and not at each turn; it is said again after a checkpoint was
     /// made, for then it is news. That undo is off is the quiet word of the footer, which is told when it changes (`set_quiet`).
     lost_said: bool,
+    /// The turn that was just begun, while the snapshot of its start is made: its words are told and it is at work, and its prompt is held
+    /// for the snapshot (`keep_start`, `keep_poll`).
+    starting: Option<Starting>,
 }
 
 struct Open {
@@ -25,6 +161,25 @@ struct Open {
     root: PathBuf,
     limits: Limits,
     start: checkpoint::Checkpoint,
+}
+
+/// A turn whose prompt is held for the snapshot of its start.
+struct Starting {
+    job: Job<Start>,
+    scope: String,
+    root: PathBuf,
+    limits: Limits,
+    /// What goes to the agent when the snapshot is made, or has had its time.
+    id: u64,
+    session: String,
+    prompt: Saying,
+    /// What was to go to the agent after the prompt and was made while it is held: it goes behind it, in its order (`keep_hold`).
+    behind: Vec<Out>,
+    /// The messages that a person pressed Send now on while the prompt is held: the press is of a turn that is at work, and is looked at when
+    /// the prompt has gone (`send_now`).
+    presses: Vec<(usize, String)>,
+    /// Where in the lines of the call that held the prompt the lines that are to go behind it begin; none for a call after that one.
+    mark: Option<usize>,
 }
 
 /// The scope that a chat keeps its checkpoints under: its session, which is what the agent knows it by and what it can be gone back to
@@ -79,46 +234,61 @@ fn end_of(scope: &str, root: &Path, limits: &Limits, start: &checkpoint::Checkpo
     })
 }
 
-fn start_within(
-    wait: Duration,
-    root: &Path,
-    work: impl FnOnce() -> checkpoint::Result<Option<checkpoint::Checkpoint>> + Send + 'static,
-) -> Option<checkpoint::Result<Option<checkpoint::Checkpoint>>> {
-    start_within_thread(wait, root, work).0
+/// Clears away a checkpoint that nothing knows of, off the engine's thread (it is a few calls of git).
+fn clear_away(root: PathBuf, orphan: checkpoint::Checkpoint) {
+    std::thread::spawn(move || checkpoint::discard(&root, &orphan));
 }
 
-fn start_within_thread(
-    wait: Duration,
-    root: &Path,
-    work: impl FnOnce() -> checkpoint::Result<Option<checkpoint::Checkpoint>> + Send + 'static,
-) -> (Option<checkpoint::Result<Option<checkpoint::Checkpoint>>>, std::thread::JoinHandle<()>) {
-    let (done, heard) = mpsc::sync_channel(0);
-    let root = root.to_path_buf();
-    let handle = std::thread::spawn(move || {
-        let made = work();
-        if let Err(mpsc::SendError(Ok(Some(orphan)))) = done.send(made) {
-            checkpoint::discard(&root, &orphan);
-        }
-    });
-    (heard.recv_timeout(wait).ok(), handle)
+/// What is said to omp about its own queue of messages, which is of a turn that is at work and means nothing to an agent that was never told of
+/// the turn.
+fn is_for_the_turn(line: &Out) -> bool {
+    matches!(line, Out::Agent(line) if ["omp/follow_up", "omp/promote_queued_message", "omp/remove_queued_message"].iter().any(|method| line.contains(method)))
 }
 
 impl Engine {
-    /// A turn begins: the files are kept as they are before the agent hears the prompt, for what it does with them is what the
-    /// checkpoint is to tell apart. It waits as a hook of an agent in a pane does and no longer; a snapshot that is slower is lost, and
-    /// the turn goes on without one (and is not given an end).
-    pub(super) fn keep_start(&mut self, out: &mut Vec<Out>) {
+    /// A turn begins: its words are told and it is at work already (the caller has done that), and the files are kept as they are before the
+    /// agent hears the prompt, for what it does with them is what the checkpoint is to tell apart. The snapshot is made on a thread and the
+    /// prompt is held for it, no longer than a hook of an agent in a pane waits (`HOOK_WAIT`): one that is slower is lost, and the turn goes
+    /// on without one (and is not given an end). Where the chat keeps no checkpoints the prompt goes at once.
+    pub(super) fn keep_start(&mut self, id: u64, session: String, prompt: Saying, out: &mut Vec<Out>) {
         self.keeping.open = None;
-        let Some(ask) = self.opts.checkpoints else {
-            return;
-        };
-        let (Some(limits), Some(session)) = (ask(&self.opts.cwd), self.session.clone()) else {
-            return;
+        // A turn begins when the one before is over and has let go of what it waited for: this is for a turn that was given up inside.
+        self.keep_forgets();
+        let Some(limits) = self.opts.checkpoints.and_then(|ask| ask(&self.opts.cwd)) else {
+            return self.prompt_goes(id, &session, &prompt, out);
         };
         let (scope, root) = (scope_of_session(&session), self.opts.cwd.clone());
-        let made = {
-            let (scope, root, limits) = (scope.clone(), root.clone(), limits.clone());
-            start_within(checkpoint::HOOK_WAIT, &self.opts.cwd, move || start_of(&scope, &root, &limits))
+        let job = {
+            let (scope, root, limits, clear) = (scope.clone(), root.clone(), limits.clone(), root.clone());
+            // What comes after the wait is cleared away by the thread that made it: a ref that nothing knows of is no way back for anyone.
+            let spare = move |late: Start| {
+                if let Ok(Some(orphan)) = late {
+                    checkpoint::discard(&clear, &orphan);
+                }
+            };
+            Job::begin(self.now, checkpoint::HOOK_WAIT, self.events.clone(), move || start_of(&scope, &root, &limits), spare)
+        };
+        self.keeping.starting = Some(Starting { job, scope, root, limits, id, session, prompt, behind: Vec::new(), presses: Vec::new(), mark: Some(out.len()) });
+    }
+
+    /// The prompt of the turn goes to the agent.
+    fn prompt_goes(&mut self, id: u64, session: &str, prompt: &Saying, out: &mut Vec<Out>) {
+        let content = self.prompt_of(prompt);
+        out.push(Out::Agent(request(id, "session/prompt", json!({"sessionId": session, "prompt": content}))));
+    }
+
+    /// What the engine looks at first of each event: a snapshot that is made, or whose time is up, goes on with what waited for it.
+    pub(super) fn keep_poll(&mut self, out: &mut Vec<Out>) {
+        let Some(starting) = self.keeping.starting.as_ref() else {
+            return;
+        };
+        let made = match starting.job.poll(self.now) {
+            Poll::Waiting => return,
+            Poll::Made(made) => Some(made),
+            Poll::Late => None,
+        };
+        let Some(Starting { scope, root, limits, id, session, prompt, behind, presses, .. }) = self.keeping.starting.take() else {
+            return;
         };
         match made {
             Some(Ok(Some(start))) => {
@@ -129,6 +299,85 @@ impl Engine {
             Some(Ok(None)) | None => {}
             Some(Err(error)) => self.keep_failed(&error, false, out),
         }
+        self.prompt_goes(id, &session, &prompt, out);
+        out.extend(behind);
+        // The turn is at work now, and what a person pressed meanwhile is looked at as if it had been pressed after the prompt.
+        for (at, text) in presses {
+            self.send_now(at, &text, out);
+        }
+    }
+
+    /// What the engine does last of each event: while the prompt is held for the snapshot, what was to go to the agent in this call goes behind
+    /// the prompt, in its order. The lines are those from where the hold began (what is before it is what the prompt follows), or from the
+    /// first for a call after that one.
+    pub(super) fn keep_hold(&mut self, out: &mut Vec<Out>) {
+        let Some(starting) = self.keeping.starting.as_mut() else {
+            return;
+        };
+        let from = starting.mark.take().unwrap_or(0).min(out.len());
+        let mut kept = Vec::new();
+        let mut rest = Vec::with_capacity(out.len());
+        for (at, line) in std::mem::take(out).into_iter().enumerate() {
+            if at >= from && matches!(line, Out::Agent(_)) {
+                kept.push(line);
+            } else {
+                rest.push(line);
+            }
+        }
+        *out = rest;
+        starting.behind.extend(kept);
+    }
+
+    /// A press of Send now while the prompt is held: it is kept, and looked at when the prompt has gone. True where it was kept.
+    pub(super) fn keep_press(&mut self, at: usize, text: &str) -> bool {
+        match self.keeping.starting.as_mut() {
+            Some(starting) => {
+                starting.presses.push((at, text.to_string()));
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// A Stop that comes while the prompt is held: the agent was never told of the turn, so there is nothing to ask it to stop (a
+    /// `session/cancel` now would stop nothing, or the turn after). The snapshot is let go of (its thread clears it away if it comes), what
+    /// waited is dropped as a Stop drops it, and the turn is over as one that was stopped. True where there was a prompt held.
+    pub(super) fn keep_unsent(&mut self, drop_waiting: bool, out: &mut Vec<Out>) -> bool {
+        let Some(Starting { job, root, behind, .. }) = self.keeping.starting.take() else {
+            return false;
+        };
+        if let Some(Ok(Some(orphan))) = job.give_up() {
+            clear_away(root, orphan);
+        }
+        // What was to go behind the prompt goes now, but for what only a turn that is at work has any use for (omp's own queue of messages).
+        out.extend(behind.into_iter().filter(|line| !is_for_the_turn(line)));
+        let dropped = if drop_waiting { self.drop_queue_to_composer(out) } else { 0 };
+        self.dropped_note(dropped, out);
+        self.turn_over(Ok(json!({"stopReason": "cancelled"})), out);
+        true
+    }
+
+    /// The conversation goes on to something that is not this turn (the program ends, a session is gone to, the agent is begun again or let go
+    /// of): a prompt that is held is not sent, and its snapshot is let go of.
+    pub(super) fn keep_forgets(&mut self) {
+        if let Some(Starting { job, root, .. }) = self.keeping.starting.take()
+            && let Some(Ok(Some(orphan))) = job.give_up()
+        {
+            clear_away(root, orphan);
+        }
+    }
+
+    /// Waits for the snapshot that the engine waits for, for at most `limit` of the wall clock; true when there is one and it is made. For the
+    /// test harness, which is the loop that hears `Ev::Kept` in a program.
+    #[cfg(test)]
+    pub(in crate::acp) fn keep_waits_for(&self, limit: Duration) -> bool {
+        self.keeping.starting.as_ref().is_some_and(|starting| starting.job.wait_made(limit))
+    }
+
+    /// What tells a test that the thread of the snapshot that is being made has done all it does, a late one cleared away too.
+    #[cfg(test)]
+    pub(in crate::acp) fn keep_probe(&self) -> Option<Arc<dyn Finish>> {
+        self.keeping.starting.as_ref().map(|starting| Arc::clone(&starting.job.handoff) as Arc<dyn Finish>)
     }
 
     /// The turn is over: the files are kept as they are, and a window is told how many of them the turn changed.
@@ -376,16 +625,58 @@ mod tests {
         run(&["commit", "-q", "-m", "init"]);
 
         let scope = "chat-late";
-        let root = dir.clone();
-        let (go_tx, go_rx) = mpsc::channel();
-        let (late, handle) = start_within_thread(Duration::from_millis(5), &dir, move || {
-            let _ = go_rx.recv();
-            checkpoint::on_turn_start(scope, &root)
-        });
-        assert!(late.is_none());
-        let _ = go_tx.send(());
-        handle.join().unwrap();
+        // The snapshot is held at the gate, which is what a slow project is; its time is up on the engine's clock; then it is let go.
+        let hold = gate::hold(&dir);
+        let (root, clear) = (dir.clone(), dir.clone());
+        let spare = move |late: Start| {
+            if let Ok(Some(orphan)) = late {
+                checkpoint::discard(&clear, &orphan);
+            }
+        };
+        let job = Job::begin(Duration::ZERO, Duration::from_millis(5), None, move || start_of(scope, &root, &Limits::default()), spare);
+        hold.reached(1);
+        assert!(matches!(job.poll(Duration::from_millis(4)), Poll::Waiting), "there is time left at 4 ms");
+        assert!(matches!(job.poll(Duration::from_millis(5)), Poll::Late), "and none at 5");
+        hold.release();
+        job.handoff.wait();
         assert!(checkpoint::list(&dir, scope).unwrap().is_empty(), "the late start checkpoint ref was cleaned up");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_snapshot_that_is_made_in_time_is_taken_once_and_the_wake_that_says_so_is_sent() {
+        let dir = std::env::temp_dir().join(format!("cursio-keep-made-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let Some(git) = crate::disk::git() else {
+            let _ = std::fs::remove_dir_all(&dir);
+            return;
+        };
+        let run = |args: &[&str]| {
+            let mut cmd = std::process::Command::new(&git);
+            cmd.args(["-c", "user.name=Test", "-c", "user.email=test@example.invalid", "-c", "commit.gpgsign=false"]).args(args).current_dir(&dir);
+            assert!(crate::testkit::git::hermetic(&mut cmd).output().unwrap().status.success());
+        };
+        run(&["init", "-q"]);
+        std::fs::write(dir.join("a.txt"), "one\n").unwrap();
+        run(&["add", "a.txt"]);
+        run(&["commit", "-q", "-m", "init"]);
+        let hold = gate::hold(&dir);
+        let (tx, rx) = mpsc::channel();
+        let root = dir.clone();
+        let job = Job::begin(Duration::ZERO, Duration::from_secs(60), Some(tx), move || start_of("chat-made", &root, &Limits::default()), drop);
+        hold.reached(1);
+        // Held at the gate: nothing is made, and nothing is said of it.
+        assert!(matches!(job.poll(Duration::from_secs(1)), Poll::Waiting));
+        assert!(rx.try_recv().is_err());
+        hold.release();
+        assert!(job.wait_made(Duration::from_secs(30)));
+        // The wake is sent, and the answer is the thread's one checkpoint; a second look has nothing more to take.
+        assert!(matches!(rx.recv_timeout(Duration::from_secs(30)), Ok(Ev::Kept)));
+        assert!(matches!(job.poll(Duration::from_secs(1)), Poll::Made(Ok(Some(_)))));
+        assert!(matches!(job.poll(Duration::from_secs(1)), Poll::Waiting), "it is had once");
+        assert!(job.give_up().is_none(), "and there is nothing left to clear away");
+        drop(hold);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
