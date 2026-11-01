@@ -83,6 +83,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     // No way is known to be right: its homepage is where to look.
     install: &[],
     sign_in: "grok",
+    known_bad: &[],
 };
 
 impl VendorHooks for GrokHooks {

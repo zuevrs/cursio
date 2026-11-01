@@ -1049,6 +1049,8 @@ pub struct ChatView {
     restart_prelude: Option<String>,
     /// Whether this view was just created by an in-place restart/switch and is waiting for the new `cursio acp` session to report `ready`.
     restarting: bool,
+    /// What is known of the version of the agent's program for the line of a silent start (`look_for_known_bad`, `known_bad` of the card).
+    silent_bad: SilentBad,
     /// A letter was typed from the words a moment ago and no frame has been drawn since, so the field that has the keyboard now is not yet the
     /// platform's input handler (`letter_on_words`); cleared by the next draw.
     letters_by_hand: bool,
@@ -1543,6 +1545,7 @@ impl ChatView {
             draft_edited: false,
             restart_prelude: None,
             restarting: false,
+            silent_bad: SilentBad::Unasked,
             letters_by_hand: false,
             held: Vec::new(),
             prior_draft: None,

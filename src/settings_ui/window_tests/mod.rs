@@ -54,6 +54,7 @@ mod tools_marks;
 mod released;
 mod about;
 mod agents_update;
+mod agents_first_hour;
 mod one_size_rows;
 mod command_line_row;
 mod project_choice;

@@ -226,11 +226,23 @@ impl SettingsView {
             .list_row_to_press()
             .child(press)
             .child(div().flex_none().flex().items_center().gap(px(controls::SM)).children(update).children(step).child(self.chevron(&id, open, cx)));
+        // A version that the agent's card knows not to work: one dim line under the row, in the room that the name has, for the person to read and
+        // act on (`known_bad`, A3). It is no button and no mark; the row's own step stays what it was.
+        let bad = self.catalogue.bad.get(&id).copied();
         div()
             .flex_none()
             .flex()
             .flex_col()
             .child(head)
+            .when_some(bad, |row, words| {
+                row.child(div().pl(px(controls::MD + MARK + controls::MD)).pr(px(controls::MD)).pb(px(controls::SM)).child(named(
+                    div().min_w_0().text_size(px(12.0)).text_color(theme.text_dim).child(SharedString::from(words)),
+                    {
+                        let id = id.clone();
+                        move || format!("catalogue-bad-{id}")
+                    },
+                )))
+            })
             .when(open, |row| row.child(self.agent_panel(entry, state, line, window, cx)))
             .when(!open && self.catalogue.install.as_deref() == Some(id.as_str()), |row| {
                 row.child(div().pl(px(controls::MD + MARK + controls::MD)).pr(px(controls::MD)).pb(px(controls::MD)).child(self.catalogue_install_card(entry, cx)))
@@ -488,6 +500,10 @@ impl SettingsView {
             if let Some(newer) = self.agent_newer(entry, stand) {
                 let button = if step == "no button" && working.is_none() && newer.line.is_some() { "Update" } else { "no button" };
                 out.push_str(&format!("  newer {}: {} [{button}]\n", entry.id, newer.sentence()));
+            }
+            // A version that the card knows not to work: the card's words, as the row draws them.
+            if let Some(words) = self.catalogue.bad.get(&entry.id) {
+                out.push_str(&format!("  bad {}: {words}\n", entry.id));
             }
         }
         out

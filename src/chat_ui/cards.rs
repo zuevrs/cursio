@@ -68,8 +68,60 @@ pub(super) fn short(value: &str, most: usize) -> String {
 /// that it does not jump when the agent is up): that it is on its way up, in one quiet line. When the agent has said nothing for
 /// `silent_after`, one more quiet line stands under that one with what is known of why (`silent_words`); the spinner stays, and the line goes
 /// with the first word of the agent, as the first line does. It is not a state of the Thread: nothing in it gives up on the agent.
-pub(super) fn starting_view(who: &str, command: Option<&str>, local: bool, theme: Theme, preparing: Option<u32>) -> AnyElement {
-    Starting { who: who.to_string(), command: command.map(str::to_string), local, theme, preparing }.into_any_element()
+pub(super) fn starting_view(who: &str, command: Option<&str>, local: bool, theme: Theme, preparing: Option<u32>, bad: Option<&'static str>) -> AnyElement {
+    Starting { who: who.to_string(), command: command.map(str::to_string), local, theme, preparing, bad }.into_any_element()
+}
+
+/// What is known of the version of the program that a Thread's agent starts, for the line of a silent start (`known_bad`, A3): not asked yet,
+/// being asked (off the thread that draws), or told. It starts again with each start of the agent.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) enum SilentBad {
+    #[default]
+    Unasked,
+    Looking,
+    Told(Option<&'static str>),
+}
+
+impl SilentBad {
+    /// The words of the row that covers the version, once they are known.
+    pub(super) fn words(self) -> Option<&'static str> {
+        match self {
+            SilentBad::Told(words) => words,
+            SilentBad::Unasked | SilentBad::Looking => None,
+        }
+    }
+}
+
+impl ChatView {
+    /// Asks, once for each start of the agent and off the thread that draws, whether its program is in a window of versions that its card knows not
+    /// to work (`VendorSpec::known_bad`), so that the line of a silent start can say so (`silent_words_for`). Only an agent whose card has a row is
+    /// asked, which is pi's alone today: no other program is started for this. What the program said is kept for the file it was
+    /// (`catalogue::known_bad_in`), so it is nearly always a look at a file and long done when the wait for the line is over.
+    pub(super) fn look_for_known_bad(&mut self, cx: &mut Context<Self>) {
+        if self.silent_bad != SilentBad::Unasked {
+            return;
+        }
+        let card = {
+            let terminal = self.terminal.read(cx);
+            let Some(log) = terminal.chat() else { return };
+            let program: Vec<String> =
+                terminal.chat_command().and_then(crate::agents::acp_command_of).map(|own| own.split_whitespace().map(str::to_string).collect()).unwrap_or_default();
+            crate::vendors::acp_vendor(&program, &log.who, false).filter(|card| !card.known_bad.is_empty())
+        };
+        let Some(card) = card else {
+            self.silent_bad = SilentBad::Told(None);
+            return;
+        };
+        self.silent_bad = SilentBad::Looking;
+        cx.spawn(async move |this, cx| {
+            let words = cx.background_executor().spawn(async move { crate::catalogue::known_bad_in(card) }).await;
+            let _ = this.update(cx, |this, cx| {
+                this.silent_bad = SilentBad::Told(words);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
 }
 
 /// What stands under the field of a Thread that has no agent (`ChatLog::agentless`): the one sentence that says none was found and where to
@@ -149,13 +201,18 @@ fn steady() -> bool {
     }
 }
 
-/// What the line under `Starting` says when the agent has said nothing for `silent_after`: the words of the agent's card where the card knows
-/// why it would be silent (`silent_start_note`: an old pi, OpenCode with no provider), and else what is true of every agent, with the way to
-/// its Terminal where it has one (`Product::has_screen`: where it has none the line names no door that is not there). An agent that a
+/// What the line under `Starting` says when the agent has said nothing for `silent_after`: the row of the agent's card that covers the version of
+/// its program (`bad`, from `VendorSpec::known_bad`: an old pi), else the words of the card where it knows why it would be silent whatever the
+/// version (`silent_start_note`: OpenCode with no provider), and else what is true of every agent, with the way to its Terminal where it has one
+/// (`Product::has_screen`: where it has none the line names no door that is not there). An agent that a
 /// launcher starts (`npx`, `bunx` ...) may only be fetching what it runs, which its own screen says from 30 s (`Engine::tick`), so the line
 /// puts one clause before the door: `npx may still be downloading it.` (b107). `command` is the pane's command, as a Thread keeps it (the
 /// agent's own program is what follows the `--` of `cursio acp`), for an agent that is known by its program and not by the name it was given.
-fn silent_words(who: &str, command: Option<&str>, local: bool) -> String {
+fn silent_words_for(who: &str, command: Option<&str>, local: bool, bad: Option<&str>) -> String {
+    // A version that is known not to work says what is wrong and what to do, and nothing of a download.
+    if let Some(words) = bad {
+        return words.to_string();
+    }
     let program: Vec<String> =
         command.and_then(crate::agents::acp_command_of).map(|own| own.split_whitespace().map(str::to_string).collect()).unwrap_or_default();
     let card = crate::vendors::acp_vendor(&program, who, false);
@@ -176,6 +233,12 @@ fn silent_words(who: &str, command: Option<&str>, local: bool) -> String {
     }
 }
 
+/// `silent_words_for` with no version told: the words of the card's quirk where it has one, and what is true of every agent.
+#[cfg(test)]
+fn silent_words(who: &str, command: Option<&str>, local: bool) -> String {
+    silent_words_for(who, command, local, None)
+}
+
 /// The Thread's line of the start: the line that says it, and under it the line of its silence once there is one.
 #[derive(IntoElement)]
 struct Starting {
@@ -185,6 +248,8 @@ struct Starting {
     theme: Theme,
     /// The seconds that the first-time install of the agent's adapter has taken, while it is going on (`ChatLog::preparing`).
     preparing: Option<u32>,
+    /// The row of the agent's card that covers the version of its program, when the card has one and the program is in its window.
+    bad: Option<&'static str>,
 }
 
 /// A run of frames that the line of the start was drawn in (a keyed state lasts as long as the frames follow each other, and the line is not
@@ -231,7 +296,7 @@ impl RenderOnce for Starting {
         }
         // The second line is set in under the words of the first (the spinner's width and the gap after it), not under the spinner.
         let silence = named(
-            div().pl(px(crate::controls::ICON_SMALL + S2)).text_size(px(THREAD_META)).text_color(dim(theme)).child(SharedString::from(silent_words(&self.who, self.command.as_deref(), self.local))),
+            div().pl(px(crate::controls::ICON_SMALL + S2)).text_size(px(THREAD_META)).text_color(dim(theme)).child(SharedString::from(silent_words_for(&self.who, self.command.as_deref(), self.local, self.bad))),
             || "chat-starting-silent".to_string(),
         );
         div().flex().flex_col().gap(px(S1)).child(line).child(silence).into_any_element()
@@ -245,7 +310,7 @@ impl ChatView {
         let terminal = self.terminal.read(cx);
         let log = terminal.chat()?;
         let starting = !log.ready && !log.over && log.items.is_empty() && log.asked().is_none();
-        starting.then(|| silent_words(&log.who, terminal.chat_command(), self.local))
+        starting.then(|| silent_words_for(&log.who, terminal.chat_command(), self.local, self.silent_bad.words()))
     }
 
     /// What the line of the start says now (`starting_words_for`), for the `chat` step of a script and for a test: `Starting X`, or the first

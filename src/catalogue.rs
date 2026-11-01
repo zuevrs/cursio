@@ -1533,6 +1533,53 @@ fn signed_in_for_roster(
 #[path = "catalogue_versions.rs"]
 mod versions;
 
+/// The words of the first row of `spec`'s `known_bad` that covers the version that the agent's own program says it is, or none (`fix164`, A3). The
+/// program is the card's first binary that `dirs` has; its `--version` is asked for within `within`, and kept for the file it was in `kept` (as the
+/// list of Agents does, so a person's window starts it at most once for each file). Only a card that has rows is asked about, so no other program is
+/// started for this; a program that says no version, or fails, is in no window.
+pub(crate) fn known_bad_with(spec: &crate::vendors::VendorSpec, dirs: &[PathBuf], within: Duration, kept: Option<&Path>) -> Option<&'static str> {
+    if spec.known_bad.is_empty() {
+        return None;
+    }
+    let path = crate::agents::find(spec.tui_binary, dirs)?;
+    let versions = kept.map(versions::Versions::open);
+    let ask = || version_of_binary_within(&path, &["--version"], within);
+    let said = match versions.as_ref() {
+        Some(versions) => versions.version_of(&path, ask),
+        None => ask(),
+    };
+    if let Some(versions) = versions.as_ref() {
+        versions.save();
+    }
+    let version = crate::update_check::agents::installed_in(&said?)?;
+    spec.known_bad.iter().find(|row| row.covers(&version)).map(|row| row.words)
+}
+
+#[cfg(test)]
+thread_local! {
+    static SEARCH_IN_TESTS: std::cell::RefCell<Option<Vec<PathBuf>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// A test that wants `known_bad_in` to read a stand-in gives the folders of its own for its thread; with none given, a test starts no program at
+/// all, so no real agent is ever asked for its version.
+#[cfg(test)]
+pub(crate) fn search_in_tests(dirs: Option<Vec<PathBuf>>) {
+    SEARCH_IN_TESTS.set(dirs);
+}
+
+/// `known_bad_with` for the person's own `PATH` and the versions that Cursio keeps (what the window asks, off its own thread).
+#[cfg(not(test))]
+pub(crate) fn known_bad_in(spec: &crate::vendors::VendorSpec) -> Option<&'static str> {
+    known_bad_with(spec, &crate::agents::search_dirs(), VERSION_WITHIN, Some(&versions::file()))
+}
+
+/// The same under a test: only the folders that the test gave (`search_in_tests`), nothing kept, and a long time for a stand-in to answer.
+#[cfg(test)]
+pub(crate) fn known_bad_in(spec: &crate::vendors::VendorSpec) -> Option<&'static str> {
+    let dirs = SEARCH_IN_TESTS.with_borrow(Clone::clone)?;
+    known_bad_with(spec, &dirs, Duration::from_secs(30), None)
+}
+
 /// The nine known coding agents, probed on `PATH` and in `HOME`. What a program said of its version is kept in Cursio's folder (see
 /// `versions`), so that the next list does not start it again while it is the same file.
 pub fn agent_roster(config: &Config) -> Vec<RosterEntry> {
@@ -1653,6 +1700,9 @@ mod launcher_tests;
 #[cfg(test)]
 #[path = "catalogue_install_tests.rs"]
 mod install_tests;
+#[cfg(test)]
+#[path = "catalogue_known_bad_tests.rs"]
+mod known_bad_tests;
 
 #[cfg(test)]
 mod hostile_tests;

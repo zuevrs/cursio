@@ -91,6 +91,17 @@ pub const SPEC: VendorSpec = VendorSpec {
     lacks_question_tool: false,
     install: &[super::first_hour::InstallWay { label: "npm", line: "npm install -g @earendil-works/pi-coding-agent" }],
     sign_in: "pi",
+    // Found with a real pi on 2026-10-22: pi 0.73.1 under pi-acp 0.0.34 never answers `initialize` and says nothing at all, while pi 1.3.0 under the
+    // same adapter starts at once. The adapter expects the newer pi. The old pi is the npm package `@mariozechner/pi-coding-agent` (npm calls it
+    // deprecated) and the new one is `@earendil-works/pi-coding-agent`; both own the one `pi` command, so npm refuses the second with EEXIST (tried
+    // 2026-10-22 in a scratch prefix): the old one goes first. The window ends at the major version between the two that were seen, which is a guess
+    // that a pi of 0.9x or 1.0.x would check (`.par/ref/real_checks_owed.md`). These words were `silent_start_note` of this card and were said for
+    // EVERY pi that stayed silent; now they are said only for a pi whose own `--version` is in the window.
+    known_bad: &[super::first_hour::KnownBad {
+        from: "0.0.0",
+        before: "1.0.0",
+        words: "This pi may be too old to start. Replace it: npm uninstall -g @mariozechner/pi-coding-agent, then npm install -g @earendil-works/pi-coding-agent.",
+    }],
 };
 
 /// pi "has no approval step: it runs a tool call without asking" (the note of the card's own sheet below), so it is `Full` whatever it is
@@ -229,14 +240,6 @@ impl VendorAcpQuirks for PiQuirks {
         // Red is for what failed: a warning is a note like the others.
         let bad = matches!(level.as_str(), Some("error" | "fatal"));
         Some(Some((note_text.to_string(), bad)))
-    }
-
-    /// Found with a real pi on 2026-10-22: pi 0.73.1 under pi-acp 0.0.34 never answers `initialize` and says nothing at all, while pi 1.3.0 under
-    /// the same adapter starts at once. The adapter expects the newer pi, so what is known of a pi that stays silent is that it is probably the old one.
-    /// The old pi is the npm package `@mariozechner/pi-coding-agent` (npm calls it deprecated) and the new one is `@earendil-works/pi-coding-agent`;
-    /// both own the one `pi` command, so npm refuses the second with EEXIST (tried 2026-10-22 in a scratch prefix): the old one goes first.
-    fn silent_start_note(&self) -> Option<&'static str> {
-        Some("This pi may be too old to start. Replace it: npm uninstall -g @mariozechner/pi-coding-agent, then npm install -g @earendil-works/pi-coding-agent.")
     }
 
     fn should_retry_without_mcp_servers(&self, err_message: &str, err_data: Option<&Value>) -> bool {
