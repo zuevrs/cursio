@@ -657,6 +657,46 @@ impl<'de> Deserialize<'de> for ColourSetting {
     }
 }
 
+/// What a tab, and the head of a pane, are called while a program in it sets a title of its own (`OSC 0` and `2`: a shell's prompt, ssh, vim and the
+/// agents do), as `[terminal] tab_title` says. `shell` (the usual, which is what the panes have always done) shows the title the program set, when it
+/// has set one; `generated` shows the running program and the folder it is in instead, whatever a program sets.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TabTitle {
+    #[default]
+    Shell,
+    Generated,
+}
+
+impl TabTitle {
+    /// The choice a word names, in any case; what is not one is none.
+    pub fn from_word(word: &str) -> Option<TabTitle> {
+        match word.trim().to_ascii_lowercase().as_str() {
+            "shell" => Some(TabTitle::Shell),
+            "generated" => Some(TabTitle::Generated),
+            _ => None,
+        }
+    }
+
+    /// How the file says it.
+    pub fn word(self) -> &'static str {
+        match self {
+            TabTitle::Shell => "shell",
+            TabTitle::Generated => "generated",
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for TabTitle {
+    /// What is neither word is `shell` with a note, and does not stop the file.
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let value = toml::Value::deserialize(deserializer)?;
+        Ok(value.as_str().and_then(TabTitle::from_word).unwrap_or_else(|| {
+            note!("config: terminal.tab_title {value} is not shell or generated; shell is used");
+            TabTitle::Shell
+        }))
+    }
+}
+
 /// How fast a cursor that blinks does it, as `[terminal] cursor_blink_speed` says: `normal` (what the panes have always done: lit for 530 ms and
 /// then dark for 530 ms), `slow` (800 ms each), `fast` (300 ms each), or `custom`, which is the time of `cursor_blink_interval`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -1029,6 +1069,9 @@ pub struct TerminalConfig {
     pub cursor_blink_interval: u32,
     /// Whether the cells that were copied light up for a moment (`copy_flash`: on unless the file says not). The `Copied` note is said either way.
     pub copy_flash: bool,
+    /// What a tab and the head of a pane are called while a program sets a title of its own: that title (`shell`, as it has always been) or the
+    /// running program and its folder (`generated`). A name that was typed, and one that an agent gave, win over both.
+    pub tab_title: TabTitle,
 }
 
 impl TerminalConfig {
@@ -1145,6 +1188,7 @@ impl Default for TerminalConfig {
             cursor_blink_speed: CursorBlinkSpeed::Normal,
             cursor_blink_interval: BLINK_USUAL_MS,
             copy_flash: true,
+            tab_title: TabTitle::Shell,
         }
     }
 }
@@ -3289,6 +3333,10 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # Whether the cells that were copied light up for a moment, in the look's accent, so that a copy is seen to have been done. It does nothing
 # where the system is asked for less motion.
 # copy_flash = true
+# What a tab and the head of a pane are called while a program in it sets a title of its own (a shell's prompt, ssh, vim and the agents do):
+# "shell" shows that title, as it always has; "generated" shows the running program and the folder it is in instead. A name you typed for a
+# tab, and one that an agent gave it (`cursio name`), win over both.
+# tab_title = "shell"
 # Whether text whose colour is too close to its background is lifted so it can
 # be read (leaving intentionally hidden text alone).
 # terminal_min_contrast = true

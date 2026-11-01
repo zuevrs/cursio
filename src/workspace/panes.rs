@@ -579,6 +579,7 @@ impl Workspace {
         let option_key = self.config.terminal.option();
         let copy_on_select = self.config.terminal.copy_on_select;
         let flash_copies = self.config.terminal.copy_flash;
+        let tab_title = self.config.terminal.tab_title;
         let min_contrast = self.config.terminal.terminal_min_contrast;
         let paste_confirm = self.config.terminal.paste_confirm;
         let (wheel_speed, smooth_scroll, overscroll) =
@@ -633,6 +634,7 @@ impl Workspace {
             terminal.transient_prompts = transient_prompts;
             terminal.notify_commands = notify_commands;
             terminal.told_after = told_after;
+            terminal.tab_title = tab_title;
         });
         let subscriptions = vec![
             cx.subscribe_in(&terminal, window, move |this, _, event: &TerminalEvent, window, cx| {

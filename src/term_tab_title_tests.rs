@@ -1,0 +1,82 @@
+//! `tab_title` (build116 t7): what a pane and its tab are called while a program sets a title of its own. `shell` (the usual) is the title that the
+//! program set, as it has always been; `generated` is the running program and its folder, and the title is not looked at. What the title is, once it is
+//! looked at, is `term_hostile_title_tests`: the same cleaning and the same cut by graphemes, before the setting is asked.
+
+use super::*;
+use crate::config::TabTitle;
+use crate::theme::{Appearance, Theme};
+use crate::wire::{PaneInfo, pane_info_for_test};
+use gpui_kit::{AppContext as _, Entity, TestAppContext};
+
+fn attached_pane(id: u32, cx: &mut TestAppContext) -> (Session, Entity<Terminal>) {
+    let session = Session::connect(false).expect("a server inside the test");
+    session.close();
+    let info = PaneInfo { scrollback: 100, ..pane_info_for_test(id) };
+    let palette = Theme::new(Appearance::Dark).term;
+    let terminal = cx.update(|cx| cx.new(|cx| Terminal::attach(&session, &info, palette, cx)));
+    session.unregister(id);
+    (session, terminal)
+}
+
+/// The pane is told that its program set this title, and what is running in it and where, and says what it would be called under `how`.
+fn called(terminal: &Entity<Terminal>, title: Option<&str>, program: &str, how: TabTitle, cx: &mut TestAppContext) -> String {
+    cx.update(|cx| {
+        terminal.update(cx, |t, cx| {
+            let event = match title {
+                Some(title) => PtyEvent::Title(title.to_string()),
+                None => PtyEvent::ResetTitle,
+            };
+            t.handle_events(vec![Incoming::Pty(event)], cx);
+            t.process = Some(program.to_string());
+            t.cwd = Some(std::path::PathBuf::from("/tmp/billing-service"));
+            t.tab_title = how;
+        });
+        terminal.read(cx).heading()
+    })
+}
+
+#[gpui_kit::test]
+fn a_pane_goes_by_the_title_its_program_set_unless_the_generated_name_is_asked_for(cx: &mut TestAppContext) {
+    let (_session, terminal) = attached_pane(61, cx);
+    assert_eq!(cx.update(|cx| terminal.read(cx).tab_title), TabTitle::Shell, "a pane is made going by the program's title, as it always was");
+    let title = Some("\u{2733} Fix the login form");
+    assert_eq!(called(&terminal, title, "claude", TabTitle::Shell, cx), "\u{2733} Fix the login form");
+    assert_eq!(called(&terminal, title, "claude", TabTitle::Generated, cx), "claude", "the running program, and the title is not looked at");
+    assert_eq!(called(&terminal, title, "zsh", TabTitle::Generated, cx), "billing-service", "a shell is called by the folder it is in");
+    assert_eq!(called(&terminal, title, "zsh", TabTitle::Shell, cx), "\u{2733} Fix the login form", "and back, with no restart");
+}
+
+#[gpui_kit::test]
+fn with_no_title_set_the_two_choices_call_a_pane_the_same_and_a_title_taken_away_is_the_generated_name(cx: &mut TestAppContext) {
+    let (_session, terminal) = attached_pane(62, cx);
+    let shell = called(&terminal, None, "ssh", TabTitle::Shell, cx);
+    let generated = called(&terminal, None, "ssh", TabTitle::Generated, cx);
+    assert_eq!((shell.as_str(), generated.as_str()), ("ssh", "ssh"));
+    // A title that is set and then taken away (`OSC 0` with nothing, or a reset) leaves the generated name under both.
+    called(&terminal, Some("remote: web-3"), "ssh", TabTitle::Shell, cx);
+    assert_eq!(called(&terminal, None, "ssh", TabTitle::Shell, cx), "ssh");
+}
+
+#[gpui_kit::test]
+fn a_hostile_title_is_cleaned_and_cut_whole_under_shell_and_never_shown_under_generated(cx: &mut TestAppContext) {
+    let (_session, terminal) = attached_pane(63, cx);
+    let family = "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}";
+    let cases: Vec<String> = vec![
+        "build\nrm -rf /".into(),
+        "\u{202e}gpj.txt".into(),
+        "a\u{2028}b".into(),
+        "\u{5e9}\u{5dc}\u{5d5}\u{5dd}".into(),
+        format!("{}{family}", "a".repeat(crate::tabs::MAX_TITLE - 1)),
+        "x".repeat(1 << 20),
+    ];
+    for title in &cases {
+        let shown = called(&terminal, Some(title), "vim", TabTitle::Shell, cx);
+        assert!(!shown.chars().any(char::is_control), "{title:.20?}: {shown:?}");
+        assert!(shown.chars().count() <= crate::tabs::MAX_TITLE, "{title:.20?}: {} letters", shown.chars().count());
+        assert!(!shown.chars().any(|ch| matches!(ch, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')), "{title:.20?}: {shown:?}");
+        // A family of three is cut whole or left out, never in the middle.
+        assert!(!shown.ends_with('\u{200d}'), "{title:.20?}: the cut is in the middle of a family: {shown:?}");
+        let generated = called(&terminal, Some(title), "vim", TabTitle::Generated, cx);
+        assert_eq!(generated, "vim", "{title:.20?}: the title is not looked at");
+    }
+}

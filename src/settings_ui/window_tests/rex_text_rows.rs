@@ -1,9 +1,9 @@
 //! The rows that the Rex-list pack (`build116`) put on the Terminal page, as a person meets them: the five choices of the Option key in one row,
-//! a weight that is a number of the file's own, the speed and the time of the cursor's blink, and the switch of the copy flash.
+//! a weight that is a number of the file's own, the speed and the time of the cursor's blink, the switch of the copy flash, and the switch of the generated titles.
 
 use super::cursor_rows::into_view;
 use super::*;
-use crate::config::{CursorBlinkSpeed, FontWeight, OptionKey};
+use crate::config::{CursorBlinkSpeed, FontWeight, OptionKey, TabTitle};
 
 /// A config that says what the text says and nothing else.
 fn said(text: &str) -> Config {
@@ -111,4 +111,20 @@ fn the_copy_flash_is_a_switch_that_is_on_and_a_press_turns_it_off(cx: &mut TestA
     into_view(cx, handle, &view, "copy-flash");
     click(cx, handle, "copy-flash");
     assert_eq!(picked.borrow().last(), Some(&Pick::CopyFlash(true)), "off in the file: a press turns it on");
+}
+
+#[gpui_kit::test]
+fn the_generated_titles_are_a_switch_that_is_off_and_a_press_picks_generated(cx: &mut TestAppContext) {
+    let (guard, handle, view) = settings_window(cx, Page::Terminal, &Config::default());
+    let (picked, _listening) = listen(cx, &view);
+    assert!(into_view(cx, handle, &view, "tab-title-generated").has("tab-title-generated"), "the switch is on the Terminal page");
+    click(cx, handle, "tab-title-generated");
+    assert_eq!(picked.borrow().last(), Some(&Pick::TabTitle(TabTitle::Generated)));
+    // One window at a time: the guard is the lock of the window tests, and a second window opened while it is held waits for it for ever.
+    drop(guard);
+    let (_guard, handle, view) = settings_window(cx, Page::Terminal, &said("[terminal]\ntab_title = \"generated\"\n"));
+    let (picked, _listening) = listen(cx, &view);
+    into_view(cx, handle, &view, "tab-title-generated");
+    click(cx, handle, "tab-title-generated");
+    assert_eq!(picked.borrow().last(), Some(&Pick::TabTitle(TabTitle::Shell)), "generated in the file: a press goes back to the shell's titles");
 }
