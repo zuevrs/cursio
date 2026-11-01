@@ -410,6 +410,8 @@ pub enum Pick {
     /// Whether text that a program coloured with 24 bits or from the 256-colour table is drawn in the nearest of the theme's sixteen
     /// (`terminal.force_palette`: off unless the file says it is on).
     ForcePalette(bool),
+    /// Whether the panes of a tab are made even whenever one opens or closes (`autobalance_panes`: off unless the file says on).
+    AutobalancePanes(bool),
 }
 
 /// A number as it is written in the file: what was clicked to, and not the
@@ -705,6 +707,7 @@ impl Pick {
                 Change::Set { table: "terminal", key: "cursor_blink_interval", value: Setting::Int(i64::from(*ms)) },
                 Change::Set { table: "terminal", key: "cursor_blink_speed", value: Setting::Text(config::CursorBlinkSpeed::Custom.word().to_string()) },
             ],
+            Pick::AutobalancePanes(on) => one("", "autobalance_panes", Setting::Bool(*on)),
         }
     }
 

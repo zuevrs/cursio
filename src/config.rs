@@ -2656,6 +2656,9 @@ pub struct Config {
     pub terminal_command: String,
     /// `comfortable` or `compact`: how tall the head of a pane is and how much room it keeps round its pieces (`design::pane_head`).
     pub pane_style: PaneStyle,
+    /// Whether the panes of a tab are made even whenever one opens or closes (`autobalance_panes`: off unless the file says on). Off, only
+    /// Equalize panes (⌃⌘=) does it. The window's side is `workspace/autobalance.rs`; Settings, Terminal has the switch.
+    pub autobalance_panes: bool,
 }
 
 impl Config {
@@ -2805,6 +2808,7 @@ impl Default for Config {
             theme_dark: ThemeChoice::Auto,
             terminal_command: String::new(),
             pane_style: PaneStyle::Comfortable,
+            autobalance_panes: false,
         }
     }
 }
@@ -3776,6 +3780,10 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # for as long as any agent is working in the window and for 20 seconds after the last one stops. The display is not kept awake, and
 # closing the lid still puts the Mac to sleep. Settings, Appearance has the same choice.
 # keep_awake = "off"
+# Make the panes of a tab even whenever one opens or closes: a row of three becomes a third each, not a half and two quarters. A pane that you
+# dragged to a size keeps it through a change of focus, a zoom or a move, and loses it only when a pane opens or closes in its tab. Off, the
+# shares are what a split gives, and Equalize panes (Control-Command-=) is the way to make them even. Settings, Terminal has the same switch.
+# autobalance_panes = false
 
 # The editor that "Open in Editor" uses (the palette, the menu of Files, the head of a file that
 # is read in Cursio): cursor, zed or vscode. A project on another computer is opened over ssh.
@@ -6719,3 +6727,8 @@ mod terminal_command_tests;
 mod pane_style_tests;
 #[cfg(test)]
 mod rex_text_keys_tests;
+
+// The keys of the pack "panes: focus and fade" (build107): what an empty file says, what the file's words give, the line of the template and the
+// row of the reference for each.
+#[cfg(test)]
+mod pane_keys_tests;

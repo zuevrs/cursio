@@ -119,6 +119,7 @@ The window's settings are on `⌘,` and write `~/.config/cursio/config.toml`, ke
 | `secure_keyboard_entry` | `false` | Secure Keyboard Entry (macOS): while the Cursio window is in front, no other program can read what you type into it. The item of that name in the Cursio menu and the switch in Settings write this key |
 | `auto_secure_input` | `true` | Turns Secure Keyboard Entry on by itself while the pane you are in waits for a password (a program that has switched the echo off and reads a line: `sudo`, `ssh`, `read -s`), and off when the line is done. It does not reach into `tmux`: the pane's own terminal is tmux's, and a password asked in one of tmux's panes is not seen |
 | `secure_input_indication` | `true` | A small lock in the corner of the pane in front while Secure Keyboard Entry is on; `false` hides the lock and changes nothing else |
+| `autobalance_panes` | `false` | Makes the panes of a tab even whenever one opens or closes: a row of three becomes a third each, not a half and two quarters. A pane you dragged to a size keeps it through every change of focus, a zoom and a move, and loses it only when a pane opens or closes in its tab. Off, the shares are what a split gives and Equalize panes (⌃⌘=) is the way to make them even. Settings, Terminal has the switch `Keep panes even` |
 
 The rest are in tables of their own; a table is a section of the file (`[font]`), and a table in double brackets can be there more than once (`[[machine]]`):
 

@@ -390,6 +390,10 @@ mod version_copy_tests;
 mod terminal_program_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod pane_style_tests;
+// The panes of a tab made even when one opens or closes, when `autobalance_panes` says so (`build107`, t1).
+mod autobalance;
+#[cfg(all(test, feature = "offscreen"))]
+mod autobalance_window_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
@@ -1408,6 +1412,8 @@ pub struct Workspace {
     areas: focus_areas::Areas,
     /// What the window knows of the room that Worktrees take and of a clearing of build output that goes on (`tasks/clear_build.rs`).
     build: tasks::Build,
+    /// How many panes each tab had when `autobalance_panes` last looked, so that a tab that gained or lost one is made even (`autobalance.rs`).
+    even: autobalance::Even,
 }
 
 /// Where the commands that were run are: in the files of this Mac, or on the
@@ -1791,6 +1797,7 @@ impl Render for Workspace {
             (f32::from(viewport.width) - left - 2.0 * INSET - beside_left - beside_right).max(0.0),
             (f32::from(viewport.height) - bar_h - INSET).max(0.0),
         );
+        self.know_panes_for_autobalance();
         if self.sync_focus(window, cx) {
             self.touch(cx);
         }

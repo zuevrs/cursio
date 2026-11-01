@@ -3675,6 +3675,7 @@ mod tests {
                     nav: Default::default(),
                     areas: Default::default(),
                     build: Default::default(),
+                    even: Default::default(),
                 }
             })
         }

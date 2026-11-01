@@ -71,6 +71,7 @@ mod selection_rows;
 mod theme_pair;
 mod visits;
 mod terminal_command_row;
+mod pane_rows;
 #[cfg(all(test, feature = "offscreen"))]
 mod window_tests;
 #[cfg(all(test, feature = "offscreen"))]
@@ -1370,6 +1371,7 @@ impl SettingsView {
             + &self.describe_scrollbar()
             + &self.describe_ground()
             + &self.describe_selection()
+            + &self.describe_panes()
     }
 
     /// What the font section says, for tests: what is chosen, and what that comes to.
@@ -3739,6 +3741,7 @@ impl SettingsView {
                 ("Padding colour", terminal_page::PADDING_COLOUR.0.to_string(), terminal_page::PADDING_COLOUR.1, None),
                 ("Round selection corners", selection_rows::SELECTION_ROUND.0.to_string(), selection_rows::SELECTION_ROUND.1, None),
                 ("Selection colours", String::new(), selection_rows::SELECTION_COLOURS_WORDS, None),
+                ("Keep panes even", pane_rows::AUTOBALANCE.0.to_string(), pane_rows::AUTOBALANCE.1, None),
                 (
                     "Keep each pane\u{2019}s history on disk",
                     "Restores the last 5,000 lines after a restart; off deletes them".to_string(),
