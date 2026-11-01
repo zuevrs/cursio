@@ -1365,3 +1365,7 @@ mod tests {
         assert!(!asks_permission::<&str>(&[], Some("Waiting for you")));
     }
 }
+
+#[cfg(test)]
+#[path = "waiting_trust_tests.rs"]
+mod trust_tests;
