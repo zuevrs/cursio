@@ -56,6 +56,7 @@ mod long_paragraph_rows;
 mod piece_cut_places;
 mod offer_file_icons;
 mod new_room_menu;
+mod offers_room;
 use rows_and_slots::*;
 use code_and_blocks::*;
 mod mermaid_copy;
