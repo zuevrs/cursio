@@ -289,6 +289,14 @@ const ROWS: &[Row] = &[
         rate: Rate::Refresh,
         reason: "`asks_for_frame` is false when no slide is on its way and with a stepped clock; a window with panes that stand asks nothing",
     },
+    Row {
+        file: "src/workspace/tab_bounce.rs",
+        calls: 1,
+        what: "the icon of a tab behind hops once (3 points, 0.3 s) when its agent ends its turn or asks (`tab_bounce`, off to begin with)",
+        when: When::Moving,
+        rate: Rate::Refresh,
+        reason: "`busy` is false when no hop is on its way and a hop is over in 0.3 s; with the switch off, a stepped clock or no motion wanted no hop begins, so nothing asks",
+    },
 ];
 
 /// The calls in the text of a file. A comment may name a call (the doc of `widgets/shimmer.rs` does); only a line of code asks.

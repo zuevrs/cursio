@@ -301,6 +301,8 @@ impl Workspace {
             // While Cmd is held the tabs that a key goes to wear its number at the corner of their tile (`tab_numbers`); none otherwise.
             let numbers = self.tab_numbers_for(|| self.strip_key_order(), window);
             let press = self.sidebar.numbers.press();
+            // A hop that is in the air asks for the next frame (`tab_bounce`).
+            self.keep_hopping(window);
 
             let built: Vec<gpui_kit::AnyElement> = items.iter().map(|item| {
                 #[cfg(test)]
@@ -339,6 +341,8 @@ impl Workspace {
                 let status = mark::Status::most_pressing(badges.iter().map(|badge| mark::Status::of(badge.look, badge.unseen)));
                 let group = SharedString::from(format!("tab-{}", tab.id));
                 let discs = !badges.is_empty();
+                // The icon of a tab behind whose agent just ended its turn or asked is up a little while it hops (`tab_bounce`).
+                let lift = self.tab_lift(tab.id);
                 // The tiles of the panes, the first in front of the rest; with more than three, how many more there are.
                 let stack = discs.then(|| {
                     const DISC: f32 = tabs::DISC;
@@ -357,6 +361,7 @@ impl Workspace {
                                 .flex_none()
                                 .w(px(DISC + PEEK * (shown - 1) as f32))
                                 .h(px(DISC))
+                                .when(lift > 0.0, |tiles| tiles.top(px(-lift)))
                                 // The one at the back is painted first.
                                 .children(badges.into_iter().take(3).enumerate().rev().map(|(n, badge)| {
                                     let pane = badge.pane;

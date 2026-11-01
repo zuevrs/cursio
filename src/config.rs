@@ -2789,6 +2789,9 @@ pub struct Config {
     /// Whether holding Cmd for a moment shows the numbers of the first nine tabs, in the strip and in the list (`build117`, t6; `workspace/tab_numbers.rs`):
     /// the number is the key that goes to the tab (`tabs::key_numbers`). Off unless the file says on: nothing is drawn on a tab for Cmd.
     pub tab_numbers: bool,
+    /// Whether the icon of a tab that is not in front hops once when its agent ends its turn or asks (`build117`, t7; `workspace/tab_bounce.rs`): a rise
+    /// of 3 points over 0.3 s, at most once in ten seconds for a tab, never where motion is not wanted. Off unless the file says on.
+    pub tab_bounce: bool,
 }
 
 impl Config {
@@ -2953,6 +2956,7 @@ impl Default for Config {
             tabs_fill: false,
             shell_icons: ShellIcons::default(),
             tab_numbers: false,
+            tab_bounce: false,
         }
     }
 }
@@ -3436,6 +3440,11 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # the number is the key that goes to the tab, Cmd 1 to Cmd 9 (the ninth is the last tab where there are more than nine). The
 # numbers go when Cmd is let go of or another key is pressed. Off: nothing is drawn on a tab for Cmd.
 # tab_numbers = false
+
+# Whether the icon of a tab that is not in front hops once (a rise of 3 points over 0.3 s) when its agent ends its turn or asks,
+# at most once in ten seconds for a tab. Nothing hops where motion is not wanted. Off: the icons stay where they are.
+# tab_bounce = false
+
 # The command palette (Shift-Command-P) starts coding agents in a new tab, or
 # beside the current pane with Command-Return. The usual ones (claude, codex,
 # gemini, opencode, cursor-agent, aider, amp, droid, crush, goose) are listed

@@ -367,6 +367,10 @@ mod shell_icons_tests;
 mod tab_numbers;
 #[cfg(all(test, feature = "offscreen"))]
 mod tab_numbers_tests;
+// The icon of a tab behind that hops once when its agent ends its turn or asks (`tab_bounce`, `build117` t7).
+mod tab_bounce;
+#[cfg(all(test, feature = "offscreen"))]
+mod tab_bounce_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod idle_tabs_tests;
 // The number of a pane on the clipboard, as `cursio ps` prints it: the palette's command and the pane menu's line (`build105`, t5).

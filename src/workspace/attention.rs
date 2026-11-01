@@ -191,6 +191,8 @@ impl Workspace {
             }
             self.report_attention(cx);
         }
+        // A tab behind whose agent ended its turn or asked hops once, if the person asked for that (`tab_bounce`).
+        self.bounce_tab(id, kind, window, cx);
         // What is said of a pane is what its folder says: a project may keep its panes quiet, or have them speak up.
         let settings = self.settings_of_pane(id, cx).notifications;
         let wanted = settings.enabled

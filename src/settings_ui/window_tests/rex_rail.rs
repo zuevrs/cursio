@@ -256,3 +256,40 @@ fn a_search_for_the_words_of_the_numbers_finds_their_row(cx: &mut TestAppContext
     }
 }
 
+// ---- t7: tab icon bounce ------------------------------------------------------------------------------------------------------------------
+
+#[gpui_kit::test]
+fn the_switch_for_the_hop_is_off_to_begin_with_stands_after_the_numbers_and_a_press_picks_its_key(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = settings_window(cx, Page::Rail, &Config::default());
+    let (picked, _listening) = listen(cx, &view);
+    let rows = rows_under_the_heading(cx, handle, &view);
+    let titles: Vec<&str> = rows.iter().map(|(title, _)| *title).collect();
+    let (numbers, bounce) = (titles.iter().position(|title| *title == "Tab numbers"), titles.iter().position(|title| *title == "Tab icon bounce"));
+    assert!(numbers.is_some() && bounce.is_some() && numbers < bounce, "the hop's row follows the numbers': {titles:?}");
+    let detail = rows.iter().find(|(title, _)| *title == "Tab icon bounce").and_then(|(_, detail)| detail.clone()).expect("the row says what it does");
+    assert!(detail.contains("not in front") && detail.contains("hops once") && detail.contains("finishes or asks"), "{detail}");
+    let boxes = super::agent_list::scrolled_to(cx, handle, &view, "tab-bounce");
+    let (numbers, bounce, card) = (boxes.at("tab-numbers"), boxes.at("tab-bounce"), boxes.at("settings-card-2"));
+    assert!(numbers.bottom() <= bounce.y, "the switch is under the numbers': {numbers:?} {bounce:?}");
+    assert!(bounce.y >= card.y && bounce.bottom() <= card.bottom() + 1.0, "in the same card: {bounce:?} {card:?}");
+    assert!(said(cx, &view).contains("tab bounce: off"), "{}", said(cx, &view));
+    click(cx, handle, "tab-bounce");
+    assert_eq!(*picked.borrow(), [Pick::TabBounce(true)], "a press says only its own key");
+    let on = Config { tab_bounce: true, ..Config::default() };
+    cx.update_window(handle, |_, _, cx| view.update(cx, |view, cx| view.show(&on, ThemeChoice::Auto, cx))).unwrap();
+    drawn(cx, handle);
+    assert!(said(cx, &view).contains("tab bounce: on"), "{}", said(cx, &view));
+    assert!(said(cx, &view).contains("tab numbers: off"), "the numbers' switch is not touched: {}", said(cx, &view));
+    super::agent_list::scrolled_to(cx, handle, &view, "tab-bounce");
+    click(cx, handle, "tab-bounce");
+    assert_eq!(*picked.borrow(), [Pick::TabBounce(true), Pick::TabBounce(false)]);
+}
+
+#[gpui_kit::test]
+fn a_search_for_the_words_of_the_hop_finds_its_row(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
+    for typed in ["tab icon bounce", "icon hop", "agent finished"] {
+        let rows = found(cx, handle, &view, typed);
+        assert!(rows.contains(&"rail/Tab icon bounce".to_string()), "{typed:?} finds the row: {rows:?}");
+    }
+}

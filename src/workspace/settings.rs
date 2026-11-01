@@ -271,6 +271,11 @@ impl Workspace {
             self.sidebar.numbers.clear();
             cx.notify();
         }
+        if new.tab_bounce != old.tab_bounce {
+            // Turned off, a hop that is in the air ends at once; turned on, the next turn that ends in a tab behind begins one.
+            self.sidebar.bounces.clear();
+            cx.notify();
+        }
         if new.shell_icons != old.shell_icons {
             // The panes that have no agent are drawn as their program, or as one quiet prompt (`mark::head_tile`; the shell has set it).
             cx.notify();

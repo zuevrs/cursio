@@ -446,6 +446,8 @@ pub enum Pick {
     ShellIcons(config::ShellIcons),
     /// Whether holding Cmd shows the numbers of the first nine tabs (`tab_numbers`: off unless the file says on).
     TabNumbers(bool),
+    /// Whether the icon of a tab that is not in front hops when its agent ends its turn or asks (`tab_bounce`: off unless the file says on).
+    TabBounce(bool),
 }
 
 /// A number as it is written in the file: what was clicked to, and not the
@@ -758,6 +760,7 @@ impl Pick {
             Pick::TabsFill(on) => one("", "tabs_fill", Setting::Bool(*on)),
             Pick::ShellIcons(icons) => one("", "shell_icons", Setting::Text(icons.word().to_string())),
             Pick::TabNumbers(on) => one("", "tab_numbers", Setting::Bool(*on)),
+            Pick::TabBounce(on) => one("", "tab_bounce", Setting::Bool(*on)),
         }
     }
 
