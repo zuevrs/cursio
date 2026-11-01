@@ -1766,6 +1766,14 @@ impl NewTabOpens {
     pub fn unsaid(scripted: bool) -> NewTabOpens {
         if scripted { NewTabOpens::Terminal } else { NewTabOpens::Thread }
     }
+
+    /// The word that the file has for it (`new_tab = "terminal"`), as the settings row writes it.
+    pub fn word(self) -> &'static str {
+        match self {
+            NewTabOpens::Thread => "thread",
+            NewTabOpens::Terminal => "terminal",
+        }
+    }
 }
 
 /// How long a Thread must be quiet before its agent is let go of to save memory, and the next message brings it back (`workspace/asleep.rs`).

@@ -426,6 +426,8 @@ pub enum Pick {
     FocusBorderAnimation(crate::config::FocusBorderAnimation),
     /// Whether a pane gets the keyboard when the pointer moves over it (`focus_follows_mouse`).
     FocusFollowsMouse(bool),
+    /// What a new tab opens (`new_tab`: a Thread unless the file says `terminal`; the row `New tab opens` of the Appearance page).
+    NewTab(config::NewTabOpens),
 }
 
 /// A number as it is written in the file: what was clicked to, and not the
@@ -729,6 +731,7 @@ impl Pick {
             Pick::FocusBorderStrength(strength) => one("", "focus_border_strength", Setting::Text(strength.word().to_string())),
             Pick::FocusBorderAnimation(animation) => one("", "focus_border_animation", Setting::Text(animation.word().to_string())),
             Pick::FocusFollowsMouse(on) => one("", "focus_follows_mouse", Setting::Bool(*on)),
+            Pick::NewTab(opens) => one("", "new_tab", Setting::Text(opens.word().to_string())),
         }
     }
 
