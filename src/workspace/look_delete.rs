@@ -1,0 +1,104 @@
+//! Deleting a custom look from the window (the bin on a look's row and ⌘⌫ in the picker, build118 t1). The picker of looks has the action on the row of every look of the
+//! folder of looks (⌘⌫ with nothing typed, or the bin at the end of the row) and none on a look of Cursio's own. The window asks once, in the line
+//! that other questions are asked in, and then takes the file away (`theme::custom::delete`: into the system's bin where there is one, removed
+//! for good where there is not, and then the question said so and gave the file's path). It reads the folder again at once; when the window was
+//! wearing the look, or `theme`, `theme_light` or `theme_dark` named it, the window goes back to Cursio's own look of the same family and says so
+//! in one quiet line. Another window hears of the file going from the watcher of the folder (`shell/schemes_heard.rs`) and does what it does for
+//! any file that goes.
+
+use super::*;
+use crate::palette::Ask;
+use crate::theme::custom::delete::{self, Fate};
+use crate::theme::{Appearance, schemes};
+
+/// The question that is asked once before a look goes.
+const ASKED: &str = "delete-look";
+
+impl Workspace {
+    /// The picker of looks (or the person's own word) asked to delete the look `id`: what is going to happen to its file is worked out and
+    /// asked once. A look that is not one of the folder of looks is refused in a line, and a file that is already gone is not asked about.
+    pub(super) fn ask_delete_look(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        // The picker was trying the look on: it is put away first, so that the window is what it was while the question stands.
+        if self.palette.is_some() {
+            self.close_palette(window, cx);
+        }
+        self.ask_delete_look_with(id, None, window, cx);
+    }
+
+    /// `bin_said_no` is why the bin did not take the file when it was tried: the question is then the one for removing it for good.
+    fn ask_delete_look_with(&mut self, id: &str, bin_said_no: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
+        let dir = crate::import::schemes_dir();
+        let name = schemes::find(id).map_or_else(|| id.to_string(), |scheme| scheme.name.to_string());
+        let bin = if bin_said_no.is_some() { None } else { delete::system_bin() };
+        match delete::plan(&dir, id, bin.as_deref()) {
+            Err(refused) => self.say_here(refused.words(), true, cx),
+            Ok(Fate::Gone { .. }) => self.look_deleted(id, true, window, cx),
+            Ok(fate) => {
+                let hint = match &bin_said_no {
+                    Some(why) => format!("The bin did not take it: {why}. {}", fate.question(&name)),
+                    None => fate.question(&name),
+                };
+                let state = if bin_said_no.is_some() { format!("{id}:for-good") } else { id.to_string() };
+                let ask = Ask { what: ASKED, state, hint, preset: String::new() };
+                let theme = self.theme;
+                let palette = cx.new(|cx| Palette::asking(ask, theme, window, cx));
+                self.show_palette(palette, window, cx);
+            }
+        }
+    }
+
+    /// A line that was asked for has been answered: true when it was the question of this file's, which the others must not see.
+    pub(super) fn look_asks_answered(&mut self, what: &str, state: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if what != ASKED {
+            return false;
+        }
+        let (id, for_good) = state.split_once(':').map_or((state, false), |(id, _)| (id, true));
+        // The folder is looked at again: the file may have gone, or become something else, between the question and the answer.
+        let bin = if for_good { None } else { delete::system_bin() };
+        match delete::plan(&crate::import::schemes_dir(), id, bin.as_deref()) {
+            Err(refused) => self.say_here(refused.words(), true, cx),
+            Ok(fate) => match delete::run(&fate) {
+                Ok(()) => self.look_deleted(id, matches!(fate, Fate::Gone { .. }), window, cx),
+                // The bin would not take it: nothing is removed for good unless the person says so, so it is asked again in those words.
+                Err(why) if matches!(fate, Fate::Bin { .. }) => {
+                    let why = why.rsplit(": ").next().unwrap_or(&why).to_string();
+                    self.ask_delete_look_with(id, Some(why), window, cx);
+                }
+                Err(why) => self.say_here(why, true, cx),
+            },
+        }
+        true
+    }
+
+    /// The file of the look `id` is gone: the folder is read again, and a window that wore the look goes back to Cursio's own look of the
+    /// same family, with one quiet line that says so. `was_gone` is a file that was not there when it was to be taken.
+    fn look_deleted(&mut self, id: &str, was_gone: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let (name, family) = schemes::find(id).map_or_else(|| (id.to_string(), Appearance::Dark), |scheme| (scheme.name.to_string(), scheme.family));
+        // What the program holds is made to follow at once, as the watcher would do it in a moment (it then finds the same list).
+        let _ = crate::theme::custom::reload(&crate::import::schemes_dir());
+        let worn = self.theme.scheme == id || self.kept_scheme() == id;
+        let named = |choice: ThemeChoice| matches!(choice, ThemeChoice::Scheme(word) if word == id);
+        let (by_theme, by_light, by_dark) = (named(self.config.theme), named(self.config.theme_light), named(self.config.theme_dark));
+        let own = schemes::default_for(family);
+        if worn {
+            self.look.settle();
+            self.set_scheme(own, window, cx);
+            self.look.remember(own);
+            self.touch(cx);
+        }
+        // What the file says follows: a name that names no look would only fall back every time the window opens.
+        if by_theme {
+            cx.emit(WorkspaceEvent::Setting(Pick::Theme(ThemeChoice::from_word(own.id))));
+        }
+        if by_light {
+            cx.emit(WorkspaceEvent::Setting(Pick::ThemeLight(ThemeChoice::Auto)));
+        }
+        if by_dark {
+            cx.emit(WorkspaceEvent::Setting(Pick::ThemeDark(ThemeChoice::Auto)));
+        }
+        let back = if worn || by_theme || by_light || by_dark { format!(" The window is back in {}.", own.name) } else { String::new() };
+        let said = if was_gone { format!("The look {name} was already gone.{back}") } else { format!("Deleted the look {name}.{back}") };
+        self.say_here(said, false, cx);
+        cx.notify();
+    }
+}

@@ -18,6 +18,12 @@ pub fn find(id: &str) -> Option<&'static Scheme> {
     builtin::find(id).or_else(|| custom::find(&id.trim().to_ascii_lowercase()))
 }
 
+/// Whether this id is a look of the folder of looks (`schemes/NAME.toml`, from another terminal or written by hand) and not one of Cursio's own:
+/// the looks that a person may delete (`custom::delete`).
+pub fn is_custom(id: &str) -> bool {
+    builtin::find(id).is_none() && custom::find(&id.trim().to_ascii_lowercase()).is_some()
+}
+
 /// The scheme a family has when none of its others was picked.
 pub fn default_for(family: Appearance) -> &'static Scheme {
     builtin::default_for(family)

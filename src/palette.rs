@@ -1766,6 +1766,9 @@ pub enum PaletteEvent {
     /// A palette that asks for one line (see `Palette::asking`) was answered: `what` and `state` are what it was given, `text` is
     /// what was typed.
     Answer { what: &'static str, state: String, text: String },
+    /// In the picker of looks, the person asked to delete the look of this id (⌘⌫ on its row, or the bin on it): it is a look of the folder of
+    /// looks and never one of Cursio's own. The window asks once and does it (`workspace/look_delete.rs`).
+    DeleteLook(&'static str),
 }
 
 impl EventEmitter<PaletteEvent> for Palette {}
@@ -2050,9 +2053,21 @@ impl Palette {
         // Tab takes the row that is lit (`build96`, t9). It is asked for before the key bindings are: the library binds Tab, to indent a line and to
         // walk the keyboard on, and its binding would use the key up before a listener of the palette could. Only the palette of this window hears it.
         let (mine, this) = (window.window_handle(), cx.weak_entity());
+        // ⌘⌫ on the row of a look of the folder of looks (build118 t1) is asked for the same way, for the same reason: the library binds ⌘⌫ in the field
+        // to "delete to the start of the line", an action that runs before a key listener of the palette and keeps the key.
         let tab = cx.intercept_keystrokes(move |event, window, cx| {
             let key = &event.keystroke;
-            if key.key != "tab" || key.modifiers.modified() || window.window_handle() != mine {
+            if window.window_handle() != mine {
+                return;
+            }
+            let held = &key.modifiers;
+            if key.key == "backspace" && held.platform && !held.shift && !held.alt && !held.control {
+                if this.update(cx, |palette, cx| palette.look_taken(window, cx)).unwrap_or(false) {
+                    cx.stop_propagation();
+                }
+                return;
+            }
+            if key.key != "tab" || held.modified() {
                 return;
             }
             if this.update(cx, |palette, cx| palette.tab_taken(window, cx)).unwrap_or(false) {
@@ -2316,6 +2331,7 @@ impl Palette {
                     Choice::Scheme(id) => Trailing::Scheme {
                         family: schemes::find(id).map_or("", |scheme| scheme.family.name()),
                         current: self.themes == Some(*id),
+                        custom: (self.themes.is_some() && !id.is_empty() && schemes::is_custom(id)).then_some(*id),
                     },
                     _ => Trailing::None,
                 };
@@ -2357,6 +2373,24 @@ impl Palette {
             self.selected = row;
             self.moved(cx);
             cx.notify();
+        }
+    }
+
+    /// The look that the lit row stands for, when this is the picker of looks and the look is one of the folder of looks (`schemes/NAME.toml`):
+    /// the one that ⌘⌫ and the bin on its row delete. A look of Cursio's own, a file with a mistake and no look from before, and any other
+    /// palette have none.
+    fn deletable_look(&self) -> Option<&'static str> {
+        self.themes?;
+        match self.rows.get(self.selected).map(|row| &row.entry.choice) {
+            Some(Choice::Scheme(id)) if !id.is_empty() && schemes::is_custom(id) => Some(*id),
+            _ => None,
+        }
+    }
+
+    /// The bin on the row of a look was pressed: the window is asked to delete that look (it asks once before it does).
+    fn delete_look(&mut self, id: &'static str, cx: &mut Context<Self>) {
+        if self.themes.is_some() && schemes::is_custom(id) {
+            cx.emit(PaletteEvent::DeleteLook(id));
         }
     }
 
@@ -2405,6 +2439,20 @@ impl Palette {
             return false;
         }
         self.run(self.selected, false, false, window, cx);
+        true
+    }
+
+    /// ⌘⌫ with nothing typed (typed words keep the field's own ⌘⌫, which clears them) on the row of a look of the folder of looks: the window is asked to
+    /// delete it (it asks once before it does). True when the key is used up; on any other row, in a line that is asked for, or with the palette out of
+    /// focus it is left to the field.
+    fn look_taken(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.ask.is_some() || !self.focus_handle(cx).contains_focused(window, cx) || !self.query(cx).is_empty() {
+            return false;
+        }
+        let Some(id) = self.deletable_look() else {
+            return false;
+        };
+        cx.emit(PaletteEvent::DeleteLook(id));
         true
     }
 
@@ -3123,8 +3171,8 @@ enum Trailing {
     /// What a prefix is typed as.
     Prefix(char),
     Tab(usize),
-    /// A scheme: its family, in words, and a tick when it is the one in use.
-    Scheme { family: &'static str, current: bool },
+    /// A scheme: its family, in words, and a tick when it is the one in use; and, for a look of the folder of looks, the bin that deletes it.
+    Scheme { family: &'static str, current: bool, custom: Option<&'static str> },
 }
 
 /// The rows, for the list of the component library to draw. The list keeps the rows that are in sight and no
@@ -3259,7 +3307,7 @@ impl ListDelegate for Rows {
             ),
             Trailing::Prefix(prefix) => Some(controls::key_cap_over(prefix.to_string(), cap_ink, cap_fill).into_any_element()),
             Trailing::Tab(index) => Some(controls::aside_over(controls::menu_keys(&format!("\u{2318}{}", index + 1)), quiet).into_any_element()),
-            Trailing::Scheme { family, current } => Some(
+            Trailing::Scheme { family, current, custom } => Some(
                 div()
                     .flex()
                     .items_center()
@@ -3271,6 +3319,32 @@ impl ListDelegate for Rows {
                     .child(div().size(px(controls::ICON)).flex().items_center().justify_center().when(*current, |tick| {
                         tick.child(svg().path(assets::CHECK).size(px(controls::ICON)).text_color(theme.text))
                     }))
+                    // A look of the folder of looks has a bin at the end of its row (build118 t1); a look of Cursio's own has none.
+                    .when_some(*custom, |cell, id| {
+                        let palette = self.palette.clone();
+                        cell.child(probe::named(
+                            div()
+                                .id(SharedString::from(format!("theme-delete-{id}")))
+                                .size(px(controls::ICON + 8.0))
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .rounded(px(controls::RADIUS))
+                                .cursor_pointer()
+                                .text_color(if chosen { theme.text_dim } else { theme.text_faint })
+                                .hover_tone(&theme, Tone::Floating)
+                                .pressed_tone(&theme, Tone::Floating)
+                                .tooltip(crate::widgets::tip_of("Delete this look".to_string(), None, theme))
+                                .child(svg().path(assets::TRASH).size(px(controls::ICON)).flex_none())
+                                // The press is the bin's and not the row's: the row would keep the look.
+                                .on_mouse_down(gpui_kit::MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                                .on_click(move |_, _, cx| {
+                                    cx.stop_propagation();
+                                    palette.update(cx, |palette, cx| palette.delete_look(id, cx)).ok();
+                                }),
+                            move || format!("theme-delete-{id}"),
+                        ))
+                    })
                     .into_any_element(),
             ),
             _ => None,
@@ -3524,7 +3598,16 @@ impl Render for Palette {
             if !empty {
                 hints.push(foot::Hint { keys: "\u{2191}\u{2193}", what: "select", worth: 2 });
                 // The keys of the row that is chosen are said here and nowhere else. The scheme picker has the one key.
-                let row_keys = if themes { vec![("\u{21b5}", "keep")] } else { keys };
+                let row_keys = if themes {
+                    let mut keep = vec![("\u{21b5}", "keep")];
+                    // The look that is lit is one of the folder of looks and nothing is typed: ⌘⌫ would delete it.
+                    if !typed && self.deletable_look().is_some() {
+                        keep.push(("\u{2318}\u{232b}", "delete"));
+                    }
+                    keep
+                } else {
+                    keys
+                };
                 hints.extend(row_keys.into_iter().enumerate().map(|(at, (keys, what))| foot::Hint { keys, what, worth: if at == 0 { 1 } else { 2 + at as foot::Worth } }));
             }
             hints.push(foot::Hint { keys: "esc", what: if themes { "put it back" } else { "close" }, worth: 0 });

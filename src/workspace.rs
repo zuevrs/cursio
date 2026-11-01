@@ -422,6 +422,10 @@ mod notify_banner_window_tests;
 // The row `Terminal` of an empty Thread's list of agents: this tab becomes a plain shell in the same pane (`build115_new_tab_starts_calm`, t3).
 #[cfg(all(test, feature = "offscreen"))]
 mod agent_terminal_tests;
+// Deleting a look of the folder of looks from the picker, asked once (`build118` t1).
+mod look_delete;
+#[cfg(all(test, feature = "offscreen"))]
+mod look_delete_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};

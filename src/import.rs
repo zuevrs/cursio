@@ -747,6 +747,11 @@ impl SchemeFile {
 
 /// The folder the looks that came from other terminals are in: beside the config file.
 pub fn schemes_dir() -> PathBuf {
+    // A test that has its own list of looks has its own folder of them too: what the window deletes or reads is that folder.
+    #[cfg(all(test, feature = "gui"))]
+    if let Some(dir) = crate::theme::custom::own_dir() {
+        return dir;
+    }
     schemes_dir_of(&crate::config::config_path())
 }
 

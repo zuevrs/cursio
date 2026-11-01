@@ -82,10 +82,11 @@ impl Workspace {
                 PaletteEvent::Preview(id) => this.preview_scheme(id, window, cx),
                 PaletteEvent::Answer { what, state, text } => {
                     this.close_palette(window, cx);
-                    if !this.git_asks_answered(what, text, window, cx) {
+                    if !this.git_asks_answered(what, text, window, cx) && !this.look_asks_answered(what, state, window, cx) {
                         this.answered(what, state.clone(), text.clone(), window, cx);
                     }
                 }
+                PaletteEvent::DeleteLook(id) => this.ask_delete_look(id, window, cx),
             },
         ));
         self.palette = Some(palette);
