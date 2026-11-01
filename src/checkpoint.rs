@@ -43,6 +43,12 @@ pub const MAX_FILE: u64 = 50 << 20;
 /// How long a hook waits for a checkpoint before it lets the agent go on. Codex gives a hook three seconds in all.
 pub const HOOK_WAIT: Duration = Duration::from_millis(2500);
 
+/// How long a Thread's engine holds a prompt for the FIRST snapshot it asks of its folder (fix156 t7, his answer of 2026-10-31). That one makes the
+/// folder's store: a folder with no `.git` has all its files read into a store of Cursio's own, and a big project takes seconds, so with `HOOK_WAIT`
+/// the first turn of a big folder never had a way back and the Thread said nothing of it. What a person typed is on the screen before the first
+/// file is read, so what waits is only the start of the agent, once; the turns after it read what changed and keep `HOOK_WAIT`.
+pub const FIRST_WAIT: Duration = Duration::from_secs(10);
+
 /// How long a refusal for being too big is taken as said: a project that is too big is not walked again for each turn.
 const REFUSAL_FRESH: i64 = 3600;
 

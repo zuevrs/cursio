@@ -10,11 +10,11 @@ use crate::acp::engine::{END_WITHIN, gate};
 use crate::checkpoint;
 
 /// The scope of the chat of `Talk::up`: its session is `s1`.
-const SCOPE: &str = "chat-s1";
+pub(super) const SCOPE: &str = "chat-s1";
 
 /// A chat in a project whose snapshots are held at the gate until the test lets them go, up and ready. The harness does not wait for the snapshot
 /// (`settles` is off): the test lets it go, and hears it (`settle`), as the loop of the program does.
-fn slow_chat(name: &str) -> Option<(Repo, gate::Hold, Talk)> {
+pub(super) fn slow_chat(name: &str) -> Option<(Repo, gate::Hold, Talk)> {
     let project = Repo::new(name)?;
     let held = gate::hold(&project.dir);
     let mut talk = Talk::new(Options { cwd: project.dir.clone(), checkpoints: checkpoints_on(), ..chatty() });
@@ -24,12 +24,12 @@ fn slow_chat(name: &str) -> Option<(Repo, gate::Hold, Talk)> {
     Some((project, held, talk))
 }
 
-fn say(talk: &mut Talk, text: &str) {
+pub(super) fn say(talk: &mut Talk, text: &str) {
     talk.says(chat::Input::Say { text: text.into(), files: vec![] });
 }
 
 /// The words of each message that a window was told of, and whether it was told it waits.
-fn users(told: &[chat::Event]) -> Vec<(String, bool)> {
+pub(super) fn users(told: &[chat::Event]) -> Vec<(String, bool)> {
     told.iter()
         .filter_map(|event| match event {
             chat::Event::User { text, queued, .. } => Some((text.clone(), *queued)),
@@ -38,8 +38,24 @@ fn users(told: &[chat::Event]) -> Vec<(String, bool)> {
         .collect()
 }
 
-fn is_done(event: &chat::Event) -> bool {
+pub(super) fn is_done(event: &chat::Event) -> bool {
     matches!(event, chat::Event::Done { .. })
+}
+
+/// A turn that goes through the gate (its start and its end are made at once) and is over, and the gate is closed again for what comes next.
+/// `came` is how many snapshots had come to the gate before it. The first turn of a Thread is the one whose snapshot is waited for longer.
+pub(super) fn turn_through(talk: &mut Talk, held: &gate::Hold, text: &str, came: usize) {
+    say(talk, text);
+    held.reached(came + 1);
+    held.release();
+    talk.settle();
+    prompt_ends(talk);
+    let end = talk.engine.keep_probe().expect("the end is being made");
+    held.reached(came + 2);
+    end.wait();
+    talk.settle();
+    talk.heard();
+    held.close();
 }
 
 #[test]
@@ -76,28 +92,32 @@ fn the_words_and_the_stop_button_are_told_before_the_snapshot_of_the_start_is_ma
 }
 
 #[test]
-fn a_snapshot_slower_than_the_hook_wait_lets_the_prompt_go_without_it_and_what_comes_late_is_cleared_away() {
+fn a_snapshot_of_a_later_turn_slower_than_the_hook_wait_lets_the_prompt_go_without_it_and_what_comes_late_is_cleared_away() {
     let Some((project, held, mut talk)) = slow_chat("late") else { return println!("SKIPPED: git is not here") };
+    // The first turn of a Thread is waited for longer (`first_snapshot_wait.rs`): this one goes through, and the second is the slow one.
+    turn_through(&mut talk, &held, "first", 0);
     say(&mut talk, "go");
-    held.reached(1);
+    held.reached(3);
     let finished = talk.engine.keep_probe().expect("a snapshot is being made");
     // Just short of the wait the prompt is held; when it is over, at the next tick of the engine's clock, the prompt goes without a snapshot.
     talk.later(checkpoint::HOOK_WAIT - Duration::from_millis(200));
     talk.ev(Ev::Tick);
-    assert!(prompts_sent(&talk).is_empty(), "{:?}", talk.sent_methods());
+    assert_eq!(prompts_sent(&talk), ["first"], "{:?}", talk.sent_methods());
     talk.later(Duration::from_millis(200));
     talk.ev(Ev::Tick);
-    assert_eq!(prompts_sent(&talk), ["go"]);
+    assert_eq!(prompts_sent(&talk), ["first", "go"]);
+    // What is said of it is the quiet word of the footer, once (`first_snapshot_wait.rs`), and never a row.
     let told = talk.heard();
-    assert!(!told.iter().any(|event| matches!(event, chat::Event::Quiet { .. } | chat::Event::Note { .. })), "a slow snapshot is lost in silence, as ever: {told:?}");
+    assert!(!told.iter().any(|event| matches!(event, chat::Event::Note { .. })), "a slow snapshot is no row: {told:?}");
     // The turn ends: nothing was kept at its start, so it has no end and no row.
     prompt_ends(&mut talk);
     let told = talk.heard();
     assert!(told.last().is_some_and(is_done), "{told:?}");
+    assert!(!told.iter().any(|event| matches!(event, chat::Event::Checkpoint { .. })), "{told:?}");
     // The snapshot is made after all: its thread finds nobody waiting for it and clears it away.
     held.release();
     finished.wait();
-    assert!(checkpoint::turns(&project.dir, SCOPE).unwrap().is_empty(), "no ref is left that nothing knows of");
+    assert_eq!(checkpoint::turns(&project.dir, SCOPE).unwrap().len(), 1, "the first turn's only: no ref is left that nothing knows of");
 }
 
 #[test]
@@ -302,7 +322,7 @@ fn a_turn_that_is_sent_again_after_a_failure_keeps_no_second_snapshot_and_the_me
 
 /// A chat whose first turn went through the gate and is over, and the gate is closed again: the snapshot of its end is held. What a window was told
 /// of the end of the turn is the second of what is returned.
-fn over_with_the_end_held(name: &str) -> Option<(Repo, gate::Hold, Talk, Vec<chat::Event>)> {
+pub(super) fn over_with_the_end_held(name: &str) -> Option<(Repo, gate::Hold, Talk, Vec<chat::Event>)> {
     let (project, held, mut talk) = slow_chat(name)?;
     say(&mut talk, "change things");
     held.reached(1);
@@ -485,7 +505,7 @@ fn the_handlers_of_the_engine_never_sleep_or_wait_for_the_disk_but_the_one_of_a_
     // What a handler does of the snapshots is in these methods: they start a thread, look at what it left, hold things back and let go. None waits.
     let handlers = [
         "keep_start", "prompt_goes", "keep_poll", "start_polled", "end_polled", "keep_hold", "keep_holds_back", "keep_press", "keep_unsent", "keep_forgets",
-        "keep_forgets_start", "keep_waits", "keep_end", "keep_ended", "keep_works", "keep_failed",
+        "keep_forgets_start", "keep_waits", "keep_end", "keep_ended", "keep_works", "keep_failed", "keep_slow",
     ];
     for name in handlers {
         let body = method(keep, name);
