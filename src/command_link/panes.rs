@@ -1,0 +1,179 @@
+//! The `cursio` of a pane (`build115_new_tab_starts_calm`, t5): a folder of Cursio's own at the head of the PATH of every shell it starts, with
+//! `cursio` in it, a link to the program that is running, so that `cursio ps` and the rest of the command line work in a pane of any Cursio (a build in
+//! a build folder, a trial window, an app that stands nowhere that the person's own PATH reaches) and an agent that is started in a pane finds it too.
+//!
+//! The folder is `bin` in Cursio's own home: `CURSIO_HOME` where that is said (a trial window and a scripted run each have one, so a link made there is
+//! its own and the person's is never changed by it), else `~/.cursio`. The link is made when a pane starts, by the program that starts the pane, whole or
+//! not at all (`Disk::link` makes a new link beside the old and moves it into place, so a shell that starts at the same moment, or a second window, finds
+//! the name there, as the old link or the new one, never gone; on APFS a lookup that follows the link in the hair of the move can fail once, the very
+//! next one does not: `pane_tests` counts it), and mended at the next pane when the app was replaced or moved. It is made nowhere a person could
+//! mind: a test binary never makes one, a home that is not this user's, that cannot be written or whose name cannot stand on a PATH gets none and
+//! no word of it, and a `cursio` in the folder that is not a link of Cursio's own (a file, a link to some other program) is never replaced, moved or
+//! removed, and then the folder is not put on the PATH either, so that it is never run. Only the PATH of the shell is changed, which goes with
+//! every shell alike: zsh, bash and fish are started with the same variable (a shell Cursio does not cover, or one with `shell_integration` off, is
+//! started with it too), and what a login shell's own startup files do to the PATH is theirs (macOS's `path_helper` moves the folders of `/etc/paths`
+//! to the front, so ours stands behind them and before the rest).
+
+use super::{COMMAND, Disk, Entry, is_cursio_binary, real, resolved};
+use std::ffi::OsStr;
+use std::path::{Path, PathBuf};
+
+/// The folder that the PATH of a pane starts with: `bin` in `CURSIO_HOME` where that is said, else in `~/.cursio`. None where neither can stand on a
+/// PATH: a relative folder is another place at every prompt, so a `CURSIO_HOME` that is not absolute gives none, and there is no home to say.
+pub fn bin_in(cursio_home: Option<&OsStr>, home: Option<&Path>) -> Option<PathBuf> {
+    let base = match cursio_home.filter(|dir| !dir.is_empty()) {
+        Some(dir) => PathBuf::from(dir),
+        None => home?.join(".cursio"),
+    };
+    (base.is_absolute() && stands_on_a_path(&base)).then(|| base.join("bin"))
+}
+
+/// Whether a folder can be one entry of a PATH: the colon is what a PATH is cut at, so a folder with one in its name cannot be named there.
+fn stands_on_a_path(dir: &Path) -> bool {
+    use std::os::unix::ffi::OsStrExt as _;
+    !dir.as_os_str().as_bytes().contains(&b':')
+}
+
+/// Why nothing was put on the PATH of a pane. None of them is an error to say: a pane that starts without the folder is a pane as it always was.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Left {
+    /// The program that runs is a test binary (`target/.../deps/cursio-<hash>`): a test never makes a link.
+    TestBinary,
+    /// The folder cannot be one entry of a PATH.
+    NotOnAPath,
+    /// The folder, or the one above it that is there, belongs to another user.
+    NotMine,
+    /// The folder cannot be made or written to.
+    Closed,
+    /// Something that is not a link of Cursio's own stands at `cursio` in the folder, and is left as it is.
+    Stranger,
+}
+
+/// What a link in the folder is now.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Linked {
+    /// There was none and it was made.
+    Made,
+    /// A link of Cursio's that went where this program is not (an older build, an app that was moved or is gone) now goes to it.
+    Mended,
+    /// It was there and went to this program: nothing was written.
+    Fresh,
+}
+
+/// Whether a path is the file of a test binary: `target/.../deps/cursio-` and sixteen hex digits, as cargo names it.
+pub fn is_test_binary(exe: &Path) -> bool {
+    let name = exe.file_name().and_then(OsStr::to_str);
+    let in_deps = exe.parent().and_then(Path::file_name).is_some_and(|folder| folder == "deps");
+    in_deps
+        && name
+            .and_then(|name| name.strip_prefix("cursio-"))
+            .is_some_and(|hash| hash.len() >= 8 && hash.bytes().all(|byte| byte.is_ascii_hexdigit()))
+}
+
+/// Whether a path is a program of some Cursio, by what Cursio calls it: the app's `Contents/MacOS/cursio` (of any copy), a file called `cursio` or
+/// `cursio-<build>` (a build folder, a Computer's `~/.cursio/bin`, a lane's `cursio_offscreen_...`), and the link `current` of a Computer's
+/// `.cursio/bin` (a `current` in any other `bin`, `/usr/local/bin` for one, is somebody else's). What this is asked of is a link that stands in
+/// Cursio's own folder, so a stranger there is the rare case, and it is left alone when it is one.
+pub fn is_a_cursio_program(path: &Path) -> bool {
+    if is_cursio_binary(path) {
+        return true;
+    }
+    let Some(name) = path.file_name().and_then(OsStr::to_str) else {
+        return false;
+    };
+    let name = name.to_ascii_lowercase();
+    let folder_is = |folder: Option<&Path>, word: &str| folder.and_then(Path::file_name).is_some_and(|found| found == word);
+    name == COMMAND
+        || name.strip_prefix(COMMAND).is_some_and(|rest| rest.starts_with(['-', '_', '+']))
+        || (name == "current" && folder_is(path.parent(), "bin") && folder_is(path.parent().and_then(Path::parent), ".cursio"))
+}
+
+/// Makes `cursio` in the folder `bin` a link to `exe`, the program that is running, and says what it did. Only what is Cursio's own is touched: a link
+/// that goes to some program of Cursio's is put over, whole, where it does not go to `exe`; anything else at that name is left as it is.
+pub fn make(bin: &Path, exe: &Path, disk: &dyn Disk) -> Result<Linked, Left> {
+    if is_test_binary(exe) {
+        return Err(Left::TestBinary);
+    }
+    if !stands_on_a_path(bin) || !bin.is_absolute() {
+        return Err(Left::NotOnAPath);
+    }
+    let at = bin.join(COMMAND);
+    // What stands there is looked at first, so that a folder that can no longer be written but has the right link in it still counts as ready.
+    match disk.entry(bin) {
+        Entry::Link { to, works } => {
+            let to = resolved(bin, &to);
+            if works && real(&to) == real(exe) {
+                return Ok(Linked::Fresh);
+            }
+            if !is_a_cursio_program(&to) {
+                return Err(Left::Stranger);
+            }
+            if !disk.mine(bin) {
+                return Err(Left::NotMine);
+            }
+            disk.link(exe, &at).map(|()| Linked::Mended).map_err(|_| Left::Closed)
+        }
+        Entry::Other => Err(Left::Stranger),
+        Entry::Nothing => {
+            if !disk.mine(bin) {
+                return Err(Left::NotMine);
+            }
+            disk.make_dir(bin).map_err(|_| Left::Closed)?;
+            disk.link(exe, &at).map(|()| Linked::Made).map_err(|_| Left::Closed)
+        }
+    }
+}
+
+/// The PATH that a pane's shell is started with, when the folder is put in front of the one it would have: `bin:` and `path`. None where nothing is
+/// to change: no PATH to put it in front of (a shell with none finds its own), one that is not text, or one that has the folder in front already.
+pub fn in_front(bin: &Path, path: Option<&OsStr>) -> Option<String> {
+    let path = path?.to_str().filter(|path| !path.is_empty())?;
+    let bin = bin.to_str()?;
+    if path.split(':').next() == Some(bin) {
+        return None;
+    }
+    Some(format!("{bin}:{path}"))
+}
+
+/// The PATH a pane is to be started with, for a program `exe` and the folder `bin`: the link is made (or found as it should be), and then, only
+/// if `bin/cursio` goes to this program, the folder is put in front of `path`.
+pub fn path_for(bin: &Path, exe: &Path, disk: &dyn Disk, path: Option<&OsStr>) -> Option<String> {
+    make(bin, exe, disk).ok()?;
+    in_front(bin, path)
+}
+
+/// What a pane's shell is started with as its PATH, from what this program knows of itself: made where the link may be made and none where it may
+/// not. A test binary asks nothing of the disk at all (`cfg!(test)`: the same rule as `is_test_binary`, for the one that cannot see its own name).
+pub fn path_of_panes() -> Option<String> {
+    if cfg!(test) {
+        return None;
+    }
+    let exe = std::env::current_exe().ok()?;
+    let bin = bin_in(std::env::var_os("CURSIO_HOME").as_deref(), crate::procinfo::home().as_deref())?;
+    path_for(&bin, &exe, &super::RealDisk, std::env::var_os("PATH").as_deref())
+}
+
+/// What the doctor says of it: the link in the pane folder of this Cursio's home, and whether it goes to the program that asks.
+pub fn standing(bin: &Path, exe: &Path, disk: &dyn Disk) -> Standing {
+    match disk.entry(bin) {
+        Entry::Nothing => Standing::NotYet,
+        Entry::Link { to, works } => {
+            let to = resolved(bin, &to);
+            if works && real(&to) == real(exe) { Standing::Here(to) } else { Standing::Elsewhere(to) }
+        }
+        Entry::Other => Standing::Stranger,
+    }
+}
+
+/// How the folder of the panes stands.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Standing {
+    /// No link yet: the first pane that starts makes it.
+    NotYet,
+    /// It goes to this program.
+    Here(PathBuf),
+    /// It goes to another program of Cursio's (or nowhere): the next pane that starts puts it right.
+    Elsewhere(PathBuf),
+    /// Something that is not a link of Cursio's stands there.
+    Stranger,
+}

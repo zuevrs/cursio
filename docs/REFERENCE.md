@@ -55,12 +55,14 @@ And the flags that are not verbs: `cursio --safe`, `--list`, `--kill-server`, `-
 
 `cursio .` opens the folder you are in as a new tab, as `code .` does in an editor. `cursio PATH` opens any other folder, or shows a file in the viewer, and `cursio` typed alone in a terminal does what `cursio .` does. Cursio is started when it is not running. `cursio -e COMMAND` runs a command in a new tab in the folder you are in; the arguments of the program go after `--`, and `--wait` waits for it and ends with its code. A command that starts a helper with more power than its Manager has is refused, as `cursio spawn` refuses it.
 
+Inside Cursio there is nothing to do: the shell of every pane has Cursio's own folder `bin` (in `$CURSIO_HOME`, else `~/.cursio`) first on its PATH, and `cursio` in it is a link to the program that is running, so `cursio ps` works in a pane of any Cursio (a build folder and a trial window too) and an agent started there finds it. The Cursio that starts a pane makes the link, whole or not at all, and mends it when the app was replaced; it is never made over a `cursio` that is not Cursio's own link, and no startup file of a shell is touched.
+
 For a shell to find `cursio`, one link has to stand where it looks. The Terminal page of Settings has a row, Command line, and the palette has the same as Install the cursio command:
 
 - Install makes a symbolic link named `cursio` to the program inside Cursio.app, in the first of `~/.local/bin`, `~/bin`, `/usr/local/bin` and `/opt/homebrew/bin` that your login shell searches and that Cursio can write to without a password. A folder is never made, and a password is never asked for.
 - Repair makes the link again when the app was moved and the link points where it is not.
 - Remove takes the link away. A `cursio` that is not Cursio's own link (a file, one from Homebrew, a link to a build) is never replaced, moved or removed.
-- `cursio doctor` says whether the link is there and where it points.
+- `cursio doctor` says whether the link is there and where it points, and how the link of the panes stands.
 
 Nothing is linked unless you press it. The link is made only for a Cursio that stands in `/Applications` or `~/Applications`: a link to an app anywhere else would break when the app is moved.
 

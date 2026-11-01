@@ -103,6 +103,9 @@ pub struct CommandFacts {
     pub state: command_link::State,
     pub binary: Option<PathBuf>,
     pub home: Option<PathBuf>,
+    /// The link of the panes: the folder of Cursio's own that every pane has first on its PATH, and how the link in it stands for this program. None
+    /// where there is no home to say it in.
+    pub panes: Option<(PathBuf, command_link::panes::Standing)>,
 }
 
 /// Whether the shells of the panes are made to say where their prompts are (see `shellint`).
@@ -189,6 +192,7 @@ pub fn lines(facts: &Facts) -> Vec<Line> {
         ));
     }
     lines.push(command_line(&facts.command));
+    lines.extend(pane_command(&facts.command));
     if facts.schedules.count > 0 {
         let schedules = &facts.schedules;
         let keeper = match facts.server {
@@ -437,6 +441,33 @@ fn command_line(facts: &CommandFacts) -> Line {
     }
 }
 
+/// Whether the panes of this Cursio find `cursio`: the link in the folder of Cursio's own that every pane has first on its PATH (`command_link::panes`).
+/// It is made when a pane starts, so before the first one it is not there yet, which is no fault.
+fn pane_command(facts: &CommandFacts) -> Option<Line> {
+    use command_link::panes::Standing;
+    let (bin, standing) = facts.panes.as_ref()?;
+    let home = facts.home.as_deref();
+    let shown = |path: &Path| command_link::shown(path, home);
+    let what = "cursio in panes";
+    let at = bin.join(COMMAND);
+    Some(match standing {
+        Standing::Here(to) => line(Mark::Ok, what, format!("{} goes to {}: every pane of this Cursio finds it first on its PATH", shown(&at), shown(to)), None),
+        Standing::NotYet => line(Mark::Off, what, format!("{} is made when the first pane starts", shown(&at)), None),
+        Standing::Elsewhere(to) => line(
+            Mark::Off,
+            what,
+            format!("{} goes to {}, which is not this program (another Cursio, or the app was moved): the next pane that starts puts it right", shown(&at), shown(to)),
+            None,
+        ),
+        Standing::Stranger => line(
+            Mark::Off,
+            what,
+            format!("{} is not a link of Cursio's, so Cursio leaves it as it is and puts no folder on the PATH of a pane", shown(&at)),
+            None,
+        ),
+    })
+}
+
 /// Whether a pane's shell says where its prompts and commands are, and for which shells.
 fn shell_line(shell: &ShellFacts) -> Line {
     let covered: Vec<&str> = crate::shellint::Kind::ALL.iter().map(|kind| kind.name()).collect();
@@ -589,7 +620,19 @@ pub fn gather(try_machines: bool) -> Facts {
         command: {
             // The PATH this shell has is the person's own, as `doctor` runs in it: no second shell is started to ask.
             let gathered = command_link::Gathered::of_this_app().with_own_path();
-            CommandFacts { state: command_link::state(&gathered.know(), &command_link::RealDisk), home: crate::procinfo::home(), binary: gathered.binary }
+            let running = std::env::current_exe().ok();
+            let panes = command_link::panes::bin_in(std::env::var_os("CURSIO_HOME").as_deref(), crate::procinfo::home().as_deref())
+                .zip(running.as_deref())
+                .map(|(bin, exe)| {
+                    let standing = command_link::panes::standing(&bin, exe, &command_link::RealDisk);
+                    (bin, standing)
+                });
+            CommandFacts {
+                state: command_link::state(&gathered.know(), &command_link::RealDisk),
+                home: crate::procinfo::home(),
+                binary: gathered.binary,
+                panes,
+            }
         },
     }
 }
@@ -692,6 +735,7 @@ mod tests {
                 state: command_link::State::Linked { at: "/Users/me/.local/bin/cursio".into() },
                 binary: Some("/Applications/Cursio.app/Contents/MacOS/cursio".into()),
                 home: Some("/Users/me".into()),
+                panes: None,
             },
         }
     }
@@ -1018,11 +1062,37 @@ mod tests {
     fn a_cursio_that_is_not_in_applications_or_cannot_see_its_path_says_it_did_not_look() {
         use command_link::State;
         let mut facts = facts();
-        facts.command = CommandFacts { state: State::NotInApplications, binary: None, home: Some("/Users/me".into()) };
+        facts.command = CommandFacts { state: State::NotInApplications, binary: None, home: Some("/Users/me".into()), panes: None };
         let (text, fine) = says(&facts);
         assert!(fine && text.contains("this cursio is not in an Applications folder, so it makes no link"), "{text}");
         facts.command.state = State::Unknown;
         let (text, fine) = says(&facts);
         assert!(fine && text.contains("the PATH of this shell is not known"), "{text}");
+    }
+
+    #[test]
+    fn the_link_of_the_panes_is_said_where_it_stands_and_is_no_fault_before_the_first_pane() {
+        use command_link::panes::Standing;
+        let bin = PathBuf::from("/Users/me/.cursio/bin");
+        let program = PathBuf::from("/Applications/Cursio.app/Contents/MacOS/cursio");
+        let mut facts = facts();
+        let (text, _) = says(&facts);
+        assert!(!text.contains("cursio in panes"), "no home to say it in, no line: {text}");
+        facts.command.panes = Some((bin.clone(), Standing::Here(program.clone())));
+        let (text, fine) = says(&facts);
+        assert!(
+            fine && text.contains("ok  cursio in panes")
+                && text.contains("~/.cursio/bin/cursio goes to /Applications/Cursio.app/Contents/MacOS/cursio: every pane of this Cursio finds it first on its PATH"),
+            "{text}"
+        );
+        facts.command.panes = Some((bin.clone(), Standing::NotYet));
+        let (text, fine) = says(&facts);
+        assert!(fine && text.contains("--  cursio in panes") && text.contains("~/.cursio/bin/cursio is made when the first pane starts"), "{text}");
+        facts.command.panes = Some((bin.clone(), Standing::Elsewhere("/Applications/Cursio Old.app/Contents/MacOS/cursio".into())));
+        let (text, fine) = says(&facts);
+        assert!(fine && text.contains("which is not this program") && text.contains("the next pane that starts puts it right"), "{text}");
+        facts.command.panes = Some((bin, Standing::Stranger));
+        let (text, fine) = says(&facts);
+        assert!(fine && text.contains("is not a link of Cursio's, so Cursio leaves it as it is and puts no folder on the PATH of a pane"), "{text}");
     }
 }

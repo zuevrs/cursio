@@ -134,6 +134,19 @@ impl Disk for MemoryDisk {
         self.lock().entries.remove(&dir);
         Ok(())
     }
+
+    fn make_dir(&self, dir: &Path) -> std::io::Result<()> {
+        let mut inner = self.lock();
+        if inner.closed.contains(dir) {
+            return Err(std::io::ErrorKind::PermissionDenied.into());
+        }
+        inner.folders.insert(dir.to_path_buf());
+        Ok(())
+    }
+
+    fn mine(&self, dir: &Path) -> bool {
+        !self.lock().closed.contains(dir)
+    }
 }
 
 /// The Mac that is acted on: what is known of it, and its disk.
