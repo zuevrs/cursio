@@ -1,5 +1,5 @@
-//! Faults that other products fixed after their users met them, checked against this engine (`fix165_agent_pipes_and_words`, items B2 and B3):
-//! what a replay counts as news, and what an error that says only `<none>` is told as. B1 (an agent that shuts its output) is in `cli.rs`, beside the other tests of the agent's pipes.
+//! Faults that other products fixed after their users met them, checked against this engine (`fix165_agent_pipes_and_words`, items B2 to B4):
+//! what a replay counts as news, what an error that says only `<none>` is told as, and what an ask that names a glob is told as. B1 (an agent that shuts its output) is in `cli.rs`, beside the other tests of the agent's pipes.
 
 use super::*;
 use crate::wire::AgentState;
@@ -74,4 +74,66 @@ fn a_turn_that_fails_with_none_as_its_reason_is_told_to_the_person_as_no_reason_
     let plain = crate::chat_states::plain_error(&words);
     assert_eq!(plain.line, "The agent gave no reason", "{words:?}");
     assert_eq!(plain.action, Some(crate::chat_states::Action::TryAgain), "{words:?}");
+}
+
+// ---- B4: an ask that names globs
+
+/// What the Thread is told of a call that an agent asks about (its `toolCall` as the wire has it): the kind of the call's row, and the title
+/// and the details of the ask that a person decides on.
+fn asked_about(tool: Value) -> (String, String, Vec<crate::acp::transcript::Detail>) {
+    let mut talk = Talk::new(chatty());
+    talk.up();
+    talk.heard();
+    talk.says(chat::Input::Say { text: "read the sources".into(), files: vec![] });
+    talk.heard();
+    talk.hears(json!({"jsonrpc": "2.0", "id": 77, "method": "session/request_permission", "params": {
+        "sessionId": "s1",
+        "toolCall": tool,
+        "options": [
+            {"optionId": "once", "name": "Allow once", "kind": "allow_once"},
+            {"optionId": "no", "name": "Reject", "kind": "reject_once"},
+        ],
+    }}));
+    let told = talk.heard();
+    let kind = told
+        .iter()
+        .find_map(|event| match event {
+            chat::Event::ToolBegan { kind, .. } => Some(kind.clone()),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("the call has a row: {told:?}"));
+    let (title, details) = told
+        .iter()
+        .find_map(|event| match event {
+            chat::Event::Ask { title, details, .. } => Some((title.clone(), details.clone())),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("it was asked: {told:?}"));
+    (kind, title, details)
+}
+
+/// An ask is told as the kind that the agent gave its call, and a glob in its words changes nothing of that: a command that lists files by a
+/// glob stays a command, with its line in front of the person (it is never worded as a read, which `--approve read` lets through), and what
+/// the agent gave as a read of a glob or a search by a glob stays that, with no command line.
+#[test]
+fn an_ask_that_names_a_glob_is_told_as_the_kind_the_agent_gave_it() {
+    use crate::acp::transcript::Detail;
+    let (kind, title, details) = asked_about(json!({
+        "toolCallId": "c1", "title": "Run rg --files -g '*.rs' src", "kind": "execute", "status": "pending",
+        "rawInput": {"command": ["rg", "--files", "-g", "*.rs", "src"], "cwd": "/work/project"},
+        "_meta": {"codex": {"toolName": "exec_command"}},
+    }));
+    assert_eq!((kind.as_str(), title.as_str()), ("execute", "Run rg --files -g '*.rs' src"));
+    assert!(matches!(details.first(), Some(Detail::Output(line)) if line.starts_with("$ rg --files")), "the command is shown as one: {details:?}");
+    let (kind, title, details) = asked_about(json!({
+        "toolCallId": "c2", "title": "Read *.rs", "kind": "read", "status": "pending",
+        "rawInput": {"paths": ["src/*.rs"]}, "locations": [{"path": "src/*.rs"}],
+    }));
+    assert_eq!((kind.as_str(), title.as_str()), ("read", "Read *.rs"));
+    assert!(!details.iter().any(|detail| matches!(detail, Detail::Output(line) if line.starts_with("$ "))), "a read has no command line: {details:?}");
+    let (kind, title, _) = asked_about(json!({
+        "toolCallId": "c3", "title": "glob", "kind": "other", "status": "pending",
+        "rawInput": {"pattern": "src/**/*.rs"}, "_meta": {"codex": {"toolName": "glob"}},
+    }));
+    assert_eq!((kind.as_str(), title.as_str()), ("search", "Search src/**/*.rs"));
 }
