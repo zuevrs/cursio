@@ -366,6 +366,8 @@ pub struct TerminalView {
     smooth_asks: u32,
     /// When the selection was last copied: its cells flash for a moment (`copy_flash`).
     pub(crate) copy_flash: crate::copy_flash::Flash,
+    /// Whether a copy lights the cells that were copied (`copy_flash` of `[terminal]`; on unless the file says not).
+    pub(crate) flash_copies: bool,
     /// The room round the text of the pane at its sides, in points (`terminal.padding`): the pane's body is laid out with it, and a block's strip
     /// is drawn in what there is of it left of the text (`strip_room`).
     pub padding: f32,
@@ -494,6 +496,7 @@ impl TerminalView {
             #[cfg(test)]
             smooth_asks: 0,
             copy_flash: crate::copy_flash::Flash::default(),
+            flash_copies: true,
             padding: crate::config::PADDING_USUAL,
             lenses: crate::config::LensDoors::default(),
             scrollbar: crate::config::ScrollbarSetting::default(),
@@ -2314,10 +2317,10 @@ impl TerminalView {
         true
     }
 
-    /// What was selected went to the clipboard: the cells that were copied flash, where motion is wanted (`copy_flash`), and whoever holds
-    /// the view says `Copied`. A second copy begins the flash again.
+    /// What was selected went to the clipboard: the cells that were copied flash, where motion is wanted and the setting lets them (`copy_flash`),
+    /// and whoever holds the view says `Copied` either way. A second copy begins the flash again.
     fn copied(&mut self, chars: usize, cx: &mut Context<Self>) {
-        if crate::widgets::moves() {
+        if self.flash_copies && crate::widgets::moves() {
             self.copy_flash.start(crate::widgets::now());
         }
         cx.emit(TerminalViewEvent::Copied(chars));
@@ -4177,3 +4180,5 @@ mod selection_window_tests;
 mod size_note_window_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod held_pane_window_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod copy_flash_off_window_tests;

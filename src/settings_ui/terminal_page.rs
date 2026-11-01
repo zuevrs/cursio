@@ -29,6 +29,12 @@ pub(super) const CURSOR_FADE: (&str, &str) = (
 /// The fade's line while the blink is off: the fade does nothing then.
 const CURSOR_FADE_IDLE: &str = "Does nothing while Blink is off";
 
+/// What the copy flash's row says under its title, and the words a search for it goes by.
+pub(super) const COPY_FLASH: (&str, &str) = (
+    "The cells you copied light up for a moment; not where the system is asked for less motion",
+    "copy flash shine glow highlight copied text selection fade animation motion reduce flash terminal pane",
+);
+
 /// What the Option row says under its title, and the words a search for it goes by (the page and its search read the same ones).
 pub(super) const OPTION_KEY: (&str, &str) = (
     "Alt sends Escape before the key; Special types the layout\u{2019}s characters",
@@ -267,6 +273,7 @@ impl SettingsView {
     pub(super) fn terminal_items(&self, window: &Window, cx: &mut Context<Self>) -> Vec<Item> {
         let config = &self.config;
         let copy = self.switch("copy-on-select", config.terminal.copy_on_select, Pick::CopyOnSelect, cx);
+        let copy_flash = self.switch("copy-flash", config.terminal.copy_flash, Pick::CopyFlash, cx);
         let paste_confirm = self.switch("paste-confirm", config.terminal.paste_confirm, Pick::PasteConfirm, cx);
         let min_contrast = self.switch(
             "terminal-min-contrast",
@@ -363,6 +370,7 @@ impl SettingsView {
                 "clipboard mouse selected text is copied as soon as you let go",
                 copy,
             ),
+            self.row("Flash copied text", COPY_FLASH.0, COPY_FLASH.1, copy_flash),
             self.row(
                 "Ask before pasting several lines",
                 "Confirms multi-line pastes when bracketed paste is off",

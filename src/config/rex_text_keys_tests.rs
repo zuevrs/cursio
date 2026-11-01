@@ -280,3 +280,30 @@ fn the_reference_and_the_template_say_the_two_blink_keys_and_their_defaults() {
     let empty = Config::parse("").unwrap();
     assert_eq!((empty.terminal.cursor_blink_speed, empty.terminal.cursor_blink_interval), (CursorBlinkSpeed::Normal, 530));
 }
+
+// ---- t6 ----------------------------------------------------------------------------------------------------
+
+#[test]
+fn the_flash_of_a_copy_is_on_until_the_file_says_not() {
+    assert!(terminal("").copy_flash && TerminalConfig::default().copy_flash);
+    assert!(!terminal("[terminal]\ncopy_flash = false\n").copy_flash);
+    assert!(terminal("[terminal]\ncopy_flash = true\n").copy_flash);
+    for wrong in ["\"off\"", "0", "[]", "{ a = 1 }"] {
+        let (config, problem) = load("copy-flash-wrong", &format!("[terminal]\ncopy_flash = {wrong}\ncopy_on_select = true\n"));
+        let problem = problem.unwrap_or_else(|| panic!("{wrong}: the mistake is told"));
+        assert!(problem.contains("copy_flash"), "{wrong}: {problem}");
+        assert!(config.terminal.copy_flash, "{wrong}: the key has its default");
+        assert!(config.terminal.copy_on_select, "{wrong}: the key beside it is used");
+    }
+    let text = config_edit::apply("", &Pick::CopyFlash(false).changes()).unwrap();
+    assert!(!terminal(&text).copy_flash && text.contains("copy_flash = false"), "{text}");
+}
+
+#[test]
+fn the_reference_and_the_template_say_the_copy_flash() {
+    let row = REFERENCE.lines().find(|line| line.starts_with("| `[terminal]` |")).expect("REFERENCE.md has the row of [terminal]");
+    for word in ["`copy_flash` (on unless turned off)", "0.7 s"] {
+        assert!(row.contains(word), "the row of [terminal] does not say {word}");
+    }
+    assert!(TEMPLATE.contains("# copy_flash = true"), "the template does not say the usual");
+}

@@ -267,6 +267,7 @@ impl Workspace {
         if new.terminal.option_as_meta != old.terminal.option_as_meta
             || new.terminal.option() != old.terminal.option()
             || new.terminal.copy_on_select != old.terminal.copy_on_select
+            || new.terminal.copy_flash != old.terminal.copy_flash
             || new.terminal.terminal_min_contrast != old.terminal.terminal_min_contrast
             || new.terminal.paste_confirm != old.terminal.paste_confirm
             || new.terminal.scroll_speed != old.terminal.scroll_speed
@@ -283,10 +284,12 @@ impl Workspace {
             let (wheel_speed, smooth_scroll, overscroll) = (new.terminal.scroll_speed, new.terminal.smooth_scroll, new.terminal.overscroll);
             let remote_echo = new.terminal.remote_echo;
             let option_key = new.terminal.option();
+            let flash_copies = new.terminal.copy_flash;
             for pane in self.panes.values() {
                 pane.view.update(cx, |view, cx| {
                     view.option_as_meta = option_as_meta;
                     view.option_key = option_key;
+                    view.flash_copies = flash_copies;
                     view.copy_on_select = copy_on_select;
                     view.min_contrast = min_contrast;
                     view.paste_confirm = paste_confirm;
