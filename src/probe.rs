@@ -393,6 +393,33 @@ pub fn all() -> String {
 pub struct WindowGuard {
     _mutex: std::sync::MutexGuard<'static, ()>,
     _file: Option<std::fs::File>,
+    /// When the lock was taken: how long it was kept is what a window test costs the gate (see `Drop`).
+    taken: std::time::Instant,
+}
+
+/// What the gate reads as the cost of a window test (fix161 t1, b573). The gate deals its shards by what each test costs, and a window test costs the time it keeps this lock, because the window
+/// tests of a process wait for it one after another. From the order of the result lines alone that time cannot be told: a test that takes the lock in pieces and gives it back between them (the
+/// walk of `fuzz_found_tests` did) is charged only its last piece, and the quick test that waited behind it the rest (10 s on a test that takes 0.1 s). So when `CURSIO_LOCK_TIMES` names a file (the
+/// gate gives each shard one of its own), every hold is added to it as a line `TEST<TAB>SECONDS`, TEST being the name of the thread, which libtest gives the name of the test. Nothing is written when the
+/// variable is not set, which is every run but the gate's.
+#[cfg(all(test, feature = "offscreen"))]
+impl Drop for WindowGuard {
+    fn drop(&mut self) {
+        if let Some(path) = std::env::var_os("CURSIO_LOCK_TIMES") {
+            note_hold(std::path::Path::new(&path), std::thread::current().name(), self.taken.elapsed());
+        }
+    }
+}
+
+/// Adds the line of one hold to the file of the gate: one `write` of a whole line, so that two threads of the process never share a line. A thread with no name has no test to say, and a file that
+/// cannot be written is no fault of the test that held the lock.
+#[cfg(all(test, feature = "offscreen"))]
+fn note_hold(path: &std::path::Path, thread: Option<&str>, held: std::time::Duration) {
+    use std::io::Write as _;
+    let Some(name) = thread else { return };
+    if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+        let _ = file.write_all(format!("{name}\t{:.3}\n", held.as_secs_f64()).as_bytes());
+    }
 }
 
 /// Takes the process-wide window lock (`cursio-window-lock-{pid}`) before a test opens an offscreen window or reads `probe`.
@@ -410,12 +437,28 @@ pub fn lock_window() -> WindowGuard {
     }
     let mutex = WINDOW_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     forget();
-    WindowGuard { _mutex: mutex, _file: file }
+    WindowGuard { _mutex: mutex, _file: file, taken: std::time::Instant::now() }
 }
 
 #[cfg(all(test, feature = "offscreen"))]
 mod tests {
     use super::*;
+
+    /// The words of the file the gate reads (`.par/tools/gateshard.py`, `read_locks`): the name of the test, a tab, the seconds with three decimals, one line for each hold; a
+    /// thread with no name adds nothing; a folder that is not there adds nothing and is no fault.
+    #[test]
+    fn a_hold_of_the_window_lock_is_a_line_of_the_name_of_the_test_and_its_seconds() {
+        let dir = crate::testkit::scratch::fresh("lock-times");
+        let file = dir.join("locks-1.tsv");
+        note_hold(&file, Some("workspace::a_tests::one"), std::time::Duration::from_millis(1500));
+        note_hold(&file, Some("workspace::a_tests::two"), std::time::Duration::from_micros(250));
+        note_hold(&file, Some("workspace::a_tests::one"), std::time::Duration::from_secs(2));
+        note_hold(&file, None, std::time::Duration::from_secs(9));
+        note_hold(&dir.join("not-there").join("locks.tsv"), Some("workspace::a_tests::three"), std::time::Duration::from_secs(1));
+        let text = std::fs::read_to_string(&file).unwrap();
+        assert_eq!(text, "workspace::a_tests::one\t1.500\nworkspace::a_tests::two\t0.000\nworkspace::a_tests::one\t2.000\n");
+        assert!(!dir.join("not-there").exists(), "a hold never makes the folder of a file");
+    }
 
     #[test]
     fn motion_stack_accumulates_opacity_and_offsets_and_pops_on_drop() {
