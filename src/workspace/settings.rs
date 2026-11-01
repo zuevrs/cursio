@@ -137,6 +137,7 @@ impl Workspace {
             viewed: card::viewed::saved(),
             limit_waits: self.limit_waits.saved(),
             project_colours: self.colours.saved(),
+            mended: Default::default(),
         }
     }
 

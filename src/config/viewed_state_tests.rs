@@ -90,13 +90,19 @@ fn a_layout_that_a_key_of_would_not_read_is_read_without_that_key_and_the_ticks_
 }
 
 #[test]
-fn a_layout_that_is_cut_in_the_ticks_is_kept_beside_and_starts_clean_and_nothing_panics() {
+fn a_layout_that_is_cut_in_the_ticks_is_kept_beside_and_loads_what_was_whole_and_nothing_panics() {
+    // Mended to the new fact (build107, t5, b490): this said that a layout cut in the ticks "starts clean". A text that stops in the middle of a value is now
+    // closed where it was whole (`mend::close_cut`), so the flag before the cut and every tick that was whole stay, the tick that was cut does not, nothing
+    // else comes of a cut file, and the cut file is still kept beside, as it was.
     let whole = State {
         sessions_folded: true,
         viewed: (0..20).map(|n| tick("/p", &format!("src/file_{n}.rs"), "00000000000000a1")).collect(),
         ..State::default()
     };
     let text = serde_json::to_string_pretty(&whole).unwrap();
+    // Where each tick ends in the text: the brace that follows its fingerprint.
+    let ends: Vec<usize> = text.match_indices("\"00000000000000a1\"\n    }").map(|(at, found)| at + found.len()).collect();
+    assert_eq!(ends.len(), 20, "the text is what this test takes it for");
     // Cut at each place of the ticks that a crash could cut it at: in a name, between two keys, between two ticks, on a quote.
     let start = text.find("\"viewed\"").unwrap();
     for at in (start..text.len()).step_by(37) {
@@ -104,7 +110,10 @@ fn a_layout_that_is_cut_in_the_ticks_is_kept_beside_and_starts_clean_and_nothing
         let path = dir.join("state.json");
         std::fs::write(&path, &text[..at]).unwrap();
         let state = State::load_from(&path);
-        assert_eq!(state, State::default(), "cut at {at}");
+        let ended = ends.iter().filter(|end| **end <= at).count();
+        assert!(state.sessions_folded, "cut at {at}: the flag that was whole before the cut stays");
+        assert_eq!(state.viewed, whole.viewed[..ended].to_vec(), "cut at {at}: the ticks that were whole stay, in their order, and the one that was cut is left out");
+        assert_eq!(State { sessions_folded: false, viewed: Vec::new(), ..state }, State::default(), "cut at {at}: nothing else comes of a cut file");
         assert_eq!(std::fs::read_to_string(dir.join("state.json.bad")).unwrap(), &text[..at], "cut at {at}: the cut file is kept");
         let _ = std::fs::remove_dir_all(&dir);
     }
