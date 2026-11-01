@@ -282,6 +282,8 @@ impl Workspace {
         window: &Window,
         cx: &mut Context<Self>,
     ) {
+        // The list of what goes on keeps the tab of a program that ended, until it is seen (`idle_tabs.rs`, `activity_idle`).
+        self.idle_finished(id, window, cx);
         let settings = self.settings_of_pane(id, cx).notifications;
         if !settings.enabled
             || settings.finished_after == 0
@@ -506,6 +508,7 @@ impl Workspace {
     /// waiting for an answer.
     fn look_for_quiet(&mut self, window: &Window, cx: &mut Context<Self>) {
         self.look_for_quiet_elsewhere(cx);
+        self.idle_tick(window, cx);
         self.keep_awake(cx);
         self.tune_history(cx);
         self.let_idle_threads_sleep(window, cx);

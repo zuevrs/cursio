@@ -1,0 +1,105 @@
+//! The keys of the pack "the rail and the tabs" (`build117`): what an empty file says, what the file's words give, that a wrong word costs
+//! the key and not the file, the line of the template where a person finds the key, the row of `docs/REFERENCE.md` that tells it and what the
+//! settings write for it. A key of this pack is added here with its tests, the way `agents_told_tests.rs` holds the keys of build105.
+use super::*;
+use crate::atomic_file::kit;
+use crate::config_edit::{Change, Pick, Setting, apply};
+
+const REFERENCE: &str = include_str!("../../docs/REFERENCE.md");
+
+/// `text` as the config file of a folder of its own, read the way the window reads it.
+fn load(name: &str, text: &str) -> (Config, Option<String>) {
+    let dir = kit::folder(name);
+    let path = dir.join("config.toml");
+    std::fs::write(&path, text).unwrap();
+    let read = Config::load_from(&path);
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), text, "the file is not touched by being read");
+    let _ = std::fs::remove_dir_all(&dir);
+    read
+}
+
+/// The template's own line for a flat key with its `# ` taken off, as a person uncomments it: it must be one line and parse.
+fn template_line(key: &str) -> String {
+    let lines: Vec<String> =
+        TEMPLATE.lines().filter(|line| line.starts_with(&format!("# {key} = "))).map(|line| format!("{}\n", &line[2..])).collect();
+    assert_eq!(lines.len(), 1, "the template has one line for {key}");
+    lines.concat()
+}
+
+/// A flat key stands among the keys before the first table of the template, where a line that is uncommented is a key of the file and
+/// not one of a table.
+fn before_the_first_table(key: &str) {
+    let first_table = TEMPLATE.lines().position(|line| line.starts_with("# [")).unwrap();
+    let at = TEMPLATE.lines().position(|line| line.starts_with(&format!("# {key} = "))).unwrap();
+    assert!(at < first_table, "{key} stands before the first table of the template");
+}
+
+/// The row of the top table of the reference that is the key's own.
+fn reference_row(key: &str) -> &'static str {
+    let start = format!("| `{key}` |");
+    REFERENCE.lines().find(|line| line.starts_with(&start)).unwrap_or_else(|| panic!("REFERENCE.md has no row for {key}"))
+}
+
+/// A pick of a flat switch writes one key at the top of the file, on the template, on a file with tables above, on one that has the
+/// person's own agents and on an empty one; turned off again it is the same line and not a new one.
+fn a_flat_switch_is_written_at_the_top(key: &'static str, pick: fn(bool) -> Pick, read: fn(&Config) -> bool) {
+    assert_eq!(pick(true).changes(), [Change::Set { table: "", key, value: Setting::Bool(true) }]);
+    let own_agents = "[font]\nsize = 14\n\n[[agents]]\nname = \"mine\"\ncommand = \"mine --go\"\n";
+    for start in [TEMPLATE, own_agents, ""] {
+        let on = apply(start, &pick(true).changes()).unwrap();
+        let config = Config::parse(&on).unwrap();
+        assert!(read(&config), "{on}");
+        assert!(on.lines().take_while(|line| !line.starts_with('[')).any(|line| line.starts_with(&format!("{key} = true"))), "{on}");
+        assert_eq!(config.agents.len(), Config::parse(start).unwrap().agents.len(), "the agents are as they were:\n{on}");
+        let off = apply(&on, &pick(false).changes()).unwrap();
+        assert!(!read(&Config::parse(&off).unwrap()), "{off}");
+        assert_eq!(off.lines().filter(|line| line.starts_with(key)).count(), 1, "{off}");
+    }
+}
+
+/// A flat switch that is off until the file says on: an empty file, the defaults, the words of the file, a word that is not a switch, the
+/// template's line.
+fn a_flat_switch_is_off_until_it_is_turned_on(key: &'static str, read: fn(&Config) -> bool) {
+    assert!(!read(&Config::default()), "{key} is off by default");
+    assert!(!read(&Config::parse("").unwrap()), "{key} is off in an empty file");
+    assert!(read(&Config::parse(&format!("{key} = true")).unwrap()));
+    assert!(!read(&Config::parse(&format!("{key} = false")).unwrap()));
+    assert!(Config::parse(&format!("{key} = \"yes\"")).is_err(), "a word that is not a switch is refused by the strict reader, not read as on");
+    assert!(!read(&Config::parse(&template_line(key)).unwrap()), "the template's line is the default");
+    before_the_first_table(key);
+}
+
+/// A word that is not a switch costs the key and not the file: the key has its default, the rest is used, one line says where the mistake is.
+fn a_wrong_word_costs_the_key_and_not_the_file(key: &str, read: fn(&Config) -> bool) {
+    let text = format!("tabs = \"vertical\"\n{key} = \"always\"\nglass = true\n");
+    let (config, problem) = load(&format!("rex-rail-bad-{key}"), &text);
+    let problem = problem.expect("the mistake is told");
+    assert!(problem.contains(key) && problem.contains("line 2"), "the line says which key and where: {problem}");
+    assert!(!read(&config), "the key that is wrong has its default");
+    assert_eq!((config.tabs, config.glass), (TabsLayout::Vertical, true), "the rest of the file is used: {problem}");
+}
+
+// ---- t1: activity_idle ----------------------------------------------------------------------------------------------------------------------
+
+#[test]
+fn activity_idle_is_off_until_the_person_turns_it_on() {
+    a_flat_switch_is_off_until_it_is_turned_on("activity_idle", |config| config.activity_idle);
+}
+
+#[test]
+fn the_switch_for_idle_processes_is_a_key_at_the_top_that_the_settings_write() {
+    a_flat_switch_is_written_at_the_top("activity_idle", Pick::ActivityIdle, |config| config.activity_idle);
+}
+
+#[test]
+fn a_wrong_word_for_activity_idle_costs_that_key_and_not_the_file() {
+    a_wrong_word_costs_the_key_and_not_the_file("activity_idle", |config| config.activity_idle);
+}
+
+#[test]
+fn the_reference_tells_activity_idle() {
+    let row = reference_row("activity_idle");
+    for word in ["`false`", "the eye", "no agent", "3 seconds", "however quiet", "until you have seen the tab", "clicked its row", "not when it closes", "Settings, Rail", "`Toggle idle processes in activity`"] {
+        assert!(row.contains(word), "the row of activity_idle does not say {word}: {row}");
+    }
+}

@@ -30,6 +30,7 @@ fn tabs(count: usize) -> Vec<Row> {
             pinned: tab % 25 == 0,
             started_by: None,
             programs: 0,
+            idle: Default::default(),
         })
         .collect()
 }

@@ -1,0 +1,72 @@
+//! The switches of the pack "the rail and the tabs" (`build117`) on the Rail page: each is off until the file says otherwise, stands under the
+//! heading of the vertical tabs in a card of its own after the five rows of the rail, says in its row what it does, and a press picks its own
+//! key. The walk of the whole pack is one script (`$RUN/rail_and_tabs_gui.sh`).
+
+use super::agent_list::found;
+use super::*;
+
+/// The rows that the rail page has under its heading of the vertical tabs, as the page lists them.
+fn rows_under_the_heading(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>) -> Vec<(&'static str, Option<String>)> {
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |view, cx| {
+            let items = view.items(Page::Rail, window, cx);
+            let at = items.iter().position(|item| matches!(item, Item::Heading("Vertical tabs"))).expect("the page has the heading of the vertical tabs");
+            items[at..]
+                .iter()
+                .filter_map(|item| if let Item::Row(row) = item { Some((row.title, row.detail.as_ref().map(|(words, _)| words.to_string()))) } else { None })
+                .collect()
+        })
+    })
+    .expect("the window is open")
+}
+
+#[gpui_kit::test]
+fn the_switch_for_idle_processes_is_off_to_begin_with_and_a_press_picks_its_key(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = settings_window(cx, Page::Rail, &Config::default());
+    let (picked, _listening) = listen(cx, &view);
+    let body = drawn(cx, handle).at("settings-body");
+    let switch = drawn(cx, handle).at("activity-idle");
+    assert!(switch.y >= body.y && switch.bottom() <= body.bottom(), "the switch is in the page's window: {body:?} {switch:?}");
+    assert!(said(cx, &view).contains("activity idle: off"), "{}", said(cx, &view));
+    // A press turns it on and says only its own key.
+    click(cx, handle, "activity-idle");
+    assert_eq!(*picked.borrow(), [Pick::ActivityIdle(true)]);
+    // The file says it is on: the page says so, and a press turns it off.
+    let on = Config { activity_idle: true, ..Config::default() };
+    cx.update_window(handle, |_, _, cx| view.update(cx, |view, cx| view.show(&on, ThemeChoice::Auto, cx))).unwrap();
+    drawn(cx, handle);
+    assert!(said(cx, &view).contains("activity idle: on"), "{}", said(cx, &view));
+    click(cx, handle, "activity-idle");
+    assert_eq!(*picked.borrow(), [Pick::ActivityIdle(true), Pick::ActivityIdle(false)]);
+}
+
+#[gpui_kit::test]
+fn the_row_stands_under_the_note_of_the_eye_in_a_card_after_the_five_rows_of_the_rail(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = settings_window(cx, Page::Rail, &Config::default());
+    let boxes = drawn(cx, handle);
+    let (first, second) = (boxes.at("settings-card-0"), boxes.at("settings-card-1"));
+    assert!(!boxes.has("settings-card-2"), "two cards: the rail's five rows and the vertical tabs' rows");
+    let (outside, switch) = (boxes.at("rail-outside"), boxes.at("activity-idle"));
+    assert!(outside.bottom() <= first.bottom() + 1.0 && first.bottom() <= second.y + 1.0, "the five rows of the rail are in the first card: {outside:?} {first:?} {second:?}");
+    assert!(switch.y >= second.y && switch.bottom() <= second.bottom() + 1.0, "the switch is in the second: {switch:?} {second:?}");
+    assert!(boxes.has("settings-header-vertical-tabs"), "the heading is drawn");
+    assert!(boxes.at("settings-header-vertical-tabs").bottom() <= second.y + 1.0, "the heading is over the card of its rows");
+    let rows = rows_under_the_heading(cx, handle, &view);
+    let (title, detail) = rows.first().cloned().expect("a row under the heading");
+    assert_eq!(title, "Idle processes in activity");
+    let detail = detail.expect("the row says what it does");
+    assert!(detail.contains("program running") && detail.contains("ended") && detail.contains("see it"), "{detail}");
+}
+
+#[gpui_kit::test]
+fn a_search_for_the_words_of_the_switch_finds_its_row_on_the_rail_page(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
+    for typed in ["idle processes", "program ended", "vertical tabs"] {
+        let rows = found(cx, handle, &view, typed);
+        assert!(rows.contains(&"rail/Idle processes in activity".to_string()), "{typed:?} finds the row: {rows:?}");
+    }
+    let rows = found(cx, handle, &view, "idle processes");
+    assert_eq!(rows.first().map(String::as_str), Some("rail/Idle processes in activity"), "{rows:?}");
+    cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.open_result(0, window, cx))).unwrap();
+    assert!(said(cx, &view).contains("page: rail\n"), "{}", said(cx, &view));
+}

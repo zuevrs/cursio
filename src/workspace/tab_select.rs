@@ -137,6 +137,8 @@ impl Workspace {
             self.choose_tab(ix, true, window, cx);
         } else {
             self.chosen.clear();
+            // The row was clicked: the tab is seen, and what ended in it is no longer kept in the list of what goes on.
+            self.idle_seen_tab(ix, cx);
             if double {
                 self.start_rename(ix, window, cx);
             } else {

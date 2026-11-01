@@ -432,6 +432,9 @@ pub enum Pick {
     ExtendedPalette(bool),
     /// When a swipe of two fingers puts the list of the vertical tabs away and brings it back (`sidebar_swipe`).
     SidebarSwipe(config::SidebarSwipe),
+    /// Whether the list of what goes on also keeps a tab with a program that is no agent running in it, and one whose program ended
+    /// until it is seen (`activity_idle`: off unless the file says on).
+    ActivityIdle(bool),
 }
 
 /// A number as it is written in the file: what was clicked to, and not the
@@ -738,6 +741,7 @@ impl Pick {
             Pick::NewTab(opens) => one("", "new_tab", Setting::Text(opens.word().to_string())),
             Pick::ExtendedPalette(on) => one("terminal", "extended_palette", Setting::Bool(*on)),
             Pick::SidebarSwipe(mode) => one("", "sidebar_swipe", Setting::Text(mode.word().to_string())),
+            Pick::ActivityIdle(on) => one("", "activity_idle", Setting::Bool(*on)),
         }
     }
 

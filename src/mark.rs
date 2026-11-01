@@ -429,6 +429,14 @@ impl Glyph {
     ];
 }
 
+/// What a line that names the program in the foreground of a pane calls it (`Running cargo`): the name a person typed it by, without a
+/// wrapper in front of it (`sudo`, `env FOO=1`, `time`) and in lower case, as the table of drawn programs reads it. A text with no program
+/// in it is itself.
+pub fn program_name(process: &str) -> String {
+    let name = programs::program_of(process);
+    if name.is_empty() { process.trim().to_string() } else { name }
+}
+
 /// The picture of the program in the foreground of a pane (`Terminal.process`, the name a person typed it by: a program that runs a
 /// script is called by the script, so a `.js` file is Node's). Nothing in front, a shell and an unknown name are the prompt.
 pub fn program_glyph(process: Option<&str>) -> Glyph {
