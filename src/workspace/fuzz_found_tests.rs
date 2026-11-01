@@ -155,17 +155,34 @@ fn the_panel_at_the_left_is_away_only_when_the_right_one_is_at_any_width() {
 /// the room before the strip runs over, and a strip that does not run over has no list of all tabs to come and go).
 pub(super) fn a_window_of_tabs(cx: &mut TestAppContext, count: usize, pinned: usize, percent: u32) -> (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>) {
     crate::scale::set(crate::config::UiScale(percent), crate::config::Density::Comfortable);
-    let opened = window(cx, move |window, cx| {
-        let mut ws = quiet_workspace(window, cx);
-        for ix in 0..count {
-            tab_of(&mut ws, &[1 + ix as PaneId], &format!("A tab with a long name, number {ix}"), window, cx);
-            ws.tabs[ix].pinned = ix < pinned;
-        }
-        ws.active = count - 1;
-        ws
-    });
+    let opened = window(cx, move |window, cx| workspace_of_tabs(count, pinned, window, cx));
     cx.update_window(opened.1, |_, window, cx| window.render_frame(cx)).expect("the window is open");
     opened
+}
+
+/// The workspace of `a_window_of_tabs`: `count` tabs of one stand-in pane each, the first `pinned` pinned, the last in front.
+fn workspace_of_tabs(count: usize, pinned: usize, window: &mut Window, cx: &mut Context<Workspace>) -> Workspace {
+    let mut ws = quiet_workspace(window, cx);
+    for ix in 0..count {
+        tab_of(&mut ws, &[1 + ix as PaneId], &format!("A tab with a long name, number {ix}"), window, cx);
+        ws.tabs[ix].pinned = ix < pinned;
+    }
+    ws.active = count - 1;
+    ws
+}
+
+/// `a_window_of_tabs` for a test that has taken the window lock itself and keeps it: the walk holds the lock ONCE, from its first window to its last, so that the
+/// time it is held for is the time the test takes (fix161 t4). A lock taken and given back for each window (as `window` does) lets the test that waits for it run in
+/// between, and the gate, which times a window test by how long it holds the lock before its result line, took a quarter of the walk (13 s) for 0.8 s and the 10 s that
+/// it held the lock for in the middle for the cost of the quick test that had been waiting behind it.
+fn a_window_of_tabs_in_the_lock_that_is_held(cx: &mut TestAppContext, count: usize, pinned: usize, percent: u32) -> (AnyWindowHandle, Entity<Workspace>) {
+    crate::scale::set(crate::config::UiScale(percent), crate::config::Density::Comfortable);
+    let (handle, view) = cx.update(|cx| {
+        gpui_kit::init(cx);
+        gpui_kit::open_window(gpui_kit::WindowOptions::default(), cx, |window, cx| cx.new(|cx| workspace_of_tabs(count, pinned, window, cx))).expect("a window")
+    });
+    cx.update_window(handle, |_, window, cx| window.render_frame(cx)).expect("the window is open");
+    (handle, view)
 }
 
 /// What the strip reported in each of `frames` frames drawn at `width` points: its room, how many items it has, whether it scrolls and whether
@@ -194,24 +211,110 @@ pub(super) fn bar_around_the_strip(cx: &mut TestAppContext, handle: AnyWindowHan
     (rest, view.read_with(cx, |ws, _| ws.chip_room_real()))
 }
 
-/// The widths from `from` to `to`, `step` apart, at which the strip went on changing from one frame to the next, each with what it reported. Each
-/// width is reached from every one of `from_widths` by a jump (the window was that wide for four frames and is now this wide), as it is when a
-/// panel opens or closes, a window is zoomed or a display is changed: the strip that comes there from a width next to it has only the one state
-/// it was in, which is the state that the loop is not in (b382: a window that is dragged wider never showed it).
-fn widths_that_do_not_rest(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Workspace>, from: f32, to: f32, step: f32, from_widths: &[f32]) -> Vec<String> {
-    let mut moving = Vec::new();
+/// The widths from `from` to `to`, `step` apart, in the order they are walked: the sum is made by `+=` and stops past `to`, as the walk always made it, so
+/// that the list is the very one that the one test walked (fix161 t4).
+fn widths_between(from: f32, to: f32, step: f32) -> Vec<f32> {
+    let mut widths = Vec::new();
     let mut width = from;
     while width <= to {
+        widths.push(width);
+        width += step;
+    }
+    widths
+}
+
+/// The widths among `widths` at which the strip went on changing from one frame to the next, each with what it reported. Each width is reached from
+/// every one of `from_widths` by a jump (the window was that wide for four frames and is now this wide), as it is when a panel opens or closes, a
+/// window is zoomed or a display is changed: the strip that comes there from a width next to it has only the one state it was in, which is the state
+/// that the loop is not in (b382: a window that is dragged wider never showed it). A width is walked from the same few states whatever was walked
+/// before it, so the widths can be shared by several tests and walked in any order.
+fn widths_that_do_not_rest(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Workspace>, widths: &[f32], from_widths: &[f32]) -> Vec<String> {
+    let mut moving = Vec::new();
+    for width in widths {
         for before in from_widths {
             strip_reports(cx, handle, view, *before, 4);
-            let reports = strip_reports(cx, handle, view, width, 10);
+            let reports = strip_reports(cx, handle, view, *width, 10);
             if reports[5..].iter().any(|report| *report != reports[9]) {
                 moving.push(format!("{width} points wide after {before}: {:?}", &reports[6..]));
             }
         }
-        width += step;
     }
     moving
+}
+
+/// The three windows of the walk, of the seeds 28, 4 and 1 below: how many tabs, how many of them pinned, the interface scale in per cent.
+const WALKED_WINDOWS: [(usize, usize, u32); 3] = [(7, 5, 125), (10, 8, 100), (10, 6, 140)];
+
+/// How many tests the walk is shared by (fix161 t4, b573). It was ONE window test: 57 seconds on a quiet Mac and 352 at a load of ten, where its four quarters took
+/// 73, 92, 111 and 91. A window test takes the process's window lock, so the shard of the gate that was dealt the one test had nothing behind it but window tests while
+/// the other shards had long ended; four tests of about a quarter each are dealt to four shards.
+const WALK_PARTS: usize = 4;
+
+/// One window of the walk and what it is walked at: the widths in the order they were walked (the two ranges one after the other), and the two
+/// widths that each of them is reached from.
+struct Walk {
+    window: usize,
+    widths: Vec<f32>,
+    before: [f32; 2],
+}
+
+/// The widths of window `window` of `WALKED_WINDOWS`, measured in a window of its own that is closed again: the strip's room, with and without the
+/// list, is on either side of what the tabs need at the widths of the first range, and the second range is the 120 points at which a strip folds
+/// (12 points on either side: the list's room and the gap are there to be told apart). Each is reached from a window as wide as 2,400 points (no list,
+/// no cells) and from one in which the strip is folded (the list stands). The caller holds the window lock.
+fn walk_of(cx: &mut TestAppContext, window: usize) -> Walk {
+    let (count, pinned, percent) = WALKED_WINDOWS[window];
+    let (handle, view) = a_window_of_tabs_in_the_lock_that_is_held(cx, count, pinned, percent);
+    let factor = percent as f32 / 100.0;
+    let strip = count - pinned;
+    let needed = strip as f32 * tabs::CROWDED_WIDTH + (strip - 1) as f32 * tabs::GAP;
+    let (rest, chip) = bar_around_the_strip(cx, handle, &view, factor);
+    let mut widths = widths_between(rest + (needed - 6.0) * factor, rest + needed * factor + chip + 6.0 * factor, 3.0);
+    widths.extend(widths_between(rest + chip + 120.0 * factor - 12.0, rest + chip + 120.0 * factor + 12.0, 1.0));
+    Walk { window, widths, before: [2400.0, rest + 100.0 * factor] }
+}
+
+/// The three walks, in the order that the one test made them. The caller holds the window lock.
+fn walks(cx: &mut TestAppContext) -> Vec<Walk> {
+    let walks = (0..WALKED_WINDOWS.len()).map(|window| walk_of(cx, window)).collect();
+    crate::scale::set(crate::config::UiScale(crate::config::UiScale::WHOLE), crate::config::Density::Comfortable);
+    walks
+}
+
+/// Every width of the walk with the window it is walked in, in the order that the one test walked them.
+fn every_step(walks: &[Walk]) -> Vec<(usize, f32)> {
+    walks.iter().flat_map(|walk| walk.widths.iter().map(move |width| (walk.window, *width))).collect()
+}
+
+/// The widths of part `part` (from 0) of the walk: the list of every step cut into `WALK_PARTS` runs one after the other, of one size or one more.
+fn steps_of_part(steps: &[(usize, f32)], part: usize) -> &[(usize, f32)] {
+    let (length, parts) = (steps.len(), WALK_PARTS);
+    &steps[part * length / parts..(part + 1) * length / parts]
+}
+
+/// Walks part `part` of the widths, each in the window it belongs to, and fails with the widths at which the strip went on changing. The window lock is taken
+/// once, here, and kept to the end (see `a_window_of_tabs_in_the_lock_that_is_held`).
+fn walk_part(cx: &mut TestAppContext, part: usize) {
+    let _lock = crate::probe::lock_window();
+    let walks = walks(cx);
+    let steps = every_step(&walks);
+    let mine = steps_of_part(&steps, part);
+    let mut moving = Vec::new();
+    for walk in &walks {
+        let widths: Vec<f32> = mine.iter().filter(|(window, _)| *window == walk.window).map(|(_, width)| *width).collect();
+        if widths.is_empty() {
+            continue;
+        }
+        let (count, pinned, percent) = WALKED_WINDOWS[walk.window];
+        let (handle, view) = a_window_of_tabs_in_the_lock_that_is_held(cx, count, pinned, percent);
+        let here = widths_that_do_not_rest(cx, handle, &view, &widths, &walk.before);
+        if !here.is_empty() {
+            let first: Vec<_> = here.iter().take(3).cloned().collect();
+            moving.push(format!("{count} tabs of which {pinned} pinned at {percent}%: the strip went on changing in {} widths, the first of them:\n{}", here.len(), first.join("\n")));
+        }
+    }
+    crate::scale::set(crate::config::UiScale(crate::config::UiScale::WHOLE), crate::config::Density::Comfortable);
+    assert!(moving.is_empty(), "{}", moving.join("\n"));
 }
 
 /// Seeds 28 (step 1248), 4 (step 3485) and 1 (step 2773, with sessions of the person's own on disk) of the walk: the window never came to
@@ -226,26 +329,48 @@ fn widths_that_do_not_rest(cx: &mut TestAppContext, handle: AnyWindowHandle, vie
 /// The strip that has no room for a tab (under 120 points) folds, and unfolds when it would have the room again once the gap that it
 /// took back is given up. That gap was taken to be 8 points at every scale; at 140 per cent it is 11, and in the 3 points between a strip
 /// that stood at 119.6 points folded, and a folded one thought it had 121.8 and stood, on every frame (seed 1: ten tabs, six pinned).
+///
+/// The walk is four tests (fix161 t4, b573), each the same check over a quarter of the widths of the three windows in the order they were walked: see `walk_part`,
+/// and the last test of the file for what says that the four are the one walk.
 #[gpui_kit::test]
-fn the_strip_and_the_list_of_all_tabs_come_to_rest_in_every_width_of_the_window(cx: &mut TestAppContext) {
-    let mut moving = Vec::new();
-    for (count, pinned, percent) in [(7, 5, 125), (10, 8, 100), (10, 6, 140)] {
-        let (_guard, handle, view) = a_window_of_tabs(cx, count, pinned, percent);
-        let factor = percent as f32 / 100.0;
-        let strip = count - pinned;
-        let needed = strip as f32 * tabs::CROWDED_WIDTH + (strip - 1) as f32 * tabs::GAP;
-        let (rest, chip) = bar_around_the_strip(cx, handle, &view, factor);
-        // The widths in which the strip's room, with and without the list, is on either side of what the tabs need; and the widths around the
-        // 120 points at which a strip folds (12 points on either side: the list's room and the gap are there to be told apart). Each is reached
-        // from a window as wide as 2,400 points (no list, no cells) and from one in which the strip is folded (the list stands).
-        let before = [2400.0, rest + 100.0 * factor];
-        let mut here = widths_that_do_not_rest(cx, handle, &view, rest + (needed - 6.0) * factor, rest + needed * factor + chip + 6.0 * factor, 3.0, &before);
-        here.extend(widths_that_do_not_rest(cx, handle, &view, rest + chip + 120.0 * factor - 12.0, rest + chip + 120.0 * factor + 12.0, 1.0, &before));
-        if !here.is_empty() {
-            let first: Vec<_> = here.iter().take(3).cloned().collect();
-            moving.push(format!("{count} tabs of which {pinned} pinned at {percent}%: the strip went on changing in {} widths, the first of them:\n{}", here.len(), first.join("\n")));
-        }
-    }
-    crate::scale::set(crate::config::UiScale(crate::config::UiScale::WHOLE), crate::config::Density::Comfortable);
-    assert!(moving.is_empty(), "{}", moving.join("\n"));
+fn the_strip_and_the_list_of_all_tabs_come_to_rest_in_the_first_quarter_of_the_widths_of_the_window(cx: &mut TestAppContext) {
+    walk_part(cx, 0);
+}
+
+#[gpui_kit::test]
+fn the_strip_and_the_list_of_all_tabs_come_to_rest_in_the_second_quarter_of_the_widths_of_the_window(cx: &mut TestAppContext) {
+    walk_part(cx, 1);
+}
+
+#[gpui_kit::test]
+fn the_strip_and_the_list_of_all_tabs_come_to_rest_in_the_third_quarter_of_the_widths_of_the_window(cx: &mut TestAppContext) {
+    walk_part(cx, 2);
+}
+
+#[gpui_kit::test]
+fn the_strip_and_the_list_of_all_tabs_come_to_rest_in_the_fourth_quarter_of_the_widths_of_the_window(cx: &mut TestAppContext) {
+    walk_part(cx, 3);
+}
+
+/// The four tests above walk, together, exactly the widths that the one test walked: the widths of the three windows, each window's two ranges, in the
+/// order they were walked, cut into four runs that follow each other and leave nothing out and nothing twice (fix161 t4, b573). The list is made by the
+/// code that the one test had (`widths_between` is its loop), so what is pinned here is the cutting: the runs, one after the other, are the list; the
+/// count of what they hold is the count of the list; and they are of one size or one more, so that no test of the four has the walk to itself.
+#[gpui_kit::test]
+fn the_four_quarters_of_the_widths_of_the_window_are_the_widths_of_the_one_walk_and_each_width_is_in_one_of_them(cx: &mut TestAppContext) {
+    let _lock = crate::probe::lock_window();
+    let walks = walks(cx);
+    let steps = every_step(&walks);
+    let counted: usize = walks.iter().map(|walk| walk.widths.len()).sum();
+    assert_eq!(walks.len(), WALKED_WINDOWS.len(), "one walk for each window");
+    assert!(walks.iter().all(|walk| !walk.widths.is_empty()), "every window has widths to walk");
+    assert_eq!(steps.len(), counted, "every width of every window is in the list of the walk");
+    let parts: Vec<&[(usize, f32)]> = (0..WALK_PARTS).map(|part| steps_of_part(&steps, part)).collect();
+    let together: Vec<(usize, f32)> = parts.iter().flat_map(|part| part.iter().copied()).collect();
+    assert_eq!(together, steps, "the quarters, one after the other, are the walk's widths in the walk's order");
+    assert_eq!(parts.iter().map(|part| part.len()).sum::<usize>(), counted, "counted: no width is left out and none is walked twice");
+    let sizes: Vec<usize> = parts.iter().map(|part| part.len()).collect();
+    let (least, most) = (sizes.iter().min().copied().unwrap_or(0), sizes.iter().max().copied().unwrap_or(0));
+    assert!(least > 0 && most - least <= 1, "the quarters are of one size or one more: {sizes:?}");
+    eprintln!("the walk: {counted} widths in {} windows ({:?}), in quarters of {sizes:?}", walks.len(), walks.iter().map(|walk| walk.widths.len()).collect::<Vec<_>>());
 }
