@@ -20,8 +20,11 @@ use std::time::{Duration, Instant};
 
 /// The padding of a pane's body in points as it has always been, at its two sides and under its last row (`terminal.padding` at its usual 12,
 /// and 2 less under the last row: `config::PADDING_USUAL` and `config::bottom_room`). `pane_view.rs` lays the body out with the room that the
-/// setting gives and `band` is handed that same room, so these two are what it is where the file says nothing.
+/// setting gives and `band` is handed that same room, so these two are what it is where the file says nothing. Only the tests read them (the
+/// window draws with the room of the pane's own setting), so a build that is not a test does not carry them.
+#[cfg(test)]
 pub const PAD_X: f32 = 12.0;
+#[cfg(test)]
 pub const PAD_BOTTOM: f32 = 10.0;
 
 /// How long a change of what the edge says has to stand before the pane follows it (a colour for another, or for none), and the most that a
