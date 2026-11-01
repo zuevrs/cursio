@@ -2659,6 +2659,13 @@ pub struct Config {
     /// Whether the panes of a tab are made even whenever one opens or closes (`autobalance_panes`: off unless the file says on). Off, only
     /// Equalize panes (⌃⌘=) does it. The window's side is `workspace/autobalance.rs`; Settings, Terminal has the switch.
     pub autobalance_panes: bool,
+    /// Which part of a pane that does not have the keyboard fades (`fade_inactive`: `none` unless the file says `surface`, `content` or `both`). The
+    /// window's side is `workspace/pane_fade.rs`; Settings, Terminal has the row.
+    pub fade_inactive: FadeInactive,
+    /// How much of a faded pane is taken away (`fade_amount`, 0.1 to 0.8, 0.4 unless the file says); a number outside that is held to it.
+    pub fade_amount: f32,
+    /// Whether every pane fades while the window is not in front (`fade_window_inactive`: off unless the file says on).
+    pub fade_window_inactive: bool,
 }
 
 impl Config {
@@ -2809,6 +2816,9 @@ impl Default for Config {
             terminal_command: String::new(),
             pane_style: PaneStyle::Comfortable,
             autobalance_panes: false,
+            fade_inactive: FadeInactive::None,
+            fade_amount: FADE_DEFAULT,
+            fade_window_inactive: false,
         }
     }
 }
@@ -3784,6 +3794,14 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # dragged to a size keeps it through a change of focus, a zoom or a move, and loses it only when a pane opens or closes in its tab. Off, the
 # shares are what a split gives, and Equalize panes (Control-Command-=) is the way to make them even. Settings, Terminal has the same switch.
 # autobalance_panes = false
+# Fade the panes that do not have the keyboard, so that the one that does stands out without a line round it: "none" (as it is), "surface" (the
+# pane's frame, its head and the tone it stands on), "content" (what the program or the Thread shows) or "both". A pane that asks you for something
+# never fades. Settings, Terminal has the same row.
+# fade_inactive = "none"
+# How much of a faded pane is taken away, from 0.1 to 0.8; Settings offers 0.2, 0.4 and 0.6.
+# fade_amount = 0.4
+# Fade every pane while the window is not the one in front, so that a window that you left is told apart at a glance.
+# fade_window_inactive = false
 
 # The editor that "Open in Editor" uses (the palette, the menu of Files, the head of a file that
 # is read in Cursio): cursor, zed or vscode. A project on another computer is opened over ssh.
@@ -6743,6 +6761,15 @@ mod rex_text_keys_tests;
 // row of the reference for each.
 #[cfg(test)]
 mod pane_keys_tests;
+
+// What the file may say of how a pane looks when it is not in front, and of the line round the pane that is (build107, t2 and t3).
+mod pane_look;
+pub use pane_look::{FADE_DEFAULT, FadeInactive};
+// What the settings page and the window read: the headless server has neither (the tests read the two functions).
+#[cfg(any(feature = "gui", test))]
+pub use pane_look::{fade_amount_of, fade_step};
+#[cfg(feature = "gui")]
+pub use pane_look::FADE_STEPS;
 
 // A layout that does not agree with itself, or that was cut short, put right as it is read (b490, build107 t5).
 pub mod mend;

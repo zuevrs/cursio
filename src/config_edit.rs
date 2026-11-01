@@ -412,6 +412,12 @@ pub enum Pick {
     ForcePalette(bool),
     /// Whether the panes of a tab are made even whenever one opens or closes (`autobalance_panes`: off unless the file says on).
     AutobalancePanes(bool),
+    /// Which part of a pane that does not have the keyboard fades (`fade_inactive`).
+    FadeInactive(crate::config::FadeInactive),
+    /// How much of a faded pane is taken away (`fade_amount`).
+    FadeAmount(f32),
+    /// Whether every pane fades while the window is not in front (`fade_window_inactive`).
+    FadeWindowInactive(bool),
 }
 
 /// A number as it is written in the file: what was clicked to, and not the
@@ -708,6 +714,9 @@ impl Pick {
                 Change::Set { table: "terminal", key: "cursor_blink_speed", value: Setting::Text(config::CursorBlinkSpeed::Custom.word().to_string()) },
             ],
             Pick::AutobalancePanes(on) => one("", "autobalance_panes", Setting::Bool(*on)),
+            Pick::FadeInactive(mode) => one("", "fade_inactive", Setting::Text(mode.word().to_string())),
+            Pick::FadeAmount(amount) => one("", "fade_amount", Setting::Float(tidy(*amount))),
+            Pick::FadeWindowInactive(on) => one("", "fade_window_inactive", Setting::Bool(*on)),
         }
     }
 

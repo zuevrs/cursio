@@ -229,6 +229,7 @@ impl Workspace {
             areas: focus_areas::Areas::default(),
             build: tasks::Build::default(),
             even: Default::default(),
+            fades: Default::default(),
         };
         workspace.restore(&state, window, cx);
         workspace.start_listening(window, cx);

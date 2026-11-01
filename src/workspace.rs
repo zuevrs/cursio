@@ -397,6 +397,12 @@ mod autobalance_window_tests;
 // A saved layout that names a pane that is not there, or one twice, comes back put right and says so once (b490, `build107`, t5).
 #[cfg(all(test, feature = "offscreen"))]
 mod restore_mended_tests;
+// The fade of the panes that are not in front, by `fade_inactive`, `fade_amount` and `fade_window_inactive` (`build107`, t2).
+mod pane_fade;
+#[cfg(test)]
+mod pane_fade_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod pane_fade_window_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
@@ -1417,6 +1423,8 @@ pub struct Workspace {
     build: tasks::Build,
     /// How many panes each tab had when `autobalance_panes` last looked, so that a tab that gained or lost one is made even (`autobalance.rs`).
     even: autobalance::Even,
+    /// Where each pane of the tab in front is on its way to being faded or clear (`pane_fade.rs`); empty while nothing is set to fade.
+    fades: pane_fade::Looks,
 }
 
 /// Where the commands that were run are: in the files of this Mac, or on the
@@ -1831,6 +1839,7 @@ impl Render for Workspace {
         }
         let focused = self.tabs[self.active].focused;
         let layout = self.layout.clone();
+        self.look_at_the_panes(focused, window, cx);
 
         let mut root = div()
             .size_full()
