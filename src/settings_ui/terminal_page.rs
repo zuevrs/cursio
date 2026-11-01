@@ -166,6 +166,19 @@ impl SettingsView {
             Pick::AgentIcons,
             cx,
         );
+        // When an icon of a tab shows its colour, where `Agent icons` says how colourful it is.
+        let tab_icon_colour = self.segments(
+            "tab-icon-colour",
+            &[
+                ("Always", config::TabIconColour::Always),
+                ("Active panes", config::TabIconColour::ActivePanes),
+                ("Active tabs", config::TabIconColour::ActiveTabs),
+                ("Never", config::TabIconColour::Never),
+            ],
+            config.tab_icon_colour,
+            Pick::TabIconColour,
+            cx,
+        );
         let ui_scale = self.stepper(
             "ui-scale",
             format!("{}%", config.ui_scale.0),
@@ -269,6 +282,7 @@ impl SettingsView {
                 "agent icons logo marks plain brand colour color disc tile multicolour quiet calm a colour or picture chosen for a tab",
                 agent_icons,
             ),
+            self.row(super::rail_page::COLOUR_ROW.0, super::rail_page::COLOUR_ROW.1, super::rail_page::COLOUR_ROW.2, tab_icon_colour),
             self.row(
                 "Menu bar icon",
                 "\u{2325}-click shows or hides the window",

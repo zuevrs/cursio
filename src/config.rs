@@ -1467,6 +1467,31 @@ impl AgentIcons {
     }
 }
 
+/// When the icon of a tab shows its colour (`tab_icon_colour`, `build117` t3), where `agent_icons` says how colourful it is when it does:
+/// `always` is how it was, `active_panes` is the icon of the pane that has the keyboard in the tab in front and no other, `active_tabs`
+/// is every icon of the tab in front, and `never` is none. An icon that does not show its colour is the quiet tile with its picture in the
+/// theme's muted ink; the `plain` look has no colour to take away, and a mark that has none of its own is left as it is.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum TabIconColour {
+    #[default]
+    Always,
+    ActivePanes,
+    ActiveTabs,
+    Never,
+}
+
+impl TabIconColour {
+    /// The word the file has for it.
+    pub fn word(self) -> &'static str {
+        match self {
+            TabIconColour::Always => "always",
+            TabIconColour::ActivePanes => "active_panes",
+            TabIconColour::ActiveTabs => "active_tabs",
+            TabIconColour::Never => "never",
+        }
+    }
+}
 /// How big the interface is, in per cent of what it was drawn at before there was a choice: 85 to 140, in steps of 5. The
 /// text of the panes has a size of its own (`font.size`) and does not follow it.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
@@ -2729,6 +2754,9 @@ pub struct Config {
     /// busy pane (`build117`, t2; `workspace/each_rows.rs`). Off unless the file says on: a tab is one row, and what the pane that speaks for
     /// it does is its second line, as it always was. The full list (the eye off) has a line a tab either way.
     pub activity_each_process: bool,
+    /// When the icon of a tab shows its colour (`build117`, t3; `mark::colour_shows`): `always` unless the file says another word. `agent_icons`
+    /// is how colourful an icon is when it shows, and this is when it does, in the strip, the list of tabs and the overview alike.
+    pub tab_icon_colour: TabIconColour,
 }
 
 impl Config {
@@ -2889,6 +2917,7 @@ impl Default for Config {
             sidebar_swipe: SidebarSwipe::Off,
             activity_idle: false,
             activity_each_process: false,
+            tab_icon_colour: TabIconColour::default(),
         }
     }
 }
@@ -3352,6 +3381,11 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # second line, as it always was. The full list, with the eye off, has a line for each tab either way.
 # activity_each_process = false
 
+# When the icon of a tab shows its colour, in the strip, the list of tabs and the overview: "always" (as agent_icons
+# says), "active_panes" (only the pane that has the keyboard in the tab in front), "active_tabs" (every icon of the tab
+# in front) or "never". An icon with no colour is the quiet tile with its picture in a muted grey. agent_icons says how
+# colourful an icon is when it shows, and "plain" has no colour to take away.
+# tab_icon_colour = "always"
 # The command palette (Shift-Command-P) starts coding agents in a new tab, or
 # beside the current pane with Command-Return. The usual ones (claude, codex,
 # gemini, opencode, cursor-agent, aider, amp, droid, crush, goose) are listed

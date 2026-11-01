@@ -141,3 +141,56 @@ fn the_reference_tells_activity_each_process() {
         assert!(row.contains(word), "the row of activity_each_process does not say {word}: {row}");
     }
 }
+
+// ---- t3: tab_icon_colour ----------------------------------------------------------------------------------------------------------------------
+
+#[test]
+fn tab_icon_colour_is_always_until_the_person_picks_another_and_the_four_words_are_read() {
+    use TabIconColour::*;
+    assert_eq!(Config::default().tab_icon_colour, Always);
+    assert_eq!(Config::parse("").unwrap().tab_icon_colour, Always, "an empty file shows every colour as it always did");
+    for (word, want) in [("always", Always), ("active_panes", ActivePanes), ("active_tabs", ActiveTabs), ("never", Never)] {
+        assert_eq!(Config::parse(&format!("tab_icon_colour = \"{word}\"")).unwrap().tab_icon_colour, want, "{word}");
+        assert_eq!(want.word(), word, "the word that is written is the word that is read");
+    }
+    assert!(Config::parse("tab_icon_colour = \"sometimes\"").is_err(), "a word that is none of the four is refused by the strict reader");
+    assert!(Config::parse("tab_icon_colour = true").is_err(), "a switch is not one of the four");
+    assert_eq!(Config::parse(&template_line("tab_icon_colour")).unwrap().tab_icon_colour, Always, "the template's line is the default");
+    before_the_first_table("tab_icon_colour");
+}
+
+#[test]
+fn a_wrong_word_for_tab_icon_colour_costs_that_key_and_not_the_file() {
+    let (config, problem) = load("rex-rail-bad-tab-icon-colour", "tabs = \"vertical\"\ntab_icon_colour = \"sometimes\"\nglass = true\n");
+    let problem = problem.expect("the mistake is told");
+    assert!(problem.contains("tab_icon_colour") && problem.contains("line 2"), "the line says which key and where: {problem}");
+    assert_eq!(config.tab_icon_colour, TabIconColour::Always, "the key that is wrong has its default");
+    assert_eq!((config.tabs, config.glass), (TabsLayout::Vertical, true), "the rest of the file is used: {problem}");
+}
+
+#[test]
+fn the_pick_of_a_tab_icon_colour_writes_one_key_at_the_top_whatever_the_file_has() {
+    let own_agents = "[font]\nsize = 14\n\n[[agents]]\nname = \"mine\"\ncommand = \"mine --go\"\n";
+    for colour in [TabIconColour::Always, TabIconColour::ActivePanes, TabIconColour::ActiveTabs, TabIconColour::Never] {
+        let pick = Pick::TabIconColour(colour);
+        assert_eq!(pick.changes(), [Change::Set { table: "", key: "tab_icon_colour", value: Setting::Text(colour.word().to_string()) }]);
+        for start in [TEMPLATE, own_agents, ""] {
+            let written = apply(start, &pick.changes()).unwrap();
+            let config = Config::parse(&written).unwrap();
+            assert_eq!(config.tab_icon_colour, colour, "{written}");
+            let line = format!("tab_icon_colour = \"{}\"", colour.word());
+            assert!(written.lines().take_while(|line| !line.starts_with('[')).any(|found| found == line), "{written}");
+            assert_eq!(written.lines().filter(|found| found.starts_with("tab_icon_colour")).count(), 1, "{written}");
+            assert_eq!(config.agents.len(), Config::parse(start).unwrap().agents.len(), "the agents are as they were:\n{written}");
+        }
+    }
+}
+
+#[test]
+fn the_reference_tells_tab_icon_colour() {
+    let row = reference_row("tab_icon_colour");
+    for word in ["`\"always\"`", "`active_panes`", "`active_tabs`", "`never`", "the strip", "the list of tabs", "the overview", "`agent_icons`", "`plain` has no colour to take away", "muted grey", "Settings, Appearance"] {
+        assert!(row.contains(word), "the row of tab_icon_colour does not say {word}: {row}");
+    }
+}
+

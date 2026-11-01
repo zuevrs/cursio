@@ -25,6 +25,7 @@ pub(super) fn row(tab: u64, machine: Option<&str>, idle: Idle) -> Row {
         programs: 0,
         idle,
         each: Vec::new(),
+        colour: true,
     }
 }
 

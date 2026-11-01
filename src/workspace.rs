@@ -358,6 +358,8 @@ mod each_rows;
 #[cfg(all(test, feature = "offscreen"))]
 mod each_rows_tests;
 #[cfg(all(test, feature = "offscreen"))]
+mod tab_icon_colour_tests;
+#[cfg(all(test, feature = "offscreen"))]
 mod idle_tabs_tests;
 // The number of a pane on the clipboard, as `cursio ps` prints it: the palette's command and the pane menu's line (`build105`, t5).
 mod pane_number;

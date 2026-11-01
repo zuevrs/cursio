@@ -194,6 +194,9 @@ pub struct Row {
     /// The busy panes of the tab, one for each, for the list of what goes on while `activity_each_process` is on (`build117` t2): the window
     /// fills it only then and only for a tab with more than one pane busy, and `each_of` is what a row lists.
     pub each: Vec<Each>,
+    /// Whether the tile of the row shows its colour (`tab_icon_colour`, `build117` t3; `mark::colour_shows`): the window answers it for the pane that
+    /// speaks for the tab, which is the pane with the keyboard or another.
+    pub colour: bool,
 }
 
 /// One busy pane of a tab, as the line under the tab's name says it: a pane the window knows is busy, what it is, and how it stands.
@@ -456,6 +459,7 @@ mod tests {
             programs: 0,
             idle: Idle::Nothing,
             each: Vec::new(),
+            colour: true,
         }
     }
 
