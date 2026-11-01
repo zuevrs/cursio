@@ -1604,10 +1604,21 @@ pub fn clean_error_words(raw: &str) -> &str {
 /// How long the one line of a failure may be, in characters: more than that is cut at a word, and the whole is behind `more`.
 const MOST_LINE: usize = 84;
 
-/// Whether the words say nothing that a person could use: the program's own word for "it failed".
+/// Whether the words say nothing that a person could use: the program's own word for "it failed", or the placeholder that stands where
+/// its message was missing.
 fn says_nothing(lower: &str) -> bool {
     // `it failed` is what the engine puts where an agent's error had no message (`acp::wire`): the same nothing.
     matches!(lower.trim_end_matches('.'), "" | "error" | "failed" | "it failed" | "turn failed" | "unknown error" | "an error occurred" | "internal error")
+        || is_placeholder(lower)
+}
+
+/// Whether this is the word that a provider or a library puts where a message was missing (`<none>`, `(null)`, `undefined`, `N/A`), and
+/// no message of its own. The list is closed: a sentence that only begins with one of them (`None of the files could be read`) is the
+/// program's own words.
+fn is_placeholder(text: &str) -> bool {
+    let word = text.trim().trim_end_matches('.').trim();
+    let word = word.strip_prefix(['<', '(', '[']).and_then(|rest| rest.strip_suffix(['>', ')', ']'])).unwrap_or(word).trim();
+    ["none", "null", "nil", "undefined", "n/a"].iter().any(|placeholder| word.eq_ignore_ascii_case(placeholder))
 }
 
 /// The first sentence of what the program said, as one line: its own words, with a capital in front, and cut at a word where they run on.
@@ -1622,7 +1633,7 @@ fn first_sentence(said: &str) -> String {
     let line = ["Error:", "error:", "ERROR:"].into_iter().find_map(|prefix| line.strip_prefix(prefix)).map_or(line, str::trim);
     let end = line.find(". ").map_or(line.len(), |at| at + 1);
     let sentence = line[..end].trim().trim_end_matches('.').trim_end();
-    if sentence.is_empty() { words::NO_REASON.to_string() } else { cut_at_word(&capitalised(sentence), MOST_LINE) }
+    if sentence.is_empty() || is_placeholder(sentence) { words::NO_REASON.to_string() } else { cut_at_word(&capitalised(sentence), MOST_LINE) }
 }
 
 /// The message of the JSON in an error (`API Error: 400 {"type":"error","error":{"message":"..."}}`), where there is one.
@@ -2321,6 +2332,42 @@ mod tests {
             describe(&State::Failed { words: String::new(), details: Vec::new() }, "Claude Code"),
             "failed: This Thread did not open: The agent gave no reason [0 lines]"
         );
+    }
+
+    /// (B3) A provider that fills the gap of a missing message with a placeholder (`<none>`, `null`) says nothing, as much as one that says
+    /// nothing at all: the line is that the agent gave no reason, and the placeholder is behind `more` as it was said.
+    #[test]
+    fn an_error_that_says_only_none_or_null_says_that_the_agent_gave_no_reason() {
+        let plain = |raw: &str| plain_error_with(raw, None, 1_700_000_000);
+        for raw in [
+            "<none>",
+            "it failed: <none>",
+            "it failed: <None>",
+            "it failed: (none)",
+            "it failed: [none]",
+            "none",
+            "it failed: None.",
+            "it failed: null",
+            "it failed: (null)",
+            "it failed: <null>",
+            "it failed: undefined",
+            "it failed: nil",
+            "it failed: N/A",
+            // The name of a code with a placeholder for its reason (`Failure::said`), and a prefix of the program's own.
+            "it failed: Internal error (<none>)",
+            "it failed: Internal error (null)",
+            "it failed: Error: <none>",
+            "it failed: error: null",
+        ] {
+            let said = plain(raw);
+            assert_eq!(said.line, "The agent gave no reason", "the line for {raw:?}");
+            assert_eq!(said.action, Some(Action::TryAgain), "the one thing to do for {raw:?}");
+            assert!(!said.details.is_empty(), "what the program said stays behind `more` for {raw:?}");
+        }
+        // Words that have the same letters in them are the program's own words and are said.
+        assert_eq!(plain("it failed: None of the files could be read").line, "None of the files could be read");
+        assert_eq!(plain("it failed: Null pointer in the adapter").line, "Null pointer in the adapter");
+        assert_eq!(plain("it failed: Internal error (the plugin store is read-only)").line, "The plugin store is read-only");
     }
 
     #[test]
