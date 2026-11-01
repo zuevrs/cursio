@@ -102,6 +102,7 @@ pub const SPEC: VendorSpec = VendorSpec {
         super::first_hour::InstallWay { label: "npm", line: "npm install -g opencode-ai" },
     ],
     sign_in: "opencode auth login",
+    known_bad: &[],
 };
 
 /// What the words of an OpenCode start line mean for its power (`power`). It is at least `Safe`: its plan agent has the edit tools off

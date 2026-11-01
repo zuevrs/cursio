@@ -11,3 +11,23 @@ pub struct InstallWay {
     /// The line, whole and on one line, with no Return at its end.
     pub line: &'static str,
 }
+
+/// A window of versions of an agent's own program that is known not to work with Cursio, and what a person is told about it (A3). The program's own
+/// `--version` is read once (`catalogue::known_bad_with`) and the words are shown, as one dim line, only when the version is inside the window.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct KnownBad {
+    /// The first version in the window (it is in it).
+    pub from: &'static str,
+    /// The first version that is out of it: every version from `from` up to just below this one is in.
+    pub before: &'static str,
+    /// What is wrong and what to do, in one sentence on one line.
+    pub words: &'static str,
+}
+
+impl KnownBad {
+    /// Whether `version` is in the window.
+    pub fn covers(&self, version: &str) -> bool {
+        // `is_newer(a, b)` is `b > a`, and a text that is no version is neither above nor below any: so it is in no window.
+        !crate::update_version::is_newer(version, self.from) && crate::update_version::is_newer(version, self.before)
+    }
+}

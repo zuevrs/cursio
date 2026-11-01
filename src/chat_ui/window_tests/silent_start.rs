@@ -66,8 +66,9 @@ fn an_agent_that_has_said_nothing_for_a_while_gets_one_more_line_in_the_words_of
     for &vendor in crate::vendors::all() {
         let spec = vendor.spec();
         let note = spec.acp_quirks.silent_start_note();
+        // Mended to the new fact (fix164, A3): pi's words are no longer the quirk of its card, which said them for every pi; they are a row of its
+        // `known_bad`, with the window of versions that they hold for, and are drawn only for a pi that is in it (the last test of this file).
         match spec.display_name {
-            "pi" => assert_eq!(note, Some(PI_WORDS)),
             "OpenCode" => assert_eq!(note, Some(OPENCODE_WORDS)),
             other => assert_eq!(note, None, "{other}: it is not known why this agent would be silent"),
         }
@@ -75,7 +76,7 @@ fn an_agent_that_has_said_nothing_for_a_while_gets_one_more_line_in_the_words_of
     // Which agent says what: the card's words for pi and OpenCode, the general ones for the rest (the Terminal named where the agent has one).
     let _dsh = crate::vendors::dsh::TestHome::new("silent-start");
     for (who, words) in [
-        ("pi", PI_WORDS),
+        ("pi", WITH_A_DOOR),
         ("OpenCode", OPENCODE_WORDS),
         ("Claude Code", WITH_A_DOOR),
         ("Codex", WITH_A_DOOR),
@@ -222,4 +223,33 @@ fn the_window_is_asked_for_a_frame_at_the_end_of_the_wait(cx: &mut TestAppContex
         cx.run_until_parked();
         assert_eq!(looks.get(), before + 1, "and is asked for one frame when the wait is over");
     });
+}
+
+#[gpui_kit::test]
+fn a_pi_whose_version_is_in_the_window_of_its_card_gets_the_words_of_the_row_and_one_that_is_not_gets_the_general_ones(cx: &mut TestAppContext) {
+    // The program is a stand-in in a folder of the test's own: `catalogue::known_bad_in` reads nothing else in a test, so no real pi is ever started.
+    use crate::testkit::{scratch::Scratch, stage};
+    let scratch = Scratch::new("silent-known-bad");
+    let dir = scratch.create().to_path_buf();
+    crate::catalogue::search_in_tests(Some(vec![dir.clone()]));
+    for (says, words) in [("0.73.1", PI_WORDS), ("pi 0.9.2", PI_WORDS), ("1.3.0", WITH_A_DOOR), ("pi 2.0.0", WITH_A_DOOR), ("nonsense", WITH_A_DOOR), ("", WITH_A_DOOR)] {
+        stage::executable(&dir.join("pi"), format!("#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then echo '{says}'; exit 0; fi\nexit 1\n"));
+        let (_guard, handle, _terminal, view) = starting(cx, "pi");
+        cx.update_window(handle, |_, window, cx| {
+            drawn(window, cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        assert_eq!(cx.update(|cx| view.read(cx).silent_describe(cx)).as_deref(), Some(words), "a pi that says {says:?}");
+    }
+    // An agent whose card has no row is not asked at all: a Claude Code that is on the path says nothing about versions.
+    stage::executable(&dir.join("claude"), "#!/bin/sh\necho '0.0.1'\n");
+    let (_guard, handle, _terminal, view) = starting(cx, "Claude Code");
+    cx.update_window(handle, |_, window, cx| {
+        drawn(window, cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    assert_eq!(cx.update(|cx| view.read(cx).silent_describe(cx)).as_deref(), Some(WITH_A_DOOR));
+    crate::catalogue::search_in_tests(None);
 }

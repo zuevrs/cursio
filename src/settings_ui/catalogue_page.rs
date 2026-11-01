@@ -46,6 +46,10 @@ pub(super) struct CataloguePage {
     checking: HashSet<String>,
     queued: VecDeque<String>,
     tasks: HashMap<String, Task<()>>,
+    /// The agents whose program says a version that its card knows not to work, by id, with the card's words for it (`known_bad`, A3); and the look
+    /// at their programs that is under way.
+    bad: HashMap<String, &'static str>,
+    _bad: Option<Task<()>>,
     /// The row that shows more of itself, and the one that shows how to get it.
     open: Option<String>,
     install: Option<String>,
@@ -94,6 +98,8 @@ impl CataloguePage {
             checking: HashSet::new(),
             queued: VecDeque::new(),
             tasks: HashMap::new(),
+            bad: HashMap::new(),
+            _bad: None,
             open: None,
             install: None,
             copied: None,
@@ -152,6 +158,7 @@ impl SettingsView {
         self.catalogue.install = None;
         self.catalogue.copied = None;
         self.catalogue_ask_shell(cx);
+        self.catalogue_ask_bad(cx);
         let signing: Vec<String> = SIGNING.lock().map(|mut signing| std::mem::take(&mut *signing)).unwrap_or_default();
         for id in signing {
             self.catalogue_check(&id, cx);
@@ -474,6 +481,45 @@ impl SettingsView {
     }
 
     // ---- what the page says, for tests -----------------------------------------------------------
+
+    /// A test's page, told that these agents (by id) are in a window of versions that their cards know not to work.
+    #[cfg(all(test, feature = "offscreen"))]
+    pub(super) fn catalogue_told_bad(&mut self, told: Vec<(String, &'static str)>) {
+        self.catalogue.bad = told.into_iter().collect();
+    }
+
+    /// Asks the programs of the agents that are here and whose cards know versions that do not work (`VendorSpec::known_bad`: pi's, today) for
+    /// their `--version`, out of the way of the window, and keeps the card's words for the ones that are in a window. The file that the list of
+    /// agents keeps versions in makes it a look at a file when the program is the one it was. A test starts nothing: it tells the page what
+    /// it wants it to say (`catalogue_told_bad`).
+    fn catalogue_ask_bad(&mut self, cx: &mut Context<Self>) {
+        if cfg!(test) {
+            return;
+        }
+        let cards: Vec<(String, &'static crate::vendors::VendorSpec)> = self
+            .catalogue
+            .merged
+            .entries
+            .iter()
+            .filter(|entry| self.catalogue.seen.get(&entry.id).is_some_and(|state| *state != State::NotFound))
+            .filter_map(|entry| crate::vendors::by_name(&entry.name).map(|vendor| (entry.id.clone(), vendor.spec())))
+            .filter(|(_, card)| !card.known_bad.is_empty())
+            .collect();
+        if cards.is_empty() {
+            self.catalogue.bad.clear();
+            return;
+        }
+        self.catalogue._bad = Some(cx.spawn(async move |this, cx| {
+            let told: HashMap<String, &'static str> = cx
+                .background_executor()
+                .spawn(async move { cards.into_iter().filter_map(|(id, card)| catalogue::known_bad_in(card).map(|words| (id, words))).collect() })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                this.catalogue.bad = told;
+                cx.notify();
+            });
+        }));
+    }
 
     pub(super) fn catalogue_describe(&self, cx: &App) -> String {
         if self.page != Page::Agents {

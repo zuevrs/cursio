@@ -63,13 +63,26 @@ fn a_launcher_whose_agent_has_no_screen_names_the_download_and_no_door() {
 
 #[test]
 fn the_words_of_an_agents_card_still_win_over_the_download() {
-    // pi is run by `npx -y pi-acp`, and OpenCode may be run by a launcher of a person's own: each card knows why its agent would be silent,
-    // and says that and nothing of a download.
-    for (who, program) in [("pi", "npx -y pi-acp"), ("OpenCode", "npx -y opencode-ai acp")] {
-        let command = pane(who, program);
-        let card = crate::vendors::acp_vendor(&program.split_whitespace().map(str::to_string).collect::<Vec<_>>(), who, false).expect("a card");
-        let note = card.acp_quirks.silent_start_note().expect("this card has words of its own");
-        assert_eq!(silent_words(who, Some(&command), true), note, "{who}");
-        assert!(!note.contains("downloading"), "{who}: {note}");
-    }
+    // OpenCode may be run by a launcher of a person's own: its card knows why it would be silent, and says that and nothing of a download.
+    // Mended to the new fact (fix164, A3): pi was in this list, because its card said `This pi may be too old to start` for EVERY pi, a pi 1.3.0 that
+    // starts at once included. Those words are now a row of its `known_bad` (a window of versions) and come only with the version: the next test.
+    let (who, program) = ("OpenCode", "npx -y opencode-ai acp");
+    let command = pane(who, program);
+    let card = crate::vendors::acp_vendor(&program.split_whitespace().map(str::to_string).collect::<Vec<_>>(), who, false).expect("a card");
+    let note = card.acp_quirks.silent_start_note().expect("this card has words of its own");
+    assert_eq!(silent_words(who, Some(&command), true), note, "{who}");
+    assert!(!note.contains("downloading"), "{who}: {note}");
+}
+
+#[test]
+fn pi_says_the_row_of_its_card_only_when_its_version_is_in_the_window_and_the_general_words_otherwise() {
+    let pi = pane("pi", "npx -y pi-acp");
+    let row = crate::vendors::VendorId::Pi.spec().known_bad[0].words;
+    // A pi whose version is not known to be bad is told what is true of every agent, with the download that npx may be doing.
+    let general = "It has not answered yet. npx may still be downloading it. Its Terminal may show why.";
+    assert_eq!(silent_words("pi", Some(&pi), true), general);
+    assert_eq!(silent_words_for("pi", Some(&pi), true, None), general);
+    // One that is: the row's words and nothing of a download, whatever starts it.
+    assert_eq!(silent_words_for("pi", Some(&pi), true, Some(row)), row);
+    assert_eq!(silent_words_for("pi", None, false, Some(row)), row);
 }

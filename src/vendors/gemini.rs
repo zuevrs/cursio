@@ -90,6 +90,7 @@ pub const SPEC: VendorSpec = VendorSpec {
         super::first_hour::InstallWay { label: "brew", line: "brew install gemini-cli" },
     ],
     sign_in: "gemini",
+    known_bad: &[],
 };
 
 /// What the words of a Gemini CLI start line mean for its power (`power`). Gemini's default mode "Prompts for approval" (`chat_options.rs`

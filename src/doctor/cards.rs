@@ -45,7 +45,8 @@ const QUIRKS: [(VendorId, &[&str]); 9] = [
     ),
     (
         VendorId::Pi,
-        &["permission_ask_shape", "pre_turn_notify", "silent_start_note", "should_retry_without_mcp_servers", "modes_repeat_thinking"],
+        // `silent_start_note` left this list when pi's words became a row of its card's `known_bad` (fix164, A3): the quirk said them for every pi.
+        &["permission_ask_shape", "pre_turn_notify", "should_retry_without_mcp_servers", "modes_repeat_thinking"],
     ),
     (VendorId::Cursor, &["handle_custom_rpc"]),
     (VendorId::OpenCode, &["extract_task_subagent", "silent_start_note"]),

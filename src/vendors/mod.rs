@@ -53,6 +53,8 @@ mod adapter_pin_tests;
 mod install_tests;
 #[cfg(test)]
 mod sign_in_tests;
+#[cfg(test)]
+mod known_bad_tests;
 
 // The default look is asked for by the window's effort card (and by the tests), never by the headless server.
 #[cfg_attr(not(feature = "gui"), allow(unused_imports))]
@@ -275,6 +277,9 @@ pub struct VendorSpec {
     /// The line that is typed into a Terminal to sign in to the agent (`firstrun::sign_in_line` reads it): its own program, and the way it has to be
     /// told where it has one (`claude auth login`); where it has none it asks on its first screen, and the line is only the program.
     pub sign_in: &'static str,
+    /// Windows of versions of the agent's program that are known not to work, with the words that say so (`first_hour::KnownBad`, A3); empty where
+    /// no version is known to be bad. Only an agent that has a row is asked for its `--version`, and only a version inside a window is told of.
+    pub known_bad: &'static [first_hour::KnownBad],
 }
 
 /// How an agent takes the tool servers of a session.

@@ -123,6 +123,12 @@ impl Render for ChatView {
                 )
             })
             .unwrap_or_default();
+        // The line of a silent start may carry the row of the card about a version that is known not to work: it is looked at once for each start.
+        if starting {
+            self.look_for_known_bad(cx);
+        } else if self.silent_bad != SilentBad::Unasked {
+            self.silent_bad = SilentBad::Unasked;
+        }
         let preparing = terminal.read(cx).chat().and_then(|log| log.preparing.as_ref().map(|(_, secs)| *secs));
         // The field stands in the middle of the pane while the Thread has nothing said in it or its agent is starting (see `newroom`).
         let plain_fresh = self.states.read(cx).plain_fresh(cx);
@@ -662,7 +668,7 @@ impl Render for ChatView {
         } else if agentless {
             (starting && !covered && middle).then(|| cards::agentless_view(self.machine.as_deref(), theme))
         } else {
-            (starting && !covered && middle && line_up).then(|| starting_view(&who, self.terminal.read(cx).chat_command(), self.local, theme, preparing))
+            (starting && !covered && middle && line_up).then(|| starting_view(&who, self.terminal.read(cx).chat_command(), self.local, theme, preparing, self.silent_bad.words()))
         };
         // The creature of the corner: only in a plain empty Thread with its field in the middle, its agent up and no sheet over it.
         let (composer, hang, creature) = mascot::paint::room(self, plain_fresh && middle && !starting && self.omp_sheet.is_none() && self.agent_sheet.is_none() && self.picker_sheet.is_none(), composer, hang, window, cx);
