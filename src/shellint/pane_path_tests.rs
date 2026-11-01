@@ -87,7 +87,7 @@ fn shown_after_typing(shell: &str, home: &Path, path: &str, line: &str) -> Strin
     let mut buffer = [0_u8; 4096];
     let began = std::time::Instant::now();
     let (mut typed, mut last_new) = (false, std::time::Instant::now());
-    while began.elapsed() < std::time::Duration::from_secs(20) {
+    while began.elapsed() < crate::testkit::slack_for(std::time::Duration::from_secs(20)) {
         match crate::pty::read_timeout(&spawned.master, &mut buffer, 100) {
             Ok(Some(0)) | Err(_) => break,
             Ok(Some(count)) => {
@@ -96,7 +96,7 @@ fn shown_after_typing(shell: &str, home: &Path, path: &str, line: &str) -> Strin
             }
             Ok(None) => {}
         }
-        if !typed && String::from_utf8_lossy(&said).contains("\x1b]133;B") && last_new.elapsed() > std::time::Duration::from_millis(300) {
+        if !typed && String::from_utf8_lossy(&said).contains("\x1b]133;B") && last_new.elapsed() > crate::testkit::slack_for(std::time::Duration::from_millis(300)) {
             master.write_all(line.as_bytes()).unwrap();
             master.write_all(b"exit\r").unwrap();
             typed = true;
