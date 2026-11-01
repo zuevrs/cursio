@@ -264,6 +264,7 @@ impl SettingsView {
                 "tab details facts branch git dirty files changed ports localhost server last message agent said sidebar overview card",
                 details,
             ),
+            self.new_tab_item(cx),
             // An action more than a setting: a group of its own, last.
             Item::Break,
             self.row(

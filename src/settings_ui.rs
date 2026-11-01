@@ -72,6 +72,7 @@ mod theme_pair;
 mod visits;
 mod terminal_command_row;
 mod pane_rows;
+mod new_tab_row;
 #[cfg(all(test, feature = "offscreen"))]
 mod window_tests;
 #[cfg(all(test, feature = "offscreen"))]
@@ -3471,6 +3472,7 @@ impl SettingsView {
                     "tab details facts branch git dirty files changed ports localhost server last message agent said sidebar overview card",
                     None,
                 ),
+                ("New tab opens", new_tab_row::other_key(self.config.new_tab()).to_string(), new_tab_row::NEW_TAB_WORDS, None),
                 (
                     "Import from another terminal",
                     String::new(),
