@@ -528,7 +528,7 @@ impl Brief {
         self.push_files(&mut out, level, &mut left);
         self.push_plan(&mut out, level, &mut left);
         self.push_last(&mut out, level, &mut left);
-        push_left(&mut out, &left);
+        push_left(&mut out, &left, &self.origin);
         out
     }
 
@@ -549,19 +549,25 @@ impl Brief {
         } else {
             out.push_str("\nWhat was said in the session is not in this brief, and neither are the changes it made.\n");
         }
-        push_left(&mut out, &left);
+        push_left(&mut out, &left, &self.origin);
         out
     }
 }
 
-/// The foot of a brief that had to leave something out.
-fn push_left(out: &mut String, left: &[String]) {
+/// The foot of a brief that had to leave something out. It says too where the whole of it is: the earlier Thread, by the id that its agent
+/// knows it by and the tool that reads it (`thread_read`), so that the agent that takes the brief up can look up what it had no room for.
+/// Only an id that the tool takes is said, and a brief that left nothing out says none of it. The words of the first message
+/// (`first_prompt`) stay as they are: `carried_from` reads them back.
+fn push_left(out: &mut String, left: &[String], origin: &Origin) {
     if left.is_empty() {
         return;
     }
     out.push_str("\n## Left out to fit\n\n");
     for note in left {
         out.push_str(&format!("- {note}\n"));
+    }
+    if let Some(session) = origin.session.as_deref().filter(|session| crate::project::threads::fit_id(session)) {
+        out.push_str(&format!("- Earlier Thread, session {session}: read it with the `thread_read` tool\n"));
     }
 }
 
@@ -1598,3 +1604,6 @@ mod pointer_asks_tests;
 
 #[cfg(test)]
 mod disk_failure_tests;
+
+#[cfg(test)]
+mod earlier_thread_tests;
