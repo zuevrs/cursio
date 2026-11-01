@@ -234,6 +234,10 @@ impl Workspace {
         if new.tabs != old.tabs {
             self.tabs_layout_changed(new.tabs);
         }
+        if new.sidebar_swipe != old.sidebar_swipe {
+            // A gesture under way is let go, and a list that was put away comes back when the gesture is turned off.
+            self.sidebar_swipe_changed(new.sidebar_swipe, cx);
+        }
         if new.agent_icons != old.agent_icons {
             // The marks are drawn again, as the shell has set (it does so before it tells the windows).
             cx.notify();

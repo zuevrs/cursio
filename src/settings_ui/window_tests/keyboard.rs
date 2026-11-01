@@ -47,7 +47,8 @@ fn tab_goes_from_the_search_to_the_list_of_pages_to_the_file_and_on_to_the_page_
     // (A button of the library, the menu of the colour scheme for one, is a stop with a ring of its own and no name here.)
     assert!(walked.iter().all(|(name, _)| name != "none"), "the keyboard left the settings: {walked:?}");
     let again = walked[3..].iter().position(|(name, _)| name == "search").expect("round to the first stop") + 3;
-    assert!(again < 40, "round at the end of the page: {again}");
+    // Mended to the new fact (build118 t4): the row `Sidebar swipe` is three stops more on this page, and the walk to come round is 47 presses (it was under 40).
+    assert!(again < 60, "round at the end of the page: {again}");
     // Shift-Tab goes back along the same way, and from the first stop round to the last, with its ring.
     assert!(tab_to(cx, handle, &view, "search", 40), "round to the first stop");
     press(cx, handle, "tab");
@@ -93,7 +94,8 @@ fn the_arrows_open_the_pages_while_the_list_has_the_keyboard_and_leave_a_row_of_
     assert_eq!(*picked.borrow(), [Pick::Density(config::Density::Compact), Pick::Density(config::Density::Compact)]);
     assert_eq!(page(cx), "appearance");
     // A stepper goes up and down with them.
-    assert!(tab_to(cx, handle, &view, "ui-scale", 40), "a stepper is a stop");
+    // (build118 t4: it is forward from Density, round the end of the page past the row `Sidebar swipe`: more presses than 40 now.)
+    assert!(tab_to(cx, handle, &view, "ui-scale", 60), "a stepper is a stop");
     press(cx, handle, "up");
     press(cx, handle, "down");
     let scales: Vec<u32> = picked.borrow().iter().filter_map(|pick| if let Pick::UiScale(scale) = pick { Some(*scale) } else { None }).collect();

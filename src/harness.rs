@@ -20,6 +20,7 @@
 //! dclick 100 200 [triple]   a double click, or a triple one
 //! scroll 400 300 -5   wheel at a point; positive is up; add `alt`, `shift`, `ctrl` or `cmd` to hold that key
 //! scrollpx 400 300 7  a trackpad's own points at a point (not notches); the same keys, and `begin` or `end` for the phase of the hand
+//! swipepx 6 300 40    a trackpad's points ACROSS at a point (positive: the fingers go right); a swipe is `begin`, some steps and `end`, with `alt` held for all
 //! scrollbench 120 60 7 400 300 /tmp/b.txt   COUNT frames, HZ a second, a trackpad of DY points before each: what a frame costs while a pane
 //!                     scrolls by the pixel (the figures of `bench`, with the median of the thread's CPU time too)
 //! settingsfield port-here 3000   type in a field under a computer in the settings (replacing what was in it)
@@ -929,6 +930,25 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                                 PlatformInput::ScrollWheel(ScrollWheelEvent {
                                     position,
                                     delta: ScrollDelta::Pixels(Point { x: px(0.0), y: px(at[2]) }),
+                                    modifiers: held,
+                                    touch_phase: phase,
+                                }),
+                                cx,
+                            );
+                        });
+                    }
+                }
+                // The hand of a swipe: points across, not up and down (`swipepx 6 300 40 [alt] [begin|end]`; positive is the fingers going right).
+                "swipepx" => {
+                    let at = numbers(rest);
+                    if at.len() >= 3 {
+                        let position = point(px(at[0]), px(at[1]));
+                        let (held, phase) = (held_keys(rest), touch_phase_of(rest));
+                        let _ = window.update(cx, |_, window, cx| {
+                            window.dispatch_event(
+                                PlatformInput::ScrollWheel(ScrollWheelEvent {
+                                    position,
+                                    delta: ScrollDelta::Pixels(Point { x: px(at[2]), y: px(0.0) }),
                                     modifiers: held,
                                     touch_phase: phase,
                                 }),

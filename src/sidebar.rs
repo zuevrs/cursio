@@ -335,6 +335,8 @@ pub fn anchor_of(rows: &[Row], sections: &[Section], at: usize) -> Option<(bool,
     })
 }
 
+// The two-finger swipe that shows and hides the list, read from the scroll events (`sidebar_swipe`, build118 t4).
+pub mod swipe;
 #[cfg(test)]
 mod hostile_tests;
 #[cfg(test)]

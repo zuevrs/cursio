@@ -1540,6 +1540,31 @@ impl PaneStyle {
     }
 }
 
+/// When a swipe of two fingers across the trackpad puts the list of the vertical tabs away and brings it back, as `sidebar_swipe` says it (build118,
+/// t4): never (what the window has always done), only while ⌥ is held from the first touch to the lift, or always. `WithOption` is `option` in the file:
+/// the name of the key on a Mac is a word of the file, and a variant that is called Option would be read as the standard library's.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+pub enum SidebarSwipe {
+    #[default]
+    #[serde(rename = "off")]
+    Off,
+    #[serde(rename = "option")]
+    WithOption,
+    #[serde(rename = "always")]
+    Always,
+}
+
+impl SidebarSwipe {
+    /// The word the file has for it.
+    pub fn word(self) -> &'static str {
+        match self {
+            SidebarSwipe::Off => "off",
+            SidebarSwipe::WithOption => "option",
+            SidebarSwipe::Always => "always",
+        }
+    }
+}
+
 /// Which edge of the screen the rail is on.
 #[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
@@ -2692,6 +2717,9 @@ pub struct Config {
     pub focus_border_animation: FocusBorderAnimation,
     /// Whether a pane gets the keyboard when the pointer moves over it, without a click (`focus_follows_mouse`: off unless the file says on).
     pub focus_follows_mouse: bool,
+    /// `off`, `option` or `always`: whether a swipe of two fingers on the trackpad puts the list of the vertical tabs away and brings it back
+    /// (`workspace/sidebar_swipe.rs`). Off until the file says otherwise.
+    pub sidebar_swipe: SidebarSwipe,
 }
 
 impl Config {
@@ -2849,6 +2877,7 @@ impl Default for Config {
             focus_border_strength: FocusBorderStrength::Thin,
             focus_border_animation: FocusBorderAnimation::None,
             focus_follows_mouse: false,
+            sidebar_swipe: SidebarSwipe::Off,
         }
     }
 }
@@ -3292,6 +3321,13 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # room it keeps round them. Compact is one step lower with narrower padding; the words of the head and of
 # the panes are the same size. The rows of the lists are density's, not this key's.
 # pane_style = "comfortable"
+
+# "off", "option" or "always": a swipe of two fingers across the trackpad puts the list of the vertical tabs
+# away (across the list, to the left) and brings it back (from the left edge of the window, to the right).
+# With "option" it counts only while Option is held from the first touch to the lift. It never begins over a
+# program that has the mouse or while a sheet or a menu is open, and it does nothing with the tabs along the
+# top. It does not change `tabs`: the list that was put away is back when Cursio opens again.
+# sidebar_swipe = "off"
 
 # The command palette (Shift-Command-P) starts coding agents in a new tab, or
 # beside the current pane with Command-Return. The usual ones (claude, codex,
@@ -6826,3 +6862,5 @@ mod mend_tests;
 
 #[cfg(test)]
 mod extended_palette_tests;
+#[cfg(test)]
+mod sidebar_swipe_tests;

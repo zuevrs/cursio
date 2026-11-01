@@ -111,7 +111,12 @@ impl Workspace {
             Command::QuitAndEnd => cx.emit(WorkspaceEvent::QuitAndEnd),
             Command::ShowAllTabs => self.toggle_overview(window, cx),
             // Written in the config, as the settings do it: every machine takes it up.
-            Command::VerticalTabs => cx.emit(WorkspaceEvent::RailPick(Pick::Tabs(crate::config::TabsLayout::Vertical))),
+            Command::VerticalTabs => {
+                // A list that a swipe put away is what comes back: the file already says vertical, and nothing is written for it.
+                if !self.bring_back_the_list(cx) {
+                    cx.emit(WorkspaceEvent::RailPick(Pick::Tabs(crate::config::TabsLayout::Vertical)));
+                }
+            }
             Command::HorizontalTabs => cx.emit(WorkspaceEvent::RailPick(Pick::Tabs(crate::config::TabsLayout::Horizontal))),
             Command::NewTask => self.open_new_task(window, cx),
             Command::ArchiveTask => self.open_archive_task(window, cx),
@@ -557,7 +562,7 @@ impl Workspace {
     }
 
     pub(super) fn on_toggle_tab_layout(&mut self, _: &ToggleTabLayout, window: &mut Window, cx: &mut Context<Self>) {
-        let command = if self.vertical() { Command::HorizontalTabs } else { Command::VerticalTabs };
+        let command = if self.vertical() && !self.sidebar.away { Command::HorizontalTabs } else { Command::VerticalTabs };
         self.run_command(command, window, cx);
     }
 
