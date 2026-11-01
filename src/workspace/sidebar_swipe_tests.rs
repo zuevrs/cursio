@@ -77,7 +77,8 @@ fn resize_to(cx: &mut TestAppContext, handle: AnyWindowHandle, width: f32) {
 /// What the system says about motion, as the window is told it, and what the widgets then say (`widgets::moves()`). The flag is the
 /// process's: a test that turns it holds the window lock (the `Scene`'s guard), and asks again for as long as another window's test turns it back.
 fn motion(cx: &mut TestAppContext, wanted: bool) -> bool {
-    for _ in 0..50 {
+    let until = std::time::Instant::now() + crate::testkit::slack_for(Duration::from_secs(1));
+    loop {
         cx.update(|cx| {
             cx.set_reduce_motion(!wanted);
             crate::widgets::follow_the_system(cx);
@@ -85,9 +86,11 @@ fn motion(cx: &mut TestAppContext, wanted: bool) -> bool {
         if crate::widgets::moves() == wanted {
             return true;
         }
+        if std::time::Instant::now() >= until {
+            return false;
+        }
         std::thread::sleep(Duration::from_millis(20));
     }
-    false
 }
 
 /// One event of a hand on the trackpad (points across and up or down) at `at`, with ⌥ held or not.

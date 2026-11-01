@@ -67,8 +67,6 @@ const TIME_WORDS: &[&str] = &["seconds", "secs", "millis", "ms", "wait", "limit"
 /// The lines that stay bare ON PURPOSE, and why a stretched time would be wrong in each: the file, a piece of the line's own text (so that the row
 /// holds when lines move) and the reason. They are not counted in `ALLOWED`. A row is read by the third test below, and goes when its line is mended.
 const ON_PURPOSE: &[(&str, &str, &str)] = &[
-    ("src/acp/engine/keep.rs", "let late = within(Duration::from_millis(50), || {", "the unit test of the program's own `within`: its limit is the program's"),
-    ("src/acp/engine/keep.rs", "within(Duration::from_secs(5), || 7)", "the unit test of the program's own `within`: its limit is the program's"),
     ("src/acp/tests/account_restart.rs", "self.rx.recv_timeout(Duration::from_millis(25))", "a step of a poll whose deadline goes through slack_for, not a bound of its own"),
     ("src/acp/tests/tool_ask.rs", "thread.events.recv_timeout(Duration::from_millis(100))", "a step of a poll whose deadline goes through slack_for, not a bound of its own"),
     ("src/browser/viewer.rs", "window.messages.recv_timeout(Duration::from_millis(", "a step of a poll whose deadline goes through slack_for, not a bound of its own (and one quiet window of 300 ms: no second frame before the first is let go of)"),
