@@ -550,6 +550,19 @@ impl Theme {
     pub fn working(&self) -> Hsla {
         if crate::widgets::moves() { self.text_dim } else { self.text }
     }
+
+    /// The colour of the line round the pane that has the keyboard, as the person chose it (`focus_border_color`): the theme's own faint line, as it always
+    /// was, its accent or its text colour, or one of the six hues of the scheme's own palette (its red to its cyan, which a scheme makes readable on its own
+    /// background).
+    pub fn focus_line(&self, choice: crate::config::FocusBorderColor) -> Hsla {
+        use crate::config::FocusBorderColor as Choice;
+        match choice {
+            Choice::Default => self.pane_focus,
+            Choice::Accent => self.accent,
+            Choice::Text => self.text,
+            hue => hue.palette_slot().map_or(self.pane_focus, |slot| to_hsla(self.term.ansi[slot])),
+        }
+    }
 }
 
 /// How far a tone is taken towards the text's colour to be pointed at, to be picked, and to be pressed: about 6, 10 and 15 per

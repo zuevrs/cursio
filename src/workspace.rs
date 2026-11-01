@@ -403,6 +403,10 @@ mod pane_fade;
 mod pane_fade_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod pane_fade_window_tests;
+// The line round the pane that has the keyboard, as `focus_border_color`, `focus_border_strength` and `focus_border_animation` say (`build107`, t3).
+mod focus_border;
+#[cfg(all(test, feature = "offscreen"))]
+mod focus_border_window_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
@@ -1425,6 +1429,8 @@ pub struct Workspace {
     even: autobalance::Even,
     /// Where each pane of the tab in front is on its way to being faded or clear (`pane_fade.rs`); empty while nothing is set to fade.
     fades: pane_fade::Looks,
+    /// Where the keyboard was in the tab in front on the frame before, and the line round the pane that has it, if it is on its way (`focus_border.rs`).
+    focus_edge: focus_border::Memory,
 }
 
 /// Where the commands that were run are: in the files of this Mac, or on the
@@ -1991,6 +1997,8 @@ impl Render for Workspace {
             for (index, divider) in layout.dividers.iter().enumerate().filter(|_| !docked) {
                 layer.push(self.render_divider(index, divider, cx).into_any_element());
             }
+            // The line round the pane that has the keyboard, when it is not the pane's own border of the one point it always was (`focus_border`).
+            layer.extend(self.render_focus_line(&layout.panes, focused));
             layer.extend(self.render_floats(area, window, cx));
             // While a pane is carried: where it would land, said by one box over the panes.
             layer.extend(self.drop_preview(window));

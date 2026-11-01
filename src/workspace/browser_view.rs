@@ -3677,6 +3677,7 @@ mod tests {
                     build: Default::default(),
                     even: Default::default(),
                     fades: Default::default(),
+                    focus_edge: Default::default(),
                 }
             })
         }

@@ -2666,6 +2666,14 @@ pub struct Config {
     pub fade_amount: f32,
     /// Whether every pane fades while the window is not in front (`fade_window_inactive`: off unless the file says on).
     pub fade_window_inactive: bool,
+    /// The colour of the line round the pane that has the keyboard (`focus_border_color`): `default` is the faint line of the theme that has always been there;
+    /// `accent` and `text` are the theme's; `red`, `green`, `yellow`, `blue`, `magenta` and `cyan` are of the colour scheme's own palette.
+    pub focus_border_color: FocusBorderColor,
+    /// How thick that line is (`focus_border_strength`): `thin` is the one point that it always was, `normal` is two and `strong` three.
+    pub focus_border_strength: FocusBorderStrength,
+    /// How that line goes from one pane to the next (`focus_border_animation`): `none` moves it at once, as it always did; `fade` and `glide` take
+    /// 0.18 s, and only where motion is wanted (`reduce_motion` takes them away).
+    pub focus_border_animation: FocusBorderAnimation,
 }
 
 impl Config {
@@ -2819,6 +2827,9 @@ impl Default for Config {
             fade_inactive: FadeInactive::None,
             fade_amount: FADE_DEFAULT,
             fade_window_inactive: false,
+            focus_border_color: FocusBorderColor::Default,
+            focus_border_strength: FocusBorderStrength::Thin,
+            focus_border_animation: FocusBorderAnimation::None,
         }
     }
 }
@@ -3802,6 +3813,14 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # fade_amount = 0.4
 # Fade every pane while the window is not the one in front, so that a window that you left is told apart at a glance.
 # fade_window_inactive = false
+# The line round the pane that has the keyboard (drawn when a tab has several panes). Its colour: "default" (the theme's own faint line, as it has
+# always been), "accent", "text", or a colour of the scheme's palette: "red", "green", "yellow", "blue", "magenta" or "cyan".
+# focus_border_color = "default"
+# How thick that line is: "thin" (one point, as it has always been), "normal" (two) or "strong" (three).
+# focus_border_strength = "thin"
+# How that line goes from one pane to the next: "none" (at once, as it always did), "fade" (it goes out at the old pane as it comes in at the new one) or
+# "glide" (it slides from one pane's box to the other's). A window that is set to reduce motion has none of the two.
+# focus_border_animation = "none"
 
 # The editor that "Open in Editor" uses (the palette, the menu of Files, the head of a file that
 # is read in Cursio): cursor, zed or vscode. A project on another computer is opened over ssh.
@@ -6764,7 +6783,7 @@ mod pane_keys_tests;
 
 // What the file may say of how a pane looks when it is not in front, and of the line round the pane that is (build107, t2 and t3).
 mod pane_look;
-pub use pane_look::{FADE_DEFAULT, FadeInactive};
+pub use pane_look::{FADE_DEFAULT, FadeInactive, FocusBorderAnimation, FocusBorderColor, FocusBorderStrength};
 // What the settings page and the window read: the headless server has neither (the tests read the two functions).
 #[cfg(any(feature = "gui", test))]
 pub use pane_look::{fade_amount_of, fade_step};

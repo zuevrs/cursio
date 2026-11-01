@@ -132,3 +132,81 @@ fn the_reference_has_a_row_for_each_key_of_the_fade_that_says_what_it_does_and_w
         assert!(row.contains(word), "the row of fade_window_inactive does not say {word}: {row}");
     }
 }
+
+#[test]
+fn the_line_round_the_pane_in_front_is_what_it_always_was_unless_the_file_says_a_word_of_its_choices() {
+    let config = Config::parse("").unwrap();
+    assert_eq!((config.focus_border_color, config.focus_border_strength, config.focus_border_animation), (FocusBorderColor::Default, FocusBorderStrength::Thin, FocusBorderAnimation::None));
+    for colour in FocusBorderColor::ALL {
+        assert_eq!(Config::parse(&format!("focus_border_color = \"{}\"", colour.word())).unwrap().focus_border_color, colour);
+    }
+    for strength in FocusBorderStrength::ALL {
+        assert_eq!(Config::parse(&format!("focus_border_strength = \"{}\"", strength.word())).unwrap().focus_border_strength, strength);
+    }
+    for animation in FocusBorderAnimation::ALL {
+        assert_eq!(Config::parse(&format!("focus_border_animation = \"{}\"", animation.word())).unwrap().focus_border_animation, animation);
+    }
+    for bad in ["focus_border_color = \"orange\"", "focus_border_color = 3", "focus_border_strength = \"heavy\"", "focus_border_animation = \"spin\"", "focus_border_animation = true"] {
+        assert!(Config::parse(bad).is_err(), "{bad}: a word that is none of the choices is told, not guessed at");
+    }
+}
+
+#[test]
+fn the_words_of_the_line_are_the_ones_the_file_reads_and_each_choice_has_a_label_and_the_hues_a_slot_of_the_palette() {
+    let words: std::collections::BTreeSet<&str> = FocusBorderColor::ALL.iter().map(|colour| colour.word()).collect();
+    assert_eq!(words.len(), 9, "nine words, each its own");
+    let labels: std::collections::BTreeSet<&str> = FocusBorderColor::ALL.iter().map(|colour| colour.label()).collect();
+    assert_eq!(labels.len(), 9);
+    let slots: Vec<Option<usize>> = FocusBorderColor::ALL.iter().map(|colour| colour.palette_slot()).collect();
+    assert_eq!(slots, [None, None, None, Some(1), Some(2), Some(3), Some(4), Some(5), Some(6)], "red to cyan are the six normal hues of the palette");
+    assert_eq!(FocusBorderStrength::ALL.map(FocusBorderStrength::width), [1.0, 2.0, 3.0], "thin is the point it always was");
+}
+
+#[test]
+fn the_line_is_said_in_the_template_in_comments_that_are_the_defaults() {
+    for key in ["focus_border_color", "focus_border_strength", "focus_border_animation"] {
+        let line: String = TEMPLATE.lines().filter(|line| line.starts_with(&format!("# {key} "))).map(|line| format!("{}\n", &line[2..])).collect();
+        assert_eq!(line.lines().count(), 1, "{key}");
+        let config = Config::parse(&line).unwrap();
+        assert_eq!((config.focus_border_color, config.focus_border_strength, config.focus_border_animation), (FocusBorderColor::Default, FocusBorderStrength::Thin, FocusBorderAnimation::None), "{key}: the template's line is the default");
+        assert!(!TEMPLATE.lines().any(|line| line.starts_with(&format!("{key} "))), "{key}: nothing is written until the person chooses");
+    }
+}
+
+#[test]
+fn the_choices_of_the_line_write_their_keys_once_and_are_read_back() {
+    for start in [TEMPLATE, "font_size = 14\n", ""] {
+        for colour in FocusBorderColor::ALL {
+            let text = apply(start, &Pick::FocusBorderColor(colour).changes()).unwrap();
+            assert_eq!(Config::parse(&text).unwrap().focus_border_color, colour, "{text}");
+            assert_eq!(text.lines().filter(|line| line.starts_with("focus_border_color = ")).count(), 1, "{text}");
+        }
+        for strength in FocusBorderStrength::ALL {
+            let text = apply(start, &Pick::FocusBorderStrength(strength).changes()).unwrap();
+            assert_eq!(Config::parse(&text).unwrap().focus_border_strength, strength, "{text}");
+            assert_eq!(text.lines().filter(|line| line.starts_with("focus_border_strength = ")).count(), 1, "{text}");
+        }
+        for animation in FocusBorderAnimation::ALL {
+            let text = apply(start, &Pick::FocusBorderAnimation(animation).changes()).unwrap();
+            assert_eq!(Config::parse(&text).unwrap().focus_border_animation, animation, "{text}");
+            assert_eq!(text.lines().filter(|line| line.starts_with("focus_border_animation = ")).count(), 1, "{text}");
+        }
+    }
+}
+
+#[test]
+fn the_reference_has_a_row_for_each_key_of_the_line_with_every_word_it_takes() {
+    let row = row_of("focus_border_color");
+    for word in FocusBorderColor::ALL.map(FocusBorderColor::word) {
+        assert!(row.contains(&format!("\"{word}\"")), "the row of focus_border_color does not say {word}: {row}");
+    }
+    let row = row_of("focus_border_strength");
+    for word in FocusBorderStrength::ALL.map(FocusBorderStrength::word) {
+        assert!(row.contains(&format!("\"{word}\"")), "the row of focus_border_strength does not say {word}: {row}");
+    }
+    let row = row_of("focus_border_animation");
+    for word in FocusBorderAnimation::ALL.map(FocusBorderAnimation::word) {
+        assert!(row.contains(&format!("\"{word}\"")), "the row of focus_border_animation does not say {word}: {row}");
+    }
+    assert!(row.contains("reduced motion") || row.contains("reduce_motion"), "the row says that the line does not move for someone who asked for less motion: {row}");
+}
