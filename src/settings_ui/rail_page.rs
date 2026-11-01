@@ -22,6 +22,11 @@ pub(super) const FILL_ROW: (&str, &str, &str) = (
     "Tabs along the top share its room; the list at the side is not changed",
     "fill strip tabs stretch equal same width wide share room along the top horizontal vertical list no strip",
 );
+pub(super) const NUMBERS_ROW: (&str, &str, &str) = (
+    "Tab numbers",
+    "Hold \u{2318} for a moment and the first nine tabs show the number of the key that goes to them",
+    "tab numbers command cmd hold held shortcut key jump go to tab one two three nine first nine strip list peek show",
+);
 pub(super) const COLOUR_ROW: (&str, &str, &str) = (
     "Tab icon colour",
     "Plain icons have no colour to take away",
@@ -49,6 +54,7 @@ impl SettingsView {
         said += &format!("  tab icon colour: {}\n", config.tab_icon_colour.word());
         said += &format!("  tabs fill: {}\n", word(config.tabs_fill));
         said += &format!("  shell icons: {}\n", config.shell_icons.word());
+        said += &format!("  tab numbers: {}\n", word(config.tab_numbers));
         said
     }
 
@@ -81,6 +87,7 @@ impl SettingsView {
         let activity_idle = self.switch("activity-idle", config.activity_idle, Pick::ActivityIdle, cx);
         let activity_each = self.switch("activity-each-process", config.activity_each_process, Pick::ActivityEachProcess, cx);
         let tabs_fill = self.switch("tabs-fill", config.tabs_fill, Pick::TabsFill, cx);
+        let tab_numbers = self.switch("tab-numbers", config.tab_numbers, Pick::TabNumbers, cx);
         let middle = named(
             widgets::button("rail-position-middle", "Middle", Kind::Secondary, self.theme)
                 .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::RailMiddle))),
@@ -113,6 +120,7 @@ impl SettingsView {
             self.row(EACH_ROW.0, EACH_ROW.1, EACH_ROW.2, activity_each),
             Item::Heading("Tabs"),
             self.row(FILL_ROW.0, FILL_ROW.1, FILL_ROW.2, tabs_fill),
+            self.row(NUMBERS_ROW.0, NUMBERS_ROW.1, NUMBERS_ROW.2, tab_numbers),
         ]
     }
 }

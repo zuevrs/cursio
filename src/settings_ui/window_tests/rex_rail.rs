@@ -218,3 +218,41 @@ fn a_search_for_the_words_of_the_shell_icons_finds_their_row(cx: &mut TestAppCon
     }
 }
 
+// ---- t6: tab numbers ----------------------------------------------------------------------------------------------------------------------
+
+#[gpui_kit::test]
+fn the_switch_for_the_numbers_is_off_to_begin_with_stands_after_the_strips_and_a_press_picks_its_key(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = settings_window(cx, Page::Rail, &Config::default());
+    let (picked, _listening) = listen(cx, &view);
+    let rows = rows_under_the_heading(cx, handle, &view);
+    let titles: Vec<&str> = rows.iter().map(|(title, _)| *title).collect();
+    let (fill, numbers) = (titles.iter().position(|title| *title == "Fill the strip"), titles.iter().position(|title| *title == "Tab numbers"));
+    assert!(fill.is_some() && numbers.is_some() && fill < numbers, "the numbers' row follows the strip's: {titles:?}");
+    let detail = rows.iter().find(|(title, _)| *title == "Tab numbers").and_then(|(_, detail)| detail.clone()).expect("the row says what it does");
+    assert!(detail.contains("Hold") && detail.contains("first nine tabs") && detail.contains("key that goes to them"), "{detail}");
+    let boxes = super::agent_list::scrolled_to(cx, handle, &view, "tab-numbers");
+    let (fill, numbers, card) = (boxes.at("tabs-fill"), boxes.at("tab-numbers"), boxes.at("settings-card-2"));
+    assert!(fill.bottom() <= numbers.y, "the switch is under the strip's: {fill:?} {numbers:?}");
+    assert!(numbers.y >= card.y && numbers.bottom() <= card.bottom() + 1.0, "in the same card: {numbers:?} {card:?}");
+    assert!(said(cx, &view).contains("tab numbers: off"), "{}", said(cx, &view));
+    click(cx, handle, "tab-numbers");
+    assert_eq!(*picked.borrow(), [Pick::TabNumbers(true)], "a press says only its own key");
+    let on = Config { tab_numbers: true, ..Config::default() };
+    cx.update_window(handle, |_, _, cx| view.update(cx, |view, cx| view.show(&on, ThemeChoice::Auto, cx))).unwrap();
+    drawn(cx, handle);
+    assert!(said(cx, &view).contains("tab numbers: on"), "{}", said(cx, &view));
+    assert!(said(cx, &view).contains("tabs fill: off"), "the strip's switch is not touched: {}", said(cx, &view));
+    super::agent_list::scrolled_to(cx, handle, &view, "tab-numbers");
+    click(cx, handle, "tab-numbers");
+    assert_eq!(*picked.borrow(), [Pick::TabNumbers(true), Pick::TabNumbers(false)]);
+}
+
+#[gpui_kit::test]
+fn a_search_for_the_words_of_the_numbers_finds_their_row(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
+    for typed in ["tab numbers", "hold command", "go to tab"] {
+        let rows = found(cx, handle, &view, typed);
+        assert!(rows.contains(&"rail/Tab numbers".to_string()), "{typed:?} finds the row: {rows:?}");
+    }
+}
+

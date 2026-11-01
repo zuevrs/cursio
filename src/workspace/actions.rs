@@ -377,8 +377,8 @@ impl Workspace {
         let shown: Vec<usize> = self
             .listed_tabs(window, cx)
             .unwrap_or_else(|| (0..self.tabs.len()).filter(|ix| !self.tab_folded(*ix)).collect());
-        let ix = if action.0 == 8 { shown.last().copied() } else { shown.get(action.0).copied() };
-        if let Some(ix) = ix {
+        // The numbers that `tab_numbers` shows while Cmd is held are told by the same rule (`tabs::key_numbers`).
+        if let Some(ix) = tabs::tab_for_key(&shown, action.0) {
             self.select_tab_at(ix, window, cx);
         }
     }

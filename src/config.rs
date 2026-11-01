@@ -2786,6 +2786,9 @@ pub struct Config {
     /// How a pane with no agent in it is drawn on its tab and at the head of the pane (`build117`, t5; `mark::head_tile`): `drawn` unless the file
     /// says `plain`, which is one quiet prompt for every pane that has no agent.
     pub shell_icons: ShellIcons,
+    /// Whether holding Cmd for a moment shows the numbers of the first nine tabs, in the strip and in the list (`build117`, t6; `workspace/tab_numbers.rs`):
+    /// the number is the key that goes to the tab (`tabs::key_numbers`). Off unless the file says on: nothing is drawn on a tab for Cmd.
+    pub tab_numbers: bool,
 }
 
 impl Config {
@@ -2949,6 +2952,7 @@ impl Default for Config {
             tab_icon_colour: TabIconColour::default(),
             tabs_fill: false,
             shell_icons: ShellIcons::default(),
+            tab_numbers: false,
         }
     }
 }
@@ -3427,6 +3431,11 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # it: cargo, node, git, an editor ...) or "plain" (one quiet prompt for all of them). An agent's own icon, and a picture or a
 # colour that was chosen for a pane, are left as they are.
 # shell_icons = "drawn"
+
+# Whether holding Cmd for a moment (0.4 s) shows a number on the first nine tabs, in the strip and in the list at the side:
+# the number is the key that goes to the tab, Cmd 1 to Cmd 9 (the ninth is the last tab where there are more than nine). The
+# numbers go when Cmd is let go of or another key is pressed. Off: nothing is drawn on a tab for Cmd.
+# tab_numbers = false
 # The command palette (Shift-Command-P) starts coding agents in a new tab, or
 # beside the current pane with Command-Return. The usual ones (claude, codex,
 # gemini, opencode, cursor-agent, aider, amp, droid, crush, goose) are listed

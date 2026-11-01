@@ -271,3 +271,28 @@ fn the_reference_tells_shell_icons() {
     }
 }
 
+// ---- t6: tab_numbers --------------------------------------------------------------------------------------------------------------------------
+
+#[test]
+fn tab_numbers_are_off_until_the_person_turns_them_on() {
+    a_flat_switch_is_off_until_it_is_turned_on("tab_numbers", |config| config.tab_numbers);
+}
+
+#[test]
+fn the_switch_for_the_numbers_of_the_tabs_is_a_key_at_the_top_that_the_settings_write() {
+    a_flat_switch_is_written_at_the_top("tab_numbers", Pick::TabNumbers, |config| config.tab_numbers);
+}
+
+#[test]
+fn a_wrong_word_for_tab_numbers_costs_that_key_and_not_the_file() {
+    a_wrong_word_costs_the_key_and_not_the_file("tab_numbers", |config| config.tab_numbers);
+}
+
+#[test]
+fn the_reference_tells_tab_numbers() {
+    let row = reference_row("tab_numbers");
+    for word in ["`false`", "Cmd", "0.4 seconds", "the first nine tabs", "in the strip and in the list at the side", "Cmd 1 to Cmd 9", "the last tab has 9", "when Cmd is let go of", "loses the keyboard", "where motion is wanted", "no close button", "Settings, Rail", "`Tab numbers`"] {
+        assert!(row.contains(word), "the row of tab_numbers does not say {word}: {row}");
+    }
+}
+

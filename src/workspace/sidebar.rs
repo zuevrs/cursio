@@ -50,8 +50,10 @@ pub(super) fn second_line_ink(status: Option<mark::Status>, theme: Theme) -> gpu
 /// The mark of a row: the tile of the pane that speaks for its tab, and with more than one program in the tab another rounded square
 /// behind it, which shows over it as the edge of a pile does. Nothing else of the row changes: the pile is drawn in the room the tile has.
 /// The edge is the colour of a quiet tile taken a step towards the text, so that it stands out of the row's own ground, picked or not.
-fn side_mark(row: &Row, status: Option<mark::Status>, theme: Theme) -> gpui_kit::AnyElement {
-    let tile = tab_pulse::tile(tabs::DISC, row.tint, row.face.clone(), status, theme, ("side-mark", row.tab), row.place, row.colour);
+fn side_mark(row: &Row, status: Option<mark::Status>, number: Option<gpui_kit::AnyElement>, theme: Theme) -> gpui_kit::AnyElement {
+    // While Cmd is held the number of the key that goes to the tab hangs out of the tile's corner (`tab_numbers`).
+    let tile = tab_pulse::tile(tabs::DISC, row.tint, row.face.clone(), status, theme, ("side-mark", row.tab), row.place, row.colour)
+        .when_some(number, |tile, number| tile.child(number));
     if !model::is_stacked(row) {
         return tile.into_any_element();
     }
@@ -151,6 +153,8 @@ pub(super) struct SidebarState {
     pub(super) hold_ends: u32,
     /// The programs that the list of what goes on keeps a tab for, while `activity_idle` is on (`idle_tabs.rs`): in memory, never saved.
     pub(super) idle: super::idle_tabs::IdleTabs,
+    /// Cmd held for the numbers of the tabs, in the strip and in the list alike, while `tab_numbers` is on (`tab_numbers.rs`): in memory, never saved.
+    pub(super) numbers: super::tab_numbers::Numbers,
 }
 
 /// A sidebar that came or went: the width it had and has now (none is 0), and which time it was.
@@ -206,6 +210,7 @@ impl SidebarState {
             #[cfg(test)]
             hold_ends: 0,
             idle: Default::default(),
+            numbers: Default::default(),
         }
     }
 
@@ -752,12 +757,14 @@ impl Workspace {
     /// pill when it is the tab in front. Its tile carries the one mark of how its agent is. At the right how long it has been so
     /// gives way to the close while the pointer is on the row; all the rest a tab can do is in its menu (a right click) and in the
     /// palette. `after` is what the row says after its title when another tab shares that title.
+    #[allow(clippy::too_many_arguments)]
     fn side_row(
         &self,
         row: &Row,
         two: bool,
         after: Option<&str>,
         look: tab_hook::RowLook,
+        number: Option<u8>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> gpui_kit::AnyElement {
@@ -974,7 +981,7 @@ impl Workspace {
             // The thin edge at its left in the colour of its project, when the person gave it one (`project_colour.rs`).
             .when_some(self.project_edge(&self.tabs[ix], format!("side-colour-{ix}")), |this, edge| this.child(edge))
             .when_some(card, |this, card| this.hoverable_tooltip(card))
-            .child(side_mark(row, status, theme))
+            .child(side_mark(row, status, number.map(|number| tab_numbers::chip(ix, number, self.sidebar.numbers.press(), theme)), theme))
             .child(words)
             .child(slot);
         let body = probe::named(body, move || format!("side-tab-{ix}"));
@@ -1356,6 +1363,8 @@ impl Workspace {
                 (machines.chips.len(), machines.active)
             };
             let sections = model::sections(&rows, activity, &[]);
+            // While Cmd is held the rows that a key goes to wear its number: the keys count down the list as it stands (`listed_tabs`).
+            let numbers = self.tab_numbers_for(|| model::top_to_bottom(&rows, &sections), window);
 
             // How high the list would be if it showed every row, for the share of the column that the Sessions section leaves it.
             let mut want = LIST_END;
@@ -1488,7 +1497,8 @@ impl Workspace {
                                 let look = looks.get(rows[*at].place).copied().unwrap_or_default();
                                 // A tab that lists its busy panes has its name on one line: the second line is what the lines under it say.
                                 let two = activity && model::each_of(&rows[*at]).is_empty();
-                                list.push(self.side_row(&rows[*at], two, afters[*at].as_deref(), look, window, cx));
+                                let number = numbers.get(&rows[*at].place).copied();
+                                list.push(self.side_row(&rows[*at], two, afters[*at].as_deref(), look, number, window, cx));
                             } else {
                                 spacer += height;
                             }
