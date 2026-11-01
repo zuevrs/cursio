@@ -418,6 +418,12 @@ pub enum Pick {
     FadeAmount(f32),
     /// Whether every pane fades while the window is not in front (`fade_window_inactive`).
     FadeWindowInactive(bool),
+    /// The colour of the line round the pane that has the keyboard (`focus_border_color`).
+    FocusBorderColor(crate::config::FocusBorderColor),
+    /// How thick that line is (`focus_border_strength`).
+    FocusBorderStrength(crate::config::FocusBorderStrength),
+    /// How that line goes from one pane to the next (`focus_border_animation`).
+    FocusBorderAnimation(crate::config::FocusBorderAnimation),
 }
 
 /// A number as it is written in the file: what was clicked to, and not the
@@ -717,6 +723,9 @@ impl Pick {
             Pick::FadeInactive(mode) => one("", "fade_inactive", Setting::Text(mode.word().to_string())),
             Pick::FadeAmount(amount) => one("", "fade_amount", Setting::Float(tidy(*amount))),
             Pick::FadeWindowInactive(on) => one("", "fade_window_inactive", Setting::Bool(*on)),
+            Pick::FocusBorderColor(colour) => one("", "focus_border_color", Setting::Text(colour.word().to_string())),
+            Pick::FocusBorderStrength(strength) => one("", "focus_border_strength", Setting::Text(strength.word().to_string())),
+            Pick::FocusBorderAnimation(animation) => one("", "focus_border_animation", Setting::Text(animation.word().to_string())),
         }
     }
 

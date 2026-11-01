@@ -1635,8 +1635,9 @@ impl Workspace {
             .rounded(px(CARD_RADIUS))
             .bg(ground.unwrap_or(theme.card).opacity(clear))
             .border_1()
+            // The line that was chosen (`focus_border`) is drawn over the panes; the pane's own border is the faint one of every pane then.
             .border_color(
-                (if focused && multiple {
+                (if focused && multiple && focus_border::Look::of(&self.config).is_today() {
                     theme.pane_focus
                 } else {
                     theme.card_border

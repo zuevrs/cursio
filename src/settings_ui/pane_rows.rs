@@ -1,8 +1,9 @@
-//! The rows of the Terminal page that are about the panes of a tab (`build107_rex_p1a_panes_focus_and_fade`): how they share the room (t1) and how the ones that
-//! are not in front look (t2). The page and its search read the same words, as the cursor's and the scrolling's rows do (`terminal_page.rs`).
+//! The rows of the Terminal page that are about the panes of a tab (`build107_rex_p1a_panes_focus_and_fade`): how they share the room (t1), how the ones that
+//! are not in front look (t2), and the line round the one that is (t3). The page and its search read the same words, as the cursor's and the scrolling's rows
+//! do (`terminal_page.rs`).
 
 use super::*;
-use crate::config::{FADE_STEPS, FadeInactive, fade_step};
+use crate::config::{FADE_STEPS, FadeInactive, FocusBorderAnimation, FocusBorderColor, FocusBorderStrength, fade_step};
 
 /// What the row of autobalance says under its title, and the words a search for it goes by.
 pub(super) const AUTOBALANCE: (&str, &str) = (
@@ -28,6 +29,24 @@ pub(super) const FADE_WINDOW: (&str, &str) = (
     "fade window inactive background unfocused behind other app away all panes dim",
 );
 
+/// The rows of the line round the pane that has the keyboard: its colour from the theme, a colour of the palette, how thick it is, and how it moves.
+pub(super) const BORDER_COLOUR: (&str, &str) = (
+    "The colour of the line round the pane that has the keyboard: the theme's own, its accent, or its text colour",
+    "focus border highlight active pane edge outline line colour color accent text default theme keyboard front",
+);
+pub(super) const BORDER_PALETTE: (&str, &str) = (
+    "Or a colour of the terminal's palette instead",
+    "focus border highlight active pane edge outline line colour color palette red green yellow blue magenta cyan hue",
+);
+pub(super) const BORDER_STRENGTH: (&str, &str) = (
+    "How thick that line is: one, two or three points",
+    "focus border highlight active pane edge outline line strength thickness width thin normal strong thick",
+);
+pub(super) const BORDER_ANIMATION: (&str, &str) = (
+    "How that line goes from one pane to the next: Fade crosses over, Glide slides, None moves it at once",
+    "focus border highlight active pane edge outline line animate animation motion fade glide slide move none",
+);
+
 impl SettingsView {
     /// The part of the Terminal page that is about the panes of a tab.
     pub(super) fn pane_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
@@ -44,12 +63,38 @@ impl SettingsView {
         let amount = self.segments("fade-amount", &FADE_STEPS, fade_step(self.config.fade_amount), Pick::FadeAmount, cx);
         let amount = if self.fade_matters_for_panes() { amount } else { amount.opacity(controls::DISABLED) };
         let window = self.switch("fade-window-inactive", self.config.fade_window_inactive, Pick::FadeWindowInactive, cx);
+        // One key holds the colour, and two rows choose it: the theme's own colours, and the palette's. Whichever is the choice is lit in its row and
+        // none is lit in the other. Both rows are the one table of `FocusBorderColor`, cut by whether a choice names a slot of the scheme's palette.
+        let colours = |palette: bool| -> Vec<(&'static str, FocusBorderColor)> {
+            FocusBorderColor::ALL.iter().filter(|colour| colour.palette_slot().is_some() == palette).map(|colour| (colour.label(), *colour)).collect()
+        };
+        let colour = self.segments("focus-border-colour", &colours(false), self.config.focus_border_color, Pick::FocusBorderColor, cx);
+        let palette = self.segments("focus-border-palette", &colours(true), self.config.focus_border_color, Pick::FocusBorderColor, cx);
+        let strength = self.segments(
+            "focus-border-strength",
+            &FocusBorderStrength::ALL.map(|strength| (strength.label(), strength)),
+            self.config.focus_border_strength,
+            Pick::FocusBorderStrength,
+            cx,
+        );
+        let animation = self.segments(
+            "focus-border-animation",
+            &FocusBorderAnimation::ALL.map(|animation| (animation.label(), animation)),
+            self.config.focus_border_animation,
+            Pick::FocusBorderAnimation,
+            cx,
+        );
         vec![
             Item::Heading("Panes"),
             self.row("Keep panes even", AUTOBALANCE.0, AUTOBALANCE.1, autobalance),
             self.row("Fade panes that are not in front", FADE.0, FADE.1, fade),
             self.row("Amount of the fade", FADE_AMOUNT.0, FADE_AMOUNT.1, amount),
             self.row("Fade panes when the window is in the back", FADE_WINDOW.0, FADE_WINDOW.1, window),
+            Item::Heading("Pane in front"),
+            self.row("Line round the pane in front", BORDER_COLOUR.0, BORDER_COLOUR.1, colour),
+            self.row("Palette colour for the line", BORDER_PALETTE.0, BORDER_PALETTE.1, palette),
+            self.row("Strength of the line", BORDER_STRENGTH.0, BORDER_STRENGTH.1, strength),
+            self.row("Movement of the line", BORDER_ANIMATION.0, BORDER_ANIMATION.1, animation),
         ]
     }
 
@@ -62,12 +107,15 @@ impl SettingsView {
     pub(super) fn describe_panes(&self) -> String {
         let on = |yes: bool| if yes { "on" } else { "off" };
         format!(
-            "  panes: autobalance {}, fade {} amount {:.1}{} window {}\n",
+            "  panes: autobalance {}, fade {} amount {:.1}{} window {}, line {} {} {}\n",
             on(self.config.autobalance_panes),
             self.config.fade_inactive.word(),
             fade_step(self.config.fade_amount),
             if self.fade_matters_for_panes() { "" } else { " (dimmed: nothing fades)" },
             on(self.config.fade_window_inactive),
+            self.config.focus_border_color.word(),
+            self.config.focus_border_strength.word(),
+            self.config.focus_border_animation.word(),
         )
     }
 }

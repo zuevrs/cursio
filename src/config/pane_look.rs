@@ -58,3 +58,149 @@ pub fn fade_step(said: f32) -> f32 {
     let amount = fade_amount_of(said);
     FADE_STEPS.iter().map(|(_, step)| *step).min_by(|a, b| (amount - a).abs().total_cmp(&(amount - b).abs())).unwrap_or(FADE_DEFAULT)
 }
+
+/// What the line round the pane that has the keyboard is drawn in (`focus_border_color`). `default` is the line that has always been drawn (a faint one of
+/// the theme's own, `Theme::pane_focus`); `accent` and `text` are the theme's colours of those names; the six hues are the slots of the colour scheme's
+/// own palette (its red, green, yellow, blue, magenta and cyan, the normal ones, which every scheme makes readable on its own background).
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum FocusBorderColor {
+    #[default]
+    Default,
+    Accent,
+    Text,
+    Red,
+    Green,
+    Yellow,
+    Blue,
+    Magenta,
+    Cyan,
+}
+
+impl FocusBorderColor {
+    /// Every choice, in the order Settings lists them.
+    pub const ALL: [FocusBorderColor; 9] = [
+        FocusBorderColor::Default,
+        FocusBorderColor::Accent,
+        FocusBorderColor::Text,
+        FocusBorderColor::Red,
+        FocusBorderColor::Green,
+        FocusBorderColor::Yellow,
+        FocusBorderColor::Blue,
+        FocusBorderColor::Magenta,
+        FocusBorderColor::Cyan,
+    ];
+
+    /// The word the file has for it.
+    pub fn word(self) -> &'static str {
+        match self {
+            FocusBorderColor::Default => "default",
+            FocusBorderColor::Accent => "accent",
+            FocusBorderColor::Text => "text",
+            FocusBorderColor::Red => "red",
+            FocusBorderColor::Green => "green",
+            FocusBorderColor::Yellow => "yellow",
+            FocusBorderColor::Blue => "blue",
+            FocusBorderColor::Magenta => "magenta",
+            FocusBorderColor::Cyan => "cyan",
+        }
+    }
+
+    /// The word that Settings shows for it.
+    pub fn label(self) -> &'static str {
+        match self {
+            FocusBorderColor::Default => "Default",
+            FocusBorderColor::Accent => "Accent",
+            FocusBorderColor::Text => "Text",
+            FocusBorderColor::Red => "Red",
+            FocusBorderColor::Green => "Green",
+            FocusBorderColor::Yellow => "Yellow",
+            FocusBorderColor::Blue => "Blue",
+            FocusBorderColor::Magenta => "Magenta",
+            FocusBorderColor::Cyan => "Cyan",
+        }
+    }
+
+    /// The slot of the scheme's palette (`Theme::term.ansi`) that a hue names.
+    pub fn palette_slot(self) -> Option<usize> {
+        match self {
+            FocusBorderColor::Red => Some(1),
+            FocusBorderColor::Green => Some(2),
+            FocusBorderColor::Yellow => Some(3),
+            FocusBorderColor::Blue => Some(4),
+            FocusBorderColor::Magenta => Some(5),
+            FocusBorderColor::Cyan => Some(6),
+            FocusBorderColor::Default | FocusBorderColor::Accent | FocusBorderColor::Text => None,
+        }
+    }
+}
+
+/// How thick the line round the pane that has the keyboard is (`focus_border_strength`): `thin` is the one point that it always was.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum FocusBorderStrength {
+    #[default]
+    Thin,
+    Normal,
+    Strong,
+}
+
+impl FocusBorderStrength {
+    pub const ALL: [FocusBorderStrength; 3] = [FocusBorderStrength::Thin, FocusBorderStrength::Normal, FocusBorderStrength::Strong];
+
+    pub fn word(self) -> &'static str {
+        match self {
+            FocusBorderStrength::Thin => "thin",
+            FocusBorderStrength::Normal => "normal",
+            FocusBorderStrength::Strong => "strong",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            FocusBorderStrength::Thin => "Thin",
+            FocusBorderStrength::Normal => "Normal",
+            FocusBorderStrength::Strong => "Strong",
+        }
+    }
+
+    /// The line's thickness in points.
+    pub fn width(self) -> f32 {
+        match self {
+            FocusBorderStrength::Thin => 1.0,
+            FocusBorderStrength::Normal => 2.0,
+            FocusBorderStrength::Strong => 3.0,
+        }
+    }
+}
+
+/// How the line round the pane that has the keyboard goes from one pane to the next (`focus_border_animation`): `none` moves it at once, as it always
+/// did; `fade` lets it go out at the old pane while it comes in at the new one; `glide` slides it from the old pane's box to the new one's.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum FocusBorderAnimation {
+    #[default]
+    None,
+    Fade,
+    Glide,
+}
+
+impl FocusBorderAnimation {
+    pub const ALL: [FocusBorderAnimation; 3] = [FocusBorderAnimation::None, FocusBorderAnimation::Fade, FocusBorderAnimation::Glide];
+
+    pub fn word(self) -> &'static str {
+        match self {
+            FocusBorderAnimation::None => "none",
+            FocusBorderAnimation::Fade => "fade",
+            FocusBorderAnimation::Glide => "glide",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            FocusBorderAnimation::None => "None",
+            FocusBorderAnimation::Fade => "Fade",
+            FocusBorderAnimation::Glide => "Glide",
+        }
+    }
+}

@@ -3745,6 +3745,10 @@ impl SettingsView {
                 ("Fade panes that are not in front", pane_rows::FADE.0.to_string(), pane_rows::FADE.1, None),
                 ("Amount of the fade", pane_rows::FADE_AMOUNT.0.to_string(), pane_rows::FADE_AMOUNT.1, None),
                 ("Fade panes when the window is in the back", pane_rows::FADE_WINDOW.0.to_string(), pane_rows::FADE_WINDOW.1, None),
+                ("Line round the pane in front", pane_rows::BORDER_COLOUR.0.to_string(), pane_rows::BORDER_COLOUR.1, None),
+                ("Palette colour for the line", pane_rows::BORDER_PALETTE.0.to_string(), pane_rows::BORDER_PALETTE.1, None),
+                ("Strength of the line", pane_rows::BORDER_STRENGTH.0.to_string(), pane_rows::BORDER_STRENGTH.1, None),
+                ("Movement of the line", pane_rows::BORDER_ANIMATION.0.to_string(), pane_rows::BORDER_ANIMATION.1, None),
                 (
                     "Keep each pane\u{2019}s history on disk",
                     "Restores the last 5,000 lines after a restart; off deletes them".to_string(),
