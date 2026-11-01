@@ -10,6 +10,10 @@ type Names = Vec<(String, Option<String>)>;
 /// 6, above and under the mark, and the room at its left is the same: the gap round the mark is even. The picture of a tab that is
 /// closing (`chip_leaving`) has the same room, or the chip would jump when it is swapped for it.
 const MARK_ROOM: f32 = (tabs::HEIGHT - tabs::DISC) / 2.0;
+/// How wide the chip of a tab is at least, and at most, while its name is being typed. `tabs_fill` leaves the most out of what the other tabs
+/// fill, so that a name that grows never pushes the last tab out of the strip.
+const RENAMING_LEAST: f32 = 200.0;
+const RENAMING_MOST: f32 = 260.0;
 
 #[cfg(test)]
 std::thread_local! {
@@ -276,6 +280,23 @@ impl Workspace {
             // whether it stood in the last frame: `strip_cell` judges by the room the strip has without the list.
             let chip = self.chip_room();
             let cell = tabs::strip_cell(room, if self.strip_listed.get() { chip } else { 0.0 }, chip, items.len() - pinned_items + going);
+            // With `tabs_fill` the tabs that fit stretch to share the room, all of one width (`tabs::fill_width`); a tab that is being renamed is as
+            // wide as a name needs, and what it takes is not the others' to fill. Tabs that do not fit are in cells as ever.
+            let fill = (self.config.tabs_fill && cell.is_none())
+                .then(|| {
+                    let count = items.len() - pinned_items + going;
+                    let renamed = self.renaming.as_ref().is_some_and(|renaming| self.tabs.iter().any(|tab| tab.id == renaming.tab && !tab.pinned));
+                    if renamed { tabs::fill_width(room - RENAMING_MOST - tabs::GAP, count - 1) } else { tabs::fill_width(room, count) }
+                })
+                .flatten();
+            let cell = cell.or(fill);
+            // The gap of a carried tab is as wide as the tabs are while the strip fills, so it follows them as the window is made wider or narrower.
+            let live_gap = self.tab_gap.clone().map(|mut gap| {
+                if let Some(width) = fill {
+                    gap.room = width;
+                }
+                gap
+            });
             let (labels, words) = self.strip_tab_words(&agents, cx);
 
             let built: Vec<gpui_kit::AnyElement> = items.iter().map(|item| {
@@ -393,8 +414,8 @@ impl Workspace {
                     // When there are more tabs than fit, they all give way a little, down
                     // to a width at which a name can still be read; past that the strip scrolls,
                     // by whole tabs (`cell`).
-                    .min_w(px(if renaming { 200.0 } else { tabs::MIN_WIDTH }))
-                    .max_w(px(if renaming { 260.0 } else if discs && leaves.len() > 2 { 224.0 } else { 200.0 }))
+                    .min_w(px(if renaming { RENAMING_LEAST } else { tabs::MIN_WIDTH }))
+                    .max_w(px(if renaming { RENAMING_MOST } else if discs && leaves.len() > 2 { 224.0 } else { 200.0 }))
                     .flex_shrink(1.0)
                     .when_some(cell.filter(|_| !renaming && !tab.pinned), |this, cell| {
                         this.w(px(cell)).min_w(px(cell)).max_w(px(cell)).flex_none()
@@ -542,8 +563,7 @@ impl Workspace {
                 };
                 let chip = probe::named(chip, move || format!("drop-tab-{ix}"));
                 // A tab that the gap of a carried tab just passed slides to its place (`tab_gap`); where motion is not wanted it is there.
-                let slide = self
-                    .tab_gap
+                let slide = live_gap
                     .as_ref()
                     .filter(|gap| widgets::moves() && gap.carried != tab.id && gap.sliding(widgets::now()))
                     .map(|gap| (gap.offset(ix, tabs::GAP), u64::from(gap.changes)));
@@ -576,7 +596,7 @@ impl Workspace {
             let mut placed = vec![false; self.leaving.len()];
             // While a tab is carried over the row it is not in it (its ghost follows the pointer); a gap of its width stands where a drop
             // would put it, which `spacer_at` finds: the row and the place in it.
-            let gap = self.tab_gap.clone().filter(|gap| self.tabs.get(gap.from).is_some_and(|tab| tab.id == gap.carried));
+            let gap = live_gap.clone().filter(|gap| self.tabs.get(gap.from).is_some_and(|tab| tab.id == gap.carried));
             let mut spacer_at: Option<(bool, usize)> = None;
             for (item, chip) in items.iter().zip(built) {
                 let (first, pinned) = first_of(item);

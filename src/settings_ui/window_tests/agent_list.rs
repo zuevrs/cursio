@@ -90,11 +90,12 @@ fn the_rail_has_a_page_of_its_own_under_agents_with_its_five_rows_in_one_card(cx
     assert!(said(cx, &view).contains("page: rail\n"));
     // The five rows are on it, each with the control it had on the Agents page (a script presses them by these names), in a card, and in no other.
     let card = boxes.at("settings-card-0");
-    // Mended to the NEW fact (build117, t1): the rows of the vertical tabs' list stand under a heading of their own, in a second card; the
-    // five rows of the rail are all still in the first one and nothing else is in it (`rex_rail.rs`).
+    // Mended to the NEW fact (build117, t1 and t4): the rows of the vertical tabs' list stand under a heading of their own, in a second card, and
+    // the rows of the tabs (the strip's fill, the numbers, the hop of the icon) under another, in a third; the five rows of the rail are all still
+    // in the first one and nothing else is in it (`rex_rail.rs`).
     assert!(
-        boxes.has("settings-card-1") && !boxes.has("settings-card-2"),
-        "two cards, the rail's and the vertical tabs': {:?}",
+        boxes.has("settings-card-2") && !boxes.has("settings-card-3"),
+        "three cards, the rail's, the vertical tabs' and the tabs': {:?}",
         boxes.0.keys().filter(|name| name.starts_with("settings-card-")).collect::<Vec<_>>()
     );
     for control in RAIL_CONTROLS {

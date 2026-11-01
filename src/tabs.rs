@@ -206,6 +206,27 @@ pub fn cell_width(room: f32, count: usize) -> Option<f32> {
     Some(((room + GAP) / shown - GAP).floor())
 }
 
+/// The most a tab is wide when the strip stretches the tabs to fill its room (`tabs_fill`, `build117` t4): what a tab with a name and a tile has
+/// at most today, so that no tab is wider than it could be and its text and close button stand as they stand.
+pub const FILL_MOST: f32 = 200.0;
+/// What a strip that fills keeps free after its last tab, so that there is still a place in the bar to take the window by.
+pub const FILL_KEEPS: f32 = 24.0;
+
+/// How wide each of `count` tabs is when the strip stretches them to fill `room` (`tabs_fill`): all of one width, from the least a tab has in the
+/// strip (`CROWDED_WIDTH`) to its most (`FILL_MOST`), a whole number of points as `cell_width` makes them, with `FILL_KEEPS` left over. `None`
+/// where there is nothing to stretch: no tab, no room measured yet, or tabs that do not fit at the least, which `cell_width` shares the room
+/// out to (the strip's own rule for crowded tabs is not touched).
+pub fn fill_width(room: f32, count: usize) -> Option<f32> {
+    let room = room - FILL_KEEPS;
+    if count == 0 || room < CROWDED_WIDTH {
+        return None;
+    }
+    let needed = count as f32 * CROWDED_WIDTH + (count - 1) as f32 * GAP;
+    if needed > room {
+        return None;
+    }
+    Some((((room + GAP) / count as f32 - GAP).floor()).clamp(CROWDED_WIDTH, FILL_MOST))
+}
 /// `cell_width` for the room that the last frame measured for the strip (`measured`: the strip and the free space after it, in design points),
 /// judged as the strip will stand once the list of all tabs beside it has taken its room (`chip`: what it takes while it stands, the gap
 /// before it too, as it was measured the last time it was drawn; `ALL_TABS_ROOM` before that). `taken` is what the list took of `measured`
@@ -1471,3 +1492,5 @@ mod tests {
 
 #[cfg(test)]
 mod text_folding_tests;
+#[cfg(test)]
+mod fill_tests;

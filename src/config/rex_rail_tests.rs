@@ -194,3 +194,28 @@ fn the_reference_tells_tab_icon_colour() {
     }
 }
 
+// ---- t4: tabs_fill ----------------------------------------------------------------------------------------------------------------------------
+
+#[test]
+fn tabs_fill_is_off_until_the_person_turns_it_on() {
+    a_flat_switch_is_off_until_it_is_turned_on("tabs_fill", |config| config.tabs_fill);
+}
+
+#[test]
+fn the_switch_for_the_strip_is_a_key_at_the_top_that_the_settings_write() {
+    a_flat_switch_is_written_at_the_top("tabs_fill", Pick::TabsFill, |config| config.tabs_fill);
+}
+
+#[test]
+fn a_wrong_word_for_tabs_fill_costs_that_key_and_not_the_file() {
+    a_wrong_word_costs_the_key_and_not_the_file("tabs_fill", |config| config.tabs_fill);
+}
+
+#[test]
+fn the_reference_tells_tabs_fill() {
+    let row = reference_row("tabs_fill");
+    for word in ["`false`", "stretch", "all of one width", "120 points", "200 points", "24 points are kept free", "the plus stays after the last tab", "no close button is taken away", "being renamed", "in cells as it always was", "gap as wide as the others", "not changed by it", "Settings, Rail", "`Fill the strip`"] {
+        assert!(row.contains(word), "the row of tabs_fill does not say {word}: {row}");
+    }
+}
+
