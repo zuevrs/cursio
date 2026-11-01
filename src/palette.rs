@@ -378,6 +378,9 @@ pub enum Command {
     /// The settings, at the row that says which Option key sends Alt and which types the layout's characters (`terminal.option_as_meta`), the
     /// page taken to the row and the row lit: Alt, Special, Left, Right or Auto (`build116`, t1).
     ChangeOptionKeyBehavior,
+    /// The settings, at the row of the time between the cursor's blinks (`terminal.cursor_blink_interval`), the page taken to the row and the row
+    /// lit (`build116`, t5).
+    ChangeCursorBlinkInterval,
 }
 
 impl Command {
@@ -535,6 +538,7 @@ impl Command {
         Command::CopyVersionInfo,
         Command::TogglePaneStyle,
         Command::ChangeOptionKeyBehavior,
+        Command::ChangeCursorBlinkInterval,
     ];
 
     pub fn title(self) -> &'static str {
@@ -692,6 +696,7 @@ impl Command {
             Command::CopyVersionInfo => "Copy version info",
             Command::TogglePaneStyle => "Use compact pane heads",
             Command::ChangeOptionKeyBehavior => "Change option key behavior",
+            Command::ChangeCursorBlinkInterval => "Change cursor blink interval",
         }
     }
 
@@ -869,6 +874,7 @@ impl Command {
             | Command::ContinueFromSummary
             | Command::CopyPaneNumber
             | Command::ChangeOptionKeyBehavior
+            | Command::ChangeCursorBlinkInterval
             | Command::RestartShell => return None,
             Command::ZoomPane | Command::UnzoomPane => "zoom-pane",
             Command::PopOutPane | Command::ReturnPaneToSplit => "pop-out-pane",
@@ -1073,6 +1079,7 @@ impl Command {
             Command::CopyVersionInfo => "copy version info build about which commit macos system arm64 chip issue bug report paste clipboard cursio",
             Command::TogglePaneStyle => "toggle pane style compact comfortable head header title bar tight spacing dense roomy panes padding lower smaller",
             Command::ChangeOptionKeyBehavior => "option key alt meta escape special characters accents left right side auto layout keyboard dead keys sends types terminal",
+            Command::ChangeCursorBlinkInterval => "cursor blink interval speed milliseconds ms slow fast custom rate delay time between blinks caret terminal",
         }
     }
 }

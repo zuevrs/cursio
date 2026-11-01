@@ -83,6 +83,13 @@ pub fn took_secs(secs: impl Into<i128>) -> String {
     took(Duration::from_secs(whole(secs)))
 }
 
+/// A count of milliseconds in its one unit, on the same ladder (no space): `530ms`, `1050ms`. It is for a setting that is kept in them
+/// (`cursor_blink_interval`): the number a person presses toward must read as the file says it, so it is never turned into tenths of a second
+/// (`took` cuts tenths, and says `<1s` for all that is under a second).
+pub fn millis(ms: impl Into<i128>) -> String {
+    format!("{}ms", whole(ms))
+}
+
 /// How long since: `just now` for less than a minute, `5m ago`, `2h ago`, `yesterday` for the day after the first, then `3d ago`, `3w ago`,
 /// `4mo ago` and `1y ago`. It is a whole phrase: a line says `finished {}` and not `finished {} ago`.
 pub fn ago(secs: impl Into<i128>) -> String {
@@ -101,6 +108,8 @@ pub fn ago_at(now: SystemTime, then: SystemTime) -> String {
 
 #[cfg(test)]
 mod hostile_tests;
+#[cfg(test)]
+mod millis_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

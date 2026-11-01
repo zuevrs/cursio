@@ -208,6 +208,9 @@ pub struct Imported {
     /// Which Option key is Alt, where the other terminal says it by side (`terminal.option_as_meta` in a word). Whoever sets it sets
     /// `option_as_meta` too (`set_option_key`), so a reader that knows only the yes or no is not left without.
     pub option_key: Option<OptionKey>,
+    /// How long the cursor is lit and then dark, in milliseconds, where the other terminal says it and it is a time that Cursio's cursor can have
+    /// (`terminal.cursor_blink_interval`, 100 to 2000; the speed is then `custom`).
+    pub cursor_blink_interval: Option<u32>,
 }
 
 impl Imported {
@@ -234,6 +237,7 @@ impl Imported {
             cell_width: None,
             thicken: None,
             option_key: None,
+            cursor_blink_interval: None,
         }
     }
 
@@ -255,12 +259,23 @@ impl Imported {
         }
     }
 
-    /// How fast the cursor blinks, in the other terminal's own word for it (`WezTerm: blink rate`, `Alacritty: blink interval`) and number: Cursio's
-    /// cursor blinks at one rate and no setting changes it, so the number is said as skipped and not dropped without a word (b330).
+    /// How fast the cursor blinks, in the other terminal's own word for it (`WezTerm: blink rate`, `Alacritty: blink interval`) and number, in
+    /// milliseconds between one change and the next, which is what Cursio's `cursor_blink_interval` is too. A number that a cursor of Cursio's can
+    /// have (100 to 2000) is brought in; any other is said as skipped and not dropped without a word (b330).
+    pub(crate) fn set_blink_interval(&mut self, word: &str, ms: f64) {
+        let (least, most) = (f64::from(crate::config::BLINK_INTERVALS.0), f64::from(crate::config::BLINK_INTERVALS.1));
+        if ms.is_finite() && (least..=most).contains(&ms) {
+            self.cursor_blink_interval = Some(ms.round() as u32);
+        } else {
+            self.skip_blink_timing(word, &format!("{} ms", if ms.is_finite() { ms as i64 } else { 0 }));
+        }
+    }
+
+    /// A blink time that Cursio's cursor cannot have, said as skipped with the times it can.
     pub(crate) fn skip_blink_timing(&mut self, word: &str, said: &str) {
         self.skip(
             format!("cursor {word} ({said})"),
-            "Cursio's cursor blinks at one rate, a beat of a little over a second, and no setting changes it",
+            "Cursio's cursor can be lit and dark for 100 to 2000 ms: Settings, Terminal, Cursor, Blink interval",
         );
     }
 
@@ -383,6 +398,7 @@ impl Imported {
             && self.cursor_blink.is_none()
             && self.cell_width.is_none()
             && self.thicken.is_none()
+            && self.cursor_blink_interval.is_none()
     }
 
     /// The name the colours are given in Cursio's list of looks.
@@ -440,6 +456,9 @@ impl Imported {
                     CursorBlink::Auto => "when a program asks for it".into(),
                 },
             ));
+        }
+        if let Some(ms) = self.cursor_blink_interval {
+            lines.push(("Cursor blink interval", format!("{ms} ms")));
         }
         if let Some(width) = self.cell_width {
             lines.push(("Cell width", width.word()));
@@ -993,6 +1012,9 @@ pub fn plan(imported: &Imported) -> Plan {
     if let Some(blink) = imported.cursor_blink {
         picks.push(Pick::CursorBlink(blink));
     }
+    if let Some(ms) = imported.cursor_blink_interval {
+        picks.push(Pick::CursorBlinkInterval(ms));
+    }
     if let Some(width) = imported.cell_width {
         picks.push(Pick::FontCellWidth(width));
     }
@@ -1213,7 +1235,7 @@ fn json_of(imported: &Imported, path: &Path) -> serde_json::Value {
         "option_as_meta": imported.option_as_meta,
         "option_key": imported.option_key.map(OptionKey::word),
         "copy_on_select": imported.copy_on_select,
-        "cursor": { "shape": imported.cursor_shape.map(CursorShapeSetting::word), "blink": imported.cursor_blink.map(CursorBlink::word) },
+        "cursor": { "shape": imported.cursor_shape.map(CursorShapeSetting::word), "blink": imported.cursor_blink.map(CursorBlink::word), "blink_interval": imported.cursor_blink_interval },
         "keybinds": imported.keybinds_note,
         "skipped": imported.skipped.iter().map(|skipped| serde_json::json!({ "what": skipped.what, "why": skipped.why })).collect::<Vec<_>>(),
         "notes": imported.notes,

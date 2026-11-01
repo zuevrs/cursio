@@ -25,12 +25,19 @@ pub struct Keys {
     pub blink: CursorBlink,
     /// Whether a blink fades. It does nothing while the cursor does not blink.
     pub fade: bool,
+    /// How long a blinking cursor is lit, and then dark (`cursor_blink_speed`, `cursor_blink_interval`): `HALF` unless the config says otherwise.
+    pub half: Duration,
 }
 
 impl Keys {
     /// What the config says.
     pub fn of(config: &TerminalConfig) -> Keys {
-        Keys { shape: config.cursor_shape, blink: config.cursor_blink, fade: config.cursor_fade }
+        Keys {
+            shape: config.cursor_shape,
+            blink: config.cursor_blink,
+            fade: config.cursor_fade,
+            half: Duration::from_millis(u64::from(config.blink_half_ms())),
+        }
     }
 }
 
@@ -162,12 +169,19 @@ impl Drawn {
     }
 }
 
-/// The whole period of the blink, there and back: a second and 60 thousandths, the caret of Tern's editor (`sf-blink 1.06s`). A cursor is lit
-/// for half of it and dark for the other half. It is one number so that the pane's blink and the schedule that the tests pin cannot differ.
+/// The whole period of the blink at the usual speed, there and back: a second and 60 thousandths, the caret of Tern's editor (`sf-blink 1.06s`). A
+/// cursor is lit for half of it and dark for the other half. The tests pin it, and `HALF` is what `cursor_blink_speed = "normal"` is to the millisecond.
+#[cfg(test)]
 pub const PERIOD: Duration = Duration::from_millis(1060);
 
-/// Half a period: how long the cursor is dark, and how long it is lit again, once it blinks.
+/// Half a period at the usual speed: how long the cursor is dark, and how long it is lit again, once it blinks. `cursor_blink_speed` and
+/// `cursor_blink_interval` change it (`Keys::half`), and the functions below that end in `_by` take the half they are to count in.
 pub const HALF: Duration = Duration::from_millis(530);
+
+/// A half that is never nothing: the arithmetic below divides by it.
+fn held(half: Duration) -> Duration {
+    half.max(Duration::from_millis(1))
+}
 
 /// Whether a cursor of the setting `setting` blinks when the program asks for a blinking one (`asked`) or a steady one.
 pub fn blinks(setting: CursorBlink, asked: bool) -> bool {
@@ -181,19 +195,33 @@ pub fn blinks(setting: CursorBlink, asked: bool) -> bool {
 /// Whether a cursor that blinks is lit `since` the moment it was last made solid (a key, a paste, a move of the cursor, or the blink's own
 /// beginning). It is solid for a whole period first, so that a person who types never sees it go while the keys come; then it goes dark for half a
 /// period, is lit for half, and so on.
-pub fn is_lit(since: Duration) -> bool {
-    match since.checked_sub(PERIOD) {
+pub fn is_lit_by(half: Duration, since: Duration) -> bool {
+    let half = held(half);
+    match since.checked_sub(half * 2) {
         None => true,
-        Some(after) => (after.as_nanos() / HALF.as_nanos()) % 2 == 1,
+        Some(after) => (after.as_nanos() / half.as_nanos()) % 2 == 1,
     }
 }
 
-/// How long it is from `since` to the next time that `is_lit` changes: the time that the next frame is asked for.
-pub fn next_edge(since: Duration) -> Duration {
-    match since.checked_sub(PERIOD) {
-        None => PERIOD - since,
-        Some(after) => HALF - Duration::from_nanos((after.as_nanos() % HALF.as_nanos()) as u64),
+/// `is_lit_by` at the usual speed.
+#[cfg(test)]
+pub fn is_lit(since: Duration) -> bool {
+    is_lit_by(HALF, since)
+}
+
+/// How long it is from `since` to the next time that `is_lit_by` changes: the time that the next frame is asked for.
+pub fn next_edge_by(half: Duration, since: Duration) -> Duration {
+    let half = held(half);
+    match since.checked_sub(half * 2) {
+        None => half * 2 - since,
+        Some(after) => half - Duration::from_nanos((after.as_nanos() % half.as_nanos()) as u64),
     }
+}
+
+/// `next_edge_by` at the usual speed.
+#[cfg(test)]
+pub fn next_edge(since: Duration) -> Duration {
+    next_edge_by(HALF, since)
 }
 
 /// How the cursor comes back when it fades: Tern's smooth blink brings it in over a tenth of a second (`opacity 0.1s`), which is what the window's
@@ -210,21 +238,45 @@ pub const FRAME: Duration = Duration::from_millis(16);
 
 /// Where `since` is in the blink, once it blinks: the time since the last edge, and whether that edge brought the cursor back (`true`) or took it
 /// away. None while the cursor is in its first, solid period.
+fn last_edge_by(half: Duration, since: Duration) -> Option<(Duration, bool)> {
+    let half = held(half);
+    let after = since.checked_sub(half * 2)?;
+    let into = Duration::from_nanos((after.as_nanos() % half.as_nanos()) as u64);
+    Some((into, (after.as_nanos() / half.as_nanos()) % 2 == 1))
+}
+
+/// `last_edge_by` at the usual speed.
+#[cfg(test)]
 fn last_edge(since: Duration) -> Option<(Duration, bool)> {
-    let after = since.checked_sub(PERIOD)?;
-    let into = Duration::from_nanos((after.as_nanos() % HALF.as_nanos()) as u64);
-    Some((into, (after.as_nanos() / HALF.as_nanos()) % 2 == 1))
+    last_edge_by(HALF, since)
+}
+
+/// How long the fade's two eases (in, out) last in a blink of this half. From the usual half up they are what they always were; in a quicker blink
+/// they are shorter in the same proportion, so that an ease is over before the next edge whatever the speed.
+fn eases(half: Duration) -> (Duration, Duration) {
+    if half >= HALF {
+        return (FADE_IN.time, FADE_OUT.time);
+    }
+    let share = half.as_secs_f64() / HALF.as_secs_f64();
+    (FADE_IN.time.mul_f64(share), FADE_OUT.time.mul_f64(share))
 }
 
 /// How much of a cursor that fades is drawn `since` it was last made solid: all of it for a period; then it eases out over `FADE_OUT` after the
 /// edge that takes it away and stays dark for the rest of the half; it eases in over `FADE_IN` after the edge that brings it back and stays lit.
 /// An ease ends exactly at 0 or at 1, so that a cursor never rests half drawn.
-pub fn alpha_at(since: Duration) -> f32 {
-    match last_edge(since) {
+pub fn alpha_at_by(half: Duration, since: Duration) -> f32 {
+    let (ease_in, ease_out) = eases(held(half));
+    match last_edge_by(half, since) {
         None => 1.0,
-        Some((into, true)) => FADE_IN.curve.at(into.as_secs_f32() / FADE_IN.time.as_secs_f32()),
-        Some((into, false)) => 1.0 - FADE_OUT.curve.at(into.as_secs_f32() / FADE_OUT.time.as_secs_f32()),
+        Some((into, true)) => FADE_IN.curve.at(into.as_secs_f32() / ease_in.as_secs_f32()),
+        Some((into, false)) => 1.0 - FADE_OUT.curve.at(into.as_secs_f32() / ease_out.as_secs_f32()),
     }
+}
+
+/// `alpha_at_by` at the usual speed.
+#[cfg(test)]
+pub fn alpha_at(since: Duration) -> f32 {
+    alpha_at_by(HALF, since)
 }
 
 /// How long it is from `since` to the next frame of a cursor that fades. While one of the two eases runs, frames are asked for at the steps of
@@ -233,15 +285,23 @@ pub fn alpha_at(since: Duration) -> f32 {
 ///
 /// The steps are fixed by the edge, never by the time of the frame that asks: a frame that the window draws for another reason (output, a mouse, a
 /// spinner elsewhere) asks for the same next time as the one before it, so it moves no timer and adds no frame.
-pub fn next_frame(since: Duration) -> Duration {
-    let Some((into, back)) = last_edge(since) else { return PERIOD + FRAME - since };
-    let ease = if back { FADE_IN.time } else { FADE_OUT.time };
+pub fn next_frame_by(half: Duration, since: Duration) -> Duration {
+    let half = held(half);
+    let Some((into, back)) = last_edge_by(half, since) else { return half * 2 + FRAME - since };
+    let (ease_in, ease_out) = eases(half);
+    let ease = if back { ease_in } else { ease_out };
     if into >= ease {
-        return HALF - into + FRAME;
+        return half - into + FRAME;
     }
     let steps = into.as_nanos() / FRAME.as_nanos() + 1;
     let step = Duration::from_nanos((steps * FRAME.as_nanos()) as u64);
     step.min(ease) - into
+}
+
+/// `next_frame_by` at the usual speed.
+#[cfg(test)]
+pub fn next_frame(since: Duration) -> Duration {
+    next_frame_by(HALF, since)
 }
 
 /// What a frame of the blink draws, and what asks for the next one.
@@ -263,14 +323,20 @@ pub enum Next {
 
 /// The beat `since` the cursor was last made solid, when it may blink (`blinking`) and whether it fades (`fade`: the key does nothing for a cursor
 /// that does not blink).
-pub fn beat(blinking: bool, fade: bool, since: Duration) -> Beat {
+pub fn beat_by(half: Duration, blinking: bool, fade: bool, since: Duration) -> Beat {
     if !blinking {
         return Beat { alpha: 1.0, next: Next::Nothing };
     }
     if fade {
-        return Beat { alpha: alpha_at(since), next: Next::After(next_frame(since)) };
+        return Beat { alpha: alpha_at_by(half, since), next: Next::After(next_frame_by(half, since)) };
     }
-    Beat { alpha: if is_lit(since) { 1.0 } else { 0.0 }, next: Next::After(next_edge(since)) }
+    Beat { alpha: if is_lit_by(half, since) { 1.0 } else { 0.0 }, next: Next::After(next_edge_by(half, since)) }
+}
+
+/// `beat_by` at the usual speed.
+#[cfg(test)]
+pub fn beat(blinking: bool, fade: bool, since: Duration) -> Beat {
+    beat_by(HALF, blinking, fade, since)
 }
 
 /// What time it is for the blink: the executor's clock, the one that the task's timer sleeps by, so that a frame that a task asked for never reads
@@ -336,7 +402,7 @@ impl Cursor {
         }
         self.running = blinking;
         let since = now.saturating_duration_since(self.anchor.unwrap_or(now));
-        let beat = beat(blinking, self.keys.fade, since);
+        let beat = beat_by(self.keys.half, blinking, self.keys.fade, since);
         match beat.next {
             Next::After(wait) => {
                 let due = now + wait;
@@ -393,3 +459,5 @@ mod tests;
 mod window_tests;
 #[cfg(test)]
 mod capsule_tests;
+#[cfg(test)]
+mod rex_blink_tests;

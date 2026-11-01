@@ -87,15 +87,20 @@ fn wezterm_brings_the_shape_of_its_default_cursor_and_what_its_blink_rate_means(
     }
     let underline = wezterm::parse("config.default_cursor_style = 'BlinkingUnderline'\n");
     assert_eq!(underline.cursor_shape, Some(CursorShapeSetting::Underline));
-    // A rate of 0 is no blink whatever the style says, which is Cursio's `off`; the default rate says nothing; any other is said as skipped.
+    // A rate of 0 is no blink whatever the style says, which is Cursio's `off`; the default rate says nothing; any other is the time between blinks, which is
+    // brought in where Cursio's cursor can have it (100 to 2000 ms: `cursor_blink_interval`) and said as skipped where it cannot (build116, t5).
     let none = wezterm::parse("config.default_cursor_style = 'BlinkingBar'\nconfig.cursor_blink_rate = 0\n");
     assert_eq!((none.cursor_shape, none.cursor_blink), (Some(CursorShapeSetting::Bar), Some(CursorBlink::Off)));
     assert!(skipped(&none).is_empty(), "{:?}", none.skipped);
     let normal = wezterm::parse("config.cursor_blink_rate = 800\n");
     assert!(skipped(&normal).is_empty() && normal.cursor_blink.is_none(), "{:?}", normal.skipped);
     let quick = wezterm::parse("config.default_cursor_style = 'BlinkingBar'\nconfig.cursor_blink_rate = 500\n");
-    assert_eq!(skipped(&quick), ["cursor blink (BlinkingBar)", "cursor blink rate (500 ms)"]);
-    assert!(quick.skipped[1].why.contains("one rate"), "{:?}", quick.skipped);
+    assert_eq!(skipped(&quick), ["cursor blink (BlinkingBar)"]);
+    assert_eq!(quick.cursor_blink_interval, Some(500), "a rate that a cursor can have is brought in");
+    let slow = wezterm::parse("config.cursor_blink_rate = 5000\n");
+    assert_eq!(slow.cursor_blink_interval, None);
+    assert_eq!(skipped(&slow), ["cursor blink rate (5000 ms)"]);
+    assert!(slow.skipped[0].why.contains("100 to 2000"), "{:?}", slow.skipped);
     // A word that is not one of the six, and a style that is computed (which is never run), stay told.
     let odd = wezterm::parse("config.default_cursor_style = 'Triangle'\n");
     assert_eq!((odd.cursor_shape, odd.cursor_blink), (None, None));
@@ -106,15 +111,21 @@ fn wezterm_brings_the_shape_of_its_default_cursor_and_what_its_blink_rate_means(
 }
 
 #[test]
-fn alacritty_says_its_blink_interval_is_not_brought_in_either_of_its_files() {
+fn alacritty_brings_its_blink_interval_in_from_either_of_its_files_when_a_cursor_can_have_it() {
     let toml = alacritty::parse_toml("[cursor]\nblink_interval = 500\n[cursor.style]\nshape = \"Beam\"\nblinking = \"Always\"\n", &|_| None);
     assert_eq!((toml.cursor_shape, toml.cursor_blink), (Some(CursorShapeSetting::Bar), Some(CursorBlink::On)));
-    assert_eq!(skipped(&toml), ["cursor blink interval (500 ms)"]);
-    assert!(toml.skipped[0].why.contains("one rate"), "{:?}", toml.skipped);
+    assert!(skipped(&toml).is_empty(), "{:?}", toml.skipped);
+    assert_eq!(toml.cursor_blink_interval, Some(500));
     // The older file keeps the interval under `cursor:` too.
     let yaml = alacritty::parse_yaml("cursor:\n  style:\n    shape: Beam\n    blinking: Always\n  blink_interval: 500\n");
     assert_eq!((yaml.cursor_shape, yaml.cursor_blink), (Some(CursorShapeSetting::Bar), Some(CursorBlink::On)));
-    assert_eq!(skipped(&yaml), ["cursor blink interval (500 ms)"]);
+    assert!(skipped(&yaml).is_empty(), "{:?}", yaml.skipped);
+    assert_eq!(yaml.cursor_blink_interval, Some(500));
+    // A time that no cursor of Cursio's has is said as skipped, with the times it can have.
+    let short = alacritty::parse_toml("[cursor]\nblink_interval = 50\n", &|_| None);
+    assert_eq!(short.cursor_blink_interval, None);
+    assert_eq!(skipped(&short), ["cursor blink interval (50 ms)"]);
+    assert!(short.skipped[0].why.contains("100 to 2000"), "{:?}", short.skipped);
     // A file with no interval says nothing of it, and an interval that is not a number is not told as one.
     let silent = alacritty::parse_toml("[cursor.style]\nshape = \"Beam\"\n", &|_| None);
     assert!(skipped(&silent).is_empty(), "{:?}", silent.skipped);

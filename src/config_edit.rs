@@ -398,6 +398,11 @@ pub enum Pick {
     /// Which Option key sends Alt (`terminal.option_as_meta`): `alt` and `special` are written as the yes and no that every Cursio reads, the
     /// others as their word.
     OptionKey(config::OptionKey),
+    /// How fast a blinking cursor blinks: slow, normal, fast or custom (`terminal.cursor_blink_speed`).
+    CursorBlinkSpeed(config::CursorBlinkSpeed),
+    /// The time, in milliseconds, that a blinking cursor is lit and then dark (`terminal.cursor_blink_interval`); it also makes the speed `custom`,
+    /// or the number would change nothing.
+    CursorBlinkInterval(u32),
 }
 
 /// A number as it is written in the file: what was clicked to, and not the
@@ -685,6 +690,11 @@ impl Pick {
             Pick::OptionKey(config::OptionKey::Alt) => one("terminal", "option_as_meta", Setting::Bool(true)),
             Pick::OptionKey(config::OptionKey::Special) => one("terminal", "option_as_meta", Setting::Bool(false)),
             Pick::OptionKey(key) => one("terminal", "option_as_meta", Setting::Text(key.word().to_string())),
+            Pick::CursorBlinkSpeed(speed) => one("terminal", "cursor_blink_speed", Setting::Text(speed.word().to_string())),
+            Pick::CursorBlinkInterval(ms) => vec![
+                Change::Set { table: "terminal", key: "cursor_blink_interval", value: Setting::Int(i64::from(*ms)) },
+                Change::Set { table: "terminal", key: "cursor_blink_speed", value: Setting::Text(config::CursorBlinkSpeed::Custom.word().to_string()) },
+            ],
         }
     }
 
