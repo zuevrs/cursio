@@ -123,6 +123,11 @@ pub(super) const MOST_TALK: usize = 1 << 20;
 /// the pipes' own size, and is passed on at once. A pipe that a child of the agent holds open is not waited for longer.
 const LAST_WORDS: Duration = Duration::from_millis(500);
 
+/// How long an agent whose output is shut (what it says can be heard no more) is given to end by itself: one that does ends within
+/// moments, and its end is told with the code it ended with. One that lives on is told gone when this is over, since nothing it could
+/// answer would reach the engine, and the request that waits for its answer would wait for as long as it lives (`when_mute`).
+const MUTE_WAIT: Duration = Duration::from_secs(3);
+
 /// Each line that `reader` gives, as text, until it ends or `each` says to stop by returning false: it is given the line, and
 /// whether it was longer than `most` bytes, in which case it is the first `most` bytes of it and the rest was let go of. A
 /// line that is not UTF-8 is a line all the same, with `\u{fffd}` for what is not: to stop at the first one is to stop hearing an
@@ -571,6 +576,7 @@ pub(super) fn start_agent_in(start: &Start, tx: &mpsc::Sender<Ev>, backlog: &Arc
         each_line(errors, MOST_TALK, |line, _| log_retired.load(Ordering::Acquire) || log_backlog.send(&log_tx, Ev::Log(line), &log_retired));
     });
     let (says_tx, says_retired, says_backlog, says_bridge, says_to) = (tx.clone(), retired.clone(), backlog.clone(), bridge, to.clone());
+    let (mute_tx, mute_retired) = (tx.clone(), retired.clone());
     let says = std::thread::spawn(move || {
         // Once it is let go of, what it says is emptied and not heard (an agent whose pipe is full is stuck, not gone).
         each_line(from_agent, MOST_MESSAGE, |line, long| {
@@ -617,6 +623,8 @@ pub(super) fn start_agent_in(start: &Start, tx: &mpsc::Sender<Ev>, backlog: &Arc
                 says_backlog.send(&says_tx, event_of(line, long), &says_retired)
             }
         });
+        // Its output is shut. If the agent ends with it, the thread that waits for the agent says so; if it does not, it is said here.
+        when_mute(mute_tx, mute_retired);
     });
     let (end_tx, end_retired) = (tx.clone(), retired.clone());
     std::thread::spawn(move || {
@@ -635,6 +643,25 @@ pub(super) fn start_agent_in(start: &Start, tx: &mpsc::Sender<Ev>, backlog: &Arc
         }
     });
     Ok(Agent { pid, to, retired, account })
+}
+
+/// An agent whose output is shut and that is not gone: after `MUTE_WAIT` it is told gone, once (the guard is the one that its own end
+/// goes by), so that the turn that waits for it ends with words and a person can begin it again. What ends the agent is the end of its
+/// group, which the run does when it is told (`end_group`), as for any agent that is gone.
+fn when_mute(tx: mpsc::Sender<Ev>, retired: Arc<AtomicBool>) {
+    std::thread::spawn(move || {
+        let until = Instant::now() + MUTE_WAIT;
+        while Instant::now() < until {
+            // Let go of, or ended already: nothing is left to tell.
+            if retired.load(Ordering::Acquire) {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        if !retired.swap(true, Ordering::AcqRel) {
+            let _ = tx.send(Ev::Gone(None));
+        }
+    });
 }
 
 /// Begins the agent again, for the engine that asked it (`Out::Restart`): the new one is run, the old one is let go of, and the event that
@@ -1406,6 +1433,59 @@ mod tests {
         assert!(heard.iter().any(|said| said == "log: and this"), "{heard:?}");
         assert_eq!(heard.last().map(String::as_str), Some("gone: Some(3)"), "{heard:?}");
         assert!(took < crate::testkit::slack_below(Duration::from_secs(10), Duration::from_secs(30)), "its end was waited for for {took:?}");
+    }
+
+    /// An event of the engine as a word, for what the tests below look at.
+    fn word_of(ev: &Ev) -> String {
+        match ev {
+            Ev::Gone(code) => format!("gone: {code:?}"),
+            Ev::Noise(text) => format!("noise: {text}"),
+            Ev::Log(text) => format!("log: {text}"),
+            _ => "other".to_string(),
+        }
+    }
+
+    /// (B1) The end of an agent that shut its output and lives on is told after a short wait, as it is told when it ends: nothing it
+    /// could say can be heard any more, and a request that waits for its answer would wait for as long as it lives.
+    #[test]
+    fn an_agent_that_shut_its_output_and_lives_on_is_told_gone_within_moments_and_not_when_it_ends() {
+        let (tx, rx) = mpsc::channel();
+        // The shell shuts its standard output and then sleeps for half a minute, with its input open: it says nothing and ends in 30 s.
+        let agent = start_agent(&words(&["sh", "-c", "exec 1>&-; sleep 30"]), &std::env::temp_dir(), &tx, &roomy()).unwrap();
+        let began = Instant::now();
+        let bound = crate::testkit::slack_below(Duration::from_secs(10), Duration::from_secs(30));
+        let mut heard = Vec::new();
+        while let Ok(ev) = rx.recv_timeout(bound) {
+            heard.push(word_of(&ev));
+            if matches!(ev, Ev::Gone(_)) {
+                break;
+            }
+        }
+        let took = began.elapsed();
+        // The group of the agent that was started here is the test's own, and is ended.
+        let _ = os_process::kill_hard_group(agent.pid);
+        assert_eq!(heard.last().map(String::as_str), Some("gone: None"), "no end was told within {bound:?}: {heard:?}");
+        assert!(took < bound, "its end was told after {took:?}");
+    }
+
+    /// (B1) It is told once: an agent that shut its output and then ended by itself, a moment after, is one end and not two.
+    #[test]
+    fn an_agent_that_shut_its_output_and_ended_a_moment_after_is_told_gone_once() {
+        let (tx, rx) = mpsc::channel();
+        let agent = start_agent(&words(&["sh", "-c", "exec 1>&-; sleep 1; exit 4"]), &std::env::temp_dir(), &tx, &roomy()).unwrap();
+        // Everything that is told in the time that the stand-in needs and that a late second end would need after it.
+        let until = Instant::now() + crate::testkit::slack_for(Duration::from_secs(8));
+        let mut ends = Vec::new();
+        while let Some(wait) = until.checked_duration_since(Instant::now()) {
+            if let Ok(ev) = rx.recv_timeout(wait.min(Duration::from_millis(200)))
+                && matches!(ev, Ev::Gone(_))
+            {
+                ends.push(word_of(&ev));
+            }
+        }
+        let _ = os_process::kill_hard_group(agent.pid);
+        assert_eq!(ends.len(), 1, "one end: {ends:?}");
+        assert!(ends[0] == "gone: Some(4)" || ends[0] == "gone: None", "{ends:?}");
     }
 
     #[test]
