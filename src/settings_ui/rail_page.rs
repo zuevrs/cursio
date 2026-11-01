@@ -32,6 +32,7 @@ impl SettingsView {
             cx,
         );
         let outside = self.switch("rail-outside", config.rail.outside, Pick::RailOutside, cx);
+        let activity_idle = self.switch("activity-idle", config.activity_idle, Pick::ActivityIdle, cx);
         let middle = named(
             widgets::button("rail-position-middle", "Middle", Kind::Secondary, self.theme)
                 .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::RailMiddle))),
@@ -57,6 +58,14 @@ impl SettingsView {
                 "In iTerm or an editor’s terminal, once set up",
                 "outside elsewhere iterm cursor vscode terminal ssh under the others with the app they run in",
                 outside,
+            ),
+            Item::Heading("Vertical tabs"),
+            Item::About("The eye at the top of the list shows only the tabs where something goes on. These say what counts as that."),
+            self.row(
+                "Idle processes in activity",
+                "Also a tab with a program running, and one whose program ended until you see it",
+                "activity idle processes eye only what the agents do vertical tabs list program running ended finished quiet seen shell cargo make npm build server",
+                activity_idle,
             ),
         ]
     }

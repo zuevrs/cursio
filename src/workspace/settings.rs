@@ -247,6 +247,13 @@ impl Workspace {
             crate::design::set_pane_style(new.pane_style);
             cx.notify();
         }
+        if new.activity_idle != old.activity_idle {
+            // The list of what goes on keeps the tabs of programs, or lets them go (`idle_tabs.rs`); what was seen is forgotten with it.
+            if !new.activity_idle {
+                self.sidebar.idle.clear();
+            }
+            cx.notify();
+        }
         if (new.font.size - old.font.size).abs() > f32::EPSILON {
             self.default_font_size = new.font.size.clamp(FONT_MIN, FONT_MAX);
             self.set_font_size(self.default_font_size, cx);

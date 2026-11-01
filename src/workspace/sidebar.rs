@@ -149,6 +149,8 @@ pub(super) struct SidebarState {
     /// How many times the end of a hold drew the window again: what a test reads of the timer that `tab_hook` starts for it.
     #[cfg(test)]
     pub(super) hold_ends: u32,
+    /// The programs that the list of what goes on keeps a tab for, while `activity_idle` is on (`idle_tabs.rs`): in memory, never saved.
+    pub(super) idle: super::idle_tabs::IdleTabs,
 }
 
 /// A sidebar that came or went: the width it had and has now (none is 0), and which time it was.
@@ -203,6 +205,7 @@ impl SidebarState {
             swipe: Default::default(),
             #[cfg(test)]
             hold_ends: 0,
+            idle: Default::default(),
         }
     }
 
@@ -641,6 +644,10 @@ impl Workspace {
                 let agent = lead.and_then(|badge| agent_of(badge.pane));
                 let look = lead.map_or(rail::Look::Idle, |badge| badge.look);
                 let (title, folder) = self.tab_label(ix, cx);
+                let agent_count = leaves.iter().filter(|id| agent_of(**id).is_some()).count();
+                // What a tab with no agent in it has going on, for the list of what goes on (`activity_idle`, `idle_tabs.rs`): nothing unless the
+                // switch and the eye are both on.
+                let (idle, idle_held) = if agent_count == 0 { self.tab_idle(&leaves) } else { Default::default() };
                 // Why the pane that speaks for the tab waits for the person, where the window knows: the bare `Needs you` says it (`reason.rs`).
                 let reason = lead.and_then(|badge| self.reason_of_pane(badge.pane)).filter(|_| look == rail::Look::Waiting);
                 let second = match agent {
@@ -650,6 +657,8 @@ impl Workspace {
                     }
                     // A shell has its folder where an agent has its words, unless a program of it waits for a password: that is what it says.
                     None if reason == Some(crate::reason::Reason::Password) => crate::reason::told(look.word(), reason, 160),
+                    // A program that runs in it, or ended in it unseen, is what the list was asked to keep it for: the row says so.
+                    None if idle.words().is_some() => idle.words().unwrap_or_default(),
                     None => tabs::first_non_empty([folder.as_deref()], &title),
                 };
                 // A program that says how far it has got has the number before the words: it is what the row is looked at for.
@@ -665,8 +674,8 @@ impl Workspace {
                     face: lead.map_or(widgets::Face::Glyph(assets::PROMPT), |badge| badge.face.clone()),
                     tint: lead.map_or(SHELL_GREY.into(), |badge| badge.tint),
                     look,
-                    agents: leaves.iter().filter(|id| agent_of(**id).is_some()).count(),
-                    held: agent.map(|agent| agent.for_secs),
+                    agents: agent_count,
+                    held: agent.map(|agent| agent.for_secs).or(idle_held),
                     unread: leaves.iter().any(wants),
                     machine: self.machine.clone(),
                     project: self.tab_group(tab).map(Path::to_path_buf),
@@ -675,6 +684,7 @@ impl Workspace {
                     pinned: tab.pinned,
                     started_by: self.tab_started_by(ix, cx),
                     programs: self.tab_programs_inside(ix, &agents, cx),
+                    idle,
                     title,
                 }
             })
@@ -767,7 +777,8 @@ impl Workspace {
         let with_facts = !facts_pieces.is_empty();
         let carried = DraggedTab { id, from: ix, label: SharedString::from(row.title.clone()) };
         let says = self.sidebar.says.clone();
-        let status = mark::Status::of(row.look, row.unread);
+        // A program that ended unseen has the quiet dot of what finished while nobody looked, where the agent has none to give.
+        let status = mark::Status::of(row.look, row.unread).or_else(|| row.idle.status());
         let tone = second_line_ink(status, theme);
         // What the close stands on: the pill that is picked is lit one step above the pane's, so its states come from the tone above.
         let on = if picked || selected { Tone::Floating } else { Tone::Ground };

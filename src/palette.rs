@@ -384,6 +384,9 @@ pub enum Command {
     /// Colours 16 to 255 of a program's palette made from the look in use, or xterm's again: the switch `Extended palette` of Settings, Terminal
     /// (`extended_palette`, build118 t3).
     ToggleExtendedPalette,
+    /// The list of what goes on (the eye of the vertical tabs) also keeps a tab where a program runs and one where a program ended until it
+    /// is seen, or goes back to the agents and what rang: the switch of Settings, Rail, saved the same way (`activity_idle`, `build117`, t1).
+    ToggleActivityIdle,
 }
 
 impl Command {
@@ -543,6 +546,7 @@ impl Command {
         Command::ChangeOptionKeyBehavior,
         Command::ChangeCursorBlinkInterval,
         Command::ToggleExtendedPalette,
+        Command::ToggleActivityIdle,
     ];
 
     pub fn title(self) -> &'static str {
@@ -702,6 +706,7 @@ impl Command {
             Command::ChangeOptionKeyBehavior => "Change option key behavior",
             Command::ChangeCursorBlinkInterval => "Change cursor blink interval",
             Command::ToggleExtendedPalette => "Enable extended palette",
+            Command::ToggleActivityIdle => "Toggle idle processes in activity",
         }
     }
 
@@ -882,6 +887,7 @@ impl Command {
             | Command::CopyPaneNumber
             | Command::ChangeOptionKeyBehavior
             | Command::ChangeCursorBlinkInterval
+            | Command::ToggleActivityIdle
             | Command::RestartShell => return None,
             Command::ZoomPane | Command::UnzoomPane => "zoom-pane",
             Command::PopOutPane | Command::ReturnPaneToSplit => "pop-out-pane",
@@ -1088,6 +1094,7 @@ impl Command {
             Command::ChangeOptionKeyBehavior => "option key alt meta escape special characters accents left right side auto layout keyboard dead keys sends types terminal",
             Command::ChangeCursorBlinkInterval => "cursor blink interval speed milliseconds ms slow fast custom rate delay time between blinks caret terminal",
             Command::ToggleExtendedPalette => "toggle extended palette 256 colours colors cube greys grays ansi xterm generate palette-generate terminal look theme",
+            Command::ToggleActivityIdle => "idle processes activity eye only what the agents do vertical tabs list program running ended finished quiet seen shell switch",
         }
     }
 }

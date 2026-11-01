@@ -188,6 +188,41 @@ pub struct Row {
     /// a pile. A pane that one of them began and that stands in a tab of its own is not counted, it has its own row (with the branch,
     /// `started_by`); the card of the tab does list it, under its parent.
     pub programs: usize,
+    /// What a tab with no agent in it has going on, as far as the list of what goes on is told (`activity_idle`, `build117` t1). The window
+    /// fills it only while that switch is on and the eye is; with either off every row says `Nothing` and the list is what it always was.
+    pub idle: Idle,
+}
+
+/// What goes on in a tab that has no agent in it, for the list of what goes on (`activity_idle`). The name is the program's, as a person
+/// calls it (`cargo`, `dash.py`).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum Idle {
+    /// Nothing that the list would keep the tab for.
+    #[default]
+    Nothing,
+    /// A program has the front of a plain shell in one of its panes and has had it for a few seconds: the tab goes on while it runs,
+    /// however quiet the program is.
+    Running(String),
+    /// A program of it ended and nobody has seen the tab since: it stays in the list until it is seen (in front for a moment, or its row
+    /// clicked).
+    Ended(String),
+}
+
+impl Idle {
+    /// What the row says under its title in place of the folder: the state in a word and the program's name.
+    pub fn words(&self) -> Option<String> {
+        match self {
+            Idle::Nothing => None,
+            Idle::Running(name) => Some(format!("Running {name}")),
+            Idle::Ended(name) => Some(format!("Ended {name}")),
+        }
+    }
+
+    /// The mark at the corner of the tile: a program that ended unseen is the quiet dot of what finished while nobody looked, the one
+    /// that an agent's end has (`Status::Unseen`); one that runs says nothing there, since nobody has told what it is at.
+    pub fn status(&self) -> Option<crate::mark::Status> {
+        matches!(self, Idle::Ended(_)).then_some(crate::mark::Status::Unseen)
+    }
 }
 
 /// Whether the mark of a row is drawn as a pile: its tab has more than one program inside it (a tab with many tabs in it, the owner said).
@@ -218,9 +253,10 @@ fn one_line(text: &str) -> String {
 }
 
 /// Whether the list of what is going on has the row: an agent is in one of its panes, or a pane of it is not idle
-/// (a shell whose bell rang). The shells, an editor and the like are left out of it.
+/// (a shell whose bell rang). The shells, an editor and the like are left out of it, unless the window has said that a program
+/// runs in the tab or ended in it unseen (`Idle`: only with `activity_idle` on).
 pub fn is_active(row: &Row) -> bool {
-    row.agents > 0 || row.look != Look::Idle
+    row.agents > 0 || row.look != Look::Idle || row.idle != Idle::Nothing
 }
 
 /// How many of the rows are unread.
@@ -339,6 +375,9 @@ pub fn anchor_of(rows: &[Row], sections: &[Section], at: usize) -> Option<(bool,
 pub mod swipe;
 #[cfg(test)]
 mod hostile_tests;
+// What a tab with no agent in it has going on, for the list of what goes on (`activity_idle`, `build117` t1).
+#[cfg(test)]
+mod idle_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -369,6 +408,7 @@ mod tests {
             pinned: false,
             started_by: None,
             programs: 0,
+            idle: Idle::Nothing,
         }
     }
 

@@ -350,6 +350,11 @@ mod tab_naming;
 mod tab_naming_tests;
 // The tabs that the Dock badge adds to the asks when `dock_badge_counts = waiting_and_done` (`build105`, t3).
 mod dock_count;
+// The tabs that the list of what goes on keeps for a program that runs in them or ended in them unseen, when `activity_idle` is on
+// (`build117`, t1).
+mod idle_tabs;
+#[cfg(all(test, feature = "offscreen"))]
+mod idle_tabs_tests;
 // The number of a pane on the clipboard, as `cursio ps` prints it: the palette's command and the pane menu's line (`build105`, t5).
 mod pane_number;
 // The door of moving in to the person's own agent: which agents can be handed the keys, and the pane one starts in.

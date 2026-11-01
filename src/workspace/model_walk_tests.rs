@@ -209,7 +209,7 @@ fn part_of(command: Command) -> Part {
         AnswerAgents | PointAtScreen | QuickEntry | OpenSettings | OpenWelcome | AddComputer | ToolsForAgents | Quit | QuitAndEnd | NextWaiting
         | RailOverFullScreen | ZoomInterfaceIn | ZoomInterfaceOut | ZoomInterfaceReset | ToggleDensity | TogglePaneStyle | ToggleExtendedPalette | ShowScheduleRuns | AddChatAgent
         | TeachAgents | OpenPlugins | ToggleSecureKeyboardEntry | ForwardPort | UpdateThere | SendFile | FetchFile | CopyPaneNumber
-        | CopyVersionInfo | ChangeOptionKeyBehavior | ChangeCursorBlinkInterval => Part::Out(SHELL_ONLY),
+        | CopyVersionInfo | ChangeOptionKeyBehavior | ChangeCursorBlinkInterval | ToggleActivityIdle => Part::Out(SHELL_ONLY),
         // Lists of the palette that read the disk.
         GoToSession | History | FindFile | Projects | ChangeTheme | InsertPrompt | NewChatWith | RunSchedule | ChangeKeybinding => Part::Out(PALETTE),
         // Git, GitHub, a project's state.

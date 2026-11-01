@@ -2720,6 +2720,11 @@ pub struct Config {
     /// `off`, `option` or `always`: whether a swipe of two fingers on the trackpad puts the list of the vertical tabs away and brings it back
     /// (`workspace/sidebar_swipe.rs`). Off until the file says otherwise.
     pub sidebar_swipe: SidebarSwipe,
+    /// Whether the list of what goes on (the eye of the vertical tabs) also keeps a tab where a program that is no agent has the front of
+    /// the shell, while it runs, and one whose program ended until the person has seen the tab (`build117`, t1; `workspace/idle_tabs.rs`).
+    /// Off unless the file says on: the list is then agents and what rang, as it always was. What was seen is this window's own and is not
+    /// kept when it closes.
+    pub activity_idle: bool,
 }
 
 impl Config {
@@ -2878,6 +2883,7 @@ impl Default for Config {
             focus_border_animation: FocusBorderAnimation::None,
             focus_follows_mouse: false,
             sidebar_swipe: SidebarSwipe::Off,
+            activity_idle: false,
         }
     }
 }
@@ -3328,6 +3334,12 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # program that has the mouse or while a sheet or a menu is open, and it does nothing with the tabs along the
 # top. It does not change `tabs`: the list that was put away is back when Cursio opens again.
 # sidebar_swipe = "off"
+
+# Whether the list of what goes on (the eye at the top of the vertical tabs) also keeps a tab where a program that is no
+# agent has the front of the shell, while it runs, and a tab whose program ended until you have seen it: it was in front
+# for a moment, or you clicked its row. Off: the list is the agents and what rang, as it always was. What you have seen is
+# kept by the window and not when it closes.
+# activity_idle = false
 
 # The command palette (Shift-Command-P) starts coding agents in a new tab, or
 # beside the current pane with Command-Return. The usual ones (claude, codex,
@@ -6811,6 +6823,9 @@ mod restore_deep_tests;
 // template and the row of the reference for each.
 #[cfg(test)]
 mod agents_told_tests;
+// The keys of the pack "the rail and the tabs" (build117): the default, the template's line, the reference's row and the pick of each.
+#[cfg(test)]
+mod rex_rail_tests;
 // What a Tab keeps of the panel at the right is written little and read leniently (`build100_g3`, t1 and t2).
 #[cfg(test)]
 mod panel_state_tests;
