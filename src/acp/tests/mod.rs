@@ -68,6 +68,7 @@ mod extra_dirs;
 mod self_compaction;
 mod goal_stop;
 mod assignments;
+mod agent_pipes;
 
 pub(super) fn options(interactive: bool) -> Options {
     Options {

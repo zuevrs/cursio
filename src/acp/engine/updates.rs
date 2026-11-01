@@ -553,7 +553,12 @@ impl Engine {
         }
         out.push(Out::Screen(format!("\x1b]2;{}\x07", title.as_deref().unwrap_or_default())));
         self.window(out, chat::Event::Titled { title: title.clone() });
-        if let Some(task) = title.clone() {
+        // A name that the session is given while it is read back (or before it is open) is history, not news. Told with a state it was a
+        // `Done`: it rang the pane, said `Finished` in a banner and marked the tab for a Thread that did nothing, until the end of the load
+        // took it back (`session_opened`). The pane is still called by the name (above); only what is told of its state waits for what is live.
+        if let Some(task) = title.clone()
+            && !self.is_replaying()
+        {
             let state = self.told.as_ref().and_then(|told| told.state).or(Some(AgentState::Done));
             let message = self.told.as_ref().and_then(|told| told.message.clone());
             let activity = self.told.as_ref().and_then(|told| told.activity.clone());
