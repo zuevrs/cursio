@@ -994,6 +994,11 @@ impl SettingsView {
         self.show_row(Page::Terminal, "Option as Meta", window, cx);
     }
 
+    /// The Terminal page, taken to the row of the cursor's blink interval and lit (the palette's `Change cursor blink interval`).
+    pub fn show_cursor_blink_interval(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.show_row(Page::Terminal, "Blink interval", window, cx);
+    }
+
     /// A page open at one of its rows, which is lit for a moment where it is, as `open_result` does for a row that was picked from what a search
     /// found: the doors of the palette's commands that change one setting.
     fn show_row(&mut self, page: Page, title: &'static str, window: &mut Window, cx: &mut Context<Self>) {
@@ -3724,6 +3729,8 @@ impl SettingsView {
                 ("Font preview", String::new(), "font preview sample terminal", None),
                 ("Shape", terminal_page::CURSOR_SHAPE.0.to_string(), terminal_page::CURSOR_SHAPE.1, None),
                 ("Blink", terminal_page::CURSOR_BLINK.0.to_string(), terminal_page::CURSOR_BLINK.1, None),
+                ("Blink speed", terminal_page::CURSOR_BLINK_SPEED.0.to_string(), terminal_page::CURSOR_BLINK_SPEED.1, None),
+                ("Blink interval", terminal_page::CURSOR_BLINK_INTERVAL.0.to_string(), terminal_page::CURSOR_BLINK_INTERVAL.1, None),
                 ("Fade", self.fade_words().to_string(), terminal_page::CURSOR_FADE.1, None),
                 ("Match the program's background", terminal_page::MATCH_BACKGROUND.0.to_string(), terminal_page::MATCH_BACKGROUND.1, None),
                 ("Padding colour", terminal_page::PADDING_COLOUR.0.to_string(), terminal_page::PADDING_COLOUR.1, None),

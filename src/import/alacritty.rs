@@ -144,9 +144,10 @@ pub fn parse_toml(text: &str, read_import: &dyn Fn(&str) -> Option<String>) -> I
     let shape = style.and_then(|style| style.as_table().and_then(|table| table.get("shape")).or(Some(style))).and_then(toml::Value::as_str);
     let blinking = style.and_then(toml::Value::as_table).and_then(|table| table.get("blinking")).and_then(toml::Value::as_str);
     set_cursor(&mut out, shape, blinking);
-    // `blink_interval` is how long the cursor stays lit or dark, in milliseconds (750 unless the file says): Cursio's blinks at one rate (b330).
+    // `blink_interval` is how long the cursor stays lit or dark, in milliseconds (750 unless the file says): the same time as Cursio's
+    // `cursor_blink_interval`, which takes it where it is 100 to 2000.
     if let Some(interval) = section("cursor").and_then(|cursor| cursor.get("blink_interval")).and_then(toml::Value::as_integer) {
-        out.skip_blink_timing("blink interval", &format!("{interval} ms"));
+        out.set_blink_interval("blink interval", interval as f64);
     }
     let program = section("terminal").and_then(|terminal| terminal.get("shell")).or_else(|| section("shell").map(|_| &root["shell"]));
     out.shell = program
@@ -241,7 +242,7 @@ pub fn parse_yaml(text: &str) -> Imported {
     // small reader of YAML does not follow, and is said as it stands).
     set_cursor(&mut out, get("cursor.style.shape").or_else(|| get("cursor.style")), get("cursor.style.blinking"));
     if let Some(interval) = get("cursor.blink_interval").and_then(|interval| interval.parse::<u64>().ok()) {
-        out.skip_blink_timing("blink interval", &format!("{interval} ms"));
+        out.set_blink_interval("blink interval", interval as f64);
     }
     out.shell = get("shell.program").or_else(|| get("shell")).map(str::to_string);
     for what in unread {

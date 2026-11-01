@@ -216,3 +216,67 @@ fn the_reference_says_the_weight_as_a_number_and_the_template_too() {
     assert!(TEMPLATE.contains("100 to 900"), "the template does not say the numbers");
     assert_eq!(Config::parse("").unwrap().font.weight, FontWeight::Regular, "the default that is written is the one of an empty file");
 }
+
+// ---- t5 ----------------------------------------------------------------------------------------------------
+
+#[test]
+fn the_blink_has_the_speed_it_always_had_until_the_file_says_another() {
+    let table = terminal("");
+    assert_eq!((table.cursor_blink_speed, table.cursor_blink_interval, table.blink_half_ms()), (CursorBlinkSpeed::Normal, 530, 530));
+    // The interval of a file is not looked at unless the speed is custom.
+    assert_eq!(terminal("[terminal]\ncursor_blink_interval = 1500\n").blink_half_ms(), 530);
+    assert_eq!(terminal("[terminal]\ncursor_blink_speed = \"slow\"\ncursor_blink_interval = 1500\n").blink_half_ms(), 800);
+    assert_eq!(terminal("[terminal]\ncursor_blink_speed = \"Fast\"\n").blink_half_ms(), 300);
+    assert_eq!(terminal("[terminal]\ncursor_blink_speed = \"custom\"\ncursor_blink_interval = 1500\n").blink_half_ms(), 1500);
+    assert_eq!(terminal("[terminal]\ncursor_blink_speed = \"custom\"\n").blink_half_ms(), 530, "custom with no interval is the usual one");
+}
+
+#[test]
+fn an_interval_out_of_range_is_held_to_it_and_never_makes_a_blink_of_nothing() {
+    for (text, want) in [("0", 100), ("99", 100), ("100", 100), ("2000", 2000), ("2001", 2000), ("4294967295", 2000)] {
+        let table = terminal(&format!("[terminal]\ncursor_blink_speed = \"custom\"\ncursor_blink_interval = {text}\n"));
+        assert_eq!((table.cursor_blink_interval, table.blink_half_ms()), (want, want), "{text}");
+    }
+}
+
+#[test]
+fn a_wrong_blink_value_costs_that_key_and_not_the_file() {
+    // A word that is no speed is `normal` with a note (as `cursor_blink` is `off`); a value of the wrong kind is told, and its key has its default.
+    assert_eq!(terminal("[terminal]\ncursor_blink_speed = \"warp\"\n").cursor_blink_speed, CursorBlinkSpeed::Normal);
+    assert_eq!(terminal("[terminal]\ncursor_blink_speed = 3\n").cursor_blink_speed, CursorBlinkSpeed::Normal);
+    assert_eq!(terminal("[terminal]\ncursor_blink_speed = true\n").cursor_blink_speed, CursorBlinkSpeed::Normal);
+    for wrong in ["\"fast\"", "-5", "5.5", "[500]", "true", "{ ms = 500 }"] {
+        let (config, problem) = load("blink-interval-wrong", &format!("[terminal]\ncursor_blink_interval = {wrong}\ncopy_on_select = true\n"));
+        let problem = problem.unwrap_or_else(|| panic!("{wrong}: the mistake is told"));
+        assert!(problem.contains("cursor_blink_interval"), "{wrong}: the line says which key: {problem}");
+        assert_eq!(config.terminal.cursor_blink_interval, 530, "{wrong}: the key has its default");
+        assert!(config.terminal.copy_on_select, "{wrong}: the key beside it is used");
+    }
+}
+
+#[test]
+fn the_speed_and_the_interval_the_settings_write_are_read_back_and_a_press_of_the_interval_makes_the_speed_custom() {
+    for speed in [CursorBlinkSpeed::Slow, CursorBlinkSpeed::Normal, CursorBlinkSpeed::Fast, CursorBlinkSpeed::Custom] {
+        assert_eq!(CursorBlinkSpeed::from_word(speed.word()), Some(speed));
+        let text = config_edit::apply("", &Pick::CursorBlinkSpeed(speed).changes()).unwrap();
+        assert_eq!(terminal(&text).cursor_blink_speed, speed, "{text}");
+    }
+    let text = config_edit::apply("[terminal]\ncursor_blink_speed = \"slow\"\ncopy_on_select = true\n", &Pick::CursorBlinkInterval(650).changes()).unwrap();
+    let table = terminal(&text);
+    assert_eq!((table.cursor_blink_speed, table.cursor_blink_interval, table.blink_half_ms()), (CursorBlinkSpeed::Custom, 650, 650), "{text}");
+    assert!(table.copy_on_select, "the key beside it is kept: {text}");
+    assert_eq!(text.matches("cursor_blink_speed").count(), 1, "{text}");
+}
+
+#[test]
+fn the_reference_and_the_template_say_the_two_blink_keys_and_their_defaults() {
+    let row = REFERENCE.lines().find(|line| line.starts_with("| `[terminal]` |")).expect("REFERENCE.md has the row of [terminal]");
+    for word in ["`cursor_blink_speed`", "`cursor_blink_interval`", "100 to 2000", "530 ms lit", "slow is 800 ms and fast 300 ms", "stays lit"] {
+        assert!(row.contains(word), "the row of [terminal] does not say {word}");
+    }
+    for line in ["# cursor_blink_speed = \"normal\"", "# cursor_blink_interval = 530"] {
+        assert!(TEMPLATE.contains(line), "the template does not say {line}");
+    }
+    let empty = Config::parse("").unwrap();
+    assert_eq!((empty.terminal.cursor_blink_speed, empty.terminal.cursor_blink_interval), (CursorBlinkSpeed::Normal, 530));
+}

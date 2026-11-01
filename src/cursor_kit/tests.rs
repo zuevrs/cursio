@@ -146,7 +146,8 @@ fn the_reference_and_the_template_name_the_shape() {
 fn the_keys_of_the_kit_are_what_the_config_says() {
     assert_eq!(Keys::of(&Config::default().terminal), Keys::default());
     let config = Config::parse("[terminal]\ncursor_shape = \"rounded\"\ncursor_blink = \"auto\"\ncursor_fade = false").unwrap();
-    assert_eq!(Keys::of(&config.terminal), Keys { shape: CursorShapeSetting::Rounded, blink: CursorBlink::Auto, fade: false });
+    // Mended to the new fact (`build116`, t5): the keys carry the half of the blink too, which is the usual 530 ms when the file says no speed.
+    assert_eq!(Keys::of(&config.terminal), Keys { shape: CursorShapeSetting::Rounded, blink: CursorBlink::Auto, fade: false, half: HALF });
 }
 
 fn ms(n: u64) -> Duration {

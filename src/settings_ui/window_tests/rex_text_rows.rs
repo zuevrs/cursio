@@ -1,9 +1,9 @@
 //! The rows that the Rex-list pack (`build116`) put on the Terminal page, as a person meets them: the five choices of the Option key in one row,
-//! and a weight that is a number of the file's own.
+//! a weight that is a number of the file's own, and the speed and the time of the cursor's blink.
 
 use super::cursor_rows::into_view;
 use super::*;
-use crate::config::{FontWeight, OptionKey};
+use crate::config::{CursorBlinkSpeed, FontWeight, OptionKey};
 
 /// A config that says what the text says and nothing else.
 fn said(text: &str) -> Config {
@@ -53,4 +53,46 @@ fn the_weight_row_has_three_steps_and_a_fourth_only_while_the_file_says_a_number
         click(cx, handle, name);
         assert_eq!(picked.borrow().last(), Some(&Pick::FontWeight(pick)), "a press on {name}");
     }
+}
+
+#[gpui_kit::test]
+fn the_blink_has_a_speed_row_of_four_and_an_interval_that_moves_from_the_rate_in_force(cx: &mut TestAppContext) {
+    let (guard, handle, view) = settings_window(cx, Page::Terminal, &Config::default());
+    let (picked, _listening) = listen(cx, &view);
+    let boxes = into_view(cx, handle, &view, "cursor-blink-speed-slow");
+    for name in ["cursor-blink-speed-slow", "cursor-blink-speed-normal", "cursor-blink-speed-fast", "cursor-blink-speed-custom", "cursor-blink-interval-down", "cursor-blink-interval-up"] {
+        assert!(boxes.has(name), "{name} is on the Terminal page");
+    }
+    let presses = [
+        ("cursor-blink-speed-slow", Pick::CursorBlinkSpeed(CursorBlinkSpeed::Slow)),
+        ("cursor-blink-speed-fast", Pick::CursorBlinkSpeed(CursorBlinkSpeed::Fast)),
+        ("cursor-blink-speed-custom", Pick::CursorBlinkSpeed(CursorBlinkSpeed::Custom)),
+        // The usual blink is 530 ms, and a press moves it by 50 from there.
+        ("cursor-blink-interval-up", Pick::CursorBlinkInterval(580)),
+        ("cursor-blink-interval-down", Pick::CursorBlinkInterval(480)),
+    ];
+    for (name, pick) in &presses {
+        into_view(cx, handle, &view, name);
+        click(cx, handle, name);
+        assert_eq!(picked.borrow().last(), Some(pick), "a press on {name}");
+    }
+    // Slow is 800 ms and the number moves from what blinks now; at the end of the range the button that goes past it does nothing.
+    // One window at a time: the guard is the lock of the window tests, and a second window opened while it is held waits for it for ever.
+    drop(guard);
+    let (guard, handle, view) = settings_window(cx, Page::Terminal, &said("[terminal]\ncursor_blink_speed = \"slow\"\n"));
+    let (picked, _listening) = listen(cx, &view);
+    for (name, want) in [("cursor-blink-interval-up", 850), ("cursor-blink-interval-down", 750)] {
+        into_view(cx, handle, &view, name);
+        click(cx, handle, name);
+        assert_eq!(picked.borrow().last(), Some(&Pick::CursorBlinkInterval(want)), "slow, a press on {name}");
+    }
+    // One window at a time: the guard is the lock of the window tests, and a second window opened while it is held waits for it for ever.
+    drop(guard);
+    let (_guard, handle, view) = settings_window(cx, Page::Terminal, &said("[terminal]\ncursor_blink_speed = \"custom\"\ncursor_blink_interval = 2000\n"));
+    let (picked, _listening) = listen(cx, &view);
+    into_view(cx, handle, &view, "cursor-blink-interval-up");
+    click(cx, handle, "cursor-blink-interval-up");
+    assert!(picked.borrow().is_empty(), "2000 ms is the longest: {:?}", picked.borrow());
+    click(cx, handle, "cursor-blink-interval-down");
+    assert_eq!(picked.borrow().last(), Some(&Pick::CursorBlinkInterval(1950)));
 }

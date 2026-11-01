@@ -127,6 +127,7 @@ impl Workspace {
             Command::ChangeKeybinding => self.open_keybinding_picker(window, cx),
             Command::CopyVersionInfo => self.copy_version_info(cx),
             Command::ChangeOptionKeyBehavior => cx.emit(WorkspaceEvent::OptionKey),
+            Command::ChangeCursorBlinkInterval => cx.emit(WorkspaceEvent::CursorBlinkInterval),
             Command::Commit => self.ship_goto_message(window, cx),
             Command::Push => {
                 self.card_open(card::View::Changes, window, cx);

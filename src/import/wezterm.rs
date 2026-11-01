@@ -438,8 +438,8 @@ fn family_of(value: &Value) -> Option<String> {
 
 /// What `default_cursor_style` and `cursor_blink_rate` say of the cursor (b330). The style is one of WezTerm's six words, `Steady` or `Blinking` and then
 /// `Block`, `Underline` or `Bar`; a program may change it (vim does), so a steady one is Cursio's `auto` with nothing asked, and a blinking one has no twin
-/// (`Imported::set_blinks`). A rate of 0 turns the blink off whatever a program asks, which is Cursio's `off`; any other rate is said as skipped, for Cursio's
-/// cursor blinks at one rate. A word that is none of the six stays as a cursor style that is skipped, with its reason.
+/// (`Imported::set_blinks`). A rate of 0 turns the blink off whatever a program asks, which is Cursio's `off`; any other rate is the time between blinks
+/// that Cursio's `cursor_blink_interval` is too, brought in where it is 100 to 2000 and said as skipped where it is not. A word that is none of the six stays as a cursor style that is skipped, with its reason.
 fn set_cursor(out: &mut Imported, style: Option<&str>, rate: Option<f64>) {
     let mut blinking = None;
     if let Some(word) = style {
@@ -465,7 +465,7 @@ fn set_cursor(out: &mut Imported, style: Option<&str>, rate: Option<f64>) {
                 out.set_blinks(blinks, word);
             }
             if let Some(rate) = other.filter(|rate| (*rate - 800.0).abs() > f64::EPSILON) {
-                out.skip_blink_timing("blink rate", &format!("{} ms", rate as u64));
+                out.set_blink_interval("blink rate", rate);
             }
         }
     }

@@ -657,6 +657,68 @@ impl<'de> Deserialize<'de> for ColourSetting {
     }
 }
 
+/// How fast a cursor that blinks does it, as `[terminal] cursor_blink_speed` says: `normal` (what the panes have always done: lit for 530 ms and
+/// then dark for 530 ms), `slow` (800 ms each), `fast` (300 ms each), or `custom`, which is the time of `cursor_blink_interval`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum CursorBlinkSpeed {
+    Slow,
+    #[default]
+    Normal,
+    Fast,
+    Custom,
+}
+
+/// The shortest and the longest time, in milliseconds, that a blinking cursor is lit and then dark (`cursor_blink_interval`).
+pub const BLINK_INTERVALS: (u32, u32) = (100, 2000);
+
+/// The time, in milliseconds, that a cursor has always been lit and then dark for: the `normal` speed, and what `cursor_blink_interval` says until
+/// it is told otherwise.
+pub const BLINK_USUAL_MS: u32 = 530;
+
+impl CursorBlinkSpeed {
+    /// The speed a word names, in any case; what is not one is none.
+    pub fn from_word(word: &str) -> Option<CursorBlinkSpeed> {
+        match word.trim().to_ascii_lowercase().as_str() {
+            "slow" => Some(CursorBlinkSpeed::Slow),
+            "normal" => Some(CursorBlinkSpeed::Normal),
+            "fast" => Some(CursorBlinkSpeed::Fast),
+            "custom" => Some(CursorBlinkSpeed::Custom),
+            _ => None,
+        }
+    }
+
+    /// How the file says it.
+    pub fn word(self) -> &'static str {
+        match self {
+            CursorBlinkSpeed::Slow => "slow",
+            CursorBlinkSpeed::Normal => "normal",
+            CursorBlinkSpeed::Fast => "fast",
+            CursorBlinkSpeed::Custom => "custom",
+        }
+    }
+
+    /// How long the cursor is lit, and then dark, at this speed, in milliseconds: `interval` (held to `BLINK_INTERVALS`) for `custom`.
+    pub fn half_ms(self, interval: u32) -> u32 {
+        match self {
+            CursorBlinkSpeed::Slow => 800,
+            CursorBlinkSpeed::Normal => BLINK_USUAL_MS,
+            CursorBlinkSpeed::Fast => 300,
+            CursorBlinkSpeed::Custom => interval.clamp(BLINK_INTERVALS.0, BLINK_INTERVALS.1),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for CursorBlinkSpeed {
+    /// What is no speed is `normal` with a note, and does not stop the file.
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let value = toml::Value::deserialize(deserializer)?;
+        Ok(value.as_str().and_then(CursorBlinkSpeed::from_word).unwrap_or_else(|| {
+            note!("config: terminal.cursor_blink_speed {value} is not slow, normal, fast or custom; normal is used");
+            CursorBlinkSpeed::Normal
+        }))
+    }
+}
+
 /// The least and the most `font.line_height` may be.
 pub const LINE_HEIGHTS: (f32, f32) = (0.9, 1.6);
 /// The most families `font.fallback` may name.
@@ -961,6 +1023,10 @@ pub struct TerminalConfig {
     /// `special`), and `option()` is what a pane goes by.
     #[serde(skip)]
     pub option_key: OptionKey,
+    /// How fast a cursor that blinks does it: `slow`, `normal` (as it always was), `fast`, or `custom` (the time of `cursor_blink_interval`).
+    pub cursor_blink_speed: CursorBlinkSpeed,
+    /// The time, in milliseconds, that a blinking cursor is lit and then dark when the speed is `custom`: 100 to 2000 (`BLINK_INTERVALS`).
+    pub cursor_blink_interval: u32,
 }
 
 impl TerminalConfig {
@@ -972,6 +1038,11 @@ impl TerminalConfig {
             (true, OptionKey::Special) => OptionKey::Alt,
             (true, key) => key,
         }
+    }
+
+    /// How long a blinking cursor is lit, and then dark, as the speed and the interval say it, in milliseconds.
+    pub fn blink_half_ms(&self) -> u32 {
+        self.cursor_blink_speed.half_ms(self.cursor_blink_interval)
     }
 }
 
@@ -1069,6 +1140,8 @@ impl Default for TerminalConfig {
             selection_bg: None,
             selection_fg: None,
             option_key: OptionKey::Alt,
+            cursor_blink_speed: CursorBlinkSpeed::Normal,
+            cursor_blink_interval: BLINK_USUAL_MS,
         }
     }
 }
@@ -2912,6 +2985,11 @@ impl Config {
         config.terminal.scrollback = config.terminal.scrollback.min(100_000);
         config.terminal.scrollback_saved = config.terminal.scrollback_saved.min(crate::scrollsave::MOST_LINES);
         config.terminal.scroll_speed = scroll_speed_of(config.terminal.scroll_speed);
+        let asked = config.terminal.cursor_blink_interval;
+        config.terminal.cursor_blink_interval = asked.clamp(BLINK_INTERVALS.0, BLINK_INTERVALS.1);
+        if config.terminal.cursor_blink_interval != asked {
+            note!("config: terminal.cursor_blink_interval {asked} is outside {} to {}; {} is used", BLINK_INTERVALS.0, BLINK_INTERVALS.1, config.terminal.cursor_blink_interval);
+        }
         config.rail.undo = if config.rail.undo.is_finite() { config.rail.undo.clamp(0.0, 10.0) } else { RailConfig::default().undo };
         // The floor is the smallest the window works at (`max` puts a NaN there), and the ceiling is the biggest real screen: `inf` and `1e30`
         // passed the floor, and reached the system's window.
@@ -3275,6 +3353,11 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # does). It blinks only in the pane that has the keyboard while the window is in front, is solid for a moment after a key, a
 # paste or a move of the cursor, and does not blink at all where the system is asked for less motion.
 # cursor_blink = "off"
+# How fast a blinking cursor blinks: "slow", "normal" or "fast" (normal is lit for about half a second and dark for as long, as the
+# panes have always blinked), or "custom", which is the time of cursor_blink_interval.
+# cursor_blink_speed = "normal"
+# The time in milliseconds that a blinking cursor is lit, and then dark, when the speed is "custom": 100 to 2000.
+# cursor_blink_interval = 530
 # Whether a cursor that blinks fades, in over a tenth of a second and out over a quarter, and does not switch. It does nothing while
 # cursor_blink is "off".
 # cursor_fade = true
