@@ -18,6 +18,10 @@ const NOT_TEXT: &str = "stream did not contain valid UTF-8";
 /// `invalid utf-8 sequence of 1 bytes from index 5`).
 pub const NOT_TEXT_WORDS: &str = "it is not text that Cursio can read";
 
+/// What a program that macOS will not run on this CPU is told as (`why`): it is there, and it is the wrong build.
+#[cfg(target_os = "macos")]
+const BUILT_FOR_ANOTHER_CPU: &str = "it was built for another CPU";
+
 /// The cause of a failure of the system, in words that go after a colon: `it is not there`, `permission was denied`, `the disk is full`.
 /// A cause that has no words below is what the system said, without its ` (os error 22)`, and with a small first letter where the
 /// system wrote the sentence (a message that a program made for itself is left as it is).
@@ -40,6 +44,11 @@ pub fn why(error: &Error) -> String {
         ErrorKind::ConnectionRefused => "the connection was refused",
         ErrorKind::BrokenPipe | ErrorKind::ConnectionReset | ErrorKind::ConnectionAborted => "the connection was lost",
         ErrorKind::InvalidData if error.to_string() == NOT_TEXT => NOT_TEXT_WORDS,
+        // A program that was built for the other kind of CPU (an Intel-only build on an Apple chip with no Rosetta, or the reverse) is there and is
+        // not run: macOS says `Bad CPU type in executable` (86), which reads as a fault of the file. What mends it is the build for this CPU. The
+        // number is macOS's alone (on Linux 86 is another failure).
+        #[cfg(target_os = "macos")]
+        _ if error.raw_os_error() == Some(libc::EBADARCH) => BUILT_FOR_ANOTHER_CPU,
         _ => return said(error),
     };
     words.to_string()
@@ -167,6 +176,37 @@ mod tests {
         assert_eq!(not_started("git", &os(libc::ENOENT)), "git was not found");
         assert_eq!(not_started("/bin/zsh", &os(libc::EACCES)), "/bin/zsh did not start: permission was denied");
         assert_eq!(not_started("ssh", &os(libc::ENOEXEC)), "ssh did not start: exec format error");
+    }
+
+    /// A program built for the other kind of CPU (an Intel-only build on an Apple chip with no Rosetta, or the reverse) is not run by macOS, which
+    /// says `Bad CPU type in executable` (86). A person read that as a fault of the file; what mends it is the build for this CPU.
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn a_program_that_was_built_for_another_cpu_says_so_and_is_not_called_missing() {
+        assert_eq!(why(&os(libc::EBADARCH)), "it was built for another CPU");
+        assert_eq!(not_started("claude", &os(libc::EBADARCH)), "claude did not start: it was built for another CPU");
+        assert_eq!(cannot("run", "claude", &os(libc::EBADARCH)), "cannot run claude: it was built for another CPU");
+        // The words of the other failures of a program that is there do not move.
+        assert_eq!(why(&os(libc::EBADEXEC)), "bad executable (or shared library)");
+    }
+
+    /// The line that `cursio acp` keeps for a Thread whose agent did not start (`Details`) carries those words: the program was there, so the code is
+    /// 126 and not the 127 of a program that is not found, and the card does not say `not installed`.
+    #[test]
+    #[cfg(all(target_os = "macos", feature = "gui"))]
+    fn the_line_kept_for_an_agent_that_did_not_start_says_the_cpu_and_not_that_it_is_missing() {
+        let args: Vec<String> = ["--cwd", "/tmp", "--", "/opt/homebrew/bin/claude"].iter().map(|word| word.to_string()).collect();
+        let options = crate::acp::parse_args(&args, true, true, 80).expect("valid acp arguments");
+        let (code, technical, _) = crate::acp::spawn_failure_events(&options, "/opt/homebrew/bin/claude", &os(libc::EBADARCH));
+        assert_eq!(code, 126, "a program that is there and will not run is not the 127 of one that is not found");
+        assert_eq!(technical, "cursio: acp: cannot run /opt/homebrew/bin/claude: it was built for another CPU");
+    }
+
+    /// 86 is a number of macOS: on Linux it is another failure, and no CPU is named for it.
+    #[test]
+    #[cfg(not(target_os = "macos"))]
+    fn the_number_of_a_cpu_that_does_not_fit_is_not_claimed_where_it_means_something_else() {
+        assert!(!why(&os(86)).contains("CPU"), "{}", why(&os(86)));
     }
 
     #[test]
