@@ -85,6 +85,10 @@ pub const SPEC: VendorSpec = VendorSpec {
     wake: super::wake::Wake::Never("no recorded handshake of `gemini --acp` says it goes back to a session, and nobody has looked"),
     tools_door: super::ToolsDoor::Stdio,
     lacks_question_tool: false,
+    install: &[
+        super::first_hour::InstallWay { label: "npm", line: "npm install -g @google/gemini-cli" },
+        super::first_hour::InstallWay { label: "brew", line: "brew install gemini-cli" },
+    ],
 };
 
 /// What the words of a Gemini CLI start line mean for its power (`power`). Gemini's default mode "Prompts for approval" (`chat_options.rs`

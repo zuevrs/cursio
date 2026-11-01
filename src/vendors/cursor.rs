@@ -97,6 +97,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     wake: super::wake::Wake::Load,
     tools_door: super::ToolsDoor::Stdio,
     lacks_question_tool: false,
+    install: &[super::first_hour::InstallWay { label: "curl", line: "curl https://cursor.com/install -fsS | bash" }],
 };
 
 /// What the words of a Cursor Agent start line mean for its power (`power`). It is at least `Safe`: its Plan and Ask modes are read only
