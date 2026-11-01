@@ -411,6 +411,10 @@ mod focus_border_window_tests;
 mod hover_focus;
 #[cfg(all(test, feature = "offscreen"))]
 mod hover_focus_window_tests;
+// The limit line's way on with another agent (`build109`: t2 the offer and the press, t3 the cases met by accident), and the banner that
+// `cursio notify` asks for as a window says it (t5).
+#[cfg(all(test, feature = "offscreen"))]
+mod limit_continue_window_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};

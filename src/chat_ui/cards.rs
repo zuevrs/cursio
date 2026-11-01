@@ -1226,7 +1226,14 @@ pub(super) fn turn_error_line(
     let next_profile = crate::accounts::product_for_command(&[], who)
         .and_then(crate::accounts::another_ready_profile)
         .map(|p| p.profile);
-    let plain = chat_states::plain_error_with(words, next_profile.as_deref(), crate::limits::now());
+    // Where no account of the agent is ready, a limit may be got round with another agent that is (`continue_with`): asked of the window for the
+    // newest line only, which owns the button, and only for a limit.
+    let next = if again && next_profile.is_none() && crate::accounts::is_rate_limit_error(chat_states::clean_error_words(words)) {
+        view.read_with(cx, |this, cx| this.next_agent(cx)).ok().flatten()
+    } else {
+        None
+    };
+    let plain = chat_states::plain_error_for(words, next_profile.as_deref(), next.as_ref().map(|next| next.vendor), crate::limits::now());
     let local = view.read_with(cx, |this, _| this.local).unwrap_or(true);
     let request_id = chat_states::extract_request_id(chat_states::clean_error_words(words));
     let (icon, danger) = ended(How::Failed, theme);
@@ -1296,6 +1303,20 @@ pub(super) fn turn_error_line(
                                 view.update(cx, |_, cx| cx.emit(ChatEvent::OpenTerminal)).ok();
                             }),
                             || "chat-error-sign-in".to_string(),
+                        )
+                        .into_any_element(),
+                    );
+                }
+                // The limit line's own way on: the list of agents' choice for the agent that is ready, which goes on in this pane with the old messages
+                // above `Continued with ...` (`Workspace::pick_agent`).
+                chat_states::Action::ContinueWith(_) => {
+                    let (view, id) = (view.clone(), next.as_ref().map(|next| next.id.clone()).unwrap_or_default());
+                    action_els.push(
+                        named(
+                            error_button(Button::new(("chat-limit-continue", ix)).label(label), theme, cx).key_context(crate::controls::stop_context("chat-limit-continue")).on_click(move |_: &ClickEvent, _, cx| {
+                                view.update(cx, |_, cx| cx.emit(ChatEvent::PickAgent { id: id.clone(), alt: false })).ok();
+                            }),
+                            || "chat-limit-continue".to_string(),
                         )
                         .into_any_element(),
                     );

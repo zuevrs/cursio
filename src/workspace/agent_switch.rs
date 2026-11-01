@@ -10,6 +10,7 @@ use super::handoff::{chat_is_working, unsent_brief_words};
 use super::*;
 use crate::catalogue::{self, Kind as EntryKind};
 use crate::chat;
+use crate::chat_states::continue_with::{self, Candidate, Next};
 use crate::chat_ui::agent_list::{self, AgentList, AgentRow, Changed, PickAgent};
 use crate::chat_ui::carried::CONTINUED;
 use crate::config::NewTabOpens;
@@ -282,6 +283,42 @@ impl Workspace {
         let mut list = agent_rows(&merged.entries, named.as_deref(), &log.who, &state_of, &left_of);
         list.carries = said_something(log);
         Some(list)
+    }
+
+    /// The agent that the Thread in `id` can go on with when its own agent is stopped at a limit (`chat_states::continue_with::next_ready_agent`): the one
+    /// that is here, not said to be signed out and with room in the plan it told of, the one used last first. None where the Thread is not to be
+    /// switched from here (another computer, a Manager, omp's own screen) and where no agent is ready: the limit line then keeps its retry. What the
+    /// choice then does is the list's own (`pick_agent`), which refuses a Thread that is at work and goes on in the same pane.
+    pub(super) fn continue_choice_for(&self, id: PaneId, cx: &gpui_kit::App) -> Option<Next> {
+        if !self.is_switchable_thread(id, cx) || self.session.is_manager(id) {
+            return None;
+        }
+        let who = self.panes.get(&id)?.terminal.read(cx).chat()?.who.clone();
+        // The limit lifts while its line is shown: the agent that stopped tells, freshly, that it has room. The offer goes and the retry is the way on.
+        if crate::limits::said_for(&who).is_some_and(|said| continue_with::has_room(&said)) {
+            return None;
+        }
+        let merged = catalogue::merged(&self.config);
+        let dirs = agents::search_dirs();
+        let vendor_of = |entry: &catalogue::Entry| crate::vendors::by_name(&entry.name);
+        // One candidate for each agent of the catalogue that speaks to a Thread and is one of the cards, but for the one the Thread is with.
+        let candidates: Vec<(Candidate, &catalogue::Entry)> = merged
+            .entries
+            .iter()
+            .filter(|entry| entry.kind == EntryKind::Acp && !same_agent(entry, &who))
+            .filter_map(|entry| {
+                let agent = vendor_of(entry)?;
+                let (installed, signed_in) = continue_with::standing_of(&catalogue::standing(entry, &dirs, &self.found));
+                Some((Candidate { agent, installed, signed_in, full: continue_with::is_full(crate::limits::said_for(&entry.name).as_ref()) }, entry))
+            })
+            .collect();
+        let facts: Vec<Candidate> = candidates.iter().map(|(candidate, _)| *candidate).collect();
+        // The agents in the order they were used in, the latest first, as the memory of the projects keeps them.
+        let last_used: Vec<crate::vendors::VendorId> =
+            self.projects.agents.saved().iter().filter_map(|(_, agent)| merged.entries.iter().find(|entry| entry.id == *agent).and_then(vendor_of)).collect();
+        let vendor = continue_with::next_ready_agent(crate::vendors::by_name(&who), &facts, &last_used)?;
+        let (_, entry) = candidates.iter().find(|(candidate, _)| candidate.agent == vendor && candidate.ready())?;
+        Some(Next { vendor, id: entry.id.clone() })
     }
 
     /// The list of agents as a popover, to stand in the slot of the pane's menu (`Door::Agents`): a row is a choice (`pick_agent`, which puts the

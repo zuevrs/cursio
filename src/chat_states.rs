@@ -34,6 +34,7 @@ pub use ended::{
 };
 #[cfg(test)]
 pub use ended::ended_details_in;
+pub mod continue_with;
 
 // The scale that chat_ui sets the conversation on, so that these stand in its rhythm.
 const S1: f32 = 4.0;
@@ -85,6 +86,8 @@ pub(crate) mod words {
     pub const SWITCH_MODEL: &str = "Switch model";
     pub const SWITCH_ACCOUNT: &str = "Switch account";
     pub const SIGN_IN: &str = "Sign in";
+    /// The front of the button that goes on with another agent: the agent's name follows (`Continue with Codex`).
+    pub const CONTINUE_WITH: &str = "Continue with";
     pub const COPY_REQUEST_ID: &str = "Copy request ID";
     pub const MORE: &str = "more";
     pub const LESS: &str = "less";
@@ -1503,16 +1506,21 @@ pub enum Action {
     SwitchAccount { profile: String },
     /// The agent is gone to in its own screen, where it signs in.
     SignIn,
+    /// A limit that no account of the agent gets round: the Thread goes on with this other agent that is ready, in the same pane, with the
+    /// old messages above the note `Continued with ...` (`continue_with::next_ready_agent`, `Workspace::pick_agent`).
+    ContinueWith(crate::vendors::VendorId),
 }
 
 impl Action {
-    /// What the button says.
-    pub fn label(&self) -> &'static str {
+    /// What the button says. Words that are the same for every line are borrowed; `Continue with Codex` has the name of the agent in it.
+    pub fn label(&self) -> std::borrow::Cow<'static, str> {
+        use std::borrow::Cow::{Borrowed, Owned};
         match self {
-            Action::TryAgain => words::TRY_AGAIN,
-            Action::SwitchModel => words::SWITCH_MODEL,
-            Action::SwitchAccount { .. } => words::SWITCH_ACCOUNT,
-            Action::SignIn => words::SIGN_IN,
+            Action::TryAgain => Borrowed(words::TRY_AGAIN),
+            Action::SwitchModel => Borrowed(words::SWITCH_MODEL),
+            Action::SwitchAccount { .. } => Borrowed(words::SWITCH_ACCOUNT),
+            Action::SignIn => Borrowed(words::SIGN_IN),
+            Action::ContinueWith(agent) => Owned(format!("{} {}", words::CONTINUE_WITH, agent.spec().display_name)),
         }
     }
 }
@@ -1538,6 +1546,14 @@ pub fn plain_error(raw: &str) -> Plain {
 /// had, being signed out, a connection that was lost or a service that is busy, a session that another program holds or that is gone.
 /// Anything else is left as it is said: its own first sentence, and the rest behind `details`.
 pub fn plain_error_with(raw: &str, next_profile: Option<&str>, now: i64) -> Plain {
+    plain_error_for(raw, next_profile, None, now)
+}
+
+/// The same, and with the agent that a limit can be got round with where no account of the same agent is ready (`next_agent`, from
+/// `continue_with::next_ready_agent`): the limit line then offers `Continue with Codex` in the place of the retry. `Switch account` stays
+/// first where it is possible, and a limit that the words say has lifted (a time of its own that is past) offers the retry again: the agent
+/// that stopped has room.
+pub fn plain_error_for(raw: &str, next_profile: Option<&str>, next_agent: Option<crate::vendors::VendorId>, now: i64) -> Plain {
     let said = clean_error_words(raw);
     let lower = said.to_ascii_lowercase();
     let again = Some(Action::TryAgain);
@@ -1546,10 +1562,14 @@ pub fn plain_error_with(raw: &str, next_profile: Option<&str>, now: i64) -> Plai
     } else if is_model_not_available(&lower) {
         (words::MODEL_NOT_AVAILABLE.to_string(), Some(Action::SwitchModel))
     } else if crate::accounts::is_rate_limit_error(said) {
-        let wait = crate::accounts::parse_reset_at(said, now).filter(|&at| at > now).map(|at| format_reset_wait(at - now));
-        let action = match next_profile.map(str::trim).filter(|profile| !profile.is_empty()) {
-            Some(profile) => Action::SwitchAccount { profile: profile.to_string() },
-            None => Action::TryAgain,
+        let reset = crate::accounts::parse_reset_at(said, now);
+        let wait = reset.filter(|&at| at > now).map(|at| format_reset_wait(at - now));
+        // A time that the words gave and that is past: the limit has lifted, and the agent that stopped is the one to ask again.
+        let lifted = reset.is_some_and(|at| at <= now);
+        let action = match (next_profile.map(str::trim).filter(|profile| !profile.is_empty()), next_agent.filter(|_| !lifted)) {
+            (Some(profile), _) => Action::SwitchAccount { profile: profile.to_string() },
+            (None, Some(agent)) => Action::ContinueWith(agent),
+            (None, None) => Action::TryAgain,
         };
         (words::limit(limit_kind_of(&lower), wait.as_deref()), Some(action))
     } else if is_signed_out(&lower) {
