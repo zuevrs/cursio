@@ -27,6 +27,8 @@ use std::rc::Rc;
 
 /// The glide of the field between its two stands: the move, the element that draws it and the state that it keeps.
 pub(super) mod slide;
+/// How tall each menu of the footer is, said from its plan, for `menu_place` to ask before a menu is open (`build115`, t1).
+pub(super) mod menus;
 
 /// Whether the pane's head has a hand-off door for this Thread's agent, asked of the window at each frame (it knows the panes and which
 /// agents there are to hand a session to; the Thread does not).
@@ -55,7 +57,8 @@ pub(super) fn list_height(rows: usize, heads: usize) -> f32 {
 }
 
 /// The most that a menu of the footer is tall: the `max_h` that the menus of the model, the mode and the other settings are all given
-/// (`cards::model_menu`, `mode_menu`, `other_menu`). The menu is not measured, so a menu is taken to be as tall as it can be.
+/// (`cards::model_menu`, `mode_menu`, `other_menu`). A menu is not measured in a frame; its height is said from its plan (`menus`), and
+/// this is what a menu is taken to be where its plan does not say (the list of agents) and the most that any plan comes to.
 pub(super) const MENU_HIGH: f32 = 360.0;
 
 /// How far under the top of the field's card the chips of its foot stand: the model and the mode (a window test holds it to the drawn card).
@@ -66,10 +69,59 @@ pub(super) const CHIP_UNDER_CARD: f32 = 44.0;
 /// How far over its chip a menu of the footer ends.
 pub(super) const MENU_OVER_CHIP: f32 = 4.0;
 
-/// A menu of the footer, as the list of offers that reaches as far up from the card's top (`covers_head` asks about both the same way):
-/// it ends `MENU_OVER_CHIP` over a chip that is `CHIP_UNDER_CARD` under the card's top, and a list begins `S2` over it.
-pub(super) fn menu_list() -> f32 {
-    MENU_HIGH + MENU_OVER_CHIP - CHIP_UNDER_CARD - S2
+/// How far under its chip a menu of the footer begins where it opens down: the same four points as over it.
+pub(super) const MENU_UNDER_CHIP: f32 = MENU_OVER_CHIP;
+
+/// A menu of the footer `menu` tall, as the list of offers that reaches as far up from the card's top (`covers_head` asks about both the same
+/// way): it ends `MENU_OVER_CHIP` over a chip that is `CHIP_UNDER_CARD` under the card's top, and a list begins `S2` over it.
+pub(super) fn menu_list_for(menu: f32) -> f32 {
+    menu + MENU_OVER_CHIP - CHIP_UNDER_CARD - S2
+}
+
+/// Where a menu of a chip in the footer opens, while the field stands in the middle of the pane (`menu_place`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum MenuPlace {
+    /// Over its chip, as a menu opens in every Thread: it fits between the chip and the head of the pane, and the field does not move.
+    Above,
+    /// Under its chip, over the starters (which take no room): it does not fit over the chip and it does fit between the chip and the foot of the
+    /// pane, and the field does not move. The chips stand under the middle of the pane, so the room under one is always less than the room over
+    /// it (`the_room_under_a_chip_is_never_more_than_the_room_over_it`): this is the place of a field that is not in the middle.
+    Below,
+    /// Neither: the field comes down to the foot, where a menu is over its chip as in every Thread, and goes back when the menu is shut (`stand`).
+    Glide,
+}
+
+impl MenuPlace {
+    /// The corner of the menu that is held at its chip: its foot over the chip, its top under it.
+    pub(super) fn anchor(self) -> Anchor {
+        if self == MenuPlace::Below { Anchor::TopLeft } else { Anchor::BottomLeft }
+    }
+}
+
+/// Where a menu `menu` tall opens from a chip of the footer. `anchor` is how far under the top of the pane the card of the field stands (what
+/// `stand` is given too) and `below` how far the foot of the pane is under the top of that card, both in points of the design. The chip is
+/// `CHIP_UNDER_CARD` under the card's top and as high as `slots::HEIGHT`; a menu is `MENU_OVER_CHIP` over it or `MENU_UNDER_CHIP` under it, and it
+/// stays inside the pane: over its chip where it clears the head, else under its chip where it clears the foot, else neither. The first is
+/// the same condition as `covers_head` for a list of `menu_list_for(menu)` and no lift.
+pub(super) fn menu_place(anchor: f32, below: f32, menu: f32) -> MenuPlace {
+    let over = anchor + CHIP_UNDER_CARD - MENU_OVER_CHIP;
+    let under = below - CHIP_UNDER_CARD - slots::HEIGHT - MENU_UNDER_CHIP;
+    if menu <= over {
+        MenuPlace::Above
+    } else if menu <= under {
+        MenuPlace::Below
+    } else {
+        MenuPlace::Glide
+    }
+}
+
+/// A menu of the footer that is open: the chip that opened it (the place of its setting among the others), where it was told to open and how
+/// tall it was taken to be. It keeps its place while it is open, whatever the measures do.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct OpenMenu {
+    at: usize,
+    way: MenuPlace,
+    tall: f32,
 }
 
 /// Whether a list `list` tall reaches up over the head of the pane: it stands 8 points (and the `lift` of the working line that is over
@@ -153,9 +205,13 @@ pub(super) struct Placing {
     marks: Rc<Marks>,
     /// A list of offers or a menu of the footer has brought the field down to the foot, and is still open (see `stand`).
     dropped: bool,
-    /// A menu of the footer (the model, the mode, another setting) is open: it stands over its chip, and is as tall as `MENU_HIGH` for all
-    /// that is known of it.
+    /// A menu of the footer (the model, the mode, another setting) is open (`open` says which, and how it was told to open).
     pub(super) menu: bool,
+    /// The menu of the footer that is open, while one is: it keeps the place it opened in until it is shut (`menu_way`).
+    open: Option<OpenMenu>,
+    /// Whether the field stood in the middle of the pane in the last frame: the chips of the footer are built before the stand of this frame is
+    /// known, and a menu is placed by the middle only where the field is in it.
+    middle: bool,
     /// Where the card was drawn in the last frame and the move that it is on, when it is on one (see `slide`); a window test reads it.
     pub(super) slide: Rc<RefCell<slide::State>>,
     /// The box of the card in the layout of the frame that is being drawn, as the card said it (`slide::seen`).
@@ -278,17 +334,53 @@ impl ChatView {
     pub(super) fn field_stands(&mut self, wants_middle: bool, lift: f32) -> Stand {
         let marks = self.placing.marks.clone();
         let anchor = marks.top.get().zip(marks.anchor.get()).map(|(top, anchor)| crate::scale::design(anchor - top));
-        let list = self.open_list_height().or(self.placing.menu.then(menu_list));
-        stand(&mut self.placing.dropped, wants_middle, list, anchor, lift)
+        let list = self.open_list_height().or_else(|| self.menu_list());
+        let stood = stand(&mut self.placing.dropped, wants_middle, list, anchor, lift);
+        self.placing.middle = stood == Stand::Middle;
+        stood
     }
 
-    /// A menu of the footer was opened or shut: while it is open it is as much in the way of the head as a list of offers is, and the field
-    /// stands by the same rule (`field_stands`).
-    pub(super) fn menu_changed(&mut self, open: bool, cx: &mut Context<Self>) {
-        if self.placing.menu != open {
-            self.placing.menu = open;
+    /// What a menu of the footer that is open stands for as a list that the field must clear (`stand`): only a menu with no place in the middle
+    /// of the pane, over its chip or under it (`menu_place`). A menu that has one does not move the field.
+    fn menu_list(&self) -> Option<f32> {
+        let open = self.placing.open.filter(|open| open.way == MenuPlace::Glide)?;
+        Some(menu_list_for(open.tall))
+    }
+
+    /// Where the menu of the chip `at`, `menu` tall (`newroom::menus`), opens: the place it was given when it was opened, while it is open (a
+    /// menu does not turn over under the pointer), else the place the last frame's measures say. Over the chip where the field is not in the
+    /// middle of the pane, as in every Thread, and where no frame has measured the middle yet.
+    pub(super) fn menu_way(&self, at: usize, menu: f32) -> MenuPlace {
+        if let Some(open) = self.placing.open.filter(|open| open.at == at) {
+            return open.way;
+        }
+        let marks = &self.placing.marks;
+        match (self.placing.middle, marks.top.get(), marks.anchor.get(), self.rest.marks.pane_bottom()) {
+            (true, Some(top), Some(card), Some(foot)) => menu_place(crate::scale::design(card - top), crate::scale::design(foot - card), menu),
+            _ => MenuPlace::Above,
+        }
+    }
+
+    /// A menu of the footer was opened or shut. `at`, `way` and `tall` are what the chip knew when it was drawn (`menu_way`). One that has a
+    /// place in the middle of the pane leaves the field where it is; one that has none (`MenuPlace::Glide`) is as much in the way of the head
+    /// as a list of offers is, and the field stands by the same rule (`field_stands`).
+    pub(super) fn menu_changed(&mut self, open: bool, at: usize, way: MenuPlace, tall: f32, cx: &mut Context<Self>) {
+        let was = (self.placing.menu, self.placing.open);
+        if open {
+            self.placing.open = Some(OpenMenu { at, way, tall });
+        } else if self.placing.open.is_some_and(|open| open.at == at) {
+            self.placing.open = None;
+        }
+        self.placing.menu = self.placing.open.is_some();
+        if was != (self.placing.menu, self.placing.open) {
             cx.notify();
         }
+    }
+
+    /// Where the menu of the footer that is open was told to open and how tall it was taken to be, for a window test to hold to what is drawn.
+    #[cfg(test)]
+    pub(super) fn open_menu(&self) -> Option<(MenuPlace, f32)> {
+        self.placing.open.map(|open| (open.way, open.tall))
     }
 
     /// A mark in the top of the pane, for a frame in which the field stands in the middle to say where the pane begins and how high the room
@@ -340,7 +432,7 @@ impl ChatView {
             self.placing.marks.slid.set(0.0);
             return placed;
         }
-        let keep = self.open_list_height().or(self.placing.menu.then(menu_list)).map(|list| crate::scale::lens(S2 + lift + list));
+        let keep = self.open_list_height().or_else(|| self.menu_list()).map(|list| crate::scale::lens(S2 + lift + list));
         let field = placed.remove(0);
         placed.insert(0, slide::wrap(field, if middle { Stand::Middle } else { Stand::Foot }, keep, &self.placing));
         placed

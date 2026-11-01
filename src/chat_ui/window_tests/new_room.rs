@@ -389,8 +389,11 @@ fn the_rule_that_brings_the_field_down_is_the_height_of_the_list_and_the_room_ov
 fn a_menu_of_the_footer_brings_the_field_down_in_a_pane_too_short_for_it_and_does_not_in_a_tall_one(cx: &mut TestAppContext) {
     // Mended for `build16_form_calm`: the bar has a chip of the mode only while it is not the usual, so this Thread is in Plan, and the menu is
     // the one of that chip (the model's chip opens the same kind of menu: `model_menu.rs` holds how that one is placed).
-    let (_guard, handle, _terminal, view) = room_window(cx, "/w", vec![claude_settings("plan")]);
-    // A pane of 520: the field is 235 points under the top, and a menu can be 360 tall.
+    // Mended again for `build115` t1: a menu is as tall as its plan says and no longer 360 whatever it holds, so the three plain modes of
+    // `claude_settings` (a menu of 104 points) have room over their chip in a pane of 520 and the field stays (`new_room_menu` holds that);
+    // the mode here has eight values, a menu of about 340, which has none.
+    let (_guard, handle, _terminal, view) = room_window(cx, "/w", vec![super::new_room_menu::claude_with_modes(8)]);
+    // A pane of 520: the field is 235 points under the top, and the room over the chip of a mode is 275.
     cx.update_window(handle, |_, window, cx| {
         let before = drawn(window, cx, 900.0, 520.0);
         assert!(before.contains_key("chat-state-room"), "the room is in the middle with no menu open: {:?}", names_of(&before));
