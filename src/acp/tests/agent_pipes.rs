@@ -1,5 +1,5 @@
-//! What a replay counts as news (`fix165_agent_pipes_and_words`, B2): the name that an agent gives a session while it is read back is no news.
-//! B1 (an agent that shuts its output) is in `cli.rs`, beside the other tests of the agent's pipes.
+//! Faults that other products fixed after their users met them, checked against this engine (`fix165_agent_pipes_and_words`, items B2 and B3):
+//! what a replay counts as news, and what an error that says only `<none>` is told as. B1 (an agent that shuts its output) is in `cli.rs`, beside the other tests of the agent's pipes.
 
 use super::*;
 use crate::wire::AgentState;
@@ -46,4 +46,32 @@ fn a_title_that_comes_after_the_load_is_still_told_with_the_state_of_the_agent()
     assert_eq!(titles_of(&talk.screen).last().map(String::as_str), Some("A better name"));
     let live = talk.told.last().unwrap_or_else(|| panic!("a live title is told: {:?}", talk.told));
     assert_eq!((live.state, live.task.as_deref()), (Some(AgentState::Done), Some("A better name")), "{live:?}");
+}
+
+// ---- B3: an error that says only `<none>`
+
+// The words of a failure are the window's (`chat_states`), which the headless build has not.
+#[cfg(feature = "gui")]
+#[test]
+fn a_turn_that_fails_with_none_as_its_reason_is_told_to_the_person_as_no_reason_given() {
+    let mut talk = Talk::new(chatty());
+    talk.engine.tries_again_by(|| false, None);
+    talk.up();
+    talk.heard();
+    talk.says(chat::Input::Say { text: "go on".into(), files: vec![] });
+    let id = last_id(&talk);
+    talk.hears(json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32603, "message": "Internal error", "data": "<none>"}}));
+    let told = talk.heard();
+    let words = told
+        .iter()
+        .find_map(|event| match event {
+            chat::Event::Done { how: chat::How::Failed, words, .. } => Some(words.clone()),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("the turn ends as failed: {told:?}"));
+    // What the agent said stays as it was said (the line has it behind `more`); what a person reads first is that it gave no reason.
+    assert!(words.contains("<none>"), "{words}");
+    let plain = crate::chat_states::plain_error(&words);
+    assert_eq!(plain.line, "The agent gave no reason", "{words:?}");
+    assert_eq!(plain.action, Some(crate::chat_states::Action::TryAgain), "{words:?}");
 }
