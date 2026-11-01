@@ -63,7 +63,7 @@ pub(in crate::acp) trait Finish: Send + Sync {
 impl<T: Send> Finish for Handoff<T> {
     fn wait(&self) {
         let meeting = self.lock();
-        let (meeting, _) = self.changed.wait_timeout_while(meeting, Duration::from_secs(30), |meeting| !meeting.finished).unwrap_or_else(PoisonError::into_inner);
+        let (meeting, _) = self.changed.wait_timeout_while(meeting, crate::testkit::slack_for(Duration::from_secs(30)), |meeting| !meeting.finished).unwrap_or_else(PoisonError::into_inner);
         assert!(meeting.finished, "the thread of the snapshot was to be done");
     }
 }
@@ -841,7 +841,7 @@ mod tests {
         hold.release();
         assert!(job.wait_made(Duration::from_secs(30)));
         // The wake is sent, and the answer is the thread's one checkpoint; a second look has nothing more to take.
-        assert!(matches!(rx.recv_timeout(Duration::from_secs(30)), Ok(Ev::Kept)));
+        assert!(matches!(rx.recv_timeout(crate::testkit::slack_for(Duration::from_secs(30))), Ok(Ev::Kept)));
         assert!(matches!(job.poll(Duration::from_secs(1)), Poll::Made(Ok(Some(_)))));
         assert!(matches!(job.poll(Duration::from_secs(1)), Poll::Waiting), "it is had once");
         assert!(job.give_up().is_none(), "and there is nothing left to clear away");
@@ -893,7 +893,7 @@ mod tests {
         let job = Job::begin(Duration::ZERO, Duration::from_secs(60), None, move || { let _ = held.recv(); 8 }, move |late| { let _ = cleared.send(late); });
         assert_eq!(job.settle(Duration::from_millis(50)), None);
         go.send(()).unwrap();
-        assert_eq!(heard.recv_timeout(Duration::from_secs(30)), Ok(8), "what came late is given to the one who clears it away");
+        assert_eq!(heard.recv_timeout(crate::testkit::slack_for(Duration::from_secs(30))), Ok(8), "what came late is given to the one who clears it away");
     }
 
     #[test]

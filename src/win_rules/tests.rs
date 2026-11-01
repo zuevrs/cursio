@@ -50,6 +50,7 @@ const HOME: Table = Table {
         ("src/region.rs", 1, "`directory` keeps the pictures of a point under the home folder"),
         ("src/report.rs", 1, "`write` takes the home folder out of the text of a report"),
         ("src/settings_ui/browser_card.rs", 1, "`installed` looks for browsers in the `Applications` of the home folder"),
+        ("src/theme/custom/delete.rs", 1, "`real_bin` finds `~/.Trash` of a Mac and returns nothing, before it reads HOME, on any other system"),
         ("src/vendors/dsh.rs", 1, "`has_screen` finds the home of dsh: `DSH_HOME` first, then `HOME`"),
         ("src/watch.rs", 1, "`start` refuses to listen to the whole home folder"),
         ("src/workspace.rs", 1, "`start_directory` starts the first shell in the home folder when the program was run from `/`"),
