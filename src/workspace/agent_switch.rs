@@ -147,7 +147,7 @@ pub(super) fn agent_rows(
         rows.insert(0, AgentRow { id: String::new(), name: who.to_string(), detail: "in use".to_string(), in_use: true, install: None });
     }
     let current = rows.iter().find(|row| row.in_use).map(|row| row.name.clone()).unwrap_or_default();
-    AgentList { rows, current, carries: false, local: true }
+    AgentList { rows, current, carries: false, local: true, terminal: false }
 }
 
 impl Workspace {
@@ -282,6 +282,8 @@ impl Workspace {
         let named = self.settings_of_pane(id, cx).default_chat_agent;
         let mut list = agent_rows(&merged.entries, named.as_deref(), &log.who, &state_of, &left_of);
         list.carries = said_something(log);
+        // A Thread that has said nothing can be a shell: the row `Terminal` heads its list (`pick_terminal`).
+        list.terminal = !list.carries;
         Some(list)
     }
 
@@ -379,6 +381,10 @@ impl Workspace {
         }) else {
             return;
         };
+        if agent == agent_list::TERMINAL {
+            self.pick_terminal(pane, &who, working, said, cwd, window, cx);
+            return;
+        }
         let merged = catalogue::merged(&self.config);
         let Some(entry) = merged.entries.iter().find(|entry| entry.id == agent && entry.kind == EntryKind::Acp).cloned() else { return };
         if same_agent(&entry, &who) {
@@ -416,6 +422,79 @@ impl Workspace {
             return;
         }
         self.continue_in_place(pane, entry, cwd, window, cx);
+    }
+
+    /// The row `Terminal` of the list was chosen for the Thread in `pane`: this tab becomes a plain shell, in the same pane and the same folder
+    /// (`replace_with_shell`), and the Thread that was there goes, with what is written in its field kept as a draft (`replace_pane` does that too). Only a
+    /// Thread that has said nothing has the row; the refusals are those of a choice of an agent, in the same words: a Manager stays what it is, and an
+    /// agent that is at work is not cut. A Thread that has said something and is at rest is left as it is, quietly: the list that had the row was out of
+    /// date, and what it has said is not thrown away for a shell.
+    #[allow(clippy::too_many_arguments)]
+    fn pick_terminal(&mut self, pane: PaneId, who: &str, working: bool, said: bool, cwd: Option<PathBuf>, window: &mut Window, cx: &mut Context<Self>) {
+        if self.session.is_manager(pane) {
+            self.say_why(pane, MANAGER_LINE.to_string(), true, cx);
+            return;
+        }
+        if working {
+            let at_work = if who.trim().is_empty() { "This agent".to_string() } else { who.trim().to_string() };
+            self.say_why(pane, format!("{at_work} is at work. {STOP_FIRST}"), true, cx);
+            return;
+        }
+        if said || !self.folder_is_there(cwd.as_deref(), cx) {
+            return;
+        }
+        self.replace_with_shell(pane, cwd, window, cx);
+    }
+
+    /// A plain shell in the place of the pane: the same tab, the same room, the same neighbours and mark, the keyboard where it was, and the old one
+    /// ended. It is `replace_pane` (`forms.rs`) with no line typed into the new shell: a line that is empty is still a line to the server, which
+    /// would take the shell for an agent that was started from here (`started_as_agent`) and wait for its prompt to type nothing. The one thing
+    /// `replace_pane` does that this does not is to look for the session of an agent, which a shell has none of. The pane remembers the command of the
+    /// Thread it was (`remember_chat_command`), so that the head's `Show Thread` is the way back, as it is from any Terminal that was a Thread.
+    fn replace_with_shell(&mut self, id: PaneId, cwd: Option<PathBuf>, window: &mut Window, cx: &mut Context<Self>) -> Option<PaneId> {
+        let ix = self.tabs.iter().position(|tab| self.float.holds(tab, id))?;
+        let (mark, project, dims, chat_command) = {
+            let pane = self.panes.get(&id)?;
+            let terminal = pane.terminal.read(cx);
+            (pane.mark, pane.project.clone(), terminal.dimensions(), terminal.chat_command().map(str::to_string))
+        };
+        let old_parent = self.session.parent_pane(id);
+        let children: Vec<PaneId> = self.panes.keys().copied().filter(|&child| child != id && self.session.parent_pane(child) == Some(id)).collect();
+        super::panes::forget_pane_hud(id);
+        if let Some(old_pane) = self.panes.remove(&id)
+            && let Some(chat) = &old_pane.chat
+        {
+            chat.read(cx).draft_save_now(cx);
+        }
+        let new = self.spawn_pane(cwd, None, window, cx);
+        if let Some(created) = self.panes.get_mut(&new) {
+            created.mark = mark;
+            created.project = project;
+            created.terminal.update(cx, |terminal, _| {
+                terminal.copy_dimensions(dims);
+                terminal.remember_chat_command(chat_command);
+            });
+        }
+        self.session.replace_pane(id, new);
+        if let Some(parent) = old_parent {
+            rail::set_parent(&(self.machine.clone(), new), Some((self.machine.clone(), parent)));
+        }
+        for child in children {
+            rail::set_parent(&(self.machine.clone(), child), Some((self.machine.clone(), new)));
+        }
+        rail::set_parent(&(self.machine.clone(), id), None);
+        let tab = &mut self.tabs[ix];
+        tab.root.replace(id, new);
+        self.float.replace(tab.id, id, new);
+        if tab.focused == id {
+            tab.focused = new;
+        }
+        self.card_moved(id, new);
+        self.close_peek(window, cx);
+        self.focus_current(window, cx);
+        self.touch(cx);
+        cx.notify();
+        Some(new)
     }
 
     /// The Thread in `pane`, which has said something, goes on with `entry` in the same pane: the session of the old agent ends (its file is left

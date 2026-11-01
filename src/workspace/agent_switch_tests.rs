@@ -148,7 +148,12 @@ fn the_name_in_the_head_of_a_thread_is_the_door_of_the_list_of_agents_and_a_shel
         let menu = ws.pane_menu.as_ref().expect("the list is open");
         assert!(matches!(menu.door, Some(Door::Agents(THREAD))), "it is the list of agents of the Thread");
         let said = ws.door_describe(menu.door.as_ref().expect("a door"), cx);
-        assert!(said.starts_with("agent list: open (pane 61): Alpha (in use) ["), "the agent in use is first and ticked: {said}");
+        // Since `build115_new_tab_starts_calm` (t3) the list of a Thread that has said nothing begins with the row `Terminal`, and the agent in use is the
+        // first of the agents: the line pinned `Alpha (in use)` at its start, and says the new fact.
+        assert!(
+            said.starts_with("agent list: open (pane 61): Terminal [a plain shell, no agent]; Alpha (in use) ["),
+            "the row Terminal is first, then the agent in use, ticked: {said}"
+        );
         let (alpha, beta, delta) = (said.find("Alpha"), said.find("Beta ["), said.find("Delta ["));
         assert!(alpha < beta && beta < delta, "the agents are in the order of the list: {said}");
         assert!(said.contains("Delta [not installed"), "the one that is not here says so: {said}");

@@ -419,6 +419,9 @@ mod limit_continue_window_tests;
 mod limit_continue_hostile_window_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod notify_banner_window_tests;
+// The row `Terminal` of an empty Thread's list of agents: this tab becomes a plain shell in the same pane (`build115_new_tab_starts_calm`, t3).
+#[cfg(all(test, feature = "offscreen"))]
+mod agent_terminal_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};

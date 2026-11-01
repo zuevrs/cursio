@@ -22,6 +22,13 @@ const INNER: f32 = WIDTH - 24.0 - 18.0;
 /// How tall a row of an agent is: its name and its second line.
 const ROW: f32 = 40.0;
 
+/// What a choice of the row `Terminal` is told as (`PickAgent`): not the id of an agent, and no agent of the catalogue has it.
+pub(crate) const TERMINAL: &str = "terminal";
+/// The key that the row `Terminal` says: New Terminal (a hint, as the menu of the plus has it; the window's own key does the work).
+const TERMINAL_KEYS: &str = "\u{2325}\u{2318}T";
+/// The second line of the row `Terminal`.
+pub(crate) const TERMINAL_NOTE: &str = "a plain shell, no agent";
+
 /// An agent of the list.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct AgentRow {
@@ -48,6 +55,10 @@ pub(crate) struct AgentList {
     pub carries: bool,
     /// The Thread is on this computer (what a brief is read from is read here).
     pub local: bool,
+    /// The Thread has said nothing, so the list begins with the row `Terminal`: this tab becomes a plain shell, in the same pane and folder, for a
+    /// person who opened a Thread and wants a shell. A Thread that has said something has no such row (its head has the `>_` that shows the
+    /// agent's own screen).
+    pub terminal: bool,
 }
 
 /// What a choice of a row does: which agent, and whether ⌥ was held for the click.
@@ -98,6 +109,32 @@ fn agent_row(ix: usize, row: &AgentRow, theme: Theme) -> AnyElement {
     .into_any_element()
 }
 
+/// The row `Terminal` of an empty Thread: the mark that a shell has in the head of a pane (`>_` on the shell's grey) and its name over a quiet second
+/// line, with the key of New Terminal at its right edge. It is named for a script (`chat-agent-terminal`).
+fn terminal_row(theme: Theme) -> AnyElement {
+    let shell = crate::mark::head_tile(None, None);
+    let words = div()
+        .flex_1()
+        .min_w_0()
+        .flex()
+        .flex_col()
+        .child(div().truncate().text_size(px(12.5)).text_color(theme.text).child("Terminal"))
+        .child(div().truncate().text_size(px(11.0)).text_color(theme.text_faint).child(TERMINAL_NOTE));
+    named(
+        div()
+            .w(px(INNER))
+            .h(px(ROW))
+            .flex()
+            .items_center()
+            .gap(px(design::SM))
+            .child(crate::mark::tile(20.0, shell.tint, shell.face, None, theme, "agent-list-terminal-mark"))
+            .child(words)
+            .child(div().flex_none().text_size(px(11.0)).text_color(theme.text_faint).child(TERMINAL_KEYS)),
+        || "chat-agent-terminal".to_string(),
+    )
+    .into_any_element()
+}
+
 /// The three levels as one switch: the one that is chosen is a raised pill in the track. A click on one is `choose`. The names of its parts
 /// are the hand-off door's (`handoff-door-mode-full`), so the scripts that knew the switch know it here.
 fn level_row(mode: HandoffMode, choose: impl Fn(HandoffMode, &mut Window, &mut App) + Clone + 'static, theme: Theme) -> Div {
@@ -136,6 +173,12 @@ pub(crate) fn fill_menu(mut menu: PopupMenu, list: &AgentList, chat: Option<Enti
     menu = menu.min_w(px(WIDTH)).max_w(px(WIDTH)).scrollable(true);
     // `agent-list` is the head of the list: the scripts know it by it.
     menu = menu.item(PopupMenuItem::element(move |_, _| named(heading("Agent", theme), || "agent-list".to_string())).disabled(true));
+    // A Thread that has said nothing can be a shell instead: the row comes first, so that the first thing a key lights is what a person who wanted a
+    // Terminal came for, and the agents follow as they always did.
+    if list.terminal {
+        let pick = pick.clone();
+        menu = menu.item(PopupMenuItem::element(move |_, _| terminal_row(theme)).on_click(move |_, window, cx| pick(TERMINAL, window.modifiers().alt, window, cx)));
+    }
     for (ix, row) in list.rows.iter().enumerate() {
         let (id, shown, pick) = (row.id.clone(), row.clone(), pick.clone());
         menu = menu.item(
@@ -172,7 +215,8 @@ pub(crate) fn fill_menu(mut menu: PopupMenu, list: &AgentList, chat: Option<Enti
 /// What a script is told of the list (`describe`): the agents in order, each with its second line in brackets and the one in use marked, and for a
 /// Thread that has said something the level that its switch is on. The rows are told apart by `; ` (a second line has commas of its own).
 pub(crate) fn describe(list: &AgentList, level: Option<HandoffMode>) -> String {
-    let rows: Vec<String> = list.rows.iter().map(|row| format!("{}{} [{}]", row.name, if row.in_use { " (in use)" } else { "" }, row.detail)).collect();
+    let shell = list.terminal.then(|| format!("Terminal [{TERMINAL_NOTE}]"));
+    let rows: Vec<String> = shell.into_iter().chain(list.rows.iter().map(|row| format!("{}{} [{}]", row.name, if row.in_use { " (in use)" } else { "" }, row.detail))).collect();
     let goes = match (list.carries, level) {
         (true, Some(level)) => format!("; goes along: {}", level.word()),
         (true, None) => "; goes along: Everything (no switch)".to_string(),
