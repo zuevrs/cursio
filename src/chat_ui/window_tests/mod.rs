@@ -274,3 +274,4 @@ mod day_line;
 mod kept_breaks;
 mod subagent_card;
 mod new_room_menu;
+mod scroll_scan;
