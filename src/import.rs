@@ -211,6 +211,9 @@ pub struct Imported {
     /// How long the cursor is lit and then dark, in milliseconds, where the other terminal says it and it is a time that Cursio's cursor can have
     /// (`terminal.cursor_blink_interval`, 100 to 2000; the speed is then `custom`).
     pub cursor_blink_interval: Option<u32>,
+    /// Whether colours 16 to 255 are made from the look, where the other terminal says it (Ghostty's `palette-generate`: `terminal.extended_palette`).
+    /// Not said is not set: Ghostty's own default is on, and an import never writes a setting that the file did not.
+    pub extended_palette: Option<bool>,
 }
 
 impl Imported {
@@ -238,6 +241,7 @@ impl Imported {
             thicken: None,
             option_key: None,
             cursor_blink_interval: None,
+            extended_palette: None,
         }
     }
 
@@ -399,6 +403,7 @@ impl Imported {
             && self.cell_width.is_none()
             && self.thicken.is_none()
             && self.cursor_blink_interval.is_none()
+            && self.extended_palette.is_none()
     }
 
     /// The name the colours are given in Cursio's list of looks.
@@ -465,6 +470,12 @@ impl Imported {
         }
         if let Some(how) = self.thicken {
             lines.push(("Thicker text", how.word().to_string()));
+        }
+        if let Some(on) = self.extended_palette {
+            lines.push((
+                "Extended palette",
+                if on { "colours 16 to 255 made from the look".into() } else { "colours 16 to 255 as xterm has them".into() },
+            ));
         }
         lines
     }
@@ -1026,6 +1037,9 @@ pub fn plan(imported: &Imported) -> Plan {
     if let Some(how) = imported.thicken {
         picks.push(Pick::FontThicken(how));
     }
+    if let Some(on) = imported.extended_palette {
+        picks.push(Pick::ExtendedPalette(on));
+    }
     let scheme = imported.colours.as_ref().map(|palette| {
         SchemeFile::from_palette(scheme_id(imported.source, imported.palette_name.as_deref()), imported.scheme_name(), palette)
     });
@@ -1240,6 +1254,7 @@ fn json_of(imported: &Imported, path: &Path) -> serde_json::Value {
         "option_as_meta": imported.option_as_meta,
         "option_key": imported.option_key.map(OptionKey::word),
         "copy_on_select": imported.copy_on_select,
+        "extended_palette": imported.extended_palette,
         "cursor": { "shape": imported.cursor_shape.map(CursorShapeSetting::word), "blink": imported.cursor_blink.map(CursorBlink::word), "blink_interval": imported.cursor_blink_interval },
         "keybinds": imported.keybinds_note,
         "skipped": imported.skipped.iter().map(|skipped| serde_json::json!({ "what": skipped.what, "why": skipped.why })).collect::<Vec<_>>(),
@@ -1744,3 +1759,5 @@ mod cell_tests;
 
 #[cfg(test)]
 mod rex_text_tests;
+#[cfg(test)]
+mod palette_tests;

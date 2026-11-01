@@ -1415,6 +1415,14 @@ impl Shell {
                 }
             }
         }
+        // Colours 16 to 255 of the terminals, made from the look or xterm's (`extended_palette`): each window dresses itself again.
+        if new.terminal.extended_palette != old.terminal.extended_palette {
+            for machine in &self.list {
+                if let Slot::Ready { workspace, .. } = &machine.slot {
+                    workspace.update(cx, |workspace, cx| workspace.set_extended_palette(new.terminal.extended_palette, window, cx));
+                }
+            }
+        }
         // `reduce_motion` is the file's word over the system's: said again at once, in the two steps that are taken when the window is
         // brought up (the system is read, then the file's word is put over it).
         if new.reduce_motion != old.reduce_motion && !self.scripted {

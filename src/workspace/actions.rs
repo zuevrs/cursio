@@ -166,6 +166,8 @@ impl Workspace {
                 };
                 cx.emit(WorkspaceEvent::Setting(Pick::PaneStyle(to)));
             }
+            // The file's word is what changes the window (the shell writes it, and `set_extended_palette` follows), as it is for the pane's head.
+            Command::ToggleExtendedPalette => cx.emit(WorkspaceEvent::Setting(Pick::ExtendedPalette(!self.look.extended_palette))),
             // The blocks of a shell that says where its commands are: the pane in front does it.
             Command::PreviousPrompt
             | Command::NextPrompt

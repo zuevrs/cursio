@@ -345,6 +345,7 @@ impl Workspace {
             Command::ToggleSecureKeyboardEntry if self.config.secure_keyboard_entry => while_on(command, entry).showing(Show::On),
             Command::ToggleDensity if crate::scale::density() == crate::config::Density::Compact => while_on(command, entry).showing(Show::On),
             Command::TogglePaneStyle if crate::design::pane_style() == crate::config::PaneStyle::Compact => while_on(command, entry).showing(Show::On),
+            Command::ToggleExtendedPalette if self.look.extended_palette => while_on(command, entry).showing(Show::On),
             // Opening the pull request is updating it once the branch has one, and the row says which.
             Command::AskPullRequest => match self.git_ask_title(command) {
                 Some(title) => Entry { title, ..entry },

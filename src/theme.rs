@@ -8,8 +8,12 @@ mod builtin;
 #[path = "theme/catalog.rs"]
 pub mod schemes;
 pub mod custom;
+// Colours 16 to 255 made from a scheme, when the setting `extended_palette` asks (build118 t3).
+pub mod extended;
 #[cfg(test)]
 mod off_switch_tests;
+#[cfg(test)]
+mod extended_palette_tests;
 
 use alacritty_terminal::term::color::Colors;
 use alacritty_terminal::vte::ansi::{Color, NamedColor, Rgb};
@@ -83,6 +87,10 @@ pub struct TermPalette {
     pub cursor_text: Rgb,
     pub selection: Hsla,
     pub ansi: [Rgb; 16],
+    /// Colours 16 to 255 as the look makes them (`extended_palette`, build118 t3); none is xterm's own cube and greys, as they always were. The table is
+    /// made once, when the window is dressed (`with_extended`), and one table is shared by every theme of the same colours, so a frame never makes one
+    /// and a theme stays a small value that is copied.
+    pub extended: Option<&'static extended::Table>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -254,6 +262,7 @@ impl Theme {
                 cursor: c(0x0a84ff),
                 cursor_text: c(0xffffff),
                 selection: rgba(0x0a84ff57).into(),
+                extended: None,
                 ansi: [
                     c(0x24292f),
                     c(0xcf222e),
@@ -334,6 +343,7 @@ impl Theme {
                 cursor: c(0x7aa2f7),
                 cursor_text: c(0x131313),
                 selection: rgba(0x7aa2f750).into(),
+                extended: None,
                 ansi: [
                     c(0x151515),
                     c(0xf7768e),
@@ -1087,6 +1097,13 @@ const HOLLOW_CURSOR: f32 = 0.45;
 const HOLLOW_LEAST: f32 = 2.0;
 
 impl TermPalette {
+    /// This palette with colours 16 to 255 made from its own ground, text and ANSI colours (`extended`). What is given to the generator is what the
+    /// window shows, so a look that was made legible (`legible`) makes its table from the colours that are legible. A palette that cannot have a table
+    /// (the program already keeps `extended::MOST_KEPT` of them) is left as it is: xterm's colours are the safe answer, and nothing breaks.
+    pub fn with_extended(self) -> TermPalette {
+        TermPalette { extended: extended::shared(self.bg, self.fg, &self.ansi), ..self }
+    }
+
     /// The outline of the block that stands where the cursor is while the pane does not have the keyboard: the terminal's own text at
     /// about 45 % over its background, solid, and no quieter than 2 to 1 (Solarized Light's text is itself soft, so its outline takes a few
     /// steps more). The block of the pane that has the keyboard is the accent (`cursor`: "type here"); one that has lost it only keeps its
@@ -1100,8 +1117,11 @@ impl TermPalette {
     }
 
     /// The colour of a palette slot: 0..16 are the ANSI colours, 16..232 the
-    /// 6x6x6 cube, 232..256 the grey ramp.
+    /// 6x6x6 cube, 232..256 the grey ramp. With `extended` (the setting `extended_palette`) the cube and the greys are the look's own table.
     pub fn indexed(&self, index: usize) -> Rgb {
+        if let (16..=255, Some(table)) = (index, self.extended) {
+            return table[index - 16];
+        }
         match index {
             0..=15 => self.ansi[index],
             16..=231 => {

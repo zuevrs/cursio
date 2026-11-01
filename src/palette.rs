@@ -381,6 +381,9 @@ pub enum Command {
     /// The settings, at the row of the time between the cursor's blinks (`terminal.cursor_blink_interval`), the page taken to the row and the row
     /// lit (`build116`, t5).
     ChangeCursorBlinkInterval,
+    /// Colours 16 to 255 of a program's palette made from the look in use, or xterm's again: the switch `Extended palette` of Settings, Terminal
+    /// (`extended_palette`, build118 t3).
+    ToggleExtendedPalette,
 }
 
 impl Command {
@@ -539,6 +542,7 @@ impl Command {
         Command::TogglePaneStyle,
         Command::ChangeOptionKeyBehavior,
         Command::ChangeCursorBlinkInterval,
+        Command::ToggleExtendedPalette,
     ];
 
     pub fn title(self) -> &'static str {
@@ -697,6 +701,7 @@ impl Command {
             Command::TogglePaneStyle => "Use compact pane heads",
             Command::ChangeOptionKeyBehavior => "Change option key behavior",
             Command::ChangeCursorBlinkInterval => "Change cursor blink interval",
+            Command::ToggleExtendedPalette => "Enable extended palette",
         }
     }
 
@@ -708,6 +713,7 @@ impl Command {
             Command::ToggleGlass => "Disable translucent window",
             Command::ToggleDensity => "Use comfortable rows",
             Command::TogglePaneStyle => "Use comfortable pane heads",
+            Command::ToggleExtendedPalette => "Disable extended palette",
             Command::TogglePromptBar => "Disable prompt bar",
             Command::ToggleSecureKeyboardEntry => "Disable secure keyboard entry",
             _ => return None,
@@ -802,6 +808,7 @@ impl Command {
             | Command::ChangeKeybinding
             | Command::CopyVersionInfo
             | Command::TogglePaneStyle
+            | Command::ToggleExtendedPalette
             | Command::MarkAgent
             | Command::ChangeTheme
             | Command::ToggleGlass
@@ -1080,6 +1087,7 @@ impl Command {
             Command::TogglePaneStyle => "toggle pane style compact comfortable head header title bar tight spacing dense roomy panes padding lower smaller",
             Command::ChangeOptionKeyBehavior => "option key alt meta escape special characters accents left right side auto layout keyboard dead keys sends types terminal",
             Command::ChangeCursorBlinkInterval => "cursor blink interval speed milliseconds ms slow fast custom rate delay time between blinks caret terminal",
+            Command::ToggleExtendedPalette => "toggle extended palette 256 colours colors cube greys grays ansi xterm generate palette-generate terminal look theme",
         }
     }
 }
