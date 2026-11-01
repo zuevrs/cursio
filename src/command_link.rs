@@ -64,11 +64,16 @@ pub trait Disk {
     fn entry(&self, dir: &Path) -> Entry;
     /// Whether `dir` is a folder, or a link to one, in which Cursio can make a file with no one's password.
     fn writable(&self, dir: &Path) -> bool;
-    /// Puts a link at `at` that points to `to`, in place of a link that is there, whole: a second program that looks at `at` sees the
-    /// old link or the new one, never none.
+    /// Puts a link at `at` that points to `to`, in place of a link that is there, whole: a second program that looks at `at` finds the name there,
+    /// as the old link or the new one, never gone (on APFS a lookup that follows it in the hair of the move can fail once).
     fn link(&self, to: &Path, at: &Path) -> io::Result<()>;
     /// Takes the link at `at` away (only what is a link: the caller has looked).
     fn unlink(&self, at: &Path) -> io::Result<()>;
+    /// Makes the folder `dir`, and the ones above it that are not there. Only Cursio's own folder for the panes is made (`panes`); the places of the
+    /// person's PATH are never made.
+    fn make_dir(&self, dir: &Path) -> io::Result<()>;
+    /// Whether `dir`, or the nearest folder above it that is there, belongs to the user that runs this program.
+    fn mine(&self, dir: &Path) -> bool;
 }
 
 /// The disk of this Mac.
@@ -101,11 +106,18 @@ impl Disk for RealDisk {
 
     fn link(&self, to: &Path, at: &Path) -> io::Result<()> {
         use std::os::unix::fs::symlink;
+        use std::sync::atomic::{AtomicU64, Ordering};
+        /// What makes the name beside the link unique to this call: two panes of one program start side by side.
+        static MADE: AtomicU64 = AtomicU64::new(0);
         if std::fs::symlink_metadata(at).is_err() {
-            return symlink(to, at);
+            match symlink(to, at) {
+                // A second window made it in the moment between: it is a link that is there now, and is put over like any other.
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+                done => return done,
+            }
         }
         // A link that is there is put over whole: the new one is made beside it under a name of its own and moved onto it.
-        let beside = at.with_file_name(format!(".{COMMAND}-link-{}", std::process::id()));
+        let beside = at.with_file_name(format!(".{COMMAND}-link-{}-{}", std::process::id(), MADE.fetch_add(1, Ordering::Relaxed)));
         let _ = std::fs::remove_file(&beside);
         symlink(to, &beside)?;
         std::fs::rename(&beside, at).inspect_err(|_| {
@@ -115,6 +127,19 @@ impl Disk for RealDisk {
 
     fn unlink(&self, at: &Path) -> io::Result<()> {
         std::fs::remove_file(at)
+    }
+
+    fn make_dir(&self, dir: &Path) -> io::Result<()> {
+        std::fs::create_dir_all(dir)
+    }
+
+    fn mine(&self, dir: &Path) -> bool {
+        use std::os::unix::fs::MetadataExt as _;
+        let Some(there) = dir.ancestors().find(|folder| folder.exists()) else {
+            return false;
+        };
+        // SAFETY: `geteuid` cannot fail.
+        std::fs::metadata(there).is_ok_and(|meta| meta.uid() == unsafe { libc::geteuid() })
     }
 }
 
@@ -405,3 +430,7 @@ pub mod world;
 
 #[cfg(test)]
 mod tests;
+
+pub mod panes;
+#[cfg(test)]
+mod pane_tests;

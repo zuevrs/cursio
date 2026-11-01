@@ -170,15 +170,29 @@ pub fn installed() -> Option<&'static Path> {
     DIR.get_or_init(|| install_in(&crate::config::data_dir()).ok()).as_deref()
 }
 
-/// What to start the shell at `shell` with, from the environment of this program.
+/// What to start the shell at `shell` with, from the environment of this program: the marks of the shell integration where the shell is one of the
+/// three and it is on, and the PATH of every pane, shell integration or not (`command_link::panes`: the folder of Cursio's own that has `cursio` in it).
 pub fn prepare(shell: &str, enabled: bool) -> Plan {
-    if Kind::of(shell).is_none() || !enabled {
-        return Plan::default();
+    prepare_with(shell, enabled, crate::command_link::panes::path_of_panes())
+}
+
+/// `prepare` with the PATH that the shell is to be started with given: what the pane's folder makes of it (`None` where that is not to change). It goes
+/// with the plan of every shell alike, the three that are covered and the ones that are not, since it is a variable of the shell's environment and no
+/// startup file of ours is read for it; and it goes last, so that no other source of the same name overrides it.
+pub fn prepare_with(shell: &str, enabled: bool, path: Option<String>) -> Plan {
+    let mut plan = if Kind::of(shell).is_none() || !enabled {
+        Plan::default()
+    } else {
+        match installed() {
+            Some(dir) => self::plan(shell, true, dir, &|name| std::env::var(name).ok()),
+            None => Plan::default(),
+        }
+    };
+    if let Some(path) = path {
+        plan.env.retain(|(name, _)| name != "PATH");
+        plan.env.push(("PATH".to_string(), path));
     }
-    match installed() {
-        Some(dir) => plan(shell, true, dir, &|name| std::env::var(name).ok()),
-        None => Plan::default(),
-    }
+    plan
 }
 
 #[cfg(test)]
@@ -443,3 +457,6 @@ mod hooks_tests;
 
 #[cfg(test)]
 mod pane_env_tests;
+
+#[cfg(test)]
+mod pane_path_tests;
