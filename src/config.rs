@@ -167,9 +167,12 @@ pub fn plugins_dir() -> PathBuf {
 /// `theme::schemes`, which only a build with a window has; the `theme` key is read against this list, so that a Cursio
 /// with no window (the session server of another computer) reads the same file as one with. A test in the window's
 /// build holds the two the same.
-pub const SCHEME_IDS: [&str; 16] = [
+pub const SCHEME_IDS: [&str; 25] = [
     "dark", "light", "solarized-dark", "solarized-light", "gruvbox-dark", "gruvbox-light", "nord", "dracula", "tokyo-night",
     "catppuccin-mocha", "catppuccin-latte", "one-dark", "rose-pine", "everforest-dark", "kanagawa", "ayu-mirage",
+    // build118 t2: nine more, at the end.
+    "one-light", "rose-pine-dawn", "tokyo-night-day", "everforest-light", "kanagawa-lotus", "ayu-light", "monokai", "github-dark",
+    "material",
 ];
 
 /// What the `theme` key says: the system's light or dark, Cursio's own light or dark, or the id of one of the named
@@ -3243,7 +3246,9 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # look for the whole window, as "Change Theme..." in the palette lists them:
 # solarized-dark, solarized-light, gruvbox-dark, gruvbox-light, nord, dracula,
 # tokyo-night, catppuccin-mocha, catppuccin-latte, one-dark, rose-pine,
-# everforest-dark, kanagawa, ayu-mirage. A look that came from another terminal
+# everforest-dark, kanagawa, ayu-mirage, one-light, rose-pine-dawn,
+# tokyo-night-day, everforest-light, kanagawa-lotus, ayu-light, monokai,
+# github-dark, material. A look that came from another terminal
 # (`cursio import`) is "imported-" and its name, with a file in the folder
 # `schemes` beside this one. An id that is not known is "auto".
 # theme = "auto"

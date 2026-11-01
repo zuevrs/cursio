@@ -3434,7 +3434,7 @@ impl SettingsView {
                 (
                     "Color scheme",
                     String::new(),
-                    "theme colour color scheme palette solarized gruvbox nord dracula tokyo catppuccin one dark rose pine everforest kanagawa ayu swatches enter keeps it previews each as you move",
+                    "theme colour color scheme palette solarized gruvbox nord dracula tokyo catppuccin one dark rose pine everforest kanagawa ayu monokai github material dawn day lotus swatches enter keeps it previews each as you move",
                     None,
                 ),
                 (

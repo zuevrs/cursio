@@ -198,6 +198,108 @@ fn build() -> Vec<Scheme> {
                 0x686868, 0xf28779, 0xd5ff80, 0xffd173, 0x73d0ff, 0xdfbfff, 0x95e6cb, 0xffffff,
             ],
         }),
+        // Nine looks more (build118 t2), after the older sixteen so that their order in the picker and in the file stays. Each is the
+        // published palette written out; a colour that read under the floor of its rule on its own ground was moved the least that
+        // passes, in lightness only, and the comment of its look says by how much.
+        // Atom's One Light (MIT). The bright row is the normal one a step deeper, so that the sixteen differ and read on
+        // this paper. Moved in lightness: the accent 0x4078f2 read 3.55 to 1 as a link on the sidebar (3.88 on the pane), 4.05
+        // under the white of a button and 3.2 as words on the Board's chip, and 0x1055e9 reads 5.3, 6.0 and 4.5; the text
+        // 0x383a42 is 0x363840, since the faint words in the middle of the picked tab's pill read 4.43 (least 4.5).
+        scheme("one-light", "One Light", Light, Numbers {
+            bg: 0xfafafa, fg: 0x363840, cursor: 0x526fff, selection: 0xe5e5e6, accent: 0x1055e9,
+            ansi: [
+                0x383a42, 0xe45649, 0x50a14f, 0xc18401, 0x4078f2, 0xa626a4, 0x0184bc, 0xa0a1a7,
+                0x696c77, 0xca1243, 0x3e8a3d, 0x986801, 0x2c5fd1, 0x8a1f88, 0x016a97, 0x8a8c93,
+            ],
+        }),
+        // Rose Pine Dawn (MIT, the same family as Rose Pine above). Its black is the overlay colour 0xf2e9e1; the bright
+        // row is the normal one a step deeper. Moved in lightness: the accent 0x907aa9 read 3.18 to 1 as a link on the
+        // sidebar, 4.06 under a button's white (so the dark ink was taken, which reads 1.8 on the danger red) and 2.9 on the
+        // Board's chip; 0x6f5888 reads 5.1, 6.1 under white and 4.5.
+        scheme("rose-pine-dawn", "Rose Pine Dawn", Light, Numbers {
+            bg: 0xfaf4ed, fg: 0x575279, cursor: 0x575279, selection: 0xdfdad9, accent: 0x6f5888,
+            ansi: [
+                0xf2e9e1, 0xb4637a, 0x286983, 0xea9d34, 0x56949f, 0x907aa9, 0xd7827e, 0x575279,
+                0x9893a5, 0x9a4f65, 0x1d5167, 0xd18010, 0x417a85, 0x78628f, 0xbf6764, 0x433e60,
+            ],
+        }),
+        // Tokyo Night Day, the day style of folke's tokyonight.nvim (Apache-2.0), after enkia's Tokyo Night (MIT). The rest of
+        // the bright row is the normal one a step deeper; bright black is the published 0xa1a6c5 (2.07 to 1 on this paper,
+        // the colour that hints and comments are written in). Moved in lightness: the paper 0xe1e2e7 is 0xeeeef2. On the
+        // glass a card of 0xe1e2e7 over a black desktop is 0.365 bright, and `Theme::glassy` takes white for the words under
+        // 0.4, so they read 1.2 to 1 on a white desktop and the outline, the tile and the box that is pointed at lost their
+        // step; 0xededf1 still failed the picked tab's pill lit from above over a white desktop, and 0xeeeef2 passes both.
+        // The accent 0x2e7de9 read 2.85 as a link on the sidebar, 4.02 under white and 2.6 on the Board's chip; 0x1459b9
+        // reads 5.3, 6.7 and 4.5.
+        scheme("tokyo-night-day", "Tokyo Night Day", Light, Numbers {
+            bg: 0xeeeef2, fg: 0x3760bf, cursor: 0x3760bf, selection: 0xb7c1e3, accent: 0x1459b9,
+            ansi: [
+                0xb4b5b9, 0xf52a65, 0x587539, 0x8c6c3e, 0x2e7de9, 0x9854f1, 0x007197, 0x6172b0,
+                0xa1a6c5, 0xe0155a, 0x4a6a2f, 0x7a5d31, 0x1e6bd6, 0x8340dc, 0x006086, 0x3760bf,
+            ],
+        }),
+        // Everforest Light, medium contrast (MIT). The bright row is the normal one a step deeper. Moved in lightness: the
+        // accent 0x8da101 read 2.47 to 1 as a link on the sidebar (the dark ink was taken under it, which reads 1.8 on the
+        // danger red); 0x5b6801 reads 5.2, 6.1 under white and 4.6 on the Board's chip. The text 0x5c6a72 is 0x5a6870: the
+        // faint words in the middle of the picked tab's pill read 4.43 (least 4.5).
+        scheme("everforest-light", "Everforest Light", Light, Numbers {
+            bg: 0xfdf6e3, fg: 0x5a6870, cursor: 0x5c6a72, selection: 0xeaedc8, accent: 0x5b6801,
+            ansi: [
+                0x5c6a72, 0xf85552, 0x8da101, 0xdfa000, 0x3a94c5, 0xdf69ba, 0x35a77c, 0xa6b0a0,
+                0x829181, 0xe0423f, 0x738600, 0xc28900, 0x2c7ba8, 0xc4559f, 0x2b8c66, 0x939f91,
+            ],
+        }),
+        // Kanagawa Lotus (MIT). The bright row is the normal one a step deeper where the palette has no brighter colour.
+        // Moved in lightness: the paper 0xf2ecbc is 0xf4efc4 (a card of it over a black desktop is 0.395 bright, under the
+        // 0.4 where the words turn white on the glass, and 0xf3efc3 failed the picked tab's pill lit from above); the text
+        // 0x545464 is 0x505060 (the faint words in that pill read 4.44, least 4.5); the accent 0x4d699b read 4.21 as a link on
+        // the sidebar and 3.8 on the Board's chip, and 0x455d8a reads 5.2 and 4.5.
+        scheme("kanagawa-lotus", "Kanagawa Lotus", Light, Numbers {
+            bg: 0xf4efc4, fg: 0x505060, cursor: 0x43436c, selection: 0xc9cbd1, accent: 0x455d8a,
+            ansi: [
+                0x43436c, 0xc84053, 0x6f894e, 0x77713f, 0x4d699b, 0xb35b79, 0x597b75, 0x8a8980,
+                0x716e61, 0xd7474b, 0x6e915f, 0x836f4a, 0x6693bf, 0x766b90, 0x5e857a, 0x625f56,
+            ],
+        }),
+        // Ayu Light (MIT). ANSI 3 is 0xe6a542, the published 0xeca944 a step deeper (1.95 to 1 on this paper, 2.05 now);
+        // bright yellow 0xe6a545 for 0xf2ae49 (1.84, 2.05) and bright white 0xcccccc for 0xd1d1d1 (1.46, 1.54). Also moved in
+        // lightness: the accent 0xe6791b read 2.59 to 1 as a link on the sidebar (the dark ink was taken under it, which reads
+        // 1.8 on the danger red), 0x995011 reads 5.3 and 6.0 under white; the cursor 0xff6a00 read 2.75 on the paper (least 3),
+        // 0xf26500 reads 3.03.
+        scheme("ayu-light", "Ayu Light", Light, Numbers {
+            bg: 0xfafafa, fg: 0x5c6166, cursor: 0xf26500, selection: 0xd1e4f4, accent: 0x995011,
+            ansi: [
+                0x000000, 0xea6c6d, 0x6cbf43, 0xe6a542, 0x3199e1, 0x9e75c7, 0x46ba94, 0xbababa,
+                0x686868, 0xf07171, 0x86b300, 0xe6a545, 0x399ee6, 0xa37acc, 0x4cbf99, 0xcccccc,
+            ],
+        }),
+        // Monokai, Wimer Hazenberg's colours as Base16 has them (MIT). Its black is a shade darker than the ground, so
+        // that it is told from it; the bright row is the normal one a step lighter (the published row repeats it).
+        scheme("monokai", "Monokai", Dark, Numbers {
+            bg: 0x272822, fg: 0xf8f8f2, cursor: 0xf8f8f0, selection: 0x49483e, accent: 0xa6e22e,
+            ansi: [
+                0x1e1f1c, 0xf92672, 0xa6e22e, 0xf4bf75, 0x66d9ef, 0xae81ff, 0xa1efe4, 0xf8f8f2,
+                0x75715e, 0xfb5f93, 0xbdea5d, 0xf7cf94, 0x8be4f3, 0xc2a2ff, 0xbaf4ec, 0xf9f8f5,
+            ],
+        }),
+        // GitHub Dark, the default dark of the Primer palette as primer/github-vscode-theme has it (MIT). The ground is 0x0e1319
+        // for the published 0x0d1117: Ground and Sunken were 1.0275 apart (least 1.03) and are 1.031.
+        scheme("github-dark", "GitHub Dark", Dark, Numbers {
+            bg: 0x0e1319, fg: 0xe6edf3, cursor: 0x2f81f7, selection: 0x1f3d66, accent: 0x58a6ff,
+            ansi: [
+                0x484f58, 0xff7b72, 0x3fb950, 0xd29922, 0x58a6ff, 0xbc8cff, 0x39c5cf, 0xb1bac4,
+                0x6e7681, 0xffa198, 0x56d364, 0xe3b341, 0x79c0ff, 0xd2a8ff, 0x56d4dd, 0xf0f6fc,
+            ],
+        }),
+        // Material Theme's own dark palette (MIT), named for it: the Palenight, Darker and Ocean variants of that theme
+        // are not here.
+        scheme("material", "Material", Dark, Numbers {
+            bg: 0x263238, fg: 0xeeffff, cursor: 0xffcc00, selection: 0x3a4d56, accent: 0x80cbc4,
+            ansi: [
+                0x000000, 0xff5370, 0xc3e88d, 0xffcb6b, 0x82aaff, 0xc792ea, 0x89ddff, 0xeeffff,
+                0x546e7a, 0xff7a90, 0xd2f0a8, 0xffd98c, 0xa3c0ff, 0xd5aaf0, 0xa6e8ff, 0xffffff,
+            ],
+        }),
     ]
 }
 
@@ -211,10 +313,13 @@ mod tests {
     fn there_are_the_two_of_cursio_and_a_dozen_more() {
         let names: Vec<&str> = all().iter().map(|scheme| scheme.name).collect();
         assert_eq!(&names[..2], ["Cursio Dark", "Cursio Light"]);
-        assert!((14..=16).contains(&names.len()), "{names:?}");
+        // build118 t2 added nine looks at the end: there are 25 in all (the number was 14 to 16, and is the new fact).
+        assert_eq!(names.len(), 25, "{names:?}");
         for wanted in [
             "Solarized Dark", "Solarized Light", "Gruvbox Dark", "Gruvbox Light", "Nord", "Dracula", "Tokyo Night",
             "Catppuccin Mocha", "Catppuccin Latte", "One Dark", "Rose Pine", "Everforest Dark", "Kanagawa", "Ayu Mirage",
+            "One Light", "Rose Pine Dawn", "Tokyo Night Day", "Everforest Light", "Kanagawa Lotus", "Ayu Light", "Monokai", "GitHub Dark",
+            "Material",
         ] {
             assert!(names.contains(&wanted), "{wanted} is missing from {names:?}");
         }
@@ -222,6 +327,30 @@ mod tests {
         let ids: HashSet<&str> = all().iter().map(|scheme| scheme.id).collect();
         assert_eq!(ids.len(), all().len(), "an id is repeated");
         assert!(all().iter().filter(|scheme| scheme.family == Appearance::Light).count() >= 3);
+    }
+
+    /// The nine that build118 t2 added are the last nine, in this order, after the sixteen the picker had; each is of the family its name says;
+    /// every one of them is a look the file can name (`config::SCHEME_IDS`); and no look is another's ground and text under a new name. The
+    /// rules that follow (text read on the ground, what programs write quietly, the tones, the ring, and the pairs of `scheme_contrast`) walk
+    /// `all()`, so they walk these nine too: this is the one place that says which they are.
+    #[test]
+    fn the_nine_looks_that_were_added_stand_at_the_end_and_are_known_to_the_file() {
+        use Appearance::{Dark, Light};
+        let added = [
+            ("one-light", Light), ("rose-pine-dawn", Light), ("tokyo-night-day", Light), ("everforest-light", Light), ("kanagawa-lotus", Light),
+            ("ayu-light", Light), ("monokai", Dark), ("github-dark", Dark), ("material", Dark),
+        ];
+        let ids: Vec<&str> = all().iter().map(|scheme| scheme.id).collect();
+        assert_eq!(ids[16..], added.map(|(id, _)| id), "the order of the older sixteen is kept and the nine come after them");
+        for (id, family) in added {
+            let scheme = find(id).unwrap();
+            assert_eq!(scheme.family, family, "{id}");
+            assert!(crate::config::SCHEME_IDS.contains(&id), "{id} is a look that the file can name");
+            let paper = crate::theme::luminance(to_hsla(scheme.term.bg)) > 0.4;
+            assert_eq!(paper, family == Light, "{id}: a look of the {family:?} family has the ground that says so");
+        }
+        let pairs: HashSet<([u8; 3], [u8; 3])> = all().iter().map(|scheme| ([scheme.term.bg.r, scheme.term.bg.g, scheme.term.bg.b], [scheme.term.fg.r, scheme.term.fg.g, scheme.term.fg.b])).collect();
+        assert_eq!(pairs.len(), all().len(), "no look is another's ground and text under a new name");
     }
 
     #[test]

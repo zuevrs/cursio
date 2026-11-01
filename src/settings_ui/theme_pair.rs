@@ -12,7 +12,7 @@ const LIGHT_ABOUT: &str = "Worn while your Mac is light";
 const DARK_ABOUT: &str = "Worn while your Mac is dark";
 const LIGHT_WORDS: &str = "theme light look scheme while the system is light day auto follows mac appearance pair solarized gruvbox catppuccin latte";
 const DARK_WORDS: &str =
-    "theme dark look scheme while the system is dark night auto follows mac appearance pair nord dracula tokyo catppuccin mocha one rose pine everforest kanagawa ayu";
+    "theme dark look scheme while the system is dark night auto follows mac appearance pair nord dracula tokyo catppuccin mocha one rose pine everforest kanagawa ayu monokai github material dawn day lotus";
 
 /// What `All` of each row is known by: its group id in `SettingsView::expanded_advanced` and its probe name.
 const LIGHT_ALL: &str = "theme-light-all";

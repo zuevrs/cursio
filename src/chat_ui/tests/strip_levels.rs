@@ -13,7 +13,7 @@ fn against_the_pane(theme: Theme, level: f32) -> f32 {
 fn the_dash_at_rest_is_three_to_one_against_the_pane_in_every_scheme_and_no_more_than_that() {
     assert_eq!(REST_CONTRAST, 3.0);
     let all = crate::theme::schemes::all();
-    assert_eq!(all.len(), 16, "every scheme of the window is walked");
+    assert_eq!(all.len(), 25, "every scheme of the window is walked (build118 t2 made them 25: nine more, the dash holds in each)");
     for scheme in all {
         let theme = Theme::from_scheme(scheme);
         let rest = against_the_pane(theme, levels(theme).rest);
