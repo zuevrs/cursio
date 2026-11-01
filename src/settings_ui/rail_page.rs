@@ -17,6 +17,11 @@ pub(super) const EACH_ROW: (&str, &str, &str) = (
     "A tab with several busy panes has a line for each of them under its name",
     "each process tab panes busy line under the name vertical tabs list activity eye agent program running one row for each pane several",
 );
+pub(super) const COLOUR_ROW: (&str, &str, &str) = (
+    "Tab icon colour",
+    "Plain icons have no colour to take away",
+    "tab icon colour always active panes tabs never grey gray quiet muted when the icon shows its colour agent icons plain brand strip list overview",
+);
 impl SettingsView {
     /// The rows of this pack that a page has, as the index of a search lists them.
     pub(super) fn pack_searchable(rows: &[(&'static str, &'static str, &'static str)]) -> Vec<(&'static str, String, &'static str, Option<&'static str>)> {
@@ -30,6 +35,7 @@ impl SettingsView {
         let mut said = String::new();
         said += &format!("  activity idle: {}\n", word(config.activity_idle));
         said += &format!("  activity each process: {}\n", word(config.activity_each_process));
+        said += &format!("  tab icon colour: {}\n", config.tab_icon_colour.word());
         said
     }
 

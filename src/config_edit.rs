@@ -438,6 +438,8 @@ pub enum Pick {
     /// Whether a tab of the list of what goes on with more than one busy pane has a line for each of them (`activity_each_process`: off
     /// unless the file says on).
     ActivityEachProcess(bool),
+    /// When the icon of a tab shows its colour (`tab_icon_colour`: `always` unless the file says another word).
+    TabIconColour(config::TabIconColour),
 }
 
 /// A number as it is written in the file: what was clicked to, and not the
@@ -746,6 +748,7 @@ impl Pick {
             Pick::SidebarSwipe(mode) => one("", "sidebar_swipe", Setting::Text(mode.word().to_string())),
             Pick::ActivityIdle(on) => one("", "activity_idle", Setting::Bool(*on)),
             Pick::ActivityEachProcess(on) => one("", "activity_each_process", Setting::Bool(*on)),
+            Pick::TabIconColour(colour) => one("", "tab_icon_colour", Setting::Text(colour.word().to_string())),
         }
     }
 

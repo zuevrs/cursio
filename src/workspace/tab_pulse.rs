@@ -27,7 +27,9 @@ pub(super) fn opacity(ix: usize, since: Duration) -> f32 {
 }
 
 /// The tile of the tab at place `ix` of the row as it is drawn: `mark::tile` itself while the tab is not at work, or where motion is not wanted,
-/// else the plate breathing at its moment of the wave, with the dots of `mark::tile_with` (the same size, the same corner) over it.
+/// else the plate breathing at its moment of the wave, with the dots of `mark::tile_with` (the same size, the same corner) over it. `colour` is
+/// whether the icon shows its colour (`tab_icon_colour`: `mark::colour_shows`).
+#[allow(clippy::too_many_arguments)]
 pub(super) fn tile(
     size: f32,
     tint: impl Into<widgets::Tint>,
@@ -36,14 +38,24 @@ pub(super) fn tile(
     theme: Theme,
     id: impl Into<gpui_kit::ElementId>,
     ix: usize,
+    colour: bool,
 ) -> gpui_kit::Div {
     if status != Some(Status::Working) || !widgets::moves() || widgets::step_mode() {
-        return mark::tile(size, tint, face, status, theme, id);
+        let id = id.into();
+        return mark::tile_in(size, tint, face, status, theme, colour, move || widgets::dot_grid(12.0, theme.working(), id));
     }
     let radius = widgets::tile_corner(size);
-    let plate = widgets::brand_tile(size, radius, tint, face, None, theme).opacity(opacity(ix, widgets::clock_elapsed()));
+    let plate = widgets::brand_tile_in(size, radius, tint, face, None, colour, theme).opacity(opacity(ix, widgets::clock_elapsed()));
     let working = div().absolute().top(px(-5.0)).right(px(-5.0)).child(widgets::dot_grid(12.0, theme.working(), id));
     div().relative().flex_none().size(px(size)).rounded(px(radius)).child(plate).child(working)
+}
+
+impl Workspace {
+    /// Whether the icon of the pane that is (`front_pane`) or is not the one with the keyboard in the tab at `ix` shows its colour: the rule
+    /// of `tab_icon_colour` (`mark::colour_shows`), asked for the strip, the list of tabs and the overview alike.
+    pub(super) fn tab_in_colour(&self, ix: usize, front_pane: bool) -> bool {
+        mark::colour_shows(self.config.tab_icon_colour, ix == self.active, front_pane)
+    }
 }
 
 #[cfg(test)]

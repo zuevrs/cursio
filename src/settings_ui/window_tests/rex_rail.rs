@@ -100,3 +100,54 @@ fn a_search_for_the_words_of_each_process_finds_its_row(cx: &mut TestAppContext)
         assert!(rows.contains(&"rail/Each process in a tab".to_string()), "{typed:?} finds the row: {rows:?}");
     }
 }
+
+// ---- t3: when an icon of a tab shows its colour -------------------------------------------------------------------------------------------------
+
+/// The rows that the appearance page has, in order: the title and what the row says under it.
+fn appearance_rows(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>) -> Vec<(&'static str, Option<String>)> {
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |view, cx| {
+            view.items(Page::Appearance, window, cx)
+                .iter()
+                .filter_map(|item| if let Item::Row(row) = item { Some((row.title, row.detail.as_ref().map(|(words, _)| words.to_string()))) } else { None })
+                .collect()
+        })
+    })
+    .expect("the window is open")
+}
+
+#[gpui_kit::test]
+fn the_choice_of_tab_icon_colour_stands_under_agent_icons_says_what_plain_does_and_a_press_picks_its_key(cx: &mut TestAppContext) {
+    use crate::config::TabIconColour;
+    let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
+    let rows = appearance_rows(cx, handle, &view);
+    let at = rows.iter().position(|(title, _)| *title == "Agent icons").expect("the page has Agent icons");
+    let (title, detail) = rows.get(at + 1).cloned().expect("a row after Agent icons");
+    assert_eq!(title, "Tab icon colour", "the new row is the one beside Agent icons");
+    assert_eq!(detail.as_deref(), Some("Plain icons have no colour to take away"), "the row says what the plain look does with it");
+    let (picked, _listening) = listen(cx, &view);
+    let boxes = super::agent_list::scrolled_to(cx, handle, &view, "tab-icon-colour-never");
+    let (agent, always) = (boxes.at("agent-icons-plain"), boxes.at("tab-icon-colour-always"));
+    assert!(agent.bottom() <= always.y + 1.0, "the new choice is under Agent icons: {agent:?} {always:?}");
+    for word in ["always", "active-panes", "active-tabs", "never"] {
+        assert!(boxes.has(&format!("tab-icon-colour-{word}")), "the choice has {word}: {:?}", boxes.0.keys().filter(|name| name.starts_with("tab-icon")).collect::<Vec<_>>());
+    }
+    click(cx, handle, "tab-icon-colour-never");
+    click(cx, handle, "tab-icon-colour-active-panes");
+    click(cx, handle, "tab-icon-colour-active-tabs");
+    assert_eq!(
+        *picked.borrow(),
+        [Pick::TabIconColour(TabIconColour::Never), Pick::TabIconColour(TabIconColour::ActivePanes), Pick::TabIconColour(TabIconColour::ActiveTabs)],
+        "each press says only its own key"
+    );
+}
+
+#[gpui_kit::test]
+fn a_search_for_the_words_of_the_icon_colour_finds_its_row(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
+    for typed in ["tab icon colour", "grey icons", "active panes"] {
+        let rows = found(cx, handle, &view, typed);
+        assert!(rows.iter().any(|row| row.ends_with("/Tab icon colour")), "{typed:?} finds the row: {rows:?}");
+    }
+}
+

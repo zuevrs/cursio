@@ -325,13 +325,40 @@ pub fn tile_with(
     theme: crate::theme::Theme,
     working: impl FnOnce() -> gpui_kit::AnyElement,
 ) -> gpui_kit::Div {
+    tile_in(size, tint, face, status, theme, true, working)
+}
+
+/// The tile of a tab: `tile_with` where the rule of `tab_icon_colour` has said whether the colour shows (`colour_shows`). How the tab stands
+/// (the dot, the ring that turns) keeps its colour either way: a state is not a colour of the icon.
+pub fn tile_in(
+    size: f32,
+    tint: impl Into<crate::widgets::Tint>,
+    face: crate::widgets::Face,
+    status: Option<Status>,
+    theme: crate::theme::Theme,
+    colour: bool,
+    working: impl FnOnce() -> gpui_kit::AnyElement,
+) -> gpui_kit::Div {
     use gpui_kit::{ParentElement, Styled, div};
     let radius = crate::widgets::tile_corner(size);
     let dot = status.filter(|status| *status != Status::Working).map(|status| status.colour(theme));
-    let tile = crate::widgets::brand_tile(size, radius, tint, face, dot, theme);
+    let tile = crate::widgets::brand_tile_in(size, radius, tint, face, dot, colour, theme);
     match status {
         Some(Status::Working) => tile.child(div().absolute().top(crate::scale::px(-5.0)).right(crate::scale::px(-5.0)).child(working())),
         _ => tile,
+    }
+}
+
+/// Whether the icon of a tab shows its colour (`tab_icon_colour`, `build117` t3): the ONE rule that the strip, the list of tabs and the
+/// overview ask. `front_tab` is whether the tab is the one in front, `front_pane` whether the icon is the one of the pane that has the
+/// keyboard in its tab. `active_tabs` is every icon of the tab in front; `active_panes` is only that pane's, so it is the narrower of the two.
+pub fn colour_shows(rule: crate::config::TabIconColour, front_tab: bool, front_pane: bool) -> bool {
+    use crate::config::TabIconColour;
+    match rule {
+        TabIconColour::Always => true,
+        TabIconColour::ActiveTabs => front_tab,
+        TabIconColour::ActivePanes => front_tab && front_pane,
+        TabIconColour::Never => false,
     }
 }
 
@@ -861,6 +888,8 @@ mod tests {
 mod colours_tests;
 #[cfg(test)]
 mod painter_tests;
+#[cfg(test)]
+mod tab_colour_tests;
 #[cfg(test)]
 mod word_tests;
 pub(crate) mod programs;

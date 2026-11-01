@@ -51,7 +51,7 @@ pub(super) fn second_line_ink(status: Option<mark::Status>, theme: Theme) -> gpu
 /// behind it, which shows over it as the edge of a pile does. Nothing else of the row changes: the pile is drawn in the room the tile has.
 /// The edge is the colour of a quiet tile taken a step towards the text, so that it stands out of the row's own ground, picked or not.
 fn side_mark(row: &Row, status: Option<mark::Status>, theme: Theme) -> gpui_kit::AnyElement {
-    let tile = tab_pulse::tile(tabs::DISC, row.tint, row.face.clone(), status, theme, ("side-mark", row.tab), row.place);
+    let tile = tab_pulse::tile(tabs::DISC, row.tint, row.face.clone(), status, theme, ("side-mark", row.tab), row.place, row.colour);
     if !model::is_stacked(row) {
         return tile.into_any_element();
     }
@@ -692,6 +692,8 @@ impl Workspace {
                     programs: self.tab_programs_inside(ix, &agents, cx),
                     idle,
                     each,
+                    // The icon is the pane's that speaks for the tab: it shows its colour as the rule of `tab_icon_colour` says for that pane.
+                    colour: self.tab_in_colour(ix, lead.is_none_or(|badge| badge.pane == tab.focused)),
                     title,
                 }
             })
@@ -1756,7 +1758,9 @@ impl Workspace {
 
     /// The tile of a tab as the strip draws it, without a mark: the picture of a tab that is going.
     pub(super) fn side_face_small(&self, row: &Row) -> gpui_kit::Div {
-        div().flex_none().child(mark::tile(tabs::DISC, row.tint, row.face.clone(), None, self.theme, ("tab-mark-gone", row.tab)))
+        let theme = self.theme;
+        let id = ("tab-mark-gone", row.tab);
+        div().flex_none().child(mark::tile_in(tabs::DISC, row.tint, row.face.clone(), None, theme, row.colour, move || widgets::dot_grid(12.0, theme.working(), id)))
     }
 
     // ---- the menu of a tab -------------------------------------------------

@@ -1529,6 +1529,16 @@ pub fn painted(look: AgentIcons, ink: MarkInk, theme: Theme) -> Painted {
     }
 }
 
+/// `painted`, with the colour taken away where the caller says it is not to show (`tab_icon_colour`, `mark::colour_shows`): the quiet tile with
+/// the picture in the theme's muted ink. A look that is plain and a mark that has no colour of its own have none to take away and are painted
+/// as they are; what a person chose for a pane is a colour like another and is taken away with the rest.
+pub fn painted_in(look: AgentIcons, ink: MarkInk, theme: Theme, colour: bool) -> Painted {
+    if colour || look == AgentIcons::Plain || flat_colour(ink).is_none() {
+        return painted(look, ink, theme);
+    }
+    Painted { plate: quiet_tile(theme), shaded: false, on: theme.text_dim, bands: None }
+}
+
 /// The plate with a touch of a mark's colour in it: the quiet tile of the theme, a fifth of the way towards the colour.
 fn tinted_plate(quiet: gpui_kit::Hsla, colour: gpui_kit::Hsla) -> gpui_kit::Hsla {
     crate::theme::mix(quiet, colour, 0.22)
@@ -1560,6 +1570,12 @@ pub fn disc(size: f32, tint: impl Into<Tint>, face: Face, ring: Option<gpui_kit:
 /// (`disc` is this with the corner of its size): painted by `painted` as the agent icons are set, with a plain glyph or letters on
 /// it. No line goes round it; how the agent stands (`ring`, in the colour of the state) is one dot at its corner.
 pub fn brand_tile(size: f32, radius: f32, tint: impl Into<Tint>, face: Face, ring: Option<gpui_kit::Hsla>, theme: Theme) -> Div {
+    brand_tile_in(size, radius, tint, face, ring, true, theme)
+}
+
+/// `brand_tile` where the tab's own rule says whether the colour shows (`colour`: `mark::colour_shows`, `painted_in`): the tiles of the strip,
+/// the list of tabs and the overview are drawn with it, every other mark with `brand_tile`.
+pub fn brand_tile_in(size: f32, radius: f32, tint: impl Into<Tint>, face: Face, ring: Option<gpui_kit::Hsla>, colour: bool, theme: Theme) -> Div {
     let tint = tint.into();
     let look = crate::mark::drawn(agent_icons(), tint.chosen);
     let is_shell = matches!(face, Face::Glyph(path) if path == crate::assets::PROMPT);
@@ -1567,7 +1583,7 @@ pub fn brand_tile(size: f32, radius: f32, tint: impl Into<Tint>, face: Face, rin
         // The prompt of a shell is nobody's colour, however the grey it is handed is told.
         Painted { plate: quiet_tile(theme), shaded: false, on: theme.text_dim, bands: None }
     } else {
-        painted(look, crate::mark::ink_of(&face, tint), theme)
+        painted_in(look, crate::mark::ink_of(&face, tint), theme, colour)
     };
     tile_painted(size, radius, paint, face, ring)
 }

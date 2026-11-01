@@ -258,6 +258,10 @@ impl Workspace {
             // The tabs that have several busy panes are listed with a line for each, or as one row (`each_rows.rs`).
             cx.notify();
         }
+        if new.tab_icon_colour != old.tab_icon_colour {
+            // The icons of the tabs show their colour as the rule says (`mark::colour_shows`).
+            cx.notify();
+        }
         if (new.font.size - old.font.size).abs() > f32::EPSILON {
             self.default_font_size = new.font.size.clamp(FONT_MIN, FONT_MAX);
             self.set_font_size(self.default_font_size, cx);
