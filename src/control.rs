@@ -59,6 +59,13 @@ pub const USAGE: &str = "       cursio ps [--json]     the panes, and how the ag
                               end the shell of a pane and start a fresh one in the same folder, place and name (prints the new
                               pane's number, which is not the old one); what the old shell showed stays above a `Shell restarted`
                               line. A pane where an agent runs, or a Thread, is refused
+       cursio notify TEXT... [--title TITLE] [--pane N] [--json]
+                              show TEXT as a banner of the window, as plain text of at most 200 letters (what is more is cut):
+                              from a pane it names that tab (with --title, the title and then the tab), and a click on it goes there;
+                              --pane names another pane. It is shown, as every banner is, only while Cursio is not in front or the
+                              pane is not the one in view, and only if the person left notifications on. A pane may ask 5 times in a
+                              minute: the next is dropped and says so (exit 5, a line that begins `refused:`). With no window open
+                              (a session server that runs alone) it says so on standard error and exits 3. Not an MCP tool
        cursio tab new [--name N] [--cwd DIR] [--layout top|row|col|grid] [--ratio PCT] [--idem KEY] [--focus] [--same-folder] [--json] -- COMMAND... [-- COMMAND...]...
                               open one tab with a pane for each command, behind the front tab; the window says so with a note and a Go
                               button. With --focus the tab comes to the front only when the person turned on `agents_may_focus` in
@@ -125,6 +132,8 @@ Cursio is a terminal cockpit and session server for coding agents. Any outer cod
 - `cursio send <pane> [--no-enter] [--] <text...>`: Type text into `<pane>` and press Return (`-` reads stdin).
 - `cursio keys <pane> <key...>`: Send terminal keystrokes (`enter`, `esc`, `tab`, `up`, `down`, `ctrl-c`, etc.).
 - `cursio answer <pane> [option [--label <text>]]`: Inspect or answer an interactive menu/permission prompt on `<pane>`'s screen. An agent answers a helper's questions and may refuse what it asks; choosing an option that allows it is refused (exit 5), for what a helper asks to be allowed is the user's to allow (Board or the helper's pane).
+
+- `cursio notify <text...> [--title <title>] [--pane <pane>] [--json]`: Tell the person with a banner of the window (plain text, 200 letters at most): from your pane it names your tab and a click goes to it. Say it once, when something is worth a look away from the screen (a long job is done, you are blocked); a pane may ask 5 times in a minute and the next is dropped with exit `5` (`refused:`: do not retry around it). Exit `3` means no window is open to show it. It is a verb of the command line and not an MCP tool.
 
 ## 3. Rich Waiting & Deterministic Exit Codes (`wait`)
 - `cursio wait <pane...> [--state <idle|blocked|exited|stalled>] [--any] [--stalled-after <secs>] [--timeout <secs>] [--json]`
@@ -1671,7 +1680,7 @@ pub fn whoami_text(value: &Value) -> String {
 /// fails for a command that is added here and has not been looked at there.
 pub(crate) const PANE_VERBS: &[&str] = &[
     "ps", "list", "whoami", "spawn", "read", "send", "keys", "answer", "wait", "name", "close", "kill", "tab", "agent", "machine", "skill",
-    "restart", "open", "-e",
+    "restart", "open", "-e", "notify",
 ];
 
 /// Whether `command` is one of those that work panes.
@@ -1714,6 +1723,7 @@ pub fn run(command: &str, rest: &[String]) -> Option<i32> {
         "agent" => agent(rest),
         "machine" => machine_cmd(rest),
         "restart" => restart(rest),
+        "notify" => notify(rest),
         "open" => open::open(rest),
         "-e" => open::run_in_tab(rest),
         _ => return None,
@@ -2459,6 +2469,83 @@ fn close(rest: &[String]) -> Done {
 /// in its welcome). That is told in words, the server is not broken: it is old.
 const OLDER_SERVER_FOR_RESTART: &str = "the session server was started by an older Cursio that does not know `restart`. \
      Quit Cursio with \u{201c}Quit and End All Panes\u{201d} and open it again";
+
+/// What `notify` says to a server that was started by a build before it: that server cannot read the word and would hang up (it said no `notify`
+/// in its welcome). That is told in words, the server is not broken: it is old.
+const OLDER_SERVER_FOR_NOTIFY: &str = "the session server was started by an older Cursio that does not know `notify`. \
+     Quit Cursio with \u{201c}Quit and End All Panes\u{201d} and open it again";
+
+/// What `notify` says when no window was told: a session server that runs alone has no window to show a banner (or every window is of a build
+/// that does not know the word). It is no success to hide, so the command ends 3.
+const NO_WINDOW_FOR_NOTIFY: &str = "no window is open to show it (a session server with no window shows no banner: open Cursio on that computer, \
+     or quit and open it again if it is an older build)";
+
+/// What `cursio notify --json` prints: what the server made of the words, the pane it is of and how many windows were told.
+fn notified_json(pane: Option<u32>, title: Option<&str>, text: &str, windows: u32) -> Value {
+    json!({ "told": windows > 0, "windows": windows, "pane": pane, "title": title, "text": text })
+}
+
+/// The words of a refusal for a pane that asked more than it may: `who` is the pane, or a command that runs in none.
+fn too_many_banners(pane: Option<u32>) -> String {
+    let who = pane.map_or("a command that runs in no pane".to_string(), |pane| format!("pane {pane}"));
+    format!(
+        "refused: {who} has already asked for {} banners in the last minute, which is the most; this one was dropped, the others were shown",
+        crate::notify_verb::PER_SPAN
+    )
+}
+
+/// Asks the windows for a banner (`Request::Notify`): `cursio notify TEXT... [--title TITLE] [--pane N] [--json]`. The words are made plain and
+/// cut at 200 letters here and again by the server, which counts the pane's banners (5 a minute), so what is typed or piped in at any size is
+/// never more than a short line on the wire. The pane that asks is the one named by `--pane` (a pane that is not there is an error), else the one
+/// the command runs in (`CURSIO_PANE`, when it is a pane of this server: a stale number is no pane and the banner has no tab), and for another
+/// Computer (`--machine`) only the one named. With no window to tell it says so on standard error and ends 3, and over the pane's count it is
+/// refused (5): neither is a silent success. It shows nothing itself: the window that has the pane says it by its own rules (`banner_told`).
+fn notify(rest: &[String]) -> Done {
+    use crate::notify_verb::{TEXT_LETTERS, TITLE_LETTERS, plain};
+    let args = Args::read(rest, &["--json"], &["--title", "--pane"])?;
+    let text = plain(&args.words.join(" "), TEXT_LETTERS);
+    if text.is_empty() {
+        return Err("notify what? (cursio notify TEXT... [--title TITLE] [--pane N] [--json])".into());
+    }
+    let title = args.option(&["--title"]).map(|title| plain(title, TITLE_LETTERS)).filter(|title| !title.is_empty());
+    let mut line = connect(false)?;
+    let pane = match args.option(&["--pane"]) {
+        Some(wanted) => Some(find(&panes_of(&mut line)?, wanted)?.id),
+        None => match mine() {
+            Some(own) if panes_of(&mut line)?.iter().any(|pane| pane.id == own) => Some(own),
+            _ => None,
+        },
+    };
+    if !line.serves(crate::wire::READS_NOTIFY) {
+        return Err(OLDER_SERVER_FOR_NOTIFY.into());
+    }
+    let reply = line.call(&Request::Notify { text, title, pane }).map_err(io)?;
+    banner_told(reply, args.flag(&["--json"]))
+}
+
+/// What the command makes of the server's answer to a request for a banner: over the pane's count it is refused (the line begins `refused:`, which
+/// ends 5), told to no window it ends 3 with the way out on standard error (the JSON, when it was asked for, is printed first: `told: false`), and
+/// told to at least one it prints how many and ends 0. A fault of the server's is its own words.
+fn banner_told(reply: Reply, json: bool) -> Done {
+    match reply {
+        Reply::Banner { dropped: true, pane, .. } => Err(too_many_banners(pane)),
+        Reply::Banner { pane, title, text, windows, .. } => {
+            if json {
+                println!("{}", serde_json::to_string(&notified_json(pane, title.as_deref(), &text, windows)).unwrap_or_default());
+            }
+            if windows == 0 {
+                eprintln!("cursio: {NO_WINDOW_FOR_NOTIFY}");
+                return Ok(3);
+            }
+            if !json {
+                println!("told {windows} window{}", if windows == 1 { "" } else { "s" });
+            }
+            Ok(0)
+        }
+        Reply::Error { message, .. } => Err(message),
+        _ => Err("the server answered something else".into()),
+    }
+}
 
 /// What `cursio restart` prints for a pane that was restarted: its new number alone, as `spawn` prints a number, and with `--json` both numbers.
 fn restarted_json(old: u32, new: u32) -> Value {
@@ -4670,6 +4757,12 @@ mod float_tests;
 #[cfg(test)]
 #[path = "control/restart_tests.rs"]
 mod restart_tests;
+
+/// What the command line says of `cursio notify` (`build109`, t5): its line of the usage and of the skill, what `--json` prints, the code that each answer of
+/// the server earns (told 0, no window 3, over the pane's count 5, a fault 2) and the words of its refusals.
+#[cfg(test)]
+#[path = "control/notify_tests.rs"]
+mod notify_tests;
 
 #[cfg(test)]
 mod text_folding_tests;

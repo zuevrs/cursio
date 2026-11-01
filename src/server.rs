@@ -1708,6 +1708,8 @@ pub struct Server {
     stop_wake: Condvar,
     /// Who started whom, kept in `lineage.json` by the standalone server (`server_lineage`).
     memory: server_lineage::Memory,
+    /// How often each pane asked the windows for a banner (`cursio notify`): 5 in a minute, the rest are dropped.
+    banners: Mutex<crate::notify_verb::Pace>,
 }
 
 #[derive(Default)]
@@ -1925,6 +1927,7 @@ impl Server {
             stop_timer: Mutex::new(StopTimer::default()),
             stop_wake: Condvar::new(),
             memory: server_lineage::Memory::default(),
+            banners: Mutex::new(crate::notify_verb::Pace::default()),
         })
     }
 
@@ -2554,6 +2557,35 @@ impl Server {
         let frame = Arc::new(wire::control(&Reply::TabShown { tab, panes: panes.clone(), windows: 0 }));
         let told = lock(&self.clients).clone().into_iter().filter(|client| client.tabs && client.send(frame.clone())).count();
         Ok(Reply::TabShown { tab, panes, windows: told as u32 })
+    }
+
+    /// Asks the windows for a banner (`Request::Notify`, from `cursio notify`). The words are made plain and cut here, whoever sent them
+    /// (`notify_verb::plain`: a client of any build may send anything), and no words is an error. A pane that is not on this server is an
+    /// error that says so. With no window that knows the word (`Hello::tabs`) none is told and the caller is answered with `windows: 0`, which
+    /// the command says in words and ends 3 for: a headless server shows nothing, and nothing is counted against the pane. Else the pane's
+    /// count is taken (5 in a minute): over it, no window is told and the answer says `dropped`; within it, every window that knows the word
+    /// is told, and the one that has the pane shows it.
+    pub(crate) fn banner(&self, text: &str, title: Option<&str>, pane: Option<u32>) -> Reply {
+        use crate::notify_verb::{Verdict, plain, TEXT_LETTERS, TITLE_LETTERS};
+        let text = plain(text, TEXT_LETTERS);
+        if text.is_empty() {
+            return Reply::Error { pane: None, message: "notify: there are no words to show (the text is empty)".to_string() };
+        }
+        if let Some(pane) = pane.filter(|pane| !lock(&self.panes).contains_key(pane)) {
+            return Reply::Error { pane: Some(pane), message: format!("there is no pane {pane} (`cursio ps` lists them)") };
+        }
+        let title = title.map(|title| plain(title, TITLE_LETTERS)).filter(|title| !title.is_empty());
+        let windows: Vec<Arc<Client>> = lock(&self.clients).iter().filter(|client| client.tabs).cloned().collect();
+        let said = |windows: u32, dropped: bool| Reply::Banner { pane, title: title.clone(), text: text.clone(), windows, dropped };
+        if windows.is_empty() {
+            return said(0, false);
+        }
+        if lock(&self.banners).ask(pane, Instant::now()) == Verdict::Dropped {
+            return said(0, true);
+        }
+        let frame = Arc::new(wire::control(&said(0, false)));
+        let told = windows.into_iter().filter(|client| client.send(frame.clone())).count();
+        said(told as u32, false)
     }
 
     fn tabs_opened(&self) -> Vec<Reply> {
@@ -4994,6 +5026,10 @@ impl Server {
                     client.reply(&Reply::Error { pane: None, message });
                 }
             },
+            Request::Notify { text, title, pane } => {
+                let reply = self.banner(&text, title.as_deref(), pane);
+                client.reply(&reply);
+            }
             Request::ReplacePane { pane, into } => {
                 self.replace_pane_on_server(pane, into);
                 client.reply(&Reply::Ok);
@@ -6336,6 +6372,12 @@ mod sizes;
 #[path = "server_sizes_tests.rs"]
 mod sizes_tests;
 
+/// `cursio notify` at the server (build109, t5): the windows that are told, the count of five banners in a minute for each pane, what is refused,
+/// and the words made plain and cut here whoever sent them.
+#[cfg(test)]
+#[path = "server_banner_tests.rs"]
+mod banner_tests;
+
 fn start_daemon() -> std::io::Result<()> {
     #[cfg(unix)]
     use std::os::unix::process::CommandExt as _;
@@ -6495,6 +6537,7 @@ fn answers(request: &Request, reply: &Reply) -> bool {
             | (Request::Launch(_), Reply::Launched { .. })
             | (Request::OpenTab(_), Reply::TabOpened { .. })
             | (Request::ShowTab { .. }, Reply::TabShown { .. })
+            | (Request::Notify { .. }, Reply::Banner { .. })
             | (Request::Read { .. }, Reply::Text { .. })
             | (Request::RunSchedule { .. }, Reply::Text { .. })
             | (Request::PluginRunCommand { .. }, Reply::Text { .. })
