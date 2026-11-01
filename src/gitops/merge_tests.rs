@@ -262,3 +262,34 @@ fn a_test_that_names_no_gh_is_never_given_the_real_one_to_merge_with() {
     assert!(super::tests::gh().is_none(), "no gh is named here");
     assert_eq!(pr_merge(&std::env::temp_dir(), 12), Err(Error::GhMissing));
 }
+
+/// b497, fix161 t8: the stand-in `gh` of a test is named for ITS thread, so a thread that the test did not name one for (a background thread of
+/// the window, started by the code under test) used to look down the path of whoever runs the tests and run their real `gh`. The folder here
+/// stands for the place where the machine's own `gh` is (the places of a thread, which a test may name): a `gh` in it that would write a
+/// marker when it is run is found, and is refused, on a thread that the test started and on the test's own. A call is refused before anything
+/// is started, which the marker not being there says.
+#[test]
+fn a_thread_that_names_no_gh_is_refused_the_gh_that_the_machine_has_and_none_is_run() {
+    let folder = crate::testkit::scratch::fresh("gh-refused-in-a-test");
+    let marker = folder.join("it-was-run");
+    crate::testkit::stage::executable(&folder.join("gh"), format!("#!/bin/sh\ntouch '{}'\nexit 0\n", marker.display()));
+    let root = folder.join("project");
+    fs::create_dir_all(&root).unwrap();
+    let places = vec![folder.display().to_string()];
+    let ask = |root: std::path::PathBuf, places: Vec<String>| {
+        // What the thread of a test says of where the tools of the machine are, and nothing of which `gh` to run.
+        super::tests::set_places(Some(places));
+        assert!(super::tests::gh().is_none(), "no gh is named on this thread");
+        let (program, ran) = (gh::program(), gh::gh(&root, &["--version"], None, Duration::from_secs(5)).map(|ran| ran.code));
+        super::tests::set_places(None);
+        (program, ran)
+    };
+    let (own_program, own_ran) = ask(root.clone(), places.clone());
+    let (other_program, other_ran) = std::thread::spawn(move || ask(root, places)).join().expect("the thread that names no gh did not panic");
+    for (whose, program, ran) in [("the test's own thread", own_program, own_ran), ("a thread that the test started", other_program, other_ran)] {
+        let Err(Error::GhFailed { code: None, output }) = program else { panic!("{whose}: the gh that the machine has was given to a thread that named none: {program:?}") };
+        assert!(output.contains("Standing rule 3"), "{whose}: the refusal names the rule: {output}");
+        assert!(matches!(&ran, Err(Error::GhFailed { code: None, output }) if output.contains("Standing rule 3")), "{whose}: a call is refused the same way: {ran:?}");
+    }
+    assert!(!marker.exists(), "the gh of the machine was run by a test");
+}
