@@ -494,7 +494,7 @@ impl WelcomeView {
             out.push_str(&format!("  line: {} [{}]\n", plan::NONE_FOUND, firstrun::SHOW_HOW_TO_INSTALL));
             if self.installing {
                 for (agent, line) in firstrun::install_lines() {
-                    out.push_str(&format!("    install: {}: {line} [{}]\n", agent.title(), firstrun::RUN_IN_A_NEW_TAB));
+                    out.push_str(&format!("    install: {}: {line} [{}]\n", agent.title(), firstrun::INSTALL_IN_A_TERMINAL));
                 }
             }
         } else if let Some(line) = plan::ready_line(&readiness.ready) {
@@ -915,11 +915,11 @@ impl WelcomeView {
         let theme = self.theme;
         div().flex_none().w_full().flex().flex_col().gap(px(10.0)).pt(px(10.0)).children(firstrun::install_lines().into_iter().map(|(agent, line)| {
             let slug = probe::slug(agent.title(), String::new);
-            let id = format!("first-tab-install-{slug}");
+            let id = format!("agent-install-terminal-{slug}");
             let name = id.clone();
             let title_id = format!("first-tab-install-name-{slug}");
             let control = named(
-                widgets::button(SharedString::from(id), firstrun::RUN_IN_A_NEW_TAB, Kind::Quiet, theme)
+                widgets::button(SharedString::from(id), firstrun::INSTALL_IN_A_TERMINAL, Kind::Quiet, theme)
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.type_in_new_tab(line, cx))),
                 move || name,
             );

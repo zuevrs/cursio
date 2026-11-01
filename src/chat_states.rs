@@ -28,7 +28,7 @@ use gpui_kit::{
 
 mod ended;
 pub use ended::{
-    DeadEnd, DeadEndButton, Ended, Why, action_here, ended_from_log, ended_line, end_thread, install_line_of,
+    DeadEnd, DeadEndButton, Ended, Why, action_here, ended_from_log, ended_line, end_thread, install_line_of, install_probe_of,
     is_ended_item, is_ended_note, program_missing, state_buttons_of, who_of_command,
     NOT_RESUMED_BUSY, NOT_RESUMED_RECONNECTING, NOT_RESUMED_UNKNOWN,
 };
@@ -621,6 +621,8 @@ pub enum Way {
     /// A NEW session of the same agent is started in this pane, and this summary of the one that did not open stands in its field, not sent
     /// (`carry_summary`; `Workspace::carry_on_in_place`).
     Carry(String),
+    /// The first install line of the agent's card is wanted in a new terminal tab, typed and not run (`Install in a terminal`).
+    TypeInstall(String),
 }
 
 impl EventEmitter<Way> for States {}
@@ -1038,14 +1040,15 @@ impl States {
 
     /// A button as the states draw them, without what it does. `tone` is what it is filled as: raised, on the list's own ground; sunken,
     /// on a card that is raised itself (the band of an ended Thread: in light a raised button on it is as white as the card).
-    fn look_button(&self, name: &'static str, label: &'static str, tone: Tone, cx: &mut Context<Self>) -> Button {
+    fn look_button(&self, name: impl Into<SharedString>, label: &'static str, tone: Tone, cx: &mut Context<Self>) -> Button {
+        let name: SharedString = name.into();
         let Look { theme, .. } = self.look;
         let look = ButtonCustomVariant::new(cx)
             .color(design::fill(&theme, tone))
             .foreground(theme.text)
             .hover(design::hover(&theme, tone))
             .active(design::pressed(&theme, tone));
-        Button::new(name)
+        Button::new(name.clone())
             .label(label)
             .custom(look)
             .with_size(Size::Small)
@@ -1059,14 +1062,15 @@ impl States {
     }
 
     /// A button with its name for the scripts, which says what the person chose.
-    fn button(&self, name: &'static str, label: &'static str, way: Way, cx: &mut Context<Self>) -> AnyElement {
+    fn button(&self, name: impl Into<SharedString>, label: &'static str, way: Way, cx: &mut Context<Self>) -> AnyElement {
         self.button_of(Tone::Raised, name, label, way, cx)
     }
 
     /// The same, filled as `tone` (see `look_button`).
-    fn button_of(&self, tone: Tone, name: &'static str, label: &'static str, way: Way, cx: &mut Context<Self>) -> AnyElement {
+    fn button_of(&self, tone: Tone, name: impl Into<SharedString>, label: &'static str, way: Way, cx: &mut Context<Self>) -> AnyElement {
+        let name: SharedString = name.into();
         let me = cx.entity().downgrade();
-        let button = self.look_button(name, label, tone, cx).on_click(move |_: &ClickEvent, _, cx| {
+        let button = self.look_button(name.clone(), label, tone, cx).on_click(move |_: &ClickEvent, _, cx| {
             me.update(cx, |_, cx| cx.emit(way.clone())).ok();
         });
         named(button, move || name.to_string()).into_any_element()
@@ -1257,6 +1261,12 @@ impl States {
                 }
                 DeadEndButton::OpenInTerminal => {
                     buttons.push(self.button("chat-state-terminal", words::OPEN_IN_TERMINAL, Way::Terminal, cx));
+                }
+                DeadEndButton::InstallInTerminal => {
+                    // The first line of the agent's card is typed into a new tab of the window and not run (`Way::TypeInstall`).
+                    if let (Some(line), Some(name)) = (install, install_probe_of(who, command.as_deref())) {
+                        buttons.push(self.button(name, crate::firstrun::INSTALL_IN_A_TERMINAL, Way::TypeInstall(line.to_string()), cx));
+                    }
                 }
             }
         }
@@ -2611,5 +2621,7 @@ mod dead_ends_tests;
 mod dsh_dead_end_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod carry_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod install_terminal_tests;
 #[cfg(test)]
 mod switch_account_here_tests;

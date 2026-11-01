@@ -24,7 +24,12 @@ fn a_dsh_thread_with_no_screen_has_no_open_in_terminal_on_any_dead_end() {
     // What the card is for is still there: a way back into the Thread.
     assert_eq!(state_buttons(DeadEnd::DidNotOpen, "dsh", false, false, true), vec![DeadEndButton::TryAgain]);
     assert_eq!(state_buttons(DeadEnd::Stopped, "dsh", false, false, true), vec![DeadEndButton::ResumeThread]);
-    assert_eq!(state_buttons(DeadEnd::NotInstalled, "dsh", true, false, true), vec![DeadEndButton::TryAgain, DeadEndButton::ShowInstall]);
+    // Mended to the new fact (fix164, t8): `has_install` is given here as true, and then `Install in a terminal` follows `Show how to install`. Dsh's own
+    // card has no install line (`vendors::install_tests` pins it), so a real dsh Thread never has `has_install` and draws neither.
+    assert_eq!(
+        state_buttons(DeadEnd::NotInstalled, "dsh", true, false, true),
+        vec![DeadEndButton::TryAgain, DeadEndButton::ShowInstall, DeadEndButton::InstallInTerminal]
+    );
 }
 
 #[test]
@@ -33,9 +38,10 @@ fn a_dsh_thread_with_the_tui_profile_offers_open_in_terminal_as_the_other_agents
     home.make_the_screen();
     assert_eq!(state_buttons(DeadEnd::DidNotOpen, "dsh", false, false, true), vec![DeadEndButton::TryAgain, DeadEndButton::OpenInTerminal]);
     assert_eq!(state_buttons(DeadEnd::Stopped, "dsh", false, false, true), vec![DeadEndButton::ResumeThread, DeadEndButton::OpenInTerminal]);
+    // Mended to the new fact (fix164, t8): see the first test of this file: with `has_install` given, `Install in a terminal` stands before `Open in Terminal`.
     assert_eq!(
         state_buttons(DeadEnd::NotInstalled, "dsh", true, false, true),
-        vec![DeadEndButton::TryAgain, DeadEndButton::ShowInstall, DeadEndButton::OpenInTerminal]
+        vec![DeadEndButton::TryAgain, DeadEndButton::ShowInstall, DeadEndButton::InstallInTerminal, DeadEndButton::OpenInTerminal]
     );
     // A program that is not there is no screen to open, with or without the profile.
     assert!(!state_buttons(DeadEnd::NotInstalled, "dsh", true, true, true).contains(&DeadEndButton::OpenInTerminal));

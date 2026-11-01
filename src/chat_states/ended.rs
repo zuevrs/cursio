@@ -194,6 +194,7 @@ pub enum DeadEndButton {
     ShowInstall,
     OpenInTerminal,
     ContinueInCopy,
+    InstallInTerminal,
 }
 
 /// Which buttons a dead-end state offers: the one place that decides for a Thread that did not open, one whose program stopped,
@@ -229,6 +230,10 @@ pub fn state_buttons_of(kind: DeadEnd, who: &str, has_install: bool, program_mis
             out.push(DeadEndButton::TryAgain);
             if has_install {
                 out.push(DeadEndButton::ShowInstall);
+                // The tab that types the line is a tab of THIS computer: for a Thread that runs on another one the line is only shown.
+                if local {
+                    out.push(DeadEndButton::InstallInTerminal);
+                }
             }
             if has_screen && !program_missing {
                 out.push(DeadEndButton::OpenInTerminal);
@@ -259,13 +264,24 @@ pub fn action_here(action: Action, who: &str, local: bool) -> Action {
 /// The line that installs an agent, which Settings already shows (never run by Cursio), by the name the Thread has for it or by the
 /// program its command starts.
 pub fn install_line_of(who: &str, command: Option<&str>) -> Option<&'static str> {
-    let vendor = crate::vendors::by_name(who).or_else(|| {
+    crate::firstrun::install_line(Agent::from(vendor_of(who, command)?))
+}
+
+/// The card of the agent that a Thread named `who` is, or that the program of its command is.
+fn vendor_of(who: &str, command: Option<&str>) -> Option<crate::vendors::VendorId> {
+    crate::vendors::by_name(who).or_else(|| {
         let program = command
             .and_then(crate::agents::acp_command_of)
             .and_then(crate::agents::binary_of)?;
         crate::vendors::by_binary(program)
-    })?;
-    crate::firstrun::install_line(Agent::from(vendor))
+    })
+}
+
+/// The name that a script presses `Install in a terminal` by for this agent: the one of the Agents page and of the first screen
+/// (`agent-install-terminal-ID`, the id being the slug of the card's name).
+pub fn install_probe_of(who: &str, command: Option<&str>) -> Option<String> {
+    let name = vendor_of(who, command)?.spec().display_name;
+    Some(format!("agent-install-terminal-{}", crate::probe::slug(name, String::new)))
 }
 
 /// What the card of the field drew, which is not drawn while the band stands in its place: a script must not find it where it was.
@@ -307,7 +323,7 @@ impl States {
                 DeadEndButton::OpenInTerminal => {
                     buttons.push(self.button_of(Tone::Sunken, "chat-ended-terminal", words::OPEN_IN_TERMINAL, Way::Terminal, cx));
                 }
-                DeadEndButton::TryAgain | DeadEndButton::ShowInstall | DeadEndButton::ContinueInCopy => {}
+                DeadEndButton::TryAgain | DeadEndButton::ShowInstall | DeadEndButton::ContinueInCopy | DeadEndButton::InstallInTerminal => {}
             }
         }
         let toggle = (!details.is_empty()).then(|| {

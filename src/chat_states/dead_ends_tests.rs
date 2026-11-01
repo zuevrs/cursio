@@ -9,20 +9,27 @@ use gpui_kit::TestAppContext;
 #[gpui_kit::test]
 fn a_missing_program_gives_one_card_and_no_open_in_terminal(cx: &mut TestAppContext) {
     // Table check over `state_buttons` for every reason a Thread can end or fail to open.
+    // Mended to the new fact (fix164, t8): a card that has an install line has `Install in a terminal` too, right after `Show how to install`
+    // (it types that line into a new Terminal tab and never runs it); the two cases of a not-installed agent say so.
     let cases = [
         (
             DeadEnd::NotInstalled,
             "Claude Code",
             true,
             true,
-            vec![DeadEndButton::TryAgain, DeadEndButton::ShowInstall],
+            vec![DeadEndButton::TryAgain, DeadEndButton::ShowInstall, DeadEndButton::InstallInTerminal],
         ),
         (
             DeadEnd::NotInstalled,
             "Claude Code",
             true,
             false,
-            vec![DeadEndButton::TryAgain, DeadEndButton::ShowInstall, DeadEndButton::OpenInTerminal],
+            vec![
+                DeadEndButton::TryAgain,
+                DeadEndButton::ShowInstall,
+                DeadEndButton::InstallInTerminal,
+                DeadEndButton::OpenInTerminal,
+            ],
         ),
         (
             DeadEnd::NotInstalled,
@@ -121,7 +128,8 @@ fn a_missing_program_gives_one_card_and_no_open_in_terminal(cx: &mut TestAppCont
 
 #[gpui_kit::test]
 fn no_button_of_a_dead_end_state_is_drawn_outside_its_card_at_360_pt(cx: &mut TestAppContext) {
-    // 1. NotInstalled card at 360 pt (has Try again + Show how to install + Open in Terminal when binary exists).
+    // 1. NotInstalled card at 360 pt (has Try again + Show how to install + Install in a terminal (fix164, t8) + Open in Terminal when
+    //    binary exists).
     let not_installed = room_of(cx, true, Vec::new());
     not_installed.resize(cx, 360.0, 620.0);
     cx.update(|cx| {
@@ -132,7 +140,7 @@ fn no_button_of_a_dead_end_state_is_drawn_outside_its_card_at_360_pt(cx: &mut Te
     });
     let seen = spots(cx, not_installed.handle);
     let card = seen["chat-state-card"];
-    for button in ["chat-state-retry", "chat-ended-install"] {
+    for button in ["chat-state-retry", "chat-ended-install", "agent-install-terminal-claude-code"] {
         let rect = seen[button];
         assert!(
             rect[0] >= card[0] - 0.5 && rect[0] + rect[2] <= card[0] + card[2] + 0.5 && rect[0] + rect[2] <= 360.5,

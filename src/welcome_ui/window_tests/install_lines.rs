@@ -5,16 +5,19 @@
 use super::*;
 use gpui_kit::Keystroke;
 
-/// The name of the control of an agent's line. These are the names that a script clicks (`ctl first-tab-install-codex`).
+/// The name of the control of an agent's line. These are the names that a script clicks (`ctl agent-install-terminal-codex`).
+/// Mended to the new fact (fix164, t8): the control was `first-tab-install-ID` and said `Run in a new terminal tab`; it is now `Install in a terminal`
+/// and has the one name that the same button has on the Agents page and in the Thread's band. The name of the box that holds the agent's name over
+/// its line (`first-tab-install-name-ID`) is not a control and is unchanged.
 fn control(agent: Agent) -> &'static str {
     match agent {
-        Agent::Claude => "first-tab-install-claude-code",
-        Agent::Codex => "first-tab-install-codex",
-        Agent::Gemini => "first-tab-install-gemini-cli",
-        Agent::Cursor => "first-tab-install-cursor-agent",
-        Agent::OpenCode => "first-tab-install-opencode",
-        Agent::Pi => "first-tab-install-pi",
-        Agent::Omp => "first-tab-install-omp",
+        Agent::Claude => "agent-install-terminal-claude-code",
+        Agent::Codex => "agent-install-terminal-codex",
+        Agent::Gemini => "agent-install-terminal-gemini-cli",
+        Agent::Cursor => "agent-install-terminal-cursor-agent",
+        Agent::OpenCode => "agent-install-terminal-opencode",
+        Agent::Pi => "agent-install-terminal-pi",
+        Agent::Omp => "agent-install-terminal-omp",
         Agent::Grok | Agent::Dsh => panic!("{agent:?} has no install line"),
     }
 }
@@ -93,7 +96,7 @@ fn the_controls_of_the_install_lines_are_stops_of_the_tab_key_one_for_each_line(
 
 /// The name of the box that holds the agent's name over its line.
 fn name_of(agent: Agent) -> String {
-    control(agent).replace("first-tab-install-", "first-tab-install-name-")
+    control(agent).replace("agent-install-terminal-", "first-tab-install-name-")
 }
 
 #[gpui_kit::test]
