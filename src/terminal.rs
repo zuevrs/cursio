@@ -2455,6 +2455,8 @@ mod found_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "terminal_cede_tests.rs"]
 mod cede_tests;
+
+#[cfg(all(test, feature = "offscreen"))]
 #[path = "term_tab_title_tests.rs"]
 mod term_tab_title_tests;
 
