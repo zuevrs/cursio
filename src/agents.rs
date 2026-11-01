@@ -645,6 +645,12 @@ pub fn ask_login_shell(binaries: &[String]) -> HashSet<String> {
     let Some(shell) = std::env::var_os("SHELL").map(PathBuf::from) else {
         return HashSet::new();
     };
+    ask_shell(&shell, binaries)
+}
+
+/// `ask_login_shell` for the shell that the caller names: the person's login shell, or the stand-in of a test (the environment is a
+/// process's, shared by every test that runs beside this one, so a test never sets `SHELL`).
+pub(crate) fn ask_shell(shell: &Path, binaries: &[String]) -> HashSet<String> {
     let names: Vec<&str> = binaries
         .iter()
         .map(String::as_str)
@@ -666,17 +672,52 @@ pub fn ask_login_shell(binaries: &[String]) -> HashSet<String> {
         Some("fish") => format!(
             "for c in {list}; type -q $c; and echo cursio-agent:$c; end"
         ),
-        _ => return HashSet::new(),
+        // Any other shell (Nushell, tcsh, elvish, xonsh ...) has none of those words, and is not skipped: it is asked with `which`.
+        _ => return ask_with_which(shell, &names),
     };
-    parse_answer(&login_shell_output(&shell, &script, Duration::from_secs(6)))
+    parse_answer(&login_shell_output(shell, &script, Duration::from_secs(6)))
+}
+
+/// The agents that a shell whose words are not known has. Each is asked as `which NAME`, which nu, tcsh, elvish and xonsh all take (and
+/// `which` of the system is there for any other), the statements one after the other with a semicolon; what the shell prints is read for
+/// the one thing that counts (`ways_to`), whatever the shell makes of it. A shell that has no flag for a login (elvish) fails on `-l -i` and
+/// prints nothing: then the same question is put with `-c` alone.
+fn ask_with_which(shell: &Path, names: &[&str]) -> HashSet<String> {
+    let script = names.iter().map(|name| format!("which {name}")).collect::<Vec<_>>().join("; ");
+    let wait = Duration::from_secs(6);
+    let found = ways_to(&login_shell_output(shell, &script, wait), names);
+    if !found.is_empty() {
+        return found;
+    }
+    ways_to(&shell_output(shell, &["-c"], &script, wait), names)
+}
+
+/// Which of `names` a shell's answer to `which` gives a way to: a word that starts at the root, ends in the name, and is a program that is
+/// there (`/opt/homebrew/bin/claude`). A shell may say it as a line, in a table with borders (nu), or in a line of words with the way among
+/// them, and a startup file may say anything; a word that is a folder's, ends in another name or is not a program on this computer is not it.
+fn ways_to(text: &str, names: &[&str]) -> HashSet<String> {
+    text.split(|ch: char| ch.is_whitespace() || matches!(ch, '\u{2502}' | '\u{2503}' | '|' | '"' | '\'' | '(' | ')' | ',' | ';'))
+        .filter(|word| word.starts_with('/') && !word.ends_with('/'))
+        .filter_map(|word| {
+            let name = Path::new(word).file_name()?.to_str()?;
+            (names.contains(&name) && is_executable(Path::new(word))).then(|| name.to_string())
+        })
+        .collect()
 }
 
 /// What a script prints when the user's own login shell runs it, as a
 /// terminal's would be started; nothing if it is not done in time.
 pub(crate) fn login_shell_output(shell: &Path, script: &str, wait: Duration) -> String {
+    shell_output(shell, &["-l", "-i", "-c"], script, wait)
+}
+
+/// What a script prints when `shell` runs it with `flags` before it (the last of them is the one that takes the script, `-c`); nothing if
+/// the shell does not start or is not done in time.
+fn shell_output(shell: &Path, flags: &[&str], script: &str, wait: Duration) -> String {
     let mut command = Command::new(shell);
     command
-        .args(["-l", "-i", "-c", script])
+        .args(flags)
+        .arg(script)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -843,6 +884,8 @@ mod build_name_tests;
 mod way_to_tests;
 #[cfg(test)]
 mod this_program_tests;
+#[cfg(test)]
+mod other_shell_tests;
 
 #[cfg(test)]
 mod tests {
