@@ -103,6 +103,10 @@ pub struct CommandFacts {
     pub state: command_link::State,
     pub binary: Option<PathBuf>,
     pub home: Option<PathBuf>,
+    /// What the first run did about the link (the mark in Cursio's data folder), when it did anything.
+    pub first_run: Option<command_link::first_run::Marker>,
+    /// Where this copy stands when it is not in Applications: which kind of place, and the line to link it by hand where a link to it would last.
+    pub outside: Option<(command_link::Outside, Option<String>)>,
     /// The link of the panes: the folder of Cursio's own that every pane has first on its PATH, and how the link in it stands for this program. None
     /// where there is no home to say it in.
     pub panes: Option<(PathBuf, command_link::panes::Standing)>,
@@ -406,7 +410,9 @@ fn command_line(facts: &CommandFacts) -> Line {
     match &facts.state {
         State::Linked { at } => {
             let to = facts.binary.as_deref().map(|binary| format!(" and goes to {}", binary.display())).unwrap_or_default();
-            line(Mark::Ok, what, format!("{} is on your PATH{to}: type cursio in any terminal", shown(at)), None)
+            // A link that Cursio made by itself at its first run says so, so that it is not a surprise (Settings, Terminal, Command line removes it).
+            let how = if facts.first_run == Some(command_link::first_run::Marker::Linked) { ", which Cursio linked when it first ran" } else { "" };
+            line(Mark::Ok, what, format!("{} is on your PATH{to}{how}: type cursio in any terminal", shown(at)), None)
         }
         State::Stale { at, to } => {
             let fix = by_hand(at.parent().unwrap_or(Path::new("/")), false);
@@ -429,7 +435,13 @@ fn command_line(facts: &CommandFacts) -> Line {
                 Some(place) => format!("Settings, Terminal, Command line links it into {}", shown(place)),
                 None => format!("none of {} is searched by your shell and open to Cursio without a password", command_link::PLACES_WORDS),
             };
-            line(Mark::Off, what, format!("no `{COMMAND}` is on your PATH, so a terminal outside Cursio finds nothing to type; {where_to}"), by_hand(&dir, place.is_none()).as_deref())
+            let removed = if facts.first_run == Some(command_link::first_run::Marker::Removed) { " (you removed the link, so Cursio does not put it back by itself)" } else { "" };
+            line(Mark::Off, what, format!("no `{COMMAND}` is on your PATH, so a terminal outside Cursio finds nothing to type{removed}; {where_to}"), by_hand(&dir, place.is_none()).as_deref())
+        }
+        // A copy that is not in Applications says why in one line, and gives the line to link it by hand where a link to it would last.
+        State::NotInApplications if facts.outside.is_some() => {
+            let (kind, command) = facts.outside.as_ref().expect("checked");
+            line(Mark::Off, what, command_link::outside_words(*kind, None), command.as_deref())
         }
         State::NotInApplications => line(
             Mark::Off,
@@ -621,6 +633,14 @@ pub fn gather(try_machines: bool) -> Facts {
             // The PATH this shell has is the person's own, as `doctor` runs in it: no second shell is started to ask.
             let gathered = command_link::Gathered::of_this_app().with_own_path();
             let running = std::env::current_exe().ok();
+            let outside = running
+                .as_deref()
+                .filter(|_| gathered.binary.is_none())
+                .map(|running| {
+                    let kind = command_link::outside_of(running);
+                    let by_hand = (kind == command_link::Outside::Elsewhere).then(|| command_link::by_hand_outside(running, &gathered.know(), &command_link::RealDisk));
+                    (kind, by_hand)
+                });
             let panes = command_link::panes::bin_in(std::env::var_os("CURSIO_HOME").as_deref(), crate::procinfo::home().as_deref())
                 .zip(running.as_deref())
                 .map(|(bin, exe)| {
@@ -631,6 +651,8 @@ pub fn gather(try_machines: bool) -> Facts {
                 state: command_link::state(&gathered.know(), &command_link::RealDisk),
                 home: crate::procinfo::home(),
                 binary: gathered.binary,
+                first_run: command_link::first_run::read(&crate::config::data_dir()),
+                outside,
                 panes,
             }
         },
@@ -735,6 +757,8 @@ mod tests {
                 state: command_link::State::Linked { at: "/Users/me/.local/bin/cursio".into() },
                 binary: Some("/Applications/Cursio.app/Contents/MacOS/cursio".into()),
                 home: Some("/Users/me".into()),
+                first_run: None,
+                outside: None,
                 panes: None,
             },
         }
@@ -1062,12 +1086,58 @@ mod tests {
     fn a_cursio_that_is_not_in_applications_or_cannot_see_its_path_says_it_did_not_look() {
         use command_link::State;
         let mut facts = facts();
-        facts.command = CommandFacts { state: State::NotInApplications, binary: None, home: Some("/Users/me".into()), panes: None };
+        facts.command = CommandFacts { state: State::NotInApplications, binary: None, home: Some("/Users/me".into()), first_run: None, outside: None, panes: None };
         let (text, fine) = says(&facts);
         assert!(fine && text.contains("this cursio is not in an Applications folder, so it makes no link"), "{text}");
         facts.command.state = State::Unknown;
         let (text, fine) = says(&facts);
         assert!(fine && text.contains("the PATH of this shell is not known"), "{text}");
+    }
+
+    #[test]
+    fn a_link_that_cursio_made_by_itself_says_so_and_one_that_was_removed_is_not_made_again() {
+        use command_link::{State, first_run::Marker};
+        let mut facts = facts();
+        facts.command.first_run = Some(Marker::Linked);
+        let (text, fine) = says(&facts);
+        assert!(fine && text.contains("which Cursio linked when it first ran: type cursio in any terminal"), "{text}");
+        for other in [Marker::Asked, Marker::Removed, Marker::Left] {
+            facts.command.first_run = Some(other);
+            let (text, _) = says(&facts);
+            assert!(!text.contains("first ran"), "{other:?}: only a link that Cursio made itself says so: {text}");
+        }
+        facts.command.state = State::Missing { place: Some("/Users/me/.local/bin".into()) };
+        facts.command.first_run = Some(Marker::Removed);
+        let (text, fine) = says(&facts);
+        assert!(fine && text.contains("(you removed the link, so Cursio does not put it back by itself)"), "{text}");
+        assert!(text.contains("-> ln -sf"), "the way to link it again by hand is still given: {text}");
+        facts.command.first_run = None;
+        let (text, _) = says(&facts);
+        assert!(!text.contains("you removed the link"), "{text}");
+    }
+
+    #[test]
+    fn a_copy_outside_applications_says_why_in_one_line_and_gives_the_line_to_link_it_by_hand() {
+        use command_link::{Outside, State};
+        let by_hand = "ln -sf '/Users/me/Downloads/Cursio.app/Contents/MacOS/cursio' '/Users/me/.local/bin/cursio'";
+        let mut facts = facts();
+        facts.command = CommandFacts {
+            state: State::NotInApplications,
+            binary: None,
+            home: Some("/Users/me".into()),
+            first_run: None,
+            outside: Some((Outside::Elsewhere, Some(by_hand.to_string()))),
+            panes: None,
+        };
+        let (text, fine) = says(&facts);
+        assert!(fine && text.contains("--  cursio command") && text.contains("This copy is not in Applications, so Cursio left the command alone"), "{text}");
+        assert!(text.contains(&format!("-> {by_hand}")), "{text}");
+        assert!(!text.contains("To link it yourself, run"), "the line is the fix line and is said once: {text}");
+        for (kind, word) in [(Outside::Image, "disk image"), (Outside::Moved, "temporary place")] {
+            facts.command.outside = Some((kind, None));
+            let (text, fine) = says(&facts);
+            assert!(fine && text.contains(word) && !text.contains("-> ln -sf"), "{kind:?}: a link that would not last is not offered: {text}");
+        }
     }
 
     #[test]

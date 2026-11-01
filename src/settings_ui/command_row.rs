@@ -8,8 +8,9 @@
 //! command to copy. Nothing here writes `config.toml`: the link is the state.
 
 use super::*;
+use crate::command_link::first_run::{self, Marker};
 use crate::command_link::world::{Made, World};
-use crate::command_link::{self, State};
+use crate::command_link::{self, Outside, State};
 use gpui_kit::ClipboardItem;
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -63,6 +64,14 @@ impl Press {
     }
 }
 
+/// What the row knows besides how the disk stands: what the first run did about the link (`command_link::first_run`), and where a copy that is not in
+/// Applications stands, with the line for a person to run where there is one.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(super) struct Facts {
+    pub first: Option<Marker>,
+    pub outside: Option<(Outside, Option<String>)>,
+}
+
 /// What the row shows for one state: the words under the title, whether they say something went wrong, the buttons, and the line a
 /// script reads.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -80,10 +89,16 @@ fn app_of(program: &Path) -> &Path {
 
 /// What the row says for how things stand (none while the shell is still being asked) and for what the last press said (its words, and
 /// whether it went wrong). Paths are written from the home folder as the person says them.
-pub(super) fn row_view(standing: Option<&State>, said: Option<&(String, bool)>, home: &Path) -> RowView {
+pub(super) fn row_view(standing: Option<&State>, said: Option<&(String, bool)>, home: &Path, facts: &Facts) -> RowView {
     let shown = |path: &Path| command_link::shown(path, Some(home));
     let (detail, presses, describe) = match standing {
         None => ("Looking at your shell\u{2026}".to_string(), Vec::new(), "checking".to_string()),
+        // A person who removed the link is not given one again by Cursio itself: the row says so, and the button is theirs.
+        Some(State::Missing { place: Some(place) }) if facts.first == Some(Marker::Removed) => (
+            format!("Lets any terminal run cursio: a link in {}. You removed it, so Cursio does not put it back by itself", shown(place)),
+            vec![Press::Install],
+            format!("missing, place {}, removed by you", shown(place)),
+        ),
         Some(State::Missing { place: Some(place) }) => (
             format!("Lets any terminal run cursio: a link in {}", shown(place)),
             vec![Press::Install],
@@ -93,6 +108,12 @@ pub(super) fn row_view(standing: Option<&State>, said: Option<&(String, bool)>, 
             "None of the folders your shell looks in is open to Cursio without a password: copy the command and run it yourself".to_string(),
             vec![Press::Copy],
             "missing, no place".to_string(),
+        ),
+        // What Cursio did by itself at its first run is told, so that a link that the person did not ask for is not a surprise, and Remove is there.
+        Some(State::Linked { at }) if facts.first == Some(Marker::Linked) => (
+            format!("Cursio linked it when it first ran: {} goes to this app", shown(at)),
+            vec![Press::Remove],
+            format!("linked at the first run, {}", shown(at)),
         ),
         Some(State::Linked { at }) => (
             format!("On your PATH: {} goes to this app", shown(at)),
@@ -109,7 +130,19 @@ pub(super) fn row_view(standing: Option<&State>, said: Option<&(String, bool)>, 
             Vec::new(),
             format!("elsewhere, {}", shown(at)),
         ),
-        Some(State::NotInApplications) => ("Available when Cursio is in Applications".to_string(), Vec::new(), "not in applications".to_string()),
+        // A copy that is not in Applications is left alone, with the reason in one line and, where a link to it would last, the line to run.
+        Some(State::NotInApplications) => match &facts.outside {
+            Some((kind, by_hand)) => (
+                command_link::outside_words(*kind, by_hand.as_deref()),
+                if by_hand.is_some() { vec![Press::Copy] } else { Vec::new() },
+                format!("not in applications, {}", match kind {
+                    Outside::Image => "on a disk image",
+                    Outside::Moved => "moved by macOS",
+                    Outside::Elsewhere => "in another folder",
+                }),
+            ),
+            None => ("Available when Cursio is in Applications".to_string(), Vec::new(), "not in applications".to_string()),
+        },
         Some(State::Unknown) => (
             "Cursio could not ask your shell where it looks for commands".to_string(),
             vec![Press::Again],
@@ -130,6 +163,9 @@ pub(super) struct CommandLine {
     asked: Option<Instant>,
     standing: Option<State>,
     said: Option<(String, bool)>,
+    /// What the first run did and where this copy stands (`Facts`): read from the data folder where the Mac is this one, and kept in memory where it is
+    /// made up, so that a test or a script never writes the mark of the machine it runs on.
+    facts: Facts,
     looking: Option<Task<()>>,
     /// The page was shown again: how the disk stands is read again, the shell is not asked unless it has been long.
     dirty: bool,
@@ -137,7 +173,7 @@ pub(super) struct CommandLine {
 
 impl Default for CommandLine {
     fn default() -> CommandLine {
-        CommandLine { world: None, made: None, asked: None, standing: None, said: None, looking: None, dirty: true }
+        CommandLine { world: None, made: None, asked: None, standing: None, said: None, facts: Facts::default(), looking: None, dirty: true }
     }
 }
 
@@ -145,7 +181,27 @@ impl CommandLine {
     /// The words of the row now.
     pub(super) fn view(&self) -> RowView {
         let home = self.world.as_ref().map(|world| world.home().to_path_buf()).unwrap_or_default();
-        row_view(self.standing.as_ref(), self.said.as_ref(), &home)
+        row_view(self.standing.as_ref(), self.said.as_ref(), &home, &self.facts)
+    }
+
+    /// What the page knows of the first run and of where this copy stands, read again: the mark from the data folder where the Mac is this one (the
+    /// one in memory stays where it is made up).
+    fn learn(&mut self) {
+        let Some(world) = self.world.as_ref() else {
+            return;
+        };
+        if self.made.is_none() {
+            self.facts.first = first_run::read(&crate::config::data_dir());
+        }
+        self.facts.outside = world.outside();
+    }
+
+    /// Keeps what a press did to the link: the mark in the data folder where the Mac is this one, and in memory either way.
+    fn keep(&mut self, marker: Marker) {
+        if self.made.is_none() {
+            first_run::write(&crate::config::data_dir(), marker);
+        }
+        self.facts.first = Some(marker);
     }
 
     /// The page is shown (again): the next look reads the disk anew, and what the last press said is let go.
@@ -172,12 +228,14 @@ impl SettingsView {
                 line.asked = Some(Instant::now());
             }
             line.standing = line.world.as_ref().map(World::state);
+            line.learn();
             line.dirty = false;
             return;
         }
         let fresh = line.asked.is_some_and(|at| at.elapsed() < KEEP);
         if let (true, Some(world)) = (fresh, line.world.as_ref()) {
             line.standing = Some(world.state());
+            line.learn();
             line.dirty = false;
             return;
         }
@@ -189,6 +247,7 @@ impl SettingsView {
                 let line = &mut this.command_line;
                 line.standing = Some(world.state());
                 line.world = Some(world);
+                line.learn();
                 line.asked = Some(Instant::now());
                 line.looking = None;
                 cx.notify();
@@ -227,11 +286,16 @@ impl SettingsView {
                 } else {
                     world.install().map(|done| done.says(Some(&home)))
                 };
+                let standing = world.state();
+                line.standing = Some(standing);
+                // What the person did is kept: a Remove is the word that Cursio makes no link by itself again, and an Install or a Repair makes the link theirs.
+                if said.is_ok() {
+                    line.keep(if press == Press::Remove { Marker::Removed } else { Marker::Asked });
+                }
                 line.said = Some(match said {
                     Ok(words) => (words, false),
                     Err(words) => (words, true),
                 });
-                line.standing = Some(world.state());
             }
         }
         cx.notify();
@@ -260,3 +324,6 @@ impl SettingsView {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod first_run_tests;

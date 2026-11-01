@@ -321,6 +321,47 @@ pub fn by_hand_for(know: &Know, disk: &dyn Disk) -> Option<String> {
     know.binary.map(|binary| by_hand(binary, &dir, !disk.writable(&dir)))
 }
 
+/// Where a copy of Cursio stands that Cursio will not link, as far as the words of the row and the doctor need to tell them apart.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Outside {
+    /// On a disk image (`/Volumes/...`): a link to it would point at nothing once the image is ejected, so no line is offered for it.
+    Image,
+    /// Run by macOS from the temporary place that it copies a downloaded app to until it is moved (`AppTranslocation`): the link would break at the
+    /// next start, so no line is offered for it.
+    Moved,
+    /// A copy in any other folder (Downloads, the Desktop, a build folder): it is left alone, and the line for a person to link it by hand is offered.
+    Elsewhere,
+}
+
+/// Which of the three a running program is.
+pub fn outside_of(running: &Path) -> Outside {
+    let parts: Vec<&OsStr> = running.components().map(Component::as_os_str).collect();
+    if parts.iter().any(|part| *part == "AppTranslocation") {
+        Outside::Moved
+    } else if parts.get(1).is_some_and(|part| *part == "Volumes") && parts.len() > 2 {
+        Outside::Image
+    } else {
+        Outside::Elsewhere
+    }
+}
+
+/// The command for a person to run to link a copy that stands outside Applications, where they choose to: into the folder `by_hand_dir` names,
+/// with `sudo` when Cursio could not write there.
+pub fn by_hand_outside(running: &Path, know: &Know, disk: &dyn Disk) -> String {
+    let dir = by_hand_dir(know);
+    by_hand(running, &dir, !disk.writable(&dir))
+}
+
+/// The one line that says why a copy outside Applications is left alone, and what to do: with the line to run where there is one (`Elsewhere`).
+pub fn outside_words(kind: Outside, by_hand: Option<&str>) -> String {
+    match (kind, by_hand) {
+        (Outside::Image, _) => "Cursio is running from a disk image, so it left the command alone: drag it to Applications and it is linked when it starts there".to_string(),
+        (Outside::Moved, _) => "macOS is running this Cursio from a temporary place, so it left the command alone: move it to Applications and it is linked when it starts there".to_string(),
+        (Outside::Elsewhere, Some(command)) => format!("This copy is not in Applications, so Cursio left the command alone: a link to it would break when it moves. To link it yourself, run: {command}"),
+        (Outside::Elsewhere, None) => "This copy is not in Applications, so Cursio left the command alone: a link to it would break when it moves".to_string(),
+    }
+}
+
 /// What a person is told when Cursio cannot do it: the whole line. Where no folder will do, it ends with the command for the person to run.
 fn refusal_words(state: &State, know: &Know, disk: &dyn Disk) -> String {
     match state {
@@ -432,5 +473,8 @@ pub mod world;
 mod tests;
 
 pub mod panes;
+pub mod first_run;
 #[cfg(test)]
 mod pane_tests;
+#[cfg(test)]
+mod first_run_tests;

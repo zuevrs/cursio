@@ -323,6 +323,7 @@ impl Workspace {
         self.start_asking_for_runs(window, cx);
         self.plugins_ask();
         self.start_update_check(cx);
+        self.link_command_at_first_run(cx);
     }
 
     /// Something happened to the panes that this window did not do: the

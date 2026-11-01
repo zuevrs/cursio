@@ -28,4 +28,20 @@ impl Workspace {
         })
         .detach();
     }
+
+    /// The first run (`command_link::first_run`, `build115_new_tab_starts_calm`, t6): the first time that a Cursio which stands in Applications runs, the
+    /// command is linked for the person's own terminals, quietly and once: no sheet, no notice, no question. What it did is kept in one small file of the
+    /// data folder, so that Settings can say it and a person who removes the link is never given one again by Cursio itself. The window of this Mac only,
+    /// and never where the Mac is a made-up one: a test, a script or a picture does not write to the machine that runs it, nor leave its mark there.
+    /// The login shell is asked what the PATH is, which takes a moment, so it runs out of the way of the window.
+    pub(super) fn link_command_at_first_run(&mut self, cx: &mut Context<Self>) {
+        if self.machine.is_some() || crate::command_link::world::made_up_wanted().is_some() {
+            return;
+        }
+        cx.background_executor()
+            .spawn(async {
+                let _ = World::real().at_first_run(&crate::config::data_dir());
+            })
+            .detach();
+    }
 }
