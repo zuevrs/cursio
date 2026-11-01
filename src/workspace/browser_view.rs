@@ -3678,6 +3678,7 @@ mod tests {
                     even: Default::default(),
                     fades: Default::default(),
                     focus_edge: Default::default(),
+                    pointer: Default::default(),
                 }
             })
         }

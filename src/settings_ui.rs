@@ -3749,6 +3749,7 @@ impl SettingsView {
                 ("Palette colour for the line", pane_rows::BORDER_PALETTE.0.to_string(), pane_rows::BORDER_PALETTE.1, None),
                 ("Strength of the line", pane_rows::BORDER_STRENGTH.0.to_string(), pane_rows::BORDER_STRENGTH.1, None),
                 ("Movement of the line", pane_rows::BORDER_ANIMATION.0.to_string(), pane_rows::BORDER_ANIMATION.1, None),
+                ("Focus follows mouse", pane_rows::FOCUS_MOUSE.0.to_string(), pane_rows::FOCUS_MOUSE.1, None),
                 (
                     "Keep each pane\u{2019}s history on disk",
                     "Restores the last 5,000 lines after a restart; off deletes them".to_string(),

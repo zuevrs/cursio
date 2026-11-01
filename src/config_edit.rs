@@ -424,6 +424,8 @@ pub enum Pick {
     FocusBorderStrength(crate::config::FocusBorderStrength),
     /// How that line goes from one pane to the next (`focus_border_animation`).
     FocusBorderAnimation(crate::config::FocusBorderAnimation),
+    /// Whether a pane gets the keyboard when the pointer moves over it (`focus_follows_mouse`).
+    FocusFollowsMouse(bool),
 }
 
 /// A number as it is written in the file: what was clicked to, and not the
@@ -726,6 +728,7 @@ impl Pick {
             Pick::FocusBorderColor(colour) => one("", "focus_border_color", Setting::Text(colour.word().to_string())),
             Pick::FocusBorderStrength(strength) => one("", "focus_border_strength", Setting::Text(strength.word().to_string())),
             Pick::FocusBorderAnimation(animation) => one("", "focus_border_animation", Setting::Text(animation.word().to_string())),
+            Pick::FocusFollowsMouse(on) => one("", "focus_follows_mouse", Setting::Bool(*on)),
         }
     }
 

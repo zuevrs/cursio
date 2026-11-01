@@ -210,3 +210,40 @@ fn the_reference_has_a_row_for_each_key_of_the_line_with_every_word_it_takes() {
     }
     assert!(row.contains("reduced motion") || row.contains("reduce_motion"), "the row says that the line does not move for someone who asked for less motion: {row}");
 }
+
+#[test]
+fn focus_follows_mouse_is_off_unless_the_file_says_true() {
+    assert!(!Config::default().focus_follows_mouse);
+    assert!(!Config::parse("").unwrap().focus_follows_mouse);
+    assert!(Config::parse("focus_follows_mouse = true").unwrap().focus_follows_mouse);
+    assert!(!Config::parse("focus_follows_mouse = false").unwrap().focus_follows_mouse);
+    assert!(Config::parse("focus_follows_mouse = \"yes\"").is_err(), "a word is not a yes or a no");
+}
+
+#[test]
+fn focus_follows_mouse_is_said_in_the_template_in_a_comment_and_written_by_nothing_else() {
+    let line: String = TEMPLATE.lines().filter(|line| line.starts_with("# focus_follows_mouse ")).map(|line| format!("{}\n", &line[2..])).collect();
+    assert_eq!(line.lines().count(), 1);
+    assert!(!Config::parse(&line).unwrap().focus_follows_mouse, "the template's line is the default");
+    assert!(!TEMPLATE.lines().any(|line| line.starts_with("focus_follows_mouse ")), "nothing is written until the switch is pressed");
+}
+
+#[test]
+fn the_switch_of_focus_follows_mouse_writes_its_key_once_and_it_is_read_back() {
+    for start in [TEMPLATE, "font_size = 14\n", ""] {
+        let on = apply(start, &Pick::FocusFollowsMouse(true).changes()).unwrap();
+        assert!(Config::parse(&on).unwrap().focus_follows_mouse, "{on}");
+        assert_eq!(on.lines().filter(|line| line.starts_with("focus_follows_mouse = ")).count(), 1, "{on}");
+        let off = apply(&on, &Pick::FocusFollowsMouse(false).changes()).unwrap();
+        assert!(!Config::parse(&off).unwrap().focus_follows_mouse, "{off}");
+        assert_eq!(off.lines().filter(|line| line.starts_with("focus_follows_mouse = ")).count(), 1, "{off}");
+    }
+}
+
+#[test]
+fn the_reference_has_a_row_for_focus_follows_mouse_that_says_what_it_never_does() {
+    let row = row_of("focus_follows_mouse");
+    for word in ["`false`", "without a click", "menu", "text field", "not in front"] {
+        assert!(row.contains(word), "the row of focus_follows_mouse does not say {word}: {row}");
+    }
+}

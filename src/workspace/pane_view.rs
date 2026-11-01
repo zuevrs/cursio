@@ -1645,6 +1645,12 @@ impl Workspace {
                 .opacity(clear),
             )
             .shadow(pane_fade::lift(&theme, fade.surface))
+            // Focus follows the mouse (`hover_focus`): only when the setting is on does a pane listen to the pointer at all.
+            .when(self.config.focus_follows_mouse, |this| {
+                this.on_mouse_move(cx.listener(move |this, event: &MouseMoveEvent, window, cx| {
+                    this.pointer_over_pane(id, (f32::from(event.position.x), f32::from(event.position.y)), window, cx);
+                }))
+            })
             .when_some(pane.flash, |this, flash| {
                 let glow = div()
                     .absolute()
