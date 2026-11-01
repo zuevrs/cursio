@@ -160,6 +160,8 @@ pub const COPY: &str = "cursio/copy.svg";
 pub const ERASER: &str = "cursio/eraser.svg";
 /// Nothing drawn, in the place of an icon: a menu in which some lines have a picture keeps the words of the others under theirs.
 pub const BLANK: &str = "cursio/blank.svg";
+/// A bin (Lucide's trash-2): the small button on the row of a custom look in the picker of looks, which deletes the look's file.
+pub const TRASH: &str = "cursio/trash.svg";
 
 const ICONS: &[(&str, &str)] = &[
     icon!(
@@ -450,6 +452,11 @@ const ICONS: &[(&str, &str)] = &[
     ),
     // Nothing: the frame of an icon with no shape in it (see `BLANK`).
     icon!("blank", ""),
+    // Lucide's trash-2: what takes a custom look away in the picker of looks (see `TRASH`).
+    icon!(
+        "trash",
+        r#"<path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/><line x1="10" x2="10" y1="11" y2="17"/><line x1="14" x2="14" y1="11" y2="17"/>"#
+    ),
 ];
 
 /// What the programs that agents are look like, to tell them apart by.

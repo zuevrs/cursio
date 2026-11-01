@@ -16,6 +16,7 @@ use std::path::Path;
 use std::sync::{Mutex, RwLock};
 
 mod by_hand;
+pub mod delete;
 
 pub use by_hand::Mistake;
 
@@ -44,6 +45,19 @@ thread_local! {
     /// What a test puts in the place of the program's list, on its own thread: the list is the program's one, and tests that run side
     /// by side must not change it for each other.
     static OWN: std::cell::RefCell<Option<Own>> = const { std::cell::RefCell::new(None) };
+}
+
+#[cfg(test)]
+thread_local! {
+    /// The folder that a test's own list was last read from: what the window means by "the folder of looks" while the test has its own list
+    /// (`import::schemes_dir`), so that a look the window deletes is a file of the test's own folder and no other.
+    static OWN_DIR: std::cell::RefCell<Option<std::path::PathBuf>> = const { std::cell::RefCell::new(None) };
+}
+
+/// The folder the test's own list was read from, when it has one.
+#[cfg(test)]
+pub(crate) fn own_dir() -> Option<std::path::PathBuf> {
+    OWN_DIR.with(|dir| dir.borrow().clone())
 }
 
 #[cfg(test)]
@@ -161,6 +175,11 @@ fn read_folder(dir: &Path, good: &[(String, Scheme)]) -> Reading {
 /// line each. Called when the window opens, after an import, and when a file of the folder changes: a reading that finds the same
 /// looks as the one before changes nothing and keeps nothing new.
 pub fn reload(dir: &Path) -> Vec<String> {
+    // A test that has its own list reads into it, so that what the window does (a look deleted, a file saved) is seen by the test and by nobody else.
+    #[cfg(test)]
+    if OWN.with(|own| own.borrow().is_some()) {
+        return read_into_own(dir);
+    }
     let mut good = GOOD.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let reading = read_folder(dir, &good);
     *good = reading.hand.looks.iter().map(|look| (look.id.to_string(), *look)).collect();
@@ -189,13 +208,22 @@ impl OwnList {
 
     /// The folder is read again, as `reload` reads it, into this test's list.
     pub(crate) fn reload(&self, dir: &Path) -> Vec<String> {
-        let good = OWN.with(|own| own.borrow().as_ref().map(|own| own.2.clone()).unwrap_or_default());
-        let reading = read_folder(dir, &good);
-        let good = reading.hand.looks.iter().map(|look| (look.id.to_string(), *look)).collect();
-        let list: &'static [Scheme] = Box::leak(reading.list.into_boxed_slice());
-        OWN.with(|own| *own.borrow_mut() = Some((list, reading.hand.mistakes, good)));
-        reading.broken
+        read_into_own(dir)
     }
+}
+
+/// Reads the folder into the list of the test that has one (`OwnList::begin`), keeping what each look written by hand was when it was last good.
+/// It is no method of `OwnList` because `reload` calls it for the window, and an `OwnList` made there for the moment would clear the test's list
+/// when it was dropped.
+#[cfg(test)]
+fn read_into_own(dir: &Path) -> Vec<String> {
+    OWN_DIR.with(|own| *own.borrow_mut() = Some(dir.to_path_buf()));
+    let good = OWN.with(|own| own.borrow().as_ref().map(|own| own.2.clone()).unwrap_or_default());
+    let reading = read_folder(dir, &good);
+    let good = reading.hand.looks.iter().map(|look| (look.id.to_string(), *look)).collect();
+    let list: &'static [Scheme] = Box::leak(reading.list.into_boxed_slice());
+    OWN.with(|own| *own.borrow_mut() = Some((list, reading.hand.mistakes, good)));
+    reading.broken
 }
 
 #[cfg(test)]

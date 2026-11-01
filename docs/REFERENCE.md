@@ -163,6 +163,8 @@ The session server keeps one more file, `lineage.json`, in its own folder (`~/Li
 
 A look of your own is one small file in `~/.config/cursio/schemes/`, named for the look: `midnight.toml` is the look `midnight`, and `theme = "midnight"` in `config.toml`, or Change Theme in the palette, puts it on. The name is lower-case letters, digits and dashes, up to 48. A file that is saved, made or taken away is taken up within about a second, and a window that wears the look is dressed again with its new colours: there is nothing to restart. A file taken away takes its look with it, and a window that wore it goes back to Cursio's own.
 
+A look of your own is deleted in Change Theme: the bin at the end of its row, or ⌘⌫ with the row lit and nothing typed, asks once (`Delete the look Midnight? The file stays in the bin.`), Return deletes it and Esc keeps it. The file goes into the Mac's bin, so it can be put back; where the bin cannot take it, the window says why and asks again before it removes the file for good, and says the file's path. A look that was on, or that `theme`, `theme_light` or `theme_dark` named, gives way to Cursio's own look of the same family with one quiet line, and the config's word for it is written back. A look of Cursio's own is never deleted, and no file outside `schemes/` is; a file that is already gone is told once and is no mistake.
+
 A file says only what it changes. What it leaves out is taken from the look it `extends`: any look that the picker has, a built-in one, one that came from another terminal, or another file of yours. With no `extends` it is Cursio Dark (Cursio Light when `family = "light"` is there). A colour is written `"#rrggbb"` or `"#rgb"`.
 
 ```toml
