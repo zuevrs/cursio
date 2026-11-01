@@ -43,7 +43,7 @@ impl ChatView {
         MessageScroller::new("chat-side-list", self.list.clone(), row_at)
             .jump_button(false)
             .with_row_style(StyleRefinement::default().pb(px(0.0)).pl(px(S3)).pr(px(S3)))
-            .with_list_style(StyleRefinement::default().pt(px(S1)).pb(px(S3)))
+            .with_list_padding(px(S1), px(S3))
             .into_any_element()
     }
 }

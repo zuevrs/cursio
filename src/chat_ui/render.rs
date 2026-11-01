@@ -227,7 +227,8 @@ impl Render for ChatView {
             // Each row brings the room above it (see `slots`), and stands in a column of its own that is as wide as a line
             // is read at ease (`COLUMN`), in the middle of a pane that is wider.
             .with_row_style(StyleRefinement::default().pb(px(0.0)).pl(px(S4 + gutter)).pr(px(S4)))
-            .with_list_style(StyleRefinement::default().pt(px(S4 + if has_todos { TODOS_ROOM } else { 0.0 })).pb(px(S5)))
+            .with_list_padding(px(S4 + if has_todos { TODOS_ROOM } else { 0.0 }), px(S5))
+            .with_log_room(room)
             .with_jump_button_label("Back to the latest")
             // The pill comes up and goes down over `Tempo::LEAVE`; where motion is not wanted it is there or not.
             .with_jump_button_transition(if widgets::moves() { widgets::Tempo::LEAVE.time } else { Duration::ZERO })

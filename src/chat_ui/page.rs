@@ -4,7 +4,9 @@
 //! HOW THE LIST CAN BE TOLD TO HOLD THE FOLLOW OF THE END OFF FOR THE LENGTH OF ONE TURN (item 1 of `build3_new_page`: what was read,
 //! with the lines, and what it came to).
 //!
-//! * `ChatView.list` is the kit's `MessageScrollerState` (gpui-component-0.7.3, `src/message_scroller.rs`). Its one field is the
+//! * `ChatView.list` is a `MessageScrollerState` that is the kit's (gpui-component-0.7.3, `src/message_scroller.rs`) when this was read, and
+//!   since `fix162_thread_scroll_jumps` is Cursio's copy of it (`scroller.rs`, which differs from the kit's in the range of its wheel mask
+//!   and nothing else: the copy could hand the list out, and nothing here asks it to). The line numbers below are the kit's. Its one field is the
 //!   `ListState` and it is private (lines 26-27: `pub struct MessageScrollerState { list_state: ListState }`, no getter). What the
 //!   state lets a caller do is `item_count`, `is_scrolled_up` (58), `is_following_tail` (65), `reset` (70), `splice`, `append` and
 //!   `prepend` (80-117), `remeasure` and `remeasure_items` (120-135), `scroll_to_item` (139) and `scroll_to_end` (153). There is no pause.
