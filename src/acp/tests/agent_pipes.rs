@@ -1,5 +1,6 @@
-//! Faults that other products fixed after their users met them, checked against this engine (`fix165_agent_pipes_and_words`, items B2 to B4):
-//! what a replay counts as news, what an error that says only `<none>` is told as, and what an ask that names a glob is told as. B1 (an agent that shuts its output) is in `cli.rs`, beside the other tests of the agent's pipes.
+//! Faults that other products fixed after their users met them, checked against this engine (`fix165_agent_pipes_and_words`, items B2 to B5):
+//! what a replay counts as news, what an error that says only `<none>` is told as, what an ask that names a glob is told as, and how many requests
+//! a change of effort makes. B1 (an agent that shuts its output) is in `cli.rs`, beside the other tests of the agent's pipes.
 
 use super::*;
 use crate::wire::AgentState;
@@ -136,4 +137,45 @@ fn an_ask_that_names_a_glob_is_told_as_the_kind_the_agent_gave_it() {
         "rawInput": {"pattern": "src/**/*.rs"}, "_meta": {"codex": {"toolName": "glob"}},
     }));
     assert_eq!((kind.as_str(), title.as_str()), ("search", "Search src/**/*.rs"));
+}
+
+// ---- B5: a change of effort
+
+/// What an agent with a model and a level of effort says of its session (the shape of Codex's adapter: the options of a select, and both in
+/// the answer to a change, as the schema says).
+fn with_effort(effort: &str) -> Value {
+    json!({"configOptions": [
+        {"id": "model", "name": "Model", "category": "model", "type": "select", "currentValue": "model-a", "options": [
+            {"value": "model-a", "name": "model-a"}, {"value": "model-b", "name": "model-b"}]},
+        {"id": "reasoning_effort", "name": "Reasoning effort", "category": "thought_level", "type": "select", "currentValue": effort, "options": [
+            {"value": "low", "name": "Low"}, {"value": "medium", "name": "Medium"}, {"value": "high", "name": "High"}]},
+    ]})
+}
+
+#[test]
+fn a_change_of_effort_asks_the_agent_once_for_the_effort_and_never_for_the_model() {
+    let mut talk = Talk::new(chatty());
+    talk.up_saying(with_effort("medium"));
+    talk.heard();
+    let before = talk.sent.len();
+    talk.says(chat::Input::Set { id: "reasoning_effort".into(), value: "low".into() });
+    let asked: Vec<Value> = talk.sent[before..].to_vec();
+    assert_eq!(asked.len(), 1, "one request for one change: {asked:?}");
+    assert_eq!(asked[0]["method"], "session/set_config_option", "{asked:?}");
+    assert_eq!(asked[0]["params"], json!({"sessionId": "s1", "configId": "reasoning_effort", "value": "low"}), "{asked:?}");
+    // The agent answers with all of its options, and what it says is not a reason to ask again: nothing more goes out, the model never.
+    let id = last_id(&talk);
+    talk.hears(json!({"jsonrpc": "2.0", "id": id, "result": with_effort("low")}));
+    let after: Vec<Value> = talk.sent[before..].to_vec();
+    assert_eq!(after.len(), 1, "nothing was asked after the answer: {after:?}");
+    assert!(
+        !after.iter().any(|request| request["params"]["configId"] == "model" || request["method"] == "session/set_model"),
+        "the model was not asked for: {after:?}"
+    );
+    assert_eq!(picked(&talk.heard(), "reasoning_effort"), "low");
+    // A second change is one more request of its own, and again no model.
+    talk.says(chat::Input::Set { id: "reasoning_effort".into(), value: "high".into() });
+    let more: Vec<Value> = talk.sent[before + 1..].to_vec();
+    assert_eq!(more.len(), 1, "{more:?}");
+    assert_eq!(more[0]["params"], json!({"sessionId": "s1", "configId": "reasoning_effort", "value": "high"}), "{more:?}");
 }
