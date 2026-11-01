@@ -299,6 +299,18 @@ impl Workspace {
                 });
             }
         }
+        if new.terminal.tab_title != old.terminal.tab_title {
+            // The tabs and the heads of the panes are named as the settings say now, with no restart. The workspace is drawn again by the
+            // notify below, and names every tab from `Terminal::heading` as it draws.
+            let tab_title = new.terminal.tab_title;
+            for pane in self.panes.values() {
+                pane.terminal.update(cx, |terminal, cx| {
+                    terminal.tab_title = tab_title;
+                    cx.notify();
+                });
+            }
+            cx.notify();
+        }
         if new.terminal.padding != old.terminal.padding {
             // The room round the text is laid out by the window at the next frame; the strip of a block lives in what there is of it.
             let padding = crate::config::padding_of(new.terminal.padding);

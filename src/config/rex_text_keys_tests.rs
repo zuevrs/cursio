@@ -307,3 +307,31 @@ fn the_reference_and_the_template_say_the_copy_flash() {
     }
     assert!(TEMPLATE.contains("# copy_flash = true"), "the template does not say the usual");
 }
+
+// ---- t7 ----------------------------------------------------------------------------------------------------
+
+#[test]
+fn a_tab_goes_by_the_title_the_program_sets_until_the_file_says_generated() {
+    assert_eq!(terminal("").tab_title, TabTitle::Shell, "today's names: the program's own title, when it has set one");
+    assert_eq!(terminal("[terminal]\ntab_title = \"generated\"\n").tab_title, TabTitle::Generated);
+    assert_eq!(terminal("[terminal]\ntab_title = \"GENERATED\"\n").tab_title, TabTitle::Generated);
+    assert_eq!(terminal("[terminal]\ntab_title = \" shell \"\n").tab_title, TabTitle::Shell);
+    // A word that is neither is `shell` with a note; a value of another kind is `shell` too.
+    assert_eq!(terminal("[terminal]\ntab_title = \"prompt\"\n").tab_title, TabTitle::Shell);
+    assert_eq!(terminal("[terminal]\ntab_title = 4\n").tab_title, TabTitle::Shell);
+    assert_eq!(terminal("[terminal]\ntab_title = true\ncopy_on_select = true\n").tab_title, TabTitle::Shell);
+    for title in [TabTitle::Shell, TabTitle::Generated] {
+        assert_eq!(TabTitle::from_word(title.word()), Some(title));
+        let text = config_edit::apply("", &Pick::TabTitle(title).changes()).unwrap();
+        assert_eq!(terminal(&text).tab_title, title, "{text}");
+    }
+}
+
+#[test]
+fn the_reference_and_the_template_say_the_tab_title_and_what_still_wins() {
+    let row = REFERENCE.lines().find(|line| line.starts_with("| `[terminal]` |")).expect("REFERENCE.md has the row of [terminal]");
+    for word in ["`tab_title`", "`\"shell\"`", "`\"generated\"`", "`cursio name`"] {
+        assert!(row.contains(word), "the row of [terminal] does not say {word}");
+    }
+    assert!(TEMPLATE.contains("# tab_title = \"shell\""), "the template does not say the usual");
+}

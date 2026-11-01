@@ -385,6 +385,9 @@ pub struct Terminal {
     /// The program and its words that this pane is asked to run in place of the login shell (`terminal_command`, build104 t5): none is the login
     /// shell. It is sent once, with the request that starts the pane, and kept to be read.
     pub program: Option<Vec<String>>,
+    /// Whether the title that the program set names the pane (`shell`, the usual) or the running program and its folder do (`generated`):
+    /// the config's `tab_title`, handed to the pane when it is made and again when the settings change.
+    pub tab_title: crate::config::TabTitle,
 }
 
 impl Terminal {
@@ -601,6 +604,7 @@ impl Terminal {
             _loading_timer: None,
             cede: Default::default(),
             program: None,
+            tab_title: crate::config::TabTitle::default(),
         }
     }
 
@@ -2278,7 +2282,8 @@ impl Terminal {
     }
 
     /// What to call this terminal: what the program says its title is, else the agent that talks over ACP in
-    /// it, else the program when it is not just a shell, else the folder it is in.
+    /// it, else the program when it is not just a shell, else the folder it is in. With `tab_title = "generated"` the program's own title is
+    /// not looked at, and the rest is the same: the running program and its folder.
     pub fn heading(&self) -> String {
         let chat_who = self.chat().map(|chat| chat.who.as_str());
         let process = self
@@ -2287,8 +2292,12 @@ impl Terminal {
             .and_then(|name| crate::tabs::non_empty(Some(name)))
             .filter(|name| !is_shell(name));
         let folder = self.folder();
+        let program_title = match self.tab_title {
+            crate::config::TabTitle::Shell => self.title.as_deref(),
+            crate::config::TabTitle::Generated => None,
+        };
         crate::tabs::first_non_empty(
-            [self.title.as_deref(), chat_who, process, folder.as_deref()],
+            [program_title, chat_who, process, folder.as_deref()],
             "shell",
         )
     }
@@ -2446,6 +2455,8 @@ mod found_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "terminal_cede_tests.rs"]
 mod cede_tests;
+#[path = "term_tab_title_tests.rs"]
+mod term_tab_title_tests;
 
 #[cfg(test)]
 mod tests {

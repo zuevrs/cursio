@@ -35,6 +35,12 @@ pub(super) const COPY_FLASH: (&str, &str) = (
     "copy flash shine glow highlight copied text selection fade animation motion reduce flash terminal pane",
 );
 
+/// What the row of the tab titles says under its title, and the words a search for it goes by.
+pub(super) const TAB_TITLE: (&str, &str) = (
+    "Show the running program and its folder instead of the titles that programs set",
+    "tab title names generated shell program title osc heading pane head name tabs folder directory ssh vim automatic prefer generated titles",
+);
+
 /// What the Option row says under its title, and the words a search for it goes by (the page and its search read the same ones).
 pub(super) const OPTION_KEY: (&str, &str) = (
     "Alt sends Escape before the key; Special types the layout\u{2019}s characters",
@@ -274,6 +280,12 @@ impl SettingsView {
         let config = &self.config;
         let copy = self.switch("copy-on-select", config.terminal.copy_on_select, Pick::CopyOnSelect, cx);
         let copy_flash = self.switch("copy-flash", config.terminal.copy_flash, Pick::CopyFlash, cx);
+        let generated = self.switch(
+            "tab-title-generated",
+            config.terminal.tab_title == config::TabTitle::Generated,
+            |on| Pick::TabTitle(if on { config::TabTitle::Generated } else { config::TabTitle::Shell }),
+            cx,
+        );
         let paste_confirm = self.switch("paste-confirm", config.terminal.paste_confirm, Pick::PasteConfirm, cx);
         let min_contrast = self.switch(
             "terminal-min-contrast",
@@ -371,6 +383,7 @@ impl SettingsView {
                 copy,
             ),
             self.row("Flash copied text", COPY_FLASH.0, COPY_FLASH.1, copy_flash),
+            self.row("Prefer generated titles", TAB_TITLE.0, TAB_TITLE.1, generated),
             self.row(
                 "Ask before pasting several lines",
                 "Confirms multi-line pastes when bracketed paste is off",
