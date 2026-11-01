@@ -170,6 +170,10 @@ pub enum News {
     /// A computer across the network has not answered a question for a few seconds (`true`), or answered again (`false`): the head of its
     /// panes says so quietly. It is no state of the link: nothing is cut or looked for because of it (`Session::is_quiet`).
     Quiet(bool),
+    /// A program asked the windows for a banner (`Reply::Banner`, from `cursio notify`): the window that has `pane` says it with that tab's name
+    /// and a click on it goes there; a banner of no pane is said as a plugin's message is. The words are the server's (plain, cut). Not kept
+    /// for a window that is not listening.
+    Banner { pane: Option<u32>, title: Option<String>, text: String },
 }
 
 /// Whether an error from the server is about a plugin: the host starts its errors with a small word that says why, and the rest
@@ -2477,6 +2481,8 @@ fn listen_until_broken(shared: &Shared, reader: &mut BufReader<UnixStream>) {
                 }
             }
             Outgoing::Reply(Reply::TabShown { tab, panes, .. }) => bring_news(shared, News::TabShown { tab, panes }),
+            // `windows` and `dropped` are said to the command that asked: a window is told only what it is to show.
+            Outgoing::Reply(Reply::Banner { pane, title, text, .. }) => bring_news(shared, News::Banner { pane, title, text }),
             // What was asked for on picking the conversation up again: the
             // panes that were started while it was down.
             // The answers to the question that only sees that the server is there (see `watch`) are not news.

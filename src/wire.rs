@@ -661,6 +661,18 @@ pub enum Request {
     /// mark. Answered with `Restarted`, and told to every window as `Appeared` for the new pane (`PaneInfo::restarted_from`) before `Gone` for the
     /// old one. A pane that runs an agent or a Thread is refused, in words. Only a server that said `restart` in `Welcome::reads` can read it.
     Restart { pane: u32 },
+    /// Asks the windows to show a banner with these words (`cursio notify`): the server makes them plain and cuts them (`notify_verb::plain`),
+    /// counts the pane's banners (5 in a minute, `notify_verb::Pace`) and tells the windows that know the word (`Hello::tabs`) as `Banner`; the
+    /// window that has `pane` names its tab on the banner and a click goes to it. `pane` is none for a command that runs in no pane of Cursio.
+    /// Answered with `Banner` (how many windows were told, or that the banner was dropped), or `Error` for a pane that is not there and for no words.
+    /// Only a server that said `notify` in `Welcome::reads` can read it.
+    Notify {
+        text: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        title: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pane: Option<u32>,
+    },
 }
 
 /// A request from the command line or a tool to start several programs at once as one tab.
@@ -726,6 +738,7 @@ impl Request {
         match self {
             Request::Float { .. } => Some(READS_FLOAT),
             Request::Restart { .. } => Some(READS_RESTART),
+            Request::Notify { .. } => Some(READS_NOTIFY),
             _ => None,
         }
     }
@@ -735,10 +748,12 @@ impl Request {
 pub const READS_FLOAT: &str = "float";
 /// A server that says this reads `Request::Restart`.
 pub const READS_RESTART: &str = "restart";
+/// A server that says this reads `Request::Notify` (`cursio notify`).
+pub const READS_NOTIFY: &str = "notify";
 
 /// All of them: what a server of this build says.
 pub fn reads() -> Vec<String> {
-    vec![READS_FLOAT.to_string(), READS_RESTART.to_string()]
+    vec![READS_FLOAT.to_string(), READS_RESTART.to_string(), READS_NOTIFY.to_string()]
 }
 
 /// Exact diagnostic signals contributing to a pane's current agent state (`cursio agent explain`).
@@ -1226,6 +1241,23 @@ pub enum Reply {
     /// The answer to `Restart`: the shell of `pane` was ended and `into` is the pane that took its place. Said to the caller only; every window is
     /// told of the new pane as `Appeared` (with `restarted_from`) and of the end of the old one as `Gone`, in that order, before this.
     Restarted { pane: u32, into: u32 },
+    /// A banner that a program asked the windows for (`Notify`): told to the windows that said in their greeting that they know the word
+    /// (`Hello::tabs`), each of which shows it if it has `pane` (or, for a banner of no pane, says it as the window that is away says a
+    /// plugin's message), and answered to the caller. `title` and `text` are what the server made of the words (plain, cut), `windows` and
+    /// `dropped` are said to the caller only: how many windows were told (none when no window is open or all are of a build that does not
+    /// know the word), and that the pane had already asked for 5 banners in the last minute, so this one was NOT told to any window.
+    Banner {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pane: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        title: Option<String>,
+        #[serde(default)]
+        text: String,
+        #[serde(default)]
+        windows: u32,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        dropped: bool,
+    },
 }
 
 fn frame(kind: u8, parts: &[&[u8]]) -> Vec<u8> {

@@ -155,7 +155,7 @@ impl Workspace {
             None => text,
         };
         let body = match (kind, text) {
-            (Kind::Message, Some(text)) => text,
+            (Kind::Message | Kind::Told, Some(text)) => text,
             (Kind::Bell, _) => with_folder("Needs your attention".to_string()),
             (Kind::Waiting, Some(text)) => with_folder(text),
             (Kind::Waiting, None) => with_folder(crate::activity::say(AgentState::Waiting, None)),
@@ -196,7 +196,7 @@ impl Workspace {
         let wanted = settings.enabled
             && match kind {
                 Kind::Bell => settings.bell,
-                Kind::Message => settings.programs,
+                Kind::Message | Kind::Told => settings.programs,
                 Kind::Finished | Kind::Waiting | Kind::Failed => true,
                 // Told by `limit_resume`, which asks for its own switch; it never comes through here.
                 Kind::Reset => settings.limit_reset,
@@ -206,6 +206,28 @@ impl Workspace {
             cx.emit(WorkspaceEvent::Notify(note));
         }
         cx.notify();
+    }
+
+    /// A program asked for a banner (`cursio notify`, which the server counted and cut: `notify_verb`). The window that HAS the pane says it as
+    /// it says what a program asked for itself, `attend`'s way: a dot on the tab while the pane is not looked at, and the system's banner when the
+    /// window is away, with the tab's name over the words (or the title the caller gave, with the tab's name after it) and a click that goes to
+    /// the tab. A window that does not have the pane has nothing to do, so with two windows the one that owns it shows it. A banner of no pane
+    /// belongs to no tab: it is said by the system whether or not the window is in front, since nothing in the window would show it (a script
+    /// outside Cursio asked, and its person is told), under the same switches (`notifications.enabled` and `programs`).
+    pub(super) fn banner_told(&mut self, pane: Option<u32>, title: Option<String>, text: String, window: &Window, cx: &mut Context<Self>) {
+        match pane {
+            Some(id) if self.panes.contains_key(&id) => {
+                let title = crate::notify_verb::banner_title(Some(&self.pane_name(id, cx)), title.as_deref());
+                self.attend(id, Kind::Told, Some(title), Some(text), window, cx);
+            }
+            Some(_) => {}
+            None => {
+                if self.config.notifications.enabled && self.config.notifications.programs {
+                    let title = crate::notify_verb::banner_title(None, title.as_deref());
+                    cx.emit(WorkspaceEvent::Notify(Note { machine: self.machine.clone(), pane: 0, kind: Kind::Told, title, body: text }));
+                }
+            }
+        }
     }
 
     /// An agent in a pane said how it is (see `hooks`). Waiting, done and
@@ -246,7 +268,7 @@ impl Workspace {
                 }
                 self.report_attention(cx);
             }
-            Some(Kind::Bell | Kind::Message | Kind::Reset) => {}
+            Some(Kind::Bell | Kind::Message | Kind::Reset | Kind::Told) => {}
         }
         cx.notify();
     }
@@ -362,6 +384,7 @@ impl Workspace {
                 self.adopt_tab(name, &panes, layout.as_deref(), ratio, focus, window, cx);
             }
             News::TabShown { panes, .. } => self.tab_shown(&panes, window, cx),
+            News::Banner { pane, title, text } => self.banner_told(pane, title, text, window, cx),
             News::Link(link) => {
                 // The chip of this computer says how the conversation with it stands, and so do its panes.
                 if let Some(name) = &self.machine {

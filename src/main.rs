@@ -160,6 +160,7 @@ mod command_link;
 mod open_door;
 mod answer_files;
 mod helper_worktree;
+mod notify_verb;
 
 // The window.
 #[cfg(feature = "gui")]
@@ -771,7 +772,7 @@ fn usage_of(verb: &str) -> Option<String> {
 /// the notes that say what its exit codes are. The flags that are commands by themselves (`--kill-server`, `--list`, `--daemon` ...) are here
 /// too: before the audit `cursio --kill-server --help`, typed to read what it does, ended the session server and every pane it ran.
 const HELP_FROM_USAGE: &[&str] = &[
-    "ps", "list", "whoami", "spawn", "read", "send", "keys", "answer", "wait", "name", "close", "kill", "restart", "tab", "agent", "status",
+    "ps", "list", "whoami", "spawn", "read", "send", "keys", "answer", "wait", "name", "close", "kill", "restart", "notify", "tab", "agent", "status",
     "statusline", "hooks", "machine", "actions", "--list", "--kill-server", "--daemon", "--stdio", "--far", "--voice",
 ];
 

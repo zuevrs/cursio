@@ -198,6 +198,7 @@ pub const VERBS: &[Verb] = &[
     verb("name", "name a pane, or take its name away", &[], &[], More::Nothing),
     verb("close", "end a pane", &[], &["--subtree"], More::Nothing),
     verb("restart", "end the shell of a pane and start a fresh one in its place", &[], &["--json"], More::Nothing),
+    verb("notify", "show a banner of the window with some text", &[], &["--title", "--pane", "--json"], More::Nothing),
     verb(
         "tab",
         "open one tab with a pane for each command, list tab groups, bring one forward, or end one",

@@ -82,7 +82,8 @@ fn the_request_to_float_is_answered_ok_and_the_list_says_the_word_and_a_pane_nob
 #[test]
 fn a_server_says_in_its_greeting_that_it_reads_float_and_the_request_needs_that_word() {
     // Mended in build81 (f6) to the new fact: the list of words gained `restart` after `float` (`server_restart_tests.rs` pins that word on its own).
-    assert_eq!(wire::reads(), vec!["float".to_string(), "restart".to_string()]);
+    // Mended again in build109 (t5): it gained `notify` after `restart`.
+    assert_eq!(wire::reads(), vec!["float".to_string(), "restart".to_string(), "notify".to_string()]);
     assert_eq!(Request::Float { pane: 1, on: true }.needs_read(), Some(wire::READS_FLOAT));
     assert_eq!(Request::Park { pane: 1, on: true }.needs_read(), None, "what came before is not asked for by a word");
     assert_eq!(Request::List.needs_read(), None);
@@ -100,7 +101,8 @@ fn a_server_says_in_its_greeting_that_it_reads_float_and_the_request_needs_that_
         reads: wire::reads(),
     };
     let said = serde_json::to_string(&welcome).unwrap();
-    assert!(said.contains("\"reads\":[\"float\",\"restart\"]"), "{said}");
+    // Mended in build109 (t5) to the new fact: the greeting says `notify` after `restart`.
+    assert!(said.contains("\"reads\":[\"float\",\"restart\",\"notify\"]"), "{said}");
     assert_eq!(serde_json::from_str::<Reply>(&said).unwrap(), welcome);
     // A welcome from before has no `reads`, and reads as a server that says no word.
     let before = br#"{"Welcome":{"version":2,"server_id":7,"pid":1,"panes":[],"chat_tokens":true,"parent_panes":[],"manager":true,"park":true}}"#;

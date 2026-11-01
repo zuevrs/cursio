@@ -159,9 +159,12 @@ fn a_verb_whose_usage_says_it_takes_a_computer_is_handed_over_or_works_panes_and
 
 /// What the commands that work panes were when each was looked at for this sweep. A command added to `control::PANE_VERBS` is a red test
 /// until it is looked at: does it take `--machine`, and does a failure of the connection say something?
-const PANE_VERBS_LOOKED_AT: [&str; 19] = [
+///
+/// Mended in build109 (t5) to the new fact: `notify` was added to the commands that work panes. It takes `--machine` as every one of them does (`control::run`
+/// reads it first, so a computer that is not one of the config ends 2 before the text is looked at), and it asks the windows that look at that computer's panes.
+const PANE_VERBS_LOOKED_AT: [&str; 20] = [
     "ps", "list", "whoami", "spawn", "read", "send", "keys", "answer", "wait", "name", "close", "kill", "tab", "agent", "machine", "skill",
-    "restart", "open", "-e",
+    "restart", "open", "-e", "notify",
 ];
 
 /// The one of them that connects nowhere: it prints the Skill and has no computer to be about.

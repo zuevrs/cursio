@@ -66,6 +66,23 @@ nodes in the Tern Surface Protocol instead of printing it. A pane that was start
 messages cut out of the bytes before the emulator sees them, and what is not drawn natively is written into the pane as plain
 text, so that a pane is never blank. That is off by default: it has only been tried against stand-ins.
 
+## Telling the person: `cursio notify`
+
+An agent that has something worth a look away from the screen (a long job is done, it is blocked) can say it with a banner of the window:
+
+```sh
+cursio notify "Build is done"
+cursio notify --title "Tests" "3 failed, see the diff"
+```
+
+- The text is plain text of at most 200 letters (what is more is cut and ends with an ellipsis); nothing in it is read as markup, and control characters are taken out.
+- From a pane (`$CURSIO_PANE`) the banner names that tab, or the title you gave and then the tab, and a click on it goes to the tab. `--pane N` names another pane. From a command that runs in no pane of Cursio the banner has no tab; with several windows open, the one that has the pane shows it.
+- It is shown as every banner of Cursio is: through the system while Cursio is not in front (a dot on the tab when it is, and the pane is not in view), and only if notifications and `programs` are on in Settings, Notifications. The command says how many windows it told, not that a person saw it.
+- A pane may ask for 5 banners in a minute. The next is dropped, and the command says so (a line that begins `refused:`, exit `5`): do not retry around it.
+- With no window open (a session server that runs alone) there is nothing to show it: the command says so on standard error and exits `3`.
+- `--json` prints what was shown (`told`, `windows`, `pane`, `title`, `text`); `--machine NAME` asks the windows that look at another computer's panes.
+- It is a verb of the command line and not an MCP tool: an agent runs it as it runs `cursio send`.
+
 ## Tools the other way: MCP
 
 Agents can use Cursio too. `cursio mcp` is a Model Context Protocol server with the panes, the browser and the screen as tools;

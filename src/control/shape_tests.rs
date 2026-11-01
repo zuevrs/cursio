@@ -147,6 +147,8 @@ fn the_small_documents_say_the_same_keys_whatever_they_are_about() {
     let full = TabSummary { tab: 2, name: Some("group".into()), panes: vec![7, 8], folder: Some("/work".into()) };
     holds("tab-ls", &shape!("tab-ls"), &[tab_ls_json(&[]), tab_ls_json(std::slice::from_ref(&bare)), tab_ls_json(&[bare, full])]);
     holds("agent-stop", &shape!("agent-stop"), &[stop_json(&pane_info_for_test(1)), stop_json(&full_pane())]);
+    // `cursio notify --json` (build109, t5): a banner of a pane with a title that two windows were told, and one of no pane and no title that none was.
+    holds("notify", &shape!("notify"), &[notified_json(Some(3), Some("Build done"), "tests passed", 2), notified_json(None, None, "tests passed", 0)]);
 }
 
 #[test]

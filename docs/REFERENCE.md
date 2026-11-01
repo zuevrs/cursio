@@ -42,6 +42,7 @@ The tables of Cursio: its command line, its settings, its shortcuts, and how its
 | `cursio name` | name a pane, or take its name away |
 | `cursio close` | end a pane |
 | `cursio restart` | end the shell of a pane and start a fresh one in the same folder, place and name (prints the new pane's number; a pane with an agent or a Thread is refused) |
+| `cursio notify` | show a banner of the window with some text (plain, 200 letters at most): from a pane it names that tab and a click goes there; a pane may ask 5 times in a minute and the next is dropped (exit 5); with no window open it says so and exits 3. A verb of the command line, no MCP tool |
 | `cursio tab` | open one tab with a pane for each command (`new`), list tab groups (`ls`), or end one (`close`) |
 | `cursio agent` | start an agent in a new pane and give it work (`start`), or give work to the agent in a pane (`prompt`) |
 | `cursio plugin` | write and build a plugin (`new`, `build`, `dev`, `run`), get one (`install`, `update`, `rollback`, `outdated`, `search`), and see or steer the ones the session server keeps (`list`, `enable`, `disable`, `reload`, `logs`, `doctor`); `cursio plugin --skill` prints the guide for an agent that writes one |
@@ -137,7 +138,7 @@ The rest are in tables of their own; a table is a section of the file (`[font]`)
 | `[window]` | `width`, `height` | The size the window opens at |
 | `[hotkey]` | `enabled`, `key`, `style`, `height`, `hide_on_blur`, `over_fullscreen` | A key that shows Cursio from anywhere, and hides it again |
 | `[menubar]` | `icon` | An icon in the menu bar |
-| `[notifications]` | `enabled`, `bell`, `programs`, `finished_after`, `agent_idle` | Cursio speaks up through the system when something happens while you are somewhere else |
+| `[notifications]` | `enabled`, `bell`, `programs`, `finished_after`, `agent_idle` | Cursio speaks up through the system when something happens while you are somewhere else; `enabled` and `programs` also decide whether a banner that a program asked for with `cursio notify` is told to the system (the dot on the tab is not asked) |
 | `[voice]` | `enabled`, `key`, `mode`, `language`, `send`, `on_device` | Dictation. Hold the key, say what you want, let go |
 | `[rail]` | `show`, `side`, `undo`, `key`, `outside` | The rail: a slim pill of glass at the edge of the screen with a circle for every coding agent that runs in Cursio, wherever it is |
 | `[region]` | `enabled`, `key`, `talk` | Pointing at the screen |
@@ -316,6 +317,7 @@ Where things are:
 - `src/settings_ui.rs`, `src/welcome_ui.rs`, `src/import_ui.rs`, `src/controls.rs`: the settings window, the welcome, the import dialog and the controls they share.
 - `src/server.rs`, `src/session.rs`, `src/remote.rs`, `src/stdio.rs`: the session server that keeps the programs, the client of it, and the way to other computers.
 - `src/hooks.rs`, `src/tsp.rs`, `src/mcp.rs`: how agents say how they are, and the tools they are given.
+- `src/notify.rs`, `src/notify_verb.rs`: the banners of the system, and the words and the count of five a minute of the ones that `cursio notify` asks for (the session server decides both, the window only shows what it let through).
 - `src/update_check.rs`: the daily look for newer versions.
 - `src/config.rs`, `src/config_edit.rs`, `src/import.rs`, `src/theme.rs`, `src/theme/`: the config and its writer, the import of other terminals' settings, the looks.
 - `src/gitops.rs`, `src/worktree.rs`, `src/checkpoint.rs`, `src/scheduler.rs`: backends with a command line of their own.

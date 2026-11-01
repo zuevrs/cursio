@@ -113,7 +113,8 @@ fn a_refusal_is_told_to_the_one_who_asked_with_the_number_of_the_pane_and_the_co
 
 #[test]
 fn the_greeting_says_restart_the_request_needs_that_word_and_a_pane_that_was_restarted_says_where_it_came_from() {
-    assert_eq!(wire::reads(), vec!["float".to_string(), "restart".to_string()]);
+    // Mended in build109 (t5) to the new fact: the list of words gained `notify` after `restart` (`server_banner_tests.rs` and `wire.rs` pin that word on its own).
+    assert_eq!(wire::reads(), vec!["float".to_string(), "restart".to_string(), "notify".to_string()]);
     assert_eq!(Request::Restart { pane: 1 }.needs_read(), Some(wire::READS_RESTART));
     assert_eq!(Request::Float { pane: 1, on: true }.needs_read(), Some(wire::READS_FLOAT), "the word before it is still asked for");
     let info = PaneInfo { restarted_from: Some(4), ..wire::pane_info_for_test(5) };

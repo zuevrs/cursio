@@ -29,6 +29,10 @@ pub enum Kind {
     Failed,
     /// A Thread that stopped for its agent's limit can go on: the limit has reset (`workspace::limit_resume`).
     Reset,
+    /// A program asked for a banner with `cursio notify`, in its own words. The session server counted it (5 a minute for a pane,
+    /// `notify_verb::Pace`) and told the command that it was shown, so the 1 s `GAP` that spaces the other kinds does not apply: a banner that
+    /// the command was told of is not dropped here without a word.
+    Told,
 }
 
 impl Kind {
@@ -40,6 +44,7 @@ impl Kind {
             Kind::Waiting => "waiting",
             Kind::Failed => "failed",
             Kind::Reset => "limit-reset",
+            Kind::Told => "told",
         }
     }
 }
@@ -659,10 +664,11 @@ impl Notifier {
     fn deliver_with(&mut self, note: Note, actions: Actions, thread: Option<String>, cx: &mut dyn Poster) -> bool {
         let tag = note.tag();
         let now = Instant::now();
-        if self
-            .recent
-            .get(&tag)
-            .is_some_and(|last| now.saturating_duration_since(*last) < GAP)
+        if note.kind != Kind::Told
+            && self
+                .recent
+                .get(&tag)
+                .is_some_and(|last| now.saturating_duration_since(*last) < GAP)
         {
             return false;
         }
@@ -1232,3 +1238,5 @@ mod buttons_tests;
 mod limit_buttons_tests;
 #[cfg(test)]
 mod dock_count_tests;
+#[cfg(test)]
+mod told_tests;

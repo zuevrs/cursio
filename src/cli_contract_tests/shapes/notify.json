@@ -1,0 +1,7 @@
+{
+  "pane": "null|number",
+  "text": "string",
+  "title": "null|string",
+  "told": "bool",
+  "windows": "number"
+}
