@@ -49,8 +49,10 @@ fn turning_the_switch_changes_the_skill_that_cursio_made_and_back() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+// Mended to the new fact (fix164, A6): the name used to say that a text an older Cursio wrote is left as it is too, which was never tried here and
+// is not true any more: a word-for-word older text is brought up to today's (`older_skill_tests.rs`). Only a person's own words stay.
 #[test]
-fn a_skill_that_a_person_changed_or_that_an_older_cursio_wrote_is_left_as_it_is() {
+fn a_skill_that_a_person_changed_is_left_as_it_is() {
     let (library, dir) = library("theirs");
     library.ensure_builtin_skill(BUILTIN_CURSIO_SKILL_NAME).unwrap();
     let path = library.skill_dir(BUILTIN_CURSIO_SKILL_NAME).join("SKILL.md");

@@ -3555,6 +3555,10 @@ fn run_supervisor(setup: Setup, rx: Receiver<ControlMsg>, self_tx: Sender<Contro
     let mut last_mem_poll = Instant::now();
     let mut last_resync = Instant::now();
 
+    // The built-in `cursio` skill that an older Cursio put in the library is brought up to today's text once, as the host starts (fix164, A6): the
+    // copy was written when the person first linked it and nothing wrote it again, though agents read it through their links.
+    let _ = crate::library::Library::at(setup.data_dir.join("library")).refresh_builtin_skill();
+
     let resync_all = |engine: &mut Engine,
                       approvals: &mut ApprovalStore,
                       setup: &Setup,
