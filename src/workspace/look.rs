@@ -12,6 +12,8 @@ pub(super) struct Look {
     before: Option<&'static str>,
     /// The setting `glass`. Whether a window can be glass at all is `theme::glass_supported`.
     pub(super) glass: bool,
+    /// The setting `terminal.extended_palette`: the terminals' colours 16 to 255 are made from the scheme the window wears (build118 t3).
+    pub(super) extended_palette: bool,
     /// How long the last change of scheme took to put on the window.
     pub(super) took: Duration,
 }
@@ -22,10 +24,17 @@ impl Look {
             remembered: [schemes::CURSIO_DARK, schemes::CURSIO_LIGHT],
             before: None,
             glass,
+            extended_palette: false,
             took: Duration::ZERO,
         };
         look.remember(scheme);
         look
+    }
+
+    /// The setting `extended_palette` as a window is made: it is dressed in it from its first frame.
+    pub(super) fn with_extended_palette(mut self, on: bool) -> Look {
+        self.extended_palette = on;
+        self
     }
 
     fn slot(family: Appearance) -> usize {
@@ -85,9 +94,13 @@ impl Look {
         crate::access::glass_on(self.glass)
     }
 
-    /// A scheme as the window shows it, with the glass when that is on.
+    /// A scheme as the window shows it, with the glass when that is on and the terminal's colours 16 to 255 made from the scheme when that is on.
+    /// This is the one place a window's `Theme` is made, so the table is made here, once for a theme, and never in a frame.
     pub(super) fn dress(&self, scheme: &Scheme) -> Theme {
-        let theme = Theme::from_scheme(scheme);
+        let mut theme = Theme::from_scheme(scheme);
+        if self.extended_palette {
+            theme.term = theme.term.with_extended();
+        }
         if self.glassy() { theme.glassy() } else { theme }
     }
 }
@@ -279,6 +292,17 @@ impl Workspace {
         self.set_scheme(scheme, window, cx);
     }
 
+    /// The terminals' colours 16 to 255 are made from the look, or are xterm's again (`extended_palette`). The setting is the same wherever it came
+    /// from, and the window is dressed again in the scheme it wears, which makes the table (or drops it) for every pane, the server and the miniatures.
+    pub fn set_extended_palette(&mut self, on: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if self.look.extended_palette == on {
+            return;
+        }
+        self.look.extended_palette = on;
+        let scheme = schemes::find(self.theme.scheme).unwrap_or_else(|| schemes::default_for(self.theme.appearance));
+        self.set_scheme(scheme, window, cx);
+    }
+
     /// The palette command: the other of the two, saved like the switch of the settings.
     pub(super) fn toggle_glass(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let on = !self.look.glass;
@@ -287,14 +311,16 @@ impl Workspace {
     }
 
     /// What `describe` says of the look, for tests: the scheme, the colour programs are told is the background, the
-    /// glass, what the last change of scheme cost, how big and how dense the interface is, and the style of the head of a pane.
+    /// glass, what the last change of scheme cost, how big and how dense the interface is, the style of the head of a pane and where the terminals'
+    /// colours 16 to 255 come from.
     pub(super) fn look_report(&self) -> String {
         let bg = self.theme.term.bg;
         let how_big = format!(
-            "interface: {}%, {}\npane style: {}\n",
+            "interface: {}%, {}\npane style: {}\n256 colours: {}\n",
             crate::scale::percent(),
             crate::scale::density().word(),
-            crate::design::pane_style().word()
+            crate::design::pane_style().word(),
+            if self.theme.term.extended.is_some() { "made from the look" } else { "xterm's own" }
         );
         format!(
             "look: {} ({}), terminal background #{:02x}{:02x}{:02x}, glass {}, last change {} us\n",
@@ -415,3 +441,7 @@ mod tests {
         assert_eq!(look.scheme_of(family).id, tried);
     }
 }
+
+#[cfg(test)]
+#[path = "extended_palette_tests.rs"]
+mod extended_palette_tests;

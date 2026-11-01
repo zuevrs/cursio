@@ -84,6 +84,11 @@ pub(super) const PADDING_COLOUR: (&str, &str) = (
     "The pane's own colour, or the colour of the cells at the edge",
     "padding colour color band border edge extend background carried cells status line panel pane terminal round screen",
 );
+/// The row of the extended palette (`extended_palette`, build118 t3): what it says under its title, and the words a search for it goes by.
+pub(super) const EXTENDED_PALETTE: (&str, &str) = (
+    "Colours 16 to 255 come from the look, not from xterm",
+    "extended palette 256 colours colors cube grey gray greys ramp ansi xterm generate generated palette-generate harmonious oklab look theme scheme programs bat fzf vim neovim btop",
+);
 /// The overscroll's line while smooth scrolling is off: a pane that moves by whole rows has nothing to pull.
 const OVERSCROLL_IDLE: &str = "Does nothing while Smooth scrolling is off";
 
@@ -612,6 +617,7 @@ impl SettingsView {
     /// a program that paints its whole screen in one.
     fn ground_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
         let matched = self.switch("match-program-background", self.config.terminal.match_program_background, Pick::MatchProgramBackground, cx);
+        let extended = self.switch("extended-palette", self.config.terminal.extended_palette, Pick::ExtendedPalette, cx);
         let padding = self.segments(
             "padding-colour",
             &[("Background", config::PaddingColour::Background), ("Extend", config::PaddingColour::Extend)],
@@ -623,6 +629,7 @@ impl SettingsView {
             Item::Heading("Pane colours"),
             self.row("Match the program's background", MATCH_BACKGROUND.0, MATCH_BACKGROUND.1, matched),
             self.row("Padding colour", PADDING_COLOUR.0, PADDING_COLOUR.1, padding),
+            self.row("Extended palette", EXTENDED_PALETTE.0, EXTENDED_PALETTE.1, extended),
         ]
     }
 
@@ -630,9 +637,10 @@ impl SettingsView {
     pub(super) fn describe_ground(&self) -> String {
         let terminal = &self.config.terminal;
         format!(
-            "  pane ground: match the program's background {}, padding colour {}\n",
+            "  pane ground: match the program's background {}, padding colour {}, extended palette {}\n",
             if terminal.match_program_background { "on" } else { "off" },
-            terminal.padding_colour.word()
+            terminal.padding_colour.word(),
+            if terminal.extended_palette { "on" } else { "off" }
         )
     }
 

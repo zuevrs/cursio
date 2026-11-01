@@ -62,6 +62,7 @@ fn scheme(id: &'static str, name: &'static str, family: Appearance, n: Numbers) 
             bg: c(n.bg),
             cursor: c(n.cursor),
             cursor_text: c(n.bg),
+            extended: None,
             selection: to_hsla(c(n.selection)),
             ansi: n.ansi.map(c),
         },

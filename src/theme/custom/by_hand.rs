@@ -242,6 +242,7 @@ pub(super) fn made_of(id: &'static str, name: &'static str, hand: &Hand, base: &
             bg,
             cursor: take(hand.cursor, base.term.cursor),
             cursor_text: bg,
+            extended: None,
             selection,
             ansi: std::array::from_fn(|at| take(hand.ansi[at], base.term.ansi[at])),
         },

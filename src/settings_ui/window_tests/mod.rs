@@ -295,3 +295,4 @@ mod theme_pair_fit;
 mod theme_pair_hostile;
 mod rex_text_rows;
 mod new_tab_row;
+mod extended_palette_row;

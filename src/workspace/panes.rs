@@ -35,7 +35,7 @@ impl Workspace {
             card::viewed::seed(&state.viewed);
         }
         let appearance_chosen = persist && state.appearance.is_some();
-        let look = look::Look::new(scheme, config.glass);
+        let look = look::Look::new(scheme, config.glass).with_extended_palette(config.terminal.extended_palette);
         let theme = look.dress(scheme);
         session.set_palette(&theme.term);
 

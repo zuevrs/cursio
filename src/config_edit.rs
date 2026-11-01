@@ -428,6 +428,8 @@ pub enum Pick {
     FocusFollowsMouse(bool),
     /// What a new tab opens (`new_tab`: a Thread unless the file says `terminal`; the row `New tab opens` of the Appearance page).
     NewTab(config::NewTabOpens),
+    /// Whether colours 16 to 255 are made from the look (`terminal.extended_palette`: off unless the file says on).
+    ExtendedPalette(bool),
 }
 
 /// A number as it is written in the file: what was clicked to, and not the
@@ -732,6 +734,7 @@ impl Pick {
             Pick::FocusBorderAnimation(animation) => one("", "focus_border_animation", Setting::Text(animation.word().to_string())),
             Pick::FocusFollowsMouse(on) => one("", "focus_follows_mouse", Setting::Bool(*on)),
             Pick::NewTab(opens) => one("", "new_tab", Setting::Text(opens.word().to_string())),
+            Pick::ExtendedPalette(on) => one("terminal", "extended_palette", Setting::Bool(*on)),
         }
     }
 

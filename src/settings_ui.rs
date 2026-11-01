@@ -3741,6 +3741,7 @@ impl SettingsView {
                 ("Fade", self.fade_words().to_string(), terminal_page::CURSOR_FADE.1, None),
                 ("Match the program's background", terminal_page::MATCH_BACKGROUND.0.to_string(), terminal_page::MATCH_BACKGROUND.1, None),
                 ("Padding colour", terminal_page::PADDING_COLOUR.0.to_string(), terminal_page::PADDING_COLOUR.1, None),
+                ("Extended palette", terminal_page::EXTENDED_PALETTE.0.to_string(), terminal_page::EXTENDED_PALETTE.1, None),
                 ("Round selection corners", selection_rows::SELECTION_ROUND.0.to_string(), selection_rows::SELECTION_ROUND.1, None),
                 ("Selection colours", String::new(), selection_rows::SELECTION_COLOURS_WORDS, None),
                 ("Keep panes even", pane_rows::AUTOBALANCE.0.to_string(), pane_rows::AUTOBALANCE.1, None),

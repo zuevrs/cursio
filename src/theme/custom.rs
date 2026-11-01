@@ -135,6 +135,7 @@ pub fn scheme_of(file: &SchemeFile) -> Option<Scheme> {
             bg: rgb(file.bg),
             cursor: rgb(file.cursor),
             cursor_text: rgb(file.bg),
+            extended: None,
             selection: to_hsla(rgb(file.selection)),
             ansi: file.ansi.map(rgb),
         },

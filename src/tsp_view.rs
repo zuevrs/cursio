@@ -502,6 +502,10 @@ fn rgb_parts(r: f32, g: f32, b: f32) -> Hsla {
 
 /// The colour of one of the 256: the pane's sixteen, then the cube of six levels a side, then the greys.
 fn ansi_256(n: u32, theme: &Theme) -> Hsla {
+    // The look's own table when the setting `extended_palette` is on, as the panes have it: one switch for what a program paints with.
+    if let (16..=255, Some(table)) = (n, theme.term.extended) {
+        return to_hsla(table[n as usize - 16]);
+    }
     match n {
         0..=15 => to_hsla(theme.term.ansi[n as usize]),
         16..=231 => {
@@ -2662,6 +2666,19 @@ mod tests {
         assert!(runs.is_empty());
         let (text, runs) = ansi_line("\u{1b}[33mtail", &theme);
         assert_eq!((text.as_str(), runs.len()), ("tail", 1));
+    }
+
+    #[test]
+    fn the_cube_and_the_greys_of_a_line_follow_the_looks_table_when_the_setting_is_on_and_are_xterms_when_it_is_off() {
+        let off = theme();
+        let on = Theme { term: off.term.with_extended(), ..off };
+        let line = "\u{1b}[38;5;21mB\u{1b}[38;5;244mG\u{1b}[38;5;3mY";
+        let ((_, plain), (_, made)) = (ansi_line(line, &off), ansi_line(line, &on));
+        assert_eq!(plain[0].1.color, Some(rgb_parts(0.0, 0.0, 1.0)), "xterm's blue of the cube, as it was");
+        assert_eq!(made[0].1.color, Some(to_hsla(on.term.indexed(21))));
+        assert_ne!(made[0].1.color, plain[0].1.color);
+        assert_eq!(made[1].1.color, Some(to_hsla(on.term.indexed(244))), "and the grey");
+        assert_eq!(made[2].1.color, plain[2].1.color, "the sixteen are the look's own either way");
     }
 
     #[test]

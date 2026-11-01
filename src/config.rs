@@ -1078,6 +1078,10 @@ pub struct TerminalConfig {
     /// Whether the colour of text that a program chose with 24 bits or from the 256-colour table is replaced by the nearest of the scheme's sixteen
     /// (`force_palette`: off unless the file says it is on). The minimum contrast is applied after it, and is included while this is on.
     pub force_palette: bool,
+    /// Whether colours 16 to 255 of a program's 256-colour palette are made from the look in use, in place of xterm's fixed cube and greys
+    /// (`extended_palette`, build118 t3; as Ghostty's `palette-generate`). The sixteen of ANSI and a program's 24-bit colours are never changed, and
+    /// one switch is for every look, light and dark. Off, the colours are xterm's, as they have always been.
+    pub extended_palette: bool,
 }
 
 impl TerminalConfig {
@@ -1196,6 +1200,7 @@ impl Default for TerminalConfig {
             copy_flash: true,
             tab_title: TabTitle::Shell,
             force_palette: false,
+            extended_palette: false,
         }
     }
 }
@@ -3510,6 +3515,11 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # read on the fill (2.5 to 1); Settings says so beside the field.
 # selection_bg = "#264f78"
 # selection_fg = "#ffffff"
+# Whether colours 16 to 255 of a program's 256-colour palette are made from the look in use, as Ghostty's
+# palette-generate makes them: the cube is a blend of the look's ground, its six colours and its text, and the
+# greys go from the ground to the text. Off keeps xterm's fixed colours. The sixteen of ANSI and a program's
+# 24-bit colours are never changed, and one switch is for every look.
+# extended_palette = false
 
 # [window]
 # width = 1180
@@ -6813,3 +6823,6 @@ pub use pane_look::FADE_STEPS;
 pub mod mend;
 #[cfg(test)]
 mod mend_tests;
+
+#[cfg(test)]
+mod extended_palette_tests;

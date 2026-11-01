@@ -127,6 +127,7 @@ pub fn parse(text: &str, theme: &dyn Fn(&str) -> Option<String>) -> Imported {
     let mut unread_colours = 0usize;
     let mut others: Vec<String> = Vec::new();
     let mut font_size = None;
+    let mut harmonious = false;
     for (at, line) in text.lines().enumerate() {
         if at >= MOST_LINES {
             out.skip("the rest of the file", format!("it is longer than {MOST_LINES} lines, and only those are read"));
@@ -197,6 +198,14 @@ pub fn parse(text: &str, theme: &dyn Fn(&str) -> Option<String>) -> Imported {
             },
             // `true` is the thicker strokes of macOS; `false` is what Cursio draws when nothing is said.
             "font-thicken" => out.set_thicken(value.eq_ignore_ascii_case("true")),
+            // Colours 16 to 255 made from the palette: the switch that Cursio calls `extended_palette`. A file that says nothing says nothing here.
+            "palette-generate" => match value.to_ascii_lowercase().as_str() {
+                "true" => out.extended_palette = Some(true),
+                "false" => out.extended_palette = Some(false),
+                _ => {}
+            },
+            // How the generated colours are ordered for a light or a dark ground: Cursio has one way for both, so it is told and not carried.
+            "palette-harmonious" => harmonious = value.eq_ignore_ascii_case("true"),
             "command" => out.shell = Some(value).filter(|command| !command.is_empty()),
             "working-directory" => out.working_dir = Some(value).filter(|dir| !dir.is_empty()),
             "background-opacity" => out.opacity = value.parse::<f32>().ok().filter(|opacity| opacity.is_finite()),
@@ -243,6 +252,10 @@ pub fn parse(text: &str, theme: &dyn Fn(&str) -> Option<String>) -> Imported {
         out.skip(format!("{unread_colours} colours"), "a colour in a form that is not #rrggbb, or one of the 256 of the palette past the first 16");
     }
     out.set_colours(own);
+    // The word that shapes a generated palette is of use only where one is generated, and Cursio has no switch for it: it says so, once.
+    if harmonious && out.extended_palette == Some(true) {
+        out.notes.push("palette-harmonious has no switch of its own: Cursio makes one palette for the light and the dark looks".to_string());
+    }
     if keybinds > 0 {
         out.keybinds_note.push(format!("{keybinds} key bindings (`keybind`): Cursio's keys are in Settings, Shortcuts"));
     }

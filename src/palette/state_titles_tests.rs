@@ -21,6 +21,7 @@ fn a_switch_names_the_state_it_goes_to_in_each_state() {
         (Command::ToggleSecureKeyboardEntry, "Enable secure keyboard entry", "Disable secure keyboard entry"),
         (Command::ToggleDensity, "Use compact rows", "Use comfortable rows"),
         (Command::TogglePaneStyle, "Use compact pane heads", "Use comfortable pane heads"),
+        (Command::ToggleExtendedPalette, "Enable extended palette", "Disable extended palette"),
     ] {
         assert_eq!(command.title(), off, "{command:?}: the title is what a press does while the setting is off");
         assert_eq!(command.title_while_on(), Some(on), "{command:?}");
