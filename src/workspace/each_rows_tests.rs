@@ -210,7 +210,7 @@ fn a_press_on_a_line_brings_its_tab_to_the_front_and_gives_that_pane_the_keyboar
     click(cx, handle, "side-each-", "side-each-1-2");
     settle(cx, handle);
     assert_eq!(cx.update(|cx| workspace.read(cx).tabs[1].focused), C, "a press on a line of the tab in front only moves the keyboard");
-    let line = rows(cx, &workspace).remove(0);
+    let line = rows(cx, &workspace).remove(1);
     assert_eq!(model::each_of(&line).iter().map(|line| line.focused).collect::<Vec<_>>(), [false, false, true]);
 }
 
