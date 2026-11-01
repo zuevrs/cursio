@@ -419,6 +419,7 @@ impl Pick {
             Pick::FontFallback(names) => one("font", "fallback", Setting::List(names.clone())),
             Pick::FontLigatures(on) => one("font", "ligatures", Setting::Bool(*on)),
             Pick::FontLineHeight(height) => one("font", "line_height", Setting::Float(tidy(*height))),
+            Pick::FontWeight(config::FontWeight::Custom(number)) => one("font", "weight", Setting::Int(i64::from(*number))),
             Pick::FontWeight(weight) => one("font", "weight", Setting::Text(weight.word().to_string())),
             Pick::CopyOnSelect(on) => one("terminal", "copy_on_select", Setting::Bool(*on)),
             Pick::OptionAsMeta(on) => one("terminal", "option_as_meta", Setting::Bool(*on)),

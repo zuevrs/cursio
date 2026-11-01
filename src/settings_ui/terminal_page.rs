@@ -734,13 +734,16 @@ impl SettingsView {
             || "font-line-height".to_string(),
         );
         let ligatures = self.switch("font-ligatures", crate::termfont::ligatures_on(font), Pick::FontLigatures, cx);
-        let weight = self.segments(
-            "font-weight",
-            &[("Light", config::FontWeight::Light), ("Regular", config::FontWeight::Regular), ("Medium", config::FontWeight::Medium)],
-            font.weight,
-            Pick::FontWeight,
-            cx,
-        );
+        // The three words are the steps; a file that says a number of its own (350) gets a fourth, `Custom 350`, while it says so.
+        let mut weights: Vec<(SharedString, config::FontWeight)> = vec![
+            ("Light".into(), config::FontWeight::Light),
+            ("Regular".into(), config::FontWeight::Regular),
+            ("Medium".into(), config::FontWeight::Medium),
+        ];
+        if let config::FontWeight::Custom(number) = font.weight {
+            weights.push((format!("Custom {number}").into(), font.weight));
+        }
+        let weight = self.choices("font-weight", weights, font.weight, Pick::FontWeight, cx);
         // The cell's width is shown in per cent, also when the file says points (the nearest share at this size); a press writes per cent.
         let (least, most) = config::CELL_WIDTH_PERCENT;
         let share = font.cell_width.approx_percent(font.size).round();
@@ -881,11 +884,8 @@ impl SettingsView {
                 .map(|(tag, value)| (tag.to_string(), value))
                 .collect(),
         ));
-        let weight = match font.weight {
-            config::FontWeight::Light => gpui_kit::FontWeight::LIGHT,
-            config::FontWeight::Regular => gpui_kit::FontWeight::NORMAL,
-            config::FontWeight::Medium => gpui_kit::FontWeight::MEDIUM,
-        };
+        // The number the panes ask the text system for (300, 400 and 500 for the three words, as `gpui_kit::FontWeight::LIGHT`, `NORMAL` and `MEDIUM` are).
+        let weight = gpui_kit::FontWeight(f32::from(font.weight.number()));
         // The panes' own text is not scaled (a pane is drawn at the size the person chose for it, whatever the size of the
         // interface), so the sample of it is not either: its lengths are real ones, `scale::raw`, and not `px`.
         let sample = |text: &'static str| div().h(crate::scale::raw(line)).flex().items_center().whitespace_nowrap().child(text);

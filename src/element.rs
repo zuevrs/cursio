@@ -291,11 +291,8 @@ struct Faces {
 impl Faces {
     fn new(family: &SharedString, look: &Look, features: &[(&str, u32)]) -> Faces {
         let mut regular = font(family.clone());
-        regular.weight = match look.weight {
-            crate::config::FontWeight::Light => FontWeight::LIGHT,
-            crate::config::FontWeight::Regular => FontWeight::NORMAL,
-            crate::config::FontWeight::Medium => FontWeight::MEDIUM,
-        };
+        // The words are 300, 400 and 500 (GPUI's LIGHT, NORMAL and MEDIUM), so that a file that says none of the numbers draws as it always did.
+        regular.weight = FontWeight(f32::from(look.weight.number()));
         regular.features = FontFeatures(std::sync::Arc::new(features.iter().map(|(tag, value)| (tag.to_string(), *value)).collect()));
         regular.fallbacks = (!look.fallbacks.is_empty()).then(|| FontFallbacks::from_fonts(look.fallbacks.clone()));
         let bold = regular.clone().bold();
@@ -516,6 +513,10 @@ impl Element for TerminalElement {
         let regular = main.regular.clone();
         let bold = main.bold.clone();
         let font_id = text_system.resolve_font(&regular);
+        // A number that the family has no weights to show is said once, quietly (`font.weight`); the words never ask.
+        if let crate::config::FontWeight::Custom(number) = look.weight {
+            termfont::note_weight_without_axis(&text_system, &family, number);
+        }
 
         // Cell size is snapped to whole device pixels so that rectangles of
         // neighbouring cells meet exactly.

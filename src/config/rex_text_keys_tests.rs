@@ -118,3 +118,101 @@ fn the_reference_tells_each_word_of_the_option_key() {
         assert!(row.contains(word), "the row of [terminal] in REFERENCE.md does not say {word}");
     }
 }
+
+// ---- t4 ----------------------------------------------------------------------------------------------------
+
+fn weight(text: &str) -> FontWeight {
+    Config::parse(&format!("[font]\nweight = {text}\n")).unwrap().font.weight
+}
+
+#[test]
+fn the_weight_is_read_as_a_word_or_as_a_number_from_100_to_900_in_steps_of_ten() {
+    use FontWeight::{Custom, Light, Medium, Regular};
+    for (text, want) in [
+        ("\"light\"", Light),
+        ("\"regular\"", Regular),
+        ("\"normal\"", Regular),
+        ("\"medium\"", Medium),
+        ("\"MEDIUM\"", Medium),
+        // The three round numbers are the three words, so a file that says 400 is a file that says regular.
+        ("300", Light),
+        ("400", Regular),
+        ("500", Medium),
+        ("350", Custom(350)),
+        ("100", Custom(100)),
+        ("900", Custom(900)),
+        ("450.0", Custom(450)),
+        ("\"600\"", Custom(600)),
+        ("\" 700 \"", Custom(700)),
+        // A step of ten: the nearest.
+        ("355", Custom(360)),
+        ("354.9", Custom(350)),
+        ("404", Regular),
+    ] {
+        assert_eq!(weight(text), want, "{text}");
+    }
+}
+
+#[test]
+fn a_weight_outside_the_range_is_held_to_it_and_one_that_is_no_weight_is_regular() {
+    use FontWeight::{Custom, Regular};
+    for (text, want) in [
+        ("0", Custom(100)),
+        ("-40", Custom(100)),
+        ("1000", Custom(900)),
+        ("99999999999", Custom(900)),
+        ("1e3", Custom(900)),
+        ("\"1e3\"", Custom(900)),
+        ("\"bold\"", Regular),
+        ("\"\"", Regular),
+        ("\"nan\"", Regular),
+        ("\"inf\"", Regular),
+        ("nan", Regular),
+        ("inf", Regular),
+        ("-inf", Regular),
+    ] {
+        assert_eq!(weight(text), want, "{text}");
+    }
+}
+
+#[test]
+fn a_weight_of_the_wrong_kind_costs_that_key_and_not_the_file() {
+    for wrong in ["true", "[1, 2]", "{ light = true }", "1979-05-27"] {
+        let (config, problem) = load("font-weight-wrong", &format!("[font]\nweight = {wrong}\nsize = 15\n"));
+        let problem = problem.unwrap_or_else(|| panic!("{wrong}: the mistake is told"));
+        assert!(problem.contains("font.weight"), "{wrong}: the line says which key: {problem}");
+        assert_eq!(config.font.weight, FontWeight::Regular, "{wrong}: the key has its default");
+        assert_eq!(config.font.size, 15.0, "{wrong}: the key beside it is used");
+    }
+}
+
+#[test]
+fn the_three_words_ask_for_the_numbers_they_always_asked_for_and_a_number_is_written_as_a_number() {
+    assert_eq!((FontWeight::Light.number(), FontWeight::Regular.number(), FontWeight::Medium.number()), (300, 400, 500));
+    assert_eq!(FontWeight::default(), FontWeight::Regular);
+    for (pick, line) in [
+        (FontWeight::Light, "weight = \"light\""),
+        (FontWeight::Medium, "weight = \"medium\""),
+        (FontWeight::Custom(350), "weight = 350"),
+        (FontWeight::Custom(100), "weight = 100"),
+    ] {
+        let text = config_edit::apply("", &Pick::FontWeight(pick).changes()).unwrap();
+        assert!(text.contains(line), "{pick:?}: {text}");
+        assert_eq!(Config::parse(&text).unwrap().font.weight, pick, "{pick:?}: read back as itself");
+    }
+    // A number that replaces a word in a file that has one: the file has the one key.
+    let text = config_edit::apply("[font]\nweight = \"light\"\nsize = 14\n", &Pick::FontWeight(FontWeight::Custom(650)).changes()).unwrap();
+    assert_eq!(text.matches("weight").count(), 1, "{text}");
+    assert_eq!(Config::parse(&text).unwrap().font.weight, FontWeight::Custom(650));
+}
+
+#[test]
+fn the_reference_says_the_weight_as_a_number_and_the_template_too() {
+    let row = REFERENCE.lines().find(|line| line.starts_with("| `[font]` |")).expect("REFERENCE.md has the row of [font]");
+    for word in ["`weight` is `\"light\"`", "100 to 900", "steps of 10", "nearest step", "`Custom`"] {
+        assert!(row.contains(word), "the row of [font] does not say {word}");
+    }
+    assert!(TEMPLATE.contains("# weight = \"regular\""), "the template does not show the usual weight");
+    assert!(TEMPLATE.contains("100 to 900"), "the template does not say the numbers");
+    assert_eq!(Config::parse("").unwrap().font.weight, FontWeight::Regular, "the default that is written is the one of an empty file");
+}

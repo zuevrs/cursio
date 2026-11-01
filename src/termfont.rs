@@ -6,6 +6,8 @@ use crate::config::{FontConfig, LINE_HEIGHTS};
 
 /// The symbols that Cursio carries in its binary, the last of the families a pane draws a missing glyph from (build101 t2).
 pub mod symbols;
+#[cfg(test)]
+mod weight_tests;
 pub(crate) use crate::font_cells as cells;
 
 /// What the panes have always used for a line, as a multiple of the font size; `font.line_height` multiplies it.
@@ -212,6 +214,47 @@ impl Look {
             cell_width: font.cell_width,
             thicken: font.thicken,
         }
+    }
+}
+
+/// What is said, once, when a family has no weights to tell apart and the file asks for a number (`font.weight = 350`): the text system has one
+/// face to draw, and no number changes it. Quiet, as a line of the log: nothing in the window.
+pub fn weight_without_axis_line(family: &str, number: u16) -> String {
+    format!("config: font.weight {number} changes nothing for {family:?}: the family has one weight to draw")
+}
+
+/// Whether a family answers for different weights with different faces: what `face` gives for the thinnest weight the file may name and for the
+/// heaviest are two. A family with one face (a bitmap font, a face that is not variable and has no bold) draws the same whatever number is asked.
+pub fn has_weights_by<Face: PartialEq>(face: impl Fn(f32) -> Face) -> bool {
+    face(f32::from(crate::config::FONT_WEIGHTS.0)) != face(f32::from(crate::config::FONT_WEIGHTS.1))
+}
+
+/// `has_weights_by` for the face that the text system gives a family.
+pub fn has_weights(text_system: &gpui_kit::TextSystem, family: &gpui_kit::SharedString) -> bool {
+    has_weights_by(|number| {
+        let mut font = gpui_kit::font(family.clone());
+        font.weight = gpui_kit::FontWeight(number);
+        text_system.resolve_font(&font)
+    })
+}
+
+/// Whether this family and number are told for the first time in `said`; they are put there, so the next ask is no longer the first.
+pub fn first_telling(said: &mut Vec<(String, u16)>, family: &str, number: u16) -> bool {
+    if said.iter().any(|(name, asked)| name.as_str() == family && *asked == number) {
+        return false;
+    }
+    said.push((family.to_string(), number));
+    true
+}
+
+/// A custom weight on a family that has no weights to show is told in the log, once for each family and number in a run.
+pub fn note_weight_without_axis(text_system: &gpui_kit::TextSystem, family: &gpui_kit::SharedString, number: u16) {
+    static SAID: std::sync::Mutex<Vec<(String, u16)>> = std::sync::Mutex::new(Vec::new());
+    let Ok(mut said) = SAID.lock() else { return };
+    let first = first_telling(&mut said, family, number);
+    drop(said);
+    if first && !has_weights(text_system, family) {
+        log::info!("{}", weight_without_axis_line(family, number));
     }
 }
 
