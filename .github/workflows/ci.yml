@@ -52,7 +52,7 @@ jobs:
     env:
       CURSIO_TEST_SLACK: "3"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           # The run's token stays out of .git/config: cargo runs the build scripts of every crate, and none of them needs it.
           persist-credentials: false
@@ -61,7 +61,7 @@ jobs:
         run: bash release/runner/wait_quiet.sh
       # GitHub's machines have no compiler of ours: this action installs it. Not on our own Mac: its toolchain is the machine's own, the
       # workers and the gate build with it, and the action reinstalls it with the minimal profile (it took clippy out of it under them).
-      - uses: dtolnay/rust-toolchain@master
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
         if: runner.environment == 'github-hosted'
         with:
           toolchain: ${{ env.RUST_VERSION }}
@@ -81,7 +81,7 @@ jobs:
           fi
           : > "$RUNNER_TEMP/cursio-config.toml"
           echo "CURSIO_CONFIG=$RUNNER_TEMP/cursio-config.toml" >> "$GITHUB_ENV"
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         if: runner.environment == 'github-hosted'
       - name: Clippy
         run: cargo clippy --locked --release --all-targets --no-default-features -- -D warnings
@@ -112,7 +112,7 @@ jobs:
     env:
       CURSIO_TEST_SLACK: "3"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           # The run's token stays out of .git/config: cargo runs the build scripts of every crate, and none of them needs it.
           persist-credentials: false
@@ -121,7 +121,7 @@ jobs:
         run: bash release/runner/wait_quiet.sh
       # GitHub's machines have no compiler of ours: this action installs it. Not on our own Mac: its toolchain is the machine's own, the
       # workers and the gate build with it, and the action reinstalls it with the minimal profile (it took clippy out of it under them).
-      - uses: dtolnay/rust-toolchain@master
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
         if: runner.environment == 'github-hosted'
         with:
           toolchain: ${{ env.RUST_VERSION }}
@@ -140,7 +140,7 @@ jobs:
           fi
           : > "$RUNNER_TEMP/cursio-config.toml"
           echo "CURSIO_CONFIG=$RUNNER_TEMP/cursio-config.toml" >> "$GITHUB_ENV"
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         if: runner.environment == 'github-hosted'
       # With `--features offscreen`, the shape the tests are written for (docs/REFERENCE.md): many test modules use what
       # `gpui-kit/test-support` gives, so the plain window shape does not compile its own test target.
@@ -160,14 +160,14 @@ jobs:
     if: vars.CI_RUNS_ON == '' || github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '["ubuntu-24.04"]') }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           # The run's token stays out of .git/config: cargo runs the build scripts of every crate, and none of them needs it.
           persist-credentials: false
       - name: Wait for a quiet Mac
         if: runner.environment == 'self-hosted'
         run: bash release/runner/wait_quiet.sh
-      - uses: EmbarkStudios/cargo-deny-action@v2
+      - uses: EmbarkStudios/cargo-deny-action@3c6349835b2b7b196a839186cb8b78e02f7b5f25 # v2.1.1
         if: runner.environment == 'github-hosted'
         with:
           command: check

@@ -86,7 +86,7 @@ jobs:
       SIGN: ${{ github.event_name != 'pull_request' && vars.CI_RUNS_ON == '' && secrets.MACOS_CERT_P12_BASE64 != '' && secrets.MACOS_CERT_PASSWORD != '' && secrets.MACOS_SIGN_IDENTITY != '' && secrets.NOTARY_KEY_P8_BASE64 != '' && secrets.NOTARY_KEY_ID != '' && secrets.NOTARY_ISSUER_ID != '' }}
       MODE: ${{ github.event_name == 'push' && 'draft' || (github.event_name == 'workflow_dispatch' && inputs.mode) || 'trial' }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
       - name: Wait for a quiet Mac
@@ -109,14 +109,14 @@ jobs:
 
       # Not on our own Mac: its toolchain is the machine's own (it has the two Linux targets) and the action would reinstall it under the
       # workers with the minimal profile, which took clippy out of it on 2026-10-30.
-      - uses: dtolnay/rust-toolchain@master
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
         if: runner.environment == 'github-hosted'
         with:
           toolchain: ${{ env.RUST_VERSION }}
           # The two programs that "Install there" puts on a Linux computer: bundle.sh builds them when these targets exist.
           targets: x86_64-unknown-linux-musl,aarch64-unknown-linux-musl
       # Not on our own Mac: a release is built there from a clean tree with plain cargo, the way it is built there by hand, never from a cache.
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         if: runner.environment == 'github-hosted'
         with:
           shared-key: release
@@ -335,7 +335,7 @@ jobs:
             echo "- notarized: ${NOTARIZED:-false}"
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: cursio-${{ steps.ver.outputs.version }}-arm64
           path: dist/*
@@ -365,7 +365,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: cursio-${{ needs.dmg.outputs.version }}-arm64
           path: dist
