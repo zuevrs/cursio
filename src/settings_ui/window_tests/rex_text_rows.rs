@@ -1,5 +1,5 @@
 //! The rows that the Rex-list pack (`build116`) put on the Terminal page, as a person meets them: the five choices of the Option key in one row,
-//! a weight that is a number of the file's own, and the speed and the time of the cursor's blink.
+//! a weight that is a number of the file's own, the speed and the time of the cursor's blink, and the switch of the copy flash.
 
 use super::cursor_rows::into_view;
 use super::*;
@@ -95,4 +95,20 @@ fn the_blink_has_a_speed_row_of_four_and_an_interval_that_moves_from_the_rate_in
     assert!(picked.borrow().is_empty(), "2000 ms is the longest: {:?}", picked.borrow());
     click(cx, handle, "cursor-blink-interval-down");
     assert_eq!(picked.borrow().last(), Some(&Pick::CursorBlinkInterval(1950)));
+}
+
+#[gpui_kit::test]
+fn the_copy_flash_is_a_switch_that_is_on_and_a_press_turns_it_off(cx: &mut TestAppContext) {
+    let (guard, handle, view) = settings_window(cx, Page::Terminal, &Config::default());
+    let (picked, _listening) = listen(cx, &view);
+    assert!(into_view(cx, handle, &view, "copy-flash").has("copy-flash"), "the switch is on the Terminal page");
+    click(cx, handle, "copy-flash");
+    assert_eq!(picked.borrow().last(), Some(&Pick::CopyFlash(false)));
+    // One window at a time: the guard is the lock of the window tests, and a second window opened while it is held waits for it for ever.
+    drop(guard);
+    let (_guard, handle, view) = settings_window(cx, Page::Terminal, &said("[terminal]\ncopy_flash = false\n"));
+    let (picked, _listening) = listen(cx, &view);
+    into_view(cx, handle, &view, "copy-flash");
+    click(cx, handle, "copy-flash");
+    assert_eq!(picked.borrow().last(), Some(&Pick::CopyFlash(true)), "off in the file: a press turns it on");
 }

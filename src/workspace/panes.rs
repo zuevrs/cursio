@@ -578,6 +578,7 @@ impl Workspace {
         let option_as_meta = self.config.terminal.option_as_meta;
         let option_key = self.config.terminal.option();
         let copy_on_select = self.config.terminal.copy_on_select;
+        let flash_copies = self.config.terminal.copy_flash;
         let min_contrast = self.config.terminal.terminal_min_contrast;
         let paste_confirm = self.config.terminal.paste_confirm;
         let (wheel_speed, smooth_scroll, overscroll) =
@@ -611,6 +612,7 @@ impl Workspace {
             view.option_as_meta = option_as_meta;
             view.option_key = option_key;
             view.copy_on_select = copy_on_select;
+            view.flash_copies = flash_copies;
             view.min_contrast = min_contrast;
             view.paste_confirm = paste_confirm;
             view.set_scrolling(wheel_speed, smooth_scroll, overscroll);

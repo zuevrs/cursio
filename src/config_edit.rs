@@ -403,6 +403,8 @@ pub enum Pick {
     /// The time, in milliseconds, that a blinking cursor is lit and then dark (`terminal.cursor_blink_interval`); it also makes the speed `custom`,
     /// or the number would change nothing.
     CursorBlinkInterval(u32),
+    /// Whether the cells that were copied light up for a moment (`terminal.copy_flash`: on unless the file says not).
+    CopyFlash(bool),
 }
 
 /// A number as it is written in the file: what was clicked to, and not the
@@ -690,6 +692,7 @@ impl Pick {
             Pick::OptionKey(config::OptionKey::Alt) => one("terminal", "option_as_meta", Setting::Bool(true)),
             Pick::OptionKey(config::OptionKey::Special) => one("terminal", "option_as_meta", Setting::Bool(false)),
             Pick::OptionKey(key) => one("terminal", "option_as_meta", Setting::Text(key.word().to_string())),
+            Pick::CopyFlash(on) => one("terminal", "copy_flash", Setting::Bool(*on)),
             Pick::CursorBlinkSpeed(speed) => one("terminal", "cursor_blink_speed", Setting::Text(speed.word().to_string())),
             Pick::CursorBlinkInterval(ms) => vec![
                 Change::Set { table: "terminal", key: "cursor_blink_interval", value: Setting::Int(i64::from(*ms)) },

@@ -3608,6 +3608,7 @@ impl SettingsView {
                     "clipboard mouse selected text is copied as soon as you let go",
                     None,
                 ),
+                ("Flash copied text", terminal_page::COPY_FLASH.0.to_string(), terminal_page::COPY_FLASH.1, None),
                 (
                     "Ask before pasting several lines",
                     "Confirms multi-line pastes when bracketed paste is off".to_string(),

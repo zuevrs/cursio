@@ -1027,6 +1027,8 @@ pub struct TerminalConfig {
     pub cursor_blink_speed: CursorBlinkSpeed,
     /// The time, in milliseconds, that a blinking cursor is lit and then dark when the speed is `custom`: 100 to 2000 (`BLINK_INTERVALS`).
     pub cursor_blink_interval: u32,
+    /// Whether the cells that were copied light up for a moment (`copy_flash`: on unless the file says not). The `Copied` note is said either way.
+    pub copy_flash: bool,
 }
 
 impl TerminalConfig {
@@ -1142,6 +1144,7 @@ impl Default for TerminalConfig {
             option_key: OptionKey::Alt,
             cursor_blink_speed: CursorBlinkSpeed::Normal,
             cursor_blink_interval: BLINK_USUAL_MS,
+            copy_flash: true,
         }
     }
 }
@@ -3283,6 +3286,9 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # word with a double click, a line with a triple one). Command-C copies a
 # selection either way.
 # copy_on_select = false
+# Whether the cells that were copied light up for a moment, in the look's accent, so that a copy is seen to have been done. It does nothing
+# where the system is asked for less motion.
+# copy_flash = true
 # Whether text whose colour is too close to its background is lifted so it can
 # be read (leaving intentionally hidden text alone).
 # terminal_min_contrast = true
