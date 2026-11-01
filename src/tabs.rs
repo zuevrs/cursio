@@ -227,6 +227,34 @@ pub fn fill_width(room: f32, count: usize) -> Option<f32> {
     }
     Some((((room + GAP) / count as f32 - GAP).floor()).clamp(CROWDED_WIDTH, FILL_MOST))
 }
+
+/// The tab that key `key` goes to (0 for ⌘1 up to 8 for ⌘9), of `shown`: the tabs in the order the keys count them. The last tab
+/// answers to the highest number, as in browsers, so ⌘9 does not stop at the ninth of twelve. `Go to tab N` and the numbers that
+/// `tab_numbers` shows both ask this.
+pub fn tab_for_key(shown: &[usize], key: usize) -> Option<usize> {
+    if key == 8 { shown.last().copied() } else { shown.get(key).copied() }
+}
+
+/// The number each tab is shown with while ⌘ is held (`tab_numbers`, `build117` t6): the key that goes to it (`tab_for_key`), one to nine,
+/// as pairs of the tab and its number. With nine tabs or fewer every tab has its place; with more, the first eight have theirs, the last tab
+/// has 9, and the tabs between have none, because no key goes to them.
+pub fn key_numbers(shown: &[usize]) -> Vec<(usize, u8)> {
+    let last = shown.len().saturating_sub(1);
+    shown
+        .iter()
+        .enumerate()
+        .filter_map(|(place, tab)| {
+            if shown.len() <= 9 || place < 8 {
+                Some((*tab, place as u8 + 1))
+            } else if place == last {
+                Some((*tab, 9))
+            } else {
+                None
+            }
+        })
+        .collect()
+}
+
 /// `cell_width` for the room that the last frame measured for the strip (`measured`: the strip and the free space after it, in design points),
 /// judged as the strip will stand once the list of all tabs beside it has taken its room (`chip`: what it takes while it stands, the gap
 /// before it too, as it was measured the last time it was drawn; `ALL_TABS_ROOM` before that). `taken` is what the list took of `measured`
@@ -1494,3 +1522,5 @@ mod tests {
 mod text_folding_tests;
 #[cfg(test)]
 mod fill_tests;
+#[cfg(test)]
+mod numbers_tests;

@@ -266,6 +266,11 @@ impl Workspace {
             // The tabs of the strip stretch to share its room, or are as wide as their names need (`tabs::fill_width`).
             cx.notify();
         }
+        if new.tab_numbers != old.tab_numbers {
+            // Turned off, a hold that is on is let go of, and what it showed goes; turned on, the next press of Cmd starts one.
+            self.sidebar.numbers.clear();
+            cx.notify();
+        }
         if new.shell_icons != old.shell_icons {
             // The panes that have no agent are drawn as their program, or as one quiet prompt (`mark::head_tile`; the shell has set it).
             cx.notify();

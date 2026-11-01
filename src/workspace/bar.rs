@@ -298,6 +298,9 @@ impl Workspace {
                 gap
             });
             let (labels, words) = self.strip_tab_words(&agents, cx);
+            // While Cmd is held the tabs that a key goes to wear its number at the corner of their tile (`tab_numbers`); none otherwise.
+            let numbers = self.tab_numbers_for(|| self.strip_key_order(), window);
+            let press = self.sidebar.numbers.press();
 
             let built: Vec<gpui_kit::AnyElement> = items.iter().map(|item| {
                 #[cfg(test)]
@@ -359,7 +362,10 @@ impl Workspace {
                                     let pane = badge.pane;
                                     let said = badge.said.clone();
                                     let tile = tab_pulse::tile(DISC, badge.tint, badge.face, status.filter(|_| n == 0), theme, ("tab-mark", tab.id), ix, self.tab_in_colour(ix, n == 0))
-                                        .when(n + 1 < shown, |tile| tile.shadow(deck_shadow(theme)));
+                                        .when(n + 1 < shown, |tile| tile.shadow(deck_shadow(theme)))
+                                        .when_some(numbers.get(&ix).copied().filter(|_| n == 0), |tile, number| {
+                                            tile.child(tab_numbers::chip(ix, number, press, theme))
+                                        });
                                     let menu_open = self.sidebar.menu.is_some() || self.mark_menu.is_some();
                                     probe::named(
                                         div()

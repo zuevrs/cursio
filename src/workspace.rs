@@ -363,6 +363,10 @@ mod tab_icon_colour_tests;
 mod tabs_fill_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod shell_icons_tests;
+// The numbers of the first nine tabs while Cmd is held, in the strip and in the list (`tab_numbers`, `build117` t6).
+mod tab_numbers;
+#[cfg(all(test, feature = "offscreen"))]
+mod tab_numbers_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod idle_tabs_tests;
 // The number of a pane on the clipboard, as `cursio ps` prints it: the palette's command and the pane menu's line (`build105`, t5).
@@ -1902,6 +1906,8 @@ impl Render for Workspace {
             }))
             // Escape lets the chosen tabs go (`tab_select.rs`); the key goes on to whoever it is for.
             .capture_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| this.chosen_key(event, cx)))
+            // Cmd held for a moment shows the numbers of the tabs (`tab_numbers.rs`); the root hears it wherever the keyboard is in the window.
+            .on_modifiers_changed(cx.listener(Self::on_tab_numbers_modifiers))
             .on_action(cx.listener(Self::on_new_tab))
             .on_action(cx.listener(Self::on_new_terminal))
             .on_action(cx.listener(Self::on_close_tab))

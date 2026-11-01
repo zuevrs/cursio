@@ -444,6 +444,8 @@ pub enum Pick {
     TabsFill(bool),
     /// How a pane with no agent is drawn on its tab and at its head (`shell_icons`: the program's picture, or one quiet prompt).
     ShellIcons(config::ShellIcons),
+    /// Whether holding Cmd shows the numbers of the first nine tabs (`tab_numbers`: off unless the file says on).
+    TabNumbers(bool),
 }
 
 /// A number as it is written in the file: what was clicked to, and not the
@@ -755,6 +757,7 @@ impl Pick {
             Pick::TabIconColour(colour) => one("", "tab_icon_colour", Setting::Text(colour.word().to_string())),
             Pick::TabsFill(on) => one("", "tabs_fill", Setting::Bool(*on)),
             Pick::ShellIcons(icons) => one("", "shell_icons", Setting::Text(icons.word().to_string())),
+            Pick::TabNumbers(on) => one("", "tab_numbers", Setting::Bool(*on)),
         }
     }
 
