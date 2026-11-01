@@ -3,10 +3,11 @@
 //! taken back. They are made only where the owner asked for them (`Options::checkpoints`), and by a thread of their own: the engine's
 //! handler never waits for the disk (fix156). What a person typed is on the screen, and the Stop button is there, before the first file
 //! is read; the prompt is held until the snapshot of the start is made or has had `HOOK_WAIT`, which is as long as a hook of an agent in a
-//! pane waits. A project that is slower than that goes on without a snapshot, and what comes late is cleared away by its own thread.
+//! pane waits, or `FIRST_WAIT` for the first snapshot that the Thread asks, which makes the folder's store. A project that is slower than that
+//! goes on without a snapshot, the footer says so (quietly, once: `keep_slow`), and what comes late is cleared away by its own thread.
 //! The end of a turn is told as over at once (`Done`, the footer, the words of the agent); the row under it, which says how many files the turn
-//! changed, comes when the snapshot of the end is made or has had `END_WITHIN`, and what would be told between the two waits for it, because
-//! the row must be right under the turn's line (`chat_checkpoint::last_kept`).
+//! changed, comes when the snapshot of the end is made or has had `END_WITHIN` (when it has not, the footer says so too), and what would be
+//! told between the two waits for it, because the row must be right under the turn's line (`chat_checkpoint::last_kept`).
 //!
 //! The engine counts time on its own clock only (`Engine::now`). A snapshot that is made says so by `Ev::Kept` (the program's loop hands it
 //! to `Engine::on` like any other event), and one that is not made in time is let go of at the next tick or event.
@@ -175,6 +176,10 @@ pub(super) struct Keeping {
     /// The turn that was just over, while the snapshot of its end is made: it is told as over, and its row comes when the snapshot is made
     /// (`keep_end`, `keep_poll`).
     ending: Option<Ending>,
+    /// This Thread has asked the first snapshot of a turn's start (fix156 t7): the one that makes the folder's store, which is waited for
+    /// `FIRST_WAIT`. The ones after it keep `HOOK_WAIT`. It stays set whatever became of the first (made, lost or stopped): a late one is
+    /// cleared away as a ref, but what it read stays in the store.
+    asked: bool,
 }
 
 struct Open {
@@ -287,8 +292,9 @@ fn is_for_the_turn(line: &Out) -> bool {
 impl Engine {
     /// A turn begins: its words are told and it is at work already (the caller has done that), and the files are kept as they are before the
     /// agent hears the prompt, for what it does with them is what the checkpoint is to tell apart. The snapshot is made on a thread and the
-    /// prompt is held for it, no longer than a hook of an agent in a pane waits (`HOOK_WAIT`): one that is slower is lost, and the turn goes
-    /// on without one (and is not given an end). Where the chat keeps no checkpoints the prompt goes at once.
+    /// prompt is held for it, no longer than a hook of an agent in a pane waits (`HOOK_WAIT`), or `FIRST_WAIT` for the first one that this
+    /// Thread asks: one that is slower is lost, the footer says so, and the turn goes on without one (and is not given an end). Where the chat
+    /// keeps no checkpoints the prompt goes at once.
     pub(super) fn keep_start(&mut self, id: u64, session: String, prompt: Saying, out: &mut Vec<Out>) {
         self.keeping.open = None;
         // A turn begins when the one before is over and has let go of what it waited for: this is for a turn that was given up inside.
@@ -297,6 +303,9 @@ impl Engine {
             return self.prompt_goes(id, &session, &prompt, out);
         };
         let (scope, root) = (scope_of_session(&session), self.opts.cwd.clone());
+        // The first snapshot that this Thread asks is the one that makes the folder's store, and is waited for longer: nothing that the person sees
+        // waits for it, only the start of the agent, once. It is not counted where checkpoints are off (above), for nothing is asked then.
+        let within = if std::mem::replace(&mut self.keeping.asked, true) { checkpoint::HOOK_WAIT } else { checkpoint::FIRST_WAIT };
         let job = {
             let (scope, root, limits, clear) = (scope.clone(), root.clone(), limits.clone(), root.clone());
             // What comes after the wait is cleared away by the thread that made it: a ref that nothing knows of is no way back for anyone.
@@ -305,7 +314,7 @@ impl Engine {
                     checkpoint::discard(&clear, &orphan);
                 }
             };
-            Job::begin(self.now, checkpoint::HOOK_WAIT, self.events.clone(), move || start_of(&scope, &root, &limits), spare)
+            Job::begin(self.now, within, self.events.clone(), move || start_of(&scope, &root, &limits), spare)
         };
         self.keeping.starting = Some(Starting { job, scope, root, limits, id, session, prompt, behind: Vec::new(), presses: Vec::new(), mark: Some(out.len()) });
     }
@@ -339,8 +348,9 @@ impl Engine {
                 self.keep_works(out);
                 self.keeping.open = Some(Open { scope, root, limits, start });
             }
-            // One that is too slow is lost.
-            Some(Ok(None)) | None => {}
+            // One that is too slow is lost, and the footer says so; one that failed says its own reason.
+            None => self.keep_slow(out),
+            Some(Ok(None)) => {}
             Some(Err(error)) => self.keep_failed(&error, false, out),
         }
         self.prompt_goes(id, &session, &prompt, out);
@@ -360,6 +370,10 @@ impl Engine {
             Poll::Made(made) => Some(made),
             Poll::Late => None,
         };
+        // A row that is not made in its time is lost, and the footer says that undo is off for this turn, as it does for a start that was lost.
+        if made.is_none() {
+            self.keep_slow(out);
+        }
         self.keep_ended(made, out);
         // What waited for the row goes on: not for a Thread that has begun something else (a turn, a sleep, another session) meanwhile.
         if self.phase == Phase::Idle {
@@ -542,6 +556,24 @@ impl Engine {
             self.window(out, chat::Event::Note { text: format!("This turn cannot be undone\n{}", more.join("\n")), bad: true });
         }
         self.set_quiet(out, chat::QuietKey::Undo, Some(state));
+    }
+
+    /// A snapshot was not made in its time and is lost: the turn goes on without it, and the footer says, quietly and once (`set_quiet` tells a
+    /// window only what changed), that undo is off for this turn. Nothing failed, so there is no red row and no words of the program: the folder
+    /// was only slow, and the next snapshot that is made takes the word away (`keep_works`).
+    fn keep_slow(&mut self, out: &mut Vec<Out>) {
+        self.set_quiet(out, chat::QuietKey::Undo, Some(slow_state()));
+    }
+}
+
+/// What the footer says of a snapshot that was lost by the clock (fix156 t7): the word of the other reasons for undo being off, and a reason that
+/// is of this turn alone. It is no row of `undo_state`, for it is no `checkpoint::Error`: nothing failed, the folder was only slow to read.
+pub(super) fn slow_state() -> chat::Quiet {
+    chat::Quiet {
+        word: "Undo off".to_string(),
+        reason: "Undo is off for this turn: the folder was slow to read.".to_string(),
+        what_to_do: "Nothing is needed: the next turn tries again.".to_string(),
+        details: String::new(),
     }
 }
 
@@ -934,6 +966,19 @@ mod tests {
             is_plain_and_short(&format!("{error:?}"), &state);
             assert!(!state.reason.contains("not a git repository"), "a plain folder is no reason now: {}", state.reason);
         }
+    }
+
+    #[test]
+    fn the_word_for_a_snapshot_that_was_lost_by_the_clock_is_as_short_and_plain_as_the_others_and_the_first_wait_is_ten_seconds() {
+        let state = slow_state();
+        assert_eq!(state.word, "Undo off", "the word of the other reasons");
+        is_plain_and_short("slow", &state);
+        assert_eq!(
+            (state.reason.as_str(), state.what_to_do.as_str(), state.details.as_str()),
+            ("Undo is off for this turn: the folder was slow to read.", "Nothing is needed: the next turn tries again.", "")
+        );
+        assert_eq!(checkpoint::FIRST_WAIT, Duration::from_secs(10), "his number: the first snapshot of a folder is waited for ten seconds");
+        assert!(checkpoint::FIRST_WAIT > checkpoint::HOOK_WAIT, "longer than the wait of a later one");
     }
 
     #[test]
