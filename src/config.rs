@@ -297,43 +297,105 @@ fn theme_side<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Theme
     Ok(side)
 }
 
-/// How heavy the text of the panes is drawn. A family that has no face of the weight is drawn in its regular one.
+/// How heavy the text of the panes is drawn: a word (light, regular, medium) or a number from 100 to 900 in steps of 10, as the weights of a
+/// variable font are numbered. A family that has no face of the weight is drawn in the nearest one it has.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum FontWeight {
     Light,
     #[default]
     Regular,
     Medium,
+    /// A number that is none of the three words' own (300, 400 and 500 are always `Light`, `Regular` and `Medium`): 100 to 900, a multiple of 10.
+    Custom(u16),
 }
 
+/// The least and the most that a weight may be, and the step it is held to (`font.weight` as a number).
+pub const FONT_WEIGHTS: (u16, u16) = (100, 900);
+const FONT_WEIGHT_STEP: f64 = 10.0;
+
 impl FontWeight {
-    /// The weight a word names, in any case; what is not a weight is none.
+    /// The weight a word names, in any case, or a number written as text (`"350"`); what is not a weight is none.
     pub fn from_word(word: &str) -> Option<FontWeight> {
         match word.trim().to_ascii_lowercase().as_str() {
             "light" => Some(FontWeight::Light),
             "regular" | "normal" => Some(FontWeight::Regular),
             "medium" => Some(FontWeight::Medium),
-            _ => None,
+            other => other.parse::<f64>().ok().and_then(FontWeight::from_number).map(|(weight, _)| weight),
         }
     }
 
-    /// How the file says it.
+    /// The weight a number names: held to 100 to 900 and to a step of 10, the three round ones being the words. The second answer is whether the
+    /// number was moved (to the range, not to the step), for the line that says so. A number that is none (`nan`, `inf`) is none.
+    pub fn from_number(number: f64) -> Option<(FontWeight, bool)> {
+        if !number.is_finite() {
+            return None;
+        }
+        let (least, most) = (f64::from(FONT_WEIGHTS.0), f64::from(FONT_WEIGHTS.1));
+        let held = number.clamp(least, most);
+        let stepped = (held / FONT_WEIGHT_STEP).round() * FONT_WEIGHT_STEP;
+        let weight = match stepped as u16 {
+            300 => FontWeight::Light,
+            400 => FontWeight::Regular,
+            500 => FontWeight::Medium,
+            other => FontWeight::Custom(other),
+        };
+        Some((weight, held != number))
+    }
+
+    /// How the file says it: the word, and for a number the word `custom` (the number is `number`; a file says it as that number).
     pub fn word(self) -> &'static str {
         match self {
             FontWeight::Light => "light",
             FontWeight::Regular => "regular",
             FontWeight::Medium => "medium",
+            FontWeight::Custom(_) => "custom",
+        }
+    }
+
+    /// The weight as the number the text system is asked for: 300, 400 and 500 for the three words, as they always were.
+    pub fn number(self) -> u16 {
+        match self {
+            FontWeight::Light => 300,
+            FontWeight::Regular => 400,
+            FontWeight::Medium => 500,
+            FontWeight::Custom(number) => number,
         }
     }
 }
 
 impl<'de> Deserialize<'de> for FontWeight {
+    /// A word, or a number (a whole one, a float, or one written as text) held to 100 to 900; anything else is `regular` with a note.
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let word = String::deserialize(deserializer)?;
-        Ok(FontWeight::from_word(&word).unwrap_or_else(|| {
-            note!("config: font.weight {word:?} is not light, regular or medium; regular is used");
-            FontWeight::Regular
-        }))
+        let value = toml::Value::deserialize(deserializer)?;
+        let number = match &value {
+            toml::Value::Integer(number) => Some(*number as f64),
+            toml::Value::Float(number) => Some(*number),
+            toml::Value::String(text) => text.trim().parse::<f64>().ok(),
+            // A yes or no, a list and a table are the wrong kind of value: the file is told which key it is, and the rest of it is read (fix150).
+            _ => {
+                return Err(<D::Error as serde::de::Error>::custom(format!(
+                    "font.weight is a word (light, regular or medium) or a number from {} to {}",
+                    FONT_WEIGHTS.0, FONT_WEIGHTS.1
+                )));
+            }
+        };
+        let read = match (&value, number) {
+            (toml::Value::String(word), None) => FontWeight::from_word(word).map(|weight| (weight, false)),
+            (_, Some(number)) => FontWeight::from_number(number),
+            _ => None,
+        };
+        Ok(match read {
+            Some((weight, held)) => {
+                if held {
+                    note!("config: font.weight {value} is outside {} to {}; {} is used", FONT_WEIGHTS.0, FONT_WEIGHTS.1, weight.number());
+                }
+                weight
+            }
+            None => {
+                note!("config: font.weight {value} is not light, regular, medium or a number from {} to {}; regular is used", FONT_WEIGHTS.0, FONT_WEIGHTS.1);
+                FontWeight::Regular
+            }
+        })
     }
 }
 
@@ -643,7 +705,7 @@ pub struct FontConfig {
     pub ligatures: Option<bool>,
     /// The height of a line as a multiple of what the panes have always used (1.32 of the font size): 1.0 moves nothing.
     pub line_height: f32,
-    /// light, regular or medium.
+    /// light, regular or medium, or a number from 100 to 900.
     pub weight: FontWeight,
     /// How wide a cell is drawn, as a share of the width the font gives it (`"110%"`) or in points more or less (`"+1pt"`): 80 to 130
     /// percent. The text stands in the middle of its cell.
@@ -3112,7 +3174,8 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # ligatures = false
 # The height of a line, as a multiple of what the panes have always used (1.32 times the size): 0.9 to 1.6.
 # line_height = 1.0
-# light, regular or medium; a family that has no face of that weight is drawn regular.
+# light, regular or medium, or a number from 100 to 900 in steps of 10 (300 is light, 400 regular, 500 medium); a family that has no face
+# of that weight is drawn in the nearest one it has, and a family with one face only is not changed by a number.
 # weight = "regular"
 # How wide a cell is, as a share of the width the font gives it ("110%", or a bare 110) or in points more or less ("+1pt",
 # "-0.5pt"): 80 to 130 percent. The text stands in the middle of its cell. 100% changes nothing.
