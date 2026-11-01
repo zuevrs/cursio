@@ -475,7 +475,7 @@ impl Element for TerminalElement {
         window: &mut Window,
         cx: &mut App,
     ) -> Self::PrepaintState {
-        let (terminal, theme, font_size, family, marked_text, look, min_contrast, cursor_keys, shift) = {
+        let (terminal, theme, font_size, family, marked_text, look, min_contrast, cursor_keys, shift, force_palette) = {
             let view = self.view.read(cx);
             (
                 view.terminal.clone(),
@@ -487,9 +487,14 @@ impl Element for TerminalElement {
                 view.min_contrast,
                 view.cursor.keys,
                 view.shift(),
+                view.force_palette,
             )
         };
         let palette = theme.term;
+        // The theme's sixteen with their distances worked out, for a pane that holds its text to them (`force_palette`); none otherwise, and the
+        // minimum contrast is then included whatever its own switch says: it is applied to the colour that the mapping left.
+        let forced = force_palette.then(|| crate::forced_palette::Forced::of(&palette));
+        let min_contrast = min_contrast || force_palette;
         let focused = self.focus.is_focused(window);
         // What a selection looks like (`selection_look`): the person's corners and colours where they were said and where they read, the look's own
         // where not. With nothing said, this is the look's selection, square, and the cells' own text.
@@ -614,6 +619,7 @@ impl Element for TerminalElement {
             let mut last_fg: Option<(Color, Hsla)> = None;
             let default_bg = to_hsla(palette.bg);
             let mut last_contrast: Option<(Hsla, Hsla, Hsla)> = None;
+            let mut last_forced: Option<(Color, alacritty_terminal::vte::ansi::Rgb, Hsla)> = None;
             let mut last_custom_ul: Option<(usize, usize, usize, UnderlineKind, Hsla)> = None;
             // A pane that is shifted down shows the part of the row above its first that the shift opens, when the history has one:
             // its cells come first, on a row of their own after the last (`cell_at`).
@@ -661,6 +667,24 @@ impl Element for TerminalElement {
                         hsla
                     }
                 };
+                // A colour that the program chose with 24 bits or from the 256 is the theme's nearest of sixteen when the pane says so. Only the text:
+                // `bg_color` is never asked, and a colour of the sixteen or a named one is the theme's already. The ground is what the cell is drawn on.
+                if let Some(forced) = &forced
+                    && crate::forced_palette::is_extended(fg_color)
+                {
+                    let ground = match bg_color {
+                        Color::Named(NamedColor::Background) => palette.bg,
+                        other => palette.resolve(other, colors),
+                    };
+                    fg = match last_forced {
+                        Some((color, under, drawn)) if color == fg_color && under == ground => drawn,
+                        _ => {
+                            let drawn = to_hsla(forced.text(palette.resolve(fg_color, colors), ground));
+                            last_forced = Some((fg_color, ground, drawn));
+                            drawn
+                        }
+                    };
+                }
                 if flags.contains(Flags::DIM) {
                     fg = fg.opacity(0.62);
                 }

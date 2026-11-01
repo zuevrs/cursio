@@ -368,6 +368,9 @@ pub struct TerminalView {
     pub(crate) copy_flash: crate::copy_flash::Flash,
     /// Whether a copy lights the cells that were copied (`copy_flash` of `[terminal]`; on unless the file says not).
     pub(crate) flash_copies: bool,
+    /// Whether the colour of text is held to the theme's sixteen (`force_palette` of `[terminal]`; off unless the file says so): `element.rs` asks
+    /// `forced_palette` for the colour of the text of each cell, and for nothing else.
+    pub force_palette: bool,
     /// The room round the text of the pane at its sides, in points (`terminal.padding`): the pane's body is laid out with it, and a block's strip
     /// is drawn in what there is of it left of the text (`strip_room`).
     pub padding: f32,
@@ -497,6 +500,7 @@ impl TerminalView {
             smooth_asks: 0,
             copy_flash: crate::copy_flash::Flash::default(),
             flash_copies: true,
+            force_palette: false,
             padding: crate::config::PADDING_USUAL,
             lenses: crate::config::LensDoors::default(),
             scrollbar: crate::config::ScrollbarSetting::default(),

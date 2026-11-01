@@ -366,6 +366,9 @@ mod size_note;
 mod system_look;
 mod version_info;
 mod terminal_command;
+// The theme's sixteen colours for the text of a pane that asks for them (`force_palette`, build116, t8).
+#[cfg(feature = "gui")]
+mod forced_palette;
 
 use wire::Request;
 

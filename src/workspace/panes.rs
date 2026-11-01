@@ -580,6 +580,7 @@ impl Workspace {
         let copy_on_select = self.config.terminal.copy_on_select;
         let flash_copies = self.config.terminal.copy_flash;
         let tab_title = self.config.terminal.tab_title;
+        let force_palette = self.config.terminal.force_palette;
         let min_contrast = self.config.terminal.terminal_min_contrast;
         let paste_confirm = self.config.terminal.paste_confirm;
         let (wheel_speed, smooth_scroll, overscroll) =
@@ -614,6 +615,7 @@ impl Workspace {
             view.option_key = option_key;
             view.copy_on_select = copy_on_select;
             view.flash_copies = flash_copies;
+            view.force_palette = force_palette;
             view.min_contrast = min_contrast;
             view.paste_confirm = paste_confirm;
             view.set_scrolling(wheel_speed, smooth_scroll, overscroll);
