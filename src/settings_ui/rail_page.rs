@@ -27,6 +27,12 @@ pub(super) const COLOUR_ROW: (&str, &str, &str) = (
     "Plain icons have no colour to take away",
     "tab icon colour always active panes tabs never grey gray quiet muted when the icon shows its colour agent icons plain brand strip list overview",
 );
+pub(super) const SHELL_ROW: (&str, &str, &str) = (
+    "Shell icons",
+    "Plain is one prompt for every tab with no agent",
+    "shell icons drawn plain program picture cargo node git editor tmux prompt quiet tab no agent strip list pane head",
+);
+
 impl SettingsView {
     /// The rows of this pack that a page has, as the index of a search lists them.
     pub(super) fn pack_searchable(rows: &[(&'static str, &'static str, &'static str)]) -> Vec<(&'static str, String, &'static str, Option<&'static str>)> {
@@ -42,6 +48,7 @@ impl SettingsView {
         said += &format!("  activity each process: {}\n", word(config.activity_each_process));
         said += &format!("  tab icon colour: {}\n", config.tab_icon_colour.word());
         said += &format!("  tabs fill: {}\n", word(config.tabs_fill));
+        said += &format!("  shell icons: {}\n", config.shell_icons.word());
         said
     }
 

@@ -1492,6 +1492,28 @@ impl TabIconColour {
         }
     }
 }
+
+/// How a pane with no agent in it is drawn on its tab and at the head of the pane (`shell_icons`, `build117` t5): `drawn` is the picture of
+/// the program in front of it (cargo, node, git, an editor ...; build101), as it was, and `plain` is the one quiet prompt of a shell for every
+/// pane that has no agent. What an agent or a person gave to a pane is left as it is by both.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ShellIcons {
+    #[default]
+    Drawn,
+    Plain,
+}
+
+impl ShellIcons {
+    /// The word the file has for it.
+    pub fn word(self) -> &'static str {
+        match self {
+            ShellIcons::Drawn => "drawn",
+            ShellIcons::Plain => "plain",
+        }
+    }
+}
+
 /// How big the interface is, in per cent of what it was drawn at before there was a choice: 85 to 140, in steps of 5. The
 /// text of the panes has a size of its own (`font.size`) and does not follow it.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
@@ -2761,6 +2783,9 @@ pub struct Config {
     /// its most (`build117`, t4; `tabs::fill_width`). Off unless the file says on: a tab is as wide as its name needs, as it always was. The list of
     /// tabs at the side has no strip and is not changed by it.
     pub tabs_fill: bool,
+    /// How a pane with no agent in it is drawn on its tab and at the head of the pane (`build117`, t5; `mark::head_tile`): `drawn` unless the file
+    /// says `plain`, which is one quiet prompt for every pane that has no agent.
+    pub shell_icons: ShellIcons,
 }
 
 impl Config {
@@ -2923,6 +2948,7 @@ impl Default for Config {
             activity_each_process: false,
             tab_icon_colour: TabIconColour::default(),
             tabs_fill: false,
+            shell_icons: ShellIcons::default(),
         }
     }
 }
@@ -3396,6 +3422,11 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # width, from the least a tab has to its most. Off: a tab is as wide as its name needs. The list of tabs at the side has no
 # strip, and this changes nothing there.
 # tabs_fill = false
+
+# How a tab, and the head of a pane, draws a pane that has no agent in it: "drawn" (the picture of the program that runs in
+# it: cargo, node, git, an editor ...) or "plain" (one quiet prompt for all of them). An agent's own icon, and a picture or a
+# colour that was chosen for a pane, are left as they are.
+# shell_icons = "drawn"
 # The command palette (Shift-Command-P) starts coding agents in a new tab, or
 # beside the current pane with Command-Return. The usual ones (claude, codex,
 # gemini, opencode, cursor-agent, aider, amp, droid, crush, goose) are listed
