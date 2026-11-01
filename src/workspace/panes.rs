@@ -250,12 +250,27 @@ impl Workspace {
         let same_server = self.persist && state.server_id == self.session.server_id();
         let mut shown: HashSet<u32> = HashSet::new();
 
-        // The saved tabs, then the saved cards of the pile, which are made as tabs and then put away.
-        let saved: Vec<(&TabState, bool)> = if self.persist {
-            state.tabs.iter().map(|tab| (tab, false)).chain(state.parked.iter().map(|card| (card, true))).collect()
+        // The saved tabs, then the saved cards of the pile, which are made as tabs and then put away. Each is put right first (`config::mend`, b490): a
+        // leaf or a float that names a pane the server does not have, or one that an earlier place has, is left out, so that no pane is drawn twice and
+        // none of the boxes is a hole; what was changed is counted, and said once at the end.
+        let mut mended = crate::config::mend::Mended { file: state.mended.0, ..Default::default() };
+        let mut used: HashSet<u32> = HashSet::new();
+        let put_right: Vec<(TabState, bool)> = if self.persist {
+            state
+                .tabs
+                .iter()
+                .map(|tab| (tab, false))
+                .chain(state.parked.iter().map(|card| (card, true)))
+                .filter_map(|(tab, parked)| {
+                    let (tab, changed) = crate::config::mend::tab(tab, &|pane| !same_server || live.contains_key(&pane), &mut used)?;
+                    mended.add(changed);
+                    Some((tab, parked))
+                })
+                .collect()
         } else {
             Vec::new()
         };
+        let saved: Vec<(&TabState, bool)> = put_right.iter().map(|(tab, parked)| (tab, *parked)).collect();
         let mut all_mapped: HashMap<u32, PaneId> = HashMap::new();
         for (tab, parked) in saved {
             // What the user marked the panes with goes to the panes they are now.
@@ -488,6 +503,9 @@ impl Workspace {
         } else {
             self.focus_current(window, cx);
             self.scroll_to_tab(self.active);
+        }
+        if mended.count() > 0 {
+            self.say_here(crate::config::mend::LINE.to_string(), false, cx);
         }
         self.touch(cx);
     }

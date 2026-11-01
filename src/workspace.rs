@@ -394,6 +394,9 @@ mod pane_style_tests;
 mod autobalance;
 #[cfg(all(test, feature = "offscreen"))]
 mod autobalance_window_tests;
+// A saved layout that names a pane that is not there, or one twice, comes back put right and says so once (b490, `build107`, t5).
+#[cfg(all(test, feature = "offscreen"))]
+mod restore_mended_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};

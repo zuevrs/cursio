@@ -4417,6 +4417,10 @@ pub struct State {
     /// colours has none. A word that this build does not know stays in the file until the next write and is not drawn.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub project_colours: std::collections::BTreeMap<String, String>,
+    /// Whether the file had to be put right for it to be read (it was cut short, and what was whole in it was taken): set by the reading and never
+    /// written; the window that restores the layout says it once, with what it had to put right itself (`mend`, b490).
+    #[serde(skip)]
+    pub mended: mend::FileMended,
 }
 
 /// The ticks of a layout, as they are held and written again at once (`State::load_from` writes what it read before the window has
@@ -4628,8 +4632,14 @@ impl State {
         };
         let whole = serde_json::from_str::<State>(&text).ok();
         let read_whole = whole.is_some();
+        // A text that stops in the middle of a value (a crash or a full disk cut the write) is closed where it was whole, and the tabs before the cut stay.
+        let mut cut = false;
         let Some(state) = whole
             .or_else(|| read_what_can_be_read(&text))
+            .or_else(|| {
+                cut = true;
+                mend::close_cut(&text).and_then(|closed| read_what_can_be_read(&closed))
+            })
             .filter(|state| state.version <= STATE_VERSION)
         else {
             move_aside_bad(path);
@@ -4652,7 +4662,7 @@ impl State {
         let mut marked = state.clone();
         marked.restoring = 1;
         let _ = write_state_file(path, &marked, &mut |file, bytes| std::io::Write::write_all(file, bytes));
-        let mut state = State { version: 0, restoring: 0, ..state };
+        let mut state = State { version: 0, restoring: 0, mended: mend::FileMended(usize::from(cut)), ..state };
         *said = serde_json::to_value(&state).ok();
         // What a saved project list holds is brought to the project's own root (copies of a project are not projects).
         state.migrate_projects(crate::procinfo::home().as_deref());
@@ -6119,6 +6129,7 @@ mod tests {
             viewed: vec![ViewedTick { folder: "/Users/me/code/app".into(), path: "src/main.rs".into(), print: "00ff00ff00ff00ff".into() }],
             limit_waits: vec![LimitWait { thread: "5f2c".into(), name: "build".into(), resets_at: 1_790_000_000, row: None }],
             project_colours: [("/Users/me/code/app".to_string(), "teal".to_string())].into(),
+            mended: Default::default(),
         };
         let text = serde_json::to_string(&state).unwrap();
         assert_eq!(serde_json::from_str::<State>(&text).unwrap(), state);
@@ -6732,3 +6743,8 @@ mod rex_text_keys_tests;
 // row of the reference for each.
 #[cfg(test)]
 mod pane_keys_tests;
+
+// A layout that does not agree with itself, or that was cut short, put right as it is read (b490, build107 t5).
+pub mod mend;
+#[cfg(test)]
+mod mend_tests;
