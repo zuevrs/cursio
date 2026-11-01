@@ -514,6 +514,7 @@ impl SettingsView {
         .chain(self.cursor_items(cx))
         .chain(self.ground_items(cx))
         .chain(self.selection_items(window, cx))
+        .chain(self.pane_items(cx))
         .chain([
             Item::Heading("History on disk"),
             self.row(

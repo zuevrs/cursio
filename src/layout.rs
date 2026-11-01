@@ -326,6 +326,31 @@ impl Node {
             second.equalize();
         }
     }
+
+    /// Gives every pane the same room along each way it is split: a row of three is a third each, where `equalize` leaves a half and two quarters
+    /// (every split at a half). A split takes a share of its two sides that is as many panes as each side lays out along the split's own axis (a
+    /// side that is split across it counts for the larger of its two), so panes of one row are even whatever the tree that holds them. What the
+    /// window does for `autobalance_panes` when a pane opens or closes.
+    pub fn balance(&mut self) {
+        if let Node::Split { axis, ratio, first, second } = self {
+            first.balance();
+            second.balance();
+            let (a, b) = (first.span(*axis), second.span(*axis));
+            *ratio = a as f32 / (a + b) as f32;
+        }
+    }
+
+    /// How many panes this side lays out along `axis`: one for a pane, the sum of its two sides where it is split along `axis`, the larger of them where
+    /// it is split across.
+    fn span(&self, axis: Axis) -> usize {
+        match self {
+            Node::Leaf(_) => 1,
+            Node::Split { axis: along, first, second, .. } => {
+                let (a, b) = (first.span(axis), second.span(axis));
+                if *along == axis { a + b } else { a.max(b) }
+            }
+        }
+    }
 }
 
 fn divide(area: Rect, axis: Axis, ratio: f32, gap: f32) -> (Rect, Rect, Rect) {
@@ -723,6 +748,10 @@ mod keys_tests;
 #[cfg(test)]
 #[path = "layout_swap_tests.rs"]
 mod swap_tests;
+
+#[cfg(test)]
+#[path = "layout_balance_tests.rs"]
+mod balance_tests;
 
 #[cfg(test)]
 mod tests {
