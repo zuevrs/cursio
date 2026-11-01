@@ -2440,9 +2440,21 @@ fn the_hooks_of_a_person_are_asked_of_a_task_s_worktree_and_of_a_checkpoint() {
 
 // ---- a hook that never ends -----------------------------------------------------------------------------------------------------------
 
+/// What tells the first run of a hook that this run only pays the system's first look at the program and the hook ends at once (`hangs`).
+const HOOK_FIRST_LOOK: &str = "CURSIO_HOOK_FIRST_LOOK";
+
 /// A hook that starts a sleeper, tells its number, and waits for it: what a hook that hangs is. The number is what a test asks the system about.
+///
+/// The hook is run once here, as a program that does nothing (fix161 t6, b573): the system holds back the first run of a program that it has not
+/// seen, one at a time over the whole Mac, and a hook that was written a moment ago waits in that queue for seconds when ten shards of the gate
+/// have each written their own; the call that is given three seconds then ends before git has started the hook, the hook's number is never written,
+/// and the test said `the hook ran and said its sleeper's number: NotFound` of a hook that had not run yet (twenty-one flaky lines of the gate, two
+/// tests). What the call is given its three seconds for is git and the hook's work, and the first look is paid before the call begins.
 fn hangs(place: &Place, name: &str, pidfile: &Path) {
-    place.hook(name, &format!("sleep 600 &\necho $! > '{}'\nwait", pidfile.display()));
+    place.hook(name, &format!("[ -z \"${HOOK_FIRST_LOOK}\" ] || exit 0\nsleep 600 &\necho $! > '{}'\nwait", pidfile.display()));
+    crate::testkit::stage::first_run_with(&place.dir.join("hooks").join(name), |command| {
+        command.env(HOOK_FIRST_LOOK, "1");
+    });
 }
 
 /// What a call that a hook hangs in is given before it is ended: git has to start, read the repository and run the hook inside that time, which is a
