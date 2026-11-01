@@ -3339,11 +3339,11 @@ impl ListDelegate for Rows {
                                 .justify_center()
                                 .rounded(px(controls::RADIUS))
                                 .cursor_pointer()
-                                .text_color(if chosen { theme.text_dim } else { theme.text_faint })
                                 .hover_tone(&theme, Tone::Floating)
                                 .pressed_tone(&theme, Tone::Floating)
                                 .tooltip(crate::widgets::tip_of("Delete this look".to_string(), None, theme))
-                                .child(svg().path(assets::TRASH).size(px(controls::ICON)).flex_none())
+                                // The colour is the svg's own: an svg takes no colour from its parent, and one with none draws nothing (the bin was not seen in r146's picture).
+                                .child(svg().path(assets::TRASH).size(px(controls::ICON)).flex_none().text_color(if chosen { theme.text_dim } else { theme.text_faint }))
                                 // The press is the bin's and not the row's: the row would keep the look.
                                 .on_mouse_down(gpui_kit::MouseButton::Left, |_, _, cx| cx.stop_propagation())
                                 .on_click(move |_, _, cx| {
