@@ -125,6 +125,12 @@ impl IdleTabs {
         std::mem::replace(&mut self.counted, counted.clone()) != counted
     }
 
+    /// What one pane has going on: a program that has run long enough to count, else one that ended in it unseen, else nothing, and for how
+    /// long it has been so, in seconds.
+    pub(super) fn of_pane(&self, pane: PaneId, now: Instant) -> (Idle, Option<u64>) {
+        self.of_tab(&[pane], now)
+    }
+
     /// What the tab with these panes has going on, and for how long it has been so, in seconds: what runs first (the one that has run the
     /// longest, when several do), else what ended unseen (the latest).
     pub(super) fn of_tab(&self, panes: &[PaneId], now: Instant) -> (Idle, Option<u64>) {
@@ -155,6 +161,14 @@ impl Workspace {
             return (Idle::Nothing, None);
         }
         self.sidebar.idle.of_tab(leaves, widgets::now())
+    }
+
+    /// What one pane has going on for the lines under a tab (`each_rows.rs`): nothing unless the switch and the eye are both on.
+    pub(super) fn pane_idle(&self, pane: PaneId, now: Instant) -> (Idle, Option<u64>) {
+        if !self.idle_listed() || !self.sidebar.activity {
+            return (Idle::Nothing, None);
+        }
+        self.sidebar.idle.of_pane(pane, now)
     }
 
     /// The program in front of a pane, as the list of what goes on takes it: none for a shell at its prompt, for an agent (it says how it

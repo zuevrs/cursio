@@ -435,6 +435,9 @@ pub enum Pick {
     /// Whether the list of what goes on also keeps a tab with a program that is no agent running in it, and one whose program ended
     /// until it is seen (`activity_idle`: off unless the file says on).
     ActivityIdle(bool),
+    /// Whether a tab of the list of what goes on with more than one busy pane has a line for each of them (`activity_each_process`: off
+    /// unless the file says on).
+    ActivityEachProcess(bool),
 }
 
 /// A number as it is written in the file: what was clicked to, and not the
@@ -742,6 +745,7 @@ impl Pick {
             Pick::ExtendedPalette(on) => one("terminal", "extended_palette", Setting::Bool(*on)),
             Pick::SidebarSwipe(mode) => one("", "sidebar_swipe", Setting::Text(mode.word().to_string())),
             Pick::ActivityIdle(on) => one("", "activity_idle", Setting::Bool(*on)),
+            Pick::ActivityEachProcess(on) => one("", "activity_each_process", Setting::Bool(*on)),
         }
     }
 

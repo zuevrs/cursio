@@ -387,6 +387,9 @@ pub enum Command {
     /// The list of what goes on (the eye of the vertical tabs) also keeps a tab where a program runs and one where a program ended until it
     /// is seen, or goes back to the agents and what rang: the switch of Settings, Rail, saved the same way (`activity_idle`, `build117`, t1).
     ToggleActivityIdle,
+    /// A tab of the list of what goes on with several busy panes has a line for each of them, or is one row again: the switch of Settings,
+    /// Rail, saved the same way (`activity_each_process`, `build117`, t2).
+    ToggleEachProcess,
 }
 
 impl Command {
@@ -547,6 +550,7 @@ impl Command {
         Command::ChangeCursorBlinkInterval,
         Command::ToggleExtendedPalette,
         Command::ToggleActivityIdle,
+        Command::ToggleEachProcess,
     ];
 
     pub fn title(self) -> &'static str {
@@ -707,6 +711,7 @@ impl Command {
             Command::ChangeCursorBlinkInterval => "Change cursor blink interval",
             Command::ToggleExtendedPalette => "Enable extended palette",
             Command::ToggleActivityIdle => "Toggle idle processes in activity",
+            Command::ToggleEachProcess => "Toggle each process in tabs",
         }
     }
 
@@ -888,6 +893,7 @@ impl Command {
             | Command::ChangeOptionKeyBehavior
             | Command::ChangeCursorBlinkInterval
             | Command::ToggleActivityIdle
+            | Command::ToggleEachProcess
             | Command::RestartShell => return None,
             Command::ZoomPane | Command::UnzoomPane => "zoom-pane",
             Command::PopOutPane | Command::ReturnPaneToSplit => "pop-out-pane",
@@ -1095,6 +1101,7 @@ impl Command {
             Command::ChangeCursorBlinkInterval => "cursor blink interval speed milliseconds ms slow fast custom rate delay time between blinks caret terminal",
             Command::ToggleExtendedPalette => "toggle extended palette 256 colours colors cube greys grays ansi xterm generate palette-generate terminal look theme",
             Command::ToggleActivityIdle => "idle processes activity eye only what the agents do vertical tabs list program running ended finished quiet seen shell switch",
+            Command::ToggleEachProcess => "each process tabs activity eye vertical list panes busy line under the name agent program running one row for each pane switch",
         }
     }
 }

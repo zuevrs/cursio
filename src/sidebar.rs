@@ -191,6 +191,32 @@ pub struct Row {
     /// What a tab with no agent in it has going on, as far as the list of what goes on is told (`activity_idle`, `build117` t1). The window
     /// fills it only while that switch is on and the eye is; with either off every row says `Nothing` and the list is what it always was.
     pub idle: Idle,
+    /// The busy panes of the tab, one for each, for the list of what goes on while `activity_each_process` is on (`build117` t2): the window
+    /// fills it only then and only for a tab with more than one pane busy, and `each_of` is what a row lists.
+    pub each: Vec<Each>,
+}
+
+/// One busy pane of a tab, as the line under the tab's name says it: a pane the window knows is busy, what it is, and how it stands.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Each {
+    /// The pane, which a press on its line asks the window for.
+    pub pane: u32,
+    /// What the pane is: the agent's name, or the program that runs in it, or `Shell` for a shell that rang.
+    pub title: String,
+    /// How it stands, in the words of the tab's own second line.
+    pub words: String,
+    /// The one mark of how it stands, the dot or the ring that turns; none for a pane that has said nothing.
+    pub status: Option<crate::mark::Status>,
+    /// The pane that has the keyboard in its tab.
+    pub focused: bool,
+}
+
+/// The least number of busy panes for a row to list them one by one: with one the row says what it always said (its second line).
+pub const EACH_LEAST: usize = 2;
+
+/// The lines that a row has under its name: the busy panes when there are `EACH_LEAST` of them, and none otherwise.
+pub fn each_of(row: &Row) -> &[Each] {
+    if row.each.len() >= EACH_LEAST { &row.each } else { &[] }
 }
 
 /// What goes on in a tab that has no agent in it, for the list of what goes on (`activity_idle`). The name is the program's, as a person
@@ -215,6 +241,23 @@ impl Idle {
             Idle::Nothing => None,
             Idle::Running(name) => Some(format!("Running {name}")),
             Idle::Ended(name) => Some(format!("Ended {name}")),
+        }
+    }
+
+    /// The program's name, for the line of a pane that has one.
+    pub fn name(&self) -> Option<&str> {
+        match self {
+            Idle::Nothing => None,
+            Idle::Running(name) | Idle::Ended(name) => Some(name),
+        }
+    }
+
+    /// How it stands, in one word, for the line of a pane.
+    pub fn state_word(&self) -> Option<&'static str> {
+        match self {
+            Idle::Nothing => None,
+            Idle::Running(_) => Some("Running"),
+            Idle::Ended(_) => Some("Ended"),
         }
     }
 
@@ -378,6 +421,9 @@ mod hostile_tests;
 // What a tab with no agent in it has going on, for the list of what goes on (`activity_idle`, `build117` t1).
 #[cfg(test)]
 mod idle_tests;
+// The lines of what each busy pane of a tab is doing (`activity_each_process`, `build117` t2).
+#[cfg(test)]
+mod each_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -409,6 +455,7 @@ mod tests {
             started_by: None,
             programs: 0,
             idle: Idle::Nothing,
+            each: Vec::new(),
         }
     }
 

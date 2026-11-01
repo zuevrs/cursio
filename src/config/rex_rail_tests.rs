@@ -103,3 +103,41 @@ fn the_reference_tells_activity_idle() {
         assert!(row.contains(word), "the row of activity_idle does not say {word}: {row}");
     }
 }
+
+// ---- t2: activity_each_process ----------------------------------------------------------------------------------------------------------------
+
+#[test]
+fn activity_each_process_is_off_until_the_person_turns_it_on() {
+    a_flat_switch_is_off_until_it_is_turned_on("activity_each_process", |config| config.activity_each_process);
+}
+
+#[test]
+fn the_switch_for_each_process_is_a_key_at_the_top_that_the_settings_write() {
+    a_flat_switch_is_written_at_the_top("activity_each_process", Pick::ActivityEachProcess, |config| config.activity_each_process);
+}
+
+#[test]
+fn a_wrong_word_for_activity_each_process_costs_that_key_and_not_the_file() {
+    a_wrong_word_costs_the_key_and_not_the_file("activity_each_process", |config| config.activity_each_process);
+}
+
+#[test]
+fn the_two_switches_of_the_list_of_what_goes_on_are_two_keys_that_do_not_know_each_other() {
+    let both = Config::parse("activity_idle = true\nactivity_each_process = false\n").unwrap();
+    assert!(both.activity_idle && !both.activity_each_process);
+    let other = Config::parse("activity_each_process = true\n").unwrap();
+    assert!(other.activity_each_process && !other.activity_idle);
+    // One pick writes one key and leaves the other where it was.
+    let start = "activity_idle = true\n";
+    let written = apply(start, &Pick::ActivityEachProcess(true).changes()).unwrap();
+    let config = Config::parse(&written).unwrap();
+    assert!(config.activity_idle && config.activity_each_process, "{written}");
+}
+
+#[test]
+fn the_reference_tells_activity_each_process() {
+    let row = reference_row("activity_each_process");
+    for word in ["`false`", "the eye", "more than one pane is busy", "one quiet line under it for each busy pane", "gives that pane the keyboard", "one row as ever", "the full list", "Settings, Rail", "`Toggle each process in tabs`"] {
+        assert!(row.contains(word), "the row of activity_each_process does not say {word}: {row}");
+    }
+}

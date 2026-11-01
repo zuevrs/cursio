@@ -353,6 +353,10 @@ mod dock_count;
 // The tabs that the list of what goes on keeps for a program that runs in them or ended in them unseen, when `activity_idle` is on
 // (`build117`, t1).
 mod idle_tabs;
+// The lines of what each busy pane of a tab is doing, under its name in the list of what goes on (`activity_each_process`, `build117` t2).
+mod each_rows;
+#[cfg(all(test, feature = "offscreen"))]
+mod each_rows_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod idle_tabs_tests;
 // The number of a pane on the clipboard, as `cursio ps` prints it: the palette's command and the pane menu's line (`build105`, t5).

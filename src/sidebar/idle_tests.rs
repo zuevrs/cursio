@@ -3,7 +3,7 @@
 
 use super::*;
 
-fn row(tab: u64, machine: Option<&str>, idle: Idle) -> Row {
+pub(super) fn row(tab: u64, machine: Option<&str>, idle: Idle) -> Row {
     Row {
         tab,
         place: tab as usize,
@@ -24,6 +24,7 @@ fn row(tab: u64, machine: Option<&str>, idle: Idle) -> Row {
         started_by: None,
         programs: 0,
         idle,
+        each: Vec::new(),
     }
 }
 

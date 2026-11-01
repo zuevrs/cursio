@@ -70,3 +70,33 @@ fn a_search_for_the_words_of_the_switch_finds_its_row_on_the_rail_page(cx: &mut 
     cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.open_result(0, window, cx))).unwrap();
     assert!(said(cx, &view).contains("page: rail\n"), "{}", said(cx, &view));
 }
+
+// ---- t2: the lines of the busy panes -----------------------------------------------------------------------------------------------------------
+
+#[gpui_kit::test]
+fn the_switch_for_each_process_is_off_to_begin_with_stands_under_the_first_and_a_press_picks_its_key(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = settings_window(cx, Page::Rail, &Config::default());
+    let (picked, _listening) = listen(cx, &view);
+    let boxes = drawn(cx, handle);
+    let (idle, each) = (boxes.at("activity-idle"), boxes.at("activity-each-process"));
+    assert!(idle.bottom() <= each.y + 1.0, "the second switch is under the first: {idle:?} {each:?}");
+    assert!(said(cx, &view).contains("activity each process: off"), "{}", said(cx, &view));
+    click(cx, handle, "activity-each-process");
+    assert_eq!(*picked.borrow(), [Pick::ActivityEachProcess(true)], "a press says only its own key");
+    let on = Config { activity_each_process: true, ..Config::default() };
+    cx.update_window(handle, |_, _, cx| view.update(cx, |view, cx| view.show(&on, ThemeChoice::Auto, cx))).unwrap();
+    drawn(cx, handle);
+    assert!(said(cx, &view).contains("activity each process: on"), "{}", said(cx, &view));
+    assert!(said(cx, &view).contains("activity idle: off"), "the other switch is not touched: {}", said(cx, &view));
+    click(cx, handle, "activity-each-process");
+    assert_eq!(*picked.borrow(), [Pick::ActivityEachProcess(true), Pick::ActivityEachProcess(false)]);
+}
+
+#[gpui_kit::test]
+fn a_search_for_the_words_of_each_process_finds_its_row(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
+    for typed in ["each process", "busy panes", "line for each pane"] {
+        let rows = found(cx, handle, &view, typed);
+        assert!(rows.contains(&"rail/Each process in a tab".to_string()), "{typed:?} finds the row: {rows:?}");
+    }
+}
