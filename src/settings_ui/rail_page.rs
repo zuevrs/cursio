@@ -33,6 +33,7 @@ impl SettingsView {
         );
         let outside = self.switch("rail-outside", config.rail.outside, Pick::RailOutside, cx);
         let activity_idle = self.switch("activity-idle", config.activity_idle, Pick::ActivityIdle, cx);
+        let activity_each = self.switch("activity-each-process", config.activity_each_process, Pick::ActivityEachProcess, cx);
         let middle = named(
             widgets::button("rail-position-middle", "Middle", Kind::Secondary, self.theme)
                 .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::RailMiddle))),
@@ -60,12 +61,18 @@ impl SettingsView {
                 outside,
             ),
             Item::Heading("Vertical tabs"),
-            Item::About("The eye at the top of the list shows only the tabs where something goes on. These say what counts as that."),
+            Item::About("The eye at the top of the list shows only the tabs where something goes on. These say what counts as that, and how a tab shows it."),
             self.row(
                 "Idle processes in activity",
                 "Also a tab with a program running, and one whose program ended until you see it",
                 "activity idle processes eye only what the agents do vertical tabs list program running ended finished quiet seen shell cargo make npm build server",
                 activity_idle,
+            ),
+            self.row(
+                "Each process in a tab",
+                "A tab with several busy panes has a line for each of them under its name",
+                "each process tab panes busy line under the name vertical tabs list activity eye agent program running one row for each pane several",
+                activity_each,
             ),
         ]
     }

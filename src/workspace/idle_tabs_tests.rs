@@ -397,7 +397,7 @@ fn a_window_of_another_computer_lists_its_tabs_the_same_way(cx: &mut TestAppCont
 fn turning_the_switch_off_lets_go_of_what_was_kept_and_a_new_window_has_seen_nothing(cx: &mut TestAppContext) {
     let _clock = widgets::step_clock_in_test();
     crate::notify::pretend_active(Some(true));
-    let (_guard, handle, workspace) = tabs_with(cx, true, &[FRONT, BEHIND]);
+    let (guard, handle, workspace) = tabs_with(cx, true, &[FRONT, BEHIND]);
     runs_for(cx, handle, &workspace, BEHIND, "cargo", 10);
     finished(cx, handle, &workspace, BEHIND);
     assert_eq!(listed(cx, &workspace), [1]);
@@ -405,7 +405,9 @@ fn turning_the_switch_off_lets_go_of_what_was_kept_and_a_new_window_has_seen_not
     cx.update(|cx| workspace.update(cx, |ws, cx| ws.apply_config(&off, cx)));
     assert_eq!(listed(cx, &workspace), Vec::<usize>::new());
     assert!(cx.update(|cx| workspace.read(cx).sidebar.idle.is_empty()), "nothing is kept with the switch off");
-    // A window that is made new knows nothing of what ended before (the mark is in memory only).
+    // A window that is made new knows nothing of what ended before (the mark is in memory only). The lock of the windows is let go first: a
+    // second window asks for it again.
+    drop(guard);
     let (_guard2, handle2, fresh) = tabs_with(cx, true, &[FRONT, BEHIND]);
     run_in(cx, &fresh, BEHIND, "zsh");
     tick(cx, handle2, &fresh);

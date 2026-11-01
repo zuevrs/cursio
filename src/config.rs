@@ -2725,6 +2725,10 @@ pub struct Config {
     /// Off unless the file says on: the list is then agents and what rang, as it always was. What was seen is this window's own and is not
     /// kept when it closes.
     pub activity_idle: bool,
+    /// Whether a tab of the list of what goes on where more than one pane is busy is listed as its name with one quiet line under it for each
+    /// busy pane (`build117`, t2; `workspace/each_rows.rs`). Off unless the file says on: a tab is one row, and what the pane that speaks for
+    /// it does is its second line, as it always was. The full list (the eye off) has a line a tab either way.
+    pub activity_each_process: bool,
 }
 
 impl Config {
@@ -2884,6 +2888,7 @@ impl Default for Config {
             focus_follows_mouse: false,
             sidebar_swipe: SidebarSwipe::Off,
             activity_idle: false,
+            activity_each_process: false,
         }
     }
 }
@@ -3340,6 +3345,12 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # for a moment, or you clicked its row. Off: the list is the agents and what rang, as it always was. What you have seen is
 # kept by the window and not when it closes.
 # activity_idle = false
+
+# Whether a tab of that list where more than one pane is busy (an agent in it, a pane that rang, a program that runs) is
+# listed as its name with one quiet line under it for each busy pane: a dot, what the pane is, and how it stands. A press
+# on a line picks the tab and gives that pane the keyboard. Off: a tab is one row, and the pane that speaks for it is its
+# second line, as it always was. The full list, with the eye off, has a line for each tab either way.
+# activity_each_process = false
 
 # The command palette (Shift-Command-P) starts coding agents in a new tab, or
 # beside the current pane with Command-Return. The usual ones (claude, codex,

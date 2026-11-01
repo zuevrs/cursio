@@ -254,6 +254,10 @@ impl Workspace {
             }
             cx.notify();
         }
+        if new.activity_each_process != old.activity_each_process {
+            // The tabs that have several busy panes are listed with a line for each, or as one row (`each_rows.rs`).
+            cx.notify();
+        }
         if (new.font.size - old.font.size).abs() > f32::EPSILON {
             self.default_font_size = new.font.size.clamp(FONT_MIN, FONT_MAX);
             self.set_font_size(self.default_font_size, cx);

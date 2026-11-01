@@ -31,6 +31,7 @@ fn tabs(count: usize) -> Vec<Row> {
             started_by: None,
             programs: 0,
             idle: Default::default(),
+            each: Vec::new(),
         })
         .collect()
 }

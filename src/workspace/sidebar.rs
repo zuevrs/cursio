@@ -12,7 +12,7 @@ use model::Row;
 const HEADING: f32 = 28.0;
 const MACHINE: f32 = 32.0;
 /// How much of the column is left clear on each side of the rows (from the model).
-const SIDE: f32 = model::INSET;
+pub(super) const SIDE: f32 = model::INSET;
 /// How wide the edge is that is taken to make the column wider or narrower.
 const EDGE: f32 = 6.0;
 /// How tall the foot of the column is (the way to a new tab), and how much room the list of the tabs keeps under its last row.
@@ -40,7 +40,7 @@ pub(super) fn row_in_view(top: f32, height: f32, view_top: f32, view_height: f32
 
 /// The ink of the second line of a tab. What asks for the person or failed says so in its own colour; the rest is quiet. The line is WORDS (11.5 points,
 /// read at 4.5 to 1), so it takes the colour of the state's words (`Status::word_colour`) and not the colour of its dot, which is made to be seen at 3 to 1.
-fn second_line_ink(status: Option<mark::Status>, theme: Theme) -> gpui_kit::Hsla {
+pub(super) fn second_line_ink(status: Option<mark::Status>, theme: Theme) -> gpui_kit::Hsla {
     match status {
         Some(status @ (mark::Status::Needs | mark::Status::Failed)) => status.word_colour(theme),
         _ => theme.text_dim,
@@ -370,6 +370,10 @@ fn ghost_height(ghost: &tab_ops::Leaving) -> f32 {
 impl Workspace {
     /// How high the row of this tab is in the list now.
     pub(super) fn side_row_height(&self, row: &Row, _cx: &gpui_kit::App) -> f32 {
+        // A tab that lists its busy panes is its name on one line, and the lines are under it (`side_each_height`).
+        if !model::each_of(row).is_empty() {
+            return row_height(false, false);
+        }
         let room = super::tab_facts::room_for(self.sidebar.width.map_or(model::WIDTH, model::clamp_width));
         let with_facts = !crate::facts::line(&row.facts, self.config.tab_facts, room).is_empty();
         row_height(self.sidebar.activity, with_facts)
@@ -407,7 +411,7 @@ impl Workspace {
                             .text_color(if row.front { theme.text } else { theme.text_dim })
                             .child(SharedString::from(row.title.clone())),
                     )
-                    .when(self.sidebar.activity, |this| {
+                    .when(self.sidebar.activity && model::each_of(row).is_empty(), |this| {
                         this.child(
                             div()
                                 .truncate()
@@ -648,6 +652,8 @@ impl Workspace {
                 // What a tab with no agent in it has going on, for the list of what goes on (`activity_idle`, `idle_tabs.rs`): nothing unless the
                 // switch and the eye are both on.
                 let (idle, idle_held) = if agent_count == 0 { self.tab_idle(&leaves) } else { Default::default() };
+                // One line for each busy pane under the name, where the switch asks for them and more than one is busy (`each_rows.rs`).
+                let each = self.tab_each(tab.focused, &leaves, &badges, &agents);
                 // Why the pane that speaks for the tab waits for the person, where the window knows: the bare `Needs you` says it (`reason.rs`).
                 let reason = lead.and_then(|badge| self.reason_of_pane(badge.pane)).filter(|_| look == rail::Look::Waiting);
                 let second = match agent {
@@ -685,6 +691,7 @@ impl Workspace {
                     started_by: self.tab_started_by(ix, cx),
                     programs: self.tab_programs_inside(ix, &agents, cx),
                     idle,
+                    each,
                     title,
                 }
             })
@@ -762,7 +769,7 @@ impl Workspace {
         // What the tab says of itself goes under what the row says, as a quiet line, when there is something to say.
         // The dot of a branch with changes is a fact and not a call for the person, so here it has the quiet colour: the one
         // coloured mark of a row is its status (a failing check keeps its colour).
-        let facts_pieces = if renaming {
+        let facts_pieces = if renaming || !model::each_of(row).is_empty() {
             Vec::new()
         } else {
             let room = super::tab_facts::room_for(self.sidebar.width.map_or(model::WIDTH, model::clamp_width));
@@ -1381,7 +1388,8 @@ impl Workspace {
                         };
                         want += narrowing(None);
                         for at in &group.rows {
-                            let height = self.side_row_height(&rows[*at], cx);
+                            // The row and the lines of its busy panes under it are one thing to scroll to.
+                            let height = self.side_row_height(&rows[*at], cx) + self.side_each_height(&rows[*at]);
                             if rows[*at].front {
                                 front_at = Some((want - LIST_END, height));
                             }
@@ -1476,11 +1484,24 @@ impl Workspace {
                             if renaming || row_in_view(y, height, view_top, view_height) {
                                 flush_spacer(&mut list, &mut spacer);
                                 let look = looks.get(rows[*at].place).copied().unwrap_or_default();
-                                list.push(self.side_row(&rows[*at], activity, afters[*at].as_deref(), look, window, cx));
+                                // A tab that lists its busy panes has its name on one line: the second line is what the lines under it say.
+                                let two = activity && model::each_of(&rows[*at]).is_empty();
+                                list.push(self.side_row(&rows[*at], two, afters[*at].as_deref(), look, window, cx));
                             } else {
                                 spacer += height;
                             }
                             y += height;
+                            // The lines of its busy panes, as one group under it.
+                            let under = self.side_each_height(&rows[*at]);
+                            if under > 0.0 {
+                                if row_in_view(y, under, view_top, view_height) {
+                                    flush_spacer(&mut list, &mut spacer);
+                                    list.push(self.side_each(&rows[*at], window, cx));
+                                } else {
+                                    spacer += under;
+                                }
+                                y += under;
+                            }
                             for ghost in ghosts(Some(rows[*at].tab)) {
                                 let h = ghost_height(ghost);
                                 if row_in_view(y, h, view_top, view_height) {
