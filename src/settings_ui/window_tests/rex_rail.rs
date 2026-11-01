@@ -45,7 +45,7 @@ fn the_row_stands_under_the_note_of_the_eye_in_a_card_after_the_five_rows_of_the
     let (_guard, handle, view) = settings_window(cx, Page::Rail, &Config::default());
     let boxes = drawn(cx, handle);
     let (first, second) = (boxes.at("settings-card-0"), boxes.at("settings-card-1"));
-    assert!(!boxes.has("settings-card-2"), "two cards: the rail's five rows and the vertical tabs' rows");
+    assert!(boxes.has("settings-card-2") && !boxes.has("settings-card-3"), "three cards: the rail's five rows, the vertical tabs' rows and the tabs' rows");
     let (outside, switch) = (boxes.at("rail-outside"), boxes.at("activity-idle"));
     assert!(outside.bottom() <= first.bottom() + 1.0 && first.bottom() <= second.y + 1.0, "the five rows of the rail are in the first card: {outside:?} {first:?} {second:?}");
     assert!(switch.y >= second.y && switch.bottom() <= second.bottom() + 1.0, "the switch is in the second: {switch:?} {second:?}");
@@ -148,6 +148,44 @@ fn a_search_for_the_words_of_the_icon_colour_finds_its_row(cx: &mut TestAppConte
     for typed in ["tab icon colour", "grey icons", "active panes"] {
         let rows = found(cx, handle, &view, typed);
         assert!(rows.iter().any(|row| row.ends_with("/Tab icon colour")), "{typed:?} finds the row: {rows:?}");
+    }
+}
+
+// ---- t4: the strip that fills ---------------------------------------------------------------------------------------------------------------
+
+#[gpui_kit::test]
+fn the_switch_for_the_strip_is_off_to_begin_with_stands_in_a_card_of_its_own_says_what_it_leaves_and_a_press_picks_its_key(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = settings_window(cx, Page::Rail, &Config::default());
+    let (picked, _listening) = listen(cx, &view);
+    let rows = rows_under_the_heading(cx, handle, &view);
+    let (title, detail) = rows.iter().find(|(title, _)| *title == "Fill the strip").cloned().expect("the page has the row");
+    assert_eq!(title, "Fill the strip");
+    let detail = detail.expect("the row says what it does");
+    assert!(detail.contains("along the top") && detail.contains("list at the side is not changed"), "the row says that the vertical list is left alone: {detail}");
+    let boxes = super::agent_list::scrolled_to(cx, handle, &view, "tabs-fill");
+    let (each, fill, card) = (boxes.at("activity-each-process"), boxes.at("tabs-fill"), boxes.at("settings-card-2"));
+    assert!(boxes.has("settings-header-tabs"), "the heading of the tabs is drawn");
+    assert!(each.bottom() <= fill.y, "the switch is under the rows of the vertical tabs: {each:?} {fill:?}");
+    assert!(fill.y >= card.y && fill.bottom() <= card.bottom() + 1.0, "the switch is in the card of its own: {fill:?} {card:?}");
+    assert!(said(cx, &view).contains("tabs fill: off"), "{}", said(cx, &view));
+    click(cx, handle, "tabs-fill");
+    assert_eq!(*picked.borrow(), [Pick::TabsFill(true)], "a press says only its own key");
+    let on = Config { tabs_fill: true, ..Config::default() };
+    cx.update_window(handle, |_, _, cx| view.update(cx, |view, cx| view.show(&on, ThemeChoice::Auto, cx))).unwrap();
+    drawn(cx, handle);
+    assert!(said(cx, &view).contains("tabs fill: on"), "{}", said(cx, &view));
+    assert!(said(cx, &view).contains("activity each process: off"), "the other switches are not touched: {}", said(cx, &view));
+    super::agent_list::scrolled_to(cx, handle, &view, "tabs-fill");
+    click(cx, handle, "tabs-fill");
+    assert_eq!(*picked.borrow(), [Pick::TabsFill(true), Pick::TabsFill(false)]);
+}
+
+#[gpui_kit::test]
+fn a_search_for_the_words_of_the_strip_finds_its_row(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
+    for typed in ["fill the strip", "tabs stretch", "equal width"] {
+        let rows = found(cx, handle, &view, typed);
+        assert!(rows.contains(&"rail/Fill the strip".to_string()), "{typed:?} finds the row: {rows:?}");
     }
 }
 

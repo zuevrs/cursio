@@ -2757,6 +2757,10 @@ pub struct Config {
     /// When the icon of a tab shows its colour (`build117`, t3; `mark::colour_shows`): `always` unless the file says another word. `agent_icons`
     /// is how colourful an icon is when it shows, and this is when it does, in the strip, the list of tabs and the overview alike.
     pub tab_icon_colour: TabIconColour,
+    /// Whether the tabs of the strip stretch to share the room between its left end and the buttons, all of one width from the least a tab has to
+    /// its most (`build117`, t4; `tabs::fill_width`). Off unless the file says on: a tab is as wide as its name needs, as it always was. The list of
+    /// tabs at the side has no strip and is not changed by it.
+    pub tabs_fill: bool,
 }
 
 impl Config {
@@ -2918,6 +2922,7 @@ impl Default for Config {
             activity_idle: false,
             activity_each_process: false,
             tab_icon_colour: TabIconColour::default(),
+            tabs_fill: false,
         }
     }
 }
@@ -3386,6 +3391,11 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # in front) or "never". An icon with no colour is the quiet tile with its picture in a muted grey. agent_icons says how
 # colourful an icon is when it shows, and "plain" has no colour to take away.
 # tab_icon_colour = "always"
+
+# Whether the tabs of the strip along the top stretch to share the room between its left end and the buttons, all of one
+# width, from the least a tab has to its most. Off: a tab is as wide as its name needs. The list of tabs at the side has no
+# strip, and this changes nothing there.
+# tabs_fill = false
 # The command palette (Shift-Command-P) starts coding agents in a new tab, or
 # beside the current pane with Command-Return. The usual ones (claude, codex,
 # gemini, opencode, cursor-agent, aider, amp, droid, crush, goose) are listed

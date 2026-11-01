@@ -262,6 +262,10 @@ impl Workspace {
             // The icons of the tabs show their colour as the rule says (`mark::colour_shows`).
             cx.notify();
         }
+        if new.tabs_fill != old.tabs_fill {
+            // The tabs of the strip stretch to share its room, or are as wide as their names need (`tabs::fill_width`).
+            cx.notify();
+        }
         if (new.font.size - old.font.size).abs() > f32::EPSILON {
             self.default_font_size = new.font.size.clamp(FONT_MIN, FONT_MAX);
             self.set_font_size(self.default_font_size, cx);

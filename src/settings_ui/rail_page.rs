@@ -17,6 +17,11 @@ pub(super) const EACH_ROW: (&str, &str, &str) = (
     "A tab with several busy panes has a line for each of them under its name",
     "each process tab panes busy line under the name vertical tabs list activity eye agent program running one row for each pane several",
 );
+pub(super) const FILL_ROW: (&str, &str, &str) = (
+    "Fill the strip",
+    "Tabs along the top share its room; the list at the side is not changed",
+    "fill strip tabs stretch equal same width wide share room along the top horizontal vertical list no strip",
+);
 pub(super) const COLOUR_ROW: (&str, &str, &str) = (
     "Tab icon colour",
     "Plain icons have no colour to take away",
@@ -36,6 +41,7 @@ impl SettingsView {
         said += &format!("  activity idle: {}\n", word(config.activity_idle));
         said += &format!("  activity each process: {}\n", word(config.activity_each_process));
         said += &format!("  tab icon colour: {}\n", config.tab_icon_colour.word());
+        said += &format!("  tabs fill: {}\n", word(config.tabs_fill));
         said
     }
 
@@ -67,6 +73,7 @@ impl SettingsView {
         let outside = self.switch("rail-outside", config.rail.outside, Pick::RailOutside, cx);
         let activity_idle = self.switch("activity-idle", config.activity_idle, Pick::ActivityIdle, cx);
         let activity_each = self.switch("activity-each-process", config.activity_each_process, Pick::ActivityEachProcess, cx);
+        let tabs_fill = self.switch("tabs-fill", config.tabs_fill, Pick::TabsFill, cx);
         let middle = named(
             widgets::button("rail-position-middle", "Middle", Kind::Secondary, self.theme)
                 .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::RailMiddle))),
@@ -97,6 +104,8 @@ impl SettingsView {
             Item::About("The eye at the top of the list shows only the tabs where something goes on. These say what counts as that, and how a tab shows it."),
             self.row(IDLE_ROW.0, IDLE_ROW.1, IDLE_ROW.2, activity_idle),
             self.row(EACH_ROW.0, EACH_ROW.1, EACH_ROW.2, activity_each),
+            Item::Heading("Tabs"),
+            self.row(FILL_ROW.0, FILL_ROW.1, FILL_ROW.2, tabs_fill),
         ]
     }
 }
