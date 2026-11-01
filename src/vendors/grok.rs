@@ -82,6 +82,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     lacks_question_tool: false,
     // No way is known to be right: its homepage is where to look.
     install: &[],
+    sign_in: "grok",
 };
 
 impl VendorHooks for GrokHooks {

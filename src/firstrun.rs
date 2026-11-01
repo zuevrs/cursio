@@ -346,15 +346,9 @@ pub fn install_line(agent: Agent) -> Option<&'static str> {
 /// What is typed into a terminal pane to sign in: the agent's own program, and the way it has to be told. The person goes through
 /// it there; Cursio sees nothing of it.
 pub fn sign_in_line(agent: Agent) -> String {
-    match agent {
-        Agent::Claude => "claude auth login",
-        Agent::Codex => "codex login",
-        Agent::Cursor => "cursor-agent login",
-        Agent::OpenCode => "opencode auth login",
-        // These have no command for it: they ask on their first screen, or have a command inside (`/login`).
-        Agent::Gemini | Agent::Grok | Agent::Pi | Agent::Omp | Agent::Dsh => agent.word(),
-    }
-    .to_string()
+    // The card holds it (`VendorSpec::sign_in`): Claude Code, Codex, Cursor Agent and OpenCode have a command for it, and the others ask on their
+    // first screen or have a command inside (`/login`), so what is typed for them is the program.
+    agent.spec().sign_in.to_string()
 }
 
 /// What to tell the person once the sign-in is in a pane. The first screen comes back by itself when the program of that pane ends

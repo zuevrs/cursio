@@ -109,6 +109,7 @@ pub const SPEC: VendorSpec = VendorSpec {
         super::first_hour::InstallWay { label: "curl", line: "curl -fsSL https://claude.ai/install.sh | bash" },
         super::first_hour::InstallWay { label: "npm", line: "npm install -g @anthropic-ai/claude-code" },
     ],
+    sign_in: "claude auth login",
 };
 
 /// What the words of a Claude Code start line mean for its power (`power`). In its default mode Claude asks before it changes anything

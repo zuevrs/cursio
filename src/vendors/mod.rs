@@ -51,6 +51,8 @@ mod by_name_tests;
 mod adapter_pin_tests;
 #[cfg(test)]
 mod install_tests;
+#[cfg(test)]
+mod sign_in_tests;
 
 // The default look is asked for by the window's effort card (and by the tests), never by the headless server.
 #[cfg_attr(not(feature = "gui"), allow(unused_imports))]
@@ -270,6 +272,9 @@ pub struct VendorSpec {
     /// The first screen, the Thread's band of an agent that is not installed and the Agents page all read this one list, in this order, and the
     /// first line is the one that `Install in a terminal` types. Empty where no way is known to be right: the homepage is where to look.
     pub install: &'static [first_hour::InstallWay],
+    /// The line that is typed into a Terminal to sign in to the agent (`firstrun::sign_in_line` reads it): its own program, and the way it has to be
+    /// told where it has one (`claude auth login`); where it has none it asks on its first screen, and the line is only the program.
+    pub sign_in: &'static str,
 }
 
 /// How an agent takes the tool servers of a session.
