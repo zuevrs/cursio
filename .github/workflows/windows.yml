@@ -48,7 +48,7 @@ jobs:
     if: vars.CI_RUNS_ON == '' || github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '["ubuntu-24.04"]') }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           # The run's token stays out of .git/config: cargo runs the build scripts of every crate, and none of them needs it.
           persist-credentials: false
@@ -56,7 +56,7 @@ jobs:
         if: runner.environment == 'self-hosted'
         run: bash release/runner/wait_quiet.sh
       # GitHub's machines have no compiler of ours: the action installs it, and the Windows standard library with it (`targets`).
-      - uses: dtolnay/rust-toolchain@master
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
         if: runner.environment == 'github-hosted'
         with:
           toolchain: ${{ env.RUST_VERSION }}
@@ -75,7 +75,7 @@ jobs:
             echo "::warning::there is no mbx shim at $shim: the check goes on with plain cargo"
           fi
           rustup target add x86_64-pc-windows-msvc
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         if: runner.environment == 'github-hosted'
         with:
           key: windows-check
@@ -97,7 +97,7 @@ jobs:
         run: bash release/windows/ratchet.sh
       - name: What cargo said
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: windows-check-output
           path: target/windows-check/windows-*.txt
@@ -117,16 +117,16 @@ jobs:
         # Git for Windows' bash: the hosted image has it, and the small PC gets it from release/windows/setup_pc.ps1.
         shell: bash
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
       # GitHub's machines have no compiler of ours. The small PC has its own, put there by setup_pc.ps1, and keeps it.
-      - uses: dtolnay/rust-toolchain@master
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
         if: runner.environment == 'github-hosted'
         with:
           toolchain: ${{ env.RUST_VERSION }}
           components: clippy
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         if: runner.environment == 'github-hosted'
         with:
           key: windows

@@ -213,6 +213,36 @@ fn no_workflow_uses_pull_request_target() {
     }
 }
 
+/// An action that is not ours (`./` is) is named by the commit that was read, with the version beside it as a comment, never by a tag or a
+/// branch: a maintainer's account can move a tag after the audit, and a job on our own Mac or the one that signs would run what it was moved
+/// to (b558, his form `old_security`). Dependabot keeps the pins fresh and reads the comment to name the version it proposes.
+#[test]
+fn every_action_that_is_not_ours_is_named_by_a_commit_with_its_version_beside_it() {
+    let mut seen = 0;
+    for (path, text) in workflows() {
+        for (at, line) in text.lines().enumerate() {
+            let trimmed = line.trim_start();
+            let Some(rest) = trimmed.strip_prefix("- uses:").or_else(|| trimmed.strip_prefix("uses:")) else { continue };
+            seen += 1;
+            let (value, comment) = rest.split_once(" #").map(|(value, comment)| (value.trim(), comment.trim())).unwrap_or((rest.trim(), ""));
+            if value.starts_with("./") {
+                continue;
+            }
+            let number = at + 1;
+            let (name, pin) = value.split_once('@').unwrap_or_else(|| panic!("{path}:{number}: `{value}` has no ref"));
+            assert!(
+                pin.len() == 40 && pin.bytes().all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte)),
+                "{path}:{number}: `{name}@{pin}` is a tag or a branch; name the commit (40 lowercase hex digits, read with `gh api repos/{name}/commits/{pin}`) and put the version after it as `# v1.2.3`"
+            );
+            assert!(
+                comment.strip_prefix('v').and_then(|rest| rest.chars().next()).is_some_and(|first| first.is_ascii_digit()),
+                "{path}:{number}: `{name}` is pinned with no version beside it (`# v1.2.3`): `{comment}`"
+            );
+        }
+    }
+    assert!(seen >= 20, "the reader found {seen} `uses:` lines of the workflows; there were twenty when the actions were pinned");
+}
+
 /// The events under `on:` (block form only: a file that writes them in another form is not understood by this reader, and says so).
 fn events(path: &str, text: &str) -> Vec<String> {
     let mut out = Vec::new();
