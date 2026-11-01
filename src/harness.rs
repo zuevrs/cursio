@@ -2404,6 +2404,9 @@ impl Spread {
 /// Lays out and paints the window now, whether or not anyone is looking.
 fn draw_now(window: &AnyWindowHandle, cx: &mut gpui_kit::AsyncApp) {
     let _ = window.update(cx, |_, window, cx| {
+        // A picture has no scroll thumb that a move of a list of its own left behind, unless its scene is about the thumb (fix158 t5; `harness/thumb.rs`).
+        #[cfg(feature = "offscreen")]
+        thumb::keep_away(cx);
         #[cfg(feature = "offscreen")]
         let (began, cpu_began) = (std::time::Instant::now(), thread_cpu_ms());
         let needed = window.draw(cx);
@@ -3445,6 +3448,8 @@ mod tests {
 #[cfg(test)]
 mod waits_tests;
 
+#[cfg(any(feature = "offscreen", test))]
+mod thumb;
 mod strict;
 #[cfg(test)]
 mod controls_tests;
