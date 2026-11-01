@@ -1365,6 +1365,7 @@ impl SettingsView {
             + &self.describe_cursor()
             + &self.describe_scope()
             + &self.describe_scrolling()
+            + &self.describe_rail_and_tabs()
             + &self.describe_remote_echo()
             + &self.describe_cells()
             + &self.describe_room()
@@ -3861,7 +3862,10 @@ impl SettingsView {
                     "outside elsewhere iterm cursor vscode terminal ssh under the others with the app they run in",
                     None,
                 ),
-            ],
+            ]
+            .into_iter()
+            .chain(Self::pack_searchable(&[rail_page::IDLE_ROW, rail_page::EACH_ROW]))
+            .collect(),
             Page::Library => self.library_searchable(),
             Page::Tools => self.tools_searchable(),
             Page::Computers => {

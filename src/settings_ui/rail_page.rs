@@ -5,7 +5,34 @@
 
 use super::*;
 
+// What the rows of the pack "the rail and the tabs" (`build117`) say: the title, the line under it, and the words that find it. The rows and the
+// index that a search looks through (`searchable_of`) both read these, so that a row cannot be listed with one set of words and found by another.
+pub(super) const IDLE_ROW: (&str, &str, &str) = (
+    "Idle processes in activity",
+    "Also a tab with a program running, and one whose program ended until you see it; what you have seen is forgotten when the window closes",
+    "activity idle processes eye only what the agents do vertical tabs list program running ended finished quiet seen shell cargo make npm build server",
+);
+pub(super) const EACH_ROW: (&str, &str, &str) = (
+    "Each process in a tab",
+    "A tab with several busy panes has a line for each of them under its name",
+    "each process tab panes busy line under the name vertical tabs list activity eye agent program running one row for each pane several",
+);
 impl SettingsView {
+    /// The rows of this pack that a page has, as the index of a search lists them.
+    pub(super) fn pack_searchable(rows: &[(&'static str, &'static str, &'static str)]) -> Vec<(&'static str, String, &'static str, Option<&'static str>)> {
+        rows.iter().map(|(title, detail, words)| (*title, detail.to_string(), *words, None)).collect()
+    }
+
+    /// What the switches of this pack say, for tests and scripts (`describe`): one line for each, as the file has it.
+    pub(super) fn describe_rail_and_tabs(&self) -> String {
+        let config = &self.config;
+        let word = |on: bool| if on { "on" } else { "off" };
+        let mut said = String::new();
+        said += &format!("  activity idle: {}\n", word(config.activity_idle));
+        said += &format!("  activity each process: {}\n", word(config.activity_each_process));
+        said
+    }
+
     /// The five rows of the rail, in one card. Their titles, controls and the words that find them are what the Agents page had.
     pub(super) fn rail_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
         let config = &self.config;
@@ -62,18 +89,8 @@ impl SettingsView {
             ),
             Item::Heading("Vertical tabs"),
             Item::About("The eye at the top of the list shows only the tabs where something goes on. These say what counts as that, and how a tab shows it."),
-            self.row(
-                "Idle processes in activity",
-                "Also a tab with a program running, and one whose program ended until you see it",
-                "activity idle processes eye only what the agents do vertical tabs list program running ended finished quiet seen shell cargo make npm build server",
-                activity_idle,
-            ),
-            self.row(
-                "Each process in a tab",
-                "A tab with several busy panes has a line for each of them under its name",
-                "each process tab panes busy line under the name vertical tabs list activity eye agent program running one row for each pane several",
-                activity_each,
-            ),
+            self.row(IDLE_ROW.0, IDLE_ROW.1, IDLE_ROW.2, activity_idle),
+            self.row(EACH_ROW.0, EACH_ROW.1, EACH_ROW.2, activity_each),
         ]
     }
 }

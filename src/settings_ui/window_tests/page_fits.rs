@@ -14,7 +14,10 @@ fn a_page_whose_rows_all_fit_has_nothing_to_scroll_at_640_900_and_1000_points(cx
     // Notifications is not in this list since it has nine rows (the two of the banners' buttons, `Buttons on banners` and `Tell me when a
     // limit resets`, are what the seven of before were not): the body of 476 points that a window of 640 has no longer holds them, so the
     // page is measured in the next test, which says by how much it goes down.
-    for page in [Page::Computers, Page::Schedules, Page::Rail, Page::Dictation, Page::Projects, Page::Plugins] {
+    // Rail is not in it either (mended to the NEW fact of build117, t1, and said here on purpose): the vertical tabs' heading, note and two rows
+    // stand on its page now, and the tabs' three rows after them (the red run said 414 points down at 640), so it is longer than the window and is
+    // measured with the pages that are, in `a_page_that_is_longer_than_the_window_still_scrolls_by_what_does_not_fit`.
+    for page in [Page::Computers, Page::Schedules, Page::Dictation, Page::Projects, Page::Plugins] {
         for width in [640.0, 900.0, 1000.0] {
             let (_guard, handle, view) = settings_window(cx, page, &Config::default());
             let boxes = narrow(cx, handle, width, 900.0);
@@ -56,7 +59,7 @@ fn the_notifications_page_goes_down_by_no_more_than_the_new_row_from_900_points_
 #[gpui_kit::test]
 fn a_page_that_is_longer_than_the_window_still_scrolls_by_what_does_not_fit(cx: &mut TestAppContext) {
     // The measure is not blind: where the rows are more than the room, the page goes down by them, in a short window and in a tall one.
-    for (page, width, height) in [(Page::Appearance, 900.0, 600.0), (Page::Terminal, 900.0, 600.0), (Page::Shortcuts, 640.0, 600.0)] {
+    for (page, width, height) in [(Page::Appearance, 900.0, 600.0), (Page::Terminal, 900.0, 600.0), (Page::Shortcuts, 640.0, 600.0), (Page::Rail, 640.0, 900.0)] {
         let (_guard, handle, view) = settings_window(cx, page, &Config::default());
         let boxes = narrow(cx, handle, width, height);
         let body = boxes.at("settings-body");
