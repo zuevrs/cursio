@@ -129,7 +129,10 @@ pub fn make(bin: &Path, exe: &Path, disk: &dyn Disk) -> Result<Linked, Left> {
 pub fn in_front(bin: &Path, path: Option<&OsStr>) -> Option<String> {
     let path = path?.to_str().filter(|path| !path.is_empty())?;
     let bin = bin.to_str()?;
-    if path.split(':').next() == Some(bin) {
+    // Only the FIRST entry is compared (nothing is searched in the PATH here), so it is read as text up to the first colon and not cut into
+    // folders: `agents::path_dirs` would drop a relative first entry and answer for the next one, which is not what "in front already" means.
+    let first = path.find(':').map_or(path, |colon| &path[..colon]);
+    if first == bin {
         return None;
     }
     Some(format!("{bin}:{path}"))
