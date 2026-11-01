@@ -2823,6 +2823,14 @@ mod tests {
         true
     }
 
+    /// The program and the flags that a stand-in setup is started with (fix161 t7, b498): `sh -c`, with the hang-up at its default first. A test that is
+    /// run under `nohup` (a worker, a gate that has to outlive its terminal) has the hang-up IGNORED, and a signal that is ignored stays so in every program
+    /// that is started, so the stand-in's shell never heard the hang-up that `end_group` says first and was ended by the kill after `STOP_GRACE`: the call came
+    /// back at the grace and not before, and the test that bounds it by the grace failed. A person's setup is started by a window that has no signal
+    /// ignored, so the test is given what the window has. `perl` puts the default back and takes the place of itself with `sh` (the same process, so the same
+    /// number and session, which the setup's own `pre_exec` made it the leader of), as a `pre_exec` of the test's own would if the test could reach the command.
+    const HUP_AS_A_WINDOW_HAS_IT: (&str, &[&str]) = ("/usr/bin/perl", &["-e", "$SIG{HUP} = 'DEFAULT'; exec '/bin/sh', '-c', $ARGV[0]", "--"]);
+
     /// Runs `command` as a setup on a thread of its own with `stop`, and gives the leader's number and what the call answers.
     fn setup_in_background(
         dir: &Path,
@@ -2835,7 +2843,8 @@ mod tests {
         let (answer, heard) = std::sync::mpsc::channel();
         let (stop, command) = (stop.clone(), format!("echo $$ > {}; {command}", said.display()));
         std::thread::spawn(move || {
-            let done = run_setup(Path::new("/bin/sh"), &["-c"], &new, &top, "t", &command, Duration::from_secs(120), &stop);
+            let (starter, flags) = HUP_AS_A_WINDOW_HAS_IT;
+            let done = run_setup(Path::new(starter), flags, &new, &top, "t", &command, Duration::from_secs(120), &stop);
             let _ = answer.send(done);
         });
         (leader_said_in(&said), heard)
