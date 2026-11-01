@@ -709,6 +709,7 @@ mod omp_unworded_events;
 mod failure_secrets;
 mod folder_gone;
 mod kept_images;
+mod kept_images_order;
 mod turn_end_compaction;
 mod omp_steer_files;
 mod echo_before_snapshot;
