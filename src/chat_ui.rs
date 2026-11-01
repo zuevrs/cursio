@@ -40,7 +40,6 @@ use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonVariants as
 use gpui_kit::component::clipboard::Clipboard;
 use gpui_kit::component::input::{Backspace, Escape, InputEvent, MoveDown, MoveUp, Paste, Position, Textarea, TextareaState};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
-use gpui_kit::component::message_scroller::{MessageScroller, MessageScrollerState};
 use gpui_kit::component::text::{TextView, TextViewStyle};
 use gpui_kit::component::{Icon, Sizable as _, Size};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -107,6 +106,11 @@ mod paste_chip;
 mod pictures;
 mod rest;
 mod rich;
+// The log of a hand (`CURSIO_SCROLL_LOG`): a line for each wheel event over the list and for each frame in which the list, the room or the pill changed.
+mod scroll_log;
+// The list of the Thread: the library's scroller with the range of its wheel mask taken with the list's padding in it (`fix162_thread_scroll_jumps`).
+mod scroller;
+use scroller::{MessageScroller, MessageScrollerState};
 mod selection;
 pub(crate) use selection::{BAR_CONTEXT, QuoteSelection};
 mod slash;
