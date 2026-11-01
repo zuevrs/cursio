@@ -433,12 +433,17 @@ fn the_time_that_npm_takes_is_told_while_it_works() {
     let w = machine.w();
     let told = Arc::new(Mutex::new(Vec::<Duration>::new()));
     let sink = told.clone();
+    let began = std::time::Instant::now();
     ensure(&w, &adapter("pi"), &mut |waited| sink.lock().unwrap().push(waited)).unwrap();
+    let took = began.elapsed();
     let told = told.lock().unwrap();
     assert_eq!(told[0], Duration::ZERO, "the Thread is told at once that a wait begins: {told:?}");
     assert!(told.len() >= 3, "{told:?}");
     assert!(told.windows(2).all(|pair| pair[0] < pair[1] || pair[0] == Duration::ZERO), "{told:?}");
-    assert!(told.last().unwrap() < &Duration::from_secs(5));
+    // What the last report says is true of the call that made it: it is no more than the whole call took. This was a bound of five seconds on an install
+    // that has a delay of 0.8 s (fix161 t6, b573: ten flaky lines of the gate): the gate runs its shards at the lowest priority (`nice`, which the stand-in npm
+    // inherits), and on a machine that is busy with ten shards a program waits for seconds for its turn, and a report of those seconds is a true one.
+    assert!(told.last().unwrap() <= &took, "the last report says {:?} of a call that took {took:?}: {told:?}", told.last().unwrap());
 }
 
 #[test]

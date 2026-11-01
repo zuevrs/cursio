@@ -18,6 +18,19 @@ fn stand_in(dir: &Path, name: &str, body: &str) -> PathBuf {
     executable(&dir.join(name), format!("#!/bin/sh\n{body}\n"))
 }
 
+/// A stand-in that ends at once whatever it is asked and whatever it is given to read (nothing: its input is `/dev/null`), run once here before the
+/// test starts it (fix161 t6, b573). `mcp_setup::run` gives a program five seconds in a test, and a stand-in that was written a moment ago is held
+/// back by the system's first look at a program it has not seen, one at a time over the whole Mac: when ten shards of the gate each start their own
+/// new script at once, a script waits for seconds in that queue, the five run out before it has started, and the call says `it did not answer in 5s,
+/// and was ended` of a program that would have ended in a millisecond (six of these tests did, in one gate). The first run is paid HERE, with a
+/// minute of its own (`stage::first_run`), so that what the call is given its five seconds for is the program's work. A stand-in that does not end
+/// at once (it waits, it asks again, it never ends) is not run here: it is `stand_in`.
+fn quick_stand_in(dir: &Path, name: &str, body: &str) -> PathBuf {
+    let program = stand_in(dir, name, body);
+    crate::testkit::stage::first_run(&program);
+    program
+}
+
 /// The call, on a thread of its own, and what it said if it said it within `seconds` (stretched by the slack: a bound on a call that is to come
 /// back, never on one that is to be kept waiting).
 fn within<T: Send + 'static>(seconds: u64, call: impl FnOnce() -> T + Send + 'static) -> Option<T> {
@@ -61,7 +74,7 @@ fn one_line(why: &str) -> Result<(), String> {
 fn a_program_that_exits_0_and_says_nothing_is_done_and_says_nothing() {
     let scratch = Scratch::new("agent-files-mcp-quiet");
     let dir = scratch.create().to_path_buf();
-    let program = stand_in(&dir, "claude", "exit 0");
+    let program = quick_stand_in(&dir, "claude", "exit 0");
     assert_eq!(mcp_setup::run(&program, &words(&["mcp", "add"])), Ok(String::new()));
 }
 
@@ -69,7 +82,7 @@ fn a_program_that_exits_0_and_says_nothing_is_done_and_says_nothing() {
 fn a_program_that_fails_with_its_own_words_is_told_in_one_line_and_those_are_its_words() {
     let scratch = Scratch::new("agent-files-mcp-fails");
     let dir = scratch.create().to_path_buf();
-    let program = stand_in(&dir, "claude", "echo \"error: unknown option '--scope'\" >&2; echo \"(Did you mean --socpe?)\" >&2; exit 1");
+    let program = quick_stand_in(&dir, "claude", "echo \"error: unknown option '--scope'\" >&2; echo \"(Did you mean --socpe?)\" >&2; exit 1");
     let said = mcp_setup::run(&program, &words(&["mcp", "add"])).unwrap_err();
     assert!(said.contains("unknown option"), "the program's own words are told: {said}");
     one_line(&said).unwrap_or_else(|fault| panic!("what is told is not ONE line ({fault}): {said:?}"));
@@ -79,7 +92,7 @@ fn a_program_that_fails_with_its_own_words_is_told_in_one_line_and_those_are_its
 fn a_program_that_fails_and_says_nothing_is_told_by_its_exit_code() {
     let scratch = Scratch::new("agent-files-mcp-mute");
     let dir = scratch.create().to_path_buf();
-    let program = stand_in(&dir, "claude", "exit 7");
+    let program = quick_stand_in(&dir, "claude", "exit 7");
     assert_eq!(mcp_setup::run(&program, &[]), Err("it failed (7)".to_string()));
 }
 
@@ -87,10 +100,10 @@ fn a_program_that_fails_and_says_nothing_is_told_by_its_exit_code() {
 fn a_program_that_prints_two_megabytes_is_told_in_a_short_line_and_does_not_fill_the_memory() {
     let scratch = Scratch::new("agent-files-mcp-big");
     let dir = scratch.create().to_path_buf();
-    let program = stand_in(&dir, "claude", "head -c 2000000 /dev/zero | tr '\\0' 'x' >&2; exit 1");
+    let program = quick_stand_in(&dir, "claude", "head -c 2000000 /dev/zero | tr '\\0' 'x' >&2; exit 1");
     let said = within(20, move || mcp_setup::run(&program, &[])).expect("it came back").unwrap_err();
     one_line(&said).unwrap_or_else(|fault| panic!("what is told of two megabytes is not a line of words ({fault})"));
-    let program = stand_in(&dir, "codex", "head -c 2000000 /dev/zero | tr '\\0' 'y'; exit 0");
+    let program = quick_stand_in(&dir, "codex", "head -c 2000000 /dev/zero | tr '\\0' 'y'; exit 0");
     let said = within(20, move || mcp_setup::run(&program, &[])).expect("it came back").unwrap();
     assert!(said.len() <= 2_000_000, "what a program that succeeds printed is kept at most as it was");
 }
@@ -154,7 +167,7 @@ fn gone_within(pid: i32, within: Duration) -> bool {
 fn a_program_that_asks_a_question_on_its_input_gets_no_answer_and_comes_back_in_one_line() {
     let scratch = Scratch::new("agent-files-mcp-asks");
     let dir = scratch.create().to_path_buf();
-    let program = stand_in(&dir, "claude", "printf 'Overwrite cursio? [y/N] '\nread answer\n[ \"$answer\" = y ] || { echo 'aborted: no answer' >&2; exit 1; }\nexit 0");
+    let program = quick_stand_in(&dir, "claude", "printf 'Overwrite cursio? [y/N] '\nread answer\n[ \"$answer\" = y ] || { echo 'aborted: no answer' >&2; exit 1; }\nexit 0");
     let said = within(30, move || mcp_setup::run(&program, &[])).expect("the call did not wait for an answer that cannot come");
     assert_eq!(said, Err("aborted: no answer".to_string()));
     // one that asks again until it is answered is not waited for for ever either
@@ -176,7 +189,7 @@ fn a_program_that_asks_a_question_on_its_input_gets_no_answer_and_comes_back_in_
 fn a_program_that_says_the_server_is_there_already_is_told_in_its_words() {
     let scratch = Scratch::new("agent-files-mcp-there");
     let dir = scratch.create().to_path_buf();
-    let program = stand_in(&dir, "claude", "echo 'MCP server cursio already exists in user config' >&2; exit 1");
+    let program = quick_stand_in(&dir, "claude", "echo 'MCP server cursio already exists in user config' >&2; exit 1");
     assert_eq!(mcp_setup::run(&program, &[]), Err("MCP server cursio already exists in user config".to_string()));
 }
 
@@ -198,7 +211,7 @@ fn a_program_that_is_not_a_program_is_told_in_words_without_an_os_error_number()
 fn lines_of(test: &str, body: &str, remove: bool) -> Vec<Line> {
     if let Some(folder) = child_folder() {
         let exe = PathBuf::from("/opt/cursio/cursio");
-        stand_in(&folder.join("bin"), "claude", &std::fs::read_to_string(folder.join("body")).unwrap());
+        quick_stand_in(&folder.join("bin"), "claude", &std::fs::read_to_string(folder.join("body")).unwrap());
         let remove = folder.join("remove").exists();
         let lines = mcp_setup::change_one(Agent::Claude, remove, false, false, &[], &exe);
         let said = lines.iter().map(|line| format!("{}{}", if line.bad { "BAD " } else { "" }, line.text)).collect::<Vec<_>>().join("\n");
