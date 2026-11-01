@@ -102,6 +102,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     wake: super::wake::Wake::Load,
     tools_door: super::ToolsDoor::Stdio,
     lacks_question_tool: false,
+    install: &[super::first_hour::InstallWay { label: "npm", line: "npm install -g @openai/codex" }],
 };
 
 /// What the words of a Codex start line mean for its power (`power`). Codex is at least `Safe`: its `read-only` mode "asks before edits or

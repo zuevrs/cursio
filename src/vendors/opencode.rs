@@ -97,6 +97,10 @@ pub const SPEC: VendorSpec = VendorSpec {
     wake: super::wake::Wake::Load,
     tools_door: super::ToolsDoor::Stdio,
     lacks_question_tool: false,
+    install: &[
+        super::first_hour::InstallWay { label: "curl", line: "curl -fsSL https://opencode.ai/install | bash" },
+        super::first_hour::InstallWay { label: "npm", line: "npm install -g opencode-ai" },
+    ],
 };
 
 /// What the words of an OpenCode start line mean for its power (`power`). It is at least `Safe`: its plan agent has the edit tools off

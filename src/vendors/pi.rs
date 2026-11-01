@@ -89,6 +89,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     wake: super::wake::Wake::Never("pi-acp says `loadSession: false` (traces/pi), and `pi --resume` was never tried on a real pi"),
     tools_door: super::ToolsDoor::Stdio,
     lacks_question_tool: false,
+    install: &[super::first_hour::InstallWay { label: "npm", line: "npm install -g @earendil-works/pi-coding-agent" }],
 };
 
 /// pi "has no approval step: it runs a tool call without asking" (the note of the card's own sheet below), so it is `Full` whatever it is

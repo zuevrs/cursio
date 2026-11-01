@@ -379,7 +379,8 @@ fn output_of_binary_within(program: &Path, args: &[&str], within: Duration) -> O
 // ---- what is known of the agents ----------------------------------------------------------------------------------------
 
 /// What is known of getting an agent and signing in to it, by the name `agents` knows it by. What is not here is left out and
-/// is not guessed: an agent with no line has none that is known to be right, and its homepage is where to look.
+/// is not guessed: an agent with no line has none that is known to be right, and its homepage is where to look. An agent that has a card
+/// (`vendors`) has its install lines THERE and none here (`install_tests.rs` pins it): these are for the agents that have no card.
 struct Meta {
     name: &'static str,
     homepage: &'static str,
@@ -393,7 +394,7 @@ const META: &[Meta] = &[
     Meta {
         name: "Claude Code",
         homepage: "https://www.anthropic.com/claude-code",
-        install: &[("npm", "npm install -g @anthropic-ai/claude-code")],
+        install: &[],
         env: &[],
         notes: "The Thread runs through an adapter that npx fetches, and uses the sign-in Claude Code already has.",
     },
@@ -412,8 +413,8 @@ const META: &[Meta] = &[
         env: &[],
         notes: "The Thread runs through an adapter that npx fetches, around the pi that is installed.",
     },
-    Meta { name: "OpenCode", homepage: "https://opencode.ai", install: &[("npm", "npm install -g opencode-ai")], env: &[], notes: "" },
-    Meta { name: "Gemini CLI", homepage: "https://github.com/google-gemini/gemini-cli", install: &[("brew", "brew install gemini-cli")], env: &[], notes: "" },
+    Meta { name: "OpenCode", homepage: "https://opencode.ai", install: &[], env: &[], notes: "" },
+    Meta { name: "Gemini CLI", homepage: "https://github.com/google-gemini/gemini-cli", install: &[], env: &[], notes: "" },
     Meta { name: "Cursor Agent", homepage: "https://cursor.com/cli", install: &[], env: &[], notes: "" },
     Meta {
         name: "GitHub Copilot",
@@ -471,11 +472,6 @@ const META: &[Meta] = &[
     },
 ];
 
-/// The word that opens a line that installs: `npm`, `curl`.
-fn label_of(command: &str) -> String {
-    command.split_whitespace().next().unwrap_or_default().to_string()
-}
-
 /// What the first run knows of an agent, by the name it goes by: how to install it, the variables that hold its key and the
 /// command that signs in to it. These are the same lines the first run shows, so that the two say one thing.
 fn known_to_the_first_run(name: &str) -> Option<welcome::Agent> {
@@ -508,8 +504,9 @@ fn from_known(agent: &Agent) -> Entry {
             how_to_install.push(InstallHint { label: label.to_string(), command: command.to_string() });
         }
     };
-    if let Some(line) = first_run.and_then(firstrun::install_line) {
-        push(line, &label_of(line));
+    // The card's lines come first, in the card's order: its first line is the one the first screen and the Thread's band show.
+    for way in first_run.map(|agent| agent.spec().install).unwrap_or_default() {
+        push(way.line, way.label);
     }
     for (label, command) in meta.map(|meta| meta.install).unwrap_or_default() {
         push(command, label);
@@ -1652,6 +1649,10 @@ mod talk_tests;
 #[cfg(test)]
 #[path = "catalogue_launcher_tests.rs"]
 mod launcher_tests;
+
+#[cfg(test)]
+#[path = "catalogue_install_tests.rs"]
+mod install_tests;
 
 #[cfg(test)]
 mod hostile_tests;

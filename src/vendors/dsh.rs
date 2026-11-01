@@ -122,6 +122,8 @@ pub const SPEC: VendorSpec = VendorSpec {
     // dsh's ACP profile has no tool that asks the person: a call of `ask_user_question` ended in an empty answer and then `unknown tool` (the
     // same picture). So Cursio gives it its own.
     lacks_question_tool: true,
+    // No way is known to be right for dsh either: the first screen never showed one.
+    install: &[],
 };
 
 /// The profile that is dsh's screen. dsh runs nothing bare (`dsh` alone ends with `error: --profile <name> is required`) and its own

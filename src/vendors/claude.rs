@@ -105,6 +105,10 @@ pub const SPEC: VendorSpec = VendorSpec {
     wake: super::wake::Wake::Load,
     tools_door: super::ToolsDoor::Stdio,
     lacks_question_tool: false,
+    install: &[
+        super::first_hour::InstallWay { label: "curl", line: "curl -fsSL https://claude.ai/install.sh | bash" },
+        super::first_hour::InstallWay { label: "npm", line: "npm install -g @anthropic-ai/claude-code" },
+    ],
 };
 
 /// What the words of a Claude Code start line mean for its power (`power`). In its default mode Claude asks before it changes anything

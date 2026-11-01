@@ -7,6 +7,7 @@ pub mod codex;
 pub mod cursor;
 pub mod dsh;
 pub mod effort_look;
+pub mod first_hour;
 pub mod gemini;
 pub mod grok;
 pub mod omp;
@@ -48,6 +49,8 @@ mod real_shapes_tests;
 mod by_name_tests;
 #[cfg(test)]
 mod adapter_pin_tests;
+#[cfg(test)]
+mod install_tests;
 
 // The default look is asked for by the window's effort card (and by the tests), never by the headless server.
 #[cfg_attr(not(feature = "gui"), allow(unused_imports))]
@@ -263,6 +266,10 @@ pub struct VendorSpec {
     /// tool`). Cursio gives such an agent its own `ask_user_question` among the tools it offers; every other card has a way of its own to ask
     /// and is not given a second.
     pub lacks_question_tool: bool,
+    /// How a person gets the agent, the way to prefer first (`first_hour`): the lines are shown, copied, or typed into a terminal and never run.
+    /// The first screen, the Thread's band of an agent that is not installed and the Agents page all read this one list, in this order, and the
+    /// first line is the one that `Install in a terminal` types. Empty where no way is known to be right: the homepage is where to look.
+    pub install: &'static [first_hour::InstallWay],
 }
 
 /// How an agent takes the tool servers of a session.

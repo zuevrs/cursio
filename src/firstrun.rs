@@ -337,18 +337,10 @@ fn probe_in_background_at(rows: &[Row], home: Option<PathBuf>, tell: impl Fn(Fou
 // ---- what a button does ----------------------------------------------------------------------------------------
 
 /// The command that installs an agent, to be shown and copied: never run by Cursio. None where there is no way that is known to
-/// be right.
+/// be right. It is the first line of the agent's card (`VendorSpec::install`), the one every place that tells a person how to get the agent
+/// starts with: this screen, the Thread's band of an agent that is not installed, and the Agents page.
 pub fn install_line(agent: Agent) -> Option<&'static str> {
-    match agent {
-        Agent::Claude => Some("curl -fsSL https://claude.ai/install.sh | bash"),
-        Agent::Codex => Some("npm install -g @openai/codex"),
-        Agent::Gemini => Some("npm install -g @google/gemini-cli"),
-        Agent::Cursor => Some("curl https://cursor.com/install -fsS | bash"),
-        Agent::OpenCode => Some("curl -fsSL https://opencode.ai/install | bash"),
-        Agent::Pi => Some("npm install -g @earendil-works/pi-coding-agent"),
-        Agent::Omp => Some("bun install -g @oh-my-pi/pi-coding-agent"),
-        Agent::Grok | Agent::Dsh => None,
-    }
+    agent.spec().install.first().map(|way| way.line)
 }
 
 /// What is typed into a terminal pane to sign in: the agent's own program, and the way it has to be told. The person goes through
