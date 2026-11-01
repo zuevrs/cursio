@@ -481,6 +481,38 @@ pub fn program_glyph(process: Option<&str>) -> Glyph {
     }
 }
 
+/// How a pane with no agent is drawn (`shell_icons`, `build117` t5), kept as `widgets::agent_icons` is: the strip, the list of tabs and the
+/// heads of the panes follow it without being handed it, and a test has one for each thread.
+#[cfg(not(test))]
+static SHELL_ICONS: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+#[cfg(test)]
+std::thread_local! {
+    static SHELL_ICONS: std::cell::Cell<u8> = const { std::cell::Cell::new(0) };
+}
+
+/// The window says what the file says, when it starts and whenever the file changes.
+pub fn set_shell_icons(icons: crate::config::ShellIcons) {
+    #[cfg(not(test))]
+    SHELL_ICONS.store(icons as u8, std::sync::atomic::Ordering::Relaxed);
+    #[cfg(test)]
+    SHELL_ICONS.with(|slot| slot.set(icons as u8));
+}
+
+pub fn shell_icons() -> crate::config::ShellIcons {
+    #[cfg(not(test))]
+    let raw = SHELL_ICONS.load(std::sync::atomic::Ordering::Relaxed);
+    #[cfg(test)]
+    let raw = SHELL_ICONS.with(std::cell::Cell::get);
+    if raw == crate::config::ShellIcons::Plain as u8 { crate::config::ShellIcons::Plain } else { crate::config::ShellIcons::Drawn }
+}
+
+/// The picture of the pane that has no agent in it: the program in front of it (`program_glyph`), or the shell's own prompt for all of
+/// them where `shell_icons` says `plain`.
+fn shell_glyph(process: Option<&str>) -> Glyph {
+    if shell_icons() == crate::config::ShellIcons::Plain { Glyph::Prompt } else { program_glyph(process) }
+}
+
 /// What the head of a pane draws as its tile: the colour, the picture, and how the pane stands as the one mark at its corner.
 pub struct HeadTile {
     pub tint: crate::widgets::Tint,
@@ -500,12 +532,12 @@ pub fn head_tile(badge: Option<&crate::workspace::Badge>, process: Option<&str>)
         }
         Some(badge) => HeadTile {
             tint: badge.tint,
-            face: Face::Glyph(program_glyph(process).path()),
+            face: Face::Glyph(shell_glyph(process).path()),
             status: Status::of(badge.look, badge.unseen),
         },
         None => HeadTile {
             tint: Tint { rgb: crate::workspace::SHELL_GREY, chosen: false },
-            face: Face::Glyph(program_glyph(process).path()),
+            face: Face::Glyph(shell_glyph(process).path()),
             status: None,
         },
     }
@@ -888,6 +920,8 @@ mod tests {
 mod colours_tests;
 #[cfg(test)]
 mod painter_tests;
+#[cfg(test)]
+mod shell_icons_tests;
 #[cfg(test)]
 mod tab_colour_tests;
 #[cfg(test)]

@@ -3461,6 +3461,7 @@ impl SettingsView {
                     None,
                 ),
                 (rail_page::COLOUR_ROW.0, rail_page::COLOUR_ROW.1.to_string(), rail_page::COLOUR_ROW.2, None),
+                (rail_page::SHELL_ROW.0, rail_page::SHELL_ROW.1.to_string(), rail_page::SHELL_ROW.2, None),
                 ("Menu bar icon", "\u{2325}-click shows or hides the window".to_string(), "tray status bar menu list", None),
                 (
                     "Open Cursio at login",

@@ -266,6 +266,10 @@ impl Workspace {
             // The tabs of the strip stretch to share its room, or are as wide as their names need (`tabs::fill_width`).
             cx.notify();
         }
+        if new.shell_icons != old.shell_icons {
+            // The panes that have no agent are drawn as their program, or as one quiet prompt (`mark::head_tile`; the shell has set it).
+            cx.notify();
+        }
         if (new.font.size - old.font.size).abs() > f32::EPSILON {
             self.default_font_size = new.font.size.clamp(FONT_MIN, FONT_MAX);
             self.set_font_size(self.default_font_size, cx);

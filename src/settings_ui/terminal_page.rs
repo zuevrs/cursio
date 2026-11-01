@@ -179,6 +179,14 @@ impl SettingsView {
             Pick::TabIconColour,
             cx,
         );
+        // How a pane that has no agent in it is drawn on its tab: as its program, or as one quiet prompt.
+        let shell_icons = self.segments(
+            "shell-icons",
+            &[("Drawn", config::ShellIcons::Drawn), ("Plain", config::ShellIcons::Plain)],
+            config.shell_icons,
+            Pick::ShellIcons,
+            cx,
+        );
         let ui_scale = self.stepper(
             "ui-scale",
             format!("{}%", config.ui_scale.0),
@@ -283,6 +291,7 @@ impl SettingsView {
                 agent_icons,
             ),
             self.row(super::rail_page::COLOUR_ROW.0, super::rail_page::COLOUR_ROW.1, super::rail_page::COLOUR_ROW.2, tab_icon_colour),
+            self.row(super::rail_page::SHELL_ROW.0, super::rail_page::SHELL_ROW.1, super::rail_page::SHELL_ROW.2, shell_icons),
             self.row(
                 "Menu bar icon",
                 "\u{2325}-click shows or hides the window",

@@ -118,6 +118,9 @@ fn search_queries_give_the_same_rows_in_order_including_library_and_automations(
             (Page::Terminal, "Protect password prompts", None),
             (Page::Terminal, "Let shells say where commands are", None),
             (Page::Terminal, "Tab menu", None),
+            // build117, t5, mended to the NEW fact: the row `Shell icons` of the Appearance page says `Plain is one prompt for every tab with no
+            // agent`, so the word finds it, after everything that is about the prompts themselves.
+            (Page::Appearance, "Shell icons", None),
         ]
     );
 

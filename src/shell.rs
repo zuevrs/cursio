@@ -322,6 +322,7 @@ impl Shell {
         #[cfg(target_os = "macos")]
         crate::macos::set_rail_everywhere(config.rail_everywhere());
         widgets::set_agent_icons(config.agent_icons);
+        crate::mark::set_shell_icons(config.shell_icons);
         crate::scale::set(config.ui_scale, config.density);
         crate::design::set_pane_style(config.pane_style);
         // What Tab offers learns the aliases of the user's own zsh, out of the way.
@@ -1387,6 +1388,7 @@ impl Shell {
         crate::app::show_secure_keyboard_entry_checked(new.secure_keyboard_entry, cx);
         // Every mark that is drawn from now on, in any window, follows it.
         widgets::set_agent_icons(new.agent_icons);
+        crate::mark::set_shell_icons(new.shell_icons);
         // So does the size of the interface, and how roomy its lists are: every length is drawn again as it asks `scale::px`.
         if new.ui_scale != old.ui_scale || new.density != old.density {
             crate::scale::set(new.ui_scale, new.density);

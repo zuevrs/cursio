@@ -219,3 +219,55 @@ fn the_reference_tells_tabs_fill() {
     }
 }
 
+// ---- t5: shell_icons --------------------------------------------------------------------------------------------------------------------------
+
+#[test]
+fn shell_icons_are_drawn_until_the_person_says_plain_and_the_two_words_are_read() {
+    use ShellIcons::*;
+    assert_eq!(Config::default().shell_icons, Drawn);
+    assert_eq!(Config::parse("").unwrap().shell_icons, Drawn, "an empty file draws the programs as it always did");
+    for (word, want) in [("drawn", Drawn), ("plain", Plain)] {
+        assert_eq!(Config::parse(&format!("shell_icons = \"{word}\"")).unwrap().shell_icons, want, "{word}");
+        assert_eq!(want.word(), word, "the word that is written is the word that is read");
+    }
+    assert!(Config::parse("shell_icons = \"quiet\"").is_err(), "a word that is neither is refused by the strict reader");
+    assert!(Config::parse("shell_icons = true").is_err(), "a switch is not one of the two");
+    assert_eq!(Config::parse(&template_line("shell_icons")).unwrap().shell_icons, Drawn, "the template's line is the default");
+    before_the_first_table("shell_icons");
+}
+
+#[test]
+fn a_wrong_word_for_shell_icons_costs_that_key_and_not_the_file() {
+    let (config, problem) = load("rex-rail-bad-shell-icons", "tabs = \"vertical\"\nshell_icons = \"quiet\"\nglass = true\n");
+    let problem = problem.expect("the mistake is told");
+    assert!(problem.contains("shell_icons") && problem.contains("line 2"), "the line says which key and where: {problem}");
+    assert_eq!(config.shell_icons, ShellIcons::Drawn, "the key that is wrong has its default");
+    assert_eq!((config.tabs, config.glass), (TabsLayout::Vertical, true), "the rest of the file is used: {problem}");
+}
+
+#[test]
+fn the_pick_of_shell_icons_writes_one_key_at_the_top_whatever_the_file_has() {
+    let own_agents = "[font]\nsize = 14\n\n[[agents]]\nname = \"mine\"\ncommand = \"mine --go\"\n";
+    for icons in [ShellIcons::Drawn, ShellIcons::Plain] {
+        let pick = Pick::ShellIcons(icons);
+        assert_eq!(pick.changes(), [Change::Set { table: "", key: "shell_icons", value: Setting::Text(icons.word().to_string()) }]);
+        for start in [TEMPLATE, own_agents, ""] {
+            let written = apply(start, &pick.changes()).unwrap();
+            let config = Config::parse(&written).unwrap();
+            assert_eq!(config.shell_icons, icons, "{written}");
+            let line = format!("shell_icons = \"{}\"", icons.word());
+            assert!(written.lines().take_while(|line| !line.starts_with('[')).any(|found| found == line), "{written}");
+            assert_eq!(written.lines().filter(|found| found.starts_with("shell_icons")).count(), 1, "{written}");
+            assert_eq!(config.agents.len(), Config::parse(start).unwrap().agents.len(), "the agents are as they were:\n{written}");
+        }
+    }
+}
+
+#[test]
+fn the_reference_tells_shell_icons() {
+    let row = reference_row("shell_icons");
+    for word in ["`\"drawn\"`", "`plain`", "no agent", "the strip", "the head of the pane", "cargo, node, git", "one quiet prompt", "left as they are", "Settings, Appearance"] {
+        assert!(row.contains(word), "the row of shell_icons does not say {word}: {row}");
+    }
+}
+

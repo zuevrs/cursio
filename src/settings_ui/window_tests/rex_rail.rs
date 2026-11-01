@@ -189,3 +189,32 @@ fn a_search_for_the_words_of_the_strip_finds_its_row(cx: &mut TestAppContext) {
     }
 }
 
+// ---- t5: shell icons ----------------------------------------------------------------------------------------------------------------------
+
+#[gpui_kit::test]
+fn the_choice_of_shell_icons_stands_after_the_tab_icon_colour_says_what_plain_does_and_a_press_picks_its_key(cx: &mut TestAppContext) {
+    use crate::config::ShellIcons;
+    let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
+    let rows = appearance_rows(cx, handle, &view);
+    let at = rows.iter().position(|(title, _)| *title == "Tab icon colour").expect("the page has the row of the colour");
+    let (title, detail) = rows.get(at + 1).cloned().expect("a row after the colour");
+    assert_eq!(title, "Shell icons", "the new row stands beside the other two");
+    assert_eq!(detail.as_deref(), Some("Plain is one prompt for every tab with no agent"));
+    let (picked, _listening) = listen(cx, &view);
+    let boxes = super::agent_list::scrolled_to(cx, handle, &view, "shell-icons-plain");
+    let (colour, drawn_box, plain_box) = (boxes.at("tab-icon-colour-never"), boxes.at("shell-icons-drawn"), boxes.at("shell-icons-plain"));
+    assert!(colour.bottom() <= drawn_box.y + 1.0 && drawn_box.x < plain_box.x, "the choice is under the colour's: {colour:?} {drawn_box:?} {plain_box:?}");
+    click(cx, handle, "shell-icons-plain");
+    click(cx, handle, "shell-icons-drawn");
+    assert_eq!(*picked.borrow(), [Pick::ShellIcons(ShellIcons::Plain), Pick::ShellIcons(ShellIcons::Drawn)], "each press says only its own key");
+}
+
+#[gpui_kit::test]
+fn a_search_for_the_words_of_the_shell_icons_finds_their_row(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
+    for typed in ["shell icons", "program picture", "quiet prompt"] {
+        let rows = found(cx, handle, &view, typed);
+        assert!(rows.iter().any(|row| row.ends_with("/Shell icons")), "{typed:?} finds the row: {rows:?}");
+    }
+}
+
