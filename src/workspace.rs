@@ -35,6 +35,7 @@ mod schedules;
 mod settings;
 mod ship;
 mod sidebar;
+mod sidebar_swipe;
 mod tab_ops;
 mod tasks;
 mod move_pane;
@@ -139,6 +140,8 @@ mod tab_menu_card_tests;
 mod close_leaks_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod tab_layout_button_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod sidebar_swipe_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod hostile_size_tests;
 #[cfg(all(test, feature = "offscreen"))]
@@ -1991,7 +1994,9 @@ impl Render for Workspace {
             // Over glass the bar has a fill of its own, under what is drawn in it: its colour is the cards'.
             .when(self.theme.glass, |root| {
                 root.child(div().absolute().top_0().left(px(left)).right_0().h(px(bar_h)).bg(self.theme.bar))
-            });
+            })
+            // The ear of the swipe that puts the list of the tabs away (`sidebar_swipe.rs`): a layer that paints nothing, and none while the gesture is off.
+            .children(self.swipe_ears(cx));
         // The bar, the panels and the panes are one layer: it slides when the sidebar comes or goes.
         self.follow_sidebar(left, cx);
         let mut layer: Vec<gpui_kit::AnyElement> = vec![self.render_bar(left, window, cx).into_any_element()];

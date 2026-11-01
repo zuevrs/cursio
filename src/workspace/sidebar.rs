@@ -141,6 +141,11 @@ pub(super) struct SidebarState {
     pub(super) says: tab_hook::Said,
     /// The project whose heading a carried project would take the place of: lit while a project is carried over it (`project_move.rs`).
     pub(super) project_over: Option<PathBuf>,
+    /// The list was put away by a swipe (`sidebar_swipe`, `sidebar_swipe.rs`): the tabs are in the strip until a swipe, the layout button, the View menu or
+    /// the palette brings it back. The window's own memory: the file's `tabs` key is not changed, and a restart has the list back.
+    pub(super) away: bool,
+    /// The two-finger swipe that puts the list away and brings it back, while the fingers are on the trackpad.
+    pub(super) swipe: model::swipe::Swipe,
     /// How many times the end of a hold drew the window again: what a test reads of the timer that `tab_hook` starts for it.
     #[cfg(test)]
     pub(super) hold_ends: u32,
@@ -194,6 +199,8 @@ impl SidebarState {
             asked: None,
             says: Default::default(),
             project_over: None,
+            away: false,
+            swipe: Default::default(),
             #[cfg(test)]
             hold_ends: 0,
         }
@@ -431,6 +438,11 @@ impl Workspace {
     /// A panel never takes the column's room, in a narrow window either: the panel at the right is made narrower or put away
     /// instead (`docks`), and says so when it is asked for (`say_if_no_room`).
     pub(super) fn side_width(&self, window_width: f32) -> f32 {
+        // A list that a swipe put away has no width: the strip has the tabs, as it has in a window too narrow for the list, and the width that was
+        // dragged is still in `sidebar.width` for when it comes back.
+        if self.sidebar.away {
+            return 0.0;
+        }
         model::width(window_width, self.vertical(), self.sidebar.width)
     }
 
@@ -448,6 +460,9 @@ impl Workspace {
     /// What the config says of the tabs was changed.
     pub(super) fn tabs_layout_changed(&mut self, _now: crate::config::TabsLayout) {
         self.sidebar.menu = None;
+        // A list that a swipe put away belongs to the layout that is gone: the new one starts with its tabs where it puts them.
+        self.sidebar.away = false;
+        self.sidebar.swipe.forget();
         // The strip comes back where it was left: what room it has is looked at again.
         self.strip_seen = (0.0, 0, false);
         self.strip_settling = true;

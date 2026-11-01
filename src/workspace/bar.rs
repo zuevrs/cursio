@@ -227,7 +227,8 @@ impl Workspace {
     /// the shell's save, and this button has no rule of its own). It has no key: the menu's item has none. The strip's window draws it
     /// only where the list could be drawn (`layout_button_drawn`); the list is drawn only there already.
     pub(super) fn layout_toggle(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let (icon, words) = layout_button_face(self.vertical());
+        // A list that a swipe put away is not the layout now: the tabs are in the strip, and the button says the list and brings it back.
+        let (icon, words) = layout_button_face(self.vertical() && !self.sidebar.away);
         probe::named(
             controls::icon_button("tabs-layout", icon, self.theme)
                 .on(Tone::Ground)

@@ -478,8 +478,8 @@ impl Workspace {
             Command::ALL
                 .iter()
                 .filter(|command| match command {
-                    Command::VerticalTabs => !self.vertical(),
-                    Command::HorizontalTabs => self.vertical(),
+                    Command::VerticalTabs => !self.vertical() || self.sidebar.away,
+                    Command::HorizontalTabs => self.vertical() && !self.sidebar.away,
                     // The lens that folds a long output has no door in the palette while its switch is off (`terminal.lens_long`).
                     Command::FoldLongOutput => self.config.terminal.lens_long,
                     // The lenses of a program are listed where the pane in front has a block of one: a command line that starts with it.

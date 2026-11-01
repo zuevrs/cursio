@@ -1373,6 +1373,7 @@ impl SettingsView {
             + &self.describe_ground()
             + &self.describe_selection()
             + &self.describe_panes()
+            + &self.describe_sidebar_swipe()
     }
 
     /// What the font section says, for tests: what is chosen, and what that comes to.
@@ -3473,6 +3474,12 @@ impl SettingsView {
                     None,
                 ),
                 ("New tab opens", new_tab_row::other_key(self.config.new_tab()).to_string(), new_tab_row::NEW_TAB_WORDS, None),
+                (
+                    "Sidebar swipe",
+                    terminal_page::sidebar_swipe_words(self.config.tabs == crate::config::TabsLayout::Vertical).to_string(),
+                    terminal_page::SIDEBAR_SWIPE_WORDS,
+                    None,
+                ),
                 (
                     "Import from another terminal",
                     String::new(),

@@ -136,6 +136,13 @@ pub(super) const LENS_LONG: (&str, &str) = (
     "output lens long output fold unfold flood lines screens command block more list line palette command hide show terminal",
 );
 /// What the search is matched against for the row `Pane style`, beside its title: the page's row and the search's table share it.
+/// What the search is matched against for the row `Sidebar swipe` (`sidebar_swipe`, build118 t4), beside its title.
+pub(super) const SIDEBAR_SWIPE_WORDS: &str =
+    "sidebar swipe gesture two fingers trackpad horizontal scroll left right edge tab list vertical tabs show hide put away bring back open close toggle option alt always off";
+/// What the row says under its title: what the gesture does where there is a list to swipe, and why it does nothing where there is none.
+pub(super) fn sidebar_swipe_words(vertical: bool) -> &'static str {
+    if vertical { "Swipe from the left edge to show the list, across it to hide it" } else { "Does nothing while Tabs is Horizontal: there is no list" }
+}
 pub(super) const PANE_STYLE_WORDS: &str = "pane style compact comfortable head header title bar tight spacing dense roomy panes padding lower smaller";
 
 impl SettingsView {
@@ -181,6 +188,13 @@ impl SettingsView {
             cx,
         );
         let menu_bar = self.switch("menubar-icon", config.menubar.icon, Pick::MenuBarIcon, cx);
+        let swipe = self.segments(
+            "sidebar-swipe",
+            &[("Off", config::SidebarSwipe::Off), ("Option", config::SidebarSwipe::WithOption), ("Always", config::SidebarSwipe::Always)],
+            config.sidebar_swipe,
+            Pick::SidebarSwipe,
+            cx,
+        );
         let keep_awake = self.segments(
             "keep-awake",
             &[("Off", config::KeepAwake::Off), ("While agents work", config::KeepAwake::WhileWorking)],
@@ -270,6 +284,13 @@ impl SettingsView {
                 details,
             ),
             self.new_tab_item(cx),
+            // The gesture of the list of the tabs, after what a tab says of itself: it does nothing with the tabs along the top, and the row says so.
+            self.row(
+                "Sidebar swipe",
+                sidebar_swipe_words(config.tabs == config::TabsLayout::Vertical),
+                SIDEBAR_SWIPE_WORDS,
+                swipe,
+            ),
             // An action more than a setting: a group of its own, last.
             Item::Break,
             self.row(
@@ -288,6 +309,12 @@ impl SettingsView {
             items.splice(at..at, std::iter::once(Item::Heading("Light and dark looks")).chain(pair));
         }
         items
+    }
+
+    /// What the row `Sidebar swipe` says, for a script: the word the file has and, with the tabs along the top, that there is no list for it to move.
+    pub(super) fn describe_sidebar_swipe(&self) -> String {
+        let idle = if self.config.tabs == config::TabsLayout::Vertical { "" } else { " (the tabs are along the top: no list to swipe)" };
+        format!("  sidebar swipe: {}{idle}\n", self.config.sidebar_swipe.word())
     }
 
     pub(super) fn terminal_items(&self, window: &Window, cx: &mut Context<Self>) -> Vec<Item> {
