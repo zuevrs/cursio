@@ -56,6 +56,8 @@ fn within<T: Send + 'static>(wait: Duration, work: impl FnOnce() -> T + Send + '
 /// not walked again and `checkpoint` answers it with nothing; it is no less too big for that, and this Thread says so in its footer as the
 /// first did, so that a Thread with no way back never has none in silence.
 fn start_of(scope: &str, root: &Path, limits: &Limits) -> checkpoint::Result<Option<checkpoint::Checkpoint>> {
+    #[cfg(test)]
+    gate::pass(root);
     match checkpoint::on_turn_start_with(scope, root, limits)? {
         None => match checkpoint::why_off(root) {
             Some(what) => Err(checkpoint::Error::TooBig { what, files: 0, bytes: 0 }),
@@ -63,6 +65,18 @@ fn start_of(scope: &str, root: &Path, limits: &Limits) -> checkpoint::Result<Opt
         },
         made => Ok(made),
     }
+}
+
+/// The end of a turn, as the engine's thread makes it: the files as they stand, and how many of them the turn changed. None when what was made
+/// is not the end of the turn whose start was kept (the scope moved on under it) or when nothing was made.
+fn end_of(scope: &str, root: &Path, limits: &Limits, start: &checkpoint::Checkpoint) -> checkpoint::Result<Option<(Option<u32>, usize)>> {
+    #[cfg(test)]
+    gate::pass(root);
+    let end = checkpoint::on_turn_end_with(scope, root, limits)?;
+    Ok(match end {
+        Some(end) if end.turn == start.turn => Some((end.turn, checkpoint::turn_diff(root, &start.tree, &end.tree)?.len())),
+        _ => None,
+    })
 }
 
 fn start_within(
@@ -124,14 +138,7 @@ impl Engine {
         };
         let made = {
             let (scope, root) = (scope.clone(), root.clone());
-            within(END_WITHIN, move || {
-                let end = checkpoint::on_turn_end_with(&scope, &root, &limits)?;
-                let counted = match end {
-                    Some(end) if end.turn == start.turn => Some((end.turn, checkpoint::turn_diff(&root, &start.tree, &end.tree)?.len())),
-                    _ => None,
-                };
-                Ok::<_, checkpoint::Error>(counted)
-            })
+            within(END_WITHIN, move || end_of(&scope, &root, &limits, &start))
         };
         match made {
             Some(Ok(Some((Some(turn), files)))) => {
@@ -226,6 +233,91 @@ pub(super) fn undo_state(error: &checkpoint::Error) -> chat::Quiet {
     chat::Quiet { word: "Undo off".to_string(), reason, what_to_do, details }
 }
 
+/// A snapshot that waits for a test to let it go (fix156): a test that needs a slow project holds the folder, runs the engine on a given
+/// clock, and lets the snapshot go when the case is ready for it, so that no test sleeps to be slow. The place is `start_of` and `end_of`,
+/// which are the thread's own work, so the engine and its clock are never in it. Where there is no gate for a folder it costs one look at a list.
+#[cfg(test)]
+pub(in crate::acp) mod gate {
+    use std::ops::Deref;
+    use std::path::{Path, PathBuf};
+    use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+    use std::time::Duration;
+
+    /// How long a test waits for the other side before it says it is stuck, which is a fault of the test and not a thing to wait out.
+    const STUCK: Duration = Duration::from_secs(30);
+
+    static GATES: Mutex<Vec<Arc<Gate>>> = Mutex::new(Vec::new());
+
+    #[derive(Default)]
+    struct State {
+        open: bool,
+        /// How many snapshots came to the gate.
+        reached: usize,
+    }
+
+    pub(in crate::acp) struct Gate {
+        root: PathBuf,
+        state: Mutex<State>,
+        changed: Condvar,
+    }
+
+    /// A gate that is held for a folder, and is taken away (and opened, so that no thread is left waiting) when it goes.
+    pub(in crate::acp) struct Hold(Arc<Gate>);
+
+    impl Deref for Hold {
+        type Target = Gate;
+        fn deref(&self) -> &Gate {
+            &self.0
+        }
+    }
+
+    impl Drop for Hold {
+        fn drop(&mut self) {
+            GATES.lock().unwrap_or_else(PoisonError::into_inner).retain(|gate| !Arc::ptr_eq(gate, &self.0));
+            self.0.release();
+        }
+    }
+
+    /// Holds every snapshot of the folder `root` at the gate, until `release`.
+    pub(in crate::acp) fn hold(root: &Path) -> Hold {
+        let gate = Arc::new(Gate { root: root.to_path_buf(), state: Mutex::new(State::default()), changed: Condvar::new() });
+        GATES.lock().unwrap_or_else(PoisonError::into_inner).push(Arc::clone(&gate));
+        Hold(gate)
+    }
+
+    impl Gate {
+        fn state(&self) -> MutexGuard<'_, State> {
+            self.state.lock().unwrap_or_else(PoisonError::into_inner)
+        }
+
+        /// Lets what waits at the gate go, and what comes after it.
+        pub(in crate::acp) fn release(&self) {
+            self.state().open = true;
+            self.changed.notify_all();
+        }
+
+        /// Waits until `n` snapshots have come to the gate: the thread is up and is held, which is when a test may go on to its case.
+        pub(in crate::acp) fn reached(&self, n: usize) {
+            let state = self.state();
+            let (state, _) = self.changed.wait_timeout_while(state, STUCK, |state| state.reached < n).unwrap_or_else(PoisonError::into_inner);
+            assert!(state.reached >= n, "{n} snapshots were to come to the gate, {} came", state.reached);
+        }
+    }
+
+    fn gate_of(root: &Path) -> Option<Arc<Gate>> {
+        GATES.lock().unwrap_or_else(PoisonError::into_inner).iter().find(|gate| gate.root == root).cloned()
+    }
+
+    /// The snapshot of `root` comes here before it is made: it waits if the folder is held.
+    pub(super) fn pass(root: &Path) {
+        let Some(gate) = gate_of(root) else { return };
+        let mut state = gate.state();
+        state.reached += 1;
+        gate.changed.notify_all();
+        let (_state, _) = gate.changed.wait_timeout_while(state, STUCK, |state| !state.open).unwrap_or_else(PoisonError::into_inner);
+    }
+}
+
 #[cfg(test)]
 mod hostile_tests;
 #[cfg(test)]
@@ -294,6 +386,37 @@ mod tests {
         let _ = go_tx.send(());
         handle.join().unwrap();
         assert!(checkpoint::list(&dir, scope).unwrap().is_empty(), "the late start checkpoint ref was cleaned up");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_snapshot_of_a_held_folder_waits_at_the_gate_until_the_test_lets_it_go_and_one_of_another_folder_does_not() {
+        let dir = std::env::temp_dir().join(format!("cursio-keep-gate-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let Some(git) = crate::disk::git() else {
+            let _ = std::fs::remove_dir_all(&dir);
+            return;
+        };
+        let run = |args: &[&str]| {
+            let mut cmd = std::process::Command::new(&git);
+            cmd.args(["-c", "user.name=Test", "-c", "user.email=test@example.invalid", "-c", "commit.gpgsign=false"]).args(args).current_dir(&dir);
+            assert!(crate::testkit::git::hermetic(&mut cmd).output().unwrap().status.success());
+        };
+        run(&["init", "-q"]);
+        std::fs::write(dir.join("a.txt"), "one\n").unwrap();
+        run(&["add", "a.txt"]);
+        run(&["commit", "-q", "-m", "init"]);
+        let hold = gate::hold(&dir);
+        let root = dir.clone();
+        let held = std::thread::spawn(move || start_of("chat-gate", &root, &Limits::default()));
+        hold.reached(1);
+        assert!(!held.is_finished(), "it waits at the gate: it cannot be done before the test lets it go");
+        // Another folder is not held by it.
+        assert!(matches!(start_of("chat-gate", Path::new("/nonexistent/other"), &Limits::default()), Err(_) | Ok(None)));
+        hold.release();
+        assert!(held.join().unwrap().unwrap().is_some(), "and what it makes after the gate is a checkpoint, as ever");
+        drop(hold);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
