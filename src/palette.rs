@@ -4193,8 +4193,9 @@ mod tests {
     fn only_the_commands_that_show_a_list_have_a_chevron() {
         let lists: Vec<Command> = Command::ALL.iter().copied().filter(|command| command.opens_a_list()).collect();
         // Eleven since `Open file at revision...` (`build100_g3`, t5): it shows the revisions of a file to pick from.
-        // Eleven since build104 t2: `Change keybinding...` shows a list of the commands to pick from.
-        assert_eq!(lists.len(), 11);
+        // Twelve since r142: build104 t2 added `Change keybinding...` (it shows a list of the commands to pick from) on a main that
+        // already had the line above, and each of the two took the count one up, so the merge is the first place where both stand.
+        assert_eq!(lists.len(), 12);
         for command in [
             Command::GoToTab,
             Command::GoToSession,
