@@ -6,7 +6,7 @@
 //! clock the test gives it, and the test lets the snapshot go when its case is ready. No test here sleeps to be slow.
 
 use super::*;
-use crate::acp::engine::gate;
+use crate::acp::engine::{END_WITHIN, gate};
 use crate::checkpoint;
 
 /// The scope of the chat of `Talk::up`: its session is `s1`.
@@ -65,10 +65,13 @@ fn the_words_and_the_stop_button_are_told_before_the_snapshot_of_the_start_is_ma
     let turns = checkpoint::turns(&project.dir, SCOPE).unwrap();
     assert_eq!((turns.len(), turns[0].start.is_some(), turns[0].end.is_none()), (1, true, true));
     assert!(!talk.heard().iter().any(is_done), "and the turn is not over for it");
-    // A turn that went on is as one has always gone: it ends with the row of the files that it changed.
+    // A turn that went on is as one has always gone: it ends with the row of the files that it changed (the end of a turn is told first, and the
+    // row comes when the snapshot of its end is made: `the_end_of_a_turn_is_told_before_...`).
     project.write("a.txt", "two\n");
     prompt_ends(&mut talk);
+    talk.settle();
     let told = talk.heard();
+    assert!(told.iter().any(is_done), "{told:?}");
     assert!(told.iter().any(|event| matches!(event, chat::Event::Checkpoint { turn: 1, files: 1, .. })), "{told:?}");
 }
 
@@ -213,7 +216,10 @@ fn a_window_that_lets_go_while_the_snapshot_is_made_leaves_the_turn_to_go_on_to_
     talk.settle();
     assert_eq!(prompts_sent(&talk), ["go"], "the prompt that was held still goes");
     prompt_ends(&mut talk);
-    assert_eq!(talk.exit, Some(0), "and when the turn is over, the program ends, as it does with no snapshot");
+    // The end of the turn is told at once; the program ends when the row of its end is told, which is the next thing the loop hears.
+    assert_eq!(talk.exit, None, "the row of the end is waited for");
+    talk.settle();
+    assert_eq!(talk.exit, Some(0), "and when the turn is over and its row told, the program ends, as it does with no snapshot");
 }
 
 #[test]
@@ -292,20 +298,211 @@ fn a_turn_that_is_sent_again_after_a_failure_keeps_no_second_snapshot_and_the_me
     assert_eq!(checkpoint::turns(&project.dir, SCOPE).unwrap().len(), 1);
 }
 
+// ---- the end of a turn
+
+/// A chat whose first turn went through the gate and is over, and the gate is closed again: the snapshot of its end is held. What a window was told
+/// of the end of the turn is the second of what is returned.
+fn over_with_the_end_held(name: &str) -> Option<(Repo, gate::Hold, Talk, Vec<chat::Event>)> {
+    let (project, held, mut talk) = slow_chat(name)?;
+    say(&mut talk, "change things");
+    held.reached(1);
+    held.release();
+    talk.settle();
+    talk.heard();
+    project.write("a.txt", "two\n");
+    held.close();
+    prompt_ends(&mut talk);
+    held.reached(2);
+    let told = talk.heard();
+    Some((project, held, talk, told))
+}
+
 #[test]
-fn the_handlers_of_the_engine_never_sleep_or_wait_for_the_disk() {
-    // What a handler does of the snapshot is in these functions: they start a thread, look at what it left, and let go of it. None waits.
-    let keep = include_str!("../engine/keep.rs");
-    let from = keep.find("pub(super) fn keep_start(").expect("keep_start");
-    let handlers = &keep[from..];
-    let handlers = &handlers[..handlers.find("#[cfg(test)]").expect("the helpers of the tests come after")];
-    for waiting in ["thread::sleep", "recv_timeout", ".recv()", ".join()", "wait_timeout", ".wait(", "settle(", "std::fs::", "Command::new", "block_on"] {
-        assert!(!handlers.contains(waiting), "a handler of the engine waits with `{waiting}`");
+fn the_end_of_a_turn_is_told_before_the_snapshot_of_its_end_is_made_and_the_row_comes_when_it_is() {
+    let Some((project, held, mut talk, told)) = over_with_the_end_held("end") else { return println!("SKIPPED: git is not here") };
+    assert!(told.iter().any(is_done), "the turn is over for a window at once: {told:?}");
+    assert!(!told.iter().any(|event| matches!(event, chat::Event::Checkpoint { .. })), "and its row is not there yet: {told:?}");
+    assert!(talk.told.last().is_some_and(|told| told.state == Some(AgentState::Done)), "the pane is told that it is done: {:?}", talk.told);
+    // The snapshot is made: the row comes, and it is the one of this turn.
+    held.release();
+    talk.settle();
+    let told = talk.heard();
+    let root = project.dir.to_string_lossy().into_owned();
+    assert!(told.contains(&chat::Event::Checkpoint { turn: 1, scope: SCOPE.into(), root, files: 1 }), "{told:?}");
+}
+
+#[test]
+fn a_message_said_while_the_end_is_kept_waits_behind_the_row_of_the_turn_which_stays_right_under_its_footer() {
+    let Some((project, held, mut talk, ..)) = over_with_the_end_held("behind") else { return println!("SKIPPED: git is not here") };
+    say(&mut talk, "and then this");
+    let told = talk.heard();
+    assert!(users(&told).is_empty(), "what puts a row in the Thread waits behind the row of the turn that was just over: {told:?}");
+    assert_eq!(prompts_sent(&talk), ["change things"], "and it goes to the agent after that");
+    held.release();
+    talk.settle();
+    let told = talk.heard();
+    let at = |wanted: fn(&chat::Event) -> bool| told.iter().position(wanted).unwrap_or_else(|| panic!("not told: {told:?}"));
+    let (row, message, started) = (
+        at(|event| matches!(event, chat::Event::Checkpoint { .. })),
+        at(|event| matches!(event, chat::Event::User { queued: true, .. })),
+        at(|event| matches!(event, chat::Event::Started)),
+    );
+    assert!(row < message && message < started, "the row, then the message that waits, then its turn: {told:?}");
+    assert_eq!(prompts_sent(&talk), ["change things", "and then this"]);
+    drop(project);
+}
+
+#[test]
+fn what_a_window_shows_has_the_row_right_under_the_footer_when_a_message_came_meanwhile() {
+    let Some((project, held, mut talk)) = slow_chat("shown") else { return println!("SKIPPED: git is not here") };
+    let mut seen = Vec::new();
+    say(&mut talk, "change things");
+    held.reached(1);
+    held.release();
+    talk.settle();
+    seen.extend(talk.heard());
+    project.write("a.txt", "two\n");
+    held.close();
+    prompt_ends(&mut talk);
+    held.reached(2);
+    seen.extend(talk.heard());
+    say(&mut talk, "and then this");
+    seen.extend(talk.heard());
+    held.release();
+    talk.settle();
+    seen.extend(talk.heard());
+    let mut log = chat::ChatLog::default();
+    for event in seen {
+        log.apply(event);
     }
-    // Nor does the code of the turns, where a turn begins and ends, sleep.
+    let lines = log.describe();
+    let row = lines.iter().position(|line| line.starts_with("checkpoint 1")).unwrap_or_else(|| panic!("no row: {lines:?}"));
+    assert!(lines[row - 1].starts_with("footer"), "right under the footer: {lines:?}");
+    assert_eq!(lines.get(row + 1).map(String::as_str), Some("user: and then this"), "and the message is after it, no longer waiting: {lines:?}");
+}
+
+#[test]
+fn an_end_that_is_slower_than_its_time_is_given_up_and_the_turn_stays_told_as_over() {
+    let Some((_project, held, mut talk, _)) = over_with_the_end_held("lapse") else { return println!("SKIPPED: git is not here") };
+    let finished = talk.engine.keep_probe().expect("the end is being made");
+    talk.later(END_WITHIN - Duration::from_millis(200));
+    talk.ev(Ev::Tick);
+    assert!(talk.engine.keep_waits(), "there is time left at 9.8 s");
+    talk.later(Duration::from_millis(200));
+    talk.ev(Ev::Tick);
+    assert!(!talk.engine.keep_waits(), "and none at 10 s: it is let go of");
+    let told = talk.heard();
+    assert!(!told.iter().any(|event| matches!(event, chat::Event::Checkpoint { .. } | chat::Event::Note { .. })), "no row, and no word of it: {told:?}");
+    // A message after that goes at once, as it does when nothing is kept.
+    say(&mut talk, "next");
+    let told = talk.heard();
+    assert_eq!(users(&told), [("next".to_string(), false)], "{told:?}");
+    held.release();
+    finished.wait();
+    talk.settle();
+    assert_eq!(prompts_sent(&talk), ["change things", "next"]);
+}
+
+#[test]
+fn an_end_that_cannot_be_kept_says_after_the_turn_that_it_cannot_be_undone() {
+    let Some((project, held, mut talk, told)) = over_with_the_end_held("lost") else { return println!("SKIPPED: git is not here") };
+    assert!(told.iter().any(is_done) && !told.iter().any(|event| matches!(event, chat::Event::Note { .. })), "{told:?}");
+    // The folder goes away while the files of the turn are being kept.
+    std::fs::remove_dir_all(&project.dir).unwrap();
+    held.release();
+    talk.settle();
+    let told = talk.heard();
+    assert!(told.iter().any(|event| matches!(event, chat::Event::Note { text, bad: true } if text.starts_with("This turn cannot be undone"))), "{told:?}");
+    assert!(told.iter().any(|event| matches!(event, chat::Event::Quiet { key: chat::QuietKey::Undo, quiet: Some(_) })), "{told:?}");
+    assert!(!told.iter().any(|event| matches!(event, chat::Event::Checkpoint { .. })), "{told:?}");
+}
+
+#[test]
+fn a_word_of_the_agent_that_comes_after_the_end_waits_for_the_row_and_is_told_behind_it() {
+    let Some((_project, held, mut talk, ..)) = over_with_the_end_held("late-word") else { return println!("SKIPPED: git is not here") };
+    talk.update(said("one more thing"));
+    let told = talk.heard();
+    assert!(!told.iter().any(|event| matches!(event, chat::Event::Said { .. })), "{told:?}");
+    held.release();
+    talk.settle();
+    let told = talk.heard();
+    let row = told.iter().position(|event| matches!(event, chat::Event::Checkpoint { .. })).expect("the row");
+    let word = told.iter().position(|event| matches!(event, chat::Event::Said { .. })).expect("the word");
+    assert!(row < word, "{told:?}");
+}
+
+#[test]
+fn a_stop_after_the_turn_was_told_as_over_stops_nothing_and_asks_the_agent_for_nothing() {
+    let Some((_project, held, mut talk, ..)) = over_with_the_end_held("late-stop") else { return println!("SKIPPED: git is not here") };
+    let before = talk.sent_methods();
+    talk.says(chat::Input::Cancel);
+    assert_eq!(talk.sent_methods(), before, "there is no turn to stop");
+    held.release();
+    talk.settle();
+    assert!(talk.heard().iter().any(|event| matches!(event, chat::Event::Checkpoint { .. })));
+}
+
+#[test]
+fn a_program_that_ends_after_the_turn_waits_for_the_row_and_tells_it_before_it_ends() {
+    let Some(project) = Repo::new("leave") else { return println!("SKIPPED: git is not here") };
+    let held = gate::hold(&project.dir);
+    let mut talk = Talk::new(Options { cwd: project.dir.clone(), checkpoints: checkpoints_on(), interactive: false, ..chatty() });
+    talk.settles = false;
+    talk.up();
+    talk.heard();
+    say(&mut talk, "go");
+    held.reached(1);
+    held.release();
+    talk.settle();
+    talk.heard();
+    held.close();
+    // The gate opens when the engine begins to wait for the end of the turn, which is when the program ends: the end cannot have been made before.
+    held.release_when_the_program_waits();
+    prompt_ends(&mut talk);
+    held.reached(2);
+    talk.heard();
+    talk.ev(Ev::InputEnd);
+    let told = talk.heard();
+    let row = told.iter().position(|event| matches!(event, chat::Event::Checkpoint { .. })).unwrap_or_else(|| panic!("the row was waited for: {told:?}"));
+    let over = told.iter().position(|event| matches!(event, chat::Event::Over)).expect("the program ends");
+    assert!(row < over, "{told:?}");
+    assert_eq!(talk.exit, Some(0));
+}
+
+// ---- the pin: no handler of the engine waits for the disk
+
+/// The text of the method `name` of an `impl Engine` (its body, up to the closing brace at four spaces).
+fn method<'a>(source: &'a str, name: &str) -> &'a str {
+    let at = source.find(&format!("fn {name}(")).unwrap_or_else(|| panic!("no fn {name}"));
+    let rest = &source[at..];
+    &rest[..rest.find("\n    }\n").unwrap_or_else(|| panic!("fn {name} has no end"))]
+}
+
+#[test]
+fn the_handlers_of_the_engine_never_sleep_or_wait_for_the_disk_but_the_one_of_a_program_that_ends() {
+    let keep = include_str!("../engine/keep.rs");
+    let keep = &keep[..keep.find("#[cfg(test)]\nmod tests").or_else(|| keep.find("#[cfg(test)]\n#[allow")).unwrap_or(keep.len())];
+    // What a handler does of the snapshots is in these methods: they start a thread, look at what it left, hold things back and let go. None waits.
+    let handlers = [
+        "keep_start", "prompt_goes", "keep_poll", "start_polled", "end_polled", "keep_hold", "keep_holds_back", "keep_press", "keep_unsent", "keep_forgets",
+        "keep_forgets_start", "keep_waits", "keep_end", "keep_ended", "keep_works", "keep_failed",
+    ];
+    for name in handlers {
+        let body = method(keep, name);
+        for waiting in ["thread::sleep", "recv_timeout", ".recv()", ".join()", "wait_timeout", ".wait(", ".settle(", "std::fs::", "Command::new", "block_on"] {
+            assert!(!body.contains(waiting), "`{name}` waits with `{waiting}`");
+        }
+    }
+    // The one wait is `keep_settle`, and it is the exit's: only `leave` calls it, and `leave` is where the program ends.
+    assert_eq!(keep.matches(".settle(").count(), 1, "the one place that waits for the disk");
+    assert!(method(keep, "keep_settle").contains(".settle("), "...is keep_settle");
+    let engine = include_str!("../engine.rs");
+    assert_eq!(engine.matches("keep_settle(").count(), 1, "only one caller");
+    assert!(method(engine, "leave").contains("keep_settle("), "...and it is `leave`");
+    // Nor does the code of the turns, where a turn begins and ends, sleep or wait on a thread.
     let turns = include_str!("../engine/turns.rs");
     let turns = &turns[..turns.find("#[cfg(test)]").expect("its tests")];
-    for waiting in ["thread::sleep", "recv_timeout", ".recv()"] {
+    for waiting in ["thread::sleep", "recv_timeout", ".recv()", ".join()"] {
         assert!(!turns.contains(waiting), "the turns of the engine wait with `{waiting}`");
     }
 }

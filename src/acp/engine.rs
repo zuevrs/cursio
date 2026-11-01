@@ -20,7 +20,7 @@ pub(super) use self::asks::MOST_WAITING_ASKS;
 #[cfg(test)]
 pub(super) use self::retry::Pace;
 #[cfg(test)]
-pub(super) use self::keep::gate;
+pub(super) use self::keep::{END_WITHIN, gate};
 
 use super::*;
 
@@ -998,8 +998,9 @@ impl Engine {
 
     /// Ends: with the line that was being written finished.
     fn leave(&mut self, code: i32, out: &mut Vec<Out>) {
-        // A prompt that is held for a snapshot is not sent to an agent that is no more (`keep.rs`).
-        self.keep_forgets();
+        // A prompt that is held for a snapshot is not sent to an agent that is no more, and the row of the turn that was just over is waited for
+        // here, where nobody waits for the program (`keep.rs`).
+        self.keep_settle(out);
         if self.spinner {
             self.spinner = false;
             out.push(Out::Screen("\r\x1b[K".to_string()));
@@ -1115,6 +1116,10 @@ impl Engine {
         if !self.chat.on {
             return;
         }
+        // What puts a row in the conversation waits while the row of the turn that was just over is kept (`keep.rs`).
+        let Some(event) = self.keep_holds_back(event) else {
+            return;
+        };
         let emit_rewindable = self.opts.omp_rpc
             && self.chat.rewindable.is_none()
             && matches!(&event, chat::Event::Hello { .. } | chat::Event::Forkable { .. });

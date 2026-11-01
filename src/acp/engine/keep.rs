@@ -4,6 +4,9 @@
 //! handler never waits for the disk (fix156). What a person typed is on the screen, and the Stop button is there, before the first file
 //! is read; the prompt is held until the snapshot of the start is made or has had `HOOK_WAIT`, which is as long as a hook of an agent in a
 //! pane waits. A project that is slower than that goes on without a snapshot, and what comes late is cleared away by its own thread.
+//! The end of a turn is told as over at once (`Done`, the footer, the words of the agent); the row under it, which says how many files the turn
+//! changed, comes when the snapshot of the end is made or has had `END_WITHIN`, and what would be told between the two waits for it, because
+//! the row must be right under the turn's line (`chat_checkpoint::last_kept`).
 //!
 //! The engine counts time on its own clock only (`Engine::now`). A snapshot that is made says so by `Ev::Kept` (the program's loop hands it
 //! to `Engine::on` like any other event), and one that is not made in time is let go of at the next tick or event.
@@ -12,12 +15,16 @@ use super::*;
 use crate::checkpoint::{self, Limits};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 
-/// How long the end of a turn is waited for. Nothing waits on it but the line under the turn, so a project that is slower than this
-/// has its turn told as over and the line left out.
-const END_WITHIN: Duration = Duration::from_secs(10);
+/// How long the end of a turn is waited for. Nothing waits on it but the row under the turn, so a project that is slower than this has its
+/// turn told as over (it was, long before) and the row left out.
+pub(in crate::acp) const END_WITHIN: Duration = Duration::from_secs(10);
 
 /// What the snapshot of a turn's start comes to: its checkpoint, none where checkpoints are off for the folder, or why it could not be made.
 type Start = checkpoint::Result<Option<checkpoint::Checkpoint>>;
+
+/// What the snapshot of a turn's end comes to: the turn's number and how many files it changed, none where that is not the turn whose start
+/// was kept, or why it could not be made.
+type End = checkpoint::Result<Option<(Option<u32>, usize)>>;
 
 /// Where the thread that makes a snapshot leaves it, and where the engine takes it from. The two meet under one lock, so that an answer is
 /// either had by the engine or let go of by the thread, never both and never neither.
@@ -126,6 +133,17 @@ impl<T: Send + 'static> Job<T> {
         }
     }
 
+    /// Waits for the answer for at most `limit` of the wall clock, and takes it; what is not made by then is given up. For a program that is
+    /// about to end: it leaves nothing for later.
+    fn settle(&self, limit: Duration) -> Option<T> {
+        let meeting = self.handoff.lock();
+        let (mut meeting, _) = self.handoff.changed.wait_timeout_while(meeting, limit, |meeting| matches!(meeting.slot, Slot::Making)).unwrap_or_else(PoisonError::into_inner);
+        match std::mem::replace(&mut meeting.slot, Slot::GivenUp) {
+            Slot::Made(made) => Some(made),
+            _ => None,
+        }
+    }
+
     /// Nobody waits for it any more. What was made already is given back, to be cleared away; what is still being made is cleared away by its thread.
     fn give_up(&self) -> Option<T> {
         match std::mem::replace(&mut self.handoff.lock().slot, Slot::GivenUp) {
@@ -154,6 +172,9 @@ pub(super) struct Keeping {
     /// The turn that was just begun, while the snapshot of its start is made: its words are told and it is at work, and its prompt is held
     /// for the snapshot (`keep_start`, `keep_poll`).
     starting: Option<Starting>,
+    /// The turn that was just over, while the snapshot of its end is made: it is told as over, and its row comes when the snapshot is made
+    /// (`keep_end`, `keep_poll`).
+    ending: Option<Ending>,
 }
 
 struct Open {
@@ -182,6 +203,34 @@ struct Starting {
     mark: Option<usize>,
 }
 
+/// A turn that is over, and whose end is being kept.
+struct Ending {
+    job: Job<End>,
+    scope: String,
+    root: PathBuf,
+    /// What a window was to be told while it is made, and puts a row in the conversation: it is told behind the row of this turn, which must
+    /// be right under the turn's line.
+    behind: Vec<chat::Event>,
+}
+
+/// Whether what a window is told is a row of the conversation, or changes what the rows after the last footer are.
+fn adds_a_row(event: &chat::Event) -> bool {
+    matches!(
+        event,
+        chat::Event::User { .. }
+            | chat::Event::Said { .. }
+            | chat::Event::Thought { .. }
+            | chat::Event::ToolBegan { .. }
+            | chat::Event::ToolEnded { .. }
+            | chat::Event::Output { .. }
+            | chat::Event::Plan { .. }
+            | chat::Event::Ask { .. }
+            | chat::Event::Answered { .. }
+            | chat::Event::Note { .. }
+            | chat::Event::Truncated { .. }
+    )
+}
+
 /// The scope that a chat keeps its checkpoints under: its session, which is what the agent knows it by and what it can be gone back to
 /// by, so that a chat that goes back to a session goes on counting its turns where they were. Never the number of the pane: those
 /// begin again with each server. An id that is not a plain word (or is too long to be one) is hashed, so that it still tells sessions
@@ -195,16 +244,6 @@ pub(super) fn scope_of_session(session: &str) -> String {
         let hash = session.bytes().fold(0xcbf2_9ce4_8422_2325u64, |hash, byte| (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3));
         format!("chat-{hash:016x}")
     }
-}
-
-/// Runs what takes as long as the project is large on a thread of its own, and waits for it so long: none when it was not done by then
-/// (it goes on, and what it comes to is let go of).
-fn within<T: Send + 'static>(wait: Duration, work: impl FnOnce() -> T + Send + 'static) -> Option<T> {
-    let (done, heard) = mpsc::channel();
-    std::thread::spawn(move || {
-        let _ = done.send(work());
-    });
-    heard.recv_timeout(wait).ok()
 }
 
 /// The start of a turn, as the engine's thread makes it. A project that said it was too big a moment ago (this Thread did, or another one) is
@@ -253,7 +292,7 @@ impl Engine {
     pub(super) fn keep_start(&mut self, id: u64, session: String, prompt: Saying, out: &mut Vec<Out>) {
         self.keeping.open = None;
         // A turn begins when the one before is over and has let go of what it waited for: this is for a turn that was given up inside.
-        self.keep_forgets();
+        self.keep_forgets_start();
         let Some(limits) = self.opts.checkpoints.and_then(|ask| ask(&self.opts.cwd)) else {
             return self.prompt_goes(id, &session, &prompt, out);
         };
@@ -279,6 +318,11 @@ impl Engine {
 
     /// What the engine looks at first of each event: a snapshot that is made, or whose time is up, goes on with what waited for it.
     pub(super) fn keep_poll(&mut self, out: &mut Vec<Out>) {
+        self.start_polled(out);
+        self.end_polled(out);
+    }
+
+    fn start_polled(&mut self, out: &mut Vec<Out>) {
         let Some(starting) = self.keeping.starting.as_ref() else {
             return;
         };
@@ -307,6 +351,22 @@ impl Engine {
         }
     }
 
+    fn end_polled(&mut self, out: &mut Vec<Out>) {
+        let Some(ending) = self.keeping.ending.as_ref() else {
+            return;
+        };
+        let made = match ending.job.poll(self.now) {
+            Poll::Waiting => return,
+            Poll::Made(made) => Some(made),
+            Poll::Late => None,
+        };
+        self.keep_ended(made, out);
+        // What waited for the row goes on: not for a Thread that has begun something else (a turn, a sleep, another session) meanwhile.
+        if self.phase == Phase::Idle {
+            self.next(out);
+        }
+    }
+
     /// What the engine does last of each event: while the prompt is held for the snapshot, what was to go to the agent in this call goes behind
     /// the prompt, in its order. The lines are those from where the hold began (what is before it is what the prompt follows), or from the
     /// first for a call after that one.
@@ -326,6 +386,18 @@ impl Engine {
         }
         *out = rest;
         starting.behind.extend(kept);
+    }
+
+    /// What a window is told while the end of the turn is kept, and puts a row in the conversation, waits behind the row of that turn: the row
+    /// must be right under the footer, and a window puts what it is told at the end of the Thread. None where it was kept.
+    pub(super) fn keep_holds_back(&mut self, event: chat::Event) -> Option<chat::Event> {
+        match self.keeping.ending.as_mut() {
+            Some(ending) if adds_a_row(&event) => {
+                ending.behind.push(event);
+                None
+            }
+            _ => Some(event),
+        }
     }
 
     /// A press of Send now while the prompt is held: it is kept, and looked at when the prompt has gone. True where it was kept.
@@ -357,9 +429,15 @@ impl Engine {
         true
     }
 
-    /// The conversation goes on to something that is not this turn (the program ends, a session is gone to, the agent is begun again or let go
-    /// of): a prompt that is held is not sent, and its snapshot is let go of.
+    /// The conversation goes on to something that is not a turn (a session that is gone to, the agent begun again, let go of): what waited for
+    /// the disk was of the turn that was, and is let go of.
     pub(super) fn keep_forgets(&mut self) {
+        self.keep_forgets_start();
+        self.keeping.ending = None;
+    }
+
+    /// A prompt that is held for a snapshot is not sent, and its snapshot is let go of (its thread clears it away if it comes).
+    pub(super) fn keep_forgets_start(&mut self) {
         if let Some(Starting { job, root, .. }) = self.keeping.starting.take()
             && let Some(Ok(Some(orphan))) = job.give_up()
         {
@@ -367,27 +445,70 @@ impl Engine {
         }
     }
 
+    /// The program ends: the end of the turn that was just over is waited for, for what is left of its time (a program that ends leaves no
+    /// later), and told; a prompt that is held is not sent, for the agent is no more. This is the one place that waits for the disk, and it is
+    /// where nobody is waiting for the program: it ends.
+    pub(super) fn keep_settle(&mut self, out: &mut Vec<Out>) {
+        self.keep_forgets_start();
+        let Some(ending) = self.keeping.ending.as_ref() else {
+            return;
+        };
+        let left = ending.job.within.saturating_sub(self.now.saturating_sub(ending.job.asked));
+        #[cfg(test)]
+        gate::settling(&ending.root);
+        let made = ending.job.settle(left);
+        self.keep_ended(made, out);
+    }
+
+    /// Whether the files of the turn that is over are being kept: what comes next (a message, a report, a turn that waited) waits for it, so
+    /// that the row of that turn is right under its line.
+    pub(in crate::acp) fn keep_waits(&self) -> bool {
+        self.keeping.ending.is_some()
+    }
+
     /// Waits for the snapshot that the engine waits for, for at most `limit` of the wall clock; true when there is one and it is made. For the
     /// test harness, which is the loop that hears `Ev::Kept` in a program.
     #[cfg(test)]
     pub(in crate::acp) fn keep_waits_for(&self, limit: Duration) -> bool {
-        self.keeping.starting.as_ref().is_some_and(|starting| starting.job.wait_made(limit))
+        match (&self.keeping.starting, &self.keeping.ending) {
+            (Some(starting), _) => starting.job.wait_made(limit),
+            (_, Some(ending)) => ending.job.wait_made(limit),
+            _ => false,
+        }
     }
 
     /// What tells a test that the thread of the snapshot that is being made has done all it does, a late one cleared away too.
     #[cfg(test)]
     pub(in crate::acp) fn keep_probe(&self) -> Option<Arc<dyn Finish>> {
-        self.keeping.starting.as_ref().map(|starting| Arc::clone(&starting.job.handoff) as Arc<dyn Finish>)
+        match (&self.keeping.starting, &self.keeping.ending) {
+            (Some(starting), _) => Some(Arc::clone(&starting.job.handoff) as Arc<dyn Finish>),
+            (_, Some(ending)) => Some(Arc::clone(&ending.job.handoff) as Arc<dyn Finish>),
+            _ => None,
+        }
     }
 
-    /// The turn is over: the files are kept as they are, and a window is told how many of them the turn changed.
+    /// The turn is over: the files are kept as they are, and a window is told how many of them the turn changed. The turn is told as over
+    /// already; the row comes when the snapshot is made (`keep_poll`), and what comes next waits for it (`keep_waits`).
     pub(super) fn keep_end(&mut self, out: &mut Vec<Out>) {
+        // Not two at once: one that is still kept is told as it is (without its row, if it was never made), so that what it holds back is not lost.
+        if self.keeping.ending.is_some() {
+            self.keep_ended(None, out);
+        }
         let Some(Open { scope, root, limits, start }) = self.keeping.open.take() else {
             return;
         };
-        let made = {
+        let job = {
             let (scope, root) = (scope.clone(), root.clone());
-            within(END_WITHIN, move || end_of(&scope, &root, &limits, &start))
+            Job::begin(self.now, END_WITHIN, self.events.clone(), move || end_of(&scope, &root, &limits, &start), drop)
+        };
+        self.keeping.ending = Some(Ending { job, scope, root, behind: Vec::new() });
+    }
+
+    /// The end of the turn is kept, or is not: the row of it is told, or the way back that was lost, and then what a window was to be told
+    /// meanwhile.
+    fn keep_ended(&mut self, made: Option<End>, out: &mut Vec<Out>) {
+        let Some(Ending { scope, root, behind, .. }) = self.keeping.ending.take() else {
+            return;
         };
         match made {
             Some(Ok(Some((Some(turn), files)))) => {
@@ -398,6 +519,9 @@ impl Engine {
             // The start of this turn was kept and its end could not be: that is the one case where something is lost, the way back.
             Some(Err(error)) => self.keep_failed(&error, true, out),
             _ => {}
+        }
+        for event in behind {
+            self.window(out, event);
         }
     }
 
@@ -502,6 +626,8 @@ pub(in crate::acp) mod gate {
         open: bool,
         /// How many snapshots came to the gate.
         reached: usize,
+        /// The gate opens by itself when the engine begins to wait for the end of a turn because the program ends (`settling`).
+        release_on_settle: bool,
     }
 
     pub(in crate::acp) struct Gate {
@@ -545,6 +671,17 @@ pub(in crate::acp) mod gate {
             self.changed.notify_all();
         }
 
+        /// Holds what comes to the gate from now on (the end of a turn, after its start went through).
+        pub(in crate::acp) fn close(&self) {
+            self.state().open = false;
+        }
+
+        /// Lets the gate open by itself at the moment the engine begins to wait for the end of a turn because the program ends: the snapshot
+        /// cannot have been made before, so that what the program tells when it ends is what it waited for.
+        pub(in crate::acp) fn release_when_the_program_waits(&self) {
+            self.state().release_on_settle = true;
+        }
+
         /// Waits until `n` snapshots have come to the gate: the thread is up and is held, which is when a test may go on to its case.
         pub(in crate::acp) fn reached(&self, n: usize) {
             let state = self.state();
@@ -555,6 +692,16 @@ pub(in crate::acp) mod gate {
 
     fn gate_of(root: &Path) -> Option<Arc<Gate>> {
         GATES.lock().unwrap_or_else(PoisonError::into_inner).iter().find(|gate| gate.root == root).cloned()
+    }
+
+    /// The engine begins to wait for the end of a turn of `root` because the program ends: a gate that was told to opens now.
+    pub(super) fn settling(root: &Path) {
+        let Some(gate) = gate_of(root) else { return };
+        let mut state = gate.state();
+        if state.release_on_settle {
+            state.open = true;
+            gate.changed.notify_all();
+        }
     }
 
     /// The snapshot of `root` comes here before it is made: it waits if the folder is held.
@@ -591,16 +738,6 @@ mod tests {
             let scope = scope_of_session(session);
             assert!(checkpoint::snapshot_with(Path::new("/nonexistent"), &scope, "x", &Limits::default()).is_err_and(|error| !matches!(error, checkpoint::Error::BadName(_))), "{session:?} -> {scope}");
         }
-    }
-
-    #[test]
-    fn what_takes_longer_than_it_is_waited_for_is_let_go_of_and_what_does_not_is_had() {
-        assert_eq!(within(Duration::from_secs(5), || 7), Some(7));
-        let late = within(Duration::from_millis(50), || {
-            std::thread::sleep(Duration::from_millis(400));
-            7
-        });
-        assert_eq!(late, None);
     }
 
     #[test]
@@ -709,6 +846,22 @@ mod tests {
         assert!(held.join().unwrap().unwrap().is_some(), "and what it makes after the gate is a checkpoint, as ever");
         drop(hold);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_program_that_ends_takes_the_snapshot_that_is_made_in_its_time_and_lets_go_of_one_that_is_not() {
+        // Made in time: the thread of the snapshot is let go by the test, and what it makes is had.
+        let (go, held) = mpsc::channel::<()>();
+        let job = Job::begin(Duration::ZERO, Duration::from_secs(60), None, move || { let _ = held.recv(); 7 }, drop);
+        go.send(()).unwrap();
+        assert_eq!(job.settle(Duration::from_secs(30)), Some(7));
+        // Not in time: nobody lets the thread go, the wait lapses, and what the thread makes later is its own to clear away.
+        let (cleared, heard) = mpsc::channel();
+        let (go, held) = mpsc::channel::<()>();
+        let job = Job::begin(Duration::ZERO, Duration::from_secs(60), None, move || { let _ = held.recv(); 8 }, move |late| { let _ = cleared.send(late); });
+        assert_eq!(job.settle(Duration::from_millis(50)), None);
+        go.send(()).unwrap();
+        assert_eq!(heard.recv_timeout(Duration::from_secs(30)), Ok(8), "what came late is given to the one who clears it away");
     }
 
     #[test]
