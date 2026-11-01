@@ -727,7 +727,10 @@ impl SettingsView {
             .enumerate()
             .map(|(at, hint)| {
                 let copied = self.catalogue.copied.as_ref().is_some_and(|(copied, place)| copied == &id && *place == at);
-                let (copy_id, run_id) = (format!("catalogue-copy-{id}-{}", at + 1), format!("catalogue-run-{id}-{}", at + 1));
+                // The button that types the line has the one name of the three places (`agent-install-terminal-ID`), and a number after it for the
+                // second line of a card and on; the first line's is named after the agent alone.
+                let (copy_id, run_id) =
+                    (format!("catalogue-copy-{id}-{}", at + 1), if at == 0 { format!("agent-install-terminal-{id}") } else { format!("agent-install-terminal-{id}-{}", at + 1) });
                 let (copy_own, run_own) = (id.clone(), id.clone());
                 // The line is read whole (it wraps) before it is copied or run; the buttons are under it.
                 div()
@@ -759,7 +762,7 @@ impl SettingsView {
                                 move || copy_id,
                             ))
                             .child(named(
-                                widgets::button(SharedString::from(run_id.clone()), "Run in a new terminal tab", Kind::Quiet, theme)
+                                widgets::button(SharedString::from(run_id.clone()), crate::firstrun::INSTALL_IN_A_TERMINAL, Kind::Quiet, theme)
                                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.catalogue_run(&run_own, at, cx))),
                                 move || run_id,
                             )),

@@ -803,6 +803,9 @@ pub enum ChatEvent {
     /// A picture of the Thread was asked to be looked at as large as the window lets it (a double click on a picture, a press on the picture of a
     /// tool's card or of a question, `Open` of the picture's menu is not this): the window opens its sheet over itself (`PictureViewer`).
     ViewPicture(ThreadPicture),
+    /// `Install in a terminal` on the card of a Thread whose agent is not installed: the first line of the agent's card is typed into a new
+    /// terminal tab and not run (`Workspace::open_tab_with`).
+    InstallInTerminal(String),
 }
 
 impl EventEmitter<ChatEvent> for ChatView {}
@@ -1389,6 +1392,7 @@ impl ChatView {
                     Way::Resume(session) => ChatEvent::ResumeThread(session.clone()),
                     Way::Fork(session) => ChatEvent::ForkThread(session.clone()),
                     Way::Carry(summary) => ChatEvent::CarryOn(summary.clone()),
+                    Way::TypeInstall(line) => ChatEvent::InstallInTerminal(line.clone()),
                 })
             }),
             // What is typed in the bar of Command-F is looked for as it is typed.

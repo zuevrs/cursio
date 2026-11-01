@@ -367,9 +367,10 @@ pub fn sign_in_note(agent: Agent) -> &'static str {
 /// The word on the action that goes with the line that says no agent was found: it shows how to get one, and runs nothing.
 pub const SHOW_HOW_TO_INSTALL: &str = "Show how to install";
 
-/// The word on the control beside each of those lines, the one that the Agents page has for the same lines: it types the line into a new
-/// shell tab and leaves its Return to the person. Cursio runs nothing.
-pub const RUN_IN_A_NEW_TAB: &str = "Run in a new terminal tab";
+/// The word on the control beside each of those lines, the one that the Agents page and the card of a Thread that is not installed have for the
+/// same lines (`fix164`, t8): it types the line into a new Terminal tab and leaves its Return to the person. Cursio runs nothing. Its name for a
+/// script is `agent-install-terminal-ID` in all three places, and it is drawn only where the agent's card has a line.
+pub const INSTALL_IN_A_TERMINAL: &str = "Install in a terminal";
 
 /// Names in a sentence: `A`, `A and B`, `A, B and C`.
 pub fn and_list(names: &[&str]) -> String {

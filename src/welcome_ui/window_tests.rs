@@ -789,8 +789,9 @@ fn with_no_agent_found_the_marks_are_grey_one_line_says_so_there_is_no_switch_an
     click(cx, handle, &view, "first-tab-install");
     let said = describe(cx, &view);
     for (agent, line) in firstrun::install_lines() {
-        // Each line carries the control that types it into a new tab (build31, ob2): the line is said with it, as the other actions are.
-        assert!(said.contains(&format!("    install: {}: {line} [Run in a new terminal tab]\n", agent.title())), "{agent:?}\n{said}");
+        // Each line carries the control that types it into a new tab (build31, ob2): the line is said with it, as the other actions are. Mended to
+        // the new fact (fix164, t8): the control says `Install in a terminal`, as it does on the Agents page and in the Thread's band.
+        assert!(said.contains(&format!("    install: {}: {line} [Install in a terminal]\n", agent.title())), "{agent:?}\n{said}");
     }
     assert!(heard.borrow().is_empty(), "{:?}", heard.borrow());
     // A second click puts them away.
@@ -1043,7 +1044,7 @@ fn no_control_is_over_another_or_beyond_the_side_of_the_card_at_either_size_in_a
 #[gpui_kit::test]
 fn every_control_that_is_pressed_is_at_least_a_hand_wide_and_high(cx: &mut TestAppContext) {
     // What is not pressed: the marks (they say how an agent stands), the rows of the table, and the names over the install lines (the
-    // control beside each is what is pressed, `first-tab-install-AGENT`).
+    // control beside each is what is pressed, `agent-install-terminal-AGENT`).
     const NOT_PRESSED: [&str; 4] = ["welcome-mark-", "welcome-row-", "welcome-table", "first-tab-install-name-"];
     let rows = vec![signed_out(Agent::Claude), ready(Agent::Codex), ready(Agent::Gemini)];
     let (_guard, handle, view) = welcome_window(cx, rows, None, WIDE);

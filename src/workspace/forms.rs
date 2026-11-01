@@ -139,6 +139,9 @@ impl Workspace {
                 }
                 // A picture of the Thread, asked to be looked at as large as the window goes: the sheet opens over the window.
                 ChatEvent::ViewPicture(picture) => this.open_viewer(picture.clone(), window, cx),
+                // `Install in a terminal` on the card of a Thread whose agent is not installed: a new tab with the line typed, and Return left to the
+                // person (what the first screen's and the Agents page's buttons do).
+                ChatEvent::InstallInTerminal(line) => this.open_tab_with(line.clone(), false, window, cx),
             });
             if let Some(pane) = self.panes.get_mut(&id) {
                 pane.chat = Some(chat);
