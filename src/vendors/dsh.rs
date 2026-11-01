@@ -124,6 +124,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     lacks_question_tool: true,
     // No way is known to be right for dsh either: the first screen never showed one.
     install: &[],
+    sign_in: "dsh",
 };
 
 /// The profile that is dsh's screen. dsh runs nothing bare (`dsh` alone ends with `error: --profile <name> is required`) and its own

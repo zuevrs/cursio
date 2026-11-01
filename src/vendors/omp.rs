@@ -96,6 +96,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     tools_door: super::ToolsDoor::Stdio,
     lacks_question_tool: false,
     install: &[super::first_hour::InstallWay { label: "bun", line: "bun install -g @oh-my-pi/pi-coding-agent" }],
+    sign_in: "omp",
 };
 
 /// What the words of an omp start line mean for its power (`power`). It is at least `Safe`: `--approval-mode always-ask` is one of the three
