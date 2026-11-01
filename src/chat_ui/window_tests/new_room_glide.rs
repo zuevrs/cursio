@@ -4,10 +4,10 @@
 //! middle of it and at its end; where the card is drawn is read from the box that it is known by (`chat-field`).
 
 use super::edit_and_revert::click_named;
-use super::menus_and_slash::{claude_settings, slash_window, write_and_send};
+use super::menus_and_slash::{slash_window, write_and_send};
 use super::*;
 use crate::chat_ui::newroom::slide::TEMPO;
-use crate::chat_ui::newroom::{menu_list, CHIP_UNDER_CARD, MENU_OVER_CHIP};
+use crate::chat_ui::newroom::{menu_list_for, CHIP_UNDER_CARD, MENU_OVER_CHIP};
 use crate::widgets;
 use std::time::Duration;
 
@@ -273,7 +273,9 @@ fn a_list_of_offers_that_brings_the_field_down_glides_with_it_and_is_never_over_
 fn a_menu_that_brings_the_field_down_rides_with_its_chip_and_is_held_where_it_is_under_the_head(cx: &mut TestAppContext) {
     let _clock = widgets::step_clock_in_test();
     // Mended for `build16_form_calm`: the bar has a chip of the mode only while it is not the usual, so this Thread is in Plan.
-    let (_guard, handle, _terminal, view) = room_window(cx, "/w", vec![claude_settings("plan")]);
+    // Mended again for `build115` t1: a menu is as tall as its plan says (`newroom::menus`) and the field comes down only for one that has no
+    // room over its chip, so the mode has eight values here (a menu of about 340) where `claude_settings` has three (104, which fits at 520).
+    let (_guard, handle, _terminal, view) = room_window(cx, "/w", vec![super::new_room_menu::claude_with_modes(8)]);
     let middle = cx
         .update_window(handle, |_, window, cx| {
             sized(&view, window, cx, 900.0, 520.0);
@@ -301,7 +303,8 @@ fn a_menu_that_brings_the_field_down_rides_with_its_chip_and_is_held_where_it_is
         let tops: Vec<f32> = samples.iter().map(|(_, seen, ..)| seen.field.0).collect();
         assert!(tops.windows(2).all(|pair| pair[1] >= pair[0] - 0.01), "the field goes down: {tops:?}");
         // The card is held where the menu is under the head from the first frame: the card is as far under the top as the menu is tall.
-        let need = menu_list() + S2;
+        let tall = view.read(cx).open_menu().expect("the menu is open").1;
+        let need = menu_list_for(tall) + S2;
         assert!(tops[0] >= need - 1.0 && tops[0] > middle.field.0, "the card is {} under the top and the menu needs {need}: {tops:?}", tops[0]);
         let foot = samples.last().unwrap().1;
         assert!(!foot.room && 520.0 - foot.field.1 < 40.0, "and it ends at the foot: {foot:?}");

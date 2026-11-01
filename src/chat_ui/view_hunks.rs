@@ -80,7 +80,7 @@ impl ChatView {
                 ModeLead::Nothing => {}
             }
             parts.push(chip_words(control.bar.clone()).text_color(ink).into_any_element());
-            let chip = self.setting_chip(cx, at_of(&setting.id), &setting.id, parts, fill, hover, mode_menu(control, live.clone(), &view));
+            let chip = self.setting_chip(cx, at_of(&setting.id), &setting.id, parts, fill, hover, newroom::menus::mode(control), mode_menu(control, live.clone(), &view));
             // The mode has no title in its menu (the chip says what it is), and in a list among others it needs one.
             let rows = mode_menu(control, live.clone(), &view);
             let listed_live = live.clone();
@@ -105,7 +105,16 @@ impl ChatView {
                 parts.push(chip_mark(&control.id, theme).into_any_element());
             }
             parts.push(chip_words(words.clone()).into_any_element());
-            let chip = self.setting_chip(cx, at_of(&control.id), &control.id, parts, bare, theme.pill_hover, other_menu(control, live.clone(), &view));
+            let chip = self.setting_chip(
+                cx,
+                at_of(&control.id),
+                &control.id,
+                parts,
+                bare,
+                theme.pill_hover,
+                newroom::menus::other(control),
+                other_menu(control, live.clone(), &view),
+            );
             entries.push(slots::Entry::new(slots::Slot::Other(place), chip.into_any_element()).listed(other_menu(control, live.clone(), &view)));
         }
         if entries.is_empty() {
@@ -152,15 +161,18 @@ impl ChatView {
             // (to go on with another agent is the door at its name in the head).
             model_menu::Opens::Nothing => self.badge_chip(cx, at, id, parts),
             model_menu::Opens::List(part) => {
-                self.setting_chip(cx, at, id, parts, bare, theme.pill_hover, model_menu::list_menu(part, control, live.clone(), view))
+                self.setting_chip(cx, at, id, parts, bare, theme.pill_hover, newroom::menus::list(part, control), model_menu::list_menu(part, control, live.clone(), view))
             }
             model_menu::Opens::Menu => {
                 let button = self.chip_button(cx, at, id, parts, bare, theme.pill_hover);
                 let told = view.clone();
-                let menu = model_menu::ModelMenuButton::new(("model-menu", at), button, Anchor::BottomLeft, control, extras.clone(), live.clone(), view)
+                // How tall the menu will be is said by its plan, and where it opens by what room the chip has (`newroom::menu_place`).
+                let tall = newroom::menus::first(control, extras.len(), agents.is_some());
+                let way = self.menu_way(at, tall);
+                let menu = model_menu::ModelMenuButton::new(("model-menu", at), button, way.anchor(), control, extras.clone(), live.clone(), view)
                     .agents(agents)
                     .on_open_change(move |open, _, cx| {
-                        told.update(cx, |this, cx| this.menu_changed(*open, cx)).ok();
+                        told.update(cx, |this, cx| this.menu_changed(*open, at, way, tall, cx)).ok();
                     });
                 self.chip_frame(id, menu)
             }
@@ -211,14 +223,17 @@ impl ChatView {
         parts: Vec<AnyElement>,
         fill: gpui_kit::Hsla,
         hover: gpui_kit::Hsla,
+        tall: f32,
         menu: impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static,
     ) -> Div {
         let button = self.chip_button(cx, at, id, parts, fill, hover);
-        // The field of an empty Thread stands in the middle of the pane, and an open menu is told to it (`newroom`): a tall menu over a chip
-        // in the middle of a short pane would reach over the head.
+        // The field of an empty Thread stands in the middle of the pane, and an open menu is told to it (`newroom`): `tall` is how tall the menu is
+        // by its plan (`newroom::menus`), and where it opens is what `menu_way` says of the room over the chip and under it. A menu that has a
+        // place leaves the field where it is; one that has none brings it down, as a list of offers does.
         let view = cx.entity().downgrade();
-        let chip = button.dropdown_menu_with_anchor(Anchor::BottomLeft, menu).on_open_change(move |open, _, cx| {
-            view.update(cx, |this, cx| this.menu_changed(*open, cx)).ok();
+        let way = self.menu_way(at, tall);
+        let chip = button.dropdown_menu_with_anchor(way.anchor(), menu).on_open_change(move |open, _, cx| {
+            view.update(cx, |this, cx| this.menu_changed(*open, at, way, tall, cx)).ok();
         });
         self.chip_frame(id, chip)
     }
