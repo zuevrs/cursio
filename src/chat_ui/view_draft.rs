@@ -123,6 +123,9 @@ impl ChatView {
         let set = chat::folds(&log.items);
         let newest = log.retry().map(|retry| retry.row);
         let now = crate::limits::now();
+        // As the card has it, another agent is asked about only where no account of this one is ready to switch to (the dump has never said
+        // `Switch account`: it leaves the accounts out, so a line with one ready says what it always said).
+        let account_ready = crate::accounts::product_for_command(&[], &log.who).and_then(crate::accounts::another_ready_profile).is_some();
         log.items
             .iter()
             .enumerate()
@@ -134,8 +137,10 @@ impl ChatView {
                     chat::Fold::Earlier => format!("error {ix}: folded into the line that counts the failures"),
                     chat::Fold::Failures(times) => format!("error {ix}: {}", chat_states::words::failed_times(times)),
                     chat::Fold::Plain | chat::Fold::Again => {
-                        let plain = chat_states::plain_error_with(words, None, now);
-                        let action = plain.action.filter(|_| newest == Some(ix)).map_or("none", |action| action.label());
+                        // The newest line owns the button, and a limit that no account gets round may offer another agent (`Next`).
+                        let next = if newest == Some(ix) && !account_ready { self.next_agent(cx).map(|next| next.vendor) } else { None };
+                        let plain = chat_states::plain_error_for(words, None, next, now);
+                        let action = plain.action.filter(|_| newest == Some(ix)).map_or("none".into(), |action| action.label());
                         format!("error {ix}: {} | {action}{}", plain.line, if plain.details.is_empty() { "" } else { " | more" })
                     }
                 })

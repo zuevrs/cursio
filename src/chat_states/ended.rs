@@ -249,6 +249,9 @@ pub fn action_here(action: Action, who: &str, local: bool) -> Action {
         // STARTED: a Thread of another computer is started there, so `Switch account` would change a store that it never reads and start it
         // again as the same account, with the same limit (`fix114`, q6). Such a Thread is offered what an agent with one login is.
         Action::SwitchAccount { .. } if !local => Action::TryAgain,
+        // The agents that a Thread can go on with are the ones of this computer's own list: a Thread of another computer is started there,
+        // and the list is not looked into from here (`Workspace::is_switchable_thread`).
+        Action::ContinueWith(_) if !local => Action::TryAgain,
         other => other,
     }
 }

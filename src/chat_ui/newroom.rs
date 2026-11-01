@@ -148,6 +148,8 @@ pub(super) struct Placing {
     menu_open: Option<DoorSource>,
     /// Where the list of agents comes from, where the window can switch the agent of this Thread (`agent_list`); none until the window has said.
     agents: Option<super::agent_list::AgentsSource>,
+    /// Where the agent a Thread stopped at a limit can go on with comes from (`chat_states::continue_with`); none until the window has said.
+    next: Option<crate::chat_states::continue_with::NextSource>,
     marks: Rc<Marks>,
     /// A list of offers or a menu of the footer has brought the field down to the foot, and is still open (see `stand`).
     dropped: bool,
@@ -230,6 +232,17 @@ impl ChatView {
     /// The same, for the menu of the model to be given.
     pub(super) fn agents_source(&self) -> Option<super::agent_list::AgentsSource> {
         self.placing.agents.clone()
+    }
+
+    /// The window tells where the agent that a Thread stopped at its limit can go on with comes from: the limit line has its button where there is one.
+    pub fn set_next_agent_source(&mut self, source: crate::chat_states::continue_with::NextSource) {
+        self.placing.next = Some(source);
+    }
+
+    /// The agent that this Thread can go on with, when it is stopped at a limit that no account of its own agent gets round: none where the window has
+    /// not said how to ask, where the Thread is not to be switched from here, and where no other agent is ready.
+    pub(super) fn next_agent(&self, cx: &App) -> Option<crate::chat_states::continue_with::Next> {
+        self.placing.next.as_ref()?(cx)
     }
 
     /// The list of offers is `list_height` tall for the rows it shows (the same ones `offers_list` draws), when one is open.
