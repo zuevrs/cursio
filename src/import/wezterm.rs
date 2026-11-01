@@ -5,7 +5,7 @@
 
 use super::keys::{self, Gather, KeyPlan, KeyRead, Rule, Stroke};
 use super::{Colours, Imported, Source, colour};
-use crate::config::{CursorBlink, CursorShapeSetting};
+use crate::config::{CursorBlink, CursorShapeSetting, OptionKey};
 
 /// The most tokens read, and the deepest a table goes.
 const MOST_TOKENS: usize = 200_000;
@@ -504,6 +504,7 @@ const READ: &[&str] = &[
     "cursor_blink_rate",
     "default_cwd",
     "send_composed_key_when_left_alt_is_pressed",
+    "send_composed_key_when_right_alt_is_pressed",
 ];
 
 pub fn parse(text: &str) -> Imported {
@@ -521,6 +522,7 @@ pub fn parse(text: &str) -> Imported {
     let mut computed: Vec<String> = Vec::new();
     let mut cursor_style: Option<String> = None;
     let mut blink_rate: Option<f64> = None;
+    let (mut left_composes, mut right_composes): (Option<bool>, Option<bool>) = (None, None);
     for assignment in scan(&tokens) {
         let Assignment { key, value, inside } = assignment;
         if inside {
@@ -559,8 +561,9 @@ pub fn parse(text: &str) -> Imported {
             ("default_cwd", Value::Str(dir)) => out.working_dir = Some(dir.clone()),
             ("default_cursor_style", Value::Str(word)) => cursor_style = Some(word.clone()),
             ("cursor_blink_rate", Value::Num(number)) if number.is_finite() && *number >= 0.0 => blink_rate = Some(*number),
-            // On the Mac the left Option key either composes (accents) or is a Meta key.
-            ("send_composed_key_when_left_alt_is_pressed", Value::Bool(composes)) => out.option_as_meta = Some(!composes),
+            // On the Mac each Option key either composes (accents) or is a Meta key; the two together say which side is Alt.
+            ("send_composed_key_when_left_alt_is_pressed", Value::Bool(composes)) => left_composes = Some(*composes),
+            ("send_composed_key_when_right_alt_is_pressed", Value::Bool(composes)) => right_composes = Some(*composes),
             ("keys" | "key_tables" | "mouse_bindings", Value::Table(entries)) => {
                 out.keybinds_note.push(format!("{} entries of config.{key}: Cursio's keys are in Settings, Shortcuts", entries.len()));
             }
@@ -594,6 +597,15 @@ pub fn parse(text: &str) -> Imported {
         }
     }
     out.set_colours(own);
+    if left_composes.is_some() || right_composes.is_some() {
+        // What a key that the file does not name has: on a Mac the left Option key is a Meta key and the right one composes.
+        out.set_option_key(match (left_composes.unwrap_or(false), right_composes.unwrap_or(true)) {
+            (false, false) => OptionKey::Alt,
+            (true, true) => OptionKey::Special,
+            (false, true) => OptionKey::Left,
+            (true, false) => OptionKey::Right,
+        });
+    }
     set_cursor(&mut out, cursor_style.as_deref(), blink_rate);
     for what in computed {
         out.skip(what, "left as it is");

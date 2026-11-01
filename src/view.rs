@@ -387,6 +387,8 @@ pub struct TerminalView {
     pub(crate) selection_text_cells: usize,
     /// The size (columns, rows) that another window holds this window's pane at while it does, as the last frame found (`size_note`).
     pub(crate) ceded: Option<(u16, u16)>,
+    /// Which Option key is Alt (`terminal.option_as_meta`, in a word); `option_as_meta` above is still the old yes or no and `false` is `special`.
+    pub option_key: crate::config::OptionKey,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -503,6 +505,7 @@ impl TerminalView {
             #[cfg(test)]
             selection_text_cells: 0,
             ceded: None,
+            option_key: crate::config::OptionKey::default(),
             _subscriptions: subscriptions,
         }
     }
@@ -1066,7 +1069,7 @@ impl TerminalView {
         }
 
         let kind = if event.is_held { keys::Event::Repeat } else { keys::Event::Press };
-        if let Some(bytes) = keys::encode_event(keystroke, mode, self.option_as_meta, kind) {
+        if let Some(bytes) = keys::encode_event(keystroke, mode, self.option_is_alt(keystroke), kind) {
             self.note_key(keystroke, cx);
             let typed = echo::Typed::of(&keystroke.key, &bytes);
             let sent = self.terminal.read(cx).input_typed(bytes);
@@ -1076,6 +1079,16 @@ impl TerminalView {
         }
     }
 
+    /// Whether the Option key held with this press is Alt, by the pane's choice of side (`option_key`). The old yes or no still rules first: a pane
+    /// whose `option_as_meta` is false types the layout's characters, whatever side is said.
+    fn option_is_alt(&self, keystroke: &gpui_kit::Keystroke) -> bool {
+        if !self.option_as_meta {
+            return false;
+        }
+        let key = if self.option_key == crate::config::OptionKey::Special { crate::config::OptionKey::Alt } else { self.option_key };
+        keys::option_is_alt(key, keystroke)
+    }
+
     /// A key is let go. Only a program that asked, with the kitty keyboard protocol, is told.
     fn key_up(&mut self, event: &KeyUpEvent, _window: &mut Window, cx: &mut Context<Self>) {
         let mode = self.mode(cx);
@@ -1083,7 +1096,7 @@ impl TerminalView {
             return;
         }
         let keystroke = if swap_keys::on() { swap_keys::keystroke(&event.keystroke) } else { event.keystroke.clone() };
-        if let Some(bytes) = keys::encode_event(&keystroke, mode, self.option_as_meta, keys::Event::Release) {
+        if let Some(bytes) = keys::encode_event(&keystroke, mode, self.option_is_alt(&keystroke), keys::Event::Release) {
             self.terminal.read(cx).write(bytes);
             cx.stop_propagation();
         }

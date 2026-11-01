@@ -33,7 +33,7 @@ pub use key_files::{KeyFound, keys_found};
 #[cfg(any(feature = "gui", test))]
 pub use keys::{KeyPlan, KeyRead, PrefixPlan};
 
-use crate::config::{CellWidth, CursorBlink, CursorShapeSetting, Thicken};
+use crate::config::{CellWidth, CursorBlink, CursorShapeSetting, OptionKey, Thicken};
 use crate::config_edit::{self, Change, Pick};
 use serde::Deserialize;
 use std::path::{Path, PathBuf};
@@ -205,6 +205,9 @@ pub struct Imported {
     pub cell_width: Option<CellWidth>,
     /// Whether the text is drawn with a second, fainter stroke, where the other terminal says it (`font.thicken`).
     pub thicken: Option<Thicken>,
+    /// Which Option key is Alt, where the other terminal says it by side (`terminal.option_as_meta` in a word). Whoever sets it sets
+    /// `option_as_meta` too (`set_option_key`), so a reader that knows only the yes or no is not left without.
+    pub option_key: Option<OptionKey>,
 }
 
 impl Imported {
@@ -230,6 +233,7 @@ impl Imported {
             cursor_blink: None,
             cell_width: None,
             thicken: None,
+            option_key: None,
         }
     }
 
@@ -274,6 +278,12 @@ impl Imported {
             }
             self.font_size = Some(clamped);
         }
+    }
+
+    /// The Option key the other terminal says, by side: the word, and the yes or no behind it (`false` only for `special`).
+    pub(crate) fn set_option_key(&mut self, key: OptionKey) {
+        self.option_as_meta = Some(key.is_alt_somewhere());
+        self.option_key = Some(key);
     }
 
     pub(crate) fn set_scrollback(&mut self, lines: usize) {
@@ -401,7 +411,18 @@ impl Imported {
         if let Some(lines_kept) = self.scrollback {
             lines.push(("Scrollback", format!("{} lines", grouped(lines_kept))));
         }
-        if let Some(on) = self.option_as_meta {
+        if let Some(key) = self.option_key {
+            lines.push((
+                "Option key",
+                match key {
+                    OptionKey::Alt => "sends Escape before the key (meta)".into(),
+                    OptionKey::Special => "types special characters".into(),
+                    OptionKey::Left => "the left Option key sends Escape before the key, the right one types special characters".into(),
+                    OptionKey::Right => "the right Option key sends Escape before the key, the left one types special characters".into(),
+                    OptionKey::Auto => "sends Escape before the key, except where the layout types a plain sign".into(),
+                },
+            ));
+        } else if let Some(on) = self.option_as_meta {
             lines.push(("Option key", if on { "sends Escape before the key (meta)".into() } else { "types special characters".into() }));
         }
         if let Some(on) = self.copy_on_select {
@@ -958,7 +979,9 @@ pub fn plan(imported: &Imported) -> Plan {
     if let Some(lines) = imported.scrollback {
         picks.push(Pick::Scrollback(lines));
     }
-    if let Some(on) = imported.option_as_meta {
+    if let Some(key) = imported.option_key {
+        picks.push(Pick::OptionKey(key));
+    } else if let Some(on) = imported.option_as_meta {
         picks.push(Pick::OptionAsMeta(on));
     }
     if let Some(on) = imported.copy_on_select {
@@ -1188,6 +1211,7 @@ fn json_of(imported: &Imported, path: &Path) -> serde_json::Value {
         })),
         "scrollback": imported.scrollback,
         "option_as_meta": imported.option_as_meta,
+        "option_key": imported.option_key.map(OptionKey::word),
         "copy_on_select": imported.copy_on_select,
         "cursor": { "shape": imported.cursor_shape.map(CursorShapeSetting::word), "blink": imported.cursor_blink.map(CursorBlink::word) },
         "keybinds": imported.keybinds_note,
@@ -1690,3 +1714,6 @@ mod keys_tests;
 mod wide_tests;
 #[cfg(test)]
 mod cell_tests;
+
+#[cfg(test)]
+mod rex_text_tests;

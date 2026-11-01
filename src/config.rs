@@ -720,20 +720,67 @@ impl FontConfig {
     }
 }
 
-fn parse_option_as_meta_str(word: &str) -> Option<bool> {
-    match word.trim().to_ascii_lowercase().as_str() {
-        "left" | "right" | "both" | "on" | "true" => Some(true),
-        "off" | "none" | "false" => Some(false),
-        _ => None,
+/// Which Option key sends Alt (an Escape before the key, as shells and editors expect) and which types the characters of the layout (an å, an
+/// é, the @ of a German keyboard): `[terminal] option_as_meta`. The file's `true` is `alt` and its `false` is `special`, which are what the
+/// key has always said; the words `left` and `right` name the one Option key that is Alt while the other types characters, and `auto` is Alt
+/// except where the layout puts a plain sign under Option. What the panes have always done is `alt`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum OptionKey {
+    /// Both Option keys send Alt.
+    #[default]
+    Alt,
+    /// Neither does: Option types the characters of the layout.
+    Special,
+    /// The left Option key sends Alt and the right one types the characters of the layout.
+    Left,
+    /// The right Option key sends Alt and the left one types the characters of the layout.
+    Right,
+    /// Alt, except for a key that types a plain sign (`@`, `[`, `|` ...) under Option on this layout: the layout decides at each press.
+    Auto,
+}
+
+impl OptionKey {
+    /// The choice a word names, in any case; what is not one is none. `both`, `on` and `true` are the old words for `alt`, and `off`, `none` and
+    /// `false` for `special`: a file written for an older Cursio reads as it did.
+    pub fn from_word(word: &str) -> Option<OptionKey> {
+        match word.trim().to_ascii_lowercase().as_str() {
+            "alt" | "both" | "on" | "true" => Some(OptionKey::Alt),
+            "special" | "off" | "none" | "false" => Some(OptionKey::Special),
+            "left" => Some(OptionKey::Left),
+            "right" => Some(OptionKey::Right),
+            "auto" => Some(OptionKey::Auto),
+            _ => None,
+        }
+    }
+
+    /// What a value of the file says: a yes or no is `alt` or `special`, a word is read by `from_word`, anything else is none.
+    pub fn from_value(value: &toml::Value) -> Option<OptionKey> {
+        match value {
+            toml::Value::Boolean(on) => Some(if *on { OptionKey::Alt } else { OptionKey::Special }),
+            toml::Value::String(word) => OptionKey::from_word(word),
+            _ => None,
+        }
+    }
+
+    /// How the file says it. `alt` and `special` are written as the yes and no that every Cursio reads (`Pick::OptionKey`).
+    pub fn word(self) -> &'static str {
+        match self {
+            OptionKey::Alt => "alt",
+            OptionKey::Special => "special",
+            OptionKey::Left => "left",
+            OptionKey::Right => "right",
+            OptionKey::Auto => "auto",
+        }
+    }
+
+    /// Whether an Option key is ever Alt: the old yes or no that `option_as_meta` was.
+    pub fn is_alt_somewhere(self) -> bool {
+        self != OptionKey::Special
     }
 }
 
 fn parse_option_as_meta_value(value: &toml::Value) -> Option<bool> {
-    match value {
-        toml::Value::Boolean(on) => Some(*on),
-        toml::Value::String(word) => parse_option_as_meta_str(word),
-        _ => None,
-    }
+    OptionKey::from_value(value).map(OptionKey::is_alt_somewhere)
 }
 
 fn deserialize_option_as_meta<'de, D>(deserializer: D) -> Result<bool, D::Error>
@@ -742,7 +789,7 @@ where
 {
     let value = toml::Value::deserialize(deserializer)?;
     parse_option_as_meta_value(&value)
-        .ok_or_else(|| serde::de::Error::custom("option_as_meta expects true, false, \"on\", \"off\", \"left\", \"right\", \"both\" or \"none\""))
+        .ok_or_else(|| serde::de::Error::custom("option_as_meta expects true, false, \"alt\", \"special\", \"left\", \"right\" or \"auto\" (\"on\", \"off\", \"both\" and \"none\" are read as before)"))
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq)]
@@ -848,6 +895,22 @@ pub struct TerminalConfig {
     pub selection_bg: Option<ColourSetting>,
     /// The colour of selected text, `"#rrggbb"`; none keeps each cell's own. A colour that does not read on the fill is not used.
     pub selection_fg: Option<ColourSetting>,
+    /// Which Option key is Alt (`OptionKey`), as `option_as_meta` says it in a word. `option_as_meta` above stays the old yes or no (false for
+    /// `special`), and `option()` is what a pane goes by.
+    #[serde(skip)]
+    pub option_key: OptionKey,
+}
+
+impl TerminalConfig {
+    /// The Option key's choice as a pane goes by it: a `false` in `option_as_meta` is always `special` (the environment's `CURSIO_OPTION_AS_META=0`
+    /// sets only that), and a `true` with no side said is `alt`.
+    pub fn option(&self) -> OptionKey {
+        match (self.option_as_meta, self.option_key) {
+            (false, _) => OptionKey::Special,
+            (true, OptionKey::Special) => OptionKey::Alt,
+            (true, key) => key,
+        }
+    }
 }
 
 /// The least and the most that `scroll_speed` may be: a quarter of what the wheel scrolls, to five times as much (Tern's 25 to 500 per cent).
@@ -943,6 +1006,7 @@ impl Default for TerminalConfig {
             selection_round: false,
             selection_bg: None,
             selection_fg: None,
+            option_key: OptionKey::Alt,
         }
     }
 }
@@ -2899,6 +2963,11 @@ impl Config {
             {
                 config.terminal.option_as_meta = on;
             }
+            // The word behind the yes or no (which Option key): the table's own key wins over the one above it, as for the yes or no. A value
+            // that is none of the words was refused above and leaves `alt`.
+            if let Some(key) = term_table.and_then(|t| t.get("option_as_meta")).or_else(|| table.get("option_as_meta")).and_then(OptionKey::from_value) {
+                config.terminal.option_key = key;
+            }
             config.legacy_rig_tables = match table.get("rig") {
                 Some(toml::Value::Array(items)) => items.len().max(1),
                 Some(_) => 1,
@@ -3057,6 +3126,9 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # scrollback = 10000
 # Whether Option sends Escape-prefixed keys, which is what shells expect for
 # alt-b, alt-f and alt-backspace. Turn off to type accented letters with it.
+# One side can be Alt while the other types characters: "left" (the left Option
+# is Alt) or "right". "auto" is Alt except where your layout puts a plain sign
+# such as @ under Option. true is "alt" and false is "special".
 # option_as_meta = true
 # For a PC keyboard on a Mac whose Control and Command keys have been swapped
 # (Karabiner): takes the swap back inside Cursio, both for what a program in a
@@ -6437,3 +6509,5 @@ mod theme_pair_tests;
 mod terminal_command_tests;
 #[cfg(test)]
 mod pane_style_tests;
+#[cfg(test)]
+mod rex_text_keys_tests;

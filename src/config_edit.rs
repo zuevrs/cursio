@@ -395,6 +395,9 @@ pub enum Pick {
     TerminalCommand(String),
     /// How tall the head of a pane is and how much room it keeps (`pane_style`).
     PaneStyle(config::PaneStyle),
+    /// Which Option key sends Alt (`terminal.option_as_meta`): `alt` and `special` are written as the yes and no that every Cursio reads, the
+    /// others as their word.
+    OptionKey(config::OptionKey),
 }
 
 /// A number as it is written in the file: what was clicked to, and not the
@@ -678,6 +681,9 @@ impl Pick {
             Pick::TerminalCommand(text) if text.trim().is_empty() => vec![Change::Unset { table: "", key: "terminal_command" }],
             Pick::TerminalCommand(text) => one("", "terminal_command", Setting::Text(text.trim().to_string())),
             Pick::PaneStyle(style) => one("", "pane_style", Setting::Text(style.word().to_string())),
+            Pick::OptionKey(config::OptionKey::Alt) => one("terminal", "option_as_meta", Setting::Bool(true)),
+            Pick::OptionKey(config::OptionKey::Special) => one("terminal", "option_as_meta", Setting::Bool(false)),
+            Pick::OptionKey(key) => one("terminal", "option_as_meta", Setting::Text(key.word().to_string())),
         }
     }
 

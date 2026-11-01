@@ -4,7 +4,7 @@
 
 use super::keys::{self, Gather, KeyPlan, KeyRead, Rule, Stroke};
 use super::{Colours, Imported, MOST_LINE, MOST_LINES, Source, colour};
-use crate::config::{CellWidth, CursorBlink, CursorShapeSetting};
+use crate::config::{CellWidth, CursorBlink, CursorShapeSetting, OptionKey};
 use std::path::{Path, PathBuf};
 
 /// The folders a theme is looked for in, the person's own first.
@@ -154,13 +154,12 @@ pub fn parse(text: &str, theme: &dyn Fn(&str) -> Option<String>) -> Imported {
                     out.notes.push(format!("Ghostty keeps {bytes} bytes of history; that is taken as about {} lines", bytes / 1000));
                 }
             }
+            // Ghostty's four words are Cursio's `alt`, `special`, `left` and `right`: the side comes along.
             "macos-option-as-alt" => match value.to_ascii_lowercase().as_str() {
-                "true" => out.option_as_meta = Some(true),
-                "left" | "right" => {
-                    out.option_as_meta = Some(true);
-                    out.notes.push(format!("Ghostty makes only the {value} Option key a Meta key; in Cursio both are"));
-                }
-                "false" => out.option_as_meta = Some(false),
+                "true" => out.set_option_key(OptionKey::Alt),
+                "left" => out.set_option_key(OptionKey::Left),
+                "right" => out.set_option_key(OptionKey::Right),
+                "false" => out.set_option_key(OptionKey::Special),
                 _ => {}
             },
             "copy-on-select" => match value.to_ascii_lowercase().as_str() {
@@ -456,6 +455,9 @@ shell-integration = zsh
         assert_eq!(imported.font_size, Some(14.0));
         assert_eq!(imported.scrollback, Some(50_000));
         assert_eq!(imported.option_as_meta, Some(true));
+        // The file says `left`: the side is carried, and the old note that both Option keys became Meta is gone.
+        assert_eq!(imported.option_key, Some(OptionKey::Left));
+        assert!(!imported.notes.iter().any(|note| note.contains("only the")), "{:?}", imported.notes);
         assert_eq!(imported.copy_on_select, Some(true));
         assert_eq!(imported.palette_name.as_deref(), Some("nord"));
         let palette = imported.colours.as_ref().unwrap();

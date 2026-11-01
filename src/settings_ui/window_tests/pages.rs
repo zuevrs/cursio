@@ -425,8 +425,10 @@ fn at_the_smallest_window_the_pages_are_one_row_the_file_is_beside_the_search_an
     assert!(open.x >= body.x - 0.5 && open.right() <= body.right() + 0.5, "the page that is open is out of view: {open:?} in {body:?}");
 }
 
+// Mended to the new fact (`build116`, t1): the Option row no longer offers only On and Off but Alt, Special, Left, Right and Auto (the first two
+// are the old On and Off, and the file still says them as `true` and `false`), so its probes and its picks are those.
 #[gpui_kit::test]
-fn terminal_page_lists_option_as_meta_on_off_paste_confirm_and_min_contrast_and_search_finds_fonts_on_terminal(
+fn terminal_page_lists_the_option_key_choices_paste_confirm_and_min_contrast_and_search_finds_fonts_on_terminal(
     cx: &mut TestAppContext,
 ) {
     let (_guard, handle, view) = settings_window(cx, Page::Terminal, &Config::default());
@@ -436,25 +438,30 @@ fn terminal_page_lists_option_as_meta_on_off_paste_confirm_and_min_contrast_and_
         "copy-on-select",
         "paste-confirm",
         "terminal-min-contrast",
-        "option-as-meta-on",
-        "option-as-meta-off",
+        "option-as-meta-alt",
+        "option-as-meta-special",
+        "option-as-meta-left",
+        "option-as-meta-right",
+        "option-as-meta-auto",
     ] {
         assert!(boxes.has(name), "{name} must be on the Terminal page");
     }
     assert!(
-        !boxes.has("option-as-meta-left") && !boxes.has("option-as-meta-right"),
-        "Option as Meta offers only On and Off"
+        !boxes.has("option-as-meta-on") && !boxes.has("option-as-meta-off"),
+        "the Option row says Alt and Special where it said On and Off"
     );
 
-    click(cx, handle, "option-as-meta-off");
-    click(cx, handle, "option-as-meta-on");
+    click(cx, handle, "option-as-meta-special");
+    click(cx, handle, "option-as-meta-left");
+    click(cx, handle, "option-as-meta-alt");
     click(cx, handle, "paste-confirm");
     click(cx, handle, "terminal-min-contrast");
     assert_eq!(
         *picked.borrow(),
         [
-            Pick::OptionAsMeta(false),
-            Pick::OptionAsMeta(true),
+            Pick::OptionKey(crate::config::OptionKey::Special),
+            Pick::OptionKey(crate::config::OptionKey::Left),
+            Pick::OptionKey(crate::config::OptionKey::Alt),
             Pick::PasteConfirm(false),
             Pick::TerminalMinContrast(false),
         ]
