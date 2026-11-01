@@ -1477,7 +1477,7 @@ mod tests {
         let until = Instant::now() + crate::testkit::slack_for(Duration::from_secs(8));
         let mut ends = Vec::new();
         while let Some(wait) = until.checked_duration_since(Instant::now()) {
-            if let Ok(ev) = rx.recv_timeout(wait.min(Duration::from_millis(200)))
+            if let Ok(ev) = rx.recv_timeout(wait.min(crate::testkit::slack_for(Duration::from_millis(200))))
                 && matches!(ev, Ev::Gone(_))
             {
                 ends.push(word_of(&ev));
