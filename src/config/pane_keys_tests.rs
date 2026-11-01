@@ -58,3 +58,77 @@ fn the_reference_has_a_row_for_autobalance_that_says_what_opens_and_closes_do_an
         assert!(row.contains(word), "the row of autobalance_panes does not say {word}: {row}");
     }
 }
+
+#[test]
+fn fade_inactive_is_none_unless_the_file_says_a_word_of_the_four() {
+    assert_eq!(Config::default().fade_inactive, FadeInactive::None);
+    assert_eq!(Config::parse("").unwrap().fade_inactive, FadeInactive::None);
+    for (word, mode) in [("none", FadeInactive::None), ("surface", FadeInactive::Surface), ("content", FadeInactive::Content), ("both", FadeInactive::Both)] {
+        assert_eq!(Config::parse(&format!("fade_inactive = \"{word}\"")).unwrap().fade_inactive, mode);
+        assert_eq!(mode.word(), word);
+    }
+    assert!(Config::parse("fade_inactive = \"dim\"").is_err(), "a word that is none of the four is told, not guessed at");
+    assert!(Config::parse("fade_inactive = true").is_err());
+}
+
+#[test]
+fn fade_amount_is_a_number_held_to_its_range_and_the_page_lights_the_step_nearest_to_it() {
+    assert_eq!(Config::default().fade_amount, FADE_DEFAULT);
+    assert_eq!(Config::parse("fade_amount = 0.3").unwrap().fade_amount, 0.3);
+    assert!(Config::parse("fade_amount = \"lots\"").is_err());
+    assert_eq!(fade_amount_of(0.3), 0.3);
+    let (least, most) = (super::pane_look::FADE_LEAST, super::pane_look::FADE_MOST);
+    assert_eq!((fade_amount_of(0.0), fade_amount_of(-3.0)), (least, least), "less than the least is the least");
+    assert_eq!((fade_amount_of(1.0), fade_amount_of(900.0)), (most, most), "more than the most is the most");
+    for not_a_number in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+        assert_eq!(fade_amount_of(not_a_number), FADE_DEFAULT, "{not_a_number}");
+    }
+    assert_eq!((fade_step(0.29), fade_step(0.31), fade_step(0.7), fade_step(0.01)), (0.2, 0.4, 0.6, 0.2));
+    assert_eq!(fade_step(f32::NAN), FADE_DEFAULT);
+}
+
+#[test]
+fn the_fade_and_the_window_fade_are_said_in_the_template_in_comments_that_are_the_defaults() {
+    for key in ["fade_inactive", "fade_amount", "fade_window_inactive"] {
+        let line: String = TEMPLATE.lines().filter(|line| line.starts_with(&format!("# {key} "))).map(|line| format!("{}\n", &line[2..])).collect();
+        assert_eq!(line.lines().count(), 1, "{key}");
+        let config = Config::parse(&line).unwrap();
+        assert_eq!((config.fade_inactive, config.fade_amount, config.fade_window_inactive), (FadeInactive::None, FADE_DEFAULT, false), "{key}: the template's line is the default");
+        assert!(!TEMPLATE.lines().any(|line| line.starts_with(&format!("{key} "))), "{key}: nothing is written until the person chooses");
+    }
+}
+
+#[test]
+fn the_choices_of_the_fade_write_their_keys_once_and_are_read_back() {
+    for start in [TEMPLATE, "font_size = 14\n", ""] {
+        for mode in [FadeInactive::None, FadeInactive::Surface, FadeInactive::Content, FadeInactive::Both] {
+            let text = apply(start, &Pick::FadeInactive(mode).changes()).unwrap();
+            assert_eq!(Config::parse(&text).unwrap().fade_inactive, mode, "{text}");
+            assert_eq!(text.lines().filter(|line| line.starts_with("fade_inactive = ")).count(), 1, "{text}");
+        }
+        let text = apply(start, &Pick::FadeAmount(0.6).changes()).unwrap();
+        assert_eq!(Config::parse(&text).unwrap().fade_amount, 0.6, "{text}");
+        assert_eq!(text.lines().filter(|line| line.starts_with("fade_amount = ")).count(), 1, "{text}");
+        let on = apply(start, &Pick::FadeWindowInactive(true).changes()).unwrap();
+        assert!(Config::parse(&on).unwrap().fade_window_inactive, "{on}");
+        let off = apply(&on, &Pick::FadeWindowInactive(false).changes()).unwrap();
+        assert!(!Config::parse(&off).unwrap().fade_window_inactive, "{off}");
+        assert_eq!(off.lines().filter(|line| line.starts_with("fade_window_inactive = ")).count(), 1, "{off}");
+    }
+}
+
+#[test]
+fn the_reference_has_a_row_for_each_key_of_the_fade_that_says_what_it_does_and_what_does_not_fade() {
+    let row = row_of("fade_inactive");
+    for word in ["\"none\"", "\"surface\"", "\"content\"", "\"both\"", "never a grey", "asks you"] {
+        assert!(row.contains(word), "the row of fade_inactive does not say {word}: {row}");
+    }
+    let row = row_of("fade_amount");
+    for word in ["`0.4`", "`0.1`", "`0.8`", "does nothing"] {
+        assert!(row.contains(word), "the row of fade_amount does not say {word}: {row}");
+    }
+    let row = row_of("fade_window_inactive");
+    for word in ["`false`", "EVERY pane", "not the one in front"] {
+        assert!(row.contains(word), "the row of fade_window_inactive does not say {word}: {row}");
+    }
+}

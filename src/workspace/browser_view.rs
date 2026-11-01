@@ -3676,6 +3676,7 @@ mod tests {
                     areas: Default::default(),
                     build: Default::default(),
                     even: Default::default(),
+                    fades: Default::default(),
                 }
             })
         }

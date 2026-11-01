@@ -258,6 +258,14 @@ const ROWS: &[Row] = &[
         reason: "a canvas that asks is only drawn while `moving` is true (and not where motion is not wanted); at rest it is not in the page",
     },
     Row {
+        file: "src/workspace/pane_fade.rs",
+        calls: 1,
+        what: "a pane that is not in front fades, or comes back, when the keyboard moves (about 0.2 s)",
+        when: When::Moving,
+        rate: Rate::Refresh,
+        reason: "`fades.moving()` is false when every pane stands at its level, and where motion is not wanted a fade is one step that asks for nothing; with the setting at `none` nothing is looked at",
+    },
+    Row {
         file: "src/workspace/pane_ring.rs",
         calls: 1,
         what: "the ring of a pane whose agent finished out of sight (it comes, holds and goes)",

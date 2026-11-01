@@ -57,6 +57,8 @@ pub(super) const NOT_PRESSED: &[(&str, &str)] = &[
     ("keep-awake-*", "a segment: the pill of a tab whose root is 24 high"),
     ("editor-*", "a segment: the pill of a tab whose root is 24 high"),
     ("padding-colour-*", "a segment: the pill of a tab whose root is 24 high (build108, t2: Background and Extend)"),
+    ("fade-inactive-*", "a segment: the pill of a tab whose root is 24 high (build107, t2: which part of a pane that is not in front fades)"),
+    ("fade-amount-*", "a segment: the pill of a tab whose root is 24 high (build107, t2: how much of a faded pane is taken away)"),
     // The presets of the Keyboard page (k4 of build83_keys_layer): one row of four segments. Named one by one, so that the Apply and Cancel buttons
     // of the look, which `key-preset-*` would also hide, stay held to the rule.
     ("key-preset-cursio", "a segment: the pill of a tab whose root is 24 high"),

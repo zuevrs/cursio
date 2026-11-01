@@ -1616,6 +1616,11 @@ impl Workspace {
             move || format!("pane-head-{id}"),
         );
         let body = self.pane_body(id, rect, focused, cx);
+        // A pane that is not in front is faded when the settings say so (`pane_fade`): its frame, head and tone by `surface` here, what it holds by
+        // `content` in `pane_body`. A pane that is not faded, which is every pane by default, is drawn as it always was: the same colours, no layer.
+        let fade = self.fades.of(id, widgets::now());
+        let clear = 1.0 - fade.surface;
+        let header = header.when(fade.surface > 0.0, |head| head.opacity(clear));
 
         div()
             .id(("pane", id))
@@ -1628,14 +1633,17 @@ impl Workspace {
             .flex()
             .flex_col()
             .rounded(px(CARD_RADIUS))
-            .bg(ground.unwrap_or(theme.card))
+            .bg(ground.unwrap_or(theme.card).opacity(clear))
             .border_1()
-            .border_color(if focused && multiple {
-                theme.pane_focus
-            } else {
-                theme.card_border
-            })
-            .shadow(controls::card_lift(&theme))
+            .border_color(
+                (if focused && multiple {
+                    theme.pane_focus
+                } else {
+                    theme.card_border
+                })
+                .opacity(clear),
+            )
+            .shadow(pane_fade::lift(&theme, fade.surface))
             .when_some(pane.flash, |this, flash| {
                 let glow = div()
                     .absolute()
@@ -1679,8 +1687,9 @@ impl Workspace {
             let terminal = pane.terminal.read(cx);
             terminal.exited.is_some() || terminal.lost
         };
-        // The body of a pane that is carried is half as clear (its head, which is what is held, is not).
-        let lifted = self.drop_look.body_of(id, widgets::now(), widgets::moves());
+        // The body of a pane that is carried is half as clear (its head, which is what is held, is not), and one that is faded (`pane_fade`) is as clear as
+        // what is left of it.
+        let lifted = self.drop_look.body_of(id, widgets::now(), widgets::moves()) * (1.0 - self.fades.of(id, widgets::now()).content);
         // The room round a terminal's text is `terminal.padding` (12 at the sides and 10 at the bottom as it always was); a Thread keeps those.
         let (side, foot) = if shows_chat {
             (12.0, 10.0)

@@ -441,6 +441,7 @@ impl Workspace {
         if let Some(viewer) = &self.viewer {
             out.push_str(&viewer.read(cx).describe());
         }
+        out.push_str(&self.fade_report());
         // What hangs from the bar, while it is open: what it lists, for a script that cannot read the picture of it.
         if let Some(open) = &self.schedules_open {
             out.push_str("schedules popover: open\n");
