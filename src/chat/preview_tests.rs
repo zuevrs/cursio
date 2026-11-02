@@ -16,7 +16,7 @@ fn said(text: &str) -> Event {
 }
 
 fn row(user: bool, text: &str) -> PreviewRow {
-    PreviewRow { user, text: text.into() }
+    PreviewRow { user, text: text.into(), at: None }
 }
 
 fn hello(ready: bool) -> Event {

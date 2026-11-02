@@ -86,7 +86,7 @@ pub(crate) fn many_turns(rng: &mut Rng, turns: usize) -> Vec<Event> {
 pub(crate) fn session_back(rng: &mut Rng, exchanges: usize) -> (Vec<Event>, Vec<Event>, Vec<Event>) {
     let first = exchanges.saturating_sub(8);
     let rows = (first..exchanges)
-        .flat_map(|n| [PreviewRow { user: true, text: input::sentence(rng, n) }, PreviewRow { user: false, text: input::sentence(rng, n) }])
+        .flat_map(|n| [PreviewRow { user: true, text: input::sentence(rng, n), at: None }, PreviewRow { user: false, text: input::sentence(rng, n), at: None }])
         .collect();
     let preview = vec![Event::Reset, hello(false), Event::Preview { rows }];
     let mut replay = vec![Event::Loading { total: exchanges as u64 * 4 }];

@@ -1510,7 +1510,10 @@ pub(super) fn strip_facts(ix: usize, item: &Item, view: &WeakEntity<ChatView>, c
         // What the user said is stamped with the time it was sent; what the agent said, with the time its turn ended.
         let end_of_turn = turn_end(&log.items, ix);
         let stamped = if by_user { Some(ix) } else { end_of_turn };
-        let stamp = stamped.and_then(|at| this.stamps.get(&at)).map(|at| clock_words(*at, crate::sessions::utc_offset(*at)));
+        // A thing that was told again from the session's own history shows the time that the session's file gave it, and none where it gave none.
+        let stamp = stamped
+            .and_then(|at| this.stamps.get(&at).copied().or_else(|| log.told_time(at)))
+            .map(|at| clock_words(at, crate::sessions::utc_offset(at)));
         let asking = this.revert_ask.as_ref().filter(|ask| ask.ix == ix).map(|ask| ask.preview.clone());
         let then = match this.revert_ask.as_ref().filter(|ask| ask.ix == ix) {
             Some(ask) => ask.then,

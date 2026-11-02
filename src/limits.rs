@@ -159,7 +159,7 @@ fn codex_event(line: &str, fallback: i64) -> Option<Limits> {
 }
 
 /// `2026-10-12T10:00:00.123Z` (or with an offset instead of the Z) as Unix seconds.
-fn rfc3339(text: &str) -> Option<i64> {
+pub(crate) fn rfc3339(text: &str) -> Option<i64> {
     let (day, time) = text.split_once(['T', 't', ' '])?;
     let mut parts = day.split('-');
     let (year, month, date): (i64, i64, i64) = (parts.next()?.parse().ok()?, parts.next()?.parse().ok()?, parts.next()?.parse().ok()?);

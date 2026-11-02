@@ -25,7 +25,7 @@ fn answered(n: usize) -> String {
 /// What `cursio acp` reads from the file for the exchanges `range`: his message and the answer of each.
 fn preview_of(range: std::ops::Range<usize>) -> Event {
     Event::Preview {
-        rows: range.flat_map(|n| [PreviewRow { user: true, text: asked(n) }, PreviewRow { user: false, text: answered(n) }]).collect(),
+        rows: range.flat_map(|n| [PreviewRow { user: true, text: asked(n), at: None }, PreviewRow { user: false, text: answered(n), at: None }]).collect(),
     }
 }
 
@@ -237,8 +237,12 @@ fn the_session_takes_the_place_of_the_rows_whole_and_the_end_of_the_list_stays_w
     assert!(!a_state_is_drawn(&boxes(cx, handle)));
 }
 
+// This pin said that each message of the replay is stamped with the time of the swap ("as in a Thread that loaded the session"), so that the strip
+// under a message of a session that was gone back to said the moment that the window loaded it. That is the fault b570 mends: the replay is the
+// session's own history and the moment of the load is no time of its words. A message shows the time that the file gave it, or none
+// (`replay_times.rs` pins both); what is pinned here is that the swap makes no stamp of its own.
 #[gpui_kit::test]
-fn what_the_person_said_has_its_time_after_the_swap_as_in_a_thread_that_loaded_the_session(cx: &mut TestAppContext) {
+fn what_the_person_said_is_not_stamped_with_the_moment_of_the_swap_for_it_is_the_sessions_own_history(cx: &mut TestAppContext) {
     let _clock = widgets::step_clock_in_test();
     let (_guard, handle, terminal, view) = omp_window(cx, Begins::Asked("s-1"), vec![Event::Reset, hello(false, Some("s-1")), preview_of(12..20)]);
     size_to(cx, handle, 1000.0, 560.0);
@@ -255,7 +259,7 @@ fn what_the_person_said_has_its_time_after_the_swap_as_in_a_thread_that_loaded_t
         (users, stamped)
     });
     assert_eq!(users.len(), 20, "the twenty things that the person said came with the replay");
-    assert_eq!(stamped, users, "each of them has its time, and nothing else has one (the replay ends no turn): the time shows over a message that is pointed at");
+    assert!(stamped.is_empty(), "none of them is stamped with the moment of the swap, and nothing else is (the replay ends no turn): {stamped:?}");
 }
 
 #[gpui_kit::test]

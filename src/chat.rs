@@ -544,6 +544,10 @@ pub enum Event {
 pub struct PreviewRow {
     pub user: bool,
     pub text: String,
+    /// When the session's own file says it was said, in milliseconds since 1970: none where the line has no time that reads. A window that is
+    /// told it keeps it for the row (`ChatLog::told_at`), and never puts the moment that it loaded the session in its place.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at: Option<u64>,
 }
 
 /// One thing that the person asked, in the tree of a session (`Event::Tree`).
@@ -1237,6 +1241,12 @@ pub struct ChatLog {
     /// them are over, though no `Item::Footer` ends any of them, because only a turn that is lived here is given one (the agent's
     /// replay says what was said and done, and not how a turn ended). What comes after them was lived here, and is read as it always was.
     pub history: usize,
+    /// When the session's own file says each of the things it told again was said, by item, in milliseconds since 1970: only an item that has a
+    /// time of that kind is in the table. A preview brings them (`PreviewRow::at`), and the replay that takes the rows' place gets them for the rows
+    /// that say the same (`end_preview`); a session that is told again from its start has none (`Event::Reset`), and a replay that no file was read
+    /// for has none. What a Thread shows as the time of a thing that was said before this window looked is this, or nothing: never the moment
+    /// that the session was loaded (`ChatLog::told_time`).
+    pub told_at: std::collections::HashMap<usize, u64>,
     /// The agent's todo list in its phases, when it keeps one (see `Event::Todos`); `acp::plan::tally` says how far it has come.
     pub todos: Vec<crate::acp::plan::Phase>,
     /// The subagents that the agent runs and ran (see `Event::Subagents`).
@@ -2011,6 +2021,7 @@ impl ChatLog {
                 self.items.truncate(keep);
                 self.clip_voices();
                 self.history = self.history.min(keep);
+                self.told_at.retain(|&row, _| row < keep);
             }
             Event::QueueMoved { from, to } => {
                 if self.optimistic_swaps > 0 {
@@ -2138,10 +2149,12 @@ impl ChatLog {
         if self.preview.is_some() || self.ready || self.over || self.waking || self.asleep || !nothing_yet {
             return;
         }
+        let told_at = rows.iter().enumerate().filter_map(|(ix, row)| row.at.map(|at| (ix, at))).collect();
         self.items = rows
             .into_iter()
             .map(|row| if row.user { Item::User { text: row.text, queued: false, files: Vec::new() } } else { Item::Said(row.text) })
             .collect();
+        self.told_at = told_at;
         // What was said before is the session's own history, and a turn that stands open at its end is not the one that goes on.
         self.history = self.items.len();
         self.touch(0);
@@ -2163,9 +2176,18 @@ impl ChatLog {
         self.swapped.extend((0..after.len()).map(|at| Some(told + at)));
         self.items = behind.items;
         self.items.extend(after);
+        // The times that the file gave the rows go to the rows of the replay that say the same; a row that no row of the replay says again has
+        // none to give.
+        let given = std::mem::take(&mut self.told_at);
+        self.told_at = given.into_iter().filter_map(|(row, at)| Some((self.swapped.get(row).copied().flatten()?, at))).collect();
         self.history = 0;
         self.swaps += 1;
         self.touch(0);
+    }
+
+    /// When the session's own file says the item `ix` was said, if it does (`told_at`).
+    pub fn told_time(&self, ix: usize) -> Option<std::time::SystemTime> {
+        self.told_at.get(&ix).map(|millis| std::time::UNIX_EPOCH + std::time::Duration::from_millis(*millis))
     }
 
     /// Where the row `at` of the rows that the last replacement took away stands now: the row of the new list that says the same, or, where
@@ -2726,6 +2748,10 @@ mod retrying_tests;
 mod seam_tests;
 #[cfg(test)]
 mod preview_tests;
+
+/// The times that a preview's rows carry go to the rows of the replay that says the same, and to no other (b570).
+#[cfg(test)]
+mod preview_times_tests;
 
 #[cfg(test)]
 mod interactions_tests;
