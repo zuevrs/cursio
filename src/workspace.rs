@@ -460,6 +460,9 @@ mod setting_commands;
 mod setting_commands_tests;
 // The two interface styles in the window: the page of two names, the pick, `Toggle Glass` (`build119` t1).
 mod interface_style_tests;
+// The Glass in the window: its fills, and a frame of it at the widths a person has (`build119` t2).
+#[cfg(all(test, feature = "offscreen"))]
+mod glass_surfaces_window_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};

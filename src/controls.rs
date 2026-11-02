@@ -770,7 +770,7 @@ impl RenderOnce for Chip {
         let gate = (self.chevron && self.tipped).then(|| list_gate(&self.anchor, self.id.clone(), self.selected, window, cx));
         let el = lit_on(self.el, self.id, self.selected, RADIUS, self.on, &theme, window, cx);
         el.when_some(gate, pressed_gate)
-            .when(self.selected, |el| el.selected_tone(&theme, self.on))
+            .when(self.selected, |el| el.selected_tone(&theme, if self.on == Tone::Raised { Tone::Panel } else { self.on }).children(top_edge(&theme, RADIUS)))
             .children(self.icon.map(|icon| glyph(icon, ICON_SMALL, colour)))
             .child(
                 div()
@@ -792,7 +792,22 @@ impl RenderOnce for Chip {
 /// The track that holds a row of choices (see `segment`): 28 points tall with its choices, a well. A choice is a control and no
 /// state or count, so the well is a rectangle with the corner of a control (`RADIUS_CARD`, 10), not a capsule (build16_pills).
 pub fn segmented(theme: Theme) -> Div {
-    div().flex_none().flex().items_center().gap(px(HAIR)).p(px(HAIR)).rounded(px(RADIUS_CARD)).tone(&theme, Tone::Sunken)
+    div()
+        .flex_none()
+        .flex()
+        .items_center()
+        .gap(px(HAIR))
+        .p(px(HAIR))
+        .rounded(px(RADIUS_CARD))
+        .tone(&theme, Tone::Well)
+        // On the Glass the well is see-through, so it has the line that tells where it ends (`GlassFills::rim`, 3 : 1 on what it is sunk into).
+        .when(theme.glass, |track| track.edged(theme.glass_fills.rim))
+}
+
+/// The one-point lighter line along the top edge of a raised control on the Glass (the chosen choice of a row, a chip that is picked): it
+/// stands in a little from the corners so that it follows the curve and does not draw outside it. Nothing in any other look.
+pub fn top_edge(theme: &Theme, radius: f32) -> Option<Div> {
+    theme.glass.then(|| div().absolute().top_0().left(px(radius * 0.6)).right(px(radius * 0.6)).h(px(1.0)).bg(theme.glass_fills.top))
 }
 
 /// One choice in the row: the one that is chosen is raised in the track. What a click does is for the caller to add. Its corner
@@ -810,12 +825,12 @@ pub fn segment(id: impl Into<ElementId>, label: impl Into<SharedString>, active:
         .cursor_pointer()
         .text_size(px(12.5))
         .font_weight(FontWeight::MEDIUM)
-        .when(active, |segment| segment.tone(&theme, Tone::Raised).text_color(ink(State::Active, &theme)))
+        .when(active, |segment| segment.tone(&theme, Tone::Panel).text_color(ink(State::Active, &theme)).children(top_edge(&theme, RADIUS)))
         .when(!active, |segment| {
             segment
                 .text_color(ink(State::Rest, &theme))
-                .hover_tone(&theme, Tone::Sunken)
-                .pressed_tone(&theme, Tone::Sunken)
+                .hover_tone(&theme, Tone::Well)
+                .pressed_tone(&theme, Tone::Well)
         })
         .child(label.into())
 }
@@ -823,7 +838,15 @@ pub fn segment(id: impl Into<ElementId>, label: impl Into<SharedString>, active:
 /// The track that holds a row of choices that are pictures (see `picture_choice`): the well of `segmented`, with the corners of
 /// a panel because what is in it is taller than a line. It is as wide as its choices are.
 pub fn picture_track(theme: &Theme) -> Div {
-    div().flex_none().flex().items_start().gap(px(XS)).p(px(XS)).rounded(px(RADIUS_BIG)).tone(theme, Tone::Sunken)
+    div()
+        .flex_none()
+        .flex()
+        .items_start()
+        .gap(px(XS))
+        .p(px(XS))
+        .rounded(px(RADIUS_BIG))
+        .tone(theme, Tone::Well)
+        .when(theme.glass, |track| track.edged(theme.glass_fills.rim))
 }
 
 /// One picture to choose by, with its word under it: the one that is chosen is raised in the track, as a segment is. What a
@@ -840,8 +863,8 @@ pub fn picture_choice(id: impl Into<ElementId>, label: &'static str, active: boo
         .p(px(SM))
         .rounded(px(RADIUS_CARD))
         .cursor_pointer()
-        .when(active, |choice| choice.tone(theme, Tone::Raised))
-        .when(!active, |choice| choice.hover_tone(theme, Tone::Sunken).pressed_tone(theme, Tone::Sunken))
+        .when(active, |choice| choice.tone(theme, Tone::Panel).children(top_edge(theme, RADIUS_CARD)))
+        .when(!active, |choice| choice.hover_tone(theme, Tone::Well).pressed_tone(theme, Tone::Well))
         .child(div().overflow_hidden().rounded(px(RADIUS)).child(picture))
         .child(
             div()
@@ -885,8 +908,8 @@ pub enum FieldState {
 pub fn field_well(theme: &Theme, state: FieldState) -> Div {
     let well = div().h(px(CONTROL)).px(px(MD)).flex().items_center().gap(px(SM)).rounded(px(RADIUS_CARD)).text_size(px(12.5));
     match state {
-        FieldState::Rest => well.tone(theme, Tone::Sunken).edge(theme, Tone::Sunken),
-        FieldState::Focused => well.tone(theme, Tone::Sunken).shadow(focus_ring(theme)),
+        FieldState::Rest => well.tone(theme, Tone::Well).edge(theme, Tone::Well),
+        FieldState::Focused => well.tone(theme, Tone::Well).shadow(focus_ring(theme)),
         FieldState::Refused => well.bg(design::refused(theme)).edged(design::edge_on(theme, design::refused(theme))),
     }
 }
@@ -918,7 +941,7 @@ pub fn key_well(id: impl Into<ElementId>, theme: &Theme, recording: bool, on: bo
         .text_size(px(13.0))
         .font_weight(FontWeight::MEDIUM)
         .text_color(ink)
-        .when(!recording && (!on || valid), |well| well.hover_tone(theme, Tone::Sunken).pressed_tone(theme, Tone::Sunken))
+        .when(!recording && (!on || valid), |well| well.hover_tone(theme, Tone::Well).pressed_tone(theme, Tone::Well))
         .child(chord(&shown, ink, KEY_MARK))
 }
 

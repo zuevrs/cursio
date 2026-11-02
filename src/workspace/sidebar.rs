@@ -1704,6 +1704,9 @@ impl Workspace {
                 .h_full()
                 .flex()
                 .flex_col()
+                // On the Glass the sidebar is a panel of its own (the quietest of the window): the sidebar's tone with the alpha the glass gives it,
+                // and a hairline down its right side, light on a dark look and dark on a light one (`design::panel_edge`). Classic has neither.
+                .when(theme.glass, |this| this.bg(theme.glass_fills.side))
                 .child(top)
                 .child(scrolling)
                 .children(section)
@@ -1711,6 +1714,17 @@ impl Workspace {
                 .when(shown, |this| this.child(div().flex_1().min_h_0()))
                 .child(foot)
                 .children(divider)
+                .when(theme.glass, |this| {
+                    this.child(
+                        div()
+                            .absolute()
+                            .top_0()
+                            .bottom_0()
+                            .right_0()
+                            .w(px(design::EDGE_WIDTH))
+                            .bg(design::panel_edge(&theme, gpui_kit::Hsla { a: 1.0, ..theme.glass_fills.side })),
+                    )
+                })
                 .child(edge),
             || "sidebar".to_string(),
         );

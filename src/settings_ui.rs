@@ -2336,9 +2336,13 @@ impl SettingsView {
         });
         // One stop of the Tab key for the whole row: the arrows choose inside it.
         let keyed = values.clone();
+        let glass = self.theme.glass;
+        let rim = self.theme.glass_fills.rim;
         let bar = TabBar::new(id)
             .segmented()
             .with_size(Size::Small)
+            // On the Glass the track is see-through, so it has the line that tells where it ends (`GlassFills::rim`).
+            .when(glass, |bar| bar.border_1().border_color(rim))
             .when_some(chosen, |bar, chosen| bar.selected_index(chosen))
             .on_click(cx.listener(move |this, ix: &usize, _, cx| {
                 if let Some(value) = values.get(*ix) {

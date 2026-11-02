@@ -666,8 +666,8 @@ enum Shape {
 /// or floats (a raised card in a raised one is not allowed).
 fn card_tone(on: Tone) -> Tone {
     match on {
-        Tone::Ground | Tone::Sunken => Tone::Raised,
-        Tone::Raised | Tone::Floating | Tone::Card => Tone::Sunken,
+        Tone::Ground | Tone::Sunken | Tone::Well => Tone::Raised,
+        Tone::Raised | Tone::Floating | Tone::Card | Tone::Panel => Tone::Sunken,
     }
 }
 
