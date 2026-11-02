@@ -16,7 +16,7 @@ pub(in crate::settings_ui) const MORE_ABOUT: &str = "What agents are told, Undo,
 /// The rows of the page that are about a Thread and not about an agent: what is shown of its thinking, where a message you send goes, and the
 /// restart. Each is spelled once, for the row and for the search.
 pub(in crate::settings_ui) const SHOW_THINKING: &str = "Show thinking";
-pub(in crate::settings_ui) const SHOW_THINKING_ABOUT: &str = "The agent's thoughts, folded in a line. Off: they are not shown.";
+pub(in crate::settings_ui) const SHOW_THINKING_ABOUT: &str = "One line for each thought; press it to read the words. Off: they are not shown.";
 pub(in crate::settings_ui) const SHOW_THINKING_WORDS: &str = "thinking thoughts thought reasoning think fold folded hide hidden show shown";
 pub(in crate::settings_ui) const NEW_PAGE: &str = "New message at the top";
 pub(in crate::settings_ui) const NEW_PAGE_ABOUT: &str = "A message you send rises to the top of the Thread and the answer grows under it. Off: the Thread stays at its end.";

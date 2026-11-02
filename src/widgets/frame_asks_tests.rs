@@ -187,11 +187,13 @@ const ROWS: &[Row] = &[
     },
     Row {
         file: "src/chat_ui/motion.rs",
-        calls: 2,
-        what: "a line that rolls to its next words, and a body that opens or closes",
+        calls: 1,
+        what: "a line that rolls to its next words",
         when: When::Moving,
         rate: Rate::Refresh,
-        reason: "`Frame::Rolling` and `Stage::is_moving` are false at rest; a roll ends in `Tempo::ROLL` and a stage in its own time",
+        // Mended to the new fact (`build120_thread_calm`, t1): the second call was the stage of the body of a thought that folds when it ends, and a
+        // thought does not fold any more.
+        reason: "`Frame::Rolling` is false at rest; a roll ends in `Tempo::ROLL`",
     },
     Row {
         file: "src/chat_ui/newroom/slide.rs",

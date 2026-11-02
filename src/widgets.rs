@@ -2176,7 +2176,6 @@ impl Dur {
     pub const HOLD: Duration = crate::design::motion::HOLD;
     /// How long a button says that it did what it was pressed for (`Copied`) before it is the button again. A dwell, not a move.
     pub const CONFIRM: Duration = crate::design::motion::CONFIRM;
-    pub const FOLD_HOLD: Duration = crate::design::motion::FOLD_HOLD;
     pub const DOT_STEP: Duration = crate::design::motion::DOT_STEP;
 }
 
@@ -2217,8 +2216,8 @@ mod tests {
         );
         assert_eq!((ms(Dur::DRAWER), ms(Dur::SHIMMER), ms(Dur::HOLD)), (250, 1000, 1200));
         assert_eq!(
-            [dm::AT_ONCE, dm::FOLD_HOLD, dm::DOT_STEP, dm::TIP_DELAY, dm::CONFIRM].map(ms),
-            [0, 430, 175, 500, 1600],
+            [dm::AT_ONCE, dm::DOT_STEP, dm::TIP_DELAY, dm::CONFIRM].map(ms),
+            [0, 175, 500, 1600],
             "extra duration tokens in design::motion"
         );
         for t in [0.0_f32, 0.25, 0.5, 0.75, 1.0] {
@@ -2227,8 +2226,6 @@ mod tests {
         assert_eq!((ms(dm::FOLLOW.time), dm::FOLLOW.curve), (100, Curve::OUT_CUBIC));
         assert_eq!((ms(dm::FOLLOW_LONG.time), dm::FOLLOW_LONG.curve), (120, Curve::OUT_CUBIC));
         assert_eq!((ms(dm::CHUNK_IN.time), dm::CHUNK_IN.curve), (130, Curve::LINEAR));
-        assert_eq!((ms(dm::FOLD_BODY.time), dm::FOLD_BODY.curve), (100, Curve::LINEAR));
-        assert_eq!((ms(dm::FOLD_PREVIEW_OUT.time), dm::FOLD_PREVIEW_OUT.curve), (40, Curve::LINEAR));
         assert_eq!((ms(dm::SHIMMER.time), dm::SHIMMER.curve), (1000, Curve::LINEAR));
         assert_eq!((ms(dm::MENU_IN.time), dm::MENU_IN.curve), (100, Curve::OUT_QUINT));
         assert_eq!((ms(dm::TIP_IN.time), dm::TIP_IN.curve), (100, Curve::LINEAR));

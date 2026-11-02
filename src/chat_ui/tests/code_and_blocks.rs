@@ -796,16 +796,20 @@ use super::*;
         assert!(!said.contains("for") && !said.contains('\u{2026}'), "no \"for\" and no dots: {said}");
     }
 
+    /// Mended to the new fact (`build120_thread_calm`, t1): a thought is one line while it is thought and one line after it, nothing of it
+    /// folds, so it is NOT measured again when it stops being the active thought (it was, when it auto-collapsed).
     #[test]
-    fn a_thought_row_is_measured_again_when_it_stops_being_the_active_thought_at_the_end_of_a_turn() {
+    fn a_thought_row_is_not_measured_again_when_it_stops_being_the_active_thought() {
         let mut log = chat::ChatLog::default();
         log.apply(chat::Event::User { text: "a".into(), queued: false, files: Vec::new() });
         log.apply(chat::Event::Thought { text: "plan first".into() });
         log.apply(chat::Event::Working { doing: Some("thinking".into()), secs: 1 });
+        assert!(log.working.is_some(), "the thought is the last thing of a turn at work");
         let active_slots = slots(&log.items, &[]);
         let active_sigs = signatures(&log, &active_slots);
-        log.items.push(tool("t1", "Read src/main.rs", "read", ToolState::Running));
-        let next_slots = slots(&log.items, &[]);
-        let next_sigs = signatures(&log, &next_slots);
-        assert_ne!(active_sigs[1], next_sigs[1], "the thought row is remeasured when it auto-collapses");
+        log.working = None;
+        let rest_slots = slots(&log.items, &[]);
+        let rest_sigs = signatures(&log, &rest_slots);
+        assert_eq!(active_slots, rest_slots, "the rows are set the same way");
+        assert_eq!(active_sigs[1], rest_sigs[1], "the thought row is not measured again when it is no longer the active one: it has the height it had");
     }

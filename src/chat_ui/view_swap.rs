@@ -137,7 +137,6 @@ impl ChatView {
         self.strips.borrow_mut().clear();
         self.copied = None;
         self.moves.get_mut().clear();
-        self.thoughts.get_mut().clear();
         self.widened = false;
         self.hunk_states.clear();
         self.kept_turns.clear();

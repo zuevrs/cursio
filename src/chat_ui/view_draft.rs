@@ -752,7 +752,6 @@ impl ChatView {
                 self.said_blocks.borrow_mut().clear();
                 self.copied = None;
                 self.moves.get_mut().clear();
-                self.thoughts.get_mut().clear();
                 self.heads.clear();
                 self.spoke = false;
                 self.widened = false;
