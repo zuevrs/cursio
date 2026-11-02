@@ -199,7 +199,7 @@ use composer_and_bar::*;
 use mentions_and_drafts::*;
 use edit_and_revert::*;
 use menus_and_slash::*;
-pub(super) use foot_height::{drawn_with_card, frames_with_card};
+pub(super) use foot_height::{drawn_with_card, frames_with_card, settle_the_row};
 mod file_chip_x;
 mod omp_field_stays;
 mod sticky_ground_glass;

@@ -62,10 +62,19 @@ pub(super) fn height_over_the_card(boxes: &Boxes) -> f32 {
     card.1 - top
 }
 
+/// A row of chips that came a moment ago is still easing in (the list above gives way to it over a fifth of a second of the motion clock, `foot_motion`):
+/// it is clipped to what it has grown to and its names are not drawn yet, so nothing of it is there to read or to press. A test that looks at a row that came
+/// after the window was first drawn lets the clock go on first, as the tests of every other card do.
+pub(in crate::chat_ui) fn settle_the_row() {
+    crate::widgets::advance_clock(std::time::Duration::from_millis(600));
+}
+
 /// The window at this width with the card of a chip open over the row: drawn, the chip pressed as a hand presses it (unless its card is up already: a
 /// second press would shut it), and drawn again. The plan, the helpers, the queued lines and the offered files are in a card that a chip opens
 /// (build125), so a test that looks into one opens it first, and a chip that is not in the row is the fault it says.
 pub(in crate::chat_ui) fn drawn_with_card(window: &mut Window, cx: &mut App, view: &Entity<ChatView>, chip: &str, width: f32) -> Boxes {
+    let _ = drawn_at(window, cx, width);
+    settle_the_row();
     let boxes = drawn_at(window, cx, width);
     assert!(boxes.contains_key(chip), "{chip} is in the row at {width}: {:?}", names_with(&boxes, "chat-foot"));
     if view.read(cx).foot_open() != Some(chip) {
@@ -76,6 +85,8 @@ pub(in crate::chat_ui) fn drawn_with_card(window: &mut Window, cx: &mut App, vie
 
 /// The same where the window is the size that the test gave it (no resize): the frames drawn with the card of the chip open, which is pressed if it is not up.
 pub(in crate::chat_ui) fn frames_with_card(window: &mut Window, cx: &mut App, view: &Entity<ChatView>, chip: &str) -> Boxes {
+    let _ = frames_of(window, cx);
+    settle_the_row();
     let boxes = frames_of(window, cx);
     assert!(boxes.contains_key(chip), "{chip} is in the row: {:?}", names_with(&boxes, "chat-foot"));
     if view.read(cx).foot_open() != Some(chip) {
@@ -391,6 +402,8 @@ fn a_family_whose_helpers_are_all_over_keeps_the_chip_of_the_agents_and_its_card
             view.set_family_source(Rc::new(move |_| bar.clone()));
             cx.notify();
         });
+        let _ = drawn_at(window, cx, 860.0);
+        settle_the_row();
         let shut = drawn_at(window, cx, 860.0);
         assert!(shut.contains_key("chat-foot-chip-agents"), "none is at work, yet the chip of the agents is in the row: {:?}", names_with(&shut, "chat-foot"));
         assert!(!names_with(&shut, "chat-family-").iter().any(|name| name.starts_with("chat-family-open")), "the card is shut: no Open is drawn until the chip is pressed");
@@ -398,6 +411,50 @@ fn a_family_whose_helpers_are_all_over_keeps_the_chip_of_the_agents_and_its_card
         for pane in [4u32, 5] {
             assert!(open.contains_key(&format!("chat-family-open-{pane}")), "the card has Open for the helper {pane}: {:?}", names_with(&open, "chat-family-"));
         }
+    })
+    .unwrap();
+}
+
+/// Where the row is too short for its chips, the last of them stand behind one chip that says how many (`+2`), whose card lists them as the chips they are:
+/// a press on one of them is what it is in the row, its own card opens in the place of the card of `+2` (one card at a time), and Escape shuts it.
+#[gpui_kit::test]
+fn the_chips_that_do_not_fit_stand_behind_a_chip_that_says_how_many_and_its_card_lists_them_and_opens_each(cx: &mut TestAppContext) {
+    use gpui_kit::test::TestWindowExt as _;
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, super::edit_and_revert::at_work_with_everything_over_the_card());
+    cx.update_window(handle, |_, window, cx| {
+        let _ = drawn_at(window, cx, 360.0);
+        settle_the_row();
+        let narrow = drawn_at(window, cx, 360.0);
+        assert!(
+            narrow.contains_key("chat-foot-chip-plan") && narrow.contains_key("chat-foot-chip-more"),
+            "the plan stays in the row and what does not fit is `+N`: {:?}",
+            names_with(&narrow, "chat-foot")
+        );
+        for folded in ["chat-foot-chip-agents", "chat-foot-chip-queue"] {
+            assert!(!narrow.contains_key(folded), "{folded} is behind `+N` at 360 points and not in the row: {:?}", names_with(&narrow, "chat-foot"));
+        }
+        let (row, more) = (narrow["chat-foot-row"], narrow["chat-foot-chip-more"]);
+        assert!(more.0 >= row.0 - 0.5 && more.0 + more.2 <= row.0 + row.2 + 0.5, "`+N` is inside the row: {more:?} in {row:?}");
+        assert!(height_over_the_card(&narrow) <= 40.0, "the row is one row at 360 points as at any width: {} over the card", height_over_the_card(&narrow));
+        // A press on `+N` opens its card, and the chips that were folded are in it as the chips they are.
+        let listed = drawn_with_card(window, cx, &view, "chat-foot-chip-more", 360.0);
+        assert_eq!(view.read(cx).foot_open(), Some("chat-foot-chip-more"), "the card of `+N` is open");
+        let (card, row) = (listed["chat-foot-card"], listed["chat-foot-row"]);
+        assert!(card.1 + card.3 <= row.1 + 0.5, "the card is over the row: {card:?} over {row:?}");
+        for folded in ["chat-foot-chip-agents", "chat-foot-chip-queue"] {
+            let chip = *listed.get(folded).unwrap_or_else(|| panic!("{folded} is a chip in the card of `+N`: {:?}", names_with(&listed, "chat-foot")));
+            assert!(chip.0 >= card.0 - 0.5 && chip.0 + chip.2 <= card.0 + card.2 + 0.5 && chip.1 >= card.1 - 0.5 && chip.1 + chip.3 <= card.1 + card.3 + 0.5, "{folded} stands in the card: {chip:?} in {card:?}");
+        }
+        // A press on the chip of the agents in it: its own card takes the place of the card of `+N`, and nothing else is open.
+        click_named(window, cx, "chat-foot-chip-agents");
+        let agents = frames_of(window, cx);
+        assert_eq!(view.read(cx).foot_open(), Some("chat-foot-chip-agents"), "the chip of the agents opens its card from the card of `+N`");
+        assert!(agents.contains_key("chat-subagents-card") && !agents.contains_key("chat-queued-strip"), "the card of the agents is the one open: {:?}", names_with(&agents, "chat-"));
+        // Escape shuts it, and the row is as it was.
+        window.press("escape", cx);
+        let shut = frames_of(window, cx);
+        assert_eq!(view.read(cx).foot_open(), None, "Escape shuts the card");
+        assert!(!shut.contains_key("chat-foot-card") && shut.contains_key("chat-foot-chip-more"), "no card is drawn and `+N` is in the row: {:?}", names_with(&shut, "chat-foot"));
     })
     .unwrap();
 }

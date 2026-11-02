@@ -837,13 +837,16 @@ fn the_plan_the_agents_and_the_queue_are_chips_of_one_row_at_the_cards_edge_and_
     let (_guard, handle, _terminal, view) = chat_window(cx, true, at_work_with_everything_over_the_card());
     let cards = [("chat-foot-chip-plan", "plan-strip"), ("chat-foot-chip-agents", "chat-subagents-card"), ("chat-foot-chip-queue", "chat-queued-strip")];
     for appearance in [Appearance::Dark, Appearance::Light] {
-        for width in [360.0f32, 520.0, 860.0] {
+        // From 520 points the three chips and the working line stand in the row; under that the last of them are folded behind `+N` (`the_chips_that_do_not_fit...`).
+        for width in [520.0f32, 860.0] {
             let when = format!("at {width}px, {appearance:?}");
             cx.update_window(handle, |_, window, cx| {
                 view.update(cx, |view, cx| {
                     view.set_theme(Theme::new(appearance), cx);
                     view.foot_close(cx);
                 });
+                let _ = drawn_at(window, cx, width);
+                settle_the_row();
                 let boxes = drawn_at(window, cx, width);
                 let card = boxes["chat-field"];
                 // One row, as wide as the card, a gap over it: the working line at its left end and the chips after it in the order of the row.
@@ -934,20 +937,26 @@ fn the_plan_is_over_the_field_only_while_its_card_is_out_of_sight_and_is_gone_wh
         .unwrap();
     }
     cx.update_window(handle, |_, window, cx| {
-        let boxes = drawn_at(window, cx, 860.0);
+        // A chip that came a moment ago is still easing in (the row grows over a fifth of a second), so each look is taken after the clock has gone on.
+        let looked = |window: &mut Window, cx: &mut App| {
+            let _ = drawn_at(window, cx, 860.0);
+            settle_the_row();
+            drawn_at(window, cx, 860.0)
+        };
+        let boxes = looked(window, cx);
         let chip = *boxes.get("chat-foot-chip-plan").unwrap_or_else(|| panic!("the plan is a chip with the card of the plan out of sight: {:?}", names_with(&boxes, "chat-foot")));
         assert!(chip.1 + chip.3 <= boxes["chat-field"].1 + 1.0, "the plan is over the field");
         // Back at the card, the chip is gone.
         view.update(cx, |view, cx| view.list.update(cx, |list, cx| list.scroll_to_item(at, cx)));
-        let boxes = drawn_at(window, cx, 860.0);
+        let boxes = looked(window, cx);
         assert!(!boxes.contains_key("chat-foot-chip-plan"), "scrolled to its card, the plan is not over the field: {:?}", names_with(&boxes, "chat-foot"));
         // Away again, and the plan is done while the agent still writes: the card says that, and nothing over the field does.
         view.update(cx, |view, cx| view.list.update(cx, |list, cx| list.scroll_to_end(cx)));
-        let boxes = drawn_at(window, cx, 860.0);
+        let boxes = looked(window, cx);
         assert!(boxes.contains_key("chat-foot-chip-plan"), "away from its card, the plan is over the field again");
         terminal.update(cx, |terminal, cx| terminal.hears(&[plan([StepStatus::Done, StepStatus::Done, StepStatus::Done])], cx));
         view.update(cx, |view, cx| view.sync(cx));
-        let boxes = drawn_at(window, cx, 860.0);
+        let boxes = looked(window, cx);
         assert!(!boxes.contains_key("chat-foot-chip-plan") && !boxes.contains_key("plan-toggle"), "a plan that is done is gone from over the field, with no `Plan done`: {:?}", names_with(&boxes, "plan-"));
     })
     .unwrap();
