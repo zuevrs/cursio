@@ -23,6 +23,10 @@ use crate::rail::Look;
 /// bar about 270 points). Twelve panes, which were two lists of 230 and 168 points under two heads, are this one.
 pub(super) const MOST_HEIGHT: f32 = 230.0;
 
+/// How many lines of what a helper asks its row shows. The question is the agent's own words and may hold line breaks, which `line_clamp` does not
+/// count (gpui counts only the lines that a wrap makes), so the words are cut at this many lines by `graphemes::clamp_lines` before they are laid out.
+pub(super) const QUESTION_LINES: usize = 3;
+
 /// What the chat keeps of the bar between frames.
 #[derive(Default)]
 pub(super) struct Roster {
@@ -418,14 +422,21 @@ fn kin_row(kin: &Kin, event: Event, answer: Option<(Entity<Field>, bool)>, theme
 fn ask_under(kin: &Kin, answer: Option<(Entity<Field>, bool)>, theme: Theme, view: &WeakEntity<ChatView>) -> AnyElement {
     let pane = kin.pane;
     let question = kin.said.as_deref().map(str::trim).filter(|said| !said.is_empty()).map(|said| {
-        div()
-            .w_full()
-            .min_w_0()
-            .line_clamp(3)
-            .text_size(px(anatomy::SUB))
-            .line_height(px(anatomy::SUB_LINE))
-            .text_color(theme.text)
-            .child(SharedString::from(said.to_string()))
+        // The question is the agent's own words: it is cut at its lines before it is laid out (`line_clamp` does not count the lines that a `\n` ends, so a
+        // question that is a list of forty lines was forty lines in a row of the bar), and its box is as high as those lines and no higher.
+        let (said, _) = crate::graphemes::clamp_lines(said, QUESTION_LINES);
+        named(
+            div()
+                .w_full()
+                .min_w_0()
+                .max_h(px(QUESTION_LINES as f32 * anatomy::SUB_LINE))
+                .line_clamp(QUESTION_LINES)
+                .text_size(px(anatomy::SUB))
+                .line_height(px(anatomy::SUB_LINE))
+                .text_color(theme.text)
+                .child(SharedString::from(said.to_string())),
+            move || format!("chat-family-question-{pane}"),
+        )
     });
     let place = kin.offers.as_ref().map(|offers| offer_buttons(pane, offers, theme, view)).or_else(|| answer.map(|(field, focused)| {
         let (send, keyed, shut) = (view.clone(), view.clone(), view.clone());
