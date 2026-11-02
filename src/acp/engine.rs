@@ -12,6 +12,7 @@ mod door;
 mod tool_ask;
 mod compaction;
 mod goal;
+mod instructions;
 
 #[cfg(test)]
 pub(crate) use self::session::learned_settings;
@@ -21,6 +22,8 @@ pub(super) use self::asks::MOST_WAITING_ASKS;
 pub(super) use self::retry::Pace;
 #[cfg(test)]
 pub(super) use self::keep::{END_WITHIN, gate};
+#[cfg(test)]
+pub(super) use self::instructions::{Watch, instruction_words};
 
 use super::*;
 
@@ -739,6 +742,8 @@ pub struct Engine {
     fork_fallback_note: Option<String>,
     /// Quiet notes about MCP servers that could not start and were left out, emitted once `Hello { ready: true }` has been sent.
     skipped_mcp_notes: Vec<String>,
+    /// The files that the agent reads when a session begins, as they were then, for the note that says one changed (`instructions.rs`).
+    instructions: instructions::Watch,
     /// Messages that were promoted (`steer` / `promote_queued_message`) during the current turn in `omp_rpc` or `turn/steer` mode.
     pub(super) steered: Vec<String>,
     /// The agent's own identifier for the active turn when it reports one (`turnId` in session updates or `turn/steer` replies).
@@ -889,6 +894,7 @@ impl Engine {
             forked: None,
             fork_fallback_note: None,
             skipped_mcp_notes: tools::take_skipped_mcp_notes(),
+            instructions: instructions::Watch::default(),
             steered: Vec::new(),
             agent_turn_id: None,
             pending_steers: Vec::new(),

@@ -2355,6 +2355,30 @@ pub fn stats_to_chat_usage(stats: &Value, context_window: u64) -> Option<chat::E
 /// is a mode of omp's own screen, and a `/plan` that was sent as a prompt in its place went to the model as words.
 pub const PLAN_IS_IN_ITS_OWN_SCREEN: &str = "omp's Plan mode is in its own screen, not in a Thread";
 
+/// What a Thread is told when it is asked to go to a session by its id after omp began without it (`way_not_to_open`): omp opens a session in a running
+/// Thread by its file only; New tab starts omp in the session by its id.
+pub const SESSION_BY_ITS_ID: &str = "omp opens a session in this Thread by its file, not by its id; New tab opens it by its id";
+
+/// What it is told for the file of a session of another folder: omp cancels that switch (and leaves a lock file in the folder it runs in).
+pub const SESSION_OF_ANOTHER_FOLDER: &str = "omp cannot open a session of another folder in this Thread; New tab opens it where it was made";
+
+/// What it is told when omp cancelled a switch and gave no reason, and when it said no and gave none.
+const SWITCH_CANCELLED: &str = "omp cancelled the switch to that session";
+const SWITCH_NOT_MADE: &str = "omp could not switch to that session";
+
+/// The words of a switch of sessions that did not happen: omp's own reason when it gave one, else words for what happened (omp answers a switch it will not
+/// make with `cancelled` and no reason), never the name of the command.
+fn switch_failed_words(error: Option<String>, cancelled: bool, command: &str) -> String {
+    match error.filter(|error| !error.trim().is_empty()) {
+        Some(error) => error,
+        None if command == "new_session" => {
+            if cancelled { "omp cancelled the new session" } else { "omp could not begin a new session" }.to_string()
+        }
+        None if cancelled => SWITCH_CANCELLED.to_string(),
+        None => SWITCH_NOT_MADE.to_string(),
+    }
+}
+
 /// Builds ACP `configOptions` for `model`, `thinking` (`off|auto|minimal|low|medium|high|xhigh`) and, where omp says it, the `fast` switch, from RPC state.
 /// There is NO `mode` among them, on purpose: omp's RPC has no command that enters or leaves its Plan mode, which belongs to omp's own screen, and a `/plan`
 /// that was sent as a prompt in its place went to the model as words (`fix170`). A window that is given no `mode` shows no Mode and offers no `/plan`.
@@ -2724,11 +2748,50 @@ pub fn fallback_omp_acp_command(command: &[String]) -> Option<Vec<String>> {
     replaced.then_some(out)
 }
 
-pub fn resumed_command(command: &[String], _session: &str) -> Vec<String> {
-    command.to_vec()
+pub fn resumed_command(command: &[String], session: &str) -> Vec<String> {
+    let mut out = command.to_vec();
+    if !names_one_session(session) || has_resume_flag(command) {
+        return out;
+    }
+    let after_mode = command
+        .windows(2)
+        .position(|pair| pair[0] == "--mode" && pair[1] == "rpc")
+        .map(|at| at + 2)
+        .or_else(|| command.iter().position(|word| word == "--mode=rpc").map(|at| at + 1));
+    let Some(at) = after_mode else {
+        return out;
+    };
+    out.insert(at, session.to_string());
+    out.insert(at, "--resume".to_string());
+    out
 }
 
-pub fn resume_flag_of(_command: &[String]) -> Option<String> {
+/// Whether `session` is a name that omp's `--resume` reads as a session: an id or the start of one (no blank and no slash in it), or the whole path of
+/// a file (a blank is no harm there: the command is a list of words and not a line for a shell, and a person's folder may have one in its name). A word that
+/// begins with a dash would be read as another flag, and a relative path is no id and no file that omp finds from another folder.
+fn names_one_session(session: &str) -> bool {
+    !session.is_empty()
+        && !session.starts_with('-')
+        && (std::path::Path::new(session).is_absolute() || !session.contains(|letter: char| letter.is_whitespace() || letter == '/' || letter == '\\'))
+}
+
+/// Whether the command already says which session omp starts in: whoever wrote it chose, and Cursio does not add another.
+fn has_resume_flag(command: &[String]) -> bool {
+    command.iter().any(|word| word == "--resume" || word == "-r" || word.starts_with("--resume="))
+}
+
+/// The session that a command starts omp in with its own `--resume` (`--resume ID`, `--resume=ID` or `-r ID`), when it names one: the bridge is IN that
+/// session from the first moment, so a request to go to it is no switch (`for_command`).
+pub fn resume_flag_of(command: &[String]) -> Option<String> {
+    let named = |value: &str| (!value.is_empty() && !value.starts_with('-')).then(|| value.to_string());
+    for (at, word) in command.iter().enumerate() {
+        if let Some(value) = word.strip_prefix("--resume=") {
+            return named(value);
+        }
+        if word == "--resume" || word == "-r" {
+            return command.get(at + 1).and_then(|value| named(value));
+        }
+    }
     None
 }
 
@@ -3030,8 +3093,36 @@ impl Default for OmpRpcBridge {
 
 #[allow(clippy::wrong_self_convention)]
 impl OmpRpcBridge {
-    pub fn for_command(_command: &[String]) -> OmpRpcBridge {
-        OmpRpcBridge::new()
+    pub fn for_command(command: &[String]) -> OmpRpcBridge {
+        let mut bridge = OmpRpcBridge::new();
+        // omp that was started in a session by its own flag is in it already: a request to load that session is no switch (`way_to_open`).
+        if let Some(session) = resume_flag_of(command) {
+            bridge.session_id = session;
+        }
+        bridge
+    }
+
+    /// Why a request to go to `target`, from a Thread in the folder `cwd`, is not made at all, or `None` when it is made (or needs nothing). omp's
+    /// `switch_session` takes a FILE: any other name is a path relative to the folder omp runs in, where it makes a new EMPTY session and writes it
+    /// (the id as its name, and a hidden `.ID.lock.os`) into the person's own folder (`.par/ref/real_checks_2026-11-02.md`, C53). So a name that is no
+    /// absolute path is refused. A file of another folder is refused too where its folder is known to be another (omp names the folder of its sessions
+    /// by the path they are for, `--tmp-x--`): omp answers that switch with `cancelled` after it has left its lock. A name of any other shape is left to
+    /// omp, which answers `cancelled` for a file that is not of this folder.
+    fn way_not_to_open(&self, target: &str, cwd: &str) -> Option<&'static str> {
+        if target.is_empty() || target == self.session_id {
+            return None;
+        }
+        let file = std::path::Path::new(target);
+        if !file.is_absolute() {
+            return Some(SESSION_BY_ITS_ID);
+        }
+        let of_folder = file.parent().and_then(|dir| dir.file_name()).and_then(|name| name.to_str());
+        let of_folder = of_folder.filter(|name| name.len() > 4 && name.starts_with("--") && name.ends_with("--"))?;
+        if cwd.is_empty() {
+            return None;
+        }
+        let here = std::fs::canonicalize(cwd).unwrap_or_else(|_| std::path::PathBuf::from(cwd));
+        (of_folder != crate::vendors::omp::project_folder(&here)).then_some(SESSION_OF_ANOTHER_FOLDER)
     }
 
     pub fn new() -> OmpRpcBridge {
@@ -3300,8 +3391,17 @@ impl OmpRpcBridge {
                     self.send_cmd(RpcCommand::GetState, &mut to_rpc);
                 }
                 "session/load" | "session/resume" => {
-                    self.configure_mcp_servers(&params, &mut to_rpc);
                     let target = params.get("sessionId").and_then(Value::as_str).unwrap_or_default().to_string();
+                    // What omp would do with a name that is no file of this folder is worse than a refusal (`way_not_to_open`): it is not asked.
+                    let cwd = params.get("cwd").and_then(Value::as_str).unwrap_or_default();
+                    if let Some(words) = self.way_not_to_open(&target, cwd) {
+                        to_engine.push(Message::Response {
+                            id,
+                            result: Err(Failure { code: -32602, message: words.to_string(), data: None }),
+                        });
+                        return (to_rpc, to_engine);
+                    }
+                    self.configure_mcp_servers(&params, &mut to_rpc);
                     if !target.is_empty() && target != self.session_id {
                         self.switching_from = Some(std::mem::replace(&mut self.session_id, target.clone()));
                         self.send_cmd(RpcCommand::SwitchSession { session_path: target }, &mut to_rpc);
@@ -3978,7 +4078,7 @@ impl OmpRpcBridge {
                         id: acp_id,
                         result: Err(Failure {
                             code: -32603,
-                            message: resp.error.unwrap_or_else(|| format!("{} failed", resp.command)),
+                            message: switch_failed_words(resp.error, cancelled, &resp.command),
                             data: None,
                         }),
                     });

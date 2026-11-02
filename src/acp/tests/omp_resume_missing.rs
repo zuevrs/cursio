@@ -30,7 +30,8 @@ fn a_session_that_omp_does_not_have_is_said_in_plain_words_and_the_folder_is_lef
         "omp's own line is not the Thread's words: {every:?}"
     );
     assert_eq!(names_in(&folder), before, "a session that is not there leaves nothing in the person's folder: {:?}", wired.omp.types());
-    assert!(wired.talk.engine.omp_lacks_session(), "the engine knows why omp ended");
+    // The Thread has ended and omp's own line is not kept to be shown under the words (`gone`): the next test asks the engine before it ends.
+    assert!(!wired.talk.engine.omp_lacks_session(), "what omp printed is not left to be shown again");
 }
 
 #[test]

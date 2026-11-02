@@ -2890,6 +2890,16 @@ fn one_line(text: &str) -> String {
     short
 }
 
+/// The words of the note that says an instruction file changed after the session began (`acp/engine/instructions.rs`).
+pub fn instruction_note(_names: &[String], _more: usize) -> String {
+    String::new()
+}
+
+/// Whether a quiet note is the one that `instruction_note` makes.
+pub fn is_instruction_note(_text: &str) -> bool {
+    false
+}
+
 #[cfg(test)]
 mod hostile_tests;
 
@@ -2932,6 +2942,8 @@ mod news_tests;
 mod turn_rule_tests;
 #[cfg(all(test, feature = "gui"))]
 mod subagent_end_tests;
+#[cfg(test)]
+mod instruction_note_tests;
 
 #[cfg(test)]
 mod tests {
