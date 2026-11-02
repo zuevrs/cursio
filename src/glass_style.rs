@@ -43,6 +43,52 @@ pub const TOP_LIGHT: f32 = 0.90;
 /// How much more of the desktop the clear glass lets through than the calm one, on every surface: one step of 8 per cent.
 pub const CLEAR_STEP: f32 = 0.08;
 
+/// How much of the look's own colour the system's glass behind the whole window is tinted with, on a DARK look: 34 per cent. This is the ONE
+/// place that says it (build119, t4): `Theme::tint` (the window's own glass, and the miniature in the settings, which lays the same tint over a
+/// backdrop of its own), `macos::family_tint` (the glass of the rail's panels) and the pictures of the offscreen build (`harness::over_glass` lays it
+/// over the backdrop before it lays the window) all read these two numbers, so the strength of the tint is changed in one line and every one of them
+/// follows. The words of the window do not depend on it: they are held to a desktop with NO tint (white behind a dark look, black behind a light
+/// one), which is the one `NSVisualEffectView` has (`CURSIO_GLASS=vibrancy`, and every Mac before macOS 26), so the tint can only make them read better.
+pub const TINT_DARK: f32 = 0.34;
+/// The same on a LIGHT look: 26 per cent.
+pub const TINT_LIGHT: f32 = 0.26;
+
+/// The alpha of the tint for a look.
+pub fn tint_alpha(dark: bool) -> f32 {
+    if dark { TINT_DARK } else { TINT_LIGHT }
+}
+
+/// A desktop colour with the glass's tint laid over it (`tint` is red, green, blue and alpha, as `Theme::tint` is): what the window's glass is, as a
+/// flat colour. The real glass blurs the desktop first; over a flat colour there is nothing to blur.
+#[cfg(any(test, feature = "offscreen"))]
+pub fn tinted(desktop: [u8; 3], tint: [f32; 4]) -> [u8; 3] {
+    let alpha = tint[3].clamp(0.0, 1.0);
+    let lay = |back: u8, own: f32| (f32::from(back) * (1.0 - alpha) + own.clamp(0.0, 1.0) * 255.0 * alpha).round().clamp(0.0, 255.0) as u8;
+    [lay(desktop[0], tint[0]), lay(desktop[1], tint[1]), lay(desktop[2], tint[2])]
+}
+
+/// The tint that a picture of a window lays over its backdrop: the window's own while it is Glass, none while it is not.
+#[cfg(any(test, feature = "offscreen"))]
+pub fn picture_tint_of(theme: &crate::theme::Theme) -> Option<[f32; 4]> {
+    theme.glass.then_some(theme.tint)
+}
+
+/// The tint of the window that the script is drawing pictures of (the offscreen build keeps the last one a window wore: a script drives one).
+#[cfg(feature = "offscreen")]
+static PICTURE_TINT: std::sync::Mutex<Option<[f32; 4]>> = std::sync::Mutex::new(None);
+
+/// A window put this theme on: pictures of it are laid over a backdrop that has its tint (`picture_tint`).
+#[cfg(feature = "offscreen")]
+pub fn note_window(theme: &crate::theme::Theme) {
+    *PICTURE_TINT.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = picture_tint_of(theme);
+}
+
+/// The tint that the picture of the window now drawn is laid over, when it is Glass.
+#[cfg(feature = "offscreen")]
+pub fn picture_tint() -> Option<[f32; 4]> {
+    *PICTURE_TINT.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
 /// How see-through the glass is. Calm is the one that ships. Clear is every alpha one step lower (`CLEAR_STEP`): it is drawn into pictures
 /// for the owner to look at beside the calm one (`CURSIO_GLASS_STRENGTH=clear` in the offscreen build, nothing else reads it) and is not a
 /// setting.
@@ -115,6 +161,32 @@ mod tests {
                 assert!((calm - clear - CLEAR_STEP).abs() < 1e-6, "{name}: clear is one step under calm ({calm} and {clear})");
                 assert!(clear > 0.3, "{name}: no surface is all but gone ({clear})");
             }
+        }
+    }
+
+    #[test]
+    fn the_tint_is_one_number_for_each_look_and_is_laid_over_a_desktop_as_a_part_of_itself() {
+        assert_eq!((TINT_DARK, TINT_LIGHT), (0.34, 0.26), "what the first Glass had");
+        assert_eq!((tint_alpha(true), tint_alpha(false)), (TINT_DARK, TINT_LIGHT));
+        // No tint is the desktop, all of it is the tint, and a third of it is a third of the way.
+        assert_eq!(tinted([10, 200, 90], [0.0, 0.0, 0.0, 0.0]), [10, 200, 90]);
+        assert_eq!(tinted([10, 200, 90], [1.0, 0.0, 0.5, 1.0]), [255, 0, 128]);
+        assert_eq!(tinted([255, 255, 255], [0.0, 0.0, 0.0, 0.34]), [168, 168, 168], "a dark tint over a white desktop");
+        assert_eq!(tinted([0, 0, 0], [1.0, 1.0, 1.0, 0.26]), [66, 66, 66], "a light tint over a black desktop");
+        // A tint that is out of range is held to it.
+        assert_eq!(tinted([100, 100, 100], [2.0, -1.0, 0.5, 7.0]), [255, 0, 128]);
+        assert_eq!(tinted([100, 100, 100], [1.0, 1.0, 1.0, -3.0]), [100, 100, 100]);
+    }
+
+    #[test]
+    fn a_picture_is_laid_over_a_tint_only_for_a_window_that_is_glass() {
+        for scheme in crate::theme::schemes::all() {
+            let plain = crate::theme::Theme::from_scheme(scheme);
+            assert_eq!(picture_tint_of(&plain), None, "{}: Classic lays nothing", scheme.name);
+            let glass = plain.glassy();
+            assert_eq!(picture_tint_of(&glass), Some(glass.tint), "{}: Glass lays its own tint", scheme.name);
+            let dark = scheme.family == crate::theme::Appearance::Dark;
+            assert_eq!(glass.tint[3], tint_alpha(dark), "{}: and its strength is the table's", scheme.name);
         }
     }
 

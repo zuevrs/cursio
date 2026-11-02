@@ -109,8 +109,8 @@ pub fn window_number(window: &Window) -> Option<u32> {
 /// What the glass of the rail's windows is tinted with: those follow the family, light or dark, and not the look.
 fn family_tint(appearance: Appearance) -> [f32; 4] {
     match appearance {
-        Appearance::Light => [1.0, 1.0, 1.0, 0.26],
-        Appearance::Dark => [0.03, 0.03, 0.06, 0.34],
+        Appearance::Light => [1.0, 1.0, 1.0, crate::glass_style::TINT_LIGHT],
+        Appearance::Dark => [0.03, 0.03, 0.06, crate::glass_style::TINT_DARK],
     }
 }
 
@@ -921,6 +921,15 @@ mod tests {
             (NSWindowCollectionBehavior::CanJoinAllApplications, "canJoinAllApplications"),
         ] {
             assert_eq!(behaviour_words(bit.0 as u64), name);
+        }
+    }
+
+    #[test]
+    fn the_glass_of_the_rails_panels_is_tinted_as_much_as_the_windows_own_and_both_read_the_one_table() {
+        for appearance in [Appearance::Dark, Appearance::Light] {
+            let dark = appearance == Appearance::Dark;
+            assert_eq!(family_tint(appearance)[3], crate::glass_style::tint_alpha(dark), "{appearance:?}: the rail's panels");
+            assert_eq!(crate::theme::Theme::new(appearance).tint[3], crate::glass_style::tint_alpha(dark), "{appearance:?}: the window's own");
         }
     }
 

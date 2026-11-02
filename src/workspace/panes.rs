@@ -38,6 +38,9 @@ impl Workspace {
         let look = look::Look::new(scheme, config.glass).with_extended_palette(config.terminal.extended_palette);
         let look = look::Look::new(scheme, config.interface_style.is_glass());
         let theme = look.dress(scheme);
+        // A picture of this window (the offscreen build) is laid over a backdrop that has the glass's tint, while the window is Glass.
+        #[cfg(feature = "offscreen")]
+        crate::glass_style::note_window(&theme);
         session.set_palette(&theme.term);
 
         let mut subscriptions = Vec::new();
