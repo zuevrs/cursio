@@ -92,14 +92,10 @@ fn staged(dir: &Path) -> Vec<String> {
 }
 
 fn press_git(cx: &mut TestAppContext, scene: &Scene, name: &str) {
-    // The line is the chip of the changes in the row over the field (build125), and a row that came a moment ago is still easing in with nothing to press:
-    // the motion clock goes on and the frame is drawn again, as the person's hand is slower than the row.
-    crate::widgets::advance_clock(Duration::from_millis(600));
-    frame(cx, scene);
-    // Where the row has no room for the line (a narrow window) the chip of the changes is behind `+N`: its card is opened first, and the line is in it.
+    // The line is the chip of the changes in the row over the field (build125). Where the row has no room for the line (a narrow window) the chip of the
+    // changes is behind `+N`: its card is opened first, and the line is in it.
     if drawn(cx, scene.handle, "chat-git-").is_empty() {
         click(cx, scene.handle, "chat-foot-chip-", "chat-foot-chip-more");
-        crate::widgets::advance_clock(Duration::from_millis(600));
         frame(cx, scene);
     }
     click(cx, scene.handle, "chat-git-", name);

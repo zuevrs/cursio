@@ -62,19 +62,10 @@ pub(super) fn height_over_the_card(boxes: &Boxes) -> f32 {
     card.1 - top
 }
 
-/// A row of chips that came a moment ago is still easing in (the list above gives way to it over a fifth of a second of the motion clock, `foot_motion`):
-/// it is clipped to what it has grown to and its names are not drawn yet, so nothing of it is there to read or to press. A test that looks at a row that came
-/// after the window was first drawn lets the clock go on first, as the tests of every other card do.
-pub(in crate::chat_ui) fn settle_the_row() {
-    crate::widgets::advance_clock(std::time::Duration::from_millis(600));
-}
-
 /// The window at this width with the card of a chip open over the row: drawn, the chip pressed as a hand presses it (unless its card is up already: a
 /// second press would shut it), and drawn again. The plan, the helpers, the queued lines and the offered files are in a card that a chip opens
 /// (build125), so a test that looks into one opens it first, and a chip that is not in the row is the fault it says.
 pub(in crate::chat_ui) fn drawn_with_card(window: &mut Window, cx: &mut App, view: &Entity<ChatView>, chip: &str, width: f32) -> Boxes {
-    let _ = drawn_at(window, cx, width);
-    settle_the_row();
     let boxes = drawn_at(window, cx, width);
     assert!(boxes.contains_key(chip), "{chip} is in the row at {width}: {:?}", names_with(&boxes, "chat-foot"));
     if view.read(cx).foot_open() != Some(chip) {
@@ -85,8 +76,6 @@ pub(in crate::chat_ui) fn drawn_with_card(window: &mut Window, cx: &mut App, vie
 
 /// The same where the window is the size that the test gave it (no resize): the frames drawn with the card of the chip open, which is pressed if it is not up.
 pub(in crate::chat_ui) fn frames_with_card(window: &mut Window, cx: &mut App, view: &Entity<ChatView>, chip: &str) -> Boxes {
-    let _ = frames_of(window, cx);
-    settle_the_row();
     let boxes = frames_of(window, cx);
     assert!(boxes.contains_key(chip), "{chip} is in the row: {:?}", names_with(&boxes, "chat-foot"));
     if view.read(cx).foot_open() != Some(chip) {
@@ -402,8 +391,6 @@ fn a_family_whose_helpers_are_all_over_keeps_the_chip_of_the_agents_and_its_card
             view.set_family_source(Rc::new(move |_| bar.clone()));
             cx.notify();
         });
-        let _ = drawn_at(window, cx, 860.0);
-        settle_the_row();
         let shut = drawn_at(window, cx, 860.0);
         assert!(shut.contains_key("chat-foot-chip-agents"), "none is at work, yet the chip of the agents is in the row: {:?}", names_with(&shut, "chat-foot"));
         assert!(!names_with(&shut, "chat-family-").iter().any(|name| name.starts_with("chat-family-open")), "the card is shut: no Open is drawn until the chip is pressed");
@@ -422,8 +409,6 @@ fn the_chips_that_do_not_fit_stand_behind_a_chip_that_says_how_many_and_its_card
     use gpui_kit::test::TestWindowExt as _;
     let (_guard, handle, _terminal, view) = chat_window(cx, true, super::edit_and_revert::at_work_with_everything_over_the_card());
     cx.update_window(handle, |_, window, cx| {
-        let _ = drawn_at(window, cx, 360.0);
-        settle_the_row();
         let narrow = drawn_at(window, cx, 360.0);
         assert!(
             narrow.contains_key("chat-foot-chip-plan") && narrow.contains_key("chat-foot-chip-more"),

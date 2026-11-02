@@ -845,8 +845,6 @@ fn the_plan_the_agents_and_the_queue_are_chips_of_one_row_at_the_cards_edge_and_
                     view.set_theme(Theme::new(appearance), cx);
                     view.foot_close(cx);
                 });
-                let _ = drawn_at(window, cx, width);
-                settle_the_row();
                 let boxes = drawn_at(window, cx, width);
                 let card = boxes["chat-field"];
                 // One row, as wide as the card, a gap over it: the working line at its left end and the chips after it in the order of the row.
@@ -937,12 +935,7 @@ fn the_plan_is_over_the_field_only_while_its_card_is_out_of_sight_and_is_gone_wh
         .unwrap();
     }
     cx.update_window(handle, |_, window, cx| {
-        // A chip that came a moment ago is still easing in (the row grows over a fifth of a second), so each look is taken after the clock has gone on.
-        let looked = |window: &mut Window, cx: &mut App| {
-            let _ = drawn_at(window, cx, 860.0);
-            settle_the_row();
-            drawn_at(window, cx, 860.0)
-        };
+        let looked = |window: &mut Window, cx: &mut App| drawn_at(window, cx, 860.0);
         let boxes = looked(window, cx);
         let chip = *boxes.get("chat-foot-chip-plan").unwrap_or_else(|| panic!("the plan is a chip with the card of the plan out of sight: {:?}", names_with(&boxes, "chat-foot")));
         assert!(chip.1 + chip.3 <= boxes["chat-field"].1 + 1.0, "the plan is over the field");

@@ -354,10 +354,6 @@ pub(super) fn a_bar_comes(cx: &mut TestAppContext, height: f32, bar: Vec<Event>)
     let before = frames(cx, handle, &view, height);
     let first = hear(cx, handle, &terminal, &view, bar);
     let second = frame(cx, handle, &view);
-    // The row of chips grows in over a fifth of a second (build125) and the list gives way as it grows: a moment for that, and another for the rows that
-    // follow the list's foot when it is done (they rise in a glide of their own that begins with the list's last move).
-    moment(cx, 600);
-    let _ = frames(cx, handle, &view, height);
     moment(cx, 600);
     let settled = frames(cx, handle, &view, height);
     [before, first, second, settled]
