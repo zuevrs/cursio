@@ -195,6 +195,8 @@ mod drawn {
     fn a_card_has_one_row_as_it_always_had_and_as_many_as_its_control_has_things_to_do(cx: &mut TestAppContext) {
         // 120 words are more than six lines of the widest card, and more than the 420 characters that are laid out at all.
         let long = "word ".repeat(120);
+        // The same words with a line break for each space: a tooltip has no line of its own for a `\n` (`tip_words` makes every blank one space), so it is the same card (fix159 t2).
+        let broken = "word\n".repeat(120);
         fn row<'a>(words: &'a str, key: Option<&'a str>) -> (&'a str, Option<&'a str>) {
             (words, key)
         }
@@ -215,6 +217,7 @@ mod drawn {
             // A title that was cut short says all of what it has, wraps at the widest card and is cut at the last of its lines; its keys stay.
             ("a cut title", vec![row(&long, None)], None, true, 7.0 + six_lines + 7.0, Some(true)),
             ("a cut title with a key", vec![row(&long, Some("\u{2318}D"))], None, true, 7.0 + six_lines + 7.0, Some(true)),
+            ("a cut title that is a line for each word", vec![row(&broken, None)], None, true, 7.0 + six_lines + 7.0, Some(true)),
             ("a cut title and a row after it", vec![row(&long, Some("\u{2318}D")), row("New line", Some("\u{21e7}\u{21a9}"))], None, true, 7.0 + six_lines + 3.0 + 17.0 + 7.0, Some(true)),
         ];
         for (what, rows, hint, cut, high, wide) in cases {

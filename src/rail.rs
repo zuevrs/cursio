@@ -1387,6 +1387,10 @@ pub fn step_queue(order: &[Key], from: &Key, by: i32) -> Option<Key> {
     order.get(to).cloned()
 }
 
+/// How many lines of 14 points the pill of an answer that is on its way shows: two, in the capsule of the composer (`REPLY`, 38 points). What it says
+/// holds the words of an option's label or of a refusal that a program wrote, so it may hold line breaks, which `line_clamp` does not count (fix159 t2).
+pub const HELD_LINES: usize = 2;
+
 /// An answer picked on the card, held back for a moment so that the user
 /// can take it back, as in One: a key that was meant for another choice, or
 /// for another agent, costs nothing for as long as it is held.
@@ -1428,12 +1432,14 @@ impl Pending {
     /// send what was ticked. On its way to another computer it says so, and when it did not get there it says that.
     pub fn words(&self, here: bool) -> String {
         let on = self.key.0.as_deref().map(|machine| format!(" on {machine}")).unwrap_or_default();
-        match &self.stage {
+        let said = match &self.stage {
             Stage::Held => self.held_words(here),
             Stage::Sending => format!("{}{on}\u{2026}", self.held_words(here)),
             Stage::Failed(why) => format!("Not sent to {}{on}: {why}", self.title),
             Stage::Kept(why) => format!("Not sent to {}{on}: {why}. Will try again.", self.title),
-        }
+        };
+        // The label and the why are a program's words and may hold line breaks, which the pill's `line_clamp` does not count: they are cut at the pill's lines here.
+        crate::graphemes::clamp_lines(&said, HELD_LINES).0.to_string()
     }
 
     /// Whether it can still be taken back.
@@ -4438,3 +4444,5 @@ mod gone_tests;
 #[cfg(test)]
 #[path = "rail/text_folding_tests.rs"]
 mod text_folding_tests;
+#[cfg(test)]
+mod held_lines_tests;
