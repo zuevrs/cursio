@@ -2520,6 +2520,10 @@ mod term_hostile_title_tests;
 mod progress_tests;
 
 #[cfg(all(test, feature = "offscreen"))]
+#[path = "terminal_chat_notify_tests.rs"]
+mod chat_notify_tests;
+
+#[cfg(all(test, feature = "offscreen"))]
 #[path = "terminal_found_tests.rs"]
 mod found_tests;
 
