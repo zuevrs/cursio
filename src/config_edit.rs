@@ -456,6 +456,8 @@ pub enum Pick {
     /// Which of the two looks the window wears (`interface_style`): written with `glass` beside it, equal, so that a build that knows only
     /// the older key reads the same look and the two keys never disagree (build119).
     InterfaceStyle(config::InterfaceStyle),
+    /// Whether the list of the vertical tabs hides until the pointer is at the left edge (`tabs_hide`).
+    TabsHide(config::TabsHide),
 }
 
 /// A number as it is written in the file: what was clicked to, and not the
@@ -779,6 +781,7 @@ impl Pick {
             Pick::TabNumbers(on) => one("", "tab_numbers", Setting::Bool(*on)),
             Pick::TabBounce(on) => one("", "tab_bounce", Setting::Bool(*on)),
             Pick::NotifyCell(state, way, on) => one("notifications", config::grid::key(*state, *way), Setting::Bool(*on)),
+            Pick::TabsHide(mode) => one("", "tabs_hide", Setting::Text(mode.word().to_string())),
         }
     }
 

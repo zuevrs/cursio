@@ -1728,6 +1728,28 @@ fn style_in(text: &str) -> (InterfaceStyle, Option<String>) {
     choose_style(style, glass)
 }
 
+/// Whether the list of the vertical tabs hides itself until the pointer is at the left edge of the window, as `tabs_hide` says it (build124, t2):
+/// `never` is what the window has always done (the list stands beside the panes), `auto` takes the list out of the layout and lays it over the
+/// panes as a drawer while the pointer is at the edge or a key asks for it (`workspace/sidebar_hide.rs`). It does nothing with the tabs along the
+/// top and it never changes `tabs`: a person who turns it off finds the list where it was.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum TabsHide {
+    #[default]
+    Never,
+    Auto,
+}
+
+impl TabsHide {
+    /// The word the file has for it.
+    pub fn word(self) -> &'static str {
+        match self {
+            TabsHide::Never => "never",
+            TabsHide::Auto => "auto",
+        }
+    }
+}
+
 /// Which edge of the screen the rail is on.
 #[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
@@ -2918,6 +2940,9 @@ pub struct Config {
     /// `classic` or `glass`: which of the two looks of the window is worn. A file that does not say it is read from `glass`; `glass` is kept
     /// equal to it, so the older key still works in both directions.
     pub interface_style: InterfaceStyle,
+    /// `never` or `auto`: whether the list of the vertical tabs hides until the pointer is at the left edge of the window (`workspace/sidebar_hide.rs`).
+    /// `never` until the file says otherwise; it does nothing with the tabs along the top.
+    pub tabs_hide: TabsHide,
 }
 
 impl Config {
@@ -3084,6 +3109,7 @@ impl Default for Config {
             tab_numbers: false,
             tab_bounce: false,
             interface_style: InterfaceStyle::Classic,
+            tabs_hide: TabsHide::Never,
         }
     }
 }
@@ -3599,6 +3625,12 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # Whether the icon of a tab that is not in front hops once (a rise of 3 points over 0.3 s) when its agent ends its turn or asks,
 # at most once in ten seconds for a tab. Nothing hops where motion is not wanted. Off: the icons stay where they are.
 # tab_bounce = false
+
+# "never" or "auto": with "auto" the list of the vertical tabs is not drawn beside the panes. It comes over the
+# panes, as a drawer, when the pointer is at the left edge of the window, and goes when the pointer has left it.
+# A key, the tab button and the swipe above still bring it and put it away. It does nothing with the tabs along
+# the top, and it does not change `tabs`.
+# tabs_hide = "never"
 
 # The command palette (Shift-Command-P) starts coding agents in a new tab, or
 # beside the current pane with Command-Return. The usual ones (claude, codex,
@@ -7175,3 +7207,6 @@ mod dock_number_tests;
 
 #[cfg(test)]
 mod interface_style_tests;
+
+#[cfg(test)]
+mod tabs_hide_tests;

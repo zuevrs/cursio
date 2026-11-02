@@ -176,6 +176,9 @@ impl Workspace {
             }
             // The file's word is what changes the window (the shell writes it, and `set_extended_palette` follows), as it is for the pane's head.
             Command::ToggleExtendedPalette => cx.emit(WorkspaceEvent::Setting(Pick::ExtendedPalette(!self.look.extended_palette))),
+            // One word of the file each, the same the row of Settings writes (`tabs_hide`); `tabs` is not what they change.
+            Command::HideTabListUntilNeeded => cx.emit(WorkspaceEvent::Setting(Pick::TabsHide(crate::config::TabsHide::Auto))),
+            Command::AlwaysShowTabList => cx.emit(WorkspaceEvent::Setting(Pick::TabsHide(crate::config::TabsHide::Never))),
             // The blocks of a shell that says where its commands are: the pane in front does it.
             Command::PreviousPrompt
             | Command::NextPrompt

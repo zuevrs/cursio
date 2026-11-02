@@ -474,6 +474,10 @@ mod glass_surfaces_window_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod glass_tint_tests;
 
+// The list of the vertical tabs that hides until the pointer is at the left edge (`tabs_hide`, `build124`).
+#[cfg(all(test, feature = "offscreen"))]
+mod sidebar_hide_tests;
+
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
 use crate::agents::{self, Agent, Form};
