@@ -1,0 +1,137 @@
+//! A tenth card that exists in a test build only (`build121_one_card_per_agent`): the proof that one more agent costs ONE card. It is a
+//! card of an agent that takes part in everything a card can take part in, and `with_tenth` makes `vendors::all()` say that it is
+//! one of the cards for the length of a closure on the calling thread, so that the pin in `one_card_tests.rs` can ask every list, the first
+//! screen and the table of the hooks whether it is there. Nothing else in a build knows of it: a list that is spelled out agent by agent
+//! (a `match` on `VendorId`, a quoted name) is a list that does not have it, and the pin is red for that list until the list reads the card.
+
+use super::{VendorAskedStore, VendorHooks, VendorId, VendorSpec};
+use crate::hooks::Verdict;
+use crate::install::Hooked;
+use std::cell::Cell;
+use std::path::{Path, PathBuf};
+
+pub struct TenthHooks;
+pub static HOOKS: TenthHooks = TenthHooks;
+
+pub struct TenthAsked;
+pub static ASKED: TenthAsked = TenthAsked;
+
+/// The nine cards and the tenth, in the order of the registry.
+pub static ALL_WITH: [VendorId; 10] = [
+    VendorId::Claude,
+    VendorId::Codex,
+    VendorId::Omp,
+    VendorId::Pi,
+    VendorId::Cursor,
+    VendorId::OpenCode,
+    VendorId::Gemini,
+    VendorId::Grok,
+    VendorId::Dsh,
+    VendorId::Tenth,
+];
+
+thread_local! {
+    static ON: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Whether the calling thread is inside `with_tenth`.
+pub fn is_on() -> bool {
+    ON.with(Cell::get)
+}
+
+/// Runs `body` with the tenth card among the cards, on this thread only (a test that is not inside it sees nine cards, as every build
+/// does). The switch is put back when `body` ends, also when it panics.
+pub fn with_tenth<R>(body: impl FnOnce() -> R) -> R {
+    struct Restore(bool);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            ON.with(|on| on.set(self.0));
+        }
+    }
+    let _restore = Restore(ON.with(|on| on.replace(true)));
+    body()
+}
+
+use super::effort_look::DEFAULT_EFFORT_LOOK;
+pub const SPEC: VendorSpec = VendorSpec {
+    id: VendorId::Tenth,
+    key: "tenth",
+    display_name: "Tenth Agent",
+    chip_label: "Tenth",
+    tui_binary: "tenth-agent",
+    binaries: &["tenth-agent"],
+    aliases: &["tenth-agent-cli"],
+    default_acp_command: Some("tenth-agent acp"),
+    starts_as_thread: false,
+    requires_base_binary_on_path: false,
+    initial_prompt_flag: Some(""),
+    config_env_var: None,
+    config_env_vars: &[],
+    default_home_rel: ".tenth",
+    keeps_local_session_files: false,
+    link_keeps_address: true,
+    elicit_other_suffix: None,
+    logo: "cursio/logo-tenth.svg",
+    mcp_config_rel: Some("mcp.json"),
+    mcp_config_alt_rels: &[],
+    mcp_config_in_home_root: false,
+    mcp_shape: Some(super::McpConfigShape::StandardMcpServers { top_key: "mcpServers" }),
+    mcp_entry_has_type: false,
+    mcp_remote_url_key: "url",
+    mcp_cli_setup: None,
+    mcp_project_discovery_rels: &[],
+    mcp_home_discovery_rels: &[],
+    mcp_has_embedded_projects_table: false,
+    skills_subdir: Some("skills"),
+    no_skills_reason: None,
+    parent_dir_marks_presence: false,
+    can_take_session_start_hint: false,
+    prompt_folders: &[],
+    hooks: Some(&HOOKS),
+    sessions: None,
+    acp_quirks: &super::NO_QUIRKS,
+    asked_sessions: Some(&ASKED),
+    mark: super::VendorMark { ink: super::MarkInk::Mono, source: "a card of a test build: no mark" },
+    settings_sheet: None,
+    effort_look: DEFAULT_EFFORT_LOOK,
+    power: super::power::NO_POWER,
+    update_feed: super::update_feed::Feed::None,
+    update_line: None,
+    side: super::side::NO_SIDE,
+    wake: super::wake::NOT_KNOWN,
+    tools_door: super::ToolsDoor::Stdio,
+    lacks_question_tool: false,
+    install: &[],
+    sign_in: "tenth-agent",
+    known_bad: &[],
+};
+
+impl VendorHooks for TenthHooks {
+    fn parse_hook_stdin(&self, _report: &serde_json::Value) -> Verdict {
+        Verdict::Nothing
+    }
+
+    /// A folder that is never made: the card of a test build never touches a person's disk.
+    fn folder(&self) -> PathBuf {
+        std::env::temp_dir().join("cursio-tenth-card-has-no-folder")
+    }
+
+    /// Not here, and the file it would change is the one the pin looks for: a list that reads the card shows it.
+    fn is_installed_in(&self, _folder: &Path) -> (Hooked, String) {
+        (Hooked::NotHere, "~/.tenth/hooks.json".to_string())
+    }
+
+    fn install_or_remove_in(&self, _folder: &Path, _verb: &str, _dry: bool, _trust: bool) -> (Vec<String>, Option<String>) {
+        (Vec::new(), None)
+    }
+}
+
+impl VendorAskedStore for TenthAsked {
+    fn sessions(&self, _roots: &[PathBuf], _dir: &Path, _reach: crate::sessions::Reach<'_>) -> Vec<crate::sessions::Past> {
+        Vec::new()
+    }
+
+    fn has_content(&self, _dir: &Path, _who: &str, _cwd: &Path, _id: &str) -> bool {
+        false
+    }
+}

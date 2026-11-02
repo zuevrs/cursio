@@ -16,6 +16,7 @@ fn fixtures_of(vendor: VendorId) -> Vec<serde_json::Value> {
         VendorId::Gemini => vec![fixtures::gemini()],
         VendorId::Dsh => vec![fixtures::dsh()],
         VendorId::Pi | VendorId::Grok => Vec::new(),
+        VendorId::Tenth => unreachable!("the card of a test build is not one of ALL"),
     }
 }
 

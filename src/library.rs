@@ -79,6 +79,8 @@ impl TryFrom<crate::vendors::VendorId> for Agent {
             crate::vendors::VendorId::Pi => Ok(Agent::Pi),
             crate::vendors::VendorId::Dsh => Ok(Agent::Dsh),
             crate::vendors::VendorId::Grok => Err(()),
+            #[cfg(test)]
+            crate::vendors::VendorId::Tenth => Err(()),
         }
     }
 }

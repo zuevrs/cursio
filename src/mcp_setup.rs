@@ -81,6 +81,8 @@ impl TryFrom<crate::vendors::VendorId> for Agent {
             crate::vendors::VendorId::Gemini
             | crate::vendors::VendorId::Grok
             | crate::vendors::VendorId::Dsh => Err(()),
+            #[cfg(test)]
+            crate::vendors::VendorId::Tenth => Err(()),
         }
     }
 }

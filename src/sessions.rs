@@ -191,6 +191,8 @@ impl TryFrom<crate::vendors::VendorId> for Product {
             crate::vendors::VendorId::Gemini => Ok(Product::Gemini),
             crate::vendors::VendorId::Dsh => Ok(Product::Dsh),
             crate::vendors::VendorId::Grok => Err(()),
+            #[cfg(test)]
+            crate::vendors::VendorId::Tenth => Err(()),
         }
     }
 }

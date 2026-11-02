@@ -475,6 +475,7 @@ fn settings_door_table_names_omp_and_the_seven_that_have_a_sheet_and_none_for_gr
             VendorId::Gemini => Some("Gemini CLI settings"),
             VendorId::Dsh => Some("dsh settings"),
             VendorId::Grok => None,
+            VendorId::Tenth => unreachable!("the card of a test build is not one of ALL"),
         };
         assert_eq!(settings_door(vendor), expected, "vendor {vendor:?}");
     }

@@ -1435,6 +1435,9 @@ pub fn terminal_model_flag(vendor: crate::vendors::VendorId) -> Option<&'static 
     match vendor {
         Claude | Codex | Omp | Pi | Cursor | OpenCode | Gemini | Grok => Some("--model"),
         Dsh => None,
+        // The card of a test build (`vendors/tenth.rs`), read in place of a table of agents by C2 of build121.
+        #[cfg(test)]
+        Tenth => Some("--model"),
     }
 }
 
@@ -1450,6 +1453,8 @@ fn first_run_agent_for(vendor: crate::vendors::VendorId) -> welcome::Agent {
         Gemini => welcome::Agent::Gemini,
         Grok => welcome::Agent::Grok,
         Dsh => welcome::Agent::Dsh,
+        #[cfg(test)]
+        Tenth => unreachable!("the card of a test build is not a first-run agent until C2 of build121"),
     }
 }
 
