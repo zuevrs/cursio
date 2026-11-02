@@ -76,6 +76,10 @@ impl Workspace {
                     if let Choice::Scheme(id) = choice {
                         this.keep_scheme(id, window, cx);
                     }
+                    // So does a style: it is worn and written before the page goes away.
+                    if let Choice::Style(style) = choice {
+                        this.keep_style(style, window, cx);
+                    }
                     this.close_palette(window, cx);
                     this.run_choice(choice, alternate, other, window, cx);
                 }
@@ -363,6 +367,7 @@ impl Workspace {
                 let name = crate::theme::schemes::find(self.theme.scheme).map_or("", |scheme| scheme.name);
                 entry.showing(Show::Value(name.to_string()))
             }
+            Command::ChangeInterfaceStyle => entry.showing(Show::Value(self.look.style().name().to_string())),
             _ => entry,
         }
     }
@@ -716,7 +721,7 @@ impl Workspace {
                 self.reveal(to, window, cx);
             }
             // Kept already, as the palette was going away (see `show_palette`).
-            Choice::Scheme(_) => {}
+            Choice::Scheme(_) | Choice::Style(_) => {}
             Choice::History(command) => self.put_on_line(&command, alternate, cx),
             Choice::Project(root) => self.open_project(root, alternate, window, cx),
             Choice::Setup(setup) => {

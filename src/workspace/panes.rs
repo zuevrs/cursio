@@ -36,6 +36,7 @@ impl Workspace {
         }
         let appearance_chosen = persist && state.appearance.is_some();
         let look = look::Look::new(scheme, config.glass).with_extended_palette(config.terminal.extended_palette);
+        let look = look::Look::new(scheme, config.interface_style.is_glass());
         let theme = look.dress(scheme);
         session.set_palette(&theme.term);
 

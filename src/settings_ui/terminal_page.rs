@@ -135,6 +135,8 @@ pub(super) const LENS_LONG: (&str, &str) = (
     "Its More line and palette command; a lens starts only when asked",
     "output lens long output fold unfold flood lines screens command block more list line palette command hide show terminal",
 );
+/// What the search is matched against for the row `Interface style`, beside its title: the page's row and the search's table share it.
+pub(super) const INTERFACE_STYLE_WORDS: &str = "interface style glass classic translucent window blur transparent frosted vibrancy desktop see through contrast text solid look panels sidebar controls";
 /// What the search is matched against for the row `Pane style`, beside its title: the page's row and the search's table share it.
 /// What the search is matched against for the row `Sidebar swipe` (`sidebar_swipe`, build118 t4), beside its title.
 pub(super) const SIDEBAR_SWIPE_WORDS: &str =
@@ -155,10 +157,16 @@ impl SettingsView {
             || "theme-picker".to_string(),
         );
         let glass_here = crate::theme::glass_supported();
-        let glass = self.switch("glass", config.glass, Pick::Glass, cx);
+        let interface_style = self.segments(
+            "interface-style",
+            &[("Glass", config::InterfaceStyle::Glass), ("Classic", config::InterfaceStyle::Classic)],
+            config.interface_style,
+            Pick::InterfaceStyle,
+            cx,
+        );
         // The choice is kept in the file and does nothing where the build cannot blur: the words are there only then (the label says
-        // what the switch does where it can), and they are the row's own, not a tooltip on a switch.
-        let glass_detail = (!glass_here).then_some("Blurs the desktop behind the window");
+        // what the choice does where it can), and they are the row's own, not a tooltip on a control.
+        let glass_detail = (!glass_here).then_some("Glass blurs the desktop behind the window");
         let agent_icons = self.segments(
             "agent-icons",
             &[("Plain", config::AgentIcons::Plain), ("Brand", config::AgentIcons::Brand), ("Colour", config::AgentIcons::Colour)],
@@ -257,10 +265,10 @@ impl SettingsView {
                 scheme,
             ),
             self.row_told(
-                "Translucent window",
+                "Interface style",
                 glass_detail.map(|detail| (SharedString::from(detail), self.theme.text_dim)),
-                "glass blur transparent translucent frosted vibrancy desktop see through contrast text",
-                glass,
+                INTERFACE_STYLE_WORDS,
+                interface_style,
             ),
             self.row_tall(
                 "Tabs",

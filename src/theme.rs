@@ -17,6 +17,10 @@ mod extended_palette_tests;
 
 use alacritty_terminal::term::color::Colors;
 use alacritty_terminal::vte::ansi::{Color, NamedColor, Rgb};
+// How much of a card is its own colour, and how much of the window behind shows through it, when the window is glass, is
+// `GLASS_DARK` and `GLASS_LIGHT` of the Glass style's own table: the desktop is meant to be seen faintly, and words are held to the
+// worst desktop there could be.
+use crate::glass_style::{GLASS_DARK, GLASS_LIGHT};
 use gpui_kit::{Hsla, black, hsla, rgb, rgba, transparent_black, white};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -65,14 +69,16 @@ pub enum Chrome {
     Derived { accent: Rgb },
 }
 
-/// How much of a card is its own colour, and how much of the window behind shows through it, when the window is
-/// glass: the desktop is meant to be seen faintly, and words are held to the worst desktop there could be.
-const GLASS_DARK: f32 = 0.84;
-const GLASS_LIGHT: f32 = 0.72;
-
-/// Whether this build can have the desktop show through the window: the blur is the system's, on macOS, in the app.
-/// A picture drawn offscreen has no desktop, and nothing else draws a blur.
+/// Whether this build can wear the Glass look at all: on macOS, in the app, and in the pictures that the offscreen build draws of it (a picture
+/// lays the window over a plain colour that stands for the desktop, `harness::over_backdrop`, so the see-through is seen there too). Nothing
+/// else has a desktop to let through.
 pub const fn glass_supported() -> bool {
+    cfg!(target_os = "macos")
+}
+
+/// Whether the window can lay the system's blur behind itself: the app, on macOS. A picture has no desktop to blur, so the offscreen build
+/// wears the look (`glass_supported`) and asks the system for nothing.
+pub const fn glass_blurs() -> bool {
     cfg!(all(target_os = "macos", not(feature = "offscreen")))
 }
 

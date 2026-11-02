@@ -1,6 +1,7 @@
 //! The look of the window: which scheme it is in, the glass behind it, and the picker that tries schemes on.
 
 use super::*;
+use crate::config::InterfaceStyle;
 use crate::theme::{self, schemes};
 use gpui_kit::WindowBackgroundAppearance;
 
@@ -10,7 +11,8 @@ pub(super) struct Look {
     remembered: [&'static str; 2],
     /// While the picker is trying a scheme on: the one that was in use, which Escape puts back.
     before: Option<&'static str>,
-    /// The setting `glass`. Whether a window can be glass at all is `theme::glass_supported`.
+    /// Whether the window is asked to be Glass: the setting `interface_style` (and `glass`, which is kept equal to it). Whether a window can
+    /// be glass at all is `theme::glass_supported`, and whether it is, with the system's Reduce transparency, `glassy`.
     pub(super) glass: bool,
     /// The setting `terminal.extended_palette`: the terminals' colours 16 to 255 are made from the scheme the window wears (build118 t3).
     pub(super) extended_palette: bool,
@@ -96,6 +98,12 @@ impl Look {
 
     /// A scheme as the window shows it, with the glass when that is on and the terminal's colours 16 to 255 made from the scheme when that is on.
     /// This is the one place a window's `Theme` is made, so the table is made here, once for a theme, and never in a frame.
+    /// The interface style the window is asked to wear: what the setting says, which is not always what is shown (`glassy`).
+    pub(super) fn style(&self) -> InterfaceStyle {
+        InterfaceStyle::of_glass(self.glass)
+    }
+
+    /// A scheme as the window shows it, with the glass when that is on.
     pub(super) fn dress(&self, scheme: &Scheme) -> Theme {
         let mut theme = Theme::from_scheme(scheme);
         if self.extended_palette {
@@ -281,7 +289,7 @@ impl Workspace {
             return;
         }
         self.look.glass = on;
-        if theme::glass_supported() {
+        if theme::glass_blurs() {
             window.set_background_appearance(if crate::access::glass_on(on) {
                 WindowBackgroundAppearance::Blurred
             } else {
@@ -304,10 +312,33 @@ impl Workspace {
     }
 
     /// The palette command: the other of the two, saved like the switch of the settings.
+    /// The window wears this style (`set_glass`, from the word the file or the settings gave).
+    pub fn set_interface_style(&mut self, style: InterfaceStyle, window: &mut Window, cx: &mut Context<Self>) {
+        self.set_glass(style.is_glass(), window, cx);
+
+    /// The palette command that was the switch of the first translucent window: the other of the two styles, saved as a pick of the style
+    /// (both keys, equal) like the cards of the settings.
     pub(super) fn toggle_glass(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let on = !self.look.glass;
-        self.set_glass(on, window, cx);
-        cx.emit(WorkspaceEvent::Setting(Pick::Glass(on)));
+        let style = InterfaceStyle::of_glass(!self.look.glass);
+        self.keep_style(style, window, cx);
+    }
+
+    /// A style was chosen: it is worn at once and kept, and the other machines and the file follow.
+    pub(crate) fn keep_style(&mut self, style: InterfaceStyle, window: &mut Window, cx: &mut Context<Self>) {
+        self.set_interface_style(style, window, cx);
+        cx.emit(WorkspaceEvent::Setting(Pick::InterfaceStyle(style)));
+    }
+
+    /// Opens the page of the two interface styles, on the one that is worn.
+    pub fn open_styles(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.palette.is_some() {
+            self.close_palette(window, cx);
+        }
+        let worn = self.look.style();
+        let entries = InterfaceStyle::ALL.iter().map(|style| Entry::style(*style, *style == worn)).collect();
+        let theme = self.theme;
+        let palette = cx.new(|cx| Palette::styles(entries, worn, theme, window, cx));
+        self.show_palette(palette, window, cx);
     }
 
     /// What `describe` says of the look, for tests: the scheme, the colour programs are told is the background, the
@@ -323,18 +354,20 @@ impl Workspace {
             if self.theme.term.extended.is_some() { "made from the look" } else { "xterm's own" }
         );
         format!(
-            "look: {} ({}), terminal background #{:02x}{:02x}{:02x}, glass {}, last change {} us\n",
+            "look: {} ({}), terminal background #{:02x}{:02x}{:02x}, glass {}, last change {} us\ninterface style: {}\n",
             self.theme.scheme,
             self.theme.appearance.name(),
             bg.r,
             bg.g,
             bg.b,
-            match (self.look.glass, theme::glass_supported()) {
-                (true, true) => "on",
-                (true, false) => "asked for, which this build cannot show",
-                (false, _) => "off",
+            match (self.look.glass, theme::glass_supported(), crate::access::reduce_transparency()) {
+                (true, true, false) => "on",
+                (true, true, true) => "asked for, which Reduce transparency turns off",
+                (true, false, _) => "asked for, which this build cannot show",
+                (false, ..) => "off",
             },
             self.look.took.as_micros(),
+            self.look.style().word(),
         ) + &how_big
     }
 }

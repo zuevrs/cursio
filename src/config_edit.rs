@@ -223,8 +223,6 @@ pub enum Pick {
     WatchMachine(String, bool),
     /// What the agent of a chat is given of Cursio's tools when the chat begins; none is off.
     ChatTools(config::ChatTools),
-    /// The desktop shows faintly through the window.
-    Glass(bool),
     /// The tabs along the top of the window, or down its left side.
     Tabs(config::TabsLayout),
     /// Whether the agents that were started outside Cursio are taken in and shown on the rail.
@@ -455,6 +453,9 @@ pub enum Pick {
     /// One cell of the notification grid: whether a state of an agent is told the way the column says (`notifications.STATE_WAY`,
     /// `config::grid`).
     NotifyCell(config::grid::State, config::grid::Way, bool),
+    /// Which of the two looks the window wears (`interface_style`): written with `glass` beside it, equal, so that a build that knows only
+    /// the older key reads the same look and the two keys never disagree (build119).
+    InterfaceStyle(config::InterfaceStyle),
 }
 
 /// A number as it is written in the file: what was clicked to, and not the
@@ -468,7 +469,10 @@ impl Pick {
         let one = |table, key, value| vec![Change::Set { table, key, value }];
         match self {
             Pick::Theme(choice) => one("", "theme", Setting::Text(choice.word().to_string())),
-            Pick::Glass(on) => one("", "glass", Setting::Bool(*on)),
+            Pick::InterfaceStyle(style) => vec![
+                Change::Set { table: "", key: "interface_style", value: Setting::Text(style.word().to_string()) },
+                Change::Set { table: "", key: "glass", value: Setting::Bool(style.is_glass()) },
+            ],
             // A whole number is written as one, as a person would.
             Pick::FontSize(size) if size.fract() == 0.0 => one("font", "size", Setting::Int(*size as i64)),
             Pick::FontSize(size) => one("font", "size", Setting::Float(tidy(*size))),
@@ -1601,15 +1605,15 @@ mod tests {
         assert!(after.starts_with("# my look\n"), "{after}");
         assert!(after.contains("theme = \"nord\"  # I like it so"), "{after}");
         assert!(after.contains("[font]\nsize = 14"), "{after}");
-        let after = apply(&after, &Pick::Glass(true).changes()).unwrap();
-        assert!(after.contains("glass = true"), "{after}");
+        let after = apply(&after, &Pick::InterfaceStyle(config::InterfaceStyle::Glass).changes()).unwrap();
+        assert!(after.contains("glass = true") && after.contains("interface_style = \"glass\""), "{after}");
         assert!(after.find("theme").unwrap() < after.find("[font]").unwrap(), "the new key is above the tables: {after}");
         let config = Config::parse(&after).unwrap();
         assert_eq!(config.theme, config::ThemeChoice::Scheme("nord"));
         assert!(config.glass);
         // And off again, in the same place.
-        let off = apply(&after, &Pick::Glass(false).changes()).unwrap();
-        assert!(off.contains("glass = false") && !Config::parse(&off).unwrap().glass, "{off}");
+        let off = apply(&after, &Pick::InterfaceStyle(config::InterfaceStyle::Classic).changes()).unwrap();
+        assert!(off.contains("glass = false") && off.contains("interface_style = \"classic\"") && !Config::parse(&off).unwrap().glass, "{off}");
     }
 
     fn lines(text: &str) -> Vec<&str> {
