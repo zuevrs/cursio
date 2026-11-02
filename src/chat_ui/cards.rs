@@ -692,17 +692,28 @@ pub(super) fn expand_chat_cwd(cwd: &str) -> Option<PathBuf> {
     crate::projects::expand_root(trimmed, home.as_deref()).or_else(|| Some(PathBuf::from(trimmed)))
 }
 
+/// How many times `derive_suggestions` asks the disk whether a file that a call named is there, in one look. The calls are read from the last,
+/// and an agent on another computer, or whose files were taken away since, names files that are not there: with no end to the asking, the look
+/// went back over ALL the calls of the turn on every update of the Thread, two or three `stat`s a call, and at 6,000 rows it was half of what
+/// the main thread did (b453). The files of the last 24 asks are the recent ones; what lies behind them is not looked for.
+const MOST_LOOKS: usize = 24;
+
 /// Extracts up to 3 recent file paths from the chat transcript, and the failed command that is still worth adding (`offered_error`).
 pub(super) fn derive_suggestions(log: &chat::ChatLog) -> (Vec<String>, Option<FailedRun>) {
     let base = expand_chat_cwd(&log.cwd);
+    // The folder is asked about once, not for each file: a path that is not the full one is joined to it, and where the folder is not there the
+    // path is the process's own.
+    let cwd = base.as_deref().filter(|cwd| cwd.is_dir());
+    let looks = std::cell::Cell::new(0usize);
     let is_file = |candidate: &str| {
+        looks.set(looks.get() + 1);
         let path = Path::new(candidate);
         if path.is_absolute() {
             path.is_file()
         } else {
-            match base.as_deref() {
-                Some(cwd) if cwd.is_dir() => cwd.join(path).is_file(),
-                _ => path.is_file(),
+            match cwd {
+                Some(cwd) => cwd.join(path).is_file(),
+                None => path.is_file(),
             }
         }
     };
@@ -714,11 +725,16 @@ pub(super) fn derive_suggestions(log: &chat::ChatLog) -> (Vec<String>, Option<Fa
     let mut files: Vec<String> = Vec::new();
     for item in log.items.iter().rev() {
         let Item::Tool(tool) = item else { continue };
+        // What this call has been asked about already: its file is both a detail and the first word of what the row says.
+        let mut asked: Vec<&str> = Vec::new();
         for detail in &tool.details {
             if let Detail::File(path) = detail {
                 let p = path.trim();
-                if !p.is_empty() && !files.iter().any(|existing| same_file(existing, p)) && is_file(p) && files.len() < 3 {
-                    files.push(p.to_string());
+                if files.len() < 3 && !p.is_empty() && !files.iter().any(|existing| same_file(existing, p)) {
+                    asked.push(p);
+                    if is_file(p) {
+                        files.push(p.to_string());
+                    }
                 }
             }
         }
@@ -732,13 +748,14 @@ pub(super) fn derive_suggestions(log: &chat::ChatLog) -> (Vec<String>, Option<Fa
             let clean = token.split(':').next().unwrap_or(token).trim();
             if !clean.is_empty()
                 && (clean.contains('.') || clean.contains('/'))
+                && !asked.contains(&clean)
                 && !files.iter().any(|existing| same_file(existing, clean))
                 && is_file(clean)
             {
                 files.push(clean.to_string());
             }
         }
-        if files.len() >= 3 {
+        if files.len() >= 3 || looks.get() >= MOST_LOOKS {
             break;
         }
     }
