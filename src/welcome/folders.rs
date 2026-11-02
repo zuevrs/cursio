@@ -66,15 +66,19 @@ fn plain(text: &str) -> String {
 
 /// The rows, from the sessions that the agents had (`past`, in any order) at `now`.
 ///
-/// `home` is the home folder, which is never a row. `is_dir` says whether a folder is still there and `project_of` gives the folder of
-/// the project that a Worktree is of (none for a folder that is not one); both are given and not asked of the disk here, so that what is
-/// listed is a function of what they say. The newest session of a folder gives its agent and its age. At most `MOST` rows, newest first.
+/// `home` is the home folder, which is never a row. `is_dir` says whether a folder is still there, `project_of` gives the folder of the
+/// project that a Worktree is of (none for a folder that is not one) and `real` gives the one spelling that tells whether two rows are the
+/// same folder (the links of its path followed: macOS keeps `/tmp` as a link to `/private/tmp`, and one agent writes the one and another the
+/// other); all three are given and not asked of the disk here, so that what is listed is a function of what they say. A folder that was
+/// spelled two ways is ONE row, spelled as the newest of its sessions spelled it. The newest session of a folder gives its agent and its
+/// age. At most `MOST` rows, newest first.
 pub fn rows(
     past: &[Past],
     now: SystemTime,
     home: Option<&Path>,
     is_dir: impl Fn(&Path) -> bool,
     project_of: impl Fn(&Path) -> Option<PathBuf>,
+    real: impl Fn(&Path) -> PathBuf,
 ) -> Vec<Folder> {
     let mut newest_first: Vec<&Past> = past.iter().collect();
     newest_first.sort_by_key(|one| std::cmp::Reverse(one.at));
@@ -89,7 +93,7 @@ pub fn rows(
         let path = project_of(&one.cwd).unwrap_or_else(|| one.cwd.clone());
         // The home folder and the root of the disk are no project, and a folder that is not spelled from the root cannot be opened from
         // here: what a session says of where it was is text from a file.
-        if !path.is_absolute() || path.parent().is_none() || home == Some(path.as_path()) || !is_dir(&path) || !listed.insert(path.clone()) {
+        if !path.is_absolute() || path.parent().is_none() || home == Some(path.as_path()) || !is_dir(&path) || !listed.insert(real(&path)) {
             continue;
         }
         out.push(Folder {
@@ -113,6 +117,12 @@ pub fn project_of_worktree(dir: &Path, home: Option<&Path>) -> Option<PathBuf> {
     copy.map(|_| project.root)
 }
 
+/// A folder's one spelling, for telling whether two rows are the same folder: the links of its path followed. A folder that cannot be followed
+/// (it is gone, or not to be read) is its own spelling.
+fn real_spelling(dir: &Path) -> PathBuf {
+    dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf())
+}
+
 /// The rows as this Mac's agents have them: the newest `READ` sessions of every agent that keeps files, made into rows. It reads files
 /// and asks the disk, so the window runs it away from its own thread and shows the page when it has rows.
 pub fn read_here() -> Vec<Folder> {
@@ -122,7 +132,7 @@ pub fn read_here() -> Vec<Folder> {
     let now = crate::sessions::wall_now();
     let past = crate::sessions::earlier_everywhere(&homes, READ, now);
     let home = crate::procinfo::home();
-    rows(&past, now, home.as_deref(), Path::is_dir, |dir| project_of_worktree(dir, home.as_deref()))
+    rows(&past, now, home.as_deref(), Path::is_dir, |dir| project_of_worktree(dir, home.as_deref()), real_spelling)
 }
 
 /// The page as it stands: its rows and the one that is ticked, which Start opens. The first row, the newest, is ticked at first.
@@ -193,9 +203,14 @@ mod tests {
         }
     }
 
+    /// A spelling that is its own: no links in these paths.
+    fn as_spelled(dir: &Path) -> PathBuf {
+        dir.to_path_buf()
+    }
+
     /// The rows over folders that all exist, none of which is a Worktree.
     fn rows_of(list: &[Past], now: SystemTime) -> Vec<Folder> {
-        rows(list, now, Some(Path::new(HOME)), |_| true, |_| None)
+        rows(list, now, Some(Path::new(HOME)), |_| true, |_| None, as_spelled)
     }
 
     fn names(list: &[Folder]) -> Vec<&str> {
@@ -251,7 +266,7 @@ mod tests {
             past(Product::Codex, "/work/also-gone", 300, "t", now),
             past(Product::Pi, "/work/last", 400, "t", now),
         ];
-        let folders = rows(&list, now, Some(Path::new(HOME)), |dir| !dir.to_string_lossy().contains("gone"), |_| None);
+        let folders = rows(&list, now, Some(Path::new(HOME)), |dir| !dir.to_string_lossy().contains("gone"), |_| None, as_spelled);
         assert_eq!(names(&folders), ["here", "last"]);
     }
 
@@ -268,7 +283,7 @@ mod tests {
         // A folder inside home is a row; home itself is not, however it is spelled.
         assert_eq!(names(&rows_of(&list, now)), ["inside"]);
         // With no home known only the root and the unrooted are left out, and a folder spelled two ways is one row.
-        let unknown = rows(&list, now, None, |_| true, |_| None);
+        let unknown = rows(&list, now, None, |_| true, |_| None, as_spelled);
         assert_eq!(unknown.iter().map(|row| row.shown.as_str()).collect::<Vec<_>>(), ["/Users/me", "/Users/me/inside"]);
     }
 
@@ -283,7 +298,7 @@ mod tests {
             past(Product::Pi, "/Users/me/work/app-worktrees/old-task/src", 9_000, "t", now),
             past(Product::Omp, "/Users/me/work/lib", 10_000, "t", now),
         ];
-        let folders = rows(&list, now, Some(Path::new(HOME)), |_| true, of);
+        let folders = rows(&list, now, Some(Path::new(HOME)), |_| true, of, as_spelled);
         // The two worktrees and the project itself are one row, with the mark and the time of the newest of them.
         assert_eq!(names(&folders), ["app", "lib"]);
         assert_eq!((folders[0].path.as_path(), folders[0].shown.as_str(), folders[0].agent, folders[0].ago.as_str()), (project.as_path(), "~/work/app", Product::Claude, "10m ago"));
@@ -316,8 +331,52 @@ mod tests {
             past(Product::Pi, base.join("plain").to_str().unwrap(), 300, "t", now),
             past(Product::Omp, base.join("deleted").to_str().unwrap(), 50, "t", now),
         ];
-        let folders = rows(&list, now, Some(&home), Path::is_dir, |dir| project_of_worktree(dir, Some(&home)));
+        let folders = rows(&list, now, Some(&home), Path::is_dir, |dir| project_of_worktree(dir, Some(&home)), real_spelling);
         assert_eq!(folders.iter().map(|row| (row.path.clone(), row.agent)).collect::<Vec<_>>(), [(base.join("main"), Product::Claude), (base.join("plain"), Product::Pi)]);
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn one_folder_that_two_agents_spelled_two_ways_is_one_row_spelled_as_the_newest_session_spelled_it() {
+        let now = SystemTime::now();
+        // macOS keeps /tmp as a link to /private/tmp: Claude Code writes the one and Codex the other.
+        let real = |dir: &Path| match dir.strip_prefix("/tmp") {
+            Ok(rest) => Path::new("/private/tmp").join(rest),
+            Err(_) => dir.to_path_buf(),
+        };
+        let list = [
+            past(Product::Codex, "/tmp/twin", 3_600, "t", now),
+            past(Product::Claude, "/private/tmp/twin", 10_800, "t", now),
+            past(Product::Pi, "/Users/me/projects/alpha", 18_000, "t", now),
+        ];
+        let folders = rows(&list, now, Some(Path::new(HOME)), |_| true, |_| None, real);
+        assert_eq!(names(&folders), ["twin", "alpha"]);
+        assert_eq!((folders[0].path.as_path(), folders[0].agent, folders[0].ago.as_str()), (Path::new("/tmp/twin"), Product::Codex, "1h ago"));
+        // It is the newer session's spelling that is the row's, whichever of the two it is, and the older one is not a second row.
+        let other = [past(Product::Codex, "/tmp/twin", 10_800, "t", now), past(Product::Claude, "/private/tmp/twin", 3_600, "t", now)];
+        let folders = rows(&other, now, Some(Path::new(HOME)), |_| true, |_| None, real);
+        assert_eq!(folders.iter().map(|row| (row.path.as_path(), row.agent)).collect::<Vec<_>>(), [(Path::new("/private/tmp/twin"), Product::Claude)]);
+        // A folder that the same spelling names twice is one row as before, and two folders that only look alike are two.
+        let alike = [past(Product::Claude, "/tmp/twin", 100, "t", now), past(Product::Claude, "/tmp/twin2", 200, "t", now)];
+        assert_eq!(names(&rows(&alike, now, Some(Path::new(HOME)), |_| true, |_| None, real)), ["twin", "twin2"]);
+    }
+
+    #[test]
+    fn a_folder_reached_through_a_link_on_the_disk_is_one_row_and_a_folder_that_is_gone_is_its_own_spelling() {
+        let base = std::env::temp_dir().canonicalize().unwrap().join(format!("cursio-welcome-link-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(base.join("disk/proj")).unwrap();
+        std::fs::create_dir_all(base.join("home")).unwrap();
+        std::os::unix::fs::symlink(base.join("disk"), base.join("link")).unwrap();
+        let now = SystemTime::now();
+        let list = [
+            past(Product::Claude, base.join("link/proj").to_str().unwrap(), 100, "t", now),
+            past(Product::Codex, base.join("disk/proj").to_str().unwrap(), 200, "t", now),
+        ];
+        let folders = rows(&list, now, Some(&base.join("home")), Path::is_dir, |_| None, real_spelling);
+        assert_eq!(folders.iter().map(|row| (row.path.clone(), row.agent)).collect::<Vec<_>>(), [(base.join("link/proj"), Product::Claude)]);
+        assert_eq!(real_spelling(&base.join("link/proj")), base.join("disk/proj"));
+        assert_eq!(real_spelling(&base.join("nothing/here")), base.join("nothing/here"));
         let _ = std::fs::remove_dir_all(&base);
     }
 
@@ -328,7 +387,7 @@ mod tests {
         assert_eq!(Pick::new(Vec::new()), None);
         // Nor does a history that only names folders that are gone.
         let list = [past(Product::Claude, "/work/gone", 100, "t", now)];
-        assert!(rows(&list, now, None, |_| false, |_| None).is_empty());
+        assert!(rows(&list, now, None, |_| false, |_| None, as_spelled).is_empty());
     }
 
     #[test]
