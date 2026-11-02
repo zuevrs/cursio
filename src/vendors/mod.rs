@@ -19,6 +19,7 @@ pub mod update_feed;
 pub mod side;
 pub mod wake;
 pub mod npm_spec;
+pub(crate) mod views;
 #[cfg(test)]
 mod effort_look_tests;
 #[cfg(test)]
@@ -288,6 +289,12 @@ pub struct VendorSpec {
     /// Windows of versions of the agent's program that are known not to work, with the words that say so (`first_hour::KnownBad`, A3); empty where
     /// no version is known to be bad. Only an agent that has a row is asked for its `--version`, and only a version inside a window is told of.
     pub known_bad: &'static [first_hour::KnownBad],
+    /// What the first screen says of the agent beside the rest of its card (`first_hour::FirstScreen`; `STANDARD` where the card says nothing): what setting it up
+    /// gives, whether it says when it asks, whether its program has to be here, whether it needs nothing, and what says it is signed in. The first screen
+    /// shows every card, and reads this where it used to read a table of the nine.
+    pub first_screen: first_hour::FirstScreen,
+    /// The flag that a Terminal helper started with a model takes for it (`--model`), where the agent's CLI has one (`catalogue::terminal_model_flag`).
+    pub terminal_model_flag: Option<&'static str>,
 }
 
 /// How an agent takes the tool servers of a session.
@@ -1231,7 +1238,7 @@ mod tests {
             }
         }
 
-        for agent in crate::welcome::Agent::ALL {
+        for &agent in crate::welcome::Agent::all() {
             let vendor = VendorId::from(agent);
             assert_eq!(crate::welcome::Agent::from(vendor), agent);
             assert_eq!(agent.word(), vendor.spec().tui_binary);

@@ -84,6 +84,11 @@ pub const SPEC: VendorSpec = VendorSpec {
     install: &[],
     sign_in: "grok",
     known_bad: &[],
+    first_screen: super::first_hour::FirstScreen {
+        signed_in: super::first_hour::SignedIn { vars: &["GROK_API_KEY", "XAI_API_KEY"], ..super::first_hour::SignedIn::NOTHING },
+        ..super::first_hour::FirstScreen::STANDARD
+    },
+    terminal_model_flag: Some("--model"),
 };
 
 impl VendorHooks for GrokHooks {

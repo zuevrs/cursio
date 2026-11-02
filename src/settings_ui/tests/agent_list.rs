@@ -48,7 +48,7 @@ fn each_agent_of_the_first_run_can_have_hooks_and_a_skill_but_omp_has_no_hooks_a
         (A::Grok, true, false),
         (A::Dsh, true, false),
     ];
-    assert_eq!(table.len(), A::ALL.len(), "every agent of the first run is in the table");
+    assert_eq!(table.len(), A::all().len(), "every agent of the first run is in the table");
     for (agent, hooks, skill) in table {
         assert_eq!(can_of(agent), Can { hooks, skill }, "{}", agent.title());
     }

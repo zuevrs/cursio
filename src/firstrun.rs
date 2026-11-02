@@ -101,30 +101,12 @@ pub fn rows() -> Vec<Row> {
 
 // ---- how to tell that an agent is signed in ------------------------------------------------------------------------
 
-/// What says that an agent is signed in, without reading anything it keeps secret.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Check {
-    /// Files under the home folder whose being there says so (they are not opened, and one with next to nothing in it, such as
-    /// `{}`, does not count: `sign_in_file_there`).
-    pub files: &'static [&'static str],
-    /// Variables of the environment whose being set says so (their values are not read).
-    pub vars: &'static [&'static str],
-    /// The agent's own command for it: exit 0 says signed in, exit 1 says not; anything else says nothing.
-    pub command: Option<&'static [&'static str]>,
-}
+/// What says that an agent is signed in, without reading anything it keeps secret: a slice of its card (`vendors::first_hour::SignedIn`).
+pub use crate::vendors::first_hour::SignedIn as Check;
 
+/// What says that an agent is signed in: its card says.
 pub fn check_of(agent: Agent) -> Check {
-    let (files, vars, command): (&[&str], &[&str], Option<&[&str]>) = match agent {
-        Agent::Claude => (&[".claude/.credentials.json"], &["ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN"], Some(&["auth", "status"])),
-        Agent::Codex => (&[".codex/auth.json"], &["OPENAI_API_KEY"], Some(&["login", "status"])),
-        Agent::Gemini => (&[".gemini/oauth_creds.json"], &["GEMINI_API_KEY", "GOOGLE_API_KEY", "GOOGLE_GENAI_USE_VERTEXAI"], None),
-        Agent::Cursor => (&[], &["CURSOR_API_KEY"], None),
-        Agent::Grok => (&[], &["GROK_API_KEY", "XAI_API_KEY"], None),
-        Agent::Pi => (&[".pi/agent/auth.json"], &[], None),
-        Agent::OpenCode => (&[".local/share/opencode/auth.json"], &[], None),
-        Agent::Omp | Agent::Dsh => (&[], &[], None),
-    };
-    Check { files, vars, command }
+    agent.spec().first_screen.signed_in
 }
 
 /// How an agent ended when it was asked something.
@@ -384,7 +366,7 @@ pub fn and_list(names: &[&str]) -> String {
 /// How each agent that has a known way is installed, in the order the rows are in: what `SHOW_HOW_TO_INSTALL` shows. These lines
 /// are only ever shown; the person runs one, in a terminal of their own.
 pub fn install_lines() -> Vec<(Agent, &'static str)> {
-    Agent::ALL.into_iter().filter_map(|agent| install_line(agent).map(|line| (agent, line))).collect()
+    Agent::all().iter().copied().filter_map(|agent| install_line(agent).map(|line| (agent, line))).collect()
 }
 
 #[cfg(test)]
@@ -446,7 +428,7 @@ mod tests {
 
     #[test]
     fn every_agent_has_a_check_a_sign_in_that_starts_with_its_program_and_an_install_that_is_only_shown() {
-        for agent in Agent::ALL {
+        for &agent in Agent::all() {
             let check = check_of(agent);
             // Nothing that is looked for is a path out of the home folder, and no file is a folder of the agent's secrets.
             assert!(check.files.iter().all(|file| !file.starts_with('/') && !file.contains("..")), "{agent:?}");
@@ -459,7 +441,7 @@ mod tests {
         // Where there is a command for the state of the sign-in it is only a question.
         assert_eq!(check_of(Agent::Claude).command, Some(&["auth", "status"][..]));
         assert_eq!(check_of(Agent::Codex).command, Some(&["login", "status"][..]));
-        assert!(Agent::ALL.iter().filter(|agent| install_line(**agent).is_none()).count() <= 2);
+        assert!(Agent::all().iter().filter(|agent| install_line(**agent).is_none()).count() <= 2);
     }
 
     #[test]
@@ -599,7 +581,7 @@ mod tests {
     #[test]
     fn the_rows_say_what_is_here_first_and_what_the_session_knows() {
         let rows = rows();
-        assert_eq!(rows.len(), Agent::ALL.len());
+        assert_eq!(rows.len(), Agent::all().len());
         // The ones that are here come first.
         let flags: Vec<bool> = rows.iter().map(|row| row.here).collect();
         assert!(flags.windows(2).all(|pair| pair[0] || !pair[1]), "{flags:?}");
@@ -681,7 +663,7 @@ mod tests {
         assert!(!sign_in_file_there(None, "agent/auth.json"));
         // Every agent that is looked for by a file: what it writes before anyone has signed in is no sign of it, and what it keeps after is.
         let none_set = |_: &str| false;
-        for agent in Agent::ALL {
+        for &agent in Agent::all() {
             let check = check_of(agent);
             for file in check.files {
                 put(&home, file, "{}");
@@ -698,11 +680,11 @@ mod tests {
     #[test]
     fn show_how_to_install_shows_a_line_for_each_agent_that_has_a_known_way_and_for_no_other() {
         let lines = install_lines();
-        let known: Vec<Agent> = Agent::ALL.into_iter().filter(|agent| install_line(*agent).is_some()).collect();
+        let known: Vec<Agent> = Agent::all().iter().copied().filter(|agent| install_line(*agent).is_some()).collect();
         assert_eq!(lines.iter().map(|(agent, _)| *agent).collect::<Vec<_>>(), known);
         assert!(lines.iter().any(|(agent, line)| *agent == Agent::Claude && line.contains("claude.ai/install.sh")), "{lines:?}");
         // An agent that has no known way is not given a line made up for it.
-        assert!(lines.iter().all(|(agent, _)| !matches!(agent, Agent::Grok | Agent::Dsh)), "{lines:?}");
+        assert!(lines.iter().all(|(agent, _)| !matches!(*agent, Agent::Grok | Agent::Dsh)), "{lines:?}");
     }
 
     #[test]

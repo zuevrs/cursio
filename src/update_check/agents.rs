@@ -130,7 +130,7 @@ pub fn ask_feed(program: &OsStr, feed: Feed) -> Option<String> {
 /// taken: what the notice lists and what the page lists stand the same way round (the cards' own order is not it: omp, Pi and OpenCode
 /// come before Gemini CLI there).
 fn in_page_order() -> impl Iterator<Item = VendorId> {
-    crate::welcome::Agent::ALL.into_iter().map(VendorId::from)
+    crate::welcome::Agent::all().iter().copied().map(VendorId::from)
 }
 
 /// The agents that the pass looks at, in the order of the Agents page: each one that has a feed and whose program is in `dirs`.

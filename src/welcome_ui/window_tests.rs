@@ -518,8 +518,8 @@ fn what_exactly_says_of_each_agent_what_continue_wrote_for_it(cx: &mut TestAppCo
     use crate::welcome::plan::Watching;
     // The nine, each ready, each with a folder: the table is what is true of the files after Continue, agent by agent.
     let (home, places) = home_of("table");
-    let rows: Vec<Row> = Agent::ALL.into_iter().map(ready).collect();
-    for agent in Agent::ALL {
+    let rows: Vec<Row> = Agent::all().iter().copied().map(ready).collect();
+    for &agent in Agent::all() {
         folder_of(&home, agent);
     }
     let (_guard, handle, view) = welcome_window(cx, rows.clone(), Some(places.clone()), WIDE);
@@ -762,7 +762,7 @@ fn a_setting_that_cannot_be_saved_is_said_and_the_next_continue_goes_on_without_
 
 /// A Mac with every agent of the list, and none of them on it.
 fn none_found() -> Vec<Row> {
-    Agent::ALL.into_iter().map(away).collect()
+    Agent::all().iter().copied().map(away).collect()
 }
 
 #[gpui_kit::test]
@@ -772,7 +772,7 @@ fn with_no_agent_found_the_marks_are_grey_one_line_says_so_there_is_no_switch_an
     let (heard, _listening) = listen(cx, &view);
     let said = describe(cx, &view);
     assert!(said.contains("  line: No agent found on this Mac [Show how to install]\n"), "{said}");
-    for agent in Agent::ALL {
+    for &agent in Agent::all() {
         assert!(said.contains(&format!("  {}: not installed\n", agent.title())), "{agent:?}\n{said}");
     }
     let names = drawn(cx, handle);

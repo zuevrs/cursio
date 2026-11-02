@@ -290,6 +290,21 @@ pub fn told(done: &[Agent], failed: &[Agent]) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+
+    /// The nine agents by their names, for the tables below (`use Agent::*` was a glob of the variants of an enum, and `Agent` is a card now).
+    #[allow(non_upper_case_globals)]
+    mod named {
+        use crate::welcome::Agent;
+        pub const Claude: Agent = Agent::Claude;
+        pub const Codex: Agent = Agent::Codex;
+        pub const Gemini: Agent = Agent::Gemini;
+        pub const Cursor: Agent = Agent::Cursor;
+        pub const Grok: Agent = Agent::Grok;
+        pub const Pi: Agent = Agent::Pi;
+        pub const OpenCode: Agent = Agent::OpenCode;
+        pub const Omp: Agent = Agent::Omp;
+        pub const Dsh: Agent = Agent::Dsh;
+    }
     use super::*;
     use crate::firstrun::Probe;
     use crate::welcome::Standing as Hooks;
@@ -308,12 +323,12 @@ mod tests {
     }
 
     fn all_ready() -> Vec<Row> {
-        Agent::ALL.iter().map(|agent| row(*agent, true, Some(true))).collect()
+        Agent::all().iter().map(|agent| row(*agent, true, Some(true))).collect()
     }
 
     #[test]
     fn each_of_the_nine_gets_what_its_card_says_and_each_reason_for_less_is_named() {
-        use Agent::*;
+        use named::*;
         use Less::*;
         use Watching::*;
         // (agent, how it is watched, skill, note, why it gets less)
@@ -337,7 +352,7 @@ mod tests {
             assert_eq!(gets.less(), less, "{}", agent.title());
             seen.push(agent);
         }
-        for agent in Agent::ALL {
+        for &agent in Agent::all() {
             assert!(seen.contains(&agent), "{} is in the table", agent.title());
         }
     }
@@ -468,7 +483,7 @@ mod tests {
 
     #[test]
     fn what_is_said_when_continue_is_over_names_what_was_done_and_what_was_not_and_where_it_is_undone() {
-        use Agent::*;
+        use named::*;
         assert_eq!(told(&[], &[]), None, "nothing was done and nothing failed");
         assert_eq!(
             told(&[Claude, Codex], &[]).as_deref(),
