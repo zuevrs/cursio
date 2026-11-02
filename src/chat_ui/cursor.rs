@@ -488,6 +488,11 @@ impl ChatView {
         if words.is_empty() || !self.spans.borrow_mut().turn_reaches(at, last) {
             return None;
         }
+        // What is shown of the words is cut at the card's own lines before it is laid out: `line_clamp` counts only the lines that a wrap makes and never the
+        // lines that a `\n` ends, so a message of forty short lines had no wrap to count and was a card of forty lines (b562). The box of the words is as high as
+        // those lines and no higher, so that a line that wraps more than once cannot make the card taller either; the fade at the foot is what says it goes on.
+        let (shown, _) = crate::graphemes::clamp_lines(&words, STICKY_LINES);
+        let shown = SharedString::from(shown.to_string());
         // The card of what was said is the box of the message itself, its tone and its edge; its arrow has nothing round it until it is pointed at.
         let ground = user_box::ground(&theme);
         let pointed = user_box::pointed(&theme);
@@ -524,7 +529,17 @@ impl ChatView {
             .pt(px(S2))
             .pb(px(S3))
             // The words keep clear of the arrow at the bottom right.
-            .child(div().w_full().pr(px(S5 + S1)).text_size(px(ROW)).line_height(px(STICKY_LINE)).text_color(theme.text).line_clamp(STICKY_LINES).child(SharedString::from(words)))
+            .child(
+                div()
+                    .w_full()
+                    .pr(px(S5 + S1))
+                    .max_h(px(STICKY_LINES as f32 * STICKY_LINE))
+                    .text_size(px(ROW))
+                    .line_height(px(STICKY_LINE))
+                    .text_color(theme.text)
+                    .line_clamp(STICKY_LINES)
+                    .child(shown),
+            )
             // The words that run on past the fourth line are not cut off at its edge but let go of: the card fades into its own ground, inside
             // the edge of the box (a point from each side and from the foot), which is under what is in the box.
             .child(
@@ -616,8 +631,8 @@ impl gpui_kit::Element for BelowStand {
 }
 
 /// How many lines of the message the card shows, and how high a line of it is.
-const STICKY_LINES: usize = 4;
-const STICKY_LINE: f32 = 19.0;
+pub(super) const STICKY_LINES: usize = 4;
+pub(super) const STICKY_LINE: f32 = 19.0;
 
 // ---- the bar over a selection of the conversation ------------------------------------------------------------------------------
 
