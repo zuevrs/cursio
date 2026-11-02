@@ -2506,6 +2506,11 @@ impl Drop for Terminal {
 #[path = "terminal_size_tests.rs"]
 mod size_tests;
 
+/// What is typed into a pane whose shell has not been asked for yet is kept and sent once with its start (b510).
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "terminal_held_tests.rs"]
+mod held_tests;
+
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "term_hostile_title_tests.rs"]
 mod term_hostile_title_tests;
