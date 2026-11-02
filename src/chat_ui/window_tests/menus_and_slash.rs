@@ -1017,7 +1017,8 @@ fn a_suggestion_is_a_quiet_one_line_chip_with_a_cross_that_turns_it_away_and_cha
     ];
     let (_guard, handle, _terminal, view) = chat_window(cx, true, said);
     cx.update_window(handle, |_, window, cx| {
-        let seen = drawn_at(window, cx, 860.0);
+        // What the field offers is the card of the chip `Files` (build125): it is opened to see the chips.
+        let seen = drawn_with_card(window, cx, &view, "chat-foot-chip-files", 860.0);
         let chip = *seen.get("chat-suggest-error").unwrap_or_else(|| panic!("the failed command is offered: {:?}", names_with(&seen, "chat-")));
         // One line: the chip is CHIP high (PILL + 2.0: the 24 of its cross and a point of dashed outline above and below; before the
         // ghost chips it was a pill of PILL with no outline), and the command in it is a line of its words, not the lines of a heredoc.

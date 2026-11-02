@@ -1,8 +1,9 @@
 //! What the field offers to add, drawn as what it is (design7_context_chips, A): an offer, and not a file that goes with the message. Each
-//! suggestion is a ghost chip (a dashed outline and no fill, a `+`, a cross of its own) on a row of its own OVER the frame of the field, and a
-//! file that was attached stays a solid card IN the frame. Pinned here: where the row stands, the chips as stops of the Tab key (and where
-//! the ring goes when one is taken), their words, and how the row gives way to the list of `@` and to a narrow pane. That none of them says
-//! anything to the agent until Send is `context_doors`.
+//! suggestion is a ghost chip (a dashed outline and no fill, a `+`, a cross of its own) OVER the frame of the field, and a file that was attached
+//! stays a solid card IN the frame. Since build125 the offers are ONE chip of the row over the field (`Files 3`, or `Error` for a command alone)
+//! and the ghost chips are the list in its card, one under the other: pinned here are where the card stands, the chips as stops of the Tab key (and
+//! where the ring goes when one is taken), their words, and how the row gives way to the list of `@` and the list to a narrow pane. That none of them
+//! says anything to the agent until Send is `context_doors`.
 
 use super::*;
 use crate::chat::Detail;
@@ -76,23 +77,29 @@ fn to_the_field(window: &mut Window, cx: &mut App, view: &Entity<ChatView>) {
 }
 
 #[gpui_kit::test]
-fn suggested_files_are_ghost_chips_on_a_row_over_the_frame_and_an_attached_file_is_a_card_in_it(cx: &mut TestAppContext) {
+fn suggested_files_are_one_chip_of_the_row_whose_card_lists_them_as_ghost_chips_over_the_frame_and_an_attached_file_is_a_card_in_it(cx: &mut TestAppContext) {
     let dir = project_with("ghost-row", &["src/main.rs"]);
     let said = thread_that_read(&dir, "s-ghost-row", &["src/lib.rs", "src/main.rs", "README.md"], None, false);
-    let (_guard, handle, _terminal, _view) = chat_window(cx, true, said);
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, said);
     cx.update_window(handle, |_, window, cx| {
-        let seen = drawn_at(window, cx, 860.0);
+        // The three files that were read are ONE chip of the row, and nothing of the list is drawn until it is pressed.
+        let shut = drawn_at(window, cx, 860.0);
+        assert!(shut.contains_key("chat-foot-chip-files"), "the files are a chip of the row: {:?}", names_with(&shut, "chat-"));
+        assert!(chips_of(&shut).is_empty(), "the list is in the card of the chip, which is shut: {:?}", names_with(&shut, "chat-suggest"));
+        let seen = drawn_with_card(window, cx, &view, "chat-foot-chip-files", 860.0);
         let frame = seen["chat-field"];
         let chips = chips_of(&seen);
         assert_eq!(chips.len(), 3, "the three files that were read are offered: {:?}", names_with(&seen, "chat-"));
         for (ix, chip) in chips.iter().enumerate() {
             assert!(chip.1 + chip.3 <= frame.1 + 0.5, "chip {ix} stands over the frame of the field and not in it: {chip:?}, the frame {frame:?}");
             assert!((chip.3 - CHIP).abs() <= 0.5, "chip {ix} is {CHIP} high, a line of its own: {chip:?}");
-            assert!((chip.1 - chips[0].1).abs() <= 0.5, "three chips are one row in a wide pane: {chips:?}");
         }
+        // One under the other in the card, at one left edge, a gap apart, and `Add all` under them.
+        assert!(chips.windows(2).all(|two| (two[0].0 - two[1].0).abs() <= 0.5 && (two[1].1 - two[0].1 - (CHIP + S1)).abs() <= 0.5), "the chips are a list: {chips:?}");
+        assert!(seen.contains_key("chat-suggest-add-all"), "more than one file has Add all: {:?}", names_with(&seen, "chat-suggest"));
         assert!(names_with(&seen, "chat-file-").is_empty(), "nothing is attached, so there is no card in the frame: {:?}", names_with(&seen, "chat-file-"));
 
-        // A press takes the first chip: a card in the frame now, a solid one, and the two chips that are left stay over the frame.
+        // A press takes the first chip: a card in the frame now, a solid one, and the two chips that are left stay in the list over the frame.
         click_on(window, cx, "chat-suggest-file-0");
         let after = drawn_again(window, cx);
         let (frame, card) = (after["chat-field"], after.get("chat-file-0").copied().unwrap_or_else(|| panic!("the file is a card: {:?}", names_with(&after, "chat-"))));
@@ -114,7 +121,8 @@ fn the_chips_are_stops_of_the_tab_key_and_enter_and_space_take_one_with_the_ring
     let (_guard, handle, _terminal, view) = chat_window(cx, true, said);
     forget_told();
     cx.update_window(handle, |_, window, cx| {
-        let _ = drawn_at(window, cx, 860.0);
+        // The chips are in the card of the chip `Files` (build125), and are stops of the Tab key where the card is open; the chip of the row is none.
+        let _ = drawn_with_card(window, cx, &view, "chat-foot-chip-files", 860.0);
         to_the_field(window, cx, &view);
         assert_eq!(at(window, &view, cx), "field");
 
@@ -154,7 +162,7 @@ fn the_chip_of_the_failed_command_is_a_stop_too_and_enter_on_it_puts_its_words_i
     let (_guard, handle, _terminal, view) = chat_window(cx, true, said);
     forget_told();
     cx.update_window(handle, |_, window, cx| {
-        let _ = drawn_at(window, cx, 860.0);
+        let _ = drawn_with_card(window, cx, &view, "chat-foot-chip-files", 860.0);
         to_the_field(window, cx, &view);
         press(window, cx, "shift-tab");
         assert_eq!(at(window, &view, cx), "chat-suggest-error", "the command that failed is the last chip, and the first that Shift+Tab reaches");
@@ -175,12 +183,10 @@ fn the_row_is_not_drawn_while_the_list_of_an_at_is_open_but_keeps_its_place_and_
     let (_guard, handle, terminal, view) = chat_window(cx, true, said);
     terminal.update(cx, |terminal, _| terminal.cwd = Some(dir.clone()));
     let at_rest = cx.update_window(handle, |_, window, cx| drawn_at(window, cx, 860.0)).unwrap();
-    assert_eq!(chips_of(&at_rest).len(), 3, "two files and the command: {:?}", names_with(&at_rest, "chat-suggest"));
+    assert!(at_rest.contains_key("chat-foot-chip-files"), "two files and the command are one chip of the row: {:?}", names_with(&at_rest, "chat-foot"));
     // A box that is held back is measured all the same (it keeps its room): what a test is told of it is the opacity it is drawn at.
     let drawn_at_opacity = |name: &str| crate::probe::drawn_of(name).map(|drawn| drawn.4);
-    for name in ["chat-suggest-file-0", "chat-suggest-file-1", "chat-suggest-error"] {
-        assert_eq!(drawn_at_opacity(name), Some(1.0), "{name} is drawn at rest");
-    }
+    assert_eq!(drawn_at_opacity("chat-foot-chip-files"), Some(1.0), "the chip is drawn at rest");
 
     cx.update_window(handle, |_, window, cx| {
         to_the_field(window, cx, &view);
@@ -191,13 +197,10 @@ fn the_row_is_not_drawn_while_the_list_of_an_at_is_open_but_keeps_its_place_and_
     cx.update_window(handle, |_, window, cx| {
         assert!(cx.update_entity(&view, |view, _| view.offers().is_some()), "the list of `@` is open");
         let open = drawn_again(window, cx);
-        for name in ["chat-suggest-file-0", "chat-suggest-file-1", "chat-suggest-error"] {
-            assert_eq!(drawn_at_opacity(name), Some(0.0), "the list stands over the row, and {name} is not drawn beside it");
-        }
+        assert_eq!(drawn_at_opacity("chat-foot-chip-files"), Some(0.0), "the list stands over the row, and the chip is not drawn beside it");
         assert!((open["chat-field"].1 - at_rest["chat-field"].1).abs() <= 0.5, "the row keeps its room, so the field does not move: {:?} {:?}", open["chat-field"], at_rest["chat-field"]);
-        for (was, is) in chips_of(&at_rest).iter().zip(chips_of(&open)) {
-            assert!((was.1 - is.1).abs() <= 0.5 && (was.0 - is.0).abs() <= 0.5, "and each chip keeps its place: {was:?} {is:?}");
-        }
+        let (was, is) = (at_rest["chat-foot-chip-files"], open["chat-foot-chip-files"]);
+        assert!((was.1 - is.1).abs() <= 0.5 && (was.0 - is.0).abs() <= 0.5, "and the chip keeps its place: {was:?} {is:?}");
         // Escape is bound to `OfferClose` by `app.rs`, which a window test does not run: the list is shut as that action shuts it (the script
         // `chat_chips_keys_gui.sh` presses the key).
         view.update(cx, |view, cx| view.offer_close(cx));
@@ -208,14 +211,9 @@ fn the_row_is_not_drawn_while_the_list_of_an_at_is_open_but_keeps_its_place_and_
     cx.update_window(handle, |_, window, cx| {
         assert!(cx.update_entity(&view, |view, _| view.offers().is_none()), "the list is shut");
         let back = drawn_again(window, cx);
-        let (before, now) = (chips_of(&at_rest), chips_of(&back));
-        assert_eq!(now.len(), 3, "the chips are drawn again: {:?}", names_with(&back, "chat-suggest"));
-        for name in ["chat-suggest-file-0", "chat-suggest-file-1", "chat-suggest-error"] {
-            assert_eq!(drawn_at_opacity(name), Some(1.0), "{name} is drawn again when the list is shut");
-        }
-        for (was, is) in before.iter().zip(&now) {
-            assert!((was.0 - is.0).abs() <= 0.5 && (was.1 - is.1).abs() <= 0.5 && (was.2 - is.2).abs() <= 0.5, "each in the place it had: {was:?} {is:?}");
-        }
+        assert_eq!(drawn_at_opacity("chat-foot-chip-files"), Some(1.0), "the chip is drawn again when the list is shut");
+        let (was, is) = (at_rest["chat-foot-chip-files"], back["chat-foot-chip-files"]);
+        assert!((was.0 - is.0).abs() <= 0.5 && (was.1 - is.1).abs() <= 0.5 && (was.2 - is.2).abs() <= 0.5, "in the place it had: {was:?} {is:?}");
     })
     .unwrap();
 }
@@ -224,9 +222,9 @@ fn the_row_is_not_drawn_while_the_list_of_an_at_is_open_but_keeps_its_place_and_
 fn two_files_of_one_name_show_their_folder_and_one_alone_shows_its_name_only(cx: &mut TestAppContext) {
     let dir = project_with("ghost-dup", &["docs/lib.rs"]);
     let said = thread_that_read(&dir, "s-ghost-dup", &["docs/lib.rs", "src/lib.rs"], None, false);
-    let (_guard, handle, _terminal, _view) = chat_window(cx, true, said);
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, said);
     cx.update_window(handle, |_, window, cx| {
-        let both = drawn_at(window, cx, 860.0);
+        let both = drawn_with_card(window, cx, &view, "chat-foot-chip-files", 860.0);
         let chips = chips_of(&both);
         assert_eq!(chips.len(), 2, "{:?}", names_with(&both, "chat-suggest"));
         // The one that is left when the other is turned away is called by its bare name: it is narrower by the folder it no longer shows.
@@ -239,20 +237,22 @@ fn two_files_of_one_name_show_their_folder_and_one_alone_shows_its_name_only(cx:
 }
 
 #[gpui_kit::test]
-fn at_320_points_three_chips_wrap_to_two_rows_and_none_is_cut_or_leaves_the_column_of_the_field(cx: &mut TestAppContext) {
+fn at_320_points_the_three_chips_of_the_card_stand_one_under_the_other_as_in_a_wide_pane_and_none_is_cut_or_leaves_the_column_of_the_field(cx: &mut TestAppContext) {
+    // Pinned to the new fact (build125): the chips were a row that wrapped to a second at 320 points; they are the list of a card, so they are one under the
+    // other at every width, and it is the width that a narrow pane takes from none of them.
     let dir = project_with("ghost-320", &["src/main.rs"]);
     let said = thread_that_read(&dir, "s-ghost-320", &["src/lib.rs", "src/main.rs", "README.md"], None, false);
-    let (_guard, handle, _terminal, _view) = chat_window(cx, true, said);
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, said);
     cx.update_window(handle, |_, window, cx| {
-        let wide = chips_of(&drawn_at(window, cx, 860.0));
+        let wide = chips_of(&drawn_with_card(window, cx, &view, "chat-foot-chip-files", 860.0));
         let narrow = drawn_at(window, cx, 320.0);
         let (frame, chips) = (narrow["chat-field"], chips_of(&narrow));
         assert_eq!((wide.len(), chips.len()), (3, 3), "{:?}", names_with(&narrow, "chat-suggest"));
         let mut rows: Vec<f32> = chips.iter().map(|chip| chip.1).collect();
         rows.sort_by(f32::total_cmp);
         rows.dedup_by(|a, b| (*a - *b).abs() < 0.5);
-        assert_eq!(rows.len(), 2, "three chips do not fit one row of 320 points, and wrap to a second: {chips:?}");
-        assert!((rows[1] - rows[0] - (CHIP + S2)).abs() <= 0.5, "the rows are CHIP apart and S2 between: {rows:?}");
+        assert_eq!(rows.len(), 3, "the chips are one under the other: {chips:?}");
+        assert!(rows.windows(2).all(|two| (two[1] - two[0] - (CHIP + S1)).abs() <= 0.5), "the rows are CHIP apart and S1 between: {rows:?}");
         for (chip, natural) in chips.iter().zip(&wide) {
             assert!((chip.2 - natural.2).abs() <= 0.5, "no chip is cut: it is as wide as it is in a wide pane ({chip:?} against {natural:?})");
             assert!(chip.0 >= frame.0 - 0.5 && chip.0 + chip.2 <= frame.0 + frame.2 + 0.5, "none leaves the column of the field: {chip:?} against {frame:?}");
@@ -265,9 +265,9 @@ fn at_320_points_three_chips_wrap_to_two_rows_and_none_is_cut_or_leaves_the_colu
 fn a_chip_that_is_wider_than_the_pane_shrinks_to_it_and_keeps_its_cross_in_view(cx: &mut TestAppContext) {
     let dir = project_with("ghost-narrow", &[]);
     let said = thread_that_read(&dir, "s-ghost-narrow", &["src/lib.rs"], Some("cargo test --release --features offscreen chat_ui"), false);
-    let (_guard, handle, _terminal, _view) = chat_window(cx, true, said);
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, said);
     cx.update_window(handle, |_, window, cx| {
-        let wide = drawn_at(window, cx, 860.0);
+        let wide = drawn_with_card(window, cx, &view, "chat-foot-chip-files", 860.0);
         let narrow = drawn_at(window, cx, 320.0);
         let (frame, chip, cross) = (narrow["chat-field"], narrow["chat-suggest-error"], narrow["chat-suggest-error-dismiss"]);
         assert!(wide["chat-suggest-error"].2 > frame.2, "the chip would be wider than the column of the field ({}), and that is what is mended: it is {} wide", frame.2, wide["chat-suggest-error"].2);
@@ -279,18 +279,21 @@ fn a_chip_that_is_wider_than_the_pane_shrinks_to_it_and_keeps_its_cross_in_view(
 }
 
 #[gpui_kit::test]
-fn the_working_line_on_the_edge_of_the_card_stands_clear_of_the_row_of_chips(cx: &mut TestAppContext) {
+fn the_working_line_stands_at_the_left_end_of_the_row_and_the_chip_of_the_files_after_it_clear_of_it(cx: &mut TestAppContext) {
+    // Pinned to the new fact (build125): the working line stood on the edge of the card, S2 clear under the row of chips that was over the frame; with a chip
+    // in the row it is the first thing in the row, and the chips come after it a gap apart on the same line.
     let dir = project_with("ghost-working", &[]);
     let said = thread_that_read(&dir, "s-ghost-working", &["src/lib.rs", "README.md"], None, true);
     let (_guard, handle, _terminal, _view) = chat_window(cx, true, said);
     cx.update_window(handle, |_, window, cx| {
         let seen = drawn_at(window, cx, 860.0);
-        let chips = chips_of(&seen);
         let edge = seen.get("chat-edge").copied().unwrap_or_else(|| panic!("the turn is at work, so the working line is drawn: {:?}", names_with(&seen, "chat-")));
-        assert_eq!(chips.len(), 2, "{:?}", names_with(&seen, "chat-suggest"));
-        for chip in chips {
-            assert!(edge.1 - (chip.1 + chip.3) >= S2 - 0.5, "the working line is {} under the chip, and the least is {S2}: {edge:?} {chip:?}", edge.1 - (chip.1 + chip.3));
+        let (row, chip) = (seen["chat-foot-row"], seen["chat-foot-chip-files"]);
+        assert!(edge.0 + edge.2 + 8.0 <= chip.0 + 0.5, "the chip is after the working line with a gap between: {edge:?} {chip:?}");
+        for (name, at) in [("the working line", edge), ("the chip", chip)] {
+            assert!(at.1 >= row.1 - 0.5 && at.1 + at.3 <= row.1 + row.3 + 0.5, "{name} is in the row: {at:?} in {row:?}");
         }
+        assert!((edge.0 - row.0).abs() <= 0.5, "the working line is at the left end of the row: {edge:?} {row:?}");
     })
     .unwrap();
 }
@@ -365,9 +368,9 @@ fn rest_on(cx: &mut TestAppContext, handle: AnyWindowHandle, name: &str) -> Opti
 fn a_rest_on_a_chip_brings_up_its_tip_and_a_rest_on_its_cross_brings_up_its_own(cx: &mut TestAppContext) {
     let dir = project_with("ghost-tip", &[]);
     let said = thread_that_read(&dir, "s-ghost-tip", &["src/lib.rs", "README.md"], None, false);
-    let (_guard, handle, _terminal, _view) = chat_window(cx, true, said);
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, said);
     cx.update_window(handle, |_, window, cx| {
-        let _ = drawn_at(window, cx, 860.0);
+        let _ = drawn_with_card(window, cx, &view, "chat-foot-chip-files", 860.0);
     })
     .unwrap();
     assert!(rest_on(cx, handle, "chat-suggest-file-0").is_some(), "a rest on the chip brings up a tip");

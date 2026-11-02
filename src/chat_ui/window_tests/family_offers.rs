@@ -97,7 +97,7 @@ fn a_pane_that_asks_with_offers_has_a_button_for_each_in_the_agents_order_and_th
         let mut rows = Vec::new();
         for width in [720.0, 360.0, 300.0, 230.0] {
             size_to(window, cx, width);
-            let boxes = frames_of(window, cx);
+            let boxes = frames_with_card(window, cx, &view, "chat-foot-chip-agents");
             the_row_offers(&boxes, 4, 3, &format!("{width} wide"));
             rows.push(rows_of_buttons(&buttons(&boxes, 4)));
         }
@@ -115,7 +115,7 @@ fn offers_with_a_long_word_go_one_under_the_other_cut_to_the_row_as_the_boards_c
         tell(&view, Bar::new(vec![asking(4, "reviewer", "Run cargo test?", &LONG)], None), cx);
         for width in [720.0, 360.0, 300.0] {
             size_to(window, cx, width);
-            let boxes = frames_of(window, cx);
+            let boxes = frames_with_card(window, cx, &view, "chat-foot-chip-agents");
             let what = format!("{width} wide");
             the_row_offers(&boxes, 4, 3, &what);
             let found = buttons(&boxes, 4);
@@ -137,7 +137,7 @@ fn a_pane_that_asks_in_words_keeps_its_well_beside_a_pane_that_has_offers(cx: &m
         let in_words = Kin { offers: None, ..asking(5, "scout", "Which folder?", &[]) };
         tell(&view, Bar::new(vec![asking(4, "reviewer", "Run cargo test?", &SHORT), in_words], None), cx);
         size_to(window, cx, 720.0);
-        let boxes = frames_of(window, cx);
+        let boxes = frames_with_card(window, cx, &view, "chat-foot-chip-agents");
         the_row_offers(&boxes, 4, 3, "the pane with offers");
         assert!(buttons(&boxes, 5).is_empty(), "no buttons for an ask that offers nothing: {:?}", boxes.keys().collect::<Vec<_>>());
         assert!(boxes.contains_key("chat-family-field-5") && boxes.contains_key("chat-family-answer-5"), "the place to write and Send for the ask in words");
@@ -154,7 +154,7 @@ fn the_buttons_never_make_the_list_taller_than_the_most_it_may_be_at_any_width(c
         tell(&view, Bar::new(kids, None), cx);
         for width in [720.0, 360.0, 300.0] {
             size_to(window, cx, width);
-            let boxes = frames_of(window, cx);
+            let boxes = frames_with_card(window, cx, &view, "chat-foot-chip-agents");
             let (card, pill, list) = (boxes["chat-family-card"], boxes["chat-family-pill"], boxes["chat-family-list"]);
             assert!(list.3 <= super::super::family_bar::MOST_HEIGHT + 0.5, "{width} wide: the list is {} high, the most is {}", list.3, super::super::family_bar::MOST_HEIGHT);
             assert!(near(card.3, pill.3 + list.3), "{width} wide: the card is its head and its list: {card:?} {pill:?} {list:?}");
@@ -172,7 +172,7 @@ fn the_offers_are_the_same_buttons_in_dark_and_in_light(cx: &mut TestAppContext)
             view.update(cx, |view, cx| view.set_theme(Theme::new(appearance), cx));
             tell(&view, Bar::new(vec![asking(4, "reviewer", "Run cargo test?", &SHORT)], None), cx);
             size_to(window, cx, 720.0);
-            let boxes = frames_of(window, cx);
+            let boxes = frames_with_card(window, cx, &view, "chat-foot-chip-agents");
             the_row_offers(&boxes, 4, 3, &format!("{appearance:?}"));
         })
         .unwrap();
@@ -195,6 +195,8 @@ fn a_press_says_which_offer_it_was_with_its_cost_and_the_words_it_was_drawn_with
     cx.update_window(handle, |_, window, cx| {
         tell(&view, Bar::new(vec![asking(4, "reviewer", "Run cargo test?", &LONG)], None), cx);
         size_to(window, cx, 720.0);
+        // The buttons are in the card of the chip `Agents` (build125): it is opened first.
+        let _ = frames_with_card(window, cx, &view, "chat-foot-chip-agents");
         click_named(window, cx, "chat-family-choose-4-1");
         click_named(window, cx, "chat-family-choose-4-2");
     })
@@ -215,7 +217,7 @@ fn the_names_of_the_buttons_go_when_the_pane_stops_asking_or_has_fewer_offers(cx
     cx.update_window(handle, |_, window, cx| {
         size_to(window, cx, 720.0);
         tell(&view, Bar::new(vec![asking(4, "reviewer", "Run cargo test?", &SHORT)], None), cx);
-        assert_eq!(buttons(&frames_of(window, cx), 4).len(), 3);
+        assert_eq!(buttons(&frames_with_card(window, cx, &view, "chat-foot-chip-agents"), 4).len(), 3);
         // The agent now offers two: the third button is not where it was for a script to find.
         tell(&view, Bar::new(vec![asking(4, "reviewer", "Run cargo test?", &SHORT[..2])], None), cx);
         assert_eq!(buttons(&frames_of(window, cx), 4).len(), 2);

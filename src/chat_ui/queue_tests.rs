@@ -1,7 +1,7 @@
 //! The messages that wait for their turn, in a window of GPUI's test context: each is a line over the field and no row of the
 //! conversation, and its row comes when the agent takes it. No agent runs: the program of the pane is told by hand.
 
-use super::window_tests::chat_window;
+use super::window_tests::{chat_window, frames_with_card};
 use super::*;
 use crate::chat::Event;
 use gpui_kit::test::TestWindowExt as _;
@@ -29,9 +29,8 @@ fn a_message_that_waits_is_drawn_once_over_the_field_and_has_its_row_when_the_ag
     let (_guard, handle, terminal, view) = chat_window(cx, true, said);
     cx.update_window(handle, |_, window, cx| {
         window.resize(gpui_kit::size(px(860.0), px(760.0)));
-        window.render_frame(cx);
-        crate::probe::forget();
-        window.render_frame(cx);
+        // The lines that wait are the card of the chip `Queue` over the field (build125): it is opened to see them.
+        let _ = frames_with_card(window, cx, &view, "chat-foot-chip-queue");
         let all = crate::probe::all();
         // Each of the three is a line over the field that offers to be said now, and has what a row of the conversation has nowhere.
         for place in 0..3 {
@@ -281,10 +280,8 @@ fn codex_send_now_in_window_moves_queued_message_into_live_turn_and_keeps_runnin
     let (_guard, handle, terminal, view) = chat_window(cx, true, said);
     cx.update_window(handle, |_, window, cx| {
         window.resize(gpui_kit::size(px(860.0), px(760.0)));
-        window.render_frame(cx);
-        crate::probe::forget();
-        window.render_frame(cx);
-        assert!(crate::probe::all().contains("queue-send-now-0:"), "queued strip renders Send now before steering");
+        let _ = frames_with_card(window, cx, &view, "chat-foot-chip-queue");
+        assert!(crate::probe::all().contains("queue-send-now-0:"), "the card of the queue renders Send now before steering");
 
         // Codex steers the turn in place: `Event::Started` moves the queued message into the turn without cancelling it.
         terminal.update(cx, |terminal, cx| {
@@ -340,9 +337,8 @@ fn codex_send_now_in_window_moves_queued_message_into_live_turn_and_keeps_runnin
             )
         });
         view.update(cx, |view, cx| view.sync(cx));
-        window.render_frame(cx);
-        crate::probe::forget();
-        window.render_frame(cx);
+        // The queue was empty a moment, so its card was shut with its chip: the chip is pressed again.
+        let _ = frames_with_card(window, cx, &view, "chat-foot-chip-queue");
         let all = crate::probe::all();
         assert!(all.contains("queue-send-now-0:"), "message is back in the queued strip:\n{all}");
         let chat = view.read(cx).terminal.read(cx).chat().expect("chat log");
@@ -380,9 +376,7 @@ fn claude_code_send_now_tip_states_that_the_message_starts_as_a_new_turn(cx: &mu
     let (_guard, handle, _terminal, view) = chat_window(cx, true, said);
     cx.update_window(handle, |_, window, cx| {
         window.resize(gpui_kit::size(px(860.0), px(760.0)));
-        window.render_frame(cx);
-        crate::probe::forget();
-        window.render_frame(cx);
+        let _ = frames_with_card(window, cx, &view, "chat-foot-chip-queue");
         let all = crate::probe::all();
         assert!(all.contains("queue-send-now-0:"), "Claude Code queued strip renders Send now:\n{all}");
         let chat = view.read(cx).terminal.read(cx).chat().expect("chat log");

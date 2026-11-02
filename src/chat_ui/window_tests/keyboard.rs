@@ -244,7 +244,8 @@ fn the_rows_of_the_queue_are_in_the_walk_of_tab_each_with_its_send_now_and_its_m
     ];
     let (_guard, handle, _terminal, view) = chat_window(cx, true, said);
     cx.update_window(handle, |_, window, cx| {
-        let boxes = drawn_wide(window, cx);
+        // The rows of the queue are the card of the chip `Queue` (build125): it is opened, and the walk of Tab goes through its rows.
+        let boxes = drawn_with_card(window, cx, &view, "chat-foot-chip-queue", 900.0);
         assert!(boxes.contains_key("queue-send-now-1") && boxes.contains_key("queue-more-1"), "{:?}", names_with(&boxes, "queue-"));
         to_the_field(window, cx, &view);
         let seen = tabbed(window, cx, &view);

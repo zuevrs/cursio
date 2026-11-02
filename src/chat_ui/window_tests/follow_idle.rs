@@ -381,7 +381,8 @@ fn rows_went_down(before: &Boxes, after: &Boxes) -> Option<f32> {
     by.iter().all(|by| (by - first).abs() <= 0.5).then_some(first)
 }
 
-/// What a bar that comes over the field does to the rows. (b447 pinned the old fact: the bar took its height from the box of the list, the list is at its end,
+/// What a bar that comes over the field does to the rows. Since build125 the bar is the row of chips (the goal, the agents and the queue are chips of it, one
+/// row of 32 points whatever it holds), and `bar` is the name of the chip that the thing is told by. (b447 pinned the old fact: the bar took its height from the box of the list, the list is at its end,
 /// so the rows rose by the bar's height in the frame in which it came, all alike, and in a tall pane the rest room took the height back from under them over
 /// the next moments and the rows sank to where they were. The owner chose way B for it in b488, fix153 t4, and this pin is mended to the new fact.) The last
 /// row takes the bar's height from the room under it in the very frame in which the bar comes, so no row moves in that frame nor in the one after it. In a tall
@@ -414,22 +415,22 @@ fn a_bar_comes_and_the_rows_follow(frames: &[Boxes; 4], bar: &str, tall: bool) {
 
 #[gpui_kit::test]
 fn a_bar_over_the_field_lifts_the_rows_by_its_own_height_after_the_frame_in_which_it_came_in_a_pane_that_is_not_tall(cx: &mut TestAppContext) {
-    a_bar_comes_and_the_rows_follow(&a_bar_comes(cx, 560.0, vec![the_goal()]), "plan-strip", false);
+    a_bar_comes_and_the_rows_follow(&a_bar_comes(cx, 560.0, vec![the_goal()]), "chat-foot-chip-plan", false);
 }
 
 #[gpui_kit::test]
 fn a_bar_over_the_field_moves_no_row_in_a_tall_pane(cx: &mut TestAppContext) {
-    a_bar_comes_and_the_rows_follow(&a_bar_comes(cx, 900.0, vec![the_goal()]), "plan-strip", true);
+    a_bar_comes_and_the_rows_follow(&a_bar_comes(cx, 900.0, vec![the_goal()]), "chat-foot-chip-plan", true);
 }
 
 #[gpui_kit::test]
 fn a_roster_over_the_field_moves_no_row_in_a_tall_pane(cx: &mut TestAppContext) {
-    a_bar_comes_and_the_rows_follow(&a_bar_comes(cx, 900.0, vec![a_subagent()]), "chat-subagents-roster", true);
+    a_bar_comes_and_the_rows_follow(&a_bar_comes(cx, 900.0, vec![a_subagent()]), "chat-foot-chip-agents", true);
 }
 
 #[gpui_kit::test]
 fn a_waiting_message_over_the_field_moves_no_row_in_a_tall_pane(cx: &mut TestAppContext) {
-    a_bar_comes_and_the_rows_follow(&a_bar_comes(cx, 900.0, vec![a_waiting_message()]), "chat-queued-strip", true);
+    a_bar_comes_and_the_rows_follow(&a_bar_comes(cx, 900.0, vec![a_waiting_message()]), "chat-foot-chip-queue", true);
 }
 
 // ---- a Thread at its end that is left alone (#6405, #6434) ----

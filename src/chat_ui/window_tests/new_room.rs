@@ -672,7 +672,8 @@ fn an_attached_file_grows_the_card_round_the_middle_and_stays_inside_it(cx: &mut
 
 #[gpui_kit::test]
 fn a_suggested_file_stands_between_the_row_and_the_card_and_covers_neither_and_is_a_hit_tall(cx: &mut TestAppContext) {
-    // What r52 put over the field: dashed chips that suggest a file. (A Thread with nothing in it has no suggestion of its own, as the
+    // What r52 put over the field: dashed chips that suggest a file; since build125 they are the card of the chip `Files 1` of the row over the field,
+    // and the chip is what stands between the row of the room and the card. (A Thread with nothing in it has no suggestion of its own, as the
     // suggestions come from what the Thread did; a test puts one there.)
     let folder = a_folder("suggested", "proj", None);
     std::fs::create_dir_all(std::path::Path::new(&folder).join("src")).unwrap();
@@ -682,7 +683,7 @@ fn a_suggested_file_stands_between_the_row_and_the_card_and_covers_neither_and_i
         let rest = drawn(window, cx, 900.0, 800.0);
         view.update(cx, |view, cx| view.set_suggested_files(vec!["src/lib.rs".to_string()], cx));
         let now = drawn(window, cx, 900.0, 800.0);
-        let (row, chip, card) = (at(&now, "chat-new-folder"), at(&now, "chat-suggest-file-0"), at(&now, "chat-field"));
+        let (row, chip, card) = (at(&now, "chat-new-folder"), at(&now, "chat-foot-chip-files"), at(&now, "chat-field"));
         assert!(bottom(row) <= chip.1 + 0.5, "the chip is under the row: {row:?} {chip:?}");
         assert!(bottom(chip) <= card.1 + 0.5, "and over the card: {chip:?} {card:?}");
         assert!(chip.3 >= crate::controls::HIT - 0.5, "a hit tall: {chip:?}");

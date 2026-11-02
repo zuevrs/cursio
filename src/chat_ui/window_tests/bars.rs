@@ -1,4 +1,4 @@
-//! What stands over the field and what its buttons do: the strip with the goal and the plan in it, the list of to-dos that is drawn once,
+//! What stands over the field and what its buttons do: the card with the goal and the plan in it (a chip of the row opens it), the list of to-dos that is drawn once,
 //! and the roster of subagents, whose Steer and Cancel are there only for an agent that takes them and send one thing when they are used.
 
 use super::*;
@@ -105,7 +105,8 @@ fn the_roster_of_an_agent_that_cannot_steer_says_how_its_subagents_are_and_has_n
     cx.update_window(handle, |_, window, cx| {
         forget_told();
         let before = lines(&terminal, cx);
-        let boxes = drawn_at(window, cx, 860.0);
+        // The roster is the card of the chip `Agents 1` (build125): a press on the chip opens it.
+        let boxes = drawn_with_card(window, cx, &view, "chat-foot-chip-agents", 860.0);
         assert!(boxes.contains_key("chat-subagent-row-sub-1"), "the roster says how the subagent is: {:?}", names_with(&boxes, "chat-subagent"));
         assert!(
             !boxes.contains_key("chat-subagent-steer-sub-1") && !boxes.contains_key("chat-subagent-cancel-sub-1"),
@@ -131,7 +132,7 @@ fn steer_with_nothing_written_fills_the_field_with_its_start_and_sends_nothing_a
     cx.update_window(handle, |_, window, cx| {
         forget_told();
         let before = lines(&terminal, cx);
-        let boxes = drawn_at(window, cx, 860.0);
+        let boxes = drawn_with_card(window, cx, &view, "chat-foot-chip-agents", 860.0);
         assert!(boxes.contains_key("chat-subagent-steer-sub-1") && boxes.contains_key("chat-subagent-cancel-sub-1"), "an agent that takes them has both: {:?}", names_with(&boxes, "chat-subagent"));
         // Nothing is written: the field gets the start of the words, with the caret at its end, and nothing goes anywhere.
         click_named(window, cx, "chat-subagent-steer-sub-1");
@@ -165,10 +166,10 @@ fn steer_with_nothing_written_fills_the_field_with_its_start_and_sends_nothing_a
 
 #[gpui_kit::test]
 fn cancel_sends_one_cancel_and_the_note_that_the_subagent_was_stopped_is_there_once_the_cancel_went(cx: &mut TestAppContext) {
-    let (_guard, handle, terminal, _view) = chat_window(cx, true, with_a_subagent(true));
+    let (_guard, handle, terminal, view) = chat_window(cx, true, with_a_subagent(true));
     cx.update_window(handle, |_, window, cx| {
         forget_told();
-        let _ = drawn_at(window, cx, 860.0);
+        let _ = drawn_with_card(window, cx, &view, "chat-foot-chip-agents", 860.0);
         click_named(window, cx, "chat-subagent-cancel-sub-1");
         assert_eq!(said_so(), vec![crate::chat::Input::CancelSubagent { id: "sub-1".into() }], "one cancel, and nothing else");
         let notes: Vec<String> = lines(&terminal, cx).into_iter().filter(|line| line.contains("Stopped subagent explore#sub-1")).collect();
@@ -184,7 +185,7 @@ fn a_cancel_that_did_not_go_says_that_the_link_is_down_and_not_that_the_subagent
     let (_guard, handle, terminal, view) = chat_window(cx, false, with_a_subagent(true));
     cx.update_window(handle, |_, window, cx| {
         forget_told();
-        let _ = drawn_at(window, cx, 860.0);
+        let _ = drawn_with_card(window, cx, &view, "chat-foot-chip-agents", 860.0);
         click_named(window, cx, "chat-subagent-cancel-sub-1");
         assert_eq!(notes(&terminal, cx), [NOT_SENT_RECONNECTING], "the conversation says that it did not go");
         assert!(!lines(&terminal, cx).iter().any(|line| line.contains("Stopped subagent")), "and not that the subagent stopped");
@@ -202,22 +203,24 @@ fn a_click_on_the_plan_strip_opens_or_shuts_the_strip_and_leaves_the_drawer_of_t
     let (_guard, handle, _terminal, view) = chat_window(cx, true, at_work_on_a_plan(vec![omp_phases()]));
     cx.update_window(handle, |_, window, cx| {
         let boxes = drawn_at(window, cx, 860.0);
-        assert!(boxes.contains_key("plan-toggle"), "the plan is over the field: {:?}", names_with(&boxes, "plan-"));
-        // The person shut the drawer; a click on the strip is not a click on it.
+        assert!(boxes.contains_key("chat-foot-chip-plan"), "the plan is a chip over the field: {:?}", names_with(&boxes, "chat-foot"));
+        assert!(!boxes.contains_key("plan-toggle"), "and its card is shut: {:?}", names_with(&boxes, "plan-"));
+        // The person shut the drawer; a click on the chip is not a click on it.
         view.update(cx, |view, cx| view.toggle_todos(cx));
         assert!(!view.read(cx).todos_open);
         assert!(!view.read(cx).strip_open());
-        click_named(window, cx, "plan-toggle");
-        assert!(view.read(cx).strip_open(), "the strip opened");
+        click_named(window, cx, "chat-foot-chip-plan");
+        assert!(view.read(cx).strip_open(), "the card opened");
         assert!(!view.read(cx).todos_open, "and the drawer of to-dos stayed as it was");
+        // The head of the plan in its card shuts the card, as the chip does.
         click_named(window, cx, "plan-toggle");
-        assert!(!view.read(cx).strip_open(), "the strip shut");
+        assert!(!view.read(cx).strip_open(), "the card shut");
         assert!(!view.read(cx).todos_open, "and the drawer was left as it was again");
-        // And the other way: a drawer that is open stays open when the strip is opened and shut.
+        // And the other way: a drawer that is open stays open when the card is opened and shut.
         view.update(cx, |view, cx| view.toggle_todos(cx));
-        click_named(window, cx, "plan-toggle");
+        click_named(window, cx, "chat-foot-chip-plan");
         assert!(view.read(cx).todos_open && view.read(cx).strip_open());
-        click_named(window, cx, "plan-toggle");
+        click_named(window, cx, "chat-foot-chip-plan");
         assert!(view.read(cx).todos_open && !view.read(cx).strip_open());
     })
     .unwrap();
@@ -229,7 +232,7 @@ fn a_list_of_to_dos_that_is_the_plans_steps_said_again_is_not_drawn_in_a_drawer_
     cx.update_window(handle, |_, window, cx| {
         // The plan is over the field, and the drawer would say it a second time: it is not there.
         let boxes = drawn_at(window, cx, 860.0);
-        assert!(boxes.contains_key("plan-toggle"), "the plan is over the field: {:?}", names_with(&boxes, "plan-"));
+        assert!(boxes.contains_key("chat-foot-chip-plan"), "the plan is over the field: {:?}", names_with(&boxes, "chat-foot"));
         assert!(!boxes.contains_key("chat-todos-drawer"), "the same steps are not in a drawer too: {:?}", names_with(&boxes, "chat-todo"));
         // Opened, the strip lists the steps once, and has no rows of phases.
         view.update(cx, |view, cx| view.toggle_strip(cx));
@@ -242,7 +245,7 @@ fn a_list_of_to_dos_that_is_the_plans_steps_said_again_is_not_drawn_in_a_drawer_
         terminal.update(cx, |terminal, cx| terminal.hears(&done, cx));
         view.update(cx, |view, cx| view.sync(cx));
         let boxes = drawn_at(window, cx, 860.0);
-        assert!(!boxes.contains_key("plan-toggle"), "a plan that is done is gone from over the field: {:?}", names_with(&boxes, "plan-"));
+        assert!(!boxes.contains_key("chat-foot-chip-plan") && !boxes.contains_key("plan-toggle"), "a plan that is done is gone from over the field: {:?}", names_with(&boxes, "plan-"));
         assert!(!boxes.contains_key("chat-todos-drawer"), "and its list is not drawn in a drawer in its place: {:?}", names_with(&boxes, "chat-todo"));
     })
     .unwrap();
@@ -253,10 +256,10 @@ fn the_phases_of_omp_are_in_the_open_strip_and_not_in_a_drawer_beside_it_and_the
     let (_guard, handle, terminal, view) = chat_window(cx, true, at_work_on_a_plan(vec![omp_phases()]));
     cx.update_window(handle, |_, window, cx| {
         let boxes = drawn_at(window, cx, 860.0);
-        assert!(boxes.contains_key("plan-toggle") && !boxes.contains_key("chat-todos-drawer"), "one strip and no drawer: {:?}", names_with(&boxes, "plan-"));
+        assert!(boxes.contains_key("chat-foot-chip-plan") && !boxes.contains_key("chat-todos-drawer"), "one chip and no drawer: {:?}", names_with(&boxes, "chat-foot"));
         assert!(names_with(&boxes, "chat-todo").is_empty(), "shut, it lists nothing: {:?}", names_with(&boxes, "chat-todo"));
         // Opened, it lists what the drawer listed: a head for each phase and a row for each task.
-        click_named(window, cx, "plan-toggle");
+        click_named(window, cx, "chat-foot-chip-plan");
         let boxes = drawn_at(window, cx, 860.0);
         for name in ["plan-steps", "chat-todo-phase-0", "chat-todo-phase-1", "chat-todo-task-0-0", "chat-todo-task-0-1", "chat-todo-task-1-0"] {
             assert!(boxes.contains_key(name), "{name} is in the open strip: {:?}", names_with(&boxes, "chat-todo"));
@@ -268,7 +271,7 @@ fn the_phases_of_omp_are_in_the_open_strip_and_not_in_a_drawer_beside_it_and_the
         terminal.update(cx, |terminal, cx| terminal.hears(&[a_plan([StepStatus::Done, StepStatus::Done, StepStatus::Done])], cx));
         view.update(cx, |view, cx| view.sync(cx));
         let boxes = drawn_at(window, cx, 860.0);
-        assert!(!boxes.contains_key("plan-toggle"), "no plan is at work: {:?}", names_with(&boxes, "plan-"));
+        assert!(!boxes.contains_key("chat-foot-chip-plan") && !boxes.contains_key("plan-toggle"), "no plan is at work: {:?}", names_with(&boxes, "plan-"));
         assert!(boxes.contains_key("chat-todos-drawer") && boxes.contains_key("chat-todo-phase-0"), "the drawer has the phases: {:?}", names_with(&boxes, "chat-todo"));
     })
     .unwrap();
@@ -277,7 +280,7 @@ fn the_phases_of_omp_are_in_the_open_strip_and_not_in_a_drawer_beside_it_and_the
 // ---- the goal, the first line of the strip ----------------------------------------------------------------------------------------
 
 #[gpui_kit::test]
-fn the_goal_is_the_first_line_of_the_strip_with_a_plan_and_the_strip_with_no_plan_and_goes_with_the_goal(cx: &mut TestAppContext) {
+fn the_goal_is_the_first_line_of_the_card_of_the_plan_and_the_card_with_no_plan_and_goes_with_the_goal(cx: &mut TestAppContext) {
     let said = vec![
         Event::Hello { who: "omp".into(), cwd: "/tmp/proj".into(), ready: true, session: Some("s-omp".into()) },
         Event::User { text: "go".into(), queued: false, files: Vec::new() },
@@ -289,14 +292,20 @@ fn the_goal_is_the_first_line_of_the_strip_with_a_plan_and_the_strip_with_no_pla
     for width in [420.0f32, 760.0] {
         cx.update_window(handle, |_, window, cx| {
             let when = format!("at {width} points");
-            // No plan: the strip is the goal's line alone, as wide as the card, and the queued lines dock flush under it.
+            // No plan: the goal is a chip of the row (build125), and while its card is shut nothing of it is over the field.
+            view.update(cx, |view, cx| view.foot_close(cx));
             let boxes = drawn_at(window, cx, width);
+            assert!(boxes.contains_key("chat-foot-chip-plan"), "the goal is a chip {when}: {:?}", names_with(&boxes, "chat-foot"));
+            assert!(!boxes.contains_key("plan-strip") && !boxes.contains_key("chat-goal-line"), "and its card is shut {when}: {:?}", names_with(&boxes, "plan-"));
+            // Its card is the goal's line alone, as wide as the card of the field, over the row of chips, and it takes no room of the row.
+            let boxes = drawn_with_card(window, cx, &view, "chat-foot-chip-plan", width);
             as_wide_as_the_card(&boxes, "plan-strip", &when);
             as_wide_as_the_card(&boxes, "chat-goal-line", &when);
             assert!(!boxes.contains_key("plan-toggle"), "there is no plan {when}: {:?}", names_with(&boxes, "plan-"));
-            let (strip, line, queued) = (boxes["plan-strip"], boxes["chat-goal-line"], boxes["chat-queued-strip"]);
-            assert!(line.1 >= strip.1 - 0.5 && line.1 + line.3 <= strip.1 + strip.3 + 0.5, "the goal's line is inside the strip {when}: {line:?} in {strip:?}");
-            assert!(gap(strip, queued).abs() < 0.5, "the queued lines dock flush under the strip {when}: {strip:?} over {queued:?}");
+            let (strip, line, row) = (boxes["plan-strip"], boxes["chat-goal-line"], boxes["chat-foot-row"]);
+            assert!(line.1 >= strip.1 - 0.5 && line.1 + line.3 <= strip.1 + strip.3 + 0.5, "the goal's line is inside the card {when}: {line:?} in {strip:?}");
+            assert!(strip.1 + strip.3 <= row.1 + 0.5, "the card is over the row {when}: {strip:?} over {row:?}");
+            assert!(boxes.contains_key("chat-foot-chip-queue"), "the message that waits is a chip beside the goal's, not a strip under it {when}: {:?}", names_with(&boxes, "chat-"));
             for name in ["chat-goal-pause", "chat-goal-clear"] {
                 assert!(boxes.contains_key(name), "{name} is on the line {when}: {:?}", names_with(&boxes, "chat-goal"));
             }
@@ -304,7 +313,7 @@ fn the_goal_is_the_first_line_of_the_strip_with_a_plan_and_the_strip_with_no_pla
         })
         .unwrap();
     }
-    // A plan comes: the goal stays the first line, over the plan's, in the one strip.
+    // A plan comes: the chip says how far it has come, and the goal stays the first line, over the plan's, in the one card.
     let plan = [a_plan([StepStatus::Done, StepStatus::Doing, StepStatus::Pending]), long_answer()];
     cx.update_window(handle, |_, _, cx| {
         terminal.update(cx, |terminal, cx| terminal.hears(&plan, cx));
@@ -314,32 +323,34 @@ fn the_goal_is_the_first_line_of_the_strip_with_a_plan_and_the_strip_with_no_pla
     for width in [420.0f32, 760.0] {
         cx.update_window(handle, |_, window, cx| {
             let when = format!("at {width} points");
-            for open in [false, true] {
-                if view.read(cx).strip_open() != open {
-                    view.update(cx, |view, cx| view.toggle_strip(cx));
-                }
-                let boxes = drawn_at(window, cx, width);
-                let (strip, line, head) = (boxes["plan-strip"], boxes["chat-goal-line"], boxes["plan-toggle"]);
-                as_wide_as_the_card(&boxes, "plan-strip", &when);
-                assert!(line.1 + line.3 <= head.1 + 0.5, "the goal is over the plan's head, open {open} {when}: {line:?} {head:?}");
-                assert!(line.1 >= strip.1 - 0.5, "and it is the first line of the strip, open {open} {when}: {line:?} in {strip:?}");
-                assert_eq!(boxes.contains_key("plan-steps"), open, "the steps are there when the strip is open {when}");
-                assert!(boxes.contains_key("chat-goal-pause") && boxes.contains_key("chat-goal-clear"), "the goal has its buttons, open {open} {when}");
-            }
+            view.update(cx, |view, cx| view.foot_close(cx));
+            let boxes = drawn_at(window, cx, width);
+            assert!(boxes.contains_key("chat-foot-chip-plan") && !boxes.contains_key("plan-strip"), "the plan is a chip, and its card is shut {when}: {:?}", names_with(&boxes, "plan-"));
+            let boxes = drawn_with_card(window, cx, &view, "chat-foot-chip-plan", width);
+            let (strip, line, head) = (boxes["plan-strip"], boxes["chat-goal-line"], boxes["plan-toggle"]);
+            as_wide_as_the_card(&boxes, "plan-strip", &when);
+            assert!(line.1 + line.3 <= head.1 + 0.5, "the goal is over the plan's head {when}: {line:?} {head:?}");
+            assert!(line.1 >= strip.1 - 0.5, "and it is the first line of the card {when}: {line:?} in {strip:?}");
+            assert!(boxes.contains_key("plan-steps"), "the steps are there, the card is open {when}");
+            assert!(boxes.contains_key("chat-goal-pause") && boxes.contains_key("chat-goal-clear"), "the goal has its buttons {when}");
         })
         .unwrap();
     }
-    // The plan is done: the strip stays for the goal, with its line alone. The goal is cleared: the strip goes.
+    // The plan is done: the chip stays for the goal, and its card has the line alone. The goal is cleared: the chip goes, and its card with it.
     cx.update_window(handle, |_, window, cx| {
         terminal.update(cx, |terminal, cx| terminal.hears(&[a_plan([StepStatus::Done, StepStatus::Done, StepStatus::Done])], cx));
         view.update(cx, |view, cx| view.sync(cx));
-        let boxes = drawn_at(window, cx, 760.0);
+        let boxes = drawn_with_card(window, cx, &view, "chat-foot-chip-plan", 760.0);
         assert!(boxes.contains_key("plan-strip") && boxes.contains_key("chat-goal-line"), "the goal outlasts the plan: {:?}", names_with(&boxes, "plan-"));
-        assert!(!boxes.contains_key("plan-toggle"), "the plan is gone from the strip: {:?}", names_with(&boxes, "plan-"));
+        assert!(!boxes.contains_key("plan-toggle"), "the plan is gone from the card: {:?}", names_with(&boxes, "plan-"));
         terminal.update(cx, |terminal, cx| terminal.hears(&[Event::Goal { goal: None }], cx));
         view.update(cx, |view, cx| view.sync(cx));
         let boxes = drawn_at(window, cx, 760.0);
-        assert!(!boxes.contains_key("plan-strip") && !boxes.contains_key("chat-goal-line"), "with no goal and no plan nothing is over the field: {:?}", names_with(&boxes, "plan-"));
+        assert!(
+            !boxes.contains_key("chat-foot-chip-plan") && !boxes.contains_key("plan-strip") && !boxes.contains_key("chat-goal-line"),
+            "with no goal and no plan nothing of them is over the field: {:?}",
+            names_with(&boxes, "plan-")
+        );
     })
     .unwrap();
 }
@@ -360,7 +371,7 @@ fn pause_resume_and_clear_on_the_line_of_the_goal_send_one_command_each_and_a_go
     };
     cx.update_window(handle, |_, window, cx| {
         forget_told();
-        let _ = drawn_at(window, cx, 760.0);
+        let _ = drawn_with_card(window, cx, &view, "chat-foot-chip-plan", 760.0);
         click_named(window, cx, "chat-goal-pause");
         assert_eq!(said_so(), vec![goal("pause")]);
         // The agent says it paused: the line offers Resume where it offered Pause.

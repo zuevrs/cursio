@@ -37,6 +37,8 @@ fn the_place_to_answer_a_helper_that_asks_in_words_is_told_when_the_scheme_chang
         for _ in 0..3 {
             window.render_frame(cx);
         }
+        // The row is in the card of the chip `Agents` (build125), and the place to answer is made when the card opens.
+        let _ = frames_with_card(window, cx, &view, "chat-foot-chip-agents");
     })
     .unwrap();
     let fields: Vec<Entity<Field>> = cx.update(|cx| view.read(cx).family_fields());

@@ -310,9 +310,8 @@ fn queued_message_editor_and_env_diagnostics_pill_work_in_window(cx: &mut TestAp
     let (_guard, handle, terminal, view) = chat_window(cx, true, said);
     cx.update_window(handle, |_, window, cx| {
         window.resize(gpui_kit::size(px(860.0), px(760.0)));
-        window.render_frame(cx);
-        crate::probe::forget();
-        window.render_frame(cx);
+        // The queued lines are the card of the chip `Queue` (build125): it is opened to see them.
+        let _ = frames_with_card(window, cx, &view, "chat-foot-chip-queue");
         let all = crate::probe::all();
         assert!(!all.contains("chat-env-pill:"), "chat-env-pill is gone in:\n{all}");
         assert!(!all.contains("chat-env-"), "chat-env-* rows are gone in:\n{all}");
@@ -502,9 +501,8 @@ fn dashed_context_suggestion_pills_attach_file_and_insert_error_and_working_spin
             assert_eq!(view.active_mode_tone(cx), ModeTone::Plan);
             view.set_suggested_files(vec!["src/chat_ui.rs".into(), "src/chat.rs".into()], cx);
         });
-        window.render_frame(cx);
-        crate::probe::forget();
-        window.render_frame(cx);
+        // The suggestions are the card of the chip `Files` (build125): it is opened to see the chips.
+        let _ = frames_with_card(window, cx, &view, "chat-foot-chip-files");
         let all = crate::probe::all();
         assert!(all.contains("chat-suggest-file-0:"), "missing chat-suggest-file-0 in:\n{all}");
         assert!(all.contains("chat-suggest-file-1:"), "missing chat-suggest-file-1 in:\n{all}");
@@ -673,9 +671,8 @@ fn todos_phase_drawer_and_subagents_roster_render_and_steer_cancel_in_window(cx:
     let (_guard, handle, terminal, view) = chat_window(cx, true, said);
     cx.update_window(handle, |_, window, cx| {
         window.resize(gpui_kit::size(px(860.0), px(760.0)));
-        window.render_frame(cx);
-        crate::probe::forget();
-        window.render_frame(cx);
+        // The roster is the card of the chip `Agents` (build125): it is opened to see the rows.
+        let _ = frames_with_card(window, cx, &view, "chat-foot-chip-agents");
         let all = crate::probe::all();
 
         // Todos drawer and phase/task rows are rendered.
@@ -989,7 +986,12 @@ fn the_card_of_a_turn_has_its_places_and_names_and_the_commit_is_over_the_field_
             assert!(commit.3 >= 24.0, "the commit over the field is found in 24 points at {width}px: {commit:?}");
             assert!(commit.1 + commit.3 <= field.1 + 1.0, "the commit is over the field at {width}px: {commit:?} {field:?}");
             assert!(commit.0 >= field.0 - 1.0 && commit.0 + commit.2 <= field.0 + field.2 + 1.0, "it is inside the width of the field at {width}px");
-            assert!(commit.0 <= field.0 + 8.0, "it begins at the left of the field at {width}px: {commit:?} {field:?}");
+            // Since build125 the commit is a chip of the row (the chip of the changes holds it): the row begins at the left of the field, and what is
+            // before the commit in the row, the files that are offered, takes the room from its left edge.
+            let (row, chip) = (boxes["chat-foot-row"], boxes["chat-foot-chip-changes"]);
+            assert!((row.0 - field.0).abs() <= 1.0, "the row begins at the left of the field at {width}px: {row:?} {field:?}");
+            assert!(commit.0 >= chip.0 - 1.0 && commit.0 + commit.2 <= chip.0 + chip.2 + 1.0, "the commit is the chip of the changes at {width}px: {commit:?} {chip:?}");
+            assert!(commit.1 >= row.1 - 1.0 && commit.1 + commit.3 <= row.1 + row.3 + 1.0, "and it is in the row at {width}px: {commit:?} {row:?}");
         })
         .unwrap();
     }

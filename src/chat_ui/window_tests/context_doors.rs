@@ -32,7 +32,8 @@ fn what_the_field_offers_is_neither_attached_nor_said_until_it_is_pressed_and_on
     forget_told();
     cx.update_window(handle, |_, window, cx| {
         window.resize(gpui_kit::size(px(860.0), px(760.0)));
-        let drawn = frames_of(window, cx);
+        // What is offered is the card of the chip `Files` (build125): it is opened to see the chips.
+        let drawn = frames_with_card(window, cx, &view, "chat-foot-chip-files");
         // Offered: the two files that were read and the command that failed (a failed command takes a place, so two files and not three).
         let (offered, error) = view.read(cx).active_suggestions(cx);
         assert_eq!(offered, vec!["README.md".to_string(), "src/lib.rs".to_string()], "the newest read comes first");

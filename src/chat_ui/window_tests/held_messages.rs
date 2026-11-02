@@ -87,8 +87,9 @@ fn a_message_said_while_the_agent_starts_waits_in_the_strip_and_goes_once_and_in
         assert_eq!(view.read(cx).held_words(), ["first words", "second words"], "both are held, in the order they were said");
         assert!(view.read(cx).draft(cx).is_empty(), "the field is empty again: the words are in the strip");
         assert!(told_words().is_empty(), "nothing was told to an agent that is not up: the program does not read it yet");
-        let drawn = frames_of(window, cx);
-        assert!(drawn.contains_key("chat-queued-strip"), "they stand in the strip over the field: {:?}", drawn.keys().collect::<Vec<_>>());
+        // They are the card of the chip `Queue` over the field (build125): it is opened to see them.
+        let drawn = frames_with_card(window, cx, &view, "chat-foot-chip-queue");
+        assert!(drawn.contains_key("chat-queued-strip"), "they stand in the card over the field: {:?}", drawn.keys().collect::<Vec<_>>());
         assert!(drawn.contains_key("queue-more-0") && drawn.contains_key("queue-more-1"), "one row for each, with the menu of any queued row");
     })
     .unwrap();
@@ -174,8 +175,8 @@ fn a_start_that_failed_keeps_what_waited_in_the_strip_and_says_nothing_of_not_be
     cx.update_window(handle, |_, window, cx| {
         assert_eq!(view.read(cx).held_words(), ["keep this one"], "the message is not lost with the start");
         assert!(told_words().is_empty(), "and it was not told to anyone");
-        let drawn = frames_of(window, cx);
-        assert!(drawn.contains_key("chat-queued-strip"), "it still stands in the strip");
+        let drawn = frames_with_card(window, cx, &view, "chat-foot-chip-queue");
+        assert!(drawn.contains_key("chat-queued-strip"), "it still stands in the card of the queue");
         // Return with an empty field says nothing: there is a message that waits, and no word was written.
         view.update(cx, |view, cx| view.send(window, cx));
         // Return with more words says why they were not sent only when nothing waits already.
