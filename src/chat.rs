@@ -2890,14 +2890,27 @@ fn one_line(text: &str) -> String {
     short
 }
 
-/// The words of the note that says an instruction file changed after the session began (`acp/engine/instructions.rs`).
-pub fn instruction_note(_names: &[String], _more: usize) -> String {
-    String::new()
+/// The words of the note that says an instruction file changed after the session began (`acp/engine/instructions.rs`): the names of at most three files,
+/// and how many more. They are the one place that says them, so that the window can know the note by its words and give it its button
+/// (`chat_ui/notes/instruction.rs`).
+pub fn instruction_note(names: &[String], more: usize) -> String {
+    let which = match (names, more) {
+        ([], 0) => "An instruction file".to_string(),
+        ([], more) => format!("{more} instruction files"),
+        ([one], 0) => one.clone(),
+        (many, 0) => format!("{} and {}", many[..many.len() - 1].join(", "), many[many.len() - 1]),
+        (many, more) => format!("{} and {more} more", many.join(", ")),
+    };
+    let several = names.len() + more > 1;
+    format!(
+        "{which} changed after this session began; the agent reads {} only when a session begins",
+        if several { "them" } else { "it" }
+    )
 }
 
 /// Whether a quiet note is the one that `instruction_note` makes.
-pub fn is_instruction_note(_text: &str) -> bool {
-    false
+pub fn is_instruction_note(text: &str) -> bool {
+    text.contains(" changed after this session began; the agent reads ") && text.ends_with(" only when a session begins")
 }
 
 #[cfg(test)]
