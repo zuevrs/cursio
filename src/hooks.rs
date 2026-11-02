@@ -799,13 +799,13 @@ fn turn_edge(verdict: &Verdict) -> Option<crate::checkpoint::Edge> {
 }
 
 /// The card of the agent that a word names, by its key exactly (an alias or the name of its program is not a key).
-fn card_named(key: &str) -> Option<&'static crate::vendors::VendorSpec> {
+pub(crate) fn card_named(key: &str) -> Option<&'static crate::vendors::VendorSpec> {
     let spec = crate::vendors::by_key(key)?.spec();
     (spec.key == key).then_some(spec)
 }
 
 /// The card of an agent whose hooks run `cursio hook KEY` (`HookWords::runs_hook_command`), by the key.
-fn runs_hook_command(key: &str) -> Option<&'static crate::vendors::VendorSpec> {
+pub(crate) fn runs_hook_command(key: &str) -> Option<&'static crate::vendors::VendorSpec> {
     card_named(key).filter(|spec| spec.hook_words.runs_hook_command)
 }
 
