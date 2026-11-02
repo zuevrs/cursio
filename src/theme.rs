@@ -14,12 +14,15 @@ pub mod extended;
 mod off_switch_tests;
 #[cfg(test)]
 mod extended_palette_tests;
+// The new Glass: its fills, and what each is held to (`build119`, t2 and t5).
+mod glass_surfaces_tests;
 
 use alacritty_terminal::term::color::Colors;
 use alacritty_terminal::vte::ansi::{Color, NamedColor, Rgb};
 // How much of a card is its own colour, and how much of the window behind shows through it, when the window is glass, is
-// `GLASS_DARK` and `GLASS_LIGHT` of the Glass style's own table: the desktop is meant to be seen faintly, and words are held to the
-// worst desktop there could be.
+// `GLASS_DARK` and `GLASS_LIGHT` of the Glass style's own table (`glass_style::Alphas` hands them to `glassy_with`): the desktop is meant to
+// be seen faintly, and words are held to the worst desktop there could be. The tests of the glass read the two numbers themselves.
+#[cfg(test)]
 use crate::glass_style::{GLASS_DARK, GLASS_LIGHT};
 use gpui_kit::{Hsla, black, hsla, rgb, rgba, transparent_black, white};
 
@@ -178,6 +181,37 @@ pub struct Theme {
     /// the menu that picks it, in a light look and in a dark one. They tell WHICH project, never how anything stands: a state has its own colours
     /// (`waiting`, `done`, `danger`) and is never drawn with one of these.
     pub project: [Hsla; PROJECT_COLOURS],
+    /// The fills that only the Glass style has (`glassy`, `glass_style.rs`): see-through panels and wells, and the lines of the controls on them.
+    /// All clear in every other look, which is why Classic does not move.
+    pub glass_fills: GlassFills,
+}
+
+/// The fills of the Glass style that are not a pane's: each is the scheme's own tone with an alpha (`glass_style::Alphas`), and the lines are the
+/// text's colour at the least alpha that reads where it is drawn, over the worst desktop there could be behind the window.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct GlassFills {
+    /// The sidebar, the list of tabs at the left: the `sidebar` tone.
+    pub side: Hsla,
+    /// A panel beside the panes, the chosen choice of a row and a button at rest (`design::fill` of `Tone::Panel`): the `raised` tone.
+    pub panel: Hsla,
+    /// A well, the field a text is typed in and the track of a row of choices (`Tone::Well`): the `sunken` tone.
+    pub well: Hsla,
+    /// The line round a well and a track: the text's colour at the alpha that reads `RIM_LEAST` to 1 where it is laid, over the worst desktop.
+    pub rim: Hsla,
+    /// The one-point lighter line along the top edge of a raised control.
+    pub top: Hsla,
+}
+
+/// The least that the line round a control reads against what it stands on, on the Glass: WCAG 1.4.11's 3 : 1 for "visual information
+/// required to identify user interface components", over the worst desktop there could be (a surface that is see-through has no fixed
+/// colour, so a soft line of 7 per cent that a solid surface may have is not enough here).
+pub const RIM_LEAST: f32 = 3.0;
+
+impl GlassFills {
+    /// No glass: every fill clear. A `Theme` that is not glass has this, and nothing reads it there.
+    pub fn none() -> GlassFills {
+        GlassFills { side: transparent_black(), panel: transparent_black(), well: transparent_black(), rim: transparent_black(), top: transparent_black() }
+    }
 }
 
 /// How many colours a Project can be given.
@@ -293,6 +327,7 @@ impl Theme {
             on_pick: white(),
             // Worked out in `inked`, from the surfaces, with the quiet words.
             project: [transparent_black(); PROJECT_COLOURS],
+            glass_fills: GlassFills::none(),
         }
         .inked(black())
     }
@@ -373,6 +408,7 @@ impl Theme {
             pick: rgb(0x1d49a3).into(),
             on_pick: white(),
             project: [transparent_black(); PROJECT_COLOURS],
+            glass_fills: GlassFills::none(),
         }
         .inked(white())
     }
@@ -487,28 +523,59 @@ impl Theme {
             pick: pick_of(accent, dark),
             on_pick: white(),
             project: [transparent_black(); PROJECT_COLOURS],
+            glass_fills: GlassFills::none(),
         }
         .inked(text)
     }
 
-    /// The same look with the desktop meant to show through: the fills of the pane cards and of the strip at the top
-    /// take an alpha (a dark card keeps 0.84 of itself, a light one 0.72), and the words on them are held to the worst
-    /// desktop there could be behind (white behind a dark card, black behind a light one), as far as is needed: a look
-    /// that was readable already is not changed.
+    /// The same look with the desktop meant to show through, at the strength this run wears (`glass_style::strength`: calm, always, but in a
+    /// picture that asks for the clear glass).
     pub fn glassy(self) -> Theme {
+        self.glassy_with(crate::glass_style::strength())
+    }
+
+    /// The same look with the desktop meant to show through: the fills of the pane cards and of the strip at the top take an alpha (a dark
+    /// card keeps 0.84 of itself, a light one 0.72), and so do the sidebar, the panels beside the panes and the wells and raised tones of the
+    /// controls (`glass_style::Alphas`, `GlassFills`). The words, the marks of a state, the ring of the keyboard and the line round a
+    /// control are held to the worst desktop there could be behind (white behind a dark look, black behind a light one) on EVERY one of those
+    /// surfaces (`glass_surfaces`), as far as is needed: a look that was readable already is not changed.
+    pub fn glassy_with(self, strength: crate::glass_style::Strength) -> Theme {
         let dark = self.appearance == Appearance::Dark;
+        let alphas = strength.alphas(dark);
         let mut theme = self;
-        theme.card = Hsla { a: if dark { GLASS_DARK } else { GLASS_LIGHT }, ..self.card };
+        theme.card = Hsla { a: alphas.pane, ..self.card };
         theme.bar = theme.card;
         // The window of the Calm design is the one tone that lets the desktop through, as much as a card does.
         theme.ground = Hsla { a: theme.card.a, ..self.ground };
         theme.glass = true;
-        let worst = [over(theme.card, if dark { white() } else { black() })];
+        // The panels and the wells: the scheme's own tones with an alpha each. The lines and the lighter top edge come once the text is known.
+        theme.glass_fills = GlassFills {
+            side: Hsla { a: alphas.side, ..self.sidebar },
+            panel: Hsla { a: alphas.panel, ..self.raised },
+            well: Hsla { a: alphas.well, ..self.sunken },
+            rim: transparent_black(),
+            top: transparent_black(),
+        };
+        // The worst desktop there could be behind the window, and the direction that words and marks are moved in to be read on it.
+        let desktop = if dark { white() } else { black() };
+        let toward = if dark { white() } else { black() };
+        let worst = [over(theme.card, desktop)];
         theme.text = readable_on(self.text, &worst, 7.0);
+        // The words of a pane read 7 : 1 as they always did; on every other surface of the Glass they read the 4.5 : 1 that words are asked, and
+        // the text is moved only where it does not (a sidebar of a light look, 62 per cent of its paper over black, is the one that asks).
+        let readable = |colour: Hsla, surfaces: &[Hsla], least: f32| {
+            (0..=25)
+                .map(|step| mix(colour, toward, step as f32 * 0.04))
+                .find(|moved| surfaces.iter().all(|surface| contrast(*moved, *surface) >= least))
+                .unwrap_or(toward)
+        };
+        theme.text = readable(theme.text, &theme.glass_surfaces(desktop), 4.5);
+        let surfaces = theme.glass_surfaces(desktop);
+        let text = theme.text;
         // A quieter colour is made more of itself; when all of itself is not enough, it becomes the text's colour.
-        let fit = |old: Hsla, least: f32| {
-            let held = firm(Hsla { a: 1.0, ..old }, &worst, old.a, least);
-            if contrast(over(held, worst[0]), worst[0]) >= least { held } else { firm(theme.text, &worst, old.a, least) }
+        let fit = |old: Hsla, on: &[Hsla], least: f32| {
+            let held = firm(Hsla { a: 1.0, ..old }, on, old.a, least);
+            if on.iter().all(|surface| contrast(over(held, *surface), *surface) >= least) { held } else { firm(text, on, old.a, least) }
         };
         // The quiet words of a sidebar's row also stand on the middle of the picked tab's pill, which is thin on the glass: over each of the two
         // worst desktops, the pill's fill half way down over the bar as the pill's own shadow has darkened it.
@@ -518,16 +585,45 @@ impl Theme {
             let shaded = over(Hsla { a: look.shadow.color.a, ..black() }, bar);
             over(mix(look.top, look.bottom, 0.5), shaded)
         });
-        let held: Vec<Hsla> = worst.iter().copied().chain(pill).collect();
-        let fit_all = |old: Hsla, least: f32| {
-            let on_worst = fit(old, least);
-            firm(on_worst, &held, on_worst.a, least)
-        };
-        theme.text_faint = fit_all(self.text_faint, FAINT_LEAST);
-        theme.text_dim = apart(fit_all(self.text_dim, DIM_LEAST), theme.text_faint, &held);
+        let held: Vec<Hsla> = surfaces.iter().copied().chain(pill).collect();
+        theme.text_faint = fit(self.text_faint, &held, FAINT_LEAST);
+        theme.text_dim = apart(fit(self.text_dim, &held, DIM_LEAST), theme.text_faint, &held);
         // The ring of the keyboard is held to its 3 : 1 on the worst desktop as well: it is the one cue of which field has the keyboard.
-        theme.focus = fit(self.focus, FOCUS_LEAST);
+        theme.focus = fit(self.focus, &surfaces, FOCUS_LEAST);
+        // How an agent stands is told by the same colours as on a solid look, moved only as far as the glass needs: words to 4.5 : 1, dots to 3 : 1.
+        theme.danger = readable(self.danger, &held, 4.5);
+        theme.warn = readable(self.warn, &held, 4.5);
+        theme.ok = readable(self.ok, &held, 4.5);
+        theme.waiting = readable(self.waiting, &held, 3.0);
+        theme.done = readable(self.done, &held, 3.0);
+        // The line round a well and a track, and the lighter line along the top of a raised control: the rim is the text's colour at the least
+        // alpha that reads `RIM_LEAST` to 1 on every surface it lies on, and the top is a light that is not asked to read.
+        theme.glass_fills.rim = firm(text, &surfaces, if dark { 0.30 } else { 0.40 }, RIM_LEAST);
+        theme.glass_fills.top = if dark { Hsla { a: crate::glass_style::TOP_DARK, ..text } } else { Hsla { a: crate::glass_style::TOP_LIGHT, ..white() } };
         theme
+    }
+
+    /// Every surface that words, marks and lines are drawn on in the Glass, each as the solid colour it comes to over `desktop`: the pane, the
+    /// sidebar, a panel, a well sunk into the pane and into a panel, the chosen choice raised in a track on either, and each fill that is
+    /// pointed at, picked and pressed on a pane and on a panel (`design::lit` keeps the alpha of a panel or a well on the Glass, so
+    /// the desktop shows through those too). The first is the pane, which the words of the Thread are read on.
+    pub fn glass_surfaces(&self, desktop: Hsla) -> Vec<Hsla> {
+        let fills = &self.glass_fills;
+        let pane = over(self.card, desktop);
+        let side = over(fills.side, desktop);
+        let panel = over(fills.panel, desktop);
+        let well_on_pane = over(fills.well, pane);
+        let well_on_panel = over(fills.well, panel);
+        let mut all = vec![pane, side, panel, well_on_pane, well_on_panel, over(fills.panel, well_on_pane), over(fills.panel, well_on_panel)];
+        // The steps of a fill that is pointed at, picked and pressed, and the quiet button's own press (`design::quiet`: 20 per cent).
+        for under in [pane, panel] {
+            for fill in [fills.panel, fills.well] {
+                for step in [HOVER_STEP, SELECTED_STEP, PRESSED_STEP, 0.20] {
+                    all.push(over(Hsla { a: fill.a, ..mix(Hsla { a: 1.0, ..fill }, self.text, step) }, under));
+                }
+            }
+        }
+        all
     }
 
     /// Whether the pane of a conversation lets what is behind it show through: on the glass, and in any look whose card is only a part of itself
@@ -756,10 +852,17 @@ impl Theme {
     /// that the card all but hides (1.2 to 1 on Cursio Light), so the track is the well taken towards the text, as little as it takes to
     /// read `OFF_TRACK_LEAST` to 1 on the card and on the sheet; the thumb on it is the raised white and reads on it too.
     pub fn off_track(&self) -> Hsla {
-        if self.appearance == Appearance::Dark {
+        if self.appearance == Appearance::Dark && !self.glass {
             return self.sunken;
         }
-        let stands_on = [over(self.card, to_hsla(self.term.bg)), self.overlay];
+        let mut stands_on = vec![over(self.card, to_hsla(self.term.bg)), self.overlay];
+        if self.glass {
+            // The Glass has no fixed colour behind a card: the track reads 3 : 1 on the pane and on the panel over each of the two worst
+            // desktops as well, which on a dark look takes it a good way from the well (white behind a dark pane is a mid grey).
+            for desktop in [white(), black()] {
+                stands_on.extend([over(self.card, desktop), over(self.glass_fills.panel, desktop)]);
+            }
+        }
         let mut step = 0.0;
         loop {
             let track = mix(self.sunken, self.text, step);
@@ -1018,9 +1121,11 @@ fn paint_component_theme(theme: &mut gpui_kit::component::Theme, ours: &Theme) {
     colors.scrollbar_thumb_hover = ours.text_dim;
     // The row of choices: a well, and the choice that is chosen is raised in it.
     colors.tab_bar = transparent_black();
-    colors.tab_bar_segmented = ours.sunken;
+    // (On the Glass the two are the well and the panel with the alpha the glass gave them; everywhere else `design::fill` is `sunken` and
+    // `raised` as they were.)
+    colors.tab_bar_segmented = design::fill(ours, Tone::Well);
     colors.tab = transparent_black();
-    colors.tab_active = ours.raised;
+    colors.tab_active = design::fill(ours, Tone::Panel);
     colors.tab_active_foreground = ours.text;
     colors.tab_foreground = ours.text_dim;
     colors.sidebar = ours.sidebar;

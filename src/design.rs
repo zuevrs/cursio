@@ -75,6 +75,13 @@ pub enum Tone {
     /// Light). It is no rung of the ladder, it stands on a Raised sheet; what stands in it takes its states from it as from any tone,
     /// and the edge (`edge`) tells it from its sheet as well.
     Card,
+    /// A panel of a window that is Glass (a panel beside the panes, a chosen choice in a track, a button at rest): `Raised`, to the bit, while the
+    /// window is solid, and on the Glass the panel's own fill, the raised tone with the alpha the glass gives it (`GlassFills::panel`), so the
+    /// desktop shows through it. Added for the new Glass (build119): `Raised` itself stays solid there, as it was.
+    Panel,
+    /// A well of a window that is Glass (a field, the track of a row of choices, the off track of a switch): `Sunken`, to the bit, while the
+    /// window is solid, and on the Glass the well's own translucent fill with a rim for its edge (`GlassFills::well`, `edge`).
+    Well,
 }
 
 impl Tone {
@@ -85,9 +92,15 @@ impl Tone {
     /// Every tone there is: the ladder, and the card that stands on a sheet of it.
     #[cfg(test)]
     pub const ALL: [Tone; 5] = [Tone::Sunken, Tone::Ground, Tone::Raised, Tone::Floating, Tone::Card];
+
+    /// The two tones that are see-through on the Glass and are the raised and the sunken tone everywhere else (build119).
+    #[cfg(test)]
+    pub const SEE_THROUGH: [Tone; 2] = [Tone::Panel, Tone::Well];
 }
 
-/// What a tone is filled with. Solid, except the ground of a glass window, which has the alpha the glass was given.
+/// What a tone is filled with. Solid, except the ground of a glass window, which has the alpha the glass was given, and on a glass window the two
+/// tones made for it, a panel and a well, which have the alpha the glass gave each (`Theme::glassy`, `GlassFills`). Without the glass those two are
+/// the raised and the sunken tone to the bit; `Raised` and `Sunken` themselves are solid on the glass as everywhere.
 pub fn fill(theme: &Theme, tone: Tone) -> Hsla {
     match tone {
         Tone::Ground => theme.ground,
@@ -95,13 +108,21 @@ pub fn fill(theme: &Theme, tone: Tone) -> Hsla {
         Tone::Sunken => theme.sunken,
         Tone::Floating => theme.overlay,
         Tone::Card => lit(theme, Tone::Raised, HOVER_STEP),
+        Tone::Panel if theme.glass => theme.glass_fills.panel,
+        Tone::Panel => theme.raised,
+        Tone::Well if theme.glass => theme.glass_fills.well,
+        Tone::Well => theme.sunken,
     }
 }
 
 /// A tone taken `step` of the way towards the text's colour: what a thing standing on the tone is filled with in a state.
-/// Solid, even over a glass ground: a pill that is lit is not see-through.
+/// Solid, even over a glass ground: a pill that is lit is not see-through. The one place where a lit fill is see-through is a panel and a well of a
+/// glass window, which keep the alpha they have (a panel pointed at is still a panel the desktop shows through, a well pressed is still a well);
+/// `Theme::glass_surfaces` lists what each of them comes to over the worst desktop.
 fn lit(theme: &Theme, tone: Tone, step: f32) -> Hsla {
-    mix(Hsla { a: 1.0, ..fill(theme, tone) }, theme.text, step)
+    let base = fill(theme, tone);
+    let alpha = if theme.glass && matches!(tone, Tone::Panel | Tone::Well) { base.a } else { 1.0 };
+    Hsla { a: alpha, ..mix(Hsla { a: 1.0, ..base }, theme.text, step) }
 }
 
 /// What a thing on this tone is filled with while the pointer is on it: the tone with `wash` over it, as one solid colour
@@ -172,9 +193,9 @@ pub fn shadow(theme: &Theme, tone: Tone) -> Vec<BoxShadow> {
 /// The same for a place that knows only whether the window is dark (the library's menus).
 pub fn shadow_in(dark: bool, tone: Tone) -> Vec<BoxShadow> {
     match tone {
-        Tone::Ground | Tone::Sunken | Tone::Card => Vec::new(),
-        Tone::Raised if dark => Vec::new(),
-        Tone::Raised => vec![cast(1.0, 1.0, 0.04)],
+        Tone::Ground | Tone::Sunken | Tone::Card | Tone::Well => Vec::new(),
+        Tone::Raised | Tone::Panel if dark => Vec::new(),
+        Tone::Raised | Tone::Panel => vec![cast(1.0, 1.0, 0.04)],
         Tone::Floating if dark => vec![cast(1.0, 3.0, 0.30), cast(10.0, 28.0, 0.44)],
         Tone::Floating => vec![cast(1.0, 3.0, 0.06), cast(8.0, 24.0, 0.18)],
     }
@@ -278,7 +299,8 @@ pub fn primary(theme: &Theme) -> Fills {
 /// The quiet button, something else that can be done: a tone with no stroke, a step lit more than a row that is picked, so
 /// that one fill does for a pane and for what floats (a button has one colour, whatever it stands on).
 pub fn quiet(theme: &Theme) -> Fills {
-    Fills { fill: selected(theme, Tone::Raised), hover: pressed(theme, Tone::Raised), pressed: lit(theme, Tone::Raised, 0.20), ink: theme.text }
+    // The panel tone: the raised one to the bit, and on the Glass the panel's own see-through fill (build119).
+    Fills { fill: selected(theme, Tone::Panel), hover: pressed(theme, Tone::Panel), pressed: lit(theme, Tone::Panel, 0.20), ink: theme.text }
 }
 
 /// The fill of the one thing to do when it is pointed at and when it is pressed, from its fill at rest and the colour of what
@@ -379,9 +401,21 @@ pub fn edge_on(theme: &Theme, fill: Hsla) -> Hsla {
     edge_of(fill, theme.text)
 }
 
-/// The colour of the edge of a box filled with this tone: what `line` is to a divider.
+/// The colour of the edge of a box filled with this tone: what `line` is to a divider. On the Glass the edge of a well is its rim, the text's colour
+/// at the alpha that reads 3 : 1 on every surface the well is sunk into over the worst desktop (`GlassFills::rim`): a fill the desktop shows through
+/// has no fixed colour for a line of 7 per cent to be told from.
 pub fn edge(theme: &Theme, on: Tone) -> Hsla {
+    if theme.glass && on == Tone::Well {
+        return theme.glass_fills.rim;
+    }
     edge_on(theme, fill(theme, on))
+}
+
+/// The hairline of a panel of the Glass, the sidebar and the panels beside the panes: the edge of the design (`edge_on`, 7 per cent of the text
+/// mixed into the panel's own colour taken solid, 30 per cent where the system asks for Increase contrast), so a LIGHT line on a dark look and a
+/// DARK one on a light look, and one point wide (`edge_ring`).
+pub fn panel_edge(theme: &Theme, fill: Hsla) -> Hsla {
+    edge_on(theme, fill)
 }
 
 // ---- the picked tab ---------------------------------------------------------------------------------------------------
@@ -751,6 +785,41 @@ mod tests {
                 assert_eq!(hover(&glass, tone).a, 1.0, "{name}: hover on {tone:?}");
                 assert_eq!(selected(&glass, tone).a, 1.0, "{name}: selected on {tone:?}");
             }
+        }
+    }
+
+    // build119, t2: the old pin above stands as it was (the raised and the sunken tone are solid on the glass too). The new Glass has two tones of
+    // its own, a panel and a well: the raised and the sunken tone to the bit without the glass, and see-through on it with the alpha the glass gave
+    // each; the state of either keeps that alpha, and the edge of a well is the glass's rim.
+    #[test]
+    fn a_panel_and_a_well_are_the_raised_and_the_sunken_tone_until_the_glass_makes_them_see_through() {
+        for (name, theme) in themes() {
+            assert_eq!(fill(&theme, Tone::Panel), fill(&theme, Tone::Raised), "{name}: a panel is the raised tone");
+            assert_eq!(fill(&theme, Tone::Well), fill(&theme, Tone::Sunken), "{name}: a well is the sunken tone");
+            for step in [hover as fn(&Theme, Tone) -> Hsla, selected, pressed] {
+                assert_eq!(step(&theme, Tone::Panel), step(&theme, Tone::Raised), "{name}: a state of a panel is a state of the raised tone");
+                assert_eq!(step(&theme, Tone::Well), step(&theme, Tone::Sunken), "{name}: a state of a well is a state of the sunken tone");
+            }
+            assert_eq!(edge(&theme, Tone::Well), edge(&theme, Tone::Sunken), "{name}: the edge of a well");
+            assert_eq!(shadow(&theme, Tone::Panel), shadow(&theme, Tone::Raised), "{name}: a panel casts what the raised tone casts");
+            assert_eq!(shadow(&theme, Tone::Well), shadow(&theme, Tone::Sunken), "{name}: a well casts nothing");
+            let quiet_fills = quiet(&theme);
+            assert_eq!(quiet_fills.fill, selected(&theme, Tone::Raised), "{name}: the quiet button is the raised tone lit");
+            let glass = theme.glassy();
+            assert_eq!(fill(&glass, Tone::Raised), glass.raised, "{name}: the raised tone is solid on the glass");
+            assert_eq!(fill(&glass, Tone::Sunken), glass.sunken, "{name}: the sunken tone is solid on the glass");
+            assert_eq!(fill(&glass, Tone::Panel), glass.glass_fills.panel, "{name}: a panel has the glass's panel fill");
+            assert_eq!(fill(&glass, Tone::Well), glass.glass_fills.well, "{name}: a well has the glass's well fill");
+            assert!(fill(&glass, Tone::Panel).a < 1.0 && fill(&glass, Tone::Well).a < 1.0, "{name}: both let the desktop through");
+            for tone in Tone::SEE_THROUGH {
+                let alpha = fill(&glass, tone).a;
+                assert_eq!(hover(&glass, tone).a, alpha, "{name}: hover on {tone:?} keeps the alpha");
+                assert_eq!(selected(&glass, tone).a, alpha, "{name}: selected on {tone:?} keeps the alpha");
+                assert_eq!(pressed(&glass, tone).a, alpha, "{name}: pressed on {tone:?} keeps the alpha");
+            }
+            assert_eq!(edge(&glass, Tone::Well), glass.glass_fills.rim, "{name}: the edge of a well is the rim");
+            assert!(quiet(&glass).fill.a < 1.0, "{name}: the quiet button is see-through on the glass");
+            assert_eq!(quiet(&glass).ink, glass.text, "{name}: and its words are the text");
         }
     }
 

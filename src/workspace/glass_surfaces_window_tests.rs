@@ -1,0 +1,79 @@
+//! The Glass in the window (`build119`, t2): a window in Glass wears the fills of `glass_style.rs` (the sidebar, the panels and the wells are
+//! see-through, with the alpha each is given) and one in Classic wears none of them; and a window in Glass draws, with the tabs down the side, at the
+//! widths that a person has (200, 300, 410 and 860 points) without a fault. A window of GPUI's test platform; what is read is the theme the window
+//! wears and the names of what a frame draws.
+
+use super::*;
+use crate::config::InterfaceStyle;
+use crate::glass_style::{GLASS_DARK, GLASS_LIGHT, PANEL_DARK, PANEL_LIGHT, SIDE_DARK, SIDE_LIGHT, WELL_DARK, WELL_LIGHT};
+use crate::workspace::door_tests::{quiet_workspace, tab_of};
+use crate::workspace::popover_kit::{spots, window};
+use gpui_kit::test::TestWindowExt as _;
+use gpui_kit::TestAppContext;
+
+fn wear(cx: &mut TestAppContext, handle: gpui_kit::AnyWindowHandle, workspace: &Entity<Workspace>, style: InterfaceStyle) {
+    cx.update_window(handle, |_, window, cx| workspace.update(cx, |ws, cx| ws.set_interface_style(style, window, cx))).unwrap();
+    cx.run_until_parked();
+}
+
+fn size_to(cx: &mut TestAppContext, handle: gpui_kit::AnyWindowHandle, width: f32) {
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(gpui_kit::px(width), gpui_kit::px(700.0)));
+        window.bounds_changed(cx);
+        window.render_frame(cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+}
+
+#[gpui_kit::test]
+fn a_window_in_glass_wears_the_fills_of_the_table_and_one_in_classic_wears_none(cx: &mut TestAppContext) {
+    let (_guard, handle, workspace) = window(cx, quiet_workspace);
+    let theme = |cx: &mut TestAppContext| cx.update(|cx| workspace.read(cx).theme);
+    let classic = theme(cx);
+    assert!(!classic.glass, "a window starts in Classic");
+    assert_eq!(classic.glass_fills, crate::theme::GlassFills::none(), "Classic has no glass fill");
+    wear(cx, handle, &workspace, InterfaceStyle::Glass);
+    let glass = theme(cx);
+    assert!(glass.glass);
+    let dark = glass.appearance == Appearance::Dark;
+    let (pane, side, panel, well) = if dark { (GLASS_DARK, SIDE_DARK, PANEL_DARK, WELL_DARK) } else { (GLASS_LIGHT, SIDE_LIGHT, PANEL_LIGHT, WELL_LIGHT) };
+    assert!((glass.card.a - pane).abs() < 1e-6 && glass.bar == glass.card, "the pane and the strip keep the alpha the glass always had");
+    assert!((glass.glass_fills.side.a - side).abs() < 1e-6, "the sidebar: {:?}", glass.glass_fills.side);
+    assert!((glass.glass_fills.panel.a - panel).abs() < 1e-6, "the panels: {:?}", glass.glass_fills.panel);
+    assert!((glass.glass_fills.well.a - well).abs() < 1e-6, "the wells: {:?}", glass.glass_fills.well);
+    assert!(glass.glass_fills.rim.a > 0.0 && glass.glass_fills.top.a > 0.0, "the line of a well and the lighter top edge are there");
+    // Back to Classic: the fills are gone and the theme is the one the window began in.
+    wear(cx, handle, &workspace, InterfaceStyle::Classic);
+    assert_eq!(theme(cx), classic, "Classic is what it was");
+}
+
+#[gpui_kit::test]
+fn a_window_in_glass_with_the_tabs_down_the_side_draws_at_every_width_and_the_style_moves_nothing(cx: &mut TestAppContext) {
+    let (_guard, handle, workspace) = window(cx, |window, cx| {
+        let mut ws = quiet_workspace(window, cx);
+        ws.config.tabs = crate::config::TabsLayout::Vertical;
+        tab_of(&mut ws, &[1], "shell", window, cx);
+        ws.active = 0;
+        ws
+    });
+    // The boxes of the sidebar and of the panes at each width, in each style: the Glass is a fill and a line, and takes no room.
+    let mut seen: Vec<(f32, InterfaceStyle, Vec<(String, [f32; 4])>)> = Vec::new();
+    for width in [1440.0, 860.0, 410.0, 300.0, 200.0] {
+        for style in [InterfaceStyle::Classic, InterfaceStyle::Glass, InterfaceStyle::Classic, InterfaceStyle::Glass] {
+            wear(cx, handle, &workspace, style);
+            size_to(cx, handle, width);
+            let mut boxes: Vec<_> = spots(cx, handle, "side").into_iter().chain(spots(cx, handle, "pane")).map(|(name, rect)| (name, rect)).collect();
+            boxes.sort_by(|a, b| a.0.cmp(&b.0));
+            assert!(boxes.iter().any(|(name, _)| name == "sidebar"), "{style:?} at {width}: the sidebar is drawn: {boxes:?}");
+            seen.push((width, style, boxes));
+        }
+    }
+    for pair in seen.windows(2) {
+        let (before, after) = (&pair[0], &pair[1]);
+        if before.0 == after.0 && before.1 != after.1 {
+            assert_eq!(before.2, after.2, "at {}: {:?} and {:?} are laid out the same", before.0, before.1, after.1);
+        }
+    }
+}

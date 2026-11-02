@@ -102,7 +102,9 @@ impl Workspace {
             .flex()
             .flex_col()
             .rounded(px(CARD_RADIUS))
-            .tone(&theme, Tone::Raised)
+            .tone(&theme, Tone::Panel)
+            // On the Glass a panel is see-through (the raised tone with the alpha the glass gives it) and has the hairline that tells where it ends.
+            .when(theme.glass, |card| card.edged(crate::design::panel_edge(&theme, gpui_kit::Hsla { a: 1.0, ..theme.glass_fills.panel })))
     }
 
     /// The sessions of the project, a panel at the left of the panes, after the sidebar when there is one. Its head is two rows: the

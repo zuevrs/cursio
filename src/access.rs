@@ -16,7 +16,8 @@
 //! next start, which REFERENCE.md says.
 //!
 //! A picture that is drawn offscreen, a test, and every system but macOS read all of them as off, so that a picture or a test
-//! never depends on the settings of the Mac it ran on.
+//! never depends on the settings of the Mac it ran on. (A script of the offscreen build may be TOLD what the system would say, by
+//! `CURSIO_ACCESS`: `read` has it, for the pictures of Reduce transparency and of a firm edge; a test never reads it.)
 
 use crate::config::ReduceMotion;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
@@ -30,7 +31,9 @@ pub struct Display {
     pub reduce_transparency: bool,
 }
 
-/// Asks the system. It says nothing is asked for offscreen, in a test, and on a system that has no such switch.
+/// Asks the system. It says nothing is asked for offscreen, in a test, and on a system that has no such switch. The one exception is a picture
+/// that is drawn by a script of the offscreen build, which can be TOLD what the system would say (`display_of_words`, `CURSIO_ACCESS`): the
+/// pictures of the style picker under Reduce transparency and of a firm edge are made so. Nothing of the app reads that variable.
 pub fn read() -> Display {
     #[cfg(all(target_os = "macos", not(feature = "offscreen")))]
     {
@@ -39,7 +42,19 @@ pub fn read() -> Display {
             return Display { increase_contrast, reduce_transparency };
         }
     }
+    if cfg!(all(feature = "offscreen", not(test))) {
+        if let Ok(words) = std::env::var("CURSIO_ACCESS") {
+            return display_of_words(&words);
+        }
+    }
     Display::default()
+}
+
+/// What the words `reduce-transparency` and `increase-contrast` (in any order, apart by commas or spaces) say of the system; any other word says
+/// nothing.
+pub fn display_of_words(words: &str) -> Display {
+    let said = |word: &str| words.split([',', ' ']).any(|said| said == word);
+    Display { increase_contrast: said("increase-contrast"), reduce_transparency: said("reduce-transparency") }
 }
 
 /// Whether the file's word or the system's switch makes the window move less: the file's `on` and `off` win, and `auto` is what
@@ -118,6 +133,17 @@ mod tests {
             assert!(!motion_reduced(ReduceMotion::Off, system), "off, system {system}");
             assert_eq!(motion_reduced(ReduceMotion::Auto, system), system, "auto, system {system}");
         }
+    }
+
+    #[test]
+    fn a_picture_can_be_told_what_the_system_would_say_and_a_word_it_does_not_know_says_nothing() {
+        assert_eq!(display_of_words(""), Display::default());
+        assert_eq!(display_of_words("reduce-transparency"), Display { increase_contrast: false, reduce_transparency: true });
+        assert_eq!(display_of_words("increase-contrast reduce-transparency"), Display { increase_contrast: true, reduce_transparency: true });
+        assert_eq!(display_of_words("increase-contrast,sparkle"), Display { increase_contrast: true, reduce_transparency: false });
+        assert_eq!(display_of_words("Reduce-Transparency"), Display::default(), "the words are in lower case");
+        // In a test the system is never asked, and no variable is read: a test never depends on the Mac it ran on.
+        assert_eq!(read(), Display::default());
     }
 
     #[test]
