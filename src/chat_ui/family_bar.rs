@@ -83,13 +83,15 @@ impl ChatView {
         self.family.fields.values().cloned().collect()
     }
 
-    /// How many of the panes that this chat started are at work or ask the person something now, whether one of them asks, and whether the last start was
-    /// refused by the caps: what the chip `Agents` of the row over the field counts of them (a pane that is over, done or failed, has nothing to say there: the
-    /// Sessions panel and the Board have it; a refusal has, for it is the head of the card).
-    pub(super) fn family_counts(&self, cx: &App) -> (usize, bool, bool) {
+    /// How many of the panes that this chat started are at work or ask the person something now, whether one of them asks, whether the last start was
+    /// refused by the caps, and how many of its panes are open at all: what the chip `Agents` of the row over the field counts of them. A pane that is over,
+    /// done or failed is not counted as at work (the chip says `Agents 2` for the two that run), but while it is open it keeps the chip (`Agents`, no
+    /// count, no dot): the card of the family is where its Open and Stop buttons, its answer and the sum of what it cost are, and a Manager whose helpers
+    /// have all finished still has to reach them. A refusal has a chip too, for it is the head of the card.
+    pub(super) fn family_counts(&self, cx: &App) -> (usize, bool, bool, usize) {
         let bar = self.family.source.as_ref().map(|source| source(cx)).unwrap_or_default();
         let running = bar.kids.iter().filter(|kin| matches!(kin.look, Look::Working | Look::Waiting)).count();
-        (running, bar.asking() > 0, bar.refused.is_some())
+        (running, bar.asking() > 0, bar.refused.is_some(), bar.kids.len())
     }
 
     fn toggle_family(&mut self, cx: &mut Context<Self>) {

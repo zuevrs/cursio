@@ -103,7 +103,7 @@ impl ChatView {
         // say it is the one that is asked.
         let mut acts = self.pills_above(working, cx);
         let plan = self.plan_strip(self.pills.foot.hold.is_open(Kind::Plan) && !asking, cx);
-        let (family_running, family_asks, family_refused) = self.family_counts(cx);
+        let (family_running, family_asks, family_refused, family_open) = self.family_counts(cx);
         let running = self.subagents_running(cx) + family_running;
         let queued = self.queued_lines(cx).0.len();
         let files_up = self.pills.foot.hold.is_open(Kind::Files) && !asking;
@@ -111,7 +111,7 @@ impl ChatView {
         let facts = Facts {
             plan: plan.facts,
             goal: plan.goal,
-            agents: foot_row::AgentsFacts { running, asks: family_asks, refused: family_refused, listed: self.subagents_listed(cx) },
+            agents: foot_row::AgentsFacts { running, asks: family_asks, refused: family_refused, listed: self.subagents_listed(cx) || family_open > 0 },
             queued,
             files: files.len(),
             error: error.is_some(),

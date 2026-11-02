@@ -640,6 +640,9 @@ pub(super) struct HistoryRail {
     /// frame drew it (the wash is put from there).
     flash: Option<Flash>,
     origin: Rc<Cell<(f32, f32)>>,
+    /// The size of the transcript as the last paint measured it, written by the paint itself: `room` is what the rail was told after the frame (an effect that
+    /// waits for the frame to end), and the row over the field plans its chips by the width of the frame that was drawn last, not by the one before it.
+    measured: Rc<Cell<Option<(f32, f32)>>>,
 }
 
 /// The message that a press went to, as an index into `marks`, and the message that was read when the press was made.
@@ -703,6 +706,7 @@ impl HistoryRail {
             picked: None,
             flash: None,
             origin: Rc::default(),
+            measured: Rc::default(),
         })
     }
 
@@ -754,7 +758,7 @@ impl HistoryRail {
     /// How wide and how high the Thread's list was drawn at the last frame, in points: what the row over the field plans its chips by (`foot_chips`),
     /// and how high its card may stand. None before the first frame.
     pub(super) fn room(&self) -> Option<(f32, f32)> {
-        self.room
+        self.measured.get().or(self.room)
     }
 
     /// The Thread lays its rows out again, because the room they give the strip is not what it was. Asked for after the frame that is being
@@ -913,10 +917,12 @@ impl HistoryRail {
         let (rail, spans, list) = (cx.entity().downgrade(), self.spans.clone(), self.list.clone());
         let (marks, says, told) = (self.marks.clone(), self.says.clone(), self.told);
         let (room_then, reading_then, this_pressed, origin) = (self.room, self.reading, self.pressed, self.origin.clone());
+        let measured = self.measured.clone();
         canvas(
             move |bounds, _, cx| {
                 let room = (f32::from(bounds.size.width), f32::from(bounds.size.height));
                 origin.set((f32::from(bounds.origin.x), f32::from(bounds.origin.y)));
+                measured.set(Some(room));
                 let scrolled_up = list.read(cx).is_scrolled_up();
                 let reading = {
                     let spans = spans.borrow();
