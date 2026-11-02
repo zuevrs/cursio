@@ -251,16 +251,20 @@ impl Workspace {
         // its first row, and the bar names the tab in front only when its list does not (the eye lists what is going on,
         // and a shell is not that): what the bar keeps is the project, the files, the search and the settings.
         // A window too narrow for the column has none (`sidebar::WINDOW_LEAST`): the tabs are along the top then, as when the setting says so.
-        let vertical = self.vertical() && left > 0.0;
+        let window_width = f32::from(crate::scale::viewport(window).width);
+        // A list that hides itself (`tabs_hide`) is not at the left, but the tabs are not in the strip either: the bar names the tab in front
+        // where the list was, and has the button that brings the drawer (`list_toggle`) where the strip has the layout button.
+        let hides = self.list_hides(window_width);
+        let vertical = self.vertical() && (left > 0.0 || hides);
         let draw_strip = strip_is_drawn(vertical, self.gallery);
         let top = crate::sidebar::top(vertical, left > 0.0, self.front_is_listed(cx));
         let front = top.front_in_bar.then(|| self.render_front_tab(left == 0.0, cx));
 
         let sessions_toggle = self.sessions_toggle(cx);
         // The strip has the layout button, after the sessions' toggle, in a window that the list could be drawn in.
-        let window_width = f32::from(crate::scale::viewport(window).width);
         let layout_button = draw_strip && layout_button_drawn(window_width);
         let layout_toggle = layout_button.then(|| self.layout_toggle(cx));
+        let list_toggle = hides.then(|| self.list_toggle(cx));
         let agents = self.agents(cx);
         let (host, pinned_row, strip_row, has_pins, no_room, hidden, more_before, more_after) = if draw_strip {
             // The machines are told apart only when there is more than one: with this Mac alone a chip would say its name to nobody.
@@ -728,7 +732,7 @@ impl Workspace {
         // sides of it); the right side then keeps what the rest is wide enough for.
         let taken = pad_left
             + if top.sessions_in_sidebar { 0.0 } else { controls::ICON_BUTTON + controls::SM }
-            + if layout_button { controls::ICON_BUTTON + controls::SM } else { 0.0 }
+            + if layout_button || hides { controls::ICON_BUTTON + controls::SM } else { 0.0 }
             + if draw_strip { tabs::ALL_TABS_ROOM + controls::ICON_BUTTON + controls::SM } else { 0.0 }
             // The mark that a newer Cursio or agent is out (`update_notice`): a dot and a word, or the dot alone in a window under 480 points.
             + update_notice::mark_room(self.update_mark_count(), window_width)
@@ -760,6 +764,7 @@ impl Workspace {
             })
             .when(!top.sessions_in_sidebar, |this| this.child(sessions_toggle))
             .children(layout_toggle)
+            .children(list_toggle)
             // The machines, only when there is more than one to tell apart.
             .when(draw_strip, |this| {
                 this.children(host)

@@ -158,6 +158,9 @@ pub(super) struct SidebarState {
     pub(super) numbers: super::tab_numbers::Numbers,
     /// The icons that hop (`tab_bounce`, `tab_bounce.rs`): in memory, never saved.
     pub(super) bounces: super::tab_bounce::Bounces,
+    /// What the window keeps of the drawer while the list hides itself (`tabs_hide = "auto"`, `sidebar_hide.rs`): the one rule that says whether
+    /// it is up, the clock that ends it, and the cards of tabs that hold it.
+    pub(super) hiding: super::sidebar_hide::Hiding,
 }
 
 /// A sidebar that came or went: the width it had and has now (none is 0), and which time it was.
@@ -215,6 +218,7 @@ impl SidebarState {
             idle: Default::default(),
             numbers: Default::default(),
             bounces: Default::default(),
+            hiding: super::sidebar_hide::Hiding::new(),
         }
     }
 
@@ -459,6 +463,10 @@ impl Workspace {
         if self.sidebar.away {
             return 0.0;
         }
+        // A list that hides itself is not in the layout either: the panes have its room and its drawer lies over them (`sidebar_hide.rs`).
+        if self.list_hides(window_width) {
+            return 0.0;
+        }
         model::width(window_width, self.vertical(), self.sidebar.width)
     }
 
@@ -466,7 +474,9 @@ impl Workspace {
     /// when they are along the top. The keys that go to the next tab, or to the
     /// third, count along this and not along the tabs, which the list has regrouped by project.
     pub(super) fn listed_tabs(&self, window: &Window, cx: &gpui_kit::App) -> Option<Vec<usize>> {
-        if self.side_width(f32::from(crate::scale::viewport(window).width)) == 0.0 {
+        let width = f32::from(crate::scale::viewport(window).width);
+        // A list that hides is still what orders the tabs for the keys: it is only not on the screen.
+        if self.side_width(width) == 0.0 && !self.list_hides(width) {
             return None;
         }
         let rows = self.sidebar_rows(cx);
@@ -479,6 +489,8 @@ impl Workspace {
         // A list that a swipe put away belongs to the layout that is gone: the new one starts with its tabs where it puts them.
         self.sidebar.away = false;
         self.sidebar.swipe.forget();
+        // The drawer belongs to the layout that is gone as well.
+        self.sidebar.hiding.forget();
         // The strip comes back where it was left: what room it has is looked at again.
         self.strip_seen = (0.0, 0, false);
         self.strip_settling = true;
@@ -912,7 +924,11 @@ impl Workspace {
             });
         // A tab that knows something about itself has a card for that when it is rested on, which has all of it (never while a menu of the
         // tabs is open: the menu and the card are never up together).
-        let card = (!renaming && !menu_open).then(|| self.facts_card(ix, row.title.clone(), Some(row.second.clone()), cx)).flatten();
+        // While the list hides, an open card counts as the drawer's own: the pointer goes onto it, over the panes, and the drawer stays.
+        let card = (!renaming && !menu_open)
+            .then(|| self.facts_card(ix, row.title.clone(), Some(row.second.clone()), cx))
+            .flatten()
+            .map(|build| self.counted_card(build));
         let body = div()
             .id(("side-tab", id))
             .group(group)
@@ -1344,6 +1360,20 @@ impl Workspace {
     /// The sidebar: the eye over a list of the machines and their tabs, and the way to a new tab under it. It takes the
     /// left of the window from top to bottom, so that the traffic lights are on it.
     pub(super) fn render_sidebar(&self, width: f32, window: &mut Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        let bar = self.side_column(width, false, window, cx);
+        match self.sidebar.sway.filter(|_| widgets::moves()) {
+            Some(sway) => widgets::eased(true, bar, ("sidebar-fades", sway.serial), widgets::MOTION, move |bar, done| {
+                let (clear, shift) = sidebar_look(sway.to > 0.0, done);
+                bar.opacity(clear).left(px(shift))
+            }),
+            None => bar.into_any_element(),
+        }
+    }
+
+    /// The column of the list at `width`: the first row, the rows of the tabs, the Sessions section where it is shared, the foot and the edge
+    /// that makes it wider. The list in the layout is this (`render_sidebar`, which eases it in and out); the drawer of a hidden list is the same
+    /// column laid over the panes (`in_drawer`: its first row has the button that puts the drawer away where the list has the layout button).
+    pub(super) fn side_column(&self, width: f32, in_drawer: bool, window: &mut Window, cx: &mut Context<Self>) -> gpui_kit::Div {
         let theme = self.theme;
         let overview_open = self.overview.as_ref().is_some_and(|ov| ov.closing.is_none());
         let draw_rows = bar::sidebar_rows_drawn(true, overview_open, self.gallery);
@@ -1599,7 +1629,16 @@ impl Workspace {
             .child(div().absolute().top_0().left_0().size_full().on_mouse_down(MouseButton::Left, drag_window))
             // Rex's first row: the button of the sessions at the left, the layout button after it (the way back to the tabs along the
             // top, in the place where the strip has the way here) and the eye at the right, so that the bar over the panes has none.
-            .child(div().flex().items_center().gap(px(controls::SM)).child(self.sessions_toggle(cx)).child(self.layout_toggle(cx)))
+            // In the drawer of a hidden list the second button is the one that puts the drawer away: it stands where the bar's own button
+            // for the drawer is (the drawer covers the bar there), so a press in that place never flips the layout by mistake.
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(controls::SM))
+                    .child(self.sessions_toggle(cx))
+                    .child(if in_drawer { self.list_toggle(cx).into_any_element() } else { self.layout_toggle(cx).into_any_element() }),
+            )
             .child(eye);
         let foot = div().flex_none().h(px(FOOT)).px(px(14.0)).flex().items_center().child(probe::named(
             controls::icon_button("new-tab", assets::PLUS, theme)
@@ -1695,7 +1734,7 @@ impl Workspace {
                 ),
             || "side-edge".to_string(),
         );
-        let bar = probe::named(
+        probe::named(
             div()
                 .absolute()
                 .top_0()
@@ -1727,14 +1766,7 @@ impl Workspace {
                 })
                 .child(edge),
             || "sidebar".to_string(),
-        );
-        match self.sidebar.sway.filter(|_| widgets::moves()) {
-            Some(sway) => widgets::eased(true, bar, ("sidebar-fades", sway.serial), widgets::MOTION, move |bar, done| {
-                let (clear, shift) = sidebar_look(sway.to > 0.0, done);
-                bar.opacity(clear).left(px(shift))
-            }),
-            None => bar.into_any_element(),
-        }
+        )
     }
 
     /// The tab in front as the bar says it, at its left, where the strip would have been: its mark, its name, and where it
@@ -1964,7 +1996,8 @@ impl Workspace {
                 // Beside the list in the sidebar; where the menu itself was asked for in the strip.
                 let at = match asked_at {
                     Some(x) if !self.vertical() => crate::scale::design(x),
-                    _ => self.side_width(f32::from(crate::scale::viewport(window).width)) + 24.0,
+                    // The drawer of a hidden list is the list there (`list_width`: the column's width, or the drawer's).
+                    _ => self.list_width(f32::from(crate::scale::viewport(window).width)) + 24.0,
                 };
                 self.open_mark_menu(pane, at, window, cx);
             }
@@ -2041,6 +2074,10 @@ impl Workspace {
             if self.sidebar.activity { ", activity" } else { "" },
             model::unread(&rows)
         );
+        // A list that hides itself says whether its drawer is up and what brought it, for a script that waits for it (`sidebar_hide.rs`).
+        if self.tabs_hide_on() {
+            out.push_str(&format!("  {}\n", self.describe_hiding()));
+        }
         // How far the list is scrolled and how far it can be, as the last frame left it: whether the open row was brought into view.
         out.push_str(&format!(
             "  list: scrolled {:.0} of {:.0}\n",

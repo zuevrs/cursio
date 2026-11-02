@@ -226,7 +226,7 @@ impl SettingsView {
             Pick::SidebarSwipe,
             cx,
         );
-        let hide_list = self.switch("tabs-hide", config.tabs_hide == config::TabsHide::Auto, tabs_hide_pick, cx);
+        let hide_list = self.switch("hide-tab-list", config.tabs_hide == config::TabsHide::Auto, tabs_hide_pick, cx);
         let keep_awake = self.segments(
             "keep-awake",
             &[("Off", config::KeepAwake::Off), ("While agents work", config::KeepAwake::WhileWorking)],

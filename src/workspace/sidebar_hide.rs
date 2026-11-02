@@ -1,0 +1,520 @@
+//! The window's side of the tab list that hides itself (`tabs_hide = "auto"`, `build124` t3). `crate::sidebar::hide` is the one rule that says
+//! whether the drawer is up; this feeds it the pointer, the clock and what the window knows, draws the drawer over the panes, and does what
+//! its answer asks.
+//!
+//! With the setting on and the tabs in the list, the list is not in the layout at all: `side_width` is 0, so the panes have its room and
+//! glide into it as they do when a swipe puts the list away (`follow_sidebar`), and the bar names the tab in front where the list was (the
+//! strip of tabs is not drawn). The drawer is the same column that the list is (`side_column`), laid over the panes at the width the person
+//! dragged: the panes do not move for it. It comes with the pointer at the left edge of the window, with the list button of the bar, with F6
+//! and with the swipe; it goes 400 ms after the pointer has left it, at once on Escape or a press in a pane, and never while a menu of a tab,
+//! a rename, a tab that is carried or the card of a tab is open.
+//!
+//! The ears are one layer of the frame that paints nothing and hears the pointer in the capture phase, as the swipe's ear hears the wheel, so
+//! no pane and no card that occludes can hide the pointer from it; it stops nothing. With the setting off there is no layer at all.
+
+use super::*;
+use crate::config::{DockCounts, TabsHide};
+use crate::design::{self, Tone};
+use crate::sidebar::hide::{self, Drawer, Moment};
+use crate::sidebar::{self as model};
+use gpui_kit::{AnyElement, AnyView, MouseExitEvent, Pixels, Point};
+
+/// How the drawer last came or went: where it was then (0 is away, 1 is all out), where it goes, and when it began. It is kept after the
+/// moment is over, and goes with the next one.
+#[derive(Clone, Copy, Debug)]
+struct Glide {
+    from: f32,
+    to: f32,
+    since: Instant,
+}
+
+impl Glide {
+    /// How far out the drawer is at `now`.
+    fn at(self, now: Instant) -> f32 {
+        let done = now.saturating_duration_since(self.since).as_secs_f32() / widgets::MOTION.as_secs_f32();
+        self.from + (self.to - self.from) * widgets::settle_in_out(done.clamp(0.0, 1.0))
+    }
+
+    /// Whether its time is over.
+    fn over(self, now: Instant) -> bool {
+        now.saturating_duration_since(self.since) >= widgets::MOTION
+    }
+}
+
+/// What the last pointer event or frame knew of the window that the timer and the next frame need again.
+#[derive(Clone, Copy, Debug, Default)]
+pub(super) struct View {
+    /// How wide the window is, in points.
+    width: f32,
+    /// The window is in front.
+    active: bool,
+}
+
+/// What the window keeps of the drawer.
+pub(super) struct Hiding {
+    /// The rule's state: whether it is up, what brought it, where the pointer is.
+    pub(super) drawer: Drawer,
+    view: View,
+    /// A button was down at the last event of the pointer.
+    pressed: bool,
+    /// The place of the last event was one where no program had the mouse.
+    free: bool,
+    /// How many cards of tabs are open: each holds the drawer while the pointer is on it, over the panes.
+    pub(super) cards: Rc<Cell<usize>>,
+    /// The timer that ends the 400 ms; none while no clock runs.
+    timer: Option<Task<()>>,
+    /// Whether the last frame drew the drawer as up.
+    was_up: bool,
+    glide: Option<Glide>,
+}
+
+impl Hiding {
+    pub(super) fn new() -> Self {
+        Hiding {
+            drawer: Drawer::default(),
+            view: View::default(),
+            pressed: false,
+            free: true,
+            cards: Rc::default(),
+            timer: None,
+            was_up: false,
+            glide: None,
+        }
+    }
+
+    /// Everything the setting being off, or a window too narrow for the list, leaves behind.
+    pub(super) fn forget(&mut self) {
+        self.drawer = Drawer::default();
+        self.timer = None;
+        self.was_up = false;
+        self.glide = None;
+    }
+}
+
+/// One card of a tab that is open: it holds the drawer for as long as it lives.
+struct OpenCard(Rc<Cell<usize>>);
+
+impl OpenCard {
+    fn new(cards: &Rc<Cell<usize>>) -> Self {
+        cards.set(cards.get() + 1);
+        OpenCard(cards.clone())
+    }
+}
+
+impl Drop for OpenCard {
+    fn drop(&mut self) {
+        self.0.set(self.0.get().saturating_sub(1));
+    }
+}
+
+/// The view that a tab's card is shown in while it counts as open: the card itself, and the count.
+struct CountedCard {
+    card: AnyView,
+    _open: OpenCard,
+}
+
+impl Render for CountedCard {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        self.card.clone()
+    }
+}
+
+/// What the window says of itself to the ear.
+fn view_of(window: &Window) -> View {
+    View { width: f32::from(crate::scale::viewport(window).width), active: window.is_window_active() }
+}
+
+impl Workspace {
+    /// Whether the setting asks for a list that hides: it is on and the tabs are in the list.
+    pub(super) fn tabs_hide_on(&self) -> bool {
+        self.config.tabs_hide == TabsHide::Auto && self.vertical()
+    }
+
+    /// Whether the list is hidden in a window this wide: the setting is on and the list would have room (a window under 480 points has the
+    /// strip, whatever the setting says).
+    pub(super) fn list_hides(&self, window_width: f32) -> bool {
+        self.tabs_hide_on() && model::width(window_width, true, self.sidebar.width) > 0.0
+    }
+
+    /// How wide the list is on the screen, in the layout or as the drawer: nothing while it is hidden and the drawer is not up.
+    pub(super) fn list_width(&self, window_width: f32) -> f32 {
+        if self.list_hides(window_width) {
+            if self.sidebar.hiding.drawer.is_up() { model::width(window_width, true, self.sidebar.width) } else { 0.0 }
+        } else {
+            self.side_width(window_width)
+        }
+    }
+
+    /// Whether something covers the window so that the drawer neither comes nor stays: the palette, the overview, a sheet, a viewer, the
+    /// browser's window. The menu of a tab and the menu of the mark are the drawer's own and are not here.
+    pub(super) fn covers_the_window(&self) -> bool {
+        self.palette.is_some()
+            || self.overview.is_some()
+            || self.gallery
+            || self.viewer.is_some()
+            || self.task.is_some()
+            || self.pick.is_some()
+            || self.schedules_open.is_some()
+            || self.pane_menu.is_some()
+            || self.files_menu.is_some()
+            || self.browser.window_open
+            || self.update_covered()
+    }
+
+    /// Whether something that belongs to the drawer is open, so that it stays: the menu of a tab, the menu of its mark, a rename, a tab or
+    /// a pane that is carried, the drawer's own edge or divider being dragged, the card of a tab.
+    fn drawer_is_held(&self, cx: &gpui_kit::App) -> bool {
+        self.sidebar.menu.is_some()
+            || self.mark_menu.is_some()
+            || self.renaming.is_some()
+            || self.sidebar.carry.is_some()
+            || self.edge_is_dragged()
+            || self.sidebar.hiding.cards.get() > 0
+            || cx.has_active_drag()
+    }
+
+    /// The question of the rule, with what the window knows now.
+    fn hide_moment(&self, cx: &gpui_kit::App) -> Moment {
+        let hiding = &self.sidebar.hiding;
+        Moment {
+            width: model::width(hiding.view.width, true, self.sidebar.width),
+            top: BAR_HEIGHT,
+            free: hiding.free && hiding.view.active,
+            pressed: hiding.pressed,
+            held: self.drawer_is_held(cx),
+            covered: self.covers_the_window(),
+        }
+    }
+
+    // ---- the ears ----------------------------------------------------------------------------------------------------------------------------
+
+    /// The ear of the drawer for the frame that is drawn: a layer that paints nothing and puts up three listeners in the capture phase (the
+    /// pointer moves, a button goes down, the pointer leaves the window), and none at all where there is nothing to hear.
+    pub(super) fn hide_ears(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if !self.tabs_hide_on() {
+            return None;
+        }
+        let this = cx.weak_entity();
+        Some(
+            canvas(
+                |_, _, _| {},
+                move |_, (), window, _| {
+                    let moved = this.clone();
+                    window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
+                        if phase.capture() {
+                            let (at, pressed, view) = (event.position, event.pressed_button.is_some(), view_of(window));
+                            let _ = moved.update(cx, |workspace, cx| workspace.hear_pointer(Some(at), pressed, view, cx));
+                        }
+                    });
+                    let pressed = this.clone();
+                    window.on_mouse_event(move |event: &MouseDownEvent, phase, window, cx| {
+                        if phase.capture() {
+                            let (at, view) = (event.position, view_of(window));
+                            let _ = pressed.update(cx, |workspace, cx| workspace.hear_press(at, view, cx));
+                        }
+                    });
+                    let left = this.clone();
+                    window.on_mouse_event(move |_: &MouseExitEvent, phase, window, cx| {
+                        if phase.capture() {
+                            let view = view_of(window);
+                            let _ = left.update(cx, |workspace, cx| workspace.hear_pointer(None, false, view, cx));
+                        }
+                    });
+                },
+            )
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full()
+            .into_any_element(),
+        )
+    }
+
+    /// The pointer moved, or left the window (`None`).
+    fn hear_pointer(&mut self, at: Option<Point<Pixels>>, pressed: bool, view: View, cx: &mut Context<Self>) {
+        if !self.tabs_hide_on() {
+            self.sidebar.hiding.forget();
+            return;
+        }
+        let place = at.map(|at| (crate::scale::design(f32::from(at.x)), crate::scale::design(f32::from(at.y))));
+        // The edge is the window's own margin (`INSET`), which no pane covers; a program that has the mouse is asked all the same, for a
+        // layout in which a pane would reach it.
+        let free = match at {
+            Some(at) if hide::at_edge(place, BAR_HEIGHT) => !self.program_has_the_mouse(at, cx),
+            _ => true,
+        };
+        let hiding = &mut self.sidebar.hiding;
+        hiding.view = view;
+        hiding.pressed = pressed;
+        hiding.free = free;
+        hiding.drawer.point(place);
+        self.settle_the_drawer(cx);
+    }
+
+    /// A button went down: a press anywhere but in the drawer puts it away at once. The press goes on to what is under it.
+    fn hear_press(&mut self, at: Point<Pixels>, view: View, cx: &mut Context<Self>) {
+        if !self.tabs_hide_on() {
+            return;
+        }
+        let hiding = &mut self.sidebar.hiding;
+        hiding.view = view;
+        hiding.drawer.point(Some((crate::scale::design(f32::from(at.x)), crate::scale::design(f32::from(at.y)))));
+        let moment = self.hide_moment(cx);
+        let was = self.sidebar.hiding.drawer.is_up();
+        self.sidebar.hiding.drawer.press(&moment);
+        if was != self.sidebar.hiding.drawer.is_up() {
+            cx.notify();
+        }
+        self.arm_the_drawer_timer(cx);
+    }
+
+    /// The rule asked again, after a pointer event or when the timer ends: the window is drawn again when what is on show changes.
+    fn settle_the_drawer(&mut self, cx: &mut Context<Self>) {
+        let moment = self.hide_moment(cx);
+        let was = self.sidebar.hiding.drawer.is_up();
+        let up = self.sidebar.hiding.drawer.settle(&moment, widgets::now());
+        if up != was {
+            cx.notify();
+        }
+        self.arm_the_drawer_timer(cx);
+    }
+
+    /// The timer of the 400 ms: set while a clock runs (the pointer is away from a drawer it brought and nothing holds it), put down when
+    /// none does. A timer that is set is not set again at each move of the pointer: when it ends the rule is asked, and a time that is not
+    /// yet over sets it again for what is left.
+    fn arm_the_drawer_timer(&mut self, cx: &mut Context<Self>) {
+        let hiding = &mut self.sidebar.hiding;
+        let Some(left) = hiding.drawer.leaves_in(widgets::now()) else {
+            hiding.timer = None;
+            return;
+        };
+        if hiding.timer.is_some() {
+            return;
+        }
+        hiding.timer = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(left + Duration::from_millis(20)).await;
+            let _ = this.update(cx, |this, cx| {
+                this.sidebar.hiding.timer = None;
+                this.settle_the_drawer(cx);
+            });
+        }));
+    }
+
+    /// Escape, before it goes to whoever has the keyboard (the root hears it in the capture phase): it puts the drawer away, unless a menu
+    /// or a rename of the drawer's is open, which Escape is for. It is the drawer's then and goes no further, so a program in the pane (an
+    /// agent that Escape interrupts, vim) is not sent a key that only meant "put the list away". The keyboard goes back to the pane if it was
+    /// on the list: a stop that is not drawn hears nothing.
+    pub(super) fn hide_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let m = &event.keystroke.modifiers;
+        if event.keystroke.key != "escape" || m.control || m.alt || m.platform || m.shift || m.function {
+            return;
+        }
+        if !self.sidebar.hiding.drawer.is_up() || self.sidebar.menu.is_some() || self.mark_menu.is_some() || self.renaming.is_some() {
+            return;
+        }
+        let moment = self.hide_moment(cx);
+        self.sidebar.hiding.drawer.put_away(&moment);
+        if self.rail_has_keys(window, cx) {
+            self.focus_current(window, cx);
+        }
+        cx.stop_propagation();
+        cx.notify();
+    }
+
+    // ---- the doors of a hand -----------------------------------------------------------------------------------------------------------------
+
+    /// The list button of the bar: the drawer comes, or goes when it is up.
+    pub(super) fn toggle_the_drawer(&mut self, cx: &mut Context<Self>) {
+        let moment = self.hide_moment(cx);
+        self.sidebar.hiding.drawer.toggle(&moment);
+        cx.notify();
+    }
+
+    /// A key or the swipe asks for the drawer.
+    pub(super) fn bring_the_drawer(&mut self, cx: &mut Context<Self>) {
+        self.sidebar.hiding.drawer.bring();
+        cx.notify();
+    }
+
+    /// The drawer is put away at once (the keyboard left the list, a tab was chosen with a key): nothing when it is not up.
+    pub(super) fn put_the_drawer_away(&mut self, cx: &mut Context<Self>) {
+        if !self.sidebar.hiding.drawer.is_up() {
+            return;
+        }
+        let moment = self.hide_moment(cx);
+        self.sidebar.hiding.drawer.put_away(&moment);
+        self.sidebar.menu = None;
+        cx.notify();
+    }
+
+    /// The key `tabs_hide` was changed: what the old way had is let go (the list that a swipe put away, the drawer, the menu of a tab) and the
+    /// panes glide to the room they have now.
+    pub(super) fn tabs_hide_changed(&mut self, _now: TabsHide, cx: &mut Context<Self>) {
+        self.sidebar.hiding.forget();
+        self.sidebar.away = false;
+        self.sidebar.swipe.forget();
+        self.sidebar.menu = None;
+        cx.notify();
+    }
+
+    // ---- the frame ---------------------------------------------------------------------------------------------------------------------------
+
+    /// Looked at in each frame before it is drawn: what the rule says for this frame, and the glide of the drawer. It gives how far out the
+    /// drawer is (0 to 1) and how wide, when there is something to draw.
+    pub(super) fn hide_frame(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<(f32, f32)> {
+        let width = f32::from(crate::scale::viewport(window).width);
+        let active = window.is_window_active();
+        self.sidebar.hiding.view = View { width, active };
+        if !self.list_hides(width) {
+            self.sidebar.hiding.forget();
+            return None;
+        }
+        if !active {
+            // A window that is behind has no pointer in it. A drawer that a hand asked for stays.
+            self.sidebar.hiding.drawer.point(None);
+        }
+        let moment = self.hide_moment(cx);
+        let now = widgets::now();
+        let up = self.sidebar.hiding.drawer.settle(&moment, now);
+        let moves = widgets::moves();
+        if up != self.sidebar.hiding.was_up {
+            let hiding = &mut self.sidebar.hiding;
+            let from = hiding.glide.map_or(if hiding.was_up { 1.0 } else { 0.0 }, |glide| glide.at(now));
+            hiding.was_up = up;
+            hiding.glide = moves.then_some(Glide { from, to: if up { 1.0 } else { 0.0 }, since: now });
+            if !up && self.rail_has_keys(window, cx) {
+                // The keyboard was on the list, which is not drawn any more: it goes back to the pane.
+                self.focus_current(window, cx);
+            }
+        }
+        let hiding = &mut self.sidebar.hiding;
+        let out = match hiding.glide {
+            Some(glide) if moves => {
+                if glide.over(now) {
+                    hiding.glide = None;
+                } else if !widgets::step_mode() {
+                    window.request_animation_frame();
+                }
+                glide.at(now)
+            }
+            _ if up => 1.0,
+            _ => 0.0,
+        };
+        self.arm_the_drawer_timer(cx);
+        (out > 0.0).then_some((out, moment.width))
+    }
+
+    /// The drawer over the panes: the column of the list at its width, `out` of the way out from the left edge, with a hairline and a
+    /// shadow at its right edge. It is filled solid (a glass window's ground has an alpha, and the panes would show through) and it
+    /// occludes, so that what is under it does not hover or take a click.
+    pub(super) fn render_drawer(&self, width: f32, out: f32, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let theme = self.theme;
+        let column = self.side_column(width, true, window, cx);
+        // The drawer has an id of its own: the buttons of its first row (Sessions, the tab list) are the bar's buttons again, under the
+        // same names, and GPUI keeps what a press has begun under the path of ids a button stands at. Without a stateful parent the two paths
+        // are one, the bar's button (which is not under the pointer) clears the press of the drawer's, and the click never comes.
+        probe::named(
+            div()
+                .id("tabs-drawer")
+                .absolute()
+                .top_0()
+                .left(px(-width * (1.0 - out)))
+                .w(px(width))
+                .h_full()
+                .bg(Hsla { a: 1.0, ..design::fill(&theme, Tone::Ground) })
+                .shadow(design::shadow(&theme, Tone::Floating))
+                .occlude()
+                .child(column)
+                .child(div().absolute().top_0().right_0().w(px(1.0)).h_full().bg(design::edge(&theme, Tone::Ground))),
+            || "tabs-drawer".to_string(),
+        )
+        .into_any_element()
+    }
+
+    /// What a scripted run reads of the drawer (`describe`): whether it is up and what brought it, or that the window has no room for a list.
+    pub(super) fn describe_hiding(&self) -> String {
+        let hiding = &self.sidebar.hiding;
+        if model::width(hiding.view.width, true, self.sidebar.width) <= 0.0 {
+            return "hides: no room for a list".to_string();
+        }
+        match hiding.drawer.cause() {
+            Some(hide::Cause::Pointer) => "hides: drawer up (pointer)".to_string(),
+            Some(hide::Cause::Hand) => "hides: drawer up (hand)".to_string(),
+            None => "hides: drawer down".to_string(),
+        }
+    }
+
+    /// How many tabs other than the one in front hold an agent that asks for the person.
+    fn tabs_that_ask(&self) -> usize {
+        self.tabs
+            .iter()
+            .enumerate()
+            .filter(|(ix, tab)| {
+                *ix != self.active
+                    && self.float.panes(tab).iter().any(|id| self.panes.get(id).is_some_and(|pane| pane.seen == Some(Seen::Asking)))
+            })
+            .count()
+    }
+
+    /// The mark at the left edge while the list is hidden: a tab needs the person (or, with `dock_badge_counts = waiting_and_done`, an agent
+    /// finished out of sight). It counts as the number on the Dock icon does (`notify::dock_count`, `dock_count.rs`), so the two never
+    /// disagree. It is a thin bar in the colour of a waiting dot, in the window's margin where the edge is.
+    pub(super) fn render_hide_mark(&self, window: &Window, cx: &gpui_kit::App) -> Option<AnyElement> {
+        if !self.list_hides(f32::from(crate::scale::viewport(window).width)) {
+            return None;
+        }
+        let counts = self.config.dock_badge_counts();
+        let done = if counts == DockCounts::Waiting { 0 } else { self.unseen_done_tabs(window.is_window_active(), cx) };
+        if notify::dock_count(self.tabs_that_ask(), done, counts) == 0 {
+            return None;
+        }
+        Some(
+            probe::named(
+                div()
+                    .absolute()
+                    .left(px(2.0))
+                    .top(px(BAR_HEIGHT + 12.0))
+                    .w(px(4.0))
+                    .h(px(28.0))
+                    .rounded_full()
+                    // dot token: it says a tab waits, as the dots of the list do
+                    .bg(self.theme.waiting),
+                || "tabs-hide-mark".to_string(),
+            )
+            .into_any_element(),
+        )
+    }
+
+    /// The list button of the bar while the list is hidden, after the Sessions button (where the layout button is when the list is in the
+    /// strip's place): it brings the drawer, and puts it away when it is up.
+    pub(super) fn list_toggle(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let up = self.sidebar.hiding.drawer.is_up();
+        probe::named(
+            controls::icon_button("tabs-list", assets::LIST, self.theme)
+                .on(Tone::Ground)
+                .selected(up)
+                .tooltip(widgets::tip(if up { "Put the tab list away" } else { "Show the tab list" }, None, None, self.theme))
+                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.toggle_the_drawer(cx))),
+            || "tabs-list".to_string(),
+        )
+    }
+
+    /// The card of a tab, counted while it is open (the pointer goes onto it, over the panes, and the drawer stays): the builder of the card
+    /// is wrapped, and a window that does not hide its list builds the card as it was.
+    pub(super) fn counted_card(
+        &self,
+        build: impl Fn(&mut Window, &mut gpui_kit::App) -> AnyView + 'static,
+    ) -> impl Fn(&mut Window, &mut gpui_kit::App) -> AnyView + 'static {
+        let counting = self.tabs_hide_on().then(|| self.sidebar.hiding.cards.clone());
+        move |window, cx| {
+            let card = build(window, cx);
+            match &counting {
+                Some(cards) => {
+                    let open = OpenCard::new(cards);
+                    cx.new(|_| CountedCard { card, _open: open }).into()
+                }
+                None => card,
+            }
+        }
+    }
+}
