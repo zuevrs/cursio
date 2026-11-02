@@ -217,6 +217,8 @@ pub fn start(root: &Path) -> Result<(Watch, UnboundedReceiver<()>), String> {
     let sender = heard.clone();
     let mut watcher = ::notify::recommended_watcher(move |event: ::notify::Result<Event>| {
         if let Ok(event) = event {
+            #[cfg(test)]
+            storm_tests::count_heard(&event);
             let _ = sender.send(Heard::Event(event));
         }
     })
@@ -237,7 +239,17 @@ pub fn start(root: &Path) -> Result<(Watch, UnboundedReceiver<()>), String> {
 /// Sorts what the system heard, and wakes when it is time. It ends when it is told to, when the listening is let go of
 /// (nothing can come then), or when nobody is waiting for the wakes.
 fn sort(heard: mpsc::Receiver<Heard>, wake: UnboundedSender<()>, mut rules: Rules, debounce: Debounce) {
-    sort_by(heard, wake, move |event| rules.hears(event), debounce);
+    sort_by(
+        heard,
+        wake,
+        move |event| {
+            let news = rules.hears(event);
+            #[cfg(test)]
+            storm_tests::count_sorted(news);
+            news
+        },
+        debounce,
+    );
 }
 
 /// `sort`, with what is news said by `hears`: a project has its rules (`Rules`), a folder of looks its own (`looks_heard`).
@@ -353,6 +365,9 @@ pub fn start_plugin(root: &Path) -> Result<(Watch, mpsc::Receiver<()>), String> 
         .map_err(|why| why.to_string())?;
     Ok((Watch { _watcher: watcher, stop: heard }, wake_rx))
 }
+
+#[cfg(test)]
+mod storm_tests;
 
 #[cfg(test)]
 mod tests {
