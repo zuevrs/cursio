@@ -1,7 +1,10 @@
 //! The keys of the window after the panel beside the panes has been used with the mouse (`b568`). `build100_g3` found that `Cmd-T` did
 //! nothing after an edge drag and a click on `Changes`, until a pane was clicked: the keyboard stood on a part of the panel that the next frame
-//! no longer drew, and a window whose keyboard is on a handle that nothing draws has no path for it, so every key of the window is dead. The
-//! windows are GPUI's test platform and the session is closed; every move is a click, a key or a drag through the real input path.
+//! no longer drew, and a window whose keyboard is on a handle that nothing draws has no path for it, so every key of the window is dead. A window
+//! that is in front gives the keyboard back to the pane in front when it has been nowhere for two frames in a row (`keys_kept`), and a window that
+//! is behind is not looked after (it has no keyboard to lose): a script that does not say `active yes` meets the second, a person the first. These
+//! tests are the person's: the window is told that it is in front (`notify::pretend_active`) and some frames go by, as they do between a click and
+//! the next key. The windows are GPUI's test platform and the session is closed; every move is a click, a key or a drag through the real input path.
 
 use super::door_tests::{quiet_workspace, tab_of};
 use super::model_walk_tests::saved_tab;
@@ -31,6 +34,20 @@ struct Scene {
     view: Entity<Workspace>,
 }
 
+impl Drop for Scene {
+    fn drop(&mut self) {
+        crate::notify::pretend_active(None);
+    }
+}
+
+/// Frames go by, as they do between a click and the next key of a person: the net under the keyboard looks at it once for each.
+fn frames(cx: &mut TestAppContext, scene: &Scene, count: usize) {
+    for _ in 0..count {
+        cx.update_window(scene.handle, |_, window, cx| window.render_frame(cx)).expect("the window is open");
+        cx.run_until_parked();
+    }
+}
+
 /// The window of 1200 by 700 points drawn until it stands still.
 fn settle(cx: &mut TestAppContext, scene: &Scene) {
     cx.update_window(scene.handle, |_, window, cx| {
@@ -49,6 +66,7 @@ fn settle(cx: &mut TestAppContext, scene: &Scene) {
 /// A window with one tab, made by hand, and the panel at the right open.
 fn scene(cx: &mut TestAppContext, dir: &Path) -> Scene {
     let at = dir.to_path_buf();
+    crate::notify::pretend_active(Some(true));
     let (guard, handle, view) = window(cx, move |window, cx| {
         crate::app::bind_keys(cx);
         let mut ws = quiet_workspace(window, cx);
@@ -73,6 +91,7 @@ fn restored_scene(cx: &mut TestAppContext, dir: &Path) -> Scene {
     tab.name = Some("restored".to_string());
     tab.panel = Some(PanelState { width: Some(380.0), page: None });
     let state = State { server_id: 999_999, active: 0, tabs: vec![tab], files: true, ..State::default() };
+    crate::notify::pretend_active(Some(true));
     let (guard, handle, view) = window(cx, move |window, cx| {
         crate::app::bind_keys(cx);
         let mut ws = quiet_workspace(window, cx);
@@ -103,6 +122,8 @@ fn drag_edge(cx: &mut TestAppContext, scene: &Scene, by: f32) {
     let (x, y) = probe::centre("files-edge").unwrap_or_else(|| panic!("the edge of the panel is drawn; seen:\n{}", probe::all()));
     cx.update_window(scene.handle, |_, window, cx| window.drag(point(px(x), px(y)), point(px(x + by), px(y)), cx)).expect("the window is open");
     cx.run_until_parked();
+    // The panel eases to its new width for about 200 ms of the clock: what is clicked next is where it stands then, not where it was on the way.
+    settle(cx, scene);
 }
 
 /// A key is pressed as a person presses it and the frame that follows is drawn.
@@ -129,6 +150,7 @@ fn path(cx: &mut TestAppContext, scene: &Scene) -> String {
 
 /// `Cmd-T` opens a tab, and says where the keyboard was if it did not.
 fn new_tab_opens(cx: &mut TestAppContext, scene: &Scene, when: &str) {
+    frames(cx, scene, 6);
     let before = tabs(cx, scene);
     press(cx, scene, "cmd-t");
     let (stop, path) = (stop(cx, scene), path(cx, scene));
