@@ -99,6 +99,10 @@ impl ChatView {
     /// card of its own (nothing else stands over the field then), `working` whether the agent is at work, `field_is_there` whether there is a field to add
     /// to (a Thread that ended has a band in its place), `pill` the working line.
     pub(super) fn foot(&mut self, asking: bool, working: bool, field_is_there: bool, pill: Option<AnyElement>, window: &mut Window, cx: &mut Context<Self>) -> Foot {
+        // What is not drawn is not named: a script draws frame after frame and never clears what it knows, so the card that was shut, and the chips that stood
+        // in the card of `+N` or are folded behind it, are named again only by the frame that draws them.
+        forget_named("chat-foot-chip-");
+        forget_named("chat-foot-card");
         // What the pills say, and what the plan says, in this order: each says which card of the Thread it stands for (`spans.watch`), and the first to
         // say it is the one that is asked.
         let mut acts = self.pills_above(working, cx);
