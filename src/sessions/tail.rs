@@ -79,9 +79,10 @@ fn tail_of(path: &Path) -> Option<(Vec<u8>, bool)> {
 /// they stand in the line. The rules are those of the agent's card for a brief (`VendorSessionStore::handoff_line`), without the cut and the
 /// hiding of secrets that a brief makes: the Thread shows the person their own conversation.
 fn said_in(product: Product, line: &Value, into: &mut Vec<PreviewRow>) {
+    let at = said_at(product, line);
     let mut say = |user: bool, text: &str| {
         if !text.trim().is_empty() {
-            into.push(PreviewRow { user, text: text.trim().to_string() });
+            into.push(PreviewRow { user, text: text.trim().to_string(), at });
         }
     };
     match product {
@@ -146,6 +147,28 @@ fn said_in(product: Product, line: &Value, into: &mut Vec<PreviewRow>) {
             }
         }
         Product::Cursor | Product::OpenCode | Product::Gemini | Product::Dsh => {}
+    }
+}
+
+/// When the line says that it was written, in milliseconds since 1970, in the place where the agent that wrote it puts the time: the line's own
+/// `timestamp` (an ISO 8601 text) for Claude Code, Codex, omp and pi, and for omp and pi the message's own, which is in milliseconds, where the
+/// line has none that reads. None where there is no time that reads or it is not after 1970: a preview with no time shows none, and never the
+/// time that it was read.
+fn said_at(product: Product, line: &Value) -> Option<u64> {
+    let own = line
+        .get("timestamp")
+        .and_then(Value::as_str)
+        .and_then(crate::limits::rfc3339)
+        .and_then(|seconds| u64::try_from(seconds).ok())
+        .filter(|seconds| *seconds > 0)
+        .map(|seconds| seconds.saturating_mul(1000));
+    match product {
+        Product::Claude | Product::Codex => own,
+        Product::Omp | Product::Pi => {
+            let message = line.get("message").and_then(|message| message.get("timestamp")).and_then(Value::as_u64).filter(|millis| *millis > 0);
+            message.or(own)
+        }
+        Product::Cursor | Product::OpenCode | Product::Gemini | Product::Dsh => None,
     }
 }
 
@@ -225,3 +248,7 @@ pub fn last_exchanges(product: Product, path: &Path, exchanges: usize) -> Vec<Pr
 #[cfg(test)]
 #[path = "tail_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "tail_times_tests.rs"]
+mod times_tests;

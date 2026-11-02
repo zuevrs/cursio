@@ -612,6 +612,12 @@ impl ChatView {
         // user says (the time of day in the pill that shows over it while it is pointed at).
         let stamp_from = if grew_cleanly { turn_cut.max(from) } else { from };
         sync_stamps_from(&mut self.stamps, &log.items, stamp_from, crate::sessions::wall_now());
+        // What the agent told again from the session's own history was not said now, and the moment it was loaded is no time of its words
+        // (b570): its stamps, made before `Event::Resumed` said that it is a replay, are taken away, and `ChatLog::told_time` is what shows.
+        let replayed = log.history.max(log.preview_rows());
+        if replayed > 0 {
+            self.stamps.retain(|&at, _| at >= replayed);
+        }
         // The time of a message is the moment it was seen to come, which a replay, a burst and the first moments of the view are not (see `when`).
         self.moments.whens.look(&log.items, stamp_from, log.history.max(log.preview_rows()), widgets::now(), when::wall());
         if let Some(new_items) = log.items.get(seen..) {

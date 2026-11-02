@@ -24,8 +24,8 @@ fn told_words() -> Vec<String> {
 fn the_file() -> Event {
     Event::Preview {
         rows: vec![
-            PreviewRow { user: true, text: "Refactor the parser".into() },
-            PreviewRow { user: false, text: "Done: the parser keeps going after an error.".into() },
+            PreviewRow { user: true, text: "Refactor the parser".into(), at: None },
+            PreviewRow { user: false, text: "Done: the parser keeps going after an error.".into(), at: None },
         ],
     }
 }

@@ -712,7 +712,12 @@ pub(super) fn footer_row(ix: usize, how: How, words: &str, secs: u64, fold: chat
                 };
                 last_footer == Some(ix)
             });
-            let stamp = this.stamps.get(&ix).map(|at| clock_words(*at, crate::sessions::utc_offset(*at)));
+            let stamp = this
+                .stamps
+                .get(&ix)
+                .copied()
+                .or_else(|| log.and_then(|log| log.told_time(ix)))
+                .map(|at| clock_words(at, crate::sessions::utc_offset(at)));
             let edits = log.map(|log| turn_edits(&log.items, ix)).unwrap_or_default();
             let finished = log.map_or(0, |log| cursor::finished_children(&log.items, ix));
             // The end of a turn is the agent's that said it: its account is the one a failure of the turn is about.
