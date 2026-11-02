@@ -1,6 +1,6 @@
 //! The Glass in the window (`build119`, t2): a window in Glass wears the fills of `glass_style.rs` (the sidebar, the panels and the wells are
 //! see-through, with the alpha each is given) and one in Classic wears none of them; and a window in Glass draws, with the tabs down the side, at the
-//! widths that a person has (200, 300, 410 and 860 points) without a fault. A window of GPUI's test platform; what is read is the theme the window
+//! widths that a person has (1,440, 860, 560, 480, 410, 300 and 200 points; the column of tabs is drawn from 480, the width under which the tabs go along the top in either style) without a fault. A window of GPUI's test platform; what is read is the theme the window
 //! wears and the names of what a frame draws.
 
 use super::*;
@@ -16,15 +16,20 @@ fn wear(cx: &mut TestAppContext, handle: gpui_kit::AnyWindowHandle, workspace: &
     cx.run_until_parked();
 }
 
+/// Put the window at a width and let everything that eases with the width (the docks, the sidebar's own width) settle before a box is read.
 fn size_to(cx: &mut TestAppContext, handle: gpui_kit::AnyWindowHandle, width: f32) {
-    cx.update_window(handle, |_, window, cx| {
-        window.resize(gpui_kit::size(gpui_kit::px(width), gpui_kit::px(700.0)));
-        window.bounds_changed(cx);
-        window.render_frame(cx);
-        window.render_frame(cx);
-    })
-    .unwrap();
-    cx.run_until_parked();
+    for _ in 0..3 {
+        cx.update_window(handle, |_, window, cx| {
+            window.resize(gpui_kit::size(gpui_kit::px(width), gpui_kit::px(700.0)));
+            window.bounds_changed(cx);
+            window.render_frame(cx);
+            window.render_frame(cx);
+        })
+        .unwrap();
+        cx.executor().advance_clock(std::time::Duration::from_millis(600));
+        crate::widgets::advance_clock(std::time::Duration::from_millis(600));
+        cx.run_until_parked();
+    }
 }
 
 #[gpui_kit::test]
@@ -60,13 +65,15 @@ fn a_window_in_glass_with_the_tabs_down_the_side_draws_at_every_width_and_the_st
     });
     // The boxes of the sidebar and of the panes at each width, in each style: the Glass is a fill and a line, and takes no room.
     let mut seen: Vec<(f32, InterfaceStyle, Vec<(String, [f32; 4])>)> = Vec::new();
-    for width in [1440.0, 860.0, 410.0, 300.0, 200.0] {
+    for width in [1440.0, 860.0, 560.0, 480.0, 410.0, 300.0, 200.0] {
         for style in [InterfaceStyle::Classic, InterfaceStyle::Glass, InterfaceStyle::Classic, InterfaceStyle::Glass] {
             wear(cx, handle, &workspace, style);
             size_to(cx, handle, width);
             let mut boxes: Vec<_> = spots(cx, handle, "side").into_iter().chain(spots(cx, handle, "pane")).map(|(name, rect)| (name, rect)).collect();
             boxes.sort_by(|a, b| a.0.cmp(&b.0));
-            assert!(boxes.iter().any(|(name, _)| name == "sidebar"), "{style:?} at {width}: the sidebar is drawn: {boxes:?}");
+            // The column is there from `sidebar::WINDOW_LEAST` (480) and the tabs go along the top under it, in either style.
+            let drawn = boxes.iter().any(|(name, _)| name == "sidebar");
+            assert_eq!(drawn, width >= crate::sidebar::WINDOW_LEAST, "{style:?} at {width}: the sidebar is drawn where the window has room for it: {boxes:?}");
             seen.push((width, style, boxes));
         }
     }

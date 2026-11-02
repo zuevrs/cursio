@@ -1,0 +1,192 @@
+//! The Glass held to the numbers that words, marks and lines are asked (`build119`, t5). A surface the desktop shows through has no fixed colour, so
+//! every pair is read over the two worst desktops there could be, a white one and a black one: for each of the schemes of the catalogue, at both
+//! strengths of the glass, on every surface of `Theme::glass_surfaces` (the pane, the sidebar, a panel, a well sunk into the pane and into a
+//! panel, the chosen choice raised in a track, and each of those pointed at, picked and pressed), the words read 4.5 to 1 (7 to 1 on the pane),
+//! the words that say how an agent stands (`warn`, `ok`, `danger`) 4.5 to 1, the dots (`waiting`, `done`) and the ring of the keyboard and the
+//! line round a control 3 to 1. The number of pairs that were read is a number of this file (`PAIRS_PER_SCHEME`) and is said in the report, so a
+//! surface or a colour that is dropped from the loop is seen as a change of a number and not as a test that still passes.
+//!
+//! Increase contrast is read as the two functions that it changes (`design::edge_step`, `line_step`): the line round a control is never fainter
+//! than the firm edge, so the system's switch has nothing to add to it, and the hairline of a panel is firmer than it was.
+
+use super::*;
+use crate::design;
+use crate::glass_style::Strength;
+
+/// The colours that a surface of the Glass is read with, each with the least it must read: the words, the quiet and the quieter words, the three
+/// words of a state, the two dots of one, the ring of the keyboard and the line round a control.
+fn asked(glass: &Theme, pane: bool) -> [(&'static str, Hsla, f32); 10] {
+    [
+        ("text", glass.text, if pane { 7.0 } else { 4.5 }),
+        ("dim words", glass.text_dim, DIM_LEAST),
+        ("faint words", glass.text_faint, FAINT_LEAST),
+        ("warn words", glass.warn, 4.5),
+        ("ok words", glass.ok, 4.5),
+        ("danger words", glass.danger, 4.5),
+        ("waiting dot", glass.waiting, 3.0),
+        ("done dot", glass.done, 3.0),
+        ("keyboard ring", glass.focus, FOCUS_LEAST),
+        ("rim of a control", glass.glass_fills.rim, RIM_LEAST),
+    ]
+}
+
+/// What one surface asks of one colour: a hair under the number, as the rounding of the sRGB bytes allows.
+const SLACK: f32 = 0.01;
+
+/// How many pairs are read for one scheme: two strengths, two desktops, the surfaces of `glass_surfaces`, the ten colours of `asked` on each.
+/// The surfaces are the pane, the sidebar, a panel, a well on the pane, a well on a panel, the chosen choice in either track, and the four steps
+/// of a panel and of a well on the pane and on the panel (hover, picked, pressed and the quiet button's own press).
+const SURFACES: usize = 7 + 2 * 2 * 4;
+const PAIRS_PER_SCHEME: usize = 2 * 2 * SURFACES * 10;
+
+#[test]
+fn words_marks_rings_and_rims_read_on_every_surface_of_the_glass_over_both_desktops_at_both_strengths_in_every_scheme() {
+    let mut pairs = 0;
+    let mut schemes_walked = 0;
+    let mut under = Vec::new();
+    for scheme in schemes::all() {
+        schemes_walked += 1;
+        let plain = Theme::from_scheme(scheme);
+        for strength in [Strength::Calm, Strength::Clear] {
+            let glass = plain.glassy_with(strength);
+            for (desktop_name, desktop) in [("white", white()), ("black", black())] {
+                let surfaces = glass.glass_surfaces(desktop);
+                assert_eq!(surfaces.len(), SURFACES, "{}: the surfaces that are read", scheme.name);
+                // The end of the family's own, which no colour of words can pass: where the pane is so see-through that even it reads less than the 7
+                // the pane is asked, 7 is asked as far as it can be had (Gruvbox Dark at the clear strength over a white desktop: white reads 6.77) and
+                // never less than the 4.5 of every other word.
+                let end = if scheme.family == Appearance::Dark { white() } else { black() };
+                for (n, surface) in surfaces.into_iter().enumerate() {
+                    for (what, colour, least) in asked(&glass, n == 0) {
+                        let least = if what == "text" && n == 0 { least.min(contrast(end, surface)).max(4.5) } else { least };
+                        let read = contrast(over(colour, surface), surface);
+                        if read < least - SLACK {
+                            under.push(format!("{} ({strength:?}): {what} on surface {n} over {desktop_name} reads {read:.2} to 1, under the {least}", scheme.name));
+                        }
+                        pairs += 1;
+                    }
+                }
+            }
+        }
+    }
+    // The calm glass is the one that ships: no pair of it reads under its number. The clear one is drawn into pictures and ships nowhere, so it is asked
+    // what it can give: over a white desktop the sidebar and a panel of Nord and of Everforest Dark are so light at that strength that even white words
+    // read 4.49 to 1 on them, so those pairs cannot be mended by moving a colour; they are counted, so that a change in either direction is seen (mend
+    // the alphas of the clear strength and this number goes down to nothing, and the line below goes with it).
+    const CLEAR_SHORT: usize = 16;
+    let (clear, calm): (Vec<_>, Vec<_>) = under.into_iter().partition(|line| line.contains("(Clear)"));
+    assert!(calm.is_empty(), "{} of {pairs} pairs of the calm glass read under their number:\n{}", calm.len(), calm.iter().take(40).cloned().collect::<Vec<_>>().join("\n"));
+    assert_eq!(clear.len(), CLEAR_SHORT, "the pairs of the clear glass under their number:\n{}", clear.join("\n"));
+    assert!(
+        clear.iter().all(|line| {
+            (line.starts_with("Nord") || line.starts_with("Everforest Dark")) && line.contains("over white") && (line.contains("on surface 1 ") || line.contains("on surface 2 "))
+        }),
+        "only the sidebar and a panel of those two looks over a white desktop:\n{}",
+        clear.join("\n")
+    );
+    // A pair is a colour and a surface over one desktop at one strength of one scheme; the report says this number.
+    assert_eq!(pairs, schemes_walked * PAIRS_PER_SCHEME, "pairs read: {pairs}");
+}
+
+#[test]
+fn the_quiet_button_and_the_chosen_choice_read_their_words_in_every_state_on_the_pane_and_on_a_panel_over_both_desktops() {
+    let mut pairs = 0;
+    for scheme in schemes::all() {
+        let glass = Theme::from_scheme(scheme).glassy_with(Strength::Calm);
+        let quiet = design::quiet(&glass);
+        for (desktop_name, desktop) in [("white", white()), ("black", black())] {
+            let pane = over(glass.card, desktop);
+            let panel = over(glass.glass_fills.panel, desktop);
+            for (under_name, under) in [("the pane", pane), ("a panel", panel)] {
+                for (state, fill) in [("rest", quiet.fill), ("pointed at", quiet.hover), ("pressed", quiet.pressed)] {
+                    let surface = over(fill, under);
+                    let read = contrast(over(quiet.ink, surface), surface);
+                    assert!(read >= 4.5 - SLACK, "{}: the quiet button's words, {state}, on {under_name} over {desktop_name}, read {read:.2} to 1", scheme.name);
+                    pairs += 1;
+                }
+                // The choice that is chosen is a panel raised in a well; its words are the text.
+                let well = over(glass.glass_fills.well, under);
+                let chosen = over(glass.glass_fills.panel, well);
+                let read = contrast(over(glass.text, chosen), chosen);
+                assert!(read >= 4.5 - SLACK, "{}: the chosen choice on {under_name} over {desktop_name} reads {read:.2} to 1", scheme.name);
+                // The ones that are not chosen are the dim words on the well.
+                let read = contrast(over(glass.text_dim, well), well);
+                assert!(read >= 4.5 - SLACK, "{}: a choice that is not chosen on {under_name} over {desktop_name} reads {read:.2} to 1", scheme.name);
+                pairs += 2;
+            }
+        }
+    }
+    assert_eq!(pairs, schemes::all().len() * 2 * 2 * (3 + 2), "pairs read: {pairs}");
+}
+
+#[test]
+fn an_off_switch_on_the_glass_reads_3_to_1_on_the_pane_and_on_a_panel_over_both_desktops_in_every_scheme() {
+    let mut pairs = 0;
+    for scheme in schemes::all() {
+        let glass = Theme::from_scheme(scheme).glassy_with(Strength::Calm);
+        let track = glass.off_track();
+        for (desktop_name, desktop) in [("white", white()), ("black", black())] {
+            for (under_name, under) in [("the pane", over(glass.card, desktop)), ("a panel", over(glass.glass_fills.panel, desktop))] {
+                let read = contrast(track, under);
+                assert!(read >= OFF_TRACK_LEAST - SLACK, "{}: an off switch on {under_name} over {desktop_name} reads {read:.2} to 1", scheme.name);
+                pairs += 1;
+            }
+        }
+    }
+    assert_eq!(pairs, schemes::all().len() * 4, "pairs read: {pairs}");
+}
+
+#[test]
+fn increase_contrast_has_nothing_to_add_to_the_line_round_a_control_and_makes_the_hairline_of_a_panel_firmer() {
+    // The two numbers that the system's switch changes.
+    assert!(design::edge_step(true) > design::edge_step(false), "the firm edge is firmer");
+    assert!(design::line_step(true) > design::line_step(false), "the firm divider is firmer");
+    for scheme in schemes::all() {
+        for strength in [Strength::Calm, Strength::Clear] {
+            let glass = Theme::from_scheme(scheme).glassy_with(strength);
+            let name = format!("{} ({strength:?})", scheme.name);
+            assert!(
+                glass.glass_fills.rim.a >= design::edge_step(true) - 1e-6,
+                "{name}: the rim of a control ({}) is never fainter than the firm edge ({})",
+                glass.glass_fills.rim.a,
+                design::edge_step(true)
+            );
+            // The hairline of a panel is the text mixed into the panel's own colour, a step of it: the firm step is the plain one made more of.
+            let panel = Hsla { a: 1.0, ..glass.glass_fills.panel };
+            let plain = mix(panel, Hsla { a: 1.0, ..glass.text }, design::edge_step(false));
+            let firm_edge = mix(panel, Hsla { a: 1.0, ..glass.text }, design::edge_step(true));
+            assert!(contrast(firm_edge, panel) >= contrast(plain, panel), "{name}: the firm hairline reads at least as well as the plain one");
+        }
+    }
+}
+
+#[test]
+fn a_look_with_a_mid_grey_ground_and_a_transparent_selection_has_a_glass_that_reads_on_its_pane_and_is_made_of_numbers() {
+    // A look that nobody ships and a person might write: a ground that is neither dark nor light, whose selection colour is no colour at all. No one
+    // colour of words reads 4.5 to 1 on a mid grey over BOTH a white and a black desktop, and none reads 4.5 to 1 on every one of the 23 surfaces of
+    // one: the glass then moves the words to whichever end reads on the pane, which is the surface that a person reads, and the test asks that of
+    // it (and that every fill, line and word of it is a number: nothing of the glass is NaN or out of range).
+    let base = schemes::default_for(Appearance::Dark);
+    for (family, bg, fg) in [(Appearance::Dark, 0x808080, 0xffffff), (Appearance::Light, 0x808080, 0x000000), (Appearance::Dark, 0x777788, 0xeeeeee), (Appearance::Light, 0x999988, 0x111111)] {
+        let mut scheme = *base;
+        scheme.family = family;
+        let rgb_of = |hex: u32| alacritty_terminal::vte::ansi::Rgb { r: (hex >> 16) as u8, g: (hex >> 8) as u8, b: hex as u8 };
+        scheme.term.bg = rgb_of(bg);
+        scheme.term.fg = rgb_of(fg);
+        scheme.term.selection = Hsla { a: 0.0, ..scheme.term.selection };
+        scheme.chrome = Chrome::Derived { accent: rgb_of(0x808080) };
+        for strength in [Strength::Calm, Strength::Clear] {
+            let glass = Theme::from_scheme(&scheme).glassy_with(strength);
+            let worst = if family == Appearance::Dark { white() } else { black() };
+            let pane = glass.glass_surfaces(worst)[0];
+            let read = contrast(over(glass.text, pane), pane);
+            assert!(read >= 4.5, "{family:?} {bg:06x} ({strength:?}): the words on the pane over the worst desktop read {read:.2} to 1");
+            for (what, colour, _) in asked(&glass, true) {
+                assert!([colour.h, colour.s, colour.l, colour.a].iter().all(|part| part.is_finite()), "{family:?} {bg:06x}: {what} is not a colour: {colour:?}");
+            }
+            for fill in [glass.glass_fills.side, glass.glass_fills.panel, glass.glass_fills.well, glass.glass_fills.rim, glass.glass_fills.top] {
+                assert!([fill.h, fill.s, fill.l].iter().all(|part| part.is_finite()) && (0.0..=1.0).contains(&fill.a), "{family:?} {bg:06x}: {fill:?}");
+            }
+        }
+    }
+}
