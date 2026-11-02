@@ -20,8 +20,10 @@ fn the_row_stands_right_after_density_and_a_press_picks_that_style_and_nothing_e
     let density = rows.iter().position(|title| *title == "Density").expect("the page has Density");
     assert_eq!(rows[density..density + 3], ["Density", "Pane style", "Light"], "{rows:?}");
     // Nothing that a script clicks without scrolling in a window 700 high moved: the row is below the controls of the first screen.
-    // The third row was `Translucent window` (a switch) and is `Interface style` since build119, t1 (two choices): the place is the same.
-    assert_eq!(rows[..4], ["Theme", "Color scheme", "Interface style", "Tabs"], "{rows:?}");
+    // The third row was `Translucent window` (a switch); since build119, t3 the row `Interface style` (two tall cards) stands at the END of the
+    // page instead (`Window style`, before the import), so that the rows a script clicks unscrolled stay where they were.
+    assert_eq!(rows[..3], ["Theme", "Color scheme", "Tabs"], "{rows:?}");
+    assert_eq!(rows[rows.len() - 2..], ["Interface style", "Import from another terminal"], "{rows:?}");
     let (picked, _listening) = listen(cx, &view);
     touch(cx, handle, &view, "pane-style-compact");
     touch(cx, handle, &view, "pane-style-comfortable");

@@ -157,7 +157,7 @@ impl SettingsView {
     /// `group` is the whole row of cards, as the word of each and what choosing it does, and `at` is this card's place in it: the arrows
     /// go from card to card and choose, as they do in a row of segments (P2-9 of the second audit: they did nothing here, and the
     /// three cards were three stops of the Tab key that took only Enter and Space).
-    fn preset(
+    pub(super) fn preset(
         &self,
         id: &'static str,
         group: &[(&'static str, Pick)],

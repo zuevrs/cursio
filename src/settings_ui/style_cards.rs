@@ -1,0 +1,304 @@
+//! The two cards of the row `Interface style` (`build119`, t3): a live miniature of the window in Glass and one in Classic. Each is drawn from the
+//! tokens of the scheme that is in use, the same `Theme` the window is made of (once as it is, once with the glass on it), so that the picture cannot
+//! say what the window does not look like; the Glass one stands over a backdrop of two colours so that what shows through is seen, and the Classic one
+//! stands over the same, solid, so that what does not is seen too.
+//!
+//! What a miniature is made of is plain numbers (`Block`: a part, and where it is as a fraction of the window), so that a test can read them; the divs
+//! are drawn from those numbers. Nothing here moves or asks for a frame: the pictures are drawn when the page is, and follow the scheme and the mode.
+
+use super::*;
+use crate::config::InterfaceStyle;
+use crate::theme::{Theme, glass_supported};
+use gpui_kit::{Hsla, linear_color_stop, linear_gradient, relative};
+
+/// How big the picture of a card is, in design points: a window a little wider than it is tall.
+pub(crate) const CARD_PICTURE: (f32, f32) = (170.0, 104.0);
+
+/// The two colours of the backdrop that the miniatures stand over: a blue that goes into a rose, so that a window that lets them through is seen to,
+/// whatever the look.
+const DESKTOP: [u32; 2] = [0x3f7fc4, 0xd4668f];
+
+/// The words under the cards: what each style is, and why the Glass card cannot be what it says.
+pub(super) const NOTE: &str = "Glass lets the desktop show faintly through the window. Classic is solid.";
+pub(super) const NOTE_REDUCED: &str = "Reduce transparency is on in System Settings: Classic is used";
+pub(super) const NOTE_UNSUPPORTED: &str = "This computer cannot show the desktop through a window: Classic is used";
+
+/// What a part of a miniature window is, which says what it is filled with.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Piece {
+    /// The sidebar: the `sidebar` tone with the alpha of the glass, and bare (the ground) in Classic.
+    Side,
+    /// The row of the sidebar that is picked: the pill of `design::picked_look`.
+    Picked,
+    /// A bar that stands for a line of words: a title, and a quieter line.
+    Title,
+    Line,
+    /// The pane, a card on the window.
+    Pane,
+    /// A field, which is a well with its edge.
+    Field,
+    /// A button, the quiet one, with the lighter top edge on the Glass.
+    Button,
+}
+
+/// A part of a miniature, and where it is in the window: the left and top edge, the width and the height, each as a fraction of the window's.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Block {
+    pub(super) piece: Piece,
+    pub(super) x: f32,
+    pub(super) y: f32,
+    pub(super) w: f32,
+    pub(super) h: f32,
+}
+
+const fn at(piece: Piece, x: f32, y: f32, w: f32, h: f32) -> Block {
+    Block { piece, x, y, w, h }
+}
+
+/// Where the window stands in the picture, as fractions of it: a margin of backdrop all round.
+pub(super) const WINDOW: (f32, f32, f32, f32) = (0.05, 0.08, 0.90, 0.84);
+
+/// The parts of the window: a sidebar of three rows, one of them picked, and a pane with two lines of words, a field and a button.
+pub(super) fn blocks() -> Vec<Block> {
+    use Piece::*;
+    vec![
+        at(Side, 0.0, 0.0, 0.30, 1.0),
+        at(Picked, 0.04, 0.10, 0.22, 0.17),
+        at(Title, 0.08, 0.16, 0.13, 0.05),
+        at(Line, 0.08, 0.37, 0.15, 0.05),
+        at(Line, 0.08, 0.57, 0.11, 0.05),
+        at(Pane, 0.33, 0.07, 0.63, 0.86),
+        at(Title, 0.38, 0.17, 0.46, 0.06),
+        at(Line, 0.38, 0.29, 0.33, 0.06),
+        at(Field, 0.38, 0.47, 0.52, 0.16),
+        at(Button, 0.38, 0.72, 0.24, 0.15),
+    ]
+}
+
+/// How round a part is, in design points: what is small is rounder than what is big. The window's own corner is the small one of the ladder.
+fn radius(piece: Piece) -> f32 {
+    match piece {
+        Piece::Side => 0.0,
+        Piece::Pane => 4.0,
+        Piece::Picked | Piece::Field | Piece::Button => 3.0,
+        Piece::Title | Piece::Line => 1.5,
+    }
+}
+
+/// The glass of the window, as the picture lays it over the backdrop: the tint that the system's glass has (`Theme::tint`, the one number of
+/// `glass_style.rs`), a part of the look's own colour.
+fn tint_of(theme: &Theme) -> Hsla {
+    let [r, g, b, a] = theme.tint;
+    gpui_kit::Rgba { r, g, b, a }.into()
+}
+
+/// What the sidebar is filled with: the glass's own fill, and nothing in Classic, where it is the window's ground.
+fn side_fill(theme: &Theme) -> Hsla {
+    if theme.glass { theme.glass_fills.side } else { gpui_kit::transparent_black() }
+}
+
+/// One part of a miniature, drawn in the colours of a theme.
+fn piece(block: &Block, theme: &Theme) -> Div {
+    let part = div()
+        .absolute()
+        .left(relative(block.x))
+        .top(relative(block.y))
+        .w(relative(block.w))
+        .h(relative(block.h))
+        .rounded(px(radius(block.piece)));
+    match block.piece {
+        Piece::Side => part.bg(side_fill(theme)),
+        Piece::Picked => part.picked_pill(theme),
+        Piece::Title => part.bg(theme.text_dim),
+        Piece::Line => part.bg(theme.text_faint),
+        Piece::Pane => part.bg(theme.card),
+        Piece::Field => part.tone(theme, Tone::Well).edged(design::edge(theme, Tone::Well)),
+        Piece::Button => part.bg(design::quiet(theme).fill).children(controls::top_edge(theme, radius(Piece::Button))),
+    }
+}
+
+/// The picture of one card: the backdrop, the window over it in the style's own tokens, and the ring of the style that is in use. `dim` says that
+/// the style cannot be what it shows (Reduce transparency is on).
+fn picture(theme: &Theme, ring: Option<Hsla>, dim: bool) -> Div {
+    let (width, height) = CARD_PICTURE;
+    let (x, y, w, h) = WINDOW;
+    let [from, to] = DESKTOP.map(|hex| Hsla::from(gpui_kit::rgb(hex)));
+    let backdrop = div()
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full()
+        .bg(linear_gradient(135.0, linear_color_stop(from, 0.0), linear_color_stop(to, 1.0)));
+    // The Glass window is the system's glass tinted with the look, which the desktop shows through; the Classic one is the look's ground, solid.
+    let ground = if theme.glass { tint_of(theme) } else { Hsla { a: 1.0, ..design::fill(theme, Tone::Ground) } };
+    let window = div()
+        .absolute()
+        .left(relative(x))
+        .top(relative(y))
+        .w(relative(w))
+        .h(relative(h))
+        .rounded(px(design::R_SMALL))
+        .overflow_hidden()
+        .bg(ground)
+        .children(blocks().iter().map(|block| piece(block, theme)));
+    div()
+        .relative()
+        .flex_none()
+        .w(px(width))
+        .h(px(height))
+        .overflow_hidden()
+        .child(backdrop)
+        .child(window)
+        .when_some(ring, |picture, colour| {
+            picture.child(div().absolute().top_0().left_0().size_full().rounded(px(controls::RADIUS)).border_2().border_color(colour))
+        })
+        .when(dim, |picture| picture.opacity(0.45))
+}
+
+/// What the row shows on this computer and with this setting of the system.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Plan {
+    /// Whether the Glass card is there at all: not where the computer cannot show the desktop through a window.
+    pub(super) glass_card: bool,
+    /// Whether it is dimmed: Reduce transparency is on, so Classic is used whatever is chosen.
+    pub(super) dimmed: bool,
+    /// The one line under the cards.
+    pub(super) note: &'static str,
+}
+
+/// What the row shows, from whether the build can show the desktop through a window and whether the system asks for less transparency.
+pub(super) fn plan(supported: bool, reduce_transparency: bool) -> Plan {
+    match (supported, reduce_transparency) {
+        (false, _) => Plan { glass_card: false, dimmed: false, note: NOTE_UNSUPPORTED },
+        (true, true) => Plan { glass_card: true, dimmed: true, note: NOTE_REDUCED },
+        (true, false) => Plan { glass_card: true, dimmed: false, note: NOTE },
+    }
+}
+
+/// How wide the track of the two cards is, side by side, in design points: the cards, the room round each and between them, and the track's own.
+pub(crate) fn track_width() -> f32 {
+    2.0 * (CARD_PICTURE.0 + 2.0 * controls::SM) + controls::XS + 2.0 * controls::XS
+}
+
+/// The two looks the miniatures are drawn in, from the theme the window wears: its scheme (its mode's own, where it wears one that is not in
+/// the catalogue) as it is, and with the glass. Nothing is kept between frames, so a change of scheme or of mode is in the next frame drawn.
+pub(super) fn miniatures(worn: &Theme) -> (Theme, Theme) {
+    let scheme = schemes::find(worn.scheme).unwrap_or_else(|| schemes::default_for(worn.appearance));
+    let plain = Theme::from_scheme(scheme);
+    (plain, plain.glassy())
+}
+
+impl SettingsView {
+    /// What the row says of itself, for tests and scripts: the style that is chosen, which cards it shows, and the one line under them.
+    pub(super) fn describe_interface_style(&self) -> String {
+        let plan = plan(glass_supported(), crate::access::reduce_transparency());
+        let chosen = match self.config.interface_style {
+            InterfaceStyle::Glass => "glass",
+            InterfaceStyle::Classic => "classic",
+        };
+        let cards = match (plan.glass_card, plan.dimmed) {
+            (false, _) => "classic only",
+            (true, true) => "glass (dimmed), classic",
+            (true, false) => "glass, classic",
+        };
+        format!("  interface style: {chosen}; cards: {cards}; miniatures of: {}; note: {}\n", miniatures(&self.theme).0.scheme, plan.note)
+    }
+
+    /// The row's control: the two cards, Glass and Classic, with the note under them. Where the computer cannot show the desktop through a window
+    /// there are no cards, only the note. The cards go onto a second line where the room ends (`RowFit::Chips`, as the chips of a look do): side
+    /// by side where the window has room for both, one over the other where it has not (a window of 410 points or less is one of those).
+    pub(super) fn style_cards(&self, cx: &mut Context<Self>) -> Div {
+        let plan = plan(glass_supported(), crate::access::reduce_transparency());
+        let note = named(
+            div().max_w(px(track_width())).text_size(px(12.0)).line_height(px(17.0)).text_color(self.theme.text_dim).child(plan.note),
+            || "style-note".to_string(),
+        );
+        let column = div().flex().flex_col().items_start().gap(px(controls::SM)).min_w_0();
+        if !plan.glass_card {
+            return column.child(note);
+        }
+        let (plain, glass) = miniatures(&self.theme);
+        let chosen = self.config.interface_style;
+        let group = [("Glass", Pick::InterfaceStyle(InterfaceStyle::Glass)), ("Classic", Pick::InterfaceStyle(InterfaceStyle::Classic))];
+        // accent: own-colour — the ring of the style that is in use is the look's accent, as the picture of a look in the list of looks is
+        let ring = |style: InterfaceStyle| (chosen == style).then_some(self.theme.accent);
+        let cards = [
+            self.preset("style-card", &group, 0, chosen == InterfaceStyle::Glass, picture(&glass, ring(InterfaceStyle::Glass), plan.dimmed), cx),
+            self.preset("style-card", &group, 1, chosen == InterfaceStyle::Classic, picture(&plain, ring(InterfaceStyle::Classic), false), cx),
+        ];
+        // The track of `controls::picture_track`, that wraps: it is as wide as its two cards and no wider, and never wider than the room it is given.
+        let track = div()
+            .flex()
+            .flex_wrap()
+            .items_start()
+            .gap(px(controls::XS))
+            .p(px(controls::XS))
+            .rounded(px(controls::RADIUS_BIG))
+            .tone(&self.theme, Tone::Well)
+            .when(self.theme.glass, |track| track.edged(self.theme.glass_fills.rim))
+            .max_w(px(track_width()))
+            .min_w_0()
+            .children(cards);
+        column.child(track).child(note)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_part_of_a_miniature_is_inside_the_window_and_the_window_is_inside_the_picture() {
+        let (x, y, w, h) = WINDOW;
+        assert!(x >= 0.0 && y >= 0.0 && x + w <= 1.0 && y + h <= 1.0, "the window is inside the picture: {WINDOW:?}");
+        assert!(x > 0.0 && y > 0.0, "the backdrop shows round the window");
+        for block in blocks() {
+            assert!(block.x >= 0.0 && block.y >= 0.0 && block.w > 0.0 && block.h > 0.0, "{block:?}");
+            assert!(block.x + block.w <= 1.0 + 1e-6 && block.y + block.h <= 1.0 + 1e-6, "{block:?} is inside the window");
+        }
+        let in_the_side = |piece: Piece| blocks().iter().filter(|block| block.piece == piece && block.x + block.w <= 0.30).count();
+        assert_eq!(in_the_side(Piece::Picked), 1, "one row of the sidebar is picked");
+        assert_eq!(in_the_side(Piece::Title), 1, "and it has its title in the pill");
+        assert_eq!(in_the_side(Piece::Line), 2, "the two rows that are not picked are two lines of words");
+    }
+
+    #[test]
+    fn the_row_shows_the_two_cards_where_the_desktop_can_show_through_and_a_note_alone_where_it_cannot() {
+        assert_eq!(plan(true, false), Plan { glass_card: true, dimmed: false, note: NOTE });
+        assert_eq!(plan(true, true), Plan { glass_card: true, dimmed: true, note: NOTE_REDUCED });
+        for reduced in [false, true] {
+            let plan = plan(false, reduced);
+            assert!(!plan.glass_card && !plan.dimmed, "nothing to dim where there is no Glass card");
+            assert_eq!(plan.note, NOTE_UNSUPPORTED);
+        }
+        // The one line says what Reduce transparency does, in the words of System Settings.
+        assert!(NOTE_REDUCED.starts_with("Reduce transparency is on in System Settings"), "{NOTE_REDUCED}");
+        assert!(NOTE.contains("Glass") && NOTE.contains("Classic"), "{NOTE}");
+    }
+
+    #[test]
+    fn the_miniatures_are_the_scheme_that_is_worn_as_it_is_and_with_the_glass_whatever_the_window_wears() {
+        for scheme in schemes::all() {
+            let worn = Theme::from_scheme(scheme);
+            for wears in [worn, worn.glassy()] {
+                let (plain, glass) = miniatures(&wears);
+                assert_eq!(plain, worn, "{}: the Classic card is the scheme as it is", scheme.name);
+                assert!(!plain.glass && glass.glass, "{}: only the Glass card has the glass", scheme.name);
+                assert_eq!(glass.scheme, scheme.id, "{}", scheme.name);
+                assert_eq!(side_fill(&glass), glass.glass_fills.side, "{}: the Glass sidebar", scheme.name);
+                assert_eq!(side_fill(&plain).a, 0.0, "{}: the Classic sidebar is the window's ground", scheme.name);
+            }
+        }
+        // A look the catalogue does not have is drawn in its mode's own.
+        let mut stray = Theme::new(crate::theme::Appearance::Light);
+        stray.scheme = "no-such-look";
+        assert_eq!(miniatures(&stray).0.scheme, schemes::default_for(crate::theme::Appearance::Light).id);
+    }
+
+    #[test]
+    fn the_track_is_as_wide_as_two_cards_with_the_room_round_each_and_between_them() {
+        // Two pictures, the room of a card round each (8 a side), the gap between the cards (4) and the track's own room (4 a side).
+        assert_eq!(track_width(), 2.0 * (CARD_PICTURE.0 + 16.0) + 4.0 + 8.0);
+        assert!(track_width() > 340.0, "wider than the page of a window of 410 points has, so that the cards are one over the other there");
+    }
+}

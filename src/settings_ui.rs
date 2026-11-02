@@ -76,6 +76,8 @@ mod new_tab_row;
 mod notify_grid;
 // The switches of the Terminal and Notifications pages as data, for the palette's `set ` commands (`build106`, t3).
 pub(crate) mod switches;
+// The two cards of the row Interface style, a live miniature of the window in each (build119).
+mod style_cards;
 #[cfg(all(test, feature = "offscreen"))]
 mod window_tests;
 #[cfg(all(test, feature = "offscreen"))]
@@ -1387,6 +1389,7 @@ impl SettingsView {
             + &self.describe_panes()
             + &self.describe_sidebar_swipe()
             + &self.describe_grid()
+            + &self.describe_interface_style()
     }
 
     /// What the font section says, for tests: what is chosen, and what that comes to.
@@ -3480,12 +3483,6 @@ impl SettingsView {
                     "theme colour color scheme palette solarized gruvbox nord dracula tokyo catppuccin one dark rose pine everforest kanagawa ayu monokai github material dawn day lotus swatches enter keeps it previews each as you move",
                     None,
                 ),
-                (
-                    "Interface style",
-                    if crate::theme::glass_supported() { String::new() } else { "Glass blurs the desktop behind the window".to_string() },
-                    terminal_page::INTERFACE_STYLE_WORDS,
-                    None,
-                ),
                 ("Tabs", String::new(), "vertical horizontal sidebar side top strip list agents layout where every tab says how its agent is", None),
                 (
                     "Interface size",
@@ -3524,6 +3521,7 @@ impl SettingsView {
                     terminal_page::SIDEBAR_SWIPE_WORDS,
                     None,
                 ),
+                ("Interface style", String::new(), terminal_page::INTERFACE_STYLE_WORDS, None),
                 (
                     "Import from another terminal",
                     String::new(),

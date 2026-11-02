@@ -32,8 +32,10 @@ fn with_auto_chosen_the_two_rows_stand_after_density_and_a_look_that_was_picked_
     // The row `Pane style` (build104 t7) stands between Density and the two rows: a new fact, so this line says it and is not loosened.
     assert_eq!(rows[density..density + 5], ["Density", "Pane style", "Light", "Dark", "Agent icons"], "{rows:?}");
     // Nothing that a script clicks without scrolling in a window 700 high moved: the rows are below the controls of the first screen.
-    // `Translucent window` is `Interface style` since build119 (the two styles, Glass and Classic): the row stands where the switch stood.
-    assert_eq!(rows[..4], ["Theme", "Color scheme", "Interface style", "Tabs"], "{rows:?}");
+    // The switch `Translucent window` stood third, and was `Interface style` for a while (build119 t1); since t3 that row is two tall cards (a picture
+    // of each style) and stands at the END of the page under its own heading `Window style`, as `Pane style` stands, so the first screen has the rows
+    // it had before the glass was a choice of two looks: a new fact, said here and not loosened.
+    assert_eq!(rows[..3], ["Theme", "Color scheme", "Tabs"], "{rows:?}");
     show(cx, handle, &view, &Config::default(), ThemeChoice::from_word("nord"));
     let rows = titles(cx, handle, &view);
     assert!(!rows.contains(&"Light") && !rows.contains(&"Dark"), "a look that was picked is fixed, so the sides have no rows: {rows:?}");

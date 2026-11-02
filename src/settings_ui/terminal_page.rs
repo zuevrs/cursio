@@ -156,17 +156,8 @@ impl SettingsView {
                 .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::PickTheme))),
             || "theme-picker".to_string(),
         );
-        let glass_here = crate::theme::glass_supported();
-        let interface_style = self.segments(
-            "interface-style",
-            &[("Glass", config::InterfaceStyle::Glass), ("Classic", config::InterfaceStyle::Classic)],
-            config.interface_style,
-            Pick::InterfaceStyle,
-            cx,
-        );
-        // The choice is kept in the file and does nothing where the build cannot blur: the words are there only then (the label says
-        // what the choice does where it can), and they are the row's own, not a tooltip on a control.
-        let glass_detail = (!glass_here).then_some("Glass blurs the desktop behind the window");
+        // The two styles are two cards, a live miniature of the window in each, with one line under them (`style_cards.rs`).
+        let interface_style = self.style_cards(cx);
         let agent_icons = self.segments(
             "agent-icons",
             &[("Plain", config::AgentIcons::Plain), ("Brand", config::AgentIcons::Brand), ("Colour", config::AgentIcons::Colour)],
@@ -264,12 +255,6 @@ impl SettingsView {
                 "theme colour color scheme palette solarized gruvbox nord dracula tokyo catppuccin one dark rose pine everforest kanagawa ayu monokai github material dawn day lotus swatches enter keeps it previews each as you move",
                 scheme,
             ),
-            self.row_told(
-                "Interface style",
-                glass_detail.map(|detail| (SharedString::from(detail), self.theme.text_dim)),
-                INTERFACE_STYLE_WORDS,
-                interface_style,
-            ),
             self.row_tall(
                 "Tabs",
                 "",
@@ -322,6 +307,10 @@ impl SettingsView {
                 SIDEBAR_SWIPE_WORDS,
                 swipe,
             ),
+            // The two interface styles, a picture of each (build119): a tall row that stands AFTER every row that a script clicks without scrolling
+            // in a window 700 high (`what_the_scripts_click_on_the_appearance_page_is_where_they_look_for_it`), as the row `Pane style` does.
+            Item::Heading("Window style"),
+            self.row_chips("Interface style", "", INTERFACE_STYLE_WORDS, interface_style),
             // An action more than a setting: a group of its own, last.
             Item::Break,
             self.row(
