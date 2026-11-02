@@ -50,7 +50,7 @@ pub fn chunks(facts: Vec<ModelFact>) -> Vec<Vec<ModelFact>> {
 }
 
 /// The name that a model's option has: `provider/id`, or the id alone when it already has a slash (a router's `vendor/model`) or when
-/// the provider is not said. The same rule as the option list's (`build_config_options_with_mode`), written once more here because that
+/// the provider is not said. The same rule as the option list's (`build_config_options_of`), written once more here because that
 /// list is built where the figures are not kept; a test holds the two to each other.
 pub fn value_of(model: &Value) -> Option<String> {
     let provider = model.get("provider").and_then(Value::as_str).unwrap_or_default();

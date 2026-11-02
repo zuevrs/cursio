@@ -85,11 +85,14 @@ pub const SPEC: VendorSpec = VendorSpec {
     // `omp --help` lists `update`: "Check for and install updates" (`.par/ref/omp/help.txt`).
     update_line: Some("omp update"),
     // Its mode `plan`. omp's own words say it "drafts a plan to a markdown file before any code changes": the mode is read-only for the project, and
-    // where that file is was not read (the caveat).
+    // where that file is was not read (the caveat). It is true of `omp acp` ONLY: the fixtures are the session start of omp's ACP, which names the mode.
+    // `omp --mode rpc`, the way a Thread runs omp first, names none and has no command that enters it (the mode belongs to omp's own screen), so a
+    // side over rpc is refused whole by the engine (`hold_for_side`: "says no such setting, and not `plan` for its `mode`") and never run in a mode
+    // that is not there (fix170: it used to be asked as a `/plan` prompt, which omp's model answered as words, and the side was not read-only).
     side: Some(super::side::plan(
         "Read-only planning mode that drafts a plan to a markdown file before any code changes",
-        "chat_options.rs, fixtures::omp_non_reasoning and omp_reasoning (the mode `plan`)",
-        Some("its plan mode drafts a plan to a markdown file of its own, and where that file is was not read"),
+        "chat_options.rs, fixtures::omp_non_reasoning and omp_reasoning (the mode `plan` of `omp acp`; `omp --mode rpc` has none)",
+        Some("its plan mode drafts a plan to a markdown file of its own, and where that file is was not read; only `omp acp` has the mode, over `omp --mode rpc` a side is refused"),
     )),
     // `omp acp` says `loadSession` and `sessionCapabilities.resume` (`traces/omp`), and omp's session files are read by `sessions`.
     wake: super::wake::Wake::Load,
@@ -168,9 +171,10 @@ const POWER: super::power::PowerTable = super::power::PowerTable {
         },
     ],
     // What each mode of an omp Thread means (build76): the two that omp's own ACP says (`acp-agent.ts` `#getAvailableModes`, and the same words in
-    // `chat_options.rs` fixtures `omp_reasoning` and `omp_non_reasoning`; Cursio's own RPC way of running omp offers the same two,
-    // `build_config_options_with_mode`). Plan is the read-only mode. The default mode says nothing of approvals, which `--approval-mode` sets
-    // above, so it is no statement and the start words decide.
+    // `chat_options.rs` fixtures `omp_reasoning` and `omp_non_reasoning`). Cursio's own RPC way of running omp offers NO mode since fix170
+    // (`build_config_options_of`: omp's RPC has no command for one, and a `/plan` prompt was only words to its model), so a Thread over rpc has no
+    // mode to read here; the two rows are for `omp acp`. Plan is the read-only mode. The default mode says nothing of approvals, which
+    // `--approval-mode` sets above, so it is no statement and the start words decide.
     mode_power: &[
         super::power::ModePower {
             id: "default",
