@@ -362,7 +362,7 @@ impl Shell {
                     continue;
                 };
                 let note = farwatch::note_of(name, ask);
-                if crate::config::grid::fires_in(state, crate::config::grid::Way::Banner, settings, self.config.dock_badge()) {
+                if crate::config::grid::fires_in(state, crate::config::grid::Way::Banner, settings, self.config.dock()) {
                     self.notifier.deliver(note.clone(), cx);
                 }
                 if crate::config::grid::tone_in(state, settings, settings) {

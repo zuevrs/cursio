@@ -134,6 +134,10 @@ pub enum Change {
     Unset { table: &'static str, key: &'static str },
     /// Takes the whole table `[table]` out, whatever is in it.
     Clear(&'static str),
+    /// Sets `key` in `[table]` to `value` only where the file says that key already, in place, with what is said around it left as it is; a
+    /// file that does not say it is left as it is, so that the default of the key is what answers. The row `Dock badge counts` moves the
+    /// two cells that a file says along with it this way.
+    SetIfWritten { table: &'static str, key: &'static str, value: Setting },
 }
 
 /// The shortcuts that work from anywhere.
@@ -709,7 +713,13 @@ impl Pick {
             Pick::KeymapPrefix(Some(key)) => one("", "keymap_prefix", Setting::Text(key.clone())),
             Pick::KeymapPrefix(None) => vec![Change::Unset { table: "", key: "keymap_prefix" }],
             Pick::AgentsNameTabs(on) => one("", "agents_name_tabs", Setting::Bool(*on)),
-            Pick::DockBadgeCounts(counts) => one("", "dock_badge_counts", Setting::Text(counts.word().to_string())),
+            // The choice is the default of the Error and the Done Badge cells: a file that says one of them is moved to it, or the press would
+            // do nothing against a cell that wins (the row shows no choice then). A file that says neither is written exactly as it was.
+            Pick::DockBadgeCounts(counts) => vec![
+                Change::Set { table: "", key: "dock_badge_counts", value: Setting::Text(counts.word().to_string()) },
+                Change::SetIfWritten { table: "notifications", key: "error_badge", value: Setting::Bool(counts.ended_too()) },
+                Change::SetIfWritten { table: "notifications", key: "done_badge", value: Setting::Bool(counts.ended_too()) },
+            ],
             Pick::TellLine(line, on) => one("", line.key(), Setting::Bool(*on)),
             Pick::RemoteControl(on) => one("", "remote_control", Setting::Bool(*on)),
             Pick::FontCellWidth(width) => one("font", "cell_width", Setting::Text(width.word())),
@@ -1480,6 +1490,12 @@ pub fn apply(text: &str, changes: &[Change]) -> Result<String, String> {
             Change::Unset { table, key } => unset(&mut doc, table, key),
             Change::Clear(table) => {
                 doc.as_table_mut().remove(table);
+            }
+            Change::SetIfWritten { table, key, value } => {
+                let written = doc.as_table().get(table).and_then(Item::as_table_like).is_some_and(|inner| inner.get(key).is_some());
+                if written {
+                    set(&mut doc, table, key, value.value())?;
+                }
             }
         }
     }

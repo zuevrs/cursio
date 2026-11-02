@@ -5,7 +5,7 @@
 
 use super::*;
 use crate::chat::{AskKind, Detail, Event, How, Shape};
-use crate::config::{Config, State};
+use crate::config::{Config, DockCounts, State};
 use crate::session::Session;
 use crate::terminal::TerminalEvent;
 use crate::theme::Appearance;

@@ -44,7 +44,6 @@ mod quick;
 mod point_words;
 mod sign_in_back;
 mod door;
-mod dock;
 #[cfg(all(test, feature = "offscreen"))]
 mod update_cover_tests;
 #[cfg(all(test, feature = "offscreen"))]
@@ -60,7 +59,7 @@ mod disk_failure_tests;
 // An agent that ends a turn, asks or fails while the window is away is told to the system at once (`fix150`, b464).
 #[cfg(all(test, feature = "offscreen"))]
 mod away_status_tests;
-// What the number on the Dock icon counts: the asks, and with `dock_badge_counts = waiting_and_done` the tabs that ended unseen (`build105`, t3).
+// The number on the Dock icon: the Badge cells of the grid asked of the queue and the tabs (`build105`, `build106`, `fix163`).
 mod dock_count;
 // The dialog of moving in hands the rest of the keys to the person's own agent.
 mod keys_agent;

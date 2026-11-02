@@ -239,7 +239,7 @@ impl Workspace {
         use crate::config::grid;
         match kind.grid_state() {
             Some(state) => (
-                grid::fires_in(state, grid::Way::Banner, settings, self.config.dock_badge()),
+                grid::fires_in(state, grid::Way::Banner, settings, self.config.dock()),
                 grid::tone_in(state, settings, &self.config.notifications),
             ),
             None => {

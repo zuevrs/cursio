@@ -1,37 +1,40 @@
-//! The tabs that the number on the Dock icon adds to the asks when the person chose `dock_badge_counts = waiting_and_done` (`build105`, t3).
+//! What the tabs of this window hold, for the number on the Dock icon (`config::grid::dock_number`; `build105` and `build106`, joined by
+//! `fix163`).
 //!
-//! A tab counts when an agent in it finished or failed while nobody was looking at that pane (`attend` marked the pane: `PaneEntry::attention`)
-//! and nobody has looked at it since: looking at the pane clears the mark, and so does the agent going back to work. The mark is the window's
-//! one answer to "has this been seen", so the badge reads it and keeps no list of its own. A tab that is being looked at now never counts,
-//! whatever its mark says, and a tab counts once however many of its panes ended.
+//! A tab holds a state when a pane in it wears that mark, as its own dot says: an agent at work, a failure that nobody has looked at, a finish
+//! that nobody has looked at. What asks is left to the queue, which counts each ask once on every computer. The mark that says nobody has
+//! looked is `PaneEntry::attention` (`attend` sets it while the pane is not watched; looking at the pane clears it, and so does the agent
+//! going back to work): the window's one answer to "has this been seen", so the number reads it and keeps no list of its own. A tab counts once
+//! however many of its panes hold a state, and a tab that is being looked at never counts, whatever its marks say. A pane that is parked is
+//! a tab of its own for this.
 
 use super::*;
+use crate::config::grid::{Held, Standing};
 
 impl Workspace {
-    /// How many tabs here hold an agent that ended its turn, or failed, and that nobody has looked at since. `window_active` is whether the
-    /// window is in front: the tab it shows then is the one being looked at, and does not count.
-    pub fn unseen_done_tabs(&self, window_active: bool, cx: &gpui_kit::App) -> usize {
-        self.tabs
-            .iter()
-            .enumerate()
-            .filter(|(index, tab)| {
-                let looked_at = window_active && self.in_front && *index == self.active;
-                !looked_at && tab.root.leaves().into_iter().any(|id| self.ended_unseen(id, cx))
-            })
-            .count()
+    /// How many tabs of this window hold each state that a tab can hold (`Standing::asks` stays nothing: the queue counts what asks).
+    /// `window_active` is whether the window is in front: the tab it shows then is the one being looked at, and does not count.
+    pub fn dock_standing(&self, window_active: bool, cx: &gpui_kit::App) -> Standing {
+        let agents = self.agents(cx);
+        let mut standing = Standing::default();
+        for (index, tab) in self.tabs.iter().enumerate() {
+            let looked_at = window_active && self.in_front && index == self.active;
+            if !looked_at {
+                standing.add_tab(self.held_by(&self.float.panes(tab), &agents));
+            }
+        }
+        for pane in &self.parked_panes {
+            standing.add_tab(self.held_by(&[*pane], &agents));
+        }
+        standing
     }
 
-    /// Whether the agent of this pane finished or failed and the mark that says nobody has looked at it since is still on. An agent that
-    /// asks is not here (the asks are counted by the queue), nor is a program that is no agent (it has no word of how it stands).
-    fn ended_unseen(&self, id: PaneId, cx: &gpui_kit::App) -> bool {
-        self.panes.get(&id).is_some_and(|pane| {
-            pane.attention
-                && pane
-                    .terminal
-                    .read(cx)
-                    .status
-                    .as_ref()
-                    .is_some_and(|status| matches!(notify::agent_kind(status.state), Some(Kind::Finished | Kind::Failed)))
+    /// The states that the panes `leaves` wear, as their tab would draw them (`Status::of` of the badge), before the grid's Mark column has said
+    /// which dots are drawn: a person may keep the dot off a tab and still want the number on the Dock.
+    fn held_by(&self, leaves: &[PaneId], agents: &[crate::rail::Agent]) -> Held {
+        self.badges(leaves, agents).into_iter().fold(Held::NONE, |held, badge| match crate::mark::Status::of(badge.look, badge.unseen) {
+            Some(status) => held.with(crate::notify::marks::state_of(status)),
+            None => held,
         })
     }
 }

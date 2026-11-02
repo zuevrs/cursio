@@ -3,7 +3,17 @@
 //! the badge is off, and `99+` past 99.
 
 use super::*;
+use crate::config::grid::{self, Held, Standing, State};
 use crate::config::{Config, DockCounts};
+
+/// What the number is for `asks` asks and `done` tabs that each hold a finish, under the choice `counts` alone (no cell is said in the file).
+/// Mended to the NEW fact (fix163, t2): the sum is the grid's (`config::grid::dock_number`) and `notify::dock_count` is gone; the choice is the
+/// default of the Error and the Done Badge cells, so the numbers that these tests assert are the ones they asked of the old function.
+fn dock_count(asks: usize, done: usize, counts: DockCounts) -> usize {
+    let config = Config { dock_badge_counts: Some(counts), ..Config::default() };
+    let standing = Standing::of_tabs(asks, Held::NONE.with(State::Done), done);
+    grid::dock_number(&standing, &config.notifications, config.dock())
+}
 
 #[test]
 fn the_default_counts_the_asks_and_nothing_else() {

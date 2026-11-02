@@ -158,7 +158,8 @@ fn seen(cx: &mut TestAppContext, o: &Opened) -> Seen {
             last: shell.notifier.last().map(|note| note.kind),
             toned,
             toned_for,
-            dock: shell.grid_dock_number(cx),
+            // Mended to the NEW fact (fix163, t2): the number is `Shell::dock_number` (the one rule), asked as for a window that is away.
+            dock: shell.dock_number(false, cx),
         }
     })
 }
