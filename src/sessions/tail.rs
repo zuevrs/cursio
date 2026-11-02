@@ -168,7 +168,9 @@ fn said_at(product: Product, line: &Value) -> Option<u64> {
             let message = line.get("message").and_then(|message| message.get("timestamp")).and_then(Value::as_u64).filter(|millis| *millis > 0);
             message.or(own)
         }
-        Product::Cursor | Product::OpenCode | Product::Gemini | Product::Dsh => None,
+        // Cursor Agent, OpenCode, Gemini CLI and dsh write no time that reads here; `Product` is a view of the cards, so a card that is added later
+        // has none until a worker writes where its time is.
+        _ => None,
     }
 }
 
