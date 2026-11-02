@@ -302,4 +302,3 @@ mod thought_line;
 mod calls_grouped;
 mod rows_whole;
 mod follow_calm;
-mod long_turn_updates;
