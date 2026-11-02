@@ -713,7 +713,7 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                     let began = std::time::Instant::now();
                     match window.update(cx, |_, window, _| window.render_to_image()) {
                         Ok(Ok(mut image)) => {
-                            over_backdrop(&mut image, backdrop);
+                            over_glass(&mut image, backdrop);
                             if let Err(error) = image.save(&path) {
                                 eprintln!("cursio: cannot write {path}: {error}");
                             }
@@ -745,7 +745,7 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                     }
                     let mut said = String::new();
                     for (moment, at, mut image) in taken {
-                        over_backdrop(&mut image, strip_backdrop(std::env::var("CURSIO_STRIP_BACKDROP").ok().as_deref()));
+                        over_glass(&mut image, strip_backdrop(std::env::var("CURSIO_STRIP_BACKDROP").ok().as_deref()));
                         if let Err(error) = image.save(format!("{prefix}-{moment}.png")) {
                             eprintln!("cursio: cannot write {prefix}-{moment}.png: {error}");
                         }
@@ -2196,7 +2196,7 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                             draw_now(&window, cx);
                             match window.update(cx, |_, window, _| window.render_to_image()) {
                                 Ok(Ok(mut image)) => {
-                                    over_backdrop(&mut image, backdrop);
+                                    over_glass(&mut image, backdrop);
                                     if let Err(error) = image.save(format!("{prefix}-{moment}.png")) {
                                         eprintln!("cursio: cannot write {prefix}-{moment}.png: {error}");
                                     }
@@ -2272,6 +2272,19 @@ fn over_backdrop(image: &mut image::RgbaImage, backdrop: u32) {
         }
         pixel[3] = 255;
     }
+}
+
+/// A picture of the MAIN window: its glass is the desktop with the look's tint over it (`glass_style::tinted`, the one number of `glass_style.rs`), so that
+/// is what the panes are laid over, as they are on a Mac; a window that is not Glass has no tint (`glass_style::picture_tint`). The other windows (the
+/// rail's cards, the bar, the region) have glass of their own and take `over_backdrop`.
+#[cfg(feature = "offscreen")]
+fn over_glass(image: &mut image::RgbaImage, backdrop: u32) {
+    let back = [(backdrop >> 16) as u8, (backdrop >> 8) as u8, backdrop as u8];
+    let back = match crate::glass_style::picture_tint() {
+        Some(tint) => crate::glass_style::tinted(back, tint),
+        None => back,
+    };
+    over_backdrop(image, u32::from(back[0]) << 16 | u32::from(back[1]) << 8 | u32::from(back[2]));
 }
 
 /// The card of the quick-entry bar, and the list under it when it is open, with the room round them for the shadow: what a picture of the

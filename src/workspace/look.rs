@@ -122,6 +122,8 @@ impl Workspace {
         let before = self.theme;
         self.theme = self.look.dress(scheme);
         let theme = self.theme;
+        #[cfg(feature = "offscreen")]
+        crate::glass_style::note_window(&theme);
         if before != theme {
             self.put_menus_away(window, cx);
         }

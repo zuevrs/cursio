@@ -285,6 +285,9 @@ mod tests {
                 assert_eq!(plain, worn, "{}: the Classic card is the scheme as it is", scheme.name);
                 assert!(!plain.glass && glass.glass, "{}: only the Glass card has the glass", scheme.name);
                 assert_eq!(glass.scheme, scheme.id, "{}", scheme.name);
+                // What the preview lays under the panes is the tint of the one table (`glass_style`), at the strength of the look's mode.
+                let dark = scheme.family == crate::theme::Appearance::Dark;
+                assert_eq!(tint_of(&glass).a, crate::glass_style::tint_alpha(dark), "{}: the tint of the preview", scheme.name);
                 assert_eq!(side_fill(&glass), glass.glass_fills.side, "{}: the Glass sidebar", scheme.name);
                 assert_eq!(side_fill(&plain).a, 0.0, "{}: the Classic sidebar is the window's ground", scheme.name);
             }

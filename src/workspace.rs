@@ -463,6 +463,9 @@ mod interface_style_tests;
 // The Glass in the window: its fills, and a frame of it at the widths a person has (`build119` t2).
 #[cfg(all(test, feature = "offscreen"))]
 mod glass_surfaces_window_tests;
+// The tint of the Glass, and the Glass through a change of the look (`build119` t4).
+#[cfg(all(test, feature = "offscreen"))]
+mod glass_tint_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
