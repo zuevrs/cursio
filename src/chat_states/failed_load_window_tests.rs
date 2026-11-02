@@ -29,6 +29,8 @@ fn a_failed_load_with_nothing_left_to_say_behind_details_has_no_details(cx: &mut
         ("Claude Code", "no session: Resource not found".to_string(), Some(debug.as_str())),
         ("Codex", format!("no session: Internal error (no rollout found for thread id {ID})"), None),
         ("dsh", format!("no session: Invalid params: session is not resumable: {ID}"), None),
+        // omp, started in a session it does not have, ends with a line of its own: the engine says it in these words and shows no second note (`fix172`).
+        ("omp", format!("no session: omp does not have the session {ID}"), None),
     ] {
         let room = room_of(cx, true, failed_load(who, &said, printed));
         let seen = spots(cx, room.handle);

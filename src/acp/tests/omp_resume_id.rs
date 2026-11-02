@@ -103,7 +103,7 @@ fn a_session_of_the_same_folder_is_still_gone_to_by_its_file_in_a_thread_that_is
     wired.talk.says(chat::Input::OpenSession { session: other.file.clone() });
     wired.run();
     let told = wired.heard();
-    assert_eq!(wired.omp.switched_to(), [other.file.clone()], "omp is given the file");
+    assert_eq!(wired.omp.switched_to(), std::slice::from_ref(&other.file), "omp is given the file");
     assert!(
         told.iter().any(|event| matches!(event, chat::Event::Hello { ready: true, session, .. } if session.as_deref() == Some("beef"))),
         "{told:?}"
