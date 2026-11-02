@@ -456,6 +456,11 @@ mod look_delete_tests;
 // How the panes stand, counted for the number on the Dock icon (`build106`).
 mod dock_standing;
 
+// The switches of the Terminal and Notifications pages as palette commands: `set bell` (`build106`, t3).
+mod setting_commands;
+// What those commands do through the real keys of the palette, and with two windows (`build106`, t3).
+#[cfg(all(test, feature = "offscreen"))]
+mod setting_commands_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};

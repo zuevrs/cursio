@@ -598,6 +598,8 @@ impl Workspace {
         entries.extend(self.family_entries(cx));
         // What the plugins that are running offer, among the commands.
         entries.extend(self.plugin_rows());
+        // The switches of the Terminal and Notifications pages: `set bell`.
+        entries.extend(self.setting_rows());
         let machines = self.machines.read(cx);
         for (ix, chip) in machines.chips.iter().enumerate() {
             if ix != machines.active {
@@ -732,6 +734,8 @@ impl Workspace {
             Choice::File(path) => self.mention_path(&path, window, cx),
             // These narrow the search and are not run: the palette did it already.
             Choice::More { .. } | Choice::Prefix(_) => {}
+            // A switch of the Terminal or Notifications page, set to what the row said.
+            Choice::Setting { id, to } => self.run_setting(&id, to, cx),
             Choice::Prompt(name) => self.use_prompt(&name, window, cx),
             Choice::Rebind(command) => self.rebind_picked(command, cx),
             Choice::PluginCommand { plugin, command } => self.run_plugin_command(&plugin, &command),

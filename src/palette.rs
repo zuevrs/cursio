@@ -46,6 +46,10 @@ mod dsh_screen_tests;
 #[cfg(test)]
 mod one_order_tests;
 
+// `set ` in the one search: the switches of the settings as commands (`build106`, t3).
+#[cfg(test)]
+mod set_tests;
+
 use goto::{Kind, Narrow};
 
 /// Rows shown at once.
@@ -743,6 +747,22 @@ impl Command {
         }
     }
 
+    /// Whether it sets something that the settings hold, so that `set ` lists it with the switches of the pages (`build106`, t3): the look, the
+    /// glass of the window, the density of the rows, the prompt bar, the secure keyboard entry and the extended palette are written by hand and keep
+    /// their words (the last was added by fix163: the table of switches leaves it to its command).
+    pub fn is_setting(self) -> bool {
+        matches!(
+            self,
+            Command::ToggleAppearance
+                | Command::ChangeTheme
+                | Command::ToggleGlass
+                | Command::ToggleDensity
+                | Command::TogglePromptBar
+                | Command::ToggleSecureKeyboardEntry
+                | Command::ToggleExtendedPalette
+        )
+    }
+
     /// The keys that run it, as the table of keys says them now (`keymap/table.rs`: a person's own are shown as soon as they are given).
     pub fn shortcut(self) -> Option<&'static str> {
         crate::keymap::live::hint(self.key_id()?)
@@ -1210,6 +1230,9 @@ pub enum Choice {
     /// A command whose key is to be changed: Settings opens at the Keyboard page with that command's row recording (`Command::ChangeKeybinding`).
     /// Never found by the one search and never kept among what was picked lately (`key` is none).
     Rebind(Command),
+    /// The switch `id` of the Terminal or Notifications page, set to `to` (`settings_ui::switches`): `Enable bell` while it is off. The
+    /// state it goes TO is in the choice, so that a command run from a window that has not seen a change yet sets and never flips.
+    Setting { id: String, to: bool },
 }
 
 impl Choice {
@@ -1223,6 +1246,7 @@ impl Choice {
             | Choice::Family { .. }
             | Choice::PluginCommand { .. }
             | Choice::PluginPanel { .. }
+            | Choice::Setting { .. }
             | Choice::ThreadSettings => Kind::Command,
             Choice::Tab(_) => Kind::Tab,
             Choice::Machine(_) | Choice::SshHost(_) => Kind::Computer,
@@ -1254,8 +1278,25 @@ impl Choice {
             Choice::Project(root) => format!("project:{}", root.display()),
             Choice::PluginCommand { plugin, command } => format!("plugin:{plugin}:{command}"),
             Choice::PluginPanel { plugin, panel } => format!("plugin-panel:{plugin}:{panel}"),
+            // By the switch and not by the way it goes: `Enable bell` that was picked is `Disable bell` the next time it is found.
+            Choice::Setting { id, .. } => format!("setting:{id}"),
             _ => return None,
         })
+    }
+
+    /// A switch of a page that the palette made a command of: found by typing, never listed at rest (the list of commands is the one a person
+    /// knows, and the groups say how many more there are).
+    fn quiet_at_rest(&self) -> bool {
+        matches!(self, Choice::Setting { .. })
+    }
+
+    /// What `set ` lists: the switches of the pages, and the commands written by hand that are one (`Command::is_setting`).
+    fn is_setting(&self) -> bool {
+        match self {
+            Choice::Setting { .. } => true,
+            Choice::Command(command) => command.is_setting(),
+            _ => false,
+        }
     }
 }
 
@@ -1487,6 +1528,25 @@ impl Entry {
             title: setup.title().to_string(),
             detail: Some(setup.detail().to_string()),
             keywords: setup.keywords().to_string(),
+            urgent: false,
+            tint: None,
+            show: Show::Nothing,
+            copy: None,
+        }
+    }
+
+    /// A switch of the Terminal or Notifications page as a command (`settings_ui::switches`): `title` says what a press goes to (`Enable
+    /// bell` while it is off), the words find it besides, and under the title stands the page it is on, or, where another switch that it
+    /// hangs under is off, `blocked`: why a press changes nothing now.
+    pub fn setting(id: &str, title: &str, to: bool, words: &str, page: &str, blocked: Option<&str>) -> Entry {
+        Entry {
+            choice: Choice::Setting { id: id.to_string(), to },
+            title: title.to_string(),
+            detail: Some(match blocked {
+                Some(why) => format!("{why}, so a press changes nothing"),
+                None => format!("{page} settings"),
+            }),
+            keywords: words.to_string(),
             urgent: false,
             tint: None,
             show: Show::Nothing,
@@ -2227,7 +2287,13 @@ impl Palette {
             // What starts an agent is told too: it is the way it is started that is looked at.
             let how = match (&entry.choice, &entry.detail) {
                 (
-                    Choice::Agent(_) | Choice::Tab(_) | Choice::Session(_) | Choice::File(_) | Choice::Prefix(_) | Choice::Words(_),
+                    Choice::Agent(_)
+                    | Choice::Tab(_)
+                    | Choice::Session(_)
+                    | Choice::File(_)
+                    | Choice::Prefix(_)
+                    | Choice::Words(_)
+                    | Choice::Setting { .. },
                     Some(detail),
                 ) => format!("  [{detail}]"),
                 (Choice::Scheme(id), _) => format!("  [{id}{}]", if self.themes == Some(id) { ", in use" } else { "" }),
@@ -2637,7 +2703,7 @@ fn at_hand(entries: &[Entry], one: &One) -> Vec<Row> {
         // What stands in the recent ones is not shown twice.
         let own: Vec<&Entry> = entries
             .iter()
-            .filter(|entry| entry.choice.kind() == Some(kind))
+            .filter(|entry| entry.choice.kind() == Some(kind) && !entry.choice.quiet_at_rest())
             .filter(|entry| !entry.choice.key().is_some_and(|key| shown.contains(&key)))
             .collect();
         let most = goto::most_rows(kind, goto::How::Empty);
@@ -2748,7 +2814,13 @@ fn all_of(entries: &[Entry], one: &One, narrow: Narrow) -> Vec<Row> {
             at.sort_by_key(|place| entries[*place].choice.kind() != Some(Kind::Session));
             at.into_iter().map(|place| Row::plain(entries[place].clone())).collect()
         }
-        _ => entries_where(entries, |kind| narrow.wants(kind)).into_iter().map(|at| Row::plain(entries[at].clone())).collect(),
+        // `set ` and nothing after it: every switch there is, by the state it is in.
+        Narrow::Settings => entries.iter().filter(|entry| entry.choice.is_setting()).cloned().map(Row::plain).collect(),
+        _ => entries_where(entries, |kind| narrow.wants(kind))
+            .into_iter()
+            .filter(|&at| !entries[at].choice.quiet_at_rest())
+            .map(|at| Row::plain(entries[at].clone()))
+            .collect(),
     }
 }
 
@@ -2769,6 +2841,15 @@ fn within(entries: &[Entry], one: &One, narrow: Narrow, query: &str) -> Vec<Row>
         Narrow::Words => {
             let now = crate::sessions::wall_now();
             words_found(one, query, most, &[]).map(|found| found.hits.iter().map(|hit| words_row(hit, now, "")).collect()).unwrap_or_default()
+        }
+        // `set bell`: the words are looked for among the switches, whose own words (what the page says of each) find them as well.
+        Narrow::Settings => {
+            let at: Vec<usize> = (0..entries.len()).filter(|&place| entries[place].choice.is_setting()).collect();
+            goto::rank(query, at.iter().map(|&place| cand(&entries[place])), most)
+                .best
+                .iter()
+                .map(|found| row_for(&entries[at[found.at]], found, query, ""))
+                .collect()
         }
         _ => {
             let at = entries_where(entries, |kind| narrow.wants(kind));
@@ -2806,6 +2887,8 @@ fn probe_name(choice: &Choice, counts: &mut HashMap<&'static str, usize>) -> Str
         Choice::PluginPanel { plugin, panel } => return format!("palette-plugin-panel-{plugin}-{panel}"),
         // `ctl palette-thread-settings`: not counted among the commands either.
         Choice::ThreadSettings => return "palette-thread-settings".to_string(),
+        // `ctl palette-set-told-bell`: by the name the page gives the switch; not counted among the commands either.
+        Choice::Setting { id, .. } => return format!("palette-set-{id}"),
         other => other.kind().map_or("row", Kind::slug),
     };
     let place = counts.entry(kind).or_insert(0);
@@ -3015,7 +3098,7 @@ fn icon_for(choice: &Choice) -> &'static str {
         Choice::Teach(_) | Choice::Switch { .. } => assets::BOT,
         Choice::Family { .. } => assets::GIT_BRANCH,
         Choice::PluginCommand { .. } | Choice::PluginPanel { .. } => assets::ZAP,
-        Choice::ThreadSettings => assets::SETTINGS,
+        Choice::ThreadSettings | Choice::Setting { .. } => assets::SETTINGS,
         Choice::Setup(Setup::Doctor) => assets::CHECK,
         Choice::Setup(_) => assets::ZAP,
         Choice::Project(_) => assets::FOLDER,
