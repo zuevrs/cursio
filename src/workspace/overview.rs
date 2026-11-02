@@ -1759,6 +1759,8 @@ impl Workspace {
             .gap(px(8.0))
             .child(probe::named(
                 div()
+                    // The longest words (the server went away) are wider than the least card leaves, so they wrap inside it and are never cut.
+                    .max_w_full()
                     .px(px(8.0))
                     .py(px(3.0))
                     .rounded(px(design::R_SMALL))
