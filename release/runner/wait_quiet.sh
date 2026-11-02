@@ -1,13 +1,19 @@
 #!/bin/bash
 # wait_quiet.sh: what a CI job does first on the Mac mini, the machine that is also home to the owner's workers and to the whole
-# checks of a merge round (release/RUNNER.md). Two rules, and nothing else:
+# checks of a merge round (release/RUNNER.md). Three rules, and nothing else:
 #   * While the quiet-window marker stands, the job waits. A round writes that marker (/private/tmp/cursio-par-quiet.json) while its
 #     pictures and times are measured, and a build that starts then spoils the measurement. The marker is read as .par/tools/quiet.py
 #     reads it: it needs a tag and a start time; older than six hours, or written more than an hour ahead of this clock, it is ignored.
+#   * While the mini is swapping, the job waits (fix166, b606). A build that starts on a mini whose memory is gone makes it thrash for
+#     an hour, and the owner's workers with it. "Swapping" is the rule of the queue's own hold (.par/tools/swap.py), both halves of it:
+#     MORE than WAIT_QUIET_SWAP percent of the swap is in use (default 75) AND the free memory is under 50% now. A swap that is full of
+#     old pages while the memory is free is history, and holds nothing. One call of `sysctl -n vm.swapusage kern.memorystatus_level`
+#     a poll tells both, and the shell's own string commands read it. When the mini will not say, nothing is held and the log says so once.
 #   * Only ONE CI job builds at a time: the job takes a lock (a folder made with mkdir, which is atomic) and lets it go in its last
 #     step. A lock whose job has ended, or that is older than three hours, is stale and is taken over.
 # It polls every 20 seconds, gives up after 90 minutes with a plain line (the job fails and is started again later), and says one line
-# every 5 minutes so that a long wait is seen in the log.
+# every 5 minutes so that a long wait is seen in the log. The window is looked at first, then the swap, and only then the lock: a job
+# that waits for the swap holds nothing.
 #
 #   bash release/runner/wait_quiet.sh            wait until the mini is quiet and free, then take the lock
 #   bash release/runner/wait_quiet.sh release    let the lock go (the last step of the job; it does nothing to another job's lock)
@@ -18,10 +24,13 @@
 #   PAR_QUIET_NOW       a stand-in clock, in seconds (as in quiet.py): when it is set nothing sleeps, the clock moves by the poll time
 #   WAIT_QUIET_LOCK     the lock's path (default /private/tmp/cursio-ci.lock)
 #   WAIT_QUIET_POLL     20      WAIT_QUIET_LIMIT  5400      WAIT_QUIET_SAY  300      WAIT_QUIET_STALE  10800
+#   WAIT_QUIET_SWAP     75      a whole percent of the swap in use, over which (with the memory short) a job waits; 0 = never look
+#   WAIT_QUIET_FREE     50      a whole percent of the memory free, under which the memory is short; 100 = the swap alone decides
 #   WAIT_QUIET_HOLDER   the pid that stands for this job; by default the Runner.Worker above this script, else `none`
 #
 # bash 3.2 (the one macOS ships) is enough: no arrays, no mapfile. The waiting loop starts almost no programs: the marker and the
-# lock are read with the shell's own commands.
+# lock are read with the shell's own commands, and the swap costs the one `sysctl` of a poll (macOS keeps it in no file that a shell could
+# read), parsed with the shell's own string commands: no awk, no sed, no python.
 
 set -u
 
@@ -31,6 +40,8 @@ POLL=${WAIT_QUIET_POLL:-20}
 LIMIT=${WAIT_QUIET_LIMIT:-5400}
 SAY=${WAIT_QUIET_SAY:-300}
 STALE=${WAIT_QUIET_STALE:-10800}
+SWAP_LIMIT=${WAIT_QUIET_SWAP:-75}
+SWAP_FREE=${WAIT_QUIET_FREE:-50} # swap.py's HIGH_FREE: the memory is short now when less than this percent of it is free
 MARKER_STALE=21600   # quiet.py: a marker older than six hours belongs to a round that died
 MARKER_FUTURE=3600   # quiet.py: one written more than an hour ahead of this clock is a clock gone wrong
 MARKER_PLAN=7200     # quiet.py: a marker that does not say when it is planned to end is planned for 120 minutes
@@ -57,6 +68,18 @@ need_seconds LIMIT "$LIMIT"
 need_seconds SAY "$SAY"
 need_seconds STALE "$STALE"
 [ "$POLL" -ge 1 ] || die 2 "WAIT_QUIET_POLL must be at least 1 second"
+# need_percent NAME VALUE: dies unless VALUE is a whole percent from 0 to 100, and sets PCT to it as a plain number (010 is ten, not an octal).
+need_percent() {
+  case "$2" in
+    '' | *[!0-9]* | ????*) die 2 "WAIT_QUIET_$1 must be a whole percent from 0 to 100, not '$2'" ;;
+  esac
+  PCT=$((10#$2))
+  [ "$PCT" -le 100 ] || die 2 "WAIT_QUIET_$1 must be a whole percent from 0 to 100, not '$2'"
+}
+need_percent SWAP "$SWAP_LIMIT"
+SWAP_LIMIT=$PCT
+need_percent FREE "$SWAP_FREE"
+SWAP_FREE=$PCT
 
 # The clock. A stand-in (PAR_QUIET_NOW) is read as quiet.py reads it, and one that is no number is ignored.
 FAKE_NOW=${PAR_QUIET_NOW:-}
@@ -136,6 +159,84 @@ window_words() {
     plan="planned to end $(hhmm "$W_ENDS"), and that time has passed: the checks run long"
   fi
   echo "the mini is in a quiet window: round $W_TAG's checks run there since $(hhmm "$W_SINCE") ($plan)"
+}
+
+# ---- the swap --------------------------------------------------------------------------------------------------------------------
+
+SW_OK=0 SW_USED="" SW_TOTAL="" SW_PCT="" SW_FREE="" SW_WHY=""
+SW_NOTED=0 # the line that says the swap cannot be read is said once
+
+# Sets MB to the whole megabytes in a size as sysctl writes it (12288.00M; G and K are read as well, with two decimals). Fails on anything else.
+to_mb() {
+  local value=$1 unit number whole frac=""
+  unit=${value: -1}
+  number=${value%?}
+  whole=${number%%.*}
+  case "$number" in *.*) frac=${number#*.} ;; esac
+  case "$whole" in '' | *[!0-9]*) return 1 ;; esac
+  case "$frac" in *[!0-9]*) return 1 ;; esac
+  [ "${#whole}" -le 12 ] || return 1
+  frac=${frac}00
+  frac=$((10#${frac:0:2}))
+  whole=$((10#$whole))
+  case "$unit" in
+    M) MB=$whole ;;
+    G) MB=$((whole * 1024 + frac * 1024 / 100)) ;;
+    K) MB=$((whole / 1024)) ;;
+    *) return 1 ;;
+  esac
+}
+
+# Reads the swap with ONE call of sysctl (the swap's own line, then the percent of the memory that is free) and sets SW_OK to 1, or to 0 when
+# it cannot be read. Read: SW_USED and SW_TOTAL in whole megabytes, SW_PCT (the percent in use, one decimal) and SW_FREE (the free memory in
+# percent; empty when sysctl did not say). The text is cut with the shell's own commands: nothing but that one sysctl is started.
+read_swap() {
+  local sysctl_bin=sysctl text line rest level tenths
+  SW_OK=0 SW_USED="" SW_TOTAL="" SW_PCT="" SW_FREE=""
+  command -v sysctl >/dev/null 2>&1 || sysctl_bin=/usr/sbin/sysctl
+  text=$("$sysctl_bin" -n vm.swapusage kern.memorystatus_level 2>/dev/null)
+  line=${text%%$'\n'*}
+  case "$line" in *"total = "*"used = "*) ;; *) return 0 ;; esac
+  rest=${line#*total = }
+  to_mb "${rest%%[[:space:]]*}" || return 0
+  SW_TOTAL=$MB
+  rest=${line#*used = }
+  to_mb "${rest%%[[:space:]]*}" || return 0
+  SW_USED=$MB
+  tenths=0
+  [ "$SW_TOTAL" -le 0 ] || tenths=$((SW_USED * 1000 / SW_TOTAL))
+  SW_PCT="$((tenths / 10)).$((tenths % 10))"
+  case "$text" in
+    *$'\n'*)
+      level=${text#*$'\n'}
+      level=${level%%$'\n'*}
+      level=${level//[[:space:]]/}
+      case "$level" in '' | *[!0-9]* | ????*) ;; *) SW_FREE=$((10#$level)) ;; esac
+      ;;
+  esac
+  SW_OK=1
+}
+
+# Returns 0 when the swap holds a job back, and SW_WHY then says why in one sentence: MORE than SWAP_LIMIT percent of the swap is in use AND
+# less than SWAP_FREE percent of the memory is free now (where sysctl does not say how much is free, the swap alone decides). Returns 1 when
+# nothing is held: the limit is 0, the swap cannot be read (the log says so once), or the memory is at ease and a full swap is only history.
+swap_holds() {
+  [ "$SWAP_LIMIT" -gt 0 ] || return 1
+  read_swap
+  if [ "$SW_OK" != 1 ]; then
+    if [ "$SW_NOTED" = 0 ]; then
+      SW_NOTED=1
+      say "the swap of this machine cannot be read (no sysctl, or it said something else): nothing is held back for it"
+    fi
+    return 1
+  fi
+  [ $((SW_USED * 100)) -gt $((SWAP_LIMIT * SW_TOTAL)) ] || return 1
+  SW_WHY="the mini's swap is $SW_PCT% used ($SW_USED of $SW_TOTAL MB, over $SWAP_LIMIT%)"
+  if [ -n "$SW_FREE" ]; then
+    [ "$SW_FREE" -lt "$SWAP_FREE" ] || return 1
+    SW_WHY="$SW_WHY and its memory is short now: $SW_FREE% free (under $SWAP_FREE%)"
+  fi
+  return 0
 }
 
 # ---- the lock --------------------------------------------------------------------------------------------------------------------
@@ -306,6 +407,8 @@ wait_for_the_mini() {
     window_at "$at"
     if [ "$W_ON" = 1 ]; then
       why=window
+    elif swap_holds; then
+      why=swap
     elif take_lock; then
       if [ "$at" -gt "$started" ]; then
         say "the mini is quiet and free: going on after $(((at - started) / 60)) min $(((at - started) % 60)) s"
@@ -317,7 +420,15 @@ wait_for_the_mini() {
       why=lock
     fi
     if [ $((at - started)) -ge "$LIMIT" ] || [ $((at - last)) -ge "$SAY" ]; then
-      if [ "$why" = window ]; then why=$(window_words "$at"); elif [ -n "$LOCK_KIND" ]; then why=$(lock_words); else why="the CI lock was taken a moment ago by another job"; fi
+      if [ "$why" = window ]; then
+        why=$(window_words "$at")
+      elif [ "$why" = swap ]; then
+        why=$SW_WHY
+      elif [ -n "$LOCK_KIND" ]; then
+        why=$(lock_words)
+      else
+        why="the CI lock was taken a moment ago by another job"
+      fi
       if [ $((at - started)) -ge "$LIMIT" ]; then
         die 1 "gave up after $((LIMIT / 60)) minutes: $why. Nothing was built; start this job again later."
       fi
@@ -338,6 +449,14 @@ show_status() {
     busy=1
   else
     say "no quiet window"
+  fi
+  if swap_holds; then
+    say "$SW_WHY: a job would wait"
+    busy=1
+  elif [ "$SWAP_LIMIT" = 0 ]; then
+    say "the swap is not looked at (WAIT_QUIET_SWAP=0)"
+  elif [ "$SW_OK" = 1 ]; then
+    say "the swap holds no job: ${SW_PCT}% used ($SW_USED of $SW_TOTAL MB)${SW_FREE:+, $SW_FREE% of the memory free}"
   fi
   case "$LOCK_STATE" in
     none) say "no CI lock" ;;

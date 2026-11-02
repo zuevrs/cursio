@@ -59,11 +59,34 @@ exit 126
 EOF
 chmod +x "$T/bin/ps" "$T/noisy/ps"
 
+# The sysctl of every run is a stand-in too: the real one would give the swap of whatever machine runs this test, and the cases below could
+# not tell a calm mini from a busy one. It says what the real one says for `-n vm.swapusage kern.memorystatus_level`: the swap's line, then the
+# percent of the memory that is free. STAND_IN_SWAP is the swap's line (calm when not set; `none`: the call fails and prints nothing),
+# STAND_IN_FREE the free percent (80 when not set; set to nothing, the second line is left out). With STAND_IN_SWAP_FOR=N only the first N
+# calls of a run say STAND_IN_SWAP and the later ones are calm (the swap goes away while a job waits). Each call adds a line to
+# STAND_IN_SYSCTL_LOG, which is how a case counts what the swap costs. The noisy folder has the same one: only its ps is the odd one.
+cat >"$T/bin/sysctl" <<'EOF'
+#!/bin/sh
+log=${STAND_IN_SYSCTL_LOG:-/dev/null}
+echo call >>"$log"
+calm="total = 4096.00M  used = 100.00M  free = 3996.00M  (encrypted)"
+line=${STAND_IN_SWAP:-$calm}
+if [ -n "${STAND_IN_SWAP_FOR:-}" ]; then
+  n=$(wc -l <"$log")
+  [ "$n" -le "$STAND_IN_SWAP_FOR" ] || line=$calm
+fi
+[ "$line" != none ] || exit 1
+echo "$line"
+[ -z "${STAND_IN_FREE-80}" ] || echo "${STAND_IN_FREE-80}"
+EOF
+cp "$T/bin/sysctl" "$T/noisy/sysctl"
+chmod +x "$T/bin/sysctl" "$T/noisy/sysctl"
+
 # g WORD [VAR=value ...]: the guard with the stand-in clock, on the scratch marker and lock. OUT, ERR and RC say what came out.
 g() {
   local word=$1
   shift
-  OUT=$(env PATH="$T/bin:$PATH" PAR_QUIET_FILE="$MARK" WAIT_QUIET_LOCK="$LOCK" PAR_QUIET_NOW="$NOW" WAIT_QUIET_HOLDER="$HOLDER" "$@" bash "$guard" "$word" 2>"$T/err")
+  OUT=$(env PATH="$T/bin:$PATH" PAR_QUIET_FILE="$MARK" WAIT_QUIET_LOCK="$LOCK" PAR_QUIET_NOW="$NOW" WAIT_QUIET_HOLDER="$HOLDER" STAND_IN_SYSCTL_LOG="$T/sysctl.calls" "$@" bash "$guard" "$word" 2>"$T/err")
   RC=$?
   ERR=$(cat "$T/err")
 }
@@ -72,7 +95,7 @@ g() {
 greal() {
   local word=$1
   shift
-  OUT=$(env -u PAR_QUIET_NOW PATH="$T/bin:$PATH" PAR_QUIET_FILE="$MARK" WAIT_QUIET_LOCK="$LOCK" WAIT_QUIET_HOLDER="$HOLDER" "$@" bash "$guard" "$word" 2>"$T/err")
+  OUT=$(env -u PAR_QUIET_NOW PATH="$T/bin:$PATH" PAR_QUIET_FILE="$MARK" WAIT_QUIET_LOCK="$LOCK" WAIT_QUIET_HOLDER="$HOLDER" STAND_IN_SYSCTL_LOG="$T/sysctl.calls" "$@" bash "$guard" "$word" 2>"$T/err")
   RC=$?
   ERR=$(cat "$T/err")
 }
@@ -94,6 +117,9 @@ alive_pid() {
   echo $!
 }
 dead_pid() { sh -c 'echo $$'; }
+# fresh: forget the calls of sysctl so far. calls: how many the last runs made (each call of the stand-in adds one line).
+fresh() { rm -f "$T/sysctl.calls"; }
+calls() { if [ -f "$T/sysctl.calls" ]; then grep -c call "$T/sysctl.calls"; else echo 0; fi; }
 
 echo "== nothing stands"
 no_marker
@@ -268,6 +294,139 @@ g status
 is "nothing stands: exit 0" "$RC" 0
 has "it says no window" "$OUT" "no quiet window"
 has "and no lock" "$OUT" "no CI lock"
+
+echo "== the swap of the mini (fix166, b606)"
+# A swap that holds a job is MORE than WAIT_QUIET_SWAP percent in use (75) AND the memory under 50% free now. 3277 of 4096 MB is 80.0%.
+BUSY="total = 4096.00M  used = 3277.00M  free = 819.00M  (encrypted)"
+no_marker
+no_lock
+fresh
+g wait
+is "a calm swap: the job goes on at once" "$RC" 0
+is "the swap cost one call of sysctl, and nothing else was started for it" "$(calls)" 1
+g release
+no_lock
+fresh
+SECONDS=0
+g wait STAND_IN_SWAP="$BUSY" STAND_IN_FREE=20 WAIT_QUIET_LIMIT=1800
+is "a swap over 75% with the memory short: the job waits, and gives up" "$RC" 1
+has "it says how full the swap is" "$ERR" "the mini's swap is 80.0% used (3277 of 4096 MB, over 75%)"
+has "and that the memory is short now" "$ERR" "its memory is short now: 20% free (under 50%)"
+has "and what to do" "$ERR" "start this job again later"
+is "one line every 5 minutes (at 0, 5, 10, 15, 20 and 25 min)" "$(count_of "$OUT" '^wait_quiet: waiting')" 6
+is "the lock was not taken while the swap held the job" "$([ -d "$LOCK" ] && echo yes || echo no)" no
+is "one call of sysctl for each poll (every 20 s for 30 min, and the one that gave up): no other program is started in the loop" "$(calls)" 91
+[ "$SECONDS" -le 5 ] && ok "a stand-in clock: 30 minutes of waiting took $SECONDS s" || bad "the stand-in clock slept: $SECONDS s"
+g wait STAND_IN_SWAP="$BUSY" STAND_IN_FREE=20 GITHUB_ACTIONS=true WAIT_QUIET_LIMIT=60
+has "on a runner the failure is also an error annotation" "$OUT" "::error::wait_quiet: gave up after 1 minutes: the mini's swap is 80.0% used"
+g wait STAND_IN_SWAP="$BUSY" STAND_IN_FREE=65 WAIT_QUIET_LIMIT=60
+is "the same swap with 65% of the memory free is only history: the job goes on" "$RC" 0
+g release
+g wait STAND_IN_SWAP="$BUSY" STAND_IN_FREE=50 WAIT_QUIET_LIMIT=60
+is "exactly 50% of the memory free is not short" "$RC" 0
+g release
+g wait STAND_IN_SWAP="$BUSY" STAND_IN_FREE=49 WAIT_QUIET_LIMIT=60
+is "49% is short" "$RC" 1
+g wait STAND_IN_SWAP="total = 4096.00M  used = 3072.00M  free = 1024.00M  (encrypted)" STAND_IN_FREE=10 WAIT_QUIET_LIMIT=60
+is "exactly 75% of the swap in use is not over the limit" "$RC" 0
+g release
+g wait STAND_IN_SWAP="total = 4096.00M  used = 3073.00M  free = 1023.00M  (encrypted)" STAND_IN_FREE=10 WAIT_QUIET_LIMIT=60
+is "a megabyte more is over it" "$RC" 1
+has "and says 75.0% used, over 75%" "$ERR" "swap is 75.0% used (3073 of 4096 MB, over 75%)"
+g wait STAND_IN_SWAP="$BUSY" STAND_IN_FREE=20 WAIT_QUIET_SWAP=90 WAIT_QUIET_LIMIT=60
+is "a limit of 90 lets an 80% swap go" "$RC" 0
+g release
+g wait STAND_IN_SWAP="$BUSY" STAND_IN_FREE=20 WAIT_QUIET_SWAP=79 WAIT_QUIET_LIMIT=60
+is "a limit of 79 holds it" "$RC" 1
+has "and names the limit" "$ERR" "over 79%"
+g wait STAND_IN_SWAP="$BUSY" STAND_IN_FREE=65 WAIT_QUIET_FREE=100 WAIT_QUIET_LIMIT=60
+is "WAIT_QUIET_FREE=100 makes the swap alone decide: the 65% of memory free does not let a busy swap go" "$RC" 1
+has "and the line says what it went by" "$ERR" "65% free (under 100%)"
+g wait STAND_IN_SWAP="$BUSY" STAND_IN_FREE=0 WAIT_QUIET_FREE=0 WAIT_QUIET_LIMIT=60
+is "WAIT_QUIET_FREE=0: no memory is ever short, so even 0% free lets the job go" "$RC" 0
+g release
+g wait STAND_IN_SWAP="$BUSY" STAND_IN_FREE=69 WAIT_QUIET_FREE=70 WAIT_QUIET_LIMIT=60
+is "WAIT_QUIET_FREE=70: 69% free is short" "$RC" 1
+has "and names the limit" "$ERR" "69% free (under 70%)"
+g wait WAIT_QUIET_FREE=lots
+is "a free limit that is no number is refused" "$RC" 2
+has "in plain words" "$ERR" "WAIT_QUIET_FREE must be a whole percent from 0 to 100"
+g wait STAND_IN_SWAP="$BUSY" STAND_IN_FREE=20 WAIT_QUIET_SWAP=080 WAIT_QUIET_LIMIT=60
+is "a limit written 080 is 80 (not an octal number): 80.0% of 4096 MB is just over it" "$RC" 1
+has "and the job says so in words" "$ERR" "over 80%"
+fresh
+g wait STAND_IN_SWAP="total = 4096.00M  used = 4096.00M  free = 0.00M  (encrypted)" STAND_IN_FREE=1 WAIT_QUIET_SWAP=0
+is "a limit of 0 turns the wait off: even a full swap with no memory free lets the job go" "$RC" 0
+is "and sysctl is not called at all" "$(calls)" 0
+g release
+no_lock
+fresh
+g wait STAND_IN_SWAP="$BUSY" STAND_IN_FREE=20 STAND_IN_SWAP_FOR=6
+is "a swap that goes away while the job waits lets it go on" "$RC" 0
+has "after the 6 polls that found it busy (2 min of a stand-in clock)" "$OUT" "going on after 2 min 0 s"
+is "6 calls that held it and the one that let it go" "$(calls)" 7
+is "the lock is the job's only now" "$(owner holder)" "$HOLDER"
+g release
+no_lock
+g wait STAND_IN_SWAP="total = 4.00G  used = 3.50G  free = 0.50G  (encrypted)" STAND_IN_FREE=20 WAIT_QUIET_LIMIT=60
+is "sizes in gigabytes are read too" "$RC" 1
+has "3.50G of 4.00G is 87.5%" "$ERR" "swap is 87.5% used (3584 of 4096 MB, over 75%)"
+g wait STAND_IN_SWAP="$BUSY" STAND_IN_FREE= WAIT_QUIET_LIMIT=60
+is "when sysctl does not say how much memory is free, the swap alone decides" "$RC" 1
+hasnt "and the line says nothing of the memory" "$ERR" "memory is short"
+g wait STAND_IN_SWAP="total = 0.00M  used = 0.00M  free = 0.00M" STAND_IN_FREE=0 WAIT_QUIET_LIMIT=60
+is "a machine with no swap at all holds nothing" "$RC" 0
+hasnt "and says nothing of a swap it cannot read" "$OUT" "cannot be read"
+g release
+for junk in 'swap is fine' 'total = lots  used = more' 'total = 4096.00M  used = 1.5X' 'total = 4096.00M'; do
+  no_lock
+  g wait STAND_IN_SWAP="$junk" STAND_IN_FREE=1
+  is "a swap line that cannot be read holds nothing: '$junk'" "$RC" 0
+  has "and the log says so" "$OUT" "the swap of this machine cannot be read"
+  g release
+done
+no_lock
+g wait STAND_IN_SWAP=none
+is "a sysctl that fails holds nothing" "$RC" 0
+has "and the log says so" "$OUT" "nothing is held back for it"
+g release
+no_lock
+lock_of 999 linux "$(alive_pid)" $((T0 - 100))
+fresh
+g wait STAND_IN_SWAP=none WAIT_QUIET_HOLDER=4001 WAIT_QUIET_LIMIT=60
+is "a job that waits for the lock reads the swap at every poll" "$(calls)" 4
+is "and says that it cannot be read once, not at every poll" "$(count_of "$OUT" 'cannot be read')" 1
+no_lock
+marker r116 $((T0 - 60)) $((T0 + 3600))
+fresh
+g wait STAND_IN_SWAP="$BUSY" STAND_IN_FREE=20 WAIT_QUIET_LIMIT=60
+is "a quiet window comes first: it is what the job says it waits for" "$RC" 1
+has "the line is the window's" "$ERR" "round r116's checks"
+hasnt "and not the swap's" "$ERR" "swap is"
+is "and while a window stands sysctl is not called" "$(calls)" 0
+no_marker
+no_lock
+g status STAND_IN_SWAP="$BUSY" STAND_IN_FREE=20
+is "status with a swap that holds: exit 3" "$RC" 3
+has "it says why and that a job would wait" "$OUT" "the mini's swap is 80.0% used (3277 of 4096 MB, over 75%) and its memory is short now: 20% free (under 50%): a job would wait"
+is "status does not take the lock" "$([ -d "$LOCK" ] && echo yes || echo no)" no
+g status STAND_IN_SWAP="$BUSY" STAND_IN_FREE=65
+is "status with a full swap and free memory: exit 0" "$RC" 0
+has "it says the swap holds no job, with the numbers" "$OUT" "the swap holds no job: 80.0% used (3277 of 4096 MB), 65% of the memory free"
+g status WAIT_QUIET_SWAP=0
+is "status with the wait turned off: exit 0" "$RC" 0
+has "it says the swap is not looked at" "$OUT" "the swap is not looked at (WAIT_QUIET_SWAP=0)"
+g wait WAIT_QUIET_SWAP=abc
+is "a limit that is no number is refused" "$RC" 2
+has "in plain words" "$ERR" "WAIT_QUIET_SWAP must be a whole percent from 0 to 100"
+g wait WAIT_QUIET_SWAP=101
+is "a limit over 100 is refused" "$RC" 2
+g wait WAIT_QUIET_SWAP=
+is "an empty limit is the default, 75" "$RC" 0
+g release
+g help
+has "help names the setting" "$OUT" "WAIT_QUIET_SWAP"
+has "and the rule" "$OUT" "While the mini is swapping, the job waits"
 
 echo "== the settings"
 g wait WAIT_QUIET_POLL=abc
