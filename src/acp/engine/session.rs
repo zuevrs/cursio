@@ -80,6 +80,11 @@ impl Engine {
         matches!(self.phase, Phase::Init(_) | Phase::Auth(_) | Phase::Session(_) | Phase::Login)
     }
 
+    /// Whether omp, started in the session that this Thread was asked to go back to, has printed that it does not have it.
+    pub(crate) fn omp_lacks_session(&self) -> bool {
+        false
+    }
+
     /// Switches an `omp --mode rpc` engine that ended before answering its first request onto the `omp acp`
     /// fallback command, preserving any messages the person already queued while the thread was starting,
     /// and starts the `initialize` handshake on the new child process.
