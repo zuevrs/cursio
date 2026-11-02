@@ -419,6 +419,8 @@ pub fn anchor_of(rows: &[Row], sections: &[Section], at: usize) -> Option<(bool,
 
 // The two-finger swipe that shows and hides the list, read from the scroll events (`sidebar_swipe`, build118 t4).
 pub mod swipe;
+// What is on show while the list hides itself: the drawer's one rule (`tabs_hide`, build124 t3).
+pub mod hide;
 #[cfg(test)]
 mod hostile_tests;
 // What a tab with no agent in it has going on, for the list of what goes on (`activity_idle`, `build117` t1).
@@ -427,6 +429,8 @@ mod idle_tests;
 // The lines of what each busy pane of a tab is doing (`activity_each_process`, `build117` t2).
 #[cfg(test)]
 mod each_tests;
+#[cfg(test)]
+mod hide_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
