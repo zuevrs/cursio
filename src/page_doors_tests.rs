@@ -36,15 +36,21 @@ fn every_view_of_markdown_is_told_what_a_click_on_its_links_does() {
 /// Every place that hands an address or a file to the system, outside the tests, with how many times and where the address comes from.
 /// `links::open` shows a file of this Mac in Finder and never runs it, but it opens ANY other address, so what is given to it is checked at
 /// the door that gives it (the third column) or is a fixed address.
-const OPEN_DOORS: [(&str, usize, &str); 13] = [
+const OPEN_DOORS: [(&str, usize, &str); 14] = [
     // A deliberate change of `t4` (`build98_g2_threads_small_hands`): a press on the picture of an ask or of a tool's card looks at the picture in
     // the window's own sheet (`PictureViewer`) and no longer hands its address to `links::open`; the two rows that said so are gone.
     // Mended in r141 to the new fact: the twelve rows of main and the one row that `t3` of `build97` brought (`Open this page in your browser`), 13.
+    // Mended in r152 to the new fact: `build122` brought the one row of `Find an agent` (the `Homepage` of a row of the official list), 14.
     ("src/chat_ui/rich.rs", 1, "the page of a fetch: `tools::page` takes only http and https"),
     ("src/guide.rs", 2, "the guide: the repository's page and a file of the program's own"),
     ("src/links.rs", 1, "the one place that calls the library's `open_url`, after the file of this Mac is shown instead"),
     ("src/settings_ui/about_page.rs", 1, "the page of a newer version, from the update feed (s7 reads what the feed can say)"),
     ("src/settings_ui/catalogue_page.rs", 1, "the homepage of an agent: a fixed address of the program's own table"),
+    (
+        "src/settings_ui/catalogue_page/find.rs",
+        1,
+        "`Find an agent`, the `Homepage` of a row of the official list: only an address that `acp_registry::parse::is_page` keeps (https, a plain host, no name or secret before it)",
+    ),
     ("src/settings_ui/computers.rs", 1, "`forward::link`: the address of this Mac's own end of a forward, made of its port"),
     ("src/settings_ui/tools_page.rs", 1, "a pane of System Settings: a fixed address"),
     ("src/view.rs", 1, "the link under the click in a terminal: `links::link_at` finds only `links::allowed` ones and files"),
