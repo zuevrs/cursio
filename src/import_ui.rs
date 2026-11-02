@@ -10,7 +10,6 @@ use crate::probe::{self, named};
 use crate::theme::Theme;
 use crate::widgets::{self, Kind};
 use crate::workspace::round_button;
-use futures::StreamExt as _;
 use gpui_kit::base::FocusTrapElement as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -116,16 +115,13 @@ impl ImportView {
         let asked = self.asked;
         self.reading = Some(source);
         self.outcome = None;
-        let (tell, mut told) = futures::channel::mpsc::unbounded();
-        let (path, home) = (found.path.clone(), crate::procinfo::home().unwrap_or_default());
-        std::thread::spawn(move || {
-            let _ = tell.unbounded_send(import::load(source, &path, &home));
-        });
-        let path = found.path;
+        let (path, home) = (found.path, crate::procinfo::home().unwrap_or_default());
         cx.spawn(async move |this, cx| {
-            if let Some(result) = told.next().await {
-                let _ = this.update(cx, |this, cx| this.heard(asked, Read { source, path, result }, cx));
-            }
+            // On the background executor, which is where the window's own waiting work goes: a test steps it with the rest of the app, and
+            // no thread of the dialog's own is left for a test to wait on.
+            let from = path.clone();
+            let result = cx.background_executor().spawn(async move { import::load(source, &from, &home) }).await;
+            let _ = this.update(cx, |this, cx| this.heard(asked, Read { source, path, result }, cx));
         })
         .detach();
         cx.notify();

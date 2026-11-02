@@ -29,8 +29,6 @@ fn tmux_in(folder: &Path, text: &str) -> KeyFound {
 fn open(cx: &mut TestAppContext, found: Vec<KeyFound>, config: &Path) -> (AnyWindowHandle, Entity<ImportView>) {
     let theme = Theme::new(Appearance::Dark);
     let config = config.to_path_buf();
-    // The files are read on a thread of the dialog's own (as the look's are), and what it says wakes a task of the window from that thread.
-    cx.executor().allow_parking();
     cx.update(|cx| {
         gpui_kit::init(cx);
         gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
@@ -45,17 +43,11 @@ fn open(cx: &mut TestAppContext, found: Vec<KeyFound>, config: &Path) -> (AnyWin
     })
 }
 
-/// Waits for the files to be read: they are read on a thread of their own, and what it says comes back to the window.
+/// Lets the files be read: they are read on the background executor, which a test steps with the rest of the app, and what it says comes back to
+/// the window. Nothing waits on a thread: the executor having nothing left to run is the end of the reading.
 fn heard(cx: &mut TestAppContext, view: &Entity<ImportView>) {
-    let until = std::time::Instant::now() + crate::testkit::slack_for(std::time::Duration::from_secs(10));
-    while std::time::Instant::now() < until {
-        cx.run_until_parked();
-        if !cx.update(|cx| view.read(cx).keys.reading) {
-            return;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(5));
-    }
-    panic!("the files were not read within ten seconds");
+    cx.run_until_parked();
+    assert!(!cx.update(|cx| view.read(cx).keys.reading), "the files were read when the executor had nothing left to run");
 }
 
 fn said(cx: &mut TestAppContext, view: &Entity<ImportView>) -> String {
