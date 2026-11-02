@@ -40,6 +40,8 @@ fn what_the_page_says_is_in_sentence_case_with_thread_and_terminal_keeping_their
         more::MORE_ABOUT,
         more::SHOW_THINKING,
         more::SHOW_THINKING_ABOUT,
+        more::CALLS,
+        more::CALLS_ABOUT,
         more::NEW_PAGE,
         more::NEW_PAGE_ABOUT,
         more::LET_SLEEP,

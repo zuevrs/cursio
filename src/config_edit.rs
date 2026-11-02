@@ -430,6 +430,8 @@ pub enum Pick {
     FocusFollowsMouse(bool),
     /// What a new tab opens (`new_tab`: a Thread unless the file says `terminal`; the row `New tab opens` of the Appearance page).
     NewTab(config::NewTabOpens),
+    /// How the work of a turn is set in a Thread (`thread_calls`: `grouped` unless the file says `every`; the row `Calls in a Thread` of the Agents page).
+    ThreadCalls(config::ThreadCalls),
     /// Whether colours 16 to 255 are made from the look (`terminal.extended_palette`: off unless the file says on).
     ExtendedPalette(bool),
     /// When a swipe of two fingers puts the list of the vertical tabs away and brings it back (`sidebar_swipe`).
@@ -771,6 +773,7 @@ impl Pick {
             Pick::FocusBorderAnimation(animation) => one("", "focus_border_animation", Setting::Text(animation.word().to_string())),
             Pick::FocusFollowsMouse(on) => one("", "focus_follows_mouse", Setting::Bool(*on)),
             Pick::NewTab(opens) => one("", "new_tab", Setting::Text(opens.word().to_string())),
+            Pick::ThreadCalls(calls) => one("", "thread_calls", Setting::Text(calls.word().to_string())),
             Pick::ExtendedPalette(on) => one("terminal", "extended_palette", Setting::Bool(*on)),
             Pick::SidebarSwipe(mode) => one("", "sidebar_swipe", Setting::Text(mode.word().to_string())),
             Pick::ActivityIdle(on) => one("", "activity_idle", Setting::Bool(*on)),
