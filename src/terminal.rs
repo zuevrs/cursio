@@ -1545,6 +1545,10 @@ impl Terminal {
             && self.cell_w == cell_w
             && self.cell_h == cell_h
             && self.sent == Some(wanted);
+        if self.cell_w != cell_w || self.cell_h != cell_h {
+            // The sink that parses the pane's output moves the cursor past a picture by the rows and columns that the window draws it over.
+            self.sink.set_cell(cell_w, cell_h);
+        }
         self.cols = cols;
         self.rows = rows;
         self.cell_w = cell_w;
