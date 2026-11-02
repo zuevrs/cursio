@@ -1121,6 +1121,7 @@ pub(super) struct RenderSummary {
     pub told: u64,
     pub len: usize,
     pub last_footer: Option<usize>,
+    /// The plan of the turn that goes on (`ChatLog::plan_at_work`): the one card that is open for its steps. A plan of a turn that has ended is none.
     pub last_plan: Option<usize>,
     pub running_subagents: usize,
     pub localhost_url: Option<(String, String)>,
@@ -1136,7 +1137,7 @@ pub(super) struct RenderSummary {
 impl RenderSummary {
     fn compute(log: &chat::ChatLog, tree: &chat_tools::Tree) -> Self {
         let last_footer = log.items.iter().rposition(|item| matches!(item, Item::Footer { .. }));
-        let last_plan = log.items.iter().rposition(|item| matches!(item, Item::Plan(_)));
+        let last_plan = log.plan_at_work();
         let running_subagents = if log.working.is_some() { tree.running(&log.items) } else { 0 };
         let localhost_url = cursor::session_localhost_url(&log.items);
         let derived_suggestions = derive_suggestions(log);
@@ -1185,7 +1186,7 @@ impl RenderSummary {
                 cursor::context_chars(prefix),
                 cursor::session_localhost_url(prefix),
                 prefix.iter().rposition(|item| matches!(item, Item::Footer { .. })),
-                prefix.iter().rposition(|item| matches!(item, Item::Plan(_))),
+                chat::plan_at_work_in(prefix, log.history),
             )
         };
         let localhost_url = cursor::session_localhost_url(tail).or_else(|| prefix_localhost_url.clone());

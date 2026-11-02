@@ -1083,7 +1083,10 @@ fn the_prompt_that_is_being_answered_sticks_to_the_top_with_the_drawer_of_todos_
         assert!(revert.0 > card.0 + card.2 / 2.0 && revert.1 + revert.3 >= card.1 + card.3 - 16.0, "the arrow is at the bottom right of the card: {revert:?} {card:?}");
         assert!(drawer.1 >= card.1 + card.3 - 1.0 && drawer.1 - (card.1 + card.3) <= 8.0, "the drawer is docked under the card: {drawer:?} {card:?}");
         assert!((drawer.0 - card.0).abs() <= 1.0 && (drawer.2 - card.2).abs() <= 1.0, "the drawer is as wide as the card: {drawer:?} {card:?}");
-        // At the beginning, the first prompt is in sight where it stands: nothing sticks, and the drawer is at the top alone.
+        // At the beginning, the first prompt is in sight where it stands: nothing sticks. The list was told after the last turn's footer, as a word
+        // of that turn, so it is not drawn over the first turn: this was the one place where the drawer stood at the top alone, over the turn of
+        // which it knew nothing (b630, `fix171`: a list belongs to the turn that told it, and is not hung at the top of whichever turn the Thread
+        // was scrolled to). It stays at the top alone over a Thread of one turn, which is the turn that told it.
         view.update(cx, |view, cx| {
             view.list.update(cx, |list, cx| {
                 list.scroll_to_item(0, cx);
@@ -1091,6 +1094,50 @@ fn the_prompt_that_is_being_answered_sticks_to_the_top_with_the_drawer_of_todos_
         });
         let boxes = frames(window, cx);
         assert!(!boxes.contains_key("chat-sticky-prompt"), "the prompt can be read where it stands: {:?}", boxes.keys().filter(|name| name.starts_with("chat-sticky")).collect::<Vec<_>>());
+        assert!(!boxes.contains_key("chat-todos-drawer"), "the list of the last turn is not over the first: {:?}", boxes.keys().filter(|name| name.starts_with("chat-todo")).collect::<Vec<_>>());
+        // And it is back, docked under the card, where the last turn is in sight again (the end of the list: a row of the list is no item, and
+        // an answer as long as these is one row for each of its blocks).
+        view.update(cx, |view, cx| {
+            view.list.update(cx, |list, cx| {
+                list.scroll_to_end(cx);
+            });
+        });
+        let boxes = frames(window, cx);
+        let (card, drawer) = (boxes["chat-sticky-prompt"], boxes["chat-todos-drawer"]);
+        assert!(drawer.1 >= card.1 + card.3 - 1.0 && drawer.1 - (card.1 + card.3) <= 8.0, "the drawer is docked under the card again: {drawer:?} {card:?}");
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn the_drawer_of_todos_is_at_the_top_alone_over_a_thread_of_the_one_turn_that_told_it(cx: &mut TestAppContext) {
+    use crate::acp::plan::{Phase, Todo, TodoStatus};
+    let task = |content: &str, status| Todo { content: content.into(), status, notes: Vec::new(), blocker: None, details: None };
+    let said = vec![
+        Event::User { text: "Prompt number 0: please do the thing".into(), queued: false, files: Vec::new() },
+        Event::Said { text: format!("Answer 0\n\n{}", "A line of the answer, which goes on a little.\n\n".repeat(16)), fresh: true },
+        Event::Done { how: How::Fine, words: "done".into(), secs: 1 },
+        Event::Todos { phases: vec![Phase { name: "Phase 1".into(), tasks: vec![task("One", TodoStatus::Completed), task("Two", TodoStatus::Pending)] }] },
+    ];
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, said);
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(px(860.0), px(520.0)));
+        window.bounds_changed(cx);
+        for _ in 0..3 {
+            window.render_frame(cx);
+        }
+        view.update(cx, |view, cx| {
+            view.list.update(cx, |list, cx| {
+                list.scroll_to_item(0, cx);
+            });
+        });
+        for _ in 0..3 {
+            window.render_frame(cx);
+        }
+        crate::probe::forget();
+        window.render_frame(cx);
+        let boxes = boxes_drawn();
+        assert!(!boxes.contains_key("chat-sticky-prompt"), "the prompt can be read where it stands");
         let (drawer, list) = (boxes["chat-todos-drawer"], boxes["chat-transcript"]);
         assert!(drawer.1 <= list.1 + 16.0, "the drawer is at the top of the list on its own: {drawer:?} {list:?}");
     })

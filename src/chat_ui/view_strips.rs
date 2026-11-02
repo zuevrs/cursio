@@ -4,16 +4,24 @@ impl ChatView {
     // ---- the line under the messages
 
     /// Where the agent's list of to-dos is drawn: once (`strip::todos_at`). It is the plan's steps said again, or it says more; and the plan is
-    /// pinned over the field or not. What is read is the log's, not what is on screen, so the decision does not move as the thread scrolls.
+    /// pinned over the field or not. What is read is the log's, not what is on screen, so the decision does not move as the thread scrolls. The
+    /// plan that the list is compared with is the one of the turn that told it (`ChatLog::plan_of_todos`), not the last of the whole Thread, and
+    /// the strip counts only when that turn is the one that goes on.
     pub(super) fn todos_at(&self, cx: &App) -> strip::TodosAt {
         let Some(log) = self.terminal.read(cx).chat().filter(|log| !log.todos.is_empty()) else {
             return strip::TodosAt::Nowhere;
         };
-        let steps = log.items.iter().rev().find_map(|item| match item {
-            Item::Plan(steps) => Some(steps.as_slice()),
-            _ => None,
-        });
-        strip::todos_at(steps, &log.todos, chat_tools::strip(&log.items, log.working.is_some()).is_some())
+        let live = log.todos_from == log.run_start();
+        strip::todos_at(log.plan_of_todos(), &log.todos, live && chat_tools::strip(&log.items, log.history, log.working.is_some()).is_some())
+    }
+
+    /// Whether the first row in sight is of the turn that told the list of to-dos, so that the drawer is where that turn is and under the message
+    /// that sticks for it, and not under the message of an older turn that the list was scrolled to (`ChatLog::todos_from`). Where no row has been
+    /// drawn yet it is taken as so, as the drawer was always there.
+    fn todos_are_in_sight(&self, cx: &App) -> bool {
+        let Some(log) = self.terminal.read(cx).chat() else { return false };
+        let Some(first) = self.spans.borrow().first_in_sight() else { return true };
+        log.run_of(first).is_some_and(|run| run.start == log.todos_from)
     }
 
     /// Whether the agent takes the steering and the cancelling of its subagents that this window sends (`Event::Steerable`).
@@ -28,7 +36,7 @@ impl ChatView {
     pub(super) fn plan_strip(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let at = self.todos_at(cx);
         let (found, goal, phases) = self.terminal.read(cx).chat().map_or((None, None, Vec::new()), |log| {
-            let found = chat_tools::strip(&log.items, log.working.is_some()).and_then(|strip| match log.items.get(strip.item) {
+            let found = chat_tools::strip(&log.items, log.history, log.working.is_some()).and_then(|strip| match log.items.get(strip.item) {
                 Some(Item::Plan(steps)) => Some((strip, steps.clone())),
                 _ => None,
             });
@@ -137,7 +145,7 @@ impl ChatView {
     /// Collapsible Phases & Todos drawer at the top of the thread (`chat-todos-drawer`), where `ChatLog.todos` is not said by the plan or by
     /// the strip over the field (`todos_at`): the list is drawn once.
     pub(super) fn todos_drawer(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        if self.todos_at(cx) != strip::TodosAt::Drawer {
+        if self.todos_at(cx) != strip::TodosAt::Drawer || !self.todos_are_in_sight(cx) {
             forget_named("chat-todos-");
             forget_named("chat-todo-");
             return None;

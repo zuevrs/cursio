@@ -132,7 +132,7 @@ impl ChatView {
         }
         let sigs = if !fresh_moved && self.sigs.len() == log.items.len().saturating_sub(old) {
             let again = log.retry().map(|retry| retry.row);
-            let last_plan = log.items.iter().rposition(|item| matches!(item, Item::Plan(_)));
+            let last_plan = log.plan_at_work();
             let mut out = Vec::with_capacity(log.items.len().saturating_sub(to));
             for (offset, item) in log.items[to..old].iter().enumerate() {
                 let at = to + offset;
