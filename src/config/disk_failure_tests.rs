@@ -112,8 +112,13 @@ fn a_layout_path_that_is_a_folder_is_not_replaced_and_the_save_says_so_in_words(
 #[test]
 fn a_piece_that_a_crash_left_is_taken_away_by_the_first_save_of_the_next_run_and_a_live_one_is_not() {
     let dir = Folder::new("state-crash-piece");
-    let path = dir.join("state.json");
-    layout(1).save_to(&path).unwrap();
+    // The folder as the system names it (a link of the temporary folder followed: `/tmp` is one on a Mac). The folder of a file is looked through once
+    // for each file and process, and the file is told by the place that the save gives (`atomic_file::clean_after_crashes`): a file that is not there
+    // yet gives the path as it was written, and the same file once it is there gives its real place. A test that saved first, put the pieces in
+    // and swept at its SECOND save was true only where the temporary folder was reached through a link (the second save was a file of its own, then)
+    // and failed under `/private/tmp` (b592). Here the pieces are in the folder before the first save, as the crash of the run before left them,
+    // and the path is the real one from that save on, so the test is the same under either.
+    let path = dir.canonicalize().unwrap().join("state.json");
     // The piece of a process that is gone (a pid that no machine has), the piece of this process, of process 1 (always running, and not
     // ours to signal), and a name that is no piece's.
     let own = format!("state.json.{}-99999.tmp", std::process::id());
@@ -122,11 +127,20 @@ fn a_piece_that_a_crash_left_is_taken_away_by_the_first_save_of_the_next_run_and
     }
     std::fs::write(dir.join("not-a-piece.txt"), b"theirs\n").unwrap();
 
-    layout(2).save_to(&path).unwrap();
+    layout(1).save_to(&path).unwrap();
     let mut want = vec!["not-a-piece.txt".to_string(), "other.json.4000000-0.tmp".into(), "state.json".into(), "state.json.1-0.tmp".into(), "state.json.tmp".into(), own];
     // The piece of ANOTHER file's name in the folder is that file's to take away, and is left here: only this file's pieces are swept.
     want.sort();
     assert_eq!(names_in(&dir), want, "the dead process's piece of this file is gone and nothing else is");
+    assert_eq!(read_layout(&path).server_id, 1);
+
+    // The folder is looked through once, at the first save of the process: a piece that is left by a process that goes while this one runs waits
+    // for the next run, and the save that comes is not slowed by a look at the folder.
+    std::fs::write(dir.join("state.json.4000001-0.tmp"), vec![b'x'; 4096]).unwrap();
+    layout(2).save_to(&path).unwrap();
+    want.push("state.json.4000001-0.tmp".into());
+    want.sort();
+    assert_eq!(names_in(&dir), want, "the second save of the process does not look through the folder again");
     assert_eq!(read_layout(&path).server_id, 2);
 }
 
