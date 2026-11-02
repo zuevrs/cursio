@@ -324,7 +324,9 @@ fn the_palette_command_writes_the_other_of_the_two_and_is_listed_as_on_when_it_i
     cx.update(|cx| workspace.update(cx, |ws, _| ws.config.activity_each_process = true));
     cx.update(|cx| workspace.update(cx, |ws, cx| ws.toggle_each_process(cx)));
     assert_eq!(says.borrow().last(), Some(&Pick::ActivityEachProcess(false)), "on is turned off");
-    assert_eq!(Command::ToggleEachProcess.title(), "Toggle each process in tabs");
+    // Mended to the new fact (r149): no title starts with `Toggle` (build104 t2, `palette/state_titles_tests.rs`); the row says the state a press goes to.
+    assert_eq!(Command::ToggleEachProcess.title(), "Enable each process in tabs");
+    assert_eq!(Command::ToggleEachProcess.title_while_on(), Some("Disable each process in tabs"));
     assert!(Command::ALL.contains(&Command::ToggleEachProcess));
     assert_eq!(Command::ToggleEachProcess.shortcut(), None, "a command of the palette alone has no key");
 }
