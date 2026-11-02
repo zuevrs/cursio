@@ -149,6 +149,10 @@ impl MessageScrollerState {
     }
 }
 
+/// How near the end a hand that goes down is let to come before the list takes the end again and follows it: the library asks for one point, and a
+/// hand that turns the wheel does not stop on one (`Padded::set_offset`).
+pub(super) const RETAKE: f32 = 4.0;
+
 /// The list as the wheel mask sees it: the range of the scroll is the range of the LIST, with its padding in it. Everything else is the list's.
 #[derive(Clone)]
 struct Padded {
@@ -166,8 +170,15 @@ impl ScrollbarHandle for Padded {
         self.list.scroll_px_offset_for_scrollbar()
     }
 
+    /// The list is put where the hand says. A hand that goes DOWN and lands within `RETAKE` points of the end is at the end: the list takes it and
+    /// follows it again, as it does for the one point that the library asks for. A hand that goes up, or lands further than that, is as it was.
     fn set_offset(&self, offset: Point<Pixels>) {
-        self.list.set_offset_from_scrollbar(offset);
+        let rows = self.list.max_offset_for_scrollbar().y;
+        let end = if rows > px(0.) { rows + self.padding } else { px(0.) };
+        let to = -offset.y;
+        let from = -self.list.scroll_px_offset_for_scrollbar().y;
+        let taken = end > px(0.) && to > from && to < end && end - to <= px(RETAKE);
+        self.list.set_offset_from_scrollbar(if taken { point(px(0.), -end) } else { offset });
     }
 
     /// The mask recovers the range as `content_size - viewport`: here that is the rows' range and the padding, for a list whose rows are more

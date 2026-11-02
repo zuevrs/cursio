@@ -220,11 +220,13 @@ impl State {
 }
 
 impl ChatView {
-    /// The item and the list row that are the end of what is drawn, while the list follows its end and motion is wanted; none otherwise.
-    /// The end is the last row of the last item that has a row of its own (the messages that wait have none). The list's own state cannot
-    /// be read while it lays rows out, so this is read in the frame's render and kept (`State::end`).
+    /// The item and the list row that are the end of what is drawn, while the list follows its end, the agent works and motion is wanted; none
+    /// otherwise. The end is the last row of the last item that has a row of its own (the messages that wait have none). The list's own state
+    /// cannot be read while it lays rows out, so this is read in the frame's render and kept (`State::end`). The ease is for the work: a row that
+    /// comes when nobody works (a late line, a note, the end of a turn) is where it is in the frame in which it comes, and the list is at its end
+    /// in that frame.
     pub(super) fn follows_end(&self, cx: &App) -> Option<(usize, usize)> {
-        if !widgets::moves() || !self.list.read(cx).is_following_tail() {
+        if !widgets::moves() || !self.list.read(cx).is_following_tail() || self.terminal.read(cx).chat().is_none_or(|log| log.working.is_none()) {
             return None;
         }
         let item = last_drawn(&self.slots)?;
@@ -256,11 +258,6 @@ impl ChatView {
             }
         }
         0.0
-    }
-
-    /// Whether the item `ix` is the end of what is drawn and glides in its box: it comes whole, as its row is not to fade in as well.
-    pub(super) fn glides(&self, ix: usize) -> bool {
-        self.glide.end.is_some_and(|(item, _)| item == ix)
     }
 
     /// Sets what is the end of the list in this frame (see `follows_end`).
@@ -434,13 +431,17 @@ mod tests {
         window.render_frame(cx);
     }
 
-    fn top_of(view: &Entity<ChatView>, item: usize, cx: &App) -> f32 {
-        view.read(cx).spans.borrow().span_of(item).unwrap_or_else(|| panic!("the row of item {item} was drawn")).0
-    }
-
     #[gpui_kit::test]
-    fn the_list_rises_by_what_came_to_its_end_in_an_ease_out_and_the_row_above_goes_with_it(cx: &mut TestAppContext) {
-        let (_guard, handle, terminal, view) = chat_window(cx, true, turns(16));
+    fn the_end_of_the_list_is_in_the_box_that_glides_only_while_the_agent_works(cx: &mut TestAppContext) {
+        // Mended to the new fact (`build120_thread_calm`, t4): this test drew the row that comes at the end of a Thread at rest and read its ease. The
+        // ease is for the work now (`follows_end`), and a row that comes when nobody works is where it is in its first frame (`follow_calm.rs`), so what
+        // is read here is which of the two the end of the list is in: the box of a row that comes while the agent works (the ease itself is
+        // `Height`, above, and the e2e script `chat_follow_gui.sh` reads it in the window), and no box when the turn is over.
+        let mut said = turns(16);
+        said.push(Event::Started);
+        said.push(Event::ToolBegan { id: "c1".into(), title: "Read a.rs".into(), kind: "read".into(), parent: None, agent: None, args: None });
+        said.push(Event::ToolEnded { id: "c1".into(), title: "Read a.rs".into(), ok: true, details: Vec::new(), stopped: false });
+        let (_guard, handle, terminal, view) = chat_window(cx, true, said);
         cx.update_window(handle, |_, window, cx| {
             window.resize(gpui_kit::size(px(860.0), px(600.0)));
             window.bounds_changed(cx);
@@ -449,32 +450,14 @@ mod tests {
                 frame(&view, start, 0, window, cx);
             }
             assert!(view.read(cx).list.read(cx).is_following_tail(), "the list is at its end, which it follows");
-            let (answer, before) = (46, top_of(&view, 46, cx));
-            for ms in [17, 40, 80] {
-                frame(&view, start, ms, window, cx);
-                assert_eq!(top_of(&view, answer, cx), before, "{ms} ms: a conversation at rest does not move");
-            }
-            terminal.update(cx, |terminal, cx| terminal.hears(&[Event::Said { text: "And one more thing to say.".into(), fresh: true }], cx));
+            // The sixteen turns are items 0 to 47, the call is 48.
+            assert_eq!(view.read(cx).glide.end, Some((48, 48)), "the agent works and the list follows its end: the last row is in the box that glides");
+            assert_eq!(view.read(cx).follows_end(cx), Some((48, 48)));
+            terminal.update(cx, |terminal, cx| terminal.hears(&[Event::Done { how: How::Fine, words: "done".into(), secs: 1 }], cx));
             view.update(cx, |view, cx| view.sync(cx));
-            let mut tops = Vec::new();
-            for ms in [0u64, 17, 33, 50, 67, 83, 100, 117, 133, 200] {
-                frame(&view, start, 100 + ms, window, cx);
-                assert!(!view.read(cx).list.read(cx).is_scrolled_up(), "{ms} ms: a list that follows its end is not scrolled up, so no pill comes");
-                assert!(!crate::probe::all().contains("chat-latest"), "{ms} ms: the way back to the latest is not offered while the list follows");
-                tops.push((ms, top_of(&view, answer, cx)));
-            }
-            let end = tops.last().unwrap().1;
-            let came = before - end;
-            assert!(came > 10.0, "the list rose by the row that came: {came} in {tops:?}");
-            let time = if came > LONG_ABOVE { 120.0 } else { 100.0 };
-            for (ms, top) in &tops {
-                let done = (before - top) / came;
-                let expected = Tempo::FOLLOW.curve.at((*ms as f32 / time).min(1.0));
-                assert!((done - expected).abs() < 0.05, "{ms} ms: the rows above have gone {:.0} per cent of {came} points, an ease-out has gone {:.0}: {tops:?}", done * 100.0, expected * 100.0);
-            }
-            for pair in tops.windows(2) {
-                assert!(pair[1].1 <= pair[0].1, "the rows above only go up while the row comes: {tops:?}");
-            }
+            frame(&view, start, 100, window, cx);
+            assert!(terminal.read(cx).chat().is_some_and(|log| log.working.is_none()), "the turn is over");
+            assert_eq!(view.read(cx).glide.end, None, "nobody works: the list is at its end in the frame in which a row comes, and no row is in a box");
             STEPPED.with(|stepped| stepped.set(None));
         })
         .unwrap();
@@ -521,13 +504,16 @@ mod tests {
                 assert!((against - flow).abs() <= 1.0, "{ms} ms: the line stands {against} under its answer, it stood {flow}");
                 tops.push((ms, now_answer.1));
             }
+            // Mended to the new fact (`build120_thread_calm`, t4): nobody works, so the ease is not asked for (`follows_end`) and the list is at its end in
+            // the frame in which the note comes. That frame takes it up by all that is new, the note and its room above it less the room that went
+            // (the {STRIP} points of the line under the answer: they do not make it jump, they are taken out of what the new row asks), and no frame
+            // after it moves it again.
             let first = tops[0].1;
-            assert!((first - answer.1).abs() <= 1.0, "the frame that the note comes in does not move the list by the {STRIP} points of room that went: {} to {first}", answer.1);
             let note = box_of("chat-note-48");
-            let rose = answer.1 - tops.last().unwrap().1;
-            assert!((rose - (STRIP_GAP + note.3 - STRIP)).abs() <= 1.0, "the list rose by what is new: the note and its room above it, less the room that went: {rose} for a note {} tall", note.3);
-            for pair in tops.windows(2) {
-                assert!(pair[1].1 <= pair[0].1, "the answer only goes up while the note comes: {tops:?}");
+            let new = STRIP_GAP + note.3 - STRIP;
+            assert!((answer.1 - first - new).abs() <= 1.0, "the frame that the note comes in takes the list up by what is new, {new} for a note {} tall: {} to {first}", note.3, answer.1);
+            for (ms, top) in &tops {
+                assert!((top - first).abs() <= 1.0, "{ms} ms: the list stays where the first frame put it: {tops:?}");
             }
             STEPPED.with(|stepped| stepped.set(None));
         })

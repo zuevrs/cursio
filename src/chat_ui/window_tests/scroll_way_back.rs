@@ -5,7 +5,8 @@
 //! scrolled up, and whether the way back to the latest was drawn.
 //!
 //! What it holds: no frame moves the rows by more than the hand gave in the event that the frame heard (a frame with no event moves them by
-//! nothing, or goes on with the ease-out of a room, which is a run of frames and never ONE), the way back to the latest and the list agree
+//! nothing, or goes on with the ease-out of a room, which is a run of frames and never ONE; but since `build120_thread_calm`, t4, the frame in which
+//! the list arrives at the end may go up to `scroller::RETAKE` points more, as a hand that lands within that of the end is at the end), the way back to the latest and the list agree
 //! about where the end is in every frame, and ONE event that is more than the whole way brings the list to its end in the frame that hears it
 //! (with the library's range it stops 40 points short of the end, the list says it is still scrolled up, and the way back to the latest stays).
 //! A frame that is read from nothing that can be believed is left out of the first of these and the line of the table ends in `?` (`Way::over`).
@@ -86,11 +87,18 @@ impl Way {
     /// gave: in the recording with the drawer of to-dos and with the find strip, 300 points above the end, one frame reads +110 more than the hand
     /// gave, and the hand went about 410 points (205 events of 2, 52 of 8, 11 of 40) to a place that the readout put 300 above. `reliable` tells
     /// that a way has such a frame.
+    ///
+    /// Mended to the new fact (`build120_thread_calm`, t4): a hand that lands within `scroller::RETAKE` points of the end is at the end, and the frame
+    /// in which the list arrives goes those points more than the hand gave. That is the one frame that is let it, and by no more than that.
     pub(super) fn over(&self) -> Vec<(usize, f32, f32)> {
+        let arrival = self.arrival();
         self.frames
             .iter()
             .enumerate()
-            .filter(|(_, frame)| frame.step.reliable && frame.step.scroll.abs() > frame.heard + 1.0)
+            .filter(|(k, frame)| {
+                let retaken = if Some(*k) == arrival { scroller::RETAKE } else { 0.0 };
+                frame.step.reliable && frame.step.scroll.abs() > frame.heard + 1.0 + retaken
+            })
             .map(|(k, frame)| (k, frame.heard, frame.step.scroll))
             .collect()
     }
