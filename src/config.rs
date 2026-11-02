@@ -1649,6 +1649,7 @@ impl SidebarSwipe {
             SidebarSwipe::Always => "always",
         }
     }
+}
 
 /// Which of the two looks of the window is worn (`interface_style`, build119): `classic`, the look Cursio always had with solid panels and
 /// controls, or `glass`, where the desktop shows faintly through the strip, the sidebar, the panels and the panes and the controls are
