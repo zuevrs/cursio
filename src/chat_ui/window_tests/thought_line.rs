@@ -8,26 +8,26 @@ use crate::chat::How;
 use crate::widgets::{self, Tempo};
 use std::time::Duration;
 
-type Drawn = std::collections::BTreeMap<String, (f32, f32, f32, f32)>;
+pub(super) type Drawn = std::collections::BTreeMap<String, (f32, f32, f32, f32)>;
 
-fn message(text: &str) -> Event {
+pub(super) fn message(text: &str) -> Event {
     Event::User { text: text.into(), queued: false, files: Vec::new() }
 }
 
-fn ended(id: &str, title: &str) -> Event {
+pub(super) fn ended(id: &str, title: &str) -> Event {
     Event::ToolEnded { id: id.into(), title: title.into(), ok: true, details: Vec::new(), stopped: false }
 }
 
 /// A thought of thirty words and a title: at the width of this pane its words take three lines or more.
-const THIRTY_WORDS: &str = "**Mapping the loader**\n\nI should read how a line is taken by the parser, then look where a blank line is looked for in the loop, and check the end of a file.";
+pub(super) const THIRTY_WORDS: &str = "**Mapping the loader**\n\nI should read how a line is taken by the parser, then look where a blank line is looked for in the loop, and check the end of a file.";
 
 /// How tall the row of the item `item` was drawn in the last frame, when it was drawn.
-fn row_height(view: &Entity<ChatView>, item: usize, cx: &App) -> Option<f32> {
+pub(super) fn row_height(view: &Entity<ChatView>, item: usize, cx: &App) -> Option<f32> {
     view.read(cx).spans.borrow().rows().iter().find(|(ix, ..)| *ix == item).map(|(_, top, bottom)| bottom - top)
 }
 
 /// The window resized and drawn until it is at rest.
-fn at_rest(window: &mut Window, cx: &mut App) -> Drawn {
+pub(super) fn at_rest(window: &mut Window, cx: &mut App) -> Drawn {
     window.resize(gpui_kit::size(px(560.0), px(700.0)));
     window.bounds_changed(cx);
     for _ in 0..3 {
@@ -38,26 +38,26 @@ fn at_rest(window: &mut Window, cx: &mut App) -> Drawn {
 }
 
 /// What the window is told, and one frame drawn after it.
-fn tell(window: &mut Window, cx: &mut App, terminal: &Entity<Terminal>, view: &Entity<ChatView>, told: Vec<Event>) {
+pub(super) fn tell(window: &mut Window, cx: &mut App, terminal: &Entity<Terminal>, view: &Entity<ChatView>, told: Vec<Event>) {
     terminal.update(cx, |terminal, cx| terminal.hears(&told, cx));
     view.update(cx, |view, cx| view.sync(cx));
     window.render_frame(cx);
 }
 
 /// One frame of the screen after `ms` of the window's clock, and the boxes that it drew.
-fn after(window: &mut Window, cx: &mut App, ms: u64) -> Drawn {
+pub(super) fn after(window: &mut Window, cx: &mut App, ms: u64) -> Drawn {
     widgets::advance_clock(Duration::from_millis(ms));
     window.render_frame(cx);
     boxes_drawn()
 }
 
 /// A second of the clock, in frames of 50 ms.
-fn a_second(window: &mut Window, cx: &mut App) -> Vec<Drawn> {
+pub(super) fn a_second(window: &mut Window, cx: &mut App) -> Vec<Drawn> {
     (0..20).map(|_| after(window, cx, 50)).collect()
 }
 
 /// The box of the thing that a script knows by `name`, in the frame that drew `boxes`.
-fn height(boxes: &Drawn, name: &str) -> Option<f32> {
+pub(super) fn height(boxes: &Drawn, name: &str) -> Option<f32> {
     boxes.get(name).map(|place| place.3)
 }
 

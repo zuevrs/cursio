@@ -951,16 +951,6 @@ pub(super) fn shared_block_view(
     }
 }
 
-/// A block of code, or the card of a diagram, that comes into an answer that is being written takes the rise that a row takes when it comes
-/// (`motion::arrive`), once: its key is its own place in the answer, so a block that goes on growing line by line does not begin again. The
-/// words of an answer are paced by `reveal`; a block cannot be shown by the word, and it is what comes whole.
-pub(super) fn rise_once(block: AnyElement, kind: &SharedBlock, ix: usize, at: usize, writing: bool) -> AnyElement {
-    if !(writing && matches!(kind, SharedBlock::Code { .. }) && widgets::moves()) {
-        return block;
-    }
-    motion::arrive(div().w_full().child(block), Some(fade_key(ix, 0x0b10_c000 + at as u64)))
-}
-
 /// What the agent says: Markdown, set in the parts that `blocks` cuts it into. What it said in a turn is copied from the end of the turn
 /// (see `footer_row`); a block of code has a way to copy itself, and a block of a diagram, a picture or a table is a card with the
 /// drawing of it (see `visual`). `writing` is the agent still saying it: a block that is not closed yet is shown as its source.
@@ -993,10 +983,7 @@ pub(super) fn said_row(text: &str, ix: usize, writing: bool, theme: Theme, mono:
             cx.stop_propagation();
             on_menu.update(cx, |this, cx| this.open_msg_menu(ix, event.position, window, cx)).ok();
         })
-        .children((0..parts.len()).map(|at| {
-            let block = shared_block_view(&parts[at], ix, at, open_at == Some(at), theme, mono, view, cx);
-            rise_once(block, &parts[at], ix, at, writing)
-        }));
+        .children((0..parts.len()).map(|at| shared_block_view(&parts[at], ix, at, open_at == Some(at), theme, mono, view, cx)));
     let body = match view.read_with(cx, |this, cx| this.stop_handle(&format!("msg-row-{ix}"), cx)).ok() {
         Some(stop) => crate::controls::key_stop(body, &stop, format!("msg-row-{ix}"), &theme),
         None => body,
@@ -1018,7 +1005,7 @@ pub(super) fn said_part_row(
     _window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
-    let Some((slot, block, open_block, writing, arrival, hit, who, moment)) = view
+    let Some((slot, block, open_block, hit, who, moment)) = view
         .read_with(cx, |this, cx| {
             let log = this.terminal.read(cx).chat()?;
             let Item::Said(text) = log.items.get(ix)? else { return None };
@@ -1027,7 +1014,6 @@ pub(super) fn said_part_row(
             let writing = log.working.is_some() && ix + 1 == log.items.len();
             let open_block = writing && cached.ends_open && part + 1 == parts_len;
             let slot = this.slots.get(ix).copied().unwrap_or(Slot::ALONE);
-            let arrival = (part == 0 && !this.glides(ix)).then(|| this.arrival(ix)).flatten();
             let hit = this
                 .find
                 .hit(ix)
@@ -1036,7 +1022,7 @@ pub(super) fn said_part_row(
             let who = (part == 0 && slot.head).then(|| log.author_of(ix).to_string());
             // Every block of the answer holds its time (the pointer goes from one block to the next), and the first one shows it.
             let moment = this.moment_of(ix, cx);
-            Some((slot, block, open_block, writing, arrival, hit, who, moment))
+            Some((slot, block, open_block, hit, who, moment))
         })
         .ok()
         .flatten()
@@ -1057,7 +1043,7 @@ pub(super) fn said_part_row(
             cx.stop_propagation();
             on_menu.update(cx, |this, cx| this.open_msg_menu(ix, event.position, window, cx)).ok();
         })
-        .child(rise_once(shared_block_view(&block, ix, part, open_block, theme, mono, view, cx), &block, ix, part, writing));
+        .child(shared_block_view(&block, ix, part, open_block, theme, mono, view, cx));
     let body = if part == 0 {
         let one = match view.read_with(cx, |this, cx| this.stop_handle(&format!("msg-row-{ix}"), cx)).ok() {
             Some(stop) => crate::controls::key_stop(one, &stop, format!("msg-row-{ix}"), &theme),
@@ -1096,7 +1082,7 @@ pub(super) fn said_part_row(
             .children(lit)
             .children(time_label),
     );
-    let row = fade_in(outer, arrival);
+    let row = outer.into_any_element();
     let row = if moment.is_some() { super::when::holding(row, ix, part, view) } else { row };
     // The first message of a new day has the quiet line of that day over it (`when::with_day_line`), over the New line where it has one.
     let day = if part == 0 && moment.is_some() { view.read_with(cx, |this, cx| this.day_words_of(ix, cx)).ok().flatten() } else { None };

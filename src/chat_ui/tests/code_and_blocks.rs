@@ -22,23 +22,20 @@ use super::*;
         assert!(ARRIVED > widgets::Tempo::COME.time && ARRIVED > widgets::Tempo::OPEN.time, "the moves are over before the row is looked at as an ordinary one");
     }
 
+    /// Mended to the new fact (`build120_thread_calm`, t3): this pin said that a call's row and the line of a run came whole while every other row kept a
+    /// 100 ms fade. No row fades now (`rows::fades` and `fade_in` are gone): a row comes whole in the frame in which it comes, and only what he said, the end
+    /// of a turn and a question rise from a little below (`rises`).
     #[test]
-    fn tool_rows_and_group_headers_have_no_arrival_fade_while_other_rows_do() {
+    fn no_row_fades_in_and_only_his_message_the_end_of_a_turn_and_a_question_rise() {
         let tool = tool("t1", "Read a.rs", "read", ToolState::Done);
         let thought = Item::Thought("Mapping the loader".into());
         let said = Item::Said("Here is the answer.".into());
         let plan = Item::Plan(Vec::new());
-        assert!(!fades(&tool, Shown::Plain), "a tool row never fades");
-        assert!(!fades(&tool, Shown::Inside(0)), "a tool row inside an open run never fades");
-        assert!(!fades(&tool, Shown::Run(3)), "a tool row heading a run never fades");
-        assert!(!fades(&thought, Shown::Run(1)), "a group header line (Shown::Run) never fades");
-        assert!(!fades(&said, Shown::Run(2)), "any row whose slot is Shown::Run never fades");
-        assert!(fades(&thought, Shown::Plain), "a thought row when not Shown::Run keeps its fade");
-        assert!(fades(&thought, Shown::Inside(0)), "a thought row inside an open run keeps its fade");
-        assert!(fades(&said, Shown::Plain), "an answer row keeps its arrival fade");
-        assert!(fades(&plan, Shown::Plain), "a plan row keeps its arrival fade");
-        assert!(fades(&user("hi"), Shown::Plain));
-        assert!(fades(&footer(), Shown::Plain));
+        for (what, item) in [("a call", &tool), ("a thought", &thought), ("an answer", &said), ("a plan", &plan)] {
+            assert!(!rises(item), "{what} comes whole");
+        }
+        assert!(rises(&user("hi")), "what he said comes up from a little below");
+        assert!(rises(&footer()), "the end of a turn comes up from a little below");
     }
 
     #[test]
