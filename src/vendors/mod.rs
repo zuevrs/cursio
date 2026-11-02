@@ -55,6 +55,11 @@ mod install_tests;
 mod sign_in_tests;
 #[cfg(test)]
 mod known_bad_tests;
+// A tenth card that a test build has and no other build knows of: the pin that one more agent costs one card (`one_card_tests`).
+#[cfg(test)]
+pub(crate) mod tenth;
+#[cfg(test)]
+mod one_card_tests;
 
 // The default look is asked for by the window's effort card (and by the tests), never by the headless server.
 #[cfg_attr(not(feature = "gui"), allow(unused_imports))]
@@ -74,6 +79,9 @@ pub enum VendorId {
     Gemini,
     Grok,
     Dsh,
+    /// The card of a test build only (`tenth.rs`): not one of `ALL`, and in `all()` only inside `with_tenth`.
+    #[cfg(test)]
+    Tenth,
 }
 
 /// The serialization shape of an agent's MCP server configuration file.
@@ -880,13 +888,28 @@ impl VendorId {
             VendorId::Gemini => &gemini::SPEC,
             VendorId::Grok => &grok::SPEC,
             VendorId::Dsh => &dsh::SPEC,
+            #[cfg(test)]
+            VendorId::Tenth => &tenth::SPEC,
         }
     }
 }
 
 /// Every vendor in the order of the Settings Agents page.
+#[cfg(not(test))]
 pub const fn all() -> &'static [VendorId] {
     &VendorId::ALL
+}
+
+/// The same; a test build has a tenth card for the length of `with_tenth` (`tenth.rs`).
+#[cfg(test)]
+pub fn all() -> &'static [VendorId] {
+    if tenth::is_on() { &tenth::ALL_WITH } else { &VendorId::ALL }
+}
+
+/// Runs `body` with the tenth card among the cards (`all()`), on this thread only.
+#[cfg(test)]
+pub fn with_tenth<R>(body: impl FnOnce() -> R) -> R {
+    tenth::with_tenth(body)
 }
 
 /// The label of the in-window settings door for a Thread of `vendor`, when the vendor has an in-window settings sheet: omp's own

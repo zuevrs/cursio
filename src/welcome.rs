@@ -60,6 +60,8 @@ impl From<crate::vendors::VendorId> for Agent {
             crate::vendors::VendorId::OpenCode => Agent::OpenCode,
             crate::vendors::VendorId::Omp => Agent::Omp,
             crate::vendors::VendorId::Dsh => Agent::Dsh,
+            #[cfg(test)]
+            crate::vendors::VendorId::Tenth => unreachable!("the card of a test build is not a first-run agent until C2 of build121"),
         }
     }
 }

@@ -1,0 +1,121 @@
+//! The pin of `build121_one_card_per_agent` (pack C of study research24): one more agent costs ONE card.
+//!
+//! `tenth.rs` is the card of an agent that takes part in everything a card can, and `with_tenth` puts it among the cards for the length of
+//! a closure. Each test below asks one list, with the words that list is read by, whether the tenth is in it. A list that is spelled out agent
+//! by agent (a `match` that names the nine, a quoted name, a silent `_ =>`) does not have it, and its test is red; the item of the pack that
+//! made the list read the cards turned its test green, and the name of the test says which item that was (`c2_` ... `c8_`).
+//!
+//! These tests ask production code and never start a program: the first screen looks at files and at the places programs are looked for.
+
+use super::*;
+use crate::vendors::with_tenth;
+
+/// What the tenth card says of the file its hooks change: a list that is read from the card shows it, a list that is spelled out
+/// and falls back to another agent shows that agent's file.
+const TENTH_PLACE: &str = "~/.tenth/hooks.json";
+
+#[test]
+fn c1_the_registry_has_the_tenth_card_inside_with_tenth_and_only_there() {
+    assert_eq!(VendorId::ALL.len(), 9, "the tenth card is not one of the nine that every build has");
+    assert!(!all().contains(&VendorId::Tenth) && by_key("tenth").is_none(), "outside `with_tenth` a build has nine cards");
+    with_tenth(|| {
+        assert_eq!(all().len(), 10);
+        assert_eq!(all().last(), Some(&VendorId::Tenth), "a new card goes last");
+        assert_eq!(by_key("tenth"), Some(VendorId::Tenth));
+        assert_eq!(by_binary("tenth-agent"), Some(VendorId::Tenth));
+        assert_eq!(by_name("Tenth Agent"), Some(VendorId::Tenth));
+    });
+    assert_eq!(all().len(), 9, "the switch is put back when the closure ends");
+}
+
+#[test]
+fn c2_the_first_screen_shows_the_tenth_card_with_the_place_its_card_names() {
+    with_tenth(|| {
+        let entries = crate::welcome::look_with(&[]);
+        let words: Vec<&str> = entries.iter().map(|entry| entry.agent.word()).collect();
+        let tenth = entries.iter().find(|entry| entry.agent.word() == "tenth-agent");
+        let tenth = tenth.unwrap_or_else(|| panic!("the first screen has nine agents and not the tenth: {words:?}"));
+        assert_eq!(tenth.place, TENTH_PLACE, "the file of the tenth card's hooks is read from its card, not from another agent's");
+        assert_eq!(entries.len(), 10);
+        assert_eq!(tenth.agent.title(), "Tenth Agent");
+    });
+}
+
+#[test]
+fn c3_sessions_knows_the_tenth_card_as_a_product_to_go_back_to() {
+    with_tenth(|| {
+        let product = crate::sessions::Product::try_from(VendorId::Tenth);
+        assert!(product.is_ok(), "a card that keeps sessions (here: asked of the agent) is a Product");
+        let listed = crate::sessions::Product::ALL.iter().any(|product| VendorId::from(*product) == VendorId::Tenth);
+        assert!(listed, "and it is in the list of the products, after the nine");
+    });
+}
+
+#[test]
+fn c4_the_library_has_the_tenth_card_for_its_skills_and_its_servers() {
+    with_tenth(|| {
+        assert!(crate::library::Agent::try_from(VendorId::Tenth).is_ok(), "a card with a skills folder is an agent of the library");
+        let listed = crate::library::Agent::ALL.iter().any(|agent| VendorId::from(*agent) == VendorId::Tenth);
+        assert!(listed, "and it is in the list of the library, after the nine");
+    });
+}
+
+#[test]
+fn c4_mcp_setup_has_the_tenth_card_when_its_card_says_how_a_server_is_put_in() {
+    with_tenth(|| {
+        assert!(crate::mcp_setup::Agent::try_from(VendorId::Tenth).is_ok(), "a card that names its server file is an agent of mcp setup");
+        let listed = crate::mcp_setup::Agent::ALL.iter().any(|agent| VendorId::from(*agent) == VendorId::Tenth);
+        assert!(listed, "and it is in the list of mcp setup, after the nine");
+    });
+}
+
+#[test]
+fn c5_plugins_has_the_extension_of_the_tenth_card() {
+    with_tenth(|| {
+        let which = crate::plugins::Which::from_word("tenth");
+        assert!(which.is_some(), "a card that has an extension of Cursio's to put in its folder is one of plugins");
+        let listed = crate::plugins::Which::ALL.iter().any(|which| which.word() == "tenth");
+        assert!(listed, "and it is in the list of plugins, after pi and OpenCode");
+    });
+}
+
+#[test]
+fn c6_the_words_hooks_use_for_an_agent_are_read_from_its_card() {
+    with_tenth(|| {
+        let report = serde_json::json!({ "hook_event_name": "TenthStart" });
+        assert!(
+            crate::hooks::is_session_start_for_hint("tenth", &report),
+            "the card says which event of the agent is its session start; a name that no `match` knows is not one"
+        );
+        assert!(
+            crate::hooks::run_for("tenth").contains("else echo '{}'"),
+            "the card says that its agent wants an object on standard output; the line that is run says it: {}",
+            crate::hooks::run_for("tenth")
+        );
+        assert_eq!(crate::hooks::hook_command(&["tenth".to_string(), "{}".to_string()]), 0, "`cursio hook tenth` is a hook of a card, not a usage error");
+    });
+}
+
+#[test]
+fn c7_the_hooks_command_and_the_status_of_hooks_take_the_tenth_card_by_its_key() {
+    with_tenth(|| {
+        assert_eq!(
+            crate::install::hooked("tenth").1,
+            TENTH_PLACE,
+            "the status of an agent's hooks is asked of its card, and never falls back to Codex's"
+        );
+        assert_eq!(crate::install::command("status", &["tenth".to_string()]), 0, "`cursio hooks status tenth` is understood");
+        let (_, problem) = crate::install::change_in_folder("status", "tenth", std::path::Path::new("/nonexistent/tenth"));
+        assert_eq!(problem, None, "a click for one agent reaches its card");
+    });
+}
+
+#[test]
+fn c8_the_agents_the_palette_can_start_include_the_tenth_card() {
+    with_tenth(|| {
+        let agents = crate::agents::candidates(&crate::config::Config::default());
+        let tenth = agents.iter().find(|agent| agent.name == "Tenth Agent");
+        let tenth = tenth.unwrap_or_else(|| panic!("the table of names has no Tenth Agent: {} entries", agents.len()));
+        assert_eq!(tenth.command, "tenth-agent", "its command is the card's own");
+    });
+}
