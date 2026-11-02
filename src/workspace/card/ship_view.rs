@@ -2265,16 +2265,16 @@ mod tests {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "offscreen"))]
 #[path = "ship_perf_tests.rs"]
 mod ship_perf_tests;
-#[cfg(test)]
+#[cfg(all(test, feature = "offscreen"))]
 #[path = "ship_head_tests.rs"]
 mod ship_head_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "ship_conflict_window_tests.rs"]
 mod ship_conflict_window_tests;
-#[cfg(test)]
+#[cfg(all(test, feature = "offscreen"))]
 #[path = "ship_cut_tests.rs"]
 mod ship_cut_tests;
 #[cfg(all(test, feature = "offscreen"))]

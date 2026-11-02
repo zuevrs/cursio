@@ -135,7 +135,7 @@ impl Workspace {
         true
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, feature = "offscreen"))]
     pub(crate) fn age_quit_confirm_for_test(&mut self, by: Duration) {
         self.closing_pinned.age_for_test(by);
     }
