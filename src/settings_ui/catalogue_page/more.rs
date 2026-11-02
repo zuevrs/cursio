@@ -7,7 +7,7 @@
 
 use super::*;
 use crate::checkpoint::Limits;
-use crate::config::ThreadSleep;
+use crate::config::{ThreadCalls, ThreadSleep};
 use crate::config::project::{Key, View};
 
 /// What the line of the fold says is in it, under its title.
@@ -18,6 +18,9 @@ pub(in crate::settings_ui) const MORE_ABOUT: &str = "What agents are told, Undo,
 pub(in crate::settings_ui) const SHOW_THINKING: &str = "Show thinking";
 pub(in crate::settings_ui) const SHOW_THINKING_ABOUT: &str = "One line for each thought; press it to read the words. Off: they are not shown.";
 pub(in crate::settings_ui) const SHOW_THINKING_WORDS: &str = "thinking thoughts thought reasoning think fold folded hide hidden show shown";
+pub(in crate::settings_ui) const CALLS: &str = "Calls in a Thread";
+pub(in crate::settings_ui) const CALLS_ABOUT: &str = "Grouped: while the agent works, a run of calls is one line; press it to see them. Every call: a row for each.";
+pub(in crate::settings_ui) const CALLS_WORDS: &str = "calls call grouped group grouping every each run line rows tools thread chat work works working files read fold folded one many";
 pub(in crate::settings_ui) const NEW_PAGE: &str = "New message at the top";
 pub(in crate::settings_ui) const NEW_PAGE_ABOUT: &str = "A message you send rises to the top of the Thread and the answer grows under it. Off: the Thread stays at its end.";
 pub(in crate::settings_ui) const NEW_PAGE_WORDS: &str = "page new message top rises send sent list end bottom follow scroll room thread chat answer";
@@ -64,6 +67,7 @@ pub(in crate::settings_ui) fn more_is_set(config: &Config) -> bool {
         || config.search_threads() != start.search_threads()
         || Limits::from_config(config) != Limits::from_config(&start)
         || config.show_thoughts() != start.show_thoughts()
+        || config.thread_calls() != start.thread_calls()
         || config.new_page() != start.new_page()
         || config.retry_failed_turns() != start.retry_failed_turns()
         || config.thread_sleep() != start.thread_sleep()
@@ -98,6 +102,14 @@ impl SettingsView {
         // is the agent's own: this is only whether the Thread has a row for what it thought.)
         let show_thoughts = self.switch("settings-show-thoughts", config.show_thoughts(), Pick::ShowThoughts, cx);
         inside.push(self.row(SHOW_THINKING, SHOW_THINKING_ABOUT, SHOW_THINKING_WORDS, show_thoughts));
+        let calls = self.segments(
+            "settings-thread-calls",
+            &[("Grouped", ThreadCalls::Grouped), ("Every call", ThreadCalls::Every)],
+            config.thread_calls(),
+            Pick::ThreadCalls,
+            cx,
+        );
+        inside.push(self.row(CALLS, CALLS_ABOUT, CALLS_WORDS, calls));
         let new_page = self.switch("settings-new-page", config.new_page(), Pick::NewPage, cx);
         inside.push(self.row(NEW_PAGE, NEW_PAGE_ABOUT, NEW_PAGE_WORDS, new_page));
         let retry_turns = self.switch("settings-retry-turns", config.retry_failed_turns(), Pick::RetryTurns, cx);

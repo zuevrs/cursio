@@ -1994,6 +1994,34 @@ impl NewTabOpens {
     }
 }
 
+/// How the work of a turn is set in a Thread (`thread_calls`): `grouped`, where a run of two or more thoughts or calls with nothing said between
+/// them is ONE closed line while the agent works (a press opens its rows), or `every`, where each call is a row of its own, open while the turn goes on
+/// and folded into a line at its end, as a Thread was set before the choice.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum ThreadCalls {
+    #[default]
+    Grouped,
+    Every,
+}
+
+impl ThreadCalls {
+    /// What a Thread has when the config does not say: `grouped`, except in a window that a script drives (`CURSIO_SCRIPT`) and in a test, where it is
+    /// `every`, as the rows were before the choice, so that the scripts and scenes that name the rows of a call stand as they were. `scripted` is whether
+    /// a script drives the window; the one place that asks the environment is `Config::thread_calls`. A person's own `thread_calls` is read first.
+    pub fn unsaid(scripted: bool) -> ThreadCalls {
+        if scripted { ThreadCalls::Every } else { ThreadCalls::Grouped }
+    }
+
+    /// The word that the file has for it (`thread_calls = "every"`), as the settings row writes it.
+    pub fn word(self) -> &'static str {
+        match self {
+            ThreadCalls::Grouped => "grouped",
+            ThreadCalls::Every => "every",
+        }
+    }
+}
+
 /// How long a Thread must be quiet before its agent is let go of to save memory, and the next message brings it back (`workspace/asleep.rs`).
 /// `Off` is the way it was before this existed: a Thread keeps its agent for as long as it is open. A Thread whose agent cannot come back from
 /// its session with certainty is never let go of, whatever this says.
@@ -2772,6 +2800,10 @@ pub struct Config {
     /// Whether a Thread shows what the agent thought, as one line for each thought (the words are behind a press), which it does unless this
     /// says `false` (`show_thoughts()` is the answer; the file's own word is kept so that a default is not written out).
     pub show_thoughts: Option<bool>,
+    /// How the work of a turn is set in a Thread: `grouped` (a run of two or more thoughts or calls is one closed line while the agent works) or
+    /// `every` (a row for each call, folded at the end of the turn). Not said, `grouped` (and `every` in a window that a script drives). Read it
+    /// through `thread_calls`.
+    pub thread_calls: Option<ThreadCalls>,
     /// Whether a message sent from the end of a Thread rises to the top of the list like a new page, with the answer growing under it, which
     /// it does unless this says `false` (`new_page()` is the answer; the file's own word is kept so that a default is not written out).
     pub new_page: Option<bool>,
@@ -3053,6 +3085,7 @@ impl Default for Config {
             dock_badge: None,
             dock_badge_counts: None,
             show_thoughts: None,
+            thread_calls: None,
             new_page: None,
             retry_failed_turns: None,
             thread_sleep: None,
@@ -3225,6 +3258,12 @@ impl Config {
     /// Whether a Thread has a row for what the agent thought. The thoughts are kept in the session either way.
     pub fn show_thoughts(&self) -> bool {
         self.show_thoughts.unwrap_or(true)
+    }
+
+    /// How the work of a turn is set in a Thread (`thread_calls`): what the config says, else `grouped`, and `every` in a window that a script drives
+    /// (the harness sets `CURSIO_SCRIPT`) and in a test.
+    pub fn thread_calls(&self) -> ThreadCalls {
+        self.thread_calls.unwrap_or_else(|| ThreadCalls::unsaid(cfg!(test) || std::env::var_os("CURSIO_SCRIPT").is_some()))
     }
 
     /// Whether a message that is sent from the end of a Thread may get a page: it does unless the file says it does not (see `chat_ui::page`).
@@ -4060,6 +4099,13 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # thoughts are kept in the session, and true shows them again. (The settings, Agents, switch it
 # on or off.)
 # show_thoughts = true
+# How a thread sets the work of a turn while the agent works. "grouped": a run of two or more
+# thoughts or calls with nothing said between them is one closed line that counts them (`Explored 4
+# files, ran 1 command`), the count changes in place, a press opens the rows, and nothing folds when
+# the turn ends. "every": a row for each call, open while the turn goes on and folded into one line at
+# its end. What the agent says between two calls ends a run either way. (The settings, Agents, More,
+# choose it. A window that a script drives has "every" where this says nothing.)
+# thread_calls = "grouped"
 # Whether a message that you send from the end of a thread rises to the top of the list like a
 # new page, with the answer growing under it (in a window that is tall enough). false keeps the
 # thread at its end, as a plain list does; a thread that is open takes it up at its next message.
@@ -7107,6 +7153,9 @@ mod project_lock_state_tests;
 
 #[cfg(test)]
 mod new_tab_tests;
+
+#[cfg(test)]
+mod thread_calls_tests;
 
 #[cfg(test)]
 mod search_threads_tests;

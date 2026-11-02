@@ -9,7 +9,7 @@ use super::*;
 /// The page taken down to a control that is under the fold, as a script would scroll, and drawn again. The body is the window the page is
 /// seen through and it does not move, so the control's place in the page is its distance from the top of the body and what the page is
 /// already taken down by (the page is taken down again after the file is read again, and it stays where it was).
-fn page_down_to(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, name: &str) -> Drawn {
+pub(super) fn page_down_to(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, name: &str) -> Drawn {
     let first = drawn(cx, handle);
     let (body, at) = (first.at("settings-body"), first.at(name));
     let gone = cx.update(|cx| -f32::from(view.read(cx).scroll.offset().y));

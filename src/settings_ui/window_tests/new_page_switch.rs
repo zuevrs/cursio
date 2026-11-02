@@ -34,7 +34,10 @@ fn the_more_of_the_agents_page_has_one_row_for_the_new_page_after_the_thinking_w
             let at: Vec<usize> = titles.iter().enumerate().filter(|(_, title)| **title == "New message at the top").map(|(at, _)| at).collect();
             assert_eq!(at.len(), 1, "one row, titled as the owner asked: {titles:?}");
             let thinking = titles.iter().position(|title| *title == "Show thinking").expect("the row of the thinking is there");
-            assert_eq!(at[0], thinking + 1, "it comes right after the row of the thinking, the other choice of a Thread: {titles:?}");
+            // Mended to the new fact (`build120_thread_calm`, t5): the choice of how the calls of a Thread are shown stands right after the thinking,
+            // and the new page follows the two of them, as the other choice of a Thread.
+            assert_eq!(titles.get(thinking + 1), Some(&"Calls in a Thread"), "the calls come right after the row of the thinking: {titles:?}");
+            assert_eq!(at[0], thinking + 2, "it comes after the thinking and the calls, the other choice of a Thread: {titles:?}");
             let row = rows[at[0]];
             let hint = row.detail.as_ref().map(|(words, colour)| (words.to_string(), *colour));
             assert_eq!(
