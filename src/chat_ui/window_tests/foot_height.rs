@@ -204,3 +204,200 @@ fn foot_height_is_bounded(cx: &mut TestAppContext) {
     let too_tall: Vec<String> = measured.iter().filter(|(_, _, height, most)| height > most).map(|(state, width, height, most)| format!("{state} at {width}: {height:.0} > {most}")).collect();
     assert!(too_tall.is_empty(), "the foot is taller than a row (everything over the card is one row from 700 points up, two under): {too_tall:?}");
 }
+
+/// A small generator for the table of states: the same seed gives the same state on every run and on every machine (three shifts, no multiplication, no
+/// clock, nothing read from the machine).
+struct Seed(u32);
+
+impl Seed {
+    fn below(&mut self, count: u32) -> u32 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 17;
+        self.0 ^= self.0 << 5;
+        self.0 % count
+    }
+
+    fn yes(&mut self) -> bool {
+        self.below(2) == 1
+    }
+}
+
+/// What one state of the table holds: each field is a count or a switch of something that can stand over the card.
+#[derive(Debug)]
+struct State {
+    at_work: bool,
+    /// 0: no plan, 1: a goal alone, 2: a plan of seven steps of which `done` are done.
+    plan: u32,
+    done: usize,
+    running: usize,
+    ended: usize,
+    queued: usize,
+    offered: usize,
+    attached: bool,
+    failed: bool,
+    changes: bool,
+    server: bool,
+    branch: bool,
+    width: f32,
+}
+
+/// Fifteen states of a Thread that look as if they were drawn by chance: the seed of each is its number, so the table is the same on every run. Widths run from
+/// the narrowest pane that Cursio draws a Thread in to a wide one, so both bounds (two rows under 700 points, one from there) are read.
+fn the_states() -> Vec<State> {
+    const WIDTHS_OF_THE_TABLE: [f32; 7] = [300.0, 360.0, 410.0, 520.0, 700.0, 860.0, 1100.0];
+    (1u32..=15)
+        .map(|number| {
+            let mut seed = Seed(number.wrapping_mul(0x9E37_79B9) | 1);
+            // The first draws of a xorshift are alike for seeds that are near each other: let them go.
+            for _ in 0..4 {
+                seed.below(2);
+            }
+            let at_work = seed.yes();
+            State {
+                at_work,
+                plan: if at_work { seed.below(3) } else { 0 },
+                done: seed.below(7) as usize,
+                running: if at_work { seed.below(5) as usize } else { 0 },
+                ended: if at_work { seed.below(4) as usize } else { 0 },
+                queued: if at_work { seed.below(4) as usize } else { 0 },
+                offered: seed.below(4) as usize,
+                attached: seed.yes(),
+                failed: seed.yes(),
+                changes: !at_work && seed.yes(),
+                server: !at_work && seed.yes(),
+                branch: !at_work && seed.yes(),
+                width: WIDTHS_OF_THE_TABLE[seed.below(WIDTHS_OF_THE_TABLE.len() as u32) as usize],
+            }
+        })
+        .collect()
+}
+
+/// What the window is told for a state: the same pieces as the busiest feet, in the counts that the state says.
+fn told_for(state: &State) -> Vec<Event> {
+    let step = |what: &str, status: StepStatus| Step { what: what.into(), status };
+    let mut told = vec![Event::User { text: "do it".into(), queued: false, files: Vec::new() }];
+    if state.failed {
+        told.extend([
+            Event::ToolBegan { id: "t-exec".into(), title: "cargo test --locked".into(), kind: "execute".into(), parent: None, agent: None, args: None },
+            Event::ToolEnded { id: "t-exec".into(), title: "cargo test --locked".into(), ok: false, details: vec![Detail::Exit(101)], stopped: false },
+        ]);
+    }
+    if state.changes {
+        for (id, path) in [("t1", "src/app.rs"), ("t2", "web/app.tsx")] {
+            told.extend([
+                Event::ToolBegan { id: id.into(), title: format!("Editing {path}"), kind: "edit".into(), parent: None, agent: None, args: None },
+                Event::ToolEnded {
+                    id: id.into(),
+                    title: format!("Edited {path}"),
+                    ok: true,
+                    details: vec![Detail::File(path.into()), Detail::Removed("old".into()), Detail::Added("new".into())],
+                    stopped: false,
+                },
+            ]);
+        }
+    }
+    match state.plan {
+        1 => told.push(super::follow_idle::the_goal()),
+        2 => told.push(Event::Plan {
+            steps: (0..7)
+                .map(|at| {
+                    let status = if at < state.done.min(6) {
+                        StepStatus::Done
+                    } else if at == state.done.min(6) {
+                        StepStatus::Doing
+                    } else {
+                        StepStatus::Pending
+                    };
+                    step(&format!("Step number {at}"), status)
+                })
+                .collect(),
+        }),
+        _ => {}
+    }
+    if state.server {
+        told.push(Event::Said { text: "The page is up on http://localhost:3000/ now.".into(), fresh: true });
+    }
+    // A long answer, so that the card of the changes and of the plan are out of sight and what stands over the field is the row.
+    told.push(Event::Said { text: "A line of the answer, which goes on a little.\n\n".repeat(40), fresh: true });
+    if state.running + state.ended > 0 {
+        let items = (0..state.running)
+            .map(|at| helper(&format!("r-{at}"), "Read a part", AgentStatus::Running))
+            .chain((0..state.ended).map(|at| helper(&format!("e-{at}"), "Read another part", AgentStatus::Completed)))
+            .collect();
+        told.push(Event::Subagents { items });
+    }
+    if state.at_work {
+        told.push(Event::Working { doing: Some("Editing".into()), secs: 2 });
+        told.extend((0..state.queued).map(|at| Event::User { text: format!("message {at} that waits"), queued: true, files: Vec::new() }));
+    } else {
+        told.push(Event::Done { how: How::Fine, words: "done".into(), secs: 2 });
+    }
+    told
+}
+
+#[gpui_kit::test]
+fn foot_height_never_exceeds_one_row(cx: &mut TestAppContext) {
+    // The pieces of today that are now the bodies of a card: with no chip pressed none of them is drawn over the card.
+    const BODIES: [&str; 6] = ["plan-strip", "chat-queued-strip", "chat-subagents-card", "chat-family-card", "chat-suggest-file-", "chat-suggest-error"];
+    let mut too_tall = Vec::new();
+    let mut strips = Vec::new();
+    let mut rows = 0;
+    for (number, state) in the_states().iter().enumerate() {
+        let (_guard, handle, _terminal, view) = chat_window(cx, true, told_for(state));
+        let offered: Vec<String> = ["offer_a.rs", "offer_b.rs", "offer_c.rs"][..state.offered].iter().map(|name| a_file(name).to_string_lossy().into_owned()).collect();
+        view.update(cx, |view, cx| {
+            view.set_suggested_files(offered, cx);
+            if state.attached {
+                view.attach(std::slice::from_ref(&a_file("attached.txt")), cx);
+            }
+            if state.branch {
+                view.set_branch_source(Rc::new(|_: &gpui_kit::App| Some(BranchChip { words: "#13 \u{b7} 2 checks running".into(), tone: Some(BranchTone::Waiting) })));
+            }
+        });
+        cx.update_window(handle, |_, window, cx| {
+            let boxes = drawn_in(window, cx, state.width, 600.0);
+            let height = height_over_the_card(&boxes);
+            let most = if state.width >= 700.0 { 40.0 } else { 80.0 };
+            if height > most {
+                too_tall.push(format!("state {}: {height:.0} > {most} {state:?}", number + 1));
+            }
+            let card = boxes["chat-field"];
+            for body in BODIES {
+                if boxes.iter().any(|(name, at)| name.starts_with(body) && at.1 < card.1) {
+                    strips.push(format!("state {}: {body} is drawn over the card with no chip pressed", number + 1));
+                }
+            }
+            rows += usize::from(boxes.contains_key("chat-foot-row"));
+        })
+        .unwrap();
+    }
+    assert!(too_tall.is_empty(), "the foot is taller than a row (one from 700 points up, two under): {too_tall:#?}");
+    assert!(strips.is_empty(), "a strip of today is drawn over the card: {strips:#?}");
+    assert!(rows >= 5, "the table has feet that are a row, or it proves nothing: {rows} of 15");
+}
+
+/// A Manager whose helpers are all over (one done, one failed) keeps the chip `Agents`, with no count and no dot: the card that it opens is where the
+/// Open of each helper and the sum of what they cost are (`family_cost.rs`), and a card that cannot be reached when nothing runs would hide them at the
+/// time that a person looks for them most, which is when the helpers are done.
+#[gpui_kit::test]
+fn a_family_whose_helpers_are_all_over_keeps_the_chip_of_the_agents_and_its_card_with_open_for_each(cx: &mut TestAppContext) {
+    use crate::family::{Bar, Kin};
+    use crate::rail::Look;
+    let kin = |pane: u32, name: &str, look: Look, said: &str| Kin { pane, name: name.into(), look, said: Some(said.into()), offers: None, how: None };
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, Vec::new());
+    cx.update_window(handle, |_, window, cx| {
+        let bar = Bar::new(vec![kin(4, "builder", Look::Done, "Settings page written"), kin(5, "fixer", Look::Error, "Build failed: missing semicolon")], None);
+        view.update(cx, |view, cx| {
+            view.set_family_source(Rc::new(move |_| bar.clone()));
+            cx.notify();
+        });
+        let shut = drawn_at(window, cx, 860.0);
+        assert!(shut.contains_key("chat-foot-chip-agents"), "none is at work, yet the chip of the agents is in the row: {:?}", names_with(&shut, "chat-foot"));
+        assert!(!names_with(&shut, "chat-family-").iter().any(|name| name.starts_with("chat-family-open")), "the card is shut: no Open is drawn until the chip is pressed");
+        let open = drawn_with_card(window, cx, &view, "chat-foot-chip-agents", 860.0);
+        for pane in [4u32, 5] {
+            assert!(open.contains_key(&format!("chat-family-open-{pane}")), "the card has Open for the helper {pane}: {:?}", names_with(&open, "chat-family-"));
+        }
+    })
+    .unwrap();
+}
