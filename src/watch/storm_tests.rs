@@ -6,8 +6,7 @@
 //!
 //! The first test is the measurement and is `#[ignore]`: it is run by hand, alone on a quiet mini, with `CURSIO_FULL_OPT=1`:
 //! `cargo test --locked --release --features offscreen watch::storm_tests::the_listening_under_a_storm -- --ignored --nocapture --test-threads 1`.
-//! The second says what one event costs the sorting for each kind of path (a call of `relevant`, no system in it). The third is the guard of what
-//! the measurement found (the sort thread does no more than a bounded number of nanoseconds for a path of a folder that is left out).
+//! The second says what one event costs the sorting for each kind of path (a call of `relevant`, no system in it): it is `#[ignore]` as well.
 
 use super::*;
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
@@ -89,7 +88,7 @@ fn storm(root: &Path, folder: Option<&str>, rate: u32, secs: f64) -> Storm {
     let (watch, mut woken) = start(root).expect("a project is listened to");
     // The listening has begun; what its own start made is let go of before the count begins.
     std::thread::sleep(Duration::from_millis(500));
-    while woken.try_next().is_ok_and(|wake| wake.is_some()) {}
+    while woken.try_recv().is_ok() {}
     for counter in [&EVENTS, &PATHS, &NEWS] {
         counter.store(0, Relaxed);
     }
@@ -114,7 +113,7 @@ fn storm(root: &Path, folder: Option<&str>, rate: u32, secs: f64) -> Storm {
     std::thread::sleep(Duration::from_millis(1500));
     let (cpu, wall) = (process_cpu().saturating_sub(cpu_before), began.elapsed());
     let mut wakes = 0;
-    while woken.try_next().is_ok_and(|wake| wake.is_some()) {
+    while woken.try_recv().is_ok() {
         wakes += 1;
     }
     let result = Storm { files, events: EVENTS.load(Relaxed), paths: PATHS.load(Relaxed), news: NEWS.load(Relaxed), wakes, cpu, wall };
