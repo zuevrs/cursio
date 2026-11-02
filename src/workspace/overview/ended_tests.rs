@@ -6,7 +6,7 @@
 
 use super::*;
 use crate::workspace::door_tests::{quiet_workspace, tab_of};
-use crate::workspace::popover_kit::{click, spots, window};
+use crate::workspace::popover_kit::{click_at, spots, window};
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, TestAppContext};
 
@@ -123,16 +123,19 @@ fn a_press_on_restart_asks_for_the_shell_of_that_card_and_does_not_open_the_tab(
     let (_, handle, workspace) = &opened;
     assert!(spots(cx, *handle, "overview-restart-").contains_key("overview-restart-1"), "the card of the tab that ended has the button");
     assert!(!spots(cx, *handle, "overview-restart-").contains_key("overview-restart-0"), "and the card of the tab that runs has none");
-    // The server is made to say no after the frame was drawn, so that what the press reaches is told in the note of the pane: it is the shell of the
-    // pane of THAT card that is asked for, and it is asked for by this press and not by the press that would open the tab.
+    let (x, y) = crate::probe::centre("overview-restart-1").expect("the button was drawn");
+    // The server is made to say no after the frame was drawn, and the press is made on the frame that was drawn, so that what the press reaches is
+    // told in the note of the pane in front of the window: it is the restart of pane 2 that is asked for (the refusal is the one a server that does
+    // not read `restart` gives), and it is asked for by this press and not by the press that would open the tab.
     workspace.update(cx, |ws, _| ws.session.set_reads_for_test(&["float"]));
-    click(cx, *handle, "overview-restart-", "overview-restart-1");
+    click_at(cx, *handle, x, y);
     assert_eq!(
-        note_of(cx, &opened, 2).as_deref(),
+        note_of(cx, &opened, 1).as_deref(),
         Some(crate::workspace::restart::OLDER_SERVER.says),
-        "the press reached the restart of pane 2"
+        "the press reached the restart of the shell: its refusal is said in the pane in front, which is that of the first tab, for the overview is still over it"
     );
     assert!(is_open(cx, &opened), "and it did not open the tab: the overview is still there");
+    assert_eq!(cx.update(|cx| workspace.read(cx).active), 0, "the first tab is still the one in front");
 }
 
 #[gpui_kit::test]
