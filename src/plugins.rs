@@ -21,57 +21,68 @@ use std::path::{Path, PathBuf};
 /// from another Cursio.
 const MARK: &str = "cursio-extension:";
 
-const PI: &str = include_str!("../extensions/pi.ts");
-const OPENCODE: &str = include_str!("../extensions/opencode.js");
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Which {
-    Pi,
-    OpenCode,
+crate::vendors::views::card_view! {
+    /// An agent that loads an extension of Cursio's from a folder of its own: every card that has one (`VendorSpec::extension`), pi and OpenCode
+    /// and a card that is added with its own.
+    Which { Pi, OpenCode }
 }
 
+/// The order the extensions are listed in, by key; a card that is not named stands after these, in the order of the registry.
+const ORDER: &[&str] = &["pi", "opencode"];
+
+static LIST: crate::vendors::views::Derived<Which> = crate::vendors::views::Derived::new();
+
 impl Which {
-    pub const ALL: [Which; 2] = [Which::Pi, Which::OpenCode];
+    /// Every agent that has an extension, in the order they are listed.
+    pub fn all() -> &'static [Which] {
+        LIST.get(|cards| crate::vendors::views::ordered(cards, ORDER, |card| card.extension.is_some(), Which))
+    }
+
+    /// What its card says of the extension; a `Which` is made of cards that have one, so `NONE` is never what is read.
+    fn extension(self) -> &'static crate::vendors::extension::Extension {
+        self.spec().extension.as_ref().unwrap_or(&crate::vendors::extension::Extension::NONE)
+    }
 
     /// The name of the program, which is what is typed after `cursio hooks install`.
     pub fn word(self) -> &'static str {
-        match self {
-            Which::Pi => "pi",
-            Which::OpenCode => "opencode",
-        }
+        self.spec().key
     }
 
     pub fn title(self) -> &'static str {
-        match self {
-            Which::Pi => "pi",
-            Which::OpenCode => "OpenCode",
-        }
+        self.spec().display_name
+    }
+
+    /// What the agent calls its extensions (`extensions`, `plugins`), for the words of the hooks command.
+    pub fn noun(self) -> &'static str {
+        self.extension().noun
     }
 
     pub fn from_word(word: &str) -> Option<Which> {
-        Which::ALL.into_iter().find(|which| which.word() == word)
+        Which::all().iter().copied().find(|which| which.word() == word)
     }
 
     /// Where the agent keeps its things: pi in the folder `PI_CODING_AGENT_DIR`
     /// names, OpenCode in the one `OPENCODE_CONFIG_DIR` does, or where the
-    /// freedesktop way of it puts them.
+    /// freedesktop way of it puts them (each card says which of these it obeys).
     pub fn folder(self) -> PathBuf {
+        let extension = self.extension();
         let given = |variable: &str| std::env::var_os(variable).filter(|path| !path.is_empty()).map(PathBuf::from);
         let home = procinfo::home().unwrap_or_default();
-        match self {
-            Which::Pi => given("PI_CODING_AGENT_DIR").unwrap_or_else(|| home.join(".pi").join("agent")),
-            Which::OpenCode => given("OPENCODE_CONFIG_DIR")
-                .or_else(|| given("XDG_CONFIG_HOME").map(|config| config.join("opencode")))
-                .unwrap_or_else(|| home.join(".config").join("opencode")),
-        }
+        extension
+            .folder_var
+            .and_then(given)
+            .or_else(|| extension.xdg_subdir.and_then(|sub| given("XDG_CONFIG_HOME").map(|config| config.join(sub))))
+            .unwrap_or_else(|| self.default_folder_in(&home))
+    }
+
+    /// Where the agent keeps its things in a home folder when nothing moves them.
+    pub fn default_folder_in(self, home: &Path) -> PathBuf {
+        self.extension().home_rel.iter().fold(home.to_path_buf(), |folder, part| folder.join(part))
     }
 
     /// The file of Cursio's, in a folder of the agent's.
     pub fn file_in(self, folder: &Path) -> PathBuf {
-        match self {
-            Which::Pi => folder.join("extensions").join("cursio.ts"),
-            Which::OpenCode => folder.join("plugins").join("cursio.js"),
-        }
+        self.extension().file_rel.iter().fold(folder.to_path_buf(), |path, part| path.join(part))
     }
 
     pub fn path(self) -> PathBuf {
@@ -80,19 +91,13 @@ impl Which {
 
     /// What the file says.
     pub fn source(self) -> &'static str {
-        match self {
-            Which::Pi => PI,
-            Which::OpenCode => OPENCODE,
-        }
+        self.extension().source
     }
 
     /// When a program that is running reads its extensions again, for the
     /// words said after `install`.
     fn when_read(self) -> &'static str {
-        match self {
-            Which::Pi => "a pi that is running reads its extensions when it starts, or at /reload",
-            Which::OpenCode => "an OpenCode that is running reads its plugins when it starts",
-        }
+        self.extension().when_read
     }
 }
 
@@ -247,7 +252,7 @@ mod tests {
 
     #[test]
     fn the_extensions_are_cursios_and_say_so_on_their_first_line() {
-        for which in Which::ALL {
+        for &which in Which::all() {
             let source = which.source();
             assert!(source.lines().next().unwrap().contains(MARK), "{}", which.word());
             assert!(is_ours(source));
@@ -329,7 +334,7 @@ mod tests {
         let (lines, problem) = say("install", Which::Pi, false);
         assert!(problem.is_none() && lines[0].starts_with("put Cursio's extension in "), "{lines:?}");
         assert!(lines[0].contains("a new file"));
-        assert_eq!(std::fs::read_to_string(&file).unwrap(), PI);
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), Which::Pi.source());
         let (lines, _) = say("install", Which::Pi, false);
         assert!(lines[0].contains("already has Cursio's extension"), "{lines:?}");
         let (lines, _) = say("status", Which::Pi, false);
@@ -341,7 +346,7 @@ mod tests {
         assert!(lines[0].contains("an older Cursio's extension"), "{lines:?}");
         let (lines, _) = say("install", Which::Pi, false);
         assert!(lines[0].starts_with("replaced an older"), "{lines:?}");
-        assert_eq!(std::fs::read_to_string(&file).unwrap(), PI);
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), Which::Pi.source());
 
         // A dry uninstall leaves it; the real one takes it out.
         let (lines, _) = say("uninstall", Which::Pi, true);

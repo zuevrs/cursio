@@ -21,6 +21,7 @@ pub mod side;
 pub mod wake;
 pub mod npm_spec;
 pub(crate) mod views;
+pub mod extension;
 #[cfg(test)]
 mod effort_look_tests;
 #[cfg(test)]
@@ -302,6 +303,9 @@ pub struct VendorSpec {
     /// Whether `cursio mcp install` puts Cursio's tools on the agent's own list of servers (`mcp_setup::Agent`): true for the six agents it was
     /// built and tried for. A card that says false has its list read by the library and never written to by this.
     pub mcp_install: bool,
+    /// The extension of Cursio's that the agent loads from a folder of its own (`extension::Extension`; `plugins::Which` is one for every card that
+    /// has one): pi's and OpenCode's. None for an agent that has nothing of the kind to install.
+    pub extension: Option<extension::Extension>,
 }
 
 /// How an agent takes the tool servers of a session.

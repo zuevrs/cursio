@@ -618,7 +618,7 @@ pub fn gather(try_machines: bool) -> Facts {
         claude: install::hooked("claude"),
         codex: install::hooked("codex"),
         others,
-        extensions: plugins::Which::ALL.into_iter().map(|which| (which, plugins::hooked(which))).collect(),
+        extensions: plugins::Which::all().iter().copied().map(|which| (which, plugins::hooked(which))).collect(),
         browser: browser::find_browser().map(|path| tilde(&path)),
         tools: {
             let exe = std::env::current_exe().unwrap_or_default();

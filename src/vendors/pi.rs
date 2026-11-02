@@ -117,6 +117,15 @@ pub const SPEC: VendorSpec = VendorSpec {
         wire: "pi",
     },
     mcp_install: true,
+    extension: Some(super::extension::Extension {
+        source: include_str!("../../extensions/pi.ts"),
+        folder_var: Some("PI_CODING_AGENT_DIR"),
+        xdg_subdir: None,
+        home_rel: &[".pi", "agent"],
+        file_rel: &["extensions", "cursio.ts"],
+        noun: "extensions",
+        when_read: "a pi that is running reads its extensions when it starts, or at /reload",
+    }),
 };
 
 /// pi "has no approval step: it runs a tool call without asking" (the note of the card's own sheet below), so it is `Full` whatever it is

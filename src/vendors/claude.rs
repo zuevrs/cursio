@@ -124,6 +124,7 @@ pub const SPEC: VendorSpec = VendorSpec {
         wire: "claude",
     },
     mcp_install: true,
+    extension: None,
 };
 
 /// What the words of a Claude Code start line mean for its power (`power`). In its default mode Claude asks before it changes anything

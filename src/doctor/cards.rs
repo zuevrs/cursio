@@ -101,7 +101,7 @@ fn door_word(door: ToolsDoor) -> &'static str {
 /// How the agent is told that Cursio is there: through its hooks, through an extension of Cursio's that it loads (pi, OpenCode), by Warp's
 /// protocol that it speaks itself (omp, with nothing to install), or not at all.
 fn hooks_kind(spec: &VendorSpec) -> &'static str {
-    if crate::plugins::Which::ALL.iter().any(|which| which.word() == spec.tui_binary) {
+    if crate::plugins::Which::all().iter().any(|which| which.word() == spec.tui_binary) {
         "extension"
     } else if spec.hooks.is_some() {
         "hooks"

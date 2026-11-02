@@ -114,6 +114,15 @@ pub const SPEC: VendorSpec = VendorSpec {
         wire: "tenth",
     },
     mcp_install: true,
+    extension: Some(super::extension::Extension {
+        source: "// cursio-extension: 1\n// the tenth card's extension\n",
+        folder_var: None,
+        xdg_subdir: None,
+        home_rel: &[".tenth"],
+        file_rel: &["extensions", "cursio.js"],
+        noun: "extensions",
+        when_read: "a tenth agent that is running reads its extensions when it starts",
+    }),
 };
 
 impl VendorHooks for TenthHooks {

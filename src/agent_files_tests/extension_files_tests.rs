@@ -91,10 +91,7 @@ struct Placed {
 }
 
 fn place(which: Which, state: Ext, home: &std::path::Path) -> Placed {
-    let folder = match which {
-        Which::Pi => home.join(".pi").join("agent"),
-        Which::OpenCode => home.join(".config").join("opencode"),
-    };
+    let folder = which.default_folder_in(home);
     let path = which.file_in(&folder);
     let mut real = path.clone();
     let mut link = false;
