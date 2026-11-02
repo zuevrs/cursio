@@ -167,3 +167,43 @@ fn restart_is_not_offered_for_an_agent_and_the_card_still_says_what_happened(cx:
     assert_eq!(ended_lines(&described(cx, &opened)), vec![(1, "Exited with code 1 (restart: no)".to_string())]);
     assert!(!spots(cx, opened.1, "overview-restart-").contains_key("overview-restart-1"), "no button where a press would be refused");
 }
+
+/// Where the words and the button of an ended card stand: inside the picture's part of the card (over the title row's line, inside its sides),
+/// the button under the words and neither on the other, at the least card that the Grid lets be (one column in a window just wide enough for
+/// it, where the longest words do not fit on a line and wrap) and in a wide window.
+#[gpui_kit::test]
+fn the_words_and_the_button_stand_in_the_picture_of_their_card_at_the_least_card_and_in_a_wide_window(cx: &mut TestAppContext) {
+    // Card 1 is a shell that exited with a code (words and a Restart button); card 2 is a server that went away (the longest words, no button).
+    let opened = opened(cx, &[&[1], &[2], &[3]], &[(2, (Some(1), false)), (3, (None, true))]);
+    for width in [2.0 * PANEL_PAD + CARD_MIN, 1100.0] {
+        cx.update_window(opened.1, |_, window, cx| {
+            window.resize(gpui_kit::size(gpui_kit::px(width), gpui_kit::px(900.0)));
+            window.bounds_changed(cx);
+        })
+        .expect("the window is open");
+        settle(cx, opened.1);
+        let boxes = spots(cx, opened.1, "overview-");
+        let at = |name: String| -> [f32; 4] {
+            *boxes.get(&name).unwrap_or_else(|| panic!("{width}: {name} is not drawn; what is: {:?}", boxes.keys().collect::<Vec<_>>()))
+        };
+        for (ix, restart) in [(1, true), (2, false)] {
+            let [card_x, card_y, card_w, card_h] = at(format!("overview-card-{ix}"));
+            // The window has the width that was asked for, or what is measured here is not the card that is meant.
+            if width < 400.0 {
+                assert!(card_w <= CARD_MIN + 0.5, "{width}: card {ix} is the least card, and is {card_w} wide");
+            } else {
+                assert!(card_w > CARD_MIN + 20.0, "{width}: card {ix} has room to grow, and is {card_w} wide");
+            }
+            let picture_bottom = card_y + card_h - TITLE_HEIGHT;
+            let [x, y, w, h] = at(format!("overview-ended-{ix}"));
+            assert!(x >= card_x - 0.5 && x + w <= card_x + card_w + 0.5, "{width}: the words of card {ix} (from {x}, {w} wide) are in the card (from {card_x}, {card_w} wide)");
+            assert!(y >= card_y - 0.5 && y + h <= picture_bottom + 0.5, "{width}: the words of card {ix} (from {y}, {h} tall) are in its picture, which ends at {picture_bottom}");
+            let button = boxes.get(&format!("overview-restart-{ix}")).copied();
+            assert_eq!(button.is_some(), restart, "{width}: card {ix} has a Restart button only where a press can start the shell");
+            if let Some([bx, by, bw, bh]) = button {
+                assert!(bx >= card_x - 0.5 && bx + bw <= card_x + card_w + 0.5, "{width}: the button of card {ix} is in the card");
+                assert!(by >= y + h - 0.5 && by + bh <= picture_bottom + 0.5, "{width}: the button of card {ix} (from {by}, {bh} tall) is under the words (which end at {}) and in the picture (which ends at {picture_bottom})", y + h);
+            }
+        }
+    }
+}
