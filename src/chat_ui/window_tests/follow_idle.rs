@@ -354,6 +354,10 @@ pub(super) fn a_bar_comes(cx: &mut TestAppContext, height: f32, bar: Vec<Event>)
     let before = frames(cx, handle, &view, height);
     let first = hear(cx, handle, &terminal, &view, bar);
     let second = frame(cx, handle, &view);
+    // The row of chips grows in over a fifth of a second (build125) and the list gives way as it grows: a moment for that, and another for the rows that
+    // follow the list's foot when it is done (they rise in a glide of their own that begins with the list's last move).
+    moment(cx, 600);
+    let _ = frames(cx, handle, &view, height);
     moment(cx, 600);
     let settled = frames(cx, handle, &view, height);
     [before, first, second, settled]
@@ -391,16 +395,6 @@ fn rows_went_down(before: &Boxes, after: &Boxes) -> Option<f32> {
 /// Nothing is lost either way: no row is anywhere else than it was, or the bar's height higher.
 fn a_bar_comes_and_the_rows_follow(frames: &[Boxes; 4], bar: &str, tall: bool) {
     let [before, first, second, settled] = frames;
-    eprintln!(
-        "fix153 t4 {bar}: moved in the frame in which it came {:?}; in the frame after it {:?}; when a moment had passed {:?}",
-        moved(before, first),
-        moved(first, second),
-        moved(second, settled)
-    );
-    for (when, boxes) in [("before", before), ("first", first), ("second", second), ("settled", settled)] {
-        let rows: Vec<String> = boxes.iter().filter(|(name, _)| name.starts_with("msg-box-") || name.starts_with("chat-foot") || name == &"chat-transcript" || name == &"chat-field" || name.starts_with("chat-live") || name == &"chat-edge").map(|(name, at)| format!("{name} {:.0}+{:.0}", at.1, at.3)).collect();
-        eprintln!("fix153 t4 {when}: {}", rows.join(", "));
-    }
     assert!(first.contains_key(bar), "{bar} is drawn in the first frame: {:?}", first.keys().filter(|name| name.starts_with("chat-") || name.starts_with("plan")).collect::<Vec<_>>());
     assert!(settled[bar].1 < settled["chat-input"].1, "{bar} stands over the field: {:?} over {:?}", settled[bar], settled["chat-input"]);
     // What the bar took from the box of the list: its own height and the gap that it keeps.
