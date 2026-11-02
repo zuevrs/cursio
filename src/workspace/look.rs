@@ -105,14 +105,13 @@ impl Look {
         crate::access::glass_on(self.glass)
     }
 
-    /// A scheme as the window shows it, with the glass when that is on and the terminal's colours 16 to 255 made from the scheme when that is on.
-    /// This is the one place a window's `Theme` is made, so the table is made here, once for a theme, and never in a frame.
     /// The interface style the window is asked to wear: what the setting says, which is not always what is shown (`glassy`).
     pub(super) fn style(&self) -> InterfaceStyle {
         InterfaceStyle::of_glass(self.glass)
     }
 
-    /// A scheme as the window shows it, with the glass when that is on.
+    /// A scheme as the window shows it, with the glass when that is on and the terminal's colours 16 to 255 made from the scheme when that is on.
+    /// This is the one place a window's `Theme` is made, so the table is made here, once for a theme, and never in a frame.
     pub(super) fn dress(&self, scheme: &Scheme) -> Theme {
         let mut theme = Theme::from_scheme(scheme);
         if self.extended_palette {
@@ -350,10 +349,10 @@ impl Workspace {
         self.set_scheme(scheme, window, cx);
     }
 
-    /// The palette command: the other of the two, saved like the switch of the settings.
     /// The window wears this style (`set_glass`, from the word the file or the settings gave).
     pub fn set_interface_style(&mut self, style: InterfaceStyle, window: &mut Window, cx: &mut Context<Self>) {
         self.set_glass(style.is_glass(), window, cx);
+    }
 
     /// The palette command that was the switch of the first translucent window: the other of the two styles, saved as a pick of the style
     /// (both keys, equal) like the cards of the settings.
