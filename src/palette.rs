@@ -396,6 +396,11 @@ pub enum Command {
     ToggleEachProcess,
     /// The two interface styles, Glass and Classic, as a page of two names with the one in use marked (`interface_style`, build119).
     ChangeInterfaceStyle,
+    /// The list of the vertical tabs is not drawn beside the panes: it comes over them when the pointer is at the left edge of the window
+    /// (`tabs_hide = "auto"`, the row `Hide the tab list` of Settings, Appearance; `build124` t2). Listed while the tabs are vertical and the list stands.
+    HideTabListUntilNeeded,
+    /// The list of the vertical tabs stands beside the panes again (`tabs_hide = "never"`). Listed while the list hides.
+    AlwaysShowTabList,
 }
 
 impl Command {
@@ -558,6 +563,8 @@ impl Command {
         Command::ToggleExtendedPalette,
         Command::ToggleActivityIdle,
         Command::ToggleEachProcess,
+        Command::HideTabListUntilNeeded,
+        Command::AlwaysShowTabList,
     ];
 
     pub fn title(self) -> &'static str {
@@ -720,6 +727,8 @@ impl Command {
             Command::ToggleActivityIdle => "Enable idle processes in activity",
             Command::ToggleEachProcess => "Enable each process in tabs",
             Command::ChangeInterfaceStyle => "Change interface style...",
+            Command::HideTabListUntilNeeded => "Hide the tab list until it is needed",
+            Command::AlwaysShowTabList => "Always show the tab list",
         }
     }
 
@@ -845,6 +854,8 @@ impl Command {
             | Command::CopyVersionInfo
             | Command::TogglePaneStyle
             | Command::ToggleExtendedPalette
+            | Command::HideTabListUntilNeeded
+            | Command::AlwaysShowTabList
             | Command::MarkAgent
             | Command::ChangeTheme
             | Command::ToggleGlass
@@ -1131,6 +1142,12 @@ impl Command {
             Command::ToggleActivityIdle => "toggle idle processes activity eye only what the agents do vertical tabs list program running ended finished quiet seen shell switch",
             Command::ToggleEachProcess => "toggle each process tabs activity eye vertical list panes busy line under the name agent program running one row for each pane switch",
             Command::ChangeInterfaceStyle => "interface style look glass classic translucent transparent solid frosted blur see through desktop vibrancy window panels sidebar controls appearance",
+            Command::HideTabListUntilNeeded => {
+                "hide show tab tabs list sidebar side column vertical auto autohide auto-hide edge drawer hover reveal slide away space room panes wide left pointer mouse until needed"
+            }
+            Command::AlwaysShowTabList => {
+                "always show hide tab tabs list sidebar side column vertical auto edge drawer pin pinned keep open stay visible permanent left never"
+            }
         }
     }
 }
@@ -5244,3 +5261,5 @@ mod tests {
 mod state_titles_tests;
 #[cfg(test)]
 mod version_info_tests;
+#[cfg(test)]
+mod tabs_hide_tests;

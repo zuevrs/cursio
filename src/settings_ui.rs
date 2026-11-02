@@ -1390,6 +1390,7 @@ impl SettingsView {
             + &self.describe_sidebar_swipe()
             + &self.describe_grid()
             + &self.describe_interface_style()
+            + &self.describe_tabs_hide()
     }
 
     /// What the font section says, for tests: what is chosen, and what that comes to.
@@ -3522,6 +3523,12 @@ impl SettingsView {
                     None,
                 ),
                 ("Interface style", String::new(), terminal_page::INTERFACE_STYLE_WORDS, None),
+                (
+                    "Hide the tab list",
+                    terminal_page::tabs_hide_words(self.config.tabs == crate::config::TabsLayout::Vertical).to_string(),
+                    terminal_page::TABS_HIDE_WORDS,
+                    None,
+                ),
                 (
                     "Import from another terminal",
                     String::new(),

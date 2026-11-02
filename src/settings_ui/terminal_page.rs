@@ -145,6 +145,17 @@ pub(super) const SIDEBAR_SWIPE_WORDS: &str =
 pub(super) fn sidebar_swipe_words(vertical: bool) -> &'static str {
     if vertical { "Swipe from the left edge to show the list, across it to hide it" } else { "Does nothing while Tabs is Horizontal: there is no list" }
 }
+/// What the search is matched against for the row `Hide the tab list` (`tabs_hide`, build124 t2), beside its title.
+pub(super) const TABS_HIDE_WORDS: &str =
+    "hide the tab list autohide auto hide sidebar side column vertical tabs left edge hot edge drawer hover pointer mouse reveal show comes back slide away room space panes wide never";
+/// What the row says under its title: where the list comes back, and why the switch does nothing where there is no list.
+pub(super) fn tabs_hide_words(vertical: bool) -> &'static str {
+    if vertical { "It comes back when the pointer is at the left edge" } else { "Does nothing while Tabs is Horizontal: there is no list" }
+}
+/// The word of the file that a press on the switch of the row `Hide the tab list` writes: on is `auto`, off is `never`.
+fn tabs_hide_pick(on: bool) -> Pick {
+    Pick::TabsHide(if on { config::TabsHide::Auto } else { config::TabsHide::Never })
+}
 pub(super) const PANE_STYLE_WORDS: &str = "pane style compact comfortable head header title bar tight spacing dense roomy panes padding lower smaller";
 
 impl SettingsView {
@@ -215,6 +226,7 @@ impl SettingsView {
             Pick::SidebarSwipe,
             cx,
         );
+        let hide_list = self.switch("tabs-hide", config.tabs_hide == config::TabsHide::Auto, tabs_hide_pick, cx);
         let keep_awake = self.segments(
             "keep-awake",
             &[("Off", config::KeepAwake::Off), ("While agents work", config::KeepAwake::WhileWorking)],
@@ -307,6 +319,10 @@ impl SettingsView {
                 SIDEBAR_SWIPE_WORDS,
                 swipe,
             ),
+            // The other way the list is shown, after the gesture and not straight under the `Tabs` pictures: a row there would push Interface size and
+            // Density down past what the scripts of the suite click without scrolling (`what_the_scripts_click_on_the_appearance_page_...`). With the
+            // list at the side it may hide until the pointer is at the left edge (`tabs_hide`); with the tabs along the top the row says it has nothing to hide.
+            self.row("Hide the tab list", tabs_hide_words(config.tabs == config::TabsLayout::Vertical), TABS_HIDE_WORDS, hide_list),
             // The two interface styles, a picture of each (build119): a tall row that stands AFTER every row that a script clicks without scrolling
             // in a window 700 high (`what_the_scripts_click_on_the_appearance_page_is_where_they_look_for_it`), as the row `Pane style` does.
             Item::Heading("Window style"),
@@ -335,6 +351,12 @@ impl SettingsView {
     pub(super) fn describe_sidebar_swipe(&self) -> String {
         let idle = if self.config.tabs == config::TabsLayout::Vertical { "" } else { " (the tabs are along the top: no list to swipe)" };
         format!("  sidebar swipe: {}{idle}\n", self.config.sidebar_swipe.word())
+    }
+
+    /// What the row `Hide the tab list` says, for a script: the word the file has and, with the tabs along the top, that there is no list to hide.
+    pub(super) fn describe_tabs_hide(&self) -> String {
+        let idle = if self.config.tabs == config::TabsLayout::Vertical { "" } else { " (the tabs are along the top: no list to hide)" };
+        format!("  tabs hide: {}{idle}\n", self.config.tabs_hide.word())
     }
 
     pub(super) fn terminal_items(&self, window: &Window, cx: &mut Context<Self>) -> Vec<Item> {

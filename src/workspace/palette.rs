@@ -487,6 +487,10 @@ impl Workspace {
                 .filter(|command| match command {
                     Command::VerticalTabs => !self.vertical() || self.sidebar.away,
                     Command::HorizontalTabs => self.vertical() && !self.sidebar.away,
+                    // The list that hides is said where the list is (vertical tabs) and does not hide yet; to let it stay is said wherever the file
+                    // says it hides, also with the tabs along the top (the key stays in the file, and this is the one door back).
+                    Command::HideTabListUntilNeeded => self.vertical() && self.config.tabs_hide == crate::config::TabsHide::Never,
+                    Command::AlwaysShowTabList => self.config.tabs_hide == crate::config::TabsHide::Auto,
                     // The lens that folds a long output has no door in the palette while its switch is off (`terminal.lens_long`).
                     Command::FoldLongOutput => self.config.terminal.lens_long,
                     // The lenses of a program are listed where the pane in front has a block of one: a command line that starts with it.
