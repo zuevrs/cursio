@@ -16,7 +16,6 @@ use crate::keymap::edit::Token;
 use crate::keymap::table::row_of;
 use crate::probe::named;
 use crate::widgets::{self, Kind};
-use futures::StreamExt as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{ClickEvent, Context, Div, InteractiveElement as _, ParentElement, SharedString, StatefulInteractiveElement as _, Styled, div, px, relative};
 use std::path::PathBuf;
@@ -105,14 +104,10 @@ impl ImportView {
         self.keys.reading = true;
         let found = self.keys.found.clone();
         let config_file = self.keys.config_file();
-        let (tell, mut told) = futures::channel::mpsc::unbounded();
-        std::thread::spawn(move || {
-            let _ = tell.unbounded_send(load(found, &config_file));
-        });
         cx.spawn(async move |this, cx| {
-            if let Some(loaded) = told.next().await {
-                let _ = this.update(cx, |this, cx| this.keys_heard(asked, loaded, cx));
-            }
+            // On the background executor, as the look's file is read (`read_source`): the window does not wait for it, and a test steps it.
+            let loaded = cx.background_executor().spawn(async move { load(found, &config_file) }).await;
+            let _ = this.update(cx, |this, cx| this.keys_heard(asked, loaded, cx));
         })
         .detach();
         cx.notify();
