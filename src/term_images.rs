@@ -186,6 +186,16 @@ struct PendingKitty {
     rows: Option<u16>,
     source: Source,
     encoded: Vec<u8>,
+    /// `C=1` came with one of the chunks: the cursor is to stay where it was when the picture is put on the screen.
+    keep_cursor: bool,
+}
+
+/// A picture that has just been put on the screen, as the parser of the pane's output takes it to move the cursor past it (`ApcParser::advance`).
+#[derive(Clone, Debug)]
+pub struct Landing {
+    pub placement: Placement,
+    /// The program said the cursor stays where it is (Kitty's `C=1`); a program that puts pictures by absolute positions says it.
+    pub keep_cursor: bool,
 }
 
 /// Bounded per-terminal store of inline images and their grid placements.
@@ -198,6 +208,10 @@ pub struct ImageStore {
     next_id: u32,
     next_placement_id: u32,
     pending_kitty: Option<PendingKitty>,
+    /// The picture that the sequence now being read put on the screen, until the parser takes it (`take_landing`), and whether the same
+    /// sequence asked the cursor to stay (`C=1`).
+    landed: Option<Landing>,
+    keep_cursor: bool,
     /// The pane's program runs on another computer, so a file that it names is there and not here (`set_files_elsewhere`).
     elsewhere: bool,
     /// The pane is not in front of the person (it is in a tab that is behind, or parked): no file and no shared memory is read for it
@@ -472,7 +486,7 @@ impl ImageStore {
         if self.placements.len() >= MAX_PLACEMENTS {
             self.placements.remove(0);
         }
-        self.placements.push(Placement {
+        let placement = Placement {
             image_id,
             placement_id: pid,
             line,
@@ -482,8 +496,22 @@ impl ImageStore {
             rows,
             width_px,
             height_px,
-        });
+        };
+        self.landed = Some(Landing { placement: placement.clone(), keep_cursor: self.keep_cursor });
+        self.placements.push(placement);
         Some(pid)
+    }
+
+    /// Forgets the picture that an earlier sequence put on the screen: called before each sequence is read, so that `take_landing` says only
+    /// what this one did.
+    pub fn forget_landing(&mut self) {
+        self.landed = None;
+        self.keep_cursor = false;
+    }
+
+    /// The picture that the sequence just read put on the screen, once (b569: the parser moves the cursor past it).
+    pub fn take_landing(&mut self) -> Option<Landing> {
+        self.landed.take()
     }
 
     /// Removes images and/or placements according to `target`.
@@ -541,6 +569,7 @@ impl ImageStore {
         let mut cols: Option<u16> = None;
         let mut rows: Option<u16> = None;
         let mut more = false;
+        let mut keep = false;
         let mut delete_what = b'a';
         let mut medium: Option<u8> = None;
         let mut offset: Option<u64> = None;
@@ -567,6 +596,7 @@ impl ImageStore {
                 b"c" => cols = val_str.parse().ok(),
                 b"r" => rows = val_str.parse().ok(),
                 b"m" => more = val_str == "1",
+                b"C" => keep = val_str == "1",
                 b"d" => delete_what = v.first().copied().unwrap_or(b'a'),
                 _ => {}
             }
@@ -598,7 +628,9 @@ impl ImageStore {
                 rows,
                 source: Source { medium, offset: offset.unwrap_or(0), size },
                 encoded: Vec::new(),
+                keep_cursor: false,
             });
+            pending.keep_cursor |= keep;
             if let Some(a) = action {
                 pending.action = a;
             }
@@ -644,6 +676,7 @@ impl ImageStore {
                 return None;
             }
             let finished = self.pending_kitty.take()?;
+            self.keep_cursor = finished.keep_cursor;
             return self.finish_kitty_transmit(
                 finished.action,
                 finished.format,
@@ -663,6 +696,7 @@ impl ImageStore {
         }
 
         let action = action.unwrap_or('T');
+        self.keep_cursor = keep;
         match action {
             'T' | 't' => self.finish_kitty_transmit(
                 action,
@@ -847,6 +881,7 @@ impl ImageStore {
         let raw = decode_base64(encoded)?;
         let (w, h) = image_dimensions(&raw).unwrap_or((width_px.unwrap_or(64).max(1), height_px.unwrap_or(64).max(1)));
         let image_id = self.insert_image(None, PixelFormat::Png, w, h, raw)?;
+        self.keep_cursor = false;
         self.place_image(image_id, None, line, col, history_size, cols, rows, width_px, height_px);
         Some(image_id)
     }
@@ -1392,12 +1427,48 @@ enum ApcState {
 pub struct ApcParser {
     state: ApcState,
     payload: Vec<u8>,
+    /// The width and height of a cell in points, as the window draws it (`set_cell`): with it the parser knows how many rows and columns a
+    /// picture covers and moves the cursor past them. Nothing until the window has said (a pane that has no window yet).
+    cell: (f32, f32),
 }
 
 impl ApcParser {
     #[cfg(test)]
     pub fn buffered_len(&self) -> usize {
         self.payload.len()
+    }
+
+    /// Says how big a cell is in points, as the window draws the pane (`Terminal::set_size`).
+    pub fn set_cell(&mut self, width: f32, height: f32) {
+        self.cell = (width, height);
+    }
+
+    /// The bytes that move the cursor past the picture that the sequence just read put on the screen, as a terminal that shows pictures does
+    /// (Kitty's protocol, which pictures of iTerm2 follow where both are taken): down by the rows that the picture covers less one, and right
+    /// by the columns that it covers, so that what the program prints next, a newline and the prompt, is under the picture and not behind it.
+    /// None for a picture that the program asked to leave the cursor alone (`C=1`), and for a cell whose size the window has not said: the
+    /// picture then covers what is printed after it, as it did (b569). The size of the picture in cells is what the window draws
+    /// (`Placement::layout_size`, as `images_view` takes it), and never more than the screen, whose rows the program can scroll but not outgrow.
+    fn past_the_picture<T: alacritty_terminal::event::EventListener>(
+        &self,
+        images: &mut ImageStore,
+        term: &alacritty_terminal::term::Term<T>,
+    ) -> Option<Vec<u8>> {
+        use alacritty_terminal::grid::Dimensions as _;
+        let landing = images.take_landing()?;
+        let (cell_w, cell_h) = self.cell;
+        if landing.keep_cursor || !(cell_w >= 1.0 && cell_h >= 1.0) {
+            return None;
+        }
+        let stored = images.get(landing.placement.image_id)?;
+        let columns = term.columns();
+        let (width, height) = landing.placement.layout_size(stored, cell_w, cell_h, columns);
+        let rows = ((height / cell_h).ceil().max(1.0) as usize).min(term.screen_lines().max(1));
+        let covered = (width / cell_w).ceil().max(1.0) as usize;
+        let column = (landing.placement.col as usize).saturating_add(covered).min(columns.saturating_sub(1));
+        let mut bytes = vec![b'\n'; rows - 1];
+        bytes.extend_from_slice(format!("\x1b[{}G", column + 1).as_bytes());
+        Some(bytes)
     }
 
     /// Advances the terminal emulator and intercepts APC / OSC 1337 sequences at the exact cursor position where
@@ -1434,7 +1505,13 @@ impl ApcParser {
                 let point = term.grid().cursor.point;
                 let history = term.grid().history_size();
                 let payload = std::mem::take(&mut self.payload);
-                let _ = Self::dispatch(kind, &payload, images, point.line.0, point.column.0 as u16, history);
+                images.forget_landing();
+                let event = Self::dispatch(kind, &payload, images, point.line.0, point.column.0 as u16, history);
+                if matches!(event, Some(ApcEvent::KittyImage(_) | ApcEvent::ItermImage(_)))
+                    && let Some(past) = self.past_the_picture(images, term)
+                {
+                    crate::osc::advance(parser, term, taps, None, &past);
+                }
             }
             i += 1;
         }

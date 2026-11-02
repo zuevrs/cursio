@@ -262,6 +262,9 @@ pub struct Sink {
     taps: Mutex<osc::Taps>,
     /// Accumulates APC (`ESC _ ... ST`) and iTerm2 (`OSC 1337`) inline image payloads.
     apc: Mutex<crate::term_images::ApcParser>,
+    /// The size of a cell in points as the window draws it, the width in the upper half and the height in the lower half of the number
+    /// (`set_cell`; none until the window has said), so that the window's thread need not wait for the lock of a feed to say it.
+    cell: AtomicU64,
     /// Bounded per-terminal inline image store.
     pub images: Arc<Mutex<crate::term_images::ImageStore>>,
     /// What decides whether a conversation that the pane's output says is one (see `chat::Token`).
@@ -299,11 +302,18 @@ impl Sink {
             scanner: Mutex::new(Scanner::with_limit(osc::REPORT_LIMIT)),
             taps: Mutex::new(osc::Taps::default()),
             apc: Mutex::new(crate::term_images::ApcParser::default()),
+            cell: AtomicU64::new(0),
             images: Arc::new(Mutex::new(crate::term_images::ImageStore::new())),
             chatter: Mutex::new(Chatter::default()),
             first_screen: AtomicBool::new(false),
             restores: AtomicU64::new(0),
         })
+    }
+
+    /// Says how big a cell of the pane is in points, as the window draws it: a picture that a program puts on the screen covers as many rows and
+    /// columns as the window shows, and the cursor goes past them (`ApcParser::past_the_picture`, b569).
+    pub fn set_cell(&self, width: f32, height: f32) {
+        self.cell.store((u64::from(width.to_bits()) << 32) | u64::from(height.to_bits()), Ordering::Relaxed);
     }
 
     /// Whether the server's picture of the pane has come: from then on the pane has its screen, and no line says that it is loading.
@@ -375,13 +385,17 @@ impl Sink {
             let held = {
                 let mut term = self.term.lock();
                 // What a program asks is answered by the server, which is always there.
-                lock(&self.apc).advance(
+                let mut apc = lock(&self.apc);
+                let cell = self.cell.load(Ordering::Relaxed);
+                apc.set_cell(f32::from_bits((cell >> 32) as u32), f32::from_bits(cell as u32));
+                apc.advance(
                     &mut parser,
                     &mut term,
                     &mut lock(&self.taps),
                     &mut lock(&self.images),
                     piece,
                 );
+                drop(apc);
                 self.found.changed();
                 // A picture that a program named by a file and the window did not take is said once in the pane, in red as a problem of
                 // the server is: without it the picture is not there and nothing says why.
@@ -4520,3 +4534,8 @@ mod slow_busy_pane_tests;
 #[cfg(test)]
 #[path = "session_kitty_files_tests.rs"]
 mod kitty_files_tests;
+
+/// Where the cursor is after a picture: past it, as in a terminal that shows pictures (b569).
+#[cfg(test)]
+#[path = "session_image_cursor_tests.rs"]
+mod image_cursor_tests;
