@@ -1061,6 +1061,49 @@ impl Progress {
     }
 }
 
+/// A turn of the Thread as its rows say it: the ONE rule of which turn a row is of, for everything that has to name it (the card of a plan, the
+/// strip and the chip over the field, the list of to-dos, and the message of the person that sticks to the top), so that no two of them can name
+/// different turns. A turn is what lies between two footers: a message that the person sends into it and the agent takes in is a part of it, not
+/// the beginning of another, and the agent can go on with a turn of its own, with no message at all. What was told again from a session
+/// (`ChatLog::history`) has no footers, so there each message of the person begins a turn and the last of them is over where the replay ends.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Run {
+    /// Its first row.
+    pub start: usize,
+    /// Its last row: the footer that ends it, or the end of a replay. None while it goes on.
+    pub end: Option<usize>,
+}
+
+/// Where the turn that goes on begins: after the last footer, and after what was told again from a session. Whatever is told now belongs to
+/// the turn from here on, whoever has spoken in it.
+pub fn run_start(items: &[Item], history: usize) -> usize {
+    items.iter().rposition(|item| matches!(item, Item::Footer { .. })).map_or(0, |at| at + 1).max(history.min(items.len()))
+}
+
+/// The turn that the row `at` is of (see `Run`); none for a row that is not there.
+pub fn run_of(items: &[Item], history: usize, at: usize) -> Option<Run> {
+    if at >= items.len() {
+        return None;
+    }
+    let is_message = |item: &Item| matches!(item, Item::User { queued: false, .. });
+    let history = history.min(items.len());
+    if at < history {
+        let start = items[..=at].iter().rposition(is_message).unwrap_or(0);
+        let end = items[at + 1..history].iter().position(is_message).map_or(history - 1, |next| at + next);
+        return Some(Run { start, end: Some(end) });
+    }
+    let start = items[..at].iter().rposition(|item| matches!(item, Item::Footer { .. })).map_or(0, |footer| footer + 1).max(history);
+    let end = items[at..].iter().position(|item| matches!(item, Item::Footer { .. })).map(|footer| at + footer);
+    Some(Run { start, end })
+}
+
+/// The plan of the turn that goes on, if it has told one: the last plan from where the turn began. A plan of a turn that has ended is not at
+/// work, and it is not this.
+pub fn plan_at_work_in(items: &[Item], history: usize) -> Option<usize> {
+    let from = run_start(items, history);
+    items[from..].iter().rposition(|item| matches!(item, Item::Plan(_))).map(|at| from + at)
+}
+
 impl Tool {
     /// What `describe` says of the child agents beside a call: the call it is a step of (` in t1`), the kind of child it starts (` as
     /// Explore`) and what it was given (` (query: x)`). Nothing for a call that has none of them.
@@ -1249,6 +1292,9 @@ pub struct ChatLog {
     pub told_at: std::collections::HashMap<usize, u64>,
     /// The agent's todo list in its phases, when it keeps one (see `Event::Todos`); `acp::plan::tally` says how far it has come.
     pub todos: Vec<crate::acp::plan::Phase>,
+    /// The row where the turn began in which the list of to-dos was told last (`run_start` at that time): the list is that turn's, and the
+    /// drawer of it is shown where that turn is and not under the message of an older one.
+    pub todos_from: usize,
     /// The subagents that the agent runs and ran (see `Event::Subagents`).
     pub subagents: Vec<crate::acp::plan::Subagent>,
     /// The goal the agent works towards across turns (`omp --mode rpc`: `Event::Goal`).
@@ -1760,7 +1806,7 @@ impl ChatLog {
                 let text = crate::chat_restart::displayed_user_text(&text).to_string();
                 // The turn that goes on begins after the last footer, and after what was told again from the session's history: a replay
                 // has no footers, and a message that says what one of its messages said must not be taken for the steered one.
-                let after_footer = self.items.iter().rposition(|item| matches!(item, Item::Footer { .. })).map_or(0, |at| at + 1).max(self.history.min(self.items.len()));
+                let after_footer = self.run_start();
                 let first_user = self.items[after_footer..]
                     .iter()
                     .position(|item| matches!(item, Item::User { queued: false, .. }))
@@ -1849,9 +1895,10 @@ impl ChatLog {
             }
             Event::Usage { used, size, cost } => self.usage = Some(Usage { used, size, cost }),
             Event::Plan { steps } => {
-                // A plan that is told again as it changes is the same plan: it
-                // is the one of this turn, which is after what the user last said.
-                let turn = self.turn_start();
+                // A plan that is told again as it changes is the same plan: it is the one of the turn that goes on, which begins after the last
+                // footer (`run_start`), and not after the last message of the person: one that the agent took into the turn is no new turn, and
+                // a turn that it went on with by itself is not the one that the footer ended.
+                let turn = self.run_start();
                 match self.items[turn..].iter().rposition(|item| matches!(item, Item::Plan(_))) {
                     Some(at) => self.items[turn + at] = Item::Plan(steps),
                     None => self.add(Item::Plan(steps)),
@@ -1981,9 +2028,23 @@ impl ChatLog {
                 // What was told until now is the session's own history; what waits for its turn at the end is not told, it was typed here.
                 if loaded {
                     self.history = self.tail();
+                    // A list of to-dos that the replay told is of the last turn it replayed: the agent does not say in which it told it, and the
+                    // replay has no footers to say where one turn ends and the next begins (`run_of`).
+                    if !self.todos.is_empty() {
+                        self.todos_from = self.tail().checked_sub(1).and_then(|last| self.run_of(last)).map_or_else(|| self.run_start(), |run| run.start);
+                    }
                 }
             }
-            Event::Todos { phases } => self.todos = phases,
+            Event::Todos { phases } => {
+                // The list is the one that the agent keeps, but it is told in a turn, and it is shown with that turn: in the one that goes on, or,
+                // when none does, in the one that ended last (a word that comes after the footer, or a list that the agent says on attach).
+                self.todos_from = if self.working.is_some() {
+                    self.run_start()
+                } else {
+                    self.tail().checked_sub(1).and_then(|last| self.run_of(last)).map_or_else(|| self.run_start(), |run| run.start)
+                };
+                self.todos = phases;
+            }
             Event::Subagents { items } => {
                 for sub in &items {
                     if let Some(parent_id) = sub.parent_call.as_deref() {
@@ -2022,6 +2083,11 @@ impl ChatLog {
                 self.clip_voices();
                 self.history = self.history.min(keep);
                 self.told_at.retain(|&row, _| row < keep);
+                // A list of to-dos that was told in a turn that the cut took away goes with it; one told in a turn that is left stays with it.
+                if self.todos_from >= keep {
+                    self.todos.clear();
+                    self.todos_from = 0;
+                }
             }
             Event::QueueMoved { from, to } => {
                 if self.optimistic_swaps > 0 {
@@ -2380,6 +2446,33 @@ impl ChatLog {
         after
     }
 
+    /// Where the turn that goes on begins as far as the footers and a replayed session say (`run_start`). It does not move past a message that
+    /// was taken into the turn while it went on, as `turn_start` does: a plan, a list of to-dos and a strip are of the whole turn.
+    pub(crate) fn run_start(&self) -> usize {
+        run_start(&self.items, self.history)
+    }
+
+    /// The turn that the row `at` is of (see `Run`).
+    pub(crate) fn run_of(&self, at: usize) -> Option<Run> {
+        run_of(&self.items, self.history, at)
+    }
+
+    /// The row of the plan of the turn that goes on, if it has told one (`plan_at_work_in`).
+    pub fn plan_at_work(&self) -> Option<usize> {
+        plan_at_work_in(&self.items, self.history)
+    }
+
+    /// The steps of the plan that was told in the turn in which the list of to-dos was told (`todos_from`), if that turn has one: the plan that
+    /// the list can be the same list as. A plan of another turn is not, whatever it says.
+    pub fn plan_of_todos(&self) -> Option<&[Step]> {
+        let run = self.run_of(self.todos_from)?;
+        let end = run.end.map_or(self.items.len(), |end| end + 1);
+        self.items[run.start..end].iter().rev().find_map(|item| match item {
+            Item::Plan(steps) => Some(steps.as_slice()),
+            _ => None,
+        })
+    }
+
     /// What the user said at the row `at`, and what went along with it, to be said again as a turn of its own: nothing for a row that is no
     /// message of the user's, or one that waits for its turn (it is not yet said, and has its own way to be taken back).
     pub fn said_at(&self, at: usize) -> Option<(String, Vec<String>)> {
@@ -2527,7 +2620,7 @@ impl ChatLog {
     /// any more, and one that is all done has nothing to say: neither is a chip above the field.
     pub fn progress(&self) -> Option<Progress> {
         self.working.as_ref()?;
-        let turn = self.turn_start();
+        let turn = self.run_start();
         let (item, steps) = self.items.iter().enumerate().skip(turn).rev().find_map(|(at, item)| match item {
             Item::Plan(steps) => Some((at, steps)),
             _ => None,
@@ -2761,6 +2854,9 @@ mod scans_tests;
 
 #[cfg(test)]
 mod news_tests;
+// It reads what the window builds (`chat_tools`: the strip), so a build with no window has no use for it.
+#[cfg(all(test, feature = "gui"))]
+mod turn_rule_tests;
 
 #[cfg(test)]
 mod tests {
@@ -3173,6 +3269,10 @@ mod tests {
             Event::Plan { steps: vec![step("a", StepStatus::Doing), step("b", StepStatus::Pending)] },
             said("working", true),
             Event::Plan { steps: vec![step("a", StepStatus::Done), step("b", StepStatus::Doing)] },
+            // A turn ends with its footer, as every turn does (b630, `fix171`): what a plan is of is the turn between two footers, no longer
+            // whatever follows the last message of the person (a message taken into a turn that goes on does not make a second card of its plan:
+            // `turn_rule_tests`).
+            Event::Done { how: How::Fine, words: "done".into(), secs: 1 },
             Event::User { text: "again".into(), queued: false, files: vec![] },
             Event::Plan { steps: vec![step("c", StepStatus::Pending)] },
         ]);

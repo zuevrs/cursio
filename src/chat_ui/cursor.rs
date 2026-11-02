@@ -133,26 +133,28 @@ pub(super) fn finished_line(ix: usize, words: String, theme: Theme) -> AnyElemen
 // ---- the card that sticks to the top of the conversation ---------------------------------------------------------------------
 
 /// Which message of the user sticks to the top of the list while the row `first` is the first that reaches into sight: the last message
-/// of the user (one that is not queued) at or before that row, when it is above the row and its turn has not already ended before `first`.
-/// It is none where it is the row itself, where an inter-turn note or checkpoint follows the turn's footer, or where there is none: a
-/// prompt that can be read where it stands or whose turn is already over needs no second place.
-pub(super) fn sticky_for(items: &[Item], first: usize) -> Option<usize> {
+/// of the user (one that is not queued) at or before that row, when it is above the row and in the turn that the row is of (`chat::run_of`:
+/// the footers say where a turn ends, and so does the end of a session that was told again, `history`, which has no footers). It is none where
+/// it is the row itself, where an inter-turn note or checkpoint follows the turn's footer or the replay, or where there is none: a prompt
+/// that can be read where it stands or whose turn is already over needs no second place.
+pub(super) fn sticky_for(items: &[Item], first: usize, history: usize) -> Option<usize> {
     if items.is_empty() {
         return None;
     }
     let at = first.min(items.len() - 1);
-    let user = items[..=at].iter().rposition(|item| matches!(item, Item::User { queued: false, .. }))?;
-    if user >= at {
-        return None;
-    }
-    let ended_before = items[user + 1..at].iter().any(|item| matches!(item, Item::Footer { .. }));
-    (!ended_before).then_some(user)
+    let run = chat::run_of(items, history, at)?;
+    let user = run.start + items[run.start..=at].iter().rposition(|item| matches!(item, Item::User { queued: false, .. }))?;
+    (user < at).then_some(user)
 }
 
-/// The last item of the turn that begins at `user`: its `Item::Footer` when the turn has ended,
-/// or the last item before the next non-queued `Item::User` while the turn is still running.
-pub(super) fn turn_last_item(items: &[Item], user: usize) -> usize {
+/// The last item of the turn that begins at `user`: its `Item::Footer` when the turn has ended, the last item before the next non-queued
+/// `Item::User` while the turn is still running, or the last item of a session that was told again (`history`) for a message in it.
+pub(super) fn turn_last_item(items: &[Item], user: usize, history: usize) -> usize {
+    let replayed = user < history;
     for (offset, item) in items.iter().enumerate().skip(user + 1) {
+        if replayed && offset >= history {
+            return history - 1;
+        }
         if matches!(item, Item::Footer { .. }) {
             return offset;
         }
@@ -364,6 +366,11 @@ impl Spans {
         self.rows.iter().find(|(at, ..)| *at == ix).map(|(_, top, bottom)| (*top, *bottom))
     }
 
+    /// The first row in sight, as the last frame drew the list, and nothing else done: what `first_shown` says, for what only wants to know.
+    pub(super) fn first_in_sight(&self) -> Option<usize> {
+        self.first
+    }
+
     /// The first row in sight, as the last frame drew the list; the card that is made of it is the one on show. No turn is watched until
     /// `turn_reaches` is asked about one: the turn of an older card, kept past the card, would ask for another frame at every frame.
     pub(super) fn first_shown(&mut self) -> Option<usize> {
@@ -473,8 +480,8 @@ impl ChatView {
         let first = self.spans.borrow_mut().first_shown()?;
         let (at, last, words) = {
             let log = self.terminal.read(cx).chat()?;
-            let at = sticky_for(&log.items, first)?;
-            let last = turn_last_item(&log.items, at);
+            let at = sticky_for(&log.items, first, log.history)?;
+            let last = turn_last_item(&log.items, at, log.history);
             let Item::User { text, files, .. } = &log.items[at] else { return None };
             (at, last, prompt_words(text, files.len()))
         };
@@ -1883,17 +1890,17 @@ mod tests {
     #[test]
     fn the_prompt_of_the_turn_sticks_once_its_row_is_above_the_first_in_sight() {
         let items = vec![user(), tool("a.rs", 1, 0), footer(), user(), tool("b.rs", 1, 0), tool("c.rs", 1, 0), footer()];
-        assert_eq!(sticky_for(&items, 0), None, "the first row of the list is the prompt itself");
-        assert_eq!(sticky_for(&items, 1), Some(0), "a row of the first turn: its prompt");
-        assert_eq!(sticky_for(&items, 2), Some(0));
-        assert_eq!(sticky_for(&items, 3), None, "the second prompt is in sight where it stands");
-        assert_eq!(sticky_for(&items, 5), Some(3), "a row of the second turn: its prompt, not the first");
-        assert_eq!(sticky_for(&items, 99), Some(3), "a row past the end is the last that there is");
+        assert_eq!(sticky_for(&items, 0, 0), None, "the first row of the list is the prompt itself");
+        assert_eq!(sticky_for(&items, 1, 0), Some(0), "a row of the first turn: its prompt");
+        assert_eq!(sticky_for(&items, 2, 0), Some(0));
+        assert_eq!(sticky_for(&items, 3, 0), None, "the second prompt is in sight where it stands");
+        assert_eq!(sticky_for(&items, 5, 0), Some(3), "a row of the second turn: its prompt, not the first");
+        assert_eq!(sticky_for(&items, 99, 0), Some(3), "a row past the end is the last that there is");
         let queued = vec![user(), tool("a.rs", 1, 0), Item::User { text: "later".into(), queued: true, files: Vec::new() }, tool("b.rs", 1, 0)];
-        assert_eq!(sticky_for(&queued, 3), Some(0), "a message that waits for its turn is not the prompt of what is on show");
+        assert_eq!(sticky_for(&queued, 3, 0), Some(0), "a message that waits for its turn is not the prompt of what is on show");
         let none = vec![tool("a.rs", 1, 0), footer()];
-        assert_eq!(sticky_for(&none, 1), None, "a conversation that has no message of the user has nothing to stick");
-        assert_eq!(sticky_for(&[], 0), None);
+        assert_eq!(sticky_for(&none, 1, 0), None, "a conversation that has no message of the user has nothing to stick");
+        assert_eq!(sticky_for(&[], 0, 0), None);
         let inter_turn = vec![
             user(),
             Item::Said("Noted.".into()),
@@ -1904,10 +1911,75 @@ mod tests {
             Item::Said("Noted.".into()),
             footer(),
         ];
-        assert_eq!(sticky_for(&inter_turn, 3), None, "a checkpoint after a turn's footer is outside the ended turn");
-        assert_eq!(sticky_for(&inter_turn, 4), None, "an inter-turn note before the next prompt does not stick the ended turn's prompt");
-        assert_eq!(turn_last_item(&inter_turn, 0), 2);
-        assert_eq!(turn_last_item(&inter_turn, 5), 7);
+        assert_eq!(sticky_for(&inter_turn, 3, 0), None, "a checkpoint after a turn's footer is outside the ended turn");
+        assert_eq!(sticky_for(&inter_turn, 4, 0), None, "an inter-turn note before the next prompt does not stick the ended turn's prompt");
+        assert_eq!(turn_last_item(&inter_turn, 0, 0), 2);
+        assert_eq!(turn_last_item(&inter_turn, 5, 0), 7);
+    }
+
+    #[test]
+    fn the_rows_that_come_after_a_replayed_session_are_not_under_its_last_prompt() {
+        // The first four rows were told again from a session (`ChatLog::history`): no footer ends either of its turns, though both are over.
+        // A note and a checkpoint that this window made come after them, and then a prompt that was sent here.
+        let items = vec![
+            user(),
+            Item::Said("first answer".into()),
+            user(),
+            Item::Said("second answer".into()),
+            Item::Note { text: "Resumed.".into(), bad: false },
+            Item::Checkpoint { scope: "s".into(), root: "/tmp".into(), turn: 1, files: 0 },
+            user(),
+            Item::Said("third answer".into()),
+            footer(),
+        ];
+        assert_eq!(sticky_for(&items, 1, 4), Some(0), "inside the replay, an answer is under its prompt as before");
+        assert_eq!(sticky_for(&items, 3, 4), Some(2));
+        assert_eq!(sticky_for(&items, 4, 4), None, "a note that came after the replay is no part of its last turn, which is over");
+        assert_eq!(sticky_for(&items, 5, 4), None, "nor is a checkpoint");
+        assert_eq!(sticky_for(&items, 7, 4), Some(6), "the prompt that was sent here has its answer under it");
+        assert_eq!(turn_last_item(&items, 2, 4), 3, "the last replayed turn ends where the replay does, not at the next prompt");
+        assert_eq!(turn_last_item(&items, 0, 4), 1, "and one before it at the next prompt, as ever");
+        assert_eq!(turn_last_item(&items, 6, 4), 8);
+        // A session that was not told again is read as it always was.
+        assert_eq!(sticky_for(&items, 4, 0), Some(2));
+    }
+
+    #[test]
+    fn the_pin_the_plan_and_the_strip_over_the_field_never_name_two_different_turns() {
+        use crate::acp::StepStatus::{Doing, Done, Pending};
+        let plan = |steps: &[crate::acp::StepStatus]| Item::Plan(steps.iter().map(|&status| chat::Step { what: "step".into(), status }).collect());
+        // Rows 0 to 3: a turn with a plan that ended. Rows 4 to 6: a turn with no plan. Rows 7 to 12: the turn that goes on, in which a second
+        // message of the person (row 10) was taken in, and its plan (row 8, said again in row 12) is the one that is at work.
+        let items = vec![
+            user(),
+            plan(&[Done, Doing]),
+            Item::Said("one".into()),
+            footer(),
+            user(),
+            Item::Said("two".into()),
+            footer(),
+            user(),
+            plan(&[Doing, Pending]),
+            Item::Said("three".into()),
+            user(),
+            Item::Said("and a little more".into()),
+            plan(&[Done, Doing]),
+        ];
+        let live = chat::run_start(&items, 0);
+        assert_eq!(live, 7, "the turn that goes on begins after the last footer, not after the message that was taken into it");
+        let strip = chat_tools::strip(&items, 0, true).expect("the plan of the turn that goes on is pinned over the field");
+        assert_eq!(strip.item, 12, "the strip is of the plan at its last telling, which is the card of it (rows are told again in place)");
+        assert_eq!(chat::plan_at_work_in(&items, 0), Some(strip.item), "and the card that is open is the same row");
+        for first in live..items.len() {
+            if let Some(pinned) = sticky_for(&items, first, 0) {
+                let (of_pin, of_strip) = (chat::run_of(&items, 0, pinned).unwrap(), chat::run_of(&items, 0, strip.item).unwrap());
+                assert_eq!(of_pin.start, of_strip.start, "the message that sticks over row {first} is of the turn of the strip");
+            }
+        }
+        // Over an older turn another message sticks, as it always did; the strip over the field is the live turn's still, and says so by being
+        // where the field is, not by being under that message.
+        assert_eq!(sticky_for(&items, 2, 0), Some(0));
+        assert_eq!(sticky_for(&items, 5, 0), Some(4));
     }
 
     #[test]

@@ -817,7 +817,7 @@ use crate::testkit::mutate::thread_cpu_time;
     pub(super) fn signatures_the_old_way(log: &chat::ChatLog, slots: &[Slot]) -> Vec<u64> {
         let again = log.retry().map(|retry| retry.row);
         let tree = chat_tools::Tree::of(&log.items);
-        let last_plan = log.items.iter().rposition(|item| matches!(item, Item::Plan(_)));
+        let last_plan = log.plan_at_work();
         let active_thought = log
             .working
             .is_some()

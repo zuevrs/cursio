@@ -578,16 +578,16 @@ impl Strip {
     }
 }
 
-/// The strip: the plan of the turn that was last (the last that the user began), while the agent is at it (`working`) and it has steps to
-/// take. When the plan is done the strip is gone, and does not say so: the card of the plan in the conversation says how it came out, and
-/// a strip that stayed to say `Plan done` under a card that says 6/6 said it twice. A plan of a turn that is over with steps not taken
-/// is not at work any more (the chip over the field was gone then, too), and one of a turn before is not pinned: it is a row of the
-/// conversation, as it was.
-pub fn strip(items: &[Item], working: bool) -> Option<Strip> {
+/// The strip: the plan of the turn that goes on (it began after the last footer and after what a session told again: `chat::run_start`, so a
+/// message that the agent took into the turn does not hide it), while the agent is at it (`working`) and it has steps to take. When the plan
+/// is done the strip is gone, and does not say so: the card of the plan in the conversation says how it came out, and a strip that stayed to
+/// say `Plan done` under a card that says 6/6 said it twice. A plan of a turn that is over with steps not taken is not at work any more (the
+/// chip over the field was gone then, too), and one of a turn before is not pinned: it is a row of the conversation, as it was.
+pub fn strip(items: &[Item], history: usize, working: bool) -> Option<Strip> {
     if !working {
         return None;
     }
-    let turn = items.iter().rposition(|item| matches!(item, Item::User { queued: false, .. })).map_or(0, |at| at + 1);
+    let turn = crate::chat::run_start(items, history);
     let (item, steps) = items.iter().enumerate().skip(turn).rev().find_map(|(at, item)| match item {
         Item::Plan(steps) => Some((at, steps)),
         _ => None,
@@ -1182,32 +1182,32 @@ mod tests {
     #[test]
     fn the_plan_is_pinned_while_it_has_steps_to_take_and_is_gone_the_moment_it_is_done() {
         let begun = vec![user(), plan(&[("Read", StepStatus::Doing), ("Change", StepStatus::Pending)])];
-        let got = strip(&begun, true).unwrap();
+        let got = strip(&begun, 0, true).unwrap();
         assert_eq!((got.words().as_str(), got.item, got.doing.as_deref()), ("Plan 0/2", 1, Some("Read")));
         let half = vec![user(), plan(&[("Read", StepStatus::Done), ("Change", StepStatus::Doing)])];
-        assert_eq!(strip(&half, true).map(|got| got.words()).as_deref(), Some("Plan 1/2"));
+        assert_eq!(strip(&half, 0, true).map(|got| got.words()).as_deref(), Some("Plan 1/2"));
         // All of it done: nothing is said, the card in the conversation has the six of six.
         let all = vec![user(), plan(&[("Read", StepStatus::Done), ("Change", StepStatus::Done)])];
-        assert!(strip(&all, true).is_none(), "no `Plan done` over the field under a card that says 2/2");
+        assert!(strip(&all, 0, true).is_none(), "no `Plan done` over the field under a card that says 2/2");
         // Not even for a plan that was at work a moment before: the strip keeps no memory of it.
-        assert!(strip(&begun, true).is_some());
-        assert!(strip(&all, true).is_none());
+        assert!(strip(&begun, 0, true).is_some());
+        assert!(strip(&all, 0, true).is_none());
     }
 
     #[test]
     fn a_plan_of_a_turn_before_or_without_steps_or_of_a_turn_that_is_over_is_not_pinned() {
         let old = vec![user(), plan(&[("Read", StepStatus::Doing)]), done(), user(), Item::Said("hi".into())];
-        assert!(strip(&old, true).is_none());
-        assert!(strip(&[user(), plan(&[])], true).is_none());
-        assert!(strip(&[], true).is_none());
+        assert!(strip(&old, 0, true).is_none());
+        assert!(strip(&[user(), plan(&[])], 0, true).is_none());
+        assert!(strip(&[], 0, true).is_none());
         // The last of the plans of a turn is the one; a turn that is over with a step not taken has no strip.
         let two = vec![user(), plan(&[("A", StepStatus::Doing)]), plan(&[("A", StepStatus::Done), ("B", StepStatus::Pending)])];
-        let got = strip(&two, true).unwrap();
+        let got = strip(&two, 0, true).unwrap();
         assert_eq!((got.item, got.done, got.of, got.doing), (2, 1, 2, None));
-        assert!(strip(&two, false).is_none(), "the agent is not at it");
+        assert!(strip(&two, 0, false).is_none(), "the agent is not at it");
         // Another plan of the same turn that is not done is what is said.
         let next = vec![user(), plan(&[("A", StepStatus::Done), ("B", StepStatus::Done)]), plan(&[("C", StepStatus::Doing)])];
-        assert_eq!(strip(&next, true).map(|got| got.words()).as_deref(), Some("Plan 0/1"));
+        assert_eq!(strip(&next, 0, true).map(|got| got.words()).as_deref(), Some("Plan 0/1"));
     }
 
     #[test]

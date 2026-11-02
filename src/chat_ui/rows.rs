@@ -230,7 +230,7 @@ pub(super) fn signature_at(
         cursor::finished_children(&log.items, at).hash(&mut hasher);
     }
     (again == Some(at)).hash(&mut hasher);
-    // The last plan is open while it is at work, and the ones before are shut: it is set otherwise when another comes.
+    // The plan of the turn that goes on is open while it has steps to take, and the ones before it, and this one when its turn ends, are shut.
     if matches!(item, Item::Plan(_)) {
         (last_plan == Some(at)).hash(&mut hasher);
     }
@@ -252,7 +252,7 @@ pub(super) fn signature_at(
 
 pub(super) fn signatures_from_with_tree(log: &chat::ChatLog, slots: &[Slot], from: usize, tree: &chat_tools::Tree) -> Vec<u64> {
     let again = log.retry().map(|retry| retry.row);
-    let last_plan = log.items.iter().rposition(|item| matches!(item, Item::Plan(_)));
+    let last_plan = log.plan_at_work();
     log.items
         .iter()
         .enumerate()
@@ -1752,6 +1752,13 @@ pub(super) fn all_control(ix: usize, root: usize, shown: bool, all: bool, words:
     Some(div().w_full().flex().px(px(S2)).child(named(control, move || format!("chat-tool-{way}-{ix}"))).into_any_element())
 }
 
+/// Whether a step of a plan is drawn as the one at work: the agent says it is at it, and the plan is the one of the turn that goes on
+/// (`plan_at_work`). A step that was at work when its turn ended, or when the session was told again, is not at work now: it is drawn as the
+/// steps that were not taken, as the strip over the field does not stay for it either.
+pub(super) fn step_is_at_work(status: StepStatus, plan_at_work: bool) -> bool {
+    status == StepStatus::Doing && plan_at_work
+}
+
 /// What it means to do, as a list that is ticked off: a card with a head that says how far it has come (a ring, and `2/3`), which
 /// shuts and opens. It is shut once all of it is done, when what is left of it is its head.
 pub(super) fn plan_row(steps: &[Step], ix: usize, theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
@@ -1759,14 +1766,15 @@ pub(super) fn plan_row(steps: &[Step], ix: usize, theme: Theme, view: &WeakEntit
     let done = steps.iter().filter(|step| step.status == StepStatus::Done).count();
     let percent = (done * 100 / steps.len().max(1)) as u32;
     let key = format!("plan-{ix}");
-    // The last plan is the one at work: it is open while it has steps to take. The plans before it are a line each.
+    // The plan of the turn that goes on is the one at work: it is open while it has steps to take. The plans before it, and this one once its turn
+    // has ended, are a line each (a person can still open them).
     let latest = view
         .read_with(cx, |this, cx| {
             this.terminal.read(cx).chat().is_some_and(|log| {
                 let last_plan = if this.render_summary.told == log.told && this.render_summary.len == log.items.len() {
                     this.render_summary.last_plan
                 } else {
-                    log.items.iter().rposition(|item| matches!(item, Item::Plan(_)))
+                    log.plan_at_work()
                 };
                 last_plan == Some(ix)
             })
@@ -1812,11 +1820,12 @@ pub(super) fn plan_row(steps: &[Step], ix: usize, theme: Theme, view: &WeakEntit
         .border_color(theme.card_border)
         .child(named(head, move || format!("chat-plan-{ix}")))
         .when(open, |this| {
-            this.child(div().flex().flex_col().gap(px(S1)).px(px(S3)).pb(px(S3)).children(steps.iter().map(|step| {
+            this.child(named(div().flex().flex_col().gap(px(S1)).px(px(S3)).pb(px(S3)).children(steps.iter().map(|step| {
+                let at_work = step_is_at_work(step.status, latest);
                 let (mark, color): (AnyElement, _) = match step.status {
                     StepStatus::Done => (glyph(assets::CHECK, 12.0, theme.ok).into_any_element(), dim),
-                    StepStatus::Doing => (widgets::dot(theme.working(), 7.0).into_any_element(), theme.text),
-                    StepStatus::Pending => (div().size(px(7.0)).rounded_full().border_1().border_color(theme.text_faint).into_any_element(), dim),
+                    _ if at_work => (widgets::dot(theme.working(), 7.0).into_any_element(), theme.text),
+                    _ => (div().size(px(7.0)).rounded_full().border_1().border_color(theme.text_faint).into_any_element(), dim),
                 };
                 div()
                     .flex()
@@ -1824,10 +1833,10 @@ pub(super) fn plan_row(steps: &[Step], ix: usize, theme: Theme, view: &WeakEntit
                     .gap(px(S2))
                     .text_size(px(THREAD_ROW))
                     .text_color(color)
-                    .when(step.status == StepStatus::Doing, |this| this.font_weight(FontWeight::MEDIUM))
+                    .when(at_work, |this| this.font_weight(FontWeight::MEDIUM))
                     .child(div().w(px(16.0)).h(px(20.0)).flex_none().flex().items_center().justify_center().child(mark))
                     .child(div().flex_1().min_w_0().child(SharedString::from(step.what.clone())))
-            })))
+            })), move || format!("chat-plan-steps-{ix}")))
         })
         .into_any_element()
 }
