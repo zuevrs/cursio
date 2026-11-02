@@ -1,0 +1,166 @@
+//! The card of a tab whose programs all ended, in the Grid (b506). Its picture used to be drawn as the screen of a program that goes on: the last
+//! thing the shell printed, bright, with nothing to say that nothing writes to it. Now the picture is veiled, the card says what became of the
+//! program in the words of the pane's own head (`Exited with code 1`, `Cursio's background server went away`), a shell that can be started
+//! again has one `Restart` button on the card, and the close button of such a card is not hidden until the pointer comes. A tab where one pane
+//! still runs is as it was. GPUI's test window; no program runs (the panes are stand-ins whose ends are set by hand).
+
+use super::*;
+use crate::workspace::door_tests::{quiet_workspace, tab_of};
+use crate::workspace::popover_kit::{click, spots, window};
+use gpui_kit::test::TestWindowExt as _;
+use gpui_kit::{AnyWindowHandle, TestAppContext};
+
+type Opened = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>);
+
+/// What became of the program of a pane: its exit code, and whether the server that held it went away.
+type End = (Option<i32>, bool);
+
+/// A window with a tab for each list of panes in `tabs` and the Grid open over them, drawn. `ends` is what became of the program of some of the
+/// panes before the first frame; the others run.
+fn opened(cx: &mut TestAppContext, tabs: &[&[PaneId]], ends: &[(PaneId, End)]) -> Opened {
+    let tabs: Vec<Vec<PaneId>> = tabs.iter().map(|panes| panes.to_vec()).collect();
+    let ends = ends.to_vec();
+    let opened = window(cx, move |window, cx| {
+        crate::app::bind_keys(cx);
+        let mut ws = quiet_workspace(window, cx);
+        for (n, panes) in tabs.iter().enumerate() {
+            tab_of(&mut ws, panes, &format!("tab{n}"), window, cx);
+        }
+        for (id, (exited, lost)) in &ends {
+            ws.panes[id].terminal.update(cx, |terminal, _| {
+                terminal.exited = *exited;
+                terminal.lost = *lost;
+            });
+        }
+        ws.active = 0;
+        ws.open_overview_in(ViewMode::Grid, window, cx);
+        ws
+    });
+    settle(cx, opened.1);
+    opened
+}
+
+fn settle(cx: &mut TestAppContext, handle: AnyWindowHandle) {
+    for _ in 0..2 {
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            window.render_frame(cx);
+        })
+        .expect("the window is open");
+        cx.run_until_parked();
+    }
+}
+
+/// What the overview says of itself.
+fn described(cx: &mut TestAppContext, (_, _, workspace): &Opened) -> String {
+    workspace.update(cx, |ws, cx| {
+        let mut out = String::new();
+        ws.overview_describe(&mut out, cx);
+        out
+    })
+}
+
+/// The lines that say what became of a tab (`ended: WORDS (restart: yes|no)`), each with the number of the card above it.
+fn ended_lines(said: &str) -> Vec<(usize, String)> {
+    let mut card = None;
+    let mut found = Vec::new();
+    for line in said.lines() {
+        if let Some((_, rest)) = line.split_once(" card ") {
+            card = rest.split(':').next().and_then(|number| number.trim().parse::<usize>().ok());
+        } else if let Some(words) = line.trim_start().strip_prefix("ended: ") {
+            found.push((card.expect("a card line comes before it"), words.to_string()));
+        }
+    }
+    found
+}
+
+/// What the pane `id` says in its note, if it says anything.
+fn note_of(cx: &mut TestAppContext, (_, _, workspace): &Opened, id: PaneId) -> Option<String> {
+    cx.update(|cx| workspace.read(cx).panes[&id].note.as_ref().map(|note| note.text.clone()))
+}
+
+fn is_open(cx: &mut TestAppContext, (_, _, workspace): &Opened) -> bool {
+    cx.update(|cx| workspace.read(cx).overview.is_some())
+}
+
+#[gpui_kit::test]
+fn a_card_says_what_became_of_a_tab_whose_program_ended_and_says_nothing_of_one_that_runs(cx: &mut TestAppContext) {
+    let opened = opened(cx, &[&[1], &[2], &[3]], &[(2, (Some(1), false)), (3, (None, true))]);
+    let said = described(cx, &opened);
+    assert_eq!(
+        ended_lines(&said),
+        vec![(1, "Exited with code 1 (restart: yes)".to_string()), (2, "Cursio's background server went away (restart: no)".to_string())],
+        "the tab that runs says nothing, a shell that exited can be restarted, a server that went away cannot: {said}"
+    );
+}
+
+#[gpui_kit::test]
+fn a_tab_is_ended_only_when_every_one_of_its_panes_is(cx: &mut TestAppContext) {
+    let opened = opened(cx, &[&[1], &[2, 4]], &[(2, (Some(3), false))]);
+    assert_eq!(ended_lines(&described(cx, &opened)), vec![], "pane 4 of the second tab still runs: the tab did not end");
+    opened.2.update(cx, |ws, cx| ws.panes[&4].terminal.update(cx, |terminal, _| terminal.exited = Some(3)));
+    settle(cx, opened.1);
+    assert_eq!(
+        ended_lines(&described(cx, &opened)),
+        vec![(1, "Exited with code 3 (restart: yes)".to_string())],
+        "both panes ended, with the same code: the tab says it once"
+    );
+}
+
+#[gpui_kit::test]
+fn the_picture_of_an_ended_pane_is_veiled_and_that_of_one_that_runs_is_not(cx: &mut TestAppContext) {
+    let opened = opened(cx, &[&[1], &[2], &[3]], &[(2, (Some(0), false)), (3, (None, true))]);
+    let flags: Vec<Vec<bool>> = opened.2.update(cx, |ws, cx| {
+        let picture = Rect::new(0.0, 0.0, 240.0, 150.0);
+        ws.tabs.iter().map(|tab| ws.tab_arts(tab, picture, cx).iter().map(|art| art.ended).collect()).collect()
+    });
+    assert_eq!(flags, vec![vec![false], vec![true], vec![true]], "the pane that exited and the one whose server went away are veiled");
+}
+
+#[gpui_kit::test]
+fn a_press_on_restart_asks_for_the_shell_of_that_card_and_does_not_open_the_tab(cx: &mut TestAppContext) {
+    let opened = opened(cx, &[&[1], &[2]], &[(2, (Some(1), false))]);
+    let (_, handle, workspace) = &opened;
+    assert!(spots(cx, *handle, "overview-restart-").contains_key("overview-restart-1"), "the card of the tab that ended has the button");
+    assert!(!spots(cx, *handle, "overview-restart-").contains_key("overview-restart-0"), "and the card of the tab that runs has none");
+    // The server is made to say no after the frame was drawn, so that what the press reaches is told in the note of the pane: it is the shell of the
+    // pane of THAT card that is asked for, and it is asked for by this press and not by the press that would open the tab.
+    workspace.update(cx, |ws, _| ws.session.set_reads_for_test(&["float"]));
+    click(cx, *handle, "overview-restart-", "overview-restart-1");
+    assert_eq!(
+        note_of(cx, &opened, 2).as_deref(),
+        Some(crate::workspace::restart::OLDER_SERVER.says),
+        "the press reached the restart of pane 2"
+    );
+    assert!(is_open(cx, &opened), "and it did not open the tab: the overview is still there");
+}
+
+#[gpui_kit::test]
+fn every_card_has_its_close_button_and_the_tab_that_ended_is_the_one_that_shows_it(cx: &mut TestAppContext) {
+    let opened = opened(cx, &[&[1], &[2], &[3]], &[(2, (Some(1), false))]);
+    let seen = spots(cx, opened.1, "overview-close-");
+    assert_eq!(seen.keys().cloned().collect::<Vec<_>>(), ["overview-close-0", "overview-close-1", "overview-close-2"], "each card has its button");
+    let ended = cx.update(|cx| {
+        let ws = opened.2.read(cx);
+        (0..3).map(|ix| ws.ended_of(&ws.tabs[ix], cx).is_some()).collect::<Vec<_>>()
+    });
+    assert_eq!(ended, [false, true, false], "which card the button of is shown for (`close_opacity`)");
+}
+
+#[test]
+fn the_close_button_is_seen_on_the_picked_card_and_on_a_card_that_ended_and_on_no_other() {
+    assert_eq!(close_opacity(false, false), 0.0);
+    assert_eq!(close_opacity(true, false), 0.7);
+    assert_eq!(close_opacity(false, true), 0.7, "the way out of a tab that ended is not hidden until the pointer comes");
+    assert_eq!(close_opacity(true, true), 0.7);
+}
+
+#[gpui_kit::test]
+fn restart_is_not_offered_for_an_agent_and_the_card_still_says_what_happened(cx: &mut TestAppContext) {
+    let opened = opened(cx, &[&[1], &[2]], &[(2, (Some(1), false))]);
+    // An agent's program was in the pane: it is not a shell, and a press would only be refused (`restart_not_now`).
+    opened.2.update(cx, |ws, cx| ws.panes[&2].terminal.update(cx, |terminal, _| terminal.process = Some("claude".to_string())));
+    settle(cx, opened.1);
+    assert_eq!(ended_lines(&described(cx, &opened)), vec![(1, "Exited with code 1 (restart: no)".to_string())]);
+    assert!(!spots(cx, opened.1, "overview-restart-").contains_key("overview-restart-1"), "no button where a press would be refused");
+}

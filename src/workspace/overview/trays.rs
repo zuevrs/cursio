@@ -790,7 +790,7 @@ impl Workspace {
             rail::Look::Done | rail::Look::Idle => Column::IdleDone,
         };
         let stands = matches!(look, rail::Look::Waiting | rail::Look::Error | rail::Look::Working);
-        let stand = Stand { disc: None, chip: None, look: stands.then_some(look), pane: Some(pane), asks: look == rail::Look::Waiting };
+        let stand = Stand { disc: None, chip: None, look: stands.then_some(look), pane: Some(pane), asks: look == rail::Look::Waiting, ended: false };
         self.board_glance(ix, column, &stand, agents, overview, cx).told
     }
 
