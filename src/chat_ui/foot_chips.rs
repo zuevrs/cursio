@@ -103,7 +103,7 @@ impl ChatView {
         // say it is the one that is asked.
         let mut acts = self.pills_above(working, cx);
         let plan = self.plan_strip(self.pills.foot.hold.is_open(Kind::Plan) && !asking, cx);
-        let (family_running, family_asks) = self.family_counts(cx);
+        let (family_running, family_asks, family_refused) = self.family_counts(cx);
         let running = self.subagents_running(cx) + family_running;
         let queued = self.queued_lines(cx).0.len();
         let files_up = self.pills.foot.hold.is_open(Kind::Files) && !asking;
@@ -111,7 +111,7 @@ impl ChatView {
         let facts = Facts {
             plan: plan.facts,
             goal: plan.goal,
-            agents: foot_row::AgentsFacts { running, asks: family_asks },
+            agents: foot_row::AgentsFacts { running, asks: family_asks, refused: family_refused, listed: self.subagents_listed(cx) },
             queued,
             files: files.len(),
             error: error.is_some(),
@@ -125,8 +125,10 @@ impl ChatView {
         let room = pane.min(COLUMN) - 2.0 * S4;
         let row = foot_row::plan(&facts, room, pill.is_some().then_some(foot_row::PILL_LEAST));
         self.pills.foot.hold.keep(&row);
-        if self.offering.is_some() {
-            // The list of what can be named stands over the field, where the card would; what is being typed is what is looked at.
+        // The list of what can be named stands over the field, where the card would: the card is shut, and the row is held back (not drawn, with its room
+        // kept, so that the field does not move) for as long as the list is up. What is being typed is what is looked at.
+        let held_back = self.offering.is_some();
+        if held_back {
             self.pills.foot.hold.close();
         }
         let open = self.pills.foot.hold.open();
@@ -174,6 +176,7 @@ impl ChatView {
             .flex()
             .items_center()
             .gap(px(foot_row::GAP))
+            .when(held_back, |row| row.invisible())
             // Where the row is, so that a press on it is not taken for one away from the card.
             .child(gpui_kit::canvas(move |bounds, _, _| at.set(Some(bounds)), |_, _, _, _| {}).absolute().top_0().left_0().size_full())
             // The working line gives way before a chip is folded, down to what it can still say.
@@ -182,7 +185,10 @@ impl ChatView {
             .children(more)
             .children(card);
         let row_el = named(row_el, || "chat-foot-row".to_string());
-        Foot { row: self.foot_motion(Some(row_el.into_any_element())), pill: None }
+        // A hidden box is measured all the same, so the probe is told that it is drawn at nothing: that is how a test and a script see that it is not
+        // there to be pressed.
+        let row_el = crate::probe::with_opacity(if held_back { 0.0 } else { 1.0 }, (0.0, 0.0), row_el);
+        Foot { row: self.foot_motion(Some(row_el)), pill: None }
     }
 
     /// How the row comes and goes. Where motion is wanted the row grows from nothing to its height when its first chip comes, and the room that it held

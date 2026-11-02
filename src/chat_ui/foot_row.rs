@@ -74,6 +74,12 @@ pub(super) struct AgentsFacts {
     pub running: usize,
     /// Whether one of the panes that the Thread started asks the person something.
     pub asks: bool,
+    /// Whether the last start of an agent was refused by the caps (`family::Bar::refused`): the note of it is the head of the card of the agents, and it
+    /// is the chip alone (`Agents`, with the dot of what went wrong) where nothing is at work, so that a refusal is not lost with the bar that said it.
+    pub refused: bool,
+    /// Whether the roster of the subagents is shown (`chat::roster_shown`) though none of them is at work: a turn that goes on has it, to say how they
+    /// came out. Its chip is `Agents` with no count.
+    pub listed: bool,
 }
 
 /// What the Thread knows that the row could say. The caller fills it from the conversation, the window's sources and the state of the field; the row
@@ -195,8 +201,17 @@ pub(super) fn chips(facts: &Facts) -> Vec<Chip> {
     } else if facts.goal {
         put(Kind::Plan, "Goal".to_string(), None, false);
     }
-    if facts.agents.running > 0 {
-        put(Kind::Agents, format!("Agents {}", facts.agents.running), facts.agents.asks.then_some(Dot::Waiting), false);
+    if facts.agents.running > 0 || facts.agents.refused || facts.agents.listed {
+        // What needs the person now (a pane that asks) is the dot, and where none does a refusal is, in the colour of what went wrong.
+        let dot = if facts.agents.asks {
+            Some(Dot::Waiting)
+        } else if facts.agents.refused {
+            Some(Dot::Danger)
+        } else {
+            None
+        };
+        let text = if facts.agents.running > 0 { format!("Agents {}", facts.agents.running) } else { "Agents".to_string() };
+        put(Kind::Agents, text, dot, false);
     }
     if facts.queued > 0 {
         put(Kind::Queue, format!("Queue {}", facts.queued), None, false);
@@ -305,7 +320,7 @@ mod tests {
         Facts {
             plan: PlanFacts::at(3, 7),
             goal: false,
-            agents: AgentsFacts { running: 2, asks: false },
+            agents: AgentsFacts { running: 2, asks: false, refused: false, listed: false },
             queued: 2,
             files: 3,
             error: false,
@@ -321,7 +336,7 @@ mod tests {
         let has = |kind: Kind| bits & (1 << Kind::ALL.iter().position(|each| *each == kind).unwrap()) != 0;
         Facts {
             plan: has(Kind::Plan).then(|| PlanFacts::at(1, 4).unwrap()),
-            agents: AgentsFacts { running: usize::from(has(Kind::Agents)), asks: false },
+            agents: AgentsFacts { running: usize::from(has(Kind::Agents)), asks: false, refused: false, listed: false },
             queued: usize::from(has(Kind::Queue)),
             files: usize::from(has(Kind::Files)),
             changes: has(Kind::Changes).then(|| "Commit".to_string()),
@@ -358,10 +373,28 @@ mod tests {
         // A plan that is all done, or that has no steps, is no plan; a roster with nothing at work, no queue and no offers say nothing.
         assert_eq!(PlanFacts::at(5, 5), None, "an all-done plan has no chip");
         assert_eq!(PlanFacts::at(0, 0), None, "a plan with no steps has none");
-        let quiet = Facts { plan: PlanFacts::at(5, 5), agents: AgentsFacts { running: 0, asks: true }, ..Facts::default() };
+        let quiet = Facts { plan: PlanFacts::at(5, 5), agents: AgentsFacts { running: 0, asks: true, refused: false, listed: false }, ..Facts::default() };
         assert!(chips(&quiet).is_empty(), "nothing is at work, so the roster has no chip, whatever it says of asking");
         assert!(plan(&Facts::default(), 700.0, None).is_empty(), "an empty row is no chip and no height");
         assert_eq!(plan(&Facts::default(), 700.0, None), Row::default());
+    }
+
+    #[test]
+    fn a_refused_start_is_the_chip_of_the_agents_alone_with_the_dot_of_what_went_wrong_and_a_pane_that_asks_comes_first() {
+        let refused = chips(&Facts { agents: AgentsFacts { running: 0, asks: false, refused: true, listed: false }, ..Facts::default() });
+        assert_eq!(refused, vec![Chip { kind: Kind::Agents, text: "Agents".into(), dot: Some(Dot::Danger), lead: false }], "nothing runs, and the refusal is not lost");
+        let both = chips(&Facts { agents: AgentsFacts { running: 2, asks: false, refused: true, listed: false }, ..Facts::default() });
+        assert_eq!((both[0].text.as_str(), both[0].dot), ("Agents 2", Some(Dot::Danger)), "what runs is counted, and the refusal is still the dot");
+        let asking = chips(&Facts { agents: AgentsFacts { running: 2, asks: true, refused: true, listed: false }, ..Facts::default() });
+        assert_eq!(asking[0].dot, Some(Dot::Waiting), "a pane that asks the person is what the dot says first");
+    }
+
+    #[test]
+    fn a_roster_that_is_shown_with_nothing_at_work_is_the_chip_of_the_agents_with_no_count_and_no_dot() {
+        let ended = chips(&Facts { agents: AgentsFacts { running: 0, asks: false, refused: false, listed: true }, ..Facts::default() });
+        assert_eq!(ended, vec![Chip { kind: Kind::Agents, text: "Agents".into(), dot: None, lead: false }], "the turn goes on and says how they came out");
+        let not_listed = chips(&Facts { agents: AgentsFacts::default(), ..Facts::default() });
+        assert!(not_listed.is_empty(), "nothing at work and no roster: no chip");
     }
 
     #[test]
@@ -395,9 +428,9 @@ mod tests {
 
     #[test]
     fn a_dot_is_only_where_the_thing_needs_the_person_or_the_branch_says_how_it_stands() {
-        let calm = chips(&Facts { agents: AgentsFacts { running: 2, asks: false }, plan: PlanFacts::at(1, 2), queued: 1, files: 1, ..Facts::default() });
+        let calm = chips(&Facts { agents: AgentsFacts { running: 2, asks: false, refused: false, listed: false }, plan: PlanFacts::at(1, 2), queued: 1, files: 1, ..Facts::default() });
         assert!(calm.iter().all(|chip| chip.dot.is_none()), "no dot on a count: {calm:?}");
-        let asks = chips(&Facts { agents: AgentsFacts { running: 2, asks: true }, ..Facts::default() });
+        let asks = chips(&Facts { agents: AgentsFacts { running: 2, asks: true, refused: false, listed: false }, ..Facts::default() });
         assert_eq!(asks[0].dot, Some(Dot::Waiting), "a pane that asks puts the waiting dot on the agents");
         let branch = chips(&all_facts()).into_iter().find(|chip| chip.kind == Kind::Branch).unwrap();
         assert_eq!(branch.dot, Some(Dot::Waiting), "the branch keeps the dot that the window gave it");
@@ -468,7 +501,7 @@ mod tests {
 
     #[test]
     fn the_chip_that_holds_the_rest_has_the_waiting_dot_where_a_pane_asks() {
-        let facts = Facts { agents: AgentsFacts { running: 1, asks: true }, ..all_facts() };
+        let facts = Facts { agents: AgentsFacts { running: 1, asks: true, refused: false, listed: false }, ..all_facts() };
         let row = plan(&facts, 40.0, None);
         assert_eq!(row.more.as_ref().unwrap().dot, Some(Dot::Waiting), "a pane that asks is not lost behind `+N`");
         // The branch's own dot says how it stands and is not a call: it does not go over to `+N`.
