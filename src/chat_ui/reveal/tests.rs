@@ -2,7 +2,7 @@
 //! is, and where it lets go. The first group is of the rules alone (a log, the cache of the rows and the times); the second is in a window,
 //! where no agent runs and the program of the pane is told by hand. The clock is the test's own.
 
-use super::super::code_blocks::{SaidCache, SaidStore, SharedBlock, ensure_said, rise_once};
+use super::super::code_blocks::{SaidCache, SaidStore, ensure_said};
 use crate::probe;
 use super::super::window_tests::chat_window;
 use super::*;
@@ -172,16 +172,6 @@ fn an_answer_that_was_in_view_when_the_reader_comes_back_goes_on_from_there() {
     let (_, bytes) = cache.cut().unwrap();
     assert!(bytes >= 100 && bytes < text.len(), "{bytes}");
     assert!(outcome.next.is_some(), "the rest comes in as a piece does");
-}
-
-#[test]
-fn a_block_of_code_takes_the_rise_once_while_the_answer_is_written_and_prose_does_not() {
-    let code = SharedBlock::Code { lang: "rust".into(), code: "fn main() {}".into() };
-    let prose = SharedBlock::Prose("some words".into());
-    let plain = |mut element: AnyElement| element.downcast_mut::<Div>().is_some();
-    assert!(!plain(rise_once(div().into_any_element(), &code, 1, 2, true)), "a block of code that comes into an answer that is written rises");
-    assert!(plain(rise_once(div().into_any_element(), &code, 1, 2, false)), "a finished answer's block is as it is");
-    assert!(plain(rise_once(div().into_any_element(), &prose, 1, 2, true)), "the words are paced, and do not rise");
 }
 
 // ---- in a window ----

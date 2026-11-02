@@ -539,14 +539,10 @@ pub(super) fn row(item: &Item, ix: usize, theme: Theme, mono: &SharedString, vie
             .children(time_label),
     );
     // What the agent ends a turn with, what it asks, and what the user said come up from a little below as they clear (see `motion::arrive`;
-    // a message that the agent took from the queue comes up from the line over the field as that line goes); a tool row and the header line
-    // of a group appear whole in one frame (`fades`); the rest fades in.
-    let come = match item {
-        Item::Footer { .. } | Item::Ask(_) | Item::User { .. } => motion::arrive(outer, arrival),
-        _ if !fades(item, slot.shown) => outer.into_any_element(),
-        // What the list glides in comes whole: the glide is its coming (see `glide`).
-        _ => fade_in(outer, arrival.filter(|_| !view.read_with(cx, |this, _| this.glides(ix)).unwrap_or(false))),
-    };
+    // a message that the agent took from the queue comes up from the line over the field as that line goes). Every other row comes whole, in the
+    // frame in which it comes (`rises` says which rise): a thought, an answer, a plan, a call, the line of a run, a note. The end of the list
+    // gets there by the glide (`glide`), and the words of an answer are paced by `reveal`.
+    let come = if rises(item) { motion::arrive(outer, arrival) } else { outer.into_any_element() };
     // The line of a run is as it is when the run opens: it is the rows under it that come, each as the line of the run opens or shuts them.
     let row = match slot.shown {
         Shown::Inside(_) => reveal_whole(come, ("chat-fold-row", ix), moving, widgets::Tempo::OPEN),
@@ -668,20 +664,10 @@ pub(super) fn fade_key(place: usize, was: u64) -> usize {
     hasher.finish() as usize
 }
 
-/// Whether a row that has just arrived fades in. A tool row (`Item::Tool`) and the header line of a group (`Shown::Run`) appear whole in
-/// one frame (study §1 E1, E2); a thought's header row is not isolated in the recording's frames, and the other rows keep their fade. The
-/// answer's own streamed text (`Item::Said`) is not touched by the chunk fade: whether Cursor fades the text of an answer is not in the
-/// recording.
-pub(super) fn fades(item: &Item, shown: Shown) -> bool {
-    !matches!(item, Item::Tool(_)) && !matches!(shown, Shown::Run(_))
-}
-
-/// The row, fading in over `Tempo::COME` when it has a `key` (it just came, and motion is wanted), and as it is when it has none.
-pub(super) fn fade_in(row: Div, key: Option<usize>) -> AnyElement {
-    match key {
-        Some(key) => widgets::eased(true, row, ("chat-row-in", key), widgets::Tempo::COME.time, move |row: Div, time| row.opacity(widgets::Tempo::COME.curve.at(time))),
-        None => row.into_any_element(),
-    }
+/// Whether the row of `item` comes up from a little below as it clears (`motion::arrive`): what the agent ends a turn with, what it asks and what
+/// the user said. Every other row comes whole, in the frame in which it comes.
+pub(super) fn rises(item: &Item) -> bool {
+    matches!(item, Item::Footer { .. } | Item::Ask(_) | Item::User { .. })
 }
 
 /// The end of a turn, as a quiet line under the answer: how it ended when it did not end well, with the way to try again, then the way to
