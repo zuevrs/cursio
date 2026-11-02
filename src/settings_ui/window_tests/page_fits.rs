@@ -30,30 +30,38 @@ fn a_page_whose_rows_all_fit_has_nothing_to_scroll_at_640_900_and_1000_points(cx
 }
 
 #[gpui_kit::test]
-fn the_notifications_page_goes_down_by_no_more_than_the_new_row_from_900_points_and_at_640_by_the_rows_that_do_not_fit(cx: &mut TestAppContext) {
+fn the_notifications_page_goes_down_by_its_grid_and_the_one_row_of_the_counts_and_no_more_and_its_first_row_stays_as_far_under_the_head_as_ever(cx: &mut TestAppContext) {
+    // This test said "fits from 900 points" before the row `Dock badge counts` (build105, t3) and the grid of build106 (a heading, a line and a card
+    // of a line of ways and four rows of states) were put under the nine rows: the body of these windows is 624 points tall at 900 and at 1,000
+    // whatever height they are asked, the nine rows filled it, and the row and the grid are more, so the page goes down at every width now. The pin
+    // is mended to that new fact and not loosened: it goes down by the grid and the one row (a row is under 64) and no more (the card, and a heading
+    // and a line that are not 100 points between them), and its first row stands as far under the head as it did where the page fitted, so a stray
+    // offset such as P3-5 was would still show.
+    let card = super::super::notify_grid::card_height();
     let mut head_gap = Vec::new();
+    let mut by_the_grid = 0.0;
     for width in [900.0, 1000.0] {
         let (_guard, handle, view) = settings_window(cx, Page::Notifications, &Config::default());
         let boxes = narrow(cx, handle, width, 900.0);
         let over = can_go(cx, &view);
-        // Mended to the NEW fact (build105, t3, and said here on purpose): this test was `fits from 900 points` and asked for 0.5 points.
-        // The row of `Dock badge counts` was added, the sheet does not grow past a body of 624 whatever the window, and the page then went
-        // 44 points down at 900 (the first red run said so): the one new row (a row is under 64) and nothing else, so no more than a row
-        // is allowed at either width. The first row's place under the head, pinned below, says that this is no stray offset such as P3-5 was.
-        assert!(over < 64.0, "the Notifications page goes down by more than the one new row at {width}: {over} points in {:?}", boxes.at("settings-body"));
+        assert!(
+            over > card && over <= card + 100.0 + 64.0,
+            "the Notifications page of a body of {:?} at {width} goes {over} points down, and the grid's card is {card} tall",
+            boxes.at("settings-body")
+        );
         head_gap.push(boxes.at("settings-row-banners").y - boxes.at("settings-body").y);
+        by_the_grid = over;
     }
-    // At 640 the row of the pages takes two lines and the body is 476 points: the page goes down by what does not fit, which was no more than
-    // the two rows that were added to it (116) and the row of the Dock's counts (build105, t3: a row is under 64, a guess that build105 said it
-    // had not measured at 640). Mended to the NEW fact in the merge of r138, and said here on purpose: the red run said 192 points, so the
-    // bound follows that number and no more. Its first row stays as far under the head as where the page is wider, so this is no stray offset
-    // such as P3-5 was.
+    // At 640 the row of the pages takes two lines and the body is 476 points: the page goes down by what does not fit, which is no more than
+    // what it goes down by at 1,000 (the grid and the row of the Dock's counts are in that), the two rows that were added to the page before
+    // them (116), and the lines that the narrower page wraps (build106's red run said 422 points, which is 274 of the grid and 148; the bound
+    // leaves 44 for the wrapping and no more).
     let (_guard, handle, view) = settings_window(cx, Page::Notifications, &Config::default());
     let boxes = narrow(cx, handle, 640.0, 900.0);
     let (body, first) = (boxes.at("settings-body"), boxes.at("settings-row-banners"));
     let over = can_go(cx, &view);
-    assert!(over > 20.0 && over <= 192.5, "the page of {body:?} goes {over} points down");
-    assert!(same(first.y - body.y, head_gap[0]), "the first row {first:?} is {} under the head of {body:?}, and {} where the page is wider", first.y - body.y, head_gap[0]);
+    assert!(over > by_the_grid && over <= by_the_grid + 116.0 + 44.0, "the page of {body:?} goes {over} points down, and {by_the_grid} at 1000");
+    assert!(same(first.y - body.y, head_gap[0]), "the first row {first:?} is {} under the head of {body:?}, and {} at 900", first.y - body.y, head_gap[0]);
 }
 
 #[gpui_kit::test]

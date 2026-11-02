@@ -1356,10 +1356,30 @@ pub struct NotificationConfig {
     /// A Thread that stopped because its agent's limit was reached is told of when the limit resets (`workspace::limit_resume`): one
     /// banner at the reset, with `Continue` and `Open`. Off, nothing is kept of such a stop and no banner of the kind is told.
     pub limit_reset: bool,
+    // The grid of the page (`config::grid`): one switch for each state of an agent and each way of being told, named `STATE_WAY`.
+    // `enabled` is the master of the banner cells and `dock_badge` of the badge cells; what each cell is when the file is silent is
+    // `grid::default_of`, which is what Cursio did before the grid.
+    pub working_mark: bool,
+    pub working_banner: bool,
+    pub working_badge: bool,
+    pub working_sound: bool,
+    pub needs_mark: bool,
+    pub needs_banner: bool,
+    pub needs_badge: bool,
+    pub needs_sound: bool,
+    pub error_mark: bool,
+    pub error_banner: bool,
+    pub error_badge: bool,
+    pub error_sound: bool,
+    pub done_mark: bool,
+    pub done_banner: bool,
+    pub done_badge: bool,
+    pub done_sound: bool,
 }
 
 impl Default for NotificationConfig {
     fn default() -> Self {
+        use grid::{default_of, State, Way};
         NotificationConfig {
             enabled: true,
             bell: true,
@@ -1368,6 +1388,22 @@ impl Default for NotificationConfig {
             agent_idle: 10,
             banner_buttons: true,
             limit_reset: true,
+            working_mark: default_of(State::Working, Way::Mark),
+            working_banner: default_of(State::Working, Way::Banner),
+            working_badge: default_of(State::Working, Way::Badge),
+            working_sound: default_of(State::Working, Way::Sound),
+            needs_mark: default_of(State::Needs, Way::Mark),
+            needs_banner: default_of(State::Needs, Way::Banner),
+            needs_badge: default_of(State::Needs, Way::Badge),
+            needs_sound: default_of(State::Needs, Way::Sound),
+            error_mark: default_of(State::Error, Way::Mark),
+            error_banner: default_of(State::Error, Way::Banner),
+            error_badge: default_of(State::Error, Way::Badge),
+            error_sound: default_of(State::Error, Way::Sound),
+            done_mark: default_of(State::Done, Way::Mark),
+            done_banner: default_of(State::Done, Way::Banner),
+            done_badge: default_of(State::Done, Way::Badge),
+            done_sound: default_of(State::Done, Way::Sound),
         }
     }
 }
@@ -3721,6 +3757,27 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # A Thread that stopped because its agent's limit was reached is told of once,
 # when the limit resets, with the buttons Continue and Open.
 # limit_reset = true
+# The grid of Settings, Notifications: for each state of an agent (working, needs when it asks you for
+# something, error, done) a switch for each way of being told. mark is the dot or the ring on the tab
+# (it is always there), banner is a banner of the system (it needs enabled above), badge is the number
+# on the Dock icon (it needs dock_badge below; the number adds up what the badge cells say) and sound is a
+# short tone, while the window is away. What is written here is what Cursio does without the grid.
+# working_mark = true
+# working_banner = false
+# working_badge = false
+# working_sound = false
+# needs_mark = true
+# needs_banner = true
+# needs_badge = true
+# needs_sound = false
+# error_mark = true
+# error_banner = true
+# error_badge = false
+# error_sound = false
+# done_mark = true
+# done_banner = true
+# done_badge = false
+# done_sound = false
 
 # Dictation. Hold the key, say what you want, let go: the words are typed
 # into the pane you were in, from any app, even with the window hidden. They
@@ -6983,3 +7040,9 @@ mod mend_tests;
 mod extended_palette_tests;
 #[cfg(test)]
 mod sidebar_swipe_tests;
+
+// The notification grid: how each state of an agent is told, one switch for each way (`build106`, joined on main).
+pub mod grid;
+
+#[cfg(test)]
+mod grid_tests;
