@@ -46,8 +46,6 @@ pub(super) const NOT_PRESSED: &[(&str, &str)] = &[
     ("density-*", "a segment: the pill of a tab whose root is 24 high"),
     // build104 t7: the row `Pane style` stands beside Density and is the same kind of control (two segments, 18 high in a root of 24); the rule is not loosened.
     ("pane-style-*", "a segment: the pill of a tab whose root is 24 high"),
-    // build119 t1: the row `Interface style` is two segments (Glass, Classic) until its two cards of t3 take the place; the rule is not loosened.
-    ("interface-style-*", "a segment: the pill of a tab whose root is 24 high"),
     ("option-as-meta-*", "a segment: the pill of a tab whose root is 24 high"),
     ("font-weight-*", "a segment: the pill of a tab whose root is 24 high"),
     ("cursor-shape-*", "a segment: the pill of a tab whose root is 24 high"),

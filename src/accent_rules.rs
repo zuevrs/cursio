@@ -30,8 +30,10 @@ use std::path::{Path, PathBuf};
 /// the owner chose way B of the branch card, 2026-10-24: his lane in the graph of the Branch view is the accent, his own commits blue and the
 /// base's grey as in his picture, the one `.accent` line of `branch_block.rs`, `build17_branch_view`; and 75 to 76 when the bar of a program's
 /// progress (`OSC 9;4`) was asked for in the accent for a program that goes on, `build69_terminal_feedback` f3, the one `.accent` line of
-/// `progress_bar.rs`).
-const ACCENT_CAP: usize = 76;
+/// `progress_bar.rs`; and 76 to 77 when the card of the interface style that is in use got a ring in the look's accent, the one `.accent` line
+/// of `settings_ui/style_cards.rs`, `build119` t3: the owner's form asked for "an accent ring on the style in use", as the picture of a look in the
+/// list of looks has its own colour).
+const ACCENT_CAP: usize = 77;
 const ACCENT_MARKER: &str = "// accent:";
 const ROLES: &[&str] = &["press", "transient", "own-colour", "owed"];
 
