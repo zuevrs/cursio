@@ -57,11 +57,137 @@ impl Looked {
     }
 }
 
-pub fn friendly_name(args: &[String], fallback: &str) -> String {
-    fn base(text: &str) -> &str {
-        let text = text.trim_start_matches('-');
-        text.rsplit('/').next().unwrap_or(text)
+/// The last part of a path, without the dash that a login shell's name begins with.
+fn base(text: &str) -> &str {
+    let text = text.trim_start_matches('-');
+    text.rsplit('/').next().unwrap_or(text)
+}
+
+/// A program that only passes a command through (`sudo kubectl get pods`): what a person means by the pane is the command, so the name,
+/// the picture of the tab and the row of the pane's programs are the command's (b542). The table knows what each takes before the
+/// command, because `sudo -u postgres psql` is `psql` and not `postgres`; where the words hold an option that it does not know, where
+/// the command begins cannot be told, and the pane goes on being called by the wrapper, as it was.
+struct Wrapper {
+    name: &'static str,
+    /// The short options that stand alone, as letters (`-n`, and `-nE` together).
+    alone: &'static str,
+    /// The short options that take a value, as letters: the next word (`-u root`) or the rest of the same word (`-uroot`).
+    valued: &'static str,
+    /// The long options that stand alone, and the ones that take a value (`--user root` or `--user=root`).
+    long_alone: &'static [&'static str],
+    long_valued: &'static [&'static str],
+    /// Whether `NAME=value` words may stand between its options and the command (`env FOO=1 make`).
+    settings: bool,
+}
+
+/// The wrappers, by what each man page says. `mark::programs::WRAPPERS` names the same nine for a name that was typed as a whole line.
+const WRAPPERS: &[Wrapper] = &[
+    Wrapper {
+        name: "sudo",
+        // `-h` is the help, or a host after `-l`: not told apart here, so it is not known.
+        alone: "AbBEeHiKklnPSsVv",
+        valued: "CDgpRrTtUu",
+        long_alone: &[
+            "askpass", "background", "bell", "edit", "help", "login", "non-interactive", "preserve-env", "preserve-groups",
+            "remove-timestamp", "reset-timestamp", "set-home", "shell", "stdin", "validate", "version", "list",
+        ],
+        long_valued: &["chdir", "chroot", "close-from", "command-timeout", "group", "host", "other-user", "prompt", "role", "type", "user"],
+        settings: true,
+    },
+    Wrapper { name: "doas", alone: "Lns", valued: "Cu", long_alone: &[], long_valued: &[], settings: false },
+    // `-S` hands over a whole command line as one word: where it begins is not told here.
+    Wrapper {
+        name: "env",
+        alone: "0iv",
+        valued: "CPu",
+        long_alone: &["ignore-environment", "null", "debug"],
+        long_valued: &["chdir", "unset"],
+        settings: true,
+    },
+    // `nice -10 make` and `nice -n 10 make`: the digits are an option of their own.
+    Wrapper { name: "nice", alone: "0123456789", valued: "n", long_alone: &[], long_valued: &["adjustment"], settings: false },
+    Wrapper { name: "nohup", alone: "", valued: "", long_alone: &[], long_valued: &[], settings: false },
+    Wrapper { name: "caffeinate", alone: "dimsu", valued: "tw", long_alone: &[], long_valued: &[], settings: false },
+    Wrapper {
+        name: "time",
+        alone: "alhpvq",
+        valued: "fo",
+        long_alone: &["append", "verbose", "portability", "quiet"],
+        long_valued: &["format", "output"],
+        settings: false,
+    },
+    // `command -v` only asks where a program is, and is not known: nothing runs.
+    Wrapper { name: "command", alone: "p", valued: "", long_alone: &[], long_valued: &[], settings: false },
+    Wrapper { name: "exec", alone: "cl", valued: "a", long_alone: &[], long_valued: &[], settings: false },
+];
+
+/// How many wrappers one in front of the other are looked through (`sudo env FOO=1 nice make`); a line of more is called by the one it stopped at.
+const WRAPPERS_DEEP: usize = 8;
+
+/// A `NAME=value` word that stands before a command.
+fn is_setting(word: &str) -> bool {
+    word.split_once('=').is_some_and(|(name, _)| !name.is_empty() && name.chars().all(|ch| ch.is_ascii_alphanumeric() || ch == '_'))
+}
+
+/// The words after a wrapper's own name, from the command it runs on. `None` when an option stands in front of the command that the wrapper's
+/// row does not know (a value that is taken for the command would name the pane wrongly); the empty list when no command follows
+/// (`sudo -i`, `sudo -v`).
+fn command_after<'a>(wrapper: &Wrapper, words: &'a [String]) -> Option<&'a [String]> {
+    let mut at = 0;
+    while let Some(word) = words.get(at) {
+        at += 1;
+        if word == "--" {
+            return Some(words.get(at..).unwrap_or_default());
+        }
+        if let Some(long) = word.strip_prefix("--") {
+            let (name, joined) = long.split_once('=').map_or((long, false), |(name, _)| (name, true));
+            if wrapper.long_valued.contains(&name) {
+                // `--user root` takes the next word; `--user=root` has its value in the same one.
+                at += usize::from(!joined);
+            } else if !wrapper.long_alone.contains(&name) {
+                return None;
+            }
+        } else if let Some(short) = word.strip_prefix('-') {
+            // A lone dash is no option and no command.
+            if short.is_empty() {
+                return None;
+            }
+            let mut letters = short.chars();
+            while let Some(letter) = letters.next() {
+                if wrapper.valued.contains(letter) {
+                    // The rest of the word is the value; at the end of the word the next word is.
+                    at += usize::from(letters.as_str().is_empty());
+                    break;
+                }
+                if !wrapper.alone.contains(letter) {
+                    return None;
+                }
+            }
+        } else if !(wrapper.settings && is_setting(word)) {
+            return Some(&words[at - 1..]);
+        }
     }
+    Some(&[])
+}
+
+/// What a line of arguments runs when the wrappers at its front are taken off, as far as they can be told (see `Wrapper`). With nothing after a
+/// wrapper, or an option of it that is not known, the line stays as it is.
+fn through_wrappers(args: &[String]) -> &[String] {
+    let mut rest = args;
+    for _ in 0..WRAPPERS_DEEP {
+        let Some(wrapper) = rest.first().and_then(|word| WRAPPERS.iter().find(|wrapper| wrapper.name == base(word))) else { break };
+        match command_after(wrapper, &rest[1..]) {
+            Some(command) if !command.is_empty() => rest = command,
+            _ => break,
+        }
+    }
+    rest
+}
+
+/// The name a person calls the program that `args` started by: the command as it was typed, the script that an interpreter runs, and the command
+/// that a wrapper in front passes through (`sudo kubectl get pods` is `kubectl`); `fallback` when the arguments say nothing.
+pub fn friendly_name(args: &[String], fallback: &str) -> String {
+    let args = through_wrappers(args);
     let Some(first) = args.first().map(|arg| base(arg)).filter(|name| !name.is_empty()) else {
         return fallback.to_string();
     };
@@ -548,6 +674,76 @@ mod tests {
         );
         assert_eq!(friendly_name(&args(&["node"]), "node"), "node");
         assert_eq!(friendly_name(&[], "x"), "x");
+    }
+
+    #[test]
+    fn a_wrapper_that_only_passes_a_command_through_is_called_by_the_command() {
+        // b542: the pane of `sudo kubectl get pods` was called `sudo`, and the tab drew no picture for it.
+        for (line, want) in [
+            (&["sudo", "kubectl", "get", "pods"][..], "kubectl"),
+            (&["/usr/bin/sudo", "kubectl"], "kubectl"),
+            // The wrapper's own options, and the ones that take a value (the value is no command).
+            (&["sudo", "-E", "make"], "make"),
+            (&["sudo", "-u", "postgres", "psql"], "psql"),
+            (&["sudo", "-upostgres", "psql"], "psql"),
+            (&["sudo", "-nEu", "root", "tmux"], "tmux"),
+            (&["sudo", "--user", "root", "--preserve-env", "tmux"], "tmux"),
+            (&["sudo", "--user=root", "--chdir=/tmp", "tmux"], "tmux"),
+            (&["sudo", "--", "make"], "make"),
+            (&["sudo", "FOO=1", "BAR=2", "make"], "make"),
+            (&["doas", "-u", "root", "htop"], "htop"),
+            (&["env", "FOO=1", "BAR=2", "make"], "make"),
+            (&["env", "-i", "-u", "HOME", "FOO=1", "make"], "make"),
+            (&["nice", "-n", "10", "cargo", "build"], "cargo"),
+            (&["nice", "-10", "make"], "make"),
+            (&["nohup", "sleep", "9"], "sleep"),
+            (&["caffeinate", "-i", "claude"], "claude"),
+            (&["caffeinate", "-dimsu", "-t", "3600", "claude"], "claude"),
+            (&["/usr/bin/time", "-p", "-o", "/tmp/t", "cargo", "test"], "cargo"),
+            // A wrapper in front of a wrapper, and in front of an interpreter that runs a script: the name is still the script's.
+            (&["sudo", "env", "FOO=1", "nice", "-n", "5", "make"], "make"),
+            (&["sudo", "-E", "node", "/opt/homebrew/bin/codex", "--model", "x"], "codex"),
+            (&["env", "python3", "-u", "/tmp/probe.py"], "probe.py"),
+            (&["sudo", "sudo", "kubectl"], "kubectl"),
+        ] {
+            assert_eq!(friendly_name(&args(line), "sudo"), want, "{line:?}");
+        }
+    }
+
+    #[test]
+    fn a_wrapper_with_nothing_after_it_or_an_option_that_is_not_known_is_called_by_itself_as_it_was() {
+        for (line, want) in [
+            // Nothing runs after it: a shell of its own (`sudo -i`), a password asked, or the list of what is allowed.
+            (&["sudo"][..], "sudo"),
+            (&["sudo", "-i"], "sudo"),
+            (&["sudo", "-v"], "sudo"),
+            (&["sudo", "-u", "root"], "sudo"),
+            (&["sudo", "-u"], "sudo"),
+            (&["env"], "env"),
+            (&["env", "FOO=1"], "env"),
+            (&["caffeinate"], "caffeinate"),
+            (&["sudo", "--"], "sudo"),
+            // An option that its row does not hold: where the command begins is not told, and the value must not be taken for it.
+            (&["sudo", "--strange", "root", "kubectl"], "sudo"),
+            (&["sudo", "-Z", "kubectl"], "sudo"),
+            (&["sudo", "-"], "sudo"),
+            (&["env", "-S", "FOO=1 make"], "env"),
+            (&["command", "-v", "kubectl"], "command"),
+            // A word that is only like a wrapper's name, and a wrapper that is not at the front, are no wrappers.
+            (&["sudoku", "kubectl"], "sudoku"),
+            (&["make", "sudo", "kubectl"], "make"),
+            (&["kubectl", "-n", "sudo"], "kubectl"),
+            // `watch` runs a command over and over, and what is on the screen is `watch`'s: it is no wrapper.
+            (&["watch", "-n", "2", "kubectl", "get", "pods"], "watch"),
+        ] {
+            assert_eq!(friendly_name(&args(line), "sudo"), want, "{line:?}");
+        }
+        // A line of wrappers that goes on for ever is called by the wrapper the look stopped at, and costs no more than a bound.
+        let many: Vec<String> = std::iter::repeat_n("sudo".to_string(), 500).chain(["kubectl".to_string()]).collect();
+        assert_eq!(friendly_name(&many, "x"), "sudo");
+        // The system's name is for a line that says nothing at all.
+        assert_eq!(friendly_name(&[], "sudo"), "sudo");
+        assert_eq!(friendly_name(&args(&[""]), "sudo"), "sudo");
     }
 
     #[test]
