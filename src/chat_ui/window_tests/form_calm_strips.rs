@@ -23,7 +23,14 @@ fn the_working_line_does_not_count_the_subagents_again_where_the_roster_over_the
     let (_guard, handle, _terminal, view) = chat_window(cx, true, at_work_with_two_children(true));
     for width in [860.0f32, 360.0] {
         cx.update_window(handle, |_, window, cx| {
-            let boxes = drawn_with_card(window, cx, &view, "chat-foot-chip-agents", width);
+            // Where the chip of the agents is behind `+N` (a narrow pane), the card of `+N` is opened first and the chip is pressed in it.
+            let boxes = if width < 400.0 {
+                let _ = drawn_with_card(window, cx, &view, "chat-foot-chip-more", width);
+                super::edit_and_revert::click_named(window, cx, "chat-foot-chip-agents");
+                frames_of(window, cx)
+            } else {
+                drawn_with_card(window, cx, &view, "chat-foot-chip-agents", width)
+            };
             assert!(boxes.contains_key("chat-subagents-pill"), "the roster says how many are at work at {width}: {:?}", names_with(&boxes, "chat-"));
             assert!(!boxes.contains_key("chat-subagents"), "and the working line does not at {width}: {:?}", names_with(&boxes, "chat-"));
             assert!(boxes.contains_key("chat-edge") && boxes.contains_key("chat-edge-time"), "the line still says that it works and for how long at {width}");

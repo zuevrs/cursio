@@ -450,7 +450,10 @@ fn the_chips_that_do_not_fit_stand_behind_a_chip_that_says_how_many_and_its_card
         let agents = frames_of(window, cx);
         assert_eq!(view.read(cx).foot_open(), Some("chat-foot-chip-agents"), "the chip of the agents opens its card from the card of `+N`");
         assert!(agents.contains_key("chat-subagents-card") && !agents.contains_key("chat-queued-strip"), "the card of the agents is the one open: {:?}", names_with(&agents, "chat-"));
-        // Escape shuts it, and the row is as it was.
+        // Escape shuts it, and the row is as it was. The keyboard is in the field, as it is when a person has been writing there.
+        let focus = view.read(cx).focus.clone();
+        window.focus(&focus, cx);
+        window.render_frame(cx);
         window.press("escape", cx);
         let shut = frames_of(window, cx);
         assert_eq!(view.read(cx).foot_open(), None, "Escape shuts the card");
