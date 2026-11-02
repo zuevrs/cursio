@@ -18,11 +18,28 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
 
-type Scene = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>);
+/// The window lock of a test of this file. `open` turns the process's flag for motion to "asked for less" (nothing glides unless a test asks for it),
+/// and the flag outlives the test's app: the next window test in the same process that does not ask, the hop of a tab or the glide of a split,
+/// would find motion gone. So the lock puts the flag back when the test ends, well or not, before it lets the window go.
+struct Held(#[allow(dead_code)] crate::probe::WindowGuard);
+
+impl Held {
+    fn put_motion_back(&self) {
+        crate::widgets::forget_the_ask_for_less_in_test();
+    }
+}
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        self.put_motion_back();
+    }
+}
+
+type Scene = (Held, AnyWindowHandle, Entity<Workspace>);
 
 /// A window `width` points wide with two tabs, the tabs in the strip or in the list as `layout` says and the hiding as `hide` says.
 fn open(cx: &mut TestAppContext, width: f32, layout: TabsLayout, hide: TabsHide) -> Scene {
-    let guard = crate::probe::lock_window();
+    let guard = Held(crate::probe::lock_window());
     let options = gpui_kit::WindowOptions {
         window_bounds: Some(gpui_kit::WindowBounds::Windowed(gpui_kit::Bounds::new(
             gpui_kit::point(gpui_kit::px(0.0), gpui_kit::px(0.0)),
@@ -707,6 +724,15 @@ fn the_setting_changed_while_the_drawer_is_up_lets_it_go_and_the_list_comes_back
     set_config(cx, &workspace, TabsLayout::Vertical, TabsHide::Auto);
     assert!(!read(cx, &workspace, |ws| ws.sidebar.away));
     assert_eq!(read(cx, &workspace, |ws| ws.side_width(860.0)), 0.0);
+}
+
+#[gpui_kit::test]
+fn a_scene_of_this_file_puts_motion_back_before_it_lets_the_window_lock_go(cx: &mut TestAppContext) {
+    let (held, _handle, _workspace) = open(cx, 860.0, TabsLayout::Vertical, TabsHide::Auto);
+    assert!(!crate::widgets::moves(), "open turned motion off for the test");
+    assert!(motion(cx, true) && crate::widgets::moves(), "a test may turn it on");
+    held.put_motion_back();
+    assert!(crate::widgets::moves(), "what the end of the test does: a window test that never asks finds motion where a process starts it");
 }
 
 #[gpui_kit::test]
