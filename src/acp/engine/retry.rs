@@ -472,6 +472,12 @@ impl Again {
     fn finish(&mut self) {
         *self = Again { by: self.by, pace: self.pace, ..Again::default() };
     }
+
+    /// Whether these are the words of the turn that is at work: the message that this engine itself handed the agent, which a list of what the agent holds
+    /// (omp's `queue_update`) may name, and which the Thread shows already.
+    pub(super) fn is_words(&self, text: &str) -> bool {
+        self.saying.as_ref().is_some_and(|saying| saying.text.trim() == text.trim())
+    }
 }
 
 /// The whole seconds that are left of `span`, a part of a second counting for one.
