@@ -1,0 +1,67 @@
+//! A note whose words stand whole, with ONE plain button at their end: the note that says an instruction file changed (`instruction.rs`, `New Thread`) and the
+//! note that says a session cannot be opened here but a new tab opens it (`new_tab.rs`, `New tab`). The words are set as every note's words are (so that a drag
+//! selects them and they are copied with the rest); nothing of them is behind `Details`, which words of this length would have as any other note's would; a
+//! narrow pane wraps the words to a second line and the button stays at the right.
+
+use super::*;
+
+/// What the button of a note is called, what it does, and what the words are called to a script.
+#[derive(Clone, Copy)]
+pub(super) struct Offer {
+    /// The word on the button.
+    pub label: &'static str,
+    /// The probe name of the words.
+    pub words: &'static str,
+    /// The probe name of the button; the key stop of it is this and the note's number.
+    pub button: &'static str,
+    /// Whether the note is a failure's, which has a failure's ink.
+    pub bad: bool,
+    /// What a press asks of the window.
+    pub press: fn(&mut ChatView, &mut Context<ChatView>),
+}
+
+/// The row of the note number `ix`: its words and its button, on one line where the pane is wide and the words on two where it is not.
+pub(super) fn row(ix: usize, text: &str, offer: Offer, theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
+    let ink = ink_of(offer.bad, theme);
+    let words = div()
+        .flex_1()
+        .min_w_0()
+        .text_size(px(THREAD_META))
+        .text_color(ink)
+        .line_height(relative(1.5))
+        .child(prose_view_inked(("chat-note", part_id(ix, 0)), SharedString::from(markdown_of(text)), theme, Some(ink), view));
+    div()
+        .w_full()
+        .flex()
+        .items_center()
+        .gap(px(S2))
+        .child(named(words, || offer.words.to_string()))
+        .child(press_button(ix, offer, theme, view, cx))
+        .into_any_element()
+}
+
+/// The button at the end of the note: as high as the other small buttons of a row, so that a thumb finds it, and quiet as the `Details` of a note is.
+fn press_button(ix: usize, offer: Offer, theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
+    let stop = format!("{}-{ix}", offer.button);
+    let handle = view.read_with(cx, |this, cx| this.stop_handle(&stop, cx)).unwrap_or_else(|_| cx.focus_handle());
+    let asked = view.clone();
+    let press = offer.press;
+    let button = div()
+        .id((offer.button, ix))
+        .flex_none()
+        .h(px(PILL))
+        .px(px(S1))
+        .flex()
+        .items_center()
+        .justify_center()
+        .cursor_pointer()
+        .rounded(px(crate::design::R_SMALL))
+        .text_size(px(THREAD_META))
+        .text_color(dim(theme))
+        .hover(move |style| style.text_color(theme.text))
+        .child(offer.label)
+        .on_click(move |_: &ClickEvent, _, cx| {
+            asked.update(cx, press).ok();
+        });
+    named(crate::controls::key_stop(button, &handle, stop, &theme), || offer.button.to_string()).into_any_element()
+}

@@ -193,6 +193,11 @@ pub(super) fn row(ix: usize, text: &str, bad: bool, theme: Theme, view: &WeakEnt
     if !bad && crate::chat::is_instruction_note(text) {
         return instruction::row(ix, text, theme, view, cx);
     }
+    // The note that says a session cannot be opened in this Thread and that a new tab opens it has the button of that tab, while the window knows which
+    // session it asked for (`new_tab.rs`).
+    if bad && crate::chat::is_new_tab_note(text) && view.read_with(cx, |this, _| this.refused_for(ix).is_some()).unwrap_or(false) {
+        return new_tab::row(ix, text, theme, view, cx);
+    }
     // What the note said besides its line is shut, until `Details` is pressed.
     let (expanded, room, seen) = view
         .read_with(cx, |this, _| (this.is_open(&format!("note-{ix}"), false), this.note_room.get(), this.note_room.clone()))
@@ -298,7 +303,9 @@ fn details_toggle(ix: usize, expanded: bool, theme: Theme, view: &WeakEntity<Cha
     named(crate::controls::key_stop(toggle, &handle, name, &theme), move || shown.clone()).into_any_element()
 }
 
+mod button;
 mod instruction;
+mod new_tab;
 
 #[cfg(test)]
 mod hostile_tests;
