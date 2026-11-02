@@ -519,7 +519,7 @@ pub(super) fn start_agent_in(start: &Start, tx: &mpsc::Sender<Ev>, backlog: &Arc
     let from_agent = child.stdout.take().expect("piped");
     let errors = child.stderr.take().expect("piped");
     let retired = Arc::new(AtomicBool::new(false));
-    let bridge = omp_rpc.then(|| Arc::new(std::sync::Mutex::new(super::omp_rpc::OmpRpcBridge::new())));
+    let bridge = omp_rpc.then(|| Arc::new(std::sync::Mutex::new(super::omp_rpc::OmpRpcBridge::for_command(command))));
 
     let (lines, written) = mpsc::channel::<String>();
     let waiting = Arc::new(AtomicUsize::new(0));
@@ -910,6 +910,10 @@ pub(crate) fn say_failed_start(out: &mut impl Write, err: &mut impl Write, key: 
     let _ = writeln!(err, "{technical}");
 }
 
+pub(super) fn command_to_start(options: &Options) -> Vec<String> {
+    crate::codex_bridge::wrap(&options.command, options.resume.as_deref())
+}
+
 fn run(mut options: Options) -> i32 {
     // What this start notes for the clock of the window (`switch_timeline`): the time is counted from here.
     let begun = Instant::now();
@@ -933,7 +937,7 @@ fn run(mut options: Options) -> i32 {
 
     // The adapter of Codex, going back to a session, is run through the bridge that joins the shared server where it
     // holds that session, so that the chat does not wait for the minute it holds it (see `codex_bridge`).
-    let mut command = crate::codex_bridge::wrap(&options.command, options.resume.as_deref());
+    let mut command = command_to_start(&options);
     // What a sign-in runs at the terminal is the agent as it was configured, and the folder it works in.
     let (mut configured, cwd) = (options.command.clone(), options.cwd.clone());
     let (tx, rx) = mpsc::channel::<Ev>();

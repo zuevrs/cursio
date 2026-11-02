@@ -2724,6 +2724,14 @@ pub fn fallback_omp_acp_command(command: &[String]) -> Option<Vec<String>> {
     replaced.then_some(out)
 }
 
+pub fn resumed_command(command: &[String], _session: &str) -> Vec<String> {
+    command.to_vec()
+}
+
+pub fn resume_flag_of(_command: &[String]) -> Option<String> {
+    None
+}
+
 #[derive(Clone)]
 enum HostToolBackend {
     Cursio(std::sync::Arc<crate::mcp::Server>),
@@ -3022,6 +3030,10 @@ impl Default for OmpRpcBridge {
 
 #[allow(clippy::wrong_self_convention)]
 impl OmpRpcBridge {
+    pub fn for_command(_command: &[String]) -> OmpRpcBridge {
+        OmpRpcBridge::new()
+    }
+
     pub fn new() -> OmpRpcBridge {
         OmpRpcBridge {
             session_id: "omp-rpc-1".to_string(),
