@@ -163,19 +163,16 @@ impl ChatView {
         Some(rich::todos_drawer(&phases, self.todos_open, moving, self.theme, &self.mono, &cx.entity().downgrade()))
     }
 
-    /// Collapsible Subagents Roster bar/popover above the composer (`chat-subagents-pill` / `chat-subagents-roster`) when `ChatLog.subagents` is non-empty.
+    /// Collapsible Subagents Roster bar/popover above the composer (`chat-subagents-pill` / `chat-subagents-roster`) while a turn goes on and
+    /// `ChatLog.subagents` is non-empty, and after it only while one of them is at work (`chat::roster_shown`).
     pub(super) fn subagents_roster(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let mut agents = self
+        let (mut agents, working) = self
             .terminal
             .read(cx)
             .chat()
-            .map(|log| log.subagents.clone())
+            .map(|log| (log.subagents.clone(), log.working.is_some()))
             .unwrap_or_default();
-        if agents.is_empty() {
-            forget_named("chat-subagents-");
-            forget_named("chat-subagent-");
-            return None;
-        }
+        // What a person stopped is stopped here before the roster is asked whether anything is at work: jobs that were all cancelled go with the turn.
         for sub in &mut agents {
             if self.cancelled_subagents.contains(&sub.id) {
                 sub.status = crate::acp::plan::AgentStatus::Aborted;
@@ -183,6 +180,11 @@ impl ChatView {
                     glance.tool = None;
                 }
             }
+        }
+        if !chat::roster_shown(&agents, working) {
+            forget_named("chat-subagents-");
+            forget_named("chat-subagent-");
+            return None;
         }
         if !self.subagents_open {
             forget_named("chat-subagents-roster");

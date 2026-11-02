@@ -1104,6 +1104,14 @@ pub fn plan_at_work_in(items: &[Item], history: usize) -> Option<usize> {
     items[from..].iter().rposition(|item| matches!(item, Item::Plan(_))).map(|at| from + at)
 }
 
+/// Whether the roster of subagents is up over the field: while a turn goes on it says how they came out, and after it only while one of them is at
+/// work (a job that the agent says runs on its own). A roster of subagents that all ended is a list of what is over, and a turn that is over has no
+/// use for it (b631: it stayed for ever, with the pill that says `Subagents 2/2 running`, when the agent never said that they ended).
+pub fn roster_shown(subagents: &[crate::acp::plan::Subagent], working: bool) -> bool {
+    use crate::acp::plan::AgentStatus::{Pending, Running};
+    (working && !subagents.is_empty()) || subagents.iter().any(|sub| matches!(sub.status, Pending | Running))
+}
+
 impl Tool {
     /// What `describe` says of the child agents beside a call: the call it is a step of (` in t1`), the kind of child it starts (` as
     /// Explore`) and what it was given (` (query: x)`). Nothing for a call that has none of them.
@@ -1125,6 +1133,12 @@ impl Tool {
     /// its card has all of what it printed.
     pub fn whole_lines(&self) -> (usize, usize) {
         count_lines(&self.whole)
+    }
+
+    /// Whether the call starts a child agent: of the kind that says so (see `acp::child`), or naming the agent that it starts. The rule is the log's own, since
+    /// the end of a turn asks it (`ChatLog::settle_children`) in a build that has no window; the rows of the window ask it through `chat_tools::starts_child`.
+    pub fn starts_child(&self) -> bool {
+        self.kind == crate::activity::SUBAGENT || self.agent.is_some()
     }
 }
 
@@ -1297,6 +1311,9 @@ pub struct ChatLog {
     pub todos_from: usize,
     /// The subagents that the agent runs and ran (see `Event::Subagents`).
     pub subagents: Vec<crate::acp::plan::Subagent>,
+    /// The subagents that the window stopped because nobody said their end (`stop_subagents`), as the agent last told each of them: a roster that is told
+    /// again with one of them as it was is not a word that it goes on, and it stays stopped; a roster that says more of it is taken.
+    pub stopped_subagents: Vec<crate::acp::plan::Subagent>,
     /// The goal the agent works towards across turns (`omp --mode rpc`: `Event::Goal`).
     pub goal: Option<Goal>,
     /// Latest composer prefill `(seq, text)` requested by an extension (`Event::EditorText`).
@@ -1997,12 +2014,16 @@ impl ChatLog {
             }
             Event::Done { how, words, secs } => {
                 self.working = None;
+                let (from, apart) = (self.after_footer(), self.jobs_apart());
                 if how != How::Fine {
                     self.give_up_asks();
                     // A turn that was cut ends what it had at work; one that ended well leaves what the agent says it still runs to its own word.
-                    let (from, apart) = (self.after_footer(), self.jobs_apart());
                     self.settle_tools(from, &apart);
                 }
+                // A child of the turn that nobody said the end of is not at work when the turn is over, whichever way it ended: the agent that says a
+                // roster says its end when it has one, and the call that began a child is all that another agent says (b631).
+                self.stop_subagents(false);
+                self.settle_children(from, &apart);
                 self.add(Item::Footer { how, words, secs });
             }
             // The same notice, as `translate_event_to_chat` words it (a note with no brackets), reads the same.
@@ -2021,6 +2042,7 @@ impl ChatLog {
                 self.give_up_asks();
                 // Nothing more is told of what was at work, not even of a command that the agent kept after a good end of its turn.
                 self.settle_tools(0, &[]);
+                self.stop_subagents(true);
             }
             Event::Login { on } => self.login = on,
             Event::Resumed { loaded, told } => {
@@ -2028,6 +2050,9 @@ impl ChatLog {
                 // What was told until now is the session's own history; what waits for its turn at the end is not told, it was typed here.
                 if loaded {
                     self.history = self.tail();
+                    // What an agent replays of a session says its subagents as they were when they began: none of them runs in this program.
+                    self.stop_subagents(true);
+                    self.settle_children(0, &[]);
                     // A list of to-dos that the replay told is of the last turn it replayed: the agent does not say in which it told it, and the
                     // replay has no footers to say where one turn ends and the next begins (`run_of`).
                     if !self.todos.is_empty() {
@@ -2045,7 +2070,18 @@ impl ChatLog {
                 };
                 self.todos = phases;
             }
-            Event::Subagents { items } => {
+            Event::Subagents { mut items } => {
+                // A subagent that was stopped because nobody said its end, and that the agent tells again exactly as it told it, is not alive for that: it
+                // stays stopped. One that says more (a step, its end) is taken for what it says.
+                for sub in &mut items {
+                    if let Some(at) = self.stopped_subagents.iter().position(|was| was.id == sub.id) {
+                        if self.stopped_subagents[at] == *sub {
+                            sub.status = crate::acp::plan::AgentStatus::Aborted;
+                        } else {
+                            self.stopped_subagents.remove(at);
+                        }
+                    }
+                }
                 for sub in &items {
                     if let Some(parent_id) = sub.parent_call.as_deref() {
                         let child_id = format!("{parent_id}:{}", sub.id);
@@ -2587,6 +2623,43 @@ impl ChatLog {
         }
     }
 
+    /// The subagents that the roster says are at work, when nothing more can be said of them: the turn that began them is over (`all` is false: a job
+    /// that the agent says runs on its own goes on), or the program that would say their end is gone or the session was only read (`all`). Each is
+    /// marked as stopped, never as completed: nobody said that it was. What the agent last told of it is kept (`stopped_subagents`), so that a roster
+    /// told again with it unchanged does not start it again.
+    fn stop_subagents(&mut self, all: bool) {
+        use crate::acp::plan::AgentStatus::{Aborted, Pending, Running};
+        for sub in &mut self.subagents {
+            if matches!(sub.status, Pending | Running) && (all || !sub.detached) {
+                self.stopped_subagents.push(sub.clone());
+                sub.status = Aborted;
+            }
+        }
+    }
+
+    /// The calls of the items from `from` on that began a child, and the steps that a child made, and were never told as ended, are not at work once
+    /// their turn is over, however it ended: it is the one thing that an agent with no roster says of a child, and a call that is at work for ever is a
+    /// wheel that turns for ever in the rail and keeps the agent awake. The ones named in `keep` (the rows of jobs that run on) and the steps of the
+    /// call that began a job are left at work; a word that comes later (`ToolEnded`) is still taken.
+    fn settle_children(&mut self, from: usize, keep: &[String]) {
+        // The calls that began a job: the steps that name one of them as their call are the job's, and go on with it.
+        let of_jobs: Vec<String> = self
+            .subagents
+            .iter()
+            .filter(|sub| sub.detached && matches!(sub.status, crate::acp::plan::AgentStatus::Pending | crate::acp::plan::AgentStatus::Running))
+            .filter_map(|sub| sub.parent_call.clone())
+            .collect();
+        for item in self.items.iter_mut().skip(from) {
+            if let Item::Tool(tool) = item
+                && tool.state == ToolState::Running
+                && !keep.contains(&tool.id)
+                && (tool.starts_child() || tool.parent.as_ref().is_some_and(|call| !of_jobs.contains(call)))
+            {
+                tool.state = ToolState::Stopped;
+            }
+        }
+    }
+
     /// Brings what `Scans` keeps of the questions up to the items: each item is looked at once, and what `forget` gave back is looked at again.
     fn note_asks(&mut self) {
         let len = self.items.len();
@@ -2854,9 +2927,11 @@ mod scans_tests;
 
 #[cfg(test)]
 mod news_tests;
-// It reads what the window builds (`chat_tools`: the strip), so a build with no window has no use for it.
+// These two read what the window builds (`chat_tools`: the strip, the tree of the calls), so a build with no window has no use for them.
 #[cfg(all(test, feature = "gui"))]
 mod turn_rule_tests;
+#[cfg(all(test, feature = "gui"))]
+mod subagent_end_tests;
 
 #[cfg(test)]
 mod tests {

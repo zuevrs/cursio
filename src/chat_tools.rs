@@ -531,9 +531,9 @@ impl Tree {
     }
 }
 
-/// Whether a call starts a child agent.
+/// Whether a call starts a child agent (the rule is the log's: `Tool::starts_child`).
 pub fn starts_child(tool: &Tool) -> bool {
-    tool.kind == SUBAGENT || tool.agent.is_some()
+    tool.starts_child()
 }
 
 /// What the steps of a call that started a child came to.
