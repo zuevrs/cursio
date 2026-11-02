@@ -135,7 +135,7 @@ fn a_bridge_that_began_in_the_session_asks_for_its_messages_and_its_state_and_te
         matches!(told.as_slice(), [Message::Notice { params, .. }] if params["sessionId"] == ASKED),
         "the engine hears the rows under the id it asked for, or it throws them away: {told:?}"
     );
-    // Asked for again, in a bridge that has been through the start, an id is no longer what omp began in.
+    // Asked for again, the same session is no switch either: the bridge is in it.
     let again = bridge.from_engine(&load.to_string()).0;
     assert!(again.iter().all(|line| !line.contains("\"switch_session\"")), "{again:?}");
 }
@@ -155,6 +155,9 @@ fn the_flag_is_put_after_the_mode_once_and_never_beside_a_flag_of_the_same_kind_
     for odd in ["", "-x", "a b", "a/b", "../x"] {
         assert_eq!(resumed_command(&plain, odd), plain, "{odd:?}");
     }
+    // A file is named by its whole path, a blank in it (a person's folder may have one) or not: it is one word of the command.
+    let file = "/Users/a b/.omp/agent/sessions/--work--/2026-11-02T10-00-00-000Z_abc.jsonl";
+    assert_eq!(resumed_command(&plain, file), strings(&["omp", "--mode", "rpc", "--resume", file]));
     // Where it stands among other flags: right after the mode, before whatever follows.
     let more = strings(&["omp", "--mode", "rpc", "--model", "m", "--no-skills"]);
     assert_eq!(resumed_command(&more, "abc"), strings(&["omp", "--mode", "rpc", "--resume", "abc", "--model", "m", "--no-skills"]));

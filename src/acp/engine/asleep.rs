@@ -115,6 +115,7 @@ impl Engine {
         let back = self.look.dim(&format!("{} is back", self.who));
         self.note(out, &back);
         self.enter(Phase::Idle);
+        self.instructions_begin();
         for (id, value) in wanted {
             self.change(&id, &value, out);
         }

@@ -2325,3 +2325,5 @@ mod tests;
 mod project_tests;
 #[cfg(test)]
 mod scope_words_tests;
+#[cfg(test)]
+mod visible_tests;

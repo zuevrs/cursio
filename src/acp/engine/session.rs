@@ -82,7 +82,22 @@ impl Engine {
 
     /// Whether omp, started in the session that this Thread was asked to go back to, has printed that it does not have it.
     pub(crate) fn omp_lacks_session(&self) -> bool {
-        false
+        self.opts.omp_rpc
+            && self.opts.resume.is_some()
+            && self.before_session()
+            && self.first_printed.iter().chain(self.log.iter()).any(|line| is_session_not_found_line(line))
+    }
+
+    /// What a Thread says of a session that the agent does not have: the words of every agent's failed `session/load`, which `chat_states` reads as `no session`.
+    fn no_session_words(&self, asked: &str) -> String {
+        let name = self.vendor().map_or_else(|| self.who.clone(), |card| card.display_name.to_string());
+        format!("no session: {name} does not have the session {asked}")
+    }
+
+    /// The words that end a Thread whose omp said it does not have the session it was started in, and none where it did not say so.
+    pub(super) fn session_missing_words(&self) -> Option<String> {
+        let asked = self.opts.resume.as_deref().filter(|_| self.omp_lacks_session())?;
+        Some(self.no_session_words(asked))
     }
 
     /// Switches an `omp --mode rpc` engine that ended before answering its first request onto the `omp acp`
@@ -529,8 +544,8 @@ impl Engine {
             return;
         };
         if let Some(asked) = self.resume_began_another(&result) {
-            let name = self.vendor().map_or_else(|| self.who.clone(), |card| card.display_name.to_string());
-            return self.fatal(format!("no session: {name} does not have the session {asked}"), out);
+            let words = self.no_session_words(&asked);
+            return self.fatal(words, out);
         }
         // The last of what the user said that was told again is whole now.
         for draw in self.transcript.whole_asked() {
@@ -594,6 +609,11 @@ impl Engine {
             self.note(out, &hint);
         }
         self.restore_queue(out);
+        // The files that the agent reads when a session begins are as it has read them now. A session opened in a Thread that is up (`swap`) keeps what the
+        // program began with.
+        if self.swap.is_none() {
+            self.instructions_begin();
+        }
         self.enter(Phase::Idle);
         if self.hold_for_side(out) {
             return;
@@ -1198,4 +1218,11 @@ impl Engine {
         }
         self.changed(&change.id, &change.before, &change.value, Ok(result), out);
     }
+}
+
+/// omp's own line for a session it does not have, as the engine keeps it (`Ev::Log`: inert, redacted, cut): `Error: Session "ID" not found. Run ...`.
+/// Any other line that begins `Error:` (a model that is not there, a file that cannot be read) is not it.
+fn is_session_not_found_line(line: &str) -> bool {
+    let line = line.trim();
+    line.starts_with("Error: Session \"") && line.contains("\" not found")
 }

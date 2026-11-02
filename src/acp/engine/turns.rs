@@ -121,6 +121,7 @@ impl Engine {
         if announce {
             self.window(out, chat::Event::User { text: prompt.text.clone(), queued: false, files: prompt.files.clone() });
         }
+        self.instructions_look(out);
         self.window(out, chat::Event::Started);
         self.cancelling = None;
         self.cancel_said = false;
@@ -1119,6 +1120,14 @@ impl Engine {
         // The door was for the process that ended, and what the tool that asks the person held for it is no longer asked for.
         self.doorway.shut();
         self.end_held(true, out);
+        // omp that was started in a session it does not have says so on its error output and ends within a tenth of a second: the Thread says it in plain
+        // words, once, and that line of omp's is not shown under them.
+        if let Some(words) = self.session_missing_words() {
+            self.log.clear();
+            self.first_printed.clear();
+            self.fatal(words, out);
+            return;
+        }
         let words = match code {
             Some(code) => format!("the agent ended (exit code {code})"),
             None => "the agent ended".to_string(),

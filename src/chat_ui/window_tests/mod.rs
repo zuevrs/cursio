@@ -290,3 +290,4 @@ mod msg_menu_keyboard;
 mod family_question_lines;
 mod line_clamp_kit;
 mod sticky_card_corners;
+mod instruction_note;

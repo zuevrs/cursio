@@ -911,7 +911,13 @@ pub(crate) fn say_failed_start(out: &mut impl Write, err: &mut impl Write, key: 
 }
 
 pub(super) fn command_to_start(options: &Options) -> Vec<String> {
-    crate::codex_bridge::wrap(&options.command, options.resume.as_deref())
+    let command = crate::codex_bridge::wrap(&options.command, options.resume.as_deref());
+    match options.resume.as_deref() {
+        // omp is started IN the session it is to go back to, by its own flag: its rpc has no way to open a session by its id once it runs
+        // (`omp_rpc::resumed_command`).
+        Some(session) if options.omp_rpc => super::omp_rpc::resumed_command(&command, session),
+        _ => command,
+    }
 }
 
 fn run(mut options: Options) -> i32 {
