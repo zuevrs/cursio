@@ -83,12 +83,13 @@ impl ChatView {
         self.family.fields.values().cloned().collect()
     }
 
-    /// How many of the panes that this chat started are at work or ask the person something now, and whether one of them asks: what the chip `Agents` of the
-    /// row over the field counts of them (a pane that is over, done or failed, has nothing to say there: the Sessions panel and the Board have it).
-    pub(super) fn family_counts(&self, cx: &App) -> (usize, bool) {
+    /// How many of the panes that this chat started are at work or ask the person something now, whether one of them asks, and whether the last start was
+    /// refused by the caps: what the chip `Agents` of the row over the field counts of them (a pane that is over, done or failed, has nothing to say there: the
+    /// Sessions panel and the Board have it; a refusal has, for it is the head of the card).
+    pub(super) fn family_counts(&self, cx: &App) -> (usize, bool, bool) {
         let bar = self.family.source.as_ref().map(|source| source(cx)).unwrap_or_default();
         let running = bar.kids.iter().filter(|kin| matches!(kin.look, Look::Working | Look::Waiting)).count();
-        (running, bar.asking() > 0)
+        (running, bar.asking() > 0, bar.refused.is_some())
     }
 
     fn toggle_family(&mut self, cx: &mut Context<Self>) {

@@ -191,6 +191,13 @@ impl ChatView {
         agents.iter().filter(|sub| !sub.status.is_over()).count()
     }
 
+    /// Whether the roster of subagents is shown (`chat::roster_shown`): a turn that goes on has it though every subagent in it has ended, to say how they
+    /// came out, and then the chip `Agents` has no count.
+    pub(super) fn subagents_listed(&self, cx: &App) -> bool {
+        let (agents, working) = self.roster_now(cx);
+        chat::roster_shown(&agents, working)
+    }
+
     /// The roster of the agents that this Thread's agent runs (`chat-subagents-pill` / `chat-subagents-roster`) while a turn goes on and
     /// `ChatLog.subagents` is non-empty, and after it only while one of them is at work (`chat::roster_shown`): the card of the chip `Agents`, open to
     /// its rows. Its head is the card's own and a press on it shuts the card.
