@@ -125,6 +125,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     },
     mcp_install: true,
     extension: None,
+    hook_words: super::hook_words::HookWords { runs_hook_command: true, session_start: &["SessionStart"], ..super::hook_words::HookWords::NONE },
 };
 
 /// What the words of a Claude Code start line mean for its power (`power`). In its default mode Claude asks before it changes anything
@@ -449,7 +450,9 @@ impl VendorHooks for ClaudeHooks {
     }
 }
 
-/// The same, as the command itself, rather than as it is written in JSON.
+/// The same, as the command itself, rather than as it is written in JSON. A test keeps it: `hooks::run_without_server` makes this line from the
+/// card's words, and a test says it is the one that was written out by hand.
+#[cfg(test)]
 pub const RUN_CLAUDE: &str = r#"[ -z "$CURSIO_BIN" ] || "$CURSIO_BIN" hook claude"#;
 
 /// The events of Claude Code that Cursio is told of: a turn begins and ends, a

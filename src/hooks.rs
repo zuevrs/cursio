@@ -18,24 +18,25 @@ use serde_json::Value;
 use std::io::Read as _;
 use std::path::PathBuf;
 
-pub use crate::vendors::claude::{RUN_CLAUDE, claude_settings};
-pub use crate::vendors::codex::{RUN_CODEX, codex_settings};
-pub use crate::vendors::cursor::{RUN_CURSOR, cursor_settings};
-pub use crate::vendors::gemini::{RUN_GEMINI, gemini_settings};
-pub use crate::vendors::grok::{RUN_GROK, grok_settings};
+pub use crate::vendors::claude::claude_settings;
+pub use crate::vendors::codex::codex_settings;
+pub use crate::vendors::cursor::cursor_settings;
+pub use crate::vendors::gemini::gemini_settings;
+pub use crate::vendors::grok::grok_settings;
 
+// The `RUN_*` lines are what `run_without_server` wrote out by hand before the cards said it; tests keep them to say the two are the same.
 #[cfg(test)]
-pub use crate::vendors::claude::{CLAUDE_EVENTS, claude};
+pub use crate::vendors::claude::{CLAUDE_EVENTS, RUN_CLAUDE, claude};
 #[cfg(test)]
-pub use crate::vendors::codex::{CODEX_EVENTS, CODEX_TIMEOUT, codex, codex_hook};
+pub use crate::vendors::codex::{CODEX_EVENTS, CODEX_TIMEOUT, RUN_CODEX, codex, codex_hook};
 #[cfg(test)]
-pub use crate::vendors::cursor::{CURSOR_EVENTS, cursor};
+pub use crate::vendors::cursor::{CURSOR_EVENTS, RUN_CURSOR, cursor};
 #[cfg(test)]
 pub use crate::vendors::dsh::dsh;
 #[cfg(test)]
-pub use crate::vendors::gemini::{GEMINI_EVENTS, GEMINI_TIMEOUT, gemini};
+pub use crate::vendors::gemini::{GEMINI_EVENTS, GEMINI_TIMEOUT, RUN_GEMINI, gemini};
 #[cfg(test)]
-pub use crate::vendors::grok::{GROK_EVENTS, grok};
+pub use crate::vendors::grok::{GROK_EVENTS, RUN_GROK, grok};
 
 /// What an agent's report has to say about it.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -797,20 +798,62 @@ fn turn_edge(verdict: &Verdict) -> Option<crate::checkpoint::Edge> {
     }
 }
 
+/// The card of the agent that a word names, by its key exactly (an alias or the name of its program is not a key).
+fn card_named(key: &str) -> Option<&'static crate::vendors::VendorSpec> {
+    let spec = crate::vendors::by_key(key)?.spec();
+    (spec.key == key).then_some(spec)
+}
+
+/// The card of an agent whose hooks run `cursio hook KEY` (`HookWords::runs_hook_command`), by the key.
+fn runs_hook_command(key: &str) -> Option<&'static crate::vendors::VendorSpec> {
+    card_named(key).filter(|spec| spec.hook_words.runs_hook_command)
+}
+
+/// The names `cursio hook` takes, in the order its words say them: the first five, `warp` (Warp's own way, which is no card) and dsh, which came
+/// after it, and then every other card that runs the command, in the order of the registry.
+pub(crate) fn hook_names() -> Vec<&'static str> {
+    const ORDER: &[&str] = &["claude", "codex", "gemini", "cursor", "grok", "warp", "dsh"];
+    let mut names: Vec<&'static str> =
+        ORDER.iter().copied().filter(|name| *name == "warp" || runs_hook_command(name).is_some()).collect();
+    for &vendor in crate::vendors::all() {
+        let spec = vendor.spec();
+        if spec.hook_words.runs_hook_command && !names.contains(&spec.key) {
+            names.push(spec.key);
+        }
+    }
+    names
+}
+
+/// What `cursio hooks WORD` hands to `cursio hook` when a report is piped to it: a name that command takes, or the name of an agent's program
+/// (`cursor-agent` for `cursor`).
+fn hook_key_of(word: &str) -> Option<&'static str> {
+    hook_names().into_iter().find(|name| *name == word).or_else(|| {
+        crate::vendors::all()
+            .iter()
+            .map(|vendor| vendor.spec())
+            .find(|spec| spec.hook_words.runs_hook_command && spec.tui_binary == word)
+            .map(|spec| spec.key)
+    })
+}
+
 /// `cursio hook claude`, `codex`, `warp`, `dsh` ...: what the agents run. They never
 /// fail the agent: outside Cursio, or with no server to tell, they do nothing.
 pub fn hook_command(args: &[String]) -> i32 {
     let (Some(agent), rest) = (args.first().map(String::as_str), args.get(1..).unwrap_or_default()) else {
-        eprintln!("usage: cursio hook claude|codex|gemini|cursor|grok|warp|dsh [report]\n  (the report is read from standard input unless given)");
+        eprintln!("usage: cursio hook {} [report]\n  (the report is read from standard input unless given)", hook_names().join("|"));
         return 2;
     };
     let vendor_hooks = match agent {
-        "claude" | "codex" | "gemini" | "cursor" | "grok" | "dsh" => crate::vendors::by_key(agent).and_then(|v| v.spec().hooks),
         "warp" => None,
-        other => {
-            eprintln!("cursio: no hook for `{other}`; there are claude, codex, gemini, cursor, grok, warp and dsh");
-            return 2;
-        }
+        other => match runs_hook_command(other) {
+            Some(spec) => spec.hooks,
+            None => {
+                let mut names = hook_names();
+                let last = names.pop().unwrap_or("warp");
+                eprintln!("cursio: no hook for `{other}`; there are {} and {last}", names.join(", "));
+                return 2;
+            }
+        },
     };
     let read = |report: &Value| match vendor_hooks {
         Some(hooks) => hooks.parse_hook_stdin(report),
@@ -882,23 +925,26 @@ fn outside_paths() -> Option<(String, String)> {
     plain(&socket).then_some((bin, socket))
 }
 
+/// What an agent is set to run when there is no server to name and no program that can be quoted: its pane's `CURSIO_BIN` or nothing, and for an
+/// agent that wants an object on standard output (`HookWords::wants_object`) the object, which is what the old `RUN_*` constants say.
+pub(crate) fn run_without_server(agent: &str) -> String {
+    if card_named(agent).is_some_and(|spec| spec.hook_words.wants_object) {
+        format!(r#"if [ -n "$CURSIO_BIN" ]; then "$CURSIO_BIN" hook {agent}; else echo '{{}}'; fi"#)
+    } else {
+        format!(r#"[ -z "$CURSIO_BIN" ] || "$CURSIO_BIN" hook {agent}"#)
+    }
+}
+
 /// What an agent is set to run: in a Cursio pane its `CURSIO_BIN` says what the pane's agent says; outside one, where
 /// a server is listening (a socket there, which is a test of one file), this very program does, for the agent that
 /// was started in iTerm. With no server, and no Cursio, it does nothing at all and succeeds, so that the same
-/// settings can be used everywhere. `agent` is `claude`, `codex`, `gemini`, `cursor` or `grok`.
+/// settings can be used everywhere. `agent` is the key of a card that runs `cursio hook`.
 pub fn run_for(agent: &str) -> String {
     let Some((bin, socket)) = outside_paths() else {
-        return match agent {
-            "claude" => RUN_CLAUDE.to_string(),
-            "codex" => RUN_CODEX.to_string(),
-            "gemini" => RUN_GEMINI.to_string(),
-            "cursor" => RUN_CURSOR.to_string(),
-            "grok" => RUN_GROK.to_string(),
-            other => format!(r#"[ -z "$CURSIO_BIN" ] || "$CURSIO_BIN" hook {other}"#),
-        };
+        return run_without_server(agent);
     };
     // Gemini CLI wants an object on standard output from whoever runs the command, and a hook says it.
-    let otherwise = if agent == "gemini" { " else echo '{}';" } else { "" };
+    let otherwise = if card_named(agent).is_some_and(|spec| spec.hook_words.wants_object) { " else echo '{}';" } else { "" };
     format!(
         r#"if [ -n "$CURSIO_BIN" ]; then "$CURSIO_BIN" hook {agent}; elif [ -S '{socket}' ] && [ -x '{bin}' ]; then '{bin}' hook {agent};{otherwise} fi"#
     )
@@ -917,12 +963,9 @@ pub(crate) fn is_session_start_for_hint(agent: &str, report: &Value) -> bool {
         return false;
     }
     let event = text(report, "hook_event_name");
-    let is_start = match agent {
-        "cursor" => matches!(event, Some("sessionStart" | "SessionStart")),
-        "claude" | "codex" | "gemini" => matches!(event, Some("SessionStart")),
-        "dsh" => matches!(event, Some("SessionStart")) || matches!(text(report, "event"), Some("session-start")),
-        _ => false,
-    };
+    let words = card_named(agent).map_or(crate::vendors::hook_words::HookWords::NONE, |spec| spec.hook_words);
+    let is_start = event.is_some_and(|event| words.session_start.contains(&event))
+        || words.session_start_event.is_some_and(|start| text(report, "event") == Some(start));
     if !is_start {
         return false;
     }
@@ -1013,11 +1056,10 @@ pub fn hooks_command(args: &[String]) -> i32 {
         return crate::install::command(verb, &args[1..]);
     }
     if args.len() == 1
-        && matches!(args[0].as_str(), "claude" | "codex" | "gemini" | "cursor" | "cursor-agent" | "grok" | "warp" | "dsh")
+        && let Some(agent) = hook_key_of(&args[0])
         && let Some(report) = piped_hook_report()
     {
-        let agent = if args[0] == "cursor-agent" { "cursor".to_string() } else { args[0].clone() };
-        return hook_command(&[agent, report]);
+        return hook_command(&[agent.to_string(), report]);
     }
     // How each agent stands here, a line each, for a window on another computer
     // to read (it changes nothing). The agents that are named after it are

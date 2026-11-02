@@ -126,6 +126,7 @@ pub const SPEC: VendorSpec = VendorSpec {
         noun: "plugins",
         when_read: "an OpenCode that is running reads its plugins when it starts",
     }),
+    hook_words: super::hook_words::HookWords::NONE,
 };
 
 /// What the words of an OpenCode start line mean for its power (`power`). It is at least `Safe`: its plan agent has the edit tools off

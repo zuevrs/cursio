@@ -130,3 +130,18 @@ fn c8_the_agents_the_palette_can_start_include_the_tenth_card() {
         assert_eq!(tenth.command, "tenth-agent", "its command is the card's own");
     });
 }
+
+#[test]
+fn c6_the_line_without_a_server_is_what_the_old_constants_said() {
+    use crate::hooks::{RUN_CLAUDE, RUN_CODEX, RUN_CURSOR, RUN_GEMINI, RUN_GROK};
+    let said = [("claude", RUN_CLAUDE), ("codex", RUN_CODEX), ("gemini", RUN_GEMINI), ("cursor", RUN_CURSOR), ("grok", RUN_GROK)];
+    for (agent, constant) in said {
+        assert_eq!(crate::hooks::run_without_server(agent), constant, "{agent}");
+    }
+}
+
+#[test]
+fn c6_the_names_cursio_hook_takes_are_the_ones_it_said_and_a_new_card_follows_them() {
+    assert_eq!(crate::hooks::hook_names(), ["claude", "codex", "gemini", "cursor", "grok", "warp", "dsh"]);
+    with_tenth(|| assert_eq!(crate::hooks::hook_names().last(), Some(&"tenth")));
+}

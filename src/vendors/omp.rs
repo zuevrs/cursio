@@ -116,6 +116,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     },
     mcp_install: true,
     extension: None,
+    hook_words: super::hook_words::HookWords::NONE,
 };
 
 /// What the words of an omp start line mean for its power (`power`). It is at least `Safe`: `--approval-mode always-ask` is one of the three

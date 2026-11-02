@@ -120,6 +120,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     },
     mcp_install: true,
     extension: None,
+    hook_words: super::hook_words::HookWords { runs_hook_command: true, session_start: &["SessionStart"], ..super::hook_words::HookWords::NONE },
 };
 
 /// What the words of a Codex start line mean for its power (`power`). Codex is at least `Safe`: its `read-only` mode "asks before edits or
@@ -439,7 +440,8 @@ impl VendorHooks for CodexHooks {
     }
 }
 
-/// What Codex is set to run: the same, for Codex.
+/// What Codex is set to run: the same, for Codex (kept by a test, see `RUN_CLAUDE`).
+#[cfg(test)]
 pub const RUN_CODEX: &str = r#"[ -z "$CURSIO_BIN" ] || "$CURSIO_BIN" hook codex"#;
 
 /// The events of Codex that Cursio is told of: a session begins and ends, a turn
