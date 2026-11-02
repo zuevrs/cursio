@@ -461,3 +461,28 @@ fn the_chips_that_do_not_fit_stand_behind_a_chip_that_says_how_many_and_its_card
     })
     .unwrap();
 }
+
+/// What is not drawn is not named. A script draws frame after frame and never clears what it knows (a test does, between its frames), so a card that was
+/// shut, and the chips that stood in the card of `+N`, must be taken out of what is known where they are not drawn: `ctl chat-foot-chip-agents` would press
+/// an empty place where the card was.
+#[gpui_kit::test]
+fn a_card_that_is_shut_and_the_chips_that_stood_in_it_are_no_longer_named(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, super::edit_and_revert::at_work_with_everything_over_the_card());
+    cx.update_window(handle, |_, window, cx| {
+        let listed = drawn_with_card(window, cx, &view, "chat-foot-chip-more", 360.0);
+        for name in ["chat-foot-card", "chat-foot-chip-agents", "chat-foot-chip-queue"] {
+            assert!(listed.contains_key(name), "{name} is drawn while the card of `+N` is open: {:?}", names_with(&listed, "chat-foot"));
+        }
+        // A second press on `+N` shuts the card. The frames that follow are drawn as a script draws them: nothing is cleared between them.
+        click_named(window, cx, "chat-foot-chip-more");
+        for _ in 0..3 {
+            window.render_frame(cx);
+        }
+        assert_eq!(view.read(cx).foot_open(), None, "a second press on `+N` shuts its card");
+        for gone in ["chat-foot-card", "chat-foot-chip-agents", "chat-foot-chip-queue"] {
+            assert!(crate::probe::drawn_of(gone).is_none(), "{gone} is not drawn now, and a script must not find it where it was");
+        }
+        assert!(crate::probe::drawn_of("chat-foot-chip-more").is_some(), "`+N` is in the row");
+    })
+    .unwrap();
+}
