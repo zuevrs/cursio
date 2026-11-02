@@ -57,7 +57,8 @@
 //!                     A scripted run never opens a native dialog, so the dialog waits for this step (a script says it after the click
 //!                     that asked, then waits for what the answer does)
 //! settingslibrary name fix   type into the form of Settings -> Library (`name`, `first` or `second` is the field)
-//! settingscatalogue line x   type into the form of an agent of your own, Settings -> Agents (`name`, `line` or `env`)
+//! settingscatalogue line x   type into the form of an agent of your own, Settings -> Agents (`name`, `line` or `env`), or into the search of
+//!                     `Find an agent` (`find`)
 //! settingsterminalcommand fish -l   type in the field of the Terminal command block, Settings -> Terminal (in place of what was there; `ctl terminal-command-use` is Use)
 //! dump /tmp/s.txt     the visible screen as text
 //! history /tmp/h.txt  how many lines of history each terminal holds (a tab in the background lets go of most)
@@ -1617,7 +1618,8 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                     }
                 }
                 "settingscatalogue" => {
-                    // `settingscatalogue name TEXT`, `line TEXT` or `env TEXT`: the fields of the form of an agent of your own.
+                    // `settingscatalogue name TEXT`, `line TEXT` or `env TEXT`: the fields of the form of an agent of your own; `find TEXT`: the search
+                    // of `Find an agent`.
                     let (which, text) = rest.split_once(' ').unwrap_or((rest, ""));
                     let (which, text) = (which.to_string(), unescape(text));
                     if let Ok(Some(view)) = shell.read_with(cx, |shell, _| shell.settings_view()) {
