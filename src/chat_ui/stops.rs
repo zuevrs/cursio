@@ -140,15 +140,27 @@ impl ChatView {
         cx.notify();
     }
 
+    /// Shuts the menu of a message and gives the keyboard back to where it was when the menu opened. A stop of a row that is no longer drawn (the list
+    /// draws only the rows in sight, and the menu may have been opened over one that was scrolled out of it since) is no place that a key can reach,
+    /// so the keyboard goes to the field instead and does not stay on a handle that no frame knows (`b486`).
     pub(super) fn close_msg_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.msg_menu.take().is_some() {
-            if let Some(focus) = self.msg_menu_return_focus.take() {
-                window.focus(&focus, cx);
-            } else {
-                window.focus(&self.focus, cx);
+            match self.msg_menu_return_focus.take() {
+                Some(focus) => {
+                    window.focus(&focus, cx);
+                    if self.is_a_stop(&focus) && crate::controls::stop_here(window).is_none() {
+                        window.focus(&self.focus, cx);
+                    }
+                }
+                None => window.focus(&self.focus, cx),
             }
             cx.notify();
         }
+    }
+
+    /// Whether `handle` is one of the stops that the conversation made for itself (`stop_handle`), as against the field or a place outside the Thread.
+    fn is_a_stop(&self, handle: &FocusHandle) -> bool {
+        self.stops.borrow().values().any(|stop| stop == handle)
     }
 
     /// Opens the context menu of the focused message in the thread when `ContextMenu` (`Shift-F10` / `Menu`) is pressed on it;
