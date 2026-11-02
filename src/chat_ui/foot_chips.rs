@@ -6,6 +6,12 @@
 //!
 //! The working line (`edge`) stands at the left end of the row while the row has chips, and on the card's top edge, half over it, as it always did, when it
 //! has none. A row with no chip has no height at all. The Thread asks something (`ask_dock`): the row is not drawn then.
+//!
+//! The row has no motion of its own: it takes its height from the box of the list in the frame in which its first chip comes and gives it back in the frame in
+//! which its last goes, as a strip did, and the Thread above gives way by the rule of the live line (`rest.rs`, `Room::give_up`): a pane with room does not move,
+//! a pane without room rises by the row's height in a glide of `Tempo::LEAVE`, and none moves where motion is not wanted. (A growth of its own made two moves of
+//! it, the row's and then the rows', and left a box of the old height under a card that came in its place: the card was drawn 20 points off where a script had
+//! just read it.)
 
 use super::cursor::Acts;
 use super::foot_row::{self, Chip, Dot, Facts, Hold, Kind, PlanFacts, Row, Slot};
@@ -15,8 +21,6 @@ use std::rc::Rc;
 
 /// What stands between the row and the card of the field: the row keeps this much air over it, as the pills did.
 const AIR: f32 = S2;
-/// How much room the row asks of the Thread when it has chips: the chips and the air under them. A row that goes shrinks to nothing from this.
-const ROW_ROOM: f32 = PILL + AIR;
 /// The most that a card is tall, and the least: it scrolls inside itself above the first, and gives up at the second where the pane has no more room.
 const CARD_MOST: f32 = 360.0;
 const CARD_LEAST: f32 = 96.0;
@@ -151,7 +155,7 @@ impl ChatView {
         }
         if row.is_empty() {
             forget_named("chat-foot-");
-            return Foot { row: self.foot_motion(None), pill };
+            return Foot { row: None, pill };
         }
         let chips: Vec<AnyElement> = row.chips.iter().map(|chip| self.chip_element(chip, open == Some(Slot::Chip(chip.kind)), &mut acts, cx)).collect();
         let more = row.more.map(|more| self.more_chip(more, open == Some(Slot::More), cx));
@@ -192,22 +196,7 @@ impl ChatView {
         // A hidden box is measured all the same, so the probe is told that it is drawn at nothing: that is how a test and a script see that it is not
         // there to be pressed.
         let row_el = crate::probe::with_opacity(if held_back { 0.0 } else { 1.0 }, (0.0, 0.0), row_el);
-        Foot { row: self.foot_motion(Some(row_el)), pill: None }
-    }
-
-    /// How the row comes and goes. Where motion is wanted the row grows from nothing to its height when its first chip comes, and the room that it held
-    /// gives back as an empty box that shrinks when its last goes: the Thread above moves ONCE, by the height of the row, and eased. Where it is not wanted
-    /// (a scripted run, reduced motion) nothing is started, and the row is as it ends up.
-    fn foot_motion(&self, row: Option<AnyElement>) -> Option<AnyElement> {
-        let tempo = widgets::Tempo::DRAWER;
-        let moving = self.looked("foot-row", row.is_some(), tempo);
-        match (row, moving) {
-            (Some(row), moving) => Some(motion::reveal(row, ("chat-foot-row-reveal", 0), moving, tempo)),
-            (None, Some(moving)) => Some(widgets::eased(true, div().h(px(ROW_ROOM)), ("chat-foot-gone", moving.epoch as usize), tempo.time, move |gap: Div, done| {
-                gap.h(px(ROW_ROOM * moving.way(done, tempo.curve)))
-            })),
-            (None, None) => None,
-        }
+        Foot { row: Some(row_el), pill: None }
     }
 
     /// One chip of the row: a count that opens its card (`Plan 3/7`, `Agents 2`, `Queue 2`, `Files 3`), or the pill that says how the folder stands, which

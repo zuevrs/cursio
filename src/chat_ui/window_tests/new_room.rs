@@ -682,9 +682,6 @@ fn a_suggested_file_stands_between_the_row_and_the_card_and_covers_neither_and_i
     cx.update_window(handle, |_, window, cx| {
         let rest = drawn(window, cx, 900.0, 800.0);
         view.update(cx, |view, cx| view.set_suggested_files(vec!["src/lib.rs".to_string()], cx));
-        // The row comes in over a fifth of a second of the motion clock: it is read when it has.
-        let _ = drawn(window, cx, 900.0, 800.0);
-        settle_the_row();
         let now = drawn(window, cx, 900.0, 800.0);
         let (row, chip, card) = (at(&now, "chat-new-folder"), at(&now, "chat-foot-chip-files"), at(&now, "chat-field"));
         assert!(bottom(row) <= chip.1 + 0.5, "the chip is under the row: {row:?} {chip:?}");
