@@ -350,6 +350,12 @@ pub enum RpcCommand {
         #[serde(rename = "credentialId")]
         credential_id: u64,
     },
+    /// `set_fast_mode`: turns fast mode on or off for the active model's family. omp answers `{enabled, active}`, and refuses a switch on that the
+    /// model cannot take ("Fast mode is unavailable for the current model."). It is what the Fast switch of a Thread sends: the switch is never a
+    /// `/fast` typed into a prompt, which a model could answer as words.
+    SetFastMode {
+        enabled: bool,
+    },
     /// `set_slow_mode`: the other way of `set_fast_mode`, for the `/slow` of omp's own screen.
     SetSlowMode {
         enabled: bool,
@@ -407,6 +413,7 @@ impl RpcCommand {
             RpcCommand::GetBtwHistory => "get_btw_history",
             RpcCommand::GetLogoutAccounts { .. } => "get_logout_accounts",
             RpcCommand::Logout { .. } => "logout",
+            RpcCommand::SetFastMode { .. } => "set_fast_mode",
             RpcCommand::SetSlowMode { .. } => "set_slow_mode",
             RpcCommand::AbortAndRestoreQueue => "abort_and_restore_queue",
         }
@@ -961,8 +968,6 @@ pub enum RpcEvent {
         fast_mode: Option<bool>,
         #[serde(rename = "serviceTier", default)]
         service_tier: Option<String>,
-        #[serde(rename = "activeMode", alias = "mode", default)]
-        active_mode: Option<String>,
     },
     #[serde(rename = "model_changed")]
     ModelChanged {
@@ -2346,15 +2351,20 @@ pub fn stats_to_chat_usage(stats: &Value, context_window: u64) -> Option<chat::E
     Some(chat::Event::Usage { used, size, cost })
 }
 
-/// Builds ACP `configOptions` for `mode` (`default|plan`), `model`, and `thinking` (`off|auto|minimal|low|medium|high|xhigh`) from RPC state.
-/// The session builds them with `build_config_options_with_mode`; this one, in the default mode, is what the tests ask.
+/// What a window is told when it asks for omp's Plan mode over rpc, where there is none (`fix170`): omp's RPC has no command that enters it, because it
+/// is a mode of omp's own screen, and a `/plan` that was sent as a prompt in its place went to the model as words.
+pub const PLAN_IS_IN_ITS_OWN_SCREEN: &str = "omp's Plan mode is in its own screen, not in a Thread";
+
+/// Builds ACP `configOptions` for `model`, `thinking` (`off|auto|minimal|low|medium|high|xhigh`) and, where omp says it, the `fast` switch, from RPC state.
+/// There is NO `mode` among them, on purpose: omp's RPC has no command that enters or leaves its Plan mode, which belongs to omp's own screen, and a `/plan`
+/// that was sent as a prompt in its place went to the model as words (`fix170`). A window that is given no `mode` shows no Mode and offers no `/plan`.
+/// The session builds them with `build_config_options_of`; this one, with no `fast` switch, is what the tests ask.
 #[cfg(test)]
 pub fn build_config_options(current_model: &str, models: &[Value], thinking: ThinkingLevel, levels: &[ThinkingLevel]) -> Vec<Value> {
-    build_config_options_with_mode("default", current_model, models, thinking, levels, None)
+    build_config_options_of(current_model, models, thinking, levels, None)
 }
 
-fn build_config_options_with_mode(
-    current_mode: &str,
+fn build_config_options_of(
     current_model: &str,
     models: &[Value],
     thinking: ThinkingLevel,
@@ -2362,18 +2372,6 @@ fn build_config_options_with_mode(
     fast_mode: Option<bool>,
 ) -> Vec<Value> {
     let mut options = Vec::new();
-    let mode_val = if current_mode.eq_ignore_ascii_case("plan") { "plan" } else { "default" };
-    options.push(json!({
-        "id": "mode",
-        "name": "Mode",
-        "category": "mode",
-        "type": "select",
-        "currentValue": mode_val,
-        "options": [
-            {"value": "default", "name": "Default", "description": "Standard ACP headless mode"},
-            {"value": "plan", "name": "Plan", "description": "Read-only planning mode that drafts a plan to a markdown file before any code changes"}
-        ],
-    }));
     let mut model_choices: Vec<Value> = models
         .iter()
         .filter_map(|m| {
@@ -2478,19 +2476,10 @@ pub fn translate_acp_to_rpc(message: &Message, streaming: bool) -> Vec<RpcComman
                     .and_then(Value::as_bool)
                     .unwrap_or_else(|| matches!(value.trim().to_ascii_lowercase().as_str(), "true" | "on" | "1" | "yes"));
                 match config_id {
-                    "mode" => match value.trim().to_ascii_lowercase().as_str() {
-                        "default" | "plan" => vec![RpcCommand::Prompt {
-                            message: "/plan".to_string(),
-                            images: Vec::new(),
-                            streaming_behavior: None,
-                        }],
-                        _ => Vec::new(),
-                    },
-                    "fast" | "fast_mode" => vec![RpcCommand::Prompt {
-                        message: if bool_val { "/fast on".to_string() } else { "/fast off".to_string() },
-                        images: Vec::new(),
-                        streaming_behavior: None,
-                    }],
+                    // omp's RPC has no way to enter or leave its Plan mode: a `/plan` typed into a prompt is not handled by omp's own commands
+                    // (it is the screen's), so its model would be asked to answer the word. No command is the true answer (`fix170`).
+                    "mode" => Vec::new(),
+                    "fast" | "fast_mode" => vec![RpcCommand::SetFastMode { enabled: bool_val }],
                     "thinking" | "thought_level" => match ThinkingLevel::parse(value) {
                         Some(level) => vec![RpcCommand::SetThinkingLevel { level }],
                         None => Vec::new(),
@@ -2986,7 +2975,6 @@ fn mcp_result_to_host_tool_result(id: impl Into<String>, res: Value) -> HostTool
 #[derive(Debug)]
 pub struct OmpRpcBridge {
     pub session_id: String,
-    pub mode: String,
     pub model: String,
     pub models: Vec<Value>,
     pub thinking: ThinkingLevel,
@@ -3007,7 +2995,6 @@ pub struct OmpRpcBridge {
     pending_config_acp_id: Option<Value>,
     pending_thinking: Option<ThinkingLevel>,
     pending_model: Option<String>,
-    pending_mode: Option<String>,
     pending_fast: Option<bool>,
     pending_fork_acp_id: Option<Value>,
     pending_branch_turn: Option<usize>,
@@ -3038,7 +3025,6 @@ impl OmpRpcBridge {
     pub fn new() -> OmpRpcBridge {
         OmpRpcBridge {
             session_id: "omp-rpc-1".to_string(),
-            mode: "default".to_string(),
             model: String::new(),
             models: Vec::new(),
             thinking: ThinkingLevel::Medium,
@@ -3057,7 +3043,6 @@ impl OmpRpcBridge {
             pending_config_acp_id: None,
             pending_thinking: None,
             pending_model: None,
-            pending_mode: None,
             pending_fast: None,
             pending_fork_acp_id: None,
             pending_branch_turn: None,
@@ -3248,14 +3233,7 @@ impl OmpRpcBridge {
     }
 
     pub fn config_options(&self) -> Vec<Value> {
-        build_config_options_with_mode(
-            &self.mode,
-            &self.model,
-            &self.models,
-            self.thinking,
-            &self.thinking_levels,
-            self.fast_mode,
-        )
+        build_config_options_of(&self.model, &self.models, self.thinking, &self.thinking_levels, self.fast_mode)
     }
 
     /// Processes a JSON-RPC 2.0 line emitted by `Engine` (`Out::Agent`), returning `(rpc_lines_to_send, acp_messages_for_engine)`.
@@ -3336,33 +3314,19 @@ impl OmpRpcBridge {
                 }
                 "session/set_config_option" => {
                     let config_id = params.get("configId").or_else(|| params.get("id")).and_then(Value::as_str).unwrap_or_default().to_string();
-                    let val_str = params
-                        .get("value")
-                        .and_then(|v| v.as_str().map(str::to_string).or_else(|| v.as_bool().map(|b| b.to_string())))
-                        .unwrap_or_default();
+                    // No `mode` is offered (`build_config_options_of`), so this is a window or a script that asks for one all the same: omp is sent nothing,
+                    // least of all a prompt that its model would answer, and the answer says why.
                     if config_id == "mode" {
-                        let target_mode = match val_str.as_str() {
-                            "plan" => "plan",
-                            _ => "default",
-                        };
-                        if self.mode == target_mode {
-                            to_engine.push(Message::Response {
-                                id,
-                                result: Ok(json!({"configOptions": self.config_options()})),
-                            });
-                            return (to_rpc, to_engine);
-                        }
-                        self.pending_mode = Some(target_mode.to_string());
-                    } else if config_id == "fast" || config_id == "fast_mode" {
-                        let enabled = matches!(val_str.as_str(), "on" | "true" | "1");
-                        self.pending_fast = Some(enabled);
+                        to_engine.push(Message::Response {
+                            id,
+                            result: Err(Failure { code: -32602, message: PLAN_IS_IN_ITS_OWN_SCREEN.to_string(), data: None }),
+                        });
+                        return (to_rpc, to_engine);
                     }
                     self.pending_config_acp_id = Some(id.clone());
                     let cmds = translate_acp_to_rpc(&Message::Request { id: id.clone(), method, params }, self.streaming);
                     if cmds.is_empty() {
                         self.pending_config_acp_id = None;
-                        self.pending_mode = None;
-                        self.pending_fast = None;
                         to_engine.push(Message::Response {
                             id,
                             result: Ok(json!({"configOptions": self.config_options()})),
@@ -3371,6 +3335,8 @@ impl OmpRpcBridge {
                         for mut cmd in cmds {
                             if let RpcCommand::SetThinkingLevel { level } = &cmd {
                                 self.pending_thinking = Some(*level);
+                            } else if let RpcCommand::SetFastMode { enabled } = &cmd {
+                                self.pending_fast = Some(*enabled);
                             } else if let RpcCommand::SetModel { provider, model_id } = &mut cmd {
                                 if provider.is_empty()
                                     && let Some(found_prov) = self.models.iter().find_map(|m| {
@@ -3747,7 +3713,6 @@ impl OmpRpcBridge {
                         model,
                         thinking_level,
                         fast_mode,
-                        active_mode,
                         ..
                     } => {
                         if let Some(m) = model {
@@ -3758,9 +3723,6 @@ impl OmpRpcBridge {
                         }
                         if let Some(fm) = fast_mode {
                             self.fast_mode = Some(*fm);
-                        }
-                        if let Some(mode) = active_mode.as_deref().filter(|s| !s.is_empty()) {
-                            self.mode = mode.to_string();
                         }
                         to_engine.push(session_update_notice(
                             &self.session_id,
@@ -3917,14 +3879,6 @@ impl OmpRpcBridge {
             .and_then(Value::as_bool)
         {
             self.fast_mode = Some(fm);
-        }
-        if let Some(mode) = data
-            .get("activeMode")
-            .or_else(|| data.get("mode"))
-            .and_then(Value::as_str)
-            .filter(|s| !s.is_empty())
-        {
-            self.mode = mode.to_string();
         }
         if let Some(cw) = data
             .get("contextUsage")
@@ -4211,15 +4165,25 @@ impl OmpRpcBridge {
             | "set_follow_up_mode"
             | "set_auto_compaction"
             | "set_auto_compact"
-            | "set_auto_retry" => {
+            | "set_auto_retry"
+            | "set_fast_mode" => {
                 let req_thinking = self.pending_thinking.take();
                 let req_model = self.pending_model.take();
+                let req_fast = self.pending_fast.take();
                 if resp.success {
                     if let Some(tl) = req_thinking {
                         self.thinking = tl;
                     }
                     if let Some(m) = req_model {
                         self.model = m;
+                    }
+                    // omp says what the switch is now (`{enabled, active}`: `active` is whether the model uses it, which is not what the switch says);
+                    // what was asked is what it is only where omp said nothing.
+                    if resp.command == "set_fast_mode" {
+                        let told = resp.data.as_ref().and_then(|data| data.get("enabled")).and_then(Value::as_bool);
+                        if let Some(enabled) = told.or(req_fast) {
+                            self.fast_mode = Some(enabled);
+                        }
                     }
                     if let Some(data) = &resp.data {
                         self.apply_state(data);
@@ -4414,32 +4378,6 @@ impl OmpRpcBridge {
                 }
             }
             "prompt" => {
-                if let Some(acp_id) = self.pending_config_acp_id.take() {
-                    let req_mode = self.pending_mode.take();
-                    let req_fast = self.pending_fast.take();
-                    if resp.success {
-                        if let Some(m) = req_mode {
-                            self.mode = m;
-                        }
-                        if let Some(f) = req_fast {
-                            self.fast_mode = Some(f);
-                        }
-                        to_engine.push(Message::Response {
-                            id: acp_id,
-                            result: Ok(json!({"configOptions": self.config_options()})),
-                        });
-                    } else {
-                        to_engine.push(Message::Response {
-                            id: acp_id,
-                            result: Err(Failure {
-                                code: -32603,
-                                message: resp.error.unwrap_or_else(|| "config error".to_string()),
-                                data: None,
-                            }),
-                        });
-                    }
-                    return;
-                }
                 if !resp.success {
                     if let Some(acp_id) = self.pending_prompt_acp_id.take() {
                         to_engine.push(Message::Response {
@@ -5061,6 +4999,8 @@ mod tests {
             ),
             (RpcCommand::SetAutoCompact { enabled: true }, json!({"type": "set_auto_compaction", "enabled": true})),
             (RpcCommand::SetAutoRetry { enabled: false }, json!({"type": "set_auto_retry", "enabled": false})),
+            (RpcCommand::SetFastMode { enabled: true }, json!({"type": "set_fast_mode", "enabled": true})),
+            (RpcCommand::SetFastMode { enabled: false }, json!({"type": "set_fast_mode", "enabled": false})),
             (RpcCommand::AbortRetry, json!({"type": "abort_retry"})),
             (RpcCommand::Bash { command: "cargo test".into(), timeout: Some(30_000) }, json!({"type": "bash", "command": "cargo test", "timeout": 30_000})),
             (RpcCommand::AbortBash, json!({"type": "abort_bash"})),
@@ -5371,7 +5311,8 @@ mod tests {
             &mut engine, &mut bridge, &mut rpc_out, &mut chat_events,
         );
         assert!(chat_events.iter().any(|e| matches!(e, chat::Event::Hello { ready: true, .. })));
-        assert!(chat_events.iter().any(|e| matches!(e, chat::Event::Settings { items } if items.len() == 3)));
+        // The Thread is told a model and a thinking level, and no Mode: omp's RPC has no Plan mode to switch (fix170).
+        assert!(chat_events.iter().any(|e| matches!(e, chat::Event::Settings { items } if items.len() == 2 && items.iter().all(|item| item.id != "mode"))));
 
         // 2. Thinking level switch -> xhigh
         rpc_out.clear();
@@ -5809,7 +5750,7 @@ mod tests {
         assert_eq!(branch_msgs, json!({"type": "get_branch_messages"}));
         assert_eq!(RpcCommand::GetForkMessages.kind_name(), "get_branch_messages");
 
-        // 2. build_config_options includes mode (default/plan), model, and thinking with off & auto.
+        // 2. build_config_options includes model and thinking with off & auto, and NO mode: omp's RPC has no Plan mode to switch (fix170).
         let models = vec![json!({
             "provider": "anthropic",
             "id": "claude-sonnet-4-5",
@@ -5822,23 +5763,14 @@ mod tests {
             ThinkingLevel::Medium,
             &[ThinkingLevel::Off, ThinkingLevel::Low, ThinkingLevel::Medium, ThinkingLevel::High],
         );
-        assert_eq!(opts.len(), 3);
-        assert_eq!(opts[0]["id"], "mode");
-        assert_eq!(opts[0]["currentValue"], "default");
-        let mode_vals: Vec<&str> = opts[0]["options"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .filter_map(|o| o.get("value").and_then(Value::as_str))
-            .collect();
-        assert_eq!(mode_vals, vec!["default", "plan"]);
+        assert_eq!(opts.len(), 2);
 
-        assert_eq!(opts[1]["id"], "model");
-        assert_eq!(opts[1]["currentValue"], "anthropic/claude-sonnet-4-5");
+        assert_eq!(opts[0]["id"], "model");
+        assert_eq!(opts[0]["currentValue"], "anthropic/claude-sonnet-4-5");
 
-        assert_eq!(opts[2]["id"], "thinking");
-        assert_eq!(opts[2]["currentValue"], "medium");
-        let thinking_vals: Vec<&str> = opts[2]["options"]
+        assert_eq!(opts[1]["id"], "thinking");
+        assert_eq!(opts[1]["currentValue"], "medium");
+        let thinking_vals: Vec<&str> = opts[1]["options"]
             .as_array()
             .unwrap()
             .iter()
@@ -5859,7 +5791,7 @@ mod tests {
             ThinkingLevel::Off,
             &ThinkingLevel::ALL,
         );
-        let nr_thinking_vals: Vec<&str> = nr_opts[2]["options"]
+        let nr_thinking_vals: Vec<&str> = nr_opts[1]["options"]
             .as_array()
             .unwrap()
             .iter()
@@ -5867,7 +5799,8 @@ mod tests {
             .collect();
         assert_eq!(nr_thinking_vals, vec!["off", "auto"]);
 
-        // 3. config_update, model_changed, thinking_level_changed, session_info_update, notice round-trips.
+        // 3. config_update, model_changed, thinking_level_changed, session_info_update, notice round-trips. An `activeMode` that a frame names
+        // makes no Mode appear: omp's RPC has none to say, and a Mode that is not there cannot be switched (fix170).
         let mut bridge = OmpRpcBridge::new();
         let (_, to_eng) = bridge.from_rpc(
             r#"{"type":"config_update","model":{"provider":"anthropic","id":"claude-opus-4-6","name":"Claude Opus 4.6","reasoning":true},"thinkingLevel":"auto","fastMode":true,"activeMode":"plan"}"#,
@@ -5880,15 +5813,13 @@ mod tests {
                 assert_eq!(method, "session/update");
                 assert_eq!(params["update"]["sessionUpdate"], "config_option_update");
                 let cfg = params["update"]["configOptions"].as_array().unwrap();
-                assert_eq!(cfg.len(), 4);
-                assert_eq!(cfg[0]["id"], "mode");
-                assert_eq!(cfg[0]["currentValue"], "plan");
-                assert_eq!(cfg[1]["id"], "model");
-                assert_eq!(cfg[1]["currentValue"], "anthropic/claude-opus-4-6");
-                assert_eq!(cfg[2]["id"], "thinking");
-                assert_eq!(cfg[2]["currentValue"], "auto");
-                assert_eq!(cfg[3]["id"], "fast");
-                assert_eq!(cfg[3]["currentValue"], true);
+                assert_eq!(cfg.len(), 3);
+                assert_eq!(cfg[0]["id"], "model");
+                assert_eq!(cfg[0]["currentValue"], "anthropic/claude-opus-4-6");
+                assert_eq!(cfg[1]["id"], "thinking");
+                assert_eq!(cfg[1]["currentValue"], "auto");
+                assert_eq!(cfg[2]["id"], "fast");
+                assert_eq!(cfg[2]["currentValue"], true);
             }
             other => panic!("expected config_option_update notice, got {other:?}"),
         }
@@ -5938,14 +5869,14 @@ mod tests {
             panic!("expected notice session/update");
         }
 
-        // session/set_config_option for mode and fast sends /plan and /fast on|off
-        let (to_rpc, _) = bridge.from_engine(&request(
+        // session/set_config_option for mode sends omp nothing and says why; for fast it sends omp's own `set_fast_mode`, never a `/fast` prompt (fix170)
+        let (to_rpc, to_eng) = bridge.from_engine(&request(
             30,
             "session/set_config_option",
             json!({"sessionId": "omp-s99", "configId": "mode", "value": "default"}),
         ));
-        assert_eq!(to_rpc.len(), 1);
-        assert!(to_rpc[0].contains(r#""type":"prompt""#) && to_rpc[0].contains(r#""message":"/plan""#));
+        assert!(to_rpc.is_empty(), "{to_rpc:?}");
+        assert!(matches!(&to_eng[..], [Message::Response { result: Err(failure), .. }] if failure.message == PLAN_IS_IN_ITS_OWN_SCREEN), "{to_eng:?}");
 
         let (to_rpc, _) = bridge.from_engine(&request(
             31,
@@ -5953,7 +5884,7 @@ mod tests {
             json!({"sessionId": "omp-s99", "configId": "fast", "value": "false"}),
         ));
         assert_eq!(to_rpc.len(), 1);
-        assert!(to_rpc[0].contains(r#""type":"prompt""#) && to_rpc[0].contains(r#""message":"/fast off""#));
+        assert!(to_rpc[0].contains(r#""type":"set_fast_mode""#) && to_rpc[0].contains(r#""enabled":false"#) && !to_rpc[0].contains("prompt"), "{to_rpc:?}");
 
         // 4. 2-question ExtensionUiRequest::Ask -> elicitation/create (q0, q0__other, q1, q1__other) -> extension_ui_response round-trip.
         let (_, to_eng) = bridge.from_rpc(

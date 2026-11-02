@@ -815,8 +815,9 @@ pub enum Said {
     Cannot(String),
     /// A command of the agent's own screen, by its name.
     Away(&'static str),
-    /// A command of omp's own screen that the Thread has no answer for (`OMP_SCREEN_ONLY`): it is said where it is, and the person's words
-    /// stay in the field, since nothing was done with them (`Away` takes them out of the field, as a message that was sent).
+    /// A command of omp's own screen that the Thread has no answer for (`OMP_SCREEN_ONLY`, and `/plan` where omp over rpc has no mode to switch):
+    /// it is said where it is, and the person's words stay in the field, since nothing was done with them (`Away` takes them out of the field, as a
+    /// message that was sent).
     Held(&'static str),
     /// A command of the agent's own screen that has a window of its own here (`Sheet`), with the words after its name.
     Sheet(Sheet, String),
@@ -844,7 +845,16 @@ pub fn said(talk: &Talk, skills: &[Skill], text: &str) -> Said {
         if builtins(talk).contains(&which) && !(which.is_git() && talk.has(skills, name)) {
             return Said::Own(which, words.to_string());
         }
-        return if talk.has(skills, name) { Said::Agent } else { Said::Cannot(cannot(which, talk)) };
+        if talk.has(skills, name) {
+            return Said::Agent;
+        }
+        // omp has a Plan mode, and it is its screen's: omp over rpc has no command that enters it, so this Thread has no switch for it (`plan_switch`), and
+        // the word is not for omp's model, which would answer it as words (fix170). Said so, and held with the words and the files, as a command of omp's
+        // screen is. Before the Thread is ready it is not known whether it has the switch (`omp acp` does), so the common note says that.
+        if which == Builtin::Plan && talk.ready && talk.terminal() == Some(Product::Omp) {
+            return Said::Held("plan");
+        }
+        return Said::Cannot(cannot(which, talk));
     }
     // The windows that only tell take their exact name even where omp advertises it (`/session`, `/usage` and `/jobs` are notes of omp's own): omp's own
     // words are the window's last button. With words after the name (`/usage reset`) the command is omp's, as it always was.
@@ -1045,6 +1055,8 @@ pub fn tier3_action(product: Option<Product>, name: &str) -> Tier3Action {
 /// The quiet words for a command of the agent's screen that was typed in a thread (or chosen in it, where the agent has no screen).
 pub fn away_words(who: &str, name: &str, terminal: bool) -> String {
     match (terminal, who.is_empty()) {
+        // The one name that a Thread also seems to have, as a Mode that says Plan: it is said as it is, not as a list's command (fix170).
+        (true, false) if name == "plan" => format!("{who}'s Plan mode is in its own screen: Show Terminal opens it."),
         (true, _) => format!("/{name} is a screen of {who}'s terminal. Choose it from the / menu to open it."),
         (false, false) => format!("/{name} is not available in a Thread with {who}."),
         (false, true) => format!("/{name} is not available in a Thread."),
@@ -1216,6 +1228,8 @@ mod omp_door_tests;
 mod thread_tests;
 #[cfg(test)]
 mod git_words_tests;
+#[cfg(test)]
+mod omp_plan_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
