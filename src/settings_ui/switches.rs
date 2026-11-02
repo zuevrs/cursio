@@ -459,7 +459,7 @@ impl Source {
     fn on(self, config: &Config) -> bool {
         match self {
             Source::Row(row) => (row.on)(config),
-            Source::Cell(state, way) => config.notifications.cell(state, way),
+            Source::Cell(state, way) => config.notifications.cell(state, way, config.dock_badge_counts()),
         }
     }
 

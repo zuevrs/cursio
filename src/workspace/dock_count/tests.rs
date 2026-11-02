@@ -3,8 +3,10 @@
 //! tab that is only selected in a window that is away is not being looked at.
 
 use super::*;
+use crate::config::{Config, DockCounts};
 use crate::wire::{AgentState, PaneStatus};
 use crate::workspace::door_tests::{quiet_workspace, tab_of};
+use crate::workspace::float_window_tests::run;
 use crate::workspace::popover_kit::window;
 use gpui_kit::{AnyWindowHandle, TestAppContext};
 
@@ -48,9 +50,12 @@ fn says(cx: &mut TestAppContext, workspace: &Entity<Workspace>, pane: PaneId, st
     workspace.update(cx, |ws, _| ws.panes.get_mut(&pane).expect("the pane is there").attention = unseen);
 }
 
-/// How many tabs the badge would add, the window being in front or away.
+/// How many tabs the badge would add, the window being in front or away. Mended to the NEW fact (fix163, t2): the tabs are counted by the one
+/// rule (`config::grid::dock_number`, `Workspace::dock_standing`) and `unseen_done_tabs` is gone; this reads the number with no ask in the queue
+/// and the choice `waiting_and_done`, which is what build105 asked of the old function, so every assertion below is as it was.
 fn counted(cx: &mut TestAppContext, workspace: &Entity<Workspace>, window_active: bool) -> usize {
-    cx.update(|cx| workspace.read(cx).unseen_done_tabs(window_active, cx))
+    let config = Config { dock_badge_counts: Some(DockCounts::WaitingAndDone), ..Config::default() };
+    cx.update(|cx| crate::config::grid::dock_number(&workspace.read(cx).dock_standing(window_active, cx), &config.notifications, config.dock()))
 }
 
 #[gpui_kit::test]
@@ -140,5 +145,88 @@ fn a_window_with_no_tab_and_a_pane_that_went_count_nothing_and_do_not_panic(cx: 
     assert_eq!(counted(cx, &workspace, false), 0);
     workspace.update(cx, |ws, _| ws.tabs.clear());
     assert_eq!(counted(cx, &workspace, false), 0);
+    crate::notify::pretend_active(None);
+}
+
+// ---- fix163, t2: where a pane can stand besides its split, and a state that is not only Done ------------------------------------------------
+
+/// How many the badge would add with the settings file as `text` says it: the one rule over what the window holds.
+fn counted_by(cx: &mut TestAppContext, workspace: &Entity<Workspace>, window_active: bool, text: &str) -> usize {
+    let config = Config::parse(text).expect("the file is read");
+    cx.update(|cx| crate::config::grid::dock_number(&workspace.read(cx).dock_standing(window_active, cx), &config.notifications, config.dock()))
+}
+
+/// Pops the pane `id` out of its tab's split into a float over it.
+fn floated(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Workspace>, id: PaneId) {
+    assert!(run(cx, handle, workspace, |ws, window, cx| ws.pop_out(id, window, cx)), "pane {id} floated");
+}
+
+#[gpui_kit::test]
+fn a_float_is_a_pane_of_its_tab_and_what_ended_in_it_counts_with_the_tab_once(cx: &mut TestAppContext) {
+    let (_guard, handle, workspace) = three_tabs(cx);
+    floated(cx, handle, &workspace, 63);
+    // A NEW fact (fix163, t2): build105 read the panes of the split only, so an agent that ended in a float was never counted. A float is one
+    // of its tab's panes, as every other place that asks a tab which panes are its own already says.
+    says(cx, &workspace, 63, Some(AgentState::Done), true);
+    assert_eq!(counted(cx, &workspace, false), 1, "the agent in the float ended while nobody looked");
+    says(cx, &workspace, 62, Some(AgentState::Error), true);
+    assert_eq!(counted(cx, &workspace, false), 1, "the pane under it ended too: one tab, one count");
+    // The tab in front of a window in front is looked at, its floats with it.
+    workspace.update(cx, |ws, _| ws.active = 1);
+    assert_eq!(counted(cx, &workspace, true), 0, "the person is looking at the tab and its float");
+    assert_eq!(counted(cx, &workspace, false), 1, "and when the window is away nobody is");
+    crate::notify::pretend_active(None);
+}
+
+#[gpui_kit::test]
+fn a_pane_in_the_pile_is_a_unit_of_its_own_and_counts_until_it_is_dealt_back_and_looked_at(cx: &mut TestAppContext) {
+    let (_guard, handle, workspace) = three_tabs(cx);
+    says(cx, &workspace, 64, Some(AgentState::Done), true);
+    assert_eq!(counted(cx, &workspace, false), 1, "its tab holds it");
+    // The pane is the only one of its tab, so its tab goes to the pile with it: the pane is counted for itself, as a unit that no tab holds.
+    assert!(run(cx, handle, &workspace, |ws, window, cx| ws.park_pane(64, window, cx)), "the pane went to the pile");
+    assert_eq!(cx.update(|cx| workspace.read(cx).tabs.len()), 2, "its tab went with it");
+    assert_eq!(counted(cx, &workspace, false), 1, "the agent that ended is in the pile, and nobody has seen it end");
+    assert_eq!(counted(cx, &workspace, true), 1, "the pile is no tab that is looked at");
+    // A second pane in the pile is a second unit, not the same tab.
+    says(cx, &workspace, 61, Some(AgentState::Error), true);
+    assert!(run(cx, handle, &workspace, |ws, window, cx| ws.park_pane(61, window, cx)), "the pane at the front went to the pile too");
+    assert_eq!(counted(cx, &workspace, false), 2, "two cards, two units");
+    // Dealt back into the tab in front, the pane is one of that tab's panes and looked at with it.
+    assert!(run(cx, handle, &workspace, |ws, window, cx| ws.deal_back(64, window, cx)), "the card was dealt back");
+    assert_eq!(counted(cx, &workspace, true), 1, "the one that is still in the pile");
+    crate::notify::pretend_active(None);
+}
+
+#[gpui_kit::test]
+fn a_tab_at_work_is_counted_only_while_the_grid_says_the_badge_of_working_is_on(cx: &mut TestAppContext) {
+    let (_guard, _handle, workspace) = three_tabs(cx);
+    says(cx, &workspace, 64, Some(AgentState::Working), false);
+    says(cx, &workspace, 62, Some(AgentState::Working), false);
+    says(cx, &workspace, 63, Some(AgentState::Working), false);
+    assert_eq!(counted_by(cx, &workspace, false, ""), 0, "the badge of Working is off unless the file ticks it");
+    assert_eq!(counted_by(cx, &workspace, false, "[notifications]\nworking_badge = true\n"), 2, "two tabs are at work, one of them with two panes");
+    assert_eq!(counted_by(cx, &workspace, false, "dock_badge = false\n[notifications]\nworking_badge = true\n"), 0, "the master of the column wins");
+    // The tab that is being looked at is never counted, whatever the cell says.
+    assert_eq!(counted_by(cx, &workspace, true, "[notifications]\nworking_badge = true\n"), 2, "the tab in front is not one of the two: it holds nobody at work");
+    says(cx, &workspace, 61, Some(AgentState::Working), false);
+    assert_eq!(counted_by(cx, &workspace, true, "[notifications]\nworking_badge = true\n"), 2, "the one in front is looked at, and still not counted");
+    assert_eq!(counted_by(cx, &workspace, false, "[notifications]\nworking_badge = true\n"), 3, "with the window away it is");
+    crate::notify::pretend_active(None);
+}
+
+#[gpui_kit::test]
+fn the_same_tab_is_one_whatever_it_holds_and_the_choice_is_only_the_default_of_the_cells(cx: &mut TestAppContext) {
+    let (_guard, _handle, workspace) = three_tabs(cx);
+    says(cx, &workspace, 62, Some(AgentState::Done), true);
+    says(cx, &workspace, 63, Some(AgentState::Working), false);
+    // Not said: the choice makes the Error and Done cells, and Working stays off.
+    assert_eq!(counted_by(cx, &workspace, false, "dock_badge_counts = \"waiting\"\n"), 0);
+    assert_eq!(counted_by(cx, &workspace, false, "dock_badge_counts = \"waiting_and_done\"\n"), 1);
+    // Said: the cell wins whichever way the choice is.
+    assert_eq!(counted_by(cx, &workspace, false, "dock_badge_counts = \"waiting\"\n[notifications]\ndone_badge = true\n"), 1, "a cell that is ticked");
+    assert_eq!(counted_by(cx, &workspace, false, "dock_badge_counts = \"waiting_and_done\"\n[notifications]\ndone_badge = false\n"), 0, "a cell that is not");
+    // The tab holds a state of two cells that are on: it is counted once.
+    assert_eq!(counted_by(cx, &workspace, false, "dock_badge_counts = \"waiting_and_done\"\n[notifications]\nworking_badge = true\n"), 1, "one tab, two states, one count");
     crate::notify::pretend_active(None);
 }

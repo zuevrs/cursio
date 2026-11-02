@@ -198,7 +198,7 @@ impl Shell {
         });
         let folder = of_folder.as_ref().unwrap_or(general);
         (
-            grid::fires_in(grid::State::Needs, grid::Way::Banner, folder, self.config.dock_badge()),
+            grid::fires_in(grid::State::Needs, grid::Way::Banner, folder, self.config.dock()),
             grid::tone_in(grid::State::Needs, folder, general),
         )
     }

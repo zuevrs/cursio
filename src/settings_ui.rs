@@ -3360,12 +3360,18 @@ impl SettingsView {
         // The number on the Dock icon is its own switch, the master of the Badge column of the grid (the asks that wait stand ticked there as they
         // always counted): it does not depend on the banners.
         let dock = self.switch("dock-badge", self.config.dock_badge(), Pick::DockBadge, cx);
-        // What that number counts: the asks, or the asks and each tab whose agent ended while nobody looked (`build105`, t3).
+        // What that number counts: the asks, or the asks and each tab whose agent ended unseen (`build105`, t3). The choice is the default of the
+        // grid's Error and Done Badge cells, so it is lit only while the grid says what it says; while the two cells differ, or the file says one
+        // against it, no segment is lit and the line under the title says where the rest is told (`fix163`, `config::grid::counts_row`).
+        let counts_now = self.config.dock_counts_row();
         let counts = self.segments(
             "dock-badge-counts",
-            &[("Waiting", config::DockCounts::Waiting), ("Waiting and done", config::DockCounts::WaitingAndDone)],
-            self.config.dock_badge_counts(),
-            Pick::DockBadgeCounts,
+            &[
+                (notify_grid::DOCK_WAITING, Some(config::DockCounts::Waiting)),
+                (notify_grid::DOCK_WAITING_AND_DONE, Some(config::DockCounts::WaitingAndDone)),
+            ],
+            counts_now,
+            dock_counts_pick,
             cx,
         );
         let mut items = vec![
@@ -3383,7 +3389,7 @@ impl SettingsView {
             ),
             self.row(
                 "Dock badge counts",
-                "Done adds tabs that finished or failed unseen",
+                notify_grid::dock_counts_detail(counts_now),
                 "badge dock icon count number counts waiting done finished failed unseen tabs waiting_and_done",
                 counts,
             ),
@@ -3532,7 +3538,7 @@ impl SettingsView {
                     ("Dock badge", "The number on the Dock icon, for the states ticked under Badge".to_string(), "badge dock icon count number red asks waiting not in front", None),
                     (
                         "Dock badge counts",
-                        "Done adds tabs that finished or failed unseen".to_string(),
+                        notify_grid::DOCK_COUNTS_DETAIL.to_string(),
                         "badge dock icon count number counts waiting done finished failed unseen tabs waiting_and_done",
                         None,
                     ),
@@ -4394,6 +4400,11 @@ fn shortcut_name(which: Shortcut) -> &'static str {
         Shortcut::NextWaiting => "Next agent that waits",
         Shortcut::QuickEntry => "Quick Entry",
     }
+}
+
+/// What a press on a segment of the row `Dock badge counts` writes: the row's choices are `Some` (the row can also stand with no choice lit).
+fn dock_counts_pick(counts: Option<config::DockCounts>) -> Pick {
+    Pick::DockBadgeCounts(counts.unwrap_or_default())
 }
 
 /// A number of seconds, or that it is off.

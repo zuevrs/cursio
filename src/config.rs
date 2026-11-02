@@ -1358,7 +1358,8 @@ pub struct NotificationConfig {
     pub limit_reset: bool,
     // The grid of the page (`config::grid`): one switch for each state of an agent and each way of being told, named `STATE_WAY`.
     // `enabled` is the master of the banner cells and `dock_badge` of the badge cells; what each cell is when the file is silent is
-    // `grid::default_of`, which is what Cursio did before the grid.
+    // `grid::default_of`, which is what Cursio did before the grid, except for the Error and the Done Badge cells: those two are what
+    // `dock_badge_counts` makes them (`DockCounts::ended_too`), and a cell that the file says wins over that key.
     pub working_mark: bool,
     pub working_banner: bool,
     pub working_badge: bool,
@@ -1369,11 +1370,13 @@ pub struct NotificationConfig {
     pub needs_sound: bool,
     pub error_mark: bool,
     pub error_banner: bool,
-    pub error_badge: bool,
+    /// Said or not said: a file that does not say it has what `dock_badge_counts` makes it (`grid::NotificationConfig::cell`).
+    pub error_badge: Option<bool>,
     pub error_sound: bool,
     pub done_mark: bool,
     pub done_banner: bool,
-    pub done_badge: bool,
+    /// Said or not said, as `error_badge` is.
+    pub done_badge: Option<bool>,
     pub done_sound: bool,
 }
 
@@ -1398,11 +1401,11 @@ impl Default for NotificationConfig {
             needs_sound: default_of(State::Needs, Way::Sound),
             error_mark: default_of(State::Error, Way::Mark),
             error_banner: default_of(State::Error, Way::Banner),
-            error_badge: default_of(State::Error, Way::Badge),
+            error_badge: None,
             error_sound: default_of(State::Error, Way::Sound),
             done_mark: default_of(State::Done, Way::Mark),
             done_banner: default_of(State::Done, Way::Banner),
-            done_badge: default_of(State::Done, Way::Badge),
+            done_badge: None,
             done_sound: default_of(State::Done, Way::Sound),
         }
     }
@@ -1945,6 +1948,12 @@ impl DockCounts {
             DockCounts::Waiting => "waiting",
             DockCounts::WaitingAndDone => "waiting_and_done",
         }
+    }
+
+    /// Whether this choice adds the tabs that ended to the asks: it is what the Error and the Done Badge cells are where the file does not
+    /// say them (`grid::NotificationConfig::cell`), both on with `waiting_and_done` and both off with `waiting`.
+    pub fn ended_too(self) -> bool {
+        self == DockCounts::WaitingAndDone
     }
 }
 
@@ -3047,6 +3056,18 @@ impl Config {
         self.dock_badge_counts.unwrap_or_default()
     }
 
+    /// The two keys about the number on the Dock icon, as the cells of the grid are asked (`grid::fires_in`): the switch that is the master of
+    /// the Badge column, and the choice that is the default of its Error and its Done cell.
+    pub fn dock(&self) -> grid::Dock {
+        grid::Dock { badge: self.dock_badge(), counts: self.dock_badge_counts() }
+    }
+
+    /// What the row `Dock badge counts` of Settings can say now: the choice of `dock_badge_counts`, while the Error and the Done Badge cells
+    /// are what that choice makes them, and nothing while the grid or the file says something else (`grid::counts_row`).
+    pub fn dock_counts_row(&self) -> Option<DockCounts> {
+        grid::counts_row(&self.notifications, self.dock_badge_counts())
+    }
+
     /// Whether this line of the note is said when the note is (`tell_where` to `tell_sender`; the line that asks for a name is
     /// `agents_name_tabs`).
     pub fn tells(&self, line: crate::hint::Line) -> bool {
@@ -3761,7 +3782,9 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # something, error, done) a switch for each way of being told. mark is the dot or the ring on the tab
 # (it is always there), banner is a banner of the system (it needs enabled above), badge is the number
 # on the Dock icon (it needs dock_badge below; the number adds up what the badge cells say) and sound is a
-# short tone, while the window is away. What is written here is what Cursio does without the grid.
+# short tone, while the window is away. What is written here is what Cursio does without the grid. Of the
+# badge cells, error_badge and done_badge are not said until you say them: they are what dock_badge_counts
+# below makes them (off with "waiting", on with "waiting_and_done"), and a line here wins over that key.
 # working_mark = true
 # working_banner = false
 # working_badge = false
@@ -4013,7 +4036,9 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 
 # What that number counts. "waiting" is the agents that ask for you, as always. "waiting_and_done" adds
 # each tab whose agent finished or failed while you were away and that you have not looked at since,
-# until you do; the tab in front never counts. Needs dock_badge on.
+# until you do; the tab in front never counts. Needs dock_badge on. It is the default of two cells of
+# the grid ([notifications] error_badge and done_badge): off with "waiting", on with "waiting_and_done";
+# a cell that the file says wins.
 # dock_badge_counts = "waiting"
 
 # Once a day, when Cursio starts, it asks github.com which version of Cursio is the newest: one request
@@ -7046,3 +7071,6 @@ pub mod grid;
 
 #[cfg(test)]
 mod grid_tests;
+
+#[cfg(test)]
+mod dock_number_tests;

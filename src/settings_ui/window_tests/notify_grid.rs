@@ -61,7 +61,8 @@ fn a_press_on_a_cell_picks_its_key_the_other_way_round_from_what_it_shows_and_no
     let (picked, _listening) = listen(cx, &view);
     for state in STATES {
         for way in WAYS {
-            let shown = come.notifications.cell(state, way);
+            // Mended to the NEW fact (fix163, t2): a cell is asked with the choice of `dock_badge_counts`, which is what two of them are unsaid.
+            let shown = come.notifications.cell(state, way, come.dock_badge_counts());
             press_cell(cx, handle, &cell_name(state, way));
             assert_eq!(picked.borrow().last(), Some(&Pick::NotifyCell(state, way, !shown)), "{state:?} {way:?} is {shown}: a press turns it the other way");
         }

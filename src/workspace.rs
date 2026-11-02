@@ -348,7 +348,7 @@ mod palette_tab_tests;
 mod tab_naming;
 #[cfg(all(test, feature = "offscreen"))]
 mod tab_naming_tests;
-// The tabs that the Dock badge adds to the asks when `dock_badge_counts = waiting_and_done` (`build105`, t3).
+// What the tabs hold for the number on the Dock icon: the Badge cells of the grid are asked of it (`build105`, `build106`, `fix163`).
 mod dock_count;
 // The tabs that the list of what goes on keeps for a program that runs in them or ended in them unseen, when `activity_idle` is on
 // (`build117`, t1).
@@ -452,9 +452,6 @@ mod agent_terminal_tests;
 mod look_delete;
 #[cfg(all(test, feature = "offscreen"))]
 mod look_delete_tests;
-
-// How the panes stand, counted for the number on the Dock icon (`build106`).
-mod dock_standing;
 
 // The switches of the Terminal and Notifications pages as palette commands: `set bell` (`build106`, t3).
 mod setting_commands;

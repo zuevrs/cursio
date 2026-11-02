@@ -140,7 +140,7 @@ mod tests {
             set(&with(config.clone()));
             for state in STATES {
                 assert_eq!(shows(status_for(state)), state != off, "{state:?} with only {off:?} turned off");
-                assert_eq!(grid::fires_in(state, Way::Mark, &config, true), state != off);
+                assert_eq!(grid::fires_in(state, Way::Mark, &config, grid::Dock::default()), state != off);
             }
         }
         set(&Config::default());
