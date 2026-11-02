@@ -414,8 +414,12 @@ impl Engine {
                         self.window_works(out, self.doing.clone());
                     }
                 }
+                // What omp lists is what it holds behind its turn, and some of it is what this engine handed it: the messages that wait here (`omp/follow_up`),
+                // the ones it steered in, and the prompt of the turn it began while omp was at work on a turn that the Thread had not begun (the bridge sends
+                // that one as a follow-up, `streamingBehavior`, and omp lists it all the same). Those are shown already; only the rest came from elsewhere,
+                // and a message shown twice was the twin that a person saw in a Thread on 2026-11-01 (`fix170`, b620).
                 for msg in remote {
-                    if !self.queue.iter().any(|q| q.text == msg) && !self.steered.iter().any(|s| s == &msg) {
+                    if !self.queue.iter().any(|q| q.text == msg) && !self.steered.iter().any(|s| s == &msg) && !self.again.is_words(&msg) {
                         self.queue.push_back(Saying::words(msg.clone()));
                         self.window(out, chat::Event::User { text: msg, queued: true, files: Vec::new() });
                     }
