@@ -3,7 +3,6 @@
 //! (`text_system.rs`, `shape_text`), so a question that is a list of forty short lines had no wrap to count and stayed forty lines, in a row of the bar over the
 //! field. The family bar has its own height rule, `QUESTION_LINES` of `SUB_LINE`, which the question is cut to before it is laid out and held to by its box.
 
-use super::composer_and_bar::frames_of;
 use super::family_bar::QUESTION_LINES;
 use super::*;
 use crate::design::card as anatomy;
@@ -32,7 +31,8 @@ fn drawn(cx: &mut TestAppContext, bar: Bar, width: f32) -> Boxes {
             view.set_family_source(Rc::new(move |_| bar.clone()));
             cx.notify();
         });
-        frames_of(window, cx)
+        // The question stands in the card that the chip `Agents` of the row over the field opens (build125), so the card is opened first.
+        frames_with_card(window, cx, &view, "chat-foot-chip-agents")
     })
     .unwrap()
 }
