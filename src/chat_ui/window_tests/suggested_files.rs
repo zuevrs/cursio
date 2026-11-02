@@ -64,7 +64,8 @@ fn undo_all_drops_new_files_of_the_turn_from_suggestion_chips_and_pressing_a_van
     cx.update_window(handle, |_, window, cx| {
         window.resize(gpui_kit::size(px(860.0), px(760.0)));
         window.bounds_changed(cx);
-        let before = frames_of(window, cx);
+        // The offers are the card of the chip `Files` (build125): it is opened to see them.
+        let before = frames_with_card(window, cx, &view, "chat-foot-chip-files");
         // Before Undo all, both `created.rs` and `existing.rs` are on disk and offered as chips.
         assert!(before.contains_key("chat-suggest-file-0"), "missing chat-suggest-file-0 before Undo all");
         assert!(before.contains_key("chat-suggest-file-1"), "missing chat-suggest-file-1 before Undo all");
@@ -74,8 +75,9 @@ fn undo_all_drops_new_files_of_the_turn_from_suggestion_chips_and_pressing_a_van
         );
 
         // Undo all removes `created.rs` from disk and restores `existing.rs`.
+        // The press is away from the card, so it shuts it: the chip is still in the row, with one file now, and its card is opened again.
         click_named(window, cx, &revert);
-        let after = frames_of(window, cx);
+        let after = frames_with_card(window, cx, &view, "chat-foot-chip-files");
         assert!(!created.exists(), "created.rs was removed by Undo all");
         assert!(existing.exists(), "existing.rs stays on disk");
         assert_eq!(
@@ -174,7 +176,7 @@ fn home_folder_thread_draws_and_attaches_relative_suggested_file_chip(cx: &mut T
                 );
             });
 
-            let drawn = frames_of(window, cx);
+            let drawn = frames_with_card(window, cx, &view, "chat-foot-chip-files");
             assert_eq!(
                 view.read(cx).active_suggestions(cx).0,
                 vec![rel_path.to_string()],

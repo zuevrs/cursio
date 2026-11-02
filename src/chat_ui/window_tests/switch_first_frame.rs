@@ -97,7 +97,7 @@ fn a_message_said_in_the_first_frames_of_a_switch_waits_for_the_new_agent_and_go
     .unwrap();
     crate::widgets::advance_clock(Duration::from_millis(300));
     let later = settled(cx, handle, &view, 860.0, 700.0);
-    assert!(later.contains_key("chat-queued-strip"), "the strip over the field has it: {:?}", later.keys().collect::<Vec<_>>());
+    assert!(later.contains_key("chat-foot-chip-queue"), "the chip of the queue over the field has it: {:?}", later.keys().collect::<Vec<_>>());
     assert!(later.contains_key("chat-live-line"), "and the quiet line says that the agent starts, under the last row: {:?}", later.keys().collect::<Vec<_>>());
     cx.update_window(handle, |_, window, cx| {
         terminal.update(cx, |terminal, cx| {

@@ -62,7 +62,7 @@ fn when_every_agent_tells_the_head_says_the_sum_at_its_right_end_and_before_the_
             "family bar cost tip: Of the agents open now | lead $0.45 \u{b7} builder $0.31 \u{b7} reviewer $0.12 \u{b7} fixer $0.32",
             "the tip begins with what the sum is of, then who told what in the order they started"
         );
-        let boxes = frames_of(window, cx);
+        let boxes = frames_with_card(window, cx, &view, "chat-foot-chip-agents");
         let (pill, words, cost) = (boxes["chat-family-pill"], boxes["chat-family-words"], boxes["chat-family-cost"]);
         assert!((cost.0 + cost.2 - right_end_of(pill)).abs() <= 1.5, "the sum is the last thing before the chevron: {cost:?} in {pill:?}");
         assert!(words.0 + words.2 <= cost.0, "the words of the head end before the sum begins: {words:?} then {cost:?}");
@@ -82,7 +82,7 @@ fn when_some_do_not_tell_the_head_says_at_least_and_the_tip_says_not_told_for_ea
         assert!(said.iter().any(|line| line == "family bar cost: at least $0.54"), "{said:?}");
         let tip = said.iter().find(|line| line.starts_with("family bar cost tip: ")).expect("a tip");
         assert!(tip.ends_with("reviewer not told \u{b7} fixer not told"), "the two that said nothing are named, and are not priced: {tip}");
-        assert!(frames_of(window, cx).contains_key("chat-family-cost"), "the sum is drawn");
+        assert!(frames_with_card(window, cx, &view, "chat-foot-chip-agents").contains_key("chat-family-cost"), "the sum is drawn");
     })
     .unwrap();
 }
@@ -93,7 +93,7 @@ fn when_none_tells_nothing_is_drawn_and_the_sum_goes_when_the_family_stops_telli
     cx.update_window(handle, |_, window, cx| {
         size_to(window, cx, 900.0);
         tell(&view, bar_with(cost_of([Some(0.45), Some(0.09), None, None])), cx);
-        assert!(frames_of(window, cx).contains_key("chat-family-cost"), "the sum is drawn while two of the family tell");
+        assert!(frames_with_card(window, cx, &view, "chat-foot-chip-agents").contains_key("chat-family-cost"), "the sum is drawn while two of the family tell");
         // The two that told are closed: the pane of the family that is left says nothing, and there is no sum to say, not even $0.00.
         tell(&view, bar_with(cost_of([None, None, None, None])), cx);
         let said = view.read(cx).family_describe(cx);
@@ -118,7 +118,10 @@ fn a_thread_that_started_no_one_has_no_bar_and_no_sum_and_a_refusal_alone_has_no
         tell(&view, refused, cx);
         let said = view.read(cx).family_describe(cx);
         assert!(said.iter().all(|line| !line.starts_with("family bar cost")), "{said:?}");
-        assert!(!frames_of(window, cx).contains_key("chat-family-cost"));
+        // The refusal is not lost with the bar that said it: it is the chip `Agents` alone (build125), and its card has the head that says it.
+        let boxes = frames_with_card(window, cx, &view, "chat-foot-chip-agents");
+        assert!(!boxes.contains_key("chat-family-cost"), "no sum with the refusal");
+        assert!(boxes.contains_key("chat-family-pill"), "the head says the refusal: {:?}", names_with(&boxes, "chat-family"));
     })
     .unwrap();
 }
@@ -129,7 +132,7 @@ fn in_a_narrow_pane_the_words_of_the_head_are_cut_and_the_sum_stays_whole_at_the
     cx.update_window(handle, |_, window, cx| {
         tell(&view, bar_with(cost_of([Some(0.45), Some(0.09), None, None])), cx);
         size_to(window, cx, 900.0);
-        let wide = frames_of(window, cx);
+        let wide = frames_with_card(window, cx, &view, "chat-foot-chip-agents");
         // A chat pane of about 230 points, which is what a window of 560 leaves it beside the docks.
         size_to(window, cx, 230.0);
         let narrow = frames_of(window, cx);
@@ -150,7 +153,7 @@ fn the_sum_is_drawn_in_dark_and_in_light(cx: &mut TestAppContext) {
             view.update(cx, |view, cx| view.set_theme(Theme::new(appearance), cx));
             size_to(window, cx, 900.0);
             tell(&view, bar_with(cost_of([Some(0.45), Some(0.31), Some(0.12), Some(0.32)])), cx);
-            let boxes = frames_of(window, cx);
+            let boxes = frames_with_card(window, cx, &view, "chat-foot-chip-agents");
             assert!(boxes.contains_key("chat-family-cost"), "{appearance:?}: the sum is drawn");
             let said = view.read(cx).family_describe(cx);
             assert!(said.iter().any(|line| line == "family bar cost: $1.20"), "{appearance:?}: {said:?}");
@@ -184,6 +187,8 @@ fn pointing_at_the_sum_opens_a_tip_and_a_family_with_no_sum_has_nothing_to_point
     cx.update_window(handle, |_, window, cx| {
         size_to(window, cx, 900.0);
         tell(&view, bar_with(cost_of([Some(0.45), Some(0.31), None, None])), cx);
+        // The sum is in the card of the chip `Agents` (build125): it is opened, and the pointer rests on the sum in it.
+        let _ = frames_with_card(window, cx, &view, "chat-foot-chip-agents");
     })
     .unwrap();
     let tip_after_rest = |cx: &mut TestAppContext| {

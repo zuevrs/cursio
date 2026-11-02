@@ -3,7 +3,7 @@
 //! pointer, with the reason. A thumb or a trackpad finds 24 points, and no less; what is drawn may be smaller than that. No agent
 //! runs: the program of the pane is told by hand.
 
-use super::window_tests::chat_window;
+use super::window_tests::{chat_window, frames_with_card};
 use super::*;
 use crate::chat::Event;
 use gpui_kit::test::TestWindowExt as _;
@@ -15,7 +15,6 @@ pub(super) const NOT_PRESSED: &[(&str, &str)] = &[
     ("chat-footer-*", "the mark of a row's foot: it has no height, only a place"),
     ("chat-input", "the line of text inside the field: the field (chat-field, 75 high) takes the press and gives the keyboard to it"),
     ("chat-model-name", "the words inside the chip of the model (chat-model-picker, 28 high), which takes the press"),
-    ("chat-queued-divider", "a hairline between the strip and the field"),
     ("chat-said-*", "the words of an answer: text to read and to select, not a control"),
     ("chat-note-*", "a line of the window's own words: text to read"),
     ("chat-ended-line", "the line that says the session ended: text to read"),
@@ -102,6 +101,9 @@ fn every_named_control_of_a_thread_is_24_points_each_way_to_hit_or_is_not_one_to
         ];
         terminal.update(cx, |terminal, cx| terminal.hears(&running, cx));
         view.update(cx, |view, cx| view.sync(cx));
+        // The lines that wait are the card of the chip `Queue` over the field (build125): the chip is a control to press, and its card is opened first.
+        look(window, cx, "the chip of the messages that wait", &["chat-foot-chip-queue"], &mut misses);
+        let _ = frames_with_card(window, cx, &view, "chat-foot-chip-queue");
         look(window, cx, "messages that wait", &["queue-send-now-0", "queue-more-0", "queue-more-1"], &mut misses);
 
         // The three-dot button opens the list of what can be done with the message: its rows are the rows of a menu.

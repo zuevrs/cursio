@@ -62,6 +62,28 @@ pub(super) fn height_over_the_card(boxes: &Boxes) -> f32 {
     card.1 - top
 }
 
+/// The window at this width with the card of a chip open over the row: drawn, the chip pressed as a hand presses it (unless its card is up already: a
+/// second press would shut it), and drawn again. The plan, the helpers, the queued lines and the offered files are in a card that a chip opens
+/// (build125), so a test that looks into one opens it first, and a chip that is not in the row is the fault it says.
+pub(in crate::chat_ui) fn drawn_with_card(window: &mut Window, cx: &mut App, view: &Entity<ChatView>, chip: &str, width: f32) -> Boxes {
+    let boxes = drawn_at(window, cx, width);
+    assert!(boxes.contains_key(chip), "{chip} is in the row at {width}: {:?}", names_with(&boxes, "chat-foot"));
+    if view.read(cx).foot_open() != Some(chip) {
+        click_named(window, cx, chip);
+    }
+    drawn_at(window, cx, width)
+}
+
+/// The same where the window is the size that the test gave it (no resize): the frames drawn with the card of the chip open, which is pressed if it is not up.
+pub(in crate::chat_ui) fn frames_with_card(window: &mut Window, cx: &mut App, view: &Entity<ChatView>, chip: &str) -> Boxes {
+    let boxes = frames_of(window, cx);
+    assert!(boxes.contains_key(chip), "{chip} is in the row: {:?}", names_with(&boxes, "chat-foot"));
+    if view.read(cx).foot_open() != Some(chip) {
+        click_named(window, cx, chip);
+    }
+    frames_of(window, cx)
+}
+
 fn helper(id: &str, what: &str, status: AgentStatus) -> Subagent {
     Subagent {
         id: id.into(),

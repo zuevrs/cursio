@@ -24,8 +24,9 @@ fn ends() -> Vec<Event> {
     vec![Event::Done { how: How::Fine, words: "done".into(), secs: 2 }]
 }
 
+/// The roster is over the field as the chip `Agents` of the row (build125), which opens it: its card is shut here, so the chip is what says it is up.
 fn has_roster(boxes: &Boxes) -> bool {
-    boxes.contains_key("chat-subagents-pill")
+    boxes.contains_key("chat-foot-chip-agents")
 }
 
 #[gpui_kit::test]

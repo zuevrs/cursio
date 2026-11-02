@@ -1,7 +1,7 @@
-//! The strip over the field, the cap of what docks to the card, in the one anatomy of the cards (`design::card`): a card has no line inside
-//! it, so the strip is its rows and nothing else. The line between the goal and the plan, and the divider at the end of an open plan or of a
-//! goal alone, are gone; how far the plan has come stays, because it is a measure. Each is read in a Dark look and in a Light one, with the
-//! exact boxes of the probe (`drawn_of`): a line of one point is smaller than the whole points of the dump.
+//! The card of the plan over the field (a chip of the row opens it; before build125 it was the strip that capped what docked to the card), in the one
+//! anatomy of the cards (`design::card`): a card has no line inside it, so it is its rows and nothing else. The line between the goal and the plan, and
+//! the divider at the end of an open plan or of a goal alone, are gone; how far the plan has come stays, because it is a measure. Each is read in a Dark
+//! look and in a Light one, with the exact boxes of the probe (`drawn_of`): a line of one point is smaller than the whole points of the dump.
 
 use super::*;
 
@@ -45,14 +45,11 @@ fn at_work(goal: bool, plan: bool) -> Vec<Event> {
 /// How far the plan has come is a line of this many points under the plan's head (`plan_lines`).
 const METER: f32 = 2.0;
 
-/// The strip over the field with this goal and this plan, shut and open, in both looks: its rows and nothing else.
+/// The card over the field with this goal and this plan, in both looks: its rows and nothing else. Shut it is a chip and nothing of the card is drawn.
 fn is_its_rows(cx: &mut TestAppContext, goal: bool, plan: bool) {
     let (_guard, handle, _terminal, view) = chat_window(cx, true, at_work(goal, plan));
     for appearance in [Appearance::Dark, Appearance::Light] {
         for open in [false, true] {
-            if !plan && open {
-                continue;
-            }
             let when = format!("with goal {goal}, plan {plan}, open {open}, {appearance:?}");
             cx.update_window(handle, |_, window, cx| {
                 view.update(cx, |view, cx| {
@@ -62,25 +59,27 @@ fn is_its_rows(cx: &mut TestAppContext, goal: bool, plan: bool) {
                     }
                 });
                 let boxes = drawn_at(window, cx, 760.0);
+                if !open {
+                    assert!(boxes.contains_key("chat-foot-chip-plan") && !boxes.contains_key("plan-strip"), "shut, it is a chip and nothing more {when}: {:?}", names_with(&boxes, "plan-"));
+                    return;
+                }
                 for divider in ["plan-divider", "chat-goal-divider"] {
-                    assert!(!boxes.contains_key(divider), "the strip has no {divider} {when}: {:?}", names_with(&boxes, "plan-"));
+                    assert!(!boxes.contains_key(divider), "the card has no {divider} {when}: {:?}", names_with(&boxes, "plan-"));
                 }
                 as_wide_as_the_card(&boxes, "plan-strip", &when);
                 let strip = exact("plan-strip");
-                // Shut, the strip is the rows that it has and the measure of the plan, and not a point more: the rows are set one over the
-                // other with no line between them. Open, the steps and the way to the plan come under them.
+                // The card is the rows that it has and the measure of the plan, and not a point more: the rows are set one over the other with no
+                // line between them. With a plan the steps and the way to the plan come under them.
                 let mut rows = 0.0;
                 if goal {
                     rows += exact("chat-goal-line").3;
                 }
                 if plan {
                     rows += exact("plan-toggle").3 + METER;
-                }
-                if open {
                     rows += exact("plan-steps").3;
                     assert!(strip.3 > rows, "the way to the plan is under the steps {when}: {strip:?} for {rows}");
                 } else {
-                    assert!((strip.3 - rows).abs() < 0.05, "the strip is {} high and its rows are {rows} {when}", strip.3);
+                    assert!((strip.3 - rows).abs() < 0.05, "the card is {} high and its rows are {rows} {when}", strip.3);
                 }
             })
             .unwrap();
@@ -99,30 +98,25 @@ fn a_goal_over_a_plan_are_two_rows_with_no_line_between_them_and_none_at_the_end
 }
 
 #[gpui_kit::test]
-fn a_plan_alone_is_its_head_and_its_measure_and_when_open_its_steps_with_no_line_at_its_end(cx: &mut TestAppContext) {
+fn a_plan_alone_is_its_head_and_its_measure_and_its_steps_with_no_line_at_its_end(cx: &mut TestAppContext) {
     is_its_rows(cx, false, true);
 }
 
 #[gpui_kit::test]
-fn what_is_under_the_strip_begins_where_it_ends_with_no_line_between_them(cx: &mut TestAppContext) {
+fn the_card_of_the_plan_stands_over_the_row_a_gap_above_it_and_what_waits_is_a_chip_of_the_row_and_no_strip_that_docks_to_it(cx: &mut TestAppContext) {
     let mut said = at_work(true, true);
     said.push(Event::User { text: "a message that waits".into(), queued: true, files: Vec::new() });
     let (_guard, handle, _terminal, view) = chat_window(cx, true, said);
     for appearance in [Appearance::Dark, Appearance::Light] {
-        for open in [false, true] {
-            let when = format!("open {open}, {appearance:?}");
-            cx.update_window(handle, |_, window, cx| {
-                view.update(cx, |view, cx| {
-                    view.set_theme(Theme::new(appearance), cx);
-                    if view.strip_open() != open {
-                        view.toggle_strip(cx);
-                    }
-                });
-                drawn_at(window, cx, 760.0);
-                let (strip, queued) = (exact("plan-strip"), exact("chat-queued-strip"));
-                assert!((queued.1 - (strip.1 + strip.3)).abs() < 0.05, "the queued lines dock flush under the strip {when}: {strip:?} over {queued:?}");
-            })
-            .unwrap();
-        }
+        cx.update_window(handle, |_, window, cx| {
+            let when = format!("{appearance:?}");
+            view.update(cx, |view, cx| view.set_theme(Theme::new(appearance), cx));
+            let boxes = drawn_with_card(window, cx, &view, "chat-foot-chip-plan", 760.0);
+            let (strip, row) = (exact("plan-strip"), exact("chat-foot-row"));
+            assert!(!boxes.contains_key("chat-queued-strip"), "the queued lines are not a strip under the card {when}: {:?}", names_with(&boxes, "chat-queued"));
+            assert!(boxes.contains_key("chat-foot-chip-queue"), "they are a chip of the row {when}: {:?}", names_with(&boxes, "chat-foot"));
+            assert!((row.1 - (strip.1 + strip.3) - S1).abs() < 0.05, "the card stands {} over the row, which is a gap {when}: {strip:?} over {row:?}", row.1 - (strip.1 + strip.3));
+        })
+        .unwrap();
     }
 }

@@ -7,9 +7,10 @@ use super::follow_and_line::{Boxes, hear, thread_at_work};
 use super::follow_idle::{a_bar_comes, a_subagent, a_waiting_message, frame, frames, lifted, moment, moved, the_goal};
 use super::*;
 
-/// The three bars over the field that the window has for a Thread at work, as the events that raise each, and the name that its box has.
+/// The three things over the field that the window has for a Thread at work, as the events that raise each, and the name that its box has: since build125
+/// each is a chip of the one row over the field (the goal's, the agents', the queue's), where each was a bar of its own and of its own height.
 fn bars() -> [(&'static str, Vec<Event>); 3] {
-    [("plan-strip", vec![the_goal()]), ("chat-subagents-roster", vec![a_subagent()]), ("chat-queued-strip", vec![a_waiting_message()])]
+    [("chat-foot-chip-plan", vec![the_goal()]), ("chat-foot-chip-agents", vec![a_subagent()]), ("chat-foot-chip-queue", vec![a_waiting_message()])]
 }
 
 /// A Thread at work with an answer under way: its last row is three paragraphs tall, as it is when a bar comes while the agent writes (the Thread of
@@ -80,35 +81,37 @@ fn the_rows_rise_in_a_glide(cx: &mut TestAppContext, name: &str, bar: Vec<Event>
     assert!((end - height).abs() <= 1.5, "{name}: in a pane with no room to rest in the rows end {end} points higher and the bar took {height} from the list: {lift:?}");
 }
 
-/// What no row can take. A box is never shorter than none, so a bar that takes more from the list than the room under the end and the last row together
-/// have to give is taken up to there and the rest rises at once: here the last row is the message that was sent, one line, and the roster is the tallest of the
-/// bars. The part is small (a row of a line and the room of the live line are most of the bar) and the rows still end where the bar's height puts them.
+/// What no row can take. A box is never shorter than none, so a bar that took more from the list than the room under the end and the last row together had to
+/// give was taken up to there and the rest rose at once: the roster was the tallest of the bars, and the last row here is the message that was sent, one line.
+/// Pinned to the new fact (build125): the row of chips is 34 points at most (a chip and the air under it, with the working line at its end) whatever it holds,
+/// and a line and the room of the live line give that: no row rises at once in the frame in which it comes, and the whole of it is the glide.
 #[gpui_kit::test]
-fn a_bar_that_takes_more_than_the_last_row_and_the_room_have_lifts_the_rows_at_once_by_that_part_only_and_the_rest_in_a_glide(cx: &mut TestAppContext) {
+fn the_row_of_chips_is_what_the_last_row_and_the_room_can_give_so_no_row_rises_at_once_and_the_whole_rise_is_a_glide(cx: &mut TestAppContext) {
     let (before, first, later) = a_bar_comes_in_steps(cx, 560.0, thread_at_work(10), vec![a_subagent()], 14);
     let first_lift = lifted(&before, &first).unwrap_or(0.0);
     let lift: Vec<f32> = later.iter().map(|boxes| lifted(&before, boxes).unwrap_or(0.0)).collect();
     let height = before["chat-transcript"].3 - later[later.len() - 1]["chat-transcript"].3;
-    assert!(first_lift > 0.0 && first_lift <= 8.0, "the rows rise at once by the part that no row can take, and by no more than a few points: {first_lift}, then {lift:?}");
+    assert!(first_lift.abs() <= 0.5, "no row rises in the frame in which the row of chips comes, for what it takes the last row and the room give: {first_lift}, then {lift:?}");
     assert!(lift.windows(2).all(|two| two[1] >= two[0] - 0.5), "the rows only rise, never sink and rise again: {lift:?}");
-    assert!((lift[lift.len() - 1] - height).abs() <= 1.5, "the rows end {} points higher and the bar took {height} from the list: {lift:?}", lift[lift.len() - 1]);
+    assert!((lift[lift.len() - 1] - height).abs() <= 1.5, "the rows end {} points higher and the row took {height} from the list: {lift:?}", lift[lift.len() - 1]);
+    assert!(height <= 34.5, "the row of chips takes no more than a chip and its air from the list: {height}");
 }
 
 #[gpui_kit::test]
 fn a_goal_over_the_field_of_a_pane_that_is_not_tall_lifts_the_rows_in_a_glide_and_not_at_once(cx: &mut TestAppContext) {
-    the_rows_rise_in_a_glide(cx, "plan-strip", vec![the_goal()]);
+    the_rows_rise_in_a_glide(cx, "chat-foot-chip-plan", vec![the_goal()]);
 }
 
 #[gpui_kit::test]
 fn a_roster_over_the_field_of_a_pane_that_is_not_tall_lifts_the_rows_in_a_glide_and_not_at_once(cx: &mut TestAppContext) {
-    the_rows_rise_in_a_glide(cx, "chat-subagents-roster", vec![a_subagent()]);
+    the_rows_rise_in_a_glide(cx, "chat-foot-chip-agents", vec![a_subagent()]);
 }
 
 /// The message that waits is an item with no row, and it is the LAST item of the list: the room that is less than none goes under the last row that is drawn
 /// (`render`), for a box of no height could not take it and the rows would rise at once by the part that it could not.
 #[gpui_kit::test]
 fn a_waiting_message_over_the_field_of_a_pane_that_is_not_tall_lifts_the_rows_in_a_glide_and_not_at_once(cx: &mut TestAppContext) {
-    the_rows_rise_in_a_glide(cx, "chat-queued-strip", vec![a_waiting_message()]);
+    the_rows_rise_in_a_glide(cx, "chat-foot-chip-queue", vec![a_waiting_message()]);
 }
 
 /// The question that waits for an answer: the card over the field that asks it is the biggest of the bars. It has no row in the list (`list_slots::waits`).
@@ -170,11 +173,11 @@ fn a_bar_that_goes_from_over_the_field_of_a_tall_pane_leaves_the_rows_where_they
     hear(cx, handle, &terminal, &view, vec![the_goal()]);
     moment(cx, 600);
     let standing = frames(cx, handle, &view, 900.0);
-    assert!(standing.contains_key("plan-strip"), "the strip is up");
+    assert!(standing.contains_key("chat-foot-chip-plan"), "the chip is up");
     let gone = hear(cx, handle, &terminal, &view, vec![Event::Goal { goal: None }]);
     assert_eq!(moved(&standing, &gone), Vec::<String>::new(), "a row moved in the frame in which the bar went");
     moment(cx, 600);
     let settled = frames(cx, handle, &view, 900.0);
-    assert!(!settled.contains_key("plan-strip"), "the strip is gone");
+    assert!(!settled.contains_key("chat-foot-chip-plan"), "the chip is gone");
     assert_eq!(moved(&standing, &settled), Vec::<String>::new(), "a row moved after the bar had gone and a moment had passed");
 }

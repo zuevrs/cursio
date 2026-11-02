@@ -159,7 +159,7 @@ fn the_field_takes_a_message_under_the_line_and_the_message_waits_in_the_strip_i
     .unwrap();
     let boxes = drawn(cx, handle, &view, 860.0, 900.0);
     assert!(boxes.contains_key("chat-live-line"), "the line stays: {:?}", names(&boxes));
-    assert!(boxes.contains_key("chat-queued-strip"), "and the message stands in the strip over the field");
+    assert!(boxes.contains_key("chat-foot-chip-queue"), "and the message stands in the queue over the field, as the chip of it");
     assert!(said_so().is_empty(), "it was told to no one");
 }
 

@@ -3,7 +3,7 @@
 //! pointer is on the middle of a control of 20 points, and a card set from it stood two points under it). The window is GPUI's test platform.
 use super::*;
 use crate::chat::Event;
-use crate::chat_ui::window_tests::chat_window;
+use crate::chat_ui::window_tests::{chat_window, frames_with_card};
 use crate::widgets::TIP_BESIDE;
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, TestAppContext};
@@ -84,7 +84,12 @@ fn the_dots_of_a_waiting_message_and_the_cross_of_a_suggested_file_say_what_they
         window.render_frame(cx);
     })
     .expect("the window is open");
-    for name in ["queue-more-0", "chat-suggest-file-0-dismiss"] {
+    // Each is in the card of its own chip over the field (build125, one card at a time): the card of the chip is opened and then the control is rested on.
+    for (chip, name) in [("chat-foot-chip-queue", "queue-more-0"), ("chat-foot-chip-files", "chat-suggest-file-0-dismiss")] {
+        cx.update_window(handle, |_, window, cx| {
+            let _ = frames_with_card(window, cx, &view, chip);
+        })
+        .expect("the window is open");
         let (card, control) = rest_on(cx, handle, name);
         let card = card.unwrap_or_else(|| panic!("{name} says nothing when it is rested on"));
         let gap = gap_between(card, control);

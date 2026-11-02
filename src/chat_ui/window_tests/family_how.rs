@@ -2,7 +2,6 @@
 //! runs on, in the agent's own words, quiet under its name, where the Thread of the pane knows them, and nothing where it does not. No agent
 //! runs: the window is told the bar by hand, as the workspace tells it at every drawing.
 
-use super::composer_and_bar::frames_of;
 use super::*;
 use crate::design::card as anatomy;
 use crate::family::{Bar, Kin};
@@ -29,7 +28,8 @@ fn drawn(cx: &mut TestAppContext, bar: Bar, width: f32) -> Boxes {
             view.set_family_source(Rc::new(move |_| bar.clone()));
             cx.notify();
         });
-        frames_of(window, cx)
+        // The card is the one that the chip `Agents` of the row over the field opens (build125).
+        frames_with_card(window, cx, &view, "chat-foot-chip-agents")
     })
     .unwrap()
 }

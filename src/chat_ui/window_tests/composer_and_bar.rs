@@ -1077,7 +1077,7 @@ fn composer_and_timeline_layout_holds_at_360_520_and_860_in_dark_and_light(cx: &
             stopped: false,
         },
         // A long answer before the plan: the card of the plan is far below the start of the conversation, where this test stands, so the
-        // plan is over the field (it stands in for its card only while the card is out of sight) and docks with the queued lines.
+        // plan is over the field (it stands in for its card only while the card is out of sight) as a chip of the row, beside the queued lines'.
         Event::Said { text: "A line of the answer, which goes on a little.\n\n".repeat(40), fresh: true },
         Event::Plan {
             steps: vec![
@@ -1125,21 +1125,18 @@ fn composer_and_timeline_layout_holds_at_360_520_and_860_in_dark_and_light(cx: &
                 if width >= 860.0 {
                     assert!((field_w - COLUMN).abs() <= 2.0, "composer width {field_w} should equal COLUMN at {width}px");
                 }
-                // What docks onto `chat-field` (the plan, then the queued lines) has its left edge and its width: the card has no frame, so
-                // what is measured is its own edge, and a strip is a tone and has no stroke of its own to take a point of the width. One
-                // docks flush onto the next, and a queued line is as far in from the edge as the card's own words are.
+                // What stands over `chat-field` is ONE row of chips (build125: the plan and the queued lines are two of them, and their cards are not
+                // drawn while they are shut): the row has the card's left edge and its width, and it stands a gap over the card. (A queued line's end
+                // is read in `edit_and_revert`, where the card of the queue is open.)
                 let when = format!("at {width}px, {appearance:?}");
-                for docked in ["plan-strip", "plan-toggle", "chat-queued-strip"] {
-                    as_wide_as_the_card(&boxes, docked, &when);
+                as_wide_as_the_card(&boxes, "chat-foot-row", &when);
+                for chip in ["chat-foot-chip-plan", "chat-foot-chip-queue"] {
+                    assert!(boxes.contains_key(chip), "{chip} is in the row {when}: {boxes:?}");
                 }
-                assert!(gap(boxes["plan-strip"], boxes["chat-queued-strip"]).abs() < 0.5, "the queued lines dock flush under the plan {when}: {boxes:?}");
-                assert!(gap(boxes["chat-queued-strip"], *field_box).abs() < 0.5, "the card docks flush under the queued lines {when}: {boxes:?}");
-                let more = boxes["queue-more-0"];
-                assert!(
-                    (field_left + field_w - S3 - (more.0 + more.2)).abs() < 0.5,
-                    "a queued line ends {} from the card's right edge, as far as the card's own words do ({S3}) {when}",
-                    field_left + field_w - (more.0 + more.2)
-                );
+                for shut in ["plan-strip", "chat-queued-strip", "chat-foot-card"] {
+                    assert!(!boxes.contains_key(shut), "{shut} is not drawn while its card is shut {when}");
+                }
+                assert!((gap(boxes["chat-foot-row"], *field_box) - S2).abs() < 0.5, "the row is a gap over the card {when}: {boxes:?}");
                 // The empty card is a line of text over a row of controls, as `field.rs` counts them: the controls do not wrap in a narrow
                 // pane, what does not fit is behind the overflow. What is suggested or attached stands above the text, inside the card; it
                 // is whatever room lies between the top and the text.

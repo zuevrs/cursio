@@ -757,7 +757,7 @@ fn the_arrow_on_another_message_closes_the_box_and_asks_its_own_question(cx: &mu
     .unwrap();
 }
 
-// ---- what docks to the card: the roster, the working line, the plan, the queued lines and the list of offers ----------------------
+// ---- what stands over the card: the row of chips (the plan, the agents, the queue, the files), the working line, and the cards that the chips open ----
 
 pub(super) type Boxes = std::collections::BTreeMap<String, (f32, f32, f32, f32)>;
 
@@ -831,47 +831,64 @@ pub(super) fn at_work_with_everything_over_the_card() -> Vec<Event> {
 }
 
 #[gpui_kit::test]
-fn the_roster_the_plan_and_the_queue_are_as_wide_as_the_card_flush_with_it_and_the_queue_ends_in_a_line_where_its_tone_is_the_next_one_and_the_plan_in_none(cx: &mut TestAppContext) {
+fn the_plan_the_agents_and_the_queue_are_chips_of_one_row_at_the_cards_edge_and_each_card_opens_over_it_as_wide_as_the_field_and_one_at_a_time(cx: &mut TestAppContext) {
+    // Pinned to the new fact (build125, `foot_stack_calm`): what stood over the card as strips and pills one above the other, flush with it and with each other
+    // (the roster, the working line, the plan, the queued lines ending in a line on the card), is ONE row of chips; what each strip held is the card of its chip.
     let (_guard, handle, _terminal, view) = chat_window(cx, true, at_work_with_everything_over_the_card());
+    let cards = [("chat-foot-chip-plan", "plan-strip"), ("chat-foot-chip-agents", "chat-subagents-card"), ("chat-foot-chip-queue", "chat-queued-strip")];
     for appearance in [Appearance::Dark, Appearance::Light] {
         for width in [360.0f32, 520.0, 860.0] {
             let when = format!("at {width}px, {appearance:?}");
             cx.update_window(handle, |_, window, cx| {
-                view.update(cx, |view, cx| view.set_theme(Theme::new(appearance), cx));
+                view.update(cx, |view, cx| {
+                    view.set_theme(Theme::new(appearance), cx);
+                    view.foot_close(cx);
+                });
                 let boxes = drawn_at(window, cx, width);
                 let card = boxes["chat-field"];
-                // As wide as the card, from its left edge to its right.
-                for docked in ["chat-subagents-card", "chat-subagents-pill", "chat-subagents-roster", "plan-strip", "plan-toggle", "chat-queued-strip"] {
-                    as_wide_as_the_card(&boxes, docked, &when);
+                // One row, as wide as the card, a gap over it: the working line at its left end and the chips after it in the order of the row.
+                as_wide_as_the_card(&boxes, "chat-foot-row", &when);
+                let (row, edge) = (boxes["chat-foot-row"], boxes["chat-edge"]);
+                assert!((gap(row, card) - S2).abs() < 0.5, "the row is {} over the card {when}", gap(row, card));
+                let chips: Vec<(f32, f32, f32, f32)> = cards.iter().map(|(chip, _)| boxes[*chip]).collect();
+                let mut after = edge.0 + edge.2;
+                for (at, (chip, _)) in chips.iter().zip(cards) {
+                    assert!(at.0 >= after - 0.5, "{chip} stands after what is before it in the row {when}: {at:?} after {after}");
+                    assert!((at.3 - PILL).abs() < 0.5 && at.1 >= row.1 - 0.5 && at.1 + at.3 <= row.1 + row.3 + 0.5, "{chip} is a chip of the row, {PILL} high {when}: {at:?} in {row:?}");
+                    after = at.0 + at.2;
                 }
-                // Over the card in an order: the agents, the working line, the plan, the queued lines, the card. Where a piece is told
-                // from the next by the room round it (the agents, the working line) it is 4 points off; where it docks there is none.
-                let (roster, edge, plan, queued) = (boxes["chat-subagents-card"], boxes["chat-edge"], boxes["plan-strip"], boxes["chat-queued-strip"]);
-                assert!((gap(roster, edge) - S1).abs() < 0.5, "the working line is {} under the agents {when}", gap(roster, edge));
-                assert!((gap(edge, plan) - S1).abs() < 0.5, "the plan is {} under the working line {when}", gap(edge, plan));
-                assert!(gap(plan, queued).abs() < 0.5, "the queued lines dock flush under the plan {when}: {boxes:?}");
-                assert!(gap(queued, card).abs() < 0.5, "the card docks flush under the queued lines {when}: {boxes:?}");
-                // The working line is a tone of its own over the pane, with the room of the card's words in front of it.
-                assert!((edge.0 - (card.0 + S3)).abs() < 0.5, "the working line is {} in from the card's edge {when}", edge.0 - card.0);
-                // The queued lines are as far in from the card's edge as the card's own words are, and the strip ends in a line of one
-                // point where it meets the card, which is of its tone.
-                let more = boxes["queue-more-0"];
-                assert!((card.0 + card.2 - S3 - (more.0 + more.2)).abs() < 0.5, "a queued line ends {} in from the card's edge {when}", card.0 + card.2 - (more.0 + more.2));
-                let rule = boxes["chat-queued-divider"];
-                assert!(
-                    (rule.3 - 1.0).abs() < 0.5 && (rule.0 - card.0).abs() < 0.5 && (rule.2 - card.2).abs() < 0.5 && (rule.1 + rule.3 - card.1).abs() < 0.5,
-                    "the queued lines end in a line of one point across the card's width, on the card {when}: {rule:?} over {card:?}"
-                );
-                assert!(!boxes.contains_key("plan-divider"), "a plan that is shut ends in its line of how far it has come, not in a divider {when}");
-                // A plan that is open has no line either (the calm way of the cards: no line inside a card, and the strip is the card's cap):
-                // it ends in its last row, and what docks under it begins there. It had a divider of one point, and the strip was a point taller.
-                view.update(cx, |view, cx| view.toggle_strip(cx));
-                let boxes = drawn_at(window, cx, width);
-                as_wide_as_the_card(&boxes, "plan-strip", &when);
-                let plan = boxes["plan-strip"];
-                assert!(!boxes.contains_key("plan-divider"), "an open plan has no line of its own at its end {when}: {:?}", names_with(&boxes, "plan-"));
-                assert!(gap(plan, boxes["chat-queued-strip"]).abs() < 0.5, "the queued lines dock flush under the open plan {when}");
-                view.update(cx, |view, cx| view.toggle_strip(cx));
+                // While the cards are shut nothing of them is drawn.
+                for (_, body) in cards {
+                    assert!(!boxes.contains_key(body), "{body} is not drawn while its card is shut {when}");
+                }
+                assert!(!boxes.contains_key("chat-foot-card"), "there is no card open {when}");
+                // Each card opens over the row, as wide as the card of the field, takes no room from the row, and is the only one open.
+                for (chip, body) in cards {
+                    let boxes = drawn_with_card(window, cx, &view, chip, width);
+                    as_wide_as_the_card(&boxes, body, &when);
+                    let (shown, now) = (boxes[body], boxes["chat-foot-row"]);
+                    assert!(shown.1 + shown.3 <= now.1 + 0.5, "{body} is over the row {when}: {shown:?} over {now:?}");
+                    assert!((now.1 - row.1).abs() < 0.5 && (now.3 - row.3).abs() < 0.5, "the row does not move for a card {when}: {row:?} to {now:?}");
+                    for (other_chip, other) in cards {
+                        if other_chip != chip {
+                            assert!(!boxes.contains_key(other), "{other} is not drawn with {body} open {when}");
+                        }
+                    }
+                    for divider in ["plan-divider", "chat-queued-divider"] {
+                        assert!(!boxes.contains_key(divider), "a card has no line of its own at its end, {divider} {when}");
+                    }
+                    if chip == "chat-foot-chip-agents" {
+                        for docked in ["chat-subagents-pill", "chat-subagents-roster"] {
+                            as_wide_as_the_card(&boxes, docked, &when);
+                        }
+                    }
+                    if chip == "chat-foot-chip-queue" {
+                        // A queued line ends as far in from the card's edge as the card's own words are.
+                        let more = boxes["queue-more-0"];
+                        assert!((card.0 + card.2 - S3 - (more.0 + more.2)).abs() < 0.5, "a queued line ends {} in from the card's edge {when}", card.0 + card.2 - (more.0 + more.2));
+                    }
+                }
+                view.update(cx, |view, cx| view.foot_close(cx));
             })
             .unwrap();
         }
@@ -895,7 +912,7 @@ fn the_plan_is_over_the_field_only_while_its_card_is_out_of_sight_and_is_gone_wh
     cx.update_window(handle, |_, window, cx| {
         let boxes = drawn_at(window, cx, 860.0);
         assert!(boxes.contains_key(&format!("chat-plan-{at}")), "the card of the plan is in the conversation: {:?}", names_with(&boxes, "chat-"));
-        assert!(!boxes.contains_key("plan-strip") && !boxes.contains_key("plan-toggle"), "the plan is not over the field while its card is on screen: {:?}", names_with(&boxes, "plan-"));
+        assert!(!boxes.contains_key("chat-foot-chip-plan"), "the plan is not a chip over the field while its card is on screen: {:?}", names_with(&boxes, "chat-foot"));
     })
     .unwrap();
     // The agent goes on with a long answer: the card is scrolled out of sight, and the plan is over the field, as wide as the card of the field.
@@ -918,20 +935,20 @@ fn the_plan_is_over_the_field_only_while_its_card_is_out_of_sight_and_is_gone_wh
     }
     cx.update_window(handle, |_, window, cx| {
         let boxes = drawn_at(window, cx, 860.0);
-        as_wide_as_the_card(&boxes, "plan-strip", "with the card of the plan out of sight");
-        assert!(boxes["plan-strip"].1 + boxes["plan-strip"].3 <= boxes["chat-field"].1 + 1.0, "the plan is over the field");
-        // Back at the card, the strip is gone.
+        let chip = *boxes.get("chat-foot-chip-plan").unwrap_or_else(|| panic!("the plan is a chip with the card of the plan out of sight: {:?}", names_with(&boxes, "chat-foot")));
+        assert!(chip.1 + chip.3 <= boxes["chat-field"].1 + 1.0, "the plan is over the field");
+        // Back at the card, the chip is gone.
         view.update(cx, |view, cx| view.list.update(cx, |list, cx| list.scroll_to_item(at, cx)));
         let boxes = drawn_at(window, cx, 860.0);
-        assert!(!boxes.contains_key("plan-strip"), "scrolled to its card, the plan is not over the field: {:?}", names_with(&boxes, "plan-"));
+        assert!(!boxes.contains_key("chat-foot-chip-plan"), "scrolled to its card, the plan is not over the field: {:?}", names_with(&boxes, "chat-foot"));
         // Away again, and the plan is done while the agent still writes: the card says that, and nothing over the field does.
         view.update(cx, |view, cx| view.list.update(cx, |list, cx| list.scroll_to_end(cx)));
         let boxes = drawn_at(window, cx, 860.0);
-        assert!(boxes.contains_key("plan-strip"), "away from its card, the plan is over the field again");
+        assert!(boxes.contains_key("chat-foot-chip-plan"), "away from its card, the plan is over the field again");
         terminal.update(cx, |terminal, cx| terminal.hears(&[plan([StepStatus::Done, StepStatus::Done, StepStatus::Done])], cx));
         view.update(cx, |view, cx| view.sync(cx));
         let boxes = drawn_at(window, cx, 860.0);
-        assert!(!boxes.contains_key("plan-strip") && !boxes.contains_key("plan-toggle"), "a plan that is done is gone from over the field, with no `Plan done`: {:?}", names_with(&boxes, "plan-"));
+        assert!(!boxes.contains_key("chat-foot-chip-plan") && !boxes.contains_key("plan-toggle"), "a plan that is done is gone from over the field, with no `Plan done`: {:?}", names_with(&boxes, "plan-"));
     })
     .unwrap();
 }

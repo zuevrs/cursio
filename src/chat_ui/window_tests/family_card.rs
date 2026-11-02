@@ -2,7 +2,8 @@
 //! test context: the words `Open`, `Stop` and `Send` have no box and keep a press area of `HIT` made of room, no line stands between the head and
 //! the list, the head is the size of the name of a card, the rows are the height of every row of a list in a card and the room between them is
 //! the anatomy's, and all of it holds for one agent, for three (one of which asks) and in the pane that a window of 560 leaves, in Dark and in
-//! Light. The sum at the right end of the head (`family_cost.rs`) stays whole. No agent runs: the window is told the bar by hand.
+//! Light. The sum at the right end of the head (`family_cost.rs`) stays whole. No agent runs: the window is told the bar by hand. Since build125 the card
+//! is the one that the chip `Agents` of the row over the field opens, so each test opens it first (`frames_with_card`).
 
 use super::composer_and_bar::frames_of;
 use super::*;
@@ -95,7 +96,7 @@ fn the_family_card_of_one_agent_is_a_card_of_the_anatomy_with_words_that_have_no
     cx.update_window(handle, |_, window, cx| {
         size_to(window, cx, 900.0);
         tell(&view, one_agent(), cx);
-        let boxes = frames_of(window, cx);
+        let boxes = frames_with_card(window, cx, &view, "chat-foot-chip-agents");
         the_card_is_made_of_the_anatomy(&boxes, "one agent");
         let (list, row) = (boxes["chat-family-list"], boxes["chat-family-row-4"]);
         // The rows come straight under the head: the list has no room over its first row, and under its last the room of a card's foot.
@@ -121,7 +122,7 @@ fn the_family_card_of_three_agents_has_rows_of_the_anatomy_and_the_answer_to_the
     cx.update_window(handle, |_, window, cx| {
         size_to(window, cx, 900.0);
         tell(&view, three_agents(), cx);
-        let boxes = frames_of(window, cx);
+        let boxes = frames_with_card(window, cx, &view, "chat-foot-chip-agents");
         the_card_is_made_of_the_anatomy(&boxes, "three agents");
         let rows: Vec<_> = [4u32, 5, 6].iter().map(|pane| boxes[&format!("chat-family-row-{pane}")]).collect();
         // The rows stand `ROW_GAP` apart, the one that asks being taller than the others (its question and its place to answer are in it).
@@ -156,7 +157,7 @@ fn in_the_pane_that_a_window_of_560_leaves_the_words_keep_their_room_and_the_sum
         });
         tell(&view, three_agents().with_cost(cost), cx);
         size_to(window, cx, 900.0);
-        let wide = frames_of(window, cx);
+        let wide = frames_with_card(window, cx, &view, "chat-foot-chip-agents");
         size_to(window, cx, 230.0);
         let narrow = frames_of(window, cx);
         the_card_is_made_of_the_anatomy(&narrow, "230 wide");
@@ -193,7 +194,7 @@ fn the_family_card_is_the_same_card_in_dark_and_in_light(cx: &mut TestAppContext
             view.update(cx, |view, cx| view.set_theme(Theme::new(appearance), cx));
             size_to(window, cx, 900.0);
             tell(&view, three_agents(), cx);
-            let boxes = frames_of(window, cx);
+            let boxes = frames_with_card(window, cx, &view, "chat-foot-chip-agents");
             the_card_is_made_of_the_anatomy(&boxes, &format!("{appearance:?}"));
             the_word_has_no_box_and_a_press_area_of_a_hit(boxes["chat-family-open-6"], &format!("{appearance:?}: Open"));
             the_word_has_no_box_and_a_press_area_of_a_hit(boxes["chat-family-stop-6"], &format!("{appearance:?}: Stop"));
