@@ -462,6 +462,7 @@ mod setting_commands;
 #[cfg(all(test, feature = "offscreen"))]
 mod setting_commands_tests;
 // The two interface styles in the window: the page of two names, the pick, `Toggle Glass` (`build119` t1).
+#[cfg(all(test, feature = "offscreen"))]
 mod interface_style_tests;
 // The Glass in the window: its fills, and a frame of it at the widths a person has (`build119` t2).
 #[cfg(all(test, feature = "offscreen"))]

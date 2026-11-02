@@ -15,6 +15,7 @@ mod off_switch_tests;
 #[cfg(test)]
 mod extended_palette_tests;
 // The new Glass: its fills, and what each is held to (`build119`, t2 and t5).
+#[cfg(test)]
 mod glass_surfaces_tests;
 #[cfg(test)]
 mod glass_contrast_tests;
