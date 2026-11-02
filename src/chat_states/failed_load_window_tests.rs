@@ -29,8 +29,6 @@ fn a_failed_load_with_nothing_left_to_say_behind_details_has_no_details(cx: &mut
         ("Claude Code", "no session: Resource not found".to_string(), Some(debug.as_str())),
         ("Codex", format!("no session: Internal error (no rollout found for thread id {ID})"), None),
         ("dsh", format!("no session: Invalid params: session is not resumable: {ID}"), None),
-        // omp, started in a session it does not have, ends with a line of its own: the engine says it in these words and shows no second note (`fix172`).
-        ("omp", format!("no session: omp does not have the session {ID}"), None),
     ] {
         let room = room_of(cx, true, failed_load(who, &said, printed));
         let seen = spots(cx, room.handle);
@@ -40,6 +38,22 @@ fn a_failed_load_with_nothing_left_to_say_behind_details_has_no_details(cx: &mut
         assert!(!seen.contains_key("chat-state-details"), "{who}: Details stands over nothing: {seen:?}");
         assert!(!seen.contains_key("chat-state-detail-lines"), "{who}: {seen:?}");
     }
+}
+
+#[gpui_kit::test]
+fn a_session_that_omp_was_started_in_and_does_not_have_is_the_card_of_a_session_that_is_gone_with_its_ways_out(cx: &mut TestAppContext) {
+    // omp ends with a line of its own when it is started in a session it does not have; the engine says it in these words and shows no second note
+    // (`fix172`). The card is the one of a session that is gone: the reason, what omp said behind Details, a retry and the way to omp's own screen.
+    let room = room_of(cx, true, failed_load("omp", &format!("no session: omp does not have the session {ID}"), None));
+    let seen = spots(cx, room.handle);
+    for name in ["chat-state-card", "chat-state-reason", "chat-state-details", "chat-state-retry", "chat-state-terminal"] {
+        assert!(seen.contains_key(name), "{name} is not drawn: {seen:?}");
+    }
+    cx.update(|cx| {
+        let line = room.states.read(cx).line(cx);
+        assert!(line.starts_with("failed: This Thread did not open: The agent no longer has this session"), "{line}");
+        assert!(!line.contains(ID) && !line.contains("Error:") && !line.contains("os error"), "plain words, no id, no raw line: {line}");
+    });
 }
 
 #[gpui_kit::test]
