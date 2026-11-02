@@ -185,12 +185,12 @@ fn name_of(opts: &Opts, at: usize, what: &str) -> Result<String, (i32, String)> 
 fn agents_of(opts: &Opts) -> Result<Vec<Agent>, (i32, String)> {
     let named = opts.all("--agent");
     if named.is_empty() {
-        return Ok(Agent::ALL.to_vec());
+        return Ok(Agent::all().to_vec());
     }
     let mut out = Vec::new();
     for word in named.iter().flat_map(|word| word.split(',')) {
         let agent = Agent::parse(word.trim()).map_or_else(
-            || usage(format!("`{word}` is not an agent the library knows: {}", Agent::ALL.map(|agent| agent.word()).join(", "))),
+            || usage(format!("`{word}` is not an agent the library knows: {}", Agent::all().iter().map(|agent| agent.word()).collect::<Vec<_>>().join(", "))),
             Ok,
         )?;
         if !out.contains(&agent) {
@@ -221,9 +221,9 @@ fn chips_text(chips: &[(Agent, State)]) -> String {
 
 /// Why skills do not go to some agents, in a line.
 fn skill_agents_line() -> String {
-    let yes: Vec<&str> = Agent::ALL.into_iter().filter(|agent| agent.has_skills()).map(|agent| agent.title()).collect();
-    let no: Vec<String> = Agent::ALL
-        .into_iter()
+    let yes: Vec<&str> = Agent::all().iter().copied().filter(|agent| agent.has_skills()).map(|agent| agent.title()).collect();
+    let no: Vec<String> = Agent::all()
+        .iter().copied()
         .filter_map(|agent| agent.no_skills_because().map(|why| format!("{} ({why})", agent.title())))
         .collect();
     format!("Skills go to {}. Not to {}.", yes.join(", "), no.join("; "))
@@ -372,7 +372,7 @@ fn show(library: &Library, folders: &Folders, opts: &Opts, said: &mut Said) -> D
         Kind::Server => {
             let server = library.server(&name).map_err(bad)?;
             let mut chips = Vec::new();
-            for agent in Agent::ALL.into_iter().filter(|agent| folders.here(*agent)) {
+            for agent in Agent::all().iter().copied().filter(|agent| folders.here(*agent)) {
                 if let Some((_, state)) = library_mcp::states(library, folders, agent).map_err(bad)?.into_iter().find(|(found, _)| *found == name) {
                     chips.push((agent, state));
                 }

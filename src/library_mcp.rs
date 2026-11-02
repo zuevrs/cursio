@@ -806,7 +806,7 @@ pub fn states(library: &Library, folders: &Folders, agent: Agent) -> Result<Vec<
 /// Cursio's is not touched and not worth a line.
 pub fn forget(library: &Library, folders: &Folders, name: &str) -> Vec<Line> {
     let mut out = Vec::new();
-    for agent in Agent::ALL.into_iter().filter(|agent| folders.here(*agent)) {
+    for agent in Agent::all().iter().copied().filter(|agent| folders.here(*agent)) {
         match servers_plan(library, folders, agent, &[name.to_string()], true) {
             Ok(plan) if plan.changes() => out.extend(apply(library, &plan)),
             Ok(_) => {}

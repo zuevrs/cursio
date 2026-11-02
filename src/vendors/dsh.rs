@@ -139,6 +139,7 @@ pub const SPEC: VendorSpec = VendorSpec {
         native_source: None,
         wire: "dsh",
     },
+    mcp_install: false,
 };
 
 /// The profile that is dsh's screen. dsh runs nothing bare (`dsh` alone ends with `error: --profile <name> is required`) and its own

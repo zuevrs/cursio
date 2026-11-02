@@ -113,6 +113,7 @@ pub const SPEC: VendorSpec = VendorSpec {
         native_source: None,
         wire: "tenth",
     },
+    mcp_install: true,
 };
 
 impl VendorHooks for TenthHooks {

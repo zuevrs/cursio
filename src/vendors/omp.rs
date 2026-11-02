@@ -114,6 +114,7 @@ pub const SPEC: VendorSpec = VendorSpec {
         native_source: Some(crate::library::NativeSource::Omp),
         wire: "omp",
     },
+    mcp_install: true,
 };
 
 /// What the words of an omp start line mean for its power (`power`). It is at least `Safe`: `--approval-mode always-ask` is one of the three

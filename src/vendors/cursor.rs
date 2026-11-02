@@ -116,6 +116,7 @@ pub const SPEC: VendorSpec = VendorSpec {
         native_source: Some(crate::library::NativeSource::Cursor),
         wire: "cursor",
     },
+    mcp_install: true,
 };
 
 /// What the words of a Cursor Agent start line mean for its power (`power`). It is at least `Safe`: its Plan and Ask modes are read only

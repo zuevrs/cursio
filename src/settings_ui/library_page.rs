@@ -70,7 +70,7 @@ fn preview_sentence(args: &[String], lines: &[(String, bool)], changes: bool) ->
     if lines.iter().any(|(_, bad)| *bad) {
         return None;
     }
-    let agent = Who::ALL.into_iter().find(|who| who.word() == agent)?.title();
+    let agent = Who::all().iter().copied().find(|who| who.word() == agent)?.title();
     if !changes {
         return Some("Nothing would change.".to_string());
     }
@@ -145,7 +145,7 @@ pub(super) fn library_read_count() -> usize {
 impl Snapshot {
     fn read(library: &store::Library, folders: &store::Folders) -> Self {
         let mut problems = Vec::new();
-        let here: Vec<Who> = Who::ALL.into_iter().filter(|agent| folders.here(*agent)).collect();
+        let here: Vec<Who> = Who::all().iter().copied().filter(|agent| folders.here(*agent)).collect();
         let prompts = library.prompts();
         problems.extend(prompts.problems);
         let prompts = prompts
@@ -924,13 +924,13 @@ impl SettingsView {
     /// The agents that cannot be given a skill, and why that is no fault of the page.
     fn library_skills_note(&self) -> Option<String> {
         let not_for: Vec<String> =
-            Who::ALL.into_iter().filter_map(|agent| agent.no_skills_because().map(|_| agent.title().to_string())).collect();
+            Who::all().iter().copied().filter_map(|agent| agent.no_skills_because().map(|_| agent.title().to_string())).collect();
         (!not_for.is_empty()).then(|| format!("Not used by {}", not_for.join(" or ")))
     }
 
     /// The agents that have no folder on this Mac, which a server cannot be given to.
     fn library_servers_note(&self) -> Option<String> {
-        let absent: Vec<&str> = Who::ALL.into_iter().filter(|agent| !self.library.here.contains(agent)).map(Who::title).collect();
+        let absent: Vec<&str> = Who::all().iter().copied().filter(|agent| !self.library.here.contains(agent)).map(Who::title).collect();
         // Three or more names are a list that the Agents page already has, row by row: the line says how many, and the page keeps its room.
         let host = controls::Host::ThisMac.in_a_sentence();
         match absent.len() {

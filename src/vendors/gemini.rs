@@ -104,6 +104,7 @@ pub const SPEC: VendorSpec = VendorSpec {
         native_source: None,
         wire: "gemini",
     },
+    mcp_install: false,
 };
 
 /// What the words of a Gemini CLI start line mean for its power (`power`). Gemini's default mode "Prompts for approval" (`chat_options.rs`

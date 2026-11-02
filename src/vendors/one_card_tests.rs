@@ -55,8 +55,19 @@ fn c3_sessions_knows_the_tenth_card_as_a_product_to_go_back_to() {
 fn c4_the_library_has_the_tenth_card_for_its_skills_and_its_servers() {
     with_tenth(|| {
         assert!(crate::library::Agent::try_from(VendorId::Tenth).is_ok(), "a card with a skills folder is an agent of the library");
-        let listed = crate::library::Agent::ALL.iter().any(|agent| VendorId::from(*agent) == VendorId::Tenth);
+        let listed = crate::library::Agent::all().iter().any(|agent| VendorId::from(*agent) == VendorId::Tenth);
         assert!(listed, "and it is in the list of the library, after the nine");
+    });
+}
+
+#[test]
+fn c4_the_library_finds_the_folder_and_the_skills_of_the_tenth_card_in_its_card() {
+    with_tenth(|| {
+        let tenth = crate::library::Agent::try_from(VendorId::Tenth).expect("the tenth card is an agent of the library");
+        let home = std::path::Path::new("/nonexistent/home");
+        let folders = crate::library::Folders::under(home);
+        assert_eq!(folders.folder(tenth), home.join(".tenth").as_path(), "its folder is read from its card, never from another agent's");
+        assert_eq!(folders.skills_dir(tenth), Some(home.join(".tenth").join("skills")));
     });
 }
 
@@ -64,7 +75,7 @@ fn c4_the_library_has_the_tenth_card_for_its_skills_and_its_servers() {
 fn c4_mcp_setup_has_the_tenth_card_when_its_card_says_how_a_server_is_put_in() {
     with_tenth(|| {
         assert!(crate::mcp_setup::Agent::try_from(VendorId::Tenth).is_ok(), "a card that names its server file is an agent of mcp setup");
-        let listed = crate::mcp_setup::Agent::ALL.iter().any(|agent| VendorId::from(*agent) == VendorId::Tenth);
+        let listed = crate::mcp_setup::Agent::all().iter().any(|agent| VendorId::from(*agent) == VendorId::Tenth);
         assert!(listed, "and it is in the list of mcp setup, after the nine");
     });
 }

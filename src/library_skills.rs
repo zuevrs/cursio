@@ -139,8 +139,8 @@ pub fn install(library: &Library, agent: Agent, folders: &Folders, names: &[Stri
 
 /// How a skill stands with each agent that is here and reads skills.
 pub fn chips(library: &Library, folders: &Folders, name: &str) -> Vec<(Agent, State)> {
-    Agent::ALL
-        .into_iter()
+    Agent::all()
+        .iter().copied()
         .filter(|agent| agent.has_skills() && folders.here(*agent))
         .filter_map(|agent| Some((agent, state_in(library, &folders.skills_dir(agent)?, name))))
         .collect()
@@ -232,7 +232,7 @@ pub fn apply(plan: &Plan) -> Vec<Line> {
 /// that is gone would only be in the way.
 pub fn forget(library: &Library, folders: &Folders, name: &str) -> Vec<Line> {
     let mut out = Vec::new();
-    for agent in Agent::ALL.into_iter().filter(|agent| agent.has_skills() && folders.here(*agent)) {
+    for agent in Agent::all().iter().copied().filter(|agent| agent.has_skills() && folders.here(*agent)) {
         let plan = skills_plan(library, agent, folders, &[name.to_string()], true);
         // What is not ours is left alone and is not worth a line here.
         out.extend(apply(&plan).into_iter().filter(|line| !line.bad));
@@ -244,7 +244,7 @@ pub fn forget(library: &Library, folders: &Folders, name: &str) -> Vec<Line> {
 /// that points into `<plugins_dir>/<plugin_id>/skills/` when a plugin is disabled or removed.
 pub fn forget_plugin_skills(library: &Library, folders: &Folders, plugin_id: &str) -> Vec<Line> {
     let mut out = Vec::new();
-    for agent in Agent::ALL.into_iter().filter(|agent| agent.has_skills() && folders.here(*agent)) {
+    for agent in Agent::all().iter().copied().filter(|agent| agent.has_skills() && folders.here(*agent)) {
         let Some(dir) = folders.skills_dir(agent) else { continue };
         let Ok(read) = std::fs::read_dir(&dir) else { continue };
         let mut names = Vec::new();
@@ -267,7 +267,7 @@ pub fn forget_plugin_skills(library: &Library, folders: &Folders, plugin_id: &st
 pub fn prune_disabled_plugin_skills(library: &Library, folders: &Folders) -> Vec<Line> {
     let (plugins_dir, enabled) = library.plugins_source();
     let mut out = Vec::new();
-    for agent in Agent::ALL.into_iter().filter(|agent| agent.has_skills() && folders.here(*agent)) {
+    for agent in Agent::all().iter().copied().filter(|agent| agent.has_skills() && folders.here(*agent)) {
         let Some(dir) = folders.skills_dir(agent) else { continue };
         let Ok(read) = std::fs::read_dir(&dir) else { continue };
         let mut names = Vec::new();

@@ -299,6 +299,9 @@ pub struct VendorSpec {
     /// What the rest of Cursio asks of the card about its sessions (`session_facts::SessionFacts`; `NONE` where it keeps none): the words that go back to one,
     /// how its file is written, how its own screen forks one, whose skills folders it reads, and its word in the JSON of a list of sessions.
     pub session: session_facts::SessionFacts,
+    /// Whether `cursio mcp install` puts Cursio's tools on the agent's own list of servers (`mcp_setup::Agent`): true for the six agents it was
+    /// built and tried for. A card that says false has its list read by the library and never written to by this.
+    pub mcp_install: bool,
 }
 
 /// How an agent takes the tool servers of a session.
@@ -1249,14 +1252,14 @@ mod tests {
             assert_eq!(agent.title(), vendor.spec().display_name);
         }
 
-        for agent in crate::mcp_setup::Agent::ALL {
+        for &agent in crate::mcp_setup::Agent::all() {
             let vendor = VendorId::from(agent);
             assert_eq!(crate::mcp_setup::Agent::try_from(vendor), Ok(agent));
             assert_eq!(agent.word(), vendor.spec().tui_binary);
             assert_eq!(agent.title(), vendor.spec().display_name);
         }
 
-        for agent in crate::library::Agent::ALL {
+        for &agent in crate::library::Agent::all() {
             let vendor = VendorId::from(agent);
             assert_eq!(crate::library::Agent::try_from(vendor), Ok(agent));
             assert_eq!(agent.word(), vendor.spec().key);
@@ -1294,7 +1297,7 @@ mod tests {
         let home = temp.canonicalize().unwrap();
 
         // Seed each agent's folder and a native MCP config file that the agent itself would have written.
-        for agent in LibAgent::ALL {
+        for &agent in LibAgent::all() {
             std::fs::create_dir_all(agent.spec().default_home_in(&home)).unwrap();
         }
         std::fs::write(
