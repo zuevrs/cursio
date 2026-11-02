@@ -35,6 +35,22 @@ impl ChatView {
     /// What the rule of the bar is given for this Thread now. An agent that is not ready, or is over, has no settings to show: its footer
     /// is empty (and what is left of the bar is as it always was), but it may already have said how full its context is.
     pub(super) fn setup(&self, cx: &App) -> Setup {
+        self.setup_with(cx, |log| {
+            if self.render_summary.told == log.told && self.render_summary.len == log.items.len() {
+                self.render_summary.context_breakdown
+            } else {
+                cursor::context_breakdown(&log.items)
+            }
+        })
+    }
+
+    /// `setup` for a question of what the bar would hold and not of what its rows say (`foot_opens_a_menu`): the breakdown of the context costs a pass over
+    /// every item when what was told since the last frame is not summed yet, and a question that is asked at each frame of the window must not make it.
+    pub(super) fn setup_for_count(&self, cx: &App) -> Setup {
+        self.setup_with(cx, |_| (50, 30, 20))
+    }
+
+    fn setup_with(&self, cx: &App, breakdown_of: impl FnOnce(&chat::ChatLog) -> (u64, u64, u64)) -> Setup {
         let term = self.terminal.read(cx);
         let log = term.chat();
         let ready = log.is_some_and(|log| log.ready && !log.over);
@@ -44,15 +60,7 @@ impl ChatView {
         };
         let footer = chat_options::footer(&who, &settings);
         let usage = log.and_then(|log| log.usage.clone());
-        let breakdown = log
-            .map(|log| {
-                if self.render_summary.told == log.told && self.render_summary.len == log.items.len() {
-                    self.render_summary.context_breakdown
-                } else {
-                    cursor::context_breakdown(&log.items)
-                }
-            })
-            .unwrap_or((50, 30, 20));
+        let breakdown = log.map(breakdown_of).unwrap_or((50, 30, 20));
         // How much of the plan is left, where the agent has told (what the rail and the card read last: nothing is read for this) and is
         // on this computer, whose limits those are.
         let left = if ready && self.local && self.machine.is_none() { left_chip(crate::limits::said_for(&who).as_ref()) } else { None };

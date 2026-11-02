@@ -1043,7 +1043,7 @@ impl Workspace {
         let group = SharedString::from(format!("pane-{id}"));
         // The door of a hand-off, which is the name of the agent in the head: where there is one, and where it opens (design points, as
         // the rest of the head is: under the tile, a hair below the head).
-        let door = self.has_head_door(id, cx);
+        let door = self.head_name_is_door(id, cx);
         let door_at = self.head_door_at(id);
         // What the door says it does: in a Thread the name opens the list of agents the Thread can go on with; on an agent's own screen it is a hand-off.
         let door_words = if self.is_switchable_thread(id, cx) { "Switch agent\u{2026}" } else { "Hand off to\u{2026}" };

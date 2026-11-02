@@ -155,6 +155,24 @@ impl Workspace {
         self.is_switchable_thread(id, cx) || self.has_door(id, cx)
     }
 
+    /// Whether the name in the pane's head is DRAWN as a door (a caret after its words, a press that opens the list of agents or the hand-off): it is where the
+    /// pane has a door at all (`has_head_door`), except in a Thread whose foot already has the row `Agent` of the model's menu (`foot_has_agent_row`). That row
+    /// opens the same list (`chat_ui::agent_list`), and the head says who the Thread is with and nothing more (b632, the owner's "not sure the Thread's head
+    /// needs the agent-switch dropdown if the panel below has it"). Where the foot has no such row the name stays the door, so that no Thread is left with
+    /// no way on to another agent: an agent whose chip opens one list or none, a Thread whose agent is not up (not begun, ended, none found: it has no foot to
+    /// hold the row) and one on another computer. The screen of an agent's own keeps its hand-off door, and the row over the field of an empty Thread keeps its
+    /// door (`has_head_door`).
+    pub(super) fn head_name_is_door(&self, id: PaneId, cx: &gpui_kit::App) -> bool {
+        self.has_head_door(id, cx) && !self.foot_has_agent_row(id, cx)
+    }
+
+    /// Whether the foot of the Thread in a pane has the row `Agent`, as the pane's own bar will draw it: asked of the Thread, which is where the rule is.
+    /// It never asks the window for the list itself (a list is the whole catalogue, made for a menu): `is_switchable_thread` is what the list says
+    /// first (`agent_list_for`).
+    fn foot_has_agent_row(&self, id: PaneId, cx: &gpui_kit::App) -> bool {
+        self.is_switchable_thread(id, cx) && self.panes.get(&id).and_then(|pane| pane.chat.as_ref()).is_some_and(|chat| chat.read(cx).foot_opens_a_menu(cx))
+    }
+
     /// Whether a menu of this pane is open (its door, the list of agents or the menu of its head): the tip of a control of the pane would stand over it.
     pub(super) fn pane_menu_is_open(&self, id: PaneId) -> bool {
         self.pane_menu.as_ref().is_some_and(|menu| menu.pane == id)
