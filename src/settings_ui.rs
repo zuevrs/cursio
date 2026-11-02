@@ -74,6 +74,8 @@ mod terminal_command_row;
 mod pane_rows;
 mod new_tab_row;
 mod notify_grid;
+// The switches of the Terminal and Notifications pages as data, for the palette's `set ` commands (`build106`, t3).
+pub(crate) mod switches;
 #[cfg(all(test, feature = "offscreen"))]
 mod window_tests;
 #[cfg(all(test, feature = "offscreen"))]
@@ -632,6 +634,14 @@ thread_local! {
 #[cfg(all(test, feature = "offscreen"))]
 fn built(pick: Pick) {
     BUILT.with(|built| built.borrow_mut().push(pick));
+}
+
+#[cfg(all(test, feature = "offscreen"))]
+thread_local! {
+    /// The on and off controls built for a page, as the window test of the palette's `set ` commands reads them (`switches`): the name that a
+    /// script clicks, what each of its two states picks, and the state it was drawn in. A switch is one; so is a choice of On and Off that is
+    /// drawn as words.
+    static BUILT_SWITCHES: std::cell::RefCell<Vec<(String, Pick, Pick, bool)>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
 pub struct SettingsView {
@@ -2221,6 +2231,7 @@ impl SettingsView {
         {
             built(pick(true));
             built(pick(false));
+            BUILT_SWITCHES.with(|switches| switches.borrow_mut().push((name.clone(), pick(true), pick(false), on)));
         }
         self.switched(id.into(), name, on, move |this: &mut Self, now: bool, cx: &mut Context<Self>| this.pick(pick(now), cx), cx)
     }
@@ -2298,7 +2309,22 @@ impl SettingsView {
         let chosen = options.iter().position(|(_, value)| *value == current);
         let values: Vec<T> = options.iter().map(|(_, value)| value.clone()).collect();
         #[cfg(all(test, feature = "offscreen"))]
-        values.iter().for_each(|value| built(pick(value.clone())));
+        {
+            values.iter().for_each(|value| built(pick(value.clone())));
+            // A choice of On and Off is a switch drawn as words: it is held to the table of switches as a switch is.
+            let (mut on, mut off) = (None, None);
+            for value in &values {
+                match (value as &dyn Any).downcast_ref::<bool>() {
+                    Some(true) => on = Some(pick(value.clone())),
+                    Some(false) => off = Some(pick(value.clone())),
+                    None => {}
+                }
+            }
+            if let (Some(on), Some(off)) = (on, off) {
+                let drawn = (&current as &dyn Any).downcast_ref::<bool>().copied().unwrap_or_default();
+                BUILT_SWITCHES.with(|switches| switches.borrow_mut().push((id.to_string(), on, off, drawn)));
+            }
+        }
         let tabs = options.into_iter().enumerate().map(|(ix, (label, _))| {
             let slug = probe::slug(&label, || ix.to_string());
             let name = move || format!("{id}-{slug}");

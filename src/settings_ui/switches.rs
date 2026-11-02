@@ -1,0 +1,682 @@
+//! The switches of the Terminal and the Notifications pages as data: what the palette turns into `Enable X` and `Disable X` (`set bell`,
+//! `build106`, t3).
+//!
+//! Each switch of the two pages has a row here: the name the page gives its control (`told-bell`), how to read it from the settings,
+//! what sets it, the words that the palette says it with, and what must be on for it to do anything. The sixteen cells of the notification
+//! grid are not written out: they come from the grid's own table (`config::grid`), so a cell that the grid gains is a command at once.
+//!
+//! The palette is made from this list, and a test holds it to what the pages build (`window_tests/switch_commands.rs`): every switch that
+//! either page draws is here, and every row here is drawn by a page, so a switch that a later pack adds to a page and does not put here
+//! turns that test red and says which one it is. Nothing else lists the switches.
+
+use super::{Page, Pick};
+use crate::config::grid::{self, State, Way};
+use crate::config::{self, Config};
+
+/// What stands in the way of a switch while another is off: the words that say so, and the way to read the other one.
+pub struct Needs {
+    pub on: fn(&Config) -> bool,
+    pub words: &'static str,
+}
+
+/// Who makes the command of a switch.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Hand {
+    /// The palette makes it from this row.
+    Made,
+    /// A command written by hand is the switch's (the variant of `palette::Command` that is named), and the palette does not make a second.
+    Own(&'static str),
+}
+
+/// A switch of a page.
+pub struct Switch {
+    /// The name that the page gives the control, which a script clicks: the key of the command.
+    pub id: &'static str,
+    pub page: Page,
+    /// What follows `Enable` and `Disable` in the palette.
+    pub named: &'static str,
+    /// More words that find it, besides its name.
+    pub words: &'static str,
+    /// Whether it is on, as the general settings have it.
+    pub on: fn(&Config) -> bool,
+    /// What sets it.
+    pub pick: fn(bool) -> Pick,
+    pub needs: Option<Needs>,
+    pub hand: Hand,
+}
+
+/// Banners are what the rows of what a notification says hang under: the page does not show them while they are off.
+const BANNERS: Needs = Needs { on: |config| config.notifications.enabled, words: "Banners are off" };
+
+/// The switches of the two pages, the Terminal page first and each page in the order it draws them.
+pub const SWITCHES: &[Switch] = &[
+    Switch {
+        id: "copy-on-select",
+        page: Page::Terminal,
+        named: "copy on select",
+        words: "clipboard mouse selected text",
+        on: |config| config.terminal.copy_on_select,
+        pick: Pick::CopyOnSelect,
+        needs: None,
+        hand: Hand::Made,
+    },
+    Switch {
+        id: "copy-flash",
+        page: Page::Terminal,
+        named: "flash of copied text",
+        words: "copy flash shine glow highlight animation motion",
+        on: |config| config.terminal.copy_flash,
+        pick: Pick::CopyFlash,
+        needs: None,
+        hand: Hand::Made,
+    },
+    Switch {
+        id: "tab-title-generated",
+        page: Page::Terminal,
+        named: "generated titles",
+        words: "tab title names program folder heading ssh vim prefer",
+        on: |config| config.terminal.tab_title == config::TabTitle::Generated,
+        pick: |on| Pick::TabTitle(if on { config::TabTitle::Generated } else { config::TabTitle::Shell }),
+        needs: None,
+        hand: Hand::Made,
+    },
+    Switch {
+        id: "paste-confirm",
+        page: Page::Terminal,
+        named: "paste confirmation",
+        words: "ask before pasting several lines multiline warning shell safety",
+        on: |config| config.terminal.paste_confirm,
+        pick: Pick::PasteConfirm,
+        needs: None,
+        hand: Hand::Made,
+    },
+    Switch {
+        id: "terminal-min-contrast",
+        page: Page::Terminal,
+        named: "minimum contrast",
+        words: "readable colours colors dim dark illegible floor",
+        on: |config| config.terminal.terminal_min_contrast,
+        pick: Pick::TerminalMinContrast,
+        needs: None,
+        hand: Hand::Made,
+    },
+    Switch {
+        id: "force-palette",
+        page: Page::Terminal,
+        named: "forced theme palette for text",
+        words: "force theme colors colours nearest ansi 16 truecolor 256 oklab contrast scheme",
+        on: |config| config.terminal.force_palette,
+        pick: Pick::ForcePalette,
+        needs: None,
+        hand: Hand::Made,
+    },
+    Switch {
+        id: "clipboard-osc52",
+        page: Page::Terminal,
+        named: "copying to the clipboard by programs",
+        words: "osc 52 osc52 tmux vim ssh remote write escape sequence",
+        on: |config| config.clipboard_osc52 == config::ClipboardOsc52::Write,
+        pick: |on| Pick::ClipboardOsc52(if on { config::ClipboardOsc52::Write } else { config::ClipboardOsc52::Off }),
+        needs: None,
+        hand: Hand::Made,
+    },
+    Switch {
+        id: "secure-keyboard-entry",
+        page: Page::Terminal,
+        named: "secure keyboard entry",
+        words: "password privacy keylogger event tap",
+        on: |config| config.secure_keyboard_entry,
+        pick: Pick::SecureKeyboardEntry,
+        needs: None,
+        hand: Hand::Own("ToggleSecureKeyboardEntry"),
+    },
+    Switch {
+        id: "auto-secure-input",
+        page: Page::Terminal,
+        named: "protection of password prompts",
+        words: "secure keyboard entry sudo ssh passphrase tmux",
+        on: |config| config.auto_secure_input,
+        pick: Pick::AutoSecureInput,
+        needs: None,
+        hand: Hand::Made,
+    },
+    Switch {
+        id: "visual-bell",
+        page: Page::Terminal,
+        named: "visual bell",
+        words: "flash beep pane",
+        on: |config| config.terminal.visual_bell,
+        pick: Pick::VisualBell,
+        needs: None,
+        hand: Hand::Made,
+    },
+    Switch {
+        id: "smooth-scroll",
+        page: Page::Terminal,
+        named: "smooth scrolling",
+        words: "scroll pixels rows",
+        on: |config| config.terminal.smooth_scroll,
+        pick: Pick::SmoothScroll,
+        needs: None,
+        hand: Hand::Made,
+    },
+    Switch {
+        id: "overscroll",
+        page: Page::Terminal,
+        named: "overscroll",
+        words: "pull bounce scroll edge",
+        on: |config| config.terminal.overscroll,
+        pick: Pick::Overscroll,
+        needs: None,
+        hand: Hand::Made,
+    },
+    Switch {
+        id: "remote-echo",
+        page: Page::Terminal,
+        named: "echo at once on remote panes",
+        words: "computers ssh typing latency",
+        on: |config| config.terminal.remote_echo,
+        pick: Pick::RemoteEcho,
+        needs: None,
+        hand: Hand::Made,
+    },
+    Switch {
+        id: "suggest",
+        page: Page::Terminal,
+        named: "command suggestions",
+        words: "autosuggest complete history inline grey rest of a command",
+        on: |config| config.terminal.suggest,
+        pick: Pick::Suggest,
+        needs: None,
+        hand: Hand::Made,
+    },
+    Switch {
+        id: "tab-menu",
+        page: Page::Terminal,
+        named: "tab menu",
+        words: "complete completion list flags subcommands",
+        on: |config| config.terminal.tab_menu,
+        pick: Pick::TabMenu,
+        needs: None,
+        hand: Hand::Made,
+    },
+    Switch {
+        id: "history-at-once",
+        page: Page::Terminal,
+        named: "saving each command at once",
+        words: "history zsh write file",
+        on: |config| config.terminal.history_at_once,
+        pick: Pick::HistoryAtOnce,
+        needs: None,
+        hand: Hand::Made,
+    },
+    Switch {
+        id: "shell-integration",
+        page: Page::Terminal,
+        named: "shell integration",
+        words: "shells say where commands are prompts osc 133 marks",
+        on: |config| config.terminal.shell_integration,
+        pick: Pick::ShellIntegration,
+        needs: None,
+        hand: Hand::Made,
+    },
+    Switch {
+        id: "command-blocks",
+        page: Page::Terminal,
+        named: "command marks",
+        words: "mark each command blocks margin tick exit status",
+        on: |config| config.terminal.command_blocks,
+        pick: Pick::CommandBlocks,
+        needs: None,
+        hand: Hand::Made,
+    },
+    Switch {
+        id: "transient-prompts",
+        page: Page::Terminal,
+        named: "folding of old prompts",
+        words: "fold transient prompts collapse starship powerlevel10k",
+        on: |config| config.terminal.transient_prompts,
+        pick: Pick::TransientPrompts,
+        needs: None,
+        hand: Hand::Made,
+    },
+    Switch {
+        id: "lens-json",
+        page: Page::Terminal,
+        named: "JSON formatting",
+        words: "output lens format pretty print raw object api response command block more",
+        on: |config| config.terminal.lens_json,
+        pick: Pick::LensJson,
+        needs: None,
+        hand: Hand::Made,
+    },
+    Switch {
+        id: "lens-stacktrace",
+        page: Page::Terminal,
+        named: "folding of stack frames",
+        words: "output lens stack trace stacktrace fold panic exception backtrace command block more",
+        on: |config| config.terminal.lens_stacktrace,
+        pick: Pick::LensStacktrace,
+        needs: None,
+        hand: Hand::Made,
+    },
+    Switch {
+        id: "lens-long",
+        page: Page::Terminal,
+        named: "folding of long output",
+        words: "output lens long flood lines screens fold unfold command block more",
+        on: |config| config.terminal.lens_long,
+        pick: Pick::LensLong,
+        needs: None,
+        hand: Hand::Made,
+    },
+    Switch {
+        id: "cursor-fade",
+        page: Page::Terminal,
+        named: "cursor fade",
+        words: "blink cursor",
+        on: |config| config.terminal.cursor_fade,
+        pick: Pick::CursorFade,
+        needs: None,
+        hand: Hand::Made,
+    },
+    Switch {
+        id: "font-ligatures",
+        page: Page::Terminal,
+        named: "font ligatures",
+        words: "ligature arrows programming code font",
+        on: |config| crate::termfont::ligatures_on(&config.font),
+        pick: Pick::FontLigatures,
+        needs: None,
+        hand: Hand::Made,
+    },
+    Switch {
+        id: "scrollback-saved",
+        page: Page::Terminal,
+        named: "history on disk",
+        words: "keep each pane history scrollback save restore restart",
+        on: |config| config.terminal.scrollback_saved > 0,
+        pick: Pick::ScrollbackSaved,
+        needs: None,
+        hand: Hand::Made,
+    },
+    Switch {
+        id: "match-program-background",
+        page: Page::Terminal,
+        named: "matching of the program's background",
+        words: "colour color editor vim neovim helix band padding pane head alternate screen",
+        on: |config| config.terminal.match_program_background,
+        pick: Pick::MatchProgramBackground,
+        needs: None,
+        hand: Hand::Made,
+    },
+    Switch {
+        id: "extended-palette",
+        page: Page::Terminal,
+        named: "extended palette",
+        words: "256 colours colors cube grey gray ramp ansi xterm oklab look theme scheme",
+        on: |config| config.terminal.extended_palette,
+        pick: Pick::ExtendedPalette,
+        needs: None,
+        hand: Hand::Own("ToggleExtendedPalette"),
+    },
+    Switch {
+        id: "selection-round",
+        page: Page::Terminal,
+        named: "round selection corners",
+        words: "selection rounded highlight selected text square outline",
+        on: |config| config.terminal.selection_round,
+        pick: Pick::SelectionRound,
+        needs: None,
+        hand: Hand::Made,
+    },
+    Switch {
+        id: "autobalance-panes",
+        page: Page::Terminal,
+        named: "keeping panes even",
+        words: "autobalance balance equalize same size split resize open close divider",
+        on: |config| config.autobalance_panes,
+        pick: Pick::AutobalancePanes,
+        needs: None,
+        hand: Hand::Made,
+    },
+    Switch {
+        id: "fade-window-inactive",
+        page: Page::Terminal,
+        named: "fade when the window is in the back",
+        words: "fade inactive background unfocused behind other app away dim panes",
+        on: |config| config.fade_window_inactive,
+        pick: Pick::FadeWindowInactive,
+        needs: None,
+        hand: Hand::Made,
+    },
+    Switch {
+        id: "focus-follows-mouse",
+        page: Page::Terminal,
+        named: "focus follows mouse",
+        words: "pointer hover cursor over pane keyboard click sloppy focus",
+        on: |config| config.focus_follows_mouse,
+        pick: Pick::FocusFollowsMouse,
+        needs: None,
+        hand: Hand::Made,
+    },
+    Switch {
+        id: "notifications",
+        page: Page::Notifications,
+        named: "banners",
+        words: "notifications alerts banner",
+        on: |config| config.notifications.enabled,
+        pick: Pick::Notifications,
+        needs: None,
+        hand: Hand::Made,
+    },
+    Switch {
+        id: "dock-badge",
+        page: Page::Notifications,
+        named: "dock badge",
+        words: "number icon count red asks waiting",
+        on: |config| config.dock_badge(),
+        pick: Pick::DockBadge,
+        needs: None,
+        hand: Hand::Made,
+    },
+    Switch {
+        id: "told-bell",
+        page: Page::Notifications,
+        named: "notifications of the bell",
+        words: "bell beep sound program rang",
+        on: |config| config.notifications.bell,
+        pick: Pick::NotifyBell,
+        needs: Some(BANNERS),
+        hand: Hand::Made,
+    },
+    Switch {
+        id: "told-programs",
+        page: Page::Notifications,
+        named: "messages from programs",
+        words: "notices osc escape sequence notifications",
+        on: |config| config.notifications.programs,
+        pick: Pick::NotifyPrograms,
+        needs: Some(BANNERS),
+        hand: Hand::Made,
+    },
+    Switch {
+        id: "notify-commands",
+        page: Page::Notifications,
+        named: "exit code in banners",
+        words: "say how it ended command failed worked status",
+        on: |config| config.terminal.notify_commands,
+        pick: Pick::NotifyCommands,
+        needs: Some(BANNERS),
+        hand: Hand::Made,
+    },
+    Switch {
+        id: "told-buttons",
+        page: Page::Notifications,
+        named: "buttons on banners",
+        words: "allow deny open answer",
+        on: |config| config.notifications.banner_buttons,
+        pick: Pick::NotifyButtons,
+        needs: Some(BANNERS),
+        hand: Hand::Made,
+    },
+    Switch {
+        id: "told-limit-reset",
+        page: Page::Notifications,
+        named: "limit reset notifications",
+        words: "tell me when a limit resets continue thread",
+        on: |config| config.notifications.limit_reset,
+        pick: Pick::NotifyLimitReset,
+        needs: Some(BANNERS),
+        hand: Hand::Made,
+    },
+];
+
+/// The name that a cell of the grid has on the page and in a script: `notify-grid-needs-banner`.
+pub fn cell_id(state: State, way: Way) -> String {
+    format!("notify-grid-{}-{}", state.word(), way.word())
+}
+
+/// Where a switch comes from: a row of the table, or a cell of the grid.
+#[derive(Clone, Copy)]
+enum Source {
+    Row(&'static Switch),
+    Cell(State, Way),
+}
+
+fn sources() -> impl Iterator<Item = Source> {
+    SWITCHES.iter().map(Source::Row).chain(grid::STATES.into_iter().flat_map(|state| grid::WAYS.into_iter().map(move |way| Source::Cell(state, way))))
+}
+
+impl Source {
+    fn id(self) -> String {
+        match self {
+            Source::Row(row) => row.id.to_string(),
+            Source::Cell(state, way) => cell_id(state, way),
+        }
+    }
+
+    fn on(self, config: &Config) -> bool {
+        match self {
+            Source::Row(row) => (row.on)(config),
+            Source::Cell(state, way) => config.notifications.cell(state, way),
+        }
+    }
+
+    fn pick(self, on: bool) -> Pick {
+        match self {
+            Source::Row(row) => (row.pick)(on),
+            Source::Cell(state, way) => Pick::NotifyCell(state, way, on),
+        }
+    }
+
+    fn named(self) -> String {
+        match self {
+            Source::Row(row) => row.named.to_string(),
+            Source::Cell(state, way) => format!("{} {}", state.title().to_lowercase(), way.word()),
+        }
+    }
+
+    fn words(self) -> String {
+        match self {
+            Source::Row(row) => row.words.to_string(),
+            Source::Cell(state, way) => format!("notification grid {} {} told", state.title().to_lowercase(), way.title().to_lowercase()),
+        }
+    }
+
+    fn needs(self) -> Option<&'static Needs> {
+        match self {
+            Source::Row(row) => row.needs.as_ref(),
+            Source::Cell(..) => None,
+        }
+    }
+
+    fn page(self) -> Page {
+        match self {
+            Source::Row(row) => row.page,
+            Source::Cell(..) => Page::Notifications,
+        }
+    }
+
+    fn hand(self) -> Hand {
+        match self {
+            Source::Row(row) => row.hand,
+            Source::Cell(..) => Hand::Made,
+        }
+    }
+}
+
+/// A switch as the palette lists it, for the settings as they are now.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Fact {
+    /// The name of the switch on its page: what the command is kept under and what a script clicks (`palette-set-told-bell`).
+    pub id: String,
+    /// `Enable bell` while it is off and `Disable bell` while it is on: what a press goes to.
+    pub title: String,
+    /// What a press goes to.
+    pub to: bool,
+    /// The words that find it besides its title.
+    pub words: String,
+    /// The page the switch is on, as the page is called in the settings (`Terminal`): said under its title.
+    pub page: &'static str,
+    /// Why nothing can be done now: another switch that it hangs under is off. The command says so and does nothing.
+    pub blocked: Option<&'static str>,
+}
+
+/// What the palette says it will do: `Enable` for a switch that is off, `Disable` for one that is on.
+pub fn title_of(named: &str, on: bool) -> String {
+    format!("{} {}", if on { "Disable" } else { "Enable" }, named)
+}
+
+/// The commands of the switches that the palette makes, for these settings: one for each switch, by the state it is in. A switch that has a
+/// command of its own written by hand (`Hand::Own`) is not here.
+pub fn facts(config: &Config) -> Vec<Fact> {
+    sources()
+        .filter(|source| source.hand() == Hand::Made)
+        .map(|source| {
+            let on = source.on(config);
+            Fact {
+                id: source.id(),
+                title: title_of(&source.named(), on),
+                to: !on,
+                words: format!("set enable disable turn on off toggle switch setting {} {}", source.named(), source.words()),
+                page: source.page().title(),
+                blocked: source.needs().filter(|needs| !(needs.on)(config)).map(|needs| needs.words),
+            }
+        })
+        .collect()
+}
+
+/// What sets the switch called `id` to `on`, when there is such a switch (one that the palette makes a command of, or one that has a command
+/// of its own: the page's name for it either way).
+pub fn pick_for(id: &str, on: bool) -> Option<Pick> {
+    sources().find(|source| source.id() == id).map(|source| source.pick(on))
+}
+
+/// Whether the switch called `id` is on in these settings (the tests hold the table to what the pages draw).
+#[cfg(test)]
+pub fn is_on(id: &str, config: &Config) -> Option<bool> {
+    sources().find(|source| source.id() == id).map(|source| source.on(config))
+}
+
+/// Why a press of the switch called `id` changes nothing now: the switch it hangs under is off (the page does not draw it then).
+pub fn blocked(id: &str, config: &Config) -> Option<&'static str> {
+    let source = sources().find(|source| source.id() == id)?;
+    source.needs().filter(|needs| !(needs.on)(config)).map(|needs| needs.words)
+}
+
+/// Every name that the table and the grid know, for the tests.
+#[cfg(test)]
+pub fn ids() -> Vec<String> {
+    sources().map(Source::id).collect()
+}
+
+/// The commands written by hand that stand for a switch of the table, as the names of the `palette::Command` variants (for the tests).
+#[cfg(test)]
+pub fn own_commands() -> Vec<(&'static str, &'static str)> {
+    SWITCHES
+        .iter()
+        .filter_map(|row| match row.hand {
+            Hand::Own(command) => Some((row.id, command)),
+            Hand::Made => None,
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashSet;
+
+    #[test]
+    fn every_switch_has_a_name_of_its_own_and_the_grid_adds_sixteen() {
+        let ids = ids();
+        let unique: HashSet<&String> = ids.iter().collect();
+        assert_eq!(unique.len(), ids.len(), "two switches of one name: {ids:?}");
+        assert_eq!(ids.len(), SWITCHES.len() + 16, "the table and the sixteen cells of the grid");
+        for id in &ids {
+            assert!(!id.contains(' ') && id == &id.to_lowercase(), "{id:?} is a name that a script can click");
+        }
+    }
+
+    #[test]
+    fn a_switch_that_is_on_offers_disable_and_one_that_is_off_offers_enable() {
+        let config = Config::default();
+        for fact in facts(&config) {
+            let on = is_on(&fact.id, &config).unwrap();
+            assert_eq!(fact.to, !on, "{}", fact.id);
+            assert!(fact.title.starts_with(if on { "Disable " } else { "Enable " }), "{}: {}", fact.id, fact.title);
+            assert!(!fact.title.starts_with("Toggle"), "a title says where a press goes, not that it flips: {}", fact.title);
+        }
+    }
+
+    #[test]
+    fn a_pick_goes_to_the_state_it_is_told_and_changes_the_one_key_it_names() {
+        let config = Config::default();
+        for fact in facts(&config) {
+            let pick = pick_for(&fact.id, fact.to).unwrap_or_else(|| panic!("no pick for {}", fact.id));
+            assert_ne!(pick, pick_for(&fact.id, !fact.to).unwrap(), "{}: the two ways are two picks", fact.id);
+            let changes = pick.changes();
+            assert_eq!(changes.len(), 1, "{}: one key", fact.id);
+        }
+        assert_eq!(pick_for("no-such-switch", true), None);
+    }
+
+    #[test]
+    fn a_pick_written_to_a_file_is_read_back_as_the_state_it_went_to() {
+        let config = Config::default();
+        for fact in facts(&config) {
+            let pick = pick_for(&fact.id, fact.to).unwrap();
+            let written = crate::config_edit::apply("", &pick.changes()).unwrap_or_else(|why| panic!("{}: {why:?}", fact.id));
+            let read = Config::parse(&written).unwrap_or_else(|why| panic!("{}: {why:?}\n{written}", fact.id));
+            assert_eq!(is_on(&fact.id, &read), Some(fact.to), "{}: {written:?}", fact.id);
+        }
+    }
+
+    #[test]
+    fn what_hangs_under_the_banners_says_so_while_they_are_off_and_nothing_else_does() {
+        let on = Config::default();
+        let off = Config::parse("[notifications]\nenabled = false\n").unwrap();
+        for fact in facts(&on) {
+            assert_eq!(fact.blocked, None, "{}", fact.id);
+        }
+        let blocked: Vec<String> = facts(&off).into_iter().filter(|fact| fact.blocked.is_some()).map(|fact| fact.id).collect();
+        let hangs: Vec<&str> = SWITCHES.iter().filter(|row| row.needs.is_some()).map(|row| row.id).collect();
+        assert_eq!(blocked, hangs);
+        assert!(hangs.contains(&"told-bell") && !hangs.contains(&"notifications"), "Banners is the one they hang under");
+        let note = facts(&off).into_iter().find_map(|fact| fact.blocked).unwrap();
+        assert_eq!(note, "Banners are off");
+    }
+
+    #[test]
+    fn a_switch_with_a_command_of_its_own_is_not_made_twice() {
+        let config = Config::default();
+        let made: Vec<String> = facts(&config).into_iter().map(|fact| fact.id).collect();
+        for (id, command) in own_commands() {
+            assert!(!made.iter().any(|made| made == id), "{id} has {command}, and the palette makes no second");
+            assert!(pick_for(id, true).is_some(), "{id} still has its pick, for the command that is its own");
+        }
+        // Mended to the NEW fact (fix163, t1): build118 t3 wrote `Enable extended palette` by hand after this test was, so the table leaves that switch to
+        // its command as it leaves the secure keyboard entry to its own (a second command of the same title would be two rows of one name).
+        assert_eq!(own_commands(), [("secure-keyboard-entry", "ToggleSecureKeyboardEntry"), ("extended-palette", "ToggleExtendedPalette")]);
+    }
+
+    #[test]
+    fn the_cells_of_the_grid_are_commands_by_the_words_of_their_row_and_column() {
+        let config = Config::default();
+        let facts = facts(&config);
+        let cell = |state: State, way: Way| facts.iter().find(|fact| fact.id == cell_id(state, way)).unwrap();
+        assert_eq!(cell(State::Needs, Way::Banner).title, "Disable needs you banner", "on by default");
+        assert_eq!(cell(State::Done, Way::Sound).title, "Enable done sound", "off by default");
+        assert_eq!(cell(State::Working, Way::Mark).title, "Disable working mark");
+        assert_eq!(cell(State::Error, Way::Badge).title, "Enable error badge");
+        assert!(cell(State::Done, Way::Sound).to);
+        assert_eq!(pick_for("notify-grid-done-sound", true), Some(Pick::NotifyCell(State::Done, Way::Sound, true)));
+    }
+
+    #[test]
+    fn a_title_is_what_the_switch_is_named_with_the_word_for_where_a_press_goes() {
+        assert_eq!(title_of("bell", false), "Enable bell");
+        assert_eq!(title_of("bell", true), "Disable bell");
+    }
+}

@@ -145,6 +145,9 @@ pub enum Narrow {
     Help,
     /// `"`: the words that were said in the Threads, and nothing else.
     Words,
+    /// `set ` and a space: the switches of the Terminal and Notifications pages as `Enable X` and `Disable X`, and nothing else. It is not
+    /// a prefix character (no chip, no row in the help), since a person types the word.
+    Settings,
 }
 
 impl Narrow {
@@ -165,7 +168,7 @@ impl Narrow {
             Narrow::Files => Some('/'),
             Narrow::History => Some('!'),
             Narrow::Words => Some('"'),
-            Narrow::All | Narrow::Help => None,
+            Narrow::All | Narrow::Help | Narrow::Settings => None,
         }
     }
 
@@ -188,6 +191,7 @@ impl Narrow {
             Narrow::Files => "Files",
             Narrow::History => "History",
             Narrow::Words => "Words in Threads",
+            Narrow::Settings => "Settings",
             Narrow::Help => "Prefixes",
         }
     }
@@ -202,6 +206,7 @@ impl Narrow {
             Narrow::Files => "files",
             Narrow::History => "history",
             Narrow::Words => "words",
+            Narrow::Settings => "settings",
             Narrow::Help => "help",
         }
     }
@@ -215,6 +220,7 @@ impl Narrow {
             Narrow::Files => "the files of the project of this pane",
             Narrow::History => "the commands you ran in the shell",
             Narrow::Words => "the words that you and your agents said in Threads",
+            Narrow::Settings => "the switches of the settings, to turn on or off",
             Narrow::All | Narrow::Help => "",
         }
     }
@@ -224,6 +230,9 @@ impl Narrow {
 /// and only when it is one of the prefixes; `?` alone asks what they are.
 pub fn split(query: &str) -> (Narrow, &str) {
     let query = query.trim_start();
+    if let Some(rest) = after_set(query) {
+        return (Narrow::Settings, rest);
+    }
     let mut chars = query.chars();
     let narrow = match chars.next() {
         Some('>') => Narrow::Commands,
@@ -236,6 +245,13 @@ pub fn split(query: &str) -> (Narrow, &str) {
         _ => return (Narrow::All, query),
     };
     (narrow, chars.as_str().trim_start())
+}
+
+/// What follows `set` and a blank at the start of a query: the words of a setting (`set bell`). `set` alone, or inside a longer word
+/// (`settings`), narrows nothing.
+fn after_set(query: &str) -> Option<&str> {
+    let (word, rest) = (query.get(..3)?, query.get(3..)?);
+    (word.eq_ignore_ascii_case("set") && rest.starts_with(char::is_whitespace)).then(|| rest.trim_start())
 }
 
 // ---- scoring -----------------------------------------------------------------------------------------------------

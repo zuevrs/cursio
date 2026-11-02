@@ -70,6 +70,8 @@ In Finder, a folder's Services menu has Open in Cursio, which opens the folder a
 
 ## Settings
 
+Every on and off switch of the Terminal and Notifications pages is also a command of the palette (`⌘P`): type `set`, a space and some words of the switch, and the list shows `Enable ...` or `Disable ...` for each switch that the words find, named by what the switch is now (`Enable done sound`, `Disable visual bell`). Return sets it, and a Settings window that is open shows the change at once. A switch that hangs under another that is off says so under its name and changes nothing.
+
 The window's settings are on `⌘,` and write `~/.config/cursio/config.toml`, keeping your comments; what you change by hand there is taken up within a second. A new config file lists most of the keys, commented out, at their default, most with a comment that says what it does. The keys that stand alone, which must come before the first table of the file (the new file lists some of them below a commented `[tools]` line: a key written under a table that you turned on belongs to that table):
 
 | Key | Default | What it does |
