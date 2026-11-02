@@ -347,6 +347,14 @@ pub fn step_clock_in_test() -> TestStepClockGuard {
     TestStepClockGuard { prev }
 }
 
+/// Puts the process's flag for "the system was asked for less motion" back to where a process starts, which is what a window test that does not
+/// ask for anything finds (the hop of a tab, the glide of a split). The flag outlives the app of the test that turned it, so a test that turns
+/// it calls this when it ends, well or not, while it still holds the window lock.
+#[cfg(test)]
+pub fn forget_the_ask_for_less_in_test() {
+    ASKED_FOR_LESS.store(false, Ordering::Relaxed);
+}
+
 fn virtual_ns() -> u64 {
     #[cfg(not(test))]
     {
