@@ -1,0 +1,204 @@
+//! The grid of the Notifications page (`build106`): the four states of an agent down the side, the four ways of being told across the
+//! top, one switch in each of the sixteen cells. The cells are `config::grid`'s; this file draws them and says nothing of what they do.
+//!
+//! Banners and Dock badge, the two switches that stood on the page before the grid, are the masters of their columns and stay above it as
+//! they were: a banner cell speaks only while Banners is on, a badge cell only while Dock badge is on, and a column whose master is off
+//! is drawn faded (the switches in it still work, and keep what they say for when the master comes back).
+
+use super::*;
+use crate::config::grid::{STATES, State, WAYS, Way};
+
+/// What the grid is called, over it, and in a search.
+pub(super) const GRID_TITLE: &str = "How each state is told";
+/// The line under that, which names the four ways.
+pub(super) const GRID_ABOUT: &str = "Mark is the dot on a tab. Banner, Badge (the number on the Dock icon) and Sound speak while you are elsewhere";
+/// The words that find the grid besides its name.
+pub(super) const GRID_WORDS: &str = "notifications grid states ways working needs you waiting error failed done finished mark tab dot ring banner dock badge number sound tone chime beep quiet";
+
+/// The width of a column of the grid: the switch (36 points) with room on each side, so that four of them and a name fit the card of a
+/// window of 350 points, which is 280 wide.
+const CELL: f32 = 44.0;
+/// The least the name of a state is given before the columns would take it.
+const NAME_LEAST: f32 = 72.0;
+/// How tall a row of a state is: a line of its name and a switch, not the two lines of a row that has words under its title.
+const ROW: f32 = 40.0;
+/// How tall the line of the names of the ways is.
+const HEAD: f32 = 26.0;
+/// The size of the dot that tells which state a row is.
+const DOT: f32 = 7.0;
+/// How much of its ink a column keeps while the old switch that is its master is off.
+const IDLE: f32 = 0.5;
+
+impl SettingsView {
+    /// The heading, the line under it and the card of the grid, for the Notifications page.
+    pub(super) fn notify_grid_items(&self, told: &config::NotificationConfig, cx: &mut Context<Self>) -> Vec<Item> {
+        vec![
+            Item::Heading(GRID_TITLE),
+            Item::About(GRID_ABOUT),
+            Item::Card { label: GRID_TITLE, words: GRID_WORDS, body: self.notify_grid(told, cx).into_any_element() },
+        ]
+    }
+
+    /// What the grid says, for tests and scripts: a state, and the words of the ways whose switch is on in its row.
+    pub(super) fn describe_grid(&self) -> String {
+        let told = &self.config.notifications;
+        let rows: Vec<String> = STATES
+            .iter()
+            .map(|state| {
+                let ways: Vec<&str> = WAYS.iter().filter(|way| told.cell(*state, **way)).map(|way| way.word()).collect();
+                format!("{} [{}]", state.word(), ways.join(" "))
+            })
+            .collect();
+        format!("  notify grid: {}\n", rows.join(" | "))
+    }
+
+    /// Whether a column is faded: its master is off, so no cell in it speaks now.
+    fn grid_idle(&self, way: Way, told: &config::NotificationConfig) -> bool {
+        match way {
+            Way::Banner => !told.enabled,
+            Way::Badge => !self.config.dock_badge(),
+            Way::Mark | Way::Sound => false,
+        }
+    }
+
+    /// The card: a line of the names of the ways, and a row for each state.
+    fn notify_grid(&self, told: &config::NotificationConfig, cx: &mut Context<Self>) -> Div {
+        let theme = self.theme;
+        // Where `This project` is chosen the cells are the same for every project (a project may say five of the notification keys, and none
+        // of these): the card is dimmed as a row of such a setting is, and says so once.
+        let look = self.in_project().then(|| project_scope::dimmed(&theme, theme.text_dim));
+        let fade = |way: Way| if self.grid_idle(way, told) { IDLE } else { 1.0 };
+        let named_ways = div()
+            .w_full()
+            .flex_none()
+            .flex()
+            .items_center()
+            .px(px(controls::SM))
+            .h(px(HEAD))
+            .child(div().flex_1().min_w(px(NAME_LEAST)).when_some(look, |side, look| {
+                side.child(named(
+                    div().text_size(px(11.5)).text_color(look.note.0).child(project_scope::SAME_FOR_EVERY_PROJECT),
+                    || "settings-same-notification-grid".to_string(),
+                ))
+            }))
+            .children(WAYS.map(|way| {
+                named(
+                    div()
+                        .w(px(CELL))
+                        .flex_none()
+                        .flex()
+                        .justify_center()
+                        .text_size(px(11.0))
+                        .text_color(theme.text_dim)
+                        .opacity(fade(way))
+                        .child(way.title()),
+                    move || format!("notify-grid-way-{}", way.word()),
+                )
+            }));
+        let mut card = controls::settings_card(&theme).child(named_ways);
+        for (at, state) in STATES.into_iter().enumerate() {
+            card = card.child(self.notify_grid_row(at, state, told, look, cx));
+        }
+        named(card, || "notify-grid".to_string())
+    }
+
+    /// The row of one state: its dot (in the colour of its mark), its name, and a switch for each way.
+    fn notify_grid_row(
+        &self,
+        at: usize,
+        state: State,
+        told: &config::NotificationConfig,
+        look: Option<project_scope::Dimmed>,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let theme = self.theme;
+        let dot = match state {
+            State::Working => theme.working(),
+            State::Needs => theme.waiting,
+            State::Error => theme.danger,
+            State::Done => theme.done,
+        };
+        let ink = look.map_or((theme.text, 1.0), |look| look.title);
+        let control = look.map_or(1.0, |look| look.control);
+        let cells = WAYS.into_iter().enumerate().map(|(way_at, way)| {
+            let switch = self.switch_for(
+                ("notify-grid", at * WAYS.len() + way_at),
+                format!("notify-grid-{}-{}", state.word(), way.word()),
+                told.cell(state, way),
+                move |on| Pick::NotifyCell(state, way, on),
+                cx,
+            );
+            div()
+                .w(px(CELL))
+                .flex_none()
+                .flex()
+                .justify_center()
+                .opacity(control * if self.grid_idle(way, told) { IDLE } else { 1.0 })
+                .child(switch)
+        });
+        named(
+            div()
+                .w_full()
+                .flex_none()
+                .flex()
+                .items_center()
+                .h(px(ROW))
+                .px(px(controls::SM))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w(px(NAME_LEAST))
+                        .flex()
+                        .items_center()
+                        .gap(px(controls::SM))
+                        .child(div().flex_none().size(px(DOT)).rounded_full().bg(dot))
+                        .child(
+                            div()
+                                .text_size(px(controls::SETTING_TITLE))
+                                .line_height(px(TITLE_LINE))
+                                .font_weight(gpui_kit::FontWeight::MEDIUM)
+                                .text_color(ink.0)
+                                .opacity(ink.1)
+                                .child(state.title()),
+                        ),
+                )
+                .children(cells),
+            move || format!("notify-grid-row-{}", state.word()),
+        )
+    }
+}
+
+/// How tall the card is at the least: the line of the ways and a row for each state (the tests ask what a page that has the grid must grow by).
+#[cfg(test)]
+pub(super) fn card_height() -> f32 {
+    HEAD + ROW * STATES.len() as f32
+}
+
+/// What the search is given of the grid: its name, nothing under it, and the words that find it.
+pub(super) fn searchable() -> (&'static str, String, &'static str, Option<&'static str>) {
+    (GRID_TITLE, String::new(), GRID_WORDS, None)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::grid;
+
+    #[test]
+    fn the_card_has_a_column_for_each_way_and_a_row_for_each_state() {
+        assert_eq!((STATES.len(), WAYS.len()), (4, 4));
+        // The names that a script clicks are the keys of the file: the grid is one table, read two ways.
+        for state in STATES {
+            for way in WAYS {
+                assert_eq!(format!("{}_{}", state.word(), way.word()), grid::key(state, way));
+            }
+        }
+    }
+
+    #[test]
+    fn the_columns_fit_the_narrowest_card() {
+        // A window of 350 points gives a card of 280 (seen in the picture of 2026-10-31); the name and four columns must fit it.
+        let least = NAME_LEAST + CELL * WAYS.len() as f32 + controls::SM * 2.0;
+        assert!(least <= 280.0, "the grid wants {least} points");
+    }
+}

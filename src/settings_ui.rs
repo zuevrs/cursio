@@ -73,6 +73,7 @@ mod visits;
 mod terminal_command_row;
 mod pane_rows;
 mod new_tab_row;
+mod notify_grid;
 #[cfg(all(test, feature = "offscreen"))]
 mod window_tests;
 #[cfg(all(test, feature = "offscreen"))]
@@ -1375,6 +1376,7 @@ impl SettingsView {
             + &self.describe_selection()
             + &self.describe_panes()
             + &self.describe_sidebar_swipe()
+            + &self.describe_grid()
     }
 
     /// What the font section says, for tests: what is chosen, and what that comes to.
@@ -3329,7 +3331,8 @@ impl SettingsView {
         let view = self.shown();
         let told = &view.notifications;
         let notifications = self.switch("notifications", told.enabled, Pick::Notifications, cx);
-        // The number on the Dock icon is of the asks that wait, and it is its own switch: it does not depend on the banners.
+        // The number on the Dock icon is its own switch, the master of the Badge column of the grid (the asks that wait stand ticked there as they
+        // always counted): it does not depend on the banners.
         let dock = self.switch("dock-badge", self.config.dock_badge(), Pick::DockBadge, cx);
         // What that number counts: the asks, or the asks and each tab whose agent ended while nobody looked (`build105`, t3).
         let counts = self.segments(
@@ -3343,12 +3346,12 @@ impl SettingsView {
             self.differing(
                 &view,
                 Key::NotifyEnabled,
-                self.row("Banners", "Everything below, while you are elsewhere", "notifications alerts banner", notifications),
+                self.row("Banners", "All banners at once, while you are elsewhere", "notifications alerts banner", notifications),
                 cx,
             ),
             self.row(
                 "Dock badge",
-                "Agents waiting",
+                "The number on the Dock icon, for the states ticked under Badge",
                 "badge dock icon count number red asks waiting not in front",
                 dock,
             ),
@@ -3359,6 +3362,8 @@ impl SettingsView {
                 counts,
             ),
         ];
+        // The grid of states and ways stands under the two switches that are the masters of its banner and badge columns.
+        items.extend(self.notify_grid_items(told, cx));
         if told.enabled {
             let told_bell = self.switch("told-bell", told.bell, Pick::NotifyBell, cx);
             let told_programs = self.switch("told-programs", told.programs, Pick::NotifyPrograms, cx);
@@ -3497,14 +3502,15 @@ impl SettingsView {
             }
             Page::Notifications => {
                 let mut entries = vec![
-                    ("Banners", "Everything below, while you are elsewhere".to_string(), "notifications alerts banner", None),
-                    ("Dock badge", "Agents waiting".to_string(), "badge dock icon count number red asks waiting not in front", None),
+                    ("Banners", "All banners at once, while you are elsewhere".to_string(), "notifications alerts banner", None),
+                    ("Dock badge", "The number on the Dock icon, for the states ticked under Badge".to_string(), "badge dock icon count number red asks waiting not in front", None),
                     (
                         "Dock badge counts",
                         "Done adds tabs that finished or failed unseen".to_string(),
                         "badge dock icon count number counts waiting done finished failed unseen tabs waiting_and_done",
                         None,
                     ),
+                    notify_grid::searchable(),
                 ];
                 if self.config.notifications.enabled {
                     entries.extend([

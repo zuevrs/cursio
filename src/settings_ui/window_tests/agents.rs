@@ -82,6 +82,7 @@ pub(super) const NOT_PRESSED: &[(&str, &str)] = &[
     // taller than 24, so it needs no excuse.)
     // Words and values that are shown, not pressed.
     ("checkpoints-max-*", "a value that is shown (it is set in the config file), not a control"),
+    ("notify-grid-way-*", "the word over a column of the notification grid (Mark, Banner, Badge, Sound): shown, and the switches under it are the controls"),
     ("shortcut-panel-*", "a shortcut key badge that is shown, not a control"),
     ("catalogue-state-*", "the state word inside the row of an agent (catalogue-row-*), which takes the press"),
     ("catalogue-name-*", "the name inside the row of an agent (catalogue-row-*), which takes the press; named for the tests of the row at 360 points"),

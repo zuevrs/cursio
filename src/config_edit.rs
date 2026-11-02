@@ -448,6 +448,9 @@ pub enum Pick {
     TabNumbers(bool),
     /// Whether the icon of a tab that is not in front hops when its agent ends its turn or asks (`tab_bounce`: off unless the file says on).
     TabBounce(bool),
+    /// One cell of the notification grid: whether a state of an agent is told the way the column says (`notifications.STATE_WAY`,
+    /// `config::grid`).
+    NotifyCell(config::grid::State, config::grid::Way, bool),
 }
 
 /// A number as it is written in the file: what was clicked to, and not the
@@ -761,6 +764,7 @@ impl Pick {
             Pick::ShellIcons(icons) => one("", "shell_icons", Setting::Text(icons.word().to_string())),
             Pick::TabNumbers(on) => one("", "tab_numbers", Setting::Bool(*on)),
             Pick::TabBounce(on) => one("", "tab_bounce", Setting::Bool(*on)),
+            Pick::NotifyCell(state, way, on) => one("notifications", config::grid::key(*state, *way), Setting::Bool(*on)),
         }
     }
 

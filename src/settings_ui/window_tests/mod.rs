@@ -299,3 +299,4 @@ mod rex_text_rows;
 mod new_tab_row;
 mod extended_palette_row;
 mod sidebar_swipe_row;
+mod notify_grid;
