@@ -77,7 +77,7 @@ fn refused(cx: &mut TestAppContext, told: Vec<Event>) -> (WindowGuard, AnyWindow
 }
 
 #[gpui_kit::test]
-fn the_note_stands_whole_in_one_line_with_one_button_at_its_right_and_nothing_is_behind_details(cx: &mut TestAppContext) {
+fn the_note_stands_whole_with_one_button_at_its_right_and_nothing_is_behind_details(cx: &mut TestAppContext) {
     let _clock = crate::widgets::step_clock_in_test();
     let (_guard, handle, _terminal, view) = refused(cx, refusal(OTHER_FOLDER));
     let boxes = drawn(cx, handle, &view, 1400.0, 700.0);
@@ -85,7 +85,10 @@ fn the_note_stands_whole_in_one_line_with_one_button_at_its_right_and_nothing_is
     let button = boxes.get("chat-note-refused-tab").copied().unwrap_or_else(|| panic!("the button is named: {:?}", notes_named(&boxes)));
     assert!(!boxes.keys().any(|name| name.starts_with("chat-note-more")), "no Details: {:?}", notes_named(&boxes));
     assert!(button.0 >= words.0 + words.2 - 1.0, "the button stands at the right of the words: {button:?} after {words:?}");
-    assert!(words.3 < 30.0, "one line where the pane is wide: {words:?}");
+    // The words are long (a sentence of 120 letters): on the Thread's column they take two lines, not more, and the button is level with their middle.
+    assert!(words.3 < 60.0, "two lines at most where the pane is wide: {words:?}");
+    let middle = |placed: Placed| placed.1 + placed.3 / 2.0;
+    assert!((middle(button) - middle(words)).abs() < 2.0, "the button is level with the middle of the words: {button:?} and {words:?}");
     assert!(button.3 >= 23.0, "a thumb finds it: {button:?}");
 }
 
