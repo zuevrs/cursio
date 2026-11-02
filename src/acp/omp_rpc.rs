@@ -2748,6 +2748,9 @@ pub fn fallback_omp_acp_command(command: &[String]) -> Option<Vec<String>> {
     replaced.then_some(out)
 }
 
+/// `command` (`omp --mode rpc ...`) as it is started to go back to `session`: the same words with omp's own `--resume <session>` right after `--mode rpc`.
+/// omp's rpc has no way to open a session by its id once it runs (a bare id given to `switch_session` is read as a path), so omp is started IN the session.
+/// The command is left as it is when it has a `--resume` already, when `session` is no name that omp reads as a session, or when it is no `--mode rpc` command.
 pub fn resumed_command(command: &[String], session: &str) -> Vec<String> {
     let mut out = command.to_vec();
     if !names_one_session(session) || has_resume_flag(command) {
@@ -3093,6 +3096,8 @@ impl Default for OmpRpcBridge {
 
 #[allow(clippy::wrong_self_convention)]
 impl OmpRpcBridge {
+    /// The bridge of omp as it is started with `command`: when that names a session by omp's own `--resume`, the bridge is in that session from the first moment
+    /// (`resume_flag_of`).
     pub fn for_command(command: &[String]) -> OmpRpcBridge {
         let mut bridge = OmpRpcBridge::new();
         // omp that was started in a session by its own flag is in it already: a request to load that session is no switch (`way_to_open`).
