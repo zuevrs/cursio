@@ -91,6 +91,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     terminal_model_flag: Some("--model"),
     session: super::session_facts::SessionFacts::NONE,
     mcp_install: false,
+    extension: None,
 };
 
 impl VendorHooks for GrokHooks {

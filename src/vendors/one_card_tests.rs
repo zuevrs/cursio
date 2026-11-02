@@ -85,7 +85,7 @@ fn c5_plugins_has_the_extension_of_the_tenth_card() {
     with_tenth(|| {
         let which = crate::plugins::Which::from_word("tenth");
         assert!(which.is_some(), "a card that has an extension of Cursio's to put in its folder is one of plugins");
-        let listed = crate::plugins::Which::ALL.iter().any(|which| which.word() == "tenth");
+        let listed = crate::plugins::Which::all().iter().any(|which| which.word() == "tenth");
         assert!(listed, "and it is in the list of plugins, after pi and OpenCode");
     });
 }

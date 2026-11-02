@@ -117,6 +117,15 @@ pub const SPEC: VendorSpec = VendorSpec {
         wire: "open_code",
     },
     mcp_install: true,
+    extension: Some(super::extension::Extension {
+        source: include_str!("../../extensions/opencode.js"),
+        folder_var: Some("OPENCODE_CONFIG_DIR"),
+        xdg_subdir: Some("opencode"),
+        home_rel: &[".config", "opencode"],
+        file_rel: &["plugins", "cursio.js"],
+        noun: "plugins",
+        when_read: "an OpenCode that is running reads its plugins when it starts",
+    }),
 };
 
 /// What the words of an OpenCode start line mean for its power (`power`). It is at least `Safe`: its plan agent has the edit tools off

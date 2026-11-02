@@ -69,10 +69,7 @@ fn extension_case(which: Which) -> Case {
     Case {
         name: which.word(),
         make: Box::new(move |home| {
-            let folder = match which {
-                Which::Pi => home.join(".pi").join("agent"),
-                Which::OpenCode => home.join(".config").join("opencode"),
-            };
+            let folder = which.default_folder_in(home);
             std::fs::create_dir_all(&folder).unwrap();
             Place { files: vec![which.file_in(&folder)], folder }
         }),

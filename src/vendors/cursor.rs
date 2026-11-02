@@ -117,6 +117,7 @@ pub const SPEC: VendorSpec = VendorSpec {
         wire: "cursor",
     },
     mcp_install: true,
+    extension: None,
 };
 
 /// What the words of a Cursor Agent start line mean for its power (`power`). It is at least `Safe`: its Plan and Ask modes are read only

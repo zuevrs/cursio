@@ -1049,7 +1049,7 @@ pub fn hooks_command(args: &[String]) -> i32 {
              where WARP_CLI_AGENT_PROTOCOL_VERSION is not set, which is a pane of Cursio:\n\n{}",
             kind.title(),
             kind.title(),
-            if kind == plugins::Which::Pi { "extensions" } else { "plugins" },
+            kind.noun(),
             crate::install::shown(&kind.path()),
             kind.source()
         );
