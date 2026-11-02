@@ -455,6 +455,9 @@ mod agent_terminal_tests;
 mod look_delete;
 #[cfg(all(test, feature = "offscreen"))]
 mod look_delete_tests;
+// The name in the head of a Thread is a plain label where the foot has the row `Agent` (b632, `fix171`).
+#[cfg(all(test, feature = "offscreen"))]
+mod agent_head_label_tests;
 
 // The switches of the Terminal and Notifications pages as palette commands: `set bell` (`build106`, t3).
 mod setting_commands;

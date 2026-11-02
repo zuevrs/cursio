@@ -123,6 +123,28 @@ impl ChatView {
         Some(entries)
     }
 
+    /// Whether the chip of the model in the foot opens the first menu (`model_menu::Opens::Menu`): the agent is up and has a chip, and has more to choose
+    /// among than one list (the rows of the model's parts) or something else that it is set to (the rows below the second hairline). It looks at what the bar
+    /// is made of (`setup`, the rule of the bar, the rows of the menu) and draws nothing, so that the window can ask it for the head of the pane at each of its
+    /// own frames; the rows below the hairline are only counted, and the breakdown of the context, which nothing says here, is not summed.
+    pub fn foot_opens_a_menu(&self, cx: &App) -> bool {
+        let setup = self.setup_for_count(cx);
+        let Some(control) = &setup.footer.model else { return false };
+        let facts = setup.facts();
+        let calm = calm::plan(&facts);
+        let extras = calm_rows::rows(&calm, &facts, setup.breakdown, true, &self.card_theme, &WeakEntity::new_invalid());
+        matches!(model_menu::opens_with(&model_menu::rows(control), extras.len()), model_menu::Opens::Menu)
+    }
+
+    /// Whether the foot of this Thread has the row `Agent` at the head of the first menu of the model's chip: the window says that the Thread can be
+    /// switched from here (`set_agents_source` gives a list now), and the chip opens that menu (`foot_opens_a_menu`). Only the tests ask it this way:
+    /// the window cannot, for its source reads the window, which is being drawn when the head asks; the window asks `is_switchable_thread` itself
+    /// (`Workspace::foot_has_agent_row`, the same two facts).
+    #[cfg(test)]
+    pub fn foot_has_agent_row(&self, cx: &App) -> bool {
+        self.agents_source().is_some_and(|source| source(cx).is_some()) && self.foot_opens_a_menu(cx)
+    }
+
     /// The chip of the model: the agent's mark, the model's name and, after it and dimmer, with no dot between, how much it thinks
     /// (`with_effort`; the bar asks for the chip without that word where the room is short). What it opens is for `model_menu::opens` to
     /// say: nothing (a label), the one list that the agent has to show, or the first menu with a row for each of the parts.
