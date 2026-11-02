@@ -2461,15 +2461,16 @@ impl Palette {
     /// The rows for what is typed: the one search cuts the query into a prefix and words, and looks where they say; any other
     /// palette lists its entries, the best match first.
     fn rank_with(&mut self, query: &str) {
-        let (narrow, rest) = if self.one.is_some() { goto::split(query) } else { (Narrow::All, query) };
-        self.narrow = narrow;
-        self.rows = match &self.one {
-            Some(one) => search(&self.entries, one, narrow, rest),
-            None => rank(&self.entries, query)
-                .into_iter()
-                .map(|hit| Row { matched: hit.matched, ..Row::plain(self.entries[hit.entry].clone()) })
-                .collect(),
-        };
+        match &self.one {
+            Some(one) => (self.narrow, self.rows) = rows_for(&self.entries, one, query),
+            None => {
+                self.narrow = Narrow::All;
+                self.rows = rank(&self.entries, query)
+                    .into_iter()
+                    .map(|hit| Row { matched: hit.matched, ..Row::plain(self.entries[hit.entry].clone()) })
+                    .collect();
+            }
+        }
         self.remake = true;
     }
 
@@ -2600,7 +2601,7 @@ impl Palette {
         match choice {
             // What stands for the rest of a group, and a prefix in the help, are not run: they narrow the search, for what is typed.
             Choice::More { narrow, .. } => {
-                let kept = goto::split(&self.query(cx)).1.to_string();
+                let kept = words_of(self.narrow, &self.query(cx)).to_string();
                 self.set_query(&format!("{}{kept}", narrow.prefix().map(String::from).unwrap_or_default()), window, cx);
             }
             Choice::Prefix(narrow) => self.narrow_to(narrow, window, cx),
@@ -2764,6 +2765,31 @@ fn recalled(entries: &[Entry], key: &str) -> Option<Entry> {
         }
         ("history", command) => Some(Entry::history(command)),
         _ => entries.iter().find(|entry| entry.choice.key().as_deref() == Some(key)).cloned(),
+    }
+}
+
+/// The rows for what is typed in the one search, and the narrowing they were found under. `set ` narrows to the switches of the settings
+/// (`set bell`), but the NAME of a command can begin with that word too (`Set up agents`): when the switches have nothing for the words
+/// after it and the whole text finds rows elsewhere, those are the rows and nothing is narrowed, so a title typed as it is written is found
+/// (r155: `set up agents` listed nothing since the switches became commands). Words that nothing has stay narrowed, and say so.
+fn rows_for(entries: &[Entry], one: &One, query: &str) -> (Narrow, Vec<Row>) {
+    let (narrow, rest) = goto::split(query);
+    let rows = search(entries, one, narrow, rest);
+    if narrow == Narrow::Settings && rows.is_empty() && !rest.trim().is_empty() {
+        let whole = search(entries, one, Narrow::All, query.trim_start());
+        if !whole.is_empty() {
+            return (Narrow::All, whole);
+        }
+    }
+    (narrow, rows)
+}
+
+/// The words that are looked for in what is typed: what `goto::split` leaves after a prefix, but all of it when `set ` was typed and the
+/// list was not narrowed by it (`rows_for`: the whole text was a title).
+fn words_of(narrow: Narrow, query: &str) -> &str {
+    match goto::split(query) {
+        (Narrow::Settings, _) if narrow == Narrow::All => query.trim_start(),
+        (_, rest) => rest,
     }
 }
 
@@ -3679,7 +3705,7 @@ impl Palette {
         let Some(one) = &self.one else {
             return ("Nothing matches".to_string(), None);
         };
-        nothing_in_one(one, self.narrow, goto::split(&self.query(cx)).1)
+        nothing_in_one(one, self.narrow, words_of(self.narrow, &self.query(cx)))
     }
 
     /// What the keys do with the row that is chosen, for the line at the foot: each key with what it does, `↵` first. The row has no

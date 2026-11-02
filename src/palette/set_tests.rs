@@ -158,6 +158,33 @@ fn words_that_no_switch_has_list_nothing_and_say_what_was_looked_in() {
 }
 
 #[test]
+fn a_title_that_begins_with_set_is_found_by_typing_it_whole_when_the_switches_have_nothing_for_the_rest() {
+    let mut entries = entries_for(&Config::default());
+    entries.push(Entry::command(Command::OpenWelcome));
+    // `Set up agents` is the NAME of a command (r155: `onboarding_gui.sh` typed it and the palette listed nothing, narrowed to switches that have no
+    // words `up agents`): `set ` narrows nothing then, and the whole text is looked for everywhere.
+    let (narrow, rows) = rows_for(&entries, &nothing_picked(), "set up agents");
+    assert_eq!(narrow, Narrow::All, "nothing is narrowed when the switches have nothing for the words");
+    assert_eq!(titles(&rows).first().map(String::as_str), Some("Set up agents"), "{:?}", titles(&rows));
+    assert_eq!(words_of(narrow, "set up agents"), "set up agents", "the words are all of what was typed");
+    assert_eq!(words_of(narrow, "  set up agents"), "set up agents", "a blank before them is not one of them");
+    // `set bell` is still the switches, and only them.
+    let (narrow, rows) = rows_for(&entries, &nothing_picked(), "set bell");
+    assert_eq!(narrow, Narrow::Settings);
+    assert!(!rows.is_empty() && rows.iter().all(|row| row.entry.choice.is_setting()), "{:?}", titles(&rows));
+    assert_eq!(words_of(narrow, "set bell"), "bell");
+    // Words that no switch and no title has stay narrowed to the settings, which say there is nothing in them.
+    let (narrow, rows) = rows_for(&entries, &nothing_picked(), "set zzzqqq");
+    assert_eq!((narrow, rows.len()), (Narrow::Settings, 0));
+    assert_eq!(words_of(narrow, "set zzzqqq"), "zzzqqq");
+    // `set ` and a blank alone list every switch, as before; a prefix other than `set` is cut as it always was.
+    let (narrow, rows) = rows_for(&entries, &nothing_picked(), "set ");
+    assert_eq!(narrow, Narrow::Settings);
+    assert!(rows.len() > 10, "every switch: {}", rows.len());
+    assert_eq!(words_of(Narrow::Commands, ">split"), "split");
+}
+
+#[test]
 fn hostile_words_after_set_are_no_panic_and_find_what_they_say() {
     let entries = entries_for(&Config::default());
     let one = nothing_picked();
