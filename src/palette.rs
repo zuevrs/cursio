@@ -2384,6 +2384,26 @@ impl Palette {
         cx.notify();
     }
 
+    /// Whether this is the picker of looks (`themes`).
+    pub fn is_themes(&self) -> bool {
+        self.themes.is_some()
+    }
+
+    /// The picker of looks is given the list as it is now (a file of the folder of looks was written, saved or taken away while the picker
+    /// stood open): what was typed stays and the row the keys are on stays lit where it still has a row. Where the look that was lit is gone
+    /// the row that stands at its place is lit, or the last one, and the window is told to wear that one, as it is for any move of the keys:
+    /// a window that kept wearing a look that has no row would be wearing one that nothing in the list points at.
+    pub fn reread_looks(&mut self, entries: Vec<Entry>, cx: &mut Context<Self>) {
+        let lit = self.rows.get(self.selected).map(|row| row.entry.choice.clone());
+        self.set_entries(entries, cx);
+        let kept = lit.is_some_and(|lit| self.rows.get(self.selected).is_some_and(|row| row.entry.choice == lit));
+        if !kept {
+            self.selected = self.selected.min(self.rows.len().saturating_sub(1));
+            self.keep_selected_in_view();
+            self.moved(cx);
+        }
+    }
+
     fn query(&self, cx: &gpui_kit::App) -> String {
         self.field.read(cx).text().to_string()
     }

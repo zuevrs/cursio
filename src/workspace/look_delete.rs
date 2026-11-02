@@ -76,6 +76,8 @@ impl Workspace {
         let (name, family) = schemes::find(id).map_or_else(|| (id.to_string(), Appearance::Dark), |scheme| (scheme.name.to_string(), scheme.family));
         // What the program holds is made to follow at once, as the watcher would do it in a moment (it then finds the same list).
         let _ = crate::theme::custom::reload(&crate::import::schemes_dir());
+        // The look that went was taken away by this window and is told here: the watcher's word that follows (`relook`) must not say it again.
+        self.look.known = schemes::all();
         let worn = self.theme.scheme == id || self.kept_scheme() == id;
         let named = |choice: ThemeChoice| matches!(choice, ThemeChoice::Scheme(word) if word == id);
         let (by_theme, by_light, by_dark) = (named(self.config.theme), named(self.config.theme_light), named(self.config.theme_dark));

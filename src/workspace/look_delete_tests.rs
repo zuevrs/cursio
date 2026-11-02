@@ -167,6 +167,10 @@ fn command_backspace_on_a_custom_look_asks_once_and_the_file_goes_to_the_bin_and
     let said = note(cx, &view).expect("one quiet line");
     assert!(said.starts_with("Deleted the look Midnight Test.") && said.contains("The window is back in Cursio"), "{said}");
     assert!(cx.update(|cx| view.read(cx).palette.is_none()));
+    // The watcher of the folder wakes a moment later and the window reads the folder again (`relook`): the look went by this window's own hand and
+    // was told in the line above, so it is not named a second time as a look that vanished (b543).
+    relook(cx, handle, &view);
+    assert_eq!(note(cx, &view), Some(said), "the watcher's reading adds no second word for a look that was deleted here");
 }
 
 #[gpui_kit::test]

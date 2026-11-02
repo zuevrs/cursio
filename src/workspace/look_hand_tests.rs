@@ -256,3 +256,92 @@ fn a_folder_of_looks_that_is_read_with_hostile_names_makes_a_picker_that_draws(c
     open_picker(cx, handle, &view);
     assert!(palette_words(cx, &view).contains("themes"), "{}", palette_words(cx, &view));
 }
+
+#[gpui_kit::test]
+fn a_picker_that_stands_open_reads_the_folder_again_and_a_look_that_went_is_named(cx: &mut TestAppContext) {
+    let own = OwnList::begin();
+    let dir = folder("win-hand-reread", &[("test-win-first.toml", MIDNIGHT)]);
+    own.reload(&dir);
+    let (_guard, handle, view) = open(cx);
+    open_picker(cx, handle, &view);
+    press(cx, handle, "t e s t");
+    let words = palette_words(cx, &view);
+    assert!(words.contains("Midnight Test") && !words.contains("Second Test"), "{words}");
+    // A second file is written while the picker stands open: it has its row, and what was typed is still there.
+    std::fs::write(dir.join("test-win-second.toml"), "name = \"Second Test\"\nextends = \"nord\"\nbackground = \"#101020\"\n").unwrap();
+    own.reload(&dir);
+    relook(cx, handle, &view);
+    let words = palette_words(cx, &view);
+    assert!(words.contains("Second Test") && words.contains("Midnight Test"), "the new look has its row: {words}");
+    assert!(words.contains("query \"test\""), "what was typed stays: {words}");
+    assert_eq!(note(cx, &view), None, "nothing went, so nothing is said");
+    // The first file is taken away: its row goes, and the window says which look it was (the picker is what the person is looking at).
+    std::fs::remove_file(dir.join("test-win-first.toml")).unwrap();
+    own.reload(&dir);
+    relook(cx, handle, &view);
+    let words = palette_words(cx, &view);
+    assert!(!words.contains("Midnight Test") && words.contains("Second Test"), "the look that went has no row: {words}");
+    assert_eq!(note(cx, &view).as_deref(), Some("The look Midnight Test is gone: its file is no longer in the folder of looks."));
+    // A window whose picker is shut says nothing of a look that nobody was looking at.
+    for _ in 0..3 {
+        if cx.update(|cx| view.read(cx).palette.is_none()) {
+            break;
+        }
+        press(cx, handle, "escape");
+    }
+    cx.update(|cx| view.update(cx, |ws, _| ws.panes.get_mut(&1).expect("the pane").note = None));
+    std::fs::remove_file(dir.join("test-win-second.toml")).unwrap();
+    own.reload(&dir);
+    relook(cx, handle, &view);
+    assert_eq!(note(cx, &view), None, "no picker and not worn: no word");
+}
+
+#[gpui_kit::test]
+fn a_look_that_the_window_wore_and_that_went_is_named_with_where_the_window_is_back(cx: &mut TestAppContext) {
+    let own = OwnList::begin();
+    let dir = folder("win-hand-worn-gone", &[("test-win-worn.toml", MIDNIGHT)]);
+    own.reload(&dir);
+    let (_guard, handle, view) = open(cx);
+    keep(cx, handle, &view, id_of("test-win-worn"));
+    assert_eq!(worn(cx, &view).0, "test-win-worn");
+    std::fs::remove_file(dir.join("test-win-worn.toml")).unwrap();
+    own.reload(&dir);
+    relook(cx, handle, &view);
+    let (scheme, _) = worn(cx, &view);
+    let own_name = crate::theme::schemes::find(&scheme).expect("Cursio's own look").name;
+    assert!(scheme == "dark" || scheme == "light", "{scheme}");
+    assert_eq!(
+        note(cx, &view),
+        Some(format!("The look Midnight Test is gone: its file is no longer in the folder of looks. The window is back in {own_name}."))
+    );
+}
+
+#[gpui_kit::test]
+fn a_look_the_picker_began_with_that_went_while_it_stood_open_is_not_put_back_and_escape_leaves_cursios_own(cx: &mut TestAppContext) {
+    let own = OwnList::begin();
+    let dir = folder("win-hand-began-gone", &[("test-win-began.toml", "background = \"#101820\"\n")]);
+    own.reload(&dir);
+    let (_guard, handle, view) = open(cx);
+    let id = id_of("test-win-began");
+    keep(cx, handle, &view, id);
+    open_picker(cx, handle, &view);
+    press(cx, handle, "n o r d");
+    assert_eq!(worn(cx, &view).0, "nord", "another look is tried on");
+    // The look that the picker began with goes while another is tried on: the window is not moved under the person's hand ...
+    std::fs::remove_file(dir.join("test-win-began.toml")).unwrap();
+    own.reload(&dir);
+    relook(cx, handle, &view);
+    assert_eq!(worn(cx, &view).0, "nord");
+    let said = note(cx, &view).expect("the look that went is named");
+    assert!(said.starts_with("The look Test win began is gone"), "{said}");
+    // ... and Escape does not leave the look that was only tried on, which nobody chose: it goes where a look that is taken away goes.
+    for _ in 0..3 {
+        if cx.update(|cx| view.read(cx).palette.is_none()) {
+            break;
+        }
+        press(cx, handle, "escape");
+    }
+    assert!(cx.update(|cx| view.read(cx).palette.is_none()), "the picker is left");
+    let (scheme, _) = worn(cx, &view);
+    assert!(scheme == "dark" || scheme == "light", "Cursio's own look, and not {scheme}");
+}
