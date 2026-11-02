@@ -218,7 +218,7 @@ fn where_the_cpu_of_the_swap_goes(cx: &mut TestAppContext) {
             let (first_took, from) = cpu(|| chat_msgs::first_from(&log.items));
             let (voices_took, heads) = cpu(|| log.voice_starts());
             let (tree_took, tree) = cpu(|| chat_tools::Tree::of(&log.items));
-            let (slots_took, slots) = cpu(|| slots_when(view.thought_rows, log.history, &log.items, &heads, &tree, 0, &[], None));
+            let (slots_took, slots) = cpu(|| slots_when(view.thought_rows, view.calls, log.history, &log.items, &heads, &tree, 0, &[], None));
             let (sigs_took, sigs) = cpu(|| signatures_from_with_tree(log, &slots, from, &tree));
             let (summary_took, summary) = cpu(|| RenderSummary::compute(log, &tree));
             let cache = SaidCache::default();

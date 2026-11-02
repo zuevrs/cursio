@@ -111,7 +111,7 @@ fn the_slots_of_a_turn_that_is_added_hold_what_a_whole_set_of_them_holds() {
     let all = [a_turn("one"), a_turn("two")].concat();
     let prev = slots(&before, &[]);
     let from = before.len();
-    let tail = slots_when(Thoughts::On, 0, &all, &[], &chat_tools::Tree::of(&all), from, &prev, None);
+    let tail = slots_when(Thoughts::On, Calls::Every, 0, &all, &[], &chat_tools::Tree::of(&all), from, &prev, None);
     assert_eq!(tail, slots(&all, &[]), "the slots of the added turn on the earlier ones are the slots of the whole");
     assert!(tail[1].over);
 }

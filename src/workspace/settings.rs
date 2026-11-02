@@ -439,6 +439,15 @@ impl Workspace {
             }
             self.refresh_palette(cx);
         }
+        if new.thread_calls() != old.thread_calls() {
+            // Every open Thread sets the work of a turn as the choice says (a run of calls as one closed line, or a row for each), with no restart.
+            let grouped = new.thread_calls() == crate::config::ThreadCalls::Grouped;
+            for pane in self.panes.values() {
+                if let Some(chat) = &pane.chat {
+                    chat.update(cx, |chat, cx| chat.set_calls_grouped(grouped, cx));
+                }
+            }
+        }
         if new.new_page() != old.new_page() {
             // The next message that is sent from the end of an open Thread gets a page, or does not, as the switch says.
             let on = new.new_page();

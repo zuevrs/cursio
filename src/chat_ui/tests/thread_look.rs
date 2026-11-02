@@ -150,9 +150,9 @@ fn one_call_is_a_row_of_its_own_and_the_calls_of_a_longer_run_are_a_fold_in_rows
     // Set again from the last turn, the rows are the same as set from the start.
     let items: Vec<Item> = [one_call_turn("d"), two_call_turn("e"), one_call_turn("f")].concat();
     let tree = chat_tools::Tree::of(&items);
-    let from_start = list_slots::slots_when(Thoughts::On, 0, &items, &[], &tree, 0, &[], None);
+    let from_start = list_slots::slots_when(Thoughts::On, Calls::Every, 0, &items, &[], &tree, 0, &[], None);
     let last_turn = items.iter().rposition(|item| matches!(item, Item::User { .. })).unwrap();
-    let again = list_slots::slots_when(Thoughts::On, 0, &items, &[], &tree, last_turn, &from_start, None);
+    let again = list_slots::slots_when(Thoughts::On, Calls::Every, 0, &items, &[], &tree, last_turn, &from_start, None);
     assert_eq!(again.iter().map(|slot| slot.shown).collect::<Vec<_>>(), from_start.iter().map(|slot| slot.shown).collect::<Vec<_>>());
     assert_eq!(from_start[1].shown, Shown::Plain);
     assert_eq!(from_start[5].shown, Shown::Run(2));

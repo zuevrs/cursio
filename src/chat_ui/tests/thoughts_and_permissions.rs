@@ -47,7 +47,7 @@ fn footer() -> Item {
 }
 
 fn set(thoughts: Thoughts, items: &[Item], from: usize, prev: &[Slot]) -> Vec<Slot> {
-    slots_when(thoughts, 0, items, &[], &chat_tools::Tree::of(items), from, prev, None)
+    slots_when(thoughts, Calls::Every, 0, items, &[], &chat_tools::Tree::of(items), from, prev, None)
 }
 
 /// A finished turn: the agent thought, edited with a permission it was given, thought, read, thought again and said what it did.

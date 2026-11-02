@@ -29,11 +29,11 @@ impl ChatView {
     /// Sets the slots, the signatures and the rows of the whole conversation again, and tells the list what changed (as `sync` does when
     /// the conversation changes, and `widen_to` when it grows backward): a row of the same height stays a row of the list that is
     /// measured as it was, one that is not as it was is measured again, and a change in how many rows there are is a splice.
-    fn set_rows_again(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn set_rows_again(&mut self, cx: &mut Context<Self>) {
         let Some(log) = self.terminal.read(cx).chat() else { return };
         let from = self.from;
         self.history = log.history;
-        let mut slots = slots_when(self.thought_rows, log.history, &log.items, &self.heads, &self.tree, 0, &[], self.read_mark);
+        let mut slots = slots_when(self.thought_rows, self.calls, log.history, &log.items, &self.heads, &self.tree, 0, &[], self.read_mark);
         // The `New` line stands on the first thing of the agent that was not read and has a row, and not above the rows that are built.
         let fresh_at = self
             .read_mark

@@ -53,7 +53,7 @@ fn loaded(told: Vec<Event>) -> chat::ChatLog {
 
 /// How the rows of the log are set, from the first.
 fn slots_of(log: &chat::ChatLog) -> Vec<Slot> {
-    slots_when(Thoughts::On, log.history, &log.items, &[], &chat_tools::Tree::of(&log.items), 0, &[], None)
+    slots_when(Thoughts::On, Calls::Every, log.history, &log.items, &[], &chat_tools::Tree::of(&log.items), 0, &[], None)
 }
 
 /// Which of the things that the agent said are folded into the line of the work around them.
@@ -188,9 +188,9 @@ fn a_history_of_seven_hundred_items_is_all_set_in_one_pass_and_from_its_last_tur
     let all = slots_of(&log);
     let last_turn = 99 * 7;
     let tree = chat_tools::Tree::of(&log.items);
-    let again = slots_when(Thoughts::On, log.history, &log.items, &[], &tree, last_turn, &from_start, None);
+    let again = slots_when(Thoughts::On, Calls::Every, log.history, &log.items, &[], &tree, last_turn, &from_start, None);
     assert_eq!(again, all, "from the start of the last loaded turn it is what it is from the start");
-    let now = slots_when(Thoughts::On, log.history, &log.items, &[], &tree, 100 * 7, &all[..100 * 7], None);
+    let now = slots_when(Thoughts::On, Calls::Every, log.history, &log.items, &[], &tree, 100 * 7, &all[..100 * 7], None);
     assert_eq!(now, all, "and from the turn that is lived here");
 }
 
