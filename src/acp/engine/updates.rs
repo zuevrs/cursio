@@ -563,7 +563,11 @@ impl Engine {
         if let Some(task) = title.clone()
             && !self.is_replaying()
         {
-            let state = self.told.as_ref().and_then(|told| told.state).or(Some(AgentState::Done));
+            // Nor is it a `Done` for a Thread that has had no turn and was not gone back to: nothing is finished in it, so a name that an agent
+            // gives a new session as it opens it is only a name (told with `Done` it said `Finished`, rang the pane and marked the tab of an empty
+            // Thread: b586). A session with work behind it (loaded, resumed or forked) is at rest and says `Done` with its name.
+            let behind_it = self.opts.resume.is_some() || self.forked.is_some() || self.replayed > 0;
+            let state = self.told.as_ref().and_then(|told| told.state).or(behind_it.then_some(AgentState::Done));
             let message = self.told.as_ref().and_then(|told| told.message.clone());
             let activity = self.told.as_ref().and_then(|told| told.activity.clone());
             self.tell(
