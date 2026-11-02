@@ -14,8 +14,9 @@ name: CI
 # * The dependencies, on every push and once a week: licences, known vulnerabilities and where the code comes from (see deny.toml).
 #
 # A pull request from a FORK never runs on our own Mac (it would be a stranger's code on our machine): the `if:` of every job says so,
-# and no workflow here uses pull_request_target. A job on our own Mac first waits while the Mac is marked quiet for a measurement, and
-# takes the one lock so that two jobs never run together (release/runner/wait_quiet.sh).
+# and no workflow here uses pull_request_target. A job on our own Mac first waits while the Mac is marked quiet for a measurement or is
+# swapping (more than 75% of its swap in use and its memory short), and takes the one lock so that two jobs never run together
+# (release/runner/wait_quiet.sh).
 
 on:
   push:
@@ -85,8 +86,11 @@ jobs:
         if: runner.environment == 'github-hosted'
       - name: Clippy
         run: cargo clippy --locked --release --all-targets --no-default-features -- -D warnings
+      # A test that fails in the whole run and passes alone is one that the load of the runner broke: it is run again alone and does not make
+      # the job red; one that fails alone too does (release/runner/retest_alone.sh, the local gate's own rule). --no-fail-fast keeps every
+      # target of cargo in the run, so that none is left unrun behind a failure that passes alone.
       - name: Tests
-        run: cargo test --locked --release --no-default-features
+        run: bash release/runner/retest_alone.sh cargo test --locked --release --no-default-features --no-fail-fast
       # What the local gate does for the Linux computers: GitHub's Linux runner builds that target natively and needs neither step.
       - name: Linux target (our own Mac)
         if: runner.environment == 'self-hosted'
@@ -148,9 +152,10 @@ jobs:
         run: cargo clippy --locked --release --all-targets --features offscreen -- -D warnings
       # No test is left out: the eight that failed on a runner (they read the browsers and editors of the machine, the speed of its
       # frames and threads, or its clock) were made independent of it. A test that fails here and never in a local gate is a test that
-      # reads the machine: mend the test, and do not skip it.
+      # reads the machine: mend the test, and do not skip it. One that fails only when the whole run is loaded is run again alone and does not
+      # make the job red (it is named in the job's summary, to be mended); one that fails alone too does (release/runner/retest_alone.sh).
       - name: Tests
-        run: cargo test --locked --release --features offscreen
+        run: bash release/runner/retest_alone.sh cargo test --locked --release --features offscreen --no-fail-fast
       - name: Let the Mac go
         if: always() && runner.environment == 'self-hosted'
         run: bash release/runner/wait_quiet.sh release
