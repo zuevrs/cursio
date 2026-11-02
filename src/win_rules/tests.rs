@@ -64,6 +64,7 @@ const COMMAND: Table = Table {
     rows: &[
         ("src/acp/cli.rs", 2, "`start_agent_in` starts the agent's own line and `run_login_within` its sign-in line"),
         ("src/acp/omp_rpc.rs", 1, "`spawn` starts a tool server that the session's list names"),
+        ("src/acp_registry.rs", 1, "`fetch` runs `curl` for the one file of the registry of agents"),
         ("src/adapters.rs", 2, "`run_tool` runs `npm` and `warm_run` runs an installed adapter once with `--version`"),
         ("src/agents.rs", 1, "`login_shell_output` runs the person's login shell to ask what it finds"),
         ("src/asked.rs", 1, "`command_for` runs this program to ask an agent which sessions it has"),
