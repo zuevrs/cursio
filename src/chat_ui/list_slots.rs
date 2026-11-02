@@ -40,6 +40,9 @@ impl Thoughts {
     }
 }
 
+/// How the work of a turn is set in the rows (the choice `Calls in a Thread`, `Config::thread_calls`).
+pub(super) use crate::config::ThreadCalls as Calls;
+
 /// What an item is, for how much room is left above it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Kind {
@@ -218,6 +221,13 @@ pub(super) fn is_one_call(items: &[Item], first: usize, end: usize, has_row: imp
     calls == 1 && rows <= 2
 }
 
+/// Whether the run `first..end` has less than two rows of work, which is no run to group (`Calls::Grouped`): a thought that stands alone, or a call
+/// that does, is the row it is. `has_row` says which of the run's items have a row of their own. A run of two thoughts, of a thought and a call, or
+/// of two calls is one line.
+pub(super) fn is_one_row(first: usize, end: usize, has_row: impl Fn(usize) -> bool) -> bool {
+    (first..end).filter(|&at| has_row(at)).count() < 2
+}
+
 /// The room between the things of a turn, Cursor's numbers (`fix7_thread_look`, option A of `.par/ref/design5_thread_look/`, measured there
 /// from Cursor itself): every step is 14 points, round what the user said (it was 16 under it and 24 over the next) and between an
 /// answer and the work before it (12).
@@ -260,7 +270,7 @@ pub(super) fn slots_with_tree(items: &[Item], heads: &[usize], tree: &chat_tools
 /// told again.
 #[cfg(test)]
 pub(super) fn slots_from(items: &[Item], heads: &[usize], tree: &chat_tools::Tree, from: usize, prev: &[Slot], read_mark: Option<usize>) -> Vec<Slot> {
-    slots_when(Thoughts::On, 0, items, heads, tree, from, prev, read_mark)
+    slots_when(Thoughts::On, Calls::Every, 0, items, heads, tree, from, prev, read_mark)
 }
 
 /// Whether the turn that a place is in is over, as far as what is after it says.
@@ -328,6 +338,7 @@ fn what_follows(items: &[Item], history: usize) -> Vec<(bool, Over)> {
 #[allow(clippy::too_many_arguments)]
 pub(super) fn slots_when(
     thoughts: Thoughts,
+    calls: Calls,
     history: usize,
     items: &[Item],
     heads: &[usize],
@@ -336,6 +347,8 @@ pub(super) fn slots_when(
     prev: &[Slot],
     read_mark: Option<usize>,
 ) -> Vec<Slot> {
+    // Grouped: a run of work is one line from its second row on, shut from the first, and nothing that the agent says is taken into one.
+    let grouped = calls == Calls::Grouped;
     let count = items.len();
     // A thought that has no row is nothing to the rest: it begins no run, it is a step inside one (the run goes on over it) and it does not
     // stay at the end of one, so that the run is what it would be with no thought in it.
@@ -368,7 +381,7 @@ pub(super) fn slots_when(
         let nested: Vec<bool> = (from..count).map(|at| tree.parent(at).is_some()).collect();
         // What of the tail was told again is the first of it, and as many of the first items of all as `history` says.
         let history = history.saturating_sub(from);
-        let narration = turn::folded_narration_with(thoughts, tail, &pairs, history);
+        let narration = if grouped { Vec::new() } else { turn::folded_narration_with(thoughts, tail, &pairs, history) };
         let folds = chat::folds(tail);
         let mut runs: Vec<(usize, usize)> = Vec::new();
         let mut offset = 0;
@@ -415,7 +428,8 @@ pub(super) fn slots_when(
         for &(first, end) in &runs {
             let (said, over) = after[end];
             let alone = in_turn[&turns[first]] == 1;
-            let one_call = is_one_call(items, from + first, from + end, |at| shown[at - from] != Shown::Hidden && !nested[at - from] && !left_out(at));
+            let has_row = |at: usize| shown[at - from] != Shown::Hidden && !nested[at - from] && !left_out(at);
+            let one_call = if grouped { is_one_row(from + first, from + end, has_row) } else { is_one_call(items, from + first, from + end, has_row) };
             if !one_call {
                 shown[first] = Shown::Run(end - first);
             }
@@ -429,8 +443,8 @@ pub(super) fn slots_when(
                 }
             }
             if !one_call {
-                shut[first..end].fill(over.is_over() && said);
-                worked[first] = over.secs().filter(|_| alone);
+                shut[first..end].fill(grouped || (over.is_over() && said));
+                worked[first] = over.secs().filter(|_| alone && !grouped);
             }
         }
         let mut out = Vec::with_capacity(count);
@@ -494,7 +508,7 @@ pub(super) fn slots_when(
     let folds = chat::folds(items);
     // The runs of work: a thought or a tool, and the next, with nothing else between but what the agent said while it worked, in a turn
     // that is over (the fold takes that in: only the answer stays out of it).
-    let narration = turn::folded_narration_with(thoughts, items, &pairs, history);
+    let narration = if grouped { Vec::new() } else { turn::folded_narration_with(thoughts, items, &pairs, history) };
     let mut runs: Vec<(usize, usize)> = Vec::new();
     let mut at = 0;
     while at < count {
@@ -538,7 +552,8 @@ pub(super) fn slots_when(
     for &(first, end) in &runs {
         let (said, over) = after[end];
         let alone = in_turn[&turns[first]] == 1;
-        let one_call = is_one_call(items, first, end, |at| shown[at] != Shown::Hidden && !nested[at] && !left_out(at));
+        let has_row = |at: usize| shown[at] != Shown::Hidden && !nested[at] && !left_out(at);
+        let one_call = if grouped { is_one_row(first, end, has_row) } else { is_one_call(items, first, end, has_row) };
         if !one_call {
             shown[first] = Shown::Run(end - first);
         }
@@ -552,8 +567,8 @@ pub(super) fn slots_when(
             }
         }
         if !one_call {
-            shut[first..end].fill(over.is_over() && said);
-            worked[first] = over.secs().filter(|_| alone);
+            shut[first..end].fill(grouped || (over.is_over() && said));
+            worked[first] = over.secs().filter(|_| alone && !grouped);
         }
     }
     let mut before: Option<Kind> = None;

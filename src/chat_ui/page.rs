@@ -424,6 +424,13 @@ impl Page {
     }
 }
 
+/// Whether the work after the message folds when the turn ends: a run of it is shut (`Slot::shut`), which it is only when the turn is over and the agent said
+/// something after the work. Where the calls are grouped (`Calls::Grouped`) a run is one shut line from its second row, nothing stands open to fold at
+/// the end of the turn, and the page keeps no room for it.
+pub(super) fn work_folds(calls: Calls, after: &[Slot]) -> bool {
+    calls == Calls::Every && after.iter().any(|slot| slot.shut && matches!(slot.shown, Shown::Run(_) | Shown::Inside(_)))
+}
+
 impl ChatView {
     /// The room that a page that holds wants under the end of the list in this frame; none while there is no page (see `Page::frame`).
     pub(super) fn page_room(&mut self, working: bool, now: Instant) -> Option<f32> {
@@ -438,9 +445,7 @@ impl ChatView {
                 .filter(|last| spans.end_of(*last).is_some())
                 .and_then(|last| spans.rows().iter().rfind(|(ix, ..)| *ix == last).map(|(_, _, bottom)| *bottom));
             // The work after the message folds when a run of it is shut: the turn is over and the agent said something after the work.
-            let folds = self.slots.get(owner + 1..).is_some_and(|after| {
-                after.iter().any(|slot| slot.shut && matches!(slot.shown, Shown::Run(_) | Shown::Inside(_)))
-            });
+            let folds = self.slots.get(owner + 1..).is_some_and(|after| work_folds(self.calls, after));
             Frame {
                 top: spans.top(),
                 bottom: self.rest.marks.list_bottom(),

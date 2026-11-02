@@ -151,6 +151,7 @@ mod view_hunks;
 mod view_strips;
 mod view_swap;
 mod view_thoughts;
+mod view_calls;
 mod history_rail;
 pub(crate) mod reading_place;
 // These tests run in GPUI's test context, which the kit has only with its test support: the offscreen shape.
@@ -1090,6 +1091,8 @@ pub struct ChatView {
     note_room: std::rc::Rc<std::cell::Cell<f32>>,
     /// Whether the thoughts of the agent have rows (the switch `Show thinking` of the settings: `view_thoughts`).
     thought_rows: Thoughts,
+    /// How the work of a turn is set in the rows (the choice `Calls in a Thread` of the settings: `view_calls`).
+    calls: Calls,
     /// How many of the first items were told again from a session's history (`ChatLog::history`) when `slots` were set: the turns in them are
     /// over with no footer, and a Thread that is told that later (`Event::Resumed` comes after the items) sets all its slots again.
     history: usize,
@@ -1303,6 +1306,38 @@ pub(crate) fn with_test_chat_tools<R>(
     f()
 }
 
+#[cfg(test)]
+std::thread_local! {
+    static TEST_CALLS: std::cell::Cell<Option<Calls>> = const { std::cell::Cell::new(None) };
+}
+
+/// `f` with every Thread that it makes set as `calls` says, in place of what a test's config says (`Config::thread_calls`: `every`, so that what the older
+/// tests pin about the rows of a call is still pinned), and as it was after it.
+#[cfg(all(test, feature = "offscreen"))]
+pub(crate) fn with_test_calls<R>(calls: Calls, f: impl FnOnce() -> R) -> R {
+    struct Guard(Option<Calls>);
+    impl Drop for Guard {
+        fn drop(&mut self) {
+            TEST_CALLS.with(|slot| slot.set(self.0));
+        }
+    }
+    let prev = TEST_CALLS.with(|slot| slot.replace(Some(calls)));
+    let _guard = Guard(prev);
+    f()
+}
+
+/// How the work of a turn is set in a Thread when it is made: what the file says (or what a window that a script drives has), and what the settings say
+/// after that (`set_calls_grouped`).
+fn calls_of_the_thread() -> Calls {
+    #[cfg(test)]
+    {
+        if let Some(calls) = TEST_CALLS.with(|slot| slot.get()) {
+            return calls;
+        }
+    }
+    config_of_the_thread().thread_calls()
+}
+
 /// The config as a Thread reads it when it is made: the owner's file in the app and the defaults in a test, where his `chat_tools` or
 /// his `checkpoints` would otherwise decide what a window draws. It is the one place of this file that loads the config (a test audits that).
 fn config_of_the_thread() -> crate::config::Config {
@@ -1351,11 +1386,12 @@ impl ChatView {
         let tree = terminal.read(cx).chat().map(|log| chat_tools::Tree::of(&log.items)).unwrap_or_default();
         // Whether its thoughts have rows is what the file says when the Thread is made, and what the settings say after that.
         let thought_rows = Thoughts::of(config_of_the_thread().show_thoughts());
+        let calls = calls_of_the_thread();
         // Its tools are the level of the folder it is in (a Thread on another computer is in no folder of this Mac).
         let folder = if local { terminal.read(cx).cwd.clone() } else { None };
         let (tools, plain_tools) = initial_chat_tools(folder.as_deref());
         let history = terminal.read(cx).chat().map_or(0, |log| log.history);
-        let slots = terminal.read(cx).chat().map(|log| slots_when(thought_rows, history, &log.items, &heads, &tree, 0, &[], None)).unwrap_or_default();
+        let slots = terminal.read(cx).chat().map(|log| slots_when(thought_rows, calls, history, &log.items, &heads, &tree, 0, &[], None)).unwrap_or_default();
         let sigs = terminal.read(cx).chat().map(|log| signatures_from_with_tree(log, &slots, from, &tree)).unwrap_or_default();
         let render_summary = terminal.read(cx).chat().map(|log| RenderSummary::compute(log, &tree)).unwrap_or_default();
         let said_blocks = SaidCache::default();
@@ -1569,6 +1605,7 @@ impl ChatView {
             retry_said: None,
             note_room: Default::default(),
             thought_rows,
+            calls,
             history,
             new_page: config_of_the_thread().new_page(),
             mascot: Default::default(),

@@ -36,7 +36,7 @@ fn footer() -> Item {
 }
 
 fn slots_of(thoughts: Thoughts, items: &[Item]) -> Vec<Slot> {
-    slots_when(thoughts, 0, items, &[], &chat_tools::Tree::of(items), 0, &[], None)
+    slots_when(thoughts, Calls::Every, 0, items, &[], &chat_tools::Tree::of(items), 0, &[], None)
 }
 
 /// What a slot says that does not depend on where the items stand among the others: the room above, the head, whether it is shut, the
@@ -275,10 +275,10 @@ fn the_slots_of_the_last_turn_are_set_again_with_the_thoughts_left_out_as_all_of
     let mut items = first.clone();
     items.extend([user(), tool("2"), thought("b"), tool("3"), thought("streaming")]);
     for thoughts in [Thoughts::On, Thoughts::Off] {
-        let base = slots_when(thoughts, 0, &first, &[], &chat_tools::Tree::of(&first), 0, &[], None);
+        let base = slots_when(thoughts, Calls::Every, 0, &first, &[], &chat_tools::Tree::of(&first), 0, &[], None);
         let tree = chat_tools::Tree::of(&items);
-        let from_the_turn = slots_when(thoughts, 0, &items, &[], &tree, first.len(), &base, None);
-        assert_eq!(from_the_turn, slots_when(thoughts, 0, &items, &[], &tree, 0, &[], None), "{thoughts:?}");
+        let from_the_turn = slots_when(thoughts, Calls::Every, 0, &items, &[], &tree, first.len(), &base, None);
+        assert_eq!(from_the_turn, slots_when(thoughts, Calls::Every, 0, &items, &[], &tree, 0, &[], None), "{thoughts:?}");
     }
 }
 

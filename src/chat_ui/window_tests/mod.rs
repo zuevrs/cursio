@@ -67,6 +67,12 @@ pub(super) fn chat_window(
     })
 }
 
+/// `chat_window` with the work of a turn set as a person's Thread has it (`Calls::Grouped`): a run of two or more rows of work is one closed line.
+/// `chat_window` itself is a Thread as a test's config has it (`ThreadCalls::unsaid`: a row for each call), so that what the older tests pin is still pinned.
+pub(super) fn grouped_window(cx: &mut TestAppContext, up: bool, said: Vec<Event>) -> (WindowGuard, AnyWindowHandle, Entity<Terminal>, Entity<ChatView>) {
+    with_test_calls(Calls::Grouped, || chat_window(cx, up, said))
+}
+
 /// The notes of the window's own that the conversation holds.
 fn notes(terminal: &Entity<Terminal>, cx: &App) -> Vec<String> {
     let log = terminal.read(cx).chat().expect("a conversation");
@@ -293,5 +299,6 @@ mod sticky_card_corners;
 mod instruction_note;
 mod refused_open_note;
 mod thought_line;
+mod calls_grouped;
 mod rows_whole;
 mod follow_calm;
