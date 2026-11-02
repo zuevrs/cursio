@@ -35,6 +35,7 @@ const PROGRAMS: &[(&str, usize, &str, &str)] = &[
     // fix138: the card that held a folder's own programs until a person allowed them is gone, so the session's list holds Cursio's own server and the
     // Library's only (this row said "the folder's, once it was allowed, and the Library's"); the count and the kind of the row did not change.
     ("src/acp/omp_rpc.rs", 1, "named+find", "`StdioMcpClient::spawn` starts a tool server by the `command` of its own entry in the session's list (Cursio's own and the Library's; the files of a folder are the agent's to read): a bare name is found by `agents::way_to` in `agents::search_dirs` and a server that no place has is left out; a way with a slash is run as the entry says"),
+    ("src/acp_registry.rs", 1, "find", "`fetch` runs the `curl` that its caller passes, which is `agents::on_path(\"curl\")`, for the one file of the registry of agents that a person asked for by opening the list"),
     // fix143 i1 (b427, r130): a second program is started on purpose, so the row says 2 and names it (it said 1 for `run_tool` alone): after an install
     // puts a folder in place, `warm_run` runs the package's native program once with `--version`, so that the system's first look at it (7 to 10 s)
     // is not paid by the first Thread. It is a file in Cursio's own adapters folder, named from the root, and the card of the agent says which.

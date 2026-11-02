@@ -343,6 +343,8 @@ mod timeline;
 mod loadmeter;
 mod update_version;
 mod update_check;
+#[cfg(feature = "gui")]
+mod acp_registry;
 mod lineage;
 #[cfg(feature = "gui")]
 mod cursor_kit;
