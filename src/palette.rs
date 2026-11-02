@@ -4619,6 +4619,7 @@ mod tests {
     /// The agents that are offered where these programs are, out of the real table of agents, in a window on this Mac. dsh's own screen is
     /// its `tui` profile, which the person makes: the home that this reads is one made for the test, with it (`dsh_screen_tests` has the rows
     /// where it is not made, and `agents::dsh_remote_tests` the ones of a window on another Computer).
+    #[cfg(feature = "offscreen")]
     fn offered(programs: &[&str]) -> Vec<Agent> {
         let home = crate::vendors::dsh::TestHome::new("palette-forms");
         home.make_the_screen();
@@ -4626,10 +4627,12 @@ mod tests {
         crate::agents::available(&crate::agents::candidates(&crate::config::Config::default()), &found, true)
     }
 
+    #[cfg(feature = "offscreen")]
     fn named<'a>(agents: &'a [Agent], name: &str) -> &'a Agent {
         agents.iter().find(|agent| agent.name == name).unwrap_or_else(|| panic!("{name} is not offered"))
     }
 
+    #[cfg(feature = "offscreen")]
     #[test]
     fn an_agent_row_says_which_forms_the_agent_has_and_aider_says_it_is_a_terminal_and_nothing_else() {
         let agents = offered(&["claude", "npx", "omp", "opencode", "gemini", "dsh", "aider"]);
@@ -4651,6 +4654,7 @@ mod tests {
         );
     }
 
+    #[cfg(feature = "offscreen")]
     #[test]
     fn what_the_search_and_the_text_of_a_script_read_of_an_agent_row_is_still_the_form_it_starts_in() {
         // `describe` tells the second line of an agent row in brackets and the scripts of the palette look for these very words.
@@ -4678,6 +4682,7 @@ mod tests {
         assert!(ranges.is_empty());
     }
 
+    #[cfg(feature = "offscreen")]
     #[test]
     fn the_words_and_the_keys_of_an_agent_row_follow_the_forms_it_has() {
         let (enter, split, alt) = ("\u{21b5}", "\u{2318}\u{21b5}", "\u{2325}\u{21b5}");

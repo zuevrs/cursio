@@ -643,6 +643,7 @@ fn turn_menu_line(one: &turn_pick::Kept, here: bool, ago: &str, theme: Theme) ->
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(feature = "offscreen")]
     use crate::checkpoint;
     use crate::gitops::{File, Kind};
 
@@ -745,15 +746,22 @@ mod tests {
 
     // ---- the window: a Thread that ends a turn, and the list that follows it ----------------------------------------------
 
+    #[cfg(feature = "offscreen")]
     use crate::chat::{Event, How};
+    #[cfg(feature = "offscreen")]
     use crate::disk::Change;
+    #[cfg(feature = "offscreen")]
     use crate::gitops::{Branch, Status};
+    #[cfg(feature = "offscreen")]
     use crate::workspace::door_tests::{quiet_workspace, tab_of};
+    #[cfg(feature = "offscreen")]
     use crate::workspace::popover_kit::{click, spots, window};
+    #[cfg(feature = "offscreen")]
     use gpui_kit::TestAppContext;
 
     /// A git project in which a stand-in turn, kept by the checkpoints as a Thread's engine keeps it, edited `b.rs` and made `n.rs`, and
     /// the person had edited `a.rs` before it began (so that it is changed, and not the turn's).
+    #[cfg(feature = "offscreen")]
     fn project_after_a_turn(name: &str) -> (PathBuf, String) {
         let dir = std::env::temp_dir().join(format!("cursio-turn-group-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -772,6 +780,7 @@ mod tests {
     }
 
     /// The window shows the changes of `root`: the files `a.rs`, `b.rs` and `c.rs` changed and `n.rs` new, as git would say.
+    #[cfg(feature = "offscreen")]
     pub(super) fn changes_shown(ws: &mut Workspace, root: &Path) {
         let mut tree = crate::files::Tree::far(root.to_path_buf());
         let changed = ["a.rs", "b.rs", "c.rs"];
@@ -796,10 +805,12 @@ mod tests {
         ws.files.card.ship.trouble = None;
     }
 
+    #[cfg(feature = "offscreen")]
     pub(super) fn order(ws: &Workspace) -> Vec<String> {
         ws.ship_visual_rows().into_iter().map(|row| row.file.path).collect()
     }
 
+    #[cfg(feature = "offscreen")]
     #[gpui_kit::test]
     fn the_last_turn_of_a_thread_is_the_first_group_of_the_changes_and_goes_when_there_is_no_thread_for_it(cx: &mut TestAppContext) {
         let (dir, scope) = project_after_a_turn("window");
@@ -863,6 +874,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    #[cfg(feature = "offscreen")]
     #[gpui_kit::test]
     fn a_window_on_another_computer_has_no_group_of_the_last_turn(cx: &mut TestAppContext) {
         let (dir, scope) = project_after_a_turn("far");
@@ -898,6 +910,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    #[cfg(feature = "offscreen")]
     #[gpui_kit::test]
     fn pressing_stage_all_on_the_group_of_the_turn_stages_the_turn_and_leaves_the_other_changes_as_they_are(cx: &mut TestAppContext) {
         let dir = std::env::temp_dir().join(format!("cursio-turn-group-stage-{}", std::process::id()));
@@ -1017,6 +1030,6 @@ mod tests {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "offscreen"))]
 #[path = "turn_picker_tests.rs"]
 mod picker_tests;

@@ -4498,12 +4498,12 @@ mod hostile_kit;
 mod hostile_banner_tests;
 
 /// What a window does with a line that turns hostile after the first frame, and with a server of another build.
-#[cfg(test)]
+#[cfg(all(test, feature = "offscreen"))]
 #[path = "session_hostile_stream_tests.rs"]
 mod hostile_stream_tests;
 
 /// Looking for a computer again and again, a computer that is dead, and the leaks of a thousand sessions.
-#[cfg(test)]
+#[cfg(all(test, feature = "offscreen"))]
 #[path = "session_hostile_reconnect_tests.rs"]
 mod hostile_reconnect_tests;
 

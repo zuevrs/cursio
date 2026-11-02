@@ -1866,13 +1866,13 @@ impl Terminal {
     }
 
     /// What is kept for the start of the pane's shell, for a test.
-    #[cfg(test)]
+    #[cfg(all(test, feature = "offscreen"))]
     pub(crate) fn held_typing(&self) -> Vec<u8> {
         self.held_input.borrow().clone()
     }
 
     /// What the start of the pane handed to the session out of what was kept, one entry for each time it did, for a test.
-    #[cfg(test)]
+    #[cfg(all(test, feature = "offscreen"))]
     pub(crate) fn handed_on_at_start(&self) -> Vec<Vec<u8>> {
         self.handed_on.borrow().clone()
     }

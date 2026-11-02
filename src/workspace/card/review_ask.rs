@@ -288,7 +288,7 @@ fn ask_row(line: &AskLine, theme: Theme) -> gpui_kit::Div {
 
 #[cfg(test)]
 mod hostile_tests;
-#[cfg(test)]
+#[cfg(all(test, feature = "offscreen"))]
 mod cut_tests;
 #[cfg(test)]
 mod tests {

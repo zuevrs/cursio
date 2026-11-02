@@ -536,6 +536,6 @@ mod tests {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "offscreen"))]
 #[path = "extended_palette_tests.rs"]
 mod extended_palette_tests;

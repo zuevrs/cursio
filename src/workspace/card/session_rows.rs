@@ -2258,7 +2258,7 @@ mod tests {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "offscreen"))]
 #[path = "session_perf_tests.rs"]
 mod session_perf_tests;
 
