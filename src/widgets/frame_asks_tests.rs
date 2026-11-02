@@ -282,6 +282,14 @@ const ROWS: &[Row] = &[
         reason: "only for `glide::POCKET` after the pocket changed; a pocket that stands and no pocket ask nothing",
     },
     Row {
+        file: "src/workspace/sidebar_hide.rs",
+        calls: 1,
+        what: "the drawer of a hidden tab list slides out and back (the shared motion time) when the pointer reaches the left edge or leaves it, or a key or the list button asks (`tabs_hide = auto`, `never` to begin with)",
+        when: When::Moving,
+        rate: Rate::Refresh,
+        reason: "only while the drawer's glide is on its way and motion is wanted, never with a stepped clock; a drawer that stands up or down asks nothing, and with `tabs_hide = never` none of it runs",
+    },
+    Row {
         file: "src/workspace/split_motion.rs",
         calls: 1,
         what: "the panes slide when a split is made or a pane closed (about 0.2 s)",

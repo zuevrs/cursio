@@ -3522,13 +3522,14 @@ impl SettingsView {
                     terminal_page::SIDEBAR_SWIPE_WORDS,
                     None,
                 ),
-                ("Interface style", String::new(), terminal_page::INTERFACE_STYLE_WORDS, None),
+                // The row `Hide the tab list` stands right after the gesture and the tall `Window style` row after it (the page's order, `terminal_page.rs`).
                 (
                     "Hide the tab list",
                     terminal_page::tabs_hide_words(self.config.tabs == crate::config::TabsLayout::Vertical).to_string(),
                     terminal_page::TABS_HIDE_WORDS,
                     None,
                 ),
+                ("Interface style", String::new(), terminal_page::INTERFACE_STYLE_WORDS, None),
                 (
                     "Import from another terminal",
                     String::new(),
