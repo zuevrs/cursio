@@ -1,6 +1,6 @@
 #!/bin/bash
 # wait_quiet.sh: what a CI job does first on the Mac mini, the machine that is also home to the owner's workers and to the whole
-# checks of a merge round (release/RUNNER.md). Three rules, and nothing else:
+# checks of a merge round (release/RUNNER.md). Four rules, and nothing else:
 #   * While the quiet-window marker stands, the job waits. A round writes that marker (/private/tmp/cursio-par-quiet.json) while its
 #     pictures and times are measured, and a build that starts then spoils the measurement. The marker is read as .par/tools/quiet.py
 #     reads it: it needs a tag and a start time; older than six hours, or written more than an hour ahead of this clock, it is ignored.
@@ -9,11 +9,17 @@
 #     MORE than WAIT_QUIET_SWAP percent of the swap is in use (default 75) AND the free memory is under 50% now. A swap that is full of
 #     old pages while the memory is free is history, and holds nothing. One call of `sysctl -n vm.swapusage kern.memorystatus_level`
 #     a poll tells both, and the shell's own string commands read it. When the mini will not say, nothing is held and the log says so once.
+#   * While the disk of the mini is nearly full, the job waits (fix167, b610). On 2026-11-01 a CI job died of "No space left on device"
+#     (the runner's own log, exit 134) while test folders of the owner's workers had filled the Data volume, whose free space the swap and
+#     everything else share (one APFS container). The job waits while the volume (WAIT_QUIET_DISK_PATH, /System/Volumes/Data) has LESS
+#     than WAIT_QUIET_DISK_GB gigabytes free (default 15; 0 = never look). One call of `df -k` a poll tells it, and the shell's own string
+#     commands read it. When df will not say, nothing is held and the log says so once.
 #   * Only ONE CI job builds at a time: the job takes a lock (a folder made with mkdir, which is atomic) and lets it go in its last
 #     step. A lock whose job has ended, or that is older than three hours, is stale and is taken over.
 # It polls every 20 seconds, gives up after 90 minutes with a plain line (the job fails and is started again later), and says one line
-# every 5 minutes so that a long wait is seen in the log. The window is looked at first, then the swap, and only then the lock: a job
-# that waits for the swap holds nothing.
+# every 5 minutes so that a long wait is seen in the log (the first line comes at once, and it carries the number of the free space when
+# the disk is what holds the job). The window is looked at first, then the swap, then the disk, and only then the lock: a job that waits
+# for the swap or the disk holds nothing.
 #
 #   bash release/runner/wait_quiet.sh            wait until the mini is quiet and free, then take the lock
 #   bash release/runner/wait_quiet.sh release    let the lock go (the last step of the job; it does nothing to another job's lock)
@@ -26,11 +32,14 @@
 #   WAIT_QUIET_POLL     20      WAIT_QUIET_LIMIT  5400      WAIT_QUIET_SAY  300      WAIT_QUIET_STALE  10800
 #   WAIT_QUIET_SWAP     75      a whole percent of the swap in use, over which (with the memory short) a job waits; 0 = never look
 #   WAIT_QUIET_FREE     50      a whole percent of the memory free, under which the memory is short; 100 = the swap alone decides
+#   WAIT_QUIET_DISK_GB  15      a whole number of gigabytes free on the volume, under which a job waits; 0 = the disk is never looked at
+#   WAIT_QUIET_DISK_PATH        the volume that `df -k` is asked about (default /System/Volumes/Data, the mini's Data volume)
 #   WAIT_QUIET_HOLDER   the pid that stands for this job; by default the Runner.Worker above this script, else `none`
 #
 # bash 3.2 (the one macOS ships) is enough: no arrays, no mapfile. The waiting loop starts almost no programs: the marker and the
 # lock are read with the shell's own commands, and the swap costs the one `sysctl` of a poll (macOS keeps it in no file that a shell could
-# read), parsed with the shell's own string commands: no awk, no sed, no python.
+# read) and the disk the one `df` of a poll, both parsed with the shell's own string commands: no awk, no sed, no python, no here-string
+# (bash makes a file for it, which a full disk would refuse at the very moment the answer matters).
 
 set -u
 
@@ -42,6 +51,8 @@ SAY=${WAIT_QUIET_SAY:-300}
 STALE=${WAIT_QUIET_STALE:-10800}
 SWAP_LIMIT=${WAIT_QUIET_SWAP:-75}
 SWAP_FREE=${WAIT_QUIET_FREE:-50} # swap.py's HIGH_FREE: the memory is short now when less than this percent of it is free
+DISK_GB=${WAIT_QUIET_DISK_GB:-15} # the free space (gigabytes of the Data volume) under which a job waits; the 2026-11-01 incident ended at 12 GB
+DISK_PATH=${WAIT_QUIET_DISK_PATH:-/System/Volumes/Data}
 MARKER_STALE=21600   # quiet.py: a marker older than six hours belongs to a round that died
 MARKER_FUTURE=3600   # quiet.py: one written more than an hour ahead of this clock is a clock gone wrong
 MARKER_PLAN=7200     # quiet.py: a marker that does not say when it is planned to end is planned for 120 minutes
@@ -80,6 +91,15 @@ need_percent SWAP "$SWAP_LIMIT"
 SWAP_LIMIT=$PCT
 need_percent FREE "$SWAP_FREE"
 SWAP_FREE=$PCT
+# need_gb NAME VALUE: dies unless VALUE is a whole number of gigabytes of at most four digits, and sets GBS to it as a plain number (010 is ten).
+need_gb() {
+  case "$2" in
+    '' | *[!0-9]* | ?????*) die 2 "WAIT_QUIET_$1 must be a whole number of gigabytes, not '$2'" ;;
+  esac
+  GBS=$((10#$2))
+}
+need_gb DISK_GB "$DISK_GB"
+DISK_GB=$GBS
 
 # The clock. A stand-in (PAR_QUIET_NOW) is read as quiet.py reads it, and one that is no number is ignored.
 FAKE_NOW=${PAR_QUIET_NOW:-}
@@ -236,6 +256,52 @@ swap_holds() {
     [ "$SW_FREE" -lt "$SWAP_FREE" ] || return 1
     SW_WHY="$SW_WHY and its memory is short now: $SW_FREE% free (under $SWAP_FREE%)"
   fi
+  return 0
+}
+
+# ---- the disk --------------------------------------------------------------------------------------------------------------------
+
+DK_OK=0 DK_KB="" DK_TENTHS="" DK_WHY=""
+DK_NOTED=0 # the line that says the disk cannot be read is said once
+
+# Reads the free space of DISK_PATH with ONE call of `df -k` (macOS and Linux both print a header line, then Filesystem, the size in
+# kilobytes, Used and Available as the first four words after the header; a long name that wraps puts the numbers on the next line, which
+# the splitting into words does not mind) and sets DK_OK to 1, or to 0 when it cannot be read. Read: DK_KB, the whole kilobytes free, and DK_TENTHS,
+# the same in tenths of a gigabyte, rounded down. The text is cut with the shell's own commands and nothing else is started: no
+# here-string either, because bash makes a file for it and a disk with nothing free would refuse it, so the job would not be held at the
+# very moment that it must be.
+read_disk() {
+  local df_bin=df text body avail
+  DK_OK=0 DK_KB="" DK_TENTHS=""
+  command -v df >/dev/null 2>&1 || df_bin=/bin/df
+  text=$("$df_bin" -k "$DISK_PATH" 2>/dev/null)
+  case "$text" in *$'\n'*) ;; *) return 0 ;; esac
+  body=${text#*$'\n'}
+  set -f
+  # shellcheck disable=SC2086
+  set -- $body
+  set +f
+  avail=${4:-}
+  case "$avail" in '' | *[!0-9]* | ?????????????*) return 0 ;; esac
+  DK_KB=$((10#$avail))
+  DK_TENTHS=$((DK_KB * 10 / 1048576))
+  DK_OK=1
+}
+
+# Returns 0 when the disk holds a job back, and DK_WHY then says why in one sentence: the volume has LESS than DISK_GB gigabytes free (exactly
+# that much is enough). Returns 1 when nothing is held: the limit is 0, df cannot be read (the log says so once), or there is room.
+disk_holds() {
+  [ "$DISK_GB" -gt 0 ] || return 1
+  read_disk
+  if [ "$DK_OK" != 1 ]; then
+    if [ "$DK_NOTED" = 0 ]; then
+      DK_NOTED=1
+      say "the free space of $DISK_PATH cannot be read (no df, or it said something else): nothing is held back for it"
+    fi
+    return 1
+  fi
+  [ "$DK_KB" -lt $((DISK_GB * 1048576)) ] || return 1
+  DK_WHY="the mini's disk has only $((DK_TENTHS / 10)).$((DK_TENTHS % 10)) GB free on $DISK_PATH (a job waits under $DISK_GB GB)"
   return 0
 }
 
@@ -409,6 +475,8 @@ wait_for_the_mini() {
       why=window
     elif swap_holds; then
       why=swap
+    elif disk_holds; then
+      why=disk
     elif take_lock; then
       if [ "$at" -gt "$started" ]; then
         say "the mini is quiet and free: going on after $(((at - started) / 60)) min $(((at - started) % 60)) s"
@@ -424,6 +492,8 @@ wait_for_the_mini() {
         why=$(window_words "$at")
       elif [ "$why" = swap ]; then
         why=$SW_WHY
+      elif [ "$why" = disk ]; then
+        why=$DK_WHY
       elif [ -n "$LOCK_KIND" ]; then
         why=$(lock_words)
       else
@@ -457,6 +527,14 @@ show_status() {
     say "the swap is not looked at (WAIT_QUIET_SWAP=0)"
   elif [ "$SW_OK" = 1 ]; then
     say "the swap holds no job: ${SW_PCT}% used ($SW_USED of $SW_TOTAL MB)${SW_FREE:+, $SW_FREE% of the memory free}"
+  fi
+  if disk_holds; then
+    say "$DK_WHY: a job would wait"
+    busy=1
+  elif [ "$DISK_GB" = 0 ]; then
+    say "the disk is not looked at (WAIT_QUIET_DISK_GB=0)"
+  elif [ "$DK_OK" = 1 ]; then
+    say "the disk holds no job: $((DK_TENTHS / 10)).$((DK_TENTHS % 10)) GB free on $DISK_PATH (a job waits under $DISK_GB GB)"
   fi
   case "$LOCK_STATE" in
     none) say "no CI lock" ;;

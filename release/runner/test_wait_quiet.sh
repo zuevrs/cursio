@@ -82,11 +82,39 @@ EOF
 cp "$T/bin/sysctl" "$T/noisy/sysctl"
 chmod +x "$T/bin/sysctl" "$T/noisy/sysctl"
 
+# The df of every run is a stand-in as well (fix167, b610): the real one would give the free space of whatever machine runs this test, and a
+# test that depends on the disk of its host fails on the day that disk is nearly full. It prints what macOS prints for `df -k PATH`: a
+# header, then one data line whose fourth word is the free space in kilobytes. STAND_IN_DISK_KB is that word (64 GB when not set);
+# STAND_IN_DF is the whole answer instead (`none`: the call fails and prints nothing; any other text is printed as it is, \n for a line
+# break). With STAND_IN_DISK_FOR=N only the first N calls of a run say STAND_IN_DISK_KB and the later ones say 64 GB (the disk is mended
+# while a job waits). Each call adds a line to STAND_IN_DF_LOG, which is how a case counts what the disk costs, and the words it was
+# called with go to STAND_IN_DF_ARGS. The noisy folder has the same one.
+cat >"$T/bin/df" <<'EOF'
+#!/bin/sh
+log=${STAND_IN_DF_LOG:-/dev/null}
+echo call >>"$log"
+[ -z "${STAND_IN_DF_ARGS:-}" ] || echo "$*" >"$STAND_IN_DF_ARGS"
+plenty=67108864
+kb=${STAND_IN_DISK_KB:-$plenty}
+if [ -n "${STAND_IN_DISK_FOR:-}" ]; then
+  n=$(wc -l <"$log")
+  [ "$n" -le "$STAND_IN_DISK_FOR" ] || kb=$plenty
+fi
+case "${STAND_IN_DF-}" in
+  none) exit 1 ;;
+  ?*) printf '%b\n' "$STAND_IN_DF"; exit 0 ;;
+esac
+echo "Filesystem   1024-blocks      Used Available Capacity iused     ifree %iused  Mounted on"
+echo "/dev/disk3s5   482797652 442460764 $kb    98% 5849962 106083400    5%   /System/Volumes/Data"
+EOF
+cp "$T/bin/df" "$T/noisy/df"
+chmod +x "$T/bin/df" "$T/noisy/df"
+
 # g WORD [VAR=value ...]: the guard with the stand-in clock, on the scratch marker and lock. OUT, ERR and RC say what came out.
 g() {
   local word=$1
   shift
-  OUT=$(env PATH="$T/bin:$PATH" PAR_QUIET_FILE="$MARK" WAIT_QUIET_LOCK="$LOCK" PAR_QUIET_NOW="$NOW" WAIT_QUIET_HOLDER="$HOLDER" STAND_IN_SYSCTL_LOG="$T/sysctl.calls" "$@" bash "$guard" "$word" 2>"$T/err")
+  OUT=$(env PATH="$T/bin:$PATH" PAR_QUIET_FILE="$MARK" WAIT_QUIET_LOCK="$LOCK" PAR_QUIET_NOW="$NOW" WAIT_QUIET_HOLDER="$HOLDER" STAND_IN_SYSCTL_LOG="$T/sysctl.calls" STAND_IN_DF_LOG="$T/df.calls" STAND_IN_DF_ARGS="$T/df.args" "$@" bash "$guard" "$word" 2>"$T/err")
   RC=$?
   ERR=$(cat "$T/err")
 }
@@ -95,7 +123,7 @@ g() {
 greal() {
   local word=$1
   shift
-  OUT=$(env -u PAR_QUIET_NOW PATH="$T/bin:$PATH" PAR_QUIET_FILE="$MARK" WAIT_QUIET_LOCK="$LOCK" WAIT_QUIET_HOLDER="$HOLDER" STAND_IN_SYSCTL_LOG="$T/sysctl.calls" "$@" bash "$guard" "$word" 2>"$T/err")
+  OUT=$(env -u PAR_QUIET_NOW PATH="$T/bin:$PATH" PAR_QUIET_FILE="$MARK" WAIT_QUIET_LOCK="$LOCK" WAIT_QUIET_HOLDER="$HOLDER" STAND_IN_SYSCTL_LOG="$T/sysctl.calls" STAND_IN_DF_LOG="$T/df.calls" STAND_IN_DF_ARGS="$T/df.args" "$@" bash "$guard" "$word" 2>"$T/err")
   RC=$?
   ERR=$(cat "$T/err")
 }
@@ -117,9 +145,10 @@ alive_pid() {
   echo $!
 }
 dead_pid() { sh -c 'echo $$'; }
-# fresh: forget the calls of sysctl so far. calls: how many the last runs made (each call of the stand-in adds one line).
-fresh() { rm -f "$T/sysctl.calls"; }
+# fresh: forget the calls of sysctl and of df so far. calls and dcalls: how many the last runs made of each (each call of a stand-in adds one line).
+fresh() { rm -f "$T/sysctl.calls" "$T/df.calls" "$T/df.args"; }
 calls() { if [ -f "$T/sysctl.calls" ]; then grep -c call "$T/sysctl.calls"; else echo 0; fi; }
+dcalls() { if [ -f "$T/df.calls" ]; then grep -c call "$T/df.calls"; else echo 0; fi; }
 
 echo "== nothing stands"
 no_marker
@@ -427,6 +456,143 @@ g release
 g help
 has "help names the setting" "$OUT" "WAIT_QUIET_SWAP"
 has "and the rule" "$OUT" "While the mini is swapping, the job waits"
+
+echo "== the disk of the mini (fix167, b610)"
+# A disk that holds a job is one with LESS than WAIT_QUIET_DISK_GB (15) gigabytes free on the Data volume; exactly that much is enough.
+# STAND_IN_DISK_KB is what df says is Available, in kilobytes (1048576 of them are a gigabyte); the stand-in says 64 GB when it is not set.
+GB=1048576
+LOW=$((12 * GB + 450000)) # 12.4 GB: 12 GB and 450000 KB (0.43 GB), the tenth rounded down
+no_marker
+no_lock
+fresh
+g wait
+is "plenty of room: the job goes on at once" "$RC" 0
+is "the disk cost one call of df, and nothing else was started for it" "$(dcalls)" 1
+is "df is asked about the Data volume, in kilobytes" "$(cat "$T/df.args")" "-k /System/Volumes/Data"
+g release
+no_lock
+fresh
+SECONDS=0
+g wait STAND_IN_DISK_KB="$LOW" WAIT_QUIET_LIMIT=1800
+is "12.4 GB free: the job waits, and gives up" "$RC" 1
+has "the first line comes at once and says the number" "$OUT" "waiting, 0 of 30 min: the mini's disk has only 12.4 GB free on /System/Volumes/Data (a job waits under 15 GB)"
+has "the last line says it too" "$ERR" "gave up after 30 minutes: the mini's disk has only 12.4 GB free"
+has "and what to do" "$ERR" "start this job again later"
+is "one line every 5 minutes (at 0, 5, 10, 15, 20 and 25 min)" "$(count_of "$OUT" '^wait_quiet: waiting')" 6
+is "the lock was not taken while the disk held the job" "$([ -d "$LOCK" ] && echo yes || echo no)" no
+is "one call of df for each poll (every 20 s for 30 min, and the one that gave up): no other program is started in the loop" "$(dcalls)" 91
+is "and the swap was read at each of them, as before" "$(calls)" 91
+[ "$SECONDS" -le 5 ] && ok "a stand-in clock: 30 minutes of waiting took $SECONDS s" || bad "the stand-in clock slept: $SECONDS s"
+g wait STAND_IN_DISK_KB="$LOW" GITHUB_ACTIONS=true WAIT_QUIET_LIMIT=60
+has "on a runner the failure is also an error annotation" "$OUT" "::error::wait_quiet: gave up after 1 minutes: the mini's disk has only 12.4 GB free"
+g wait STAND_IN_DISK_KB=$((15 * GB)) WAIT_QUIET_LIMIT=60
+is "exactly 15 GB free is enough" "$RC" 0
+g release
+g wait STAND_IN_DISK_KB=$((15 * GB - 1)) WAIT_QUIET_LIMIT=60
+is "a kilobyte less is under" "$RC" 1
+has "and the number is rounded down, never up to the limit" "$ERR" "has only 14.9 GB free"
+g wait STAND_IN_DISK_KB=$((16 * GB))
+is "16 GB free passes" "$RC" 0
+g release
+g wait STAND_IN_DISK_KB=0 WAIT_QUIET_LIMIT=60
+is "no space at all holds the job" "$RC" 1
+has "and says 0.0 GB" "$ERR" "has only 0.0 GB free"
+g wait STAND_IN_DISK_KB="$LOW" WAIT_QUIET_DISK_GB=12
+is "a limit of 12 lets 12.4 GB go" "$RC" 0
+g release
+g wait STAND_IN_DISK_KB="$LOW" WAIT_QUIET_DISK_GB=13 WAIT_QUIET_LIMIT=60
+is "a limit of 13 holds it" "$RC" 1
+has "and names the limit" "$ERR" "a job waits under 13 GB"
+g wait STAND_IN_DISK_KB="$LOW" WAIT_QUIET_DISK_GB=015 WAIT_QUIET_LIMIT=60
+is "a limit written 015 is 15 (not an octal number)" "$RC" 1
+has "and the line says so in words" "$ERR" "a job waits under 15 GB"
+fresh
+g wait STAND_IN_DISK_KB=1 WAIT_QUIET_DISK_GB=0
+is "a limit of 0 turns the wait off: even a disk with 1 KB free lets the job go" "$RC" 0
+is "and df is not called at all" "$(dcalls)" 0
+g release
+g wait STAND_IN_DISK_KB=1 WAIT_QUIET_DISK_GB=
+is "an empty limit is the default, 15: 1 KB free holds the job" "$RC" 1
+no_lock
+g wait WAIT_QUIET_DISK_PATH=/Volumes/Build
+is "a volume of its own is asked about as it is named" "$(cat "$T/df.args")" "-k /Volumes/Build"
+g release
+for bad_limit in lots -1 1.5 12345 ' '; do
+  g wait WAIT_QUIET_DISK_GB="$bad_limit"
+  is "a limit that is not a whole number of gigabytes is refused: '$bad_limit'" "$RC" 2
+  has "in plain words" "$ERR" "WAIT_QUIET_DISK_GB must be a whole number of gigabytes"
+done
+no_lock
+fresh
+g wait STAND_IN_DISK_KB="$LOW" STAND_IN_DISK_FOR=6
+is "a disk that is mended while the job waits lets it go on" "$RC" 0
+has "after the 6 polls that found it short (2 min of a stand-in clock)" "$OUT" "going on after 2 min 0 s"
+is "6 calls that held it and the one that let it go" "$(dcalls)" 7
+is "the lock is the job's only now" "$(owner holder)" "$HOLDER"
+g release
+no_lock
+g wait STAND_IN_DF='Filesystem 1024-blocks Used Available Capacity Mounted on\n//a-very-long-name-for-a-volume-that-wraps\n   482797652 442460764 10608340 98% /System/Volumes/Data' WAIT_QUIET_LIMIT=60
+is "a long name that wraps the data line is read all the same" "$RC" 1
+has "10608340 KB is 10.1 GB" "$ERR" "has only 10.1 GB free"
+# a df that cannot be read holds nothing, and the log says so ONCE
+for junk in 'Filesystem 1024-blocks Used Available' 'nothing here but one line' 'Filesystem 1024-blocks Used Available\n/dev/x 1000' 'Filesystem 1024-blocks Used Available\n/dev/x 1000 500 lots 50% /' 'Filesystem 1024-blocks Used Available\n/dev/x 1000 500 -5 50% /' 'Filesystem 1024-blocks Used Available\n/dev/x 1000 500 99999999999999 50% /' 'Filesystem 1024-blocks Used Available\n/dev/x 1000 500 1.5 50% /'; do
+  no_lock
+  g wait STAND_IN_DF="$junk"
+  is "a df that cannot be read holds nothing: '$junk'" "$RC" 0
+  has "and the log says so" "$OUT" "the free space of /System/Volumes/Data cannot be read"
+  g release
+done
+no_lock
+g wait STAND_IN_DF=none
+is "a df that fails holds nothing" "$RC" 0
+has "and the log says so" "$OUT" "nothing is held back for it"
+g release
+no_lock
+lock_of 999 linux "$(alive_pid)" $((T0 - 100))
+fresh
+g wait STAND_IN_DF=none WAIT_QUIET_HOLDER=4001 WAIT_QUIET_LIMIT=60
+is "a job that waits for the lock reads the disk at every poll" "$(dcalls)" 4
+is "and says that it cannot be read once, not at every poll" "$(count_of "$OUT" 'cannot be read')" 1
+no_lock
+lock_of 999 linux "$(alive_pid)" $((T0 - 100))
+g wait STAND_IN_DISK_KB="$LOW" WAIT_QUIET_HOLDER=4001 WAIT_QUIET_LIMIT=60
+is "a disk that is short and a lock that is held: the job waits for the disk first" "$RC" 1
+has "and says the disk" "$ERR" "the mini's disk has only 12.4 GB free"
+hasnt "not the lock" "$ERR" "CI lock is held"
+no_lock
+marker r116 $((T0 - 60)) $((T0 + 3600))
+fresh
+g wait STAND_IN_DISK_KB="$LOW" WAIT_QUIET_LIMIT=60
+is "a quiet window comes first: it is what the job says it waits for" "$RC" 1
+has "the line is the window's" "$ERR" "round r116's checks"
+hasnt "and not the disk's" "$ERR" "disk has only"
+is "and while a window stands df is not called" "$(dcalls)" 0
+no_marker
+no_lock
+fresh
+g wait STAND_IN_SWAP="$BUSY" STAND_IN_FREE=20 STAND_IN_DISK_KB="$LOW" WAIT_QUIET_LIMIT=60
+is "a swap that holds comes before the disk" "$RC" 1
+has "the line is the swap's" "$ERR" "the mini's swap is 80.0% used"
+hasnt "and not the disk's" "$ERR" "disk has only"
+is "and while the swap holds df is not called" "$(dcalls)" 0
+no_lock
+g status STAND_IN_DISK_KB="$LOW"
+is "status with a disk that holds: exit 3" "$RC" 3
+has "it says why and that a job would wait" "$OUT" "the mini's disk has only 12.4 GB free on /System/Volumes/Data (a job waits under 15 GB): a job would wait"
+has "and that there is no quiet window, as always" "$OUT" "wait_quiet: no quiet window"
+is "status does not take the lock" "$([ -d "$LOCK" ] && echo yes || echo no)" no
+g status
+is "status with room: exit 0" "$RC" 0
+has "it says the disk holds no job, with the number" "$OUT" "the disk holds no job: 64.0 GB free on /System/Volumes/Data (a job waits under 15 GB)"
+g status WAIT_QUIET_DISK_GB=0
+is "status with the wait turned off: exit 0" "$RC" 0
+has "it says the disk is not looked at" "$OUT" "the disk is not looked at (WAIT_QUIET_DISK_GB=0)"
+g status STAND_IN_DF=none
+is "status with a df that fails: exit 0, and it says so" "$RC" 0
+has "in the same words as a job would" "$OUT" "the free space of /System/Volumes/Data cannot be read"
+g help
+has "help names the setting" "$OUT" "WAIT_QUIET_DISK_GB"
+has "and the rule" "$OUT" "While the disk of the mini is nearly full, the job waits"
 
 echo "== the settings"
 g wait WAIT_QUIET_POLL=abc
