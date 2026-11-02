@@ -77,8 +77,9 @@ pub(super) struct AgentsFacts {
     /// Whether the last start of an agent was refused by the caps (`family::Bar::refused`): the note of it is the head of the card of the agents, and it
     /// is the chip alone (`Agents`, with the dot of what went wrong) where nothing is at work, so that a refusal is not lost with the bar that said it.
     pub refused: bool,
-    /// Whether the roster of the subagents is shown (`chat::roster_shown`) though none of them is at work: a turn that goes on has it, to say how they
-    /// came out. Its chip is `Agents` with no count.
+    /// Whether the card of the agents has something to show though none of them is at work: the roster of the subagents that a turn that goes on keeps
+    /// (`chat::roster_shown`, to say how they came out), or the panes that this Thread started and that are still open though they are done (their Open
+    /// and Stop, their answers and what the family cost are in that card). Its chip is `Agents` with no count and no dot.
     pub listed: bool,
 }
 

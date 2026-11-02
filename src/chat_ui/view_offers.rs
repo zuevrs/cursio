@@ -998,6 +998,9 @@ impl ChatView {
                 theme,
             )
         });
+        // A chip is as wide as its words, and no wider than the card that holds it: it gives way (its words are cut with an ellipsis) where the pane is narrow
+        // or the command is long, as it did in the row that it stood in before the card (`ghost_chip`).
+        let bounded = |chip: AnyElement| div().flex().min_w_0().max_w_full().child(chip).into_any_element();
         Some(
             div()
                 .w_full()
@@ -1010,8 +1013,8 @@ impl ChatView {
                 .rounded(px(design::R_PANEL))
                 .bg(field_ground(theme))
                 .edged(design::edge_on(&theme, field_ground(theme)))
-                .children(file_chips)
-                .children(error_chip)
+                .children(file_chips.map(bounded))
+                .children(error_chip.map(bounded))
                 .children(add_all)
                 .into_any_element(),
         )
