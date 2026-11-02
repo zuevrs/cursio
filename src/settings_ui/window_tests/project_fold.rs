@@ -3,6 +3,7 @@
 //! starts (`folds_open.rs` is that rule), so that what a project changed is never behind a line a person has to find. Nothing is started and
 //! nothing is written.
 
+use super::agent_list::scrolled_to;
 use super::project_choice::{front, go, project_says, show};
 use super::*;
 
@@ -50,7 +51,10 @@ fn the_file_that_comes_to_say_it_for_the_project_opens_more_and_what_a_person_sh
     show(cx, handle, &view, &off);
     let boxes = drawn(cx, handle);
     assert!(more_is_open(cx, &view) && boxes.has("keep-checkpoints") && boxes.has("settings-reset-checkpoints"), "More did not open for what was said just now");
-    // The person shuts it: it stays shut through redraws and through the same file coming again (what is set was not set just now).
+    // The person shuts it: it stays shut through redraws and through the same file coming again (what is set was not set just now). Since build122
+    // the card `Find an agent` makes the page taller, so the line of More is below the window until the page is taken down to it, as a person scrolls
+    // (a press on a line that is below the window falls on nothing).
+    scrolled_to(cx, handle, &view, "settings-advanced-agents");
     click(cx, handle, "settings-advanced-agents");
     assert!(!more_is_open(cx, &view) && !drawn(cx, handle).has("keep-checkpoints"));
     show(cx, handle, &view, &off);
