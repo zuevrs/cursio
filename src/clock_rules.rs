@@ -314,6 +314,12 @@ fn cfg_test_blocks(masked: &str) -> Vec<(usize, usize)> {
                     break;
                 }
             }
+            // A field of a struct, or its value in a struct's literal (`handed_on: Default::default(),`): the attribute is of that one line. The next `{`
+            // is some other item's, and counting up to its end made the whole `impl` below the field test code (r150, 2026-11-02: two lines of the program's
+            // own `Instant::now() + Duration::from_secs(4)` in `terminal.rs` were read as a test's deadline).
+            if starts_like_a_field(&masked[j..]) {
+                continue;
+            }
             let Some(stop) = masked[j..].find(['{', ';']) else { continue };
             if masked.as_bytes()[j + stop] == b'{'
                 && let Some(end) = closing(masked, j + stop)
@@ -323,6 +329,23 @@ fn cfg_test_blocks(masked: &str) -> Vec<(usize, usize)> {
         }
     }
     blocks
+}
+
+/// Whether the text begins like a field, `name:` or `pub name:` or `pub(crate) name:` (one colon: a path such as `a::b` is not a field).
+fn starts_like_a_field(text: &str) -> bool {
+    let mut rest = text.trim_start();
+    if let Some(after) = rest.strip_prefix("pub") {
+        rest = after.trim_start();
+        if rest.starts_with('(') {
+            rest = rest.find(')').map_or(rest, |k| rest[k + 1..].trim_start());
+        }
+    }
+    let name: String = rest.chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '_').collect();
+    if name.is_empty() {
+        return false;
+    }
+    let after = rest[name.len()..].trim_start();
+    after.starts_with(':') && !after.starts_with("::")
 }
 
 /// A file that is test code by its name: of the tests, or of the kit that they share.
@@ -977,6 +1000,16 @@ fn only_test_code_is_read() {
         assert!(found.contains(path), "{path} is test-only: {found:?}");
     }
     assert!(!found.contains("src/program.rs"), "a module that has its tests in a file of its own is no test file");
+}
+
+#[test]
+fn a_field_that_only_a_test_has_does_not_make_the_code_below_it_test_code() {
+    let none = BTreeSet::new();
+    let text = "struct Pane {\n    shown: u8,\n    #[cfg(test)]\n    handed_on: Vec<u8>,\n}\nimpl Pane {\n    fn new() -> Self {\n        Pane {\n            shown: 0,\n            #[cfg(test)]\n            handed_on: Default::default(),\n        }\n    }\n    fn mark(&mut self) {\n        self.until = Instant::now() + Duration::from_secs(4);\n    }\n}\n#[cfg(test)]\nmod tests {\n    fn t() {\n        let by = Instant::now() + Duration::from_secs(5);\n    }\n}\n";
+    let found = bare_lines(text, false, &none);
+    assert_eq!(found.keys().copied().collect::<Vec<_>>(), vec![21], "the program's own pause under a field with #[cfg(test)] is the program's: only the unit test's deadline is read");
+    assert!(starts_like_a_field("handed_on: Vec<u8>,") && starts_like_a_field("pub(crate) x: u8,") && starts_like_a_field("pub y : u8"));
+    assert!(!starts_like_a_field("fn held_typing(&self) {") && !starts_like_a_field("mod tests {") && !starts_like_a_field("Foo::Bar => 1,") && !starts_like_a_field("const X: u8 = 1;"));
 }
 
 #[test]

@@ -148,9 +148,14 @@ fn the_palette_lists_a_command_for_each_switch_once_with_a_title_of_its_own_and_
     let rows: Vec<&Entry> = entries.iter().filter(|entry| matches!(entry.choice, Choice::Setting { .. })).collect();
     let facts = crate::settings_ui::switches::facts(&Config::default());
     assert_eq!(rows.len(), facts.len(), "a row for each switch the table makes a command of");
-    let titles: Vec<&str> = entries.iter().map(|entry| entry.title.as_str()).collect();
+    // The titles that our own code gives: the commands and the switches. A project, a session or a computer is named by the person's own folders and
+    // conversations (two folders may both be called `cursio`, as they are on a developer's Mac), which no code decides and which a test must not read.
+    let ours: Vec<&Entry> = entries.iter().filter(|entry| matches!(entry.choice, Choice::Command(_) | Choice::Setting { .. })).collect();
+    let titles: Vec<&str> = ours.iter().map(|entry| entry.title.as_str()).collect();
     let unique: HashSet<&&str> = titles.iter().collect();
-    assert_eq!(unique.len(), titles.len(), "no two rows of the palette have one title: a switch's words never repeat another command's");
+    let mut seen = HashSet::new();
+    let repeated: Vec<&str> = titles.iter().copied().filter(|title| !seen.insert(*title)).collect();
+    assert_eq!(unique.len(), titles.len(), "no two commands of the palette have one title: a switch's words never repeat another command's; repeated: {repeated:?}");
     for row in rows {
         assert!(row.title.starts_with("Enable ") || row.title.starts_with("Disable "), "{}", row.title);
     }
