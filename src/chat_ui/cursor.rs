@@ -541,7 +541,10 @@ impl ChatView {
                     .child(shown),
             )
             // The words that run on past the fourth line are not cut off at its edge but let go of: the card fades into its own ground, inside
-            // the edge of the box (a point from each side and from the foot), which is under what is in the box.
+            // the edge of the box (a point from each side and from the foot), which is under what is in the box. The box clips to a RECTANGLE and
+            // does not round what is in it, so the two lower corners of the fade are rounded here to the card's own corner (the fade stands a point inside it, so
+            // its arc is inside the card's and shows no ring of its own: the fade ends in the card's colour): left square it painted the card's colour in the
+            // bare corner that the round shape leaves, and the card looked square at its foot (b624).
             .child(
                 div()
                     .absolute()
@@ -549,6 +552,7 @@ impl ChatView {
                     .right(px(design::EDGE_WIDTH))
                     .bottom(px(design::EDGE_WIDTH))
                     .h(px(22.0))
+                    .rounded_b(px(design::R_CONTROL))
                     .bg(gpui_kit::linear_gradient(
                         180.0,
                         gpui_kit::linear_color_stop(design::fade(ground, 0.0), 0.0),
