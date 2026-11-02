@@ -717,3 +717,4 @@ mod echo_before_snapshot;
 mod first_snapshot_wait;
 mod omp_plan_is_no_prompt;
 mod omp_message_once;
+mod titles;
