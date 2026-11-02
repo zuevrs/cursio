@@ -151,3 +151,27 @@ fn a_switch_that_omp_answers_with_no_reason_is_said_in_words_too() {
         .collect();
     assert_eq!(said, ["omp could not switch to that session"], "{told:?}");
 }
+
+#[test]
+fn omp_that_ended_for_a_session_it_does_not_have_is_not_replaced_by_another_program() {
+    let gone = Ev::Gone(Some(1));
+    // omp said so on its error output and ended: the program that runs it asks the engine before it begins `omp acp`, which would not have the session either.
+    let mut says_so = Talk::new(Options { omp_rpc: true, resume: Some(MISSING.into()), ..chatty() });
+    says_so.ev(Ev::Start);
+    says_so.ev(Ev::Log(not_found_line(MISSING)));
+    assert!(!crate::acp::cli::omp_falls_back(true, &gone, &says_so.engine), "no other program is begun for a session that omp does not have");
+    // omp that ended with no word before its session began is replaced by `omp acp` as it was.
+    let mut silent = Talk::new(Options { omp_rpc: true, resume: Some(MISSING.into()), ..chatty() });
+    silent.ev(Ev::Start);
+    assert!(crate::acp::cli::omp_falls_back(true, &gone, &silent.engine), "omp that did not answer is replaced by omp acp, as it was");
+    // A line of another kind on its error output is no reason to keep it from the fallback.
+    let mut other = Talk::new(Options { omp_rpc: true, resume: Some(MISSING.into()), ..chatty() });
+    other.ev(Ev::Start);
+    other.ev(Ev::Log("Error: cannot read the settings".to_string()));
+    assert!(crate::acp::cli::omp_falls_back(true, &gone, &other.engine));
+    // A Thread that does not go through omp's own protocol has none, and nothing falls back once its session began.
+    assert!(!crate::acp::cli::omp_falls_back(false, &gone, &silent.engine));
+    let folder = work_folder("omp-no-fallback-when-up");
+    let up = Wired::start(omp_rpc_options(&folder, None), Vec::new());
+    assert!(!crate::acp::cli::omp_falls_back(true, &gone, &up.talk.engine), "the session began: the end is not a start that failed");
+}

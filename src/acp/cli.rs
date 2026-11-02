@@ -920,6 +920,13 @@ pub(super) fn command_to_start(options: &Options) -> Vec<String> {
     }
 }
 
+/// Whether omp's own protocol (`omp --mode rpc`) that has ended is replaced by `omp acp` for this Thread: it is when it ended before the session began, because it
+/// could not answer. It is not when omp said, on its error output, that it does not have the session it was started in (`--resume ID`): `omp acp` would not have
+/// it either, a second program would only say the same later, and the Thread says it in plain words (`Engine::omp_lacks_session`).
+pub(super) fn omp_falls_back(omp_rpc: bool, ev: &Ev, engine: &Engine) -> bool {
+    omp_rpc && matches!(ev, Ev::Gone(_)) && engine.before_session() && !engine.omp_lacks_session()
+}
+
 fn run(mut options: Options) -> i32 {
     // What this start notes for the clock of the window (`switch_timeline`): the time is counted from here.
     let begun = Instant::now();
@@ -968,8 +975,10 @@ fn run(mut options: Options) -> i32 {
     let first = match start_agent_mode(&command, &cwd, &tx, &backlog, omp_rpc) {
         Ok(agent) => agent,
         Err(error) => {
+            // Made from the line as it was configured, not from the one that was started: that one carries omp's `--resume ID`, which `omp acp` is
+            // not given (it is asked for the session by its id over ACP, as it always was).
             if omp_rpc
-                && let Some(acp_cmd) = super::omp_rpc::fallback_omp_acp_command(&command)
+                && let Some(acp_cmd) = super::omp_rpc::fallback_omp_acp_command(&configured)
                 && let Ok(fresh) = start_agent_mode(&acp_cmd, &cwd, &tx, &backlog, false)
             {
                 omp_rpc = false;
@@ -1210,11 +1219,9 @@ fn run(mut options: Options) -> i32 {
             break 0;
         }
         // If `omp --mode rpc` ends before answering its first session request, fall back once to `omp acp`
-        // for this thread so the person never has to choose or restart by hand.
-        if omp_rpc
-            && matches!(ev, Ev::Gone(_))
-            && engine.before_session()
-            && let Some(acp_cmd) = super::omp_rpc::fallback_omp_acp_command(&command)
+        // for this thread so the person never has to choose or restart by hand (from the configured line: see the first start above).
+        if omp_falls_back(omp_rpc, &ev, &engine)
+            && let Some(acp_cmd) = super::omp_rpc::fallback_omp_acp_command(&configured)
             && let Ok(fresh) = start_agent_mode(&acp_cmd, &cwd, &tx, &backlog, false)
         {
             omp_rpc = false;
