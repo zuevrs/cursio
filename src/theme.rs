@@ -16,6 +16,8 @@ mod off_switch_tests;
 mod extended_palette_tests;
 // The new Glass: its fills, and what each is held to (`build119`, t2 and t5).
 mod glass_surfaces_tests;
+#[cfg(test)]
+mod glass_contrast_tests;
 
 use alacritty_terminal::term::color::Colors;
 use alacritty_terminal::vte::ansi::{Color, NamedColor, Rgb};
@@ -556,20 +558,32 @@ impl Theme {
             rim: transparent_black(),
             top: transparent_black(),
         };
-        // The worst desktop there could be behind the window, and the direction that words and marks are moved in to be read on it.
+        // The worst desktop there could be behind the window, and the direction that words and marks are moved in to be read on it: towards the end of
+        // the family (white for a dark look, black for a light one) as the glass always moved a colour. A colour is moved in small steps and no more than
+        // it takes. Where that end never reads on every surface (a look whose ground is neither dark nor light, as a mid grey is, can have the other end
+        // read better) it goes to the other end, and where neither does on every surface, to the first end that reads on the pane alone, and at the
+        // last to the end that reads more there.
         let desktop = if dark { white() } else { black() };
         let toward = if dark { white() } else { black() };
-        let worst = [over(theme.card, desktop)];
-        theme.text = readable_on(self.text, &worst, 7.0);
+        let away = if dark { black() } else { white() };
+        let readable = |colour: Hsla, surfaces: &[Hsla], least: f32| {
+            let walk = |end: Hsla, on: &[Hsla]| {
+                (0..=25).map(|step| mix(colour, end, step as f32 * 0.04)).find(|moved| on.iter().all(|surface| contrast(*moved, *surface) >= least))
+            };
+            let pane = &surfaces[..surfaces.len().min(1)];
+            walk(toward, surfaces).or_else(|| walk(away, surfaces)).or_else(|| walk(toward, pane)).or_else(|| walk(away, pane)).unwrap_or_else(|| {
+                let reads = |end: Hsla| pane.iter().map(|surface| contrast(end, *surface)).fold(f32::MAX, f32::min);
+                if reads(away) > reads(toward) { away } else { toward }
+            })
+        };
         // The words of a pane read 7 : 1 as they always did; on every other surface of the Glass they read the 4.5 : 1 that words are asked, and
         // the text is moved only where it does not (a sidebar of a light look, 62 per cent of its paper over black, is the one that asks).
-        let readable = |colour: Hsla, surfaces: &[Hsla], least: f32| {
-            (0..=25)
-                .map(|step| mix(colour, toward, step as f32 * 0.04))
-                .find(|moved| surfaces.iter().all(|surface| contrast(*moved, *surface) >= least))
-                .unwrap_or(toward)
-        };
-        theme.text = readable(theme.text, &theme.glass_surfaces(desktop), 4.5);
+        theme.text = readable(self.text, &[over(theme.card, desktop)], 7.0);
+        // (DIM_LEAST, 4.6: the quiet words are made of the text's colour and are asked that, so the words themselves read at least as much; where the
+        // glass is as see-through as the clear one is, 4.5 would leave the quiet words nothing to be made of.)
+        theme.text = readable(theme.text, &theme.glass_surfaces(desktop), DIM_LEAST);
+        // (The fills that are pointed at and pressed are mixed with the text, so the text that was just moved is read once more against them.)
+        theme.text = readable(theme.text, &theme.glass_surfaces(desktop), DIM_LEAST);
         let surfaces = theme.glass_surfaces(desktop);
         let text = theme.text;
         // A quieter colour is made more of itself; when all of itself is not enough, it becomes the text's colour.
