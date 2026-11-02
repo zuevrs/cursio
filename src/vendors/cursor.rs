@@ -100,6 +100,14 @@ pub const SPEC: VendorSpec = VendorSpec {
     install: &[super::first_hour::InstallWay { label: "curl", line: "curl https://cursor.com/install -fsS | bash" }],
     sign_in: "cursor-agent login",
     known_bad: &[],
+    first_screen: super::first_hour::FirstScreen {
+        gives: "Shows when it works and when it is done. When it asks you, Cursio reads that off its screen; as a Thread it asks exactly",
+        tells_when_it_asks: false,
+        needs_its_program: true,
+        signed_in: super::first_hour::SignedIn { vars: &["CURSOR_API_KEY"], ..super::first_hour::SignedIn::NOTHING },
+        ..super::first_hour::FirstScreen::STANDARD
+    },
+    terminal_model_flag: Some("--model"),
 };
 
 /// What the words of a Cursor Agent start line mean for its power (`power`). It is at least `Safe`: its Plan and Ask modes are read only

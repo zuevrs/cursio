@@ -103,6 +103,11 @@ pub const SPEC: VendorSpec = VendorSpec {
     ],
     sign_in: "opencode auth login",
     known_bad: &[],
+    first_screen: super::first_hour::FirstScreen {
+        signed_in: super::first_hour::SignedIn { files: &[".local/share/opencode/auth.json"], ..super::first_hour::SignedIn::NOTHING },
+        ..super::first_hour::FirstScreen::STANDARD
+    },
+    terminal_model_flag: Some("--model"),
 };
 
 /// What the words of an OpenCode start line mean for its power (`power`). It is at least `Safe`: its plan agent has the edit tools off

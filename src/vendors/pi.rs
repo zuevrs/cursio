@@ -102,6 +102,11 @@ pub const SPEC: VendorSpec = VendorSpec {
         before: "1.0.0",
         words: "This pi may be too old to start. Replace it: npm uninstall -g @mariozechner/pi-coding-agent, then npm install -g @earendil-works/pi-coding-agent.",
     }],
+    first_screen: super::first_hour::FirstScreen {
+        signed_in: super::first_hour::SignedIn { files: &[".pi/agent/auth.json"], ..super::first_hour::SignedIn::NOTHING },
+        ..super::first_hour::FirstScreen::STANDARD
+    },
+    terminal_model_flag: Some("--model"),
 };
 
 /// pi "has no approval step: it runs a tool call without asking" (the note of the card's own sheet below), so it is `Full` whatever it is

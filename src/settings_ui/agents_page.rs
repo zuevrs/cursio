@@ -30,7 +30,7 @@ pub(super) struct Can {
 
 /// The agent of the first run that a row is, by the name it goes by: the rule that the catalogue uses for what it knows of those.
 pub(super) fn follows(entry: &Entry) -> Option<welcome::Agent> {
-    welcome::Agent::ALL.into_iter().find(|agent| agent.title() == entry.name)
+    welcome::Agent::all().iter().copied().find(|agent| agent.title() == entry.name)
 }
 
 /// The agent of the library that reads skills and is this one, if there is one.

@@ -91,6 +91,12 @@ pub const SPEC: VendorSpec = VendorSpec {
     ],
     sign_in: "gemini",
     known_bad: &[],
+    first_screen: super::first_hour::FirstScreen {
+        gives: "Shows when it works, waits for you or asks, and what it answered",
+        signed_in: super::first_hour::SignedIn { files: &[".gemini/oauth_creds.json"], vars: &["GEMINI_API_KEY", "GOOGLE_API_KEY", "GOOGLE_GENAI_USE_VERTEXAI"], ..super::first_hour::SignedIn::NOTHING },
+        ..super::first_hour::FirstScreen::STANDARD
+    },
+    terminal_model_flag: Some("--model"),
 };
 
 /// What the words of a Gemini CLI start line mean for its power (`power`). Gemini's default mode "Prompts for approval" (`chat_options.rs`

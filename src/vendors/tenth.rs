@@ -104,6 +104,8 @@ pub const SPEC: VendorSpec = VendorSpec {
     install: &[],
     sign_in: "tenth-agent",
     known_bad: &[],
+    first_screen: super::first_hour::FirstScreen::STANDARD,
+    terminal_model_flag: Some("--model"),
 };
 
 impl VendorHooks for TenthHooks {

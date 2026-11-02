@@ -55,7 +55,7 @@ fn what_is_in_front_is_a_program_unless_it_is_a_shell() {
 #[test]
 fn the_banner_says_what_now_happens_and_no_longer_sends_the_person_to_the_palette() {
     // The first screen comes back by itself, so nothing says to go and find it.
-    for agent in Agent::ALL {
+    for &agent in Agent::all() {
         let note = crate::firstrun::sign_in_note(agent);
         assert!(note.contains("comes back"), "{agent:?}: {note}");
         assert!(!note.contains("Set Up Agents") && !note.contains("palette"), "{agent:?}: {note}");

@@ -475,7 +475,7 @@ const META: &[Meta] = &[
 /// What the first run knows of an agent, by the name it goes by: how to install it, the variables that hold its key and the
 /// command that signs in to it. These are the same lines the first run shows, so that the two say one thing.
 fn known_to_the_first_run(name: &str) -> Option<welcome::Agent> {
-    welcome::Agent::ALL.into_iter().find(|agent| agent.title() == name)
+    welcome::Agent::all().iter().copied().find(|agent| agent.title() == name)
 }
 
 /// The entry for an agent that `agents` knows.
@@ -1431,31 +1431,7 @@ pub struct RosterEntry {
 
 /// The command-line flag a Terminal helper takes for `--model`, where the agent's CLI has one.
 pub fn terminal_model_flag(vendor: crate::vendors::VendorId) -> Option<&'static str> {
-    use crate::vendors::VendorId::*;
-    match vendor {
-        Claude | Codex | Omp | Pi | Cursor | OpenCode | Gemini | Grok => Some("--model"),
-        Dsh => None,
-        // The card of a test build (`vendors/tenth.rs`), read in place of a table of agents by C2 of build121.
-        #[cfg(test)]
-        Tenth => Some("--model"),
-    }
-}
-
-fn first_run_agent_for(vendor: crate::vendors::VendorId) -> welcome::Agent {
-    use crate::vendors::VendorId::*;
-    match vendor {
-        Claude => welcome::Agent::Claude,
-        Codex => welcome::Agent::Codex,
-        Omp => welcome::Agent::Omp,
-        Pi => welcome::Agent::Pi,
-        Cursor => welcome::Agent::Cursor,
-        OpenCode => welcome::Agent::OpenCode,
-        Gemini => welcome::Agent::Gemini,
-        Grok => welcome::Agent::Grok,
-        Dsh => welcome::Agent::Dsh,
-        #[cfg(test)]
-        Tenth => unreachable!("the card of a test build is not a first-run agent until C2 of build121"),
-    }
+    vendor.spec().terminal_model_flag
 }
 
 fn known_models_for(vendor: crate::vendors::VendorId, home: Option<&Path>) -> Option<Vec<String>> {
@@ -1487,7 +1463,7 @@ fn signed_in_for_roster(
     home: Option<&Path>,
     within: Duration,
 ) -> &'static str {
-    let agent = first_run_agent_for(vendor);
+    let agent = welcome::Agent::from(vendor);
     let check = firstrun::check_of(agent);
     let var_set = |name: &str| std::env::var_os(name).is_some_and(|value| !value.is_empty());
     let file_there = |file: &str| firstrun::sign_in_file_there(home, file);

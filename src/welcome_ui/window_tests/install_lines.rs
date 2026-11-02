@@ -18,7 +18,7 @@ fn control(agent: Agent) -> &'static str {
         Agent::OpenCode => "agent-install-terminal-opencode",
         Agent::Pi => "agent-install-terminal-pi",
         Agent::Omp => "agent-install-terminal-omp",
-        Agent::Grok | Agent::Dsh => panic!("{agent:?} has no install line"),
+        _ => panic!("{agent:?} has no install line"),
     }
 }
 

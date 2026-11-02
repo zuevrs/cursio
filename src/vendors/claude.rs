@@ -111,6 +111,11 @@ pub const SPEC: VendorSpec = VendorSpec {
     ],
     sign_in: "claude auth login",
     known_bad: &[],
+    first_screen: super::first_hour::FirstScreen {
+        signed_in: super::first_hour::SignedIn { files: &[".claude/.credentials.json"], vars: &["ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN"], command: Some(&["auth", "status"]) },
+        ..super::first_hour::FirstScreen::STANDARD
+    },
+    terminal_model_flag: Some("--model"),
 };
 
 /// What the words of a Claude Code start line mean for its power (`power`). In its default mode Claude asks before it changes anything

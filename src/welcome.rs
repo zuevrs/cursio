@@ -8,7 +8,8 @@
 use crate::agents;
 use crate::config;
 use crate::install::{self, Hooked};
-use crate::plugins;
+use crate::vendors::VendorId;
+use crate::vendors::views::{Derived, ordered};
 use std::path::{Path, PathBuf};
 
 // The page of folders reads the sessions of every folder, which only a build with a window has (`sessions::earlier_everywhere`).
@@ -17,91 +18,33 @@ pub mod folders;
 pub mod plan;
 pub mod stand;
 
-/// The agents that Cursio follows through something it is given in their
-/// folders (or, for omp, that follows Cursio by itself).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Agent {
-    Claude,
-    Codex,
-    Gemini,
-    Cursor,
-    Grok,
-    Pi,
-    OpenCode,
-    Omp,
-    Dsh,
+crate::vendors::views::card_view! {
+    /// The agents that Cursio follows through something it is given in their folders (or, for omp, that follows Cursio by itself): every card
+    /// there is, in the order of the first screen. It is a card, and what is said of it here is read from the card (`VendorSpec::first_screen`).
+    Agent { Claude, Codex, Gemini, Cursor, Grok, Pi, OpenCode, Omp, Dsh }
 }
 
-impl From<Agent> for crate::vendors::VendorId {
-    fn from(agent: Agent) -> Self {
-        match agent {
-            Agent::Claude => crate::vendors::VendorId::Claude,
-            Agent::Codex => crate::vendors::VendorId::Codex,
-            Agent::Gemini => crate::vendors::VendorId::Gemini,
-            Agent::Cursor => crate::vendors::VendorId::Cursor,
-            Agent::Grok => crate::vendors::VendorId::Grok,
-            Agent::Pi => crate::vendors::VendorId::Pi,
-            Agent::OpenCode => crate::vendors::VendorId::OpenCode,
-            Agent::Omp => crate::vendors::VendorId::Omp,
-            Agent::Dsh => crate::vendors::VendorId::Dsh,
-        }
+impl From<VendorId> for Agent {
+    fn from(vendor: VendorId) -> Self {
+        Agent(vendor)
     }
 }
 
-impl From<crate::vendors::VendorId> for Agent {
-    fn from(vendor: crate::vendors::VendorId) -> Self {
-        match vendor {
-            crate::vendors::VendorId::Claude => Agent::Claude,
-            crate::vendors::VendorId::Codex => Agent::Codex,
-            crate::vendors::VendorId::Gemini => Agent::Gemini,
-            crate::vendors::VendorId::Cursor => Agent::Cursor,
-            crate::vendors::VendorId::Grok => Agent::Grok,
-            crate::vendors::VendorId::Pi => Agent::Pi,
-            crate::vendors::VendorId::OpenCode => Agent::OpenCode,
-            crate::vendors::VendorId::Omp => Agent::Omp,
-            crate::vendors::VendorId::Dsh => Agent::Dsh,
-            #[cfg(test)]
-            crate::vendors::VendorId::Tenth => unreachable!("the card of a test build is not a first-run agent until C2 of build121"),
-        }
-    }
-}
+/// The order of the first screen: the cards that this names come first, as the first screen has always shown them, and a card that it does not
+/// name comes after them in the order of the registry.
+const ORDER: &[&str] = &["claude", "codex", "gemini", "cursor", "grok", "pi", "opencode", "omp", "dsh"];
+
+static LIST: Derived<Agent> = Derived::new();
 
 impl Agent {
-    pub const ALL: [Agent; 9] = [
-        Agent::Claude,
-        Agent::Codex,
-        Agent::Gemini,
-        Agent::Cursor,
-        Agent::Grok,
-        Agent::Pi,
-        Agent::OpenCode,
-        Agent::Omp,
-        Agent::Dsh,
-    ];
-
-    /// All welcome agents in their onboarding display order.
-    pub const fn all() -> &'static [Agent] {
-        &Self::ALL
-    }
-
-    /// The vendor specification for this agent.
-    pub const fn spec(self) -> &'static crate::vendors::VendorSpec {
-        match self {
-            Agent::Claude => &crate::vendors::claude::SPEC,
-            Agent::Codex => &crate::vendors::codex::SPEC,
-            Agent::Gemini => &crate::vendors::gemini::SPEC,
-            Agent::Cursor => &crate::vendors::cursor::SPEC,
-            Agent::Grok => &crate::vendors::grok::SPEC,
-            Agent::Pi => &crate::vendors::pi::SPEC,
-            Agent::OpenCode => &crate::vendors::opencode::SPEC,
-            Agent::Omp => &crate::vendors::omp::SPEC,
-            Agent::Dsh => &crate::vendors::dsh::SPEC,
-        }
+    /// All welcome agents in their onboarding display order: one for every card.
+    pub fn all() -> &'static [Agent] {
+        LIST.get(|cards| ordered(cards, ORDER, |_| true, Agent))
     }
 
     /// The agent that a program is, by what it is called on the command line.
     pub fn of_program(program: &str) -> Option<Agent> {
-        Agent::ALL.into_iter().find(|agent| agent.word() == program)
+        Agent::all().iter().copied().find(|agent| agent.word() == program)
     }
 
     /// What it is called on the command line.
@@ -115,29 +58,25 @@ impl Agent {
 
     /// What setting it up gives.
     pub fn gives(self) -> &'static str {
-        match self {
-            Agent::Claude => "Shows when it works, waits for you or asks",
-            Agent::Codex => "Shows when it works, waits for you or asks. Cursio tells it to trust the setup",
-            Agent::Gemini => "Shows when it works, waits for you or asks, and what it answered",
-            Agent::Cursor => "Shows when it works and when it is done. When it asks you, Cursio reads that off its screen; as a Thread it asks exactly",
-            Agent::Grok => "Shows when it works, waits for you or asks",
-            Agent::Pi | Agent::OpenCode => "Shows when it works, waits for you or asks",
-            Agent::Omp => "Nothing to set up: it tells Cursio how it is by itself",
-            Agent::Dsh => "Shows when it works, waits for you or asks, and what it answered",
-        }
+        self.spec().first_screen.gives
     }
 
     /// Whether what it tells says when it asks the user. Cursor has no event
     /// for that, so what its screen shows of a question is believed over what
     /// it says of working.
     pub fn tells_when_it_asks(self) -> bool {
-        self != Agent::Cursor
+        self.spec().first_screen.tells_when_it_asks
     }
 
     /// Whether its folder is not enough to say it is here: Cursor's is the
     /// editor's, which people have without the agent.
     fn needs_its_program(self) -> bool {
-        self == Agent::Cursor
+        self.spec().first_screen.needs_its_program
+    }
+
+    /// Whether it tells Cursio how it is by itself (omp), so that there is nothing to set up.
+    fn tells_by_itself(self) -> bool {
+        self.spec().first_screen.tells_by_itself
     }
 }
 
@@ -191,28 +130,18 @@ pub fn standing_of(hooked: &Hooked, program_here: bool) -> Standing {
     }
 }
 
-/// What an agent's folder says of Cursio, and the file that says it.
+/// What an agent's folder says of Cursio, and the file that says it: its card's hooks say, and a card that has none (omp) says nothing.
 fn hooked_of(agent: Agent) -> (Hooked, String) {
-    match agent {
-        Agent::Claude => install::hooked("claude"),
-        Agent::Codex => install::hooked("codex"),
-        Agent::Gemini => install::hooked("gemini"),
-        Agent::Cursor => install::hooked("cursor"),
-        Agent::Grok => install::hooked("grok"),
-        Agent::Pi => plugins::hooked(plugins::Which::Pi),
-        Agent::OpenCode => plugins::hooked(plugins::Which::OpenCode),
-        Agent::Omp => (Hooked::NotHere, String::new()),
-        Agent::Dsh => install::hooked("dsh"),
-    }
+    agent.spec().hooks.map_or((Hooked::NotHere, String::new()), |hooks| hooks.is_installed())
 }
 
 /// How an agent that is running stands: its program is here, so only its
 /// folder is looked at. Changes nothing.
 pub fn standing_running(agent: Agent) -> Standing {
-    match agent {
-        Agent::Omp => Standing::Itself,
-        _ => standing_of(&hooked_of(agent).0, true),
+    if agent.tells_by_itself() {
+        return Standing::Itself;
     }
+    standing_of(&hooked_of(agent).0, true)
 }
 
 /// How each of the agents stands on this Mac now. Changes nothing.
@@ -223,16 +152,17 @@ pub fn look() -> Vec<Entry> {
 /// The same, with some agents known to be here, as the ones that are running
 /// are, whether or not their programs are where programs are looked for.
 pub fn look_with(running: &[&str]) -> Vec<Entry> {
-    let words = Agent::ALL.map(Agent::word);
+    let words: Vec<&str> = Agent::all().iter().map(|agent| agent.word()).collect();
     let programs = agents::installed(&words, &agents::search_dirs());
-    Agent::ALL
-        .into_iter()
+    Agent::all()
+        .iter()
+        .copied()
         .map(|agent| {
             let here = programs.contains(agent.word()) || running.contains(&agent.word());
             let (hooked, place) = hooked_of(agent);
-            let standing = if agent == Agent::Omp {
+            let standing = if agent.tells_by_itself() {
                 // It has a folder of its own where it has been used.
-                let used = crate::vendors::omp::omp_folder().exists();
+                let used = agent.spec().current_home().exists();
                 if here || used { Standing::Itself } else { Standing::Absent }
             } else if agent.needs_its_program() && !here {
                 Standing::Absent
@@ -309,8 +239,8 @@ pub fn take_out(agent: Agent) -> (Vec<String>, Option<String>) {
 }
 
 fn change(agent: Agent, verb: &str) -> (Vec<String>, Option<String>) {
-    if agent == Agent::Omp {
-        return (Vec::new(), Some("omp has nothing to set up: it tells Cursio how it is by itself".to_string()));
+    if agent.tells_by_itself() {
+        return (Vec::new(), Some(format!("{} has nothing to set up: it tells Cursio how it is by itself", agent.word())));
     }
     install::change_for(verb, agent.word())
 }
@@ -371,22 +301,22 @@ mod tests {
 
     #[test]
     fn every_agent_has_words_for_what_it_gives() {
-        for agent in Agent::ALL {
+        for &agent in Agent::all() {
             assert!(!agent.title().is_empty() && !agent.gives().is_empty());
         }
         // The words are what `cursio hooks install` is given.
         assert_eq!(
-            Agent::ALL.map(Agent::word),
+            Agent::all().iter().copied().map(Agent::word).collect::<Vec<_>>(),
             ["claude", "codex", "gemini", "cursor-agent", "grok", "pi", "opencode", "omp", "dsh"]
         );
-        for agent in Agent::ALL {
+        for &agent in Agent::all() {
             assert_eq!(Agent::of_program(agent.word()), Some(agent));
         }
     }
 
     #[test]
     fn only_cursor_has_no_word_for_when_it_asks_and_needs_its_program_to_be_here() {
-        for agent in Agent::ALL {
+        for &agent in Agent::all() {
             assert_eq!(agent.tells_when_it_asks(), agent != Agent::Cursor, "{agent:?}");
             assert_eq!(agent.needs_its_program(), agent == Agent::Cursor, "{agent:?}");
         }

@@ -105,6 +105,12 @@ pub const SPEC: VendorSpec = VendorSpec {
     install: &[super::first_hour::InstallWay { label: "npm", line: "npm install -g @openai/codex" }],
     sign_in: "codex login",
     known_bad: &[],
+    first_screen: super::first_hour::FirstScreen {
+        gives: "Shows when it works, waits for you or asks. Cursio tells it to trust the setup",
+        signed_in: super::first_hour::SignedIn { files: &[".codex/auth.json"], vars: &["OPENAI_API_KEY"], command: Some(&["login", "status"]) },
+        ..super::first_hour::FirstScreen::STANDARD
+    },
+    terminal_model_flag: Some("--model"),
 };
 
 /// What the words of a Codex start line mean for its power (`power`). Codex is at least `Safe`: its `read-only` mode "asks before edits or

@@ -31,3 +31,49 @@ impl KnownBad {
         !crate::update_version::is_newer(version, self.from) && crate::update_version::is_newer(version, self.before)
     }
 }
+
+/// What says that an agent is signed in, without reading anything it keeps secret (`firstrun::signed_in_from` reads it).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SignedIn {
+    /// Files under the home folder whose being there says so (they are not opened, and one with next to nothing in it, such as `{}`, does not
+    /// count: `firstrun::sign_in_file_there`).
+    pub files: &'static [&'static str],
+    /// Variables of the environment whose being set says so (their values are not read).
+    pub vars: &'static [&'static str],
+    /// The agent's own command for it: exit 0 says signed in, exit 1 says not; anything else says nothing.
+    pub command: Option<&'static [&'static str]>,
+}
+
+impl SignedIn {
+    /// Nothing says it: not a file, not a variable, not a command.
+    pub const NOTHING: SignedIn = SignedIn { files: &[], vars: &[], command: None };
+}
+
+/// What the first screen says of an agent beside the rest of its card (`welcome.rs`, `firstrun.rs`): a card that says nothing here is
+/// `FirstScreen::STANDARD`, which is what most agents are.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FirstScreen {
+    /// What setting it up gives, in one sentence.
+    pub gives: &'static str,
+    /// Whether what it tells says when it asks the user. Cursor has no event for that, so what its screen shows of a question is believed over
+    /// what it says of working.
+    pub tells_when_it_asks: bool,
+    /// Whether its folder is not enough to say it is here: Cursor's is the editor's, which people have without the agent.
+    pub needs_its_program: bool,
+    /// Whether it tells Cursio how it is by itself (omp): there is nothing to set up for it, and it stands as `Itself` where its program is or
+    /// its folder has been used.
+    pub tells_by_itself: bool,
+    /// What says that it is signed in.
+    pub signed_in: SignedIn,
+}
+
+impl FirstScreen {
+    /// What most cards are: its hooks are set up, it says when it asks, its folder says it is here, and nothing says it is signed in.
+    pub const STANDARD: FirstScreen = FirstScreen {
+        gives: "Shows when it works, waits for you or asks",
+        tells_when_it_asks: true,
+        needs_its_program: false,
+        tells_by_itself: false,
+        signed_in: SignedIn::NOTHING,
+    };
+}

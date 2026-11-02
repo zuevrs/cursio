@@ -126,6 +126,11 @@ pub const SPEC: VendorSpec = VendorSpec {
     install: &[],
     sign_in: "dsh",
     known_bad: &[],
+    first_screen: super::first_hour::FirstScreen {
+        gives: "Shows when it works, waits for you or asks, and what it answered",
+        ..super::first_hour::FirstScreen::STANDARD
+    },
+    terminal_model_flag: None,
 };
 
 /// The profile that is dsh's screen. dsh runs nothing bare (`dsh` alone ends with `error: --profile <name> is required`) and its own

@@ -83,7 +83,7 @@ fn field(hint: &'static str, theme: Theme, window: &mut Window, cx: &mut Context
 /// row says that it is not here).
 fn listed<'a>(entries: &'a [Entry], state_of: &dyn Fn(&Entry) -> State, all: bool, keep: &dyn Fn(&Entry) -> bool) -> Vec<&'a Entry> {
     let mut shown: Vec<&Entry> = entries.iter().filter(|entry| all || entry.own || keep(entry) || state_of(entry) != State::NotFound).collect();
-    let place = |entry: &Entry| welcome::Agent::ALL.into_iter().position(|agent| agent.title() == entry.name).unwrap_or(usize::MAX);
+    let place = |entry: &Entry| welcome::Agent::all().iter().copied().position(|agent| agent.title() == entry.name).unwrap_or(usize::MAX);
     // Stable: what is equally placed stays in the order the catalogue has it.
     shown.sort_by_key(|entry| (!entry.own, state_of(entry) == State::NotFound, place(entry)));
     shown
