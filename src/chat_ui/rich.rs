@@ -1334,15 +1334,15 @@ fn plan_lines(plan: PlanParts<'_>, theme: Theme, mono: &SharedString, view: &Wea
     lines
 }
 
-/// The strip over the field: one card, as wide as the card of the field and docked to it, with the goal of the agent first, when it has
-/// one, and the plan under it, when one is at work. Each is the strip alone when the other is not there: a goal outlasts the plan of a turn,
-/// and a plan needs no goal. The card is where the plan is looked at; this is only so that the plan is not lost when the card is scrolled
-/// away.
+/// The card of the chip `Plan` (build125; it was the strip docked over the field): one card, as wide as the card of the field, with the goal of the agent
+/// first, when it has one, and the plan under it, when one is at work. Each is the card alone when the other is not there: a goal outlasts the plan of a
+/// turn, and a plan needs no goal. The card in the Thread is where the plan is looked at; this is only so that the plan is not lost when that card is
+/// scrolled away.
 pub(super) fn plan_strip(goal: Option<AnyElement>, plan: Option<PlanParts<'_>>, theme: Theme, mono: &SharedString, view: &WeakEntity<ChatView>) -> AnyElement {
-    // The cap of what docks to the field: the corner of the anatomy on its top, the ground of the field's own family, and no line, no edge
-    // and no shadow of its own (a card has no line inside it: the goal and the plan are two rows of it, and where it ends the next fill
-    // begins). Only how far the plan has come is a line, because it is a measure and not a rule.
-    let card = div().w_full().min_w_0().flex().flex_col().overflow_hidden().rounded_t(px(anatomy::CORNER)).bg(card_ground(theme)).children(goal);
+    // A card that stands over the row of chips and no longer docks to the field: the corner of the anatomy on all four sides, the ground of the
+    // Thread's own cards, and no line, no edge and no shadow of its own (a card has no line inside it: the goal and the plan are two rows of it).
+    // Only how far the plan has come is a line, because it is a measure and not a rule.
+    let card = div().w_full().min_w_0().flex().flex_col().overflow_hidden().rounded(px(anatomy::CORNER)).bg(card_ground(theme)).children(goal);
     let card = match plan {
         Some(plan) => card.children(plan_lines(plan, theme, mono, view)),
         None => card,
@@ -1792,7 +1792,6 @@ pub(super) fn subagents_roster(
     named(div(), || "chat-subagents-card".to_string())
         .w_full()
         .min_w_0()
-        .mb(px(S1))
         .flex()
         .flex_col()
         .overflow_hidden()

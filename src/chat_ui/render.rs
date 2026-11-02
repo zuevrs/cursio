@@ -424,6 +424,11 @@ impl Render for ChatView {
                     cx.stop_propagation();
                     return;
                 }
+                // The card over the row of chips is open: Escape shuts it, and does not stop the agent.
+                if this.foot_close(cx) {
+                    cx.stop_propagation();
+                    return;
+                }
                 if this.empty && this.terminal.read(cx).chat().is_some_and(|log| log.working.is_some() || log.asked().is_some()) {
                     this.stop(cx);
                     cx.stop_propagation();
@@ -481,43 +486,33 @@ impl Render for ChatView {
         let sticky = self.sticky_card(cx);
         let history_rail = history_rail::draw(self, has_todos, cx);
         let selection = self.selection_menu(window, cx);
-        // What asks the user something is one card over the field, and nothing else stacks there while it is open: not the pills of the
-        // changes, the hand-off, the goal, the agents that run, nor the plan (what waits in the queue stays, it is the user's own).
+        // What asks the user something is one card over the field, and nothing else stands there while it is open: not the row of chips (the
+        // plan, the agents that run, what waits in the queue, what is offered to the message, the changes, the branch and the server: `foot_chips`).
         let asking = self.ask_dock(window, cx);
-        let calm = asking.is_none();
-        let subagents = self.subagents_roster(cx).filter(|_| calm);
-        let family = self.family_bar(window, cx).filter(|_| calm);
         let status = self.edge(covered, wants_middle, line_up, cx);
         let footer = self.footer_bar(cx);
-        // The line over the field stands in for a card of the conversation (the plan's while the agent works, the changes' once it has
-        // ended) and watches whether the card is in sight: the first to say which card it is, is the one that is asked.
+        // The row of chips stands in for a card of the conversation (the plan's while the agent works, the changes' once it has ended) and watches
+        // whether the card is in sight: the first to say which card it is, is the one that is asked.
         self.spans.borrow_mut().unwatch();
         self.watch_end(cx);
-        let above = self.pills_above(working, cx).filter(|_| calm);
-        let strip = self.plan_strip(cx).filter(|_| calm);
-        let queued = self.queued_strip(strip.is_none(), cx);
-        let has_cap = strip.is_some() || queued.is_some();
-        let (status_above, edge) = if has_cap || subagents.is_some() || family.is_some() {
-            (
-                status.map(|pill| div().w_full().px(px(S3)).mb(px(S1)).flex().items_center().gap(px(S2)).child(pill)),
-                None,
-            )
-        } else {
-            (
-                None,
-                status.map(|pill| {
-                    div()
-                        .absolute()
-                        .top(px(-CHIP / 2.0))
-                        .left(px(S3))
-                        .right(px(S3))
-                        .flex()
-                        .items_center()
-                        .gap(px(S2))
-                        .child(pill)
-                }),
-            )
-        };
+        // A conversation whose program ended has no field: a band stands where it was, with the line that says how it ended and the way on (see
+        // `chat_states::ended`). It is as wide and as high as the card was, and what is round the card (the row over it, the line under it) stays, so
+        // that the list above it does not move.
+        let band_height = field::height(field::REST_ROWS, 1, field::LINE);
+        let band = self.states.update(cx, |states, cx| states.band(false, band_height, cx));
+        let over = self.foot(asking.is_some(), working, band.is_none(), status, window, cx);
+        // The working line stands at the left end of the row where the row has chips, and on the card's top edge, half over it, where it has none.
+        let edge = over.pill.map(|pill| {
+            div()
+                .absolute()
+                .top(px(-CHIP / 2.0))
+                .left(px(S3))
+                .right(px(S3))
+                .flex()
+                .items_center()
+                .gap(px(S2))
+                .child(pill)
+        });
         // The list of what can be named stands 8 points over what is highest over the card: the working line where it is above the strips,
         // and where it is on the card's top edge (half of it over the card) the list clears it, not only the card.
         let lift = if edge.is_some() { CHIP / 2.0 } else { 0.0 };
@@ -556,16 +551,15 @@ impl Render for ChatView {
                     cx.listener(|this, _: &gpui_kit::MouseDownEvent, window, cx| window.focus(&this.focus, cx)),
                 )
             });
-        // The card is a panel (14), and what docks to it is one too (the plan, the queued lines, the roster of the agents, the list of
-        // offers): the corner on the outside of each is the card's own. Under a strip the card's top is square, so that the two are one shape.
+        // The card is a panel (14): all four of its corners are round, for nothing docks to its top any more (the plan, the queued lines and the roster
+        // of the agents are cards over the row of chips).
         let radius = design::R_PANEL;
         let outline = div()
             .absolute()
             .top_0()
             .left_0()
             .size_full()
-            .when(has_cap, |this| this.rounded_b(px(radius)))
-            .when(!has_cap, |this| this.rounded(px(radius)))
+            .rounded(px(radius))
             .border_1()
             .border_color(to)
             // A file that is dragged over the field is outlined, the whole of it, in the colour that says where it will go.
@@ -588,8 +582,7 @@ impl Render for ChatView {
             .relative()
             .flex()
             .flex_col()
-            .when(has_cap, |this| this.rounded_b(px(radius)))
-            .when(!has_cap, |this| this.rounded(px(radius)))
+            .rounded(px(radius))
             .bg(field_ground(theme))
             .when(self.local, |this| {
                 this.on_drop(cx.listener(|this, dropped: &ExternalPaths, window, cx| this.drop_paths(dropped.paths(), window, cx)))
@@ -599,16 +592,6 @@ impl Render for ChatView {
             .child(outline);
         // Known by name, so that a script can see that what is in the field stays in it (the lint of the layout reads it).
         let field = named(field, || "chat-field".to_string());
-        // A conversation whose program ended has no field: a band stands where it was, with the line that says how it ended and the way
-        // on (see `chat_states::ended`). It is as wide and as high as the card was, and what is round the card (the strips on it, the
-        // row under it) stays, so that the list above it does not move.
-        let rest = field::height(field::REST_ROWS, 1, field::LINE);
-        let band = self.states.update(cx, |states, cx| states.band(has_cap, rest, cx));
-        // What the field offers to add stands over its frame, on a row of its own (a Thread that ended has no field, and offers nothing). The
-        // working line that stands half over the card's top edge is cleared as the list of offers clears it.
-        let suggest = self
-            .suggestions_row(band.is_none(), window, cx)
-            .map(|row| div().pb(px(S2 + if edge.is_some() { CHIP / 2.0 } else { 0.0 })).child(row));
         // The field is what had the keyboard, and it is not drawn while the band stands in its place: a window with nothing focused hears no
         // Tab (the root hears it from a focus that is inside), so the keyboard goes to the band, and back to the field when it returns.
         let band_focus = self.states.read(cx).band_focus();
@@ -626,12 +609,9 @@ impl Render for ChatView {
                 .flex()
                 .flex_col()
                 .children(asking)
-                .children(above)
-                .children(subagents)
-                .children(family)
-                .children(suggest)
-                // What stands on the card, with the working line when it is over the strips: the list of offers is as wide as it is, and ends
-                // 8 points over the top of it. The glide of the field (`newroom::slide`) takes the place of the field from this box.
+                // What stands on the card: the row of chips and the working line in it, which hold what the strips held, and the list of offers, which is as
+                // wide as the card and ends 8 points over the top of what is highest over it. The glide of the field (`newroom::slide`) takes the place of
+                // the field from this box.
                 .child(
                     self.card_known(
                         div()
@@ -641,8 +621,8 @@ impl Render for ChatView {
                             .flex()
                             .flex_col()
                             .children(offers)
-                            .children(status_above)
-                            .child(div().w_full().min_w_0().relative().flex().flex_col().children(strip).children(queued).child(field).children(edge))
+                            .children(over.row)
+                            .child(div().w_full().min_w_0().relative().flex().flex_col().child(field).children(edge))
                             .when(middle, |this| this.child(self.anchor_mark())),
                     ),
                 )

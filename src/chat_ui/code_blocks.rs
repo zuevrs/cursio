@@ -105,18 +105,6 @@ pub(super) fn field_ground(theme: Theme) -> gpui_kit::Hsla {
     theme.field_ground()
 }
 
-/// The one line that stands where two of the pieces over the card meet and are of one tone, or of two that cannot be told apart (the
-/// queued lines over the card): one point, 6 per cent of the text's colour over the ground of the card, the most that a line may be. It
-/// separates two pieces and is no line inside a card: the open plan over what is under it and the head of the roster over its list have
-/// none (the parts of a card are a gap apart). `design::divider` is the same over a tone of the ladder; the card is the chip over the
-/// pane, which is no rung of it, so the line is mixed here over what the card is filled with.
-pub(super) fn dock_divider(theme: Theme) -> Div {
-    div().flex_none().w_full().h(px(1.0)).bg(mix(field_ground(theme), theme.text, 0.06))
-}
-
-
-
-
 // ---- what the agent says ----------------------------------------------------------------------
 
 /// A part of what the agent said, as it is set. The library sets Markdown well enough for paragraphs, tables and rules, and not

@@ -1017,6 +1017,18 @@ pub(super) struct Pills {
     paths: Vec<String>,
     /// How many rows of the Thread were looked at for links to issues and pull requests (`issue_chip::scan`).
     pub(super) links: usize,
+    /// Which card of the row of chips is open over it (`foot_row`), and where the row was drawn (a press on the row is the chips' own, and does not
+    /// shut the card as a press outside it does).
+    pub(super) foot: super::foot_chips::FootHold,
+}
+
+/// What stands over the field once the agent has ended, as the pieces that the row of chips takes (`ChatView::pills_above`): for each, the words that the
+/// planner of the row measures (`foot_row`) and the element, which keeps the names that a script knows it by.
+#[derive(Default)]
+pub(super) struct Acts {
+    pub changes: Option<(String, AnyElement)>,
+    pub branch: Option<(String, Option<super::foot_row::Dot>, AnyElement)>,
+    pub ports: Option<(String, AnyElement)>,
 }
 
 impl Pills {
@@ -1540,14 +1552,16 @@ impl ChatView {
         self.stopped_footer(cx).is_none_or(|footer| self.spans.borrow().sighted(footer))
     }
 
-    /// What is over the top left of the field once the agent has ended: `Create branch and commit`, a menu of what to ask the agent, when the
-    /// conversation has changed files that nothing has been asked to commit and the card of the changes is out of sight (the card has the
-    /// files, the numbers and the way to look at them, and is not said a second time here; `strip_wants`), and the pill of a server that
-    /// the session has started. Nothing is there while the agent works: a commit is for when it has ended.
-    pub(super) fn pills_above(&mut self, working: bool, cx: &mut Context<Self>) -> Option<AnyElement> {
+    /// What stands over the field once the agent has ended, as the pieces of the row of chips (`foot_row`): the changes, which are the next step of git where
+    /// git has said how the folder stands (`git_bar`: the line is the place of the old offer to ask the agent to commit, which would be a second one, and,
+    /// once the files are committed by hand, a stale one) and else `Commit`, a menu of what to ask the agent, when the conversation has changed files that
+    /// nothing has been asked to commit and the card of the changes is out of sight (the card has the files, the numbers and the way to look at them, and
+    /// is not said a second time here; `strip_wants`); the branch, in one chip (`branch_chip`: the window says what, or that there is nothing to say; the
+    /// offer of the sheet of the pull request is one offer, so where the line has it the chip does not); and the pill of a server that the session has
+    /// started. Nothing is there while the agent works: a commit is for when it has ended.
+    pub(super) fn pills_above(&mut self, working: bool, cx: &mut Context<Self>) -> Acts {
         let theme = self.theme;
-        let (due_changes, card, localhost) = {
-            let log = self.terminal.read(cx).chat()?;
+        let Some((due_changes, card, localhost)) = self.terminal.read(cx).chat().map(|log| {
             let localhost = if self.render_summary.told == log.told && self.render_summary.len == log.items.len() {
                 self.render_summary.localhost_url.clone()
             } else {
@@ -1555,13 +1569,15 @@ impl ChatView {
             };
             let due = self.pills.due(&log.items);
             (due, self.pills.card(), localhost)
+        }) else {
+            return Acts::default();
         };
         if working {
-            return None;
+            forget_named("chat-above-");
+            forget_named("chat-git-");
+            return Acts::default();
         }
         let card_in_view = card.is_some_and(|card| self.spans.borrow_mut().watch(card));
-        // The next step of git for this folder (`git_bar`): where git has said how the folder stands, the line is the place of the old offer to
-        // ask the agent to commit, which would be a second one (and, once the files are committed by hand, a stale one).
         let git = self.git_view_now(cx);
         let wants = super::strip::strip_wants(card_in_view, false, due_changes.is_some() && !git.known);
         if !wants.commit {
@@ -1571,22 +1587,19 @@ impl ChatView {
             forget_named("chat-git-bar");
             forget_named("chat-git-commit");
         }
-        // Where the branch stands, in one chip (`branch_chip`): the window says what, or that there is nothing to say.
-        // ... except where the line offers the sheet of the pull request: the chip says `Create pull request` too then, and it is one offer.
         let branch = if git.bar.as_ref().is_some_and(|bar| bar.step == GitStep::CreatePullRequest) {
             forget_named("chat-above-branch");
             None
         } else {
             self.branch_chip(cx)
         };
-        if !wants.commit && localhost.is_none() && branch.is_none() && git.bar.is_none() {
-            return None;
-        }
+        let mut acts = Acts::default();
         let ground = field_ground(theme);
         let view = cx.entity().downgrade();
-        let mut row = div().w_full().min_w_0().flex().flex_wrap().items_center().gap_x(px(S2)).gap_y(px(S1)).pb(px(S2));
         if let Some(bar) = git.bar.as_ref() {
-            row = row.child(self.git_line(bar, cx));
+            // The words of the line and its one button, in the box of a chip.
+            let line = div().flex_none().h(px(PILL)).flex().items_center().pl(px(S3)).rounded(px(design::R_SMALL)).bg(theme.chip).child(self.git_line(bar, cx));
+            acts.changes = Some((format!("{} {}", bar.words, bar.step.label()), line.into_any_element()));
         }
         if wants.commit {
             let look = ButtonCustomVariant::new(cx).color(ground).foreground(theme.text).hover(theme.pill_hover).active(crate::design::press(&theme));
@@ -1614,22 +1627,30 @@ impl ChatView {
                         .opacity(crate::controls::DISABLED)
                         .cursor_default()
                         .tooltip(widgets::tip_with(why, "The note in the Changes panel has the command that puts the files back".to_string(), theme))
-                        .child(pill.disabled(true).child("Create branch and commit")),
+                        .child(pill.disabled(true).child("Commit")),
                     || "chat-above-commit-off".to_string(),
                 )
                 .into_any_element(),
                 None => pill
                     .tab_stop(true)
                     .key_context(crate::controls::stop_context("chat-above-commit"))
-                    .child("Create branch and commit")
+                    .child("Commit")
                     .dropdown_menu_with_anchor(Anchor::BottomLeft, commit_menu(theme, view.clone()))
                     .into_any_element(),
             };
             let commit = named(div().flex_none().child(commit), || "chat-above-commit".to_string());
-            row = row.child(commit);
+            if acts.changes.is_none() {
+                acts.changes = Some(("Commit".to_string(), commit.into_any_element()));
+            }
         }
-        if let Some(branch) = branch {
-            row = row.child(branch);
+        if let (Some(chip), Some(branch)) = (self.branch_chip_now(cx), branch) {
+            let dot = chip.tone.map(|tone| match tone {
+                super::branch_chip::BranchTone::Waiting => super::foot_row::Dot::Waiting,
+                super::branch_chip::BranchTone::Done => super::foot_row::Dot::Done,
+                super::branch_chip::BranchTone::Danger => super::foot_row::Dot::Danger,
+                super::branch_chip::BranchTone::Quiet => super::foot_row::Dot::Quiet,
+            });
+            acts.branch = Some((chip.words, dot, branch));
         }
         if let Some((url, host_port)) = localhost {
             let open_browser = view.clone();
@@ -1657,14 +1678,14 @@ impl ChatView {
                         open_browser.update(cx, |_, cx| cx.emit(ChatEvent::OpenBrowser(url))).ok();
                     })
                     .child(glyph(assets::GLOBE, 12.0, theme.text_dim))
-                    .child(SharedString::from(host_port))
+                    .child(SharedString::from(host_port.clone()))
                     // accent: press — the Open word of a browser line
                     .child(div().text_size(px(11.0)).text_color(theme.accent).font_weight(FontWeight::MEDIUM).child("Open")),
                 || "chat-above-localhost".to_string(),
             );
-            row = row.child(preview);
+            acts.ports = Some((format!("{host_port} Open"), preview.into_any_element()));
         }
-        Some(row.into_any_element())
+        acts
     }
 
     /// The strip under the field, with no card and no rule: where the session is when it is on another computer and what it is given
