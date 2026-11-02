@@ -73,6 +73,10 @@ pub enum TerminalEvent {
 /// Notifications page: `told_after`).
 const COMMAND_TOLD_AFTER: Duration = Duration::from_secs(10);
 
+/// The most that is kept of what is typed into a pane whose shell is not asked for yet (`Terminal::held_input`). What a person types in the
+/// moments before a restored shell is up is a few words; a longer paste is not kept (it is dropped whole, never cut in the middle of a key).
+const MOST_HELD: usize = 16 * 1024;
+
 /// How long a pane of another Computer is blank, waiting for the server's picture of it, before it says that it is loading (`loading_from`): a
 /// picture that comes in less is a blink that a line of words would only disturb, and one that takes longer is a pane that looks dead.
 pub const LOADING_AFTER: Duration = Duration::from_millis(400);
@@ -375,6 +379,13 @@ pub struct Terminal {
     /// What was typed on a pane of another computer that its host has not printed yet, shown at once (`echo_ahead`, the setting
     /// `remote_echo`). It is the pane's own guess: nothing in it is sent, kept or believed against the screen.
     ahead: std::cell::RefCell<crate::echo_ahead::Ahead>,
+    /// What was typed into a pane whose login shell has not been asked for yet (`Link::Waiting`: a restored pane, or a new one that is not laid
+    /// out yet), kept to be sent once with the start (`launch`) and then gone (`b510`). Only a pane that will run the login shell keeps anything
+    /// (`holds_typing`): a pane that starts an agent or another program is sent nothing, as it always was.
+    held_input: std::cell::RefCell<Vec<u8>>,
+    /// What `launch` handed to the session out of `held_input`, one entry for each start (a test reads it: a pane starts once).
+    #[cfg(test)]
+    handed_on: std::cell::RefCell<Vec<Vec<u8>>>,
     /// The wait for the server's picture of a pane of another Computer has lasted `LOADING_AFTER` (`attach` starts the clock): the pane says that it
     /// is loading until the picture comes (`loading_from`, `t5` of `build97_p3_threads_browser_computers`). It is the timer that says it, so that a
     /// window that is driven by a test clock sees what a person sees.
@@ -600,6 +611,9 @@ impl Terminal {
             heard_chat: false,
             waits_for_password: false,
             ahead: Default::default(),
+            held_input: Default::default(),
+            #[cfg(test)]
+            handed_on: Default::default(),
             loading_due: false,
             _loading_timer: None,
             cede: Default::default(),
@@ -1652,6 +1666,14 @@ impl Terminal {
         self.link = Link::Live;
         self.sent = Some(wanted);
         self._grace = None;
+        // What was typed while the shell waited to be asked for goes out once, behind the request that starts it (the server takes the two in
+        // the order they were sent): nothing of it is kept, so a pane that is started again is never sent it a second time (`b510`).
+        let held = std::mem::take(&mut *self.held_input.borrow_mut());
+        if !held.is_empty() {
+            self.session.input(self.id, &held);
+            #[cfg(test)]
+            self.handed_on.borrow_mut().push(held);
+        }
     }
 
     pub fn mode(&self) -> TermMode {
@@ -1802,13 +1824,57 @@ impl Terminal {
         }
     }
 
-    /// Sends bytes to the program as if they were typed. Whether they were sent (see `Session::input`).
+    /// Sends bytes to the program as if they were typed. Whether they were sent (see `Session::input`): bytes that are typed while the pane's
+    /// login shell is not asked for yet are kept and go out with its start (`held_input`), and say that they were not sent now.
     pub fn write(&self, bytes: impl Into<Cow<'static, [u8]>>) -> bool {
         let bytes = bytes.into();
-        if bytes.is_empty() || matches!(self.link, Link::Waiting { .. }) {
+        if bytes.is_empty() {
+            return false;
+        }
+        if matches!(self.link, Link::Waiting { .. }) {
+            self.hold(&bytes);
             return false;
         }
         self.session.input(self.id, &bytes)
+    }
+
+    /// Whether what is typed now into this pane is kept for its start and not lost: the pane has not been started, and what will start in it is
+    /// the login shell, with no command typed into it, no program in its place and no agent to bring back (`b510`: a pane whose program is not a
+    /// shell is sent nothing, as before).
+    fn holds_typing(&self) -> bool {
+        let Link::Waiting { input: None, .. } = &self.link else {
+            return false;
+        };
+        self.program.is_none()
+            && self.chat_command.is_none()
+            && self.resumed_from.is_none()
+            && self.status.is_none()
+            && self.resuming_until.is_none()
+            && !self.hold_launch
+    }
+
+    /// Keeps `bytes` for the start of the pane's shell when the pane holds typing (`holds_typing`): at most `MOST_HELD` in all, and what does not
+    /// fit is dropped whole.
+    fn hold(&self, bytes: &[u8]) {
+        if !self.holds_typing() {
+            return;
+        }
+        let mut held = self.held_input.borrow_mut();
+        if held.len() + bytes.len() <= MOST_HELD {
+            held.extend_from_slice(bytes);
+        }
+    }
+
+    /// What is kept for the start of the pane's shell, for a test.
+    #[cfg(test)]
+    pub(crate) fn held_typing(&self) -> Vec<u8> {
+        self.held_input.borrow().clone()
+    }
+
+    /// What the start of the pane handed to the session out of what was kept, one entry for each time it did, for a test.
+    #[cfg(test)]
+    pub(crate) fn handed_on_at_start(&self) -> Vec<Vec<u8>> {
+        self.handed_on.borrow().clone()
     }
 
     /// Text that comes from somewhere else than one plain key (a paste, a drop, the text of an input method, what a menu or a hint
