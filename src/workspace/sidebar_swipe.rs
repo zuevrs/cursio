@@ -72,15 +72,24 @@ impl Workspace {
         };
         // What the list would be if it were shown: nothing in a window under `WINDOW_LEAST`, where no gesture begins either.
         let room = model::width(window_width, true, self.sidebar.width);
+        // A list that hides itself is "shown" while its drawer is up: the gesture puts the drawer away and brings it (`sidebar_hide.rs`).
+        let hides = self.list_hides(window_width);
         let rules = Rules {
             need_alt: mode == SidebarSwipe::WithOption,
-            list_shown: !self.sidebar.away && room > 0.0,
+            list_shown: if hides { self.sidebar.hiding.drawer.is_up() } else { !self.sidebar.away && room > 0.0 },
             list_width: room,
             here: room > 0.0 && !self.something_is_over() && !self.program_has_the_mouse(event.position, cx),
         };
         let design = crate::scale::design;
         let hand = Hand { phase, precise, dx: design(dx), dy: design(dy), x: design(f32::from(event.position.x)), alt: event.modifiers.alt };
         let Some(ask) = self.sidebar.swipe.hear(hand, rules) else { return };
+        if hides {
+            match ask {
+                Ask::Hide => self.put_the_drawer_away(cx),
+                Ask::Show => self.bring_the_drawer(cx),
+            }
+            return;
+        }
         let away = ask == Ask::Hide;
         if self.sidebar.away != away {
             self.sidebar.away = away;
@@ -93,24 +102,13 @@ impl Workspace {
     /// Whether something stands over the window that has the keyboard or the pointer for itself: the palette, the overview and the gallery, a
     /// sheet of the shell, the picture viewer, a card that asks something, a menu. No swipe begins under one of them.
     fn something_is_over(&self) -> bool {
-        self.palette.is_some()
-            || self.overview.is_some()
-            || self.gallery
-            || self.viewer.is_some()
-            || self.task.is_some()
-            || self.pick.is_some()
-            || self.schedules_open.is_some()
-            || self.pane_menu.is_some()
-            || self.mark_menu.is_some()
-            || self.files_menu.is_some()
-            || self.sidebar.menu.is_some()
-            || self.browser.window_open
-            || self.update_covered()
+        // What covers the whole window is also what the drawer of a hidden list gives way to (`covers_the_window`); the two menus are the list's.
+        self.covers_the_window() || self.mark_menu.is_some() || self.sidebar.menu.is_some()
     }
 
     /// Whether the pane that is under the pointer shows a program that has asked for the mouse (vim and tmux with `mouse on`, a pager that
     /// reports the wheel): the wheel is then the program's, and a swipe from the edge over it is read by nobody.
-    fn program_has_the_mouse(&self, position: gpui_kit::Point<gpui_kit::Pixels>, cx: &gpui_kit::App) -> bool {
+    pub(super) fn program_has_the_mouse(&self, position: gpui_kit::Point<gpui_kit::Pixels>, cx: &gpui_kit::App) -> bool {
         let (x, y) = (crate::scale::design(f32::from(position.x)), crate::scale::design(f32::from(position.y)));
         self.layout
             .panes

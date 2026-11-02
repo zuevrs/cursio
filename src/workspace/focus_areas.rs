@@ -107,7 +107,8 @@ impl Workspace {
         let (sessions_width, files_width) = self.files.drawn.get();
         let mut shown = Vec::new();
         // The row of the tab in front is what the keyboard is given to: a tab that the eye leaves out of the list has none.
-        if self.side_width(width) > 0.0 && self.front_is_listed(cx) {
+        // A list that hides is an area too: F6 brings its drawer (`go_to_area`).
+        if (self.side_width(width) > 0.0 || self.list_hides(width)) && self.front_is_listed(cx) {
             shown.push(Area::Rail);
         }
         // A panel that says only `Open a folder` has nothing that the keyboard can stand on: the stop of the sessions' list and the tree and the
@@ -190,10 +191,16 @@ impl Workspace {
     fn go_to_area(&mut self, area: Area, window: &mut Window, cx: &mut Context<Self>) {
         if area != Area::Rail {
             self.areas.pick = None;
+            // The drawer of a hidden list has done its work when the keyboard goes to another area.
+            self.put_the_drawer_away(cx);
         }
         match area {
             Area::Rail => {
                 self.areas.pick = None;
+                // A hidden list comes as its drawer, which draws the stop that the keyboard is given to.
+                if self.list_hides(f32::from(crate::scale::viewport(window).width)) {
+                    self.bring_the_drawer(cx);
+                }
                 let stop = self.card_stop_handle(&format!("side-tab-{}", self.active), cx);
                 window.focus(&stop, cx);
             }
@@ -242,7 +249,8 @@ impl Workspace {
         let column = (height - BAR_HEIGHT - sidebar::FOOT).max(0.0);
         let split = self.sidebar.split.get();
         let rect = match ring.area {
-            Area::Rail => Rect::new(0.0, BAR_HEIGHT, left, split.map_or(column, |(tabs, _)| tabs)),
+            // The column of the tabs, or the drawer of a hidden list while it is up.
+            Area::Rail => Rect::new(0.0, BAR_HEIGHT, self.list_width(width), split.map_or(column, |(tabs, _)| tabs)),
             Area::Sessions if sessions_width > 0.0 => Rect::new(left + INSET, bar_h, sessions_width, tall),
             Area::Sessions => {
                 let (tabs, section) = split?;
@@ -327,6 +335,8 @@ impl Workspace {
                 self.select_tab_at(here, window, cx);
                 // The tab that is in front already is not selected again; the keyboard goes to its pane all the same.
                 self.focus_current(window, cx);
+                // A tab chosen with a key is the drawer's work done (a hidden list).
+                self.put_the_drawer_away(cx);
                 cx.notify();
             }
             "escape" => {

@@ -14,11 +14,11 @@ fn the_appearance_page_has_a_row_for_the_hiding_and_a_press_turns_it_on_and_off(
     let line = said(cx, &view);
     assert!(line.contains("tabs hide: never"), "it is off until it is turned on: {line}");
     let boxes = drawn(cx, handle);
-    for name in ["tabs-hide", "settings-row-hide-the-tab-list"] {
+    for name in ["hide-tab-list", "settings-row-hide-the-tab-list"] {
         assert!(boxes.has(name), "{name} is on the Appearance page; what is: {:?}", boxes.0.keys().filter(|name| name.contains("hide")).collect::<Vec<_>>());
     }
-    into_view(cx, handle, &view, "tabs-hide");
-    click(cx, handle, "tabs-hide");
+    into_view(cx, handle, &view, "hide-tab-list");
+    click(cx, handle, "hide-tab-list");
     assert_eq!(*picked.borrow(), [Pick::TabsHide(TabsHide::Auto)], "a press on the switch of a row that is off turns it on, and writes nothing else");
     // One window at a time: the lock of the first is let go before the second is opened.
     drop(_guard);
@@ -26,8 +26,8 @@ fn the_appearance_page_has_a_row_for_the_hiding_and_a_press_turns_it_on_and_off(
     let (_guard, handle, view) = settings_window(cx, Page::Appearance, &on);
     let (picked, _listening) = listen(cx, &view);
     assert!(said(cx, &view).contains("tabs hide: auto\n"));
-    into_view(cx, handle, &view, "tabs-hide");
-    click(cx, handle, "tabs-hide");
+    into_view(cx, handle, &view, "hide-tab-list");
+    click(cx, handle, "hide-tab-list");
     assert_eq!(*picked.borrow(), [Pick::TabsHide(TabsHide::Never)]);
 }
 
@@ -48,7 +48,7 @@ fn the_row_stands_after_the_swipe_in_the_group_of_the_tabs_and_moves_no_row_that
     let first = drawn(cx, handle);
     let (body, density) = (first.at("settings-body"), first.at("density-compact"));
     assert!(density.bottom() - body.y <= 543.0, "Density is where `scale_gui.sh` clicks it, in a page of 543: {density:?} in {body:?}");
-    let boxes = into_view(cx, handle, &view, "tabs-hide");
+    let boxes = into_view(cx, handle, &view, "hide-tab-list");
     let (new_tab, swipe, hide, import) =
         (boxes.at("settings-row-new-tab-opens"), boxes.at("settings-row-sidebar-swipe"), boxes.at("settings-row-hide-the-tab-list"), boxes.at("import-terminal"));
     assert!(hide.y > swipe.bottom() - 1.0, "the row is under Sidebar swipe, the other way the list is shown: {swipe:?} {hide:?}");

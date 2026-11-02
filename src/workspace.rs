@@ -477,6 +477,8 @@ mod glass_tint_tests;
 // The list of the vertical tabs that hides until the pointer is at the left edge (`tabs_hide`, `build124`).
 #[cfg(all(test, feature = "offscreen"))]
 mod sidebar_hide_tests;
+// The drawer of that list: the pointer's ear, the frame, the doors of a hand and the mark of a waiting tab (`tabs_hide`, `build124` t3).
+mod sidebar_hide;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
@@ -1874,6 +1876,8 @@ impl Render for Workspace {
         self.sync_window_title(window, cx);
         // The sidebar, when the tabs are in it, takes the left of the window from top to bottom.
         let left = self.side_width(f32::from(viewport.width));
+        // A list that hides is not in the layout (`left` is 0); its drawer, when it is up, lies over the panes (`sidebar_hide.rs`).
+        let drawer = self.hide_frame(window, cx);
         // The sessions take the left of what is left (unless they are a section of the sidebar), the files and the changes
         // its right, and the panes what is between them: a panel that is open and has no room is not drawn (see `fit_docks`).
         let (sessions_width, files_width) = self.docks(f32::from(viewport.width) - left, left > 0.0);
@@ -1940,6 +1944,8 @@ impl Render for Workspace {
             .capture_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| this.chosen_key(event, cx)))
             // Cmd held for a moment shows the numbers of the tabs (`tab_numbers.rs`); the root hears it wherever the keyboard is in the window.
             .on_modifiers_changed(cx.listener(Self::on_tab_numbers_modifiers))
+            // Escape puts the drawer of a hidden list away, and is not sent on to the program of the pane when it did (`sidebar_hide.rs`).
+            .capture_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| this.hide_key(event, window, cx)))
             .on_action(cx.listener(Self::on_new_tab))
             .on_action(cx.listener(Self::on_new_terminal))
             .on_action(cx.listener(Self::on_close_tab))
@@ -2049,7 +2055,9 @@ impl Render for Workspace {
                 root.child(div().absolute().top_0().left(px(left)).right_0().h(px(bar_h)).bg(self.theme.bar))
             })
             // The ear of the swipe that puts the list of the tabs away (`sidebar_swipe.rs`): a layer that paints nothing, and none while the gesture is off.
-            .children(self.swipe_ears(cx));
+            .children(self.swipe_ears(cx))
+            // The ear of the drawer (`sidebar_hide.rs`): the pointer at the left edge, a press, the pointer leaving; none while the list does not hide.
+            .children(self.hide_ears(cx));
         // The bar, the panels and the panes are one layer: it slides when the sidebar comes or goes.
         self.follow_sidebar(left, cx);
         let mut layer: Vec<gpui_kit::AnyElement> = vec![self.render_bar(left, window, cx).into_any_element()];
@@ -2089,6 +2097,12 @@ impl Render for Workspace {
         let leaving = self.sidebar_leaving();
         if left > 0.0 || leaving.is_some() {
             root = root.child(self.render_sidebar(leaving.unwrap_or(left), window, cx));
+        } else if let Some((out, width)) = drawer {
+            // The list that hides: its drawer is over the panes, which do not move for it.
+            root = root.child(self.render_drawer(width, out, window, cx));
+        } else if let Some(mark) = self.render_hide_mark(window, cx) {
+            // No drawer and a tab that needs the person: a thin mark at the left edge says so.
+            root = root.child(mark);
         }
         // The ring that F6 drew round the area that got the keyboard.
         if let Some(ring) = self.render_focus_ring(&layout.panes, focused, window) {
