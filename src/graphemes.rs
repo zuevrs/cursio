@@ -82,6 +82,28 @@ pub fn tail(text: &str, most: usize) -> &str {
     &text[start..]
 }
 
+/// What stays of `text` when it is cut to `most` LINES, and whether it was cut. A line is what a line break ends (`\n`, or `\r\n`): the unit that a person
+/// counts forty short lines by. gpui's `line_clamp(n)` is no such cut. It counts only the lines that a WRAP makes inside each line and never the lines
+/// themselves (`text_system.rs`, `shape_text`: `wrapped_lines += layout.wrap_boundaries.len()`), so a prompt of forty short lines, which has no wrap at
+/// all, stayed forty lines in a box that was to be four (b562). A box that shows words by lines cuts them here first and keeps `line_clamp` for the
+/// lines that a wrap makes.
+///
+/// The text itself and `false` when it has no more than `most` lines; else its first `most` lines without the break that ends the last of them, and
+/// `true`. A blank line and a line of only spaces are lines (each takes a line of height), a break at the very end of the text begins none, and only
+/// `\n` breaks (gpui lays a `\u{2028}` or a lone `\r` out in the line it stands in). A cut at a break is never inside a cluster (a break is a control,
+/// and UAX #29 breaks on both sides of one), so a family of emoji is whole or not there. It reads as far as the end of the last line it keeps (all of a
+/// text that is not cut, which it must read to say so) and never the rest of one that is, so a text of twenty megabytes costs what its first lines cost.
+pub fn clamp_lines(text: &str, most: usize) -> (&str, bool) {
+    let (mut end, mut at) = (0, 0);
+    for _ in 0..most {
+        let Some(rel) = text[at..].find('\n') else { return (text, false) };
+        let line_end = at + rel;
+        end = if text[..line_end].ends_with('\r') { line_end - 1 } else { line_end };
+        at = line_end + 1;
+    }
+    if at >= text.len() { (text, false) } else { (&text[..end], true) }
+}
+
 /// What stands where the middle of a name was taken out: the ellipsis.
 const MIDDLE_MARK: &str = "\u{2026}";
 
@@ -173,6 +195,8 @@ mod middle_tests;
 mod text_folding_tests;
 #[cfg(test)]
 mod head_bytes_tests;
+#[cfg(test)]
+mod clamp_lines_tests;
 #[cfg(all(test, feature = "gui"))]
 mod clusters_tests;
 

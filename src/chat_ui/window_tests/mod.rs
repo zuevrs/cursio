@@ -285,3 +285,4 @@ mod omp_plan_held;
 mod plan_of_its_turn;
 mod roster_after_turn;
 mod foot_agent_row;
+mod sticky_card_lines;
