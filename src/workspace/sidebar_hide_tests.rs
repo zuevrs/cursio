@@ -295,10 +295,15 @@ fn resize_to(cx: &mut TestAppContext, handle: AnyWindowHandle, width: f32) {
     draw(cx, handle);
 }
 
-/// A pane's agent asks for the person, or does not (the mark that the window keeps of a pane that waits).
+/// A pane's agent asks for the person, or does not, as the queue of asks tells the window (`queue_view`: what a tab's dot and the Dock icon's
+/// number follow).
 fn asks(cx: &mut TestAppContext, workspace: &Entity<Workspace>, pane: PaneId, asking: bool) {
     edit(cx, workspace, |ws, cx| {
-        ws.panes.get_mut(&pane).expect("the pane is there").seen = asking.then_some(Seen::Asking);
+        if asking {
+            ws.queue_view.insert(pane, crate::waiting::Standing::Asks("May I run the tests?".to_string()));
+        } else {
+            ws.queue_view.remove(&pane);
+        }
         cx.notify();
     });
 }
@@ -306,6 +311,20 @@ fn asks(cx: &mut TestAppContext, workspace: &Entity<Workspace>, pane: PaneId, as
 /// The names that a frame drew, for a message that says what was there.
 fn names(seen: &std::collections::BTreeMap<String, [f32; 4]>) -> Vec<&str> {
     seen.keys().map(String::as_str).collect()
+}
+
+/// What the programs in the panes are told, as the screen takes it (`\x1b[?1000h` is a program asking for the mouse).
+fn feed(cx: &mut TestAppContext, workspace: &Entity<Workspace>, text: &str) {
+    use alacritty_terminal::vte::ansi::{Processor, StdSyncHandler};
+    cx.update(|cx| {
+        let terminals: Vec<_> = workspace.read(cx).panes.values().map(|pane| pane.terminal.clone()).collect();
+        for terminal in terminals {
+            terminal.update(cx, |terminal, _| {
+                let mut parser = Processor::<StdSyncHandler>::new();
+                parser.advance(&mut *terminal.term.lock(), text.as_bytes());
+            });
+        }
+    });
 }
 
 #[gpui_kit::test]
@@ -668,7 +687,7 @@ fn the_drawer_is_as_wide_as_the_list_was_dragged_and_lies_over_the_sessions_pane
     point_at(cx, handle, AT_THE_EDGE, MIDDLE);
     let seen = spots(cx, handle, "");
     assert_eq!(seen["tabs-drawer"][2], 310.0, "as wide as the person dragged the list");
-    assert!(INSET >= EDGE, "the hot edge is the window's margin: the panel at its right begins after it");
+    const { assert!(INSET >= EDGE, "the hot edge is the window's margin: the panel at its right begins after it") };
     assert_eq!(panes_begin(cx, &workspace), begin, "the panes and the panel did not move for the drawer");
 }
 
@@ -736,6 +755,62 @@ fn the_overview_covers_the_window_and_the_drawer_gives_way_to_it(cx: &mut TestAp
     point_at(cx, handle, OVER_THE_PANES, MIDDLE);
     point_at(cx, handle, AT_THE_EDGE, MIDDLE);
     assert!(up(cx, &workspace), "closed: the edge works again");
+}
+
+#[gpui_kit::test]
+fn the_palette_covers_the_window_and_the_drawer_gives_way_to_it(cx: &mut TestAppContext) {
+    // The palette is the quick switch between tabs (and the one search): it has the keyboard and the window, so the drawer neither stays nor comes.
+    let (_guard, handle, workspace) = open(cx, 860.0, TabsLayout::Vertical, TabsHide::Auto);
+    point_at(cx, handle, AT_THE_EDGE, MIDDLE);
+    assert!(up(cx, &workspace));
+    cx.update_window(handle, |_, window, cx| workspace.update(cx, |ws, cx| ws.toggle_palette(window, cx))).expect("the window is open");
+    settle(cx);
+    draw(cx, handle);
+    assert!(read(cx, &workspace, |ws| ws.palette.is_some()), "the palette is open");
+    assert!(!up(cx, &workspace), "the drawer goes at once");
+    point_at(cx, handle, OVER_THE_PANES, MIDDLE);
+    point_at(cx, handle, AT_THE_EDGE, MIDDLE);
+    assert!(!up(cx, &workspace), "and the edge brings nothing while the palette is open");
+    type_key(cx, handle, "escape");
+    settle(cx);
+    draw(cx, handle);
+    assert!(read(cx, &workspace, |ws| ws.palette.is_none()));
+    point_at(cx, handle, OVER_THE_PANES, MIDDLE);
+    point_at(cx, handle, AT_THE_EDGE, MIDDLE);
+    assert!(up(cx, &workspace), "closed: the edge works again");
+}
+
+#[gpui_kit::test]
+fn a_program_that_has_the_mouse_does_not_take_the_edge_from_the_window(cx: &mut TestAppContext) {
+    // The six points are the window's own margin and no pane reaches them, so vim or tmux with `mouse on` is not asked and the edge works.
+    let (_guard, handle, workspace) = open(cx, 860.0, TabsLayout::Vertical, TabsHide::Auto);
+    let begins = panes_begin(cx, &workspace);
+    assert!(begins > EDGE, "the first pane begins after the edge, at {begins}");
+    feed(cx, &workspace, "\x1b[?1000h");
+    point_at(cx, handle, AT_THE_EDGE, MIDDLE);
+    assert!(up(cx, &workspace), "the margin is the window's, whatever the program in the pane asked for");
+    point_at(cx, handle, OVER_THE_PANES, MIDDLE);
+    pass(cx, handle, 600);
+    assert!(!up(cx, &workspace), "and the drawer goes as it does for any pane");
+    assert_eq!(panes_begin(cx, &workspace), begins, "the panes did not move for it");
+}
+
+#[gpui_kit::test]
+fn in_full_screen_the_drawers_buttons_stand_where_the_bars_buttons_stand(cx: &mut TestAppContext) {
+    // Full screen has no traffic lights, so the first button of the bar is near the edge, and the drawer's first row (which covers the bar there)
+    // keeps the same places: the two sets of buttons are one for the eye and for the hand.
+    let (_guard, handle, workspace) = open(cx, 900.0, TabsLayout::Vertical, TabsHide::Auto);
+    cx.update_window(handle, |_, window, _| window.toggle_fullscreen()).expect("the window is open");
+    draw(cx, handle);
+    let bar = spots(cx, handle, "");
+    let (sessions, list) = (bar["sessions"], bar["tabs-list"]);
+    assert!(sessions[0] < 40.0, "no traffic lights to leave room for: the first button begins at {}", sessions[0]);
+    point_at(cx, handle, AT_THE_EDGE, MIDDLE);
+    pass(cx, handle, 300);
+    assert!(up(cx, &workspace), "the edge brings the drawer in full screen as it does in a window");
+    let seen = spots(cx, handle, "");
+    assert_eq!(seen["sessions"], sessions, "Sessions stands where the bar's button stood: {:?}", names(&seen));
+    assert_eq!(seen["tabs-list"], list, "and so does the button that puts the drawer away");
 }
 
 #[gpui_kit::test]

@@ -119,9 +119,10 @@ impl Render for CountedCard {
     }
 }
 
-/// What the window says of itself to the ear.
+/// What the window says of itself to the ear. Whether it is in front is what `notify::window_active` says, which a script's `active yes`
+/// can turn on: a window of an offscreen run is never in front by itself.
 fn view_of(window: &Window) -> View {
-    View { width: f32::from(crate::scale::viewport(window).width), active: window.is_window_active() }
+    View { width: f32::from(crate::scale::viewport(window).width), active: crate::notify::window_active(window) }
 }
 
 impl Workspace {
@@ -363,7 +364,7 @@ impl Workspace {
     /// drawer is (0 to 1) and how wide, when there is something to draw.
     pub(super) fn hide_frame(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<(f32, f32)> {
         let width = f32::from(crate::scale::viewport(window).width);
-        let active = window.is_window_active();
+        let active = crate::notify::window_active(window);
         self.sidebar.hiding.view = View { width, active };
         if !self.list_hides(width) {
             self.sidebar.hiding.forget();
@@ -444,15 +445,13 @@ impl Workspace {
         }
     }
 
-    /// How many tabs other than the one in front hold an agent that asks for the person.
-    fn tabs_that_ask(&self) -> usize {
+    /// How many tabs other than the one in front hold a pane that asks for the person, as the queue of asks says it: the Dock icon's number
+    /// follows the same queue (`Standing::needs_you`), so the mark and the badge never disagree.
+    fn tabs_that_ask(&self, cx: &gpui_kit::App) -> usize {
         self.tabs
             .iter()
             .enumerate()
-            .filter(|(ix, tab)| {
-                *ix != self.active
-                    && self.float.panes(tab).iter().any(|id| self.panes.get(id).is_some_and(|pane| pane.seen == Some(Seen::Asking)))
-            })
+            .filter(|(ix, tab)| *ix != self.active && self.float.panes(tab).iter().any(|id| self.pane_asks_the_person(*id, cx)))
             .count()
     }
 
@@ -464,8 +463,8 @@ impl Workspace {
             return None;
         }
         let counts = self.config.dock_badge_counts();
-        let done = if counts == DockCounts::Waiting { 0 } else { self.unseen_done_tabs(window.is_window_active(), cx) };
-        if notify::dock_count(self.tabs_that_ask(), done, counts) == 0 {
+        let done = if counts == DockCounts::Waiting { 0 } else { self.unseen_done_tabs(crate::notify::window_active(window), cx) };
+        if notify::dock_count(self.tabs_that_ask(cx), done, counts) == 0 {
             return None;
         }
         Some(
