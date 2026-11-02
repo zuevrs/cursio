@@ -12,6 +12,7 @@
 //!
 //! Nothing here touches a window, so the session server that runs on a computer with no screen compiles it too.
 
+use crate::vendors::session_facts::ForkOnScreen;
 use crate::acp::plan::{Phase, TodoStatus};
 use crate::acp::{Step, StepStatus};
 use crate::chat::{Item, ToolState};
@@ -1028,12 +1029,16 @@ pub fn fork_route(product: Product, chat: Option<Capabilities>, id: &str) -> Opt
     product.resume(id)?;
     match chat {
         Some(said) => said.fork.then_some(Route::AcpFork),
-        None => match product {
-            Product::Claude => Some(Route::ResumeFlag(vec!["--resume".into(), id.into(), "--fork-session".into()])),
-            Product::Codex => Some(Route::Subcommand(vec!["fork".into(), id.into()])),
-            Product::Omp => Some(Route::AcpFork),
-            Product::Pi | Product::Cursor | Product::OpenCode | Product::Gemini | Product::Dsh => None,
-        },
+        None => {
+            // The words of the card, with the session where `{id}` stands.
+            let with_id = |words: &[&str]| -> Vec<String> { words.iter().map(|word| if *word == "{id}" { id.to_string() } else { word.to_string() }).collect() };
+            match product.spec().session.fork {
+                ForkOnScreen::ResumeFlag(words) => Some(Route::ResumeFlag(with_id(words))),
+                ForkOnScreen::Subcommand(words) => Some(Route::Subcommand(with_id(words))),
+                ForkOnScreen::Acp => Some(Route::AcpFork),
+                ForkOnScreen::No => None,
+            }
+        }
     }
 }
 

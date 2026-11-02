@@ -137,90 +137,61 @@ fn shell_word(word: &str) -> String {
     }
 }
 
-/// The agents that keep sessions that can be gone back to.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Product {
-    Claude,
-    Codex,
-    Omp,
-    /// pi (`@mariozechner/pi-coding-agent`), the agent that omp is a fork of. Verified against a real Pi 0.73.1
-    /// session (`src/sessions/pi_0.73.1_real_session.jsonl`) and `docs/session.md`: sessions live under
-    /// `$PI_CODING_AGENT_DIR/sessions/--<path-with-dashes>--/<timestamp>_<uuid>.jsonl`, starting with a
-    /// `{"type":"session","version":3,"id":...,"timestamp":...,"cwd":...}` header on line 1 (no omp `title` line;
-    /// see `omp_head` for what else is verified and what has not been seen in a real file).
-    Pi,
-    /// Cursor Agent. It keeps its sessions where only it can read them, so none is listed from a file: the ones it says it
-    /// has (ACP `session/list`, see `asked`) are gone back to here, in its own screen (`cursor-agent --resume`) or as a chat.
-    Cursor,
-    /// OpenCode: the same as Cursor Agent, for its own screen goes back to a session by its id (`opencode --session`).
-    OpenCode,
-    /// Gemini CLI: sessions listed via `session/list` (`asked`), resumed with `gemini --resume <id>`.
-    Gemini,
-    /// dsh: sessions listed via `session/list` (`asked`) and `.dsh/sessions`. Its screen is the profile `tui` (`dsh --profile tui --resume <id>`),
-    /// which exists only where the person made it (`has_screen`); a Thread (`dsh --profile acp`) is what it always has.
-    Dsh,
-}
-
-impl From<Product> for crate::vendors::VendorId {
-    fn from(product: Product) -> Self {
-        match product {
-            Product::Claude => crate::vendors::VendorId::Claude,
-            Product::Codex => crate::vendors::VendorId::Codex,
-            Product::Omp => crate::vendors::VendorId::Omp,
-            Product::Pi => crate::vendors::VendorId::Pi,
-            Product::Cursor => crate::vendors::VendorId::Cursor,
-            Product::OpenCode => crate::vendors::VendorId::OpenCode,
-            Product::Gemini => crate::vendors::VendorId::Gemini,
-            Product::Dsh => crate::vendors::VendorId::Dsh,
-        }
-    }
+crate::vendors::views::card_view! {
+    /// The agents that keep sessions that can be gone back to: every card that says where its sessions are, in files of its own or as the agent
+    /// says when it is asked (ACP `session/list`, see `asked`). Cursor Agent, OpenCode, Gemini CLI and dsh keep theirs where only they can read
+    /// them, so none is listed from a file and a row goes back to the session in the agent's own screen or as a Thread; dsh's screen is the
+    /// profile `tui` (`dsh --profile tui --resume <id>`), which exists only where the person made it (`has_screen`). pi is the agent that omp is a
+    /// fork of: its sessions live under `$PI_CODING_AGENT_DIR/sessions/--<path-with-dashes>--/<timestamp>_<uuid>.jsonl`, starting with a
+    /// `{"type":"session","version":3,"id":...,"timestamp":...,"cwd":...}` header on line 1 (verified against a real Pi 0.73.1 session,
+    /// `src/sessions/pi_0.73.1_real_session.jsonl`; see `omp_head` for what else is verified and what has not been seen in a real file).
+    Product { Claude, Codex, Omp, Pi, Cursor, OpenCode, Gemini, Dsh }
 }
 
 impl TryFrom<crate::vendors::VendorId> for Product {
     type Error = ();
 
     fn try_from(vendor: crate::vendors::VendorId) -> Result<Self, Self::Error> {
-        match vendor {
-            crate::vendors::VendorId::Claude => Ok(Product::Claude),
-            crate::vendors::VendorId::Codex => Ok(Product::Codex),
-            crate::vendors::VendorId::Omp => Ok(Product::Omp),
-            crate::vendors::VendorId::Pi => Ok(Product::Pi),
-            crate::vendors::VendorId::Cursor => Ok(Product::Cursor),
-            crate::vendors::VendorId::OpenCode => Ok(Product::OpenCode),
-            crate::vendors::VendorId::Gemini => Ok(Product::Gemini),
-            crate::vendors::VendorId::Dsh => Ok(Product::Dsh),
-            crate::vendors::VendorId::Grok => Err(()),
-            #[cfg(test)]
-            crate::vendors::VendorId::Tenth => Err(()),
-        }
+        if Product::keeps_sessions(vendor.spec()) { Ok(Product(vendor)) } else { Err(()) }
     }
 }
 
-impl Product {
-    pub const ALL: [Product; 8] = [
-        Product::Claude,
-        Product::Codex,
-        Product::Omp,
-        Product::Pi,
-        Product::Cursor,
-        Product::OpenCode,
-        Product::Gemini,
-        Product::Dsh,
-    ];
+/// What a card is called in the JSON of a list of sessions, so that a list that an older Cursio wrote or a Cursio on another computer reads is
+/// the same list (`SessionFacts::wire`), and a word that no card has is an error that names it.
+impl Serialize for Product {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let place = Product::all().iter().position(|each| each == self).unwrap_or_default();
+        serializer.serialize_unit_variant("Product", place as u32, self.wire())
+    }
+}
 
-    /// The vendor specification for this product.
-    pub const fn spec(self) -> &'static crate::vendors::VendorSpec {
-        match self {
-            Product::Claude => &crate::vendors::claude::SPEC,
-            Product::Codex => &crate::vendors::codex::SPEC,
-            Product::Omp => &crate::vendors::omp::SPEC,
-            Product::Pi => &crate::vendors::pi::SPEC,
-            Product::Cursor => &crate::vendors::cursor::SPEC,
-            Product::OpenCode => &crate::vendors::opencode::SPEC,
-            Product::Gemini => &crate::vendors::gemini::SPEC,
-            Product::Dsh => &crate::vendors::dsh::SPEC,
-        }
+impl<'de> Deserialize<'de> for Product {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let word = String::deserialize(deserializer)?;
+        Product::all()
+            .iter()
+            .copied()
+            .find(|product| product.wire() == word)
+            .ok_or_else(|| serde::de::Error::custom(format!("unknown variant `{word}`")))
+    }
+}
+
+static PRODUCTS: crate::vendors::views::Derived<Product> = crate::vendors::views::Derived::new();
+
+impl Product {
+    /// Whether a card keeps sessions that can be gone back to: it says where they are, in files of its own or as the agent says when asked.
+    fn keeps_sessions(card: &crate::vendors::VendorSpec) -> bool {
+        card.sessions.is_some() || card.asked_sessions.is_some()
+    }
+
+    /// Every agent that keeps sessions, in the order of the registry.
+    pub fn all() -> &'static [Product] {
+        PRODUCTS.get(|cards| crate::vendors::views::ordered(cards, &[], Product::keeps_sessions, Product))
+    }
+
+    /// What it is called in the JSON of a list of sessions (its card's `session.wire`).
+    fn wire(self) -> &'static str {
+        self.spec().session.wire
     }
 
     /// What the agent is called, as the rail calls it.
@@ -252,20 +223,12 @@ impl Product {
         if !valid_session_id(id) {
             return None;
         }
-        Some(match self {
-            Product::Claude => format!("claude --resume {id}"),
-            Product::Codex => format!("codex resume {id}"),
-            Product::Omp => format!("omp --resume {id}"),
-            // pi's `--session <id>` accepts a partial or full session UUID or file path (verified in Pi 0.73.1).
-            Product::Pi => format!("pi --session {id}"),
-            // Cursor Agent's `--resume` takes the id of the chat, which is the session its ACP server lists.
-            Product::Cursor => format!("cursor-agent --resume {id}"),
-            // OpenCode's screen takes `--session` for the id of the session to go on with (it is in its help).
-            Product::OpenCode => format!("opencode --session {id}"),
-            Product::Gemini => format!("gemini --resume {id}"),
-            // dsh runs nothing bare: its screen is the profile `tui`, which only exists where the person made it (`has_screen`).
-            Product::Dsh => format!("{} --resume {id}", crate::vendors::dsh::screen_command()),
-        })
+        // The words are the card's: the agent's program and the flag or the subcommand that takes the id of a session.
+        let words = self.spec().session.resume_words;
+        if words.is_empty() {
+            return None;
+        }
+        Some(format!("{} {id}", words.join(" ")))
     }
 
     /// Extracts 100% of the user's native flags and plugin arguments from an existing TUI or ACP command line,
@@ -366,18 +329,11 @@ impl Product {
         if !valid_session_id(id) {
             return None;
         }
-        let mut argv: Vec<String> = match self {
-            Product::Claude => vec!["claude".into(), "--resume".into(), id.into()],
-            Product::Codex => vec!["codex".into(), "resume".into(), id.into()],
-            Product::Omp => vec!["omp".into(), "--resume".into(), id.into()],
-            Product::Pi => vec!["pi".into(), "--session".into(), id.into()],
-            Product::Cursor => vec!["cursor-agent".into(), "--resume".into(), id.into()],
-            Product::OpenCode => vec!["opencode".into(), "--session".into(), id.into()],
-            Product::Gemini => vec!["gemini".into(), "--resume".into(), id.into()],
-            Product::Dsh => {
-                vec!["dsh".into(), "--profile".into(), crate::vendors::dsh::SCREEN_PROFILE.into(), "--resume".into(), id.into()]
-            }
-        };
+        let words = self.spec().session.resume_words;
+        if words.is_empty() {
+            return None;
+        }
+        let mut argv: Vec<String> = words.iter().map(|word| word.to_string()).chain(std::iter::once(id.to_string())).collect();
         argv.extend(self.preserve_native_args(extra_args));
         Some(argv)
     }
@@ -424,7 +380,7 @@ impl Product {
     /// rail and the shell say them. A bare `cursor` is no one's: it is as likely to be the editor.
     pub fn named(name: &str) -> Option<Product> {
         let name = name.trim();
-        for product in Self::ALL {
+        for &product in Self::all() {
             let spec = product.spec();
             if name.eq_ignore_ascii_case(spec.tui_binary)
                 || name.eq_ignore_ascii_case(spec.display_name)
@@ -1252,6 +1208,16 @@ fn digest_file(product: Product, path: &Path) -> Option<Digest> {
     digest_lines(product, reader, MOST_LINE).map(|(digest, _)| digest)
 }
 
+/// How an agent's session file is written (`VendorSpec::session.format`): a card says which, and what reads a file (`Fold`, `everywhere::read_head`,
+/// `tail::said_in`) asks the format and never the agent. pi writes what omp writes (pi is where omp comes from).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SessionFormat {
+    Claude,
+    Codex,
+    Omp,
+    Dsh,
+}
+
 /// What each agent's lines add up to, kept across incremental reads of a growing session file.
 #[derive(Clone)]
 enum Fold {
@@ -1265,13 +1231,12 @@ impl Fold {
     /// None for an agent that has no file to read (Cursor Agent, OpenCode, Gemini CLI). Claude, Codex, omp, pi, and dsh
     /// fold through their stateful line accumulators.
     fn of(product: Product) -> Option<Fold> {
-        match product {
-            Product::Claude => Some(Fold::Claude(ClaudeFold::default())),
-            Product::Codex => Some(Fold::Codex(CodexFold::default())),
-            Product::Omp | Product::Pi => Some(Fold::Omp(crate::vendors::omp::OmpFold::default())),
-            Product::Dsh => Some(Fold::Dsh(crate::vendors::dsh::DshFold::default())),
-            Product::Cursor | Product::OpenCode | Product::Gemini => None,
-        }
+        Some(match product.spec().session.format? {
+            SessionFormat::Claude => Fold::Claude(ClaudeFold::default()),
+            SessionFormat::Codex => Fold::Codex(CodexFold::default()),
+            SessionFormat::Omp => Fold::Omp(crate::vendors::omp::OmpFold::default()),
+            SessionFormat::Dsh => Fold::Dsh(crate::vendors::dsh::DshFold::default()),
+        })
     }
 
     fn line(&mut self, text: &str) {
@@ -1479,6 +1444,10 @@ pub struct Kinds {
     pub gemini_cost_nanos: u64,
     /// Recorded dollar cost of dsh sessions in nanodollars when reported (`usage_update` or `.dsh/sessions`).
     pub dsh_cost_nanos: u64,
+    /// What an agent that has no field above used (a card that was added after these), and the cost it recorded: it is counted in `total` and
+    /// `cost`, so no agent's use is ever lost for want of a field.
+    pub other: Usage,
+    pub other_cost_nanos: u64,
 }
 
 impl Kinds {
@@ -1515,6 +1484,10 @@ impl Kinds {
                 self.dsh.add(usage);
                 self.dsh_cost_nanos = self.dsh_cost_nanos.saturating_add(cost_nanos);
             }
+            _ => {
+                self.other.add(usage);
+                self.other_cost_nanos = self.other_cost_nanos.saturating_add(cost_nanos);
+            }
         }
     }
 
@@ -1529,6 +1502,7 @@ impl Kinds {
             self.opencode,
             self.gemini,
             self.dsh,
+            self.other,
         ]
         .iter()
         .fold(0, |sum, usage| sum.saturating_add(usage.total()))
@@ -1563,6 +1537,7 @@ impl Kinds {
             self.opencode_cost_nanos,
             self.gemini_cost_nanos,
             self.dsh_cost_nanos,
+            self.other_cost_nanos,
         ] {
             if recorded_nanos > 0 {
                 sum += recorded_nanos as f64 / 1_000_000_000.0;
@@ -1676,10 +1651,8 @@ pub fn spend(rows: &[Used], now: SystemTime, offset: i64, days: usize) -> Spend 
             cached: row.usage.cached.saturating_sub(told.cached),
         };
         if rest.total() > 0 || rest.cached > 0 {
-            let fallback = match row.product {
-                Product::Cursor | Product::OpenCode | Product::Gemini | Product::Dsh => Some(row.product.name().to_string()),
-                Product::Claude | Product::Codex | Product::Omp | Product::Pi => None,
-            };
+            // An agent that says what it has when it is asked (`asked`) does not tell its models: its own name is what is shown for them.
+            let fallback = row.product.spec().asked_sessions.is_some().then(|| row.product.name().to_string());
             add_part(&mut by_model, fallback, rest);
         }
         match by_project.iter_mut().find(|(root, _)| *root == row.root) {

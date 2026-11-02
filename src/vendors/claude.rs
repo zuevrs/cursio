@@ -116,6 +116,13 @@ pub const SPEC: VendorSpec = VendorSpec {
         ..super::first_hour::FirstScreen::STANDARD
     },
     terminal_model_flag: Some("--model"),
+    session: super::session_facts::SessionFacts {
+        resume_words: &["claude", "--resume"],
+        format: Some(crate::sessions::SessionFormat::Claude),
+        fork: super::session_facts::ForkOnScreen::ResumeFlag(&["--resume", "{id}", "--fork-session"]),
+        native_source: Some(crate::library::NativeSource::Claude),
+        wire: "claude",
+    },
 };
 
 /// What the words of a Claude Code start line mean for its power (`power`). In its default mode Claude asks before it changes anything

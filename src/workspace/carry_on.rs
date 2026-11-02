@@ -339,7 +339,7 @@ fn custom_acp_after_dash_dash(command: &str) -> Option<(&str, &str)> {
 }
 
 fn is_product_acp_binary(base: &str) -> bool {
-    Product::ALL.into_iter().any(|product| {
+    Product::all().iter().copied().any(|product| {
         product
             .adapter()
             .and_then(|(_, cmd)| first_command_binary(cmd))
@@ -1227,7 +1227,7 @@ mod tests {
 
     #[test]
     fn product_adapter_and_custom_acp_after_dash_dash_agree_for_every_product() {
-        for product in Product::ALL {
+        for &product in Product::all() {
             let (name, adapter) = product.adapter().expect("every Product has an adapter");
             assert_eq!(name, product.name());
             let chat = product.chat(Some("sess-1")).expect("chat command");

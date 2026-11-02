@@ -580,7 +580,7 @@ fn the_words_of_a_screen_that_begins_anew_say_that_it_is_new_and_why() {
 
 #[test]
 fn the_four_agents_that_keep_files_are_the_four_that_are_walked() {
-    let keepers: Vec<Product> = Product::ALL.into_iter().filter(|product| product.keeps_files()).collect();
+    let keepers: Vec<Product> = Product::all().iter().copied().filter(|product| product.keeps_files()).collect();
     assert_eq!(keepers.len(), FILE_KEEPERS.len(), "{keepers:?}");
     assert!(keepers.iter().all(|product| FILE_KEEPERS.contains(product)), "{keepers:?}");
 }

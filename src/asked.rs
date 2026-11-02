@@ -793,7 +793,7 @@ pub fn earlier(dir: &Path, root: &Path, known: &HashSet<&str>, limit: usize) -> 
         }
     }
     let mut caches = Vec::new();
-    for product in Product::ALL {
+    for &product in Product::all() {
         if product.keeps_files() {
             continue;
         }

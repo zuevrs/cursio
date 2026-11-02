@@ -85,8 +85,8 @@ fn said_in(product: Product, line: &Value, into: &mut Vec<PreviewRow>) {
             into.push(PreviewRow { user, text: text.trim().to_string(), at });
         }
     };
-    match product {
-        Product::Claude => {
+    match product.spec().session.format {
+        Some(crate::sessions::SessionFormat::Claude) => {
             if line.get("isSidechain").and_then(Value::as_bool) == Some(true) || line.get("isMeta").and_then(Value::as_bool) == Some(true) {
                 return;
             }
@@ -108,7 +108,7 @@ fn said_in(product: Product, line: &Value, into: &mut Vec<PreviewRow>) {
                 _ => {}
             }
         }
-        Product::Codex => {
+        Some(crate::sessions::SessionFormat::Codex) => {
             if line.get("type").and_then(Value::as_str) != Some("response_item") {
                 return;
             }
@@ -124,7 +124,7 @@ fn said_in(product: Product, line: &Value, into: &mut Vec<PreviewRow>) {
             }
         }
         // omp and pi write the same lines (pi is where omp comes from).
-        Product::Omp | Product::Pi => {
+        Some(crate::sessions::SessionFormat::Omp) => {
             if line.get("type").and_then(Value::as_str) != Some("message") {
                 return;
             }
@@ -146,7 +146,7 @@ fn said_in(product: Product, line: &Value, into: &mut Vec<PreviewRow>) {
                 _ => {}
             }
         }
-        Product::Cursor | Product::OpenCode | Product::Gemini | Product::Dsh => {}
+        Some(crate::sessions::SessionFormat::Dsh) | None => {}
     }
 }
 

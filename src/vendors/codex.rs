@@ -111,6 +111,13 @@ pub const SPEC: VendorSpec = VendorSpec {
         ..super::first_hour::FirstScreen::STANDARD
     },
     terminal_model_flag: Some("--model"),
+    session: super::session_facts::SessionFacts {
+        resume_words: &["codex", "resume"],
+        format: Some(crate::sessions::SessionFormat::Codex),
+        fork: super::session_facts::ForkOnScreen::Subcommand(&["fork", "{id}"]),
+        native_source: Some(crate::library::NativeSource::Codex),
+        wire: "codex",
+    },
 };
 
 /// What the words of a Codex start line mean for its power (`power`). Codex is at least `Safe`: its `read-only` mode "asks before edits or

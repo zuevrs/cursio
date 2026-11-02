@@ -8,6 +8,7 @@ pub mod cursor;
 pub mod dsh;
 pub mod effort_look;
 pub mod first_hour;
+pub mod session_facts;
 pub mod gemini;
 pub mod grok;
 pub mod omp;
@@ -295,6 +296,9 @@ pub struct VendorSpec {
     pub first_screen: first_hour::FirstScreen,
     /// The flag that a Terminal helper started with a model takes for it (`--model`), where the agent's CLI has one (`catalogue::terminal_model_flag`).
     pub terminal_model_flag: Option<&'static str>,
+    /// What the rest of Cursio asks of the card about its sessions (`session_facts::SessionFacts`; `NONE` where it keeps none): the words that go back to one,
+    /// how its file is written, how its own screen forks one, whose skills folders it reads, and its word in the JSON of a list of sessions.
+    pub session: session_facts::SessionFacts,
 }
 
 /// How an agent takes the tool servers of a session.
@@ -1214,7 +1218,7 @@ mod tests {
 
     #[test]
     fn enum_bridges_and_delegated_lookups_agree_across_modules() {
-        for product in Product::ALL {
+        for &product in Product::all() {
             let vendor = VendorId::from(product);
             assert_eq!(Product::try_from(vendor), Ok(product));
             assert_eq!(product.name(), vendor.spec().display_name);
@@ -1607,7 +1611,7 @@ mod tests {
                 "{vendor:?} asked_sessions presence"
             );
         }
-        for product in Product::ALL {
+        for &product in Product::all() {
             let spec = product.spec();
             assert_ne!(
                 spec.sessions.is_some(),
@@ -1648,7 +1652,7 @@ mod tests {
     #[cfg(feature = "gui")]
     #[test]
     fn product_adapter_and_custom_acp_after_dash_dash_agree() {
-        for product in Product::ALL {
+        for &product in Product::all() {
             let chat = product.chat(Some("sess-1")).expect("chat command");
             assert_eq!(
                 crate::workspace::Workspace::custom_acp_after_dash_dash_for_test(&chat),

@@ -87,7 +87,7 @@ fn sample_session_bytes(product: Product) -> Vec<u8> {
                 ));
             }
         }
-        Product::Cursor | Product::OpenCode | Product::Gemini | Product::Dsh => unreachable!(),
+        _ => unreachable!(),
     }
     let mut bytes = lines.join("\n").into_bytes();
     bytes.push(b'\n');

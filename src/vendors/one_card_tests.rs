@@ -46,7 +46,7 @@ fn c3_sessions_knows_the_tenth_card_as_a_product_to_go_back_to() {
     with_tenth(|| {
         let product = crate::sessions::Product::try_from(VendorId::Tenth);
         assert!(product.is_ok(), "a card that keeps sessions (here: asked of the agent) is a Product");
-        let listed = crate::sessions::Product::ALL.iter().any(|product| VendorId::from(*product) == VendorId::Tenth);
+        let listed = crate::sessions::Product::all().iter().any(|product| VendorId::from(*product) == VendorId::Tenth);
         assert!(listed, "and it is in the list of the products, after the nine");
     });
 }

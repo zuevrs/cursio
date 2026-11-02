@@ -61,7 +61,7 @@ fn the_other_agents_keep_the_words_of_their_screens() {
         (Product::OpenCode, format!("opencode --session {ID}"), "opencode"),
         (Product::Gemini, format!("gemini --resume {ID}"), "gemini"),
     ];
-    assert_eq!(table.len(), Product::ALL.len() - 1, "every agent but dsh is in the table");
+    assert_eq!(table.len(), Product::all().len() - 1, "every agent but dsh is in the table");
     for (product, resume, new) in table {
         assert_eq!(product.resume(ID).as_deref(), Some(resume.as_str()), "{product:?}");
         assert_eq!(product.terminal(Some(ID)).as_deref(), Some(resume.as_str()), "{product:?}");
