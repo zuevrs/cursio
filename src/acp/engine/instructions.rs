@@ -165,12 +165,10 @@ fn folders_up(folder: &Path) -> Vec<PathBuf> {
 
 /// How a file is named in the note: by its path from the Thread's folder, with `../` for each folder above it.
 fn name_of(folder: &Path, path: &Path) -> String {
-    let mut up = 0;
-    for dir in folder.ancestors() {
+    for (up, dir) in folder.ancestors().enumerate() {
         if let Ok(rest) = path.strip_prefix(dir) {
             return format!("{}{}", "../".repeat(up), rest.display());
         }
-        up += 1;
     }
     path.display().to_string()
 }
