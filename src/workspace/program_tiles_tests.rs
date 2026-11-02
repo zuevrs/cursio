@@ -93,6 +93,31 @@ fn the_list_tells_a_pane_by_the_program_in_front_of_it_and_goes_back_to_the_prom
     assert_eq!(list_picture(cx, &workspace), assets::PROMPT, "nothing in front is the prompt");
 }
 
+/// The name that a pane holds is what `procinfo::friendly_name` makes of the arguments of its program, and the tile looks its picture up by that
+/// name: a program that only passes a command through has to reach the tile as the command (b542). The test above gives the tile a whole line
+/// (`sudo make`), which no system gives; this one gives it what the system's own reading of the arguments makes.
+#[gpui_kit::test]
+fn the_tile_of_a_pane_that_runs_a_command_through_a_wrapper_is_the_commands_when_the_name_is_read_from_its_arguments(cx: &mut TestAppContext) {
+    let (_guard, _handle, workspace) = tab_with(cx, &[PANE]);
+    for (line, want) in [
+        (&["sudo", "kubectl", "get", "pods"][..], programs::HELM),
+        (&["sudo", "-u", "root", "tmux"], programs::PANES),
+        (&["env", "FOO=1", "cargo", "build"], programs::CRATE),
+        (&["caffeinate", "-i", "make"], programs::HAMMER),
+        (&["sudo", "-E", "nvim", "notes.md"], assets::FILE_CODE),
+        // A wrapper that has nothing after it (`sudo -i`), and one with an option that is not known, are what they were: no picture of the table.
+        (&["sudo", "-i"], assets::PROMPT),
+        (&["sudo", "--strange", "root", "kubectl"], assets::PROMPT),
+    ] {
+        let args: Vec<String> = line.iter().map(|word| (*word).to_string()).collect();
+        let name = crate::procinfo::friendly_name(&args, line[0]);
+        run_in(cx, &workspace, PANE, Some(&name));
+        assert_eq!(list_picture(cx, &workspace), want, "{line:?} is held as {name:?}");
+        // The strip asks for the same picture, and the head of the pane draws it.
+        assert_eq!(strip_pictures(cx, &workspace, &[PANE]), [want], "{line:?}");
+    }
+}
+
 #[gpui_kit::test]
 fn the_strip_asks_for_the_picture_of_each_pane_of_a_tab_and_the_head_of_the_pane_says_the_same(cx: &mut TestAppContext) {
     let (_guard, _handle, workspace) = tab_with(cx, &[PANE, OTHER]);
