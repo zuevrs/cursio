@@ -66,9 +66,17 @@ impl Workspace {
         self.elsewhere.rows = rows;
         self.elsewhere.heard = Some(Instant::now());
         let settings = &self.config.notifications;
-        if self.config.rail.outside && settings.enabled && !notify::window_active(window) {
+        if self.config.rail.outside && !notify::window_active(window) {
+            // Each by its own cell of the notification grid: the banner under the master of the banners, the tone as it is.
             for (row, kind) in notes {
-                cx.emit(WorkspaceEvent::Notify(self.elsewhere_note(&row, kind)));
+                let (wanted, toned) = self.told_by_grid(kind, settings);
+                let note = self.elsewhere_note(&row, kind);
+                if wanted {
+                    cx.emit(WorkspaceEvent::Notify(note.clone()));
+                }
+                if toned {
+                    cx.emit(WorkspaceEvent::Tone(note));
+                }
             }
         }
         self.report_attention(cx);

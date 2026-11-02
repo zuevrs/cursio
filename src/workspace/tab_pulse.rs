@@ -40,6 +40,8 @@ pub(super) fn tile(
     ix: usize,
     colour: bool,
 ) -> gpui_kit::Div {
+    // The grid's Mark column: a state whose mark is turned off has no dot on the tile (`notify::marks`).
+    let status = crate::notify::marks::keep(status);
     if status != Some(Status::Working) || !widgets::moves() || widgets::step_mode() {
         let id = id.into();
         return mark::tile_in(size, tint, face, status, theme, colour, move || widgets::dot_grid(12.0, theme.working(), id));

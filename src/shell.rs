@@ -44,6 +44,7 @@ mod quick;
 mod point_words;
 mod sign_in_back;
 mod door;
+mod dock;
 #[cfg(all(test, feature = "offscreen"))]
 mod update_cover_tests;
 #[cfg(all(test, feature = "offscreen"))]
@@ -69,6 +70,9 @@ mod schemes_heard;
 mod system_look;
 #[cfg(all(test, feature = "offscreen"))]
 mod system_look_tests;
+// The notification grid asked of the real paths: the banner, the tone and the number on the Dock for each state (`build106`).
+#[cfg(all(test, feature = "offscreen"))]
+mod grid_paths_tests;
 use point_words::{picture_added_to, picture_on_the_line};
 use watching::{FarJob, Watching};
 
@@ -325,6 +329,8 @@ impl Shell {
         crate::mark::set_shell_icons(config.shell_icons);
         crate::scale::set(config.ui_scale, config.density);
         crate::design::set_pane_style(config.pane_style);
+        // Which marks a tab may wear is the notification grid's Mark column.
+        notify::marks::set(&config);
         // What Tab offers learns the aliases of the user's own zsh, out of the way.
         if config.terminal.tab_menu && !scripted {
             crate::complete::refresh_aliases();
@@ -369,6 +375,10 @@ impl Shell {
             cx.observe_in(&local, window, |this, _, window, cx| {
                 this.refresh_rail(window, cx);
                 this.follow_secure_input(window, cx);
+                // A number that counts what works, what failed or what finished is counted again as a tab says something new.
+                if this.dock_follows_the_tabs() {
+                    this.refresh_attention(window, cx);
+                }
             }),
             cx.subscribe_in(&machines, window, Self::on_machines),
             cx.observe_in(&machines, window, |this, _, window, cx| {
@@ -961,6 +971,14 @@ impl Shell {
                     settings.update(cx, |settings, cx| settings.show_key_recording(id, window, cx));
                 }
             }
+            WorkspaceEvent::Tone(note) => {
+                // What an agent in a pane asks for is toned from the queue, once for each ask and with its banner (see `asking`); every
+                // other tone of the grid is played as it comes.
+                let asked_in_a_pane = note.kind == notify::Kind::Waiting && !crate::workspace::elsewhere::is_elsewhere(note.pane);
+                if !asked_in_a_pane && let Some(state) = note.kind.grid_state() {
+                    self.notifier.tone(state, note);
+                }
+            }
         }
     }
 
@@ -1389,6 +1407,7 @@ impl Shell {
         // Every mark that is drawn from now on, in any window, follows it.
         widgets::set_agent_icons(new.agent_icons);
         crate::mark::set_shell_icons(new.shell_icons);
+        notify::marks::set(&new);
         // So does the size of the interface, and how roomy its lists are: every length is drawn again as it asks `scale::px`.
         if new.ui_scale != old.ui_scale || new.density != old.density {
             crate::scale::set(new.ui_scale, new.density);
@@ -1445,7 +1464,7 @@ impl Shell {
             self.rail.set_everywhere(new.rail_everywhere());
         }
         // The number on the Dock icon is put on, or taken off, as the switch is turned: not at the next change of the queue.
-        if new.dock_badge() != old.dock_badge() || new.dock_badge_counts() != old.dock_badge_counts() {
+        if new.dock_badge() != old.dock_badge() || new.dock_badge_counts() != old.dock_badge_counts() || new.notifications != old.notifications {
             self.refresh_attention(window, cx);
         }
         if new.voice != old.voice {
@@ -3253,6 +3272,10 @@ impl Shell {
         }
         out.push_str(&format!("attention: {}\n", self.machines.read(cx).waiting() + self.far_waiting(cx)));
         out.push_str(&format!("withdrawn: {}\nasking: {}\n", self.notifier.withdrawn(), self.asks.count()));
+        // The tones that were asked for, once there is one (a scripted window plays none: this is what it would have played), and whose.
+        if let (count @ 1.., Some(state)) = self.notifier.tones() {
+            out.push_str(&format!("toned: {count} (last {})\n", state.word()));
+        }
         // What the last banner with buttons offered (an ask's, or a limit's reset), which a script cannot read off the screen of the system.
         if let Some((buttons, allows)) = self.notifier.last_banner_offer() {
             let buttons = if buttons.is_empty() { "-".to_string() } else { buttons.join(", ") };

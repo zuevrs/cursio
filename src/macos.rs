@@ -457,9 +457,26 @@ pub fn screen_at_pointer() -> Option<(Frame, f64)> {
     Some((frame_of(screen.frame()), main_height))
 }
 
+thread_local! {
+    /// What the Dock icon was last told to say, so that the same words asked for again, as a number that follows the tabs does at every change
+    /// of a tab, are not put on the icon again.
+    static BADGE: RefCell<Option<Option<String>>> = const { RefCell::new(None) };
+}
+
 /// What the Dock icon says: a count, a mark, or nothing.
 pub fn set_badge(label: Option<&str>) {
     if let Some(mtm) = MainThreadMarker::new() {
+        let same = BADGE.with(|held| {
+            let mut held = held.borrow_mut();
+            let same = held.as_ref().is_some_and(|last| last.as_deref() == label);
+            if !same {
+                *held = Some(label.map(str::to_string));
+            }
+            same
+        });
+        if same {
+            return;
+        }
         let tile = NSApplication::sharedApplication(mtm).dockTile();
         tile.setBadgeLabel(label.map(NSString::from_str).as_deref());
     }
@@ -686,6 +703,53 @@ pub fn request_user_attention_once() {
 
 #[cfg(feature = "offscreen")]
 pub fn request_user_attention_once() {}
+
+/// The sounds that are playing or have just played: a sound that is let go of the moment it starts is cut short, so the last few are held
+/// until the next ones push them out (each is a few kilobytes and a third of a second long).
+#[cfg(not(feature = "offscreen"))]
+const SOUNDS_HELD: usize = 4;
+
+#[cfg(not(feature = "offscreen"))]
+std::thread_local! {
+    static SOUNDS: RefCell<std::collections::VecDeque<Retained<AnyObject>>> = const { RefCell::new(std::collections::VecDeque::new()) };
+}
+
+/// Plays a short sound given as the bytes of a WAV file (`notify::tone`), with the system's own sound service (`NSSound`: no framework to link
+/// and no crate, the class is in AppKit). It does nothing when the class or the sound is not there, and never waits for the sound to end.
+/// Offscreen builds, which scripts run, have no speaker to reach and never play: a script reads the record of the tones instead.
+#[cfg(not(feature = "offscreen"))]
+pub fn play_tone(wav: &[u8]) {
+    if MainThreadMarker::new().is_none() || wav.is_empty() {
+        return;
+    }
+    let (Some(data_class), Some(sound_class)) = (AnyClass::get(c"NSData"), AnyClass::get(c"NSSound")) else {
+        return;
+    };
+    // SAFETY: `+[NSData dataWithBytes:length:]` copies the bytes, so the slice is not kept; `-[NSSound initWithData:]` returns a retained sound
+    // or nil, `-[NSSound play]` returns a BOOL and is called from the main thread, as AppKit wants. The sound is kept in `SOUNDS` while it plays.
+    unsafe {
+        let data: *mut AnyObject = msg_send![data_class, dataWithBytes: wav.as_ptr().cast::<std::ffi::c_void>(), length: wav.len()];
+        if data.is_null() {
+            return;
+        }
+        let blank: objc2::rc::Allocated<AnyObject> = msg_send![sound_class, alloc];
+        let sound: Option<Retained<AnyObject>> = msg_send![blank, initWithData: data];
+        let Some(sound) = sound else {
+            return;
+        };
+        let _: Bool = msg_send![&*sound, play];
+        SOUNDS.with(|held| {
+            let mut held = held.borrow_mut();
+            held.push_back(sound);
+            while held.len() > SOUNDS_HELD {
+                held.pop_front();
+            }
+        });
+    }
+}
+
+#[cfg(feature = "offscreen")]
+pub fn play_tone(_wav: &[u8]) {}
 
 #[cfg(not(feature = "offscreen"))]
 #[link(name = "ServiceManagement", kind = "framework")]

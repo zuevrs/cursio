@@ -162,6 +162,8 @@ impl Workspace {
             (Kind::Failed, Some(text)) => with_folder(text),
             (Kind::Failed, None) => with_folder(crate::activity::say(AgentState::Error, None)),
             (Kind::Finished, Some(text)) => with_folder(text),
+            (Kind::Working, Some(text)) => with_folder(text),
+            (Kind::Working, None) => with_folder(crate::activity::say(AgentState::Working, None)),
             (_, text) => text.unwrap_or_default(),
         };
         Note {
@@ -195,17 +197,15 @@ impl Workspace {
         self.bounce_tab(id, kind, window, cx);
         // What is said of a pane is what its folder says: a project may keep its panes quiet, or have them speak up.
         let settings = self.settings_of_pane(id, cx).notifications;
-        let wanted = settings.enabled
-            && match kind {
-                Kind::Bell => settings.bell,
-                Kind::Message | Kind::Told => settings.programs,
-                Kind::Finished | Kind::Waiting | Kind::Failed => true,
-                // Told by `limit_resume`, which asks for its own switch; it never comes through here.
-                Kind::Reset => settings.limit_reset,
-            };
-        if wanted && !notify::window_active(window) && !watched {
+        let (wanted, toned) = self.told_by_grid(kind, &settings);
+        if (wanted || toned) && !notify::window_active(window) && !watched {
             let note = self.note(id, kind, title, text, cx);
-            cx.emit(WorkspaceEvent::Notify(note));
+            if wanted {
+                cx.emit(WorkspaceEvent::Notify(note.clone()));
+            }
+            if toned {
+                cx.emit(WorkspaceEvent::Tone(note));
+            }
         }
         cx.notify();
     }
@@ -232,12 +232,56 @@ impl Workspace {
         }
     }
 
+    /// Whether a banner is wanted for something of this `kind`, and whether a tone is, by what the folder of the pane says (`settings`).
+    /// What asks, what failed, what finished and what began to work each have a Banner cell and a Sound cell in the notification grid
+    /// (`config::grid`); the bell, a program's own words and a limit that has reset keep the switches they always had, and no tone.
+    pub(super) fn told_by_grid(&self, kind: Kind, settings: &crate::config::NotificationConfig) -> (bool, bool) {
+        use crate::config::grid;
+        match kind.grid_state() {
+            Some(state) => (
+                grid::fires_in(state, grid::Way::Banner, settings, self.config.dock_badge()),
+                grid::tone_in(state, settings, &self.config.notifications),
+            ),
+            None => {
+                let switch = match kind {
+                    Kind::Bell => settings.bell,
+                    Kind::Message | Kind::Told => settings.programs,
+                    // Told by `limit_resume`, which asks for its own switch; it never comes through here.
+                    _ => settings.limit_reset,
+                };
+                (settings.enabled && switch, false)
+            }
+        }
+    }
+
+    /// An agent in a pane began to work. Nothing is wanted of the person, so the pane is not marked as one that wants a look: there is a
+    /// banner or a tone for it only where the Working row of the grid says so, and only while the window is away and the pane is not
+    /// being watched, as for everything else.
+    fn work_began(&mut self, id: PaneId, window: &Window, cx: &mut Context<Self>) {
+        if notify::window_active(window) || self.watched(id, window) {
+            return;
+        }
+        let settings = self.settings_of_pane(id, cx).notifications;
+        let (wanted, toned) = self.told_by_grid(Kind::Working, &settings);
+        if !wanted && !toned {
+            return;
+        }
+        let text = self.pane_says(id, Some(AgentState::Working), cx, |view| view.sentence());
+        let note = self.note(id, Kind::Working, None, Some(text), cx);
+        if wanted {
+            cx.emit(WorkspaceEvent::Notify(note.clone()));
+        }
+        if toned {
+            cx.emit(WorkspaceEvent::Tone(note));
+        }
+    }
+
     /// An agent in a pane said how it is (see `hooks`). Waiting, done and
     /// failing want a look; going on with the work does not.
     pub(super) fn status_changed(
         &mut self,
         id: PaneId,
-        _was: Option<AgentState>,
+        was: Option<AgentState>,
         window: &Window,
         cx: &mut Context<Self>,
     ) {
@@ -269,8 +313,12 @@ impl Workspace {
                     pane.attention = false;
                 }
                 self.report_attention(cx);
+                // The grid's Working row: that work began is told only where a person turned that on, and wants nothing of them.
+                if status.state == AgentState::Working && was != Some(AgentState::Working) {
+                    self.work_began(id, window, cx);
+                }
             }
-            Some(Kind::Bell | Kind::Message | Kind::Reset | Kind::Told) => {}
+            Some(Kind::Bell | Kind::Message | Kind::Reset | Kind::Told | Kind::Working) => {}
         }
         cx.notify();
     }
@@ -287,10 +335,12 @@ impl Workspace {
         // The list of what goes on keeps the tab of a program that ended, until it is seen (`idle_tabs.rs`, `activity_idle`).
         self.idle_finished(id, window, cx);
         let settings = self.settings_of_pane(id, cx).notifications;
-        if !settings.enabled
-            || settings.finished_after == 0
-            || took < Duration::from_secs(settings.finished_after)
-        {
+        if settings.finished_after == 0 || took < Duration::from_secs(settings.finished_after) {
+            return;
+        }
+        // With the banners off a command that ended still has its tone, where a person turned the tone of Done on.
+        let (_, toned) = self.told_by_grid(Kind::Finished, &settings);
+        if !settings.enabled && !toned {
             return;
         }
         let text = format!("Finished after {}", notify::how_long(took));

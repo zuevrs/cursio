@@ -266,7 +266,7 @@ impl Workspace {
             (self.head_name(id, cx), terminal.process.clone(), terminal.exited.is_some() || terminal.lost)
         };
         let tile = mark::head_tile(self.badges(&[id], &self.agents(cx)).first(), process.as_deref());
-        let status = if dead { Some(mark::Status::Failed) } else { tile.status };
+        let status = if dead { Some(mark::Status::Failed) } else { crate::notify::marks::keep(tile.status) };
         let label = SharedString::from(heading.clone());
         let picked_up = probe::named(
             div()

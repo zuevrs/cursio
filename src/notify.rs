@@ -33,6 +33,8 @@ pub enum Kind {
     /// `notify_verb::Pace`) and told the command that it was shown, so the 1 s `GAP` that spaces the other kinds does not apply: a banner that
     /// the command was told of is not dropped here without a word.
     Told,
+    /// A coding agent began to work. Told only where a person turned that on (the grid's Working row); it asks for nothing.
+    Working,
 }
 
 impl Kind {
@@ -45,6 +47,21 @@ impl Kind {
             Kind::Failed => "failed",
             Kind::Reset => "limit-reset",
             Kind::Told => "told",
+            Kind::Working => "working",
+        }
+    }
+
+    /// The row of the notification grid that this kind is told under: what asks is Needs you, what failed is Error, what finished (an agent,
+    /// or a command that ran a while) is Done. The bell, a program's own message and a limit that has reset are not states of an agent: each
+    /// has the switch it always had.
+    pub fn grid_state(self) -> Option<crate::config::grid::State> {
+        use crate::config::grid::State;
+        match self {
+            Kind::Waiting => Some(State::Needs),
+            Kind::Failed => Some(State::Error),
+            Kind::Finished => Some(State::Done),
+            Kind::Working => Some(State::Working),
+            Kind::Bell | Kind::Message | Kind::Reset | Kind::Told => None,
         }
     }
 }
@@ -338,6 +355,17 @@ fn system_dock_bounce() {
 
 fn noop_dock_bounce() {}
 
+/// Plays the tone of a state with the system's sound service. Tests and scripted runs never reach it (`Notifier::new`), and an offscreen
+/// build has no sound to play (`macos::play_tone`).
+fn system_tone(state: crate::config::grid::State) {
+    #[cfg(target_os = "macos")]
+    crate::macos::play_tone(&tone::wav(state));
+    #[cfg(not(target_os = "macos"))]
+    let _ = state;
+}
+
+fn noop_tone(_: crate::config::grid::State) {}
+
 /// `8s`, `2m 14s`, `1h 5m`.
 pub fn how_long(took: Duration) -> String {
     crate::elapsed::took(took)
@@ -455,6 +483,9 @@ pub fn window_active(window: &gpui_kit::Window) -> bool {
 /// How soon a pane may speak again: a program in a loop must not fill the
 /// screen with banners.
 const GAP: Duration = Duration::from_millis(1000);
+
+/// How soon after one tone another may begin, whichever pane it is for.
+const TONE_GAP: Duration = Duration::from_millis(700);
 
 /// The names of the notifications on show. Every one has a name of its own:
 /// the system treats a notification that takes the name of one still in the
@@ -582,6 +613,13 @@ pub struct Notifier {
     /// script: it cannot press a banner of the system, so it presses this one through the same function (`Shell::press_banner`) and
     /// reads what it offered (`Shell::report`).
     last_banner: Option<(String, Offer)>,
+    /// What plays a tone: the system's sound service, or nothing where nothing may be heard.
+    tone_seam: fn(crate::config::grid::State),
+    /// When the last tone began, so that a burst of agents that stop together is one tone and not a chord.
+    last_tone: Option<Instant>,
+    /// How many tones were played, and the state of the last one, for the tests and the scripts.
+    tones: usize,
+    last_tone_state: Option<crate::config::grid::State>,
 }
 
 impl Notifier {
@@ -598,6 +636,10 @@ impl Notifier {
             withdrawn: 0,
             buttons: true,
             last_banner: None,
+            tone_seam: if system && !cfg!(test) { system_tone } else { noop_tone },
+            last_tone: None,
+            tones: 0,
+            last_tone_state: None,
         }
     }
 
@@ -646,6 +688,36 @@ impl Notifier {
         )
     }
 
+    /// Plays the tone of `state` for what happened to the pane of `note`, unless this pane said something a moment ago or any tone began
+    /// within `TONE_GAP` (agents that stop together make one tone). A script has no speaker: it reads the record, which says
+    /// `tone-needs`, `tone-error`, `tone-done` or `tone-working` for each tone that was played. The caller has already asked
+    /// `config::grid::fires` and kept to the quiet rules (the window is away and the pane is not watched). Whether it was played.
+    pub fn tone(&mut self, state: crate::config::grid::State, note: &Note) -> bool {
+        // A pane may play each tone once in `GAP`, and any tone begins no sooner than `TONE_GAP` after the one before it, unless it is for
+        // something that wants the person more (an ask after the beginning of work, a failure after a finish): that is never lost to a
+        // quieter tone that came a moment before it.
+        let tag = format!("{}#tone-{}", note.tag(), state.word());
+        let now = Instant::now();
+        let outranked = self.last_tone_state.is_some_and(|last| state.urgency() < last.urgency());
+        if self.recent.get(&tag).is_some_and(|last| now.saturating_duration_since(*last) < GAP)
+            || (!outranked && self.last_tone.is_some_and(|last| now.saturating_duration_since(last) < TONE_GAP))
+        {
+            return false;
+        }
+        self.recent.insert(tag, now);
+        self.last_tone = Some(now);
+        self.record_as(&format!("tone-{}", state.word()), note);
+        (self.tone_seam)(state);
+        self.tones += 1;
+        self.last_tone_state = Some(state);
+        true
+    }
+
+    /// How many tones were played, and which was the last.
+    pub fn tones(&self) -> (usize, Option<crate::config::grid::State>) {
+        (self.tones, self.last_tone_state)
+    }
+
     /// Says it, unless this pane said something a moment ago. Whether it
     /// was said.
     pub fn deliver(&mut self, note: Note, cx: &mut dyn Poster) -> bool {
@@ -664,15 +736,18 @@ impl Notifier {
     fn deliver_with(&mut self, note: Note, actions: Actions, thread: Option<String>, cx: &mut dyn Poster) -> bool {
         let tag = note.tag();
         let now = Instant::now();
+        // Work that begins has a gap of its own: a banner for it must not use up the pane's gap, or the ask, the failure or the finish that
+        // follows in the same second would be the one that is lost. (The ledger still has one banner on show for each pane: the newest.)
+        let gap_key = if note.kind == Kind::Working { format!("{tag}#working") } else { tag.clone() };
         if note.kind != Kind::Told
             && self
                 .recent
-                .get(&tag)
+                .get(&gap_key)
                 .is_some_and(|last| now.saturating_duration_since(*last) < GAP)
         {
             return false;
         }
-        self.recent.insert(tag.clone(), now);
+        self.recent.insert(gap_key, now);
         self.bounce_if_needed(note.kind);
         self.record(&note);
         // A banner with buttons, or one of a Thread's (which a click can still bring up), is on the ledger whether the system is told or not,
@@ -1240,3 +1315,8 @@ mod limit_buttons_tests;
 mod dock_count_tests;
 #[cfg(test)]
 mod told_tests;
+
+pub mod tone;
+pub mod marks;
+#[cfg(test)]
+mod grid_tests;

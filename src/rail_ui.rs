@@ -321,7 +321,7 @@ fn face_of(agent: &Agent) -> Face {
 /// How an agent stands, as the one mark of its tile. What finished or failed stays on the rail until it is seen, so it is news; an agent that
 /// is muted does not pull the rail open, and carries none.
 fn status_of(agent: &Agent) -> Option<crate::mark::Status> {
-    if agent.is_muted() { None } else { crate::mark::Status::of(agent.look, true) }
+    if agent.is_muted() { None } else { crate::notify::marks::status_of(agent.look, true) }
 }
 
 /// The ring that turns for work, a step at a time: twelve to a turn, one at each `TICK`. Where motion is not wanted (see

@@ -356,8 +356,18 @@ impl Shell {
         for ask in &asks {
             let settings = &self.config.notifications;
             // What waits for the user is told by the queue (`sync_asks`, just below): once, under a name that can be taken away again.
-            if ask.kind != notify::Kind::Waiting && settings.enabled && !notify::window_active(window) && !self.linked(name, cx) {
-                self.notifier.deliver(farwatch::note_of(name, ask), cx);
+            // What failed or finished there is told as the grid says: a banner by its cell, a tone by its own.
+            if ask.kind != notify::Kind::Waiting && !notify::window_active(window) && !self.linked(name, cx) {
+                let Some(state) = ask.kind.grid_state() else {
+                    continue;
+                };
+                let note = farwatch::note_of(name, ask);
+                if crate::config::grid::fires_in(state, crate::config::grid::Way::Banner, settings, self.config.dock_badge()) {
+                    self.notifier.deliver(note.clone(), cx);
+                }
+                if crate::config::grid::tone_in(state, settings, settings) {
+                    self.notifier.tone(state, &note);
+                }
             }
         }
         // The loop waits for what is next; this answer may have made that sooner.
