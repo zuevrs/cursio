@@ -313,3 +313,35 @@ fn the_window_that_the_menu_row_opens_has_the_keyboard_so_the_words_and_escape_a
     press(cx, handle, "escape");
     cx.update_window(handle, |_, _, cx| assert!(view.read(cx).picker_sheet_report(cx).is_none(), "the second puts the window away")).unwrap();
 }
+
+#[gpui_kit::test]
+fn a_session_of_another_folder_that_the_program_refuses_here_has_a_new_tab_button_for_that_very_session(cx: &mut TestAppContext) {
+    // `fix172` t2b: omp cannot open a session of another folder in a running Thread and says so in a note (`omp_rpc::SESSION_OF_ANOTHER_FOLDER`). The window
+    // kept which session the person asked for, so the `New tab` of that note opens that one, where it was made.
+    let _clock = crate::widgets::step_clock_in_test();
+    let (_guard, handle, terminal, view) = omp_thread(cx);
+    let (resumed, _listening) = watch_resumes(&view, cx);
+    let home = omp_home("refused");
+    typed(cx, handle, &view, &home, "/resume");
+    report(cx, handle, &view);
+    press(cx, handle, "tab");
+    press(cx, handle, "down");
+    let lit = report(cx, handle, &view);
+    assert!(lit.contains("lit Work on another project"), "{lit}");
+    forget_told();
+    press(cx, handle, "enter");
+    cx.run_until_parked();
+    assert_eq!(asked_to_open(), ["2026-10-27T08-00-00-000Z_dddd4444.jsonl"], "the program is asked for it by its file");
+    let refusal = "Could not open that session: omp cannot open a session of another folder in this Thread; New tab opens it where it was made";
+    super::message_time::tell(cx, handle, &terminal, &view, vec![Event::Note { text: refusal.into(), bad: true }]);
+    cx.update_window(handle, |_, window, cx| {
+        for _ in 0..4 {
+            view.update(cx, |_, cx| cx.notify());
+            window.render_frame(cx);
+        }
+    })
+    .unwrap();
+    cx.update_window(handle, |_, window, cx| click_on(window, cx, "chat-note-refused-tab")).unwrap();
+    cx.run_until_parked();
+    assert_eq!(*resumed.borrow(), ["dddd4444"], "that very session is opened in a new tab");
+}

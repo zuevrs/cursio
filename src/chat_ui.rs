@@ -948,6 +948,9 @@ pub struct ChatView {
     agent_sheet: Option<agent_sheet::Open>,
     /// The picker over this Thread (omp's sessions, its models), while it is open (see `omp_sheets`).
     picker_sheet: Option<omp_sheets::Open>,
+    /// The session that the window of omp's sessions asked this Thread to open last, with how many rows the Thread had then: a note that says it cannot be
+    /// opened here but a new tab opens it has the button of that tab (see `notes/new_tab.rs`).
+    refused_open: Option<(usize, crate::sessions::Past)>,
     /// When Escape was last pressed in the field of an omp Thread with nothing in it and nothing to stop: a second one soon after opens the
     /// rewind (omp's `doubleEscapeAction`).
     last_escape: Option<Instant>,
@@ -1499,6 +1502,7 @@ impl ChatView {
             omp_sheet: None,
             agent_sheet: None,
             picker_sheet: None,
+            refused_open: None,
             last_escape: None,
             path_offers: Vec::new(),
             states,

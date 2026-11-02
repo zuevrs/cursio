@@ -2913,6 +2913,12 @@ pub fn is_instruction_note(text: &str) -> bool {
     text.contains(" changed after this session began; the agent reads ") && text.ends_with(" only when a session begins")
 }
 
+/// Whether a failure note says that a session cannot be opened in this Thread and that a new tab opens it (`omp_rpc::SESSION_OF_ANOTHER_FOLDER` and
+/// `SESSION_BY_ITS_ID` end that way): the window gives the note the button of that tab (`chat_ui/notes/new_tab.rs`).
+pub fn is_new_tab_note(text: &str) -> bool {
+    text.starts_with("Could not open that session: ") && text.contains("; New tab opens it ")
+}
+
 #[cfg(test)]
 mod hostile_tests;
 
@@ -2957,6 +2963,8 @@ mod turn_rule_tests;
 mod subagent_end_tests;
 #[cfg(test)]
 mod instruction_note_tests;
+#[cfg(test)]
+mod new_tab_note_tests;
 
 #[cfg(test)]
 mod tests {

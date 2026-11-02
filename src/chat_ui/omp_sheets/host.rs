@@ -331,6 +331,8 @@ impl ChatView {
             self.quiet("Stop what the agent is doing, or answer it, and then open another session.", cx);
             return;
         }
+        // Kept for the button of the note that may come back in place of the session (`notes/new_tab.rs`).
+        self.remember_refusal(past, cx);
         if self.tell(&chat::Input::OpenSession { session: resume::id_of(past) }, cx) {
             self.quiet("Opening the session\u{2026}", cx);
         }
