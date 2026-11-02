@@ -22,6 +22,7 @@ mod thoughts_off;
 mod page_fold;
 mod thoughts_and_permissions;
 mod suggested_files;
+mod suggestion_cost;
 mod thread_look;
 mod strip_over;
 mod tool_pictures;
