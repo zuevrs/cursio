@@ -710,8 +710,8 @@ impl Command {
             Command::ChangeOptionKeyBehavior => "Change option key behavior",
             Command::ChangeCursorBlinkInterval => "Change cursor blink interval",
             Command::ToggleExtendedPalette => "Enable extended palette",
-            Command::ToggleActivityIdle => "Toggle idle processes in activity",
-            Command::ToggleEachProcess => "Toggle each process in tabs",
+            Command::ToggleActivityIdle => "Enable idle processes in activity",
+            Command::ToggleEachProcess => "Enable each process in tabs",
         }
     }
 
@@ -724,6 +724,8 @@ impl Command {
             Command::ToggleDensity => "Use comfortable rows",
             Command::TogglePaneStyle => "Use comfortable pane heads",
             Command::ToggleExtendedPalette => "Disable extended palette",
+            Command::ToggleActivityIdle => "Disable idle processes in activity",
+            Command::ToggleEachProcess => "Disable each process in tabs",
             Command::TogglePromptBar => "Disable prompt bar",
             Command::ToggleSecureKeyboardEntry => "Disable secure keyboard entry",
             _ => return None,
@@ -1100,8 +1102,8 @@ impl Command {
             Command::ChangeOptionKeyBehavior => "option key alt meta escape special characters accents left right side auto layout keyboard dead keys sends types terminal",
             Command::ChangeCursorBlinkInterval => "cursor blink interval speed milliseconds ms slow fast custom rate delay time between blinks caret terminal",
             Command::ToggleExtendedPalette => "toggle extended palette 256 colours colors cube greys grays ansi xterm generate palette-generate terminal look theme",
-            Command::ToggleActivityIdle => "idle processes activity eye only what the agents do vertical tabs list program running ended finished quiet seen shell switch",
-            Command::ToggleEachProcess => "each process tabs activity eye vertical list panes busy line under the name agent program running one row for each pane switch",
+            Command::ToggleActivityIdle => "toggle idle processes activity eye only what the agents do vertical tabs list program running ended finished quiet seen shell switch",
+            Command::ToggleEachProcess => "toggle each process tabs activity eye vertical list panes busy line under the name agent program running one row for each pane switch",
         }
     }
 }

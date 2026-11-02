@@ -433,7 +433,9 @@ fn the_palette_command_writes_the_other_of_the_two_and_is_listed_as_on_when_it_i
     cx.update(|cx| workspace.update(cx, |ws, _| ws.config.activity_idle = true));
     cx.update(|cx| workspace.update(cx, |ws, cx| ws.toggle_activity_idle(cx)));
     assert_eq!(says.borrow().last(), Some(&Pick::ActivityIdle(false)), "on is turned off");
-    assert_eq!(Command::ToggleActivityIdle.title(), "Toggle idle processes in activity");
+    // Mended to the new fact (r149): no title starts with `Toggle` (build104 t2, `palette/state_titles_tests.rs`); the row says the state a press goes to.
+    assert_eq!(Command::ToggleActivityIdle.title(), "Enable idle processes in activity");
+    assert_eq!(Command::ToggleActivityIdle.title_while_on(), Some("Disable idle processes in activity"));
     assert!(Command::ALL.contains(&Command::ToggleActivityIdle));
     assert_eq!(Command::ToggleActivityIdle.shortcut(), None, "a command of the palette alone has no key");
 }

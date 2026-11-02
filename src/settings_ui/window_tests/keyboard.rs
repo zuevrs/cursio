@@ -34,7 +34,7 @@ fn tab_goes_from_the_search_to_the_list_of_pages_to_the_file_and_on_to_the_page_
     drawn(cx, handle);
     assert_eq!(keyboard_is(cx, &view), ("settings".to_string(), false), "the window itself has it to begin with");
     let mut walked = Vec::new();
-    for _ in 0..60 {
+    for _ in 0..130 {
         press(cx, handle, "tab");
         walked.push(keyboard_is(cx, &view));
     }
@@ -47,10 +47,11 @@ fn tab_goes_from_the_search_to_the_list_of_pages_to_the_file_and_on_to_the_page_
     // (A button of the library, the menu of the colour scheme for one, is a stop with a ring of its own and no name here.)
     assert!(walked.iter().all(|(name, _)| name != "none"), "the keyboard left the settings: {walked:?}");
     let again = walked[3..].iter().position(|(name, _)| name == "search").expect("round to the first stop") + 3;
-    // Mended to the new fact (build118 t4): the row `Sidebar swipe` is three stops more on this page, and the walk to come round is 47 presses (it was under 40).
-    assert!(again < 60, "round at the end of the page: {again}");
+    // Mended to the new fact twice: build118 t4 (the row `Sidebar swipe` is three stops more on this page: 47 presses to come round, it was under 40) and r149 (build117's five
+    // rows, `Idle processes in activity` to `Tab icon bounce`, are stops of their own on a page that is already long: the walk is longer than 60, so it is given 130).
+    assert!(again < 130, "round at the end of the page: {again}");
     // Shift-Tab goes back along the same way, and from the first stop round to the last, with its ring.
-    assert!(tab_to(cx, handle, &view, "search", 40), "round to the first stop");
+    assert!(tab_to(cx, handle, &view, "search", 130), "round to the first stop");
     press(cx, handle, "tab");
     press(cx, handle, "tab");
     assert_eq!(keyboard_is(cx, &view).0, "open-config");

@@ -22,6 +22,8 @@ fn a_switch_names_the_state_it_goes_to_in_each_state() {
         (Command::ToggleDensity, "Use compact rows", "Use comfortable rows"),
         (Command::TogglePaneStyle, "Use compact pane heads", "Use comfortable pane heads"),
         (Command::ToggleExtendedPalette, "Enable extended palette", "Disable extended palette"),
+        (Command::ToggleActivityIdle, "Enable idle processes in activity", "Disable idle processes in activity"),
+        (Command::ToggleEachProcess, "Enable each process in tabs", "Disable each process in tabs"),
     ] {
         assert_eq!(command.title(), off, "{command:?}: the title is what a press does while the setting is off");
         assert_eq!(command.title_while_on(), Some(on), "{command:?}");
