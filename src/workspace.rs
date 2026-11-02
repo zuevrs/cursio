@@ -388,6 +388,9 @@ mod look_hand_tests;
 mod panel_memory;
 #[cfg(all(test, feature = "offscreen"))]
 mod panel_memory_tests;
+// The keys of the window after the panel beside the panes was used with the mouse (b568).
+#[cfg(all(test, feature = "offscreen"))]
+mod page_keys_tests;
 // A Project's colour: the person picks one of eight and it marks the chip, the group and the left edge of its tabs (`build100_g3`, t3).
 mod project_colour;
 #[cfg(all(test, feature = "offscreen"))]
