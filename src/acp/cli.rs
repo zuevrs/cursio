@@ -910,6 +910,8 @@ pub(crate) fn say_failed_start(out: &mut impl Write, err: &mut impl Write, key: 
     let _ = writeln!(err, "{technical}");
 }
 
+/// The command that a Thread starts its agent with: the one that was configured, and where the Thread goes back to a session, Codex's bridge for Codex and omp's
+/// own `--resume` for omp.
 pub(super) fn command_to_start(options: &Options) -> Vec<String> {
     let command = crate::codex_bridge::wrap(&options.command, options.resume.as_deref());
     match options.resume.as_deref() {
