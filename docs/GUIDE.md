@@ -106,7 +106,7 @@ An Automation is an agent or a command that starts by itself, on a time or on an
 
 ## Look and feel
 
-Change Theme in the palette lists the looks, `theme` in the config follows the system with `"auto"`, and ⇧⌘L switches between light and dark. `glass` lets the desktop show faintly through the window. `ui_scale` sets how big the interface is (85 to 140 per cent) and `density` how tall the rows of the lists are.
+Change Theme in the palette lists the looks, `theme` in the config follows the system with `"auto"`, and ⇧⌘L switches between light and dark. The window has two styles: Classic, solid as it always was, and Glass, which lets the desktop show faintly through the window. Settings, Appearance shows each as a small picture, Change interface style in the palette picks one, and `interface_style` in the config says which (the older key `glass` still works). `ui_scale` sets how big the interface is (85 to 140 per cent) and `density` how tall the rows of the lists are.
 
 Settings, Terminal, *Import from another terminal* (or `cursio import`) brings along, from Ghostty, WezTerm, iTerm2, Alacritty or Terminal.app, the font and its size, the colours, how much is kept above the screen, the Option key and copy on select. The colours become a look of Cursio's own, called "Imported: ...", chosen at once and kept as a file in `schemes/` beside the config. What does not come, such as key bindings, is listed with the reason. Before anything is written the config is copied to `config.toml.cursio-backup-TIME`, and *Undo import* (or `cursio import --undo`) puts it back.
 

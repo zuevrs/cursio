@@ -102,7 +102,7 @@ fn a_key_that_is_not_on_the_list_is_ignored_told_and_kept_in_the_file() {
         assert!(line.contains("chat_tools") && line.contains("notifications.bell"), "the line says what a project can change: {line}");
     }
     // A change that has nothing to do with it leaves every word of the table where it was.
-    let after = config_edit::apply(&text, &Pick::Glass(true).changes()).unwrap();
+    let after = config_edit::apply(&text, &Pick::InterfaceStyle(InterfaceStyle::Glass).changes()).unwrap();
     let header = format!("[projects.\"{named}\"]");
     for kept in ["theme = \"light\"      # not for a project", "font = { size = 30 }", "dock_badge = false", header.as_str()] {
         assert!(after.contains(kept), "{kept}\n{after}");
@@ -321,7 +321,7 @@ fn a_folder_that_is_gone_keeps_its_table_and_nothing_shows_it() {
     assert_eq!(config.for_folder(&base), config.general_view());
     assert_eq!(config.for_folder(&base.join("moved-elsewhere")), config.general_view());
     // The table is in the file after a change of something else, and after a change for another project.
-    let after = config_edit::apply(&text, &Pick::Glass(true).changes()).unwrap();
+    let after = config_edit::apply(&text, &Pick::InterfaceStyle(InterfaceStyle::Glass).changes()).unwrap();
     assert!(after.contains(&format!("[projects.\"{}\"]\nchat_tools = \"read\"", said(&gone))), "{after}");
     let after = config_edit::apply(&after, &Pick::Checkpoints(false).changes_for(&said(&base))).unwrap();
     assert!(after.contains(&format!("[projects.\"{}\"]\nchat_tools = \"read\"", said(&gone))), "{after}");
@@ -366,7 +366,7 @@ fn what_is_written_for_a_project_goes_in_its_own_table_and_a_reset_leaves_the_fi
 fn a_project_is_written_only_for_a_pick_of_a_key_that_may_differ_and_a_table_that_is_not_a_table_is_a_refusal() {
     // A pick of a setting that no project may say writes nothing for a project.
     assert!(Pick::Theme(ThemeChoice::Dark).changes_for("/x").is_empty());
-    assert!(Pick::Glass(true).changes_for("/x").is_empty());
+    assert!(Pick::InterfaceStyle(InterfaceStyle::Glass).changes_for("/x").is_empty());
     for pick in [Pick::Notifications(false), Pick::NotifyBell(false), Pick::NotifyPrograms(false), Pick::NotifyFinished(30), Pick::NotifyQuiet(0), Pick::Checkpoints(true), Pick::ChatTools(ChatTools::Read), Pick::DefaultChatAgent("Mine".into())] {
         assert_eq!(pick.changes_for("/x").len(), pick.changes().len(), "{pick:?}");
     }

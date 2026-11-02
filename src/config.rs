@@ -1649,6 +1649,82 @@ impl SidebarSwipe {
             SidebarSwipe::Always => "always",
         }
     }
+
+/// Which of the two looks of the window is worn (`interface_style`, build119): `classic`, the look Cursio always had with solid panels and
+/// controls, or `glass`, where the desktop shows faintly through the strip, the sidebar, the panels and the panes and the controls are
+/// lighter washes on it (the numbers are one table, `glass_style.rs`). Classic is what a fresh install wears. The key `glass` of the first
+/// translucent window says the same thing as a yes or a no and is kept equal to this one (`settled`): a file with only `glass = true` is read
+/// as `glass`, a file with both keys that disagree is read as the style key says.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum InterfaceStyle {
+    #[default]
+    Classic,
+    Glass,
+}
+
+impl InterfaceStyle {
+    /// The two, in the order they are shown: the one that is new first.
+    pub const ALL: [InterfaceStyle; 2] = [InterfaceStyle::Glass, InterfaceStyle::Classic];
+
+    /// The word the file has for it.
+    pub fn word(self) -> &'static str {
+        match self {
+            InterfaceStyle::Classic => "classic",
+            InterfaceStyle::Glass => "glass",
+        }
+    }
+
+    /// The name a person reads for it, in the palette and in the settings.
+    pub fn name(self) -> &'static str {
+        match self {
+            InterfaceStyle::Classic => "Classic",
+            InterfaceStyle::Glass => "Glass",
+        }
+    }
+
+    /// The style a word of the file names: exactly the two words, as the reader takes them. None for any other.
+    pub fn from_word(word: &str) -> Option<InterfaceStyle> {
+        InterfaceStyle::ALL.into_iter().find(|style| style.word() == word)
+    }
+
+    /// The style the old key `glass` says.
+    pub fn of_glass(glass: bool) -> InterfaceStyle {
+        if glass { InterfaceStyle::Glass } else { InterfaceStyle::Classic }
+    }
+
+    /// Whether it is the style the old key `glass` calls on.
+    pub fn is_glass(self) -> bool {
+        self == InterfaceStyle::Glass
+    }
+}
+
+/// The style a file means, from the two keys that can name it, and the one line that says so when they disagree. The style key wins: it is
+/// the newer word and the one the window writes (with `glass` beside it, equal). With neither the style is Classic; with only `glass` it is
+/// what `glass` says. A style word that is none of the two is no style (the lenient reader left it out and said so), so `glass` decides.
+fn choose_style(style: Option<InterfaceStyle>, glass: Option<bool>) -> (InterfaceStyle, Option<String>) {
+    match (style, glass) {
+        (Some(style), Some(glass)) if InterfaceStyle::of_glass(glass) != style => (
+            style,
+            Some(format!(
+                "config: interface_style = \"{}\" and glass = {glass} disagree; interface_style is used, so the window is {}",
+                style.word(),
+                style.name()
+            )),
+        ),
+        (Some(style), _) => (style, None),
+        (None, Some(glass)) => (InterfaceStyle::of_glass(glass), None),
+        (None, None) => (InterfaceStyle::Classic, None),
+    }
+}
+
+/// What the text of a file says of the two keys, read from the file itself and not from the two fields: whether a key was there is
+/// what the choice is made on (`choose_style`), and a field that serde left at its default cannot say that.
+fn style_in(text: &str) -> (InterfaceStyle, Option<String>) {
+    let table = text.parse::<toml::Table>().unwrap_or_default();
+    let style = table.get("interface_style").and_then(toml::Value::as_str).and_then(InterfaceStyle::from_word);
+    let glass = table.get("glass").and_then(toml::Value::as_bool);
+    choose_style(style, glass)
 }
 
 /// Which edge of the screen the rail is on.
@@ -2557,7 +2633,8 @@ fn cut_out_of(items: &mut toml::de::DeArray<'_>, span: &std::ops::Range<usize>, 
 #[serde(default)]
 pub struct Config {
     pub theme: ThemeChoice,
-    /// Whether the desktop shows faintly through the window (macOS).
+    /// Whether the desktop shows faintly through the window (macOS). The first form of what `interface_style` says: the two are kept equal
+    /// (`Config::settled`), and a file that has only this one is read as the style it names.
     pub glass: bool,
     /// `horizontal` (a strip of tabs along the top, as it always was) or `vertical` (the sidebar).
     pub tabs: TabsLayout,
@@ -2837,6 +2914,9 @@ pub struct Config {
     /// Whether the icon of a tab that is not in front hops once when its agent ends its turn or asks (`build117`, t7; `workspace/tab_bounce.rs`): a rise
     /// of 3 points over 0.3 s, at most once in ten seconds for a tab, never where motion is not wanted. Off unless the file says on.
     pub tab_bounce: bool,
+    /// `classic` or `glass`: which of the two looks of the window is worn. A file that does not say it is read from `glass`; `glass` is kept
+    /// equal to it, so the older key still works in both directions.
+    pub interface_style: InterfaceStyle,
 }
 
 impl Config {
@@ -3002,6 +3082,7 @@ impl Default for Config {
             shell_icons: ShellIcons::default(),
             tab_numbers: false,
             tab_bounce: false,
+            interface_style: InterfaceStyle::Classic,
         }
     }
 }
@@ -3241,6 +3322,13 @@ impl Config {
         config.keys.prefix = config.keymap_prefix.clone();
         config.font.settle();
         config.font.family_named = names_a_family(text);
+        // The two keys of the style are made one: the style's own word wins, and one line says it when `glass` said otherwise.
+        let (style, disagree) = style_in(text);
+        config.interface_style = style;
+        config.glass = style.is_glass();
+        if let Some(line) = disagree {
+            note!("{line}");
+        }
         config.ui_scale = UiScale::snapped(i64::from(config.ui_scale.0));
         config.terminal.scrollback = config.terminal.scrollback.min(100_000);
         config.terminal.scrollback_saved = config.terminal.scrollback_saved.min(crate::scrollsave::MOST_LINES);
@@ -3437,6 +3525,15 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # and the dividers are firmer while it asks for Increase contrast (both are read
 # when Cursio starts).
 # glass = false
+
+# Which of the two looks the window wears: "classic" (solid panels and controls, as Cursio
+# always looked) or "glass" (the desktop shows faintly through the strip, the sidebar, the
+# panels and the panes, and the controls are lighter washes on it). The palette's Change
+# interface style and the first row of Settings, Appearance write this key and glass
+# together, equal. A file with only glass is read as the style it names; when both are
+# there and disagree, this key is used. Reduce transparency makes the window Classic
+# until the system stops asking for it.
+# interface_style = "classic"
 
 # Whether the window moves less: "auto" follows System Settings (Accessibility,
 # Display, Reduce motion), "on" and "off" are Cursio's own word over it. Read
@@ -7074,3 +7171,6 @@ mod grid_tests;
 
 #[cfg(test)]
 mod dock_number_tests;
+
+#[cfg(test)]
+mod interface_style_tests;

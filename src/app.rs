@@ -168,7 +168,7 @@ pub fn run() {
             .or_else(|| picked(state.appearance.clone().filter(|_| session.persistent())))
             .unwrap_or(config.theme)
             .scheme_in(system, config.theme_pair());
-        let glass = access::glass_on(config.glass);
+        let glass = access::glass_on(config.interface_style.is_glass());
         let look = theme::Theme::from_scheme(scheme);
         theme::apply_component_theme(&if glass { look.glassy() } else { look }, cx);
         controls::tune(cx);
@@ -195,7 +195,7 @@ pub fn run() {
             focus: !scripted,
             show: true,
             kind: WindowKind::Normal,
-            window_background: if glass {
+            window_background: if glass && theme::glass_blurs() {
                 WindowBackgroundAppearance::Blurred
             } else {
                 WindowBackgroundAppearance::Transparent

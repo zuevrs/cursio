@@ -458,6 +458,8 @@ mod setting_commands;
 // What those commands do through the real keys of the palette, and with two windows (`build106`, t3).
 #[cfg(all(test, feature = "offscreen"))]
 mod setting_commands_tests;
+// The two interface styles in the window: the page of two names, the pick, `Toggle Glass` (`build119` t1).
+mod interface_style_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};

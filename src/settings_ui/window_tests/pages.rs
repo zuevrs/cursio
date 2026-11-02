@@ -171,7 +171,8 @@ fn what_the_scripts_click_on_the_appearance_page_is_where_they_look_for_it(cx: &
     let boxes = drawn(cx, handle);
     let body = boxes.at("settings-body");
     const PAGE_AT_700: f32 = 543.0;
-    for name in ["theme-light", "theme-picker", "glass", "ui-scale-up", "density-compact", "density-comfortable"] {
+    // `glass` (the switch of the translucent window) is `interface-style-glass` and `interface-style-classic` since build119.
+    for name in ["theme-light", "theme-picker", "interface-style-glass", "interface-style-classic", "ui-scale-up", "density-compact", "density-comfortable"] {
         let seen = boxes.at(name).bottom() - body.y;
         assert!(seen <= PAGE_AT_700, "{name} ends {seen} down the page; a page of 543 shows no more");
     }

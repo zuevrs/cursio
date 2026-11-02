@@ -1428,10 +1428,10 @@ impl Shell {
             // the one of the side the system is on.
             self.system_look_changed(window, cx);
         }
-        if new.glass != old.glass {
+        if new.interface_style != old.interface_style {
             for machine in &self.list {
                 if let Slot::Ready { workspace, .. } = &machine.slot {
-                    workspace.update(cx, |workspace, cx| workspace.set_glass(new.glass, window, cx));
+                    workspace.update(cx, |workspace, cx| workspace.set_interface_style(new.interface_style, window, cx));
                 }
             }
         }

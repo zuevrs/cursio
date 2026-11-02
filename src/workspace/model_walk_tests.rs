@@ -191,6 +191,8 @@ fn part_of(command: Command) -> Part {
         ActualSize => Part::In(2),
         ToggleAppearance => Part::In(1),
         ToggleGlass => Part::In(1),
+        // A page of two names: the palette shows it, and a pick wears the style and asks the shell to write it.
+        ChangeInterfaceStyle => Part::In(1),
         VerticalTabs => Part::In(3),
         HorizontalTabs => Part::In(3),
         // What the pane in front does with its own screen: the window only passes it on.

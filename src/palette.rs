@@ -394,6 +394,8 @@ pub enum Command {
     /// A tab of the list of what goes on with several busy panes has a line for each of them, or is one row again: the switch of Settings,
     /// Rail, saved the same way (`activity_each_process`, `build117`, t2).
     ToggleEachProcess,
+    /// The two interface styles, Glass and Classic, as a page of two names with the one in use marked (`interface_style`, build119).
+    ChangeInterfaceStyle,
 }
 
 impl Command {
@@ -444,6 +446,7 @@ impl Command {
         Command::ToggleAppearance,
         Command::ChangeTheme,
         Command::ToggleGlass,
+        Command::ChangeInterfaceStyle,
         Command::Bigger,
         Command::Smaller,
         Command::ActualSize,
@@ -716,6 +719,7 @@ impl Command {
             Command::ToggleExtendedPalette => "Enable extended palette",
             Command::ToggleActivityIdle => "Enable idle processes in activity",
             Command::ToggleEachProcess => "Enable each process in tabs",
+            Command::ChangeInterfaceStyle => "Change interface style...",
         }
     }
 
@@ -844,6 +848,7 @@ impl Command {
             | Command::MarkAgent
             | Command::ChangeTheme
             | Command::ToggleGlass
+            | Command::ChangeInterfaceStyle
             | Command::OpenSettings
             | Command::OpenWelcome
             | Command::AddComputer
@@ -934,6 +939,7 @@ impl Command {
         matches!(
             self,
             Command::ChangeTheme
+                | Command::ChangeInterfaceStyle
                 | Command::GoToTab
                 | Command::GoToSession
                 | Command::History
@@ -1124,6 +1130,7 @@ impl Command {
             Command::ToggleExtendedPalette => "toggle extended palette 256 colours colors cube greys grays ansi xterm generate palette-generate terminal look theme",
             Command::ToggleActivityIdle => "toggle idle processes activity eye only what the agents do vertical tabs list program running ended finished quiet seen shell switch",
             Command::ToggleEachProcess => "toggle each process tabs activity eye vertical list panes busy line under the name agent program running one row for each pane switch",
+            Command::ChangeInterfaceStyle => "interface style look glass classic translucent transparent solid frosted blur see through desktop vibrancy window panels sidebar controls appearance",
         }
     }
 }
@@ -1197,6 +1204,8 @@ pub enum Choice {
     Switch { chat: bool },
     /// Dress the window in the scheme with this id.
     Scheme(&'static str),
+    /// Put the window in this interface style (`Command::ChangeInterfaceStyle`).
+    Style(crate::config::InterfaceStyle),
     /// Go back to this session of an agent: what the card's row of it does.
     Session(crate::sessions::Past),
     /// A file of the project: its name goes on the line of the pane.
@@ -1257,6 +1266,7 @@ impl Choice {
             Choice::History(_) => Kind::History,
             Choice::Words(_) => Kind::Words,
             Choice::Scheme(_)
+            | Choice::Style(_)
             | Choice::More { .. }
             | Choice::Prefix(_)
             | Choice::Closed(_)
@@ -1565,6 +1575,27 @@ impl Entry {
             urgent: false,
             tint: None,
             show: Show::Nothing,
+            copy: None,
+        }
+    }
+
+    /// One of the two interface styles, as the page of them lists it: its name, one line of what it is, and a tick when it is the one worn.
+    pub fn style(style: crate::config::InterfaceStyle, worn: bool) -> Entry {
+        use crate::config::InterfaceStyle;
+        Entry {
+            choice: Choice::Style(style),
+            title: style.name().to_string(),
+            detail: Some(
+                match style {
+                    InterfaceStyle::Glass => "The desktop shows faintly through the window",
+                    InterfaceStyle::Classic => "Solid panels and controls, as Cursio always looked",
+                }
+                .to_string(),
+            ),
+            keywords: format!("interface style look {} translucent transparent solid frosted blur", style.word()),
+            urgent: false,
+            tint: None,
+            show: if worn { Show::On } else { Show::Nothing },
             copy: None,
         }
     }
@@ -1946,6 +1977,8 @@ pub struct Palette {
     groups: usize,
     /// What the rows of some agents say when the pointer rests on them (`with_tips`).
     tips: Vec<RowTip>,
+    /// Set when the entries are the two interface styles (`Palette::styles`): the one worn is ticked by its row's own `Show::On`.
+    styles: bool,
     _subscription: Subscription,
     /// What hears the Tab key before any key binding does (`tab_taken`): it lives as long as the palette.
     _tab: Subscription,
@@ -2096,6 +2129,17 @@ impl Palette {
         palette
     }
 
+    /// A palette of the two interface styles, on the one that is worn: a page of two names, the one in use ticked. Picking one is
+    /// `PaletteEvent::Run` with `Choice::Style`; nothing is tried on while the keys move, as the schemes are (a style is a bigger step).
+    pub fn styles(entries: Vec<Entry>, worn: crate::config::InterfaceStyle, theme: Theme, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let mut palette = Self::build(entries, "Select Interface Style...", None, None, theme, window, cx);
+        palette.styles = true;
+        if let Some(at) = palette.rows.iter().position(|row| row.entry.choice == Choice::Style(worn)) {
+            palette.selected = at;
+        }
+        palette
+    }
+
     /// A palette of the commands that were run before, newest first. `nothing`
     /// is what is said when there are none, and why.
     pub fn history(
@@ -2178,6 +2222,7 @@ impl Palette {
             way: None,
             groups: 0,
             tips: Vec::new(),
+            styles: false,
             _subscription: subscription,
             _tab: tab,
         };
@@ -2257,6 +2302,8 @@ impl Palette {
                 "tabs"
             } else if self.themes.is_some() {
                 "themes"
+            } else if self.styles {
+                "styles"
             } else {
                 "everything"
             },
@@ -2297,6 +2344,7 @@ impl Palette {
                     Some(detail),
                 ) => format!("  [{detail}]"),
                 (Choice::Scheme(id), _) => format!("  [{id}{}]", if self.themes == Some(id) { ", in use" } else { "" }),
+                (Choice::Style(style), _) => format!("  [{}{}]", style.word(), if entry.show == Show::On { ", in use" } else { "" }),
                 _ => String::new(),
             };
             out.push_str(&format!("  {} {}{how}\n", if ix == self.selected { ">" } else { " " }, entry.title));
@@ -2423,6 +2471,8 @@ impl Palette {
                         current: self.themes == Some(*id),
                         custom: (self.themes.is_some() && !id.is_empty() && schemes::is_custom(id)).then_some(*id),
                     },
+                    // The tick of the style that is worn is the row's own: the same mark a mode that is on has.
+                    Choice::Style(_) => Trailing::Command { show: entry.show.clone(), keys: None, chevron: false },
                     _ => Trailing::None,
                 };
                 let (detail, detail_ranges) = drawn_detail(entry, &row.matched_detail);
@@ -2874,6 +2924,7 @@ fn probe_name(choice: &Choice, counts: &mut HashMap<&'static str, usize>) -> Str
         Choice::Command(Command::NextArea) => return "focus-next-area".to_string(),
         Choice::Command(Command::PreviousArea) => return "focus-previous-area".to_string(),
         Choice::Scheme(_) => "scheme",
+        Choice::Style(_) => "style",
         Choice::Closed(_) => "closed",
         Choice::Prompt(_) => "prompt",
         Choice::Schedule(_) => "schedule",
@@ -3104,6 +3155,7 @@ fn icon_for(choice: &Choice) -> &'static str {
         Choice::Project(_) => assets::FOLDER,
         // A scheme is drawn as its colours (`Swatch`), not with an icon.
         Choice::Scheme(_) => assets::ZAP,
+        Choice::Style(_) => assets::SETTINGS,
         Choice::Session(past) => crate::mark::auto_logo(past.product.key()).unwrap_or(assets::BOT),
         Choice::Words(hit) => crate::mark::auto_logo(hit.product.key()).unwrap_or(assets::BOT),
         Choice::File(_) => assets::FILE,
@@ -3692,6 +3744,8 @@ impl Render for Palette {
         // What the field says it is for besides what is typed: the scheme picker, or what a prefix narrowed the search to.
         let chip = if themes {
             Some("Theme")
+        } else if self.styles {
+            Some("Style")
         } else if self.narrow != Narrow::All {
             Some(self.narrow.name())
         } else {
@@ -4399,7 +4453,8 @@ mod tests {
         // Eleven since `Open file at revision...` (`build100_g3`, t5): it shows the revisions of a file to pick from.
         // Twelve since r142: build104 t2 added `Change keybinding...` (it shows a list of the commands to pick from) on a main that
         // already had the line above, and each of the two took the count one up, so the merge is the first place where both stand.
-        assert_eq!(lists.len(), 12);
+        // Thirteen since build119, t1: `Change interface style...` shows the two styles, Glass and Classic, to pick from.
+        assert_eq!(lists.len(), 13);
         for command in [
             Command::GoToTab,
             Command::GoToSession,
@@ -4413,6 +4468,7 @@ mod tests {
             Command::NewChatWith,
             Command::OpenFileAtRevision,
             Command::ChangeKeybinding,
+            Command::ChangeInterfaceStyle,
         ] {
             assert!(lists.contains(&command), "{command:?}");
         }

@@ -3477,9 +3477,9 @@ impl SettingsView {
                     None,
                 ),
                 (
-                    "Translucent window",
-                    if crate::theme::glass_supported() { String::new() } else { "Blurs the desktop behind the window".to_string() },
-                    "glass blur transparent translucent frosted vibrancy desktop see through contrast text",
+                    "Interface style",
+                    if crate::theme::glass_supported() { String::new() } else { "Glass blurs the desktop behind the window".to_string() },
+                    terminal_page::INTERFACE_STYLE_WORDS,
                     None,
                 ),
                 ("Tabs", String::new(), "vertical horizontal sidebar side top strip list agents layout where every tab says how its agent is", None),
