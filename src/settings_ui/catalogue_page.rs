@@ -16,6 +16,7 @@ use std::collections::VecDeque;
 use std::sync::Mutex;
 
 pub(super) mod account_row;
+pub(super) mod find;
 pub(super) mod more;
 pub(super) mod rows;
 
@@ -67,6 +68,8 @@ pub(super) struct CataloguePage {
     sure: Option<String>,
     /// The form of a new account of an agent, and what the accounts of the panels said last.
     accounts: account_row::Accounts,
+    /// `Find an agent`, the card under the list that reads the official registry when a person opens it.
+    pub(in crate::settings_ui) find: find::Find,
 }
 
 fn field(hint: &'static str, theme: Theme, window: &mut Window, cx: &mut Context<SettingsView>) -> Entity<Field> {
@@ -111,6 +114,7 @@ impl CataloguePage {
             note: None,
             sure: None,
             accounts: account_row::Accounts::new(theme, window, cx),
+            find: find::Find::new(theme, window, cx),
         };
         page.refresh(config);
         page
@@ -137,9 +141,10 @@ impl CataloguePage {
         [&self.name, &self.line, &self.env]
     }
 
-    /// Every field of the page, for the theme to be told of: the form of an agent of your own and the name of a new account.
-    pub(super) fn themed_fields(&self) -> [&Entity<Field>; 4] {
-        [&self.name, &self.line, &self.env, &self.accounts.name]
+    /// Every field of the page, for the theme to be told of: the form of an agent of your own, the name of a new account and the search of
+    /// `Find an agent`.
+    pub(super) fn themed_fields(&self) -> [&Entity<Field>; 5] {
+        [&self.name, &self.line, &self.env, &self.accounts.name, &self.find.search]
     }
 
     pub(super) fn entry(&self, id: &str) -> Option<&Entry> {
@@ -419,6 +424,10 @@ impl SettingsView {
             self.account_submit(window, cx);
             return;
         }
+        // Return in the search of `Find an agent` is nothing: only the form's own Add saves, and a row's Add only fills the form.
+        if self.find_has_keyboard(window, cx) {
+            return;
+        }
         let (name, line, env) = self.catalogue_form_texts(cx);
         match catalogue::from_form(&name, &line, &env, &self.catalogue.merged.entries) {
             Err(why) => {
@@ -436,13 +445,18 @@ impl SettingsView {
 
     /// Whether the keyboard is in a field of the form.
     pub(super) fn catalogue_has_keyboard(&self, window: &Window, cx: &App) -> bool {
-        self.account_has_keyboard(window, cx) || self.catalogue.adding && self.catalogue.fields().into_iter().any(|field| field.read(cx).focus.is_focused(window))
+        self.account_has_keyboard(window, cx)
+            || self.find_has_keyboard(window, cx)
+            || self.catalogue.adding && self.catalogue.fields().into_iter().any(|field| field.read(cx).focus.is_focused(window))
     }
 
     /// Escape in a field of the form empties it; with nothing in it, it is for the settings.
     pub(super) fn catalogue_escape(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if self.account_has_keyboard(window, cx) {
             return self.account_escape(window, cx);
+        }
+        if self.find_has_keyboard(window, cx) {
+            return self.find_escape(window, cx);
         }
         let typed = self.catalogue.fields().into_iter().find(|field| field.read(cx).focus.is_focused(window) && !field.read(cx).text().is_empty()).cloned();
         let Some(field) = typed else { return false };
@@ -453,8 +467,8 @@ impl SettingsView {
 
     /// Tab goes to the next field of the form, and Shift-Tab to the one before it.
     pub(super) fn catalogue_tab(&mut self, back: bool, window: &mut Window, cx: &mut Context<Self>) {
-        // The name of a new account is the one field of its form: Tab stays in it.
-        if self.account_has_keyboard(window, cx) {
+        // The name of a new account is the one field of its form, and the search of `Find an agent` is one field alone: Tab stays in them.
+        if self.account_has_keyboard(window, cx) || self.find_has_keyboard(window, cx) {
             return;
         }
         let fields = self.catalogue.fields();
@@ -464,11 +478,15 @@ impl SettingsView {
         window.focus(&focus, cx);
     }
 
-    /// Types into a field of the form: `name`, `line` or `env`; or, `account`, into the name of a new account.
+    /// Types into a field of the form: `name`, `line` or `env`; or, `account`, into the name of a new account; or, `find`, into the search of
+    /// `Find an agent`.
     pub fn type_catalogue(&mut self, which: &str, text: &str, window: &mut Window, cx: &mut Context<Self>) {
-        // A field is typed in where it is seen: its fold is open.
-        self.open_more();
+        // A field is typed in where it is seen: its fold is open (the search of `Find an agent` is under the list and not in the fold).
+        if which != "find" {
+            self.open_more();
+        }
         let field = match which {
+            "find" => &self.catalogue.find.search,
             "line" => &self.catalogue.line,
             "env" => &self.catalogue.env,
             "account" => &self.catalogue.accounts.name,
@@ -577,6 +595,7 @@ impl SettingsView {
         if page.sure.is_some() {
             out.push_str("  catalogue remove: waiting for the second press\n");
         }
+        out.push_str(&self.find_describe(cx));
         if page.adding {
             let (name, line, env) = self.catalogue_form_texts(cx);
             out.push_str(&format!("  catalogue form: name {name:?}, line {line:?}, env {env:?}\n"));
@@ -623,6 +642,7 @@ impl SettingsView {
         }
         items.push(Item::About(rows::SENTENCE));
         items.push(Item::Card { label: AGENT_LIST, words: AGENT_LIST_WORDS, body: self.agent_list(window, cx).into_any_element() });
+        items.push(Item::Card { label: find::FIND_AGENT, words: find::FIND_AGENT_WORDS, body: self.find_card(window, cx).into_any_element() });
         items
     }
 

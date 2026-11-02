@@ -54,8 +54,9 @@ fn stands(said: &str) -> Vec<&str> {
 
 /// The controls that a person can press on the page as it is drawn, by the way the design counted them: what is named and is not the
 /// window's own (the pages, the search, the close button, and since build104 t3 the head's Back and Forward: the page's count is what it was, so the
-/// two are added to the window's names and the numbers 15 and 11 are not loosened), a card or a heading, or words (the word of a row, the two quiet
-/// sentences, the reason that a check failed).
+/// two are added to the window's names and the numbers 15 and 11 are not loosened), a card or a heading (the cards `agent-list` and `agents-find`),
+/// or words (the word of a row, the two quiet sentences, the reason that a check failed). Since build122 the card `Find an agent` is on the page and
+/// its one button at rest, `agents-find-open`, is a control the page did not have: the numbers are 16 and 12, each one more, and no other name is added.
 fn controls_of(boxes: &Drawn) -> Vec<&str> {
     const WORDS: [&str; 2] = ["agents-not-installed", "agents-other-computers"];
     const WINDOW: [&str; 7] = ["search", "settings-search", "settings-close", "open-config", "settings-body", "settings-back", "settings-forward"];
@@ -65,7 +66,7 @@ fn controls_of(boxes: &Drawn) -> Vec<&str> {
         .0
         .keys()
         .map(String::as_str)
-        .filter(|name| *name != "agent-list" && !WORDS.contains(name) && !WINDOW.contains(name) && !PREFIXES.iter().any(|prefix| name.starts_with(prefix)))
+        .filter(|name| *name != "agent-list" && *name != "agents-find" && !WORDS.contains(name) && !WINDOW.contains(name) && !PREFIXES.iter().any(|prefix| name.starts_with(prefix)))
         .collect()
 }
 
@@ -307,18 +308,18 @@ fn under_the_card_are_two_quiet_lines_one_for_the_agents_that_are_not_installed_
 }
 
 /// The two numbers of the design (`design6_settings_calm/work/counts.md`): the mixed page was 66 controls and is 15, the page with
-/// everything ready was 65 and is 11.
+/// everything ready was 65 and is 11. Mended to the NEW fact by build122 (the card `Find an agent` has one button, Open, at rest): 16 and 12.
 #[gpui_kit::test]
-fn the_mixed_page_has_fifteen_controls_at_rest_and_the_page_with_everything_ready_eleven(cx: &mut TestAppContext) {
+fn the_mixed_page_has_sixteen_controls_at_rest_and_the_page_with_everything_ready_twelve(cx: &mut TestAppContext) {
     let home = home_of("counts");
     {
         let (_guard, handle, view) = mixed(cx, &with_a_computer(), &home);
         let boxes = drawn(cx, handle);
         let controls = controls_of(&boxes);
-        // Five rows, five chevrons, the two buttons (Set up, Sign in), Show, Computers and the line of More.
+        // Five rows, five chevrons, the two buttons (Set up, Sign in), Show, Computers, the line of More and, since build122, Open of `Find an agent`.
         let seen = said(cx, &view);
-        assert_eq!(controls.len(), 15, "{controls:?}\n{}", seen.lines().filter(|line| line.contains("stand ") || line.contains("agent pi")).collect::<Vec<_>>().join("\n"));
-        for name in ["setup-claude-code", "catalogue-signin-codex", "catalogue-all", "agents-open-computers", "settings-advanced-agents"] {
+        assert_eq!(controls.len(), 16, "{controls:?}\n{}", seen.lines().filter(|line| line.contains("stand ") || line.contains("agent pi")).collect::<Vec<_>>().join("\n"));
+        for name in ["setup-claude-code", "catalogue-signin-codex", "catalogue-all", "agents-open-computers", "settings-advanced-agents", "agents-find-open"] {
             assert!(controls.contains(&name), "{name}: {controls:?}");
         }
     }
@@ -331,7 +332,7 @@ fn the_mixed_page_has_fifteen_controls_at_rest_and_the_page_with_everything_read
         put_in(cx, handle, &view, agents.into_iter().zip([State::Ready, State::Ready, State::Ready, State::Found, State::NotFound]).collect(), &home);
         let boxes = drawn(cx, handle);
         let controls = controls_of(&boxes);
-        assert_eq!(controls.len(), 11, "{controls:?}");
+        assert_eq!(controls.len(), 12, "{controls:?}");
     }
     let _ = std::fs::remove_dir_all(&home);
 }
