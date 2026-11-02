@@ -615,6 +615,9 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
 
     cx.spawn(async move |cx| {
         let mut feed = serve::Feed::new(&script);
+        // A golden run has a pointer of its own, where the script put it, and asks for no window the old screen could not give (`golden_run`, b625).
+        let golden = golden_run::golden_run();
+        let mut pointer = golden_run::Pointer::new(golden_run::pointer_start());
         while let Some(line) = feed.next(cx).await {
             let line = line.trim_end();
             if line.is_empty() || line.starts_with('#') {
@@ -650,6 +653,9 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
             // is locked) is not asked for frames, and without one nothing is
             // laid out: no pane learns its size, no key finds its target.
             // So every step starts from a frame that is drawn on demand.
+            if golden {
+                keep_the_pointer(&mut pointer, command, &window, cx);
+            }
             if command != "bench" && !bench_active() {
                 flush_terminals(&shell, cx);
                 draw_now(&window, cx);
@@ -1957,8 +1963,10 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                 "resize" => {
                     let at = numbers(rest);
                     if at.len() >= 2 {
+                        // In a golden run no taller than the old screen's visible height: see `golden_run`.
+                        let (width, height) = golden_run::golden_size(golden, at[0], at[1]);
                         let _ = window.update(cx, |_, window, _| {
-                            window.resize(gpui_kit::size(px(at[0]), px(at[1])));
+                            window.resize(gpui_kit::size(px(width), px(height)));
                         });
                     }
                 }
@@ -2448,6 +2456,31 @@ fn draw_now(window: &AnyWindowHandle, cx: &mut gpui_kit::AsyncApp) {
         needed.clear(cx);
         #[cfg(feature = "offscreen")]
         record_bench_frame(began.elapsed(), thread_cpu_ms() - cpu_began);
+    });
+}
+
+/// Before a golden run's step runs: the pointer is put back where the run means it to be when GPUI has it elsewhere (`golden_run::Pointer`, b625). `command` is the step about to run.
+/// `CURSIO_GOLDEN_TRACE=FILE` appends a line for each step: who moved the pointer, when a picture shows a hover that nobody said.
+fn keep_the_pointer(pointer: &mut golden_run::Pointer, command: &str, window: &AnyWindowHandle, cx: &mut gpui_kit::AsyncApp) {
+    let _ = window.update(cx, |_, window, cx| {
+        let (now, size) = (window.mouse_position(), window.viewport_size());
+        let (now, size) = ((f32::from(now.x), f32::from(now.y)), (f32::from(size.width), f32::from(size.height)));
+        let back = pointer.begin(command, now, size);
+        let (keyboard, dragging) = (window.last_input_was_keyboard(), cx.has_active_drag());
+        if let Some(path) = std::env::var_os("CURSIO_GOLDEN_TRACE") {
+            use std::io::Write;
+            if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+                let _ = writeln!(
+                    file,
+                    "{command:<10} now=({:.0},{:.0}) win={:.0}x{:.0} run=({:.0},{:.0}) back={back:?} keyboard={keyboard} drag={dragging}",
+                    now.0, now.1, size.0, size.1, pointer.place().0, pointer.place().1,
+                );
+            }
+        }
+        if let Some((x, y)) = golden_run::sends(back, keyboard, dragging) {
+            let modifiers = window.modifiers();
+            window.dispatch_event(PlatformInput::MouseMove(MouseMoveEvent { position: point(px(x), px(y)), pressed_button: None, modifiers }), cx);
+        }
     });
 }
 
@@ -3495,3 +3528,4 @@ mod idle_sleep_tests;
 #[cfg(feature = "offscreen")]
 mod why_not;
 mod serve;
+mod golden_run;
