@@ -128,21 +128,26 @@ fn a_replay_that_no_file_was_read_for_has_no_time_under_a_message_and_what_is_sa
 }
 
 #[gpui_kit::test]
-fn a_replay_that_comes_in_pieces_is_no_message_of_the_moment_each_piece_was_drawn_at(cx: &mut TestAppContext) {
+fn the_stamps_that_are_made_before_the_thread_knows_that_it_is_a_replay_are_taken_away_when_it_does(cx: &mut TestAppContext) {
     let _clock = widgets::step_clock_in_test();
     let (_guard, handle, terminal, view) = omp_window(cx, Begins::Asked("s-1"), vec![Event::Reset, hello(false, Some("s-1"))]);
-    // The replay comes one exchange at a time and the Thread is drawn between them: `Event::Resumed` has not yet said that it is a replay, so the
-    // pieces are stamped as they come, and the stamps are taken away when it does.
+    // The replay comes while the agent is not up, one exchange at a time (the Thread is not drawn from it yet).
     for n in 0..3 {
         hear(cx, &terminal, &view, replay_of(n..n + 1));
         settle(cx, handle);
     }
-    assert_eq!(cx.update(|cx| view.read(cx).stamps.len()), 3, "while nothing says that it is a replay each message of it is a message that came");
-    hear(cx, &terminal, &view, up());
+    // The agent says that it is up, and `Event::Resumed`, which says that what was told is the session's history, comes a moment after it: for that
+    // moment the three messages are messages that came, and are stamped as such.
+    hear(cx, &terminal, &view, vec![hello(true, Some("s-1"))]);
+    settle(cx, handle);
+    assert_eq!(cx.update(|cx| view.read(cx).stamps.len()), 3, "this is the state that `Resumed` has to take back");
+    hear(cx, &terminal, &view, vec![Event::Resumed { loaded: true, told: 0 }]);
     settle(cx, handle);
     assert!(
         cx.update(|cx| view.read(cx).stamps.is_empty()),
-        "the stamps that were made while the replay came are taken away when the Thread knows that it was a replay"
+        "the stamps that were made before the Thread knew that it was a replay are taken away when it does"
     );
-    assert_eq!(strip_stamp(&view, &terminal, 0, cx), None);
+    for n in 0..3 {
+        assert_eq!(strip_stamp(&view, &terminal, 2 * n, cx), None, "the message {n} shows no time");
+    }
 }
