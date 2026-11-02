@@ -116,6 +116,7 @@ pub const SPEC: VendorSpec = VendorSpec {
         native_source: None,
         wire: "open_code",
     },
+    mcp_install: true,
 };
 
 /// What the words of an OpenCode start line mean for its power (`power`). It is at least `Safe`: its plan agent has the edit tools off

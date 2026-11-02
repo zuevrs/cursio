@@ -503,8 +503,8 @@ struct ToolEntry {
 /// What every agent that can have the tools has of them, as it is now.
 fn read_tools() -> Vec<ToolEntry> {
     let exe = std::env::current_exe().unwrap_or_default();
-    mcp_setup::Agent::ALL
-        .into_iter()
+    mcp_setup::Agent::all()
+        .iter().copied()
         .map(|agent| ToolEntry {
             agent,
             here: mcp_setup::installed(agent),

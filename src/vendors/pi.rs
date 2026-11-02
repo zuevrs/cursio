@@ -116,6 +116,7 @@ pub const SPEC: VendorSpec = VendorSpec {
         native_source: None,
         wire: "pi",
     },
+    mcp_install: true,
 };
 
 /// pi "has no approval step: it runs a tool call without asking" (the note of the card's own sheet below), so it is `Full` whatever it is

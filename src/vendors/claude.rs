@@ -123,6 +123,7 @@ pub const SPEC: VendorSpec = VendorSpec {
         native_source: Some(crate::library::NativeSource::Claude),
         wire: "claude",
     },
+    mcp_install: true,
 };
 
 /// What the words of a Claude Code start line mean for its power (`power`). In its default mode Claude asks before it changes anything

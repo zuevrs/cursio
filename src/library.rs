@@ -37,78 +37,48 @@ pub const MASK: &str = "********";
 
 // ---- the agents ---------------------------------------------------------------------------
 
-/// The agents that the library can give things to.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub enum Agent {
-    Claude,
-    Codex,
-    Cursor,
-    Gemini,
-    OpenCode,
-    Omp,
-    Pi,
-    Dsh,
-}
-
-impl From<Agent> for crate::vendors::VendorId {
-    fn from(agent: Agent) -> Self {
-        match agent {
-            Agent::Claude => crate::vendors::VendorId::Claude,
-            Agent::Codex => crate::vendors::VendorId::Codex,
-            Agent::Cursor => crate::vendors::VendorId::Cursor,
-            Agent::Gemini => crate::vendors::VendorId::Gemini,
-            Agent::OpenCode => crate::vendors::VendorId::OpenCode,
-            Agent::Omp => crate::vendors::VendorId::Omp,
-            Agent::Pi => crate::vendors::VendorId::Pi,
-            Agent::Dsh => crate::vendors::VendorId::Dsh,
-        }
-    }
+crate::vendors::views::card_view! {
+    /// The agents that the library can give things to: every card that has something to say of skills, a folder of them or the reason it has
+    /// none (`VendorSpec::skills_subdir` and `no_skills_reason`). A card that is added is one of them when it says that, with no variant.
+    Agent { Claude, Codex, Cursor, Gemini, OpenCode, Omp, Pi, Dsh }
 }
 
 impl TryFrom<crate::vendors::VendorId> for Agent {
     type Error = ();
 
     fn try_from(vendor: crate::vendors::VendorId) -> Result<Self, Self::Error> {
-        match vendor {
-            crate::vendors::VendorId::Claude => Ok(Agent::Claude),
-            crate::vendors::VendorId::Codex => Ok(Agent::Codex),
-            crate::vendors::VendorId::Cursor => Ok(Agent::Cursor),
-            crate::vendors::VendorId::Gemini => Ok(Agent::Gemini),
-            crate::vendors::VendorId::OpenCode => Ok(Agent::OpenCode),
-            crate::vendors::VendorId::Omp => Ok(Agent::Omp),
-            crate::vendors::VendorId::Pi => Ok(Agent::Pi),
-            crate::vendors::VendorId::Dsh => Ok(Agent::Dsh),
-            crate::vendors::VendorId::Grok => Err(()),
-            #[cfg(test)]
-            crate::vendors::VendorId::Tenth => Err(()),
-        }
+        if Agent::of_the_library(vendor.spec()) { Ok(Agent(vendor)) } else { Err(()) }
+    }
+}
+
+/// The order the library lists its agents in, by key; a card that is not named stands after these, in the order of the registry.
+const ORDER: &[&str] = &["claude", "codex", "cursor", "gemini", "opencode", "omp", "pi", "dsh"];
+
+static LIST: crate::vendors::views::Derived<Agent> = crate::vendors::views::Derived::new();
+
+impl PartialOrd for Agent {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+/// By place in the list of the library, which is the order the enum had when it was spelled out.
+impl Ord for Agent {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        let place = |agent: &Agent| Agent::all().iter().position(|each| each == agent);
+        place(self).cmp(&place(other)).then_with(|| (self.0 as usize).cmp(&(other.0 as usize)))
     }
 }
 
 impl Agent {
-    pub const ALL: [Agent; 8] = [
-        Agent::Claude,
-        Agent::Codex,
-        Agent::Cursor,
-        Agent::Gemini,
-        Agent::OpenCode,
-        Agent::Omp,
-        Agent::Pi,
-        Agent::Dsh,
-    ];
+    /// Whether a card has something to say of skills.
+    fn of_the_library(card: &crate::vendors::VendorSpec) -> bool {
+        card.skills_subdir.is_some() || card.no_skills_reason.is_some()
+    }
 
-    /// The vendor specification for this agent.
-    pub const fn spec(self) -> &'static crate::vendors::VendorSpec {
-        match self {
-            Agent::Claude => &crate::vendors::claude::SPEC,
-            Agent::Codex => &crate::vendors::codex::SPEC,
-            Agent::Cursor => &crate::vendors::cursor::SPEC,
-            Agent::Gemini => &crate::vendors::gemini::SPEC,
-            Agent::OpenCode => &crate::vendors::opencode::SPEC,
-            Agent::Omp => &crate::vendors::omp::SPEC,
-            Agent::Pi => &crate::vendors::pi::SPEC,
-            Agent::Dsh => &crate::vendors::dsh::SPEC,
-        }
+    /// Every agent the library can give things to, in the order the library lists them.
+    pub fn all() -> &'static [Agent] {
+        LIST.get(|cards| crate::vendors::views::ordered(cards, ORDER, Agent::of_the_library, Agent))
     }
 
     /// What is typed for it after `--agent`.
@@ -161,6 +131,9 @@ pub struct Folders {
     pub omp: PathBuf,
     pub pi: PathBuf,
     pub dsh: PathBuf,
+    /// The folder of every agent of the library, read from its card: what `folder` answers for an agent that has no field of its own above
+    /// (a card that was added after these nine).
+    pub others: Vec<(Agent, PathBuf)>,
 }
 
 impl Folders {
@@ -176,6 +149,7 @@ impl Folders {
             omp: Agent::Omp.spec().default_home_in(home),
             pi: Agent::Pi.spec().default_home_in(home),
             dsh: Agent::Dsh.spec().default_home_in(home),
+            others: Agent::all().iter().map(|agent| (*agent, agent.spec().default_home_in(home))).collect(),
         }
     }
 
@@ -190,6 +164,7 @@ impl Folders {
             omp: Agent::Omp.spec().current_home(),
             pi: Agent::Pi.spec().current_home(),
             dsh: Agent::Dsh.spec().current_home(),
+            others: Agent::all().iter().map(|agent| (*agent, agent.spec().current_home())).collect(),
         }
     }
 
@@ -204,6 +179,7 @@ impl Folders {
             Agent::Omp => &self.omp,
             Agent::Pi => &self.pi,
             Agent::Dsh => &self.dsh,
+            _ => self.others.iter().find(|(each, _)| *each == agent).map_or(Path::new(""), |(_, folder)| folder.as_path()),
         }
     }
 
@@ -2198,7 +2174,7 @@ mod tests {
         // An agent that has not been here is not here.
         let dir = folder("here");
         let folders = Folders::under(&dir);
-        assert!(Agent::ALL.iter().all(|agent| !folders.here(*agent)));
+        assert!(Agent::all().iter().all(|agent| !folders.here(*agent)));
         std::fs::create_dir_all(dir.join(".codex")).unwrap();
         std::fs::write(dir.join(".claude.json"), "{}").unwrap();
         assert!(folders.here(Agent::Codex) && folders.here(Agent::Claude) && !folders.here(Agent::Cursor));

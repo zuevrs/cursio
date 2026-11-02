@@ -622,7 +622,7 @@ pub fn gather(try_machines: bool) -> Facts {
         browser: browser::find_browser().map(|path| tilde(&path)),
         tools: {
             let exe = std::env::current_exe().unwrap_or_default();
-            Agent::ALL.into_iter().map(|agent| (agent, mcp_setup::standing(mcp_setup::listed(agent), &exe))).collect()
+            Agent::all().iter().copied().map(|agent| (agent, mcp_setup::standing(mcp_setup::listed(agent), &exe))).collect()
         },
         screen: crate::screen::permissions(),
         machines,

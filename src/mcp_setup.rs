@@ -38,14 +38,9 @@ pub(crate) fn about_threads() -> String {
     )
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Agent {
-    Claude,
-    Codex,
-    Cursor,
-    Omp,
-    Pi,
-    OpenCode,
+crate::vendors::views::card_view! {
+    /// The agents that can have Cursio's tools put on their list of servers: every card that says so (`VendorSpec::mcp_install`).
+    Agent { Claude, Codex, Cursor, Omp, Pi, OpenCode }
 }
 
 /// What pi is told Cursio's tools are, for it to say when it has to choose among tools.
@@ -54,52 +49,23 @@ fn about(serve: &[String]) -> String {
     format!("Cursio's tools: {can}")
 }
 
-impl From<Agent> for crate::vendors::VendorId {
-    fn from(agent: Agent) -> Self {
-        match agent {
-            Agent::Claude => crate::vendors::VendorId::Claude,
-            Agent::Codex => crate::vendors::VendorId::Codex,
-            Agent::Cursor => crate::vendors::VendorId::Cursor,
-            Agent::Omp => crate::vendors::VendorId::Omp,
-            Agent::Pi => crate::vendors::VendorId::Pi,
-            Agent::OpenCode => crate::vendors::VendorId::OpenCode,
-        }
-    }
-}
-
 impl TryFrom<crate::vendors::VendorId> for Agent {
     type Error = ();
 
     fn try_from(vendor: crate::vendors::VendorId) -> Result<Self, Self::Error> {
-        match vendor {
-            crate::vendors::VendorId::Claude => Ok(Agent::Claude),
-            crate::vendors::VendorId::Codex => Ok(Agent::Codex),
-            crate::vendors::VendorId::Cursor => Ok(Agent::Cursor),
-            crate::vendors::VendorId::Omp => Ok(Agent::Omp),
-            crate::vendors::VendorId::Pi => Ok(Agent::Pi),
-            crate::vendors::VendorId::OpenCode => Ok(Agent::OpenCode),
-            crate::vendors::VendorId::Gemini
-            | crate::vendors::VendorId::Grok
-            | crate::vendors::VendorId::Dsh => Err(()),
-            #[cfg(test)]
-            crate::vendors::VendorId::Tenth => Err(()),
-        }
+        if vendor.spec().mcp_install { Ok(Agent(vendor)) } else { Err(()) }
     }
 }
 
-impl Agent {
-    pub const ALL: [Agent; 6] = [Agent::Claude, Agent::Codex, Agent::Cursor, Agent::Omp, Agent::Pi, Agent::OpenCode];
+/// The order `cursio mcp` names its agents in, by key; a card that is not named stands after these, in the order of the registry.
+const ORDER: &[&str] = &["claude", "codex", "cursor", "omp", "pi", "opencode"];
 
-    /// The vendor specification for this agent.
-    pub const fn spec(self) -> &'static crate::vendors::VendorSpec {
-        match self {
-            Agent::Claude => &crate::vendors::claude::SPEC,
-            Agent::Codex => &crate::vendors::codex::SPEC,
-            Agent::Cursor => &crate::vendors::cursor::SPEC,
-            Agent::Omp => &crate::vendors::omp::SPEC,
-            Agent::Pi => &crate::vendors::pi::SPEC,
-            Agent::OpenCode => &crate::vendors::opencode::SPEC,
-        }
+static LIST: crate::vendors::views::Derived<Agent> = crate::vendors::views::Derived::new();
+
+impl Agent {
+    /// Every agent that can have Cursio's tools put on its list (`VendorSpec::mcp_install`), in the order `cursio mcp` names them.
+    pub fn all() -> &'static [Agent] {
+        LIST.get(|cards| crate::vendors::views::ordered(cards, ORDER, |card| card.mcp_install, Agent))
     }
 
     pub fn word(self) -> &'static str {
@@ -376,7 +342,7 @@ fn read(args: &[String]) -> Result<Asked, String> {
     while let Some(item) = items.next() {
         match item.as_str() {
             "--dry-run" => dry = true,
-            "all" => agents.extend(Agent::ALL),
+            "all" => agents.extend(Agent::all().iter().copied()),
             "--profile" => {
                 serve.push(item.clone());
                 serve.push(items.next().cloned().ok_or("--profile wants a name")?);
@@ -389,7 +355,7 @@ fn read(args: &[String]) -> Result<Asked, String> {
             word => match Agent::parse(word) {
                 Some(agent) => agents.push(agent),
                 None => {
-                    let names: Vec<&str> = Agent::ALL.iter().map(|agent| agent.word()).collect();
+                    let names: Vec<&str> = Agent::all().iter().map(|agent| agent.word()).collect();
                     return Err(format!("{word} is not an agent that can have tools ({}, all)", names.join(", ")));
                 }
             },
@@ -399,7 +365,7 @@ fn read(args: &[String]) -> Result<Asked, String> {
     let options = Options::parse(&serve)?;
     let all = agents.is_empty();
     if all {
-        agents.extend(Agent::ALL);
+        agents.extend(Agent::all().iter().copied());
     }
     agents.dedup();
     Ok(Asked { agents, all, dry, serve: options.words() })
@@ -680,7 +646,7 @@ pub(crate) fn status_options_ok(args: &[String]) -> Result<(), String> {
 /// `cursio mcp status`.
 pub fn status() -> i32 {
     let exe = std::env::current_exe().unwrap_or_default();
-    for agent in Agent::ALL {
+    for &agent in Agent::all() {
         let file = list_of(agent);
         let installed = program_of(agent).is_some();
         let words = match standing(listed_in(agent, &file), &exe) {
@@ -957,7 +923,7 @@ mod tests {
     #[test]
     fn what_is_asked_for_is_read_and_the_options_are_checked_now() {
         let asked = read(&[]).unwrap();
-        assert_eq!(asked.agents, Agent::ALL);
+        assert_eq!(asked.agents, Agent::all());
         assert!(asked.all && !asked.dry && asked.serve.is_empty());
 
         let asked = read(&words(&["codex", "--screen", "--dry-run", "--read-only"])).unwrap();
