@@ -13,7 +13,7 @@
 //! no pane and no card that occludes can hide the pointer from it; it stops nothing. With the setting off there is no layer at all.
 
 use super::*;
-use crate::config::{DockCounts, TabsHide};
+use crate::config::TabsHide;
 use crate::design::{self, Tone};
 use crate::sidebar::hide::{self, Drawer, Moment};
 use crate::sidebar::{self as model};
@@ -455,16 +455,19 @@ impl Workspace {
             .count()
     }
 
-    /// The mark at the left edge while the list is hidden: a tab needs the person (or, with `dock_badge_counts = waiting_and_done`, an agent
-    /// finished out of sight). It counts as the number on the Dock icon does (`notify::dock_count`, `dock_count.rs`), so the two never
-    /// disagree. It is a thin bar in the colour of a waiting dot, in the window's margin where the edge is.
+    /// The mark at the left edge while the list is hidden: a tab needs the person (or, where the grid's Badge cells say so, an agent finished or
+    /// failed out of sight). It counts as the number on the Dock icon does (`config::grid::dock_number`, `workspace/dock_count.rs`), so the two
+    /// never disagree. It is a thin bar in the colour of a waiting dot, in the window's margin where the edge is.
     pub(super) fn render_hide_mark(&self, window: &Window, cx: &gpui_kit::App) -> Option<AnyElement> {
         if !self.list_hides(f32::from(crate::scale::viewport(window).width)) {
             return None;
         }
-        let counts = self.config.dock_badge_counts();
-        let done = if counts == DockCounts::Waiting { 0 } else { self.unseen_done_tabs(crate::notify::window_active(window), cx) };
-        if notify::dock_count(self.tabs_that_ask(cx), done, counts) == 0 {
+        let (notifications, dock) = (&self.config.notifications, self.config.dock());
+        let mut standing = crate::config::grid::Standing::asking(self.tabs_that_ask(cx));
+        if crate::config::grid::counts_the_tabs(notifications, dock) {
+            standing = standing.plus(self.dock_standing(crate::notify::window_active(window), cx));
+        }
+        if crate::config::grid::dock_number(&standing, notifications, dock) == 0 {
             return None;
         }
         Some(
