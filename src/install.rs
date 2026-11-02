@@ -9,7 +9,6 @@
 //! somewhere (a dotfiles repository) is written where it points.
 
 use crate::limits;
-use crate::plugins;
 use crate::procinfo;
 use serde_json::{Map, Value, json};
 use std::path::{Path, PathBuf};
@@ -480,12 +479,29 @@ pub(crate) fn said(path: &Path, wrote: &Wrote, did: &str, nothing: &str) -> Stri
 /// something did.
 pub(crate) type Told = (Vec<String>, Option<String>);
 
+/// The key of the agent that a word names when the word is the name of the agent's program and not its key (`cursor-agent` for `cursor`); any
+/// other word as it is.
+fn key_of_word(word: &str) -> &str {
+    crate::vendors::all()
+        .iter()
+        .map(|vendor| vendor.spec())
+        .find(|spec| spec.tui_binary == word && spec.key != word)
+        .map_or(word, |spec| spec.key)
+}
+
+/// The cards that have hooks to install, in the order `cursio hooks install|uninstall|status` goes through them and says them in its usage: the
+/// order the first agents had, then every other card that has hooks, in the order of the registry.
+fn hooked_cards() -> Vec<&'static crate::vendors::VendorSpec> {
+    const ORDER: &[&str] = &["claude", "codex", "gemini", "cursor", "grok", "pi", "opencode", "dsh"];
+    crate::vendors::views::ordered(crate::vendors::all(), ORDER, |spec| spec.hooks.is_some(), |vendor| vendor.spec())
+}
+
 /// `cursio hooks install|uninstall|status [claude|codex|gemini|cursor|grok|pi|opencode|dsh]`.
 /// Without an agent named, the ones that are installed on this computer.
 pub fn command(verb: &str, args: &[String]) -> i32 {
     let which = args.iter().find(|arg| !arg.starts_with('-')).map(String::as_str);
     // Cursor is also called by the name of its program.
-    let which = which.map(|word| if word == "cursor-agent" { "cursor" } else { word });
+    let which = which.map(key_of_word);
     let flag = |name: &str| args.iter().any(|arg| arg == name);
     // The limits of Claude Code are a setting of their own, not one of the hooks: `--usage` is never implied.
     if flag("--usage") {
@@ -495,7 +511,7 @@ pub fn command(verb: &str, args: &[String]) -> i32 {
     let known = |arg: &str| arg == "--dry-run" || (arg == "--no-trust" && verb == "install");
     // omp is not in the usage: it has nothing to be given, which is said if it is named.
     let understood = which.is_none_or(|word| {
-        matches!(word, "claude" | "codex" | "gemini" | "cursor" | "grok" | "omp" | "dsh") || plugins::Which::from_word(word).is_some()
+        crate::hooks::card_named(word).is_some_and(|spec| spec.hooks.is_some() || spec.first_screen.tells_by_itself)
     });
     if !understood || args.iter().any(|arg| arg.starts_with('-') && !known(arg)) {
         let flags = match verb {
@@ -503,27 +519,24 @@ pub fn command(verb: &str, args: &[String]) -> i32 {
             "install" => " [--dry-run] [--no-trust]",
             _ => " [--dry-run]",
         };
-        eprintln!("usage: cursio hooks {verb} [claude|codex|gemini|cursor|grok|pi|opencode|dsh]{flags}");
+        let keys: Vec<&str> = hooked_cards().iter().map(|spec| spec.key).collect();
+        eprintln!("usage: cursio hooks {verb} [{}]{flags}", keys.join("|"));
         return 2;
     }
     let mut failed = false;
-    for agent in ["claude", "codex", "gemini", "cursor", "grok", "pi", "opencode", "dsh"] {
-        if which.is_some_and(|wanted| wanted != agent) {
+    for spec in hooked_cards() {
+        if which.is_some_and(|wanted| wanted != spec.key) {
             continue;
         }
-        let Some(vendor) = crate::vendors::by_key(agent) else { continue };
-        let spec = vendor.spec();
         let Some(hooks) = spec.hooks else { continue };
         let name = spec.display_name;
         let folder = hooks.folder();
         // An agent that was not asked for by name, and is not here, is not
         // given a file to be created. (Cursor's folder is the editor's too:
         // there it is the program that says whether the agent is here.)
-        let here = if agent == "cursor" {
-            folder.exists() && crate::agents::installed(&["cursor-agent"], &crate::agents::search_dirs()).contains("cursor-agent")
-        } else {
-            folder.exists()
-        };
+        let here = folder.exists()
+            && (!spec.first_screen.needs_its_program
+                || crate::agents::installed(&[spec.tui_binary], &crate::agents::search_dirs()).contains(spec.tui_binary));
         if which.is_none() && !here {
             println!("{name}: not found ({} does not exist)", shown(&folder));
             continue;
@@ -531,8 +544,10 @@ pub fn command(verb: &str, args: &[String]) -> i32 {
         let (lines, problem) = hooks.install_or_remove(verb, dry, trust);
         failed |= tell(name, lines, problem);
     }
-    if which == Some("omp") {
-        println!("omp: nothing to {verb}: omp tells Cursio how it is by itself, in a pane of Cursio");
+    if let Some(word) = which
+        && crate::hooks::card_named(word).is_some_and(|spec| spec.hooks.is_none() && spec.first_screen.tells_by_itself)
+    {
+        println!("{word}: nothing to {verb}: {word} tells Cursio how it is by itself, in a pane of Cursio");
     }
     i32::from(failed)
 }
@@ -542,7 +557,7 @@ pub fn command(verb: &str, args: &[String]) -> i32 {
 /// wrong if something did. An agent that is named is given its file even if it
 /// has not been used here yet.
 pub fn change_for(verb: &str, agent: &str) -> (Vec<String>, Option<String>) {
-    let key = if agent == "cursor-agent" { "cursor" } else { agent };
+    let key = key_of_word(agent);
     match crate::vendors::by_key(key).and_then(|v| v.spec().hooks) {
         Some(hooks) => hooks.install_or_remove(verb, false, true),
         None => (Vec::new(), Some(format!("{agent} has nothing to {verb}"))),
@@ -679,10 +694,8 @@ pub enum Hooked {
 /// Whether Claude Code (`"claude"`) or Codex has Cursio's hooks, and where
 /// they are, as it is shown. Changes nothing.
 pub fn hooked(agent: &str) -> (Hooked, String) {
-    let key = match agent {
-        "claude" | "gemini" | "cursor" | "grok" | "dsh" => agent,
-        _ => "codex",
-    };
+    // An agent whose hooks run `cursio hook` is asked as its card says; any other word is asked as Codex was, as it always was.
+    let key = if crate::hooks::runs_hook_command(agent).is_some() { agent } else { "codex" };
     crate::vendors::by_key(key)
         .and_then(|v| v.spec().hooks)
         .map_or((Hooked::NotHere, String::new()), |h| h.is_installed())
@@ -697,23 +710,15 @@ pub fn hooked_in_folder(agent: &str, folder: &Path) -> (Hooked, String) {
 /// Installs or uninstalls Cursio's hooks for `agent` inside `folder`, backing up any existing settings file.
 #[cfg(any(feature = "gui", test))]
 pub fn change_in_folder(verb: &str, agent: &str, folder: &Path) -> (Vec<String>, Option<String>) {
-    let key = if agent == "cursor-agent" { "cursor" } else { agent };
-    match key {
-        "claude" | "codex" | "gemini" | "cursor" | "grok" | "dsh" => crate::vendors::by_key(key)
-            .and_then(|v| v.spec().hooks)
-            .map_or_else(
-                || (Vec::new(), Some(format!("{agent} has nothing to {verb}"))),
-                |h| h.install_or_remove_in(folder, verb, false, true),
-            ),
-        other => (Vec::new(), Some(format!("{other} has nothing to {verb}"))),
+    let key = key_of_word(agent);
+    match crate::hooks::runs_hook_command(key).and_then(|spec| spec.hooks) {
+        Some(hooks) => hooks.install_or_remove_in(folder, verb, false, true),
+        None => (Vec::new(), Some(format!("{key} has nothing to {verb}"))),
     }
 }
 
 pub(crate) fn hooked_in(agent: &str, folder: &Path) -> (Hooked, String) {
-    let key = match agent {
-        "claude" | "gemini" | "cursor" | "grok" | "dsh" => agent,
-        _ => "codex",
-    };
+    let key = if crate::hooks::runs_hook_command(agent).is_some() { agent } else { "codex" };
     crate::vendors::by_key(key)
         .and_then(|v| v.spec().hooks)
         .map_or((Hooked::NotHere, String::new()), |h| h.is_installed_in(folder))
