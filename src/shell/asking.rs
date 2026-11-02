@@ -70,18 +70,30 @@ impl Shell {
         }
     }
 
-    /// The system is told of each new ask once (a banner, and its sound), and of a change of the same ask quietly; what is no longer asked is
+    /// The system is told of each new ask once (a banner, and its tone), and of a change of the same ask quietly; what is no longer asked is
     /// taken away from the notification center. Only while the window is away, as every notification is, and only where the notifications
-    /// are on for the folder of the pane that asks (a project may keep its panes quiet).
+    /// are on for the folder of the pane that asks (a project may keep its panes quiet). The banner is the Banner cell of Needs you in the
+    /// notification grid and the tone is its Sound cell, each its own: a new ask is toned once, and a change of it never is.
     fn told_asks(&mut self, changes: &[Change], window: &Window, cx: &mut Context<Self>) {
         let away = !notify::window_active(window);
         self.notifier.set_buttons(self.config.notifications.banner_buttons);
         for change in changes {
             match change {
-                Change::Raised(id) | Change::Changed(id) if away && self.asks_are_told(id, cx) => {
+                Change::Raised(id) | Change::Changed(id) if away => {
                     let fresh = matches!(change, Change::Raised(_));
+                    let (banner, tone) = self.asks_are_told(id, cx);
+                    // A tone is for a new ask only: a change of one is told by its banner alone.
+                    let toned = tone && fresh;
+                    if !banner && !toned {
+                        continue;
+                    }
                     if let Some((note, allows)) = self.asks.get(id).map(|waiting| self.banner_of(waiting, cx)) {
-                        self.notifier.ask(id.as_str(), note, fresh, allows.as_deref(), cx);
+                        if toned {
+                            self.notifier.tone(crate::config::grid::State::Needs, &note);
+                        }
+                        if banner {
+                            self.notifier.ask(id.as_str(), note, fresh, allows.as_deref(), cx);
+                        }
                     }
                 }
                 Change::Removed { id, .. } => self.notifier.withdraw_ask(id.as_str(), cx),
@@ -175,16 +187,20 @@ impl Shell {
         }
     }
 
-    /// Whether the notifications are on for the pane that makes this ask: what the settings say for its folder. An ask of a computer that is
-    /// not open, or of a pane that is gone, has the general switch.
-    fn asks_are_told(&self, id: &waiting::Id, cx: &App) -> bool {
-        self.asks
-            .get(id)
-            .and_then(|ask| {
-                let workspace = self.workspace_of(&ask.key.0)?;
-                Some(workspace.read(cx).settings_of_pane(ask.key.1, cx).notifications.enabled)
-            })
-            .unwrap_or(self.config.notifications.enabled)
+    /// Whether a banner and whether a tone are wanted for the pane that makes this ask: the Banner and the Sound cell of Needs you, under what
+    /// the settings say for the folder of the pane. An ask of a computer that is not open, or of a pane that is gone, has the general settings.
+    fn asks_are_told(&self, id: &waiting::Id, cx: &App) -> (bool, bool) {
+        use crate::config::grid;
+        let general = &self.config.notifications;
+        let of_folder = self.asks.get(id).and_then(|ask| {
+            let workspace = self.workspace_of(&ask.key.0)?;
+            Some(workspace.read(cx).settings_of_pane(ask.key.1, cx).notifications)
+        });
+        let folder = of_folder.as_ref().unwrap_or(general);
+        (
+            grid::fires_in(grid::State::Needs, grid::Way::Banner, folder, self.config.dock_badge()),
+            grid::tone_in(grid::State::Needs, folder, general),
+        )
     }
 
     /// The ask that an agent is waiting with now, as it is known to every place.

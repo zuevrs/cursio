@@ -37,7 +37,7 @@ pub(super) fn ring_status(look: rail::Look, unseen: bool) -> Option<Status> {
     if !unseen {
         return None;
     }
-    Status::of(look, true).filter(|status| *status != Status::Working)
+    crate::notify::marks::status_of(look, true).filter(|status| *status != Status::Working)
 }
 
 /// The corner of a rounded rectangle `w` by `h` with corners of radius `r`, as the points of a line that goes clockwise from the end of its top left

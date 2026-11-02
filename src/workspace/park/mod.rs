@@ -302,7 +302,8 @@ impl Workspace {
                     name: self.pane_name(*id, cx),
                     said: badge.said.clone(),
                     state: CardState::of(status),
-                    status,
+                    // The dot of the card follows the grid's Mark column; the card's colour is how the pane stands, whatever is drawn.
+                    status: crate::notify::marks::keep(status),
                     tint: badge.tint,
                     face: badge.face.clone(),
                 })

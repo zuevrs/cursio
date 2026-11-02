@@ -159,7 +159,7 @@ impl Workspace {
             (asking > 0).then_some(mark::Status::Needs),
             (failed > 0).then_some(mark::Status::Failed),
             (working > 0).then_some(mark::Status::Working),
-        ]);
+        ].map(crate::notify::marks::keep));
         let root = root.to_path_buf();
         let join = root.clone();
         let chip = div()

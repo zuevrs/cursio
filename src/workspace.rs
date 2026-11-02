@@ -453,6 +453,10 @@ mod look_delete;
 #[cfg(all(test, feature = "offscreen"))]
 mod look_delete_tests;
 
+// How the panes stand, counted for the number on the Dock icon (`build106`).
+mod dock_standing;
+
+
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
 use crate::agents::{self, Agent, Form};
@@ -935,6 +939,9 @@ pub enum WorkspaceEvent {
     OptionKey,
     /// The settings are to be opened at the row of the cursor's blink interval (the palette's `Change cursor blink interval`).
     CursorBlinkInterval,
+    /// Something happened to a pane that has a tone in the notification grid (`config::grid`), and the window is away: the shell plays it
+    /// (`Notifier::tone`), with the banner or without it, each by its own cell.
+    Tone(Note),
 }
 
 impl EventEmitter<WorkspaceEvent> for Workspace {}

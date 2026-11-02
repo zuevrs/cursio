@@ -1229,7 +1229,7 @@ impl Workspace {
         let asleep_view = (asleep && !dead && fit.asleep != ChipFit::Hidden).then(|| self.asleep_chip(id, cx));
         // The pane's dot is the tile's: what the tab says of it, and that it ended when it did. What the head had no room for is the
         // tile's tooltip, with what the chip used to fold away.
-        let tile_status = if dead { Some(mark::Status::Failed) } else { tile.status };
+        let tile_status = if dead { Some(mark::Status::Failed) } else { crate::notify::marks::keep(tile.status) };
         let shown = |on: ChipFit, words: &Option<String>| words.as_deref().filter(|_| on == ChipFit::Hidden).map(str::to_string);
         // A computer that does not answer is the first thing the tile says, with what the pane was doing when it last said.
         let tile_said = match (quiet_link, active_said) {
