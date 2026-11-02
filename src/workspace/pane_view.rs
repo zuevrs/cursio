@@ -265,7 +265,7 @@ pub(super) fn state_words(said: Option<&str>, folder: Option<&str>, branch: Opti
 
 /// What became of a pane that is no longer as it was, in the words of its line: the session server went away, cannot be reached, is
 /// being reached again, or the program ended with a code. A pane that is well has none.
-fn ended_words(exited: Option<i32>, lost: bool, reconnecting: bool, waits_for_a_person: bool) -> Option<String> {
+pub(super) fn ended_words(exited: Option<i32>, lost: bool, reconnecting: bool, waits_for_a_person: bool) -> Option<String> {
     match (exited, lost) {
         _ if lost => Some("Cursio's background server went away".to_string()),
         _ if reconnecting && waits_for_a_person => Some("cannot reach Cursio's background server".to_string()),

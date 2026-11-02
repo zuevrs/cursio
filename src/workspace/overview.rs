@@ -52,6 +52,9 @@ mod keys_tests;
 /// H, J, K and L in the overview go where the arrows go (`build96`, t6).
 #[cfg(all(test, feature = "offscreen"))]
 mod hjkl_tests;
+/// The card of a tab whose programs all ended: its picture veiled, what became of it in words, a Restart button, and a close button that shows (`b506`).
+#[cfg(all(test, feature = "offscreen"))]
+mod ended_tests;
 
 /// How wide a card is let be: the grid has as many columns as fit at the least, and the cards fill the width up to the
 /// most.
@@ -703,6 +706,24 @@ impl Alerts {
     }
 }
 
+/// How plainly the close button of a card is drawn before the pointer is on it: the picked card shows it, and so does the card of a tab whose
+/// programs ended, for closing it is the way out that the card offers. On every other card it is there, in its place, and not seen.
+fn close_opacity(picked: bool, ended: bool) -> f32 {
+    if picked || ended { 0.7 } else { 0.0 }
+}
+
+/// What a card says of a tab whose programs all ended (`Workspace::ended_of`).
+pub(super) struct Ended {
+    /// What became of it, in the words of the pane's head, with a capital.
+    pub words: String,
+    /// The pane in front, which a restart is for.
+    pub pane: PaneId,
+    /// A press can start its shell again: the shell ended, the server serves a restart and the link is up.
+    pub restart: bool,
+    /// It ended badly (a code other than 0, or the server went away): the words are in the colour of a failure.
+    pub bad: bool,
+}
+
 /// What a pane of a card shows.
 enum Show {
     Screen(thumb::Picture),
@@ -713,6 +734,8 @@ enum Show {
 pub(super) struct Art {
     rect: Rect,
     show: Show,
+    /// The program of the pane ended (or the server that held it went away): its picture is veiled, for it is no live screen (`b506`).
+    ended: bool,
 }
 
 /// Builds the miniature art of one pane from its terminal.
@@ -728,7 +751,7 @@ pub(super) fn art_from_terminal(terminal: &Terminal, shows_chat: bool, rect: Rec
             Show::Screen(screen.picture(thumb::RUNS_PER_ROW))
         }
     };
-    Art { rect, show }
+    Art { rect, show, ended: terminal.exited.is_some() || terminal.lost }
 }
 
 /// The overview, while it is open.
@@ -835,6 +858,8 @@ struct Stand {
     pane: Option<PaneId>,
     /// A pane asks the person something: the outline of the card says so.
     asks: bool,
+    /// Every program of the tab ended (`ended_of`): the card's close button is not hidden, for it is the way out that the card offers.
+    ended: bool,
 }
 
 impl Workspace {
@@ -1592,6 +1617,8 @@ impl Workspace {
         let colour = self.tab_in_colour(ix, true);
         let disc = badges.into_iter().next().map(|badge| widgets::brand_tile_in(20.0, design::R_SMALL, badge.tint, badge.face, None, colour, theme));
         Stand { disc, chip, look, pane: stands.map(|(_, pane)| pane), asks: look == Some(rail::Look::Waiting) }
+        let disc = badges.into_iter().next().map(|badge| widgets::brand_tile(20.0, design::R_SMALL, badge.tint, badge.face, None, theme));
+        Stand { disc, chip, look, pane: stands.map(|(_, pane)| pane), asks: look == Some(rail::Look::Waiting), ended: false }
     }
 
     /// The title of a card: the mark of the pane in front, the name of the tab and its folder, how it stands, and a button to
@@ -1607,7 +1634,7 @@ impl Workspace {
     ) -> Div {
         let theme = self.theme;
         let (name, folder) = label;
-        let Stand { disc, chip, .. } = stand;
+        let Stand { disc, chip, ended, .. } = stand;
         let close_group = SharedString::from(format!("{group}-close"));
         div()
             .h(px(TITLE_HEIGHT))
@@ -1648,7 +1675,7 @@ impl Workspace {
             .child(probe::named(
                 controls::hit_box(("overview-close", ix), (18.0, 18.0))
                     .group(close_group.clone())
-                    .opacity(if picked { 0.7 } else { 0.0 })
+                    .opacity(close_opacity(picked, ended))
                     .group_hover(group, |style| style.opacity(0.9))
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
@@ -1672,6 +1699,81 @@ impl Workspace {
             ))
     }
 
+    /// What became of the tab if every program in it ended (a shell that exited, a pane whose server went away): none for a tab where one still
+    /// runs, and for one that has no panes. The words are the pane's own, those of the line in its head (`pane_view::ended_words`), said for the
+    /// pane in front, so that the card and the pane tell one story.
+    pub(super) fn ended_of(&self, tab: &Tab, cx: &gpui_kit::App) -> Option<Ended> {
+        let panes = self.float.panes(tab);
+        let dead = |id: &PaneId| {
+            self.panes.get(id).is_some_and(|pane| {
+                let terminal = pane.terminal.read(cx);
+                terminal.exited.is_some() || terminal.lost
+            })
+        };
+        if panes.is_empty() || !panes.iter().all(dead) {
+            return None;
+        }
+        let front = if panes.contains(&tab.focused) { tab.focused } else { panes[0] };
+        let terminal = self.panes.get(&front)?.terminal.read(cx);
+        let words = super::pane_view::ended_words(terminal.exited, terminal.lost, false, false)?;
+        let mut letters = words.chars();
+        let words: String = letters.next().map(|first| first.to_uppercase().chain(letters).collect()).unwrap_or_default();
+        Some(Ended {
+            words,
+            pane: front,
+            restart: terminal.exited.is_some() && !terminal.lost && self.restart_not_now(front, cx).is_none(),
+            bad: terminal.lost || terminal.exited != Some(0),
+        })
+    }
+
+    /// What a card says over the veiled picture of a tab whose programs ended: what happened, and one press to start the shell again where that
+    /// can be done. The way out is the card's close button, which is not hidden on such a card.
+    fn ended_overlay(&self, ix: usize, ended: &Ended, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        let theme = self.theme;
+        // What failed is said in the colour of a failure, what ended quietly in the quiet one; both stand on a fill, as the facts line does.
+        let tone = if ended.bad { theme.danger } else { theme.text_dim };
+        let restart = ended.restart.then(|| {
+            let pane = ended.pane;
+            probe::named(
+                controls::chip(("overview-restart", ix), "Restart", theme)
+                    .on(Tone::Raised)
+                    .bright(true)
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                        cx.stop_propagation();
+                        this.restart_shell(pane, false, cx);
+                    })),
+                move || format!("overview-restart-{ix}"),
+            )
+        });
+        div()
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full()
+            .px(px(10.0))
+            .flex()
+            .flex_col()
+            .items_center()
+            .justify_center()
+            .gap(px(8.0))
+            .child(probe::named(
+                div()
+                    .px(px(8.0))
+                    .py(px(3.0))
+                    .rounded(px(design::R_SMALL))
+                    .tone(&theme, Tone::Raised)
+                    .text_size(px(11.5))
+                    .font_weight(gpui_kit::FontWeight::MEDIUM)
+                    .text_color(tone)
+                    .text_center()
+                    .child(SharedString::from(ended.words.clone())),
+                move || format!("overview-ended-{ix}"),
+            ))
+            .children(restart)
+            .into_any_element()
+    }
+
     /// The card of the tab at `ix`: the miniature of its panes, and under it the mark, the title, how it stands, and a
     /// button to close it.
     fn overview_card(&self, ix: usize, card_w: f32, overview: &Overview, agents: &[rail::Agent], cx: &mut Context<Self>) -> gpui_kit::AnyElement {
@@ -1692,7 +1794,9 @@ impl Workspace {
             .sum();
         overview.runs.set(overview.runs.get() + made);
         overview.marks.borrow_mut().push((ix, made));
-        let stand = self.card_stand(ix, agents);
+        let ended = self.ended_of(tab, cx);
+        let mut stand = self.card_stand(ix, agents);
+        stand.ended = ended.is_some();
         let group = SharedString::from(format!("overview-{ix}"));
         let ground = to_hsla(theme.term.bg);
         let card = div()
@@ -1731,6 +1835,8 @@ impl Workspace {
                     .rounded_t(px(CARD_CORNER))
                     .bg(ground)
                     .child(thumbnail(arts, theme, overview.painted.clone()))
+                    // What became of a tab whose programs ended, and the way back, over its veiled picture (`ended_of`).
+                    .when_some(ended, |this, ended| this.child(self.ended_overlay(ix, &ended, cx)))
                     // Its branch and its last message, on the bottom of the picture, where a prompt waits.
                     .when(!caption.is_empty(), |this| {
                         this.child(
@@ -1886,6 +1992,10 @@ impl Workspace {
                 _ => title,
             };
             out.push_str(&format!("  {} card {ix}: {title}{word}{marks}\n", if overview.cursor == ix { ">" } else { " " }));
+            // A tab whose programs all ended says so under its card's line, and whether a press restarts it (no line for any other tab).
+            if let Some(ended) = self.ended_of(&self.tabs[ix], cx) {
+                out.push_str(&format!("      ended: {} (restart: {})\n", ended.words, if ended.restart { "yes" } else { "no" }));
+            }
             // What a card of the Board says under its title, in the words it uses, for a script to read.
             if overview.mode.inbox() {
                 let column = self.tab_column(ix, &agents, cx);
@@ -1954,6 +2064,10 @@ fn thumbnail(arts: Vec<Art>, theme: Theme, painted: Rc<Cell<Duration>>) -> impl 
                         Show::Screen(picture) => paint_screen(window, area, picture, corners),
                         Show::Chat(blocks) => paint_chat(window, area, blocks, theme, corners),
                     }
+                    // What ended is not a screen that goes on: the picture of it is put out, as a lit one is that nothing is writing to.
+                    if art.ended {
+                        window.paint_quad(quad(area, corners, to_hsla(theme.term.bg).opacity(ENDED_VEIL), 0.0, gpui_kit::transparent_black(), BorderStyle::Solid));
+                    }
                 }
             });
             painted.set(painted.get() + widgets::now().saturating_duration_since(began));
@@ -1962,6 +2076,10 @@ fn thumbnail(arts: Vec<Art>, theme: Theme, painted: Rc<Cell<Duration>>) -> impl 
     .absolute()
     .size_full()
 }
+
+/// How much of the pane's own colour is laid over the picture of a pane whose program ended (`Art::ended`): the text is still there to be seen
+/// (what it printed last may be what the person came to find) but is plainly not alive.
+const ENDED_VEIL: f32 = 0.6;
 
 /// How much of its colour the bars of text are painted in: enough to read as text from a distance, not as lines.
 const TEXT_ALPHA: f32 = 0.72;
