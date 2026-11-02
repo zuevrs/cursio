@@ -18,6 +18,9 @@ pub(super) struct Look {
     pub(super) extended_palette: bool,
     /// How long the last change of scheme took to put on the window.
     pub(super) took: Duration,
+    /// The list of looks as the window last looked at it (when it was made, and at each `relook`): a look that this has and the list has not
+    /// now is one whose file was taken away, and its name is what the window says it by, since the list no longer has it.
+    pub(super) known: &'static [Scheme],
 }
 
 impl Look {
@@ -28,6 +31,7 @@ impl Look {
             glass,
             extended_palette: false,
             took: Duration::ZERO,
+            known: schemes::all(),
         };
         look.remember(scheme);
         look
@@ -59,6 +63,11 @@ impl Look {
     /// The scheme the picker began with, while it tries others on: where a row that is no look sends the window back to.
     pub(super) fn before_scheme(&self) -> Option<&'static Scheme> {
         self.before.and_then(schemes::find)
+    }
+
+    /// The id of the scheme the picker began with, while it tries others on, whether or not the list still has it.
+    pub(super) fn began_with(&self) -> Option<&'static str> {
+        self.before
     }
 
     /// The picker is about to wear a scheme while the window wears `worn`: that one is kept, the first time only, so that moving
@@ -211,6 +220,9 @@ impl Workspace {
             // The row of a file that has a mistake and no look from before is no look to keep: what is wrong in it is said again.
             if let Some(mistake) = theme::custom::mistake_of(id) {
                 self.say_here(format!("{}.toml: {}", mistake.stem, mistake.text), true, cx);
+            } else if let Some(gone) = self.look.known.iter().find(|known| known.id == id) {
+                // A row that was chosen in the moment between the file going and the picker being told: nothing is changed, and it is said why.
+                self.say_here(format!("{}.", gone_words(&[gone])), true, cx);
             }
             return;
         };
@@ -255,10 +267,15 @@ impl Workspace {
         }
     }
 
-    /// The picker was left without a choice: the scheme that was in use comes back.
+    /// The picker was left without a choice: the scheme that was in use comes back. Where that look is gone (its file was taken away while the
+    /// picker was open) the window goes where it goes when the look it wears is taken away (`relook`): Cursio's own look of the system's family,
+    /// and not the one that was only being tried on, which nobody chose.
     pub(super) fn end_preview(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let began = self.look.began_with();
         if let Some(scheme) = self.look.put_back(self.theme.scheme) {
             self.set_scheme(scheme, window, cx);
+        } else if began.is_some_and(|began| began != self.theme.scheme && schemes::find(began).is_none()) {
+            self.set_scheme(schemes::default_for(system_appearance(cx)), window, cx);
         }
     }
 
@@ -270,19 +287,39 @@ impl Workspace {
     /// The looks were read again (a file of the folder of looks that a person writes was saved, made or taken away): the window wears what
     /// it is meant to wear as the list says it now. A look that was edited is put on again with its new colours; one whose file is gone
     /// leaves the window in the default of its family; one whose file has a mistake is the look as it was, for the list keeps that one.
-    /// The picker, while it tries a look on, is left as it is: what Escape puts back is read from the list when it does.
+    /// The picker, while it tries a look on, is left as it is: what Escape puts back is read from the list when it does. Its ROWS are not:
+    /// a picker that is open is given the list as it is now, a look that was written or saved is in it and one that was taken away is not.
+    /// A look that went is named when the window wore it or the picker was open, which are the two places that a person was looking at it.
     pub(crate) fn relook(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.look.trying_on() {
-            return;
+        let gone: Vec<&'static Scheme> = self.look.known.iter().filter(|known| schemes::find(known.id).is_none()).collect();
+        self.look.known = schemes::all();
+        let picker = self.reread_picker(cx);
+        let wore = gone.iter().any(|known| known.id == self.theme.scheme || known.id == self.look.kept(self.theme.scheme));
+        let mut back = None;
+        if !self.look.trying_on() {
+            let scheme = self.theme_choice().scheme(system_appearance(cx));
+            if self.look.dress(scheme) != self.theme {
+                self.set_scheme(scheme, window, cx);
+                back = Some(scheme.name);
+            }
         }
-        let system = match cx.window_appearance() {
-            gpui_kit::WindowAppearance::Dark | gpui_kit::WindowAppearance::VibrantDark => Appearance::Dark,
-            _ => Appearance::Light,
+        if !gone.is_empty() && (wore || picker) {
+            let said = match back.filter(|_| wore) {
+                Some(own) => format!("{}. The window is back in {own}.", gone_words(&gone)),
+                None => format!("{}.", gone_words(&gone)),
+            };
+            self.say_here(said, false, cx);
+        }
+    }
+
+    /// The picker of looks, when it is open, is given the rows of the list as it is now. True when it was open.
+    fn reread_picker(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some(palette) = self.palette.clone().filter(|palette| palette.read(cx).is_themes()) else {
+            return false;
         };
-        let scheme = self.theme_choice().scheme(system);
-        if self.look.dress(scheme) != self.theme {
-            self.set_scheme(scheme, window, cx);
-        }
+        let entries = theme_rows();
+        palette.update(cx, |palette, cx| palette.reread_looks(entries, cx));
+        true
     }
 
     /// The window lets the desktop show through, or stops. The setting is the same wherever it came from.
@@ -371,6 +408,28 @@ impl Workspace {
             self.look.took.as_micros(),
             self.look.style().word(),
         ) + &how_big
+    }
+}
+
+/// What the system is in, as the window reads it: the family that a look that is `auto` or that is gone falls back to.
+fn system_appearance(cx: &gpui_kit::App) -> Appearance {
+    match cx.window_appearance() {
+        gpui_kit::WindowAppearance::Dark | gpui_kit::WindowAppearance::VibrantDark => Appearance::Dark,
+        _ => Appearance::Light,
+    }
+}
+
+/// How many looks are named when some went at once: the rest are counted.
+const GONE_NAMED: usize = 2;
+
+/// The words for looks whose files were taken away, by the names the picker had for them (without a full stop: the caller ends the sentence).
+fn gone_words(gone: &[&Scheme]) -> String {
+    let names: Vec<&str> = gone.iter().take(GONE_NAMED).map(|scheme| scheme.name).collect();
+    match gone.len() {
+        0 => String::new(),
+        1 => format!("The look {} is gone: its file is no longer in the folder of looks", names[0]),
+        2 => format!("The looks {} and {} are gone: their files are no longer in the folder of looks", names[0], names[1]),
+        more => format!("The looks {}, {} and {} more are gone: their files are no longer in the folder of looks", names[0], names[1], more - GONE_NAMED),
     }
 }
 
