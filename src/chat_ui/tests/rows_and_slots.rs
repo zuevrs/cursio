@@ -814,16 +814,12 @@ use crate::testkit::mutate::thread_cpu_time;
     }
 
     /// `signatures` as it was made before the card of a turn was counted without copying its lines: through `turn_edits`.
+    /// A thought's signature has no bit for the active thought any more (`build120_thread_calm`, t1: a thought is one line before and after it
+    /// ends, nothing of it folds, so a row that stops being the active one has the height it had): this way never had to make one.
     pub(super) fn signatures_the_old_way(log: &chat::ChatLog, slots: &[Slot]) -> Vec<u64> {
         let again = log.retry().map(|retry| retry.row);
         let tree = chat_tools::Tree::of(&log.items);
         let last_plan = log.plan_at_work();
-        let active_thought = log
-            .working
-            .is_some()
-            .then(|| log.items.iter().rposition(|item| !matches!(item, Item::User { queued: true, .. })))
-            .flatten()
-            .filter(|&at| matches!(log.items.get(at), Some(Item::Thought(_))));
         log.items
             .iter()
             .enumerate()
@@ -847,9 +843,6 @@ use crate::testkit::mutate::thread_cpu_time;
                 (again == Some(at)).hash(&mut hasher);
                 if matches!(item, Item::Plan(_)) {
                     (last_plan == Some(at)).hash(&mut hasher);
-                }
-                if matches!(item, Item::Thought(_)) {
-                    (active_thought == Some(at)).hash(&mut hasher);
                 }
                 if let Item::Tool(tool) = item {
                     if chat_tools::starts_child(tool) {

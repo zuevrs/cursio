@@ -904,8 +904,6 @@ pub struct ChatView {
     /// What opens and shuts, as each was when it was last looked at: a change that is seen as it comes is a move, and moves for a moment
     /// (see `motion::Disclosures`). A cell, as the rows look at it while they are built and have the view by `&`.
     moves: RefCell<motion::Disclosures>,
-    /// What the body of each thought is going through as the thought ends: it folds to its first line and then goes (see `motion::Folds`).
-    thoughts: RefCell<motion::Folds>,
     /// The lines of the queue as they were at the last draw of the strip, and those that left since (see `motion::Queue`).
     queue_moves: RefCell<motion::Queue>,
     /// The focus handles of the stops of the Tab key that are plain elements (see `stops`), by the name that a script knows each by.
@@ -1483,7 +1481,6 @@ impl ChatView {
             told,
             flipped: HashSet::new(),
             moves: RefCell::default(),
-            thoughts: RefCell::default(),
             queue_moves: RefCell::default(),
             stops: RefCell::default(),
             folds: HashMap::new(),

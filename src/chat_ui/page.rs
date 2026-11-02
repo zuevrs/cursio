@@ -41,7 +41,7 @@
 use super::*;
 
 /// How far under the bottom of the box the content from the message on is kept while a page holds, in points: the room under the end
-/// is what is left of the box under it, and this much more. It is what a row that gets shorter may take away in one frame (a thought
+/// is what is left of the box under it, and this much more. It is what a row that gets shorter may take away in one frame (the work of a turn
 /// that folds when the answer begins) before the list slides under the page, and what keeps the follow from coming back (the list
 /// follows again when the content is no more than 1 pt taller than its box). The reader sees it only as a little more to scroll.
 pub(super) const RESERVE: f32 = 96.0;

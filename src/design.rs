@@ -535,7 +535,6 @@ pub mod motion {
     pub const DRAWER: Duration = ms(250);
     pub const HOLD: Duration = ms(1200);
     pub const CONFIRM: Duration = ms(1600);
-    pub const FOLD_HOLD: Duration = ms(430);
     pub const DOT_STEP: Duration = ms(175);
     pub const TIP_DELAY: Duration = ms(500);
 
@@ -612,8 +611,6 @@ pub mod motion {
     pub const FOLLOW: Move = Move { time: FAST, curve: Curve::OUT_CUBIC };
     pub const FOLLOW_LONG: Move = Move { time: ms(120), curve: Curve::OUT_CUBIC };
     pub const CHUNK_IN: Move = Move { time: ms(130), curve: Curve::LINEAR };
-    pub const FOLD_BODY: Move = Move { time: FAST, curve: Curve::LINEAR };
-    pub const FOLD_PREVIEW_OUT: Move = Move { time: ms(40), curve: Curve::LINEAR };
     pub const SHIMMER: Move = Move { time: ms(1000), curve: Curve::LINEAR };
     pub const MENU_IN: Move = Move { time: FAST, curve: Curve::OUT_QUINT };
     pub const TIP_IN: Move = Move { time: FAST, curve: Curve::LINEAR };
@@ -642,8 +639,6 @@ pub mod motion {
         pub const FOLLOW: Self = FOLLOW;
         pub const FOLLOW_LONG: Self = FOLLOW_LONG;
         pub const CHUNK_IN: Self = CHUNK_IN;
-        pub const FOLD_BODY: Self = FOLD_BODY;
-        pub const FOLD_PREVIEW_OUT: Self = FOLD_PREVIEW_OUT;
     }
 }
 

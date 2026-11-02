@@ -40,7 +40,7 @@ fn the_agents_page_has_one_row_for_the_agents_thoughts_under_a_heading_of_the_th
             let hint = row.detail.as_ref().map(|(words, colour)| (words.to_string(), *colour));
             assert_eq!(
                 hint.as_ref().map(|(words, _)| words.as_str()),
-                Some("The agent's thoughts, folded in a line. Off: they are not shown."),
+                Some("One line for each thought; press it to read the words. Off: they are not shown."),
                 "its words say what is shown, and what is not when it is off"
             );
             assert_eq!(hint.map(|(_, colour)| colour), Some(view.theme.text_dim), "in the colour of every hint");

@@ -321,7 +321,6 @@ impl ChatView {
             self.flipped.insert(key.to_string());
         }
         self.moves.get_mut().touched(key, widgets::now());
-        self.thoughts.get_mut().touched(key);
         if let Some(rows) = self.list_rows_of(row) {
             self.list.update(cx, |list, cx| {
                 list.remeasure_items(rows, cx);
@@ -605,11 +604,6 @@ impl ChatView {
     /// The move that a disclosure is in that is `open` as of now, when it is in one.
     pub(super) fn looked(&self, key: &str, open: bool, tempo: widgets::Tempo) -> Option<motion::Moving> {
         self.moves.borrow_mut().look(key, open, tempo, widgets::now(), widgets::moves())
-    }
-
-    /// What the body of the thought `key` is going through, as of now, when it is `open` or shut: the stages of its fold after it ended.
-    pub(super) fn folding(&self, key: &str, open: bool) -> motion::Stage {
-        self.thoughts.borrow_mut().look(key, motion::clock(), open, widgets::moves())
     }
 
     /// Whether the rows of the run of work that begins at `first` are shown: what the user chose, and, where they did not choose,

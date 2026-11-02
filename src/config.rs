@@ -2769,8 +2769,8 @@ pub struct Config {
     /// and that nobody has looked at since (`dock_badge_counts()` is the answer; the file's own word is kept so that a default is not
     /// written out).
     pub dock_badge_counts: Option<DockCounts>,
-    /// Whether a Thread shows what the agent thought, folded in a line, which it does unless this says `false` (`show_thoughts()` is the
-    /// answer; the file's own word is kept so that a default is not written out).
+    /// Whether a Thread shows what the agent thought, as one line for each thought (the words are behind a press), which it does unless this
+    /// says `false` (`show_thoughts()` is the answer; the file's own word is kept so that a default is not written out).
     pub show_thoughts: Option<bool>,
     /// Whether a message sent from the end of a Thread rises to the top of the list like a new page, with the answer growing under it, which
     /// it does unless this says `false` (`new_page()` is the answer; the file's own word is kept so that a default is not written out).
@@ -4055,9 +4055,10 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # that is too long or a quote that is never closed starts your login shell and says so in one line. A Thread,
 # a split and a restored tab are not changed. An example of a text that runs is fish -l.
 # terminal_command = ""
-# Whether a thread shows what the agent thought, folded in a line (`Thought 4s`, and `Thinking`
-# while it is written). false shows none of it: the thoughts are kept in the session, and true
-# shows them again. (The settings, Agents, switch it on or off.)
+# Whether a thread shows what the agent thought, as one line for each thought (`Thinking` while it
+# is written, `Thought 4s` after; press the line to read the words). false shows none of it: the
+# thoughts are kept in the session, and true shows them again. (The settings, Agents, switch it
+# on or off.)
 # show_thoughts = true
 # Whether a message that you send from the end of a thread rises to the top of the list like a
 # new page, with the answer growing under it (in a window that is tall enough). false keeps the

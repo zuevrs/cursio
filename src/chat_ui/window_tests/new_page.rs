@@ -419,13 +419,15 @@ fn a_thread_that_began_again_with_more_items_than_the_message_has_is_let_go_of_f
     assert_eq!(seen.why(cx), Some(super::super::page::Why::Switched));
 }
 
+/// Mended to the new fact (`build120_thread_calm`, t1): a thought is ONE line while it is thought and one line after it, so nothing folds when
+/// the answer begins and nothing comes up under the page. It was a thought of some lines that folded to its first line over a moment, and the
+/// end of the content came up by all that it gave up; the page is held through the answer as before, and the thought is as tall at the end.
 #[gpui_kit::test]
-fn a_thought_that_folds_when_the_answer_begins_does_not_take_the_page(cx: &mut TestAppContext) {
+fn a_thought_that_folds_nothing_when_the_answer_begins_does_not_take_the_page(cx: &mut TestAppContext) {
     let seen = window_of(cx, 900.0, 16);
     let message = sent_from_the_end(&seen, cx);
     let line = seen.top_of(message, cx);
-    // The agent thinks first, for some lines (the row is open while the thought goes on), and then begins its answer: the thought folds to
-    // its first line over a moment, and the end of the content comes up by all that it gives up.
+    // The agent thinks first, for some lines of words (the row is one line while the thought goes on), and then begins its answer.
     seen.hears(&[Event::Thought { text: "I need to look at how the loader reads a session. ".repeat(18) }], cx);
     seen.frames(cx, 3);
     cx.run_until_parked();
@@ -438,12 +440,12 @@ fn a_thought_that_folds_when_the_answer_begins_does_not_take_the_page(cx: &mut T
         seen.frames(cx, 1);
         cx.run_until_parked();
         crate::widgets::advance_clock(Duration::from_millis(16));
-        assert!((seen.top_of(message, cx) - line).abs() <= 1.5, "frame {frame} of the fold: the message moved to {}", seen.top_of(message, cx));
-        assert!(!seen.follows(cx), "frame {frame} of the fold: the list follows its end: {:?}", seen.why(cx));
+        assert!((seen.top_of(message, cx) - line).abs() <= 1.5, "frame {frame} of the answer: the message moved to {}", seen.top_of(message, cx));
+        assert!(!seen.follows(cx), "frame {frame} of the answer: the list follows its end: {:?}", seen.why(cx));
     }
-    assert!(seen.holds(cx), "the page holds through the fold: {:?}", seen.why(cx));
-    let folded = seen.bottom_of(thought, cx) - seen.top_of(thought, cx);
-    assert!(folded < open - 80.0, "the thought did fold: {open} tall and then {folded}");
+    assert!(seen.holds(cx), "the page holds through the answer: {:?}", seen.why(cx));
+    let after = seen.bottom_of(thought, cx) - seen.top_of(thought, cx);
+    assert!((after - open).abs() <= 1.0, "the thought folded nothing: {open} tall and then {after}");
 }
 
 #[gpui_kit::test]
