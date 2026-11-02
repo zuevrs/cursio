@@ -11,6 +11,9 @@ use crate::workspace::popover_kit::{spots, window};
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::TestAppContext;
 
+/// The named boxes of one frame, each as its left and top edge, its width and its height, in the order of their names.
+type Boxes = Vec<(String, [f32; 4])>;
+
 fn wear(cx: &mut TestAppContext, handle: gpui_kit::AnyWindowHandle, workspace: &Entity<Workspace>, style: InterfaceStyle) {
     cx.update_window(handle, |_, window, cx| workspace.update(cx, |ws, cx| ws.set_interface_style(style, window, cx))).unwrap();
     cx.run_until_parked();
@@ -64,12 +67,12 @@ fn a_window_in_glass_with_the_tabs_down_the_side_draws_at_every_width_and_the_st
         ws
     });
     // The boxes of the sidebar and of the panes at each width, in each style: the Glass is a fill and a line, and takes no room.
-    let mut seen: Vec<(f32, InterfaceStyle, Vec<(String, [f32; 4])>)> = Vec::new();
+    let mut seen: Vec<(f32, InterfaceStyle, Boxes)> = Vec::new();
     for width in [1440.0, 860.0, 560.0, 480.0, 410.0, 300.0, 200.0] {
         for style in [InterfaceStyle::Classic, InterfaceStyle::Glass, InterfaceStyle::Classic, InterfaceStyle::Glass] {
             wear(cx, handle, &workspace, style);
             size_to(cx, handle, width);
-            let mut boxes: Vec<_> = spots(cx, handle, "side").into_iter().chain(spots(cx, handle, "pane")).map(|(name, rect)| (name, rect)).collect();
+            let mut boxes: Vec<_> = spots(cx, handle, "side").into_iter().chain(spots(cx, handle, "pane")).collect();
             boxes.sort_by(|a, b| a.0.cmp(&b.0));
             // The column is there from `sidebar::WINDOW_LEAST` (480) and the tabs go along the top under it, in either style.
             let drawn = boxes.iter().any(|(name, _)| name == "sidebar");

@@ -42,10 +42,10 @@ pub fn read() -> Display {
             return Display { increase_contrast, reduce_transparency };
         }
     }
-    if cfg!(all(feature = "offscreen", not(test))) {
-        if let Ok(words) = std::env::var("CURSIO_ACCESS") {
-            return display_of_words(&words);
-        }
+    if cfg!(all(feature = "offscreen", not(test)))
+        && let Ok(words) = std::env::var("CURSIO_ACCESS")
+    {
+        return display_of_words(&words);
     }
     Display::default()
 }
