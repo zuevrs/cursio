@@ -397,6 +397,10 @@ fn a_bar_comes_and_the_rows_follow(frames: &[Boxes; 4], bar: &str, tall: bool) {
         moved(first, second),
         moved(second, settled)
     );
+    for (when, boxes) in [("before", before), ("first", first), ("second", second), ("settled", settled)] {
+        let rows: Vec<String> = boxes.iter().filter(|(name, _)| name.starts_with("msg-box-") || name.starts_with("chat-foot") || name == &"chat-transcript" || name == &"chat-field" || name.starts_with("chat-live") || name == &"chat-edge").map(|(name, at)| format!("{name} {:.0}+{:.0}", at.1, at.3)).collect();
+        eprintln!("fix153 t4 {when}: {}", rows.join(", "));
+    }
     assert!(first.contains_key(bar), "{bar} is drawn in the first frame: {:?}", first.keys().filter(|name| name.starts_with("chat-") || name.starts_with("plan")).collect::<Vec<_>>());
     assert!(settled[bar].1 < settled["chat-input"].1, "{bar} stands over the field: {:?} over {:?}", settled[bar], settled["chat-input"]);
     // What the bar took from the box of the list: its own height and the gap that it keeps.

@@ -87,7 +87,10 @@ fn a_failed_thread(cx: &mut TestAppContext, session: &str) -> Scene {
 
 /// A Thread at work on a turn, with a message of the person's that waits behind it: the line of the queue has `Send now`.
 fn a_thread_with_a_message_that_waits(cx: &mut TestAppContext, session: &str) -> Scene {
-    a_thread(cx, session, &[said("inspect src/main.rs", false), Event::Started, said("also check Cargo.toml", true)])
+    let scene = a_thread(cx, session, &[said("inspect src/main.rs", false), Event::Started, said("also check Cargo.toml", true)]);
+    // The line of the queue is the card of the chip `Queue` over the field (build125): the card is opened, as a hand opens it, and the keyboard is where it was.
+    super::popover_kit::press_chip(cx, scene.1, "chat-foot-chip-queue");
+    scene
 }
 
 /// The name of the stop of the Tab key that has the keyboard, if one does.

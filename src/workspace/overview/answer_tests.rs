@@ -280,6 +280,8 @@ fn stop_on_a_child_with_an_open_ask_in_the_subagent_bar_cancels_the_turn(cx: &mu
             window.render_frame(cx);
         })
         .unwrap();
+    // The bar of the helpers is the card of the chip `Agents` over the Manager's field (build125): it is opened first.
+    popover_kit::press_chip(cx, opened.1, "chat-foot-chip-agents");
     let _ = crate::workspace::rail_agents::take_interrupted_bytes();
     popover_kit::click(cx, opened.1, "chat-family-", "chat-family-stop-56");
     let sent = crate::workspace::rail_agents::take_interrupted_bytes();

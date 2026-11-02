@@ -92,6 +92,10 @@ fn staged(dir: &Path) -> Vec<String> {
 }
 
 fn press_git(cx: &mut TestAppContext, scene: &Scene, name: &str) {
+    // The line is the chip of the changes in the row over the field (build125), and a row that came a moment ago is still easing in with nothing to press:
+    // the motion clock goes on and the frame is drawn again, as the person's hand is slower than the row.
+    crate::widgets::advance_clock(Duration::from_millis(600));
+    frame(cx, scene);
     click(cx, scene.handle, "chat-git-", name);
     cx.run_until_parked();
 }

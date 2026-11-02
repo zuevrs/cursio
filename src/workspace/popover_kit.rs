@@ -136,6 +136,22 @@ mod harness {
         click_at(cx, handle, x, y);
     }
 
+    /// What came a moment ago has come: a frame is drawn so that what is new is looked at, the motion clock goes on by more than any move of the window
+    /// takes, and the frame is drawn again. A row of chips over a Thread's field grows in over a fifth of a second and has nothing in it to press until it has.
+    pub(in crate::workspace) fn settle(cx: &mut TestAppContext, handle: AnyWindowHandle) {
+        cx.update_window(handle, |_, window, cx| window.render_frame(cx)).expect("the window is open");
+        crate::widgets::advance_clock(std::time::Duration::from_millis(600));
+        cx.update_window(handle, |_, window, cx| window.render_frame(cx)).expect("the window is open");
+    }
+
+    /// A press on the chip of the row over a Thread's field that goes by this name (`chat-foot-chip-plan|agents|queue|files|...`), once the row is in: what
+    /// stood over the field as strips is the card of a chip (build125), so a test that looks into one opens it as a hand does.
+    pub(in crate::workspace) fn press_chip(cx: &mut TestAppContext, handle: AnyWindowHandle, chip: &str) {
+        settle(cx, handle);
+        click(cx, handle, "chat-foot-chip-", chip);
+        settle(cx, handle);
+    }
+
     /// A click on this point of the window, in points.
     pub(in crate::workspace) fn click_at(cx: &mut TestAppContext, handle: AnyWindowHandle, x: f32, y: f32) {
         let position = gpui_kit::point(gpui_kit::px(x), gpui_kit::px(y));

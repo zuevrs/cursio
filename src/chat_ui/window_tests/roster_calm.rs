@@ -9,7 +9,8 @@ use crate::design::card as anatomy;
 fn the_head_of_the_roster_and_its_first_row_are_a_gap_apart_with_no_line_between_them(cx: &mut TestAppContext) {
     let (_guard, handle, _terminal, view) = chat_window(cx, true, at_work_with_everything_over_the_card());
     for appearance in [Appearance::Dark, Appearance::Light] {
-        for width in [360.0f32, 520.0, 860.0] {
+        // The chip of the agents is in the row from 520 points (under that it is behind `+N`, whose card is read in `foot_height`).
+        for width in [520.0f32, 860.0] {
             let when = format!("at {width}px, {appearance:?}");
             cx.update_window(handle, |_, window, cx| {
                 view.update(cx, |view, cx| view.set_theme(Theme::new(appearance), cx));
