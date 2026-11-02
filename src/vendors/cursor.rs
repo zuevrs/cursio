@@ -118,6 +118,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     },
     mcp_install: true,
     extension: None,
+    hook_words: super::hook_words::HookWords { runs_hook_command: true, session_start: &["sessionStart", "SessionStart"], ..super::hook_words::HookWords::NONE },
 };
 
 /// What the words of a Cursor Agent start line mean for its power (`power`). It is at least `Safe`: its Plan and Ask modes are read only
@@ -330,7 +331,8 @@ impl VendorHooks for CursorHooks {
     }
 }
 
-/// What Cursor Agent is set to run: nothing at all outside a Cursio pane.
+/// What Cursor Agent is set to run: nothing at all outside a Cursio pane (kept by a test, see `RUN_CLAUDE`).
+#[cfg(test)]
 pub const RUN_CURSOR: &str = r#"[ -z "$CURSIO_BIN" ] || "$CURSIO_BIN" hook cursor"#;
 
 /// The events of Cursor Agent that Cursio is told of: a session begins and

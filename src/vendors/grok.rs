@@ -92,6 +92,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     session: super::session_facts::SessionFacts::NONE,
     mcp_install: false,
     extension: None,
+    hook_words: super::hook_words::HookWords { runs_hook_command: true, ..super::hook_words::HookWords::NONE },
 };
 
 impl VendorHooks for GrokHooks {
@@ -131,7 +132,8 @@ impl VendorHooks for GrokHooks {
     }
 }
 
-/// What Grok is set to run: nothing at all outside a Cursio pane.
+/// What Grok is set to run: nothing at all outside a Cursio pane (kept by a test, see `RUN_CLAUDE`).
+#[cfg(test)]
 pub const RUN_GROK: &str = r#"[ -z "$CURSIO_BIN" ] || "$CURSIO_BIN" hook grok"#;
 
 /// The events of Grok that Cursio is told of: a session begins and ends, a

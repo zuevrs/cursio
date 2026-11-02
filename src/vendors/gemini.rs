@@ -106,6 +106,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     },
     mcp_install: false,
     extension: None,
+    hook_words: super::hook_words::HookWords { runs_hook_command: true, session_start: &["SessionStart"], wants_object: true, ..super::hook_words::HookWords::NONE },
 };
 
 /// What the words of a Gemini CLI start line mean for its power (`power`). Gemini's default mode "Prompts for approval" (`chat_options.rs`
@@ -282,7 +283,8 @@ impl VendorHooks for GeminiHooks {
 }
 
 /// What Gemini CLI is set to run. Gemini CLI wants a JSON object on standard
-/// output from every hook, whoever runs it, so outside Cursio it is `{}`.
+/// output from every hook, whoever runs it, so outside Cursio it is `{}` (kept by a test, see `RUN_CLAUDE`).
+#[cfg(test)]
 pub const RUN_GEMINI: &str = r#"if [ -n "$CURSIO_BIN" ]; then "$CURSIO_BIN" hook gemini; else echo '{}'; fi"#;
 
 /// The events of Gemini CLI that Cursio is told of: a session begins and ends,

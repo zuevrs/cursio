@@ -22,6 +22,7 @@ pub mod wake;
 pub mod npm_spec;
 pub(crate) mod views;
 pub mod extension;
+pub mod hook_words;
 #[cfg(test)]
 mod effort_look_tests;
 #[cfg(test)]
@@ -306,6 +307,8 @@ pub struct VendorSpec {
     /// The extension of Cursio's that the agent loads from a folder of its own (`extension::Extension`; `plugins::Which` is one for every card that
     /// has one): pi's and OpenCode's. None for an agent that has nothing of the kind to install.
     pub extension: Option<extension::Extension>,
+    /// What `cursio hook` reads of the card by the agent's name (`hook_words::HookWords`; `NONE` where the agent runs no such command).
+    pub hook_words: hook_words::HookWords,
 }
 
 /// How an agent takes the tool servers of a session.
