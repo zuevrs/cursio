@@ -206,19 +206,19 @@ fn a_click_on_the_plan_strip_opens_or_shuts_the_strip_and_leaves_the_drawer_of_t
         // The person shut the drawer; a click on the strip is not a click on it.
         view.update(cx, |view, cx| view.toggle_todos(cx));
         assert!(!view.read(cx).todos_open);
-        assert!(!view.read(cx).strip_open);
+        assert!(!view.read(cx).strip_open());
         click_named(window, cx, "plan-toggle");
-        assert!(view.read(cx).strip_open, "the strip opened");
+        assert!(view.read(cx).strip_open(), "the strip opened");
         assert!(!view.read(cx).todos_open, "and the drawer of to-dos stayed as it was");
         click_named(window, cx, "plan-toggle");
-        assert!(!view.read(cx).strip_open, "the strip shut");
+        assert!(!view.read(cx).strip_open(), "the strip shut");
         assert!(!view.read(cx).todos_open, "and the drawer was left as it was again");
         // And the other way: a drawer that is open stays open when the strip is opened and shut.
         view.update(cx, |view, cx| view.toggle_todos(cx));
         click_named(window, cx, "plan-toggle");
-        assert!(view.read(cx).todos_open && view.read(cx).strip_open);
+        assert!(view.read(cx).todos_open && view.read(cx).strip_open());
         click_named(window, cx, "plan-toggle");
-        assert!(view.read(cx).todos_open && !view.read(cx).strip_open);
+        assert!(view.read(cx).todos_open && !view.read(cx).strip_open());
     })
     .unwrap();
 }
@@ -315,7 +315,7 @@ fn the_goal_is_the_first_line_of_the_strip_with_a_plan_and_the_strip_with_no_pla
         cx.update_window(handle, |_, window, cx| {
             let when = format!("at {width} points");
             for open in [false, true] {
-                if view.read(cx).strip_open != open {
+                if view.read(cx).strip_open() != open {
                     view.update(cx, |view, cx| view.toggle_strip(cx));
                 }
                 let boxes = drawn_at(window, cx, width);

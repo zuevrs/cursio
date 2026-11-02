@@ -877,33 +877,73 @@ impl ChatView {
         mode_tone_of(&setting.current, setting.current_name())
     }
 
-    /// What the field offers to add, on a row of its own over its frame and not in it, so that nothing that is only offered can be taken for
-    /// a file that goes with the message: the files that the agent read or changed (up to three) and the command that failed last, each a
-    /// ghost chip (`cards::ghost_chip`) that puts a card or words in the field when it is pressed and says nothing to the agent. The chips
-    /// are known as `chat-suggest-file-{ix}` and `chat-suggest-error`. `field_is_there` is false where a band stands in the field's place
-    /// (the Thread's program ended): there is nothing to add to. While the list of `@` is open over the row it keeps its place and is not
-    /// drawn: a wide chip showed its end and its cross beside the list, and nothing moves when `@` is typed.
-    pub(super) fn suggestions_row(&mut self, field_is_there: bool, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+    /// What the field offers to add, which is not in the field and so cannot be taken for a file that goes with the message: the files that the agent
+    /// read or changed (up to three) and the command that failed last. They are the chip `Files` of the row over the field (`foot_chips`) and, where it is
+    /// pressed, the card over it (`suggestions_card`); a Thread that ended (`field_is_there` is false: a band stands in the field's place) has
+    /// nothing to add to, and one that only asks something offers nothing. `card_is_up` is whether the card is drawn: a place that has no chip now
+    /// (the one that stood there was taken or turned away, and those after it moved up, or the card was shut) must not keep the keyboard, for a window
+    /// that has it on nothing hears no key, so it goes back to the field.
+    pub(super) fn offered(&mut self, field_is_there: bool, card_is_up: bool, window: &mut Window, cx: &mut Context<Self>) -> (Vec<String>, Option<FailedRun>) {
         let asked_only = self.terminal.read(cx).chat().and_then(|log| log.asked()).is_some_and(|ask| ask.shape.free.is_none());
         let (files, error) = if asked_only || !field_is_there { (Vec::new(), None) } else { self.active_suggestions(cx) };
-        let (places, count) = (files.len(), files.len() + usize::from(error.is_some()));
-        // A place that has no chip now (the one that stood there was taken or turned away, and those after it moved up) must not keep the
-        // keyboard: a window that has it on nothing hears no key, so it goes back to the field.
+        let count = if card_is_up { files.len() + usize::from(error.is_some()) } else { 0 };
         if (count..CHIPS_MOST).any(|place| self.stop_handle(&chip_place(place), cx).is_focused(window)) {
             window.focus(&self.focus, cx);
         }
+        (files, error)
+    }
+
+    /// Takes every file that is offered into the message at once (`Add all`, the card of the chip `Files`): each as a press on its own chip would, in
+    /// the order that they stand.
+    pub(crate) fn accept_all_suggested(&mut self, cx: &mut Context<Self>) {
+        let (files, _) = self.active_suggestions(cx);
+        for path in files {
+            self.accept_suggested_file(path, cx);
+        }
+    }
+
+    /// The card of the chip `Files`: what is offered as a ghost chip (`cards::ghost_chip`) for each, one under the other, each putting a card or words in
+    /// the field when it is pressed and saying nothing to the agent, with a cross to turn it away (`chat-suggest-file-{ix}`, `chat-suggest-error`, and
+    /// `-dismiss` for each), and under them `Add all` where more than one file is offered. A file or a command that was turned away stays away for as
+    /// long as the Thread lives (`dismissed_suggestions`).
+    pub(super) fn suggestions_card(&mut self, files: Vec<String>, error: Option<FailedRun>, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let (places, count) = (files.len(), files.len() + usize::from(error.is_some()));
         if count == 0 {
             return None;
         }
         let theme = self.theme;
         let dim = dim(theme);
         let view = cx.entity().downgrade();
+        let add_all = (files.len() > 1).then(|| {
+            let all = view.clone();
+            named(
+                div()
+                    .id("chat-suggest-add-all")
+                    .flex_none()
+                    .h(px(PILL))
+                    .px(px(S3))
+                    .flex()
+                    .items_center()
+                    .rounded(px(design::R_SMALL))
+                    .text_size(px(META))
+                    .text_color(dim)
+                    .cursor_pointer()
+                    .hover_tone(&theme, Tone::Raised)
+                    .pressed_tone(&theme, Tone::Raised)
+                    .tooltip(widgets::tip_with("Add all".to_string(), "Add the files to your message \u{b7} not sent until you press Send".to_string(), theme))
+                    .on_click(move |_: &ClickEvent, _, cx| {
+                        all.update(cx, |this, cx| this.accept_all_suggested(cx)).ok();
+                    })
+                    .child("Add all"),
+                || "chat-suggest-add-all".to_string(),
+            )
+        });
         let labels = chip_labels(&files);
         let file_chips = files.into_iter().zip(labels).enumerate().map(|(ix, (path, label))| {
             let (accept_view, dismiss_view) = (view.clone(), view.clone());
             let (tip_path, click_path, key) = (path.clone(), path.clone(), path);
             let name = format!("chat-suggest-file-{ix}");
-            // The element is the file's and not its place in the row: when a chip is taken the one after it moves up into its place, and an
+            // The element is the file's and not its place in the column: when a chip is taken the one after it moves up into its place, and an
             // element that kept its id would carry the taken chip's tip (one that was waiting to show) over to it.
             let id = SharedString::from(format!("chat-suggest-file:{tip_path}"));
             let parts = vec![
@@ -958,11 +998,23 @@ impl ChatView {
                 theme,
             )
         });
-        // Held back while the list is open: not drawn, and it keeps its room. A hidden box is measured all the same, so the probe is told that
-        // it is drawn at nothing, which is how a test and a script see that it is not there to be pressed.
-        let listed = self.offering.is_some();
-        let row = div().flex().flex_wrap().items_center().gap(px(S2)).when(listed, |row| row.invisible()).children(file_chips).children(error_chip);
-        Some(crate::probe::with_opacity(if listed { 0.0 } else { 1.0 }, (0.0, 0.0), row))
+        Some(
+            div()
+                .w_full()
+                .min_w_0()
+                .p(px(S2))
+                .flex()
+                .flex_col()
+                .items_start()
+                .gap(px(S1))
+                .rounded(px(design::R_PANEL))
+                .bg(field_ground(theme))
+                .edged(design::edge_on(&theme, field_ground(theme)))
+                .children(file_chips)
+                .children(error_chip)
+                .children(add_all)
+                .into_any_element(),
+        )
     }
 
     /// What goes along with what is being written, as cards in the field, each with a way to take it back: the files, and what a mention is

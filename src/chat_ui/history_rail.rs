@@ -751,6 +751,12 @@ impl HistoryRail {
         gutter_for(self.marks.len(), self.room.map(|(width, _)| width))
     }
 
+    /// How wide and how high the Thread's list was drawn at the last frame, in points: what the row over the field plans its chips by (`foot_chips`),
+    /// and how high its card may stand. None before the first frame.
+    pub(super) fn room(&self) -> Option<(f32, f32)> {
+        self.room
+    }
+
     /// The Thread lays its rows out again, because the room they give the strip is not what it was. Asked for after the frame that is being
     /// drawn, since it is the Thread that draws it (a view cannot be updated while it is drawing).
     fn lay_out_again(&self, cx: &mut Context<Self>) {

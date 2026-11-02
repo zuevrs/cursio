@@ -57,7 +57,7 @@ fn is_its_rows(cx: &mut TestAppContext, goal: bool, plan: bool) {
             cx.update_window(handle, |_, window, cx| {
                 view.update(cx, |view, cx| {
                     view.set_theme(Theme::new(appearance), cx);
-                    if view.strip_open != open {
+                    if view.strip_open() != open {
                         view.toggle_strip(cx);
                     }
                 });
@@ -114,7 +114,7 @@ fn what_is_under_the_strip_begins_where_it_ends_with_no_line_between_them(cx: &m
             cx.update_window(handle, |_, window, cx| {
                 view.update(cx, |view, cx| {
                     view.set_theme(Theme::new(appearance), cx);
-                    if view.strip_open != open {
+                    if view.strip_open() != open {
                         view.toggle_strip(cx);
                     }
                 });

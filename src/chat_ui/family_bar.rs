@@ -83,6 +83,14 @@ impl ChatView {
         self.family.fields.values().cloned().collect()
     }
 
+    /// How many of the panes that this chat started are at work or ask the person something now, and whether one of them asks: what the chip `Agents` of the
+    /// row over the field counts of them (a pane that is over, done or failed, has nothing to say there: the Sessions panel and the Board have it).
+    pub(super) fn family_counts(&self, cx: &App) -> (usize, bool) {
+        let bar = self.family.source.as_ref().map(|source| source(cx)).unwrap_or_default();
+        let running = bar.kids.iter().filter(|kin| matches!(kin.look, Look::Working | Look::Waiting)).count();
+        (running, bar.asking() > 0)
+    }
+
     fn toggle_family(&mut self, cx: &mut Context<Self>) {
         self.family.shut = !self.family.shut;
         cx.notify();
@@ -228,7 +236,6 @@ impl ChatView {
             named(div(), || "chat-family-card".to_string())
                 .w_full()
                 .min_w_0()
-                .mb(px(S1))
                 .flex()
                 .flex_col()
                 .overflow_hidden()

@@ -149,6 +149,8 @@ mod view_hit;
 mod view_offers;
 mod view_hunks;
 mod view_strips;
+mod foot_row;
+mod foot_chips;
 mod view_swap;
 mod view_thoughts;
 mod view_calls;
@@ -894,8 +896,6 @@ pub struct ChatView {
     took: HashMap<usize, Took>,
     /// How the calls belong to each other (the calls of child agents are in the call that began the child), when it was last looked at.
     tree: chat_tools::Tree,
-    /// Whether the plan over the field is open to its steps: of this conversation, for as long as it is shown.
-    strip_open: bool,
     /// How many messages the agent wrote while the reader was away from the end of the conversation.
     unread: usize,
     /// How much of the conversation was told when it was last looked at.
@@ -1014,8 +1014,6 @@ pub struct ChatView {
     dismissed_suggestions: HashSet<String>,
     /// Whether the `ChatLog.todos` Phases & Todos drawer above the composer is expanded.
     todos_open: bool,
-    /// Whether the `ChatLog.subagents` Roster popover/bar above the composer is expanded.
-    subagents_open: bool,
     /// Subagent ids that the user explicitly cancelled from the roster bar.
     cancelled_subagents: HashSet<String>,
     /// The roster of the panes that this chat started (see `family_bar`).
@@ -1512,7 +1510,6 @@ impl ChatView {
             spoke: false,
             took,
             tree,
-            strip_open: false,
             unread: 0,
             told,
             flipped: HashSet::new(),
@@ -1566,7 +1563,6 @@ impl ChatView {
             suggested_error: None,
             dismissed_suggestions: HashSet::new(),
             todos_open: true,
-            subagents_open: true,
             cancelled_subagents: HashSet::new(),
             family: family_bar::Roster::default(),
             cached_branch: None,

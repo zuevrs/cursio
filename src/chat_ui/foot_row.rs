@@ -1,0 +1,520 @@
+//! The one row over the field (build125, `foot_stack_calm`; the owner's words of 2026-11-02: the place by the message field "fills up fast with offers,
+//! agents, plans and the rest"). What stood over the card as strips and pills, one above the other (the roster of the agents, the panes the Thread
+//! started, the offered files, the pills of the changes, the branch and the server, the plan, the queued lines), is ONE row of chips here: each chip says
+//! in two words what it holds (`Plan 3/7`, `Agents 2`, `Queue 2`, `Files 3`) and is there only while it has something to say, and a press on a chip
+//! opens its card over it, which holds what the strip held. The row is one row at every width: what does not fit is folded into one chip, `+2`, whose card
+//! lists the rest.
+//!
+//! This file is the rule and nothing else: what the Thread knows (`Facts`) in, the chips of the row and what is folded (`Row`) out, as a function of the
+//! facts and of the room, with no clock and nothing random, so that the same facts are the same row. The drawing of the chips and of their cards is
+//! `foot_chips.rs`.
+
+/// What can stand in the row, in the ONE order that the row has them: what the agent is doing (its plan, its helpers, what waits for it), what is offered
+/// to the message, and then the state of the folder (its changes, its branch, the server that the session started). A kind that has nothing to say has
+/// no chip, and the order of the others does not move.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub(super) enum Kind {
+    Plan,
+    Agents,
+    Queue,
+    Files,
+    Changes,
+    Branch,
+    Ports,
+}
+
+impl Kind {
+    /// All of them, in the order of the row.
+    #[cfg(test)]
+    pub(super) const ALL: [Kind; 7] = [Kind::Plan, Kind::Agents, Kind::Queue, Kind::Files, Kind::Changes, Kind::Branch, Kind::Ports];
+
+    /// The name of its chip, which a script presses (`ctl chat-foot-chip-plan`).
+    pub(super) fn probe(self) -> &'static str {
+        match self {
+            Kind::Plan => "chat-foot-chip-plan",
+            Kind::Agents => "chat-foot-chip-agents",
+            Kind::Queue => "chat-foot-chip-queue",
+            Kind::Files => "chat-foot-chip-files",
+            Kind::Changes => "chat-foot-chip-changes",
+            Kind::Branch => "chat-foot-chip-branch",
+            Kind::Ports => "chat-foot-chip-ports",
+        }
+    }
+}
+
+/// The colour of a dot on a chip. A chip has a dot only where the thing needs the person (`Waiting`: a pane that was started asks), or where the
+/// window says how a branch stands (`Done`, `Danger`, `Quiet` are the branch's own).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Dot {
+    Waiting,
+    Done,
+    Danger,
+    Quiet,
+}
+
+/// How far a plan has come, where it has steps to take.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct PlanFacts {
+    pub done: usize,
+    pub of: usize,
+}
+
+impl PlanFacts {
+    /// The plan of a turn that goes on, or none where it is done (or has no steps): a plan that is all done has no chip, the card of it in the Thread
+    /// says how it came out.
+    pub(super) fn at(done: usize, of: usize) -> Option<PlanFacts> {
+        (of > 0 && done < of).then_some(PlanFacts { done, of })
+    }
+}
+
+/// What the Thread knows of the agents that it started or that its agent started.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct AgentsFacts {
+    /// How many are at work now: the subagents that run, and the panes that the Thread started that work or wait for the person.
+    pub running: usize,
+    /// Whether one of the panes that the Thread started asks the person something.
+    pub asks: bool,
+}
+
+/// What the Thread knows that the row could say. The caller fills it from the conversation, the window's sources and the state of the field; the row
+/// reads nothing else.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(super) struct Facts {
+    /// The plan of the turn that goes on, while it has steps to take and the card of it is out of sight.
+    pub plan: Option<PlanFacts>,
+    /// Whether the agent has a goal: where there is no plan the chip is the goal's.
+    pub goal: bool,
+    pub agents: AgentsFacts,
+    /// How many messages wait for their turn (the ones that wait for the agent to come up too).
+    pub queued: usize,
+    /// How many files are offered to the message and not turned away.
+    pub files: usize,
+    /// Whether the command that failed last is offered too (`Add the error of ...`), and not turned away. It stands under the files in the card of the
+    /// same chip, and is the chip alone (`Error`) where no file is offered.
+    pub error: bool,
+    /// What the chip of the changes says (the commit that is offered, or the next step of git), where one is offered.
+    pub changes: Option<String>,
+    /// What the chip of the branch says, and its dot, where the window has something to say.
+    pub branch: Option<(String, Option<Dot>)>,
+    /// What the chip of the server says (`127.0.0.1:3000`), where the session started one.
+    pub ports: Option<String>,
+    /// Whether the Thread asks the person something in a card of its own (a question, a permission, a plan to approve): that card is the one thing over
+    /// the field then, and the row is not drawn. It is what the person has to answer, and nothing stands over it.
+    pub asking: bool,
+}
+
+/// One chip of the row.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Chip {
+    pub kind: Kind,
+    pub text: String,
+    pub dot: Option<Dot>,
+    /// Whether a glyph stands before the words (the server's chip has the globe), which takes room as a dot does.
+    pub lead: bool,
+}
+
+impl Chip {
+    /// How wide the chip is drawn, in points, as the planner takes it: its words at the size of a chip's words and its room at the sides, and the dot.
+    pub(super) fn width(&self) -> f32 {
+        width_of(&self.text, self.dot.is_some() || self.lead)
+    }
+}
+
+/// What the room round the words of a chip is (12 points at each side, as the chip of the branch has), how wide a letter is at the size of a chip's words
+/// (a little over what the face has, so that a chip that the planner kept is never cut by the room it was kept in), and what a dot of 7 points or a glyph
+/// takes with the 8 points after it.
+const SIDE: f32 = 12.0;
+const LETTER: f32 = 6.6;
+const LEAD: f32 = 15.0;
+/// What is between two chips.
+pub(super) const GAP: f32 = 8.0;
+/// What the working line keeps of the row when it stands in it: it shrinks to this and no further before a chip is folded.
+pub(super) const PILL_LEAST: f32 = 116.0;
+
+fn width_of(text: &str, lead: bool) -> f32 {
+    2.0 * SIDE + text.chars().count() as f32 * LETTER + if lead { LEAD } else { 0.0 }
+}
+
+/// The chip that holds what did not fit: `+N`, with the waiting dot where what it holds has a pane that asks the person something.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct More {
+    pub count: usize,
+    pub dot: Option<Dot>,
+}
+
+impl More {
+    pub(super) fn text(&self) -> String {
+        format!("+{}", self.count)
+    }
+
+    pub(super) fn width(&self) -> f32 {
+        width_of(&self.text(), self.dot.is_some())
+    }
+}
+
+/// The row: the chips that stand in it, and, where some did not fit, the chip that holds them (`+2`) and what it holds.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(super) struct Row {
+    /// In the row, in the order of the row.
+    pub chips: Vec<Chip>,
+    /// What did not fit, in the order of the row: the card of `more` lists it.
+    pub folded: Vec<Chip>,
+    /// The chip that holds what was folded.
+    pub more: Option<More>,
+}
+
+impl Row {
+    /// Whether the row has nothing to draw: no chip and no height.
+    pub(super) fn is_empty(&self) -> bool {
+        self.chips.is_empty() && self.more.is_none()
+    }
+
+    /// How wide the chips are drawn together, with what is between them.
+    #[cfg(test)]
+    pub(super) fn width(&self) -> f32 {
+        let mut widths: Vec<f32> = self.chips.iter().map(Chip::width).collect();
+        widths.extend(self.more.iter().map(More::width));
+        widths.iter().sum::<f32>() + GAP * widths.len().saturating_sub(1) as f32
+    }
+
+    /// Whether the chip of this kind is in the row or behind `+N`.
+    pub(super) fn has(&self, kind: Kind) -> bool {
+        self.chips.iter().chain(self.folded.iter()).any(|chip| chip.kind == kind)
+    }
+}
+
+/// The chips that the facts have, in the order of the row: a kind that has nothing to say is not one of them. Nothing at all where the Thread asks.
+pub(super) fn chips(facts: &Facts) -> Vec<Chip> {
+    if facts.asking {
+        return Vec::new();
+    }
+    let mut chips = Vec::new();
+    let mut put = |kind: Kind, text: String, dot: Option<Dot>, lead: bool| chips.push(Chip { kind, text, dot, lead });
+    if let Some(plan) = facts.plan {
+        put(Kind::Plan, format!("Plan {}/{}", plan.done, plan.of), None, false);
+    } else if facts.goal {
+        put(Kind::Plan, "Goal".to_string(), None, false);
+    }
+    if facts.agents.running > 0 {
+        put(Kind::Agents, format!("Agents {}", facts.agents.running), facts.agents.asks.then_some(Dot::Waiting), false);
+    }
+    if facts.queued > 0 {
+        put(Kind::Queue, format!("Queue {}", facts.queued), None, false);
+    }
+    if facts.files > 0 {
+        put(Kind::Files, format!("Files {}", facts.files), None, false);
+    } else if facts.error {
+        put(Kind::Files, "Error".to_string(), None, false);
+    }
+    if let Some(text) = &facts.changes {
+        put(Kind::Changes, text.clone(), None, false);
+    }
+    if let Some((text, dot)) = &facts.branch {
+        put(Kind::Branch, text.clone(), *dot, false);
+    }
+    if let Some(text) = &facts.ports {
+        put(Kind::Ports, text.clone(), None, true);
+    }
+    chips
+}
+
+/// The row for these facts in `room` points, where the working line has `pill` points of the row for itself (none where it stands on the card's edge).
+/// What does not fit is folded from the end of the order, one chip after another, into `+N`, until what is left and `+N` fit: it is never a second row. A
+/// room that holds nothing still has `+N` for what there is, as the row is never taller than it is.
+pub(super) fn plan(facts: &Facts, room: f32, pill: Option<f32>) -> Row {
+    let all = chips(facts);
+    if all.is_empty() {
+        return Row::default();
+    }
+    let room = room - pill.map_or(0.0, |pill| pill + GAP);
+    let width_of_all = |chips: &[Chip]| chips.iter().map(Chip::width).sum::<f32>() + GAP * chips.len().saturating_sub(1) as f32;
+    if width_of_all(&all) <= room {
+        return Row { chips: all, folded: Vec::new(), more: None };
+    }
+    let mut kept = all.len();
+    loop {
+        kept -= 1;
+        let more = more_of(&all[kept..]);
+        let fits = width_of_all(&all[..kept]) + if kept > 0 { GAP } else { 0.0 } + more.width() <= room;
+        if fits || kept == 0 {
+            return Row { chips: all[..kept].to_vec(), folded: all[kept..].to_vec(), more: Some(more) };
+        }
+    }
+}
+
+/// The chip that holds what was folded: how many, and a dot where a pane that the Thread started asks the person something (the one thing that a chip
+/// calls for: the branch's dot says how a branch stands and is not a call, so it is not carried over).
+fn more_of(folded: &[Chip]) -> More {
+    let asks = folded.iter().any(|chip| chip.kind == Kind::Agents && chip.dot == Some(Dot::Waiting));
+    More { count: folded.len(), dot: asks.then_some(Dot::Waiting) }
+}
+
+/// What is open over the row: a chip's card, or the card of `+N`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Slot {
+    Chip(Kind),
+    More,
+}
+
+/// Which card is open over the row. One at a time: a press on another chip changes it, a press on the open one shuts it, and a card whose chip is gone is shut
+/// with it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct Hold {
+    open: Option<Slot>,
+}
+
+impl Hold {
+    pub(super) fn open(&self) -> Option<Slot> {
+        self.open
+    }
+
+    /// Whether the card of this kind is the open one.
+    pub(super) fn is_open(&self, kind: Kind) -> bool {
+        self.open == Some(Slot::Chip(kind))
+    }
+
+    /// A press on a chip: its card opens, the open one goes; where it was the open one, it shuts.
+    pub(super) fn toggle(&mut self, slot: Slot) {
+        self.open = if self.open == Some(slot) { None } else { Some(slot) };
+    }
+
+    pub(super) fn close(&mut self) -> bool {
+        self.open.take().is_some()
+    }
+
+    /// Looks at the row as it is now: the card of a chip that is gone (the queue went empty, the plan is done) is shut, and so is the card of `+N` where
+    /// nothing is folded. Says whether a card was shut.
+    pub(super) fn keep(&mut self, row: &Row) -> bool {
+        let there = match self.open {
+            None => return false,
+            Some(Slot::Chip(kind)) => row.has(kind),
+            Some(Slot::More) => row.more.is_some(),
+        };
+        if !there {
+            self.open = None;
+        }
+        !there
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn all_facts() -> Facts {
+        Facts {
+            plan: PlanFacts::at(3, 7),
+            goal: false,
+            agents: AgentsFacts { running: 2, asks: false },
+            queued: 2,
+            files: 3,
+            error: false,
+            changes: Some("Commit".into()),
+            branch: Some(("#13 \u{b7} 2 checks running".into(), Some(Dot::Waiting))),
+            ports: Some("127.0.0.1:3000".into()),
+            asking: false,
+        }
+    }
+
+    /// Facts that have exactly the kinds of the set `bits` (bit n is the kind n of `Kind::ALL`).
+    fn facts_with(bits: u32) -> Facts {
+        let has = |kind: Kind| bits & (1 << Kind::ALL.iter().position(|each| *each == kind).unwrap()) != 0;
+        Facts {
+            plan: has(Kind::Plan).then(|| PlanFacts::at(1, 4).unwrap()),
+            agents: AgentsFacts { running: usize::from(has(Kind::Agents)), asks: false },
+            queued: usize::from(has(Kind::Queue)),
+            files: usize::from(has(Kind::Files)),
+            changes: has(Kind::Changes).then(|| "Commit".to_string()),
+            branch: has(Kind::Branch).then(|| ("main".to_string(), None)),
+            ports: has(Kind::Ports).then(|| "127.0.0.1:3000".to_string()),
+            ..Facts::default()
+        }
+    }
+
+    fn kinds(chips: &[Chip]) -> Vec<Kind> {
+        chips.iter().map(|chip| chip.kind).collect()
+    }
+
+    #[test]
+    fn the_chips_say_what_they_hold_in_two_words() {
+        let words: Vec<String> = chips(&all_facts()).into_iter().map(|chip| chip.text).collect();
+        assert_eq!(words, ["Plan 3/7", "Agents 2", "Queue 2", "Files 3", "Commit", "#13 \u{b7} 2 checks running", "127.0.0.1:3000"]);
+    }
+
+    #[test]
+    fn every_combination_of_what_there_is_gives_the_chips_of_what_there_is_in_the_one_order() {
+        for bits in 0..(1u32 << Kind::ALL.len()) {
+            let facts = facts_with(bits);
+            let got = kinds(&chips(&facts));
+            let want: Vec<Kind> = Kind::ALL.iter().enumerate().filter(|(n, _)| bits & (1 << n) != 0).map(|(_, kind)| *kind).collect();
+            assert_eq!(got, want, "the chips of {bits:07b}");
+            assert!(got.windows(2).all(|pair| pair[0] < pair[1]), "in the order of the row: {got:?}");
+        }
+    }
+
+    #[test]
+    fn a_kind_that_has_nothing_to_say_has_no_chip() {
+        assert!(chips(&Facts::default()).is_empty(), "nothing known, nothing drawn");
+        // A plan that is all done, or that has no steps, is no plan; a roster with nothing at work, no queue and no offers say nothing.
+        assert_eq!(PlanFacts::at(5, 5), None, "an all-done plan has no chip");
+        assert_eq!(PlanFacts::at(0, 0), None, "a plan with no steps has none");
+        let quiet = Facts { plan: PlanFacts::at(5, 5), agents: AgentsFacts { running: 0, asks: true }, ..Facts::default() };
+        assert!(chips(&quiet).is_empty(), "nothing is at work, so the roster has no chip, whatever it says of asking");
+        assert!(plan(&Facts::default(), 700.0, None).is_empty(), "an empty row is no chip and no height");
+        assert_eq!(plan(&Facts::default(), 700.0, None), Row::default());
+    }
+
+    #[test]
+    fn the_command_that_failed_is_in_the_card_of_the_files_and_is_the_chip_where_no_file_is_offered() {
+        let alone = chips(&Facts { error: true, ..Facts::default() });
+        assert_eq!(alone.iter().map(|chip| (chip.kind, chip.text.as_str())).collect::<Vec<_>>(), [(Kind::Files, "Error")]);
+        let with_files = chips(&Facts { files: 2, error: true, ..Facts::default() });
+        assert_eq!(with_files.len(), 1, "one chip for the offers, whatever they are");
+        assert_eq!(with_files[0].text, "Files 2", "the number is the files; the command is a row under them in the card");
+    }
+
+    #[test]
+    fn a_chip_with_a_glyph_or_a_dot_is_wider_by_what_they_take() {
+        let plain = Chip { kind: Kind::Files, text: "Files 3".into(), dot: None, lead: false };
+        let dotted = Chip { dot: Some(Dot::Waiting), ..plain.clone() };
+        let globe = Chip { lead: true, ..plain.clone() };
+        assert_eq!(dotted.width(), plain.width() + LEAD);
+        assert_eq!(globe.width(), dotted.width(), "the globe of the server's chip takes the room that a dot does");
+        let ports = chips(&Facts { ports: Some("127.0.0.1:3000 Open".into()), ..Facts::default() });
+        assert!(ports[0].lead, "the server's chip has its globe");
+    }
+
+    #[test]
+    fn a_goal_is_the_chip_of_the_plan_where_there_is_no_plan() {
+        let goal = Facts { goal: true, ..Facts::default() };
+        assert_eq!(chips(&goal), vec![Chip { kind: Kind::Plan, text: "Goal".into(), dot: None, lead: false }]);
+        let both = Facts { goal: true, plan: PlanFacts::at(1, 3), ..Facts::default() };
+        assert_eq!(chips(&both)[0].text, "Plan 1/3", "with a plan the chip is the plan's, and the goal is in its card");
+        assert_eq!(chips(&both).len(), 1, "one chip for the two");
+    }
+
+    #[test]
+    fn a_dot_is_only_where_the_thing_needs_the_person_or_the_branch_says_how_it_stands() {
+        let calm = chips(&Facts { agents: AgentsFacts { running: 2, asks: false }, plan: PlanFacts::at(1, 2), queued: 1, files: 1, ..Facts::default() });
+        assert!(calm.iter().all(|chip| chip.dot.is_none()), "no dot on a count: {calm:?}");
+        let asks = chips(&Facts { agents: AgentsFacts { running: 2, asks: true }, ..Facts::default() });
+        assert_eq!(asks[0].dot, Some(Dot::Waiting), "a pane that asks puts the waiting dot on the agents");
+        let branch = chips(&all_facts()).into_iter().find(|chip| chip.kind == Kind::Branch).unwrap();
+        assert_eq!(branch.dot, Some(Dot::Waiting), "the branch keeps the dot that the window gave it");
+    }
+
+    #[test]
+    fn a_question_that_the_thread_asks_takes_the_row_away() {
+        let asking = Facts { asking: true, ..all_facts() };
+        assert!(chips(&asking).is_empty(), "the card that asks is the one thing over the field");
+        assert!(plan(&asking, 700.0, None).is_empty());
+        assert!(!plan(&all_facts(), 700.0, None).is_empty(), "and the row is back when it is answered");
+    }
+
+    #[test]
+    fn the_same_facts_are_the_same_row() {
+        for room in [300.0, 410.0, 700.0, 1100.0] {
+            for pill in [None, Some(PILL_LEAST)] {
+                assert_eq!(plan(&all_facts(), room, pill), plan(&all_facts(), room, pill), "at {room}, pill {pill:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn what_fits_is_all_in_the_row_and_what_does_not_is_folded_into_one_chip_from_the_end() {
+        // The busiest of a Thread at rest: five chips, 380 points and more.
+        let rest = Facts { plan: None, agents: AgentsFacts::default(), queued: 0, ..all_facts() };
+        let wide = plan(&rest, 1100.0, None);
+        assert!(wide.more.is_none() && wide.folded.is_empty(), "everything fits at 1100: {wide:?}");
+        assert_eq!(kinds(&wide.chips), [Kind::Files, Kind::Changes, Kind::Branch, Kind::Ports]);
+        let narrow = plan(&rest, 378.0, None);
+        assert!(narrow.more.is_some(), "not everything fits in 378 points: {narrow:?}");
+        assert_eq!(narrow.more.as_ref().unwrap().text(), format!("+{}", narrow.folded.len()), "the chip says how many it holds");
+        // What was folded is what comes last in the order, and nothing is lost or twice.
+        let mut again = narrow.chips.clone();
+        again.extend(narrow.folded.clone());
+        assert_eq!(again, chips(&rest), "the row and what is behind `+N` are all of them, in order");
+        assert!(narrow.width() <= 378.0, "what is drawn fits the room: {} of 378", narrow.width());
+        assert!(narrow.chips.first().is_some_and(|chip| chip.kind == Kind::Files), "the first chips stay where they are");
+    }
+
+    #[test]
+    fn at_300_410_700_and_1100_points_the_row_is_one_row_that_fits() {
+        // The room is the pane without the 16 points at each of its sides, and no more than the column (780).
+        for (pane, show_all) in [(300.0f32, false), (410.0, false), (700.0, true), (1100.0, true)] {
+            let room = (pane - 32.0).min(780.0);
+            for pill in [None, Some(PILL_LEAST)] {
+                let row = plan(&all_facts(), room, pill);
+                let used = row.width() + pill.map_or(0.0, |pill| pill + GAP);
+                assert!(used <= room + 0.5, "at {pane} (pill {pill:?}) the row takes {used} of {room}: {row:?}");
+                assert_eq!(row.more.is_some(), !row.folded.is_empty(), "`+N` is there for what is folded, and only then");
+                if show_all && pill.is_none() && pane >= 1100.0 {
+                    assert!(row.more.is_none(), "everything fits at {pane}: {row:?}");
+                }
+                if pane < 700.0 {
+                    assert!(row.more.is_some(), "at {pane} some chips are folded: {row:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_room_that_holds_nothing_still_has_the_one_chip_that_says_how_many() {
+        let row = plan(&all_facts(), 10.0, None);
+        assert!(row.chips.is_empty(), "nothing fits");
+        assert_eq!(row.more.as_ref().map(More::text).as_deref(), Some("+7"));
+        assert_eq!(row.folded.len(), 7);
+    }
+
+    #[test]
+    fn the_chip_that_holds_the_rest_has_the_waiting_dot_where_a_pane_asks() {
+        let facts = Facts { agents: AgentsFacts { running: 1, asks: true }, ..all_facts() };
+        let row = plan(&facts, 40.0, None);
+        assert_eq!(row.more.as_ref().unwrap().dot, Some(Dot::Waiting), "a pane that asks is not lost behind `+N`");
+        // The branch's own dot says how it stands and is not a call: it does not go over to `+N`.
+        let calm = plan(&all_facts(), 40.0, None);
+        assert_eq!(calm.more.as_ref().unwrap().dot, None, "a branch that waits for its checks is not a pane that asks");
+    }
+
+    #[test]
+    fn the_working_line_takes_its_room_out_of_the_row() {
+        let rest = Facts { plan: None, agents: AgentsFacts::default(), queued: 0, ..all_facts() };
+        let alone = plan(&rest, 700.0, None);
+        let with_pill = plan(&rest, 700.0, Some(PILL_LEAST + 200.0));
+        assert!(with_pill.folded.len() > alone.folded.len(), "a wide working line leaves less of the row: {alone:?} / {with_pill:?}");
+    }
+
+    #[test]
+    fn one_card_is_open_at_a_time_and_a_press_on_the_open_chip_shuts_it() {
+        let mut hold = Hold::default();
+        assert_eq!(hold.open(), None);
+        hold.toggle(Slot::Chip(Kind::Plan));
+        assert!(hold.is_open(Kind::Plan));
+        hold.toggle(Slot::Chip(Kind::Agents));
+        assert!(hold.is_open(Kind::Agents) && !hold.is_open(Kind::Plan), "another chip takes the card");
+        hold.toggle(Slot::Chip(Kind::Agents));
+        assert_eq!(hold.open(), None, "the open chip shuts it");
+        assert!(!hold.close(), "nothing to shut");
+        hold.toggle(Slot::More);
+        assert!(hold.close(), "a shut card is told");
+    }
+
+    #[test]
+    fn a_card_whose_chip_is_gone_is_shut_with_it_and_one_behind_the_fold_stays() {
+        let mut hold = Hold::default();
+        let row = plan(&all_facts(), 700.0, None);
+        hold.toggle(Slot::Chip(Kind::Queue));
+        assert!(!hold.keep(&row), "the queue has its chip");
+        let without = plan(&Facts { queued: 0, ..all_facts() }, 700.0, None);
+        assert!(hold.keep(&without), "the queue went empty: its card is shut");
+        assert_eq!(hold.open(), None);
+        // A kind that was folded still has its card: it is opened from the card of `+N`.
+        let folded = plan(&all_facts(), 120.0, None);
+        assert!(folded.has(Kind::Ports) && !folded.chips.iter().any(|chip| chip.kind == Kind::Ports));
+        hold.toggle(Slot::Chip(Kind::Ports));
+        assert!(!hold.keep(&folded));
+        // The card of `+N` is shut where nothing is folded any more.
+        hold.toggle(Slot::More);
+        assert!(hold.keep(&plan(&all_facts(), 1100.0, None)));
+    }
+}

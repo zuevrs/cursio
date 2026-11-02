@@ -29,11 +29,12 @@ impl ChatView {
         self.terminal.read(cx).chat().is_some_and(|log| log.can_steer_subagents)
     }
 
-    /// The strip over the field: the goal of the agent first, when it has one, and under it the plan of the turn, pinned there while the agent
-    /// is at it and it has steps to take (`chat_tools::strip`), and only while the card of the plan in the thread is out of sight
-    /// (`strip_wants`): how far it has come and which step is at work, in a line, that opens to all of it (`rich::plan_strip`). The plan is gone
-    /// when it is done, the card says how it came out; a goal stays for as long as the agent has one, so with no plan the strip is its line alone.
-    pub(super) fn plan_strip(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    /// What the plan over the field says, and its card. The plan of the turn is pinned while the agent is at it and it has steps to take
+    /// (`chat_tools::strip`), and only while the card of the plan in the thread is out of sight (`strip_wants`); a goal stays for as long as the agent has
+    /// one, so with no plan it is the goal alone. Since build125 the plan is a chip of the row over the field (`Plan 3/7`, or `Goal`) and this is its
+    /// card, which holds what the strip held: the goal first, and under it the plan with how far it has come and which step is at work, open to all of it
+    /// (`rich::plan_strip`). The card is made only when it is `open`; what the chip says is always asked, as the strip was.
+    pub(super) fn plan_strip(&mut self, open: bool, cx: &mut Context<Self>) -> foot_chips::PlanLook {
         let at = self.todos_at(cx);
         let (found, goal, phases) = self.terminal.read(cx).chat().map_or((None, None, Vec::new()), |log| {
             let found = chat_tools::strip(&log.items, log.history, log.working.is_some()).and_then(|strip| match log.items.get(strip.item) {
@@ -49,27 +50,31 @@ impl ChatView {
             strip::strip_wants(card_in_view && at != strip::TodosAt::Strip, true, false).plan
         });
         let found = found.filter(|_| wanted);
+        let facts = found.as_ref().and_then(|(strip, _)| foot_row::PlanFacts::at(strip.done, strip.of));
+        let has_goal = goal.is_some();
         let goal = goal.map(|goal| strip::GoalWords::of(&goal));
-        if found.is_none() {
+        if found.is_none() || !open {
             forget_named("plan-toggle");
             forget_named("plan-steps");
             forget_named("plan-reveal");
         }
-        if found.is_none() && goal.is_none() {
+        if (found.is_none() && goal.is_none()) || !open {
             forget_named("plan-strip");
-            return None;
+            forget_named("chat-goal-");
         }
-        let view = cx.entity().downgrade();
-        let goal = goal.map(|words| rich::goal_row(&words, self.theme, &self.mono, &view));
-        let plan = found.as_ref().map(|(strip, steps)| rich::PlanParts { strip, steps, phases: (at == strip::TodosAt::Strip).then_some(phases.as_slice()), open: self.strip_open });
-        Some(rich::plan_strip(goal, plan, self.theme, &self.mono, &view))
+        let card = (open && (found.is_some() || goal.is_some())).then(|| {
+            let view = cx.entity().downgrade();
+            let goal = goal.map(|words| rich::goal_row(&words, self.theme, &self.mono, &view));
+            let plan = found.as_ref().map(|(strip, steps)| rich::PlanParts { strip, steps, phases: (at == strip::TodosAt::Strip).then_some(phases.as_slice()), open: true });
+            rich::plan_strip(goal, plan, self.theme, &self.mono, &view)
+        });
+        foot_chips::PlanLook { facts, goal: has_goal, card }
     }
 
-    /// Opens the plan over the field to all its steps, or shuts it to a line. What was chosen stays for this thread. Only the strip changes:
-    /// the drawer of to-dos has its own head, and where the two would say the same list only one of them is drawn at all (`todos_at`).
+    /// A press on the head of the plan in its card shuts the card, and so does its key (`⌥⌘L`): it opens the card where the row has the plan's chip.
+    /// What was chosen is not kept: a card that is shut is shut.
     pub(super) fn toggle_strip(&mut self, cx: &mut Context<Self>) {
-        self.strip_open = !self.strip_open;
-        cx.notify();
+        self.foot_toggle(foot_row::Slot::Chip(foot_row::Kind::Plan), cx);
     }
 
     /// Toggles the Phases & Todos drawer (`chat-todos-drawer`) between expanded and collapsed.
@@ -85,10 +90,9 @@ impl ChatView {
         self.todos_open = open;
     }
 
-    /// Toggles the Subagents Roster (`chat-subagents-roster`) between expanded and collapsed.
+    /// A press on the head of the roster in its card (`chat-subagents-pill`) shuts the card of the agents.
     pub(crate) fn toggle_subagents(&mut self, cx: &mut Context<Self>) {
-        self.subagents_open = !self.subagents_open;
-        cx.notify();
+        self.foot_toggle(foot_row::Slot::Chip(foot_row::Kind::Agents), cx);
     }
 
     /// Steers a subagent from its row of the roster (`chat-subagent-steer-{id}`), for an agent that takes it (`Event::Steerable`). With nothing
@@ -163,16 +167,10 @@ impl ChatView {
         Some(rich::todos_drawer(&phases, self.todos_open, moving, self.theme, &self.mono, &cx.entity().downgrade()))
     }
 
-    /// Collapsible Subagents Roster bar/popover above the composer (`chat-subagents-pill` / `chat-subagents-roster`) while a turn goes on and
-    /// `ChatLog.subagents` is non-empty, and after it only while one of them is at work (`chat::roster_shown`).
-    pub(super) fn subagents_roster(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let (mut agents, working) = self
-            .terminal
-            .read(cx)
-            .chat()
-            .map(|log| (log.subagents.clone(), log.working.is_some()))
-            .unwrap_or_default();
-        // What a person stopped is stopped here before the roster is asked whether anything is at work: jobs that were all cancelled go with the turn.
+    /// The subagents of the roster as the window knows them: what a person stopped is stopped here before the roster is asked whether anything is at
+    /// work (jobs that were all cancelled go with the turn), and whether the turn goes on.
+    fn roster_now(&self, cx: &App) -> (Vec<crate::acp::plan::Subagent>, bool) {
+        let (mut agents, working) = self.terminal.read(cx).chat().map(|log| (log.subagents.clone(), log.working.is_some())).unwrap_or_default();
         for sub in &mut agents {
             if self.cancelled_subagents.contains(&sub.id) {
                 sub.status = crate::acp::plan::AgentStatus::Aborted;
@@ -181,24 +179,35 @@ impl ChatView {
                 }
             }
         }
+        (agents, working)
+    }
+
+    /// How many subagents are at work now, where the roster is shown (`chat::roster_shown`): what the chip `Agents` counts of them.
+    pub(super) fn subagents_running(&self, cx: &App) -> usize {
+        let (agents, working) = self.roster_now(cx);
+        if !chat::roster_shown(&agents, working) {
+            return 0;
+        }
+        agents.iter().filter(|sub| !sub.status.is_over()).count()
+    }
+
+    /// The roster of the agents that this Thread's agent runs (`chat-subagents-pill` / `chat-subagents-roster`) while a turn goes on and
+    /// `ChatLog.subagents` is non-empty, and after it only while one of them is at work (`chat::roster_shown`): the card of the chip `Agents`, open to
+    /// its rows. Its head is the card's own and a press on it shuts the card.
+    pub(super) fn subagents_roster(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let (agents, working) = self.roster_now(cx);
         if !chat::roster_shown(&agents, working) {
             forget_named("chat-subagents-");
             forget_named("chat-subagent-");
             return None;
         }
-        if !self.subagents_open {
-            forget_named("chat-subagents-roster");
-            forget_named("chat-subagent-");
-        }
-        Some(rich::subagents_roster(&agents, self.subagents_open, self.can_steer_subagents(cx), self.theme, &self.mono, &cx.entity().downgrade()))
+        Some(rich::subagents_roster(&agents, true, self.can_steer_subagents(cx), self.theme, &self.mono, &cx.entity().downgrade()))
     }
 
-    /// Follow-up messages that wait for their turn while the agent works, docked as a top cap of the composer card.
-    pub(super) fn queued_strip(&self, rounded_top: bool, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let theme = self.theme;
-        let dim = dim(theme);
-        let view = cx.entity().downgrade();
-        let rows: Vec<(usize, String, Vec<String>)> = self
+    /// The lines that wait for their turn: those of the Thread, and after them what waits for the agent to come up (`held`); how many are the
+    /// Thread's own, whose lines have `Send now`.
+    pub(super) fn queued_lines(&self, cx: &App) -> (Vec<(usize, String, Vec<String>)>, usize) {
+        let mut rows: Vec<(usize, String, Vec<String>)> = self
             .terminal
             .read(cx)
             .chat()
@@ -220,8 +229,16 @@ impl ChatView {
         // What waits for the agent to come up stands after what the engine holds, in the same look (`held`): its rows have no `Send now`, for
         // there is no turn to be put before.
         let first_held = rows.len();
-        let mut rows = rows;
         rows.extend(self.held_rows(first_held));
+        (rows, first_held)
+    }
+
+    /// Follow-up messages that wait for their turn while the agent works: the card of the chip `Queue`, a line for each with what it can be sent by.
+    pub(super) fn queued_strip(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let theme = self.theme;
+        let dim = dim(theme);
+        let view = cx.entity().downgrade();
+        let (rows, first_held) = self.queued_lines(cx);
         let summaries: Vec<String> = rows.iter().map(|(_, text, files)| queued_summary(text, files.len())).collect();
         let mut gone = self.queue_moves.borrow_mut().look(&summaries, widgets::now(), widgets::moves()).to_vec();
         if rows.is_empty() && gone.is_empty() {
@@ -291,18 +308,8 @@ impl ChatView {
             let row = motion::gone_row(line, theme);
             entries.insert(line.at.min(entries.len()), row);
         }
-        // As wide as the card and of its tone, with no stroke: the strip rounds with the card where nothing is over it, and ends in a line of
-        // one point where it meets the card.
-        let strip = div()
-            .id("chat-queued-strip")
-            .w_full()
-            .flex()
-            .flex_col()
-            .overflow_hidden()
-            .when(rounded_top, |this| this.rounded_t(px(design::R_PANEL)))
-            .bg(field_ground(theme))
-            .children(entries)
-            .child(named(dock_divider(theme), || "chat-queued-divider".to_string()));
+        // As wide as its card, with no tone and no stroke of its own: the card that holds it (`foot_chips::chrome`) has the ground, the corner and the edge.
+        let strip = div().id("chat-queued-strip").w_full().flex().flex_col().overflow_hidden().children(entries);
         let strip = named(strip, || "chat-queued-strip".to_string());
         // When the last line has left there is nothing for the strip to hold: it clears with it.
         Some(widgets::eased(all_gone, strip, "chat-queued-strip-gone", widgets::Tempo::LEAVE.time, |strip, done| {
