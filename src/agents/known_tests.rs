@@ -1,0 +1,109 @@
+//! The table of the agents Cursio knows by name is made from the cards (`build121_one_card_per_agent`, C8) and must come out as the table that was
+//! written out by hand: every row in its place, the screens first and the chats after, and the same words.
+
+use super::*;
+use crate::vendors::with_tenth;
+
+/// The table as it stood before it was made from the cards, word for word.
+const OLD_KNOWN: &[(&str, &str)] = &[
+    ("Claude Code", "claude"),
+    ("Codex", "codex"),
+    ("omp", "omp"),
+    ("pi", "pi"),
+    ("OpenCode", "opencode"),
+    ("dsh", "dsh"),
+    ("Gemini CLI", "gemini"),
+    ("Cursor Agent", "cursor-agent"),
+    ("GitHub Copilot", "copilot"),
+    ("Qwen Code", "qwen"),
+    ("Kimi CLI", "kimi"),
+    ("Kilo", "kilo"),
+    ("Cline", "cline"),
+    ("Auggie", "auggie"),
+    ("Mistral Vibe", "vibe"),
+    ("Qoder", "qodercli"),
+    ("CodeBuddy", "codebuddy"),
+    ("Junie", "junie"),
+    ("Devin", "devin"),
+    ("Grok", "grok"),
+    ("OpenHands", "openhands"),
+    ("Kiro", "kiro-cli"),
+    ("Aider", "aider"),
+    ("Amp", "amp"),
+    ("Droid", "droid"),
+    ("Crush", "crush"),
+    ("Goose", "goose"),
+    ("Qodo Command", "qodo"),
+    ("Trae Agent", "trae-cli"),
+    ("Letta Code", "letta"),
+    ("Continue", "cn"),
+    ("Plandex", "plandex"),
+    ("gptme", "gptme"),
+    ("Open Interpreter", "interpreter"),
+    ("Tabnine", "tabnine"),
+    ("Blackbox", "blackbox"),
+    ("Kode", "kode"),
+    ("Antigravity", "agy"),
+    ("Autohand Code", "autohand"),
+    ("Cortex Code", "cortex"),
+    ("DimCode", "dimcode"),
+    ("Dirac", "dirac"),
+    ("fast-agent", "fast-agent"),
+    ("Kimchi", "kimchi"),
+    ("Minion Code", "minion-code"),
+    ("Stakpak", "stakpak"),
+    ("VT Code", "vtcode"),
+    ("siGit Code", "sigit"),
+    ("Harn", "harn"),
+    ("DeepAgents", "deepagents"),
+    ("Claude Code (ACP)", acp!("Claude Code", "npx -y @agentclientprotocol/claude-agent-acp@0.99.0")),
+    ("Codex (ACP)", acp!("Codex", "npx -y @agentclientprotocol/codex-acp@2.3.0")),
+    ("omp (ACP)", acp!("omp", "omp --mode rpc")),
+    ("pi (ACP)", acp!("pi", "npx -y pi-acp@0.0.34")),
+    ("OpenCode (ACP)", acp!("OpenCode", "opencode acp")),
+    ("dsh (ACP)", acp!("dsh", "dsh --profile acp")),
+    ("Gemini CLI (ACP)", acp!("Gemini CLI", "gemini --acp")),
+    ("Cursor Agent (ACP)", acp!("Cursor Agent", "cursor-agent acp")),
+    ("GitHub Copilot (ACP)", acp!("GitHub Copilot", "copilot --acp")),
+    ("Qwen Code (ACP)", acp!("Qwen Code", "qwen --acp")),
+    ("Kimi CLI (ACP)", acp!("Kimi CLI", "kimi acp")),
+    ("Kilo (ACP)", acp!("Kilo", "kilo acp")),
+    ("Cline (ACP)", acp!("Cline", "cline --acp")),
+    ("Auggie (ACP)", acp!("Auggie", "auggie --acp")),
+    ("Mistral Vibe (ACP)", acp!("Mistral Vibe", "vibe-acp")),
+    ("Qoder (ACP)", acp!("Qoder", "qodercli --acp")),
+    ("CodeBuddy (ACP)", acp!("CodeBuddy", "codebuddy --acp")),
+    ("Junie (ACP)", acp!("Junie", "junie --acp=true")),
+    ("Devin (ACP)", acp!("Devin", "devin acp")),
+    ("Grok (ACP)", acp!("Grok", "grok agent stdio")),
+    ("Droid (ACP)", acp!("Droid", "droid exec --output-format acp-daemon")),
+    ("Goose (ACP)", acp!("Goose", "goose acp")),
+    ("Cortex Code (ACP)", acp!("Cortex Code", "cortex acp serve")),
+    ("DimCode (ACP)", acp!("DimCode", "dimcode acp")),
+    ("Harn (ACP)", acp!("Harn", "harn serve acp")),
+    ("Kimchi (ACP)", acp!("Kimchi", "kimchi --mode acp")),
+    ("Minion Code (ACP)", acp!("Minion Code", "minion-code acp")),
+    ("Stakpak (ACP)", acp!("Stakpak", "stakpak acp")),
+    ("VT Code (ACP)", acp!("VT Code", "vtcode acp")),
+];
+
+#[test]
+fn the_table_made_from_the_cards_is_the_table_that_was_written_out_by_hand() {
+    assert_eq!(known(), OLD_KNOWN);
+}
+
+#[test]
+fn a_card_that_no_row_names_stands_after_the_others_of_its_form() {
+    with_tenth(|| {
+        let table = known();
+        let first_chat = OLD_KNOWN.iter().position(|(name, _)| name.ends_with(" (ACP)")).expect("the table has chats");
+        assert_eq!(table.len(), OLD_KNOWN.len() + 2, "one row for its screen and one for its chat");
+        assert_eq!(table[first_chat], ("Tenth Agent", "tenth-agent"), "its screen is the last of the screens");
+        assert_eq!(table[..first_chat], OLD_KNOWN[..first_chat], "and the screens before it are the old ones");
+        assert_eq!(
+            table.last(),
+            Some(&("Tenth Agent (ACP)", "\"$CURSIO_BIN\" acp --name \"Tenth Agent\" -- tenth-agent acp")),
+            "its chat is the last of the chats"
+        );
+    });
+}
