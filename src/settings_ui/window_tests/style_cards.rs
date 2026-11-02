@@ -118,7 +118,7 @@ fn the_arrows_go_from_card_to_card_and_pick_and_enter_and_space_pick_the_card_th
     };
     assert!(tab_to(cx, handle, &view, "style-card-glass", 250), "Tab comes to the first card");
     assert_eq!(press(cx, "right"), "style-card-classic", "the keyboard goes with the choice");
-    assert_eq!(*picked.borrow(), [classic.clone()]);
+    assert_eq!(*picked.borrow(), std::slice::from_ref(&classic));
     assert_eq!(press(cx, "right"), "style-card-glass", "from the last it comes round to the first");
     assert_eq!(press(cx, "left"), "style-card-classic", "and back the other way");
     assert_eq!(press(cx, "home"), "style-card-glass");
