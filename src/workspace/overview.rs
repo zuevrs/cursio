@@ -1616,8 +1616,6 @@ impl Workspace {
         // The first is the pane in front of the tab, and its colour shows as the rule of `tab_icon_colour` says for it.
         let colour = self.tab_in_colour(ix, true);
         let disc = badges.into_iter().next().map(|badge| widgets::brand_tile_in(20.0, design::R_SMALL, badge.tint, badge.face, None, colour, theme));
-        Stand { disc, chip, look, pane: stands.map(|(_, pane)| pane), asks: look == Some(rail::Look::Waiting) }
-        let disc = badges.into_iter().next().map(|badge| widgets::brand_tile(20.0, design::R_SMALL, badge.tint, badge.face, None, theme));
         Stand { disc, chip, look, pane: stands.map(|(_, pane)| pane), asks: look == Some(rail::Look::Waiting), ended: false }
     }
 
