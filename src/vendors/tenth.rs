@@ -106,6 +106,13 @@ pub const SPEC: VendorSpec = VendorSpec {
     known_bad: &[],
     first_screen: super::first_hour::FirstScreen::STANDARD,
     terminal_model_flag: Some("--model"),
+    session: super::session_facts::SessionFacts {
+        resume_words: &["tenth-agent", "--resume"],
+        format: None,
+        fork: super::session_facts::ForkOnScreen::No,
+        native_source: None,
+        wire: "tenth",
+    },
 };
 
 impl VendorHooks for TenthHooks {

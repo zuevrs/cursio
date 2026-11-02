@@ -131,6 +131,14 @@ pub const SPEC: VendorSpec = VendorSpec {
         ..super::first_hour::FirstScreen::STANDARD
     },
     terminal_model_flag: None,
+    session: super::session_facts::SessionFacts {
+        // dsh runs nothing bare: its screen is the profile `tui`, which only exists where the person made it (`has_screen`).
+        resume_words: &["dsh", "--profile", SCREEN_PROFILE, "--resume"],
+        format: Some(crate::sessions::SessionFormat::Dsh),
+        fork: super::session_facts::ForkOnScreen::No,
+        native_source: None,
+        wire: "dsh",
+    },
 };
 
 /// The profile that is dsh's screen. dsh runs nothing bare (`dsh` alone ends with `error: --profile <name> is required`) and its own

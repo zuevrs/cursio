@@ -107,6 +107,15 @@ pub const SPEC: VendorSpec = VendorSpec {
         ..super::first_hour::FirstScreen::STANDARD
     },
     terminal_model_flag: Some("--model"),
+    session: super::session_facts::SessionFacts {
+        // pi's `--session <id>` accepts a partial or full session UUID or file path (verified in Pi 0.73.1). It writes the lines that omp writes
+        // (pi is where omp comes from).
+        resume_words: &["pi", "--session"],
+        format: Some(crate::sessions::SessionFormat::Omp),
+        fork: super::session_facts::ForkOnScreen::No,
+        native_source: None,
+        wire: "pi",
+    },
 };
 
 /// pi "has no approval step: it runs a tool call without asking" (the note of the card's own sheet below), so it is `Full` whatever it is

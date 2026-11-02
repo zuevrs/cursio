@@ -66,7 +66,7 @@ fn as_chat(session: &str) -> String {
 
 #[test]
 fn every_agents_own_way_back_is_read_back_into_the_same_agent_and_session() {
-    for product in Product::ALL {
+    for &product in Product::all() {
         for as_chat in [false, true] {
             let Some((line, session)) = product.resume_pane("sess-0001", as_chat, true) else { continue };
             let start = server_lineage::start_of(&format!("{line}\r"));

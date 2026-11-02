@@ -97,6 +97,13 @@ pub const SPEC: VendorSpec = VendorSpec {
         ..super::first_hour::FirstScreen::STANDARD
     },
     terminal_model_flag: Some("--model"),
+    session: super::session_facts::SessionFacts {
+        resume_words: &["gemini", "--resume"],
+        format: None,
+        fork: super::session_facts::ForkOnScreen::No,
+        native_source: None,
+        wire: "gemini",
+    },
 };
 
 /// What the words of a Gemini CLI start line mean for its power (`power`). Gemini's default mode "Prompts for approval" (`chat_options.rs`

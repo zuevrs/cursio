@@ -89,6 +89,7 @@ pub const SPEC: VendorSpec = VendorSpec {
         ..super::first_hour::FirstScreen::STANDARD
     },
     terminal_model_flag: Some("--model"),
+    session: super::session_facts::SessionFacts::NONE,
 };
 
 impl VendorHooks for GrokHooks {

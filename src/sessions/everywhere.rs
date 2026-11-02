@@ -51,27 +51,28 @@ fn read_head(candidate: &Candidate, live: &HashSet<String>, now: SystemTime) -> 
     let (path, at) = (&candidate.path, candidate.at);
     // Written to a moment ago: that session is going on.
     let going = now.duration_since(at).is_ok_and(|ago| ago < LIVE);
-    match candidate.product {
-        Product::Claude => {
+    let product = candidate.product;
+    match product.spec().session.format {
+        Some(crate::sessions::SessionFormat::Claude) => {
             let id = path.file_stem()?.to_str()?.to_string();
             if live.contains(&id) {
                 return None;
             }
             let head = claude_head(path)?;
             let cwd = head.cwd.filter(|cwd| cwd.is_absolute())?;
-            Some(Past { product: Product::Claude, id, title: head.title?, cwd, at, file: Some(path.clone()), archived: false, named: false })
+            Some(Past { product, id, title: head.title?, cwd, at, file: Some(path.clone()), archived: false, named: false })
         }
         // Read by `codex::all`, which knows what Codex Desktop names its sessions.
-        Product::Codex => None,
-        product @ (Product::Omp | Product::Pi) => {
+        Some(crate::sessions::SessionFormat::Codex) => None,
+        Some(crate::sessions::SessionFormat::Omp) => {
             if going {
                 return None;
             }
             let head = omp_head(path, product)?;
             Some(Past { product, id: head.id?, cwd: head.cwd?, title: head.title?, at, file: Some(path.clone()), archived: false, named: false })
         }
-        // Their sessions are not in files.
-        Product::Cursor | Product::OpenCode | Product::Gemini | Product::Dsh => None,
+        // Their sessions are not in files, or are read where they are (dsh's are read by `digest`).
+        Some(crate::sessions::SessionFormat::Dsh) | None => None,
     }
 }
 

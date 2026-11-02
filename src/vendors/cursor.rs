@@ -108,6 +108,14 @@ pub const SPEC: VendorSpec = VendorSpec {
         ..super::first_hour::FirstScreen::STANDARD
     },
     terminal_model_flag: Some("--model"),
+    session: super::session_facts::SessionFacts {
+        // Cursor Agent's `--resume` takes the id of the chat, which is the session its ACP server lists.
+        resume_words: &["cursor-agent", "--resume"],
+        format: None,
+        fork: super::session_facts::ForkOnScreen::No,
+        native_source: Some(crate::library::NativeSource::Cursor),
+        wire: "cursor",
+    },
 };
 
 /// What the words of a Cursor Agent start line mean for its power (`power`). It is at least `Safe`: its Plan and Ask modes are read only

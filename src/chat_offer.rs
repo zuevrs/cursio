@@ -1083,13 +1083,7 @@ pub fn skills(found: &[NativeItem], who: &str) -> Vec<Skill> {
 
 /// Whose folders an agent reads its own skills from.
 pub fn own_source(who: &str) -> Option<NativeSource> {
-    match Product::named(who)? {
-        Product::Claude => Some(NativeSource::Claude),
-        Product::Cursor => Some(NativeSource::Cursor),
-        Product::Codex => Some(NativeSource::Codex),
-        Product::Omp => Some(NativeSource::Omp),
-        Product::Pi | Product::OpenCode | Product::Gemini | Product::Dsh => None,
-    }
+    Product::named(who)?.spec().session.native_source
 }
 
 /// What the composer can name with an `@` just now.

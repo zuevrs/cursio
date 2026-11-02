@@ -226,16 +226,7 @@ const CHIP_AGENTS: [sessions::Product; 6] = [
 
 /// What the chip of an agent says. A chip has little room, and the row names the agent in full ("Claude Code", "Cursor Agent").
 fn chip_word(product: sessions::Product) -> &'static str {
-    match product {
-        sessions::Product::Claude => "Claude",
-        sessions::Product::Codex => "Codex",
-        sessions::Product::Cursor => "Cursor",
-        sessions::Product::Omp => "omp",
-        sessions::Product::Pi => "pi",
-        sessions::Product::OpenCode => "OpenCode",
-        sessions::Product::Gemini => "Gemini",
-        sessions::Product::Dsh => "dsh",
-    }
+    product.spec().chip_label
 }
 
 /// A chip of the head of the list: "All", or an agent.

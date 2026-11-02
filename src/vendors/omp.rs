@@ -107,6 +107,13 @@ pub const SPEC: VendorSpec = VendorSpec {
         ..super::first_hour::FirstScreen::STANDARD
     },
     terminal_model_flag: Some("--model"),
+    session: super::session_facts::SessionFacts {
+        resume_words: &["omp", "--resume"],
+        format: Some(crate::sessions::SessionFormat::Omp),
+        fork: super::session_facts::ForkOnScreen::Acp,
+        native_source: Some(crate::library::NativeSource::Omp),
+        wire: "omp",
+    },
 };
 
 /// What the words of an omp start line mean for its power (`power`). It is at least `Safe`: `--approval-mode always-ask` is one of the three

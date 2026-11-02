@@ -16,7 +16,7 @@ fn a_switch_goes_to_the_terminal_only_where_the_agent_has_a_screen_and_to_the_th
 #[test]
 fn every_agent_but_dsh_has_the_door_it_had_in_every_place_and_dsh_has_it_where_it_has_a_screen() {
     let switch = |product, from| Switch { product, from, session: None, working: false, cwd: None };
-    for product in Product::ALL.into_iter().filter(|product| *product != Product::Dsh) {
+    for product in Product::all().iter().copied().filter(|product| *product != Product::Dsh) {
         for local in [true, false] {
             assert_eq!(switch(product, Form::Chat).goes_to(local), Some(Form::Terminal), "{product:?} local {local}");
             assert_eq!(switch(product, Form::Terminal).goes_to(local), Some(Form::Chat), "{product:?} local {local}");
