@@ -189,6 +189,10 @@ fn escape(words: &str, out: &mut String) {
 /// said more than the line, `Details` at the end of the line, which opens the rest under it. The line is as long as the list is wide, and
 /// no longer: a note that said a sentence of a child agent stands whole in a wide pane and is cut in a narrow one.
 pub(super) fn row(ix: usize, text: &str, bad: bool, theme: Theme, view: &WeakEntity<ChatView>, window: &Window, cx: &App) -> AnyElement {
+    // The note that says an instruction file changed has a row of its own: its words whole, and the button of a new Thread (`instruction.rs`).
+    if !bad && crate::chat::is_instruction_note(text) {
+        return instruction::row(ix, text, theme, view, cx);
+    }
     // What the note said besides its line is shut, until `Details` is pressed.
     let (expanded, room, seen) = view
         .read_with(cx, |this, _| (this.is_open(&format!("note-{ix}"), false), this.note_room.get(), this.note_room.clone()))
@@ -293,6 +297,8 @@ fn details_toggle(ix: usize, expanded: bool, theme: Theme, view: &WeakEntity<Cha
     let shown = name.clone();
     named(crate::controls::key_stop(toggle, &handle, name, &theme), move || shown.clone()).into_any_element()
 }
+
+mod instruction;
 
 #[cfg(test)]
 mod hostile_tests;
