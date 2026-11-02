@@ -23,6 +23,105 @@ macro_rules! acp {
     };
 }
 
+/// One row of the table of the agents Cursio knows by name (`build121_one_card_per_agent`, C8).
+#[derive(Clone, Copy)]
+enum Row {
+    /// An agent that is not a card: how it is shown, and how it is run.
+    Plain(&'static str, &'static str),
+    /// The own screen of a card's agent, where it stands in the list: its name is the card's `display_name` and its command the card's
+    /// `tui_binary`. A card that no row names stands after the last row of its form, so that a new agent is one card and no row.
+    Card(&'static str),
+    /// The chat form of a card's agent (`display_name (ACP)`): `cursio acp` running the card's `default_acp_command`.
+    CardChat(&'static str),
+}
+
+/// The rows of the table in the order the palette lists the agents: the screens, then the chats (`candidates` puts the chat of an agent with its
+/// screen as its twin, and skips a chat whose screen it has not met).
+const ROWS: &[Row] = &[
+    Row::Card("claude"),
+    Row::Card("codex"),
+    Row::Card("omp"),
+    Row::Card("pi"),
+    Row::Card("opencode"),
+    Row::Card("dsh"),
+    Row::Card("gemini"),
+    Row::Card("cursor"),
+    Row::Plain("GitHub Copilot", "copilot"),
+    Row::Plain("Qwen Code", "qwen"),
+    Row::Plain("Kimi CLI", "kimi"),
+    Row::Plain("Kilo", "kilo"),
+    Row::Plain("Cline", "cline"),
+    Row::Plain("Auggie", "auggie"),
+    Row::Plain("Mistral Vibe", "vibe"),
+    Row::Plain("Qoder", "qodercli"),
+    Row::Plain("CodeBuddy", "codebuddy"),
+    Row::Plain("Junie", "junie"),
+    Row::Plain("Devin", "devin"),
+    Row::Card("grok"),
+    Row::Plain("OpenHands", "openhands"),
+    Row::Plain("Kiro", "kiro-cli"),
+    Row::Plain("Aider", "aider"),
+    Row::Plain("Amp", "amp"),
+    Row::Plain("Droid", "droid"),
+    Row::Plain("Crush", "crush"),
+    Row::Plain("Goose", "goose"),
+    Row::Plain("Qodo Command", "qodo"),
+    Row::Plain("Trae Agent", "trae-cli"),
+    Row::Plain("Letta Code", "letta"),
+    Row::Plain("Continue", "cn"),
+    Row::Plain("Plandex", "plandex"),
+    Row::Plain("gptme", "gptme"),
+    Row::Plain("Open Interpreter", "interpreter"),
+    Row::Plain("Tabnine", "tabnine"),
+    Row::Plain("Blackbox", "blackbox"),
+    Row::Plain("Kode", "kode"),
+    Row::Plain("Antigravity", "agy"),
+    Row::Plain("Autohand Code", "autohand"),
+    Row::Plain("Cortex Code", "cortex"),
+    Row::Plain("DimCode", "dimcode"),
+    Row::Plain("Dirac", "dirac"),
+    Row::Plain("fast-agent", "fast-agent"),
+    Row::Plain("Kimchi", "kimchi"),
+    Row::Plain("Minion Code", "minion-code"),
+    Row::Plain("Stakpak", "stakpak"),
+    Row::Plain("VT Code", "vtcode"),
+    Row::Plain("siGit Code", "sigit"),
+    Row::Plain("Harn", "harn"),
+    Row::Plain("DeepAgents", "deepagents"),
+    // A card says the command of its chat (`default_acp_command`), which names the version of the npm adapter it goes through (fix153 t1).
+    Row::CardChat("claude"),
+    Row::CardChat("codex"),
+    Row::CardChat("omp"),
+    Row::CardChat("pi"),
+    Row::CardChat("opencode"),
+    Row::CardChat("dsh"),
+    Row::CardChat("gemini"),
+    Row::CardChat("cursor"),
+    Row::Plain("GitHub Copilot (ACP)", acp!("GitHub Copilot", "copilot --acp")),
+    Row::Plain("Qwen Code (ACP)", acp!("Qwen Code", "qwen --acp")),
+    Row::Plain("Kimi CLI (ACP)", acp!("Kimi CLI", "kimi acp")),
+    Row::Plain("Kilo (ACP)", acp!("Kilo", "kilo acp")),
+    Row::Plain("Cline (ACP)", acp!("Cline", "cline --acp")),
+    Row::Plain("Auggie (ACP)", acp!("Auggie", "auggie --acp")),
+    Row::Plain("Mistral Vibe (ACP)", acp!("Mistral Vibe", "vibe-acp")),
+    Row::Plain("Qoder (ACP)", acp!("Qoder", "qodercli --acp")),
+    Row::Plain("CodeBuddy (ACP)", acp!("CodeBuddy", "codebuddy --acp")),
+    Row::Plain("Junie (ACP)", acp!("Junie", "junie --acp=true")),
+    Row::Plain("Devin (ACP)", acp!("Devin", "devin acp")),
+    Row::CardChat("grok"),
+    Row::Plain("Droid (ACP)", acp!("Droid", "droid exec --output-format acp-daemon")),
+    Row::Plain("Goose (ACP)", acp!("Goose", "goose acp")),
+    Row::Plain("Cortex Code (ACP)", acp!("Cortex Code", "cortex acp serve")),
+    Row::Plain("DimCode (ACP)", acp!("DimCode", "dimcode acp")),
+    Row::Plain("Harn (ACP)", acp!("Harn", "harn serve acp")),
+    Row::Plain("Kimchi (ACP)", acp!("Kimchi", "kimchi --mode acp")),
+    Row::Plain("Minion Code (ACP)", acp!("Minion Code", "minion-code acp")),
+    Row::Plain("Stakpak (ACP)", acp!("Stakpak", "stakpak acp")),
+    Row::Plain("VT Code (ACP)", acp!("VT Code", "vtcode acp")),
+];
+
+static KNOWN: crate::vendors::views::Derived<(&'static str, &'static str)> = crate::vendors::views::Derived::new();
+
 /// The agents Cursio knows by name: how they are shown, and how they are run.
 ///
 /// Every one of them runs in a pane, as it would in any terminal; the ones
@@ -40,88 +139,51 @@ macro_rules! acp {
 /// runs the `pi` that is installed, see `ADAPTED`).
 ///
 /// What is not installed is not offered.
-const KNOWN: &[(&str, &str)] = &[
-    ("Claude Code", "claude"),
-    ("Codex", "codex"),
-    ("omp", "omp"),
-    ("pi", "pi"),
-    ("OpenCode", "opencode"),
-    ("dsh", "dsh"),
-    ("Gemini CLI", "gemini"),
-    ("Cursor Agent", "cursor-agent"),
-    ("GitHub Copilot", "copilot"),
-    ("Qwen Code", "qwen"),
-    ("Kimi CLI", "kimi"),
-    ("Kilo", "kilo"),
-    ("Cline", "cline"),
-    ("Auggie", "auggie"),
-    ("Mistral Vibe", "vibe"),
-    ("Qoder", "qodercli"),
-    ("CodeBuddy", "codebuddy"),
-    ("Junie", "junie"),
-    ("Devin", "devin"),
-    ("Grok", "grok"),
-    ("OpenHands", "openhands"),
-    ("Kiro", "kiro-cli"),
-    ("Aider", "aider"),
-    ("Amp", "amp"),
-    ("Droid", "droid"),
-    ("Crush", "crush"),
-    ("Goose", "goose"),
-    ("Qodo Command", "qodo"),
-    ("Trae Agent", "trae-cli"),
-    ("Letta Code", "letta"),
-    ("Continue", "cn"),
-    ("Plandex", "plandex"),
-    ("gptme", "gptme"),
-    ("Open Interpreter", "interpreter"),
-    ("Tabnine", "tabnine"),
-    ("Blackbox", "blackbox"),
-    ("Kode", "kode"),
-    ("Antigravity", "agy"),
-    ("Autohand Code", "autohand"),
-    ("Cortex Code", "cortex"),
-    ("DimCode", "dimcode"),
-    ("Dirac", "dirac"),
-    ("fast-agent", "fast-agent"),
-    ("Kimchi", "kimchi"),
-    ("Minion Code", "minion-code"),
-    ("Stakpak", "stakpak"),
-    ("VT Code", "vtcode"),
-    ("siGit Code", "sigit"),
-    ("Harn", "harn"),
-    ("DeepAgents", "deepagents"),
-    // The three that go through an npm adapter name its version, as the cards of `vendors` do (fix153 t1: a test says the two agree).
-    ("Claude Code (ACP)", acp!("Claude Code", "npx -y @agentclientprotocol/claude-agent-acp@0.99.0")),
-    ("Codex (ACP)", acp!("Codex", "npx -y @agentclientprotocol/codex-acp@2.3.0")),
-    ("omp (ACP)", acp!("omp", "omp --mode rpc")),
-    ("pi (ACP)", acp!("pi", "npx -y pi-acp@0.0.34")),
-    ("OpenCode (ACP)", acp!("OpenCode", "opencode acp")),
-    ("dsh (ACP)", acp!("dsh", "dsh --profile acp")),
-    ("Gemini CLI (ACP)", acp!("Gemini CLI", "gemini --acp")),
-    ("Cursor Agent (ACP)", acp!("Cursor Agent", "cursor-agent acp")),
-    ("GitHub Copilot (ACP)", acp!("GitHub Copilot", "copilot --acp")),
-    ("Qwen Code (ACP)", acp!("Qwen Code", "qwen --acp")),
-    ("Kimi CLI (ACP)", acp!("Kimi CLI", "kimi acp")),
-    ("Kilo (ACP)", acp!("Kilo", "kilo acp")),
-    ("Cline (ACP)", acp!("Cline", "cline --acp")),
-    ("Auggie (ACP)", acp!("Auggie", "auggie --acp")),
-    ("Mistral Vibe (ACP)", acp!("Mistral Vibe", "vibe-acp")),
-    ("Qoder (ACP)", acp!("Qoder", "qodercli --acp")),
-    ("CodeBuddy (ACP)", acp!("CodeBuddy", "codebuddy --acp")),
-    ("Junie (ACP)", acp!("Junie", "junie --acp=true")),
-    ("Devin (ACP)", acp!("Devin", "devin acp")),
-    ("Grok (ACP)", acp!("Grok", "grok agent stdio")),
-    ("Droid (ACP)", acp!("Droid", "droid exec --output-format acp-daemon")),
-    ("Goose (ACP)", acp!("Goose", "goose acp")),
-    ("Cortex Code (ACP)", acp!("Cortex Code", "cortex acp serve")),
-    ("DimCode (ACP)", acp!("DimCode", "dimcode acp")),
-    ("Harn (ACP)", acp!("Harn", "harn serve acp")),
-    ("Kimchi (ACP)", acp!("Kimchi", "kimchi --mode acp")),
-    ("Minion Code (ACP)", acp!("Minion Code", "minion-code acp")),
-    ("Stakpak (ACP)", acp!("Stakpak", "stakpak acp")),
-    ("VT Code (ACP)", acp!("VT Code", "vtcode acp")),
-];
+///
+/// The table is made once from `ROWS` and the cards: the rows of a card are read from it (the nine say exactly what they said when they were rows
+/// of their own), the screens come first and then the chats, each form in the order of its rows, and a card that no row names comes last in its form.
+fn known() -> &'static [(&'static str, &'static str)] {
+    KNOWN.get(|cards| {
+        let leak = |text: String| -> &'static str { Box::leak(text.into_boxed_str()) };
+        let card = |key: &str| cards.iter().map(|vendor| vendor.spec()).find(|spec| spec.key == key);
+        let screen_of = |spec: &'static crate::vendors::VendorSpec| (spec.display_name, spec.tui_binary);
+        let chat_of = |spec: &'static crate::vendors::VendorSpec| {
+            spec.default_acp_command.map(|command| {
+                let name = spec.display_name;
+                (leak(format!("{name} (ACP)")), leak(format!("\"$CURSIO_BIN\" acp --name \"{name}\" -- {command}")))
+            })
+        };
+        let (mut screens, mut chats) = (Vec::new(), Vec::new());
+        let mut named: Vec<&str> = Vec::new();
+        for row in ROWS {
+            match *row {
+                Row::Plain(name, command) if name.ends_with(" (ACP)") => chats.push((name, command)),
+                Row::Plain(name, command) => screens.push((name, command)),
+                Row::Card(key) => {
+                    if let Some(spec) = card(key) {
+                        named.push(key);
+                        screens.push(screen_of(spec));
+                    }
+                }
+                Row::CardChat(key) => {
+                    if let Some(chat) = card(key).and_then(chat_of) {
+                        chats.push(chat);
+                    }
+                }
+            }
+        }
+        // A card that no row names: its own screen after the others, and its chat after theirs.
+        for vendor in cards {
+            let spec = vendor.spec();
+            if !named.contains(&spec.key) {
+                screens.push(screen_of(spec));
+                chats.extend(chat_of(spec));
+            }
+        }
+        screens.extend(chats);
+        screens
+    })
+}
 
 /// The two forms an agent can be started in: its own screen, as any program of a terminal is, or a chat that Cursio
 /// draws, which the agent tells over ACP.
@@ -320,20 +382,20 @@ pub fn plain(name: &str) -> &str {
 /// What an agent that is started over ACP is called in the list of the known
 /// ones: `Cursor Agent (ACP)` is the other form of `Cursor Agent`.
 fn own_screen_of(name: &str) -> Option<&str> {
-    name.strip_suffix(" (ACP)").filter(|own| KNOWN.iter().any(|(known, _)| known == own))
+    name.strip_suffix(" (ACP)").filter(|own| known().iter().any(|(known, _)| known == own))
 }
 
 /// The agents that can be started in their own screen or over ACP, as they are
 /// named: the ones the settings offer a choice for.
 pub fn both_ways() -> Vec<&'static str> {
-    KNOWN.iter().filter_map(|(name, _)| own_screen_of(name)).collect()
+    known().iter().filter_map(|(name, _)| own_screen_of(name)).collect()
 }
 
 /// What follows the `--` of the chat form of a known agent, by the name of the agent (`cursor-agent acp` for `Cursor Agent`):
 /// the one place that says what `cursio acp` runs for it. A session of the agent is gone back to as a chat by this too (see
 /// `sessions::Product::chat`).
 pub fn chat_command_of(name: &str) -> Option<&'static str> {
-    KNOWN.iter().find(|(known, _)| known.strip_suffix(" (ACP)") == Some(name)).and_then(|(_, command)| acp_command_of(command))
+    known().iter().find(|(known, _)| known.strip_suffix(" (ACP)") == Some(name)).and_then(|(_, command)| acp_command_of(command))
 }
 
 /// The agents whose chat is only an adapter that runs the agent's own program (`pi-acp` runs the `pi` that is
@@ -351,7 +413,7 @@ pub fn lacks_own_program(agent: &Agent, found: &HashSet<String>) -> bool {
 /// The program that has to be installed for an agent to be started over ACP:
 /// mostly the one of its own screen, and not always (`vibe-acp`).
 pub fn needs_over_acp(name: &str) -> Option<&'static str> {
-    let own = |name: &str| KNOWN.iter().find(|(known, _)| *known == name).and_then(|(_, command)| needs_of(command));
+    let own = |name: &str| known().iter().find(|(known, _)| *known == name).and_then(|(_, command)| needs_of(command));
     if ADAPTED.contains(&name) {
         return own(name);
     }
@@ -414,11 +476,11 @@ pub fn start_line(words: &[String], config: &Config, found: &HashSet<String>) ->
         && !only.starts_with('-')
         && !only.contains('/')
         && only.chars().all(|ch| ch.is_ascii_alphanumeric() || "_-.".contains(ch))
-        && let Some(&(name, command)) = KNOWN
+        && let Some(&(name, command)) = known()
             .iter()
             .find(|&&(_, cmd)| acp_command_of(cmd).is_none() && cmd.eq_ignore_ascii_case(only))
         && let twin_name = format!("{name} (ACP)")
-        && let Some(&(_, chat_cmd)) = KNOWN.iter().find(|&&(known, _)| known == twin_name)
+        && let Some(&(_, chat_cmd)) = known().iter().find(|&&(known, _)| known == twin_name)
         && !config
             .agents
             .iter()
@@ -440,21 +502,21 @@ pub fn start_line(words: &[String], config: &Config, found: &HashSet<String>) ->
 pub fn candidates(config: &Config) -> Vec<Agent> {
     let mut agents: Vec<Agent> = Vec::new();
     if config.builtin_agents != Some(false) {
-        for (name, command) in KNOWN {
+        for &(name, command) in known() {
             // One entry for an agent that has two forms: the form that is asked for, with the other one as its twin.
             if let Some(own) = own_screen_of(name) {
                 if let Some(entry) = agents.iter_mut().find(|entry| entry.name == own) {
                     if starts_as_chat(config, own) {
-                        entry.twin = Some(std::mem::replace(&mut entry.command, (*command).to_string()));
+                        entry.twin = Some(std::mem::replace(&mut entry.command, command.to_string()));
                     } else {
-                        entry.twin = Some((*command).to_string());
+                        entry.twin = Some(command.to_string());
                     }
                 }
                 continue;
             }
             agents.push(Agent {
-                name: (*name).to_string(),
-                command: (*command).to_string(),
+                name: name.to_string(),
+                command: command.to_string(),
                 listed: false,
                 twin: None,
             });
@@ -886,6 +948,8 @@ mod way_to_tests;
 mod this_program_tests;
 #[cfg(test)]
 mod other_shell_tests;
+#[cfg(test)]
+mod known_tests;
 
 #[cfg(test)]
 mod tests {
@@ -1295,9 +1359,9 @@ mod tests {
         let both = both_ways();
         assert!(both.len() >= 15, "{}", both.len());
         for name in &both {
-            assert!(KNOWN.iter().any(|(known, command)| known == name && acp_command_of(command).is_none()), "{name}");
+            assert!(known().iter().any(|(known, command)| known == name && acp_command_of(command).is_none()), "{name}");
             let twin = format!("{name} (ACP)");
-            assert!(KNOWN.iter().any(|(known, command)| *known == twin && acp_command_of(command).is_some()), "{name}");
+            assert!(known().iter().any(|(known, command)| *known == twin && acp_command_of(command).is_some()), "{name}");
         }
         // dsh, omp, Claude Code, Codex and pi can be run either way; dsh and omp start as a chat unless told otherwise.
         for yes in ["dsh", "omp", "Claude Code", "Codex", "pi"] {
